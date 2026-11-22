@@ -1,13 +1,15 @@
 import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
 import { expect, test } from "vitest";
+import { overlayRows } from "@/features/drafts/draft";
 import {
 	type AtVersion,
 	applyRebase,
 	planRebase,
+	type ReferenceFields,
 	seriesId,
 	seriesLeftOutCounts,
 } from "@/features/drafts/rebase";
-import type { DraftRecord } from "@/features/drafts/record";
+import { afterBatch, type DraftRecord } from "@/features/drafts/record";
 import { axisFingerprint } from "@/features/drafts/series-draft";
 
 const NAMES = Array.from({ length: 4000 }, (_, index) => `G${index}`);
@@ -61,6 +63,7 @@ function atV8(axis: "same" | "changed"): AtVersion {
 				]),
 			),
 		},
+		references: new Map(),
 	};
 }
 
@@ -175,6 +178,50 @@ test("a series edit to a component the draft deletes is left out uncounted even 
 	expect(seriesLeftOutCounts(rebase, new Map())).toEqual(new Map());
 });
 
+// As the descriptions declare them: a Shape's `idx` names a component of the type its
+// `component` holds.
+const SHAPE_IDX = {
+	type: "shapes",
+	field: "idx",
+	pattern: null,
+	typeFromField: "component",
+};
+
+const REFERENCES: ReferenceFields = new Map([
+	[
+		"buses",
+		{
+			componentType: "Bus",
+			incoming: [
+				{
+					type: "generators",
+					field: "bus",
+					pattern: null,
+					typeFromField: null,
+				},
+				{ type: "loads", field: "bus", pattern: null, typeFromField: null },
+				{ type: "lines", field: "bus0", pattern: null, typeFromField: null },
+				SHAPE_IDX,
+			],
+		},
+	],
+	["lines", { componentType: "Line", incoming: [SHAPE_IDX] }],
+	[
+		"carriers",
+		{
+			componentType: "Carrier",
+			incoming: [
+				{
+					type: "generators",
+					field: "carrier",
+					pattern: null,
+					typeFromField: null,
+				},
+			],
+		},
+	],
+]);
+
 const CASCADE: DraftRecord = {
 	baseVersion: "v7",
 	entries: [
@@ -192,7 +239,7 @@ const CASCADE: DraftRecord = {
 	series: { generators: { p_max_pu: { G: { "0": "0.5" } } } },
 };
 
-function cascadeAtV8(generatorBus: string): AtVersion {
+function cascadeAtV8(generator: Record<string, string>): AtVersion {
 	return {
 		target: "v8",
 		axis: axisFingerprint(["a", "b"]),
@@ -204,7 +251,7 @@ function cascadeAtV8(generatorBus: string): AtVersion {
 					{
 						component_type: "Generator",
 						name: "G",
-						bus: generatorBus,
+						...generator,
 					} as ComponentBody,
 				],
 			],
@@ -226,12 +273,13 @@ function cascadeAtV8(generatorBus: string): AtVersion {
 				],
 			]),
 		},
+		references: REFERENCES,
 	};
 }
 
-test("a series edit to a component a cascade delete takes is left out while the target still refers it to the cascade's root", () => {
+test("a series edit to a component a cascade delete takes is left out while the target's bus still names the cascade's root", () => {
 	// Act
-	const rebase = planRebase(CASCADE, cascadeAtV8("B"));
+	const rebase = planRebase(CASCADE, cascadeAtV8({ bus: "B" }));
 
 	// Assert
 	expect(rebase.series[0]).toMatchObject({ dropped: "already-deleted" });
@@ -239,19 +287,94 @@ test("a series edit to a component a cascade delete takes is left out while the 
 
 test("a series edit to a component the target moved off the cascade's root is kept", () => {
 	// Act
-	const rebase = planRebase(CASCADE, cascadeAtV8("B2"));
+	const rebase = planRebase(CASCADE, cascadeAtV8({ bus: "B2" }));
 
 	// Assert
 	expect(rebase.series[0]).toMatchObject({ outcome: "carried" });
 });
 
-test("a series edit to a component that reaches the cascade's root only through another taken referrer is left out", () => {
+test("a field that does not reference the root's type does not keep a component in the cascade, though it holds the root's name", () => {
+	// Act
+	const rebase = planRebase(CASCADE, cascadeAtV8({ bus: "B2", carrier: "B" }));
+
+	// Assert
+	expect(rebase.series[0]).toMatchObject({ outcome: "carried" });
+});
+
+test("a component the target moved off the cascade's root keeps its series through Save and is not drawn as deleted", () => {
 	// Arrange
-	const atV8 = cascadeAtV8("L");
+	const rebase = planRebase(CASCADE, cascadeAtV8({ bus: "B2" }));
 
 	// Act
-	const rebase = planRebase(CASCADE, atV8);
+	const next = applyRebase(CASCADE, rebase, new Map());
+
+	// Assert
+	if (next === undefined) throw new Error("expected a draft");
+	const component = { baseVersion: next.baseVersion, entries: next.entries };
+	expect(afterBatch(next.series, component)).toEqual(CASCADE.series);
+	expect(
+		overlayRows(component, "generators", "Generator", [
+			{ component_type: "Generator", name: "G", bus: "B2" } as ComponentBody,
+		])[0]?.status,
+	).toBeUndefined();
+});
+
+const THROUGH: DraftRecord = {
+	baseVersion: "v7",
+	entries: [
+		{
+			op: "delete",
+			type: "buses",
+			name: "B",
+			cascade: true,
+			referrers: [
+				{ type: "lines", name: "L" },
+				{ type: "shapes", name: "S" },
+			],
+		},
+	],
+	series: { shapes: { p_max_pu: { S: { "0": "0.5" } } } },
+};
+
+function throughAtV8(heldType: string): AtVersion {
+	return {
+		target: "v8",
+		axis: axisFingerprint(["a", "b"]),
+		components: new Map([
+			["buses", [{ component_type: "Bus", name: "B" } as ComponentBody]],
+			[
+				"lines",
+				[{ component_type: "Line", name: "L", bus0: "B" } as ComponentBody],
+			],
+			[
+				"shapes",
+				[
+					{
+						component_type: "Shape",
+						name: "S",
+						component: heldType,
+						idx: "L",
+					} as ComponentBody,
+				],
+			],
+		]),
+		series: { axis: "same", changed: new Map() },
+		references: REFERENCES,
+	};
+}
+
+test("a series edit to a component that reaches the cascade's root only through another taken referrer is left out", () => {
+	// Act
+	const rebase = planRebase(THROUGH, throughAtV8("Line"));
 
 	// Assert
 	expect(rebase.series[0]).toMatchObject({ dropped: "already-deleted" });
+});
+
+test("a typed reference keeps a component in the cascade only while the type it holds is the taken component's", () => {
+	// Act
+	const rebase = planRebase(THROUGH, throughAtV8("Generator"));
+
+	// Assert
+	expect(rebase.series[0]?.dropped).toBeUndefined();
 });

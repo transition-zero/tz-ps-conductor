@@ -7,6 +7,8 @@ import {
 	deletedBy,
 	type EntryKey,
 	findEntry,
+	type IncomingField,
+	namesComponent,
 	type RenameScope,
 	revertName,
 	sameValue,
@@ -36,6 +38,9 @@ export interface AtVersion {
 	axis: AxisFingerprint;
 	// The touched types' components at the target, by url token.
 	components: ReadonlyMap<string, readonly ComponentBody[]>;
+	// By url token: what can name a component of each type a cascade the target holds
+	// takes, the root's and each referrer's.
+	references: ReferenceFields;
 	// Whether the time axis is the series part's base's, and, by `seriesId`, whether the
 	// target holds another series than the base did. A series absent from `changed`
 	// could not be compared.
@@ -44,6 +49,13 @@ export interface AtVersion {
 		changed: ReadonlyMap<string, boolean>;
 	};
 }
+
+// By url token: the type's `component_type`, and the fields of any type that can name
+// one of its components, each typed one with its `typeFromField`.
+export type ReferenceFields = ReadonlyMap<
+	string,
+	{ componentType: string; incoming: readonly IncomingField[] }
+>;
 
 export interface FieldConflict {
 	field: string;
@@ -113,13 +125,14 @@ function dropped(
 	return { entry, outcome: "dropped", dropped: reason, conflicts: [] };
 }
 
+// `landing` is the entry as it lands, when it does.
 function planDelete(
 	entry: DeleteEntry,
-	saved: ReadonlyMap<string, ComponentBody>,
+	landing: DeleteEntry | undefined,
 ): RebaseItem {
-	return saved.has(entry.name)
-		? carried(entry)
-		: dropped(entry, "already-deleted");
+	return landing === undefined
+		? dropped(entry, "already-deleted")
+		: carried(landing);
 }
 
 function planUpdate(
@@ -164,19 +177,14 @@ function planUpdate(
 			};
 }
 
-// Whether the draft deletes a component. A component's own delete counts whether or
-// not the target holds it. One a cascade takes counts only while the cascade's own
-// delete lands and, where the target holds it, it still refers to the cascade's root,
-// directly or through another component the cascade takes: the referrers the draft
-// stored are those of its base.
-export function seriesDeleted(
+// The deletes that land on the target, which holds their component, each cascade with
+// only the referrers that still refer, in the target's rows, to its root, directly or
+// through another referrer it takes: the referrers the draft stored are those of its
+// base. A referrer the target does not hold stays taken.
+function landingDeletes(
 	record: DraftRecord,
-	components: AtVersion["components"],
-): (key: EntryKey) => boolean {
-	const all: Draft = {
-		baseVersion: record.baseVersion,
-		entries: record.entries,
-	};
+	{ components, references }: Pick<AtVersion, "components" | "references">,
+): DeleteEntry[] {
 	const held = new Map<string, ReadonlyMap<string, ComponentBody>>();
 	const rowOf = ({ type, name }: EntryKey) => {
 		let rows = held.get(type);
@@ -186,9 +194,23 @@ export function seriesDeleted(
 		}
 		return rows.get(name);
 	};
+	const refersTo = (row: ComponentBody, type: string, taken: EntryKey[]) =>
+		taken.some((each) => {
+			const fields = references.get(each.type);
+			return (
+				fields !== undefined &&
+				namesComponent(
+					row,
+					type,
+					each.name,
+					fields.componentType,
+					fields.incoming,
+				)
+			);
+		});
 	const stillTaken = (entry: DeleteEntry): DeleteEntry => {
 		if (!entry.cascade) return entry;
-		const taken = new Set([entry.name]);
+		const taken: EntryKey[] = [entry];
 		const kept = new Set<EntryKey>();
 		let grew = true;
 		while (grew) {
@@ -196,21 +218,45 @@ export function seriesDeleted(
 			for (const referrer of entry.referrers) {
 				if (kept.has(referrer)) continue;
 				const row = rowOf(referrer);
-				if (row !== undefined && !refersTo(row, taken)) continue;
+				if (row !== undefined && !refersTo(row, referrer.type, taken)) continue;
 				kept.add(referrer);
-				taken.add(referrer.name);
+				taken.push(referrer);
 				grew = true;
 			}
 		}
-		return { ...entry, referrers: [...kept] };
+		return {
+			...entry,
+			referrers: entry.referrers.filter((referrer) => kept.has(referrer)),
+		};
+	};
+	return record.entries.flatMap((entry) =>
+		entry.op === "delete" && rowOf(entry) !== undefined
+			? [stillTaken(entry)]
+			: [],
+	);
+}
+
+// Whether the draft deletes a component. A component's own delete counts whether or
+// not the target holds it; one a cascade takes, only while it is among the referrers
+// of a delete that lands.
+export function seriesDeleted(
+	record: DraftRecord,
+	atVersion: Pick<AtVersion, "components" | "references">,
+): (key: EntryKey) => boolean {
+	return deletedWith(record, landingDeletes(record, atVersion));
+}
+
+function deletedWith(
+	record: DraftRecord,
+	landingEntries: DeleteEntry[],
+): (key: EntryKey) => boolean {
+	const all: Draft = {
+		baseVersion: record.baseVersion,
+		entries: record.entries,
 	};
 	const landing: Draft = {
 		baseVersion: record.baseVersion,
-		entries: record.entries.flatMap((entry) =>
-			entry.op === "delete" && rowOf(entry) !== undefined
-				? [stillTaken(entry)]
-				: [],
-		),
+		entries: landingEntries,
 	};
 	return (key) => {
 		const own = deletedBy(all, key);
@@ -221,22 +267,13 @@ export function seriesDeleted(
 	};
 }
 
-function refersTo(row: ComponentBody, names: ReadonlySet<string>): boolean {
-	return Object.entries(row).some(
-		([field, value]) =>
-			field !== "name" &&
-			(Array.isArray(value) ? value : [value]).some(
-				(each) => typeof each === "string" && names.has(each),
-			),
-	);
-}
-
 function planSeries(
 	record: DraftRecord,
 	atVersion: AtVersion,
 	savedOf: (type: string) => ReadonlyMap<string, ComponentBody>,
+	landing: DeleteEntry[],
 ): SeriesItem[] {
-	const deleted = seriesDeleted(record, atVersion.components);
+	const deleted = deletedWith(record, landing);
 	const created = new Set(
 		record.entries.flatMap((entry) =>
 			entry.op === "create" ? [entryId(entry)] : [],
@@ -289,10 +326,12 @@ export function planRebase(record: DraftRecord, atVersion: AtVersion): Rebase {
 		cache.set(type, saved);
 		return saved;
 	};
+	const landing = landingDeletes(record, atVersion);
+	const landingById = new Map(landing.map((entry) => [entryId(entry), entry]));
 	const items = record.entries.map((entry): RebaseItem => {
 		const saved = savedOf(entry.type);
 		if (entry.op === "delete") {
-			return planDelete(entry, saved);
+			return planDelete(entry, landingById.get(entryId(entry)));
 		}
 		if (entry.op === "create") {
 			return saved.has(entry.name)
@@ -310,7 +349,7 @@ export function planRebase(record: DraftRecord, atVersion: AtVersion): Rebase {
 		target: atVersion.target,
 		axis: atVersion.axis,
 		items,
-		series: planSeries(record, atVersion, savedOf),
+		series: planSeries(record, atVersion, savedOf, landing),
 	};
 }
 

@@ -7,12 +7,17 @@ import {
 	getGetNetworkResponseMock,
 	getGetNetworkSeriesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import {
+	getGetFrameworkComponentTypeMockHandler,
+	getListFrameworkComponentTypesMockHandler,
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { readRebase } from "@/features/drafts/read-rebase";
 import type { DraftRecord } from "@/features/drafts/record";
 import { axisFingerprint } from "@/features/drafts/series-draft";
 import { createQueryClient } from "@/lib/query-client";
+import { GRID, type } from "@/test/components";
 import { server } from "@/test/server";
 
 // Each component's p_max_pu at the draft's base and at the target. Z2's changed at v8;
@@ -1006,6 +1011,84 @@ test("a series edit to a component a dropped cascade delete listed is still read
 	).toBeUndefined();
 });
 
+async function planCascadeWithZ1(z1: Record<string, string>) {
+	server.use(
+		getListComponentsMockHandler(({ params }) => {
+			const items =
+				params.type === "buses"
+					? [{ component_type: "Bus", name: "B" } as ComponentBody]
+					: ["Z1", "Z2", "Z4"].map(
+							(name) =>
+								({
+									component_type: "Generator",
+									name,
+									...(name === "Z1" ? z1 : {}),
+								}) as ComponentBody,
+						);
+			return {
+				version_id: "v8",
+				items,
+				total: items.length,
+				limit: null,
+				offset: 0,
+			};
+		}),
+		getListFrameworkComponentTypesMockHandler({
+			items: [
+				type("buses", "Bus", GRID, 1, "always"),
+				type("generators", "Generator", GRID, 2, "always"),
+			],
+		}),
+		getGetFrameworkComponentTypeMockHandler(({ params }) => ({
+			component_type: params.type === "buses" ? "Bus" : "Generator",
+			url_token: String(params.type),
+			display: type(String(params.type), "Any", GRID, 1, "always").display,
+			fields: [],
+			port_families: [],
+			referenced_by:
+				params.type === "buses"
+					? [{ component_type: "Generator", field: "bus", pattern: null }]
+					: [],
+		})),
+	);
+	return readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		{
+			...RECORD,
+			entries: [
+				{
+					op: "delete",
+					type: "buses",
+					name: "B",
+					cascade: true,
+					referrers: [{ type: "generators", name: "Z1" }],
+				},
+			],
+		},
+	);
+}
+
+test("a cascade the target holds takes a referrer's series edit while the referrer's bus names its root", async () => {
+	// Act
+	const rebase = await planCascadeWithZ1({ bus: "B" });
+
+	// Assert
+	expect(
+		rebase.series.find((item) => item.key.component === "Z1"),
+	).toMatchObject({ dropped: "already-deleted" });
+});
+
+test("a cascade the target holds leaves a referrer's series edit when only a field of another type holds its root's name", async () => {
+	// Act
+	const rebase = await planCascadeWithZ1({ bus: "B2", carrier: "B" });
+
+	// Assert
+	expect(
+		rebase.series.find((item) => item.key.component === "Z1")?.dropped,
+	).toBeUndefined();
+});
+
 test("closing during the read of the base network and reopening at once plans on the same client", async () => {
 	// Arrange
 	let reads = 0;
@@ -1309,4 +1392,49 @@ test("closing the plan during the rows reads aborts them", async () => {
 
 	// Assert
 	expect(ended).toEqual(["abort", "abort"]);
+});
+
+test("a base gone by a later window of a series read in windows leaves the series uncompared", {
+	timeout: 60_000,
+}, async () => {
+	// Arrange
+	const timesteps: string[] = new Array(2_000_001).fill("a");
+	server.use(
+		getGetNetworkMockHandler(({ request }) =>
+			getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: new URL(request.url).searchParams.get("version") ?? "v8",
+				status: "not_run",
+				timesteps,
+				component_counts: { generators: 3 },
+			}),
+		),
+		getGetNetworkSeriesMockHandler(({ request }) => {
+			const asked = new URL(request.url).searchParams;
+			const version = asked.get("version") ?? "v8";
+			if (version === "v7" && asked.get("offset") !== "0") throw notFound();
+			return {
+				version_id: version,
+				timesteps: ["a"],
+				series: {
+					generators: { p_max_pu: { [asked.get("component") ?? ""]: [1] } },
+				},
+			};
+		}),
+	);
+
+	// Act
+	const rebase = await readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		{
+			...RECORD,
+			series: { generators: { p_max_pu: { Z1: { "0": "9" } } } },
+		},
+	);
+
+	// Assert
+	expect(marks(rebase)).toEqual({ Z1: "unknown" });
 });

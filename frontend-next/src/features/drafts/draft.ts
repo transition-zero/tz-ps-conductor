@@ -270,6 +270,31 @@ function namesTheType(attribute: string, incoming: IncomingField): boolean {
 		: new RegExp(incoming.pattern).test(attribute);
 }
 
+// Whether `row`, a component of `type`, names the component `name` of `componentType` in
+// one of `incoming`'s fields; a typed one only while its sibling holds that type.
+export function namesComponent(
+	row: Attributes,
+	type: string,
+	name: string,
+	componentType: string,
+	incoming: readonly IncomingField[],
+): boolean {
+	return Object.entries(row).some(
+		([attribute, value]) =>
+			value === name &&
+			incoming.some((field) => {
+				if (field.type !== type || !namesTheType(attribute, field)) {
+					return false;
+				}
+				if (field.typeFromField === null) return true;
+				const chosen = row[field.typeFromField];
+				return (
+					typeof chosen === "string" && sameTypeName(chosen, componentType)
+				);
+			}),
+	);
+}
+
 function rewrite(
 	attributes: Attributes,
 	type: string,

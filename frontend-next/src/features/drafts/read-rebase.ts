@@ -21,6 +21,7 @@ import {
 	incomingFields,
 	loadRenameScope,
 	referenceRowsQueryOptions,
+	typedFields,
 } from "@/features/components/utils";
 import type { EntryKey } from "@/features/drafts/draft";
 import {
@@ -30,6 +31,7 @@ import {
 	planRebase,
 	type Rebase,
 	type RebaseItem,
+	type ReferenceFields,
 	seriesDeleted,
 	seriesId,
 } from "@/features/drafts/rebase";
@@ -374,19 +376,27 @@ export async function readRebase(
 				signal,
 			);
 			const components = new Map(pages);
+			const references = await readReferenceFields(
+				queryClient,
+				network.framework,
+				record,
+				components,
+			);
+			signal?.throwIfAborted();
 			const series = await readSeriesAt(
 				place,
 				record,
 				target,
 				timesteps,
 				components,
-				seriesDeleted(record, components),
+				seriesDeleted(record, { components, references }),
 				signal,
 			);
 			const rebase = planRebase(record, {
 				target,
 				axis: axisFingerprint(timesteps),
 				components,
+				references,
 				...(series === undefined ? {} : { series }),
 			});
 			const items = await withRenameScopes(
@@ -408,6 +418,65 @@ export async function readRebase(
 			}
 		}
 	}
+}
+
+// Read only for a cascade delete whose root the target holds: each type it takes, the
+// root's and its referrers', with the fields of a referrer's type that can name it.
+async function readReferenceFields(
+	queryClient: QueryClient,
+	framework: string,
+	record: DraftRecord,
+	components: ReadonlyMap<string, readonly ComponentBody[]>,
+): Promise<ReferenceFields> {
+	const cascades = record.entries.flatMap((entry) =>
+		entry.op === "delete" &&
+		entry.cascade &&
+		(components.get(entry.type) ?? []).some((body) => body.name === entry.name)
+			? [entry]
+			: [],
+	);
+	if (cascades.length === 0) return new Map();
+	const holders = new Set(
+		cascades.flatMap((entry) => entry.referrers.map(({ type }) => type)),
+	);
+	const types = [...new Set([...cascades.map(({ type }) => type), ...holders])];
+	const listed = await queryClient.ensureQueryData(
+		getListFrameworkComponentTypesQueryOptions(framework),
+	);
+	const tokens = new Map(
+		listed.items.map((each) => [each.component_type, each.url_token]),
+	);
+	const described = await Promise.all(
+		types.map(async (type) => ({
+			type,
+			description: await queryClient.ensureQueryData(
+				componentTypeQueryOptions(framework, type),
+			),
+		})),
+	);
+	const typed = described.flatMap(({ type, description }) =>
+		holders.has(type) ? typedFields(description, type) : [],
+	);
+	return new Map(
+		described.map(({ type, description }) => [
+			type,
+			{
+				componentType: description.component_type,
+				incoming: incomingFields(description.referenced_by, tokens)
+					.filter((field) => holders.has(field.type))
+					.map((field) => ({
+						...field,
+						typeFromField:
+							typed.find(
+								(each) =>
+									each.type === field.type &&
+									each.field === field.field &&
+									each.pattern === field.pattern,
+							)?.typeFromField ?? null,
+					})),
+			},
+		]),
+	);
 }
 
 // Keeping a taken rename's old name rewrites the draft's references to it, as a

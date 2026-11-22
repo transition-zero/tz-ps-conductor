@@ -146,8 +146,9 @@ export async function readAttributeSeries(
 }
 
 // Whether a series longer than a part differs between two versions, read window by
-// window at both and released, so no more than one window of each is held. `undefined`
-// when the base read fails with an error `unreadable` accepts.
+// window at both and released, so no more than one window of each is held, and no
+// further once one differs. `undefined` when the base read fails with an error
+// `unreadable` accepts. The first failure aborts the other read and is the one thrown.
 export async function seriesDiffers(
 	{
 		project,
@@ -161,6 +162,10 @@ export async function seriesDiffers(
 	unreadable: (error: unknown) => boolean,
 	signal?: AbortSignal,
 ): Promise<boolean | undefined> {
+	const stop = new AbortController();
+	const abort = () => stop.abort(signal?.reason);
+	signal?.addEventListener("abort", abort);
+	if (signal?.aborted) abort();
 	const window = async (
 		side: { version: string; component: string },
 		offset: number,
@@ -176,30 +181,41 @@ export async function seriesDiffers(
 				limit: PART_VALUES,
 				version: side.version,
 			},
-			{ signal },
+			{ signal: stop.signal },
 		);
 		return own(own(own(answer.series, type), attribute), side.component) ?? [];
 	};
-	let differs = false;
-	let wasSeen = false;
-	let nowSeen = false;
-	for (let offset = 0; offset < steps; offset += PART_VALUES) {
-		const [before, after] = await Promise.allSettled([
-			window(was, offset),
-			window(now, offset),
-		]);
-		if (before.status === "rejected" && !unreadable(before.reason)) {
-			throw before.reason;
+	try {
+		for (let offset = 0; offset < steps; offset += PART_VALUES) {
+			let failure: { error: unknown; base: boolean } | undefined;
+			const settle = (read: Promise<ExtendedFloat[]>, base: boolean) =>
+				read.catch((error: unknown) => {
+					failure ??= { error, base };
+					stop.abort();
+					throw error;
+				});
+			const settled = await Promise.allSettled([
+				settle(window(was, offset), true),
+				settle(window(now, offset), false),
+			]);
+			if (failure !== undefined) {
+				if (failure.base && unreadable(failure.error)) return undefined;
+				throw failure.error;
+			}
+			const [before = [], after = []] = settled.map((each) =>
+				each.status === "fulfilled" ? each.value : [],
+			);
+			if (
+				before.length !== after.length ||
+				before.some((value, at) => value !== after[at])
+			) {
+				return true;
+			}
 		}
-		if (after.status === "rejected") throw after.reason;
-		if (before.status === "rejected") return undefined;
-		wasSeen ||= before.value.length > 0;
-		nowSeen ||= after.value.length > 0;
-		differs ||=
-			before.value.length !== after.value.length ||
-			before.value.some((value, at) => value !== after.value[at]);
+		return false;
+	} finally {
+		signal?.removeEventListener("abort", abort);
 	}
-	return differs || wasSeen !== nowSeen;
 }
 
 export const readsInWindows = (steps: number) => steps > PART_VALUES;
