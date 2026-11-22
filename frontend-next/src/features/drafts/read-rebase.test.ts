@@ -1,6 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
@@ -1122,4 +1123,190 @@ test("a plan already closed starts no read", async () => {
 	// Assert
 	await expect(reading).rejects.toBeDefined();
 	expect(requests).toBe(0);
+});
+
+const TWO_TYPES: DraftRecord = {
+	...RECORD,
+	entries: ["generators", "buses"].map((type) => ({
+		op: "update" as const,
+		type,
+		name: "Z1",
+		patch: { p_nom: 2 },
+		before: { p_nom: 1 },
+	})),
+};
+
+const typeOf = (request: Request) =>
+	new URL(request.url).pathname.split("/").at(-1);
+
+function targetNetwork(version: string | null) {
+	return getGetNetworkResponseMock({
+		project: "gb",
+		name: "zonal",
+		framework: "pypsa",
+		version_id: version ?? "v8",
+		status: "not_run",
+		timesteps: ["a", "b"],
+		component_counts: { generators: 3 },
+	});
+}
+
+test("a base read refused for any reason but a gone base fails the plan", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkMockHandler(({ request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			if (version === "v7") {
+				throw HttpResponse.json(
+					{
+						type: "/problems/rate-limited",
+						title: "Too many requests",
+						status: 429,
+						detail: "Slow down.",
+					},
+					{ status: 429 },
+				);
+			}
+			return targetNetwork(version);
+		}),
+	);
+
+	// Act
+	const reading = readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		RECORD,
+	);
+
+	// Assert
+	await expect(reading).rejects.toBeDefined();
+});
+
+test("a version retired under the rows read aborts the sibling rows reads before the next attempt starts", async () => {
+	// Arrange
+	const events: string[] = [];
+	let networkReads = 0;
+	server.use(
+		getGetNetworkMockHandler(({ request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			if (version === null) {
+				networkReads += 1;
+				events.push(`attempt ${networkReads}`);
+			}
+			return targetNetwork(version);
+		}),
+		getListComponentsMockHandler(async ({ request }) => {
+			if (networkReads === 1) {
+				if (typeOf(request) === "generators") {
+					await delay(50);
+					throw notFound();
+				}
+				await new Promise<void>((resolve) => {
+					const timer = setTimeout(resolve, 300);
+					request.signal.addEventListener("abort", () => {
+						events.push("slow read aborted");
+						clearTimeout(timer);
+						resolve();
+					});
+				});
+			}
+			return { version_id: "v8", items: [], total: 0, limit: null, offset: 0 };
+		}),
+	);
+
+	// Act
+	await readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		TWO_TYPES,
+	);
+
+	// Assert
+	expect(events).toEqual(["attempt 1", "slow read aborted", "attempt 2"]);
+});
+
+test("the latest network is written to the cache once the plan is done, not while it reads", async () => {
+	// Arrange
+	const queryClient = new QueryClient();
+	const key = getGetNetworkQueryOptions("gb", "zonal").queryKey;
+	const during: unknown[] = [];
+	let networkReads = 0;
+	server.use(
+		getGetNetworkMockHandler(({ request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			if (version === null) networkReads += 1;
+			return targetNetwork(version);
+		}),
+		getListComponentsMockHandler(() => {
+			during.push(queryClient.getQueryData(key));
+			return { version_id: "v8", items: [], total: 0, limit: null, offset: 0 };
+		}),
+	);
+
+	// Act
+	await readRebase(queryClient, { project: "gb", name: "zonal" }, TWO_TYPES);
+
+	// Assert
+	expect(networkReads).toBe(1);
+	expect(during).toEqual([undefined, undefined]);
+	expect(queryClient.getQueryData(key)).toMatchObject({ version_id: "v8" });
+});
+
+test("a second plan at the same target reads no rows again", async () => {
+	// Arrange
+	const queryClient = new QueryClient();
+	let rowReads = 0;
+	server.use(
+		getListComponentsMockHandler(() => {
+			rowReads += 1;
+			return { version_id: "v8", items: [], total: 0, limit: null, offset: 0 };
+		}),
+	);
+	const place = { project: "gb", name: "zonal" };
+	await readRebase(queryClient, place, TWO_TYPES);
+	const first = rowReads;
+
+	// Act
+	await readRebase(queryClient, place, TWO_TYPES);
+
+	// Assert
+	expect(first).toBe(2);
+	expect(rowReads).toBe(first);
+});
+
+test("closing the plan during the rows reads aborts them", async () => {
+	// Arrange
+	const ended: string[] = [];
+	let reading = 0;
+	server.use(
+		getListComponentsMockHandler(async ({ request }) => {
+			reading += 1;
+			ended.push(
+				await Promise.race([
+					delay(500).then(() => "timer"),
+					new Promise<string>((resolve) =>
+						request.signal.addEventListener("abort", () => resolve("abort")),
+					),
+				]),
+			);
+			return { version_id: "v8", items: [], total: 0, limit: null, offset: 0 };
+		}),
+	);
+	const controller = new AbortController();
+	const plan = readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		TWO_TYPES,
+		controller.signal,
+	);
+	plan.catch(() => undefined);
+	while (reading < 2) await delay(1);
+
+	// Act
+	controller.abort();
+	await expect(plan).rejects.toBeDefined();
+	await delay(20);
+
+	// Assert
+	expect(ended).toEqual(["abort", "abort"]);
 });

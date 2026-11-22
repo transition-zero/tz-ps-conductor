@@ -144,3 +144,62 @@ export async function readAttributeSeries(
 		series: Object.fromEntries(joined),
 	};
 }
+
+// Whether a series longer than a part differs between two versions, read window by
+// window at both and released, so no more than one window of each is held. `undefined`
+// when the base read fails with an error `unreadable` accepts.
+export async function seriesDiffers(
+	{
+		project,
+		network,
+		type,
+		attribute,
+	}: Omit<AttributeAddress, "components" | "version">,
+	was: { version: string; component: string },
+	now: { version: string; component: string },
+	steps: number,
+	unreadable: (error: unknown) => boolean,
+	signal?: AbortSignal,
+): Promise<boolean | undefined> {
+	const window = async (
+		side: { version: string; component: string },
+		offset: number,
+	) => {
+		const answer = await getNetworkSeries(
+			project,
+			network,
+			{
+				type: [type],
+				attribute: [attribute],
+				component: [side.component],
+				offset,
+				limit: PART_VALUES,
+				version: side.version,
+			},
+			{ signal },
+		);
+		return own(own(own(answer.series, type), attribute), side.component) ?? [];
+	};
+	let differs = false;
+	let wasSeen = false;
+	let nowSeen = false;
+	for (let offset = 0; offset < steps; offset += PART_VALUES) {
+		const [before, after] = await Promise.allSettled([
+			window(was, offset),
+			window(now, offset),
+		]);
+		if (before.status === "rejected" && !unreadable(before.reason)) {
+			throw before.reason;
+		}
+		if (after.status === "rejected") throw after.reason;
+		if (before.status === "rejected") return undefined;
+		wasSeen ||= before.value.length > 0;
+		nowSeen ||= after.value.length > 0;
+		differs ||=
+			before.value.length !== after.value.length ||
+			before.value.some((value, at) => value !== after.value[at]);
+	}
+	return differs || wasSeen !== nowSeen;
+}
+
+export const readsInWindows = (steps: number) => steps > PART_VALUES;

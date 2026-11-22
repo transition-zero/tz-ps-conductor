@@ -174,3 +174,84 @@ test("a series edit to a component the draft deletes is left out uncounted even 
 	expect(rebase.series[0]).toMatchObject({ dropped: "already-deleted" });
 	expect(seriesLeftOutCounts(rebase, new Map())).toEqual(new Map());
 });
+
+const CASCADE: DraftRecord = {
+	baseVersion: "v7",
+	entries: [
+		{
+			op: "delete",
+			type: "buses",
+			name: "B",
+			cascade: true,
+			referrers: [
+				{ type: "generators", name: "G" },
+				{ type: "loads", name: "L" },
+			],
+		},
+	],
+	series: { generators: { p_max_pu: { G: { "0": "0.5" } } } },
+};
+
+function cascadeAtV8(generatorBus: string): AtVersion {
+	return {
+		target: "v8",
+		axis: axisFingerprint(["a", "b"]),
+		components: new Map([
+			["buses", [{ component_type: "Bus", name: "B" } as ComponentBody]],
+			[
+				"generators",
+				[
+					{
+						component_type: "Generator",
+						name: "G",
+						bus: generatorBus,
+					} as ComponentBody,
+				],
+			],
+			[
+				"loads",
+				[{ component_type: "Load", name: "L", bus: "B" } as ComponentBody],
+			],
+		]),
+		series: {
+			axis: "same",
+			changed: new Map([
+				[
+					seriesId({
+						type: "generators",
+						attribute: "p_max_pu",
+						component: "G",
+					}),
+					false,
+				],
+			]),
+		},
+	};
+}
+
+test("a series edit to a component a cascade delete takes is left out while the target still refers it to the cascade's root", () => {
+	// Act
+	const rebase = planRebase(CASCADE, cascadeAtV8("B"));
+
+	// Assert
+	expect(rebase.series[0]).toMatchObject({ dropped: "already-deleted" });
+});
+
+test("a series edit to a component the target moved off the cascade's root is kept", () => {
+	// Act
+	const rebase = planRebase(CASCADE, cascadeAtV8("B2"));
+
+	// Assert
+	expect(rebase.series[0]).toMatchObject({ outcome: "carried" });
+});
+
+test("a series edit to a component that reaches the cascade's root only through another taken referrer is left out", () => {
+	// Arrange
+	const atV8 = cascadeAtV8("L");
+
+	// Act
+	const rebase = planRebase(CASCADE, atV8);
+
+	// Assert
+	expect(rebase.series[0]).toMatchObject({ dropped: "already-deleted" });
+});

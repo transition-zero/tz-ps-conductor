@@ -165,9 +165,10 @@ function planUpdate(
 }
 
 // Whether the draft deletes a component. A component's own delete counts whether or
-// not the target holds it; one a cascade takes counts only while the cascade's own
-// delete lands, as a cascade dropped for a component the target lacks no longer takes
-// its referrers.
+// not the target holds it. One a cascade takes counts only while the cascade's own
+// delete lands and, where the target holds it, it still refers to the cascade's root,
+// directly or through another component the cascade takes: the referrers the draft
+// stored are those of its base.
 export function seriesDeleted(
 	record: DraftRecord,
 	components: AtVersion["components"],
@@ -176,19 +177,39 @@ export function seriesDeleted(
 		baseVersion: record.baseVersion,
 		entries: record.entries,
 	};
-	const held = new Map<string, ReadonlySet<string>>();
-	const holds = ({ type, name }: EntryKey) => {
-		let names = held.get(type);
-		if (names === undefined) {
-			names = new Set((components.get(type) ?? []).map((body) => body.name));
-			held.set(type, names);
+	const held = new Map<string, ReadonlyMap<string, ComponentBody>>();
+	const rowOf = ({ type, name }: EntryKey) => {
+		let rows = held.get(type);
+		if (rows === undefined) {
+			rows = new Map((components.get(type) ?? []).map((b) => [b.name, b]));
+			held.set(type, rows);
 		}
-		return names.has(name);
+		return rows.get(name);
+	};
+	const stillTaken = (entry: DeleteEntry): DeleteEntry => {
+		if (!entry.cascade) return entry;
+		const taken = new Set([entry.name]);
+		const kept = new Set<EntryKey>();
+		let grew = true;
+		while (grew) {
+			grew = false;
+			for (const referrer of entry.referrers) {
+				if (kept.has(referrer)) continue;
+				const row = rowOf(referrer);
+				if (row !== undefined && !refersTo(row, taken)) continue;
+				kept.add(referrer);
+				taken.add(referrer.name);
+				grew = true;
+			}
+		}
+		return { ...entry, referrers: [...kept] };
 	};
 	const landing: Draft = {
 		baseVersion: record.baseVersion,
-		entries: record.entries.filter(
-			(entry) => entry.op === "delete" && holds(entry),
+		entries: record.entries.flatMap((entry) =>
+			entry.op === "delete" && rowOf(entry) !== undefined
+				? [stillTaken(entry)]
+				: [],
 		),
 	};
 	return (key) => {
@@ -198,6 +219,16 @@ export function seriesDeleted(
 			deletedBy(landing, key) !== undefined
 		);
 	};
+}
+
+function refersTo(row: ComponentBody, names: ReadonlySet<string>): boolean {
+	return Object.entries(row).some(
+		([field, value]) =>
+			field !== "name" &&
+			(Array.isArray(value) ? value : [value]).some(
+				(each) => typeof each === "string" && names.has(each),
+			),
+	);
 }
 
 function planSeries(

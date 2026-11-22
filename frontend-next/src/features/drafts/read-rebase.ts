@@ -41,9 +41,11 @@ import {
 } from "@/features/drafts/series-draft";
 import {
 	readAttributeSeries,
+	readsInWindows,
+	seriesDiffers,
 	seriesParts,
 } from "@/features/drafts/series-read";
-import { isApiNotFound, isClientError, problemOf } from "@/lib/errors";
+import { isApiNotFound, problemOf } from "@/lib/errors";
 import { own } from "@/lib/own";
 
 type Place = { project: string; name: string };
@@ -62,14 +64,17 @@ const sameValues = (
 ): boolean =>
 	a.length === b.length && a.every((value, index) => value === b[index]);
 
-// What the server will not read at a base: a version it no longer holds, or one stored
-// by a model this deployment cannot read, as a draft kept across an app update can be.
-// Any other 500 is a failure of the read, not an answer about the base.
+// What the server will not read at a base: a version it no longer holds (404, 410), one
+// it will not process (422), or one stored by a model this deployment cannot read, as a
+// draft kept across an app update can be. Any other status, such as 401, 429 or a 500,
+// is a failure of the read, not an answer about the base.
 const unreadableBase = (error: unknown) =>
-	isClientError(error) ||
-	(error instanceof ApiError &&
-		error.status === 500 &&
-		problemOf(error)?.type === "/problems/stored-network-unreadable");
+	error instanceof ApiError &&
+	(error.status === 404 ||
+		error.status === 410 ||
+		error.status === 422 ||
+		(error.status === 500 &&
+			problemOf(error)?.type === "/problems/stored-network-unreadable"));
 
 // Both settled before either's failure is thrown, so no read outlives the plan.
 async function both<A, B>(a: Promise<A>, b: Promise<B>): Promise<[A, B]> {
@@ -79,9 +84,8 @@ async function both<A, B>(a: Promise<A>, b: Promise<B>): Promise<[A, B]> {
 	return [first.value, second.value];
 }
 
-// Neither read goes through a cached query: a cancelled read would fail every reader
-// that joined it, and the production retry policy would retry the cancelled read. A
-// read that finishes while the plan is open refreshes the cache for the grids.
+// Not through a cached query: a cancelled read would fail every reader that joined it,
+// and the production retry policy would retry the cancelled read.
 async function readFresh<T>(
 	queryClient: QueryClient,
 	options: { queryKey: QueryKey; queryFn?: unknown },
@@ -96,8 +100,50 @@ async function readFresh<T>(
 		meta: undefined,
 	});
 	signal?.throwIfAborted();
-	queryClient.setQueryData(options.queryKey, data);
 	return data;
+}
+
+// A page of rows at a fixed version never changes, so one already cached is used.
+async function readRows(
+	queryClient: QueryClient,
+	options: { queryKey: QueryKey; queryFn?: unknown },
+	signal: AbortSignal | undefined,
+): Promise<ComponentPage> {
+	const cached = queryClient.getQueryData<ComponentPage>(options.queryKey);
+	if (cached !== undefined) return cached;
+	const page = await readFresh<ComponentPage>(queryClient, options, signal);
+	queryClient.setQueryData(options.queryKey, page);
+	return page;
+}
+
+// Every read settled before the first failure is thrown, the others aborted at it, so
+// none outlives the attempt.
+async function readAll<T, R>(
+	items: readonly T[],
+	read: (item: T, signal: AbortSignal) => Promise<R>,
+	signal: AbortSignal | undefined,
+): Promise<R[]> {
+	const stop = new AbortController();
+	const abort = () => stop.abort(signal?.reason);
+	signal?.addEventListener("abort", abort);
+	let failure: { error: unknown } | undefined;
+	try {
+		const settled = await Promise.allSettled(
+			items.map((item) =>
+				read(item, stop.signal).catch((error: unknown) => {
+					failure ??= { error };
+					stop.abort();
+					throw error;
+				}),
+			),
+		);
+		if (failure !== undefined) throw failure.error;
+		return settled.flatMap((each) =>
+			each.status === "fulfilled" ? [each.value] : [],
+		);
+	} finally {
+		signal?.removeEventListener("abort", abort);
+	}
 }
 
 // Reads only the edited series of saved components the target still holds, at the
@@ -210,6 +256,26 @@ async function readSeriesAt(
 		]);
 		for (const part of parts) {
 			if (stop.signal.aborted || baseGone) return;
+			const [only] = part;
+			if (only !== undefined && readsInWindows(targetAxis.length)) {
+				const differs = await seriesDiffers(
+					{ project, network: name, type, attribute },
+					{ version: base, component: only.was },
+					{ version: target, component: only.now },
+					targetAxis.length,
+					unreadableBase,
+					stop.signal,
+				).catch(fail);
+				if (differs === undefined) {
+					baseGone = true;
+					return;
+				}
+				changed.set(
+					seriesId({ type, attribute, component: only.now }),
+					differs,
+				);
+				continue;
+			}
 			const [before, after] = await both(
 				read(
 					base,
@@ -291,19 +357,21 @@ export async function readRebase(
 		const target = network.version_id ?? record.baseVersion;
 		const timesteps = network.timesteps ?? [];
 		try {
-			const pages = await Promise.all(
-				types.map(async (type): Promise<[string, ComponentBody[]]> => {
+			const pages = await readAll(
+				types,
+				async (type, stop): Promise<[string, ComponentBody[]]> => {
 					// An edited type's rows land in the grid with their results; a type
 					// whose series alone are edited needs only its names.
-					const page = await readFresh<ComponentPage>(
+					const page = await readRows(
 						queryClient,
 						entryTypes.has(type)
 							? componentRowsQueryOptions(project, name, type, target)
 							: referenceRowsQueryOptions(project, name, type, target),
-						signal,
+						stop,
 					);
 					return [type, page.items];
-				}),
+				},
+				signal,
 			);
 			const components = new Map(pages);
 			const series = await readSeriesAt(
@@ -321,16 +389,19 @@ export async function readRebase(
 				components,
 				...(series === undefined ? {} : { series }),
 			});
-			return {
-				...rebase,
-				items: await withRenameScopes(
-					queryClient,
-					{ ...place, framework: network.framework },
-					record,
-					target,
-					rebase.items,
-				),
-			};
+			const items = await withRenameScopes(
+				queryClient,
+				{ ...place, framework: network.framework },
+				record,
+				target,
+				rebase.items,
+			);
+			signal?.throwIfAborted();
+			queryClient.setQueryData(
+				getGetNetworkQueryOptions(project, name).queryKey,
+				network,
+			);
+			return { ...rebase, items };
 		} catch (error) {
 			if (read >= READS || !isApiNotFound(error) || signal?.aborted) {
 				throw error;
