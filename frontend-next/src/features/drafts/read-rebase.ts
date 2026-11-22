@@ -39,6 +39,7 @@ import {
 	planRebase,
 	type Rebase,
 	type ReferenceFields,
+	renamesOntoHeld,
 	seriesDeleted,
 	seriesId,
 	untypedReferences,
@@ -92,6 +93,17 @@ async function both<A, B>(a: Promise<A>, b: Promise<B>): Promise<[A, B]> {
 	if (first.status === "rejected") throw first.reason;
 	if (second.status === "rejected") throw second.reason;
 	return [first.value, second.value];
+}
+
+// For reads through the cache, which are not aborted: each settled before the first
+// failure is thrown, so none outlives the attempt.
+async function settledAll<T>(reads: readonly Promise<T>[]): Promise<T[]> {
+	const values: T[] = [];
+	for (const each of await Promise.allSettled(reads)) {
+		if (each.status === "rejected") throw each.reason;
+		values.push(each.value);
+	}
+	return values;
 }
 
 // Not through a cached query: a cancelled read would fail every reader that joined it,
@@ -365,7 +377,9 @@ export async function readRebase(
 				.map((entry) => entry.type),
 		),
 	];
+	const networkKey = getGetNetworkQueryOptions(project, name).queryKey;
 	for (let read = 1; ; read += 1) {
+		const cachedAt = queryClient.getQueryState(networkKey)?.dataUpdatedAt;
 		const network = await readFresh<Network>(
 			queryClient,
 			getGetNetworkQueryOptions(project, name),
@@ -391,7 +405,7 @@ export async function readRebase(
 					},
 					signal,
 				),
-				Promise.all(
+				settledAll(
 					updated.map(async (type) => {
 						const description = await queryClient.ensureQueryData(
 							componentTypeQueryOptions(network.framework, type),
@@ -404,26 +418,36 @@ export async function readRebase(
 					}),
 				),
 			);
+			signal?.throwIfAborted();
 			const components = new Map(pages);
 			const typedFieldsOf = new Map(
 				typed.map(({ type, fields }) => [type, fields]),
 			);
+			const drafted = await rowsDraftedOn(
+				queryClient,
+				place,
+				record,
+				typedFieldsOf,
+				target,
+			);
+			signal?.throwIfAborted();
 			const { references, landing } = await readCascades(
 				queryClient,
 				{ ...place, framework: network.framework },
 				record,
 				target,
-				components,
+				{ components, typed: typedFieldsOf, drafted },
 				signal,
 			);
 			signal?.throwIfAborted();
+			const deleted = seriesDeleted(record, landing);
 			const series = await readSeriesAt(
 				place,
 				record,
 				target,
 				timesteps,
 				components,
-				seriesDeleted(record, landing),
+				(key) => deleted(key) !== undefined,
 				signal,
 			);
 			const rebase = planRebase(
@@ -444,21 +468,14 @@ export async function readRebase(
 						{ baseVersion: target, entries: record.entries },
 						components,
 					),
-					drafted: await rowsDraftedOn(
-						queryClient,
-						place,
-						record,
-						typedFieldsOf,
-						target,
-					),
+					drafted,
 				},
 				landing,
 			);
 			signal?.throwIfAborted();
-			queryClient.setQueryData(
-				getGetNetworkQueryOptions(project, name).queryKey,
-				network,
-			);
+			// A network cached since this read began may be newer than the plan's.
+			if (queryClient.getQueryState(networkKey)?.dataUpdatedAt === cachedAt)
+				queryClient.setQueryData(networkKey, network);
 			return rebase;
 		} catch (error) {
 			if (read >= READS || !isApiNotFound(error) || signal?.aborted) {
@@ -493,22 +510,31 @@ function requiredFields(
 // For each cascade delete whose root the target holds, the rows at the target of every
 // type whose required reference can name a component it takes, added to `components`,
 // so the cascade is found in the target's rows. A type's referrers are read only once
-// the cascade takes one of its components. The first pass also reads the types of the
-// referrers the draft stored: one the rows do not hold counts as gone and stays taken.
-// The descriptions come from the cache and are not aborted.
+// the cascade can take one of its components, whichever way each rename onto a taken
+// name is chosen, so the cascade can be found again once the choices apply. The first
+// pass also reads the types of the referrers the draft stored: one the rows do not
+// hold counts as gone and stays taken. The descriptions come from the cache and are
+// not aborted.
 async function readCascades(
 	queryClient: QueryClient,
 	{ project, name, framework }: Place & { framework: string },
 	record: DraftRecord,
 	target: string,
-	components: Map<string, readonly ComponentBody[]>,
+	{
+		components,
+		typed,
+		drafted,
+	}: Pick<AtVersion, "typed" | "drafted"> & {
+		components: Map<string, readonly ComponentBody[]>;
+	},
 	signal: AbortSignal | undefined,
 ): Promise<{ references: ReferenceFields; landing: DeleteEntry[] }> {
 	const references = new Map<
 		string,
 		{ componentType: string; incoming: readonly IncomingField[] }
 	>();
-	let landing = landingDeletes(record, { components, references });
+	const rows = { components, references, typed, drafted };
+	let landing = landingDeletes(record, rows);
 	const roots = landing.filter((entry) => entry.cascade);
 	if (roots.length === 0) return { references, landing };
 	const listed = await queryClient.ensureQueryData(
@@ -519,17 +545,19 @@ async function readCascades(
 	);
 	const readDescription = (type: string) =>
 		queryClient.ensureQueryData(componentTypeQueryOptions(framework, type));
+	const eitherWay = renamesOntoHeld(record.entries, components);
 	let pending = new Set(roots.map(({ type }) => type));
 	let stored = new Set(
 		roots.flatMap(({ referrers }) => referrers.map(({ type }) => type)),
 	);
 	while (pending.size > 0) {
-		const described = await Promise.all(
+		const described = await settledAll(
 			[...pending].map(async (type) => ({
 				type,
 				description: await readDescription(type),
 			})),
 		);
+		signal?.throwIfAborted();
 		const holders = [
 			...new Set(
 				described.flatMap(({ description }) =>
@@ -540,7 +568,7 @@ async function readCascades(
 			),
 		];
 		const declared = new Map(
-			await Promise.all(
+			await settledAll(
 				holders.map(
 					async (type) =>
 						[type, requiredFields(await readDescription(type), type)] as const,
@@ -587,7 +615,7 @@ async function readCascades(
 		);
 		for (const [type, items] of pages) components.set(type, items);
 		stored = new Set();
-		landing = landingDeletes(record, { components, references });
+		landing = landingDeletes(record, rows);
 		const names = new Map<string, ReadonlySet<string>>();
 		const held = ({ type, name: component }: EntryKey) => {
 			let known = names.get(type);
@@ -598,7 +626,7 @@ async function readCascades(
 			return known.has(component);
 		};
 		pending = new Set(
-			landing
+			landingDeletes(record, rows, eitherWay)
 				.flatMap((entry) => (entry.cascade ? entry.referrers : []))
 				.filter((key) => !references.has(key.type) && held(key))
 				.map(({ type }) => type),
@@ -652,7 +680,7 @@ async function rowsDraftedOn(
 				: [],
 		),
 	);
-	const pages = await Promise.all(
+	const pages = await settledAll(
 		[...types].map(async (type): Promise<[string, ComponentBody[]][]> => {
 			try {
 				const page = await queryClient.ensureQueryData(
