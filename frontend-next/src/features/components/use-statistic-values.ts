@@ -79,6 +79,9 @@ function combine(results: UseQueryResult<MeasureRead>[]) {
 	};
 }
 
+const labelOf = (fields: readonly FieldDescription[], column: string) =>
+	fields.find((each) => each.name === column)?.display_name ?? column;
+
 function put(
 	values: ByComponent,
 	component: string,
@@ -150,32 +153,37 @@ export function useStatisticValues({
 	const customWanted =
 		solved && versionId !== undefined && shownCustom.size > 0;
 	// A version's custom statistics say nothing of the backfill, which the run's
-	// measures do, though not which measures an expression reads.
-	const probe =
-		customWanted && runId !== undefined && shownMeasures.length === 0
-			? offered[0]
-			: undefined;
+	// measures do, though not which measures an expression reads: one read waits on
+	// every measure still computing, the first shown one or else a probe.
+	const watching = customWanted && runId !== undefined;
+	const probe = watching && shownMeasures.length === 0 ? offered[0] : undefined;
 	const queried = probe === undefined ? shownMeasures : [probe];
 	const measured = useQueries({
-		queries: queried.map((name) => ({
+		queries: queried.map((name, at) => ({
 			...measureQueryOptions(
 				runId ?? "",
 				componentType,
 				name,
-				probe !== undefined,
+				watching && at === 0,
 			),
 			enabled: runId !== undefined,
 		})),
 		combine,
 	});
-	const computing = queried.some((name, at) =>
-		computingIn(
-			measured.data[at],
-			measured.errors[at],
-			probe === undefined ? name : undefined,
-		),
-	);
-	const statusKnown = queried.length === 0 || measured.answered;
+	const shownComputing =
+		probe === undefined &&
+		queried.some((name, at) =>
+			computingIn(measured.data[at], measured.errors[at], name),
+		);
+	const runComputing =
+		watching &&
+		queried.length > 0 &&
+		computingIn(measured.data[0], measured.errors[0]);
+	const statusKnown =
+		!watching ||
+		queried.length === 0 ||
+		measured.data[0] !== undefined ||
+		measured.errors[0] !== null;
 	const custom = useQuery({
 		...getGetNetworkDerivedValueResultsQueryOptions(
 			network.project,
@@ -184,39 +192,74 @@ export function useStatisticValues({
 		),
 		enabled: customWanted && statusKnown,
 	});
-	const wasComputing = useRef(computing);
+	const wasComputing = useRef(runComputing);
 	const [rereading, setRereading] = useState(false);
 	const { refetch } = custom;
 	useEffect(() => {
-		if (wasComputing.current && !computing && customWanted) {
+		if (wasComputing.current && !runComputing && customWanted) {
 			setRereading(true);
 			void refetch().finally(() => setRereading(false));
 		}
-		wasComputing.current = computing;
-	}, [computing, customWanted, refetch]);
+		wasComputing.current = runComputing;
+	}, [runComputing, customWanted, refetch]);
 	const loading =
 		measured.loading ||
-		computing ||
-		(customWanted && (!statusKnown || custom.isLoading || rereading));
+		shownComputing ||
+		(customWanted &&
+			(!statusKnown || custom.isLoading || rereading || runComputing));
+	const failures: { signature: string; detail: string | undefined }[] = [];
 	// The probe is no column's read, so its failure is not the person's to hear of.
-	const failures = [
-		...(probe === undefined ? measured.errors : []),
-		customWanted ? custom.error : null,
-	].filter((each) => each !== null);
-	const toasted = useRef<{ run: string | undefined; seen: Set<string> }>({
-		run: runId,
+	if (probe === undefined) {
+		queried.forEach((name, at) => {
+			const error = measured.errors[at];
+			if (error !== null && error !== undefined)
+				failures.push({
+					signature: signatureOf(error),
+					detail: problemOf(error)?.detail ?? undefined,
+				});
+			for (const missing of measured.data[at]?.measures_unavailable ?? []) {
+				if (missing.name !== name) continue;
+				const label = labelOf(fields, measureColumn(name));
+				failures.push({
+					signature: JSON.stringify(["unavailable", name, missing.detail]),
+					detail: t`${label}: ${missing.detail}`,
+				});
+			}
+		});
+	}
+	if (customWanted && custom.error !== null)
+		failures.push({
+			signature: signatureOf(custom.error),
+			detail: problemOf(custom.error)?.detail ?? undefined,
+		});
+	for (const statistic of customWanted
+		? (custom.data?.derived_values ?? [])
+		: []) {
+		if (statistic.problem === null || !shownCustom.has(statistic.name))
+			continue;
+		failures.push({
+			signature: JSON.stringify([
+				"problem",
+				statistic.name,
+				statistic.problem.message,
+			]),
+			detail: t`${statistic.name}: ${statistic.problem.message}`,
+		});
+	}
+	const told = runId ?? versionId;
+	const toasted = useRef<{ key: string | undefined; seen: Set<string> }>({
+		key: told,
 		seen: new Set(),
 	});
 	useEffect(() => {
-		if (toasted.current.run !== runId)
-			toasted.current = { run: runId, seen: new Set() };
-		for (const failure of failures) {
-			const signature = signatureOf(failure);
+		if (toasted.current.key !== told)
+			toasted.current = { key: told, seen: new Set() };
+		for (const { signature, detail } of failures) {
 			if (toasted.current.seen.has(signature)) continue;
 			toasted.current.seen.add(signature);
 			toast.add({
 				title: t`Couldn't read the statistics.`,
-				description: problemOf(failure)?.detail,
+				description: detail,
 				type: "error",
 			});
 		}

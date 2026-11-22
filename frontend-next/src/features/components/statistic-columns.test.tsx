@@ -10,7 +10,11 @@ import type {
 	MeasureQuery,
 	RunMeasures,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { getGetNetworkDerivedValueResultsMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import {
+	getGetNetworkDerivedValueResultsMockHandler,
+	getGetNetworkMockHandler,
+	getGetNetworkResponseMock,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetRunDerivedValuesMockHandler,
 	getQueryRunMeasuresMockHandler,
@@ -993,4 +997,157 @@ test("a server error on one poll keeps Export waiting for a measure still comput
 	// Assert
 	expect(await screen.findByText("Try again.")).toBeVisible();
 	expect(screen.getByRole("button", { name: "Export" })).toBeDisabled();
+});
+
+test("a measure and a custom statistic ticked on a solved version whose run is not named let Export go ahead", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: ROWS },
+		outputs: { generators: SOLVED },
+		measures: MEASURES,
+		derivedValues: [{ name: "wind_share", expression: "x", unit: "%" }],
+		resultsRunId: null,
+	});
+	choose(["measure:curtailment", "statistic:wind_share"]);
+	const reads = recordReads();
+
+	// Act
+	await open();
+
+	// Assert
+	await waitFor(() =>
+		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.6"),
+	);
+	expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
+	expect(reads.measures).toEqual([]);
+});
+
+test("with a measure shown, a custom statistic still waits on the run's backfill and is read again after it", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	choose(["measure:curtailment", "statistic:wind_share"]);
+	let computing = ["capacity_factor"];
+	server.use(
+		getQueryRunMeasuresMockHandler(() => ({
+			...RUN_MEASURES,
+			measures_computing: computing,
+		})),
+		getGetNetworkDerivedValueResultsMockHandler(() =>
+			computing.length > 0
+				? { ...derived(0.25), derived_values: [] }
+				: derived(0.25),
+		),
+	);
+	await open();
+	await waitFor(() =>
+		expect(cell("Z1 wind", "measure:curtailment")).toHaveTextContent("1,120"),
+	);
+	await settle();
+	expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("—");
+	expect(screen.getByRole("button", { name: "Export" })).toBeDisabled();
+
+	// Act
+	computing = [];
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+
+	// Assert
+	await waitFor(() =>
+		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.25"),
+	);
+	expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
+});
+
+test("a measure the backfill could not work out, and a formula that could not be worked out, are told", async () => {
+	// Arrange
+	choose(["measure:curtailment", "statistic:wind_share"]);
+	const answer = derived(0.6);
+	const first = answer.derived_values[0];
+	if (first === undefined) throw new Error("No derived value");
+	server.use(
+		getQueryRunMeasuresMockHandler({
+			...RUN_MEASURES,
+			measures: [],
+			measures_unavailable: [
+				{
+					name: "curtailment",
+					reason: "backfill-failed",
+					detail: "Working it out from the run's results failed: boom",
+				},
+			],
+		}),
+		getGetNetworkDerivedValueResultsMockHandler({
+			...answer,
+			derived_values: [
+				{
+					...first,
+					value: null,
+					problem: {
+						severity: "error",
+						message: "Unknown attribute.",
+						position: null,
+						end: null,
+					},
+				},
+			],
+		}),
+	);
+
+	// Act
+	await open();
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Curtailment: Working it out from the run's results failed: boom",
+		),
+	).toBeVisible();
+	expect(
+		await screen.findByText("wind_share: Unknown attribute."),
+	).toBeVisible();
+	expect(cell("Z1 wind", "measure:curtailment")).toHaveTextContent("—");
+	expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("—");
+});
+
+test("a failure told on one version is told again on the next, though neither names its run", async () => {
+	// Arrange
+	let at = "v7";
+	const network = () =>
+		getGetNetworkResponseMock({
+			project: "gb",
+			name: "zonal",
+			framework: "pypsa",
+			version_id: at,
+			status: "not_run",
+			timesteps: [],
+			component_counts: { generators: 2 },
+			derived_values: [{ name: "wind_share", expression: "x" }],
+			results_run_id: null,
+		});
+	server.use(
+		getGetNetworkMockHandler(() => network()),
+		getListComponentsMockHandler(() => ({
+			version_id: at,
+			items: ROWS,
+			total: ROWS.length,
+			limit: null,
+			offset: 0,
+			outputs: SOLVED,
+		})),
+		http.get("*/projects/:project/networks/:name/results/derived-values", () =>
+			problem(409, "/problems/refused", "Not worked out."),
+		),
+	);
+	choose(["statistic:wind_share"]);
+	const { queryClient } = await open();
+	expect(await screen.findByText("Not worked out.")).toBeVisible();
+
+	// Act
+	at = "v8";
+	await act(() => queryClient.invalidateQueries());
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getAllByText("Not worked out.")).toHaveLength(2),
+	);
 });

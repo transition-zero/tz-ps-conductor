@@ -205,6 +205,12 @@ msgstr "{0} removed"
 msgid "{0} to {1}"
 msgstr "{0} to {1}"
 
+#. placeholder {0}: statistic.name
+#. placeholder {1}: statistic.problem.message
+#: src/features/components/use-statistic-values.ts
+msgid "{0}: {1}"
+msgstr "{0}: {1}"
+
 #: src/features/components/import-dialog.tsx
 msgid "{added} added"
 msgstr "{added} added"
@@ -508,6 +514,11 @@ msgstr "{label} is required."
 #: src/features/components/value-editor.tsx
 msgid "{label} of {component}"
 msgstr "{label} of {component}"
+
+#. placeholder {0}: missing.detail
+#: src/features/components/use-statistic-values.ts
+msgid "{label}: {0}"
+msgstr "{label}: {0}"
 
 #: src/features/history/use-section-text.ts
 msgid "{length, plural, one {# value} other {# values}}"
