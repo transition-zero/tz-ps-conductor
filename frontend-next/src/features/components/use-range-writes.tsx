@@ -42,12 +42,24 @@ function notWritten(skipped: readonly SkippedCells[]) {
 	});
 }
 
-function SkippedList({ skipped }: { skipped: readonly SkippedCells[] }) {
-	const { t } = useLingui();
+const LISTED = 8;
+
+// A write that wrote nothing lists every cell, in a scrollable list; one that wrote
+// some lists the first eight.
+function SkippedList({
+	skipped,
+	limited = false,
+}: {
+	skipped: readonly SkippedCells[];
+	limited?: boolean;
+}) {
+	const { t, i18n } = useLingui();
+	const listed = limited ? skipped.slice(0, LISTED) : skipped;
+	const more = i18n.number(skipped.length - listed.length);
 	return (
 		<ScrollArea viewportClassName="max-h-48">
 			<ul aria-label={t`Not written`} className="flex flex-col gap-0.5">
-				{skipped.map(({ key, name, reason }) => (
+				{listed.map(({ key, name, reason }) => (
 					<li key={`${key}/${reason}`} className="flex gap-1.5">
 						<span
 							className="min-w-0 truncate font-medium text-foreground"
@@ -58,6 +70,7 @@ function SkippedList({ skipped }: { skipped: readonly SkippedCells[] }) {
 						<span>{reason}</span>
 					</li>
 				))}
+				{listed.length < skipped.length && <li>{t`and ${more} more`}</li>}
 			</ul>
 		</ScrollArea>
 	);
@@ -105,11 +118,22 @@ export function useRangeWrites({
 }): RangeWrites | undefined {
 	const { t } = useLingui();
 	const [setting, setSetting] = useState<CellRange>();
+	// Counts every change of the scope's key, so a menu Paste whose clipboard read
+	// began in one scope writes nothing once any other has been shown, though the
+	// page has come back to the first.
+	const [scopeKey, setScopeKey] = useState({
+		key: editing?.key,
+		generation: 0,
+	});
+	if (scopeKey.key !== editing?.key) {
+		setScopeKey({ key: editing?.key, generation: scopeKey.generation + 1 });
+	}
+	const { generation } = scopeKey;
 	// A menu Paste writes once the clipboard is read, through the scope shown then if
-	// its key is the one it started in, and onto the rows and fields shown then.
-	const shown = useRef({ editing, rows, fields, series });
+	// it is the one it started in, and onto the rows and fields shown then.
+	const shown = useRef({ editing, rows, fields, series, generation });
 	useLayoutEffect(() => {
-		shown.current = { editing, rows, fields, series };
+		shown.current = { editing, rows, fields, series, generation };
 	});
 	useLayoutEffect(
 		() => () => {
@@ -204,7 +228,7 @@ export function useRangeWrites({
 						description: (
 							<>
 								<p>{notWritten(skipped)}</p>
-								<SkippedList skipped={skipped} />
+								<SkippedList skipped={skipped} limited />
 								{note !== undefined && <p>{note}</p>}
 							</>
 						),
@@ -248,7 +272,7 @@ export function useRangeWrites({
 	};
 
 	const set: SetCells = (range, text) => {
-		warn(write(allCells(range, text), [], false, true).skipped);
+		write(allCells(range, text));
 	};
 
 	return {
@@ -269,7 +293,12 @@ export function useRangeWrites({
 			);
 		},
 		paste: (cells, dropped) => {
-			if (shown.current.editing?.key !== editing.key) return undefined;
+			if (
+				shown.current.editing === undefined ||
+				shown.current.generation !== generation
+			) {
+				return undefined;
+			}
 			const written = write(cells, [], false, true);
 			const { count } = written;
 			announce(

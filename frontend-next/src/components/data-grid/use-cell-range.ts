@@ -334,26 +334,26 @@ export function useCellRange<TRow>({
 			let bottom = -1;
 			let left = Number.POSITIVE_INFINITY;
 			let right = -1;
+			const held = new Set<string>();
 			for (const { rowId, colId } of cells) {
 				const rowIndex = grid.getRowNode(rowId)?.rowIndex;
 				const position = ids.indexOf(colId);
-				if (rowIndex == null || position < 0) continue;
+				if (rowIndex == null || position < 0) {
+					changed(store.clear());
+					return;
+				}
 				top = Math.min(top, rowIndex);
 				bottom = Math.max(bottom, rowIndex);
 				left = Math.min(left, position);
 				right = Math.max(right, position);
+				held.add(`${rowIndex}:${colId}`);
 			}
 			const first = ids[left];
 			const last = ids[right];
-			if (bottom < 0 || first === undefined || last === undefined) return;
-			const held = new Set(
-				cells.flatMap(({ rowId, colId }) => {
-					const rowIndex = grid.getRowNode(rowId)?.rowIndex;
-					return rowIndex == null || !ids.includes(colId)
-						? []
-						: [`${rowIndex}:${colId}`];
-				}),
-			);
+			if (bottom < 0 || first === undefined || last === undefined) {
+				changed(store.clear());
+				return;
+			}
 			if (held.size !== (bottom - top + 1) * (right - left + 1)) {
 				changed(store.clear());
 				return;
@@ -539,17 +539,13 @@ export function useCellRange<TRow>({
 			if (end !== undefined) api()?.setFocusedCell(end.rowIndex, end.colId);
 		}
 
-		// Off the range's columns the event stops here, so the menu around the grid
-		// never opens. Outside the range the clicked cell becomes the range, as in a
-		// spreadsheet.
-		function onContextMenu(event: MouseEvent) {
+		// Outside the range the pressed cell becomes the range, as in a spreadsheet; the
+		// answer is whether the press landed on a cell a range can hold.
+		function pressCell(event: Event): boolean {
 			const grid = api();
 			const coord = rangeCell(event);
-			if (grid === undefined || coord === undefined) {
-				event.stopPropagation();
-				return;
-			}
-			const at = shown();
+			if (grid === undefined || coord === undefined) return false;
+			const at = live();
 			const inside =
 				at !== undefined &&
 				coord.rowIndex >= at.top &&
@@ -559,6 +555,13 @@ export function useCellRange<TRow>({
 				grid.setFocusedCell(coord.rowIndex, coord.colId);
 				changed(store.startAt(coord));
 			}
+			return true;
+		}
+
+		// Off the range's columns the event stops here, so the menu around the grid
+		// never opens.
+		function onContextMenu(event: MouseEvent) {
+			if (!pressCell(event)) event.stopPropagation();
 		}
 
 		function onKeyDown(event: KeyboardEvent) {
@@ -675,8 +678,11 @@ export function useCellRange<TRow>({
 			// The range, or else the focused cell: what the menu acts on.
 			current(): CellRange | undefined {
 				const grid = api();
-				return grid === undefined ? undefined : reported(grid, shown());
+				return grid === undefined ? undefined : reported(grid, live());
 			},
+			// A menu opened by a long press has no contextmenu event for the grid's own
+			// listener to answer, so it presses the cell the same way.
+			press: pressCell,
 			pasteTarget(): PasteTarget | undefined {
 				const grid = api();
 				if (grid === undefined) return undefined;

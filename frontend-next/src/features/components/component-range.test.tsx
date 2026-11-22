@@ -6,7 +6,11 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
-import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
+import {
+	abortIndexedDbCommits,
+	storedInIndexedDb,
+	storeInIndexedDb,
+} from "@/test/indexed-db";
 import {
 	act,
 	fireEvent,
@@ -1340,6 +1344,25 @@ test("the range's menu offers its actions in order", async () => {
 	);
 });
 
+test("the menu's items sit in a scroll area, so a short window scrolls them", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+
+	// Act
+	const menu = await rightClick("Z1 gas", "p_nom");
+
+	// Assert
+	const viewport = menu
+		.getByRole("menuitem", { name: /^Copy/ })
+		.closest('[data-slot="scroll-area-viewport"]');
+	expect(viewport).not.toBeNull();
+	expect(
+		viewport?.closest('[data-slot="context-menu-content"]'),
+	).not.toBeNull();
+});
+
 test("Revert takes the range's changes out of the draft", async () => {
 	// Arrange
 	const user = userEvent.setup();
@@ -1371,6 +1394,7 @@ test("the menu's Paste reads the clipboard", async () => {
 	await user.click(menu.getByRole("menuitem", { name: /^Paste/ }));
 
 	// Assert
+	expect(await screen.findByText("Pasted into 1 cell")).toBeVisible();
 	expect(await stored()).toMatchObject({
 		entries: [update("Z1 gas", { p_nom: 8 }, { p_nom: 1600 })],
 	});
@@ -1628,6 +1652,233 @@ test("a menu Paste whose read ends after the page moved to an earlier version wr
 
 	// Act
 	await act(async () => read("8"));
+
+	// Assert
+	expect(await stored()).toBeUndefined();
+	expect(screen.queryByText(/^Pasted/)).not.toBeInTheDocument();
+});
+
+test("a mixed Set writes the cells it can and leaves a warning out", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z2 wind", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+	const menu = await rightClick("Z2 wind", "p_nom");
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Set selected cells" }),
+	);
+	await user.type(dialog.getByRole("textbox", { name: "Value" }), "7");
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z2 wind", { p_nom: 7 }, { p_nom: 900 })],
+	});
+	expect(document.querySelector('[data-slot="toast"]')).toBeNull();
+});
+
+test("Ctrl+Enter on unchanged text with a range still retries the cell's failed write", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	const stopAborts = abortIndexedDbCommits();
+	await editCell(user, "Z1 gas", "p_nom", "P nom", "2000");
+	await editCell(user, "Z2 wind", "p_nom", "P nom", "2000");
+	expect(await stored()).toBeUndefined();
+	stopAborts();
+	await user.click(cell("Z2 wind", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowUp}{/Shift}");
+	await user.keyboard("{Enter}");
+	await screen.findByRole("textbox", { name: "P nom of Z1 gas" });
+
+	// Act
+	await user.keyboard("{Control>}{Enter}{/Control}");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			update("Z1 gas", { p_nom: 2000 }, { p_nom: 1600 }),
+			update("Z2 wind", { p_nom: 2000 }, { p_nom: 900 }),
+		],
+	});
+});
+
+test.each([
+	["outside the range, makes that cell the range", "Z3 solar", ["Z3 solar"]],
+	["inside the range, keeps the range", "Z2 wind", ["Z1 gas", "Z2 wind"]],
+])("a long press %s the menu acts on", async (_name, pressed, cleared) => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+	await waitFor(() => expect(inRange("Z2 wind", "p_nom")).toBe(true));
+
+	// Act
+	fireEvent.touchStart(cell(pressed, "p_nom"), {
+		touches: [{ clientX: 10, clientY: 10 }],
+	});
+	const menu = within(await screen.findByRole("menu", {}, { timeout: 3000 }));
+	await user.click(menu.getByRole("menuitem", { name: /^Clear/ }));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: cleared.map((name) =>
+			update(
+				name,
+				{ p_nom: null },
+				{ p_nom: { "Z1 gas": 1600, "Z2 wind": 900, "Z3 solar": 300 }[name] },
+			),
+		),
+	});
+});
+
+test("a long press away from the cells opens no menu", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+
+	// Act
+	fireEvent.touchStart(header("p_nom"), {
+		touches: [{ clientX: 10, clientY: 10 }],
+	});
+	await act(() => new Promise((resolve) => setTimeout(resolve, 800)));
+
+	// Assert
+	expect(screen.queryByRole("menu")).toBeNull();
+});
+
+test("a paste whose written cells include a row the filter then hides ends the range", async () => {
+	// Arrange
+	withRows(
+		[
+			["A", 10],
+			["B", 10],
+			["C", 30],
+		].map(([name, p_nom]) => ({
+			component_type: "Generator",
+			name,
+			bus: "Z1",
+			p_nom,
+		})) as ComponentBody[],
+	);
+	const user = userEvent.setup();
+	await openAt("A");
+	await user.type(screen.getByRole("searchbox", { name: "Filter rows" }), "10");
+	await waitFor(() =>
+		expect(screen.queryByTestId(gridTestId.cell("C", "name"))).toBeNull(),
+	);
+	await user.click(cell("A", "p_nom"));
+
+	// Act
+	await user.paste("5\n10");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByTestId(gridTestId.cell("A", "name"))).toBeNull(),
+	);
+	await settle();
+	expect(inRange("B", "p_nom")).toBe(false);
+});
+
+test("a paste whose written cells the filter then hides all ends the range", async () => {
+	// Arrange
+	withRows(
+		[
+			["A", 10],
+			["B", 10],
+			["C", 30],
+		].map(([name, p_nom]) => ({
+			component_type: "Generator",
+			name,
+			bus: "Z1",
+			p_nom,
+		})) as ComponentBody[],
+	);
+	const user = userEvent.setup();
+	await openAt("A");
+	await user.type(screen.getByRole("searchbox", { name: "Filter rows" }), "10");
+	await waitFor(() =>
+		expect(screen.queryByTestId(gridTestId.cell("C", "name"))).toBeNull(),
+	);
+	await user.click(cell("A", "p_nom"));
+
+	// Act
+	await user.paste("5\n6");
+	await waitFor(() =>
+		expect(screen.queryByTestId(gridTestId.cell("B", "name"))).toBeNull(),
+	);
+	await user.clear(screen.getByRole("searchbox", { name: "Filter rows" }));
+
+	// Assert
+	await screen.findByTestId(gridTestId.cell("C", "name"));
+	await settle();
+	for (const row of ["A", "B", "C"]) {
+		expect(inRange(row, "p_nom")).toBe(false);
+	}
+});
+
+test("a paste that skips many cells while it writes one lists eight and counts the rest", async () => {
+	// Arrange
+	const many = Array.from({ length: 12 }, (_, index) => ({
+		component_type: "Generator",
+		name: `G${index}`,
+		bus: "Z1",
+		p_nom: index + 100,
+	})) as ComponentBody[];
+	withRows(many);
+	const user = userEvent.setup();
+	await openAt("G0");
+	await user.click(cell("G0", "p_nom"));
+
+	// Act
+	await user.paste(["1", ...many.slice(1).map(() => "bad")].join("\n"));
+
+	// Assert
+	const shown = await screen.findByRole("dialog", {
+		name: "Pasted into 1 cell",
+	});
+	expect(within(shown).getByText("11 cells not written")).toBeVisible();
+	expect(within(shown).getAllByRole("listitem")).toHaveLength(9);
+	expect(within(shown).getByText("and 3 more")).toBeVisible();
+});
+
+test("a menu Paste whose read ends after the page left its scope and came back writes nothing", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: FIELDS, buses: [field("v_nom", { rank: 1 })] },
+		rows: {
+			generators: GENERATORS,
+			buses: [{ component_type: "Bus", name: "Z1" } as ComponentBody],
+		},
+		series: { generators: { p_max_pu: { "Z2 wind": 24 } } },
+	});
+	const user = userEvent.setup();
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(
+		gridTestId.cell("Z1 gas", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+	const resolve = heldRead();
+	const menu = await rightClick("Z1 gas", "p_nom");
+	await user.click(menu.getByRole("menuitem", { name: /^Paste/ }));
+	await act(() => router.navigate({ href: `${NETWORK}/components/buses` }));
+	await screen.findByTestId(gridTestId.cell("Z1", "name"));
+	await act(() =>
+		router.navigate({ href: `${NETWORK}/components/generators` }),
+	);
+	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
+
+	// Act
+	await resolve("8");
 
 	// Assert
 	expect(await stored()).toBeUndefined();
@@ -2058,7 +2309,7 @@ test("Space on a Revert inside a range presses only that Revert", async () => {
 describe.each(["Control", "Meta"])(
 	"%s+Enter in a cell's editor",
 	(modifier) => {
-		test("sets every selected cell as one Undo step, and lists the ones it cannot write", async () => {
+		test("sets every selected cell as one Undo step, and says nothing of the ones it cannot write", async () => {
 			// Arrange
 			const user = userEvent.setup();
 			await open();
@@ -2088,10 +2339,7 @@ describe.each(["Control", "Meta"])(
 					{ p_nom: 300, p_max_pu: null },
 				),
 			]);
-			const shown = await screen.findByRole("dialog", {
-				name: "1 cell not written",
-			});
-			expect(within(shown).getByText("p_max_pu is a series")).toBeVisible();
+			expect(document.querySelector('[data-slot="toast"]')).toBeNull();
 			expect(
 				screen.queryByRole("textbox", { name: /^P max pu of / }),
 			).not.toBeInTheDocument();
@@ -2815,6 +3063,47 @@ test("a second shortcut before the grid has settled does not write a row outside
 	// Act
 	fireEvent.keyDown(focused, { key: "d", ctrlKey: true });
 	fireEvent.keyDown(focused, { key: "Delete" });
+
+	// Assert
+	const entries = ((await stored()) as { entries: { name: string }[] }).entries;
+	expect(entries.map((entry) => entry.name)).not.toContain("O");
+});
+
+test("a menu opened before the grid has settled after a fill clears no row outside the range", async () => {
+	// Arrange
+	withRows(
+		[
+			["R", 40],
+			["O", 20],
+			["T", 20],
+		].map(([name, p_nom]) => ({
+			component_type: "Generator",
+			name,
+			bus: "Z1",
+			p_nom,
+		})) as ComponentBody[],
+	);
+	const user = userEvent.setup();
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(
+		gridTestId.cell("R", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+	await user.click(await within(header("p_nom")).findByText("p_nom"));
+	await waitFor(() => expect(order()).toEqual(["O", "T", "R"]));
+	await user.click(cell("T", "p_nom"));
+	await shiftClick(user, cell("R", "p_nom"));
+	await waitFor(() => expect(inRange("R", "p_nom")).toBe(true));
+	const focused = document.activeElement as Element;
+
+	// Act
+	fireEvent.keyDown(focused, { key: "d", ctrlKey: true });
+	fireEvent.contextMenu(cell("T", "p_nom"));
+	const menu = within(await screen.findByRole("menu"));
+	await user.click(menu.getByRole("menuitem", { name: /^Clear/ }));
 
 	// Assert
 	const entries = ((await stored()) as { entries: { name: string }[] }).entries;
