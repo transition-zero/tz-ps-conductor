@@ -441,7 +441,8 @@ test("series the server fails to read at the target fail the plan", async () => 
 });
 
 // Ten attributes of one series each; the target read of `a0` fails at once, every
-// other read answers after 30ms or when its request is aborted.
+// other read answers only once its request is aborted, or after a second, so a plan
+// that never aborts them fails the test rather than hangs it.
 function oneAttributeFails(log: {
 	started: string[];
 	inFlight: number;
@@ -458,7 +459,7 @@ function oneAttributeFails(log: {
 			try {
 				if (attribute === "a0" && version === "v8") throw unreadable();
 				await Promise.race([
-					delay(30),
+					delay(1000),
 					new Promise((resolve) =>
 						request.signal.addEventListener("abort", resolve),
 					),
@@ -1985,3 +1986,87 @@ test.each([
 		expect(after).toBe(0);
 	},
 );
+
+test("a chain of referrers behind a reference the draft's rename onto a taken name moved, which Drop moves back, is read to its end, so Drop takes its last component and Keep the old name does not", async () => {
+	// Arrange
+	const types = describedTypes("advisory");
+	serveCascade(
+		{
+			buses: [{ name: "B" }],
+			links: [
+				{ name: "K", bus0: "X", bus1: "Y", bus2: "B" },
+				{ name: "K2", bus0: "X", bus1: "Y" },
+			],
+			stores: [{ name: "T", link: "K" }],
+			probes: [{ name: "P", store: "T" }],
+		},
+		"advisory",
+		{
+			links: {
+				...types.links,
+				referenced_by: [
+					...types.links.referenced_by,
+					{ component_type: "Store", field: "link", pattern: null },
+				],
+			},
+			stores: {
+				component_type: "Store",
+				fields: [
+					{
+						...field("link", { value_type: "string" }),
+						references: reference(["Link"], "required"),
+					},
+				],
+				port_families: [],
+				referenced_by: [
+					{ component_type: "Probe", field: "store", pattern: null },
+				],
+			},
+			probes: {
+				component_type: "Probe",
+				fields: [
+					{
+						...field("store", { value_type: "string" }),
+						references: reference(["Store"], "required"),
+					},
+				],
+				port_families: [],
+				referenced_by: [],
+			},
+		},
+	);
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "update",
+				type: "links",
+				name: "K",
+				patch: { bus2: "B3", name: "K2" },
+				before: { bus2: "B", name: "K" },
+			},
+			{
+				op: "update",
+				type: "stores",
+				name: "T",
+				patch: { link: "K2" },
+				before: { link: "K" },
+			},
+			{ op: "delete", type: "buses", name: "B", cascade: true, referrers: [] },
+		],
+		series: { probes: { p_set: { P: { "0": "9" } } } },
+	};
+
+	// Act
+	const rebase = await readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		record,
+	);
+
+	// Assert
+	const probesAfter = (choice: "drop" | "keep-name") =>
+		applyRebase(record, rebase, new Map([["links/K", choice]]))?.series.probes;
+	expect(probesAfter("drop")).toBeUndefined();
+	expect(probesAfter("keep-name")).toEqual({ p_set: { P: { "0": "9" } } });
+});

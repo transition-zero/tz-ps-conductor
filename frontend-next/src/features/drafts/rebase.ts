@@ -459,7 +459,8 @@ interface Candidate {
 // By the name a required reference holds, each component that holds it, over the
 // target's rows with the draft's updates on them as Apply writes them: Save sends every
 // update before the deletes, so the server's cascade sees those rows. The row of each
-// update in `eitherWay` is also taken as the target holds it, as Drop leaves it.
+// update in `eitherWay` is also taken as the target holds it, as Drop leaves it, and a
+// draft reference to its new name as naming its old one, which either choice takes back.
 function candidatesOf(
 	entries: readonly DraftEntry[],
 	{ components, references, typed, drafted }: CascadeRows,
@@ -477,8 +478,14 @@ function candidatesOf(
 		}
 	}
 	const updates = new Map<string, UpdateEntry>();
+	const takenBack = new Map<string, Map<string, string>>();
 	for (const entry of entries) {
-		if (entry.op === "update") updates.set(entryId(entry), entry);
+		if (entry.op !== "update") continue;
+		updates.set(entryId(entry), entry);
+		if (!eitherWay.has(entryId(entry))) continue;
+		const names = takenBack.get(entry.type) ?? new Map<string, string>();
+		names.set(currentName(entry), entry.name);
+		takenBack.set(entry.type, names);
 	}
 	const draftedRows = byName(drafted);
 	const index = new Map<string, Candidate[]>();
@@ -486,9 +493,9 @@ function candidatesOf(
 		for (const saved of components.get(type) ?? []) {
 			const key = { type, name: saved.name };
 			const update = updates.get(entryId(key));
-			const rows: { row: ComponentBody; name: string }[] =
+			const rows: { row: ComponentBody; name: string; patched: boolean }[] =
 				update === undefined
-					? [{ row: saved, name: saved.name }]
+					? [{ row: saved, name: saved.name, patched: false }]
 					: [
 							{
 								row: {
@@ -501,20 +508,24 @@ function candidatesOf(
 									).patch,
 								},
 								name: currentName(update),
+								patched: true,
 							},
 							...(eitherWay.has(entryId(key))
-								? [{ row: saved, name: saved.name }]
+								? [{ row: saved, name: saved.name, patched: false }]
 								: []),
 						];
-			for (const { row, name } of rows) {
+			for (const { row, name, patched } of rows) {
 				for (const attribute in row) {
 					const value = row[attribute];
 					if (typeof value !== "string") continue;
 					for (const { named, field, componentType } of fields) {
 						if (!namesThrough(row, attribute, field, componentType)) continue;
-						const held = index.get(value) ?? [];
-						held.push({ key, name, named });
-						index.set(value, held);
+						const old = patched ? takenBack.get(named)?.get(value) : undefined;
+						for (const each of old === undefined ? [value] : [value, old]) {
+							const held = index.get(each) ?? [];
+							held.push({ key, name, named });
+							index.set(each, held);
+						}
 					}
 				}
 			}
@@ -613,18 +624,24 @@ export function landingDeletes(
 
 // Whether the draft deletes a component, by its own delete or by a cascade. Its own
 // delete counts whether or not the target holds it; a cascade, only while it is among
-// the referrers of a delete that lands.
+// the referrers of a delete that lands, and never for a component the draft creates: a
+// cascade takes the target's row of that name, not the create.
 export function seriesDeleted(
 	{ baseVersion, entries }: Pick<Draft, "baseVersion" | "entries">,
 	landing: readonly DeleteEntry[],
 ): (key: EntryKey) => "own" | "cascade" | undefined {
 	const all: Draft = { baseVersion, entries };
 	const landed: Draft = { baseVersion, entries: landing };
+	const created = new Set(
+		entries.flatMap((entry) => (entry.op === "create" ? [entryId(entry)] : [])),
+	);
 	return (key) => {
 		const own = deletedBy(all, key);
 		if (own !== undefined && own.type === key.type && own.name === key.name)
 			return "own";
-		return deletedBy(landed, key) === undefined ? undefined : "cascade";
+		return created.has(entryId(key)) || deletedBy(landed, key) === undefined
+			? undefined
+			: "cascade";
 	};
 }
 

@@ -731,3 +731,25 @@ test("keeping the old name lands the move onto a cascade's root: the cascade tak
 		overlayRows(component, "generators", "Generator", SAVED_G)[0]?.status,
 	).toBe("deleted");
 });
+
+test("a series edit to a create dropped for its taken name is counted left out, though a cascade takes the target's component of that name", () => {
+	// Arrange
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [
+			{ op: "create", type: "generators", name: "G", body: { bus: "B2" } },
+			{ op: "delete", type: "buses", name: "B", cascade: true, referrers: [] },
+		],
+		series: { generators: { p_max_pu: { G: { "0": "0.5" } } } },
+	};
+	const rebase = planRebase(record, cascadeAtV8({ bus: "B" }));
+
+	// Act
+	const counts = seriesLeftOutCounts(
+		rebase,
+		new Map([["generators/G", "drop"]]),
+	);
+
+	// Assert
+	expect(counts).toEqual(new Map([["create-dropped", 1]]));
+});
