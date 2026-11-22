@@ -469,13 +469,13 @@ export function ComponentsPageCard({
 	}>();
 	// Focus after a delete, placed once the grid holds the rows the delete left: on the
 	// deleted row while it shows, else on the grid, else on Add.
-	const [handOff, setHandOff] = useState<{ rowId: string | undefined }>();
+	const [handOff, setHandOff] = useState<{ rowIds: readonly string[] }>();
 	useEffect(() => {
 		if (handOff === undefined) return;
 		setHandOff(undefined);
 		const shown = grid.current;
-		if (handOff.rowId !== undefined && shown?.isShown(handOff.rowId))
-			setAddedFocus({ rowId: handOff.rowId, colId: "name" });
+		const rowId = handOff.rowIds.find((each) => shown?.isShown(each));
+		if (rowId !== undefined) setAddedFocus({ rowId, colId: "name" });
 		else if (shown?.hasShownRows()) shown.focus();
 		else addButton.current?.focus();
 	}, [handOff]);
@@ -528,9 +528,13 @@ export function ComponentsPageCard({
 		enabled: version === undefined,
 		onDeleted: (deleted) => {
 			setTicked(NO_TICKS);
-			setHandOff({ rowId: deleted.find((key) => key.type === type)?.name });
+			setHandOff({
+				rowIds: deleted
+					.filter((key) => key.type === type)
+					.map((key) => key.name),
+			});
 		},
-		onConfirmFailed: () => setHandOff({ rowId: undefined }),
+		onConfirmFailed: () => setHandOff({ rowIds: [] }),
 	});
 	// Held here so a rename finds them in the cache and writes at once. An earlier
 	// version renames nothing.
@@ -1221,7 +1225,7 @@ export function ComponentsPageCard({
 					const opener = deleting.opener();
 					if (opener?.isConnected && !(opener as HTMLButtonElement).disabled)
 						opener.focus();
-					else setHandOff({ rowId: undefined });
+					else setHandOff({ rowIds: [] });
 					return false;
 				}}
 			/>

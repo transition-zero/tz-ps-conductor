@@ -7,6 +7,7 @@ import {
 	editField,
 	emptyDraft,
 	overlayRows,
+	toBatch,
 } from "@/features/drafts/draft";
 
 const G1 = { type: "generators", name: "g1" };
@@ -164,4 +165,35 @@ test("a create never replaces an entry already under its name", () => {
 
 	// Assert
 	expect(created).toBe(edited);
+});
+
+test("the batch sends no create a cascade takes", () => {
+	// Arrange
+	const draft = {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create" as const,
+				type: "links",
+				name: "K9",
+				body: { bus0: "B1" },
+			},
+			{
+				op: "delete" as const,
+				type: "buses",
+				name: "B1",
+				cascade: true,
+				referrers: [{ type: "links", name: "K9" }],
+			},
+		],
+	};
+
+	// Act
+	const { batch, sources } = toBatch(draft, "Title", "");
+
+	// Assert
+	expect(batch.operations).toEqual([
+		{ op: "delete", type: "buses", name: "B1", cascade: true },
+	]);
+	expect(sources).toEqual([{ type: "buses", name: "B1" }]);
 });

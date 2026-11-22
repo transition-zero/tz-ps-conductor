@@ -230,15 +230,51 @@ function SaveVersionDialogBody({
 	const waited = new Set(
 		(deletes ? written : creates).map((entry) => entry.type),
 	);
-	// The saved rows an update patches, which hold a typed reference's type field the
-	// patch leaves out.
-	const updatedTypes = [
-		...new Set(
-			written
-				.filter((entry) => entry.op === "update")
-				.map((entry) => entry.type),
-		),
-	];
+	// The saved rows of each update that writes a typed required reference, or the type
+	// field of one: they hold the half of the pair the patch leaves out.
+	const updatedTypes = useMemo(() => {
+		const typedPairs = (type: string) => {
+			const description = described.find(
+				(each) => each.data?.url_token === type,
+			)?.data;
+			return description === undefined
+				? []
+				: [
+						...description.fields.map((field) => ({
+							matches: (attribute: string) => attribute === field.name,
+							references: field.references,
+						})),
+						...description.port_families.map((family) => {
+							const pattern = new RegExp(family.pattern);
+							return {
+								matches: (attribute: string) => pattern.test(attribute),
+								references: family.references,
+							};
+						}),
+					].flatMap(({ matches, references }) =>
+						references?.kind === "component" &&
+						references.strength === "required" &&
+						typeof references.type_from_field === "string"
+							? [{ matches, typeField: references.type_from_field }]
+							: [],
+					);
+		};
+		return [
+			...new Set(
+				written
+					.filter(
+						(entry) =>
+							entry.op === "update" &&
+							typedPairs(entry.type).some(
+								({ matches, typeField }) =>
+									typeField in entry.patch ||
+									Object.keys(entry.patch).some(matches),
+							),
+					)
+					.map((entry) => entry.type),
+			),
+		];
+	}, [written, described]);
 	const savedRows = useQueries({
 		queries: updatedTypes.map((type) => ({
 			...getListComponentsQueryOptions(project, name, type, {
@@ -247,10 +283,6 @@ function SaveVersionDialogBody({
 			enabled: deletes && draft !== undefined,
 		})),
 	});
-	const savedOf = (type: string, component: string) =>
-		savedRows[updatedTypes.indexOf(type)]?.data?.items.find(
-			(each) => each.name === component,
-		);
 	const typesReading =
 		described.some(
 			(each, at) =>
@@ -269,6 +301,7 @@ function SaveVersionDialogBody({
 			each.isError,
 	);
 	const empty: BatchRefusal[] = creates.flatMap((entry) => {
+		if (draft !== undefined && deletedBy(draft, entry) !== undefined) return [];
 		const fields = described.find((each) => each.data?.url_token === entry.type)
 			?.data?.fields;
 		return (fields ?? [])
@@ -290,44 +323,52 @@ function SaveVersionDialogBody({
 			),
 		[types.data],
 	);
-	const gone: BatchRefusal[] =
-		draft === undefined
-			? []
-			: written.flatMap((entry) => {
-					if (deletedBy(draft, entry) !== undefined) return [];
-					const own = entry.op === "create" ? entry.body : entry.patch;
-					const values =
-						entry.op === "create"
-							? own
-							: { ...savedOf(entry.type, entry.name), ...own };
-					const description = described.find(
-						(each) => each.data?.url_token === entry.type,
-					)?.data;
-					// With the port members the entry writes, as the grid lists them.
-					const fields =
-						description === undefined
-							? []
-							: gridFields(description, [values as ComponentBody], {});
-					return fields.flatMap((field) => {
-						const typeField = field.references?.type_from_field;
-						if (
-							!(field.name in own) &&
-							!(typeof typeField === "string" && typeField in own)
-						)
-							return [];
-						const named = deletedReference(field, values, tokens, draft);
-						return named === undefined
-							? []
-							: [
-									{
-										entry: { type: entry.type, name: entry.name },
-										field: field.name,
-										message: deletedMessage(named),
-										part: undefined,
-									},
-								];
-					});
-				});
+	const gone: BatchRefusal[] = useMemo(
+		() =>
+			draft === undefined || !deletes
+				? []
+				: written.flatMap((entry) => {
+						if (deletedBy(draft, entry) !== undefined) return [];
+						const own = entry.op === "create" ? entry.body : entry.patch;
+						const values =
+							entry.op === "create"
+								? own
+								: {
+										...savedRows[
+											updatedTypes.indexOf(entry.type)
+										]?.data?.items.find((each) => each.name === entry.name),
+										...own,
+									};
+						const description = described.find(
+							(each) => each.data?.url_token === entry.type,
+						)?.data;
+						// With the port members the entry writes, as the grid lists them.
+						const fields =
+							description === undefined
+								? []
+								: gridFields(description, [values as ComponentBody], {});
+						return fields.flatMap((field) => {
+							const typeField = field.references?.type_from_field;
+							if (
+								!(field.name in own) &&
+								!(typeof typeField === "string" && typeField in own)
+							)
+								return [];
+							const named = deletedReference(field, values, tokens, draft);
+							return named === undefined
+								? []
+								: [
+										{
+											entry: { type: entry.type, name: entry.name },
+											field: field.name,
+											message: deletedMessage(named),
+											part: undefined,
+										},
+									];
+						});
+					}),
+		[draft, deletes, written, described, savedRows, updatedTypes, tokens],
+	);
 	const [typed, setTitle] = useState<string>();
 	// What the save sent, kept once it landed: the draft it cleared no longer says.
 	const [landed, setLanded] = useState<{ title: string; count: number }>();

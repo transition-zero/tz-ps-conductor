@@ -40,6 +40,8 @@ import { problemOf } from "@/lib/errors";
 import { toast } from "@/ui/toast";
 
 interface Graph extends ReferenceGraph {
+	// False when every root is a create, which only draft entries can name.
+	savedRead: boolean;
 	incoming: Map<string, readonly ReferenceField[]>;
 	rows: Map<string, readonly ComponentBody[]>;
 }
@@ -65,10 +67,14 @@ interface Place {
 
 const keyId = ({ type, name }: EntryKey) => JSON.stringify([type, name]);
 
-function newGraph(tokens: ReadonlyMap<string, string>): Graph {
+function newGraph(
+	tokens: ReadonlyMap<string, string>,
+	savedRead: boolean,
+): Graph {
 	const byToken = new Map([...tokens].map(([kind, token]) => [token, kind]));
 	return {
 		componentTypeOf: (token) => byToken.get(token) ?? token,
+		savedRead,
 		incoming: new Map(),
 		rows: new Map(),
 	};
@@ -102,11 +108,13 @@ async function extendGraph(
 						: holder.port_families.find((each) => each.name === field.field)
 								?.references;
 				if (!graph.rows.has(field.type)) {
-					const page = await queryClient.ensureQueryData(
-						getListComponentsQueryOptions(project, name, field.type, {
-							version,
-						}),
-					);
+					const page = graph.savedRead
+						? await queryClient.ensureQueryData(
+								getListComponentsQueryOptions(project, name, field.type, {
+									version,
+								}),
+							)
+						: { items: [] };
 					graph.rows.set(field.type, page.items);
 				}
 				return references?.kind === "component"
@@ -132,6 +140,13 @@ async function extendGraph(
 		pending = unread(taken());
 	}
 }
+
+const touchesSaved = (plan: DeletePlan) =>
+	plan.deletes.length > 0 ||
+	plan.folded.length > 0 ||
+	plan.widened.length > 0 ||
+	plan.reverts.length > 0 ||
+	plan.rows.some((row) => !row.target && !row.unsaved);
 
 // A delete that removes only creates and leaves nothing naming nothing applies at once;
 // any other reads what refers to the components and waits, as `plan`, for `confirm` or
@@ -247,14 +262,17 @@ export function useDeleteComponents({
 		label: string,
 		work: () => Promise<() => void>,
 		failed?: () => void,
+		quietly = false,
 	): Promise<void> => {
 		const mine = ++ticket.current;
 		setReading(true);
-		const progress = toast.add({
-			title: t`Reading what refers to ${label}…`,
-			type: "loading",
-			timeout: 0,
-		});
+		const progress = quietly
+			? undefined
+			: toast.add({
+					title: t`Reading what refers to ${label}…`,
+					type: "loading",
+					timeout: 0,
+				});
 		let finish: () => void;
 		try {
 			finish = await work();
@@ -268,7 +286,7 @@ export function useDeleteComponents({
 			failed?.();
 			return;
 		} finally {
-			toast.close(progress);
+			if (progress !== undefined) toast.close(progress);
 			if (mine === ticket.current) setReading(false);
 		}
 		if (mine === ticket.current) finish();
@@ -310,47 +328,54 @@ export function useDeleteComponents({
 		);
 		const component = first.body.name;
 		const label = rows.length === 1 ? component : t`these components`;
-		void run(label, async () => {
-			const version = readDraft(project, name)?.baseVersion ?? base;
-			const readings = await Promise.all(
-				roots
-					.filter((root) => !root.created)
-					.map(({ key }) =>
-						queryClient.fetchQuery(
-							getGetComponentReferrersQueryOptions(project, name, {
-								type: key.type,
-								name: key.name,
-								version,
-							}),
+		const createsOnly = roots.every((root) => root.created);
+		void run(
+			label,
+			async () => {
+				const version = readDraft(project, name)?.baseVersion ?? base;
+				const readings = await Promise.all(
+					roots
+						.filter((root) => !root.created)
+						.map(({ key }) =>
+							queryClient.fetchQuery(
+								getGetComponentReferrersQueryOptions(project, name, {
+									type: key.type,
+									name: key.name,
+									version,
+								}),
+							),
 						),
-					),
-			);
-			const graph = newGraph(tokens);
-			await extendGraph(
-				queryClient,
-				{ project, name, framework, version },
-				tokens,
-				roots,
-				[
+				);
+				const seed = [
 					type,
 					...readings.flatMap((read) => [
 						...read.required.map((each) => each.type),
 						...read.cascade.map((each) => each.type),
 						...read.advisory.map((each) => each.type),
 					]),
-				],
-				graph,
-			);
-			const now = readDraft(project, name) ?? emptyDraft(version);
-			const planned = planDeletes(now, roots, graph);
-			const scopes = await readScopes(now, planned, graph, new Map());
-			const next: Pending = { roots, graph, scopes, version, label };
-			return () => {
-				const latest = readDraft(project, name) ?? emptyDraft(version);
-				if (isQuiet(planDeletes(latest, roots, graph))) apply(next, scopes);
-				else setPending(next);
-			};
-		});
+				];
+				const place = { project, name, framework, version };
+				let graph = newGraph(tokens, !createsOnly);
+				await extendGraph(queryClient, place, tokens, roots, seed, graph);
+				const now = readDraft(project, name) ?? emptyDraft(version);
+				let planned = planDeletes(now, roots, graph);
+				// A saved row the draft points at a create needs its saved row after all.
+				if (!graph.savedRead && touchesSaved(planned)) {
+					graph = newGraph(tokens, true);
+					await extendGraph(queryClient, place, tokens, roots, seed, graph);
+					planned = planDeletes(now, roots, graph);
+				}
+				const scopes = await readScopes(now, planned, graph, new Map());
+				const next: Pending = { roots, graph, scopes, version, label };
+				return () => {
+					const latest = readDraft(project, name) ?? emptyDraft(version);
+					if (isQuiet(planDeletes(latest, roots, graph))) apply(next, scopes);
+					else setPending(next);
+				};
+			},
+			undefined,
+			createsOnly,
+		);
 	};
 
 	const confirm = (held: Pending) => {

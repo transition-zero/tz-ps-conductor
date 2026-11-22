@@ -2428,13 +2428,35 @@ test("Save checks a typed reference whose row the draft only retypes", async () 
 
 test("Save waits, with Try again, when the rows the draft changes cannot be read", async () => {
 	// Arrange
+	arrange({
+		fields: {
+			buses: BUS_FIELDS,
+			shapes: [
+				field("component", { value_type: "string" }),
+				{
+					...field("idx", { value_type: "string", required: true }),
+					references: {
+						...busReference,
+						component_types: [],
+						type_from_field: "component",
+					},
+				},
+			],
+		},
+		rows: {
+			buses: BUSES,
+			shapes: [
+				{ component_type: "Shape", name: "S1", component: "Bus", idx: "Z1_1" },
+			] as ComponentBody[],
+		},
+	});
 	storeDraft([
 		{
 			op: "update",
-			type: "generators",
-			name: "G1",
-			patch: { bus_hint: "Z2_1" },
-			before: { bus_hint: null },
+			type: "shapes",
+			name: "S1",
+			patch: { idx: "Z2_1" },
+			before: { idx: "Z1_1" },
 		},
 		{
 			op: "delete",
@@ -2449,7 +2471,7 @@ test("Save waits, with Try again, when the rows the draft changes cannot be read
 		http.get(
 			"*/projects/:project/networks/:name/components/:type",
 			({ params }) =>
-				params.type === "generators"
+				params.type === "shapes"
 					? HttpResponse.json(
 							{ type: "about:blank", title: "Boom", status: 500 },
 							{ status: 500 },
@@ -2478,4 +2500,183 @@ test("Save waits, with Try again, when the rows the draft changes cannot be read
 		),
 	).toBeVisible();
 	expect(within(dialog).getByRole("button", { name: /^Save/ })).toBeDisabled();
+});
+
+test("a create a cascade takes asks nothing of Save", async () => {
+	// Arrange
+	storeDraft([
+		{
+			op: "create",
+			type: "generators",
+			name: "G9",
+			id: "g9",
+			body: { bus_hint: "Z2_1" },
+		},
+		{
+			op: "update",
+			type: "buses",
+			name: "Z2_1",
+			patch: { carrier: "DC" },
+			before: { carrier: "AC" },
+		},
+		{
+			op: "delete",
+			type: "buses",
+			name: "Z1_3",
+			cascade: true,
+			referrers: [{ type: "generators", name: "G9" }],
+		},
+	]);
+	await open();
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "More ways to save" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: /Save version…/ }),
+	);
+
+	// Assert
+	const dialog = await screen.findByRole("dialog", {
+		name: "Save a new version",
+	});
+	await waitFor(() =>
+		expect(within(dialog).getByRole("button", { name: /^Save/ })).toBeEnabled(),
+	);
+	expect(
+		within(dialog).queryByRole("list", { name: "Required fields left empty" }),
+	).toBeNull();
+});
+
+test("an edit to a type with no typed reference does not wait on its rows", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			buses: BUS_FIELDS,
+			carriers: [field("color", { value_type: "string" })],
+		},
+		rows: {
+			buses: BUSES,
+			carriers: [
+				{ component_type: "Carrier", name: "AC", color: "red" },
+			] as ComponentBody[],
+		},
+	});
+	storeDraft([
+		{
+			op: "update",
+			type: "carriers",
+			name: "AC",
+			patch: { color: "blue" },
+			before: { color: "red" },
+		},
+		{
+			op: "delete",
+			type: "buses",
+			name: "Z1_3",
+			cascade: false,
+			referrers: [],
+		},
+	]);
+	await open();
+	server.use(
+		http.get(
+			"*/projects/:project/networks/:name/components/:type",
+			({ params }) =>
+				params.type === "carriers"
+					? HttpResponse.json(
+							{ type: "about:blank", title: "Boom", status: 500 },
+							{ status: 500 },
+						)
+					: undefined,
+		),
+	);
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "More ways to save" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: /Save version…/ }),
+	);
+
+	// Assert
+	const dialog = await screen.findByRole("dialog", {
+		name: "Save a new version",
+	});
+	await waitFor(() =>
+		expect(within(dialog).getByRole("button", { name: /^Save/ })).toBeEnabled(),
+	);
+	expect(
+		within(dialog).queryByText(
+			"The components the draft changes could not be read.",
+		),
+	).toBeNull();
+});
+
+test("deleting only creates reads no saved rows and says nothing of reading", async () => {
+	// Arrange
+	storeDraft([{ op: "create", type: "buses", name: "Z9", id: "z9", body: {} }]);
+	const read: string[] = [];
+	server.use(
+		http.get(
+			"*/projects/:project/networks/:name/components/:type",
+			({ params }) => {
+				read.push(String(params.type));
+				return undefined;
+			},
+		),
+	);
+	await open();
+	await screen.findByTestId(gridTestId.cell("Z9", "name"));
+	read.length = 0;
+
+	// Act
+	await deleteTicked("Z9");
+
+	// Assert
+	await waitFor(async () => expect(await stored()).toBeUndefined());
+	expect(read).toEqual([]);
+	expect(screen.queryByText(/^Reading what refers to/)).toBeNull();
+});
+
+test("after a bulk delete, focus goes to the first deleted row still shown", async () => {
+	// Arrange
+	storeDraft([
+		{
+			op: "update",
+			type: "buses",
+			name: "Z1_1",
+			patch: { name: "Z1_3x" },
+			before: { name: "Z1_1" },
+		},
+		{
+			op: "update",
+			type: "buses",
+			name: "Z2_1",
+			patch: { name: "Z1_3y" },
+			before: { name: "Z2_1" },
+		},
+	]);
+	await open();
+	await userEvent.type(
+		screen.getByRole("searchbox", { name: "Filter rows" }),
+		"Z1_3",
+	);
+	await tick("Z1_3");
+	await tick("Z1_1");
+	const header = screen.getByRole("columnheader", { name: /^name/ });
+	await userEvent.click(within(header).getByText("name"));
+	await userEvent.click(within(header).getByText("name"));
+	await waitFor(() =>
+		expect(header.getAttribute("aria-sort")).toBe("descending"),
+	);
+
+	// Act
+	await userEvent.click(bar().getByRole("button", { name: "Delete" }));
+	await confirm();
+
+	// Assert
+	await waitFor(() => expect(cell("Z1_3", "name")).toHaveFocus());
 });

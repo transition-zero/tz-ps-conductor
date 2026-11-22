@@ -58,6 +58,8 @@ type ByKey<T> = Map<string, Map<string, T>>;
 interface DraftIndex {
 	entries: ByKey<DraftEntry>;
 	deletes: ByKey<DeleteEntry>;
+	// Each update that renames, under the name it renames to.
+	renamedTo: ByKey<UpdateEntry>;
 }
 
 // Built once per entries array, which an edit replaces rather than changes, so a save
@@ -73,10 +75,20 @@ function addFirst<T>(into: ByKey<T>, { type, name }: EntryKey, value: T) {
 function indexOf(draft: Draft): DraftIndex {
 	const known = indexes.get(draft.entries);
 	if (known !== undefined) return known;
-	const index: DraftIndex = { entries: new Map(), deletes: new Map() };
+	const index: DraftIndex = {
+		entries: new Map(),
+		deletes: new Map(),
+		renamedTo: new Map(),
+	};
 	for (const entry of draft.entries) {
 		addFirst(index.entries, entry, entry);
 		if (entry.op === "delete") addFirst(index.deletes, entry, entry);
+		if (entry.op === "update" && typeof entry.patch.name === "string")
+			addFirst(
+				index.renamedTo,
+				{ type: entry.type, name: entry.patch.name },
+				entry,
+			);
 	}
 	// Cascades second: a component's own delete wins over a cascade that also takes it.
 	for (const entry of draft.entries) {
@@ -714,14 +726,11 @@ export function deletedNamed(
 	type: string,
 	name: string,
 ): boolean {
+	const index = indexOf(draft);
+	if (index.deletes.size === 0) return false;
 	if (deletedBy(draft, { type, name }) !== undefined) return true;
-	return draft.entries.some(
-		(entry) =>
-			entry.type === type &&
-			entry.op === "update" &&
-			currentName(entry) === name &&
-			deletedBy(draft, entry) !== undefined,
-	);
+	const renamed = index.renamedTo.get(type)?.get(name);
+	return renamed !== undefined && deletedBy(draft, renamed) !== undefined;
 }
 
 // Takes back every delete that takes the component, its own and each cascade that
@@ -867,6 +876,9 @@ export function toBatch(
 		})),
 		...draft.entries.flatMap((entry) => {
 			if (entry.op === "delete") return [];
+			// The server's cascade would take it, and its fields need not be complete.
+			if (entry.op === "create" && deletedBy(draft, entry) !== undefined)
+				return [];
 			if (!isRename(entry)) return [{ entry, operation: toOperation(entry) }];
 			const { name: renamedTo, ...rest } = (entry as UpdateEntry).patch;
 			return Object.keys(rest).length === 0

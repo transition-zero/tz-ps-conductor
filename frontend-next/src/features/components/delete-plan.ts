@@ -6,7 +6,7 @@ import {
 	type Attributes,
 	currentName,
 	type Draft,
-	deleteComponent,
+	type DraftEntry,
 	deletedBy,
 	type EntryKey,
 	findCreate,
@@ -92,14 +92,26 @@ function candidatesOf(draft: Draft, graph: ReferenceGraph): Candidate[] {
 			});
 		}
 	}
+	const seen = new Set(found.map((each) => id(each.key)));
 	for (const entry of draft.entries) {
-		if (entry.op !== "create" || !graph.rows.has(entry.type)) continue;
-		found.push({
-			key: { type: entry.type, name: entry.name },
-			values: { name: entry.name, ...entry.body },
-			names: [entry.name],
-			created: true,
-		});
+		if (!graph.rows.has(entry.type)) continue;
+		if (entry.op === "create") {
+			found.push({
+				key: { type: entry.type, name: entry.name },
+				values: { name: entry.name, ...entry.body },
+				names: [entry.name],
+				created: true,
+			});
+		} else if (entry.op === "update" && !seen.has(id(entry))) {
+			// A row whose saved rows were not read: only the draft names a create.
+			const name = currentName(entry);
+			found.push({
+				key: { type: entry.type, name: entry.name },
+				values: { name, ...entry.patch },
+				names: name === entry.name ? [name] : [entry.name, name],
+				created: false,
+			});
+		}
 	}
 	return found;
 }
@@ -274,16 +286,16 @@ export function planDeletes(
 		return node === undefined ? [] : [{ node, created: root.created }];
 	});
 	const removed = new Map<string, EntryKey>();
-	const promoted: Candidate[] = [];
+	const promotedById = new Map<string, Candidate>();
 	for (const { node, created } of chosen) {
 		if (!created) continue;
 		removed.set(id(node.key), node.key);
 		for (const each of cascadeOf(node, rows)) {
 			if (each.created) removed.set(id(each.key), each.key);
-			else if (!promoted.some((other) => sameKey(other.key, each.key)))
-				promoted.push(each);
+			else promotedById.set(id(each.key), each);
 		}
 	}
+	const promoted = [...promotedById.values()];
 	type Closure = { node: Node; cascade: Candidate[] };
 	const closureIn = (within: Rows) => (node: Node) => ({
 		node,
@@ -291,33 +303,31 @@ export function planDeletes(
 			(each) => !removed.has(id(each.key)),
 		),
 	});
+	// A closure absorbs any kept root its cascade takes; that root's own cascade is
+	// inside the absorbing one, so `taken` never needs to shrink.
 	const keep = (closures: Closure[]) => {
-		let kept: Closure[] = [];
+		const kept = new Map<string, Closure>();
+		const taken = new Set<string>();
 		for (const closure of closures) {
-			if (
-				kept.some((other) =>
-					other.cascade.some((each) => sameKey(each.key, closure.node.key)),
-				)
-			) {
-				continue;
+			if (taken.has(id(closure.node.key))) continue;
+			for (const each of closure.cascade) {
+				const at = id(each.key);
+				kept.delete(at);
+				taken.add(at);
 			}
-			kept = kept.filter(
-				(other) =>
-					!closure.cascade.some((each) => sameKey(each.key, other.node.key)),
-			);
-			kept.push(closure);
+			kept.set(id(closure.node.key), closure);
 		}
-		return kept;
+		return [...kept.values()];
 	};
 	const chosenSaved = chosen
 		.filter((each) => !each.created)
 		.map((each) => each.node);
 	const first = keep(chosenSaved.map(closureIn(rows)));
+	const firstTaken = new Set(
+		first.flatMap((closure) => closure.cascade.map((each) => id(each.key))),
+	);
 	const covered = (key: EntryKey) =>
-		deletedBy(draft, key) !== undefined ||
-		first.some((closure) =>
-			closure.cascade.some((each) => sameKey(each.key, key)),
-		);
+		deletedBy(draft, key) !== undefined || firstTaken.has(id(key));
 	const reverts = promoted.flatMap((candidate) =>
 		covered(candidate.key)
 			? [
@@ -340,12 +350,11 @@ export function planDeletes(
 	// The rows as Save leaves them: the reverts made, the removed creates gone, and each
 	// saved root's own edits gone, as its delete drops them.
 	const changed = applyChanges(draft, reverts, [...removed.values()]);
+	const rootKeys = new Set(savedRoots.map(({ key }) => id(key)));
 	const after: Draft = {
 		...changed,
 		entries: changed.entries.filter(
-			(entry) =>
-				entry.op === "delete" ||
-				!savedRoots.some(({ key }) => sameKey(entry, key)),
+			(entry) => entry.op === "delete" || !rootKeys.has(id(entry)),
 		),
 	};
 	const final = rowsOf(after, graph);
@@ -515,10 +524,14 @@ function applyChanges(
 			attributes.map((field) => ({ name: key.name, field })),
 		);
 	}
-	for (const key of created) {
-		next = deleteComponent(next, key, { cascade: false, referrers: [] });
-	}
-	return next;
+	if (created.length === 0) return next;
+	const gone = new Set(created.map(id));
+	return {
+		...next,
+		entries: next.entries.filter(
+			(entry) => entry.op !== "create" || !gone.has(id(entry)),
+		),
+	};
 }
 
 // Asks nothing: it removes only the creates it was given, and leaves nothing naming
@@ -537,27 +550,30 @@ export function applyDeletePlan(
 	revertName: (draft: Draft, key: EntryKey) => Draft,
 ): Draft {
 	let next = applyChanges(draft, plan.reverts, plan.created);
-	for (const { key, referrers } of plan.widened) {
-		next = {
-			...next,
-			entries: next.entries.map((entry) =>
-				entry.op === "delete" && sameKey(entry, key)
-					? { ...entry, cascade: true, referrers }
-					: entry,
+	const roots = [...plan.folded, ...plan.deletes.map(({ key }) => key)];
+	for (const key of roots) next = revertName(next, key);
+	const widened = new Map(
+		plan.widened.map(({ key, referrers }) => [id(key), referrers]),
+	);
+	const gone = new Set(roots.map(id));
+	return {
+		...next,
+		entries: [
+			...next.entries.flatMap((entry): DraftEntry[] => {
+				if (entry.op !== "delete") return gone.has(id(entry)) ? [] : [entry];
+				const referrers = widened.get(id(entry));
+				return referrers === undefined
+					? [entry]
+					: [{ ...entry, cascade: true, referrers }];
+			}),
+			...plan.deletes.map(
+				({ key, cascade, referrers }): DraftEntry => ({
+					op: "delete",
+					...key,
+					cascade,
+					referrers: referrers.map(({ type, name }) => ({ type, name })),
+				}),
 			),
-		};
-	}
-	for (const key of plan.folded) {
-		const back = revertName(next, key);
-		next = {
-			...back,
-			entries: back.entries.filter(
-				(entry) => entry.op === "delete" || !sameKey(entry, key),
-			),
-		};
-	}
-	for (const { key, cascade, referrers } of plan.deletes) {
-		next = deleteComponent(revertName(next, key), key, { cascade, referrers });
-	}
-	return next;
+		],
+	};
 }
