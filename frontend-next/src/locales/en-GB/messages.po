@@ -326,6 +326,10 @@ msgid "{count, plural, one {# row names a {label} this network doesn't have} oth
 msgstr "{count, plural, one {# row names a {label} this network doesn't have} other {# rows name a {label} this network doesn't have}}"
 
 #: src/features/components/import-dialog.tsx
+msgid "{count, plural, one {# row names a component your draft already holds} other {# rows name components your draft already holds}}"
+msgstr "{count, plural, one {# row names a component your draft already holds} other {# rows name components your draft already holds}}"
+
+#: src/features/components/import-dialog.tsx
 msgid "{count, plural, one {# row names a component your draft renames} other {# rows name components your draft renames}}"
 msgstr "{count, plural, one {# row names a component your draft renames} other {# rows name components your draft renames}}"
 
@@ -473,6 +477,10 @@ msgstr "{h}h {m}m"
 #: src/lib/relative-time.ts
 msgid "{hours}h ago"
 msgstr "{hours}h ago"
+
+#: src/features/components/import-dialog.tsx
+msgid "{kept, plural, one {Series · # step} other {Series · # steps}}"
+msgstr "{kept, plural, one {Series · # step} other {Series · # steps}}"
 
 #: src/features/components/delete-dialog.tsx
 msgid "{kind} {name}'s {attribute} will name nothing."
@@ -3334,6 +3342,14 @@ msgstr "Row {0} holds a character that cannot be stored."
 msgid "Row {now} repeats {label} from row {before}."
 msgstr "Row {now} repeats {label} from row {before}."
 
+#: src/features/components/import-dialog.tsx
+msgid "Row {number}"
+msgstr "Row {number}"
+
+#: src/features/components/import-dialog.tsx
+msgid "Row {number} · {name}"
+msgstr "Row {number} · {name}"
+
 #: src/lib/csv.ts
 msgid "Row {number} could not be read."
 msgstr "Row {number} could not be read."
@@ -3534,6 +3550,10 @@ msgstr "Show advanced types"
 #: src/features/components/column-chooser.tsx
 msgid "Show all {label} columns"
 msgstr "Show all {label} columns"
+
+#: src/features/components/import-dialog.tsx
+msgid "Show all {of}"
+msgstr "Show all {of}"
 
 #: src/features/networks/network-facts.tsx
 msgid "Show all types"
@@ -3844,6 +3864,10 @@ msgstr "The fields of the components the draft adds could not be read."
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "The file could not be read."
 msgstr "The file could not be read."
+
+#: src/features/components/import-dialog.tsx
+msgid "The file has {count} columns. An import takes at most {most}."
+msgstr "The file has {count} columns. An import takes at most {most}."
 
 #: src/features/components/import-dialog.tsx
 msgid "The file has {count} rows. An import takes at most {most}."
