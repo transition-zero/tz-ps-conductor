@@ -32,23 +32,34 @@ function append<T>(into: T[], from: readonly T[]) {
 	for (const item of from) into.push(item);
 }
 
-function seriesParts(names: readonly string[], steps: number): string[][] {
-	const parts: string[][] = [];
+// An item may name a series under several names, as at two versions; it costs its
+// longest, so the parts fit each version's read.
+export function seriesParts<T>(
+	items: readonly T[],
+	steps: number,
+	names: (item: T) => readonly string[],
+): T[][] {
+	const parts: T[][] = [];
 	let characters = 0;
 	let values = 0;
-	for (const name of names) {
-		const cost = encodeURIComponent(name).length + "&component=".length;
+	for (const item of items) {
+		const cost = Math.max(
+			...names(item).map(
+				(name) =>
+					new URLSearchParams({ component: name }).toString().length + 1,
+			),
+		);
 		const part = parts.at(-1);
 		if (
 			part === undefined ||
 			characters + cost > READ_BUDGET ||
 			values + steps > PART_VALUES
 		) {
-			parts.push([name]);
+			parts.push([item]);
 			characters = cost;
 			values = steps;
 		} else {
-			part.push(name);
+			part.push(item);
 			characters += cost;
 			values += steps;
 		}
@@ -69,19 +80,25 @@ export async function readAttributeSeries(
 		version: asked,
 	}: AttributeAddress,
 	steps: number,
+	signal?: AbortSignal,
 ): Promise<AttributeSeries> {
 	const read = async (
 		names: readonly string[],
 		version?: string,
 		window?: { offset: number; limit: number },
 	): Promise<AttributeSeries> => {
-		const answer = await getNetworkSeries(project, network, {
-			type: [type],
-			attribute: [attribute],
-			component: [...names],
-			...window,
-			...(version === undefined ? {} : { version }),
-		});
+		const answer = await getNetworkSeries(
+			project,
+			network,
+			{
+				type: [type],
+				attribute: [attribute],
+				component: [...names],
+				...window,
+				...(version === undefined ? {} : { version }),
+			},
+			{ signal },
+		);
 		return {
 			version_id: answer.version_id,
 			timesteps: answer.timesteps,
@@ -114,7 +131,7 @@ export async function readAttributeSeries(
 			series: values.length > 0 ? { [only]: values } : {},
 		};
 	};
-	const [firstPart = [], ...rest] = seriesParts(named, steps);
+	const [firstPart = [], ...rest] = seriesParts(named, steps, (name) => [name]);
 	const first = await readPart(firstPart, asked);
 	// Joined by `fromEntries`: `Object.assign` sets the prototype for `__proto__`.
 	const joined = Object.entries(first.series);
@@ -130,3 +147,78 @@ export async function readAttributeSeries(
 		series: Object.fromEntries(joined),
 	};
 }
+
+// Whether a series longer than a part differs between two versions, read window by
+// window at both and released, so no more than one window of each is held, and no
+// further once one differs. `undefined` when the base read fails with an error
+// `unreadable` accepts. The first failure aborts the other read and is the one thrown.
+export async function seriesDiffers(
+	{
+		project,
+		network,
+		type,
+		attribute,
+	}: Omit<AttributeAddress, "components" | "version">,
+	was: { version: string; component: string },
+	now: { version: string; component: string },
+	steps: number,
+	unreadable: (error: unknown) => boolean,
+	signal?: AbortSignal,
+): Promise<boolean | undefined> {
+	const stop = new AbortController();
+	const abort = () => stop.abort(signal?.reason);
+	signal?.addEventListener("abort", abort);
+	if (signal?.aborted) abort();
+	const window = async (
+		side: { version: string; component: string },
+		offset: number,
+	) => {
+		const answer = await getNetworkSeries(
+			project,
+			network,
+			{
+				type: [type],
+				attribute: [attribute],
+				component: [side.component],
+				offset,
+				limit: PART_VALUES,
+				version: side.version,
+			},
+			{ signal: stop.signal },
+		);
+		return own(own(own(answer.series, type), attribute), side.component) ?? [];
+	};
+	try {
+		for (let offset = 0; offset < steps; offset += PART_VALUES) {
+			let failure: { error: unknown; base: boolean } | undefined;
+			const settle = (read: Promise<ExtendedFloat[]>, base: boolean) =>
+				read.catch((error: unknown) => {
+					failure ??= { error, base };
+					stop.abort();
+					throw error;
+				});
+			const settled = await Promise.allSettled([
+				settle(window(was, offset), true),
+				settle(window(now, offset), false),
+			]);
+			if (failure !== undefined) {
+				if (failure.base && unreadable(failure.error)) return undefined;
+				throw failure.error;
+			}
+			const [before = [], after = []] = settled.map((each) =>
+				each.status === "fulfilled" ? each.value : [],
+			);
+			if (
+				before.length !== after.length ||
+				before.some((value, at) => value !== after[at])
+			) {
+				return true;
+			}
+		}
+		return false;
+	} finally {
+		signal?.removeEventListener("abort", abort);
+	}
+}
+
+export const readsInWindows = (steps: number) => steps > PART_VALUES;

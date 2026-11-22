@@ -32,9 +32,8 @@ import {
 	tickId,
 } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
+import { ScrollArea } from "@/ui/scroll-area";
 import { toast } from "@/ui/toast";
-
-const LISTED = 8;
 
 function notWritten(skipped: readonly SkippedCells[]) {
 	const count = skipped.reduce((sum, each) => sum + each.cells, 0);
@@ -45,22 +44,28 @@ function notWritten(skipped: readonly SkippedCells[]) {
 }
 
 function SkippedList({ skipped }: { skipped: readonly SkippedCells[] }) {
-	const { t, i18n } = useLingui();
-	const more = i18n.number(skipped.length - LISTED);
+	const { t } = useLingui();
 	return (
-		<ul aria-label={t`Not written`} className="flex flex-col gap-0.5">
-			{skipped.slice(0, LISTED).map(({ key, reason }) => (
-				<li key={`${key}/${reason}`} className="flex gap-1.5">
-					<span className="shrink-0 font-medium text-foreground">{key}</span>
-					<span>{reason}</span>
-				</li>
-			))}
-			{skipped.length > LISTED && <li>{t`and ${more} more`}</li>}
-		</ul>
+		<ScrollArea viewportClassName="max-h-48">
+			<ul aria-label={t`Not written`} className="flex flex-col gap-0.5">
+				{skipped.map(({ key, name, reason }) => (
+					<li key={`${key}/${reason}`} className="flex gap-1.5">
+						<span
+							className="min-w-0 truncate font-medium text-foreground"
+							title={name}
+						>
+							{name}
+						</span>
+						<span>{reason}</span>
+					</li>
+				))}
+			</ul>
+		</ScrollArea>
 	);
 }
 
 interface Written {
+	written: { rowId: string; colId: string }[];
 	count: number;
 	undo: WriteUndo | undefined;
 	skipped: SkippedCells[];
@@ -97,7 +102,12 @@ export interface RangeWrites {
 	clear: (range: CellRange) => void;
 	set: SetCells;
 	fillDown: (range: CellRange) => void;
-	paste: (cells: PastedCell[], dropped: number) => void;
+	paste: (
+		cells: PastedCell[],
+		dropped: number,
+	) =>
+		| { cells: { rowId: string; colId: string }[]; wrote: boolean }
+		| undefined;
 	space: (range: CellRange) => boolean;
 	menuItems: (range: CellRange) => DataGridMenuItem[][];
 	// The Set selected cells dialog, mounted beside the grid.
@@ -167,16 +177,19 @@ export function useRangeWrites({
 		cells: readonly GridCell[],
 		fromSource: readonly SkippedCells[] = [],
 		checkboxesOnly = false,
+		listUnwritable = false,
 	): Written => {
 		const now = shown.current;
-		const { writes, skipped } = planCells(
+		const { writes, skipped, accepted } = planCells(
 			cells,
 			now.rows,
 			now.fields,
 			now.series,
 			checkboxesOnly,
+			listUnwritable,
 		);
 		return {
+			written: accepted,
 			count: writes.length,
 			undo:
 				writes.length > 0
@@ -260,11 +273,11 @@ export function useRangeWrites({
 		);
 	const tick = (range: CellRange, mode: boolean | "toggle") => {
 		const cells = tickedCells(range, rows, fields, series, mode);
-		warn(write(cells, [], true).skipped);
+		warn(write(cells, [], true, true).skipped);
 	};
 
 	const set: SetCells = (range, text) => {
-		warn(write(allCells(range, text)).skipped);
+		warn(write(allCells(range, text), [], false, true).skipped);
 	};
 
 	return {
@@ -285,8 +298,8 @@ export function useRangeWrites({
 			);
 		},
 		paste: (cells, dropped) => {
-			if (shown.current.editing?.key !== editing.key) return;
-			const written = write(cells);
+			if (shown.current.editing?.key !== editing.key) return undefined;
+			const written = write(cells, [], false, true);
 			const { count } = written;
 			announce(
 				plural(count, {
@@ -301,6 +314,7 @@ export function useRangeWrites({
 						})
 					: undefined,
 			);
+			return { cells: written.written, wrote: count > 0 };
 		},
 		space: (range) => {
 			if (!holdsTrueFalse(range)) return false;
@@ -308,7 +322,7 @@ export function useRangeWrites({
 			return true;
 		},
 		menuItems: (range) => {
-			const reverted = revertedCells(range, rows);
+			const reverted = revertedCells(range, rows, editing.revertible);
 			const ticks = holdsTrueFalse(range);
 			const spaced = !ticks || spaceTicks(range, rows, fields, series);
 			const space = t`Space`;
@@ -322,7 +336,7 @@ export function useRangeWrites({
 					},
 					{
 						label: t`Tick`,
-						...(spaced && { shortcut: space }),
+						...(ticks && spaced && { shortcut: space }),
 						disabled: !ticks,
 						onSelect: () => tick(range, true),
 					},

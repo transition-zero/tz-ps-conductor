@@ -53,8 +53,14 @@ export function referenceRowsQueryOptions(
 	project: string,
 	name: string,
 	type: string,
+	version?: string,
 ) {
-	return getListComponentsQueryOptions(project, name, type);
+	return getListComponentsQueryOptions(
+		project,
+		name,
+		type,
+		version === undefined ? undefined : { version },
+	);
 }
 
 export function componentTypeQueryOptions(framework: string, type: string) {
@@ -679,6 +685,8 @@ export interface CellWrite {
 
 export interface SkippedCells {
 	key: string;
+	// The component's name now, which a draft rename changes and `key` does not.
+	name: string;
 	reason: string;
 	cells: number;
 }
@@ -698,37 +706,63 @@ function heldApart(
 		: undefined;
 }
 
-// A name is never written, and is not listed. A deleted row is listed once. A cell
-// the text leaves as it is is neither written nor listed.
+const readOnly = (name: string) => t`${name} is read-only`;
+
+// A Results cell is listed as read-only. A name is never written, and is listed only
+// with `listUnwritable`. A deleted row is listed once. A cell the text leaves as it
+// is is neither written nor listed, but is accepted, as every cell written is.
 export function planCells(
 	cells: readonly GridCell[],
 	rows: readonly DraftRow[],
 	fields: readonly FieldDescription[],
 	series: TypeSeries,
 	checkboxesOnly = false,
-): { writes: CellWrite[]; skipped: SkippedCells[] } {
+	listUnwritable = false,
+): {
+	writes: CellWrite[];
+	skipped: SkippedCells[];
+	accepted: { rowId: string; colId: string }[];
+} {
 	const rowsByKey = new Map(rows.map((row) => [row.key, row]));
 	const fieldsByName = new Map(fields.map((each) => [each.name, each]));
 	const writes: CellWrite[] = [];
 	const skipped: SkippedCells[] = [];
+	const accepted: { rowId: string; colId: string }[] = [];
 	const deleted = new Map<string, SkippedCells>();
 	for (const cell of cells) {
 		const row = rowsByKey.get(cell.rowId);
 		const field = fieldsByName.get(cell.colId);
-		if (row === undefined || field === undefined || field.is_output) continue;
-		const name = field.name;
+		if (row === undefined) continue;
 		const skip = (reason: string) =>
-			skipped.push({ key: row.key, reason, cells: 1 });
-		const apart = heldApart(row, field, series);
-		if (row.status === "deleted") {
+			skipped.push({ key: row.key, name: row.body.name, reason, cells: 1 });
+		const listDeleted = () => {
 			const listed = deleted.get(row.key);
 			if (listed === undefined) {
-				const entry = { key: row.key, reason: t`Deleted`, cells: 1 };
+				const entry = {
+					key: row.key,
+					name: row.body.name,
+					reason: t`Deleted`,
+					cells: 1,
+				};
 				deleted.set(row.key, entry);
 				skipped.push(entry);
 			} else {
 				listed.cells++;
 			}
+		};
+		if (field === undefined) {
+			if (listUnwritable && cell.colId === "name") {
+				if (row.status === "deleted") listDeleted();
+				else skip(t`name can't be written`);
+			}
+			continue;
+		}
+		const name = field.name;
+		const apart = heldApart(row, field, series);
+		if (field.is_output) {
+			skip(readOnly(name));
+		} else if (row.status === "deleted") {
+			listDeleted();
 		} else if (checkboxesOnly && !isTrueFalse(field)) {
 			skip(t`${name} is not a checkbox`);
 		} else if (apart !== undefined) {
@@ -743,13 +777,18 @@ export function planCells(
 				"text" in cell
 					? parseValue(field, cell.text)
 					: { value: cell.value ?? null };
-			if ("error" in parsed) skip(`${name}: ${parsed.error}`);
-			else if (!sameValue(parsed.value, row.body[name] ?? null)) {
-				writes.push({ row, field: name, value: parsed.value });
+			if ("error" in parsed) {
+				const { error } = parsed;
+				skip(t`${name}: ${error}`);
+			} else {
+				accepted.push({ rowId: row.key, colId: name });
+				if (!sameValue(parsed.value, row.body[name] ?? null)) {
+					writes.push({ row, field: name, value: parsed.value });
+				}
 			}
 		}
 	}
-	return { writes, skipped };
+	return { writes, skipped, accepted };
 }
 
 // Each column's top cell, written into the cells below it. A top cell that cannot be
@@ -763,27 +802,58 @@ export function filledCells(
 	const [first, ...below] = rowIds;
 	const source = rows.find((row) => row.key === first);
 	const fieldsByName = new Map(fields.map((each) => [each.name, each]));
-	const filled = colIds.flatMap((colId) => {
+	const chosen = colIds.flatMap((colId) => {
 		const field = fieldsByName.get(colId);
-		return field === undefined || field.is_output ? [] : [field];
+		return field === undefined ? [] : [field];
 	});
+	const filled = chosen.filter((field) => !field.is_output);
 	if (source === undefined || below.length === 0) {
 		return { cells: [], skipped: [] };
 	}
+	const rowsById = new Map(rows.map((row) => [row.key, row]));
+	const readOnlyCells = below.flatMap((rowId) => {
+		const row = rowsById.get(rowId);
+		return row === undefined
+			? []
+			: chosen
+					.filter((field) => field.is_output)
+					.map((field) => ({
+						key: row.key,
+						name: row.body.name,
+						reason: readOnly(field.name),
+						cells: 1,
+					}));
+	});
 	if (source.status === "deleted") {
 		const cells = below.length * filled.length;
 		return {
 			cells: [],
-			skipped:
-				cells === 0 ? [] : [{ key: source.key, reason: t`Deleted`, cells }],
+			skipped: [
+				...readOnlyCells,
+				...(cells === 0
+					? []
+					: [
+							{
+								key: source.key,
+								name: source.body.name,
+								reason: t`Deleted`,
+								cells,
+							},
+						]),
+			],
 		};
 	}
 	const cells: GridCell[] = [];
-	const skipped: SkippedCells[] = [];
+	const skipped: SkippedCells[] = [...readOnlyCells];
 	for (const field of filled) {
 		const apart = heldApart(source, field, series);
 		if (apart !== undefined) {
-			skipped.push({ key: source.key, reason: apart, cells: below.length });
+			skipped.push({
+				key: source.key,
+				name: source.body.name,
+				reason: apart,
+				cells: below.length,
+			});
 			continue;
 		}
 		const value = source.body[field.name];
@@ -837,17 +907,23 @@ export function tickedCells(
 	);
 }
 
-// Each cell of the range the draft changes.
+// Each cell of the range the draft changes, but a name: only its own Revert and Undo
+// put a rename back, which takes the references to it back too, and a held typed
+// reference at its saved text, which a Revert would only hold again.
 export function revertedCells(
 	{ rowIds, colIds }: CellRange,
 	rows: readonly DraftRow[],
+	revertible: (row: DraftRow, field: string) => boolean,
 ): { row: DraftRow; field: string }[] {
 	const rowsByKey = new Map(rows.map((row) => [row.key, row]));
 	return rowIds.flatMap((rowId) => {
 		const row = rowsByKey.get(rowId);
 		if (row?.status !== "updated") return [];
 		return row.changed
-			.filter((field) => colIds.includes(field))
+			.filter(
+				(field) =>
+					field !== "name" && colIds.includes(field) && revertible(row, field),
+			)
 			.map((field) => ({ row, field }));
 	});
 }
@@ -943,9 +1019,14 @@ export async function loadRenameScope(
 	const saved = new Map<string, ComponentBody>();
 	await Promise.all(
 		[...read].map(async (type) => {
-			const page = await queryClient.ensureQueryData(
-				componentRowsQueryOptions(project, name, type, readAt),
-			);
+			const page = await queryClient
+				.ensureQueryData(componentRowsQueryOptions(project, name, type, readAt))
+				.catch((error: unknown) => {
+					if (isApiNotFound(error)) throw error;
+					return queryClient.ensureQueryData(
+						referenceRowsQueryOptions(project, name, type, readAt),
+					);
+				});
 			for (const body of page.items)
 				saved.set(JSON.stringify([type, body.name]), body);
 		}),
