@@ -121,6 +121,7 @@ export interface BatchRefusal {
 	part: "components" | "series" | undefined;
 	// The value the batch sent for an updated field, which the refusal was for.
 	sentValue?: unknown;
+	sentOp?: "create" | "update" | "delete";
 }
 
 export function sentCell(
@@ -221,6 +222,7 @@ export function mapBatchProblem(
 				: sentCell(draft, found.entry, found.field)
 					? "components"
 					: undefined,
+			...(!bySeries && sentEntry !== undefined ? { sentOp: sentEntry.op } : {}),
 			...(!bySeries &&
 			sentEntry?.op === "update" &&
 			found.field !== undefined &&

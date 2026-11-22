@@ -75,6 +75,7 @@ import {
 	readDraft,
 	readDraftRecord,
 	updateDraft,
+	type WriteOutcome,
 } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
@@ -114,13 +115,14 @@ const NO_TICKS: string[] = [];
 // stays marked until it is edited.
 function holdsRefused(
 	record: DraftRecord | undefined,
-	{ entry, field, part, sentValue }: BatchRefusal,
+	{ entry, field, part, sentValue, sentOp }: BatchRefusal,
 ): boolean {
 	if (part === undefined) return true;
 	if (record === undefined) return false;
 	if (part === "components") {
 		if (!sentCell(record, entry, field)) return false;
 		const held = findEntry(record, entry);
+		if (sentOp === "delete" && held?.op !== "delete") return false;
 		if (held?.op !== "update" || sentValue === undefined) return true;
 		return (
 			field !== undefined &&
@@ -498,15 +500,23 @@ export function ComponentsPageCard({
 	const typeItems = types.data?.items;
 	const referencedBy = description.data?.referenced_by;
 	const queryClient = useQueryClient();
+	// Whichever answered first is the one read again: rows read after another writer
+	// moved the network are newer than it.
+	const rowsNewer = behind && rows.dataUpdatedAt > network.dataUpdatedAt;
 	useEffect(() => {
 		if (!behind) return;
 		void queryClient.invalidateQueries({
-			queryKey: componentRowsQueryOptions(project, name, type).queryKey,
+			queryKey: rowsNewer
+				? networkOverviewQueryOptions(project, name).queryKey
+				: componentRowsQueryOptions(project, name, type).queryKey,
 		});
-	}, [behind, queryClient, project, name, type]);
-	// How often this tab has renamed each created row with no id, so a second rename
-	// begun before the first landed can tell that from another tab taking the create away.
-	const createRenames = useRef(new Map<string, number>());
+	}, [behind, rowsNewer, queryClient, project, name, type]);
+	// How often this tab has renamed each created row with no id, and to what last, so a
+	// second rename begun before the first landed can tell that from another tab taking
+	// the create away.
+	const createRenames = useRef(
+		new Map<string, { count: number; to: string }>(),
+	);
 	const incoming = useMemo(
 		() =>
 			typeItems === undefined
@@ -546,7 +556,7 @@ export function ComponentsPageCard({
 			change: Parameters<typeof updateDraft>[3],
 			refused?: () => void,
 		) =>
-			new Promise<unknown>((settled) => {
+			new Promise<WriteOutcome>((settled) => {
 				useDraftUndo.getState().undoable(project, name, () =>
 					updateDraft(project, name, base, change, (outcome) => {
 						if (outcome === "refused") refused?.();
@@ -559,9 +569,11 @@ export function ComponentsPageCard({
 		const holding = (record: Draft, next: Draft, row: DraftRow) => {
 			const held = holdTypedFields(
 				next,
+				record,
 				{ type, name: row.key },
 				row.saved,
 				typed,
+				tokens,
 			);
 			return sameValue(held, record) ? record : held;
 		};
@@ -589,19 +601,21 @@ export function ComponentsPageCard({
 			const shown = row.body.name;
 			const startBase = readDraftRecord(project, name)?.baseVersion ?? base;
 			const life = draftLife(project, name);
-			const began = readDraft(project, name);
 			// Another tab can rename the create away and give its name to another, which
 			// only the id tells apart; a create `frontend/` wrote has none.
-			const createId =
-				began && row.status === "created"
-					? findCreate(began, key, undefined)?.id
-					: undefined;
-			const renamedBefore = createRenames.current.get(row.key) ?? 0;
-			// Leaving asks only until a write is refused; the store's warning says the rest.
+			const createId = row.status === "created" ? row.id : undefined;
+			const renamedBefore = createRenames.current.get(row.key)?.count ?? 0;
+			// Leaving asks while a read or write is under way, but not once a write is
+			// refused; the store's warning says the rest.
 			let release = () => {};
-			const guard = new Promise<void>((resolve) => {
-				release = resolve;
-			});
+			const hold = () => {
+				release();
+				void holdUnload(
+					new Promise<void>((resolve) => {
+						release = resolve;
+					}),
+				);
+			};
 			const attempt = async (retried: boolean): Promise<void> => {
 				let loaded: LoadedRenameScope;
 				try {
@@ -624,66 +638,81 @@ export function ComponentsPageCard({
 				// The edit can run more than once; the last run is the one stored.
 				let refusal: { title: string; description?: string } | undefined;
 				let stale = false;
-				const outcome = await write((current, currentLife) => {
-					refusal = undefined;
-					stale = false;
-					const refuse = (title: string, description?: string) => {
-						refusal = { title, description };
-						return current;
-					};
-					if (life !== undefined && currentLife !== life)
-						return refuse(
-							failed,
-							t`The draft was discarded or replaced while the components that name it were read.`,
-						);
-					const created =
-						row.status === "created"
-							? findCreate(current, key, createId)
-							: undefined;
-					if (row.status === "created" && created === undefined)
-						return createId !== undefined ||
-							(createRenames.current.get(row.key) ?? 0) === renamedBefore
-							? current
-							: refuse(
-									failed,
-									t`It was renamed again while the components that name it were read.`,
-								);
-					if (current.baseVersion !== startBase)
-						return refuse(
-							failed,
-							t`The draft moved to another version while the components that name it were read.`,
-						);
-					const now = created?.name ?? nameIn(current, key);
-					if (now === to) return current;
-					if (now !== shown)
-						return refuse(
-							failed,
-							t`It was renamed again while the components that name it were read.`,
-						);
-					if (!loaded.covers(current, key)) {
-						if (retried)
+				const outcome = await write(
+					(current, currentLife) => {
+						refusal = undefined;
+						stale = false;
+						const refuse = (title: string, description?: string) => {
+							refusal = { title, description };
+							return current;
+						};
+						if (life !== undefined && currentLife !== life)
 							return refuse(
 								failed,
-								t`The draft kept changing while the components that name it were read.`,
+								t`The draft was discarded or replaced while the components that name it were read.`,
 							);
-						stale = true;
-						return current;
-					}
-					const changed = change(current, loaded.scope, refuse);
-					const next =
-						changed === current || refusal !== undefined
-							? changed
-							: holding(current, changed, row);
-					if (row.status === "created" && next !== current)
-						createRenames.current.set(row.key, renamedBefore + 1);
-					return next;
-				}, release);
-				if (stale) return attempt(true);
+						const created =
+							row.status === "created"
+								? findCreate(current, key, createId)
+								: undefined;
+						const ours = createRenames.current.get(row.key);
+						if (row.status === "created" && created === undefined)
+							return createId !== undefined ||
+								(ours?.count ?? 0) === renamedBefore ||
+								(ours?.to === to &&
+									findCreate(current, { type, name: to }, undefined) !==
+										undefined)
+								? current
+								: refuse(
+										failed,
+										t`It was renamed again while the components that name it were read.`,
+									);
+						if (current.baseVersion !== startBase)
+							return refuse(
+								failed,
+								t`The draft moved to another version while the components that name it were read.`,
+							);
+						const now = created?.name ?? nameIn(current, key);
+						if (now === to) return current;
+						if (now !== shown)
+							return refuse(
+								failed,
+								t`It was renamed again while the components that name it were read.`,
+							);
+						if (!loaded.covers(current, key)) {
+							if (retried)
+								return refuse(
+									failed,
+									t`The draft kept changing while the components that name it were read.`,
+								);
+							stale = true;
+							return current;
+						}
+						const changed = change(current, loaded.scope, refuse);
+						const next =
+							changed === current || refusal !== undefined
+								? changed
+								: holding(current, changed, row);
+						if (row.status === "created" && next !== current)
+							createRenames.current.set(row.key, {
+								count: renamedBefore + 1,
+								to,
+							});
+						return next;
+					},
+					() => release(),
+				);
+				// "changed" is an Undo taking the rename out of the log, which a retry would
+				// put back.
+				if (stale && outcome === "stored") {
+					hold();
+					return attempt(true);
+				}
 				if (refusal !== undefined) toast.add({ ...refusal, type: "error" });
 				else if (outcome === "stored") clear(row, "name");
 			};
-			void holdUnload(guard);
-			void attempt(false).finally(release);
+			hold();
+			void attempt(false).finally(() => release());
 		};
 		return {
 			key: JSON.stringify([project, name, type, base]),
@@ -742,10 +771,16 @@ export function ComponentsPageCard({
 					.clearRefusals(draftKey(project, name), type, reverts);
 				const rows = new Map(cells.map(({ row }) => [row.key, row]));
 				write((current) => {
-					const held = [...rows.values()].reduce(
-						(draft, row) =>
-							holdTypedFields(draft, { type, name: row.key }, row.saved, typed),
+					const held = holdTypedFieldsOf(
 						revertFields(current, type, reverts),
+						current,
+						type,
+						[...rows.values()].map((row) => ({
+							name: row.key,
+							saved: row.saved,
+						})),
+						typed,
+						tokens,
 					);
 					return sameValue(held, current) ? current : held;
 				});
@@ -779,6 +814,7 @@ export function ComponentsPageCard({
 								? edited
 								: holdTypedFieldsOf(
 										edited,
+										record,
 										type,
 										[
 											...new Map(
@@ -786,6 +822,7 @@ export function ComponentsPageCard({
 											).values(),
 										].map((row) => ({ name: row.key, saved: row.saved })),
 										typed,
+										tokens,
 									);
 						return sameValue(held, record) ? record : held;
 					}),

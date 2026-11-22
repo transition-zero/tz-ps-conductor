@@ -882,3 +882,34 @@ test("rows newer than a network read that keeps failing say so, and Try again re
 		await screen.findByRole("textbox", { name: "Carrier of G2" }),
 	).toBeVisible();
 }, 20000);
+
+test("rows read at a version newer than the network read the network again, and editing resumes", async () => {
+	// Arrange
+	const { queryClient } = await openGeneratorsAtV7();
+	server.use(
+		getGetNetworkMockHandler(() =>
+			getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: "v8",
+			}),
+		),
+		getListComponentsMockHandler(G2),
+	);
+
+	// Act
+	await act(() =>
+		queryClient.invalidateQueries({
+			queryKey: componentRowsQueryOptions("gb", "zonal", "generators").queryKey,
+		}),
+	);
+
+	// Assert
+	await userEvent.dblClick(
+		await screen.findByTestId(gridTestId.cell("G2", "carrier")),
+	);
+	expect(
+		await screen.findByRole("textbox", { name: "Carrier of G2" }),
+	).toBeVisible();
+});

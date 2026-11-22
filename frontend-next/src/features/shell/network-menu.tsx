@@ -90,8 +90,13 @@ export function NetworkMenu() {
 	const queryClient = useQueryClient();
 	const deleteNetwork = useDeleteNetwork();
 	const [deleting, setDeleting] = useState(false);
-	// The run the confirmation names, kept though another run takes the latest's place.
-	const [cancelling, setCancelling] = useState<Run>();
+	// The run the confirmation names, kept though another run takes the latest's place,
+	// and the network it ran on, kept though the route moves to another.
+	const [cancelling, setCancelling] = useState<{
+		run: Run;
+		project: string;
+		name: string;
+	}>();
 	const latest = useQuery({
 		...latestRunQueryOptions(project, name),
 		enabled: !readOnly,
@@ -203,7 +208,9 @@ export function NetworkMenu() {
 						<>
 							<DropdownMenuSeparator />
 							{drafted && latest !== undefined && isInFlight(latest) && (
-								<DropdownMenuItem onClick={() => setCancelling(latest)}>
+								<DropdownMenuItem
+									onClick={() => setCancelling({ run: latest, project, name })}
+								>
 									<CircleStopIcon />
 									{t`Cancel solve`}
 								</DropdownMenuItem>
@@ -239,9 +246,9 @@ export function NetworkMenu() {
 					onOpenChange={(open) => {
 						if (!open) setCancelling(undefined);
 					}}
-					run={cancelling}
-					project={project}
-					name={name}
+					run={cancelling.run}
+					project={cancelling.project}
+					name={cancelling.name}
 				/>
 			)}
 			<ConfirmDeleteDialog

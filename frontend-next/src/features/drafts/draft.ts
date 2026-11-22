@@ -475,8 +475,11 @@ export function isHeldAsSaved(
 
 function heldUpdate(
 	entry: UpdateEntry,
+	was: DraftEntry | undefined,
+	draft: Draft,
 	saved: ComponentBody,
 	fields: readonly IncomingField[],
+	tokens: ReadonlyMap<string, string>,
 ): UpdateEntry | undefined {
 	const patch = { ...entry.patch };
 	const before = { ...entry.before };
@@ -495,8 +498,11 @@ function heldUpdate(
 			patch[attribute] = value;
 			before[attribute] = value;
 		} else if (
+			was?.op === "update" &&
+			isHeld(was, attribute, fields) &&
 			attribute in patch &&
-			sameValue(patch[attribute], before[attribute])
+			sameValue(patch[attribute], before[attribute]) &&
+			!renamedOnto(draft, { ...saved, ...patch }, attribute, fields, tokens)
 		) {
 			delete patch[attribute];
 			delete before[attribute];
@@ -507,33 +513,51 @@ function heldUpdate(
 		: { ...entry, patch, before };
 }
 
-// `key`'s entry after an edit or a field's Revert: each typed reference of `fields`
-// that `saved` sets is held while the row is retyped, and one at its saved text is let
-// go once it is not.
+// `key`'s entry after an edit or a field's Revert of `previous`: each typed reference of
+// `fields` that `saved` sets is held while the row is retyped, and one held at its saved
+// text is let go once the row returns to its saved type, unless the draft renames a
+// component of that type to that text. Another reference at its saved text stays: a
+// rename put it there for its Revert to take back. `tokens` maps a `component_type` to
+// the type of its entries.
 export function holdTypedFields(
 	draft: Draft,
+	previous: Draft,
 	key: EntryKey,
 	saved: ComponentBody | undefined,
 	fields: readonly IncomingField[],
+	tokens: ReadonlyMap<string, string>,
 ): Draft {
 	const entry = findEntry(draft, key);
 	if (entry?.op !== "update" || saved === undefined) return draft;
-	return replaceEntry(draft, key, heldUpdate(entry, saved, fields));
+	return replaceEntry(
+		draft,
+		key,
+		heldUpdate(entry, findEntry(previous, key), draft, saved, fields, tokens),
+	);
 }
 
 // `holdTypedFields` for many rows in one pass over the entries, where it would scan
 // them once for each row.
 export function holdTypedFieldsOf(
 	draft: Draft,
+	previous: Draft,
 	type: string,
 	rows: readonly { name: string; saved: ComponentBody | undefined }[],
 	fields: readonly IncomingField[],
+	tokens: ReadonlyMap<string, string>,
 ): Draft {
 	const next = new Map<DraftEntry, UpdateEntry | undefined>();
 	for (const { name, saved } of rows) {
 		const entry = findEntry(draft, { type, name });
 		if (entry?.op !== "update" || saved === undefined) continue;
-		const held = heldUpdate(entry, saved, fields);
+		const held = heldUpdate(
+			entry,
+			findEntry(previous, { type, name }),
+			draft,
+			saved,
+			fields,
+			tokens,
+		);
 		if (!sameValue(entry, held)) next.set(entry, held);
 	}
 	if (next.size === 0) return draft;
@@ -545,6 +569,32 @@ export function holdTypedFieldsOf(
 			return held === undefined ? [] : [held];
 		}),
 	};
+}
+
+// Whether the draft renames a component of the type `body` gives `attribute` to the name
+// it holds there.
+function renamedOnto(
+	draft: Draft,
+	body: Attributes,
+	attribute: string,
+	fields: readonly IncomingField[],
+	tokens: ReadonlyMap<string, string>,
+): boolean {
+	const value = body[attribute];
+	return fields.some((field) => {
+		if (field.typeFromField === null || !namesTheType(attribute, field))
+			return false;
+		const chosen = body[field.typeFromField];
+		if (typeof chosen !== "string") return false;
+		const token = [...tokens].find(([each]) => sameTypeName(each, chosen))?.[1];
+		return draft.entries.some(
+			(entry) =>
+				entry.op === "update" &&
+				entry.type === token &&
+				entry.name !== value &&
+				entry.patch.name === value,
+		);
+	});
 }
 
 function withoutNoOps(
