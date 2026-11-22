@@ -1059,6 +1059,11 @@ msgstr "Compare versions"
 msgid "Complete"
 msgstr "Complete"
 
+#: src/features/components/components-page.tsx
+msgctxt "a single component of an unknown type, inside a sentence"
+msgid "component"
+msgstr "component"
+
 #: src/features/history/compare-table.tsx
 msgid "Component"
 msgstr "Component"

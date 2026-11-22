@@ -5,6 +5,7 @@ import { I18nProvider } from "@lingui/react";
 import axe from "axe-core";
 import { createRef, useState } from "react";
 import { afterEach, describe, expect, onTestFinished, test, vi } from "vitest";
+import { SHEET_SELECTION_COLUMN } from "@/components/data-grid/data-grid";
 import { gridTestId } from "@/components/data-grid/testing";
 import { gridTheme } from "@/components/data-grid/theme";
 import { captureDownloads } from "@/test/download";
@@ -1437,4 +1438,12 @@ test("a paste on a column that takes no range does nothing", async () => {
 
 	// Assert
 	expect(onPaste).not.toHaveBeenCalled();
+});
+
+test("the sheet's tick column stays pinned however narrow the window", () => {
+	// Assert
+	expect(SHEET_SELECTION_COLUMN).toMatchObject({
+		pinned: "left",
+		lockPinned: true,
+	});
 });

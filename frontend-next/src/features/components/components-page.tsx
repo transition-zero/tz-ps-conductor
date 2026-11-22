@@ -305,7 +305,11 @@ export function ComponentsPageCard({
 		[draftRows],
 	);
 	// A tick on a row a refresh removed would linger and hold the menu's Delete off the
-	// range. A row a filter hides is loaded.
+	// range. A row a filter hides is loaded. A saved draft's created row comes back keyed
+	// by name, so its tick follows from the draft id to that name.
+	const createdKeys = useRef(new Map<string, string>());
+	const tickedNow = useRef(ticked);
+	tickedNow.current = ticked;
 	const loadedRows = current === undefined ? undefined : draftRows;
 	useEffect(() => {
 		if (loadedRows === undefined) return;
@@ -314,8 +318,25 @@ export function ComponentsPageCard({
 			const kept = current.filter((id) => ids.has(id));
 			return kept.length === current.length ? current : kept;
 		};
-		setTicked(prune);
+		// The grid drops a tick when its row's id changes, before this runs, so the ticks
+		// are read from the last render.
+		const followed = tickedNow.current.flatMap((id) => {
+			const saved = createdKeys.current.get(id);
+			return !ids.has(id) && saved !== undefined && ids.has(saved)
+				? [saved]
+				: [];
+		});
+		setTicked((current) => {
+			const kept = prune(current);
+			const added = followed.filter((id) => !kept.includes(id));
+			return added.length === 0 ? kept : [...kept, ...added];
+		});
 		setShownTicked(prune);
+		createdKeys.current = new Map(
+			loadedRows.flatMap((row) =>
+				row.id === undefined ? [] : [[row.id, row.key] as const],
+			),
+		);
 	}, [loadedRows]);
 	const indexed = current?.held;
 	const series =
@@ -764,10 +785,16 @@ export function ComponentsPageCard({
 	const noun = useMemo(() => {
 		const kind = componentType || (items[0]?.component_type ?? "");
 		return {
-			one: typeNounOne(type) ?? (singular(kind) || lower),
+			one:
+				typeNounOne(type) ??
+				(singular(kind) ||
+					t({
+						message: "component",
+						context: "a single component of an unknown type, inside a sentence",
+					})),
 			other: lower,
 		};
-	}, [type, componentType, items, lower]);
+	}, [type, componentType, items, lower, t]);
 	const exportTicked = () => {
 		const handle = grid.current;
 		if (handle === null) return;

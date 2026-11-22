@@ -3,6 +3,7 @@ import { useLingui } from "@lingui/react/macro";
 import type {
 	CellClassParams,
 	CellKeyDownEvent,
+	ColDef,
 	GetRowIdParams,
 	GridApi,
 	IRowNode,
@@ -23,7 +24,10 @@ import {
 	useMemo,
 	useRef,
 } from "react";
-import { TICKED_CELL_CLASS } from "@/components/data-grid/cell-range";
+import {
+	onCellItself,
+	TICKED_CELL_CLASS,
+} from "@/components/data-grid/cell-range";
 import {
 	columnId,
 	type DataGridColumn,
@@ -81,11 +85,12 @@ const ROW_SELECTION = {
 
 const SELECTION_COLUMN = "ag-Grid-SelectionColumn";
 
-const SHEET_SELECTION_COLUMN = {
+export const SHEET_SELECTION_COLUMN = {
 	pinned: "left",
 	width: 44,
 	minWidth: 44,
 	resizable: false,
+	lockPinned: true,
 	suppressSpanHeaderHeight: true,
 } as const;
 
@@ -281,13 +286,16 @@ export function DataGrid<TRow>({
 		deselectAll: () => grid.current?.api?.deselectAll(),
 		focus: () => {
 			const api = grid.current?.api;
-			const [column] = api?.getAllDisplayedColumns() ?? [];
-			const last = (api?.getDisplayedRowCount() ?? 0) - 1;
-			if (!api || !column || last < 0) return;
+			const columns = api?.getAllDisplayedColumns().filter(takesRange) ?? [];
+			const count = api?.getDisplayedRowCount() ?? 0;
+			const [first] = columns;
+			if (!api || !first || count < 1) return;
 			const at = api.getFocusedCell();
+			const index = at && at.rowIndex < count ? at.rowIndex : 0;
+			api.ensureIndexVisible(index);
 			api.setFocusedCell(
-				Math.min(at?.rowIndex ?? 0, last),
-				at?.column ?? column,
+				index,
+				at && columns.includes(at.column) ? at.column : first,
 			);
 		},
 		exportCsv: ({ fileName, allColumns, onlySelected = false }) => {
@@ -362,7 +370,8 @@ export function DataGrid<TRow>({
 	const sortDirection = sort?.direction;
 	const columnDefs = useMemo(
 		() =>
-			toColDefs(identified, edition, (def) => {
+			toColDefs(identified, edition, (own) => {
+				const def = ticking ? withoutRowTick(own) : own;
 				return controlled
 					? {
 							...def,
@@ -375,7 +384,15 @@ export function DataGrid<TRow>({
 						}
 					: def;
 			}),
-		[identified, edition, controlled, sortOnClient, sortColId, sortDirection],
+		[
+			identified,
+			edition,
+			ticking,
+			controlled,
+			sortOnClient,
+			sortColId,
+			sortDirection,
+		],
 	);
 	const getRowId = useCallback(
 		({ data }: GetRowIdParams<TRow>) => rowId(data),
@@ -615,6 +632,21 @@ export function DataGrid<TRow>({
 	) : (
 		area
 	);
+}
+
+// AG Grid ticks the focused row on any Space a cell leaves unhandled; only the tick
+// column's cell does here.
+function withoutRowTick<TRow>(def: ColDef<TRow>): ColDef<TRow> {
+	const own = def.suppressKeyboardEvent;
+	return {
+		...def,
+		suppressKeyboardEvent: (params) =>
+			own?.(params) === true ||
+			(!params.editing &&
+				params.event.type === "keydown" &&
+				params.event.key === " " &&
+				onCellItself(params.event.target)),
+	};
 }
 
 // Inside a quoted CSS attribute value.

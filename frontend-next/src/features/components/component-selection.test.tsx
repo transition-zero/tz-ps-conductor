@@ -13,7 +13,12 @@ import { gridTestId } from "@/components/data-grid/testing";
 import { ComponentGrid } from "@/features/components/component-grid";
 import type { EditScope } from "@/features/components/use-edit-scope";
 import type { DraftRow } from "@/features/drafts/draft";
-import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
+import {
+	clearSaved,
+	DRAFT_STORE,
+	draftKey,
+	readDraftRecord,
+} from "@/features/drafts/store";
 import { arrange, field, GRID, NETWORK, PYPSA, type } from "@/test/components";
 import { captureDownloads } from "@/test/download";
 import { storeInIndexedDb } from "@/test/indexed-db";
@@ -716,6 +721,46 @@ describe("the menu's Delete", () => {
 		});
 	});
 
+	test("names one component neutrally when the type and its rows say nothing", async () => {
+		// Arrange
+		const user = userEvent.setup();
+		const bare = (name: string) =>
+			({ component_type: "", name, p_nom: 1 }) as ComponentBody;
+		arrange({
+			types: [...PYPSA, type("widgets", "PowerWidget", GRID, 200, "always")],
+			fields: { widgets: FIELDS },
+			rows: { widgets: [bare("W1"), bare("W2")] },
+		});
+		const rendered = await renderWithRouter({
+			initialLocation: `${NETWORK}/components/widgets`,
+		});
+		await screen.findByTestId(
+			gridTestId.cell("W1", "name"),
+			{},
+			{ timeout: 5000 },
+		);
+		server.use(
+			getListFrameworkComponentTypesMockHandler(async () => {
+				await delay("infinite");
+				return { items: [], total: 0, limit: 200, offset: 0 };
+			}),
+		);
+		await act(async () => {
+			void rendered.queryClient.resetQueries({
+				queryKey: getListFrameworkComponentTypesQueryKey("pypsa"),
+			});
+		});
+		await user.click(cell("W1", "p_nom"));
+
+		// Act
+		const menu = await rightClick("W1", "p_nom");
+
+		// Assert
+		expect(
+			menu.getByRole("menuitem", { name: "Delete 1 component" }),
+		).toBeVisible();
+	});
+
 	test("is not offered on an earlier version", async () => {
 		// Arrange
 		await open(`${NETWORK}/versions/v3/components/generators`);
@@ -893,4 +938,103 @@ describe("the grid", () => {
 		expect(screen.getByLabelText("ticks")).toHaveTextContent("stable-id");
 		expect(screen.getByLabelText("ticks")).not.toHaveTextContent("New");
 	});
+});
+
+test("a tick on a row the draft created stays on it once the save lands", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "Z4 hydro",
+				id: "4a7e1c5e-0000-4000-8000-000000000001",
+				body: { component_type: "Generator", name: "Z4 hydro", p_nom: 5 },
+			},
+		],
+		series: {},
+	});
+	const { queryClient } = await open();
+	await screen.findByTestId(gridTestId.cell("Z4 hydro", "name"));
+	await tick("Z4 hydro");
+	await waitFor(() => expect(bar().getByText("1 selected")).toBeVisible());
+
+	// Act
+	await refreshTo(queryClient, [...GENERATORS, generator("Z4 hydro", 5)]);
+	await act(() => delay(300));
+	await act(async () => {
+		const saved = readDraftRecord("gb", "zonal");
+		if (saved !== undefined) await clearSaved("gb", "zonal", saved);
+	});
+
+	await waitFor(
+		() => expect(cell("Z4 hydro", "p_nom")).toHaveTextContent("5"),
+		{ timeout: 5000 },
+	);
+	await act(() => delay(300));
+
+	// Assert
+	expect(bar().getByText("1 selected")).toBeVisible();
+	expect(
+		screen.getByTestId(gridTestId.selectionColumnCheckbox("Z4 hydro")),
+	).toBeChecked();
+});
+
+describe("Space", () => {
+	test("on a value cell ticks nothing", async () => {
+		// Arrange
+		const user = userEvent.setup();
+		await open();
+		await user.click(cell("Z1 gas", "p_nom"));
+
+		// Act
+		await user.keyboard(" ");
+
+		// Assert
+		expect(noBar()).toBeNull();
+		expect(
+			screen.getByTestId(gridTestId.selectionColumnCheckbox("Z1 gas")),
+		).not.toBeChecked();
+	});
+
+	test("on the tick cell ticks the row", async () => {
+		// Arrange
+		const user = userEvent.setup();
+		await open();
+		const box = screen.getByTestId(
+			gridTestId.selectionColumnCheckbox("Z1 gas"),
+		);
+		await user.click(box.closest(".ag-cell") as HTMLElement);
+		expect(noBar()).toBeNull();
+
+		// Act
+		await user.keyboard(" ");
+
+		// Assert
+		await waitFor(() => expect(bar().getByText("1 selected")).toBeVisible());
+	});
+});
+
+test("Clear selection focuses a value cell, so Shift+Arrow starts a range", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await tick("Z2 wind");
+	await user.click(bar().getByRole("button", { name: "Clear selection" }));
+	await waitFor(() => expect(noBar()).toBeNull());
+
+	// Act
+	await waitFor(() =>
+		expect(document.activeElement?.getAttribute("col-id")).not.toBe(
+			"ag-Grid-SelectionColumn",
+		),
+	);
+	await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+
+	// Assert
+	expect(
+		document.activeElement?.closest(".ag-row")?.getAttribute("row-id"),
+	).toBe("Z2 wind");
+	expect(document.querySelectorAll(".data-grid-range").length).toBe(2);
 });
