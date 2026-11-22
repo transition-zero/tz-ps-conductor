@@ -947,12 +947,7 @@ export function ComponentsPageCard({
 	};
 	const openRow = (mode: AddPanelSource["mode"]) => (row: DraftRow) =>
 		setPanel({ source: { mode, row } });
-	const duplicating =
-		shownTicked.length === 1
-			? draftRows.find(
-					(row) => tickId(row) === shownTicked[0] && row.status !== "deleted",
-				)
-			: undefined;
+	const duplicating = liveTicked.length === 1 ? liveTicked[0] : undefined;
 	const barUp = showsGrid && editing !== undefined && liveTicked.length > 0;
 	const shownRows = view?.count ?? liveRows;
 	const narrowed = view?.filtered ?? false;
@@ -1222,7 +1217,12 @@ export function ComponentsPageCard({
 				finalFocus={() => {
 					const handedOn = confirmed.current;
 					confirmed.current = false;
-					return !handedOn;
+					if (handedOn) return false;
+					const opener = deleting.opener();
+					if (opener?.isConnected && !(opener as HTMLButtonElement).disabled)
+						opener.focus();
+					else setHandOff({ rowId: undefined });
+					return false;
 				}}
 			/>
 			{panel !== undefined && editing !== undefined && description.data && (

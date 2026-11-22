@@ -173,6 +173,9 @@ export function useDeleteComponents({
 	const [reading, setReading] = useState(false);
 	// The read a later one, or leaving the page, makes stale.
 	const ticket = useRef(0);
+	// Where the delete started: a slow read disables the bar's Delete, which drops its
+	// focus before the dialog opens, so the dialog cannot know it.
+	const opener = useRef<HTMLElement>(undefined);
 	useEffect(
 		() => () => {
 			ticket.current += 1;
@@ -192,8 +195,7 @@ export function useDeleteComponents({
 		[draft, pending, base],
 	);
 
-	if (plan !== undefined && plan.rows.every((row) => !row.target))
-		setPending(undefined);
+	if (plan?.rows.every((row) => !row.target)) setPending(undefined);
 
 	const write = (change: (current: Draft) => Draft) => {
 		if (base === undefined) return;
@@ -210,7 +212,10 @@ export function useDeleteComponents({
 		graph: ReferenceGraph,
 		held: Scopes,
 	): Promise<Scopes> => {
-		const renamed = planned.deletes.flatMap(({ key }) => {
+		const renamed = [
+			...planned.deletes.map(({ key }) => key),
+			...planned.folded,
+		].flatMap((key) => {
 			const entry = findEntry(current, key);
 			return entry?.op === "update" && "name" in entry.patch
 				? [{ key, to: currentName(entry) }]
@@ -283,6 +288,10 @@ export function useDeleteComponents({
 	};
 
 	const start = (chosen: readonly DraftRow[]) => {
+		opener.current =
+			document.activeElement instanceof HTMLElement
+				? document.activeElement
+				: undefined;
 		const rows = chosen.filter((row) => row.status !== "deleted");
 		const [first] = rows;
 		if (
@@ -387,6 +396,7 @@ export function useDeleteComponents({
 		// Whether a delete can start: the type list is read and no read is under way.
 		available: tokens !== undefined && base !== undefined && !reading,
 		reading,
+		opener: () => opener.current,
 		start,
 		plan,
 		confirm: () => {

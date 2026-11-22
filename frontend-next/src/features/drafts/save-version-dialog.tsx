@@ -5,6 +5,7 @@ import { useNavigate } from "@tanstack/react-router";
 import {
 	editComponentsWithFormData,
 	editComponentsWithJson,
+	getListComponentsQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/components/components";
 import type {
 	ComponentBatch,
@@ -224,18 +225,40 @@ function SaveVersionDialogBody({
 	});
 	// An update's type is waited on only while the draft deletes something it could
 	// name; a create's always, for its required fields.
+	const deletes =
+		draft?.entries.some((entry) => entry.op === "delete") ?? false;
 	const waited = new Set(
-		(draft?.entries.some((entry) => entry.op === "delete")
-			? written
-			: creates
-		).map((entry) => entry.type),
+		(deletes ? written : creates).map((entry) => entry.type),
 	);
-	const typesReading = described.some(
-		(each, at) =>
-			waited.has(writtenTypes[at] ?? "") &&
-			each.data === undefined &&
-			!each.isError,
-	);
+	// The saved rows an update patches, which hold a typed reference's type field the
+	// patch leaves out.
+	const updatedTypes = [
+		...new Set(
+			written
+				.filter((entry) => entry.op === "update")
+				.map((entry) => entry.type),
+		),
+	];
+	const savedRows = useQueries({
+		queries: updatedTypes.map((type) => ({
+			...getListComponentsQueryOptions(project, name, type, {
+				version: draft?.baseVersion ?? "",
+			}),
+			enabled: deletes && draft !== undefined,
+		})),
+	});
+	const savedOf = (type: string, component: string) =>
+		savedRows[updatedTypes.indexOf(type)]?.data?.items.find(
+			(each) => each.name === component,
+		);
+	const typesReading =
+		described.some(
+			(each, at) =>
+				waited.has(writtenTypes[at] ?? "") &&
+				each.data === undefined &&
+				!each.isError,
+		) ||
+		(deletes && savedRows.some((each) => each.isPending && !each.isError));
 	const undescribed = described.filter(
 		(each, at) =>
 			waited.has(writtenTypes[at] ?? "") &&
@@ -269,7 +292,11 @@ function SaveVersionDialogBody({
 			? []
 			: written.flatMap((entry) => {
 					if (deletedBy(draft, entry) !== undefined) return [];
-					const values = entry.op === "create" ? entry.body : entry.patch;
+					const own = entry.op === "create" ? entry.body : entry.patch;
+					const values =
+						entry.op === "create"
+							? own
+							: { ...savedOf(entry.type, entry.name), ...own };
 					const description = described.find(
 						(each) => each.data?.url_token === entry.type,
 					)?.data;
@@ -279,7 +306,7 @@ function SaveVersionDialogBody({
 							? []
 							: gridFields(description, [values as ComponentBody], {});
 					return fields.flatMap((field) => {
-						if (!(field.name in values)) return [];
+						if (!(field.name in own)) return [];
 						const named = deletedReference(field, values, tokens, draft);
 						return named === undefined
 							? []

@@ -52,8 +52,10 @@ export interface DeletePlan {
 	created: EntryKey[];
 	// Fields of rows the plan does not delete that go back to their saved value.
 	reverts: { key: EntryKey; attributes: string[] }[];
-	// Deletes the draft already holds whose cascade the reverts reach further.
+	// Deletes the draft already holds whose cascade this plan reaches further.
 	widened: { key: EntryKey; referrers: EntryKey[] }[];
+	// Saved roots a widened delete takes, whose own edits go as a delete's would.
+	folded: EntryKey[];
 	rows: PlannedRow[];
 	advisory: ComponentReferrer[];
 }
@@ -107,30 +109,71 @@ function candidatesOf(draft: Draft, graph: ReferenceGraph): Candidate[] {
 	return found;
 }
 
-// Each attribute of `candidate` that names one of `names`, a component of `type`, and
-// whether it requires it. A typed reference is read through the row's own type field.
-function naming(
-	candidate: Candidate,
-	type: string,
-	names: readonly string[],
-	graph: ReferenceGraph,
-): { attribute: string; required: boolean }[] {
-	const fields = (graph.incoming.get(type) ?? []).filter(
-		(field) => field.type === candidate.key.type,
-	);
-	if (fields.length === 0) return [];
-	const componentType = graph.componentTypeOf(type);
-	return Object.entries(candidate.values).flatMap(([attribute, value]) => {
-		if (typeof value !== "string" || !names.includes(value)) return [];
-		const field = fields.find(
-			(each) =>
-				namesTheType(attribute, each) &&
-				(each.typeFromField === null ||
-					sameTypeName(candidate.values[each.typeFromField], componentType)),
-		);
-		return field === undefined ? [] : [{ attribute, required: field.required }];
-	});
+interface Reference {
+	candidate: Candidate;
+	attribute: string;
+	required: boolean;
 }
+
+// The rows, and by `id` of the component named, each reference to it. Built once, so a
+// cascade looks up what names a component rather than scanning every row.
+interface Rows {
+	candidates: Candidate[];
+	naming: Map<string, Reference[]>;
+}
+
+function rowsOf(draft: Draft, graph: ReferenceGraph): Rows {
+	const candidates = candidatesOf(draft, graph);
+	const held = new Map<string, { target: string; field: ReferenceField }[]>();
+	for (const [target, fields] of graph.incoming) {
+		for (const field of fields) {
+			const list = held.get(field.type) ?? [];
+			list.push({ target, field });
+			held.set(field.type, list);
+		}
+	}
+	const naming = new Map<string, Reference[]>();
+	for (const candidate of candidates) {
+		const fields = held.get(candidate.key.type);
+		if (fields === undefined) continue;
+		for (const [attribute, value] of Object.entries(candidate.values)) {
+			if (typeof value !== "string") continue;
+			for (const { target, field } of fields) {
+				if (
+					!namesTheType(attribute, field) ||
+					(field.typeFromField !== null &&
+						!sameTypeName(
+							candidate.values[field.typeFromField],
+							graph.componentTypeOf(target),
+						))
+				) {
+					continue;
+				}
+				const at = id({ type: target, name: value });
+				const list = naming.get(at) ?? [];
+				if (
+					!list.some(
+						(each) =>
+							each.candidate === candidate && each.attribute === attribute,
+					)
+				)
+					list.push({ candidate, attribute, required: field.required });
+				naming.set(at, list);
+			}
+		}
+	}
+	return { candidates, naming };
+}
+
+const referencesTo = (rows: Rows, { key, names }: Node): Reference[] =>
+	names.flatMap((name) => rows.naming.get(id({ type: key.type, name })) ?? []);
+
+// Each attribute of `candidate` that names `node`, and whether it requires it. A typed
+// reference is read through the row's own type field.
+const naming = (rows: Rows, candidate: Candidate, node: Node) =>
+	referencesTo(rows, node).filter((each) =>
+		sameKey(each.candidate.key, candidate.key),
+	);
 
 interface Node {
 	key: EntryKey;
@@ -139,26 +182,15 @@ interface Node {
 
 // Every candidate a required reference ties to `root`, directly or through another, as
 // the server's cascade finds them.
-function cascadeOf(
-	root: Node,
-	candidates: readonly Candidate[],
-	graph: ReferenceGraph,
-): Candidate[] {
+function cascadeOf(root: Node, rows: Rows): Candidate[] {
 	const taken = new Set([id(root.key)]);
 	const found: Candidate[] = [];
 	let frontier = [root];
 	while (frontier.length > 0) {
 		const next: Node[] = [];
 		for (const node of frontier) {
-			for (const candidate of candidates) {
-				if (
-					taken.has(id(candidate.key)) ||
-					!naming(candidate, node.key.type, node.names, graph).some(
-						(each) => each.required,
-					)
-				) {
-					continue;
-				}
+			for (const { candidate, required } of referencesTo(rows, node)) {
+				if (!required || taken.has(id(candidate.key))) continue;
 				taken.add(id(candidate.key));
 				found.push(candidate);
 				next.push({ key: candidate.key, names: candidate.names });
@@ -200,7 +232,7 @@ export function takenTypes(
 	roots: readonly DeleteRoot[],
 	graph: ReferenceGraph,
 ): Set<string> {
-	const candidates = candidatesOf(draft, graph);
+	const rows = rowsOf(draft, graph);
 	const types = new Set<string>();
 	const nodes = [
 		...roots.flatMap((root) => rootNode(draft, root) ?? []),
@@ -208,23 +240,25 @@ export function takenTypes(
 	];
 	for (const node of nodes) {
 		types.add(node.key.type);
-		for (const each of cascadeOf(node, candidates, graph))
-			types.add(each.key.type);
+		for (const each of cascadeOf(node, rows)) types.add(each.key.type);
 	}
 	return types;
 }
 
 // A chosen root a draft change has since taken away is left out. A create leaves the
 // draft with every create that requires it; a saved row that requires it becomes a
-// root of its own. A saved root inside another's cascade joins only through it. A
-// component already deleted stays among a new cascade's referrers, so a Restore of the
-// other delete leaves it deleted, but is not listed again.
+// root of its own, unless another delete already takes it, when only its end naming the
+// create goes back. A saved root a held delete's cascade takes once the root's own
+// edits go joins that delete, as the server's cascade would take it first. A saved root
+// inside another's cascade joins only through it. A component already deleted stays
+// among a new cascade's referrers, so a Restore of the other delete leaves it deleted,
+// but is not listed again.
 export function planDeletes(
 	draft: Draft,
 	roots: readonly DeleteRoot[],
 	graph: ReferenceGraph,
 ): DeletePlan {
-	const candidates = candidatesOf(draft, graph);
+	const rows = rowsOf(draft, graph);
 	const chosen = roots.flatMap((root) => {
 		const node = rootNode(draft, root);
 		return node === undefined ? [] : [{ node, created: root.created }];
@@ -234,20 +268,21 @@ export function planDeletes(
 	for (const { node, created } of chosen) {
 		if (!created) continue;
 		removed.set(id(node.key), node.key);
-		for (const each of cascadeOf(node, candidates, graph)) {
+		for (const each of cascadeOf(node, rows)) {
 			if (each.created) removed.set(id(each.key), each.key);
 			else if (!promoted.some((other) => sameKey(other.key, each.key)))
 				promoted.push(each);
 		}
 	}
-	const closureOf = (node: Node) => ({
+	type Closure = { node: Node; cascade: Candidate[] };
+	const closureIn = (within: Rows) => (node: Node) => ({
 		node,
-		cascade: cascadeOf(node, candidates, graph).filter(
+		cascade: cascadeOf(node, within).filter(
 			(each) => !removed.has(id(each.key)),
 		),
 	});
-	const keep = (closures: ReturnType<typeof closureOf>[]) => {
-		let kept: ReturnType<typeof closureOf>[] = [];
+	const keep = (closures: Closure[]) => {
+		let kept: Closure[] = [];
 		for (const closure of closures) {
 			if (
 				kept.some((other) =>
@@ -267,21 +302,19 @@ export function planDeletes(
 	const chosenSaved = chosen
 		.filter((each) => !each.created)
 		.map((each) => each.node);
-	const first = keep(chosenSaved.map(closureOf));
+	const first = keep(chosenSaved.map(closureIn(rows)));
 	const covered = (key: EntryKey) =>
 		deletedBy(draft, key) !== undefined ||
 		first.some((closure) =>
 			closure.cascade.some((each) => sameKey(each.key, key)),
 		);
-	// A row another delete already takes keeps that delete alone; its end that names a
-	// create the plan removes goes back to the saved value, so a Restore finds it whole.
 	const reverts = promoted.flatMap((candidate) =>
 		covered(candidate.key)
 			? [
 					{
 						key: candidate.key,
 						attributes: [...removed.values()].flatMap((create) =>
-							naming(candidate, create.type, [create.name], graph)
+							naming(rows, candidate, { key: create, names: [create.name] })
 								.filter((each) => each.required)
 								.map((each) => each.attribute),
 						),
@@ -290,27 +323,32 @@ export function planDeletes(
 			: [],
 	);
 	const uncovered = promoted.filter((candidate) => !covered(candidate.key));
-	// Every cascade is found over the rows as the reverts and removed creates leave them.
-	const after = applyChanges(draft, reverts, [...removed.values()]);
-	const reverted = candidatesOf(after, graph);
-	const closureAfter = (node: Node) => ({
-		node,
-		cascade: cascadeOf(node, reverted, graph).filter(
-			(each) => !removed.has(id(each.key)),
+	const savedRoots = [
+		...chosenSaved,
+		...uncovered.map((each) => ({ key: each.key, names: each.names })),
+	];
+	// The rows as Save leaves them: the reverts made, the removed creates gone, and each
+	// saved root's own edits gone, as its delete drops them.
+	const changed = applyChanges(draft, reverts, [...removed.values()]);
+	const after: Draft = {
+		...changed,
+		entries: changed.entries.filter(
+			(entry) =>
+				entry.op === "delete" ||
+				!savedRoots.some(({ key }) => sameKey(entry, key)),
 		),
-	});
-	const kept = keep(
-		[
-			...chosenSaved,
-			...uncovered.map((each) => ({ key: each.key, names: each.names })),
-		].map(closureAfter),
-	);
+	};
+	const final = rowsOf(after, graph);
+	// A held delete takes only what this plan newly ties to it.
 	const widened = existingDeletes(draft).flatMap((node) => {
 		if (!graph.incoming.has(node.key.type)) return [];
 		const entry = deletedBy(draft, node.key);
 		const held = entry?.op === "delete" ? entry.referrers : [];
-		const added = closureAfter(node).cascade.filter(
-			(each) => !held.some((key) => sameKey(key, each.key)),
+		const before = new Set(cascadeOf(node, rows).map((each) => id(each.key)));
+		const added = closureIn(final)(node).cascade.filter(
+			(each) =>
+				!before.has(id(each.key)) &&
+				!held.some((key) => sameKey(key, each.key)),
 		);
 		return added.length === 0
 			? []
@@ -322,28 +360,36 @@ export function planDeletes(
 					},
 				];
 	});
+	const folded = new Set(
+		widened.flatMap((each) => each.added.map((added) => id(added.key))),
+	);
+	const kept = keep(
+		savedRoots
+			.filter((node) => !folded.has(id(node.key)))
+			.map(closureIn(final)),
+	);
 
 	const targets = chosen.map(({ node }) => node);
 	const shown = (key: EntryKey) => {
 		const entry = findEntry(draft, key);
 		return entry === undefined ? key.name : currentName(entry);
 	};
-	const rows: PlannedRow[] = targets.map(({ key }) => ({
+	const planned: PlannedRow[] = targets.map(({ key }) => ({
 		...key,
 		shown: shown(key),
 		target: true,
 		attributes: [],
 		unsaved: findEntry(draft, key)?.op === "create",
 	}));
-	const listed = new Set(rows.map((row) => id(row)));
+	const listed = new Set(planned.map((row) => id(row)));
 	const attributesOf = (candidate: Candidate) =>
 		targets.flatMap((target) =>
-			naming(candidate, target.key.type, target.names, graph)
+			naming(rows, candidate, target)
 				.filter((each) => each.required)
 				.map((each) => each.attribute),
 		);
 	const taken = [
-		...candidates.filter((each) => removed.has(id(each.key))),
+		...rows.candidates.filter((each) => removed.has(id(each.key))),
 		...uncovered,
 		...kept.flatMap((closure) => closure.cascade),
 		...widened.flatMap((each) => each.added),
@@ -356,7 +402,7 @@ export function planDeletes(
 			continue;
 		}
 		listed.add(id(candidate.key));
-		rows.push({
+		planned.push({
 			...candidate.key,
 			shown: shown(candidate.key),
 			target: false,
@@ -371,32 +417,28 @@ export function planDeletes(
 	];
 	const goneIds = new Set(gone.map((each) => id(each.key)));
 	const advisory: ComponentReferrer[] = [];
-	for (const candidate of reverted) {
-		if (
-			goneIds.has(id(candidate.key)) ||
-			deletedBy(draft, candidate.key) !== undefined
-		) {
-			continue;
-		}
-		for (const node of gone) {
-			for (const { attribute, required } of naming(
-				candidate,
-				node.key.type,
-				node.names,
-				graph,
-			)) {
-				const name = shown(candidate.key);
-				if (
-					!required &&
-					!advisory.some(
-						(each) =>
-							each.type === candidate.key.type &&
-							each.name === name &&
-							each.attribute === attribute,
-					)
-				) {
-					advisory.push({ type: candidate.key.type, name, attribute });
-				}
+	for (const node of gone) {
+		for (const { candidate, attribute, required } of referencesTo(
+			final,
+			node,
+		)) {
+			if (
+				required ||
+				goneIds.has(id(candidate.key)) ||
+				deletedBy(draft, candidate.key) !== undefined
+			) {
+				continue;
+			}
+			const name = shown(candidate.key);
+			if (
+				!advisory.some(
+					(each) =>
+						each.type === candidate.key.type &&
+						each.name === name &&
+						each.attribute === attribute,
+				)
+			) {
+				advisory.push({ type: candidate.key.type, name, attribute });
 			}
 		}
 	}
@@ -410,7 +452,10 @@ export function planDeletes(
 		created: [...removed.values()],
 		reverts,
 		widened: widened.map(({ key, referrers }) => ({ key, referrers })),
-		rows,
+		folded: savedRoots
+			.filter((node) => folded.has(id(node.key)))
+			.map(({ key }) => key),
+		rows: planned,
 		advisory,
 	};
 }
@@ -457,6 +502,15 @@ export function applyDeletePlan(
 				entry.op === "delete" && sameKey(entry, key)
 					? { ...entry, cascade: true, referrers }
 					: entry,
+			),
+		};
+	}
+	for (const key of plan.folded) {
+		const back = revertName(next, key);
+		next = {
+			...back,
+			entries: back.entries.filter(
+				(entry) => entry.op === "delete" || !sameKey(entry, key),
 			),
 		};
 	}
