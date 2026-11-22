@@ -18,10 +18,22 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu";
-import { CopyIcon, EllipsisIcon, PencilIcon, Trash2Icon } from "@/ui/icons";
+import {
+	CopyIcon,
+	EllipsisIcon,
+	InfoIcon,
+	PencilIcon,
+	Trash2Icon,
+} from "@/ui/icons";
 import { toast } from "@/ui/toast";
 
-export function NetworkMenu({ network }: { network: NetworkSummary }) {
+export function NetworkMenu({
+	network,
+	onQuickLook,
+}: {
+	network: NetworkSummary;
+	onQuickLook?: () => void;
+}) {
 	const { t } = useLingui();
 	const [sheet, setSheet] = useState<"rename" | "delete">();
 	const updateNetwork = useUpdateNetwork();
@@ -70,6 +82,12 @@ export function NetworkMenu({ network }: { network: NetworkSummary }) {
 					<EllipsisIcon />
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end" className="w-48">
+					{onQuickLook && (
+						<DropdownMenuItem onClick={onQuickLook}>
+							<InfoIcon />
+							{t`Quick look`}
+						</DropdownMenuItem>
+					)}
 					<DropdownMenuItem onClick={() => setSheet("rename")}>
 						<PencilIcon />
 						{t`Rename…`}

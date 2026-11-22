@@ -2,16 +2,21 @@ import { useLingui } from "@lingui/react/macro";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
 import {
+	getGetProjectQueryKey,
 	getListProjectsQueryKey,
 	useDeleteProject,
-	useUpdateProject,
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { RenameDialog } from "@/components/rename-dialog";
 import { useProjectAction } from "@/features/projects/use-project-action";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
+import { useRenameProject } from "@/features/projects/use-rename-project";
 import { problemOf } from "@/lib/errors";
-import { removeListItems, updateListItems } from "@/lib/query-client";
+import {
+	removeListItems,
+	removePath,
+	updateListItems,
+} from "@/lib/query-client";
 import { Button } from "@/ui/button";
 import {
 	DropdownMenu,
@@ -26,13 +31,17 @@ import { toast } from "@/ui/toast";
 export function ProjectMenu({
 	project,
 	className,
+	onRename,
+	onDeleted,
 }: {
 	project: Project;
 	className?: string;
+	onRename?: () => void;
+	onDeleted?: () => Promise<void>;
 }) {
 	const { t } = useLingui();
 	const open = (action: "rename" | "delete") =>
-		useProjectAction.setState({ action, project });
+		useProjectAction.setState({ action, project, onDeleted });
 
 	return (
 		<DropdownMenu>
@@ -49,7 +58,9 @@ export function ProjectMenu({
 				<EllipsisIcon />
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="w-48">
-				<DropdownMenuItem onClick={() => open("rename")}>
+				<DropdownMenuItem
+					onClick={() => (onRename ? onRename() : open("rename"))}
+				>
 					<PencilIcon />
 					{t`Rename…`}
 				</DropdownMenuItem>
@@ -65,9 +76,9 @@ export function ProjectMenu({
 
 export function ProjectMenuDialogs() {
 	const { t } = useLingui();
-	const { action, project } = useProjectAction();
+	const { action, project, onDeleted } = useProjectAction();
 	const queryClient = useQueryClient();
-	const updateProject = useUpdateProject();
+	const renameProject = useRenameProject();
 	const deleteProject = useDeleteProject();
 	const refresh = useRefreshLists();
 	const path = getListProjectsQueryKey()[0];
@@ -77,9 +88,8 @@ export function ProjectMenuDialogs() {
 
 	const rename = async (to: string) => {
 		try {
-			await updateProject.mutateAsync({ project: name, data: { name: to } });
+			await renameProject(name, to);
 		} catch (error) {
-			void refresh();
 			return (
 				problemOf(error)?.detail ?? t`Could not rename the project. Try again.`
 			);
@@ -107,6 +117,8 @@ export function ProjectMenuDialogs() {
 		await queryClient.cancelQueries({ queryKey: [path] });
 		removeListItems<Project>(queryClient, path, (item) => item.name === name);
 		toast.add({ title: t`Deleted ${name}`, type: "success" });
+		await onDeleted?.();
+		removePath(queryClient, getGetProjectQueryKey(name)[0]);
 		void refresh();
 	};
 

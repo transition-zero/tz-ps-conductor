@@ -31,6 +31,7 @@ from tests.steps.component_write_requirements import *  # noqa: F401, F403
 from tests.steps.component_writes_without_series import *  # noqa: F401, F403
 from tests.steps.constraint_vocabulary import *  # noqa: F401, F403
 from tests.steps.cors import *  # noqa: F401, F403
+from tests.steps.demo_data_seed import *  # noqa: F401, F403
 from tests.steps.derived_value_check import *  # noqa: F401, F403
 from tests.steps.derived_value_results import *  # noqa: F401, F403
 from tests.steps.framework_description import *  # noqa: F401, F403

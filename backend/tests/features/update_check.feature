@@ -36,6 +36,40 @@ Feature: The app says when a newer version exists on its channel
     When the version is read once the lookup has finished
     Then the newer release is version "1.2.4" tagged "v1.2.4"
 
+  Scenario Outline: A pre-release install is offered the newest of its own label and of the releases
+    Given the tz-ps-conductor distribution is installed at version "<running>"
+    And the GitHub CLI is logged in and lists the releases "<tags>"
+    And a running API against an empty warehouse
+    When the version is read once the lookup has finished
+    Then the newer release is version "<version>" tagged "<tag>"
+
+    Examples:
+      | running | tags                                                            | version | tag           |
+      | 1.3.0rc1 | v1.3.0-rc.2, v1.3.0-beta.3, v1.3.1-nightly.20261101            | 1.3.0rc2 | v1.3.0-rc.2  |
+      | 1.3.0rc2 | v1.3.0-rc.2, v1.3.0                                             | 1.3.0   | v1.3.0        |
+      | 1.3.0b1  | v1.3.0-beta.2, v1.3.0-rc.5                                      | 1.3.0b2 | v1.3.0-beta.2 |
+      | 1.3.0b2  | v1.3.0-beta.2, v1.4.0-rc.1, v1.3.0                              | 1.3.0   | v1.3.0        |
+
+  Scenario Outline: An install is never offered another label's pre-release
+    Given the tz-ps-conductor distribution is installed at version "<running>"
+    And the GitHub CLI is logged in and lists the releases "<tags>"
+    And a running API against an empty warehouse
+    When the version is read once the lookup has finished
+    Then there is no newer release
+
+    Examples:
+      | running           | tags                                         |
+      | 1.2.3             | v1.3.0-rc.1, v1.3.0-beta.1                   |
+      | 1.2.4.dev20261001 | v1.3.0-rc.1, v1.3.0-beta.1                   |
+      | 1.3.0rc1          | v1.3.1-nightly.20261101, v1.4.0-beta.1       |
+
+  Scenario: A nightly version without its date is offered nothing
+    Given the tz-ps-conductor distribution is installed at version "1.3.0.dev1"
+    And the GitHub CLI is logged in and lists the releases "v1.3.0, v1.3.0-nightly.20261101"
+    And a running API against an empty warehouse
+    When the version is read once the lookup has finished
+    Then there is no newer release
+
   Scenario: An install on the newest version is offered nothing
     Given the tz-ps-conductor distribution is installed at version "1.2.3"
     And the GitHub CLI is logged in and lists the releases "v1.2.3, v1.2.2"

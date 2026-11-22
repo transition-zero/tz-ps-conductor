@@ -83,7 +83,7 @@ export function LoadSeriesDialog({
 				}
 				onOpenChange(next);
 			}}
-			className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl"
+			className="sm:max-w-2xl"
 			contentProps={drop.targetProps}
 		>
 			{(body) => (

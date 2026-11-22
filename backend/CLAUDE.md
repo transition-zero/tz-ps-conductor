@@ -125,6 +125,10 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   `tests/support/waits.py`** (`wait_until`, `TIMEOUT_SECONDS`), never a deadline of its
   own (owner, 2026-11-03). Its deadline only catches a hang, so a test never asserts that
   something did not happen by waiting it out.
+- **A client of a server `start_server` started is built with `build_server_client`**
+  (`tests/acceptance/support/server.py`; owner, 2026-11-20), never with httpx's own client
+  or its module calls (`httpx.get`, `httpx.request`), whose five-second default fails a
+  test on a stalled runner.
 - **A test reaches a file outside its own `tests/` folder through `tz_ps_testing.paths`,
   never by counting the parents of `__file__`.** mutmut runs a suite from a copy one
   folder deeper (`mutation.toml`, `.github/workflows/mutation-tests.yml`).
@@ -185,9 +189,10 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   `git` and `postgresql` extras hold each one's driver, and `DATABASE` takes the same
   names: `--build-arg DATABASE` for the image, `make serve DATABASE=…` for
   `scripts/serve.sh`. Only the `git` image installs git, and only the `postgresql` image
-  the driver and DuckDB's `postgres` extension. `serve.sh` syncs with `--no-dev`, because a
-  member's test packages install both databases. The published wheel installs `git` with
-  no extra, through `tz-ps-app`, and offers `postgresql` as its one extra:
+  and the desktop payload carry the driver and DuckDB's `postgres` extension. `serve.sh`
+  syncs with `--no-dev`, because a member's test packages install both databases. The
+  published wheel installs `git` with no extra, through `tz-ps-app`, and offers
+  `postgresql` as its one extra:
   `PUBLISHED_EXTRAS` in `generate_release_manifest.py` names it, and every other extra is
   folded in. A `POSTGRESQL` warehouse built without its driver raises
   `PostgresqlDriverNotInstalledError`, which names the extra.
@@ -197,6 +202,11 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 - **A framework package advertises itself under the `tz_ps_conductor.frameworks` entry
   point,** and nothing imports it by name. A kind of warehouse does the same under
   `tz_ps_datawarehouse.warehouses`.
+- **The demo project a start-up writes lives in a package the `pypsa` extra of
+  `tz-ps-http` installs,** and the conductor reads it under the `tz_ps_conductor.demo_data`
+  entry point. It cannot live in `tz-ps-app`: `scripts/serve.sh` syncs `--package
+  tz-ps-http --no-dev`, which uninstalls `tz-ps-app`, so `make serve` would then write no
+  demo project (owner, 2026-11-19).
 - **A plug-in package declares each third-party library that logs in its process under
   `tz_ps_conductor.library_loggers`** (`LIBRARY_LOGGER_ENTRY_POINT_GROUP`). An undeclared
   library reaches the file through the root, so when a solver lowers its logger for the
@@ -254,8 +264,8 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   store read their part of it. For a `POSTGRESQL` warehouse every part shares one engine, so
   `storage.warehouse_settings.limits` sizes one pool for the process. `stop_persistence()` runs
   after `stop_runner()`, because the runner holds the warehouse and the run store.
-- **One process owns a storage root,** through `start_root_lock()`. `serve` and the HTTP
-  lifespan take it; `seed` and a notebook do not.
+- **One process owns a storage root,** through `start_root_lock()`. `serve`, the HTTP
+  lifespan, `seed` and `backfill-measures` take it; a notebook does not.
 - **`serve`'s standard streams and exit codes are the desktop app's contract:** the
   `{"event": "listening", "url": …}` line, `--stop-on-stdin-close`, and exit code 4 for a
   root another process holds. `desktop/src/supervisor.ts` reads them; change both
@@ -278,8 +288,9 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   `get_config(MyConfig)`. A key no package claims is silently ignored, so a retired key is
   refused by name, as the conductor refuses `warehouse`.
 - **No environment variable overrides a key,** except `TZ_PS_CONDUCTOR_CHECK_RELEASES` over
-  `updates.check_releases`. The OpenTelemetry SDK's own `OTEL_*` variables stay live, so
-  `OTEL_SDK_DISABLED=true` switches telemetry off even when the document enables it.
+  `updates.check_releases` and `TZ_PS_CONDUCTOR_SEED` over `seed.demo_data`. The
+  OpenTelemetry SDK's own `OTEL_*` variables stay live, so `OTEL_SDK_DISABLED=true`
+  switches telemetry off even when the document enables it.
 - **Nothing below the composition root reads config.** The root reads it and hands values
   down: `DuckdbLimits` to each warehouse adapter and to `SolvedNetworkWriter`,
   `SolveLimits` inside `SolverDependencies`. The solver log's settings in `durable` reach

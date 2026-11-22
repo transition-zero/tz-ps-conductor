@@ -80,6 +80,10 @@ name = "tz_ps_datawarehouse"
 path = "libs/tz_ps_datawarehouse"
 
 [[packages]]
+name = "tz_ps_demo_data"
+path = "libs/tz_ps_demo_data"
+
+[[packages]]
 name = "tz_ps_duckdb_filesystem"
 path = "libs/tz_ps_duckdb_filesystem"
 

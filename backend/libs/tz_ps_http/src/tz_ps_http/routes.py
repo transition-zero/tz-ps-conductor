@@ -374,6 +374,7 @@ DescriptionsQuery = Annotated[bool, Query()]
 # so a "title" member would read as one.
 VersionTitleQuery = Annotated[schemas.VersionTitle | None, Query()]
 VersionDescriptionQuery = Annotated[StorableText | None, Query()]
+SearchQuery = Annotated[StorableText, Query()]
 
 
 class _NamePathConvertor(PathConvertor):
@@ -583,6 +584,10 @@ def list_networks(project: ProjectSegment, projects: ProjectsDep) -> schemas.Net
 
 _NETWORK_ORDERS = {
     schemas.NetworkSort.NAME: NetworkOrder.NAME,
+    schemas.NetworkSort.NAME_DESCENDING: NetworkOrder.NAME_DESCENDING,
+    schemas.NetworkSort.PROJECT: NetworkOrder.PROJECT,
+    schemas.NetworkSort.PROJECT_DESCENDING: NetworkOrder.PROJECT_DESCENDING,
+    schemas.NetworkSort.LAST_UPDATED_LAST: NetworkOrder.LAST_UPDATED_LAST,
     schemas.NetworkSort.LAST_UPDATED_FIRST: NetworkOrder.LAST_UPDATED_FIRST,
 }
 
@@ -594,8 +599,9 @@ _NETWORK_ORDERS = {
     responses=schemas.build_problem_responses(422, 500, 503),
     tags=["networks"],
     description=(
-        "List every project's networks in `sort` order, ties by project then name. A "
-        "summary carries no time axis, metadata or constraints."
+        "List every project's networks in `sort` order, ties by project then name, only "
+        "those whose name holds `search` in any case. A summary carries no time axis, "
+        "metadata or constraints."
     ),
 )
 def list_all_networks(
@@ -604,8 +610,11 @@ def list_all_networks(
     limit: PageLimit = 50,
     offset: PageOffset = 0,
     sort: schemas.NetworkSort = schemas.NetworkSort.NAME,
+    search: SearchQuery = "",
 ) -> schemas.NetworkSummaryPage:
-    page = projects.list_network_summaries(_NETWORK_ORDERS[sort], limit=limit, offset=offset)
+    page = projects.list_network_summaries(
+        _NETWORK_ORDERS[sort], search=search.strip(), limit=limit, offset=offset
+    )
     unfinished = {
         key: _UNFINISHED_RUN_STATUS_BY_JOB_STATUS[status]
         for key, status in runner.read_unfinished_run_statuses(page.items).items()

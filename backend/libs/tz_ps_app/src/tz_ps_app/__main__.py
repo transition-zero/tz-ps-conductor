@@ -15,13 +15,14 @@ from typing import Any, override
 
 import uvicorn
 from fastapi import FastAPI
+from tz_ps_demo_data import DEMO_PROJECT
 from tz_ps_http.config import HttpServerConfig
 from uvicorn.config import STARTUP_FAILURE
 
 from tz_ps_app.app import build_app
-from tz_ps_app.seed import SAMPLE_PROJECT, seed
 from tz_ps_conductor import (
     InvalidConfigError,
+    SeedResult,
     StorageRootInUseError,
     StorageRootNotMovedError,
     get_config,
@@ -30,6 +31,7 @@ from tz_ps_conductor import (
     stop_persistence,
     stop_root_lock,
     stop_runner,
+    write_demo_project,
 )
 from tz_ps_conductor.dependencies import ENV_VAR, build_default_document, load_config
 from tz_ps_conductor.logging_config import LoggingConfig, configure_logging
@@ -43,6 +45,7 @@ CONFIG_ERROR_EXIT_CODE = 2
 ROOT_IN_USE_EXIT_CODE = 4
 ROOT_NOT_MOVED_EXIT_CODE = 5
 BACKFILL_FAILED_EXIT_CODE = 1
+SEED_FOUND_NO_DEMO_DATA_EXIT_CODE = 1
 _STDIN_CHUNK_BYTES = 1 << 16
 _STD_INPUT_HANDLE = -10
 _LOOPBACK_HOSTS = {"0.0.0.0": "127.0.0.1", "::": "::1"}
@@ -84,7 +87,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     serve_parser.set_defaults(run=serve)
 
-    seed_parser = commands.add_parser("seed", help="create a sample project to explore")
+    seed_parser = commands.add_parser("seed", help="create the demo project to explore")
     seed_parser.add_argument("--root", type=Path, help="the storage root for this run")
     seed_parser.set_defaults(run=run_seed)
 
@@ -252,11 +255,22 @@ def _stop_when_stdin_closes(server: uvicorn.Server, watched: int) -> None:
 
 
 def run_seed(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """Takes the storage root, so it refuses while a server holds it; that server writes
+    the demo project itself at its first start."""
     configure_run(parser, root=args.root)
-    if seed():
-        print(f"Created the {SAMPLE_PROJECT!r} project")
+    start_root_lock()
+    try:
+        result = write_demo_project()
+    finally:
+        stop_persistence()
+        stop_root_lock()
+    if result is SeedResult.FOUND_NO_DEMO_DATA:
+        print("No demo networks were built, so nothing was written", file=sys.stderr)
+        sys.exit(SEED_FOUND_NO_DEMO_DATA_EXIT_CODE)
+    if result is SeedResult.WROTE_THE_DEMO_PROJECT:
+        print(f"Created the {DEMO_PROJECT!r} project")
     else:
-        print(f"The {SAMPLE_PROJECT!r} project already exists; left it as it is")
+        print(f"The {DEMO_PROJECT!r} project already exists; left it as it is")
 
 
 def run_backfill_measures(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:

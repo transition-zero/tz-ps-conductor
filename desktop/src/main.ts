@@ -26,6 +26,7 @@ import { pathCache } from "./path-cache.ts";
 import { portFile } from "./port-memory.ts";
 import { Preferences } from "./preferences.ts";
 import { ProductTips, readUserpilotToken } from "./product-tips.ts";
+import { isUpdateChannel, UPDATE_CHANNELS } from "./release-channels.ts";
 import { migrateDefaultRoot, type RootMigration } from "./root-move.ts";
 import { findBackendProgram, readSettings } from "./settings.ts";
 import { SettingsController } from "./settings-window/controller.ts";
@@ -65,6 +66,12 @@ const LOGIN_PATH_FILE = "login-path.json";
 const MIGRATE_ROOT_LOG_FILE = "migrate-root.log";
 const DEV_ICON = path.join(import.meta.dirname, "..", "build", "icon.png");
 const EXTERNAL_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
+const CHANNEL_NAMES: Record<UpdateChannel, string> = {
+	stable: "Stable",
+	rc: "Release Candidate",
+	beta: "Beta",
+	nightly: "Nightly",
+};
 
 const webPreferences: WebPreferences = {
 	preload: path.join(import.meta.dirname, "preload.cjs"),
@@ -446,7 +453,7 @@ function run(): void {
 			await showMessage({
 				type: "info",
 				message: "Conductor is up to date",
-				detail: `${app.getVersion()} is the newest ${updates.state.channel} version.`,
+				detail: `${app.getVersion()} is the newest ${CHANNEL_NAMES[updates.state.channel].toLowerCase()} version.`,
 				buttons: ["Close"],
 			});
 		} else if (status === "available" || status === "downloading") {
@@ -506,8 +513,8 @@ function run(): void {
 		updateItems.push(
 			{
 				label: "Update Channel",
-				submenu: (["stable", "nightly"] as const).map((choice) => ({
-					label: choice === "stable" ? "Stable" : "Nightly",
+				submenu: UPDATE_CHANNELS.map((choice) => ({
+					label: CHANNEL_NAMES[choice],
 					type: "radio" as const,
 					checked: channel === choice,
 					click: () => void chooseChannel(choice),
@@ -603,7 +610,7 @@ function run(): void {
 		ipcMain.handle(
 			"updates:set-channel",
 			fromBackend((channel) =>
-				channel === "stable" || channel === "nightly"
+				isUpdateChannel(channel)
 					? chooseChannel(channel)
 					: Promise.reject(new Error(`No update channel ${String(channel)}`)),
 			),

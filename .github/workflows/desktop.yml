@@ -22,7 +22,7 @@ on:
   workflow_call:
     inputs:
       version:
-        description: The app's semver, X.Y.Z or X.Y.Z-nightly.YYYYMMDD; electron-updater reads its channel from the pre-release id
+        description: The app's semver, X.Y.Z, X.Y.Z-rc.N, X.Y.Z-beta.N or X.Y.Z-nightly.YYYYMMDD; electron-builder names the update metadata for the pre-release id
         type: string
         required: true
       wheel_version:
@@ -39,6 +39,21 @@ on:
         required: false
       USER_PILOT_TOKEN:
         description: The Userpilot app token, stamped into a release build so its product tips can load
+        required: false
+      CSC_LINK:
+        description: The base64 of the Developer ID Application .p12 that signs a release's macOS app
+        required: false
+      CSC_KEY_PASSWORD:
+        description: The password of the CSC_LINK .p12
+        required: false
+      APPLE_ID:
+        description: The Apple ID that notarizes a release's macOS app
+        required: false
+      APPLE_APP_SPECIFIC_PASSWORD:
+        description: An app-specific password of APPLE_ID
+        required: false
+      APPLE_TEAM_ID:
+        description: The Apple developer team of the CSC_LINK certificate
         required: false
 
 permissions:
@@ -91,8 +106,9 @@ jobs:
       || !github.event.pull_request.draft
       || github.event.pull_request.base.ref == 'main')
     runs-on: ${{ matrix.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
-    # A Windows leg runs two update tests of about 19 min each after a 20 min build.
-    timeout-minutes: 90
+    # A Windows leg runs two update tests of about 19 min each after a 20 min build. A
+    # signed Mac leg waits on Apple's notarization, which took over 75 min for the first.
+    timeout-minutes: ${{ matrix.os == 'macos-self-hosted' && inputs.version != '' && 240 || 90 }}
     strategy:
       fail-fast: false
       # A push or same-repository pull_request run has no inputs, so it builds every OS. The
@@ -109,6 +125,10 @@ jobs:
       # Empty on a push or pull_request run, which builds 0.0.0 with a 0.0.0+dev wheel.
       APP_VERSION: ${{ inputs.version }}
       WHEEL_VERSION: ${{ inputs.wheel_version }}
+      # Only a release's macOS leg signs and notarizes. A push or pull_request run reads
+      # the repository's secrets too, and on Windows electron-builder would take CSC_LINK
+      # for its own signing.
+      SIGN_MAC: ${{ matrix.os == 'macos-self-hosted' && inputs.version != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -160,23 +180,76 @@ jobs:
       - name: Build the payload
         run: node scripts/payload.ts ${WHEEL_VERSION:+--version "$WHEEL_VERSION"}
 
+      # DuckDB refuses an extension codesign has changed, and notarization refuses an app
+      # holding a Mach-O without a Developer ID signature. Without the folder the backend
+      # installs the extension on first use.
+      - name: Leave the DuckDB extensions out of the signed app
+        if: env.SIGN_MAC == 'true'
+        run: rm -rf payload/python/duckdb-extensions
+
+      # codesign counts an identity as valid only when its chain reaches Apple's root
+      # through the keychain search list. Neither the .p12 nor electron-builder carries
+      # this intermediate, and the self-hosted Mac has no Xcode to install it; without
+      # it electron-builder signs ad hoc and skips notarization. Valid until 2031-09-17.
+      - name: Add Apple's Developer ID intermediate to the keychain search list
+        if: env.SIGN_MAC == 'true'
+        env:
+          DEVELOPER_ID_G2_SHA256: f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a
+        run: |
+          set -euo pipefail
+          cert="$RUNNER_TEMP/DeveloperIDG2CA.cer"
+          curl -fsSL --retry 3 -o "$cert" https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
+          echo "$DEVELOPER_ID_G2_SHA256  $cert" | shasum -a 256 -c -
+          keychain="$RUNNER_TEMP/intermediates.keychain-db"
+          security delete-keychain "$keychain" 2>/dev/null || true
+          security create-keychain -p '' "$keychain"
+          security add-certificates -k "$keychain" "$cert"
+          keychains=("$keychain")
+          while IFS= read -r line; do
+            line="${line#"${line%%[![:space:]]*}"}"
+            line="${line#\"}"
+            line="${line%\"}"
+            if [[ -n $line ]]; then keychains+=("$line"); fi
+          done < <(security list-keychains -d user)
+          security list-keychains -d user -s "${keychains[@]}"
+
       # electron-builder skips all macOS signing, the ad-hoc one included, when it sees
       # GITHUB_BASE_REF, as on every pull_request run. Its warning is about signing
       # secrets reaching a fork's code; this workflow has none.
       # A push or same-repository pull_request run reads the repository's secrets too, so
       # the token is stamped only when a release calls with a version. Stamped, the app
       # shows its first-run notice, which the smoke tests do not expect.
+      # The identity is matched as a substring of the keychain's names, so the team id
+      # picks the certificate. electron-builder notarizes when APPLE_ID is set.
       - name: Build the installer
         env:
           CSC_FOR_PULL_REQUEST: "true"
           USER_PILOT_TOKEN: ${{ inputs.version != '' && secrets.USER_PILOT_TOKEN || '' }}
+          CSC_LINK: ${{ env.SIGN_MAC == 'true' && secrets.CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ env.SIGN_MAC == 'true' && secrets.CSC_KEY_PASSWORD || '' }}
+          APPLE_ID: ${{ env.SIGN_MAC == 'true' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ env.SIGN_MAC == 'true' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ env.SIGN_MAC == 'true' && secrets.APPLE_TEAM_ID || '' }}
         run: |
+          signing=()
+          if [[ $SIGN_MAC == true ]]; then
+            for name in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
+              if [[ -z ${!name} ]]; then
+                echo "::error::$name is not set, so the macOS app cannot be signed and notarized."
+                exit 1
+              fi
+            done
+            signing=(-c.mac.identity="$APPLE_TEAM_ID" -c.mac.hardenedRuntime=true -c.forceCodeSigning=true)
+          else
+            # An empty value is not unset: electron-builder would read an empty CSC_LINK.
+            unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
+          fi
           pnpm package ${APP_VERSION:+-c.extraMetadata.version="$APP_VERSION"} \
-            ${USER_PILOT_TOKEN:+-c.extraMetadata.userpilotToken="$USER_PILOT_TOKEN"}
+            ${USER_PILOT_TOKEN:+-c.extraMetadata.userpilotToken="$USER_PILOT_TOKEN"} \
+            "${signing[@]}"
 
       # electron-builder names the metadata for the publish channel, `${channel}`, which
-      # is the version's pre-release id (nightly) or latest. A nightly's files must be
-      # nightly*.yml, which electron-updater asks a nightly release for first.
+      # is the version's pre-release id (nightly, rc, beta) or latest.
       - name: Check the update metadata is for this version's channel
         run: |
           version=${APP_VERSION:-$(node -p 'require("./package.json").version')}
@@ -199,10 +272,14 @@ jobs:
           done
           echo "CHANNEL=$channel" >> "$GITHUB_ENV"
 
-      # A nightly also carries its metadata as latest*.yml, the only names electron-updater's
-      # private GitHub provider reads; the script says why a stable user never sees them.
+      # A nightly also carries its metadata as latest*.yml for apps that predate the
+      # release candidate and beta channels: their private-feed updater reads only those
+      # names, from the newest pre-release of any label. Either choice fails such an app
+      # while a release candidate or a beta is that newest pre-release: with the copies it
+      # installs the rc or beta, without them it finds nothing and waits for the next
+      # nightly. The wait is the failure accepted, so an rc or beta never carries them.
       - name: Copy a nightly's update metadata to the latest names
-        if: env.CHANNEL != 'latest'
+        if: env.CHANNEL == 'nightly'
         run: bash scripts/latest-metadata.sh release "$CHANNEL"
 
       - name: Record the sizes
@@ -220,15 +297,54 @@ jobs:
 
       # An ad-hoc signature that does not verify makes Gatekeeper call a downloaded copy
       # damaged.
-      - name: Check the app's ad-hoc signature
+      - name: Check the app's signature
         if: runner.os == 'macOS'
         run: codesign --verify --deep --strict "release/mac-arm64/Conductor.app"
+
+      - name: Check Gatekeeper accepts the notarized app
+        if: env.SIGN_MAC == 'true'
+        run: |
+          xcrun stapler validate "release/mac-arm64/Conductor.app"
+          spctl --assess --type execute -vv "release/mac-arm64/Conductor.app"
+
+      - name: Remove the intermediate keychain
+        if: always() && env.SIGN_MAC == 'true'
+        run: security delete-keychain "$RUNNER_TEMP/intermediates.keychain-db" || true
 
       # A failed app test dumps its backend's Python stacks with py-spy, where it is on the
       # PATH.
       - name: Install py-spy
         if: runner.os == 'Windows'
         run: uv tool install py-spy==0.4.2
+
+      # The runner image's own PostgreSQL, stopped until now, for the smoke test that keeps
+      # the projects there. The password is a throwaway, set only on this runner.
+      - name: Start PostgreSQL with an empty database
+        if: runner.os != 'macOS'
+        run: |
+          if [[ $RUNNER_OS == Windows ]]; then
+            # The image installs the service disabled.
+            pwsh -Command '$ErrorActionPreference = "Stop"; $s = Get-Service -Name postgresql*; Set-Service -InputObject $s -StartupType Manual; Start-Service -InputObject $s'
+            bin="$PGBIN/"
+          else
+            sudo systemctl start postgresql.service
+            bin=""
+          fi
+          # One pg_isready answers at once while the server is still starting.
+          for _ in {1..30}; do "${bin}pg_isready" -h localhost -q && break; sleep 2; done
+          "${bin}pg_isready" -h localhost
+          if [[ $RUNNER_OS == Windows ]]; then
+            export PGUSER=postgres PGPASSWORD=root
+            "${bin}createdb" -h localhost conductor
+          else
+            sudo -u postgres psql -c "CREATE ROLE conductor LOGIN PASSWORD 'conductor'"
+            sudo -u postgres createdb -O conductor conductor
+            PGUSER=conductor PGPASSWORD=conductor
+          fi
+          {
+            echo "DESKTOP_POSTGRESQL_URL=postgresql+asyncpg://$PGUSER@localhost:5432/conductor"
+            echo "PGPASSWORD=$PGPASSWORD"
+          } >> "$GITHUB_ENV"
 
       # Electron opens no window while the runner's user is switched out, as on the Mac
       # whenever someone else is at it, so the macOS app is built and signed, not opened.
@@ -282,6 +398,8 @@ jobs:
             desktop/release/*.AppImage
             desktop/release/latest*.yml
             desktop/release/nightly*.yml
+            desktop/release/rc*.yml
+            desktop/release/beta*.yml
           if-no-files-found: error
           retention-days: 14
 

@@ -4,7 +4,7 @@ import type { ComponentReferrer } from "@tz-ps-conductor/sdk/generated/model/com
 import type { ComponentReferrers } from "@tz-ps-conductor/sdk/generated/model/componentReferrers";
 import type { ComponentTypeDescription } from "@tz-ps-conductor/sdk/generated/model/componentTypeDescription";
 import type { FieldReference } from "@tz-ps-conductor/sdk/generated/model/fieldReference";
-import { getGetFrameworkComponentTypeQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { componentTypeQueryOptions } from "#/features/components/component-type";
 import {
 	type Attributes,
 	type CreateEntry,
@@ -356,7 +356,7 @@ export async function readDraftReferences(
 				[
 					type,
 					await queryClient.fetchQuery(
-						getGetFrameworkComponentTypeQueryOptions(framework, type),
+						componentTypeQueryOptions(framework, type),
 					),
 				] as const,
 		),

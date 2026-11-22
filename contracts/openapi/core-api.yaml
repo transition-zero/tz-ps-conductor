@@ -702,24 +702,25 @@ components:
         version:
           type: string
           description: >-
-            A PEP 440 version: `X.Y.Z` for a release, `X.Y.Z.devYYYYMMDD` for a
-            nightly, and `0.0.0+dev` for a source checkout.
+            A PEP 440 version: `X.Y.Z` for a release, `X.Y.ZrcN` for a release
+            candidate, `X.Y.ZbN` for a beta, `X.Y.Z.devYYYYMMDD` for a nightly, and
+            `0.0.0+dev` for a source checkout.
         channel:
           type: string
-          enum: [stable, nightly, dev]
+          enum: [stable, nightly, rc, beta, dev]
           description: >-
             Which builds this one belongs with, as a fixed slug to match on.
-            `stable`: a release. `nightly`: a nightly pre-release. `dev`: any
-            other build, such as a source checkout, which is never offered an
-            update.
+            `stable`: a release. `nightly`, `rc`, `beta`: a pre-release with
+            that label. `dev`: any other build, such as a source checkout, which
+            is never offered an update.
         newer_release:
           oneOf:
             - $ref: '#/components/schemas/NewerRelease'
             - type: 'null'
           description: >-
             The newest release newer than the running version on its channel: a
-            `stable` install is offered releases, a `nightly` install nightlies
-            and releases. Null when there is none, when the build is on the
+            `stable` install is offered releases, and a pre-release install the
+            pre-releases of its own channel and releases. Null when there is none, when the build is on the
             `dev` channel, and when the lookup found nothing or failed, which it
             logs once. It is looked up through the GitHub CLI when that is
             installed and logged in, otherwise through the GitHub REST API, and
@@ -733,10 +734,13 @@ components:
           type: string
           description: >-
             The version in the spelling `version` of the running server uses:
-            `X.Y.Z` for a release, `X.Y.Z.devYYYYMMDD` for a nightly.
+            `X.Y.Z` for a release, `X.Y.ZrcN`, `X.Y.ZbN` or
+            `X.Y.Z.devYYYYMMDD` for a pre-release.
         tag:
           type: string
-          description: The release's git tag, `vX.Y.Z` or `vX.Y.Z-nightly.YYYYMMDD`.
+          description: >-
+            The release's git tag, `vX.Y.Z`, `vX.Y.Z-rc.N`, `vX.Y.Z-beta.N` or
+            `vX.Y.Z-nightly.YYYYMMDD`.
         url:
           type: string
           description: The release's page, which holds its notes.
@@ -4231,7 +4235,22 @@ paths:
         - name: sort
           in: query
           required: false
-          schema: {type: string, enum: [name, -updated_at], default: name}
+          schema:
+            type: string
+            enum: [name, -name, project, -project, updated_at, -updated_at]
+            default: name
+          description: |
+            `name` is the network's name in any case, then the project; `project` is the
+            project's name in any case, then the name; `updated_at` is when the current
+            version was recorded.
+            A leading `-` reverses the first key only.
+        - name: search
+          in: query
+          required: false
+          schema: {type: string}
+          description: |
+            Part of a network's name, in any case, every character literal. Trimmed; blank
+            means no search. Applied before paging, so `total` counts the matches.
       responses:
         '200':
           description: One page of networks in `sort` order, ties by project then name.
@@ -4239,7 +4258,9 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSummaryPage'}
         '422':
-          description: A paging query outside its bounds, or an unknown `sort`.
+          description: |
+            A paging query outside its bounds, an unknown `sort`, or a `search` holding
+            the NUL character.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

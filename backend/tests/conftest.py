@@ -24,6 +24,7 @@ from tests.support.expected_failures import (
 )
 from tz_ps_conductor import logging_config, update_check
 from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies, get_persistence
+from tz_ps_conductor.seed import SEED_ENV_VAR
 
 if TYPE_CHECKING:
     from tz_ps_models import VersionInfo
@@ -194,6 +195,13 @@ def isolated_dependencies(
     if default_storage:
         monkeypatch.setenv(ENV_VAR, json.dumps({"storage": default_storage}))
     clear_dependencies()
+
+
+@pytest.fixture(autouse=True)
+def no_demo_data_is_seeded(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every app this suite starts runs the server's start-up, which writes the demo
+    project into an empty storage root. A scenario that wants it sets the variable itself."""
+    monkeypatch.setenv(SEED_ENV_VAR, "0")
 
 
 @pytest.fixture(autouse=True)

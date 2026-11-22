@@ -13,6 +13,7 @@ type EditionNeutralKeys =
 	| "valueGetter"
 	| "valueFormatter"
 	| "equals"
+	| "comparator"
 	| "sort"
 	| "sortable"
 	| "sortingOrder"

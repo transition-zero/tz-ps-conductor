@@ -1,18 +1,24 @@
 import { useLingui } from "@lingui/react/macro";
-import { useIsMutating, useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useParams } from "@tanstack/react-router";
+import { useIsMutating, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useNavigate, useParams } from "@tanstack/react-router";
+import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import type { NetworkUpdate } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkQueryKey,
+	getGetNetworkQueryOptions,
 	getListAllNetworksQueryKey,
 	getListNetworksQueryKey,
+	getListNetworkVersionsQueryOptions,
 	getUpdateNetworkMutationKey,
 	useDeleteNetwork,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
+import { changesLink, changesPair } from "@/features/history/utils";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
+import { useNetworkVersions } from "@/features/networks/use-network-versions";
 import { useRenameNetwork } from "@/features/networks/use-rename-network";
+import { keepsNetworkHistory } from "@/features/shell/keeps-history";
 import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { invalidatePath, removePath } from "@/lib/query-client";
@@ -30,15 +36,50 @@ import {
 	DownloadIcon,
 	EllipsisIcon,
 	FolderInputIcon,
+	GitCompareIcon,
 	PencilIcon,
 	Trash2Icon,
 } from "@/ui/icons";
 import { toast } from "@/ui/toast";
 
+function CompareVersionsItem({
+	project,
+	name,
+}: {
+	project: string;
+	name: string;
+}) {
+	const { t } = useLingui();
+	const network = useQuery(getGetNetworkQueryOptions(project, name));
+	const versions = useNetworkVersions(project, name);
+	const pair = changesPair(
+		versions.data?.items ?? [],
+		network.data?.version_id,
+	);
+	const pending = network.isPending || versions.isPending;
+	if (pair === null && !pending) return null;
+	return (
+		<DropdownMenuItem
+			disabled={pair === null}
+			render={
+				pair === null ? undefined : (
+					<Link {...changesLink(project, name, pair)} />
+				)
+			}
+		>
+			<GitCompareIcon />
+			{t`Compare versions`}
+		</DropdownMenuItem>
+	);
+}
+
 export function NetworkMenu() {
 	const { t } = useLingui();
 	const { project = "", name = "" } = useParams({ strict: false });
 	const readOnly = useReadOnlyVersion();
+	const keepsHistory = keepsNetworkHistory(
+		useQuery(getGetCapabilitiesQueryOptions()).data,
+	);
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
 	const deleteNetwork = useDeleteNetwork();
@@ -57,6 +98,12 @@ export function NetworkMenu() {
 				);
 			},
 		}) > 0;
+
+	const readVersions = () =>
+		void Promise.all([
+			queryClient.query(getListNetworkVersionsQueryOptions(project, name)),
+			queryClient.query(getGetNetworkQueryOptions(project, name)),
+		]).catch(() => {});
 
 	const rename = async () => {
 		useRenameNetwork.getState().open({ project, name });
@@ -97,6 +144,8 @@ export function NetworkMenu() {
 		<>
 			<DropdownMenu>
 				<DropdownMenuTrigger
+					onPointerEnter={keepsHistory ? readVersions : undefined}
+					onFocus={keepsHistory ? readVersions : undefined}
 					render={
 						<Button variant="ghost" size="icon" aria-label={t`Network menu`} />
 					}
@@ -134,6 +183,9 @@ export function NetworkMenu() {
 						<DownloadIcon />
 						{t`Export netCDF`}
 					</DropdownMenuItem>
+					{keepsHistory && (
+						<CompareVersionsItem project={project} name={name} />
+					)}
 					{!readOnly && (
 						<>
 							<DropdownMenuSeparator />

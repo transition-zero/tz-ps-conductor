@@ -33,7 +33,9 @@ export function SubtitledHeader({
 			{title}
 			{/* biome-ignore lint/a11y/noStaticElementInteractions: stops a click on the control sorting the column */}
 			{/* biome-ignore lint/a11y/useKeyWithClickEvents: the control inside takes the key */}
-			<span onClick={(event) => event.stopPropagation()}>{end}</span>
+			<span className="shrink-0" onClick={(event) => event.stopPropagation()}>
+				{end}
+			</span>
 		</span>
 	);
 }
