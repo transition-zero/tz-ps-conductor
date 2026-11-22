@@ -67,6 +67,7 @@ function atV8(axis: "same" | "changed"): AtVersion {
 		typed: new Map(),
 		componentTypes: new Map(),
 		scopes: new Map(),
+		drafted: new Map(),
 	};
 }
 
@@ -280,6 +281,7 @@ function cascadeAtV8(generator: Record<string, string>): AtVersion {
 		typed: new Map(),
 		componentTypes: new Map(),
 		scopes: new Map(),
+		drafted: new Map(),
 	};
 }
 
@@ -369,6 +371,7 @@ function throughAtV8(heldType: string): AtVersion {
 		typed: new Map(),
 		componentTypes: new Map(),
 		scopes: new Map(),
+		drafted: new Map(),
 	};
 }
 
@@ -457,6 +460,7 @@ test("a cascade of twenty thousand referrers, half moved off its root, is planne
 		typed: new Map(),
 		componentTypes: new Map(),
 		scopes: new Map(),
+		drafted: new Map(),
 	};
 	const started = performance.now();
 
@@ -551,6 +555,7 @@ test("five hundred cascade deletes over twenty thousand referrers are planned at
 		typed: new Map(),
 		componentTypes: new Map(),
 		scopes: new Map(),
+		drafted: new Map(),
 	};
 	const started = performance.now();
 
