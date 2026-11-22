@@ -91,7 +91,17 @@ The owner put renaming from the name cell into #2400 part 3 ([#2396, comment](ht
 1. The name rules are `frontend/`'s component rules: not empty, not `.` or `..`, and not a name in use, which includes a saved name another rename gave up, until the save.
 2. A reference whose target types the framework does not list opens the text editor, as `frontend/` does.
 
-## Screenshots
+## Deleting
+
+Decision 16, as #2405 builds it:
+
+- **What starts a delete.** The selection bar's Delete takes the ticked rows shown; the range menu's "Delete N <type>" takes the ticked rows shown, or else the rows the range covers; a row's ⋯ menu on its name cell takes that row. A row the draft already deletes is left out.
+- **What it reads.** `components:referrers` for each saved row, at the draft's base, and the description of each type the draft writes. `frontend/`'s plan is ported: a referrer the draft already deletes or has pointed elsewhere is left out, and a target inside another's cascade joins only through it.
+- **A create.** It leaves the draft and draws no struck row; its series go with it. A create that requires it goes too, as the server's cascade would take it. Any other reference in a draft entry to a deleted component, a typed reference a retyped row holds among them, is listed as "will name nothing" and kept. A delete of creates alone that leaves nothing naming nothing asks nothing.
+- **A renamed row** is deleted under its saved name; the rename is taken back first, with its references, so a Restore finds them naming it.
+- **A deleted row** stays at half opacity with its name struck through, and is neither counted nor exported. Its ⋯ menu holds Restore row, which takes back the delete that took it, and so everything that delete took with it.
+- One delete, or one Restore, is one draft change for Undo.
+
 
 From the design prototype, 1440×900, settings applied (network `gb-zonal-2019`).
 
@@ -173,10 +183,10 @@ Composer's mockups, with this epic's decisions drawn. They show what each state 
 
 - **When `frontend/` is removed, port its `moveOldDrafts` and `migrate`** (`frontend/src/features/components/draft/store.ts`) into `frontend-next/`'s draft store. They carry drafts from the old `composer` database and from localStorage's component drafts and the `series-drafts` store into `drafts`. `frontend-next/` leaves them out while the two apps run on different origins (#2426, Needs decision 5), so a draft still in the old stores when `frontend/` goes is lost.
 - **"Show N changes" is not "Review changes".** In the design, "Show N changes" filters the grid to the rows the draft edits; "Review changes" opens the comparison of the draft against Current that this epic defers (decision 8). The part that draws "Show N changes" builds the filter on its own, without waiting for that comparison.
-- **The rung that lets a create be removed handles the references to it,** a typed reference a retyped row holds among them: once a create can go, a reference that names it names a component that is gone.
 - **Save (#2401) awaits `draftsSettled()`** before it reads the draft, so a rename still reading, and an edit whose write is being retried, are in the batch.
 - **The "discarded or replaced" toast may need to mention saving (#2401).** A rename still waiting when a Save clears the draft is refused with it.
 - **The batch (#2401) sends name-only operations first, then every other patch under the new names.** Sorting the entries that carry a rename first is not enough. Rename a Shape, then rename Bus Z3 to Z9, then retype the Shape onto Bus Z3: the Shape's entry holds its name, `component: Bus` and `idx: Z3`, and sent as one operation ahead of the Bus rename, its `idx` lands before the cascade, which moves it to Z9.
 - **Any write that changes a row's type field passes through `holdTypedFields`,** as an edit and a Revert do: paste, fill, Set and import, in the rungs that add them. Otherwise a retyped row's typed reference is left to the cascade.
 - **A save keeps a typed reference that names no component (#2401).** A Shape's `idx` is an advisory reference, and the backend refuses only a required one (`Network.validate_values`). The batch saves the Shape as it stands, and its response carries an `unresolved-advisory-reference` warning for it (`_list_reference_warnings` in `tz_ps_http/routes.py`), which #2401 can show.
-- **The rung that deletes rows stops counting and exporting them.** A row the draft deletes is still in the grid's row count and in its CSV export (#2428); no part of this rung can delete one yet.
+- **The row menu has no Revert row.** The design's ⋯ menu offers it on a drafted row (decision 2's Reset); #2405 builds the menu with Edit…, Duplicate…, Delete and Restore row only.
+- **A required reference an update draws to a deleted create is not followed.** As in `frontend/`, the plan removes only creates that require a deleted component; a saved component the draft points at one is left for the save to refuse.

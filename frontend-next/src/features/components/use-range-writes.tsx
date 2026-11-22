@@ -115,9 +115,11 @@ export function useRangeWrites({
 	noun,
 	onEditRow,
 	onDuplicateRow,
+	onDeleteRows,
 }: {
 	onEditRow?: (row: DraftRow) => void;
 	onDuplicateRow?: (row: DraftRow) => void;
+	onDeleteRows?: (rows: DraftRow[]) => void;
 	editing: EditScope | undefined;
 	rows: readonly DraftRow[];
 	fields: readonly FieldDescription[];
@@ -380,8 +382,8 @@ export function useRangeWrites({
 										other: `Delete # ${items}`,
 									}),
 									variant: "destructive" as const,
-									disabled: true,
-									onSelect: () => {},
+									disabled: onDeleteRows === undefined,
+									onSelect: () => onDeleteRows?.(deleting),
 								},
 							]),
 				],

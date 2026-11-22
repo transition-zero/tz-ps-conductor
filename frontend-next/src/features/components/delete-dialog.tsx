@@ -1,0 +1,168 @@
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import type { DeletePlan } from "@/features/components/delete-plan";
+import type { TypeNoun } from "@/features/components/use-range-writes";
+import { ComponentGlyph } from "@/features/networks/component-glyph";
+import { typeLabel, typeSingularLabel } from "@/features/networks/utils";
+import { Button } from "@/ui/button";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/ui/dialog";
+import { ScrollArea } from "@/ui/scroll-area";
+
+const typeWord = (type: string) => typeSingularLabel(type) ?? typeLabel(type);
+
+export interface DeleteDialogProps {
+	plan: DeletePlan | undefined;
+	noun: TypeNoun;
+	// url token -> the type's glyph
+	glyphOf: (type: string) => string;
+	onConfirm: () => void;
+	onCancel: () => void;
+}
+
+export function DeleteDialog({
+	plan,
+	noun,
+	glyphOf,
+	onConfirm,
+	onCancel,
+}: DeleteDialogProps) {
+	return (
+		<Dialog
+			open={plan !== undefined}
+			onOpenChange={(open) => {
+				if (!open) onCancel();
+			}}
+		>
+			<DialogContent className="sm:max-w-140">
+				{plan && (
+					<DeleteDialogBody
+						plan={plan}
+						noun={noun}
+						glyphOf={glyphOf}
+						onConfirm={onConfirm}
+						onCancel={onCancel}
+					/>
+				)}
+			</DialogContent>
+		</Dialog>
+	);
+}
+
+function DeleteDialogBody({
+	plan,
+	noun,
+	glyphOf,
+	onConfirm,
+	onCancel,
+}: DeleteDialogProps & { plan: DeletePlan }) {
+	const { t } = useLingui();
+	const targets = plan.rows.filter((row) => row.target);
+	const referrers = plan.rows.filter((row) => !row.target);
+	const [only] = targets.length === 1 ? targets : [];
+	const one = noun.one;
+	const many = noun.other;
+	const component = only?.shown ?? "";
+	const title =
+		only === undefined
+			? plural(targets.length, {
+					one: `Delete # ${one}?`,
+					other: `Delete # ${many}?`,
+				})
+			: t`Delete ${one} ${component}?`;
+	const refer =
+		only === undefined
+			? plural(referrers.length, {
+					one: "# component refers to them. It is deleted with them.",
+					other: "# components refer to them. They are deleted with them.",
+				})
+			: plural(referrers.length, {
+					one: `# component refers to ${component}. It is deleted with it.`,
+					other: `# components refer to ${component}. They are deleted with it.`,
+				});
+	const draftNote =
+		plan.rows.length === 1
+			? t`The delete goes to your draft. Undo or Discard brings it back.`
+			: t`The deletes go to your draft. Undo or Discard brings them back.`;
+	return (
+		<>
+			<DialogHeader>
+				<DialogTitle>{title}</DialogTitle>
+				<DialogDescription>
+					{referrers.length === 0 ? draftNote : refer}
+				</DialogDescription>
+			</DialogHeader>
+			{referrers.length > 0 && (
+				<ScrollArea className="max-h-72 min-h-0 rounded-lg bg-muted">
+					<ul
+						aria-label={
+							only === undefined ? t`Deleted with them` : t`Deleted with it`
+						}
+						className="py-1.5"
+					>
+						{referrers.map((row) => (
+							<li
+								key={JSON.stringify([row.type, row.name])}
+								className="flex items-center gap-2 px-3 py-1"
+							>
+								<ComponentGlyph
+									glyph={glyphOf(row.type)}
+									className="shrink-0"
+								/>
+								<span className="min-w-0 flex-1 truncate text-sm text-foreground">
+									{row.shown}
+								</span>
+								<span className="shrink-0 text-xs text-muted-foreground">
+									{[
+										typeWord(row.type),
+										...row.attributes,
+										...(row.unsaved ? [t`Added in your draft`] : []),
+										...(row.edited ? [t`Its draft edits are dropped`] : []),
+									].join(" · ")}
+								</span>
+							</li>
+						))}
+					</ul>
+				</ScrollArea>
+			)}
+			{plan.advisory.length > 0 && (
+				<div className="flex flex-col gap-1 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning-text">
+					{plan.advisory.map((referrer) => {
+						const kind = typeWord(referrer.type);
+						const { name, attribute } = referrer;
+						return (
+							<p key={JSON.stringify([referrer.type, name, attribute])}>
+								{t`${kind} ${name}'s ${attribute} will name nothing.`}
+							</p>
+						);
+					})}
+				</div>
+			)}
+			{referrers.length > 0 && (
+				<p className="text-sm text-muted-foreground">{draftNote}</p>
+			)}
+			<DialogFooter>
+				<Button type="button" variant="outline" size="lg" onClick={onCancel}>
+					{t`Cancel`}
+				</Button>
+				<Button
+					type="button"
+					variant="destructive"
+					size="lg"
+					onClick={onConfirm}
+				>
+					{plural(plan.rows.length, {
+						one: "Delete # component",
+						other: "Delete # components",
+					})}
+				</Button>
+			</DialogFooter>
+		</>
+	);
+}

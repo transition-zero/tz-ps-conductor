@@ -121,6 +121,8 @@ interface DataGridProps<TRow> {
 	rowFilter?: (row: TRow) => boolean;
 	// Class name -> whether a row has it, checked again whenever the row changes.
 	rowClasses?: Record<string, (row: TRow) => boolean>;
+	// A row shown but left out of `onShownChange`'s count and out of every export.
+	uncounted?: (row: TRow) => boolean;
 	// A click on a row, or Enter on one of its cells, other than on a control inside
 	// it, opens the row.
 	onRowOpen?: (row: TRow) => void;
@@ -200,6 +202,7 @@ export function DataGrid<TRow>({
 	fitContent = false,
 	rowFilter,
 	rowClasses,
+	uncounted,
 	onRowOpen,
 	sort,
 	sortOnClient = false,
@@ -304,6 +307,7 @@ export function DataGrid<TRow>({
 				exportCsv(api, leafColumns(identified), fileName, {
 					allColumns,
 					onlySelected,
+					uncounted,
 				});
 			}
 		},
@@ -499,7 +503,7 @@ export function DataGrid<TRow>({
 				doesExternalFilterPass={externalFilter?.passes}
 				onModelUpdated={({ api }) => {
 					range.shownChanged();
-					onShownChange?.(api.getDisplayedRowCount(), api.isAnyFilterPresent());
+					onShownChange?.(shownCount(api, uncounted), api.isAnyFilterPresent());
 					reportShownTicks?.(api);
 					tryFocus(api);
 				}}
@@ -697,17 +701,42 @@ function selectOnly<TRow>(
 	}
 }
 
+function shownCount<TRow>(
+	api: GridApi<TRow>,
+	uncounted: ((row: TRow) => boolean) | undefined,
+): number {
+	if (uncounted === undefined) return api.getDisplayedRowCount();
+	let count = 0;
+	for (let index = 0; index < api.getDisplayedRowCount(); index += 1) {
+		const data = api.getDisplayedRowAtIndex(index)?.data;
+		if (data !== undefined && !uncounted(data)) count += 1;
+	}
+	return count;
+}
+
 function exportCsv<TRow>(
 	api: GridApi<TRow>,
 	columns: DataGridColumn<TRow>[],
 	fileName: string,
-	{ allColumns, onlySelected }: { allColumns: boolean; onlySelected: boolean },
+	{
+		allColumns,
+		onlySelected,
+		uncounted,
+	}: {
+		allColumns: boolean;
+		onlySelected: boolean;
+		uncounted: ((row: TRow) => boolean) | undefined;
+	},
 ) {
 	const byId = new Map(columns.map((column) => [columnId(column), column]));
 	api.exportDataAsCsv({
 		fileName: `${fileName}.csv`,
 		allColumns,
 		onlySelected,
+		...(uncounted && {
+			shouldRowBeSkipped: ({ node }) =>
+				node.data !== undefined && uncounted(node.data),
+		}),
 		skipColumnGroupHeaders: true,
 		processCellCallback: (params) =>
 			exportCell(params, byId.get(params.column.getColId())),

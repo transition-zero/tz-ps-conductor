@@ -19,6 +19,7 @@ import { AddMenu } from "@/features/components/add-menu";
 import { AddPanel, type AddPanelSource } from "@/features/components/add-panel";
 import { ColumnChooser } from "@/features/components/column-chooser";
 import { ComponentGrid } from "@/features/components/component-grid";
+import { DeleteDialog } from "@/features/components/delete-dialog";
 import { ExportMenu } from "@/features/components/export-menu";
 import { ResultsBanner } from "@/features/components/results-banner";
 import { ResultsSwitch } from "@/features/components/results-switch";
@@ -26,6 +27,7 @@ import { TypeList } from "@/features/components/type-list";
 import { TypeSwitcher } from "@/features/components/type-switcher";
 import { useAddWay } from "@/features/components/use-add-way";
 import { useColumnChoice } from "@/features/components/use-column-choice";
+import { useDeleteComponents } from "@/features/components/use-delete-components";
 import type { EditScope } from "@/features/components/use-edit-scope";
 import { useResultsShown } from "@/features/components/use-results-shown";
 import { useTypeList } from "@/features/components/use-type-list";
@@ -487,6 +489,24 @@ export function ComponentsPageCard({
 					),
 		[typeItems, referencedBy],
 	);
+	const tokens = useMemo(
+		() =>
+			new Map(
+				(typeItems ?? []).map((each) => [each.component_type, each.url_token]),
+			),
+		[typeItems],
+	);
+	const deleting = useDeleteComponents({
+		project,
+		name,
+		framework,
+		type,
+		base,
+		componentType,
+		tokens,
+		incoming,
+		enabled: version === undefined,
+	});
 	// Held here so a rename finds them in the cache and writes at once. An earlier
 	// version renames nothing.
 	useQueries({
@@ -497,9 +517,6 @@ export function ComponentsPageCard({
 	});
 	const editing = useMemo((): EditScope | undefined => {
 		if (version !== undefined || base === undefined) return undefined;
-		const tokens = new Map(
-			(typeItems ?? []).map((each) => [each.component_type, each.url_token]),
-		);
 		const clear = (row: DraftRow, field: string) =>
 			useSaveVersion
 				.getState()
@@ -806,6 +823,7 @@ export function ComponentsPageCard({
 		name,
 		framework,
 		typeItems,
+		tokens,
 		incoming,
 		description.data,
 		shownFields,
@@ -829,6 +847,15 @@ export function ComponentsPageCard({
 			other: lower,
 		};
 	}, [type, componentType, items, lower, t]);
+	const tickedRows = useMemo(() => {
+		const shown = new Set(shownTicked);
+		return draftRows.filter((row) => shown.has(tickId(row)));
+	}, [draftRows, shownTicked]);
+	const liveTicked = tickedRows.filter((row) => row.status !== "deleted");
+	const liveRows = useMemo(
+		() => draftRows.filter((row) => row.status !== "deleted").length,
+		[draftRows],
+	);
 	const exportTicked = () => {
 		const handle = grid.current;
 		if (handle === null) return;
@@ -838,13 +865,16 @@ export function ComponentsPageCard({
 			onlySelected: true,
 		});
 		toast.add({
-			title: plural(shownTicked.length, {
+			title: plural(liveTicked.length, {
 				one: "Exported # selected row as CSV",
 				other: "Exported # selected rows as CSV",
 			}),
 			type: "success",
 		});
 	};
+	const glyphOf = (token: string) =>
+		typeItems?.find((each) => each.url_token === token)?.display?.glyph ??
+		"generic";
 	// Clears what would hide the new row.
 	const addRow = () => {
 		if (editing === undefined) return;
@@ -883,7 +913,7 @@ export function ComponentsPageCard({
 				)
 			: undefined;
 	const barUp = showsGrid && editing !== undefined && shownTicked.length > 0;
-	const shownRows = view?.count ?? draftRows.length;
+	const shownRows = view?.count ?? liveRows;
 	const narrowed = view?.filtered ?? false;
 	const onlyCount = i18n.number(only.size);
 	const exportCsv = (allColumns: boolean) => {
@@ -892,7 +922,7 @@ export function ComponentsPageCard({
 			fileName: narrowed ? `${type}-filtered` : type,
 			allColumns,
 		});
-		const of = i18n.number(draftRows.length);
+		const of = i18n.number(liveRows);
 		const count = i18n.number(shownRows);
 		toast.add({
 			title: plural(shownRows, {
@@ -1001,7 +1031,7 @@ export function ComponentsPageCard({
 						<span aria-hidden className="h-5 w-px bg-border" />
 						<ExportMenu
 							shown={shownRows}
-							total={draftRows.length}
+							total={liveRows}
 							filtered={narrowed}
 							shownColumns={
 								shownFields.filter((each) => visible.has(each.name)).length
@@ -1063,6 +1093,8 @@ export function ComponentsPageCard({
 						noun={noun}
 						onEditRow={openRow("edit")}
 						onDuplicateRow={openRow("duplicate")}
+						onDeleteRows={deleting.start}
+						onRestoreRow={deleting.restore}
 						focusCell={focusCell}
 						onFocusCellUsed={onFocusCellUsed}
 						outputs={outputValues}
@@ -1119,13 +1151,24 @@ export function ComponentsPageCard({
 							<DownloadIcon />
 							{t`Export selected`}
 						</SelectionBarAction>
-						<SelectionBarAction variant="destructive" disabled>
+						<SelectionBarAction
+							variant="destructive"
+							disabled={liveTicked.length === 0}
+							onClick={() => deleting.start(liveTicked)}
+						>
 							<Trash2Icon />
 							{t`Delete`}
 						</SelectionBarAction>
 					</SelectionBar>
 				)}
 			</Card>
+			<DeleteDialog
+				plan={deleting.plan}
+				noun={noun}
+				glyphOf={glyphOf}
+				onConfirm={deleting.confirm}
+				onCancel={deleting.cancel}
+			/>
 			{panel !== undefined && editing !== undefined && description.data && (
 				<AddPanel
 					key={

@@ -185,8 +185,9 @@ test("a ticked row tints its name cell and no other", async () => {
 	await waitFor(() => expect(ticked("Z2 wind", "name")).toBe(false));
 });
 
-test("Delete in the bar waits for the rung that writes it", async () => {
+test("Delete in the bar is off while every ticked row shown is already deleted", async () => {
 	// Arrange
+	deleted("Z2 wind");
 	await open();
 
 	// Act
@@ -194,8 +195,15 @@ test("Delete in the bar waits for the rung that writes it", async () => {
 
 	// Assert
 	expect(bar().getByRole("button", { name: "Duplicate" })).toBeEnabled();
-	expect(bar().getByRole("button", { name: "Delete" })).toBeDisabled();
+	expect(bar().getByRole("button", { name: "Delete" })).toBeEnabled();
 	expect(bar().getByRole("button", { name: "Export selected" })).toBeEnabled();
+
+	// Act
+	await tick("Z1 gas");
+	await tick("Z2 wind");
+
+	// Assert
+	expect(bar().getByRole("button", { name: "Delete" })).toBeDisabled();
 });
 
 test("Clear selection unticks every row and puts the bar away", async () => {
@@ -515,7 +523,7 @@ describe("the menu's Delete", () => {
 
 		// Assert
 		const item = menu.getByRole("menuitem", { name: "Delete 2 generators" });
-		expect(item).toHaveAttribute("aria-disabled", "true");
+		expect(item).not.toHaveAttribute("aria-disabled", "true");
 	});
 
 	test("counts the ticked rows when any is", async () => {
@@ -690,7 +698,7 @@ describe("the menu's Delete", () => {
 			).toBeVisible();
 		});
 
-		test("is still offered, disabled, while the type list is read again", async () => {
+		test("is still offered while the type list is read again", async () => {
 			// Arrange
 			const user = userEvent.setup();
 			const { queryClient } = await openWidgets();

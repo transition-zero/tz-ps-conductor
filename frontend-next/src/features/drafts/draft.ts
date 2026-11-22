@@ -681,6 +681,45 @@ export function deletedBy(
 	return indexOf(draft).deletes.get(key.type)?.get(key.name);
 }
 
+// A create leaves the draft. Otherwise the component's edits go, and with `cascade` so
+// does every entry for a referrer it takes, which the server would answer with 404; a
+// rename must be taken back first, with `revertName`, so its references follow.
+export function deleteComponent(
+	draft: Draft,
+	key: EntryKey,
+	{ cascade, referrers }: { cascade: boolean; referrers: readonly EntryKey[] },
+): Draft {
+	const entry = findEntry(draft, key);
+	if (entry?.op === "create") return replaceEntry(draft, key, undefined);
+	if (entry?.op === "delete") return draft;
+	const covered = cascade ? referrers : [];
+	const kept = draft.entries.filter(
+		(each) =>
+			!sameKey(each, key) &&
+			(each.op === "create" ||
+				!covered.some((referrer) => sameKey(referrer, each))),
+	);
+	return {
+		...draft,
+		entries: [
+			...kept,
+			{
+				op: "delete",
+				...key,
+				cascade,
+				referrers: referrers.map(({ type, name }) => ({ type, name })),
+			},
+		],
+	};
+}
+
+// Takes back the delete that took the component, which brings back everything that
+// delete took with it.
+export function restoreComponent(draft: Draft, key: EntryKey): Draft {
+	const entry = deletedBy(draft, key);
+	return entry === undefined ? draft : replaceEntry(draft, entry, undefined);
+}
+
 const unchanged = (body: ComponentBody): DraftRow => ({
 	key: body.name,
 	changed: [],

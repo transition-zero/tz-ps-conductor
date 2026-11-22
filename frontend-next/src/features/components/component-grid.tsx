@@ -24,6 +24,7 @@ import { BoolEditor } from "@/features/components/bool-editor";
 import { GREY_BAND, GROUP_BANDS } from "@/features/components/constants";
 import { FieldEditor } from "@/features/components/field-editor";
 import { NameEditor } from "@/features/components/name-editor";
+import { RowMenu, type RowMenuActions } from "@/features/components/row-menu";
 import {
 	type EditScope,
 	EditScopeContext,
@@ -74,9 +75,12 @@ export interface ComponentGridProps {
 	shownTicked?: readonly string[];
 	onShownTickedChange?: (keys: string[]) => void;
 	noun: TypeNoun;
-	// The range menu's Edit… and Duplicate…, on a range of one row.
+	// The range menu's Edit… and Duplicate…, on a range of one row, and the row menu's.
 	onEditRow?: (row: DraftRow) => void;
 	onDuplicateRow?: (row: DraftRow) => void;
+	// The range menu's and the row menu's Delete, and a deleted row's Restore.
+	onDeleteRows?: (rows: DraftRow[]) => void;
+	onRestoreRow?: (row: DraftRow) => void;
 	focusCell?: { rowId: string; colId: string };
 	onFocusCellUsed?: () => void;
 	ref?: Ref<DataGridHandle>;
@@ -84,6 +88,9 @@ export interface ComponentGridProps {
 
 const NO_REFUSALS: readonly BatchRefusal[] = [];
 const NO_TICKS: readonly string[] = [];
+
+const isDeleted = (row: DraftRow) => row.status === "deleted";
+const ROW_CLASSES = { "opacity-50": isDeleted };
 
 const refusalAt = (
 	refusals: readonly BatchRefusal[],
@@ -295,6 +302,50 @@ function DraftedCell({
 	);
 }
 
+function NameCell({
+	data,
+	refusals,
+}: {
+	data: DraftRow;
+	refusals: readonly BatchRefusal[];
+}) {
+	const { t } = useLingui();
+	const savedName = data.saved?.name ?? data.key;
+	return data.changed.includes("name") ? (
+		<DraftedCell
+			row={data}
+			field="name"
+			label={t`Name`}
+			numeric={false}
+			saved={t`Draft · saved value ${savedName}`}
+		>
+			<Refused refusals={refusals} row={data.key} field="name">
+				<span className="min-w-0 truncate">{data.body.name}</span>
+			</Refused>
+		</DraftedCell>
+	) : (
+		<Refused refusals={refusals} row={data.key} field="name">
+			<span
+				// The refusal's own title, outside, would lose to this one.
+				title={
+					refusalAt(refusals, data.key, "name") === undefined
+						? data.body.name
+						: undefined
+				}
+				className={cn(
+					"block truncate",
+					data.status === "deleted" && "line-through",
+				)}
+			>
+				{data.status === "created" && (
+					<DraftMark label={t`Added in your draft`} />
+				)}
+				{data.body.name}
+			</span>
+		</Refused>
+	);
+}
+
 // A cell holds a series, a curve or an output, none of which it edits, and a row the
 // draft deletes edits nothing.
 function editableIn(field: FieldDescription, series: TypeSeries) {
@@ -329,6 +380,8 @@ export function ComponentGrid({
 	noun,
 	onEditRow,
 	onDuplicateRow,
+	onDeleteRows,
+	onRestoreRow,
 	focusCell,
 	onFocusCellUsed,
 	ref,
@@ -362,6 +415,7 @@ export function ComponentGrid({
 		noun,
 		onEditRow,
 		onDuplicateRow,
+		onDeleteRows,
 	});
 	const onSelectionChange = useMemo(
 		() =>
@@ -401,6 +455,18 @@ export function ComponentGrid({
 	useLayoutEffect(() => {
 		scope.current = editing;
 	}, [editing]);
+	const actions = useRef<RowMenuActions | undefined>(undefined);
+	useLayoutEffect(() => {
+		actions.current =
+			onEditRow && onDuplicateRow && onDeleteRows && onRestoreRow
+				? {
+						onEdit: onEditRow,
+						onDuplicate: onDuplicateRow,
+						onDelete: (row) => onDeleteRows([row]),
+						onRestore: onRestoreRow,
+					}
+				: undefined;
+	}, [onEditRow, onDuplicateRow, onDeleteRows, onRestoreRow]);
 	const columns = useMemo(() => {
 		const words: Words = {
 			series: (steps) =>
@@ -544,39 +610,19 @@ export function ComponentGrid({
 						valueGetter: ({ data }) => data?.body.name,
 						cellRenderer: ({ data }: DataGridCellProps<DraftRow>) => {
 							if (data === undefined) return null;
-							const savedName = data.saved?.name ?? data.key;
-							return data.changed.includes("name") ? (
-								<DraftedCell
-									row={data}
-									field="name"
-									label={t`Name`}
-									numeric={false}
-									saved={t`Draft · saved value ${savedName}`}
-								>
-									<Refused refusals={refusals} row={data.key} field="name">
-										<span className="min-w-0 truncate">{data.body.name}</span>
-									</Refused>
-								</DraftedCell>
-							) : (
-								<Refused refusals={refusals} row={data.key} field="name">
-									<span
-										// The refusal's own title, outside, would lose to this one.
-										title={
-											refusalAt(refusals, data.key, "name") === undefined
-												? data.body.name
-												: undefined
-										}
-										className="block truncate"
-									>
-										{data.status === "created" && (
-											<DraftMark label={t`Added in your draft`} />
-										)}
-										{data.body.name}
+							const menu = editable && <RowMenu row={data} actions={actions} />;
+							return (
+								<span className="flex w-full min-w-0 items-center gap-1">
+									<span className="min-w-0 flex-1">
+										<NameCell data={data} refusals={refusals} />
 									</span>
-								</Refused>
+									{menu}
+								</span>
 							);
 						},
 						exportValue: (row) => row.body.name,
+						// A delete or a restore leaves the name as it was.
+						equals: () => false,
 						headerEnd: (
 							<LockIcon
 								role="img"
@@ -616,6 +662,8 @@ export function ComponentGrid({
 					columns={columns}
 					rows={shownRows}
 					rowId={rowId}
+					rowClasses={ROW_CLASSES}
+					uncounted={isDeleted}
 					quickFilter={quickFilter}
 					rowFilter={rowFilter}
 					onShownChange={onShownChange}

@@ -43,6 +43,16 @@ msgstr "(unchanged)"
 msgid "{0, plural, one {# component added} other {# components added}}"
 msgstr "{0, plural, one {# component added} other {# components added}}"
 
+#. placeholder {0}: referrers.length
+#: src/features/components/delete-dialog.tsx
+msgid "{0, plural, one {# component refers to {component}. It is deleted with it.} other {# components refer to {component}. They are deleted with it.}}"
+msgstr "{0, plural, one {# component refers to {component}. It is deleted with it.} other {# components refer to {component}. They are deleted with it.}}"
+
+#. placeholder {0}: referrers.length
+#: src/features/components/delete-dialog.tsx
+msgid "{0, plural, one {# component refers to them. It is deleted with them.} other {# components refer to them. They are deleted with them.}}"
+msgstr "{0, plural, one {# component refers to them. It is deleted with them.} other {# components refer to them. They are deleted with them.}}"
+
 #. placeholder {0}: group.removed.length
 #: src/features/history/compare-table.tsx
 msgid "{0, plural, one {# component removed} other {# components removed}}"
@@ -79,7 +89,17 @@ msgstr "{0, plural, one {Added # {one} to your draft.} other {Added # {other} to
 msgid "{0, plural, one {Delete # {item}} other {Delete # {items}}}"
 msgstr "{0, plural, one {Delete # {item}} other {Delete # {items}}}"
 
-#. placeholder {0}: shownTicked.length
+#. placeholder {0}: targets.length
+#: src/features/components/delete-dialog.tsx
+msgid "{0, plural, one {Delete # {one}?} other {Delete # {many}?}}"
+msgstr "{0, plural, one {Delete # {one}?} other {Delete # {many}?}}"
+
+#. placeholder {0}: plan.rows.length
+#: src/features/components/delete-dialog.tsx
+msgid "{0, plural, one {Delete # component} other {Delete # components}}"
+msgstr "{0, plural, one {Delete # component} other {Delete # components}}"
+
+#. placeholder {0}: liveTicked.length
 #: src/features/components/components-page.tsx
 msgid "{0, plural, one {Exported # selected row as CSV} other {Exported # selected rows as CSV}}"
 msgstr "{0, plural, one {Exported # selected row as CSV} other {Exported # selected rows as CSV}}"
@@ -358,6 +378,10 @@ msgstr "{h}h {m}m"
 msgid "{hours}h ago"
 msgstr "{hours}h ago"
 
+#: src/features/components/delete-dialog.tsx
+msgid "{kind} {name}'s {attribute} will name nothing."
+msgstr "{kind} {name}'s {attribute} will name nothing."
+
 #: src/features/networks/installed-capacity.tsx
 msgid "{label} · {amount}"
 msgstr "{label} · {amount}"
@@ -488,6 +512,10 @@ msgstr "{name} is not a checkbox"
 #: src/features/components/utils.ts
 msgid "{name} is required"
 msgstr "{name} is required"
+
+#: src/features/components/row-menu.tsx
+msgid "{name} row actions"
+msgstr "{name} row actions"
 
 #. placeholder {0}: version.title
 #: src/features/networks/version-history.tsx
@@ -745,6 +773,7 @@ msgid "Added"
 msgstr "Added"
 
 #: src/features/components/component-grid.tsx
+#: src/features/components/delete-dialog.tsx
 msgid "Added in your draft"
 msgstr "Added in your draft"
 
@@ -913,6 +942,7 @@ msgstr "Buses"
 #: src/components/confirm-delete-dialog.tsx
 #: src/components/rename-dialog.tsx
 #: src/features/components/add-panel.tsx
+#: src/features/components/delete-dialog.tsx
 #: src/features/components/set-cells-dialog.tsx
 #: src/features/drafts/reapply-draft-dialog.tsx
 #: src/features/networks/copy-network-picker.tsx
@@ -1342,6 +1372,14 @@ msgstr "Couldn't put back the name of {component}."
 msgid "Couldn't read the clipboard. Use Ctrl/⌘V to paste."
 msgstr "Couldn't read the clipboard. Use Ctrl/⌘V to paste."
 
+#: src/features/components/use-delete-components.ts
+msgid "Couldn't read what refers to {component}."
+msgstr "Couldn't read what refers to {component}."
+
+#: src/features/components/use-delete-components.ts
+msgid "Couldn't read what refers to these components."
+msgstr "Couldn't read what refers to these components."
+
 #: src/features/components/components-page.tsx
 msgid "Couldn't rename {from}."
 msgstr "Couldn't rename {from}."
@@ -1440,6 +1478,7 @@ msgstr "Define"
 #: src/components/confirm-delete-dialog.tsx
 #: src/components/data-grid/range-menu.tsx
 #: src/features/components/components-page.tsx
+#: src/features/components/row-menu.tsx
 #: src/features/networks/delete-networks-dialog.tsx
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "Delete"
@@ -1456,6 +1495,10 @@ msgstr "Delete {count, plural, one {# project} other {# projects}}"
 #: src/components/confirm-delete-dialog.tsx
 msgid "Delete {name}?"
 msgstr "Delete {name}?"
+
+#: src/features/components/delete-dialog.tsx
+msgid "Delete {one} {component}?"
+msgstr "Delete {one} {component}?"
 
 #: src/features/drafts/utils.ts
 msgid "delete {parts}"
@@ -1485,6 +1528,14 @@ msgstr "Deleted {deleted, plural, one {# network} other {# networks}}"
 #: src/features/shell/network-menu.tsx
 msgid "Deleted {name}"
 msgstr "Deleted {name}"
+
+#: src/features/components/delete-dialog.tsx
+msgid "Deleted with it"
+msgstr "Deleted with it"
+
+#: src/features/components/delete-dialog.tsx
+msgid "Deleted with them"
+msgstr "Deleted with them"
 
 #: src/features/history/compare-table.tsx
 msgid "Delta"
@@ -1600,6 +1651,7 @@ msgstr "Duplicate"
 msgid "Duplicate {0}"
 msgstr "Duplicate {0}"
 
+#: src/features/components/row-menu.tsx
 #: src/features/components/use-range-writes.tsx
 msgid "Duplicate…"
 msgstr "Duplicate…"
@@ -1642,6 +1694,7 @@ msgstr "Edit snapshot weightings"
 msgid "Edit time axis"
 msgstr "Edit time axis"
 
+#: src/features/components/row-menu.tsx
 #: src/features/components/use-range-writes.tsx
 msgid "Edit…"
 msgstr "Edit…"
@@ -2097,6 +2150,10 @@ msgstr "It was renamed again while the components that name it were read."
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "Its {networks, plural, one {# network is} other {# networks are}} deleted with it, with every version. This cannot be undone."
 msgstr "Its {networks, plural, one {# network is} other {# networks are}} deleted with it, with every version. This cannot be undone."
+
+#: src/features/components/delete-dialog.tsx
+msgid "Its draft edits are dropped"
+msgstr "Its draft edits are dropped"
 
 #: src/lib/relative-time.ts
 msgid "just now"
@@ -2998,6 +3055,10 @@ msgstr "Reset to default ({shown})"
 msgid "Restore"
 msgstr "Restore"
 
+#: src/features/components/row-menu.tsx
+msgid "Restore row"
+msgstr "Restore row"
+
 #: src/features/shell/restore-version.tsx
 msgid "Restore this version…"
 msgstr "Restore this version…"
@@ -3495,6 +3556,14 @@ msgstr "The component types could not be read."
 #: src/features/components/components-page.tsx
 msgid "The components that name it could not be read."
 msgstr "The components that name it could not be read."
+
+#: src/features/components/delete-dialog.tsx
+msgid "The delete goes to your draft. Undo or Discard brings it back."
+msgstr "The delete goes to your draft. Undo or Discard brings it back."
+
+#: src/features/components/delete-dialog.tsx
+msgid "The deletes go to your draft. Undo or Discard brings them back."
+msgstr "The deletes go to your draft. Undo or Discard brings them back."
 
 #: src/features/drafts/discard-draft-dialog.tsx
 msgid "The draft could not be discarded. It is still in this browser."
