@@ -33,6 +33,9 @@ export interface DeleteEntry extends EntryKey {
 	op: "delete";
 	cascade: boolean;
 	referrers: readonly EntryKey[];
+	// The components whose deletes made this one, for a row a cascade reached only
+	// through a create it strikes: a Restore takes it back once none of them is deleted.
+	restoredWith?: readonly EntryKey[];
 }
 
 export type DraftEntry = UpdateEntry | CreateEntry | DeleteEntry;
@@ -855,9 +858,9 @@ export function deletedNamed(
 }
 
 // Takes back every delete that takes the component, its own and each cascade that
-// holds it, so what shows again is what Save keeps.
+// holds it, so what shows again is what Save keeps, and each delete restored with them.
 export function restoreComponent(draft: Draft, key: EntryKey): Draft {
-	const entries = draft.entries.filter(
+	let entries = draft.entries.filter(
 		(entry) =>
 			entry.op !== "delete" ||
 			!(
@@ -866,6 +869,17 @@ export function restoreComponent(draft: Draft, key: EntryKey): Draft {
 					entry.referrers.some((referrer) => sameKey(referrer, key)))
 			),
 	);
+	for (;;) {
+		const after = { ...draft, entries };
+		const kept = entries.filter(
+			(entry) =>
+				entry.op !== "delete" ||
+				entry.restoredWith === undefined ||
+				entry.restoredWith.some((each) => deletedBy(after, each) !== undefined),
+		);
+		if (kept.length === entries.length) break;
+		entries = kept;
+	}
 	return entries.length === draft.entries.length
 		? draft
 		: { ...draft, entries };
