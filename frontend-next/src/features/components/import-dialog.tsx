@@ -154,12 +154,14 @@ function readPages<T>(
 
 // Only for the fields the file writes, read at `version`, the one the table shows. A
 // reference whose type another field names may name any type, so every type is read
-// for it, as it is when the file writes that other field.
+// for it, as it is when the file writes that other field. Fetched only while
+// `enabled`, so a closed dialog keeps what it read and asks for nothing.
 function useReferenceNames(
 	editing: EditScope,
 	description: ComponentTypeDescription,
 	written: readonly FieldDescription[],
 	version: string,
+	enabled: boolean,
 ): ReferenceNames | "failed" | undefined {
 	const { project, name, framework, tokens } = editing;
 	const draft = useDraft(project, name);
@@ -191,15 +193,17 @@ function useReferenceNames(
 		return { components: [...components], standard: [...standard] };
 	}, [description, written, tokens]);
 	const rows = useQueries({
-		queries: components.map(([, token]) =>
-			referenceRowsQueryOptions(project, name, token, version),
-		),
+		queries: components.map(([, token]) => ({
+			...referenceRowsQueryOptions(project, name, token, version),
+			enabled,
+		})),
 		combine: readPages,
 	});
 	const catalogue = useQueries({
-		queries: standard.map(([, token]) =>
-			getListFrameworkStandardTypesQueryOptions(framework, token),
-		),
+		queries: standard.map(([, token]) => ({
+			...getListFrameworkStandardTypesQueryOptions(framework, token),
+			enabled,
+		})),
 		combine: readPages,
 	});
 	const failed = rows.failed || catalogue.failed;
@@ -253,15 +257,18 @@ function ImportDialogContent({
 	const [over, setOver] = useState(false);
 	const written = useMemo(
 		() =>
-			open &&
-			loaded !== undefined &&
-			"read" in loaded &&
-			!("problem" in loaded.read)
+			loaded !== undefined && "read" in loaded && !("problem" in loaded.read)
 				? columnFields(loaded.read, { description, rows, series })
 				: NO_FIELDS,
-		[open, loaded, description, rows, series],
+		[loaded, description, rows, series],
 	);
-	const references = useReferenceNames(editing, description, written, version);
+	const references = useReferenceNames(
+		editing,
+		description,
+		written,
+		version,
+		open,
+	);
 	const { one, other } = noun;
 
 	const take = (files: readonly File[]) => {
@@ -1044,11 +1051,14 @@ function ImportReasonsLine({
 	const { t, i18n } = useLingui();
 	const [open, setOpen] = useState(false);
 	const [count, setCount] = useState(PAGE);
-	const rowLabel = ({ row, name, read }: PlannedRow) => {
+	const rowLabel = ({ row, name, read, target }: PlannedRow) => {
 		const number = i18n.number(row);
-		if (reason.kind === "reference") {
-			const named = String(read[reason.field] ?? "");
-			return t`Row ${number} · ${name} · ${named}`;
+		const value =
+			reason.kind === "reference"
+				? (read[reason.field] ?? target?.body[reason.field])
+				: undefined;
+		if (typeof value === "string" && value !== "") {
+			return t`Row ${number} · ${name} · ${value}`;
 		}
 		return name === "" ? t`Row ${number}` : t`Row ${number} · ${name}`;
 	};

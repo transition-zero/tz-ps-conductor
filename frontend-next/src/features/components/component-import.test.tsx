@@ -1128,9 +1128,9 @@ const TYPED_FIELDS: FieldDescription[] = [
 	},
 ];
 
-function arrangeTyped(generators = GENERATORS) {
+function arrangeTyped(generators = GENERATORS, fields = TYPED_FIELDS) {
 	arrange({
-		fields: { generators: TYPED_FIELDS },
+		fields: { generators: fields },
 		rows: {
 			generators,
 			buses: named("Bus", ["Z1", "Z2", "Z3"]),
@@ -1160,6 +1160,12 @@ test("retyping a row checks the reference it keeps against the new type", async 
 	expect(reasons(dialog)).toEqual([
 		"target: 1 row names a carrier this network doesn't haveSaving will warn",
 	]);
+	expect(
+		await rowsOf(
+			dialog,
+			"target: 1 row names a carrier this network doesn't have",
+		),
+	).toEqual(["Row 2 · Z1 gas · Z1"]);
 });
 
 test("a typed reference reads its type as the server does, and may name a component the file adds", async () => {
@@ -1216,4 +1222,62 @@ test("a curve's export label is read as text in a field that holds only series",
 	expect(reasons(dialog)).toEqual([
 		"1 row has a p_max_pu that isn't a numberLeft out",
 	]);
+});
+
+test("a typed reference to a type the framework lacks is warned about", async () => {
+	// Arrange
+	arrangeTyped();
+	await open();
+
+	// Act
+	const dialog = await upload("name,bus,target_type,target\nNew A,Z1,Bsu,Z1\n");
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent("1 added");
+	expect(reasons(dialog)).toEqual([
+		"target: 1 row names a bsu this network doesn't haveSaving will warn",
+	]);
+});
+
+test("a typed reference of no strength is not checked", async () => {
+	// Arrange
+	arrangeTyped(
+		GENERATORS,
+		TYPED_FIELDS.map((each) =>
+			each.name === "target" && each.references !== null
+				? { ...each, references: { ...each.references, strength: null } }
+				: each,
+		),
+	);
+	await open();
+
+	// Act
+	const dialog = await upload("name,bus,target_type,target\nNew A,Z1,Bus,Z9\n");
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent("1 added");
+	expect(dialog.queryByRole("list", { name: "Problems" })).toBeNull();
+});
+
+test("a closed import keeps its plan and asks for no reference listing", async () => {
+	// Arrange
+	let asked = 0;
+	server.use(
+		http.get("*/components/buses", () => {
+			asked += 1;
+			return undefined;
+		}),
+	);
+	const { queryClient } = await open();
+	const dialog = await upload("name,bus,p_nom\nNew A,Z1,5\n");
+	expect(await dialog.findByRole("status")).toHaveTextContent("1 added");
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+	const before = asked;
+
+	// Act
+	await act(() => queryClient.invalidateQueries());
+	await act(() => new Promise((settled) => setTimeout(settled, 300)));
+
+	// Assert
+	expect(asked).toBe(before);
 });

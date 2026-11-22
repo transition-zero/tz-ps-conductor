@@ -557,24 +557,23 @@ export function planImport(
 			}
 			for (const each of typed) {
 				const sibling = each.references?.type_from_field;
-				if (sibling == null) continue;
+				if (sibling == null || each.references?.strength == null) continue;
 				const retyped = values[sibling] !== undefined;
 				const value =
 					values[each.name] ??
 					(retyped ? (read[each.name] ?? target?.body[each.name]) : undefined);
 				if (typeof value !== "string" || value === "") continue;
 				const named = read[sibling] ?? target?.body[sibling];
-				const type = typeof named === "string" ? typeNamed(named) : undefined;
+				if (typeof named !== "string" || named.trim() === "") continue;
+				const type = typeNamed(named);
 				const known =
 					type === undefined ? undefined : references.components.get(type);
-				if (type === undefined || known === undefined || known.has(value)) {
-					continue;
-				}
+				if (known?.has(value)) continue;
 				const reason: Reason = {
 					kind: "reference",
 					header: headerOfField.get(each.name) ?? each.name,
 					field: each.name,
-					types: [type],
+					types: [type ?? named.trim()],
 				};
 				const strong = each.references?.strength === "required";
 				if (type === description.component_type && created.has(value)) {

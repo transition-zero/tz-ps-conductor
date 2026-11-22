@@ -3351,8 +3351,8 @@ msgid "Row {number} · {name}"
 msgstr "Row {number} · {name}"
 
 #: src/features/components/import-dialog.tsx
-msgid "Row {number} · {name} · {named}"
-msgstr "Row {number} · {name} · {named}"
+msgid "Row {number} · {name} · {value}"
+msgstr "Row {number} · {name} · {value}"
 
 #: src/lib/csv.ts
 msgid "Row {number} could not be read."
