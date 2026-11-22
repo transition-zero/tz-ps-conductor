@@ -1,4 +1,7 @@
-import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import {
+	getEditComponentsWithJsonMockHandler,
+	getListComponentsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBatch,
 	ComponentBody,
@@ -15,8 +18,12 @@ import {
 	getGetNetworkVersionMockHandler,
 	getUpdateNetworkSeriesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
-import { getListFrameworkMethodsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
+	getListFrameworkComponentTypesMockHandler,
+	getListFrameworkMethodsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import {
+	getCreateRunMockHandler,
 	getGetRunResponseMock,
 	getListNetworkMethodsMockHandler,
 	getListRunsMockHandler,
@@ -32,7 +39,8 @@ import {
 	updateDraft,
 	writeDraft,
 } from "@/features/drafts/store";
-import { arrange, field, NETWORK } from "@/test/components";
+import { useSaveVersion } from "@/features/drafts/use-save-version";
+import { arrange, field, NETWORK, PYPSA } from "@/test/components";
 import {
 	abortIndexedDbCommits,
 	storedInIndexedDb,
@@ -187,7 +195,7 @@ beforeEach(() => {
 				},
 			],
 		})),
-		http.post(RUNS, async ({ request }) => {
+		getCreateRunMockHandler(async ({ request }) => {
 			const text = await request.text();
 			solves.push({
 				body: text === "" ? null : (JSON.parse(text) as RunCreate),
@@ -198,7 +206,7 @@ beforeEach(() => {
 				status: "queued",
 				network: { project: "gb", name: "zonal", version_id: current },
 			}) as Run;
-			return HttpResponse.json(run, { status: 202 });
+			return run;
 		}),
 	);
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
@@ -218,19 +226,19 @@ beforeEach(() => {
 
 function saves(written = "v8", during: () => unknown = () => {}) {
 	server.use(
-		http.post(BATCH, async ({ request }) => {
+		getEditComponentsWithJsonMockHandler(async ({ request }) => {
 			batches.push({
 				body: (await request.json()) as ComponentBatch,
 				ifMatch: request.headers.get("If-Match"),
 			});
 			await during();
 			current = written;
-			return HttpResponse.json({
+			return {
 				version_id: written,
 				components: [],
 				warnings: [],
 				removed: [],
-			});
+			};
 		}),
 	);
 }
@@ -245,13 +253,13 @@ function refuses(
 	during: () => Promise<void> | void = () => {},
 ) {
 	server.use(
-		http.post(BATCH, async ({ request }) => {
+		getEditComponentsWithJsonMockHandler(async ({ request }) => {
 			batches.push({
 				body: (await request.json()) as ComponentBatch,
 				ifMatch: request.headers.get("If-Match"),
 			});
 			await during();
-			return HttpResponse.json(
+			throw HttpResponse.json(
 				{
 					type: "/problems/invalid-component-attributes",
 					title: "Invalid component attributes",
@@ -401,6 +409,40 @@ test("Save version sends one batch and clears the draft", async () => {
 	).toBeVisible();
 	expect(await stored()).toBeUndefined();
 	expect(screen.getByRole("button", { name: "Solve" })).toBeVisible();
+});
+
+test("a save that deleted a component leaves none of that component's series in the draft", async () => {
+	// Arrange
+	storeEntries(
+		[
+			{
+				op: "delete",
+				type: "generators",
+				name: "Z1 gas",
+				cascade: false,
+				referrers: [],
+			},
+		],
+		{ generators: { p_max_pu: { "Z1 gas": { "0": "1" } } } },
+	);
+	saves();
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "More ways to save" });
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: /^Save v/ }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Save a new version" }),
+		).toBeNull(),
+	);
+	expect(batches[0]?.body.operations).toEqual([
+		{ op: "delete", type: "generators", name: "Z1 gas" },
+	]);
+	expect(await stored()).toBeUndefined();
 });
 
 test("a description is sent once added, and Keep editing sends nothing", async () => {
@@ -579,11 +621,11 @@ test("a solve refused after the save landed is tried again on the saved version,
 	saves();
 	let refuseRun = true;
 	server.use(
-		http.post(RUNS, async ({ request }) => {
+		getCreateRunMockHandler(async ({ request }) => {
 			solves.push({ body: null, ifMatch: request.headers.get("If-Match") });
 			if (refuseRun) {
 				refuseRun = false;
-				return HttpResponse.json(
+				throw HttpResponse.json(
 					{
 						type: "/problems/validation-failed",
 						title: "Refused",
@@ -593,14 +635,11 @@ test("a solve refused after the save landed is tried again on the saved version,
 					{ status: 422 },
 				);
 			}
-			return HttpResponse.json(
-				getGetRunResponseMock({
-					id: "r1",
-					status: "queued",
-					network: { project: "gb", name: "zonal", version_id: current },
-				}),
-				{ status: 202 },
-			);
+			return getGetRunResponseMock({
+				id: "r1",
+				status: "queued",
+				network: { project: "gb", name: "zonal", version_id: current },
+			});
 		}),
 	);
 	await open();
@@ -656,17 +695,14 @@ test("Escape and ⌘S change nothing while the save is being sent", async () => 
 		solved = resolve;
 	});
 	server.use(
-		http.post(RUNS, async () => {
+		getCreateRunMockHandler(async () => {
 			solves.push({ body: null, ifMatch: "held" });
 			await solving;
-			return HttpResponse.json(
-				getGetRunResponseMock({
-					id: "r1",
-					status: "queued",
-					network: { project: "gb", name: "zonal", version_id: current },
-				}),
-				{ status: 202 },
-			);
+			return getGetRunResponseMock({
+				id: "r1",
+				status: "queued",
+				network: { project: "gb", name: "zonal", version_id: current },
+			});
 		}),
 	);
 	release();
@@ -783,10 +819,10 @@ test("a solve that fails after a save the server found unchanged is tried again 
 	saves("v7");
 	const sent: (string | null)[] = [];
 	server.use(
-		http.post(RUNS, ({ request }) => {
+		getCreateRunMockHandler(({ request }) => {
 			sent.push(request.headers.get("If-Match"));
 			if (sent.length === 1) {
-				return HttpResponse.json(
+				throw HttpResponse.json(
 					{
 						type: "/problems/unavailable",
 						title: "Unavailable",
@@ -796,14 +832,11 @@ test("a solve that fails after a save the server found unchanged is tried again 
 					{ status: 503 },
 				);
 			}
-			return HttpResponse.json(
-				getGetRunResponseMock({
-					id: "r1",
-					status: "queued",
-					network: { project: "gb", name: "zonal", version_id: "v7" },
-				}),
-				{ status: 202 },
-			);
+			return getGetRunResponseMock({
+				id: "r1",
+				status: "queued",
+				network: { project: "gb", name: "zonal", version_id: "v7" },
+			});
 		}),
 	);
 	await open();
@@ -850,6 +883,30 @@ test("a save that landed while the browser refused to clear the draft says the o
 	).toBeNull();
 });
 
+test("a save the server found unchanged while the browser refused to clear the draft does not say a version saved", async () => {
+	// Arrange
+	saves("v7", () => {
+		abortIndexedDbCommits();
+	});
+	await open();
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Nothing changed, but this browser kept the old draft. Discard it if it comes back.",
+		),
+	).toBeVisible();
+	expect(
+		screen.queryByText(
+			"The version saved, but this browser kept the old draft. Discard it if it comes back.",
+		),
+	).toBeNull();
+});
+
 test("a method the saved version cannot run is not solved", async () => {
 	// Arrange
 	saves();
@@ -883,6 +940,46 @@ test("a method the saved version cannot run is not solved", async () => {
 	expect(await dialog.findByText("This version has no buses.")).toBeVisible();
 	expect(batches).toHaveLength(1);
 	expect(solves).toEqual([]);
+});
+
+test("a method the base version cannot run is saved and solved when the saved version can run it", async () => {
+	// Arrange
+	saves();
+	let judged = 0;
+	server.use(
+		getListNetworkMethodsMockHandler(() => {
+			judged += 1;
+			return {
+				version_id: current,
+				items: [
+					{
+						name: "optimize",
+						is_available: current === "v8",
+						reason: null,
+						detail:
+							current === "v8"
+								? "This method can run on this version."
+								: "This version has no buses.",
+					},
+				],
+			};
+		}),
+	);
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Save and solve" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and solve" }),
+	);
+	await dialog.findByRole("combobox", { name: "Solver" });
+	await waitFor(() => expect(judged).toBeGreaterThan(0));
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	await waitFor(() => expect(solves).toHaveLength(1));
+	expect(solves[0]?.ifMatch).toBe('"v8"');
 });
 
 test("Go to cell clears the filter that hides its row", async () => {
@@ -1066,6 +1163,33 @@ test("a refusal of an edit taken back by Undo marks nothing", async () => {
 	);
 });
 
+test("a refusal of a delete marks nothing once Undo has brought the component back with its earlier update", async () => {
+	// Arrange
+	await open();
+	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
+
+	// Act
+	act(() =>
+		useSaveVersion.getState().refuse(KEY, [
+			{
+				entry: { type: "generators", name: "Z1 gas" },
+				field: undefined,
+				message: "Z1 gas is used by Z1 line.",
+				part: "components",
+				sentOp: "delete",
+			},
+		]),
+	);
+
+	// Assert
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	expect(
+		within(screen.getByTestId(gridTestId.cell("Z1 gas", "name"))).queryByTitle(
+			"Z1 gas is used by Z1 line.",
+		),
+	).toBeNull();
+});
+
 test("a refusal of a rename taken back by Undo marks nothing while another edit of the component is kept", async () => {
 	// Arrange
 	refuses([{ location: "operations[0].name", message: "Z1 solar is taken." }]);
@@ -1148,12 +1272,12 @@ test("a refusal of a value Undo replaced with an earlier edit of the same cell m
 test("an empty failure says the save could not be made", async () => {
 	// Arrange
 	server.use(
-		http.post(BATCH, () =>
-			HttpResponse.json(
+		getEditComponentsWithJsonMockHandler(() => {
+			throw HttpResponse.json(
 				{ type: "/problems/internal", title: "", status: 500, detail: "" },
 				{ status: 500 },
-			),
-		),
+			);
+		}),
 	);
 	await open();
 	const dialog = await openSave();
@@ -1191,9 +1315,9 @@ test("the suggested title counts each type in its own words", async () => {
 test("one edit reads as one, before the type list has answered", async () => {
 	// Arrange
 	server.use(
-		http.get("*/frameworks/:framework/component-types", async () => {
+		getListFrameworkComponentTypesMockHandler(async () => {
 			await delay("infinite");
-			return HttpResponse.json({});
+			return { items: PYPSA };
 		}),
 	);
 	await renderWithRouter({ initialLocation: NETWORK });
@@ -1303,6 +1427,37 @@ test("a later save that lands takes away a refusal of a cell it did not send", a
 	expect(within(carrier()).queryByTitle("No carrier nuclear.")).toBeNull();
 });
 
+test("Go to cell is off while a second try of a refused save is sent", async () => {
+	// Arrange
+	refuses([
+		{ location: "Generator.Z2 wind.carrier", message: "No carrier nuclear." },
+	]);
+	await open();
+	const dialog = await openSave();
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	await dialog.findByRole("list", { name: "Refused changes" });
+	await act(async () => {
+		updateDraft("gb", "zonal", "v7", (draft) =>
+			editField(
+				draft,
+				{ type: "generators", name: "Z2 wind" },
+				"p_nom",
+				950,
+				GENERATORS[1],
+			),
+		);
+		await draftsSettled();
+	});
+	saves("v8", () => delay("infinite"));
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	await waitFor(() => expect(batches).toHaveLength(2));
+	expect(dialog.getByRole("button", { name: "Go to cell" })).toBeDisabled();
+});
+
 test("Go to cell on a type not yet visited waits for its fields, then shows the hidden column and focuses the cell", async () => {
 	// Arrange
 	arrange({
@@ -1389,10 +1544,10 @@ test("a solve refused because the network moved on after the save says the versi
 	// Arrange
 	saves();
 	server.use(
-		http.post(RUNS, ({ request }) => {
+		getCreateRunMockHandler(({ request }) => {
 			solves.push({ body: null, ifMatch: request.headers.get("If-Match") });
 			current = "v9";
-			return HttpResponse.json(
+			throw HttpResponse.json(
 				{
 					type: "/problems/precondition-failed",
 					title: "Precondition failed",
@@ -1438,10 +1593,10 @@ test("the solve options are locked while the save is sent, and a retry after a f
 	saves("v8", () => held);
 	const keys: (string | null)[] = [];
 	server.use(
-		http.post(RUNS, ({ request }) => {
+		getCreateRunMockHandler(({ request }) => {
 			keys.push(request.headers.get("Idempotency-Key"));
 			if (keys.length === 1) {
-				return HttpResponse.json(
+				throw HttpResponse.json(
 					{
 						type: "/problems/unavailable",
 						title: "Unavailable",
@@ -1451,14 +1606,11 @@ test("the solve options are locked while the save is sent, and a retry after a f
 					{ status: 503 },
 				);
 			}
-			return HttpResponse.json(
-				getGetRunResponseMock({
-					id: "r1",
-					status: "queued",
-					network: { project: "gb", name: "zonal", version_id: current },
-				}),
-				{ status: 202 },
-			);
+			return getGetRunResponseMock({
+				id: "r1",
+				status: "queued",
+				network: { project: "gb", name: "zonal", version_id: current },
+			});
 		}),
 	);
 	await open();
@@ -1482,6 +1634,7 @@ test("the solve options are locked while the save is sent, and a retry after a f
 		expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull(),
 	);
 	expect(keys).toHaveLength(2);
+	expect(keys[0]).toMatch(/\S/);
 	expect(keys[1]).toBe(keys[0]);
 	expect(batches).toHaveLength(1);
 });
@@ -1557,8 +1710,8 @@ async function openSaveAndSolve() {
 
 function solveRefused(detail = "The solver is busy.") {
 	server.use(
-		http.post(RUNS, () =>
-			HttpResponse.json(
+		getCreateRunMockHandler(() => {
+			throw HttpResponse.json(
 				{
 					type: "/problems/validation-failed",
 					title: "Refused",
@@ -1566,8 +1719,8 @@ function solveRefused(detail = "The solver is busy.") {
 					detail,
 				},
 				{ status: 422 },
-			),
-		),
+			);
+		}),
 	);
 }
 
@@ -1601,16 +1754,16 @@ test("a save that lands after a failed try takes the failure away", async () => 
 	// Arrange
 	let tries = 0;
 	server.use(
-		http.post(BATCH, () => {
+		getEditComponentsWithJsonMockHandler(() => {
 			tries += 1;
-			if (tries === 1) return HttpResponse.error();
+			if (tries === 1) throw HttpResponse.error();
 			current = "v8";
-			return HttpResponse.json({
+			return {
 				version_id: "v8",
 				components: [],
 				warnings: [],
 				removed: [],
-			});
+			};
 		}),
 	);
 	solveRefused();
@@ -1638,15 +1791,15 @@ test("a save the server finds unchanged after a failed try takes the failure awa
 	// Arrange
 	let tries = 0;
 	server.use(
-		http.post(BATCH, () => {
+		getEditComponentsWithJsonMockHandler(() => {
 			tries += 1;
-			if (tries === 1) return HttpResponse.error();
-			return HttpResponse.json({
+			if (tries === 1) throw HttpResponse.error();
+			return {
 				version_id: "v7",
 				components: [],
 				warnings: [],
 				removed: [],
-			});
+			};
 		}),
 	);
 	solveRefused();
@@ -1694,17 +1847,17 @@ test("a retry refused as stale after a solve whose answer was lost goes to the r
 	saves();
 	let landed: Run | undefined;
 	server.use(
-		http.post(RUNS, () => {
+		getCreateRunMockHandler(() => {
 			if (landed === undefined) {
 				landed = getGetRunResponseMock({
 					id: "r1",
 					status: "queued",
 					network: { project: "gb", name: "zonal", version_id: "v8" },
 				}) as Run;
-				return HttpResponse.error();
+				throw HttpResponse.error();
 			}
 			current = "v9";
-			return stale();
+			throw stale();
 		}),
 		getListRunsMockHandler(() => {
 			const items = landed === undefined ? [] : [landed];
@@ -1735,17 +1888,17 @@ test("a retry with another solve option, refused as stale after a solve whose an
 	saves();
 	let landed: Run | undefined;
 	server.use(
-		http.post(RUNS, () => {
+		getCreateRunMockHandler(() => {
 			if (landed === undefined) {
 				landed = getGetRunResponseMock({
 					id: "r1",
 					status: "queued",
 					network: { project: "gb", name: "zonal", version_id: "v8" },
 				}) as Run;
-				return HttpResponse.error();
+				throw HttpResponse.error();
 			}
 			current = "v9";
-			return stale();
+			throw stale();
 		}),
 		getListRunsMockHandler(() => {
 			const items = landed === undefined ? [] : [landed];
@@ -1781,11 +1934,11 @@ test("a retry refused as stale after a solve whose answer was lost does not clai
 	}) as Run;
 	let tries = 0;
 	server.use(
-		http.post(RUNS, () => {
+		getCreateRunMockHandler(() => {
 			tries += 1;
-			if (tries === 1) return HttpResponse.error();
+			if (tries === 1) throw HttpResponse.error();
 			current = "v8";
-			return stale();
+			throw stale();
 		}),
 		getListRunsMockHandler(() => ({
 			items: [earlier],
@@ -1816,11 +1969,11 @@ test("a retry refused as stale after a solve whose answer was lost, with no run 
 	saves();
 	let tries = 0;
 	server.use(
-		http.post(RUNS, () => {
+		getCreateRunMockHandler(() => {
 			tries += 1;
-			if (tries === 1) return HttpResponse.error();
+			if (tries === 1) throw HttpResponse.error();
 			current = "v9";
-			return stale();
+			throw stale();
 		}),
 	);
 	await open();
@@ -1870,15 +2023,16 @@ test("another tab's Discard while the save is sent keeps the dialog locked until
 	).toBeVisible();
 });
 
-test("a refusal that comes before the type list is linked to its cell once the list answers", async () => {
+test("a refusal that comes before the type list is shown at once, and linked to its cell once the list answers", async () => {
 	// Arrange
 	let answer = () => {};
 	const answered = new Promise<void>((resolve) => {
 		answer = resolve;
 	});
 	server.use(
-		http.get("*/frameworks/:framework/component-types", async () => {
+		getListFrameworkComponentTypesMockHandler(async () => {
 			await answered;
+			return { items: PYPSA };
 		}),
 	);
 	refuses([
@@ -1889,6 +2043,9 @@ test("a refusal that comes before the type list is linked to its cell once the l
 	const dialog = await openSave();
 	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
 	await waitFor(() => expect(batches).toHaveLength(1));
+	expect(await dialog.findByText("No carrier nuclear.")).toBeVisible();
+	expect(dialog.getByRole("textbox", { name: "Title" })).toBeEnabled();
+	expect(dialog.queryByRole("button", { name: "Go to cell" })).toBeNull();
 
 	// Act
 	answer();
@@ -1904,12 +2061,12 @@ test("a refusal that comes before the type list is linked to its cell once the l
 test("a refusal when the type list cannot be read shows every message the server sent", async () => {
 	// Arrange
 	server.use(
-		http.get("*/frameworks/:framework/component-types", () =>
-			HttpResponse.json(
+		getListFrameworkComponentTypesMockHandler(() => {
+			throw HttpResponse.json(
 				{ type: "/problems/internal", title: "", status: 500, detail: "" },
 				{ status: 500 },
-			),
-		),
+			);
+		}),
 	);
 	refuses([
 		{ location: "Generator.Z1 gas.carrier", message: "No carrier gas." },
@@ -1930,12 +2087,12 @@ test("a refusal when the type list cannot be read shows every message the server
 test("a refusal addressed by operation offers no Go to cell when the type list cannot be read", async () => {
 	// Arrange
 	server.use(
-		http.get("*/frameworks/:framework/component-types", () =>
-			HttpResponse.json(
+		getListFrameworkComponentTypesMockHandler(() => {
+			throw HttpResponse.json(
 				{ type: "/problems/internal", title: "", status: 500, detail: "" },
 				{ status: 500 },
-			),
-		),
+			);
+		}),
 	);
 	refuses();
 	await renderWithRouter({ initialLocation: NETWORK });
@@ -2083,9 +2240,9 @@ test("a save the server finds unchanged takes away the refusals held from before
 test("the toast keeps the version's title first and lists at most five warnings", async () => {
 	// Arrange
 	server.use(
-		http.post(BATCH, () => {
+		getEditComponentsWithJsonMockHandler(() => {
 			current = "v8";
-			return HttpResponse.json({
+			return {
 				version_id: "v8",
 				components: [],
 				removed: [],
@@ -2094,7 +2251,7 @@ test("the toast keeps the version's title first and lists at most five warnings"
 					location: `generators.G${index}`,
 					message: `Warning ${index}.`,
 				})),
-			});
+			};
 		}),
 	);
 	await open();
@@ -2204,9 +2361,9 @@ function seriesWrites() {
 test("a save that keeps a reference naming no component shows the server's warning", async () => {
 	// Arrange
 	server.use(
-		http.post(BATCH, () => {
+		getEditComponentsWithJsonMockHandler(() => {
 			current = "v8";
-			return HttpResponse.json({
+			return {
 				version_id: "v8",
 				components: [],
 				removed: [],
@@ -2217,7 +2374,7 @@ test("a save that keeps a reference naming no component shows the server's warni
 						message: "idx names no Bus.",
 					},
 				],
-			});
+			};
 		}),
 	);
 	await open();
@@ -3424,17 +3581,17 @@ test("a retry refused as stale after a solve whose answer was lost goes to the r
 	saves();
 	let landed: Run | undefined;
 	server.use(
-		http.post(RUNS, () => {
+		getCreateRunMockHandler(() => {
 			if (landed === undefined) {
 				landed = getGetRunResponseMock({
 					id: "r1",
 					status: "queued",
 					network: { project: "gb", name: "zonal", version_id: "v8" },
 				}) as Run;
-				return HttpResponse.error();
+				throw HttpResponse.error();
 			}
 			current = "v9";
-			return stale();
+			throw stale();
 		}),
 		getListRunsMockHandler(() => {
 			const items = landed === undefined ? [] : [landed];
@@ -3446,9 +3603,9 @@ test("a retry refused as stale after a solve whose answer was lost goes to the r
 	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
 	await dialog.findByText("Could not start the solve. Try again.");
 	server.use(
-		http.get("*/projects/:project/networks/:name", () =>
-			HttpResponse.json({ title: "Down", status: 500 }, { status: 500 }),
-		),
+		getGetNetworkMockHandler(() => {
+			throw HttpResponse.json({ title: "Down", status: 500 }, { status: 500 });
+		}),
 	);
 
 	// Act
@@ -3500,9 +3657,9 @@ test("a solve refused as stale after a save the server found unchanged does not 
 	// Arrange
 	saves("v7");
 	server.use(
-		http.post(RUNS, () => {
+		getCreateRunMockHandler(() => {
 			current = "v9";
-			return stale();
+			throw stale();
 		}),
 	);
 	await open();
@@ -3525,11 +3682,11 @@ test("a solve whose answer was lost, refused as stale after a save the server fo
 	saves("v7");
 	let tries = 0;
 	server.use(
-		http.post(RUNS, () => {
+		getCreateRunMockHandler(() => {
 			tries += 1;
-			if (tries === 1) return HttpResponse.error();
+			if (tries === 1) throw HttpResponse.error();
 			current = "v9";
-			return stale();
+			throw stale();
 		}),
 	);
 	await open();
@@ -3627,9 +3784,9 @@ test("an edit of a refused cell that the browser refuses to store leaves the ref
 test("the toast lists a warning the server repeats once", async () => {
 	// Arrange
 	server.use(
-		http.post(BATCH, () => {
+		getEditComponentsWithJsonMockHandler(() => {
 			current = "v8";
-			return HttpResponse.json({
+			return {
 				version_id: "v8",
 				components: [],
 				removed: [],
@@ -3638,7 +3795,7 @@ test("the toast lists a warning the server repeats once", async () => {
 					location: "generators.G1",
 					message: "Warning.",
 				})),
-			});
+			};
 		}),
 	);
 	await open();
@@ -3717,6 +3874,75 @@ test("⌘S opens Save a new version while a cell's editor is open", async () => 
 	).toBeVisible();
 });
 
+test("⌘S in a cell's editor opens nothing once a dialog opened while the edit settled", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(
+		screen.getByTestId(gridTestId.cell("Z1 gas", "carrier")),
+	);
+	const typed = await screen.findByRole("textbox", {
+		name: "Carrier of Z1 gas",
+	});
+	let release = () => {};
+	gate.hold = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	onTestFinished(() => {
+		gate.hold = undefined;
+		release();
+	});
+	fireEvent.keyDown(typed, { key: "s", code: "KeyS", metaKey: true });
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("textbox", { name: "Carrier of Z1 gas" }),
+		).toBeNull(),
+	);
+	await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+	await screen.findByRole("dialog", { name: "Discard the draft?" });
+
+	// Act
+	release();
+
+	// Assert
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	expect(
+		screen.queryByRole("dialog", { name: "Save a new version" }),
+	).toBeNull();
+});
+
+test("⌘S in a cell's editor opens nothing once the page was left while the edit settled", async () => {
+	// Arrange
+	const { unmount } = await open();
+	await userEvent.dblClick(
+		screen.getByTestId(gridTestId.cell("Z1 gas", "carrier")),
+	);
+	const typed = await screen.findByRole("textbox", {
+		name: "Carrier of Z1 gas",
+	});
+	let release = () => {};
+	gate.hold = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	onTestFinished(() => {
+		gate.hold = undefined;
+		release();
+	});
+	fireEvent.keyDown(typed, { key: "s", code: "KeyS", metaKey: true });
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("textbox", { name: "Carrier of Z1 gas" }),
+		).toBeNull(),
+	);
+	unmount();
+
+	// Act
+	release();
+
+	// Assert
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	expect(useSaveVersion.getState().network).toBeNull();
+});
+
 test("⌘S ends the edit in a cell's editor, so the batch carries what was typed", async () => {
 	// Arrange
 	saves();
@@ -3738,10 +3964,10 @@ test("⌘S ends the edit in a cell's editor, so the batch carries what was typed
 	await waitFor(() =>
 		expect(dialog.getByRole("textbox", { name: "Title" })).toHaveFocus(),
 	);
+	expect(dialog.getByRole("button", { name: "Save v4" })).toBeVisible();
 	await userEvent.keyboard("{Enter}");
 
 	// Assert
-	expect(dialog.getByRole("button", { name: "Save v4" })).toBeVisible();
 	await waitFor(() => expect(batches).toHaveLength(1));
 	expect(batches[0]?.body.operations).toContainEqual(
 		expect.objectContaining({
@@ -3773,6 +3999,7 @@ async function emptyDuringSettle(base: string, press: () => void) {
 
 test("Save and solve of a draft that settles away entirely solves the base version", async () => {
 	// Arrange
+	saves();
 	storeEntries([update("generators", "Z1 gas", "p_nom", 1600, 2000)]);
 	await renderWithRouter({ initialLocation: NETWORK });
 	await screen.findByRole("button", { name: "Save and solve" });
@@ -3791,13 +4018,14 @@ test("Save and solve of a draft that settles away entirely solves the base versi
 
 test("a solve that fails after the draft settled away can be tried again, on the base version", async () => {
 	// Arrange
+	saves();
 	let posted = 0;
 	server.use(
-		http.post(RUNS, ({ request }) => {
+		getCreateRunMockHandler(({ request }) => {
 			posted += 1;
 			solves.push({ body: null, ifMatch: request.headers.get("If-Match") });
 			if (posted === 1) {
-				return HttpResponse.json(
+				throw HttpResponse.json(
 					{
 						type: "/problems/unavailable",
 						title: "Unavailable",
@@ -3807,14 +4035,11 @@ test("a solve that fails after the draft settled away can be tried again, on the
 					{ status: 503 },
 				);
 			}
-			return HttpResponse.json(
-				getGetRunResponseMock({
-					id: "r1",
-					status: "queued",
-					network: { project: "gb", name: "zonal", version_id: current },
-				}),
-				{ status: 202 },
-			);
+			return getGetRunResponseMock({
+				id: "r1",
+				status: "queued",
+				network: { project: "gb", name: "zonal", version_id: current },
+			});
 		}),
 	);
 	storeEntries([update("generators", "Z1 gas", "p_nom", 1600, 2000)]);
@@ -3842,6 +4067,7 @@ test("a solve that fails after the draft settled away can be tried again, on the
 
 test("Save version of a draft that settles away entirely closes without a batch", async () => {
 	// Arrange
+	saves();
 	storeEntries([update("generators", "Z1 gas", "p_nom", 1600, 2000)]);
 	await renderWithRouter({ initialLocation: NETWORK });
 	await screen.findByRole("button", { name: "More ways to save" });
@@ -3915,7 +4141,14 @@ test("an edit after a save lands waits for the rows of the saved version, and th
 			if (batches.length > 0) await held;
 			return {
 				version_id: current,
-				items: params.type === "generators" ? GENERATORS : [],
+				items:
+					params.type === "generators"
+						? GENERATORS.map((each) =>
+								current === "v8" && each.name === "Z1 gas"
+									? { ...each, p_nom: 2000 }
+									: each,
+							)
+						: [],
 				total: 2,
 				limit: null,
 				offset: 0,
@@ -3941,6 +4174,13 @@ test("an edit after a save lands waits for the rows of the saved version, and th
 		screen.queryByRole("textbox", { name: "Carrier of Z1 gas" }),
 	).toBeNull();
 	release();
+	await waitFor(() =>
+		expect(
+			within(screen.getByTestId(gridTestId.cell("Z1 gas", "p_nom"))).getByText(
+				"2,000",
+			),
+		).toBeVisible(),
+	);
 	await waitFor(async () => {
 		await userEvent.dblClick(carrier());
 		expect(
@@ -3961,7 +4201,11 @@ test("a solve refused as stale when the settled-away draft sent no batch does no
 		entries: [update("generators", "Z1 gas", "p_nom", 1600, 2000)],
 		series: {},
 	});
-	server.use(http.post(RUNS, () => stale()));
+	server.use(
+		getCreateRunMockHandler(() => {
+			throw stale();
+		}),
+	);
 	await renderWithRouter({ initialLocation: NETWORK });
 	await screen.findByRole("button", { name: "Save and solve" });
 	const dialog = await openSaveAndSolve();
@@ -4019,10 +4263,10 @@ test("⌘S in a first edit still open in a cell's editor opens Save with that ed
 	await waitFor(() =>
 		expect(dialog.getByRole("textbox", { name: "Title" })).toHaveFocus(),
 	);
+	expect(dialog.getByText("1 change")).toBeVisible();
 	await userEvent.keyboard("{Enter}");
 
 	// Assert
-	expect(dialog.getByText("1 change")).toBeVisible();
 	await waitFor(() => expect(batches).toHaveLength(1));
 	expect(batches[0]?.body.operations).toContainEqual(
 		expect.objectContaining({ name: "Z2 wind", body: { carrier: "solar" } }),

@@ -2430,6 +2430,10 @@ msgid "Not written"
 msgstr "Not written"
 
 #: src/features/drafts/save-version-dialog.tsx
+msgid "Nothing changed, but this browser kept the old draft. Discard it if it comes back."
+msgstr "Nothing changed, but this browser kept the old draft. Discard it if it comes back."
+
+#: src/features/drafts/save-version-dialog.tsx
 msgid "Nothing changed."
 msgstr "Nothing changed."
 
