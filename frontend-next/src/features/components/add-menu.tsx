@@ -20,7 +20,6 @@ export interface AddMenuProps {
 	noun: TypeNoun;
 	disabled: boolean;
 	onAddRow: () => void;
-	// Absent until the panel can open.
 	onAddInPanel?: () => void;
 }
 

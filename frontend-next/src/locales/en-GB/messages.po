@@ -696,6 +696,7 @@ msgid "Add a description"
 msgstr "Add a description"
 
 #: src/features/components/add-menu.tsx
+#: src/features/components/components-page.tsx
 msgid "Add a row"
 msgstr "Add a row"
 
@@ -3432,6 +3433,10 @@ msgstr "The end date is before the start."
 msgid "The end is before the start."
 msgstr "The end is before the start."
 
+#: src/features/drafts/save-version-dialog.tsx
+msgid "The fields of the components the draft adds could not be read."
+msgstr "The fields of the components the draft adds could not be read."
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "The file could not be read."
 msgstr "The file could not be read."
@@ -3669,6 +3674,7 @@ msgstr "Try a different name."
 
 #: src/features/drafts/discard-draft-dialog.tsx
 #: src/features/drafts/reapply-draft-dialog.tsx
+#: src/features/drafts/save-version-dialog.tsx
 #: src/features/networks/read-failed.tsx
 msgid "Try again"
 msgstr "Try again"

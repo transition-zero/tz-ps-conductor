@@ -434,7 +434,11 @@ export function ComponentGrid({
 				cellRenderer: ({ data }: DataGridCellProps<DraftRow>) => {
 					if (data === undefined) return null;
 					if (data.status === "created" && requiredEmpty(field, data.body))
-						return <Missing message={requiredMessage(field)} />;
+						return (
+							<Refused refusals={refusals} row={data.key} field={field.name}>
+								<Missing message={requiredMessage(field)} />
+							</Refused>
+						);
 					const cell = shown(field, data);
 					const changed = data.changed.includes(field.name);
 					const plain =

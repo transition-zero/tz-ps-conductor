@@ -247,6 +247,7 @@ export function createComponent(
 	type: string,
 	{ name, ...body }: Attributes & { name: string },
 ): Draft {
+	if (findEntry(draft, { type, name }) !== undefined) return draft;
 	return replaceEntry(draft, { type, name }, createEntry({ type, name }, body));
 }
 
