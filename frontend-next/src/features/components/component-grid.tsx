@@ -122,11 +122,12 @@ function Refused({
 	);
 }
 
-// A row the draft adds that leaves a required field empty, which Save waits on.
-function Missing({ message }: { message: string }) {
+// A row the draft adds that leaves a required field empty, which Save waits on. It
+// takes no title under a refusal, whose own title is the server's words.
+function Missing({ message, titled }: { message: string; titled: boolean }) {
 	return (
 		<span
-			title={message}
+			title={titled ? message : undefined}
 			className="flex w-full min-w-0 items-center text-destructive"
 		>
 			<span
@@ -436,7 +437,12 @@ export function ComponentGrid({
 					if (data.status === "created" && requiredEmpty(field, data.body))
 						return (
 							<Refused refusals={refusals} row={data.key} field={field.name}>
-								<Missing message={requiredMessage(field)} />
+								<Missing
+									message={requiredMessage(field)}
+									titled={
+										refusalAt(refusals, data.key, field.name) === undefined
+									}
+								/>
 							</Refused>
 						);
 					const cell = shown(field, data);
