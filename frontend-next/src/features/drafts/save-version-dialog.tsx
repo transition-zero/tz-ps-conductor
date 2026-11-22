@@ -220,7 +220,8 @@ function SaveVersionDialogBody({
 	const typed = useStore(form.store, (state) => state.values.title);
 	// What the save sent, kept once it landed: the draft it cleared no longer says.
 	const [landed, setLanded] = useState<{ title: string; count: number }>();
-	const title = landed?.title ?? typed ?? suggestTitle(draft, series, names);
+	const title =
+		landed?.title ?? typed ?? suggestTitle(i18n, draft, series, names);
 	const [describing, setDescribing] = useState(false);
 	const [titleProblem, setTitleProblem] = useState<string>();
 	const [outcome, setOutcome] = useState<Outcome>();
@@ -292,7 +293,14 @@ function SaveVersionDialogBody({
 				each.url_token,
 			]),
 		);
-		const mapped = mapBatchProblem(problem, sources, sent, tokens, sentSeries);
+		const mapped = mapBatchProblem(
+			problem,
+			sources,
+			sent,
+			tokens,
+			sentSeries,
+			parts.series,
+		);
 		// Go to cell opens the Components route, which cannot load without the type list.
 		if (typeList === undefined) {
 			const messages = problem.errors?.length
@@ -379,7 +387,7 @@ function SaveVersionDialogBody({
 			sent,
 			(
 				form.state.values.title ??
-				suggestTitle(parts.draft, parts.series, names)
+				suggestTitle(i18n, parts.draft, parts.series, names)
 			).trim(),
 			form.state.values.description,
 		);
@@ -536,10 +544,12 @@ function SaveVersionDialogBody({
 			// longer holds, rather than answer the If-Match as stale.
 			if (
 				write?.route === "series" &&
-				problemOf(error)?.type === "/problems/invalid-uploaded-series" &&
-				(await movedOn())
-			)
-				return stale();
+				problemOf(error)?.type === "/problems/invalid-uploaded-series"
+			) {
+				const moved = await movedOn();
+				if (moved === undefined) return unchecked();
+				if (moved) return stale();
+			}
 			refuse(error, sources, sent, sentSeries, parts);
 			return undefined;
 		} finally {
