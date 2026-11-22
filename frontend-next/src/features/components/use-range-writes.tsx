@@ -150,7 +150,7 @@ export function useRangeWrites({
 		listUnwritable = false,
 	): Written => {
 		const now = shown.current;
-		const { writes, skipped } = planCells(
+		const { writes, skipped, accepted } = planCells(
 			cells,
 			now.rows,
 			now.fields,
@@ -159,10 +159,7 @@ export function useRangeWrites({
 			listUnwritable,
 		);
 		return {
-			written: writes.map(({ row, field }) => ({
-				rowId: row.key,
-				colId: field,
-			})),
+			written: accepted,
 			count: writes.length,
 			undo:
 				writes.length > 0
@@ -246,7 +243,7 @@ export function useRangeWrites({
 		);
 	const tick = (range: CellRange, mode: boolean | "toggle") => {
 		const cells = tickedCells(range, rows, fields, series, mode);
-		warn(write(cells, [], true).skipped);
+		warn(write(cells, [], true, true).skipped);
 	};
 
 	const set: SetCells = (range, text) => {
@@ -295,7 +292,7 @@ export function useRangeWrites({
 			return true;
 		},
 		menuItems: (range) => {
-			const reverted = revertedCells(range, rows);
+			const reverted = revertedCells(range, rows, editing.revertible);
 			const ticks = holdsTrueFalse(range);
 			const spaced = !ticks || spaceTicks(range, rows, fields, series);
 			const space = t`Space`;

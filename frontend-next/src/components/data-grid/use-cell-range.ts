@@ -300,6 +300,39 @@ export function useCellRange<TRow>({
 			return { at, rowIndex: node.rowIndex, colId };
 		}
 
+		let pending: readonly { rowId: string; colId: string }[] | undefined;
+		let settle = 0;
+
+		function selectCells(
+			grid: GridApi<TRow>,
+			cells: readonly { rowId: string; colId: string }[],
+		) {
+			const ids = rangeColumnIds(grid);
+			let top = Number.POSITIVE_INFINITY;
+			let bottom = -1;
+			let left = Number.POSITIVE_INFINITY;
+			let right = -1;
+			for (const { rowId, colId } of cells) {
+				const rowIndex = grid.getRowNode(rowId)?.rowIndex;
+				const position = ids.indexOf(colId);
+				if (rowIndex == null || position < 0) continue;
+				top = Math.min(top, rowIndex);
+				bottom = Math.max(bottom, rowIndex);
+				left = Math.min(left, position);
+				right = Math.max(right, position);
+			}
+			const first = ids[left];
+			const last = ids[right];
+			if (bottom < 0 || first === undefined || last === undefined) return;
+			store.clear();
+			store.startAt({ rowIndex: top, colId: first });
+			store.extendTo({ rowIndex: bottom, colId: last });
+			grid.ensureIndexVisible(bottom);
+			grid.ensureColumnVisible(last);
+			grid.setFocusedCell(bottom, last);
+			repaint();
+		}
+
 		const cellClassRules: CellClassRules = {
 			[CELL_RANGE_CLASS]: (params) => shownAt(params) !== undefined,
 			[ROW_CLASS]: ({ node, column }) => {
@@ -560,7 +593,11 @@ export function useCellRange<TRow>({
 			// around it move its highlight.
 			shownChanged() {
 				cached = null;
-				if (store.lost()) changed(store.clear());
+				const cells = pending;
+				pending = undefined;
+				const grid = api();
+				if (cells !== undefined && grid !== undefined) selectCells(grid, cells);
+				else if (store.lost()) changed(store.clear());
 				else if (store.current() !== undefined) repaint();
 			},
 			// Focus that leaves the range, by a click on a checkbox, Tab out of an editor or
@@ -644,32 +681,22 @@ export function useCellRange<TRow>({
 				);
 			},
 			// The smallest rectangle round these cells, with its bottom-right corner,
-			// the moving one, scrolled into view and focused.
+			// the moving one, scrolled into view and focused; no cells ends the range.
+			// Cells may sit at positions the grid has yet to apply, so the first model
+			// update after a call, if one follows within a frame, selects again.
 			select(cells: readonly { rowId: string; colId: string }[]) {
 				const grid = api();
 				if (!grid) return;
-				const ids = rangeColumnIds(grid);
-				const rows = cells.flatMap(({ rowId }) => {
-					const rowIndex = grid.getRowNode(rowId)?.rowIndex;
-					return rowIndex == null ? [] : [rowIndex];
-				});
-				const columns = cells
-					.map(({ colId }) => ids.indexOf(colId))
-					.filter((position) => position >= 0);
-				const left = ids[Math.min(...columns)];
-				const right = ids[Math.max(...columns)];
-				if (rows.length === 0 || left === undefined || right === undefined) {
+				if (cells.length === 0) {
+					changed(store.clear());
 					return;
 				}
-				const top = Math.min(...rows);
-				const bottom = Math.max(...rows);
-				store.clear();
-				store.startAt({ rowIndex: top, colId: left });
-				store.extendTo({ rowIndex: bottom, colId: right });
-				grid.ensureIndexVisible(bottom);
-				grid.ensureColumnVisible(right);
-				grid.setFocusedCell(bottom, right);
-				repaint();
+				selectCells(grid, cells);
+				pending = cells;
+				cancelAnimationFrame(settle);
+				settle = requestAnimationFrame(() => {
+					pending = undefined;
+				});
 			},
 			// The selected rectangle alone, never the focused cell in its place.
 			selected(): CellRange | undefined {

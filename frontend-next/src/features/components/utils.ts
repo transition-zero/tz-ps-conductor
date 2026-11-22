@@ -672,7 +672,7 @@ const readOnly = (name: string) => t`${name} is read-only`;
 
 // A Results cell is listed as read-only. A name is never written, and is listed only
 // with `listUnwritable`. A deleted row is listed once. A cell the text leaves as it
-// is is neither written nor listed.
+// is is neither written nor listed, but is accepted, as every cell written is.
 export function planCells(
 	cells: readonly GridCell[],
 	rows: readonly DraftRow[],
@@ -680,11 +680,16 @@ export function planCells(
 	series: TypeSeries,
 	checkboxesOnly = false,
 	listUnwritable = false,
-): { writes: CellWrite[]; skipped: SkippedCells[] } {
+): {
+	writes: CellWrite[];
+	skipped: SkippedCells[];
+	accepted: { rowId: string; colId: string }[];
+} {
 	const rowsByKey = new Map(rows.map((row) => [row.key, row]));
 	const fieldsByName = new Map(fields.map((each) => [each.name, each]));
 	const writes: CellWrite[] = [];
 	const skipped: SkippedCells[] = [];
+	const accepted: { rowId: string; colId: string }[] = [];
 	const deleted = new Map<string, SkippedCells>();
 	for (const cell of cells) {
 		const row = rowsByKey.get(cell.rowId);
@@ -735,12 +740,15 @@ export function planCells(
 					? parseValue(field, cell.text)
 					: { value: cell.value ?? null };
 			if ("error" in parsed) skip(`${name}: ${parsed.error}`);
-			else if (!sameValue(parsed.value, row.body[name] ?? null)) {
-				writes.push({ row, field: name, value: parsed.value });
+			else {
+				accepted.push({ rowId: row.key, colId: name });
+				if (!sameValue(parsed.value, row.body[name] ?? null)) {
+					writes.push({ row, field: name, value: parsed.value });
+				}
 			}
 		}
 	}
-	return { writes, skipped };
+	return { writes, skipped, accepted };
 }
 
 // Each column's top cell, written into the cells below it. A top cell that cannot be
@@ -854,17 +862,22 @@ export function tickedCells(
 }
 
 // Each cell of the range the draft changes, but a name: only its own Revert and Undo
-// put a rename back, which takes the references to it back too.
+// put a rename back, which takes the references to it back too, and a held typed
+// reference at its saved text, which a Revert would only hold again.
 export function revertedCells(
 	{ rowIds, colIds }: CellRange,
 	rows: readonly DraftRow[],
+	revertible: (row: DraftRow, field: string) => boolean,
 ): { row: DraftRow; field: string }[] {
 	const rowsByKey = new Map(rows.map((row) => [row.key, row]));
 	return rowIds.flatMap((rowId) => {
 		const row = rowsByKey.get(rowId);
 		if (row?.status !== "updated") return [];
 		return row.changed
-			.filter((field) => field !== "name" && colIds.includes(field))
+			.filter(
+				(field) =>
+					field !== "name" && colIds.includes(field) && revertible(row, field),
+			)
 			.map((field) => ({ row, field }));
 	});
 }

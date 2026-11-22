@@ -1471,17 +1471,39 @@ test("a paste selects the cells the page reports written, not the cells it was l
 	expect(inRange("p2", "capacity")).toBe(false);
 });
 
-test("a paste the page reports wrote nothing selects nothing", async () => {
+test("a paste the page reports wrote nothing ends the range it was laid over", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	renderPasteTarget(() => []);
 	await user.click(
 		await screen.findByTestId(gridTestId.cell("p1", "capacity")),
 	);
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+	await waitFor(() => expect(inRange("p2", "capacity")).toBe(true));
 
 	// Act
 	await user.paste("1\n2");
 
 	// Assert
-	expect(inRange("p2", "capacity")).toBe(false);
+	await waitFor(() => expect(inRange("p2", "capacity")).toBe(false));
+});
+
+test("a paste the page reports a very large number of cells written selects them", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderPasteTarget(() =>
+		Array.from({ length: 200_000 }, () => ({
+			rowId: "p1",
+			colId: "capacity",
+		})),
+	);
+	await user.click(
+		await screen.findByTestId(gridTestId.cell("p2", "capacity")),
+	);
+
+	// Act
+	await user.paste("1");
+
+	// Assert
+	await waitFor(() => expect(inRange("p1", "capacity")).toBe(true));
 });

@@ -2487,3 +2487,139 @@ test("a fill down across rows holds a typed reference as one edit does", async (
 		],
 	});
 });
+
+test("a paste selects a cell that already held the pasted value", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+
+	// Act
+	await user.paste("1600\n5");
+
+	// Assert
+	await waitFor(() => expect(inRange("Z2 wind", "p_nom")).toBe(true));
+	expect(inRange("Z1 gas", "p_nom")).toBe(true);
+	expect(inRange("Z3 solar", "p_nom")).toBe(false);
+});
+
+test("a paste that moves its rows apart selects the rectangle round them where they now sit", async () => {
+	// Arrange
+	withRows(
+		[
+			["A", 30],
+			["B", 10],
+			["C", 10],
+			["D", 20],
+		].map(([name, p_nom]) => ({
+			component_type: "Generator",
+			name,
+			bus: "Z1",
+			p_nom,
+		})) as ComponentBody[],
+	);
+	const user = userEvent.setup();
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(
+		gridTestId.cell("A", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+	await user.click(await within(header("p_nom")).findByText("p_nom"));
+	await waitFor(() => expect(order()).toEqual(["B", "C", "D", "A"]));
+	await user.click(cell("B", "p_nom"));
+
+	// Act
+	await user.paste("40\n15");
+
+	// Assert
+	await waitFor(() => expect(order()).toEqual(["C", "D", "A", "B"]));
+	for (const row of ["A", "B", "C", "D"]) {
+		await waitFor(() => expect(inRange(row, "p_nom")).toBe(true));
+	}
+	await waitFor(() => expect(cell("B", "p_nom")).toHaveFocus());
+});
+
+test("Tick lists a name cell it cannot write", async () => {
+	// Arrange
+	withTicks();
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "name"));
+	await shiftClick(user, cell("Z1 gas", "p_nom_extendable"));
+	const menu = await rightClick("Z1 gas", "p_nom");
+
+	// Act
+	await user.click(menu.getByRole("menuitem", { name: /^Tick/ }));
+
+	// Assert
+	const shown = await screen.findByRole("dialog", {
+		name: /cells not written$/,
+	});
+	expect(within(shown).getByText("name can't be written")).toBeVisible();
+});
+
+test("a paste onto the name cell of a deleted row lists it as deleted", async () => {
+	// Arrange
+	deleted("Z2 wind");
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z2 wind", "name"));
+
+	// Act
+	await user.paste("x");
+
+	// Assert
+	const shown = await screen.findByRole("dialog", {
+		name: "1 cell not written",
+	});
+	expect(within(shown).getByText("Deleted")).toBeVisible();
+});
+
+test("the menu offers no Revert for a held typed reference at its saved text", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			shapes: [
+				field("component", { value_type: "string", rank: 1 }),
+				{
+					...field("idx", { value_type: "string", rank: 2 }),
+					references: {
+						kind: "component",
+						component_types: [],
+						type_from_field: "component",
+						component_type: null,
+						strength: null,
+						also_catalogue: false,
+					},
+				},
+			],
+		},
+		rows: {
+			shapes: [
+				{ component_type: "Shape", name: "S1", component: "Bus", idx: "Z1" },
+				{ component_type: "Shape", name: "S2", component: "Line", idx: "L1" },
+			] as ComponentBody[],
+		},
+	});
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/shapes` });
+	await screen.findByTestId(
+		gridTestId.cell("S1", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+	await user.click(cell("S1", "component"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+	await user.keyboard("{Control>}d{/Control}");
+	await stored();
+	await user.click(cell("S2", "idx"));
+
+	// Act
+	const menu = await rightClick("S2", "idx");
+
+	// Assert
+	expect(menu.queryByRole("menuitem", { name: /^Revert/ })).toBeNull();
+});
