@@ -994,6 +994,42 @@ test("Re-apply lists a series it carries and not one it leaves out, which the no
 	expect(dialog.queryByText("Z3 coal")).toBeNull();
 });
 
+test("Re-apply does not list a series of a component the draft deletes, nor counts it", async () => {
+	// Arrange
+	current = "v8";
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "delete",
+				type: "generators",
+				name: "Z1 gas",
+				cascade: false,
+				referrers: [],
+			},
+		],
+		series: {
+			generators: {
+				p_nom: { "Z1 gas": { "0": "1" }, "Z2 wind": { "0": "0.5" } },
+			},
+		},
+	});
+	await open();
+
+	// Act
+	const dialog = await openReapply();
+
+	// Assert
+	const series = within(
+		await dialog.findByRole("list", { name: "Series to re-apply" }),
+	);
+	expect(series.getByText("Z2 wind")).toBeVisible();
+	expect(series.queryByText("Z1 gas")).toBeNull();
+	expect(
+		dialog.queryByRole("note", { name: "Series edits left out" }),
+	).toBeNull();
+});
+
 async function openReapply() {
 	await userEvent.click(
 		within(await band()).getByRole("button", { name: /^Re-apply on/ }),

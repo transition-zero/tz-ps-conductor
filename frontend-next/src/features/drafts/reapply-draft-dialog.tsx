@@ -36,6 +36,7 @@ import {
 	type Rebase,
 	type RebaseItem,
 	type SeriesLeftOut,
+	seriesAfter,
 	seriesId,
 	seriesLeftOutCounts,
 	unresolved,
@@ -258,8 +259,11 @@ function ReapplyDraftDialogBody({
 	});
 
 	const leftOutSeries = new Set(
-		(rebase?.series ?? []).flatMap((item) =>
-			whyLeftOut(item, choices) === undefined ? [] : [seriesId(item.key)],
+		(rebase === undefined ? [] : seriesAfter(rebase, choices)).flatMap(
+			(item) =>
+				item.dropped === undefined && whyLeftOut(item, choices) === undefined
+					? []
+					: [seriesId(item.key)],
 		),
 	);
 	const series =

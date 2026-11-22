@@ -127,6 +127,8 @@ export interface SeriesItem {
 	changed?: "same" | "differs" | "unknown";
 	// The create it rides on; dropping the create drops the series.
 	create?: EntryKey;
+	// Where only a cascade takes its component: the item once no cascade does.
+	otherwise?: SeriesItem;
 }
 
 type Retarget = { field: string; name: string; by: string };
@@ -138,7 +140,14 @@ export interface Rebase {
 	series: SeriesItem[];
 	typed: ReadonlyMap<string, readonly IncomingField[]>;
 	componentTypes: ReadonlyMap<string, string>;
+	// The rows each cascade delete is found in again once the choices apply.
+	cascades: Pick<AtVersion, "components" | "references" | "drafted">;
 }
+
+type CascadeRows = Pick<
+	AtVersion,
+	"components" | "references" | "typed" | "drafted"
+>;
 
 export type Choice = "drop" | "keep-name";
 
@@ -448,12 +457,11 @@ interface Candidate {
 }
 
 // By the name a required reference holds, each component that holds it, over the
-// target's rows with the draft's updates on them: Save sends every update before the
-// deletes, so the server's cascade sees those rows.
+// target's rows with the draft's updates on them as Apply writes them: Save sends every
+// update before the deletes, so the server's cascade sees those rows.
 function candidatesOf(
-	record: DraftRecord,
-	components: AtVersion["components"],
-	references: ReferenceFields,
+	entries: readonly DraftEntry[],
+	{ components, references, typed, drafted }: CascadeRows,
 ): ReadonlyMap<string, readonly Candidate[]> {
 	const fieldsOf = new Map<
 		string,
@@ -467,16 +475,27 @@ function candidatesOf(
 		}
 	}
 	const updates = new Map<string, UpdateEntry>();
-	for (const entry of record.entries) {
+	for (const entry of entries) {
 		if (entry.op === "update") updates.set(entryId(entry), entry);
 	}
+	const draftedRows = byName(drafted);
 	const index = new Map<string, Candidate[]>();
 	for (const [type, fields] of fieldsOf) {
 		for (const saved of components.get(type) ?? []) {
 			const key = { type, name: saved.name };
 			const update = updates.get(entryId(key));
 			const row: ComponentBody =
-				update === undefined ? saved : { ...saved, ...update.patch };
+				update === undefined
+					? saved
+					: {
+							...saved,
+							...withDraftedTypes(
+								update,
+								typed.get(type) ?? [],
+								draftedRows.get(type)?.get(saved.name),
+								saved,
+							).patch,
+						};
 			const name = update === undefined ? saved.name : currentName(update);
 			for (const attribute in row) {
 				const value = row[attribute];
@@ -534,9 +553,10 @@ function cascadeOf(
 // what it takes in the target's rows, and the referrers the draft stored that the
 // target does not hold.
 export function landingDeletes(
-	record: DraftRecord,
-	{ components, references }: Pick<AtVersion, "components" | "references">,
+	{ entries }: { entries: readonly DraftEntry[] },
+	rows: CascadeRows,
 ): DeleteEntry[] {
+	const { components } = rows;
 	const held = new Map<string, ReadonlySet<string>>();
 	const holds = ({ type, name }: EntryKey) => {
 		let names = held.get(type);
@@ -547,10 +567,10 @@ export function landingDeletes(
 		return names.has(name);
 	};
 	let candidates: ReadonlyMap<string, readonly Candidate[]> | undefined;
-	return record.entries.flatMap((entry): DeleteEntry[] => {
+	return entries.flatMap((entry): DeleteEntry[] => {
 		if (entry.op !== "delete" || !holds(entry)) return [];
 		if (!entry.cascade) return [entry];
-		candidates ??= candidatesOf(record, components, references);
+		candidates ??= candidatesOf(entries, rows);
 		const taken = cascadeOf(entry, candidates);
 		const ids = new Set(taken.map(entryId));
 		const gone = entry.referrers.filter(
@@ -560,24 +580,20 @@ export function landingDeletes(
 	});
 }
 
-// Whether the draft deletes a component. A component's own delete counts whether or
-// not the target holds it; one a cascade takes, only while it is among the referrers
-// of a delete that lands.
+// Whether the draft deletes a component, by its own delete or by a cascade. Its own
+// delete counts whether or not the target holds it; a cascade, only while it is among
+// the referrers of a delete that lands.
 export function seriesDeleted(
-	record: DraftRecord,
+	{ baseVersion, entries }: Pick<Draft, "baseVersion" | "entries">,
 	landing: readonly DeleteEntry[],
-): (key: EntryKey) => boolean {
-	const all: Draft = {
-		baseVersion: record.baseVersion,
-		entries: record.entries,
-	};
-	const landed: Draft = { baseVersion: record.baseVersion, entries: landing };
+): (key: EntryKey) => "own" | "cascade" | undefined {
+	const all: Draft = { baseVersion, entries };
+	const landed: Draft = { baseVersion, entries: landing };
 	return (key) => {
 		const own = deletedBy(all, key);
-		return (
-			(own !== undefined && own.type === key.type && own.name === key.name) ||
-			deletedBy(landed, key) !== undefined
-		);
+		if (own !== undefined && own.type === key.type && own.name === key.name)
+			return "own";
+		return deletedBy(landed, key) === undefined ? undefined : "cascade";
 	};
 }
 
@@ -593,38 +609,52 @@ function planSeries(
 			entry.op === "create" ? [entryId(entry)] : [],
 		),
 	);
+	const undeleted = (
+		item: Pick<SeriesItem, "key" | "cells" | "whole">,
+	): SeriesItem => {
+		const { type, component: name } = item.key;
+		const entryKey = { type, name };
+		if (atVersion.series?.axis === "changed") {
+			return { ...item, outcome: "dropped", dropped: "axis-changed" };
+		}
+		if (atVersion.series?.axis === "unverified") {
+			return { ...item, outcome: "dropped", dropped: "axis-unverified" };
+		}
+		if (created.has(entryId(entryKey))) {
+			return { ...item, outcome: "carried", create: entryKey };
+		}
+		if (!savedOf(type).has(name)) {
+			return { ...item, outcome: "dropped", dropped: "component-gone" };
+		}
+		const changed = atVersion.series?.changed.get(seriesId(item.key));
+		return changed === false
+			? { ...item, outcome: "carried", changed: "same" }
+			: {
+					...item,
+					outcome: "flagged",
+					changed: changed === true ? "differs" : "unknown",
+				};
+	};
 	return changedSeries(seriesPart(record)).map(
 		({ type, attribute, component: name, cells, values }): SeriesItem => {
-			const key = { type, attribute, component: name };
 			const item = {
-				key,
+				key: { type, attribute, component: name },
 				cells: Object.keys(cells).length,
 				whole: values !== undefined,
 			};
-			const entryKey = { type, name };
-			if (deleted(entryKey)) {
-				return { ...item, outcome: "dropped", dropped: "already-deleted" };
-			}
-			if (atVersion.series?.axis === "changed") {
-				return { ...item, outcome: "dropped", dropped: "axis-changed" };
-			}
-			if (atVersion.series?.axis === "unverified") {
-				return { ...item, outcome: "dropped", dropped: "axis-unverified" };
-			}
-			if (created.has(entryId(entryKey))) {
-				return { ...item, outcome: "carried", create: entryKey };
-			}
-			if (!savedOf(type).has(name)) {
-				return { ...item, outcome: "dropped", dropped: "component-gone" };
-			}
-			const changed = atVersion.series?.changed.get(seriesId(key));
-			return changed === false
-				? { ...item, outcome: "carried", changed: "same" }
-				: {
+			switch (deleted({ type, name })) {
+				case "own":
+					return { ...item, outcome: "dropped", dropped: "already-deleted" };
+				case "cascade":
+					return {
 						...item,
-						outcome: "flagged",
-						changed: changed === true ? "differs" : "unknown",
+						outcome: "dropped",
+						dropped: "already-deleted",
+						otherwise: undeleted(item),
 					};
+				default:
+					return undeleted(item);
+			}
 		},
 	);
 }
@@ -719,6 +749,11 @@ export function planRebase(
 		series: planSeries(record, atVersion, savedOf, landing),
 		typed: atVersion.typed,
 		componentTypes: atVersion.componentTypes,
+		cascades: {
+			components: atVersion.components,
+			references: atVersion.references,
+			drafted: atVersion.drafted,
+		},
 	};
 }
 
@@ -774,7 +809,7 @@ export function seriesLeftOutCounts(
 	choices: Choices,
 ): ReadonlyMap<SeriesLeftOut, number> {
 	const counts = new Map<SeriesLeftOut, number>();
-	for (const item of rebase.series) {
+	for (const item of seriesAfter(rebase, choices)) {
 		const why = seriesLeftOut(item, choices);
 		if (why !== undefined) counts.set(why, (counts.get(why) ?? 0) + 1);
 	}
@@ -828,10 +863,37 @@ function withChoices(rebase: Rebase, choices: Choices): Draft {
 	return named;
 }
 
+const landings = new WeakMap<
+	Rebase,
+	{ choices: Choices; entries: ReadonlyMap<string, DraftEntry | undefined> }
+>();
+
 // By `entryId`, each item's entry as Apply writes it once the choices made so far
 // apply, less what the target then already holds; undefined where that leaves nothing,
-// or the item is left out. A field still awaiting a choice stays.
+// or the item is left out. A field still awaiting a choice stays. A cascade delete takes
+// what it takes in the rows those entries leave.
 function landed(
+	rebase: Rebase,
+	choices: Choices,
+): ReadonlyMap<string, DraftEntry | undefined> {
+	const known = landings.get(rebase);
+	if (known?.choices === choices) return known.entries;
+	const entries = landedEntries(rebase, choices);
+	const kept = [...entries.values()].flatMap((entry) =>
+		entry === undefined ? [] : [entry],
+	);
+	if (kept.some((entry) => entry.op === "delete" && entry.cascade)) {
+		for (const entry of landingDeletes(
+			{ entries: kept },
+			{ ...rebase.cascades, typed: rebase.typed },
+		))
+			entries.set(entryId(entry), entry);
+	}
+	landings.set(rebase, { choices, entries });
+	return entries;
+}
+
+function landedEntries(
 	rebase: Rebase,
 	choices: Choices,
 ): Map<string, DraftEntry | undefined> {
@@ -927,6 +989,34 @@ export function conflictsWith(
 	);
 }
 
+// Each series item once the choices made so far apply, which may move a component onto
+// or off a cascade's root.
+export function seriesAfter(rebase: Rebase, choices: Choices): SeriesItem[] {
+	const entries = [...landed(rebase, choices).values()];
+	const deleted = seriesDeleted(
+		{
+			baseVersion: rebase.target,
+			entries: rebase.items.map(({ entry }) => entry),
+		},
+		entries.flatMap((entry) => (entry?.op === "delete" ? [entry] : [])),
+	);
+	return rebase.series.map((item) => {
+		const { key, cells, whole } = item;
+		if (deleted({ type: key.type, name: key.component }) === undefined)
+			return item.otherwise ?? item;
+		return item.dropped === "already-deleted"
+			? item
+			: {
+					key,
+					cells,
+					whole,
+					outcome: "dropped",
+					dropped: "already-deleted",
+					otherwise: item,
+				};
+	});
+}
+
 // The whole draft on the target. A created component's series follow its create
 // through a drop chosen here. An item left unresolved is left out.
 export function applyRebase(
@@ -938,7 +1028,7 @@ export function applyRebase(
 		entry === undefined ? [] : [entry],
 	);
 	const dropped = new Set(
-		rebase.series.flatMap((item) =>
+		seriesAfter(rebase, choices).flatMap((item) =>
 			item.dropped === undefined && seriesLeftOut(item, choices) === undefined
 				? []
 				: [seriesId(item.key)],

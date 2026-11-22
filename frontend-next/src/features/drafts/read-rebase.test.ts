@@ -16,7 +16,7 @@ import {
 	getGetFrameworkComponentTypeMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
-import { delay, HttpResponse, http } from "msw";
+import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { overlayRows } from "@/features/drafts/draft";
 import { readRebase } from "@/features/drafts/read-rebase";
@@ -160,7 +160,7 @@ test("a series the server will not read at the base is left unknown", async () =
 	});
 });
 
-function baseGone() {
+function baseGone(timesteps = ["a", "b"]) {
 	server.use(
 		getGetNetworkMockHandler(({ request }) => {
 			const version = new URL(request.url).searchParams.get("version");
@@ -181,12 +181,31 @@ function baseGone() {
 				framework: "pypsa",
 				version_id: version ?? "v8",
 				status: "not_run",
-				timesteps: ["a", "b"],
+				timesteps,
 				component_counts: { generators: 3 },
 			});
 		}),
 	);
 }
+
+test("a base the server no longer holds counts its stored axis as changed where a label boundary moved across a NUL character", async () => {
+	// Arrange
+	baseGone(["s", "a", "\0b", "e"]);
+
+	// Act
+	const rebase = await readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		{ ...RECORD, seriesBaseAxis: axisFingerprint(["s", "a\0", "b", "e"]) },
+	);
+
+	// Assert
+	expect(rebase.series.map((item) => item.dropped)).toEqual([
+		"axis-changed",
+		"axis-changed",
+		"axis-changed",
+	]);
+});
 
 test("a base the server no longer holds, with only the axis's length and ends stored, leaves each series out as unverified even when they match", async () => {
 	// Arrange
@@ -511,7 +530,7 @@ test("a plan's reads stop when its signal aborts", async () => {
 		record,
 		controller.signal,
 	);
-	await waitForRequests(log, 1);
+	await until(() => log.started.length > 0, reading);
 	controller.abort();
 	await expect(reading).rejects.toBeDefined();
 	await delay(100);
@@ -520,17 +539,29 @@ test("a plan's reads stop when its signal aborts", async () => {
 	expect(new Set(log.started).size).toBeLessThanOrEqual(2);
 });
 
-async function waitForRequests(log: { started: string[] }, count: number) {
-	while (log.started.length < count) await delay(1);
+// A plan that settles first fails the wait with its own outcome.
+async function until(done: () => boolean, plan: Promise<unknown>) {
+	let settled = false;
+	const settle = () => {
+		settled = true;
+	};
+	plan.then(settle, settle);
+	while (!done()) {
+		if (settled) {
+			await plan;
+			throw new Error("The plan settled before the wait was over.");
+		}
+		await delay(1);
+	}
 }
 
 test("a zero and a negative zero are the same value", async () => {
 	// Arrange
 	server.use(
-		http.get("*/projects/:project/networks/:name/series", ({ request }) => {
+		getGetNetworkSeriesMockHandler(({ request }) => {
 			const version = new URL(request.url).searchParams.get("version") ?? "v8";
 			// As text: JSON.stringify writes -0 as 0, and the server writes -0.0.
-			return new HttpResponse(
+			throw new HttpResponse(
 				`{"version_id":"${version}","timesteps":["a","b"],"series":{"generators":{"p_max_pu":{"Z1":[${version === "v7" ? "0.0" : "-0.0"},2]}}}}`,
 				{ headers: { "Content-Type": "application/json" } },
 			);
@@ -718,10 +749,14 @@ test("a part is compared and released before the next is read", async () => {
 		{ project: "gb", name: "zonal" },
 		RENAMED,
 	);
-	while (parts.length < 2) await delay(1);
-	await delay(50);
-	const whileHeld = parts.length;
-	release();
+	let whileHeld: number;
+	try {
+		await until(() => parts.length >= 2, reading);
+		await delay(50);
+		whileHeld = parts.length;
+	} finally {
+		release();
+	}
 	await reading;
 
 	// Assert
@@ -927,7 +962,7 @@ test("closing the plan during the read of the base network aborts that read, and
 		record,
 		aborted.signal,
 	);
-	while (!seen) await delay(1);
+	await until(() => seen, reading);
 	aborted.abort();
 	await expect(reading).rejects.toBeDefined();
 	await delay(50);
@@ -1102,7 +1137,7 @@ test("closing during the read of the base network and reopening at once plans on
 	const first = new AbortController();
 	const closed = readRebase(queryClient, place, RECORD, first.signal);
 	closed.catch(() => undefined);
-	while (reads === 0) await delay(1);
+	await until(() => reads > 0, closed);
 
 	// Act
 	first.abort();
@@ -1150,7 +1185,7 @@ test("closing the plan during the read of the target network aborts that read", 
 		RECORD,
 		controller.signal,
 	);
-	while (!seen) await delay(1);
+	await until(() => seen, reading);
 	controller.abort();
 	await expect(reading).rejects.toBeDefined();
 	await delay(20);
@@ -1315,6 +1350,64 @@ test("the latest network is written to the cache once the plan is done, not whil
 	expect(queryClient.getQueryData(key)).toMatchObject({ version_id: "v8" });
 });
 
+test("a newer network another reader caches while the plan reads is kept, not overwritten by the plan's", async () => {
+	// Arrange
+	const queryClient = new QueryClient();
+	const key = getGetNetworkQueryOptions("gb", "zonal").queryKey;
+	server.use(
+		getGetNetworkMockHandler(({ request }) =>
+			targetNetwork(new URL(request.url).searchParams.get("version")),
+		),
+		getListComponentsMockHandler(() => {
+			queryClient.setQueryData(key, targetNetwork("v9"));
+			return { version_id: "v8", items: [], total: 0, limit: null, offset: 0 };
+		}),
+	);
+
+	// Act
+	const rebase = await readRebase(
+		queryClient,
+		{ project: "gb", name: "zonal" },
+		TWO_TYPES,
+	);
+
+	// Assert
+	expect(rebase.target).toBe("v8");
+	expect(queryClient.getQueryData(key)).toMatchObject({ version_id: "v9" });
+});
+
+test("a description read that fails leaves none of its siblings in flight once the plan fails", async () => {
+	// Arrange
+	let inFlight = 0;
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(async ({ params }) => {
+			inFlight += 1;
+			try {
+				if (params.type === "generators") throw notFound();
+				await delay(200);
+				return {
+					component_type: "Bus",
+					url_token: "buses",
+					display: GENERIC,
+					fields: [],
+					port_families: [],
+					referenced_by: [],
+				};
+			} finally {
+				inFlight -= 1;
+			}
+		}),
+	);
+
+	// Act
+	await expect(
+		readRebase(new QueryClient(), { project: "gb", name: "zonal" }, TWO_TYPES),
+	).rejects.toMatchObject({ status: 404 });
+
+	// Assert
+	expect(inFlight).toBe(0);
+});
+
 test("a second plan at the same target reads no rows again", async () => {
 	// Arrange
 	const queryClient = new QueryClient();
@@ -1363,7 +1456,7 @@ test("closing the plan during the rows reads aborts them", async () => {
 		controller.signal,
 	);
 	plan.catch(() => undefined);
-	while (reading < 2) await delay(1);
+	await until(() => reading >= 2, plan);
 
 	// Act
 	controller.abort();

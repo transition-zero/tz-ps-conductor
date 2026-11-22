@@ -571,3 +571,163 @@ test("five hundred cascade deletes over twenty thousand referrers are planned at
 	);
 	expect(taken).toBe(10000);
 });
+
+test("a cascade takes a component the draft points at its root through a typed reference, under the type Apply keeps though the target retyped the component", () => {
+	// Arrange
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "update",
+				type: "shapes",
+				name: "S",
+				patch: { idx: "B" },
+				before: { idx: "B0" },
+			},
+			{
+				op: "delete",
+				type: "buses",
+				name: "B",
+				cascade: true,
+				referrers: [{ type: "shapes", name: "S" }],
+			},
+		],
+		series: { shapes: { p_max_pu: { S: { "0": "0.5" } } } },
+	};
+	const atVersion: AtVersion = {
+		...throughAtV8("Line"),
+		components: new Map([
+			["buses", [{ component_type: "Bus", name: "B" } as ComponentBody]],
+			[
+				"shapes",
+				[
+					{
+						component_type: "Shape",
+						name: "S",
+						component: "Line",
+						idx: "B0",
+					} as ComponentBody,
+				],
+			],
+		]),
+		typed: new Map([["shapes", [SHAPE_IDX]]]),
+		drafted: new Map([
+			[
+				"shapes",
+				[
+					{
+						component_type: "Shape",
+						name: "S",
+						component: "Bus",
+						idx: "B0",
+					} as ComponentBody,
+				],
+			],
+		]),
+	};
+
+	// Act
+	const rebase = planRebase(record, atVersion);
+
+	// Assert
+	expect(rebase.items[0]?.entry).toMatchObject({
+		patch: { idx: "B", component: "Bus" },
+	});
+	expect(rebase.items[1]?.entry).toMatchObject({
+		referrers: [{ type: "shapes", name: "S" }],
+	});
+	expect(rebase.series[0]).toMatchObject({ dropped: "already-deleted" });
+});
+
+// The draft moves G onto the cascade's root and renames it to H, which the target
+// holds.
+const MOVED_AND_RENAMED: DraftRecord = {
+	baseVersion: "v7",
+	entries: [
+		{
+			op: "update",
+			type: "generators",
+			name: "G",
+			patch: { bus: "B", name: "H" },
+			before: { bus: "B2", name: "G" },
+		},
+		{
+			op: "delete",
+			type: "buses",
+			name: "B",
+			cascade: true,
+			referrers: [{ type: "generators", name: "G" }],
+		},
+	],
+	series: { generators: { p_max_pu: { G: { "0": "0.5" } } } },
+};
+
+function takenAtV8(): AtVersion {
+	const atVersion = cascadeAtV8({ bus: "B2" });
+	return {
+		...atVersion,
+		components: new Map([
+			...atVersion.components,
+			[
+				"generators",
+				[
+					{ component_type: "Generator", name: "G", bus: "B2" },
+					{ component_type: "Generator", name: "H", bus: "B3" },
+				] as ComponentBody[],
+			],
+		]),
+	};
+}
+
+const SAVED_G = [
+	{ component_type: "Generator", name: "G", bus: "B2" } as ComponentBody,
+];
+
+test("dropping a rename onto a taken name drops its move onto a cascade's root: the cascade leaves the component, which keeps its series", () => {
+	// Arrange
+	const rebase = planRebase(MOVED_AND_RENAMED, takenAtV8());
+
+	// Act
+	const next = applyRebase(
+		MOVED_AND_RENAMED,
+		rebase,
+		new Map([["generators/G", "drop"]]),
+	);
+
+	// Assert
+	if (next === undefined) throw new Error("expected a draft");
+	expect(next.entries).toEqual([
+		{
+			op: "delete",
+			type: "buses",
+			name: "B",
+			cascade: true,
+			referrers: [{ type: "loads", name: "L" }],
+		},
+	]);
+	const component = { baseVersion: next.baseVersion, entries: next.entries };
+	expect(afterBatch(next.series, component)).toEqual(MOVED_AND_RENAMED.series);
+	expect(
+		overlayRows(component, "generators", "Generator", SAVED_G)[0]?.status,
+	).toBeUndefined();
+});
+
+test("keeping the old name lands the move onto a cascade's root: the cascade takes the component and its series", () => {
+	// Arrange
+	const rebase = planRebase(MOVED_AND_RENAMED, takenAtV8());
+
+	// Act
+	const next = applyRebase(
+		MOVED_AND_RENAMED,
+		rebase,
+		new Map([["generators/G", "keep-name"]]),
+	);
+
+	// Assert
+	if (next === undefined) throw new Error("expected a draft");
+	const component = { baseVersion: next.baseVersion, entries: next.entries };
+	expect(afterBatch(next.series, component)).toEqual({});
+	expect(
+		overlayRows(component, "generators", "Generator", SAVED_G)[0]?.status,
+	).toBe("deleted");
+});
