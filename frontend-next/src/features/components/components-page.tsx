@@ -1084,9 +1084,10 @@ export function ComponentsPageCard({
 										variant="ghost"
 										size="sm"
 										onClick={addRow}
-										// The grid's no-rows overlay takes no pointer events.
+										// The grid's no-rows overlay covers its header rows too and takes no
+										// pointer events; 19 clears the band and the column headers.
 										style={{ pointerEvents: "auto" }}
-										className="absolute start-2 top-1 text-foreground-secondary"
+										className="absolute start-2 top-19 text-foreground-secondary"
 									>
 										<PlusIcon />
 										{t`Add a row`}
