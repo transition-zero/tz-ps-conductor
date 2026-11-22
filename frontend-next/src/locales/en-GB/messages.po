@@ -48,7 +48,7 @@ msgstr "{0, plural, one {# {one} changed} other {# {other} changed}}"
 msgid "{0, plural, one {# {one} in the table isn't in the file and stays as it is} other {# {other} in the table aren't in the file and stay as they are}}"
 msgstr "{0, plural, one {# {one} in the table isn't in the file and stays as it is} other {# {other} in the table aren't in the file and stay as they are}}"
 
-#. placeholder {0}: plan.columns
+#. placeholder {0}: plan?.columns ?? 0
 #: src/features/components/import-dialog.tsx
 msgid "{0, plural, one {# column} other {# columns}}"
 msgstr "{0, plural, one {# column} other {# columns}}"
@@ -88,7 +88,7 @@ msgstr "{0, plural, one {# field: {listed}} other {# fields: {listed}}}"
 msgid "{0, plural, one {# network} other {# networks}}"
 msgstr "{0, plural, one {# network} other {# networks}}"
 
-#. placeholder {0}: plan.rows.length
+#. placeholder {0}: plan?.rows.length ?? 0
 #: src/features/components/import-dialog.tsx
 msgid "{0, plural, one {# row} other {# rows}}"
 msgstr "{0, plural, one {# row} other {# rows}}"
@@ -654,13 +654,13 @@ msgstr "{only}: {before} → {after}"
 msgid "{other_snapshots, plural, one {+# other snapshot} other {+# other snapshots}}"
 msgstr "{other_snapshots, plural, one {+# other snapshot} other {+# other snapshots}}"
 
+#: src/features/components/import-dialog.tsx
+msgid "{planRows} · {planColumns}"
+msgstr "{planRows} · {planColumns}"
+
 #: src/features/drafts/utils.ts
 msgid "{points, plural, one {Curve · # point} other {Curve · # points}}"
 msgstr "{points, plural, one {Curve · # point} other {Curve · # points}}"
-
-#: src/features/components/import-dialog.tsx
-msgid "{rows} · {columns}"
-msgstr "{rows} · {columns}"
 
 #: src/features/runs/run-status-label.tsx
 msgid "{s}s"
@@ -3499,6 +3499,10 @@ msgstr "shapes"
 msgid "Shapes"
 msgstr "Shapes"
 
+#: src/features/components/import-dialog.tsx
+msgid "Show {more} more"
+msgstr "Show {more} more"
+
 #: src/features/components/column-chooser.tsx
 msgid "Show {name}"
 msgstr "Show {name}"
@@ -3514,10 +3518,6 @@ msgstr "Show advanced types"
 #: src/features/components/column-chooser.tsx
 msgid "Show all {label} columns"
 msgstr "Show all {label} columns"
-
-#: src/features/components/import-dialog.tsx
-msgid "Show all {of}"
-msgstr "Show all {of}"
 
 #: src/features/networks/network-facts.tsx
 msgid "Show all types"

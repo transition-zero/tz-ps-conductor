@@ -46,10 +46,10 @@ export function readComponentFile(
 	if ("problem" in table) {
 		return { problem: { kind: "csv", message: table.problem } };
 	}
-	const [first, ...body] = table.rows;
-	const rows = body.filter(({ cells }) =>
+	const filled = table.rows.filter(({ cells }) =>
 		cells.some((cell) => cell.trim() !== ""),
 	);
+	const [first, ...rows] = filled;
 	if (first === undefined || rows.length === 0) {
 		return { problem: { kind: "empty" } };
 	}
@@ -248,7 +248,12 @@ function readCell(
 	delimiter: string,
 ): Cell {
 	const text = unguardFormula(raw.trim());
-	if (text === "" || EXPORT_LABEL.test(text)) return "skip";
+	if (text === "") return "skip";
+	if (
+		(field.series_support !== "none" || field.curve !== null) &&
+		EXPORT_LABEL.test(text)
+	)
+		return "skip";
 	if (field.curve !== null && text.startsWith("{")) return { error: "curve" };
 	if (field.series_support !== "none" && text.startsWith("[")) {
 		return { error: "series" };
