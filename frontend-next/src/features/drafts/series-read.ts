@@ -85,7 +85,9 @@ export async function readAttributeSeries(
 	): Promise<AttributeSeries> => {
 		const [only = ""] = names;
 		if (names.length > 1 || steps <= PART_VALUES) {
-			return read(names, version);
+			// Windowed to the axis the part was sized from: the latest version's axis can be
+			// longer, and an unwindowed read would take all of it.
+			return read(names, version, { offset: 0, limit: Math.max(steps, 1) });
 		}
 		const first = await read(names, version, { offset: 0, limit: PART_VALUES });
 		const timesteps = [...first.timesteps];
