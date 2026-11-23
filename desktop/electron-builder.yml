@@ -25,18 +25,27 @@ extraResources:
   - from: payload
     to: payload
 
-# Unsigned on every platform for now. On macOS `-` signs the whole bundle ad hoc: with
-# `identity: null` only Electron's own binary keeps a signature, the bundle fails
-# `codesign --verify`, and Gatekeeper calls a downloaded copy damaged rather than
-# unverified. The hardened runtime is for notarization, and under an ad-hoc signature
-# its library validation refuses Electron's frameworks. No zip: the zip is only the
-# updater's format, and an unsigned Mac cannot update in place.
+# Unsigned except a release's macOS app, which desktop.yml signs and notarizes by
+# overriding `identity` and `hardenedRuntime`. Otherwise on macOS `-` signs the whole
+# bundle ad hoc: with `identity: null` only Electron's own binary keeps a signature, the
+# bundle fails `codesign --verify`, and Gatekeeper calls a downloaded copy damaged rather
+# than unverified. The hardened runtime is for notarization, and under an ad-hoc
+# signature its library validation refuses Electron's frameworks. No zip: the zip is
+# only the updater's format, and an unsigned Mac cannot update in place.
 mac:
   target:
     - target: dmg
       arch: [arm64]
   identity: "-"
   hardenedRuntime: false
+  # The payload's Mach-O files are its .so and .dylib files and the interpreter.
+  # osx-sign would otherwise run codesign on each of its ~25,000 files, the .pyc
+  # included, which with a secure timestamp takes over an hour. The bundle's seal still
+  # covers the files left out. DuckDB's extension is left out too: it appends its own
+  # signature after the Mach-O, so codesign refuses the file, and DuckDB refuses one
+  # codesign has changed.
+  signIgnore:
+    - '/Contents/Resources/payload/(?!.*\.(?:so|dylib)$)(?!python/bin/python3\.13$)'
   # The payload's newest binaries (numpy, scipy, netCDF4, pyproj wheels) are built for 14.
   minimumSystemVersion: "14.0"
   category: public.app-category.productivity

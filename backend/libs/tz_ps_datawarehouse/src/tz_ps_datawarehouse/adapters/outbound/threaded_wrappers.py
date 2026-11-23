@@ -329,9 +329,16 @@ class ThreadedNetworkWarehouse:
         return await to_thread(self._networks.list_aliases)
 
     async def list_summaries(
-        self, order: NetworkOrder = NetworkOrder.NAME, *, limit: int, offset: int = 0
+        self,
+        order: NetworkOrder = NetworkOrder.NAME,
+        *,
+        search: str = "",
+        limit: int,
+        offset: int = 0,
     ) -> NetworkSummaryPage:
-        return await to_thread(self._networks.list_summaries, order, limit=limit, offset=offset)
+        return await to_thread(
+            self._networks.list_summaries, order, search=search, limit=limit, offset=offset
+        )
 
     async def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
         return await to_thread(self._networks.list, project)
