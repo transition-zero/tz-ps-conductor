@@ -1,13 +1,16 @@
+import { fireEvent } from "@testing-library/react";
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
 import { HttpResponse, http } from "msw";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import {
 	forgetLoadedDrafts,
 	readSeriesDraft,
 	writeSeriesDraft,
 } from "#/features/components/draft/store";
 import { gridTestId } from "#/lib/data-grid/testing";
+import { stubChartBox } from "#/test/canvas";
+import { storeDraft } from "#/test/draft";
 import { component, componentPage, network } from "#/test/fixtures";
 import {
 	abortIndexedDbCommits,
@@ -726,6 +729,403 @@ test("a refusal names the column it concerns", async () => {
 	expect(
 		dialog.getByText("Nothing was saved. Your draft is kept."),
 	).toBeInTheDocument();
+});
+
+test("a paste on the page that misses a timestep opens Import a sheet with the pasted rows", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	await renderPage();
+	await cell(0, "ES1-solar");
+
+	// Act
+	await userEvent.paste(
+		[
+			"timestep\tES1-solar",
+			...LABELS.slice(0, 2).map((label) => `${label}\t0.4`),
+		].join("\n"),
+	);
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
+	);
+	expect(
+		await dialog.findByRole("button", { name: "Import 1 series" }),
+	).toBeEnabled();
+});
+
+test("a paste on the page that fits every timestep and names its components goes into the draft without a dialog", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	await renderPage();
+	await cell(0, "ES1-solar");
+
+	// Act
+	await userEvent.paste(
+		[
+			"Timestep\tES1-solar\tES1-ccgt",
+			...LABELS.map((label, index) => `${label}\t0.${index + 4}\t${index}`),
+		].join("\n"),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText("Pasted 5 changed values into the draft."),
+	).toBeInTheDocument();
+	expect(await cell(2, "ES1-solar")).toHaveTextContent("0.6");
+	expect(await cell(2, "ES1-ccgt")).toHaveTextContent("2");
+	expect(screen.getByText("5 cells edited")).toBeInTheDocument();
+	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+test("a paste whose columns name one component twice opens Import a sheet", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	await renderPage();
+	await cell(0, "ES1-solar");
+
+	// Act
+	await userEvent.paste(
+		[
+			"Timestep\tES1-solar\tES1-solar [per unit]",
+			...LABELS.map((label) => `${label}\t0.4\t0.5`),
+		].join("\n"),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
+	).toBeInTheDocument();
+	expect(await cell(0, "ES1-solar")).toHaveTextContent("0.1");
+});
+
+test("a heading naming a component off the page, named like one on it with a unit, opens Import a sheet", async () => {
+	// Arrange
+	arrangeSeries({ series: { generators: { p_max_pu: { gas: 3 } } } });
+	server.use(
+		getListComponentsMockHandler(
+			componentPage([
+				component("Generator", "gas", { bus: "ES1" }),
+				component("Generator", "gas [MW]", { bus: "ES1" }),
+			]),
+		),
+	);
+	serveTypeSeries({ gas: [0.1, 0.2, 0.3] });
+	await renderPage();
+	await userEvent.click(screen.getByRole("combobox", { name: "Series" }));
+	await userEvent.click(
+		await screen.findByRole("option", { name: "With a series" }),
+	);
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("columnheader", { name: /gas \[MW\]/ }),
+		).toBeNull(),
+	);
+	await cell(0, "gas");
+
+	// Act
+	await userEvent.paste(
+		["Timestep\tgas [MW]", ...LABELS.map((label) => `${label}\t0.9`)].join(
+			"\n",
+		),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
+	).toBeInTheDocument();
+	expect(await cell(0, "gas")).toHaveTextContent("0.1");
+});
+
+test("a heading naming a component the draft made, off the page, named like one on it with a unit, opens Import a sheet", async () => {
+	// Arrange
+	arrangeSeries({ series: { generators: { p_max_pu: { gas: 3 } } } });
+	server.use(
+		getListComponentsMockHandler(
+			componentPage([component("Generator", "gas", { bus: "ES1" })]),
+		),
+	);
+	serveTypeSeries({ gas: [0.1, 0.2, 0.3] });
+	storeDraft(
+		[
+			{
+				op: "create",
+				type: "generators",
+				name: "gas [MW]",
+				body: { bus: "ES1" },
+			},
+		],
+		{ baseVersion: "v-7" },
+	);
+	await renderPage();
+	await userEvent.click(screen.getByRole("combobox", { name: "Series" }));
+	await userEvent.click(
+		await screen.findByRole("option", { name: "With a series" }),
+	);
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("columnheader", { name: /gas \[MW\]/ }),
+		).toBeNull(),
+	);
+	await cell(0, "gas");
+
+	// Act
+	await userEvent.paste(
+		["Timestep\tgas [MW]", ...LABELS.map((label) => `${label}\t0.9`)].join(
+			"\n",
+		),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Import p_max_pu" }),
+	).toBeInTheDocument();
+	expect(await cell(0, "gas")).toHaveTextContent("0.1");
+});
+
+test("Copy all pasted back changes nothing, a component without a series included", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	const user = userEvent.setup();
+	await renderPage();
+	await cell(0, "ES1-solar");
+	await user.click(rangeTool("Copy all"));
+	const copied = await navigator.clipboard.readText();
+
+	// Act
+	await user.paste(copied);
+
+	// Assert
+	expect(
+		await screen.findByText("The pasted values match the series."),
+	).toBeInTheDocument();
+	expect(screen.queryByText(/cells? edited/)).toBeNull();
+});
+
+test("a timestep table pasted from the right-click menu on one cell replaces the series", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	const user = userEvent.setup();
+	await renderPage();
+	await navigator.clipboard.writeText(
+		[
+			"Timestep\tES1-solar",
+			...LABELS.map((label, index) => `${label}\t0.${index + 4}`),
+		].join("\n"),
+	);
+
+	// Act
+	await pasteFromMenu(user, await cell(1, "ES1-solar"));
+
+	// Assert
+	await waitFor(async () =>
+		expect(await cell(0, "ES1-solar")).toHaveTextContent("0.4"),
+	);
+	expect(await cell(1, "ES1-solar")).toHaveTextContent("0.5");
+});
+
+test("a timestep table pasted on one focused cell replaces the series rather than writing from that cell", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	await renderPage();
+	await userEvent.click(await cell(1, "ES1-solar"));
+
+	// Act
+	await userEvent.paste(
+		[
+			"Timestep\tES1-solar",
+			...LABELS.map((label, index) => `${label}\t0.${index + 4}`),
+		].join("\n"),
+	);
+
+	// Assert
+	await waitFor(async () =>
+		expect(await cell(0, "ES1-solar")).toHaveTextContent("0.4"),
+	);
+	expect(await cell(1, "ES1-solar")).toHaveTextContent("0.5");
+	expect(await cell(2, "ES1-solar")).toHaveTextContent("0.6");
+});
+
+test("a click on the chart moves the grid to that timestep", async () => {
+	// Arrange
+	const restoreBox = stubChartBox(600, 160);
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	const { container } = await renderPage();
+	await cell(0, "ES1-solar");
+	const over = await waitFor(() => {
+		const found = container.querySelector<HTMLElement>(".u-over");
+		expect(found).not.toBeNull();
+		return found as HTMLElement;
+	});
+
+	// Act
+	fireEvent.mouseMove(over, { clientX: 300, clientY: 40 });
+	fireEvent.mouseDown(over, { clientX: 300, clientY: 40 });
+	fireEvent.mouseUp(document, { clientX: 300, clientY: 40 });
+	fireEvent.click(over, { clientX: 300, clientY: 40 });
+
+	// Assert
+	await waitFor(async () =>
+		expect(
+			await screen.findByTestId(gridTestId.cell("2", "timestep")),
+		).toHaveFocus(),
+	);
+	restoreBox();
+});
+
+async function pasteFromMenu(
+	user: ReturnType<typeof userEvent.setup>,
+	target: HTMLElement,
+) {
+	await user.pointer({ keys: "[MouseRight]", target });
+	const menu = within(await screen.findByRole("menu"));
+	await user.click(menu.getByRole("menuitem", { name: /^Paste/ }));
+}
+
+function rangeTool(name: string) {
+	return within(screen.getByRole("toolbar", { name: "Range tools" })).getByRole(
+		"button",
+		{ name },
+	);
+}
+
+test("Copy in the range tools copies the selected cells", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	const user = userEvent.setup();
+	await renderPage();
+	await select(user, [0, "ES1-solar"], [1, "ES1-solar"]);
+
+	// Act
+	await user.click(rangeTool("Copy"));
+
+	// Assert
+	expect(await navigator.clipboard.readText()).toBe("0.1\n0.2");
+});
+
+test("Copy all in the range tools, with no cells selected, copies every timestep with the headers", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	const user = userEvent.setup();
+	await renderPage();
+	await cell(0, "ES1-solar");
+
+	// Act
+	await user.click(rangeTool("Copy all"));
+
+	// Assert
+	const rows = (await navigator.clipboard.readText()).split("\n");
+	expect(rows).toHaveLength(4);
+	expect(rows[0]).toContain("ES1-solar");
+	expect(rows[2]?.split("\t").slice(0, 2)).toEqual(["2030-01-01T01:00", "0.2"]);
+});
+
+test("Paste writes where the selection was when it was clicked, though the clipboard answers after the selection moves", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	const user = userEvent.setup();
+	await renderPage();
+	let answer = (_text: string) => {};
+	vi.spyOn(navigator.clipboard, "readText").mockReturnValue(
+		new Promise((resolve) => {
+			answer = resolve;
+		}),
+	);
+	await user.click(await cell(0, "ES1-solar"));
+	await pasteFromMenu(user, await cell(0, "ES1-solar"));
+
+	// Act
+	await user.click(await cell(2, "ES1-solar"));
+	answer("0.9");
+
+	// Assert
+	await waitFor(async () =>
+		expect(await cell(0, "ES1-solar")).toHaveTextContent("0.9"),
+	);
+	expect(await cell(2, "ES1-solar")).toHaveTextContent("0.3");
+});
+
+test("Paste in the right-click menu writes the clipboard's cells from the cell clicked", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	const user = userEvent.setup();
+	await renderPage();
+	await navigator.clipboard.writeText("0.7\n0.8");
+
+	// Act
+	await user.pointer({
+		keys: "[MouseRight]",
+		target: await cell(1, "ES1-solar"),
+	});
+	const menu = within(await screen.findByRole("menu"));
+	await user.click(menu.getByRole("menuitem", { name: /^Paste/ }));
+
+	// Assert
+	await waitFor(async () =>
+		expect(await cell(2, "ES1-solar")).toHaveTextContent("0.8"),
+	);
+	expect(await cell(1, "ES1-solar")).toHaveTextContent("0.7");
+	expect(await cell(0, "ES1-solar")).toHaveTextContent("0.1");
+});
+
+test("a Paste whose clipboard answers after the grid has closed writes nothing", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	const user = userEvent.setup();
+	const { unmount } = await renderPage();
+	let answer = (_text: string) => {};
+	const answered = new Promise<string>((resolve) => {
+		answer = resolve;
+	});
+	vi.spyOn(navigator.clipboard, "readText").mockReturnValue(answered);
+	await user.click(await cell(0, "ES1-solar"));
+	await pasteFromMenu(user, await cell(0, "ES1-solar"));
+
+	// Act
+	unmount();
+	answer("0.9");
+	await answered;
+	forgetLoadedDrafts();
+	await renderPage();
+
+	// Assert
+	expect(await cell(0, "ES1-solar")).toHaveTextContent("0.1");
+	expect(screen.queryByRole("region", { name: "Draft" })).toBeNull();
+});
+
+test("Paste the browser refuses to read the clipboard for says to use the keyboard instead", async () => {
+	// Arrange
+	arrangeSeries();
+	serveTypeSeries({ "ES1-solar": [0.1, 0.2, 0.3] });
+	const user = userEvent.setup();
+	await renderPage();
+	vi.spyOn(navigator.clipboard, "readText").mockRejectedValue(
+		new DOMException("Read permission denied.", "NotAllowedError"),
+	);
+	await user.click(await cell(0, "ES1-solar"));
+
+	// Act
+	await pasteFromMenu(user, await cell(0, "ES1-solar"));
+
+	// Assert
+	expect(
+		await screen.findByText(
+			/^Could not read the clipboard\. Press .*V in the grid\.$/,
+		),
+	).toBeInTheDocument();
+	expect(await cell(0, "ES1-solar")).toHaveTextContent("0.1");
 });
 
 test("a paste from Excel fills the cells from the focused one down and right", async () => {
