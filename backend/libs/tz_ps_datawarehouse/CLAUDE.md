@@ -99,7 +99,8 @@ The design is `docs/specs/2026-10-07-postgresql-warehouse-design.md`.
   `write_input_series` copy rows out by row id through `postgres_query`.
 - **DuckDB downloads the `postgres` extension the first time a machine runs `INSTALL`,**
   into `~/.duckdb/extensions`, and a later `INSTALL` reads nothing from the network. The CI
-  runners download it; the release image installs it at build time for the serving user.
+  runners download it; the release image installs it at build time for the serving user,
+  and the desktop payload carries it (`postgresql.bundled_extension`).
   The session connects with the warehouse URL less its driver (`PostgresqlAttachment`), so
   a query option only asyncpg reads would fail the attach.
 - **A version takes a keyframe when its save brings `changes_since_keyframe` to
