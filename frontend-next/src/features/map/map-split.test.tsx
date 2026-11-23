@@ -926,7 +926,13 @@ test("a type's rows wait for its columns", async () => {
 				component_type: String(params.type),
 				url_token: String(params.type),
 				fields: FIELDS[String(params.type)] ?? [],
-				display: { glyph: "node", rank: 0, visibility: "always" },
+				display: {
+					glyph: "node",
+					rank: 0,
+					visibility: "always",
+					section: { slug: "other", rank: 0 },
+					parent: null,
+				},
 				port_families: [],
 				referenced_by: [],
 			};

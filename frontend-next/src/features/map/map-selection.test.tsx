@@ -1900,7 +1900,13 @@ test("an extra link port reads with its base field's unit", async () => {
 							}),
 						]
 					: (FIELDS[String(params.type)] ?? []),
-			display: { glyph: "link", rank: 0, visibility: "always" },
+			display: {
+				glyph: "link",
+				rank: 0,
+				visibility: "always",
+				section: { slug: "other", rank: 0 },
+				parent: null,
+			},
 			port_families:
 				params.type === "links"
 					? [
@@ -2007,7 +2013,13 @@ test("a year reads without a thousands separator", async () => {
 					value_type: "int",
 				}),
 			],
-			display: { glyph: "node", rank: 0, visibility: "always" },
+			display: {
+				glyph: "node",
+				rank: 0,
+				visibility: "always",
+				section: { slug: "other", rank: 0 },
+				parent: null,
+			},
 			port_families: [],
 			referenced_by: [],
 		})),
@@ -2119,7 +2131,13 @@ test("a field held only as a time series shows without Show all, a port among th
 							}),
 						]
 					: (FIELDS[String(params.type)] ?? []),
-			display: { glyph: "link", rank: 0, visibility: "always" },
+			display: {
+				glyph: "link",
+				rank: 0,
+				visibility: "always",
+				section: { slug: "other", rank: 0 },
+				parent: null,
+			},
 			port_families:
 				params.type === "links"
 					? [
