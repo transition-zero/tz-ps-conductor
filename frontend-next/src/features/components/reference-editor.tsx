@@ -60,7 +60,8 @@ export function ReferenceEditor({
 	// Base UI queues no highlight for a search changed while it does not highlight.
 	const searchedUnhighlighted = useRef(false);
 	// Emptying the search clears the pick without closing; the clear is written when
-	// the editor closes, unless a pick or Escape has already settled it.
+	// the editor closes with the search still empty, unless a pick or Escape has already
+	// settled it.
 	const clearing = useRef({ pending: false, settled: false });
 	const latest = useRef({ field, edit, row });
 	useLayoutEffect(() => {
@@ -190,6 +191,7 @@ export function ReferenceEditor({
 				inputValue={query ?? picked?.label ?? ""}
 				onInputValueChange={(text) => {
 					if (!highlighting) searchedUnhighlighted.current = true;
+					if (text !== "") clearing.current.pending = false;
 					setQuery(text);
 				}}
 				itemToStringLabel={(each) => each.label}
