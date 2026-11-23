@@ -37,6 +37,7 @@ const FIELDS: FieldDescription[] = [
 	},
 	field("p_nom", { group: "capacity", unit: "MW", default: 0, rank: 3 }),
 	field("committable", { value_type: "bool", default: false, rank: 4 }),
+	field("marginal_cost", { group: "capacity", rank: 5 }),
 	field("p_max_pu", { group: "operation", default: 1, series: "optional" }),
 ];
 
@@ -195,4 +196,17 @@ test("a field shows the same control in view, add and edit", () => {
 		add: ["input", "switch input"],
 		edit: ["input", "switch input"],
 	});
+});
+
+test("an editable field with no default shows no placeholder", () => {
+	// Arrange
+	const row = ROW;
+
+	// Act
+	const panel = show({ kind: "edit", row });
+
+	// Assert
+	expect(
+		panel.getByRole("textbox", { name: /Marginal cost/ }),
+	).not.toHaveAttribute("placeholder");
 });

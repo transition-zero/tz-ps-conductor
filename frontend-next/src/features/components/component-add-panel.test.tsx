@@ -1494,14 +1494,6 @@ test("Duplicate says a curve is not copied", async () => {
 		},
 	});
 	await open();
-	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
-	await userEvent.click(
-		within(await screen.findByRole("dialog", { name: "Columns" })).getByRole(
-			"checkbox",
-			{ name: "Show Efficiency" },
-		),
-	);
-	await userEvent.keyboard("{Escape}");
 
 	// Act
 	await userEvent.click(

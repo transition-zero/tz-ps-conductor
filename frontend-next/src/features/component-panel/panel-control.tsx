@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import type { ReferenceNames } from "@/features/component-panel/use-reference-names";
 import { useShownValue } from "@/features/component-panel/use-shown-value";
-import { resetLabel } from "@/features/components/utils";
+import { resetLabel, shownDefault } from "@/features/components/utils";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import {
@@ -131,8 +131,11 @@ export function PanelControl({
 			</div>
 		);
 	}
-	const fallback =
-		field.default === null || field.default === undefined
+	// An editable input says nothing of a missing default, which "none" would read as
+	// a value already typed.
+	const fallback = !readOnly
+		? shownDefault(i18n, field)
+		: field.default === null || field.default === undefined
 			? t`none`
 			: shown(field.default, measure);
 	return (

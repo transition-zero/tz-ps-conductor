@@ -126,7 +126,8 @@ export function ComponentPanel(props: ComponentPanelProps) {
 		if (
 			description === undefined ||
 			editing === undefined ||
-			noun === undefined
+			noun === undefined ||
+			add === undefined
 		)
 			return null;
 		return (
@@ -136,7 +137,7 @@ export function ComponentPanel(props: ComponentPanelProps) {
 				description={description}
 				editing={editing}
 				noun={noun}
-				add={add ?? editing.addComponents}
+				add={add}
 				shownColumns={shownColumns}
 				typeName={typeName}
 			/>
