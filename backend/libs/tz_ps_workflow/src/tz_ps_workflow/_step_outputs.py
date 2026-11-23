@@ -14,7 +14,7 @@ from tz_ps_models import HandoverKeys, ObjectKey
 from tz_ps_ports import ObjectNotFoundError, ObjectStore
 
 from tz_ps_conductor import Network
-from tz_ps_workflow._step_objects import build_handover_keys, build_run_prefix, build_step_prefix
+from tz_ps_workflow._step_objects import build_handover_keys, build_step_prefix
 from tz_ps_workflow.errors import (
     StepOutputNotKeptError,
     StepOutputNotRecordedError,
@@ -62,7 +62,7 @@ class StepOutputs:
     def write_output(self, step_key: str, output: object) -> str:
         """Answers the JSON record that it wrote, which ``load_output`` reads back."""
         prefix = self._build_prefix(step_key)
-        place = _Place(f"{prefix}/{_VALUE}", build_run_prefix(self._run_id))
+        place = _Place(f"{prefix}/{_VALUE}", build_step_prefix(self._run_id, step_key))
         record = json.dumps({_VALUE: _write_value(output, self._get_output_type(step_key), place)})
         with self._object_store.open_for_write(ObjectKey(f"{prefix}/{_RECORD_FILE}")) as stream:
             stream.write(record.encode("utf-8"))
@@ -91,8 +91,7 @@ class StepOutputs:
 
     def discard_networks(self, step_key: str) -> None:
         """Discards each handover the step wrote under its own prefix, and leaves the JSON
-        record whole. A handover another step owns is left, because a record can name a
-        shared one."""
+        record whole. A handover outside that prefix stays, because another step owns it."""
         owned = f"{build_step_prefix(self._run_id, step_key)}/"
         for keys in self._list_network_keys(step_key):
             if keys.topology.startswith(owned):
@@ -112,16 +111,18 @@ class StepOutputs:
 
 @dataclass(frozen=True)
 class _Place:
-    """Where a value's objects go, and the prefix of the run that owns them."""
+    """Where a value's objects go, and the prefix of the step that owns them."""
 
     prefix: str
-    run_prefix: str
+    step_prefix: str
 
     def build_inside(self, part: str) -> _Place:
-        return _Place(f"{self.prefix}/{part}", self.run_prefix)
+        return _Place(f"{self.prefix}/{part}", self.step_prefix)
 
     def holds(self, keys: HandoverKeys) -> bool:
-        return keys.topology.startswith(f"{self.run_prefix}/")
+        """Only a handover of this step: the end of the run deletes the handovers of a step
+        that is not a solve, and keeps every JSON record."""
+        return keys.topology.startswith(f"{self.step_prefix}/")
 
 
 def _iterate_network_keys(node: JsonValue) -> Iterator[HandoverKeys]:
@@ -160,7 +161,7 @@ def _write_value(value: object, declared_type: Any, place: _Place) -> JsonValue:
 
 
 def _write_network(network: Network, place: _Place) -> JsonValue:
-    """A network that still holds the content of a handover of this run names that
+    """A network that still holds the content of a handover of this step names that
     handover, so a solved network is kept once and not twice."""
     keys = network.find_unchanged_handover()
     if keys is None or not place.holds(keys):
