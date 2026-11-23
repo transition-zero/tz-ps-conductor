@@ -738,22 +738,23 @@ export function useCellRange<TRow>({
 				);
 			},
 			// The smallest rectangle round these cells, with its bottom-right corner,
-			// the moving one, scrolled into view and focused; no cells ends the range.
-			// Cells of a write may sit at positions the grid has yet to apply, so the next
-			// model update selects again, unless the range changes first. A `wrote` of
-			// false has no update coming, so nothing is left pending.
+			// the moving one, scrolled into view and focused; no cells, or no write,
+			// ends the range. Cells of a write may sit at positions the grid has yet to
+			// apply, so the next model update selects again, unless the range changes
+			// first.
 			select(
 				cells: readonly { rowId: string; colId: string }[],
 				wrote: boolean,
 			) {
 				const grid = api();
 				if (!grid) return;
-				if (cells.length === 0) {
+				if (cells.length === 0 || !wrote) {
+					pending = undefined;
 					changed(store.clear());
 					return;
 				}
 				selectCells(grid, cells);
-				if (wrote) pending = cells;
+				pending = cells;
 			},
 			// The selected rectangle alone, never the focused cell in its place.
 			selected(): CellRange | undefined {

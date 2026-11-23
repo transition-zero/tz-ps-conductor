@@ -745,11 +745,8 @@ export function ComponentsPageCard({
 					name: row.key,
 					field,
 				}));
-				useSaveVersion
-					.getState()
-					.clearRefusals(draftKey(project, name), type, reverts);
 				const rows = new Map(cells.map(({ row }) => [row.key, row]));
-				write((current) => {
+				void write((current) => {
 					const held = holdTypedFieldsOf(
 						revertFields(current, type, reverts),
 						current,
@@ -762,6 +759,11 @@ export function ComponentsPageCard({
 						tokens,
 					);
 					return sameValue(held, current) ? current : held;
+				}).then((outcome) => {
+					if (outcome === "stored")
+						useSaveVersion
+							.getState()
+							.clearRefusals(draftKey(project, name), type, reverts);
 				});
 			},
 			editCells: (writes) => {
