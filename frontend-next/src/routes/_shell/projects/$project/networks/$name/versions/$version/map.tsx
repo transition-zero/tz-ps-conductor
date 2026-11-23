@@ -1,10 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { MapPage } from "@/features/map/map-page";
-import { networkMapQueryOptions } from "@/features/map/utils";
+import { inspectorRoute, networkMapQueryOptions } from "@/features/map/utils";
 
 export const Route = createFileRoute(
 	"/_shell/projects/$project/networks/$name/versions/$version/map",
 )({
+	...inspectorRoute,
 	codeSplitGroupings: [["component", "pendingComponent"]],
 	loader: ({ context: { queryClient }, params, cause }) =>
 		cause === "enter"
@@ -21,5 +22,15 @@ export const Route = createFileRoute(
 
 function VersionMap() {
 	const { project, name, version } = Route.useParams();
-	return <MapPage project={project} name={name} version={version} />;
+	const { selected } = Route.useSearch();
+	const navigate = Route.useNavigate();
+	return (
+		<MapPage
+			project={project}
+			name={name}
+			version={version}
+			selected={selected}
+			onSelect={(next) => navigate({ search: { selected: next } })}
+		/>
+	);
 }

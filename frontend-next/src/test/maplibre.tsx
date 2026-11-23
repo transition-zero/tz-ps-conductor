@@ -1,4 +1,7 @@
+import { isDeepStrictEqual } from "node:util";
+import { act } from "@testing-library/react";
 import type {
+	AttributionControlProps,
 	LayerProps,
 	MapProps,
 	MapRef,
@@ -28,12 +31,17 @@ function createDouble() {
 	const instance = {
 		getZoom: () => camera.zoom,
 		setMissingStyleImageResolver: vi.fn(),
+		getContainer: () =>
+			document.querySelector<HTMLElement>('[data-testid="map"]') ??
+			document.createElement("div"),
 		addImage: vi.fn(),
 		keyboard: { disableRotation: vi.fn() },
 		touchZoomRotate: { disableRotation: vi.fn() },
 	};
 	return {
 		props: undefined as MapProps | undefined,
+		attribution: undefined as AttributionControlProps | undefined,
+		idleOnRedraw: false,
 		built: undefined as MapProps | undefined,
 		mounts: 0,
 		camera,
@@ -50,6 +58,7 @@ function createDouble() {
 				(_point: unknown, _options: unknown): unknown[] => [],
 			),
 			getMap: () => instance,
+			getContainer: () => instance.getContainer(),
 		},
 		instance,
 	};
@@ -116,11 +125,31 @@ export function Source({
 	...props
 }: SourceProps & { children?: ReactNode }) {
 	assertScalarProperties(props);
-	useContext(Drawing).sources.set(String(props.id), props);
+	const { sources } = useContext(Drawing);
+	const was = sources.get(String(props.id));
+	sources.set(String(props.id), props);
+	if (
+		mapDouble.idleOnRedraw &&
+		was !== undefined &&
+		!isDeepStrictEqual(
+			(was as { data?: unknown }).data,
+			(props as { data?: unknown }).data,
+		)
+	)
+		setTimeout(() => act(() => mapDouble.props?.onIdle?.({} as never)));
 	return <>{children}</>;
 }
 
 export function Layer(props: LayerProps) {
 	useContext(Drawing).layers.set(String(props.id), props);
 	return null;
+}
+
+export function AttributionControl(props: AttributionControlProps) {
+	mapDouble.attribution = props;
+	return (
+		<div className="maplibregl-control-container">
+			<a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>
+		</div>
+	);
 }

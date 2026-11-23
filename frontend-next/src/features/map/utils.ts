@@ -6,6 +6,7 @@ import type {
 } from "@vis.gl/react-maplibre";
 import KDBush from "kdbush";
 import Supercluster from "supercluster";
+import { useInspector } from "@/features/inspector/use-inspector";
 import {
 	ARROW_PX,
 	BADGE_PX,
@@ -25,10 +26,13 @@ import {
 	MAP_FONT_BOLD,
 	MAP_FONT_BOLD_FACES,
 	MAP_GLYPHS,
+	MAP_TYPE_GLYPH,
 	MARKER_PX,
 	type MapKind,
+	type MapType,
 	MERGED_PX,
 	PARALLEL_GAP_PX,
+	RING_PX,
 	SMALL_NETWORK_BUSES,
 	TRANSFORMER_PX,
 } from "@/features/map/constants";
@@ -62,6 +66,8 @@ type Marker = Omit<Group, "scale"> & {
 	offsetYInIconUnits: number;
 	badgeXInEms: number;
 	badgeYInEms: number;
+	ringXInIconUnits: number;
+	ringYInIconUnits: number;
 };
 
 export function networkMapQueryOptions(
@@ -82,6 +88,28 @@ export function networkMapQueryOptions(
 			},
 		},
 	);
+}
+
+export type Selection = { type: MapType; name: string };
+
+const isMapType = (type: string): type is MapType =>
+	Object.hasOwn(MAP_TYPE_GLYPH, type);
+
+export function validateMapSearch(search: Record<string, unknown>): {
+	selected?: string;
+} {
+	return typeof search.selected === "string"
+		? { selected: search.selected }
+		: {};
+}
+
+export function parseSelected(selected: unknown): Selection | null {
+	if (typeof selected !== "string") return null;
+	const at = selected.indexOf("/");
+	if (at < 1) return null;
+	const type = selected.slice(0, at);
+	const name = selected.slice(at + 1);
+	return isMapType(type) && name !== "" ? { type, name } : null;
 }
 
 export function fitPadding(width: number, height: number) {
@@ -473,6 +501,8 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 						...marker,
 						offsetXInIconUnits: x * iconUnitsPerPixel,
 						offsetYInIconUnits: y * iconUnitsPerPixel,
+						ringXInIconUnits: (x * GLYPH_PX) / (marker.size + RING_PX * 2),
+						ringYInIconUnits: (y * GLYPH_PX) / (marker.size + RING_PX * 2),
 						badgeXInEms: (x + corner) / BADGE_TEXT_PX,
 						badgeYInEms: (y - corner) / BADGE_TEXT_PX,
 					},
@@ -482,6 +512,7 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 	}
 
 	return {
+		version: map.version_id,
 		bounds,
 		hidden: map.buses.name.length - spotOf.size,
 		buses: spotOf.size,
@@ -490,6 +521,9 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 		branches,
 		branchOf: new Map(
 			branches.map((branch) => [`${branch.type} ${branch.name}`, branch]),
+		),
+		endsOf: new Map(
+			rows.map((row) => [`${row.type} ${row.name}`, [row.from, ...row.to]]),
 		),
 		markers,
 		members,
@@ -511,6 +545,47 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 }
 
 type Network = ReturnType<typeof drawNetwork>;
+
+export function selectionOf(
+	network: Network,
+	layer: string,
+	properties: Record<string, unknown>,
+): Selection | null {
+	const name = String(properties.name ?? "");
+	if (layer === "buses" || layer === "bus-dots")
+		return network.spotById.get(name)?.names.length === 1
+			? { type: "buses", name }
+			: null;
+	if (layer === "markers") {
+		const group = network.members.get(String(properties.id));
+		const lead = group?.members.reduce((most, member) =>
+			member.value > most.value ? member : most,
+		);
+		return group && lead ? { type: `${group.type}s`, name: lead.name } : null;
+	}
+	if (layer === "branch-hits")
+		return {
+			type: properties.type === "transformer" ? "transformers" : "lines",
+			name,
+		};
+	if (layer === "link-hits") return { type: "links", name };
+	return null;
+}
+
+export function selectedBuses(network: Network, selected: Selection | null) {
+	if (selected === null) return new Set<string>();
+	if (selected.type === "buses") return new Set([selected.name]);
+	const ends = network.endsOf.get(
+		`${selected.type.slice(0, -1)} ${selected.name}`,
+	);
+	if (ends) return new Set(ends.filter((bus) => bus !== ""));
+	for (const group of network.members.values())
+		if (`${group.type}s` === selected.type)
+			for (const member of group.members)
+				if (member.name === selected.name) return new Set([member.bus]);
+	return new Set<string>();
+}
+
 type SpotPoint = { id: string; buses: number; mw: number };
 type Gathered = { buses: number; mw: number };
 
@@ -555,7 +630,11 @@ export function drawZoom(
 	zoom: number,
 	index: ReturnType<typeof clusterIndex>,
 	hidden: ReadonlySet<MapKind> = new Set(),
+	selected: Selection | null = null,
+	keep: ReadonlySet<string> = new Set(),
 ) {
+	const picked = (type: string, name: string) =>
+		selected?.type === type && selected.name === name;
 	drawings += 1;
 	const drawing = drawings;
 
@@ -623,7 +702,11 @@ export function drawZoom(
 		near.finish();
 		lonePixels.forEach(([x, y], i) => {
 			const spot = lone[i];
-			if (spot && near.within(x, y, FULL_SPACING_PX).length > 1)
+			if (
+				spot &&
+				!spot.names.some((name) => keep.has(name)) &&
+				near.within(x, y, FULL_SPACING_PX).length > 1
+			)
 				full.delete(spot.id);
 		});
 	}
@@ -637,11 +720,17 @@ export function drawZoom(
 			type: "line" | "transformer";
 			width: number;
 			offsetInPixels: number;
+			selected: boolean;
 		}
 	>[] = [];
 	const links: Feature<
 		LineString | MultiLineString,
-		{ name: string; width: number; offsetInPixels: number }
+		{
+			name: string;
+			width: number;
+			offsetInPixels: number;
+			selected: boolean;
+		}
 	>[] = [];
 	const symbols: Feature<Point, BranchSymbol>[] = [];
 	type Tally = Record<
@@ -694,6 +783,7 @@ export function drawZoom(
 			name: branch.name,
 			width: branch.width,
 			offsetInPixels: branch.offset,
+			selected: picked(`${branch.type}s`, branch.name),
 		};
 		if (branch.type === "link") {
 			links.push(
@@ -775,6 +865,7 @@ export function drawZoom(
 		);
 	return {
 		drawing,
+		version: network.version,
 		bubbles: collection(hidden.has("buses") ? [] : bubbles),
 		buses: stamped(
 			lone.map((spot) =>
@@ -786,19 +877,50 @@ export function drawZoom(
 						buses: spot.names.length,
 						full: full.has(spot.id),
 						shown: !hidden.has("buses"),
+						kept: spot.names.some((name) => keep.has(name)),
+						selected:
+							selected?.type === "buses" && spot.names.includes(selected.name),
 					},
 				),
 			),
 		),
 		branches: stamped(lines),
 		links: stamped(links),
-		symbols: stamped(symbols),
+		symbols: stamped(
+			symbols.map((symbol) => ({
+				...symbol,
+				properties: {
+					...symbol.properties,
+					selected: picked(
+						`${symbol.properties.type}s`,
+						symbol.properties.name,
+					),
+				},
+			})),
+		),
 		merged: collection(mergedLines),
 		markers: stamped(
-			network.markers.filter(
-				({ properties }) =>
-					full.has(properties.bus) && !hidden.has(`${properties.type}s`),
-			),
+			network.markers
+				.filter(
+					({ properties }) =>
+						full.has(properties.bus) && !hidden.has(`${properties.type}s`),
+				)
+				.map((marker) => ({
+					...marker,
+					properties: {
+						...marker.properties,
+						kept:
+							network.spotById
+								.get(marker.properties.bus)
+								?.names.some((name) => keep.has(name)) ?? false,
+						selected:
+							network.members
+								.get(marker.properties.id)
+								?.members.some(({ name }) =>
+									picked(`${marker.properties.type}s`, name),
+								) ?? false,
+					},
+				})),
 		),
 	};
 }
@@ -837,7 +959,7 @@ export function haloFor(pixel: Uint8ClampedArray) {
 }
 
 export function drawGlyph(id: string) {
-	const [glyph = "", color = "", mode] = id.split("|");
+	const [glyph = "", color = "", mode, ring] = id.split("|");
 	const d = MAP_GLYPHS[glyph] ?? GLYPHS.get(glyph)?.d;
 	if (d === undefined) return null;
 	const ratio = 2;
@@ -849,7 +971,7 @@ export function drawGlyph(id: string) {
 	if (context === null) return null;
 	context.fillStyle = color;
 	context.fillRect(0, 0, 1, 1);
-	const halo = haloFor(context.getImageData(0, 0, 1, 1).data);
+	const halo = ring ?? haloFor(context.getImageData(0, 0, 1, 1).data);
 	context.clearRect(0, 0, 1, 1);
 	context.scale(ratio, ratio);
 	context.translate(3, 3);
@@ -976,3 +1098,41 @@ export function quietBasemap(
 		}),
 	};
 }
+
+export function followSelection(
+	{
+		project,
+		name,
+		version,
+	}: { project: string; name: string; version?: string },
+	selected: string | undefined,
+) {
+	const { target, open, close } = useInspector.getState();
+	const picked = parseSelected(selected);
+	if (target === null) return;
+	if (
+		picked !== null &&
+		target.project === project &&
+		target.name === name &&
+		target.pinned === version
+	) {
+		if (picked.type !== target.type || picked.name !== target.component)
+			open({ ...target, type: picked.type, component: picked.name });
+		return;
+	}
+	const inside = target.container.contains(document.activeElement);
+	close();
+	if (inside) target.returnFocus.focus();
+}
+
+export const inspectorRoute = {
+	validateSearch: validateMapSearch,
+	onStay: ({
+		params,
+		search,
+	}: {
+		params: { project: string; name: string; version?: string };
+		search: { selected?: string };
+	}) => followSelection(params, search.selected),
+	onLeave: () => useInspector.getState().close(),
+};

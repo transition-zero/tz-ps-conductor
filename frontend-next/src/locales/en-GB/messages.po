@@ -79,6 +79,11 @@ msgstr "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots.
 msgid "{0, plural, one {Search # carrier} other {Search # carriers}}"
 msgstr "{0, plural, one {Search # carrier} other {Search # carriers}}"
 
+#. placeholder {0}: listed.length
+#: src/features/inspector/component-inspector.tsx
+msgid "{0, plural, one {Show all # field} other {Show all # fields}}"
+msgstr "{0, plural, one {Show all # field} other {Show all # fields}}"
+
 #. placeholder {0}: member.bus
 #. placeholder {1}: power(member.value)
 #: src/features/map/map-tooltip.tsx
@@ -488,6 +493,11 @@ msgstr "{total} series changed length"
 msgid "{total} series removed"
 msgstr "{total} series removed"
 
+#. placeholder {0}: target.component
+#: src/features/inspector/component-inspector.tsx
+msgid "{typeName} \"{0}\" no longer exists."
+msgstr "{typeName} \"{0}\" no longer exists."
+
 #: src/features/map/map-view.tsx
 msgid "{unplotted, plural, one {# bus not shown} other {# buses not shown}}"
 msgstr "{unplotted, plural, one {# bus not shown} other {# buses not shown}}"
@@ -682,6 +692,7 @@ msgid "Base"
 msgstr "Base"
 
 #: src/features/components/use-group-labels.ts
+#: src/features/inspector/component-inspector.tsx
 msgid "Basics"
 msgstr "Basics"
 
@@ -722,6 +733,7 @@ msgstr "Bug report opened on GitHub"
 msgid "Build your first network"
 msgstr "Build your first network"
 
+#: src/features/inspector/component-inspector.tsx
 #: src/features/map/map-legend.tsx
 #: src/features/map/map-tooltip.tsx
 msgid "Bus"
@@ -773,6 +785,7 @@ msgid "Cancelled"
 msgstr "Cancelled"
 
 #: src/features/components/use-group-labels.ts
+#: src/features/inspector/component-inspector.tsx
 #: src/features/map/map-tooltip.tsx
 msgid "Capacity"
 msgstr "Capacity"
@@ -847,6 +860,7 @@ msgid "Click two versions in Version history on the left."
 msgstr "Click two versions in Version history on the left."
 
 #: src/features/history/compare-versions.tsx
+#: src/features/inspector/component-inspector.tsx
 #: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/quick-look.tsx
 #: src/features/projects/project-details.tsx
@@ -912,6 +926,10 @@ msgstr "Complete"
 msgid "Component"
 msgstr "Component"
 
+#: src/features/inspector/component-inspector.tsx
+msgid "Component not found"
+msgstr "Component not found"
+
 #: src/features/components/type-list.tsx
 msgid "Component types"
 msgstr "Component types"
@@ -935,6 +953,7 @@ msgid "Conductor"
 msgstr "Conductor"
 
 #: src/features/components/use-group-labels.ts
+#: src/features/inspector/component-inspector.tsx
 msgid "Constraint"
 msgstr "Constraint"
 
@@ -984,6 +1003,7 @@ msgid "Copy saved"
 msgstr "Copy saved"
 
 #: src/features/components/use-group-labels.ts
+#: src/features/inspector/component-inspector.tsx
 msgid "Costs"
 msgstr "Costs"
 
@@ -1155,6 +1175,11 @@ msgstr "Current version"
 msgid "curve · {0, plural, one {# point} other {# points}}"
 msgstr "curve · {0, plural, one {# point} other {# points}}"
 
+#. placeholder {0}: Object.keys(value as object).length
+#: src/features/inspector/component-inspector.tsx
+msgid "Curve · {0, plural, one {# point} other {# points}}"
+msgstr "Curve · {0, plural, one {# point} other {# points}}"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Custom"
 msgstr "Custom"
@@ -1325,10 +1350,12 @@ msgid "Edit time axis"
 msgstr "Edit time axis"
 
 #: src/features/components/use-group-labels.ts
+#: src/features/inspector/component-inspector.tsx
 msgid "Electrical"
 msgstr "Electrical"
 
 #: src/features/components/use-group-labels.ts
+#: src/features/inspector/component-inspector.tsx
 msgid "Emissions"
 msgstr "Emissions"
 
@@ -1540,6 +1567,7 @@ msgstr "From version"
 msgid "Full view"
 msgstr "Full view"
 
+#: src/features/inspector/component-inspector.tsx
 #: src/features/map/map-legend.tsx
 #: src/features/map/map-tooltip.tsx
 msgid "Generator"
@@ -1812,6 +1840,7 @@ msgstr "Light"
 msgid "Like"
 msgstr "Like"
 
+#: src/features/inspector/component-inspector.tsx
 #: src/features/map/map-legend.tsx
 msgid "Line"
 msgstr "Line"
@@ -1835,6 +1864,7 @@ msgstr "lines"
 msgid "Lines"
 msgstr "Lines"
 
+#: src/features/inspector/component-inspector.tsx
 #: src/features/map/map-legend.tsx
 msgid "Link"
 msgstr "Link"
@@ -1848,6 +1878,7 @@ msgstr "links"
 msgid "Links"
 msgstr "Links"
 
+#: src/features/inspector/component-inspector.tsx
 #: src/features/map/map-legend.tsx
 #: src/features/map/map-tooltip.tsx
 msgctxt "component type"
@@ -1880,6 +1911,7 @@ msgid "Loads at their bus"
 msgstr "Loads at their bus"
 
 #: src/features/components/use-group-labels.ts
+#: src/features/inspector/component-inspector.tsx
 msgid "Maintenance"
 msgstr "Maintenance"
 
@@ -1924,6 +1956,7 @@ msgid "Method"
 msgstr "Method"
 
 #: src/features/components/use-group-labels.ts
+#: src/features/inspector/component-inspector.tsx
 msgid "Model settings"
 msgstr "Model settings"
 
@@ -2160,6 +2193,10 @@ msgstr "nodes"
 msgid "Nodes"
 msgstr "Nodes"
 
+#: src/features/inspector/component-inspector.tsx
+msgid "none"
+msgstr "none"
+
 #: src/features/history/use-section-text.ts
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "None"
@@ -2272,6 +2309,10 @@ msgstr "Open history"
 msgid "Open History"
 msgstr "Open History"
 
+#: src/features/map/map-menu.tsx
+msgid "Open in inspector"
+msgstr "Open in inspector"
+
 #: src/features/networks/networks-table.tsx
 msgid "Open lines"
 msgstr "Open lines"
@@ -2284,6 +2325,10 @@ msgstr "Open map"
 #: src/features/shell/feedback-form.tsx
 msgid "Open on GitHub"
 msgstr "Open on GitHub"
+
+#: src/features/map/map-menu.tsx
+msgid "Open row in Components"
+msgstr "Open row in Components"
 
 #: src/features/history/compare-table.tsx
 #: src/features/networks/constraints-card.tsx
@@ -2299,6 +2344,7 @@ msgid "Open v{solvedNumber}"
 msgstr "Open v{solvedNumber}"
 
 #: src/features/components/use-group-labels.ts
+#: src/features/inspector/component-inspector.tsx
 msgid "Operation"
 msgstr "Operation"
 
@@ -2316,6 +2362,7 @@ msgstr "OR"
 
 #: src/features/components/type-list.tsx
 #: src/features/components/use-group-labels.ts
+#: src/features/inspector/component-inspector.tsx
 msgid "Other"
 msgstr "Other"
 
@@ -2539,6 +2586,7 @@ msgstr "restored from {from}"
 
 #: src/features/components/results-switch.tsx
 #: src/features/components/use-group-labels.ts
+#: src/features/inspector/component-inspector.tsx
 msgid "Results"
 msgstr "Results"
 
@@ -2632,6 +2680,38 @@ msgstr "Search networks"
 #: src/features/shell/crumbs.tsx
 msgid "Search projects"
 msgstr "Search projects"
+
+#: src/features/map/map-menu.tsx
+msgid "Select bus"
+msgstr "Select bus"
+
+#: src/features/map/map-menu.tsx
+msgid "Select generator"
+msgstr "Select generator"
+
+#: src/features/map/map-menu.tsx
+msgid "Select line"
+msgstr "Select line"
+
+#: src/features/map/map-menu.tsx
+msgid "Select link"
+msgstr "Select link"
+
+#: src/features/map/map-menu.tsx
+msgid "Select load"
+msgstr "Select load"
+
+#: src/features/map/map-menu.tsx
+msgid "Select storage unit"
+msgstr "Select storage unit"
+
+#: src/features/map/map-menu.tsx
+msgid "Select store"
+msgstr "Select store"
+
+#: src/features/map/map-menu.tsx
+msgid "Select transformer"
+msgstr "Select transformer"
 
 #: src/components/selection-bar.tsx
 msgid "Selected"
@@ -2779,6 +2859,7 @@ msgid "Someone saved a newer version since you opened this. The versions are ref
 msgstr "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 
 #: src/features/components/use-group-labels.ts
+#: src/features/inspector/component-inspector.tsx
 msgid "SPORES"
 msgstr "SPORES"
 
@@ -2800,9 +2881,11 @@ msgstr "Stopped"
 
 #: src/features/components/type-list.tsx
 #: src/features/components/use-group-labels.ts
+#: src/features/inspector/component-inspector.tsx
 msgid "Storage"
 msgstr "Storage"
 
+#: src/features/inspector/component-inspector.tsx
 #: src/features/map/map-legend.tsx
 #: src/features/map/map-tooltip.tsx
 msgid "Storage unit"
@@ -2821,6 +2904,7 @@ msgstr "Storage units"
 msgid "Storage units at their bus"
 msgstr "Storage units at their bus"
 
+#: src/features/inspector/component-inspector.tsx
 #: src/features/map/map-legend.tsx
 #: src/features/map/map-tooltip.tsx
 msgctxt "component type"
@@ -3028,6 +3112,7 @@ msgid "ticked"
 msgstr "ticked"
 
 #: src/features/components/use-group-labels.ts
+#: src/features/inspector/component-inspector.tsx
 msgid "Time"
 msgstr "Time"
 
@@ -3043,6 +3128,10 @@ msgstr "Time axis saved"
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Time axis sliced"
 msgstr "Time axis sliced"
+
+#: src/features/inspector/component-inspector.tsx
+msgid "Time series"
+msgstr "Time series"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Timestep labels"
@@ -3064,6 +3153,7 @@ msgstr "To (inclusive)"
 msgid "Toggle attribution"
 msgstr "Toggle attribution"
 
+#: src/features/inspector/component-inspector.tsx
 #: src/features/map/map-legend.tsx
 msgid "Transformer"
 msgstr "Transformer"
@@ -3129,6 +3219,7 @@ msgid "Unit"
 msgstr "Unit"
 
 #: src/features/components/use-group-labels.ts
+#: src/features/inspector/component-inspector.tsx
 msgid "Unit commitment"
 msgstr "Unit commitment"
 
@@ -3335,6 +3426,10 @@ msgstr "You can close this. The import carries on and you will be told when it i
 #: src/components/data-grid/locale-text.ts
 msgid "yyyy-mm-dd"
 msgstr "yyyy-mm-dd"
+
+#: src/features/map/map-menu.tsx
+msgid "Zoom here"
+msgstr "Zoom here"
 
 #: src/features/map/map-view.tsx
 msgid "Zoom in"

@@ -700,7 +700,7 @@ test("a network read that fails offers Try again instead of a blank page", async
 		),
 	);
 	serveMap(AURELIA);
-	renderWithQuery(<MapPage project="gb" name="zonal" />);
+	renderWithQuery(<MapPage project="gb" name="zonal" onSelect={() => {}} />);
 	const retry = await screen.findByRole("button", { name: "Try again" });
 	failing = false;
 
@@ -1188,12 +1188,17 @@ test("a network as dense as SciGRID-DE opens zoomed in with its buses apart, and
 		"all",
 		["get", "shown"],
 		["!", ["get", "full"]],
+		["!", ["get", "kept"]],
+	]);
+	expect(filter("buses")).toEqual([
+		"all",
+		["get", "full"],
+		["!", ["get", "kept"]],
 	]);
 	expect(
 		(mapDouble.layers.get("bus-dots") as { paint: Record<string, unknown> })
 			.paint["circle-radius"],
 	).toEqual(["interpolate", ["linear"], ["zoom"], 6, 3.5, 7, 6, 8, 7]);
-	expect(filter("buses")).toEqual(["get", "full"]);
 	expect(mapDouble.layers.get("merged-lines")).toMatchObject({
 		paint: { "line-width": ["get", "width"] },
 	});
@@ -1241,13 +1246,21 @@ const PACKED = networkMap({
 	})),
 });
 
+function bubblesOnly(found: (object | undefined)[]) {
+	mapDouble.ref.queryRenderedFeatures.mockImplementation((_, options) =>
+		(options as { layers: string[] }).layers.includes("bubbles")
+			? found.map((bubble) => ({ ...bubble, layer: { id: "bubbles" } }))
+			: [],
+	);
+}
+
 async function clickBubble(map: NetworkMap) {
 	mapDouble.camera.zoom = 1.5;
 	serveMap(map);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 	const [bubble] = features("bubbles");
-	mapDouble.ref.queryRenderedFeatures.mockReturnValue([bubble]);
+	bubblesOnly([bubble]);
 	act(() => {
 		fireMapEvent("onClick", { point: { x: 10, y: 10 }, features: [] });
 	});
@@ -1269,7 +1282,7 @@ test("clicking a bubble zooms in at most three levels, centred on it, even in a 
 	expect(mapDouble.props?.interactiveLayerIds).toContain("bubbles");
 	expect(mapDouble.ref.queryRenderedFeatures).toHaveBeenCalledWith(
 		{ x: 10, y: 10 },
-		{ layers: ["bubbles"] },
+		{ layers: expect.arrayContaining(["bubbles"]) },
 	);
 	expect(mapDouble.ref.easeTo).toHaveBeenCalledWith({
 		center: bubble?.geometry.coordinates,
@@ -1339,6 +1352,8 @@ test("a merged spot drawn as a dot still reads its count", async () => {
 			buses: 2,
 			label: "2 buses",
 			shown: true,
+			kept: false,
+			selected: false,
 		}),
 	);
 	const labels = mapDouble.layers.get("bus-dot-labels") as {
@@ -1349,6 +1364,7 @@ test("a merged spot drawn as a dot still reads its count", async () => {
 		"all",
 		["!", ["get", "full"]],
 		[">", ["get", "buses"], 1],
+		["!", ["get", "kept"]],
 	]);
 	expect(labels.layout["text-field"]).toEqual(["get", "label"]);
 	expect(labels.layout["text-allow-overlap"]).toBe(true);
@@ -1367,7 +1383,7 @@ test("a click on a bubble still drawn after the camera reached its split zoom is
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 	mapDouble.camera.zoom = 3.2;
-	mapDouble.ref.queryRenderedFeatures.mockReturnValue([
+	bubblesOnly([
 		{
 			geometry: { type: "Point", coordinates: [9, 50] },
 			properties: { id: 987654321, expansion: 3 },
@@ -1389,7 +1405,7 @@ test("a click on a rendered bubble that carries no split zoom is ignored", async
 	serveMap(GERMANY);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
-	mapDouble.ref.queryRenderedFeatures.mockReturnValue([
+	bubblesOnly([
 		{ geometry: { type: "Point", coordinates: [9, 50] }, properties: {} },
 	]);
 
@@ -1954,15 +1970,11 @@ test("the tooltip goes when the pointer moves off, presses to drag, or the map m
 	expect(screen.queryByRole("tooltip")).toBeNull();
 });
 
-test("only a bubble takes the pointer: buses and lines are not clickable yet", async () => {
-	// Arrange
+test("every hoverable layer is interactive", async () => {
+	// Act
 	await openTips();
 
-	// Act
-	await hover("buses", named("buses", "North"));
-
 	// Assert
-	expect(mapDouble.props?.cursor).toBeUndefined();
 	expect(mapDouble.props?.interactiveLayerIds).toEqual(
 		expect.arrayContaining([
 			"bubbles",
@@ -2477,6 +2489,38 @@ test("an idle while the button is held opens no tooltip", async () => {
 	// Assert
 	expect(screen.queryByRole("tooltip")).toBeNull();
 	expect(mapDouble.ref.queryRenderedFeatures).not.toHaveBeenCalled();
+});
+
+test("a click released while the map glides shows, at the next idle, the tooltip of what lies under the release point", async () => {
+	// Arrange
+	await openTips();
+	await hover("buses", named("buses", "North"), { x: 100, y: 100 });
+	const south = named("buses", "South");
+	mapDouble.ref.queryRenderedFeatures.mockImplementation((point) =>
+		(point as { x: number }).x === 300
+			? [{ ...south, layer: { id: "buses" } }]
+			: [],
+	);
+
+	// Act
+	vi.mocked(mapDouble.ref.isMoving).mockReturnValue(true);
+	act(() => {
+		fireMapEvent("onMouseDown", { point: { x: 100, y: 100 } });
+		fireMapEvent("onMoveStart", {});
+		fireMapEvent("onMouseUp", {
+			point: { x: 300, y: 200 },
+			originalEvent: { buttons: 0 },
+		});
+	});
+	const gliding = screen.queryByRole("tooltip");
+	vi.mocked(mapDouble.ref.isMoving).mockReturnValue(false);
+	await act(async () => {
+		fireMapEvent("onIdle", {});
+	});
+
+	// Assert
+	expect(gliding).toBeNull();
+	expect(tooltip().getByText("South")).toBeVisible();
 });
 
 test("a dot's count and a transformer's symbol are hovered as their bus and their transformer", async () => {
@@ -2996,6 +3040,7 @@ test("Only Bus names keeps every name on the map and draws no bus glyph or dot",
 		"all",
 		["get", "shown"],
 		["!", ["get", "full"]],
+		["!", ["get", "kept"]],
 	]);
 	expect(layer("buses").paint["icon-opacity"]).toEqual([
 		"case",

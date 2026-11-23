@@ -1,24 +1,27 @@
 import "maplibre-gl/dist/maplibre-gl.css";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import {
+	AttributionControl,
 	type MapGeoJSONFeature,
 	Map as MapLibre,
 	type MapRef,
 	type Point,
 } from "@vis.gl/react-maplibre";
-import type { AJAXError } from "maplibre-gl";
+import type { AJAXError, PointLike } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import {
-	type KeyboardEvent,
 	type RefObject,
 	useCallback,
+	useEffect,
+	useEffectEvent,
 	useMemo,
 	useRef,
 	useState,
 } from "react";
 import { TooltipButton } from "@/components/tooltip-button";
+import { useInspector } from "@/features/inspector/use-inspector";
 import {
 	BASEMAP_FALLBACK,
 	BASEMAP_INK,
@@ -31,6 +34,7 @@ import {
 } from "@/features/map/constants";
 import { type MapInk, MapLayers } from "@/features/map/map-layers";
 import { MapLegend } from "@/features/map/map-legend";
+import { MapMenu, type MapMenuTarget } from "@/features/map/map-menu";
 import { type MapHover, MapTooltip } from "@/features/map/map-tooltip";
 import { ShowOnMap } from "@/features/map/show-on-map";
 import {
@@ -41,7 +45,11 @@ import {
 	drawZoom,
 	fitPadding,
 	holds,
+	parseSelected,
 	quietBasemap,
+	type Selection,
+	selectedBuses,
+	selectionOf,
 } from "@/features/map/utils";
 import {
 	NetworkCrumb,
@@ -50,8 +58,10 @@ import {
 } from "@/features/shell/crumbs";
 import tzIcon from "@/features/shell/tz-icon.svg";
 import { useDarkMode } from "@/hooks/use-dark-mode";
+import { trapTab } from "@/lib/trap-tab";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
+import { ContextMenu, ContextMenuTrigger } from "@/ui/context-menu";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/ui/empty";
 import {
 	LocateFixedIcon,
@@ -83,31 +93,18 @@ function readInk(): MapInk {
 		load: value("type-load"),
 		storageUnit: value("type-storage-unit"),
 		store: value("type-store"),
+		selected: value("ring"),
 	};
 }
 
-const FOCUSABLE =
-	'a[href], button:not([disabled]), input:not([disabled]), select, textarea, summary, [tabindex]:not([tabindex="-1"])';
-
-function trapTab(root: HTMLElement, event: KeyboardEvent<HTMLElement>) {
-	const all = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
-		(element) => element.tabIndex >= 0,
-	);
-	const first = all[0];
-	const last = all.at(-1);
-	const active = document.activeElement;
-	if (event.shiftKey && (active === first || active === root)) {
-		event.preventDefault();
-		last?.focus();
-	} else if (!event.shiftKey && active === last) {
-		event.preventDefault();
-		first?.focus();
-	}
-}
-
-const KEEP_NONE = new Set<string>();
-
-const BANDS = new Set(["link-hits", "branch-hits", "merged-hits"]);
+const BANDS = new Set([
+	"link-hits",
+	"branch-hits",
+	"merged-hits",
+	"branch-selection",
+	"link-selection",
+]);
+const POINTS = new Set(["buses", "bus-dots", "markers"]);
 const HOVER_AS = new Map([
 	["link-lines", "link-hits"],
 	["branch-lines", "branch-hits"],
@@ -116,6 +113,37 @@ const HOVER_AS = new Map([
 	["link-arrows", "link-hits"],
 	["marker-counts", "markers"],
 	["bus-dot-labels", "bus-dots"],
+	["branch-selection", "branch-hits"],
+	["branch-selected", "branch-hits"],
+	["link-selection", "link-hits"],
+	["link-selected", "link-hits"],
+	["transformer-symbols-selected", "branch-hits"],
+	["link-arrows-selected", "link-hits"],
+	["bus-dots-kept", "bus-dots"],
+	["bus-dot-labels-kept", "bus-dots"],
+	["bus-kept", "buses"],
+	["bus-selection", "buses"],
+	["markers-kept", "markers"],
+	["marker-counts-kept", "markers"],
+]);
+const ABOVE_BUBBLES = new Set([
+	"branch-selection",
+	"branch-selected",
+	"link-selection",
+	"link-selected",
+	"transformer-symbols-selected",
+	"link-arrows-selected",
+	"bus-dots-kept",
+	"bus-dot-labels-kept",
+	"bus-kept",
+	"bus-selection",
+	"markers-kept",
+	"marker-counts-kept",
+]);
+const HOVER_SHARED = new Set([
+	"branch-selected",
+	"link-selected",
+	"bus-selection",
 ]);
 const INTERACTIVE = [
 	"bubbles",
@@ -125,7 +153,57 @@ const INTERACTIVE = [
 	...HOVER_AS.keys(),
 	...BANDS,
 ];
-const CLICKABLE = new Set(["bubbles"]);
+const CLICKABLE = new Set([
+	"bubbles",
+	"buses",
+	"bus-dots",
+	"markers",
+	"branch-hits",
+	"link-hits",
+]);
+
+type Hit = {
+	above: boolean;
+	band: boolean;
+	layer: string;
+	properties: Record<string, unknown>;
+	feature: MapGeoJSONFeature;
+};
+
+function pick(hits: Hit[]) {
+	return (
+		hits.find(({ layer }) => POINTS.has(layer)) ??
+		hits.find(({ band }) => !band) ??
+		hits[0]
+	);
+}
+
+function readHits(
+	drawn: ReturnType<typeof drawZoom>,
+	features: MapGeoJSONFeature[],
+	staleBubbles = false,
+) {
+	const hits = features
+		.map((feature) => ({
+			above:
+				ABOVE_BUBBLES.has(feature.layer.id) &&
+				(!HOVER_SHARED.has(feature.layer.id) ||
+					feature.properties.selected === true),
+			band: BANDS.has(feature.layer.id),
+			layer: HOVER_AS.get(feature.layer.id) ?? feature.layer.id,
+			properties: feature.properties,
+			feature,
+		}))
+		.filter(
+			(hit) =>
+				(staleBubbles && hit.layer === "bubbles") ||
+				holds(drawn, hit.layer, hit.properties),
+		);
+	const bubble = hits.find(({ layer }) => layer === "bubbles");
+	return bubble
+		? (pick(hits.filter(({ above }) => above)) ?? bubble)
+		: pick(hits);
+}
 
 const PILL =
 	"pointer-events-auto inline-flex h-9 items-center gap-2 rounded-full border border-border-strong bg-card text-sm shadow-float";
@@ -134,10 +212,18 @@ export function MapView({
 	network,
 	project,
 	name,
+	version,
+	pinned,
+	selected,
+	onSelect,
 }: {
 	network: ReturnType<typeof drawNetwork>;
 	project: string;
 	name: string;
+	version: string;
+	pinned?: string;
+	selected?: string;
+	onSelect: (selected: string | undefined) => void;
 }) {
 	const { t } = useLingui();
 	const dark = useDarkMode();
@@ -166,26 +252,40 @@ export function MapView({
 		(MapHover & { drawn: ReturnType<typeof drawZoom> }) | null
 	>(null);
 	const pointer = useRef<Point | null>(null);
+	const moved = useRef(false);
 	const [kindsOff, setKindsOff] = useState<ReadonlySet<MapKind>>(new Set());
-	const index = useMemo(() => clusterIndex(network, KEEP_NONE), [network]);
+	const selection = useMemo(() => parseSelected(selected), [selected]);
+	const keep = useMemo(
+		() => selectedBuses(network, selection),
+		[network, selection],
+	);
+	const index = useMemo(() => clusterIndex(network, keep), [network, keep]);
 	const drawnZoom = index === null ? 0 : zoom;
 	const drawn = useMemo(
-		() => drawZoom(network, drawnZoom, index, kindsOff),
-		[network, drawnZoom, index, kindsOff],
+		() => drawZoom(network, drawnZoom, index, kindsOff, selection, keep),
+		[network, drawnZoom, index, kindsOff, selection, keep],
 	);
+	const openInspector = useInspector((state) => state.open);
+	const [menu, setMenu] = useState<{
+		open: boolean;
+		target: MapMenuTarget | null;
+	}>({ open: false, target: null });
+	const inspecting = useInspector((state) => state.target !== null);
 	const live = hover?.drawn === drawn ? hover : null;
 	// biome-ignore lint/correctness/useExhaustiveDependencies: readInk reads the CSS tokens that `dark` switches
 	const ink = useMemo(readInk, [dark]);
 	const pane = useRef<HTMLDivElement | null>(null);
+	const attachPane = useCallback((element: HTMLDivElement | null) => {
+		pane.current = element;
+		if (element === null) return;
+		return () => {
+			pane.current = null;
+			const { target, close } = useInspector.getState();
+			if (target?.container === element) close();
+		};
+	}, []);
 	const hoverAt = (point: Point, features: MapGeoJSONFeature[]) => {
-		const hits = features
-			.map(({ layer, properties }) => ({
-				band: BANDS.has(layer.id),
-				layer: HOVER_AS.get(layer.id) ?? layer.id,
-				properties,
-			}))
-			.filter((hit) => holds(drawn, hit.layer, hit.properties));
-		const hit = hits.find(({ band }) => !band) ?? hits[0];
+		const hit = readHits(drawn, features);
 		setHover(
 			hit === undefined
 				? null
@@ -224,6 +324,11 @@ export function MapView({
 		setZoom(Math.round(instance.getZoom()));
 		instance.keyboard.disableRotation();
 		instance.touchZoomRotate.disableRotation();
+		const controls = instance
+			.getContainer()
+			.querySelector(".maplibregl-control-container");
+		const keepBrowserMenu = (event: Event) => event.stopPropagation();
+		controls?.addEventListener("contextmenu", keepBrowserMenu);
 		instance.setMissingStyleImageResolver((id) => {
 			const drawn = id.startsWith("badge|")
 				? drawBadge(id.slice("badge|".length))
@@ -235,8 +340,128 @@ export function MapView({
 		return () => {
 			map.current = null;
 			instance.setMissingStyleImageResolver(null);
+			controls?.removeEventListener("contextmenu", keepBrowserMenu);
 		};
 	}, []);
+	const pickAt = (
+		point: PointLike,
+	):
+		| { bubble: MapGeoJSONFeature }
+		| { hit: NonNullable<ReturnType<typeof readHits>> }
+		| { merged: true }
+		| { stale: true }
+		| null => {
+		const ref = map.current;
+		if (ref === null) return null;
+		const present = INTERACTIVE.filter((id) => ref.getLayer(id));
+		// Not event.features: it can still hold the last feature hovered.
+		const features =
+			present.length === 0
+				? []
+				: ref.queryRenderedFeatures(point, { layers: present });
+		const hit = readHits(drawn, features, true);
+		if (hit === undefined)
+			return features.some(
+				({ properties }) => properties.drawing !== drawn.drawing,
+			)
+				? { stale: true }
+				: null;
+		if (hit.layer === "bubbles") return { bubble: hit.feature };
+		if (hit.layer === "merged-hits") return { merged: true };
+		return { hit };
+	};
+	const spotOf = (hit: {
+		layer: string;
+		properties: Record<string, unknown>;
+	}) =>
+		hit.layer === "buses" || hit.layer === "bus-dots"
+			? network.spotById.get(String(hit.properties.name ?? ""))
+			: undefined;
+	const zoomInto = (bubble: MapGeoJSONFeature) => {
+		const ref = map.current;
+		const expansion = bubble.properties.expansion;
+		const now = ref?.getZoom() ?? 0;
+		if (
+			ref === null ||
+			bubble.geometry.type !== "Point" ||
+			typeof expansion !== "number" ||
+			expansion <= now
+		)
+			return;
+		ref.easeTo({
+			center: bubble.geometry.coordinates as [number, number],
+			zoom: Math.min(expansion, now + BUBBLE_ZOOM_STEPS),
+		});
+	};
+	const inspect = (next: Selection) => {
+		if (pane.current)
+			openInspector({
+				framework: "pypsa",
+				type: next.type,
+				component: next.name,
+				project,
+				name,
+				version,
+				pinned,
+				container: pane.current,
+				returnFocus: section.current ?? pane.current,
+				onClose: () => {
+					onSelect(undefined);
+					section.current?.focus();
+				},
+			});
+		const encoded = `${next.type}/${next.name}`;
+		if (encoded !== selected) onSelect(encoded);
+	};
+	const history = useRouter({ warn: false })?.history;
+	const traversed = useRef(false);
+	useEffect(
+		() =>
+			history?.subscribe(({ action }) => {
+				traversed.current = action.type !== "PUSH" && action.type !== "REPLACE";
+			}),
+		[history],
+	);
+	const reopen = useEffectEvent((linked: Selection | null) => {
+		if (linked && useInspector.getState().target === null) inspect(linked);
+	});
+	useEffect(() => {
+		if (!traversed.current) return;
+		traversed.current = false;
+		reopen(selection);
+	}, [selection]);
+	const menuAt = (event: Event | undefined): MapMenuTarget | null => {
+		const rect = map.current?.getContainer().getBoundingClientRect();
+		const held =
+			event && "touches" in event
+				? (event as TouchEvent).touches[0]
+				: (event as MouseEvent | undefined);
+		if (held === undefined || rect === undefined) return null;
+		const at = { x: held.clientX, y: held.clientY };
+		const picked = pickAt([at.x - rect.left, at.y - rect.top]);
+		if (picked === null || "merged" in picked || "stale" in picked) return null;
+		if ("bubble" in picked)
+			return {
+				at,
+				kind: "bubble",
+				title: network.format.buses(Number(picked.bubble.properties.buses)),
+				onZoom: () => zoomInto(picked.bubble),
+			};
+		const spot = spotOf(picked.hit);
+		if (spot && spot.names.length > 1)
+			return {
+				at,
+				kind: "spot",
+				names: spot.names,
+				title: network.format.buses(spot.names.length),
+			};
+		const selection = selectionOf(
+			network,
+			picked.hit.layer,
+			picked.hit.properties,
+		);
+		return selection && { at, kind: "component", selection };
+	};
 	const bounds = network.bounds ?? undefined;
 	const unplotted = network.hidden;
 
@@ -258,9 +483,12 @@ export function MapView({
 			{...(full && { role: "dialog", "aria-modal": true })}
 			aria-label={full ? t`Map, full view` : t`Network map`}
 			onKeyDown={(event) => {
-				if (!full) return;
-				if (event.key === "Escape") exitFull();
-				if (event.key === "Tab") trapTab(event.currentTarget, event);
+				if (event.key === "Escape" && !menu.open) {
+					const open = useInspector.getState().target;
+					if (open) open.onClose();
+					else if (full) exitFull();
+				}
+				if (full && event.key === "Tab") trapTab(event.currentTarget, event);
 			}}
 			className={cn(
 				"flex flex-1 flex-col bg-background outline-none",
@@ -276,120 +504,185 @@ export function MapView({
 				/>
 			)}
 			<div
-				ref={pane}
+				ref={attachPane}
 				className={cn("@container relative flex-1", full && "border-t")}
 			>
-				<MapLibre
-					key={`${basemap.attempt}:${basemap.failed}`}
-					ref={attach}
-					mapLib={mapLib}
-					mapStyle={
-						basemap.failed
-							? BASEMAP_FALLBACK
-							: BASEMAP_STYLE[dark ? "dark" : "light"]
-					}
-					transformStyle={(_, next) =>
-						quietBasemap(
-							next,
-							BASEMAP_INK[
-								document.documentElement.classList.contains("dark")
-									? "dark"
-									: "light"
-							],
-						)
-					}
-					transformRequest={(url, type) =>
-						type === "Glyphs"
-							? {
-									url: url.replace(`${MAP_FONT_BOLD},`, ""),
-								}
-							: undefined
-					}
-					locale={{
-						"Map.Title": t`Map`,
-						"AttributionControl.ToggleAttribution": t`Toggle attribution`,
-						"AttributionControl.MapFeedback": t`Map feedback`,
-					}}
-					initialViewState={{
-						bounds,
-						get fitBoundsOptions() {
-							return fitOptions();
-						},
-					}}
-					maxZoom={MAX_ZOOM}
-					maxPitch={0}
-					dragRotate={false}
-					touchPitch={false}
-					attributionControl={{ compact: true }}
-					style={{ position: "absolute", inset: 0 }}
-					interactiveLayerIds={INTERACTIVE}
-					cursor={live && CLICKABLE.has(live.layer) ? "pointer" : undefined}
-					onMouseMove={(event) => {
-						const dragging = event.originalEvent.buttons !== 0;
-						pointer.current = dragging ? null : event.point;
-						if (dragging || map.current?.isMoving()) setHover(null);
-						else hoverAt(event.point, event.features ?? []);
-					}}
-					onMouseDown={() => {
-						pointer.current = null;
-						setHover(null);
-					}}
-					onMouseUp={(event) => {
-						const released = event.originalEvent.buttons === 0;
-						pointer.current = released ? event.point : null;
-						if (released && !map.current?.isMoving()) readAt(event.point);
-					}}
-					onMouseOut={() => {
-						pointer.current = null;
-						setHover(null);
-					}}
-					onMoveStart={() => setHover(null)}
-					onIdle={() => {
-						if (pointer.current !== null) readAt(pointer.current);
-					}}
-					onZoom={(event) => setZoom(Math.round(event.viewState.zoom))}
-					onClick={(event) => {
-						const ref = map.current;
-						if (!ref?.getLayer("bubbles")) return;
-						const [bubble] = ref.queryRenderedFeatures(event.point, {
-							layers: ["bubbles"],
-						});
-						const expansion = bubble?.properties.expansion;
-						const now = ref.getZoom();
-						if (
-							bubble?.geometry.type !== "Point" ||
-							typeof expansion !== "number" ||
-							expansion <= now
-						)
-							return;
-						ref.easeTo({
-							center: bubble.geometry.coordinates as [number, number],
-							zoom: Math.min(expansion, now + BUBBLE_ZOOM_STEPS),
-						});
-					}}
-					onLoad={() => setBasemap((was) => ({ ...was, loaded: true }))}
-					onError={(event) => {
-						if (event.error?.name === "GPUInitializationError") {
-							setNoWebGL(true);
-							return;
+				<ContextMenu
+					open={menu.open}
+					onOpenChange={(open, details) => {
+						if (!open) setMenu((was) => ({ ...was, open: false }));
+						else {
+							const touch = details.event && "touches" in details.event;
+							const target =
+								touch && moved.current ? null : menuAt(details.event);
+							if (target) setMenu({ open: true, target });
 						}
-						const url = (event.error as Partial<AJAXError> | undefined)?.url;
-						const styleFailed = Object.values(BASEMAP_STYLE).some(
-							(style) => style === url,
-						);
-						if (basemap.failed) return;
-						if (basemap.loaded && !styleFailed) {
-							if (url?.startsWith(BASEMAP_ORIGIN))
-								setBasemap((was) => ({ ...was, tilesFailed: true }));
-							return;
-						}
-						if (section.current?.contains(document.activeElement))
-							section.current.focus();
-						setBasemap((was) => ({ ...was, failed: true }));
 					}}
 				>
-					<MapLayers drawn={drawn} ink={ink} />
-				</MapLibre>
+					<ContextMenuTrigger
+						render={<div className="absolute inset-0" />}
+						onTouchStart={() => {
+							moved.current = false;
+						}}
+					>
+						<MapLibre
+							key={`${basemap.attempt}:${basemap.failed}`}
+							ref={attach}
+							mapLib={mapLib}
+							mapStyle={
+								basemap.failed
+									? BASEMAP_FALLBACK
+									: BASEMAP_STYLE[dark ? "dark" : "light"]
+							}
+							transformStyle={(_, next) =>
+								quietBasemap(
+									next,
+									BASEMAP_INK[
+										document.documentElement.classList.contains("dark")
+											? "dark"
+											: "light"
+									],
+								)
+							}
+							transformRequest={(url, type) =>
+								type === "Glyphs"
+									? {
+											url: url.replace(`${MAP_FONT_BOLD},`, ""),
+										}
+									: undefined
+							}
+							locale={{
+								"Map.Title": t`Map`,
+								"AttributionControl.ToggleAttribution": t`Toggle attribution`,
+								"AttributionControl.MapFeedback": t`Map feedback`,
+							}}
+							initialViewState={{
+								bounds,
+								get fitBoundsOptions() {
+									return fitOptions();
+								},
+							}}
+							maxZoom={MAX_ZOOM}
+							maxPitch={0}
+							dragRotate={false}
+							touchPitch={false}
+							attributionControl={false}
+							style={{ position: "absolute", inset: 0 }}
+							interactiveLayerIds={INTERACTIVE}
+							cursor={live && CLICKABLE.has(live.layer) ? "pointer" : undefined}
+							onMouseMove={(event) => {
+								const dragging = event.originalEvent.buttons !== 0;
+								pointer.current = dragging ? null : event.point;
+								if (dragging || map.current?.isMoving()) setHover(null);
+								else hoverAt(event.point, event.features ?? []);
+							}}
+							onMouseDown={() => {
+								pointer.current = null;
+								setHover(null);
+							}}
+							onMouseUp={(event) => {
+								const released = event.originalEvent.buttons === 0;
+								pointer.current = released ? event.point : null;
+								if (released && !map.current?.isMoving()) readAt(event.point);
+							}}
+							onMouseOut={() => {
+								pointer.current = null;
+								setHover(null);
+							}}
+							onMoveStart={() => {
+								moved.current = true;
+								setHover(null);
+							}}
+							onIdle={() => {
+								const open = useInspector.getState().target;
+								if (
+									open?.project === project &&
+									open.name === name &&
+									open.version !== version
+								)
+									openInspector({ ...open, version });
+								if (pointer.current !== null) readAt(pointer.current);
+							}}
+							onZoom={(event) => setZoom(Math.round(event.viewState.zoom))}
+							onClick={(event) => {
+								const picked = pickAt(event.point);
+								if (picked === null) {
+									if (selected !== undefined) onSelect(undefined);
+									return;
+								}
+								if ("merged" in picked || "stale" in picked) return;
+								if ("bubble" in picked) {
+									zoomInto(picked.bubble);
+									return;
+								}
+								const spot = spotOf(picked.hit);
+								if (spot && spot.names.length > 1) {
+									const target = menuAt(event.originalEvent);
+									if (target) setMenu({ open: true, target });
+									return;
+								}
+								const next = selectionOf(
+									network,
+									picked.hit.layer,
+									picked.hit.properties,
+								);
+								if (next === null) return;
+								const inspected =
+									useInspector.getState().target?.container === pane.current;
+								if (`${next.type}/${next.name}` === selected && inspected)
+									onSelect(undefined);
+								else inspect(next);
+							}}
+							onLoad={() => {
+								const linked = parseSelected(selected);
+								if (basemap.attempt === 0 && !basemap.loaded && linked)
+									inspect(linked);
+								setBasemap((was) => ({ ...was, loaded: true }));
+							}}
+							onError={(event) => {
+								if (event.error?.name === "GPUInitializationError") {
+									setNoWebGL(true);
+									return;
+								}
+								const url = (event.error as Partial<AJAXError> | undefined)
+									?.url;
+								const styleFailed = Object.values(BASEMAP_STYLE).some(
+									(style) => style === url,
+								);
+								if (basemap.failed) return;
+								if (basemap.loaded && !styleFailed) {
+									if (url?.startsWith(BASEMAP_ORIGIN))
+										setBasemap((was) => ({ ...was, tilesFailed: true }));
+									return;
+								}
+								if (section.current?.contains(document.activeElement))
+									section.current.focus();
+								setBasemap((was) => ({ ...was, failed: true }));
+							}}
+						>
+							<AttributionControl position="bottom-left" compact />
+							<MapLayers drawn={drawn} ink={ink} hovered={live} />
+						</MapLibre>
+					</ContextMenuTrigger>
+					<MapMenu
+						menu={menu.target}
+						finalFocus={() =>
+							useInspector
+								.getState()
+								.target?.container.querySelector<HTMLElement>("aside") ??
+							section.current
+						}
+						container={section}
+						project={project}
+						name={name}
+						pinned={pinned}
+						onInspect={inspect}
+						onSelect={(next) => {
+							useInspector.getState().close();
+							onSelect(`${next.type}/${next.name}`);
+						}}
+					/>
+				</ContextMenu>
 				{live && (
 					<MapTooltip
 						hover={live}
@@ -454,7 +747,14 @@ export function MapView({
 						</span>
 					)}
 				</div>
-				<div className="absolute end-3 top-3 z-10 flex flex-col gap-0.5 rounded-xl border bg-card p-1 shadow-float">
+				<div
+					className={cn(
+						"absolute top-3 z-10 flex flex-col gap-0.5 rounded-xl border bg-card p-1 shadow-float transition-all ease-out-quint motion-reduce:transition-none",
+						inspecting
+							? "end-99 duration-450 @max-md:end-auto @max-md:start-3 @max-md:top-18 @max-md:z-30 @max-sm:hidden"
+							: "end-3 duration-400",
+					)}
+				>
 					<TooltipButton
 						variant="ghost"
 						size="icon"

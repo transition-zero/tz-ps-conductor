@@ -1,5 +1,9 @@
 import { Layer, Source } from "@vis.gl/react-maplibre";
-import type { ExpressionSpecification } from "maplibre-gl";
+import type {
+	CircleLayerSpecification,
+	ExpressionSpecification,
+	SymbolLayerSpecification,
+} from "maplibre-gl";
 import { memo } from "react";
 import {
 	ARROW_PX,
@@ -10,8 +14,10 @@ import {
 	DOT_RING_PX,
 	GLYPH_PX,
 	HIT_PX,
+	HOVER_OPACITY,
 	LINK_DASH_PX,
 	MAP_FONT_BOLD,
+	RING_PX,
 	TRANSFORMER_PX,
 } from "@/features/map/constants";
 import type { drawZoom } from "@/features/map/utils";
@@ -28,7 +34,14 @@ export type MapInk = {
 	load: string;
 	storageUnit: string;
 	store: string;
+	selected: string;
 };
+
+const SELECTED: ExpressionSpecification = ["get", "selected"];
+const NOT_SELECTED: ExpressionSpecification = ["!", SELECTED];
+const KEPT: ExpressionSpecification = ["get", "kept"];
+const NOT_KEPT: ExpressionSpecification = ["!", KEPT];
+const ON_TOP: ExpressionSpecification = ["any", KEPT, SELECTED];
 
 const FONT = [MAP_FONT_BOLD, "Noto Sans Bold"];
 const DOT_LABEL_TEXT_PX = 11;
@@ -44,11 +57,157 @@ const byZoom = (size: (px: number) => number): ExpressionSpecification =>
 export const MapLayers = memo(function MapLayers({
 	drawn,
 	ink,
+	hovered,
 }: {
 	drawn: ReturnType<typeof drawZoom>;
+	hovered: { layer: string; properties: Record<string, unknown> } | null;
 	ink: MapInk;
 }) {
 	const fill = (glyph: string, color: string) => `${glyph}|${color}|fill`;
+	const hoverOn = (
+		layers: string[],
+		keys: string[],
+	): ExpressionSpecification | boolean =>
+		hovered !== null && layers.includes(hovered.layer)
+			? [
+					"all",
+					...keys.map(
+						(key): ExpressionSpecification => [
+							"==",
+							["get", key],
+							hovered.properties[key] as string | number,
+						],
+					),
+				]
+			: false;
+	const hoveredBranch = hoverOn(["branch-hits"], ["name", "type"]);
+	const hoveredLink = hoverOn(["link-hits"], ["name"]);
+	const hoveredBus = hoverOn(["buses", "bus-dots"], ["name"]);
+	const hoveredBubble = hoverOn(["bubbles"], ["id"]);
+	const lit: ExpressionSpecification = ["case", SELECTED, 1, HOVER_OPACITY];
+	const markerLayout: SymbolLayerSpecification["layout"] = {
+		"icon-image": [
+			"concat",
+			["get", "glyph"],
+			"|",
+			[
+				"coalesce",
+				["get", "color"],
+				[
+					"match",
+					["get", "glyph"],
+					"generator",
+					ink.generator,
+					"load",
+					ink.load,
+					["case", ["get", "outline"], ink.store, ink.storageUnit],
+				],
+			],
+			"|",
+			["case", ["get", "outline"], "outline", "fill"],
+			["case", SELECTED, `|${ink.selected}`, ""],
+		],
+		"icon-size": ["/", ["get", "size"], GLYPH_PX],
+		"icon-offset": [
+			"semiliteral",
+			[
+				["number", ["get", "offsetXInIconUnits"]],
+				["number", ["get", "offsetYInIconUnits"]],
+			],
+		],
+		"icon-allow-overlap": true,
+		"icon-ignore-placement": true,
+	};
+	const transformerLayout: SymbolLayerSpecification["layout"] = {
+		"icon-image": fill("transformer", ink.transformer),
+		"icon-size": TRANSFORMER_PX / GLYPH_PX,
+		"icon-offset": [
+			"semiliteral",
+			[
+				["number", ["get", "offsetXInIconUnits"]],
+				["number", ["get", "offsetYInIconUnits"]],
+			],
+		],
+		"icon-rotation-alignment": "viewport",
+		"icon-allow-overlap": true,
+		"icon-ignore-placement": true,
+	};
+	const arrowLayout: SymbolLayerSpecification["layout"] = {
+		"icon-image": fill("arrow", ink.link),
+		"icon-size": ARROW_PX / GLYPH_PX,
+		"icon-rotate": ["get", "rotate"],
+		"icon-offset": [
+			"semiliteral",
+			[
+				["number", ["get", "offsetXInIconUnits"]],
+				["number", ["get", "offsetYInIconUnits"]],
+			],
+		],
+		"icon-rotation-alignment": "map",
+		"icon-allow-overlap": true,
+		"icon-ignore-placement": true,
+	};
+	const dotPaint: CircleLayerSpecification["paint"] = {
+		"circle-radius": byZoom((px) => px / 2),
+		"circle-color": ink.muted,
+		"circle-stroke-color": ink.halo,
+		"circle-stroke-width": DOT_RING_PX,
+	};
+	const dotLabelLayout: SymbolLayerSpecification["layout"] = {
+		"text-field": ["get", "label"],
+		"text-font": FONT,
+		"text-size": DOT_LABEL_TEXT_PX,
+		"text-variable-anchor": ["top", "bottom", "left", "right"],
+		"text-radial-offset": byZoom(
+			(px) => (px / 2 + DOT_RING_PX) / DOT_LABEL_TEXT_PX,
+		),
+		"text-allow-overlap": true,
+	};
+	const labelPaint: SymbolLayerSpecification["paint"] = {
+		"text-color": ink.foreground,
+		"text-halo-color": ink.halo,
+		"text-halo-width": 1.5,
+	};
+	const busLayout: SymbolLayerSpecification["layout"] = {
+		"icon-image": fill("node", ink.bus),
+		"icon-size": BUS_PX / GLYPH_PX,
+		"icon-allow-overlap": true,
+		"icon-ignore-placement": true,
+		"text-field": ["get", "label"],
+		"text-font": FONT,
+		"text-size": 11,
+		"text-anchor": "top",
+		"text-offset": [0, 0.9],
+		"text-optional": true,
+	};
+	const busPaint: SymbolLayerSpecification["paint"] = {
+		"icon-opacity": ["case", ["get", "shown"], 1, 0],
+		...labelPaint,
+	};
+	const countLayout: SymbolLayerSpecification["layout"] = {
+		"text-field": ["get", "label"],
+		"text-font": FONT,
+		"text-size": BADGE_TEXT_PX,
+		"text-offset": [
+			"semiliteral",
+			[
+				["number", ["get", "badgeXInEms"]],
+				["number", ["get", "badgeYInEms"]],
+			],
+		],
+		"text-allow-overlap": true,
+		"text-ignore-placement": true,
+		"icon-image": `badge|${ink.foreground}`,
+		"icon-text-fit": "both",
+		"icon-text-fit-padding": [0, 2.5, 0, 2.5],
+		"icon-allow-overlap": true,
+		"icon-ignore-placement": true,
+	};
+	const countPaint: SymbolLayerSpecification["paint"] = {
+		"text-color": ink.halo,
+	};
+	// Without version, a new version that draws the same never redraws, so an open inspector never follows it.
+	const buses = { ...drawn.buses, version: drawn.version };
 	return (
 		<>
 			<Source id="merged" type="geojson" data={drawn.merged}>
@@ -122,161 +281,61 @@ export const MapLayers = memo(function MapLayers({
 				<Layer
 					id="transformer-symbols"
 					type="symbol"
-					filter={["==", ["get", "glyph"], "transformer"]}
-					layout={{
-						"icon-image": fill("transformer", ink.transformer),
-						"icon-size": TRANSFORMER_PX / GLYPH_PX,
-						"icon-offset": [
-							"semiliteral",
-							[
-								["number", ["get", "offsetXInIconUnits"]],
-								["number", ["get", "offsetYInIconUnits"]],
-							],
-						],
-						"icon-rotation-alignment": "viewport",
-						"icon-allow-overlap": true,
-						"icon-ignore-placement": true,
-					}}
+					filter={[
+						"all",
+						["==", ["get", "glyph"], "transformer"],
+						NOT_SELECTED,
+					]}
+					layout={transformerLayout}
 				/>
 				<Layer
 					id="link-arrows"
 					type="symbol"
-					filter={["==", ["get", "glyph"], "arrow"]}
-					layout={{
-						"icon-image": fill("arrow", ink.link),
-						"icon-size": ARROW_PX / GLYPH_PX,
-						"icon-rotate": ["get", "rotate"],
-						"icon-offset": [
-							"semiliteral",
-							[
-								["number", ["get", "offsetXInIconUnits"]],
-								["number", ["get", "offsetYInIconUnits"]],
-							],
-						],
-						"icon-rotation-alignment": "map",
-						"icon-allow-overlap": true,
-						"icon-ignore-placement": true,
-					}}
+					filter={["all", ["==", ["get", "glyph"], "arrow"], NOT_SELECTED]}
+					layout={arrowLayout}
 					paint={{ "icon-opacity": 0.65 }}
 				/>
 			</Source>
-			<Source id="buses" type="geojson" data={drawn.buses}>
+			<Source id="buses" type="geojson" data={buses}>
 				<Layer
 					id="bus-dots"
 					type="circle"
-					filter={["all", ["get", "shown"], ["!", ["get", "full"]]]}
-					paint={{
-						"circle-radius": byZoom((px) => px / 2),
-						"circle-color": ink.muted,
-						"circle-stroke-color": ink.halo,
-						"circle-stroke-width": DOT_RING_PX,
-					}}
+					filter={["all", ["get", "shown"], ["!", ["get", "full"]], NOT_KEPT]}
+					paint={dotPaint}
 				/>
 				<Layer
 					id="bus-dot-labels"
 					type="symbol"
-					filter={["all", ["!", ["get", "full"]], [">", ["get", "buses"], 1]]}
-					layout={{
-						"text-field": ["get", "label"],
-						"text-font": FONT,
-						"text-size": DOT_LABEL_TEXT_PX,
-						"text-variable-anchor": ["top", "bottom", "left", "right"],
-						"text-radial-offset": byZoom(
-							(px) => (px / 2 + DOT_RING_PX) / DOT_LABEL_TEXT_PX,
-						),
-						"text-allow-overlap": true,
-					}}
-					paint={{
-						"text-color": ink.foreground,
-						"text-halo-color": ink.halo,
-						"text-halo-width": 1.5,
-					}}
+					filter={[
+						"all",
+						["!", ["get", "full"]],
+						[">", ["get", "buses"], 1],
+						NOT_KEPT,
+					]}
+					layout={dotLabelLayout}
+					paint={labelPaint}
 				/>
 				<Layer
 					id="buses"
 					type="symbol"
-					filter={["get", "full"]}
-					layout={{
-						"icon-image": fill("node", ink.bus),
-						"icon-size": BUS_PX / GLYPH_PX,
-						"icon-allow-overlap": true,
-						"icon-ignore-placement": true,
-						"text-field": ["get", "label"],
-						"text-font": FONT,
-						"text-size": 11,
-						"text-anchor": "top",
-						"text-offset": [0, 0.9],
-						"text-optional": true,
-					}}
-					paint={{
-						"icon-opacity": ["case", ["get", "shown"], 1, 0],
-						"text-color": ink.foreground,
-						"text-halo-color": ink.halo,
-						"text-halo-width": 1.5,
-					}}
+					filter={["all", ["get", "full"], NOT_KEPT]}
+					layout={busLayout}
+					paint={busPaint}
 				/>
 			</Source>
 			<Source id="markers" type="geojson" data={drawn.markers}>
 				<Layer
 					id="markers"
 					type="symbol"
-					layout={{
-						"icon-image": [
-							"concat",
-							["get", "glyph"],
-							"|",
-							[
-								"coalesce",
-								["get", "color"],
-								[
-									"match",
-									["get", "glyph"],
-									"generator",
-									ink.generator,
-									"load",
-									ink.load,
-									["case", ["get", "outline"], ink.store, ink.storageUnit],
-								],
-							],
-							"|",
-							["case", ["get", "outline"], "outline", "fill"],
-						],
-						"icon-size": ["/", ["get", "size"], GLYPH_PX],
-						"icon-offset": [
-							"semiliteral",
-							[
-								["number", ["get", "offsetXInIconUnits"]],
-								["number", ["get", "offsetYInIconUnits"]],
-							],
-						],
-						"icon-allow-overlap": true,
-						"icon-ignore-placement": true,
-					}}
+					filter={["!", ON_TOP]}
+					layout={markerLayout}
 				/>
 				<Layer
 					id="marker-counts"
 					type="symbol"
-					filter={[">", ["get", "count"], 1]}
-					layout={{
-						"text-field": ["get", "label"],
-						"text-font": FONT,
-						"text-size": BADGE_TEXT_PX,
-						"text-offset": [
-							"semiliteral",
-							[
-								["number", ["get", "badgeXInEms"]],
-								["number", ["get", "badgeYInEms"]],
-							],
-						],
-						"text-allow-overlap": true,
-						"text-ignore-placement": true,
-						"icon-image": `badge|${ink.foreground}`,
-						"icon-text-fit": "both",
-						"icon-text-fit-padding": [0, 2.5, 0, 2.5],
-						"icon-allow-overlap": true,
-						"icon-ignore-placement": true,
-					}}
-					paint={{ "text-color": ink.halo }}
+					filter={["all", [">", ["get", "count"], 1], ["!", ON_TOP]]}
+					layout={countLayout}
+					paint={countPaint}
 				/>
 			</Source>
 			<Source id="bubbles" type="geojson" data={drawn.bubbles}>
@@ -286,8 +345,13 @@ export const MapLayers = memo(function MapLayers({
 					paint={{
 						"circle-radius": ["/", ["get", "size"], 2],
 						"circle-color": ink.halo,
-						"circle-stroke-color": ink.border,
-						"circle-stroke-width": 1,
+						"circle-stroke-color": [
+							"case",
+							hoveredBubble,
+							ink.selected,
+							ink.border,
+						],
+						"circle-stroke-width": ["case", hoveredBubble, 2, 1],
 					}}
 				/>
 				<Layer
@@ -303,6 +367,159 @@ export const MapLayers = memo(function MapLayers({
 					paint={{ "text-color": ink.foreground }}
 				/>
 			</Source>
+			<Layer
+				source="branches"
+				id="branch-selection"
+				type="line"
+				filter={SELECTED}
+				paint={{
+					"line-color": ink.selected,
+					"line-opacity": 0.2,
+					"line-width": ["+", ["get", "width"], 2 * RING_PX],
+					"line-offset": ["get", "offsetInPixels"],
+				}}
+			/>
+			<Layer
+				id="branch-selected"
+				source="branches"
+				type="line"
+				filter={["any", SELECTED, hoveredBranch]}
+				layout={{ "line-cap": "round", "line-join": "round" }}
+				paint={{
+					"line-color": ink.selected,
+					"line-opacity": lit,
+					"line-width": ["get", "width"],
+					"line-offset": ["get", "offsetInPixels"],
+				}}
+			/>
+			<Layer
+				source="links"
+				id="link-selection"
+				type="line"
+				filter={SELECTED}
+				paint={{
+					"line-color": ink.selected,
+					"line-opacity": 0.2,
+					"line-width": ["+", ["get", "width"], 2 * RING_PX],
+					"line-offset": ["get", "offsetInPixels"],
+				}}
+			/>
+			<Layer
+				id="link-selected"
+				source="links"
+				type="line"
+				filter={["any", SELECTED, hoveredLink]}
+				paint={{
+					"line-color": ink.selected,
+					"line-opacity": lit,
+					"line-width": ["get", "width"],
+					"line-offset": ["get", "offsetInPixels"],
+					"line-dasharray": [
+						"semiliteral",
+						[
+							["/", LINK_DASH_PX.on, ["get", "width"]],
+							["/", LINK_DASH_PX.off, ["get", "width"]],
+						],
+					],
+				}}
+			/>
+			<Layer
+				id="transformer-symbols-selected"
+				source="branch-symbols"
+				type="symbol"
+				filter={["all", ["==", ["get", "glyph"], "transformer"], SELECTED]}
+				layout={transformerLayout}
+			/>
+			<Layer
+				id="link-arrows-selected"
+				source="branch-symbols"
+				type="symbol"
+				filter={["all", ["==", ["get", "glyph"], "arrow"], SELECTED]}
+				layout={arrowLayout}
+			/>
+			<Layer
+				id="bus-dots-kept"
+				source="buses"
+				type="circle"
+				filter={["all", ["get", "shown"], ["!", ["get", "full"]], KEPT]}
+				paint={dotPaint}
+			/>
+			<Layer
+				id="bus-dot-labels-kept"
+				source="buses"
+				type="symbol"
+				filter={[
+					"all",
+					["!", ["get", "full"]],
+					[">", ["get", "buses"], 1],
+					KEPT,
+				]}
+				layout={dotLabelLayout}
+				paint={labelPaint}
+			/>
+			<Layer
+				id="bus-kept"
+				source="buses"
+				type="symbol"
+				filter={["all", ["get", "full"], KEPT]}
+				layout={busLayout}
+				paint={busPaint}
+			/>
+			<Layer
+				source="buses"
+				id="bus-selection"
+				type="circle"
+				filter={["all", ["get", "shown"], ["any", SELECTED, hoveredBus]]}
+				paint={{
+					"circle-radius": [
+						"interpolate",
+						["linear"],
+						["zoom"],
+						...DOT_PX_BY_ZOOM.flatMap(([zoom, px]) => [
+							zoom,
+							["case", ["get", "full"], BUS_PX / 2 + RING_PX, px / 2 + RING_PX],
+						]),
+					] as ExpressionSpecification,
+					"circle-opacity": 0,
+					"circle-stroke-color": ink.selected,
+					"circle-stroke-opacity": lit,
+					"circle-stroke-width": 2,
+				}}
+			/>
+			<Layer
+				id="markers-kept"
+				source="markers"
+				type="symbol"
+				filter={ON_TOP}
+				layout={markerLayout}
+			/>
+			<Layer
+				id="marker-counts-kept"
+				source="markers"
+				type="symbol"
+				filter={["all", [">", ["get", "count"], 1], ON_TOP]}
+				layout={countLayout}
+				paint={countPaint}
+			/>
+			<Layer
+				id="marker-ring"
+				source="markers"
+				type="symbol"
+				filter={SELECTED}
+				layout={{
+					"icon-image": `ring|${ink.selected}|outline|${ink.halo}`,
+					"icon-size": ["/", ["+", ["get", "size"], RING_PX * 2], GLYPH_PX],
+					"icon-offset": [
+						"semiliteral",
+						[
+							["number", ["get", "ringXInIconUnits"]],
+							["number", ["get", "ringYInIconUnits"]],
+						],
+					],
+					"icon-allow-overlap": true,
+					"icon-ignore-placement": true,
+				}}
+			/>
 		</>
 	);
 });
