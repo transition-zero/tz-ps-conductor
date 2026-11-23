@@ -19,8 +19,10 @@ dependencies = [
 # pass tz-ps-http's through; pypsa and git repeat what the dependencies above install.
 calliope = ["tz-ps-http[calliope]"]
 git = ["tz-ps-http[git]"]
-postgresql = ["tz-ps-http[postgresql]"]
 pypsa = ["tz-ps-http[pypsa]"]
+# Here, because `uv export --package tz-ps-app` does not reach the extras of
+# tz-ps-conductor-backend.
+postgresql = ["tz-ps-conductor-backend[postgresql]"]
 
 [project.scripts]
 tz-ps-conductor = "tz_ps_app.__main__:main"

@@ -24,8 +24,8 @@ from tz_ps_pypsa.solve_options import (
     SOLVER,
     build_algorithm_description,
 )
+from tz_ps_solver_support import openblas_core
 
-from tz_ps_solver_pypsa import _openblas_core
 from tz_ps_solver_pypsa._solve_log import discard_left_scratch_files
 
 
@@ -67,7 +67,7 @@ class PyPSASolver(Solver, SolveOptionsBuilder, MeasuresWriter):
 
     def __init__(self, dependencies: SolverDependencies) -> None:
         if sys.platform == "win32":
-            _openblas_core.configure_openblas_core(os.environ, _openblas_core.has_processor_feature)
+            openblas_core.configure_openblas_core(os.environ, openblas_core.has_processor_feature)
         # The runner gives this solver both handovers and a handover holds its own store,
         # so `dependencies.object_store` has nothing to do here.
         self._limits = dependencies.limits
