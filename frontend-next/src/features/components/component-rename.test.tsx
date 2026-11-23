@@ -4,6 +4,7 @@ import type {
 	ComponentBatch,
 	ComponentBody,
 	FieldDescription,
+	FieldReference,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getListFrameworkComponentTypesQueryKey } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
@@ -1211,6 +1212,82 @@ test("Undo takes a rename back", async () => {
 	await waitFor(() => expect(cell("Z3", "name")).toHaveTextContent("Z3"));
 	expect(marked("Z3", "name")).toBe(false);
 	await waitFor(async () => expect(await stored()).toBeUndefined());
+});
+
+const BUS_REFERENCE: FieldReference = {
+	kind: "component",
+	component_types: ["Bus"],
+	type_from_field: null,
+	component_type: null,
+	strength: null,
+	also_catalogue: false,
+};
+
+test("a saved reference to a renamed component shows the new name, marked, until Undo takes the rename back", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			buses: BUS_FIELDS,
+			generators: [
+				{
+					...field("bus", { value_type: "string", rank: 1 }),
+					references: BUS_REFERENCE,
+				},
+			],
+		},
+		rows: {
+			buses: BUSES,
+			generators: [
+				{ component_type: "Generator", name: "G-z3", bus: "Z3" },
+				{ component_type: "Generator", name: "G-z1", bus: "Z1" },
+			] as ComponentBody[],
+		},
+		referencedBy: {
+			buses: [{ component_type: "Generator", field: "bus", pattern: null }],
+		},
+	});
+	const { router } = await open();
+	await rename("Z3", "Z9");
+	await entriesBecome([renamed("Z3", "Z9")]);
+
+	// Act
+	await goTo(router, "generators", "G-z3");
+
+	// Assert
+	expect(cell("G-z3", "bus")).toHaveTextContent("Z9");
+	expect(marked("G-z3", "bus")).toBe(true);
+	expect(
+		within(cell("G-z3", "bus")).queryByRole("button", {
+			name: "Revert Bus of G-z3",
+		}),
+	).toBeNull();
+	expect(cell("G-z1", "bus")).toHaveTextContent("Z1");
+	expect(marked("G-z1", "bus")).toBe(false);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
+
+	// Assert
+	await waitFor(() => expect(cell("G-z3", "bus")).toHaveTextContent("Z3"));
+	expect(marked("G-z3", "bus")).toBe(false);
+});
+
+test("a saved idx follows a rename only where its saved row's component names the renamed type", async () => {
+	// Arrange
+	arrangeTyped(undefined, [
+		{ component_type: "Shape", name: "S-z3", component: "Bus", idx: "Z3" },
+	] as ComponentBody[]);
+	storeEntries([S_LINE_Z3_ON_BUS, renamed("Z3", "Z9")]);
+
+	// Act
+	await open("shapes", "S-line");
+
+	// Assert
+	expect(cell("S-z3", "idx")).toHaveTextContent("Z9");
+	expect(marked("S-z3", "idx")).toBe(true);
+	expect(cell("S-line-z3", "idx")).toHaveTextContent("Z3");
+	expect(marked("S-line-z3", "idx")).toBe(false);
+	expect(cell("S-line", "idx")).toHaveTextContent("L1");
 });
 
 test("a renamed name's Revert puts the saved name back", async () => {
