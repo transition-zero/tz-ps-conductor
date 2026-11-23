@@ -1,6 +1,6 @@
 Feature: Renaming a component
   A renamed component keeps its series, and every component that names it is changed to
-  name it by its new name in the same version.
+  name it by its new name.
 
   Scenario: A generator and a load stay connected to a bus the modeller renames
     Given a project with an empty network
@@ -63,6 +63,7 @@ Feature: Renaming a component
     When the modeller renames generator "gas" to "demand"
     Then the network holds generator "demand"
     And the network holds load "demand"
+    And generator "gas" is no longer in the network
 
   Scenario: A component renamed to a name holding a slash is found by that name
     Given a project with an empty network
