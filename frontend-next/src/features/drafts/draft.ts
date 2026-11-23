@@ -227,6 +227,25 @@ export interface DraftRow {
 	saved?: ComponentBody;
 	status?: "created" | "updated" | "deleted";
 	changed: readonly string[];
+	// The fields of `changed` that a rename elsewhere in the draft reaches: the save's
+	// cascade rewrites them, so no entry holds them and they have no Revert of their own.
+	followed?: readonly string[];
+}
+
+// A field of the shown type whose value names a component of one of `componentTypes`,
+// or, where `typeFromField` is set, of the type that sibling field holds. `pattern` is
+// as an `IncomingField`'s.
+export interface ReferenceField {
+	field: string;
+	pattern: string | null;
+	componentTypes: readonly string[];
+	typeFromField: string | null;
+}
+
+// The shown type's references, and each `component_type`'s url token.
+export interface References {
+	fields: readonly ReferenceField[];
+	tokens: ReadonlyMap<string, string>;
 }
 
 // A field, of any type, whose value names a component of the renamed type. A port
@@ -256,15 +275,19 @@ export function nameIn(draft: Draft, key: EntryKey): string {
 }
 
 // As the backend matches them, so a `type_from_field` written ` bus ` names `Bus`.
-const sameTypeName = (a: string, b: string) =>
-	a.trim().toLowerCase() === b.trim().toLowerCase();
+const typeKey = (name: string) => name.trim().toLowerCase();
+
+const sameTypeName = (a: string, b: string) => typeKey(a) === typeKey(b);
 
 export const sameType = (a: unknown, b: unknown) =>
 	typeof a === "string" && typeof b === "string"
 		? sameTypeName(a, b)
 		: sameValue(a, b);
 
-function namesTheType(attribute: string, incoming: IncomingField): boolean {
+function namesTheType(
+	attribute: string,
+	incoming: Pick<IncomingField, "field" | "pattern">,
+): boolean {
 	return incoming.pattern === null
 		? attribute === incoming.field
 		: new RegExp(incoming.pattern).test(attribute);
@@ -677,17 +700,72 @@ const unchanged = (body: ComponentBody): DraftRow => ({
 	saved: body,
 });
 
+// The new name of each saved reference of a row of `type` that a rename in the draft
+// reaches, as the save's cascade finds them (`list_referrers`): only a field `patch` does
+// not set, and a typed reference by the type its saved row holds. The draft's renames
+// run in its order, and the name rules keep one from taking a name another gives up.
+function followRenames(
+	draft: Draft,
+	type: string,
+	references: References | undefined,
+): (body: ComponentBody, patch: Attributes) => Attributes | undefined {
+	const renamed = new Map<string, { type: string; to: string }[]>();
+	for (const entry of draft.entries) {
+		if (entry.op !== "update" || typeof entry.patch.name !== "string") continue;
+		const each = renamed.get(entry.name) ?? [];
+		each.push({ type: entry.type, to: entry.patch.name });
+		renamed.set(entry.name, each);
+	}
+	if (renamed.size === 0 || references === undefined) return () => undefined;
+	const tokens = new Map(
+		[...references.tokens].map(([each, token]) => [typeKey(each), token]),
+	);
+	const tokenOf = (componentType: unknown) =>
+		typeof componentType === "string"
+			? tokens.get(typeKey(componentType))
+			: undefined;
+	return (body, patch) => {
+		let followed: Attributes | undefined;
+		for (const [attribute, value] of Object.entries(body)) {
+			const renames =
+				typeof value === "string" ? renamed.get(value) : undefined;
+			if (renames === undefined || attribute in patch) continue;
+			const field = references.fields.find((each) =>
+				namesTheType(attribute, each),
+			);
+			if (field === undefined) continue;
+			const targets =
+				field.typeFromField === null
+					? field.componentTypes.map(tokenOf)
+					: [tokenOf(body[field.typeFromField])];
+			// The cascade passes over the renamed component itself.
+			const rename = renames.find(
+				(each) =>
+					targets.includes(each.type) &&
+					!(each.type === type && value === body.name),
+			);
+			if (rename === undefined) continue;
+			followed ??= {};
+			followed[attribute] = rename.to;
+		}
+		return followed;
+	};
+}
+
 // Indexed once per call, so a type of thousands of rows does not scan the draft for
-// each.
+// each. Given `references`, a saved reference to a component the draft renames shows
+// the new name, as the save leaves it.
 export function overlayRows(
 	draft: Draft | undefined,
 	type: string,
 	componentType: string,
 	saved: readonly ComponentBody[],
+	references?: References,
 ): DraftRow[] {
 	if (draft === undefined) {
 		return saved.map(unchanged);
 	}
+	const follow = followRenames(draft, type, references);
 	const created: DraftRow[] = [];
 	const updates = new Map<string, UpdateEntry>();
 	const deleted = new Set<string>();
@@ -727,16 +805,26 @@ export function overlayRows(
 			};
 		}
 		const entry = updates.get(body.name);
+		const followed = follow(body, entry?.patch ?? {});
+		const fields = followed === undefined ? [] : Object.keys(followed);
 		if (entry !== undefined) {
 			return {
 				key: body.name,
 				status: "updated",
-				changed: Object.keys(entry.patch),
-				body: { ...body, ...entry.patch } as ComponentBody,
+				changed: [...Object.keys(entry.patch), ...fields],
+				...(fields.length > 0 && { followed: fields }),
+				body: { ...body, ...followed, ...entry.patch } as ComponentBody,
 				saved: body,
 			};
 		}
-		return unchanged(body);
+		if (followed === undefined) return unchanged(body);
+		return {
+			key: body.name,
+			changed: fields,
+			followed: fields,
+			body: { ...body, ...followed },
+			saved: body,
+		};
 	});
 	return [...created, ...overlaid];
 }
