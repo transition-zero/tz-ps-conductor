@@ -134,6 +134,8 @@ function candidatesOf(draft: Draft, graph: ReferenceGraph): Candidate[] {
 interface Reference {
 	candidate: Candidate;
 	attribute: string;
+	// The field that says which type `attribute` names, if any.
+	typeFrom: string | null;
 	required: boolean;
 }
 
@@ -193,7 +195,12 @@ function rowsOf(draft: Draft, graph: ReferenceGraph): Rows {
 				seen.add(once);
 				const named = id({ type: target, name: value });
 				const list = naming.get(named);
-				const reference = { candidate, attribute, required: field.required };
+				const reference = {
+					candidate,
+					attribute,
+					typeFrom: field.typeFromField,
+					required: field.required,
+				};
 				if (list === undefined) naming.set(named, [reference]);
 				else list.push(reference);
 			}
@@ -381,19 +388,23 @@ export function planDeletes(
 	);
 	const covered = (key: EntryKey) =>
 		deletedBy(draft, key) !== undefined || firstTaken.has(id(key));
-	// By `id` of each row, its required fields naming a removed create, gathered in one
-	// pass over those creates' references.
+	// By `id` of each row, its required fields naming a removed create, each with the
+	// field that types it, so the pair goes back together; gathered in one pass over
+	// those creates' references.
 	const requiring = new Map<string, string[]>();
 	for (const create of removed.values()) {
-		for (const { candidate, attribute, required } of referencesTo(rows, {
-			key: create,
-			names: [create.name],
-		})) {
+		for (const { candidate, attribute, typeFrom, required } of referencesTo(
+			rows,
+			{ key: create, names: [create.name] },
+		)) {
 			if (!required) continue;
 			const at = id(candidate.key);
-			const list = requiring.get(at);
-			if (list === undefined) requiring.set(at, [attribute]);
-			else list.push(attribute);
+			const list = requiring.get(at) ?? [];
+			requiring.set(at, list);
+			for (const each of typeFrom === null
+				? [attribute]
+				: [attribute, typeFrom])
+				if (!list.includes(each)) list.push(each);
 		}
 	}
 	const reverts = promoted.flatMap((candidate) =>
@@ -721,7 +732,8 @@ export function planDeletes(
 			else if (!list.includes(attribute)) list.push(attribute);
 		}
 	}
-	// A row a held delete takes refers to that delete's component, not to a target.
+	// A row a held delete takes refers to that delete's component through the fields
+	// Save leaves naming it; a field a revert moves there no longer names a target.
 	const held = new Map<string, Map<string, string[]>>();
 	for (const { node, added } of widened) {
 		const addedIds = new Set(added.map((each) => id(each.key)));
@@ -730,7 +742,7 @@ export function planDeletes(
 			node,
 		)) {
 			const at = id(candidate.key);
-			if (!required || !addedIds.has(at) || binding.has(at)) continue;
+			if (!required || !addedIds.has(at)) continue;
 			const targets = held.get(at) ?? new Map<string, string[]>();
 			held.set(at, targets);
 			const attributes = targets.get(node.key.name) ?? [];
@@ -752,17 +764,21 @@ export function planDeletes(
 		) {
 			continue;
 		}
-		listed.add(id(candidate.key));
+		const at = id(candidate.key);
+		listed.add(at);
+		const refersTo = [...(held.get(at) ?? [])].map(([name, attributes]) => ({
+			name,
+			attributes,
+		}));
+		const heldFields = new Set(refersTo.flatMap((each) => each.attributes));
 		planned.push({
 			...candidate.key,
 			shown: shown(candidate.key),
 			target: false,
-			attributes: binding.get(id(candidate.key)) ?? [],
-			...(held.has(id(candidate.key)) && {
-				refersTo: [...(held.get(id(candidate.key)) ?? [])].map(
-					([name, attributes]) => ({ name, attributes }),
-				),
-			}),
+			attributes: (binding.get(at) ?? []).filter(
+				(attribute) => !heldFields.has(attribute),
+			),
+			...(refersTo.length > 0 && { refersTo }),
 			unsaved: candidate.created,
 		});
 	}

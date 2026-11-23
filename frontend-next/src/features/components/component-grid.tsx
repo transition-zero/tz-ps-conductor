@@ -363,11 +363,18 @@ function NameCell({
 }) {
 	const { t } = useLingui();
 	const savedName = data.saved?.name ?? data.key;
+	// The refusal's own title, outside, would lose to the name's.
+	const nameTitle =
+		refusalAt(refusals, data.key, "name") === undefined
+			? data.body.name
+			: undefined;
 	if (data.status === "deleted")
 		return (
-			<span title={data.body.name} className="block truncate line-through">
-				{data.body.name}
-			</span>
+			<Refused refusals={refusals} row={data.key} field="name">
+				<span title={nameTitle} className="block truncate line-through">
+					{data.body.name}
+				</span>
+			</Refused>
 		);
 	return data.changed.includes("name") ? (
 		<DraftedCell
@@ -383,15 +390,7 @@ function NameCell({
 		</DraftedCell>
 	) : (
 		<Refused refusals={refusals} row={data.key} field="name">
-			<span
-				// The refusal's own title, outside, would lose to this one.
-				title={
-					refusalAt(refusals, data.key, "name") === undefined
-						? data.body.name
-						: undefined
-				}
-				className="block truncate"
-			>
+			<span title={nameTitle} className="block truncate">
 				{data.status === "created" && (
 					<DraftMark label={t`Added in your draft`} />
 				)}
@@ -531,6 +530,12 @@ export function ComponentGrid({
 	// definition; a cell is editable only while `scope` holds a scope.
 	const editable = editorScope !== undefined;
 	const actions = useRef<RowMenuActions | undefined>(undefined);
+	// Only while the grid edits: the inert scope runs nothing a menu would offer.
+	const rowMenu =
+		editing !== undefined &&
+		onEditRow !== undefined &&
+		onDuplicateRow !== undefined &&
+		onRestoreRow !== undefined;
 	useLayoutEffect(() => {
 		actions.current =
 			onEditRow && onDuplicateRow && onRestoreRow
@@ -702,7 +707,7 @@ export function ComponentGrid({
 						valueGetter: ({ data }) => data?.body.name,
 						cellRenderer: ({ data }: DataGridCellProps<DraftRow>) => {
 							if (data === undefined) return null;
-							const menu = editable && <RowMenu row={data} actions={actions} />;
+							const menu = rowMenu && <RowMenu row={data} actions={actions} />;
 							return (
 								<span className="flex w-full min-w-0 items-center gap-1">
 									<span className="min-w-0 flex-1">
@@ -737,7 +742,17 @@ export function ComponentGrid({
 			},
 			...groups,
 		];
-	}, [shownFields, visible, series, labels, t, i18n, editable, refusals]);
+	}, [
+		shownFields,
+		visible,
+		series,
+		labels,
+		t,
+		i18n,
+		editable,
+		rowMenu,
+		refusals,
+	]);
 
 	return (
 		<DeletedReferenceContext value={deletedReference}>

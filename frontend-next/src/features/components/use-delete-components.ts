@@ -220,6 +220,8 @@ export function useDeleteComponents({
 	const [reading, setReading] = useState(false);
 	// The read a later one, or leaving the page, makes stale.
 	const ticket = useRef(0);
+	// The progress toast of the current read, which leaving the page closes.
+	const progressToast = useRef<string>(undefined);
 	// Where the delete started: a slow read disables the bar's Delete, which drops its
 	// focus before the dialog opens, so the dialog cannot know it.
 	const opener = useRef<HTMLElement>(undefined);
@@ -231,6 +233,8 @@ export function useDeleteComponents({
 	useEffect(
 		() => () => {
 			ticket.current += 1;
+			if (progressToast.current !== undefined)
+				toast.close(progressToast.current);
 		},
 		[],
 	);
@@ -317,6 +321,7 @@ export function useDeleteComponents({
 				type: "loading",
 				timeout: 0,
 			});
+			progressToast.current = progress;
 		};
 		if (!quietly) announce();
 		let finish: () => void;
@@ -333,7 +338,10 @@ export function useDeleteComponents({
 			return;
 		} finally {
 			if (progress !== undefined) toast.close(progress);
-			if (mine === ticket.current) setReading(false);
+			if (mine === ticket.current) {
+				progressToast.current = undefined;
+				setReading(false);
+			}
 		}
 		if (mine === ticket.current) finish();
 	};

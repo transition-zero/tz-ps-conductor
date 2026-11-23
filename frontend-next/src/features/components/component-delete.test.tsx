@@ -12,7 +12,7 @@ import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/n
 import { getListFrameworkComponentTypesQueryKey } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { delay, HttpResponse, http } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { componentTypeQueryOptions } from "@/features/components/utils";
 import {
@@ -28,6 +28,7 @@ import {
 	updateDraft,
 	writeDraft,
 } from "@/features/drafts/store";
+import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { arrange, CALLIOPE, field, NETWORK } from "@/test/components";
 import { captureDownloads } from "@/test/download";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
@@ -3784,6 +3785,73 @@ test("a row two held deletes now take lists each field with the component it ref
 	]);
 });
 
+test("a row that refers to a target and that a held delete now takes lists both, each field with its component", async () => {
+	// Arrange
+	setUp({ lines: [line("L", "Z1_1", "Z2_1")] });
+	storeDraft([
+		{ op: "create", type: "buses", name: "Z9", id: "z9", body: {} },
+		{
+			op: "update",
+			type: "lines",
+			name: "L",
+			patch: { bus0: "Z9" },
+			before: { bus0: "Z1_1" },
+		},
+		{
+			op: "delete",
+			type: "buses",
+			name: "Z1_1",
+			cascade: true,
+			referrers: [],
+		},
+	]);
+	await openType("buses", "Z9");
+
+	// Act
+	await deleteTicked("Z2_1", "Z9");
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Delete 2 buses?" }),
+	);
+	expect(listed(dialog)).toEqual([
+		"G1Generator · bus",
+		"G2Generator · bus",
+		"LLine · bus1 · bus0 · refers to Z1_1",
+	]);
+});
+
+test("a delete that takes a row through another does not say that row refers to the target", async () => {
+	// Arrange
+	setUp({ storesNameGenerators: true });
+	storeDraft([
+		{
+			op: "create",
+			type: "stores",
+			name: "S9",
+			id: "s9",
+			body: { generator: "G1" },
+		},
+	]);
+	await open();
+
+	// Act
+	await deleteTicked("Z2_1");
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Delete bus Z2_1?" }),
+	);
+	expect(listed(dialog)).toEqual([
+		"G1Generator · bus",
+		"G2Generator · bus",
+		"S9Store · Added in your draft",
+	]);
+	expect(
+		dialog.getByText("3 more components are deleted with it."),
+	).toBeVisible();
+});
+
 test("a bulk delete reads what refers to its type once, not once for each row", async () => {
 	// Arrange
 	await open();
@@ -3938,9 +4006,13 @@ test("a delete of creates whose page is left during its first read opens no read
 			body: { bus: "B9" },
 		},
 	]);
-	const { router } = await open();
+	const { router, queryClient } = await open();
 	await screen.findByTestId(gridTestId.cell("B9", "name"));
 	const release = holdDescription("stores");
+	let releaseLines = () => {};
+	const linesHeld = new Promise<void>((resolve) => {
+		releaseLines = resolve;
+	});
 	let linesRead = false;
 	server.use(
 		http.get(
@@ -3948,7 +4020,8 @@ test("a delete of creates whose page is left during its first read opens no read
 			async ({ params }) => {
 				if (params.type !== "lines") return undefined;
 				linesRead = true;
-				await delay("infinite");
+				await linesHeld;
+				return undefined;
 			},
 		),
 	);
@@ -3961,4 +4034,95 @@ test("a delete of creates whose page is left during its first read opens no read
 	// Assert
 	await waitFor(() => expect(linesRead).toBe(true));
 	expect(screen.queryByText("Reading what refers to B9…")).toBeNull();
+
+	// Act
+	releaseLines();
+
+	// Assert
+	await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+	await act(() => draftsSettled());
+	expect(screen.queryByText("Reading what refers to B9…")).toBeNull();
+	expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("a Save refusal of a deleted row shows on its struck name", async () => {
+	// Arrange
+	storeDraft([
+		{
+			op: "delete",
+			type: "buses",
+			name: "Z1_1",
+			cascade: false,
+			referrers: [],
+		},
+	]);
+	await open();
+	await waitFor(() => expect(isDeleted("Z1_1")).toBe(true));
+
+	// Act
+	act(() =>
+		useSaveVersion.getState().refuse(KEY, [
+			{
+				entry: { type: "buses", name: "Z1_1" },
+				field: undefined,
+				message: "Z1_1 is still referred to.",
+				part: "components",
+				sentOp: "delete",
+			},
+		]),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			within(cell("Z1_1", "name")).getByText(
+				"Refused: Z1_1 is still referred to.",
+			),
+		).toBeInTheDocument(),
+	);
+	expect(isDeleted("Z1_1")).toBe(true);
+});
+
+test("a row offers no row actions while the rows shown are behind the network", async () => {
+	// Arrange
+	const { queryClient } = await open();
+	const actionsOf = (row: string) =>
+		within(cell(row, "name")).queryByRole("button", {
+			name: `${row} row actions`,
+		});
+	expect(actionsOf("Z1_1")).not.toBeNull();
+	server.use(
+		getListComponentsMockHandler(async () => {
+			await delay("infinite");
+			return { version_id: "v8", items: [], total: 0, limit: null, offset: 0 };
+		}),
+	);
+
+	// Act
+	act(() => {
+		queryClient.setQueryData<Network>(
+			getGetNetworkQueryKey("gb", "zonal"),
+			(was) => was && { ...was, version_id: "v8" },
+		);
+	});
+
+	// Assert
+	await waitFor(() => expect(actionsOf("Z1_1")).toBeNull());
+});
+
+test("leaving the page while a delete is read closes its reading toast", async () => {
+	// Arrange
+	const release = await holdReferrers();
+	onTestFinished(release);
+	const { router } = await open();
+	await deleteTicked("Z1_3");
+	expect(await screen.findByText("Reading what refers to Z1_3…")).toBeVisible();
+
+	// Act
+	await act(() => router.navigate({ href: NETWORK }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByText("Reading what refers to Z1_3…")).toBeNull(),
+	);
 });

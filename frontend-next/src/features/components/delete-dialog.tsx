@@ -91,7 +91,12 @@ function DeleteDialogBody({
 					other: `Delete # ${many}?`,
 				})
 			: t`Delete ${one} ${component}?`;
-	const refer = referrers.some((row) => row.refersTo !== undefined)
+	// Only a row whose fields name a target refers to it; one taken through another
+	// row, or by a held delete, is only deleted with it.
+	const indirect = referrers.some(
+		(row) => row.attributes.length === 0 || row.refersTo !== undefined,
+	);
+	const refer = indirect
 		? only === undefined
 			? plural(referrers.length, {
 					one: "# more component is deleted with them.",
@@ -140,16 +145,16 @@ function DeleteDialogBody({
 						{referrers.map((row) => (
 							<li
 								key={JSON.stringify([row.type, row.name])}
-								className="flex items-center gap-2 px-3 py-1"
+								className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-3 py-1"
 							>
 								<ComponentGlyph
 									glyph={glyphOf(row.type)}
 									className="shrink-0"
 								/>
-								<span className="min-w-0 flex-1 truncate text-sm text-foreground">
+								<span className="min-w-24 flex-1 truncate text-sm text-foreground">
 									{row.shown}
 								</span>
-								<span className="shrink-0 text-xs text-muted-foreground">
+								<span className="min-w-0 text-xs wrap-anywhere text-muted-foreground">
 									{[
 										typeWord(row.type),
 										...row.attributes,

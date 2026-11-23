@@ -132,3 +132,67 @@ test("deleting a create two thousand struck lines point at reverts their ends in
 		},
 	]);
 });
+
+test("deleting a create a struck row's typed reference names reverts the row's type with its value", () => {
+	// Arrange
+	const typed = {
+		type: "shapes",
+		field: "idx",
+		pattern: null,
+		typeFromField: "component",
+		required: true,
+	};
+	const graph: ReferenceGraph = {
+		componentTypeOf: (token) =>
+			({ buses: "Bus", generators: "Generator" })[token] ?? "Shape",
+		incoming: new Map([
+			["buses", [typed]],
+			["generators", [typed]],
+		]),
+		rows: new Map([
+			[
+				"shapes",
+				[
+					{
+						component_type: "Shape",
+						name: "S",
+						component: "Generator",
+						idx: "G0",
+					} as ComponentBody,
+				],
+			],
+		]),
+	};
+	const held: DraftEntry = {
+		op: "delete",
+		type: "generators",
+		name: "G0",
+		cascade: true,
+		referrers: [{ type: "shapes", name: "S" }],
+	};
+	const draft: Draft = {
+		baseVersion: "v7",
+		entries: [
+			{ op: "create", type: "buses", name: "N", id: "n", body: {} },
+			{
+				op: "update",
+				type: "shapes",
+				name: "S",
+				patch: { component: "Bus", idx: "N" },
+				before: { component: "Generator", idx: "G0" },
+			},
+			held,
+		],
+	};
+
+	// Act
+	const plan = planDeletes(
+		draft,
+		[{ key: { type: "buses", name: "N" }, created: true, id: "n" }],
+		graph,
+	);
+	const next = applyDeletePlan(draft, plan, (each) => each);
+
+	// Assert
+	expect(next.entries).toEqual([held]);
+});
