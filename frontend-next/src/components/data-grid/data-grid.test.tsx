@@ -915,6 +915,46 @@ test.each([true, false])(
 	},
 );
 
+test("a drag across cells of one row selects them without opening the row", async () => {
+	// Arrange
+	const onRowOpen = vi.fn();
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			cellRange
+			onRowOpen={onRowOpen}
+		/>,
+	);
+	await screen.findByTestId(gridTestId.cell("p2", "capacity"));
+
+	// Act
+	await userEvent.pointer([
+		{
+			keys: "[MouseLeft>]",
+			target: screen.getByTestId(gridTestId.cell("p2", "name")),
+		},
+		{ target: screen.getByTestId(gridTestId.cell("p2", "capacity")) },
+		{ keys: "[/MouseLeft]" },
+	]);
+
+	// Assert
+	expect(
+		screen
+			.getByTestId(gridTestId.cell("p2", "capacity"))
+			.classList.contains("data-grid-range"),
+	).toBe(true);
+	expect(onRowOpen).not.toHaveBeenCalled();
+
+	// Act
+	await userEvent.click(screen.getByTestId(gridTestId.cell("p3", "name")));
+
+	// Assert
+	expect(onRowOpen).toHaveBeenCalledExactlyOnceWith(PLANTS[2]);
+});
+
 test("Delete in a column with no value is left alone by the range", async () => {
 	// Arrange
 	const onCellRangeClear = vi.fn();

@@ -30,6 +30,7 @@ import {
 	toColDefs,
 	withColumnIds,
 } from "@/components/data-grid/columns";
+import { guardFormula } from "@/components/data-grid/formula-guard";
 import { useGridLocaleText } from "@/components/data-grid/locale-text";
 import { gridEdition } from "@/components/data-grid/register";
 import {
@@ -515,13 +516,6 @@ const quoted = (text: string) => text.replace(/["\\]/g, "\\$&");
 function NoRows({ children }: { children: ReactNode }) {
 	return children;
 }
-
-// A spreadsheet runs a cell that opens with one of these as a formula, so such text
-// gets a leading `'`, as `unguardFormula` in src/lib reads back.
-const FORMULA_START = /^'*[=+\-@\t\r\n]/;
-
-const guardFormula = (text: string) =>
-	FORMULA_START.test(text) ? `'${text}` : text;
 
 function exportCell<TRow>(
 	{ value, node }: ProcessCellForExportParams<TRow>,

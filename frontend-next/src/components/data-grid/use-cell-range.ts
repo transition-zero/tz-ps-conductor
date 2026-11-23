@@ -14,6 +14,7 @@ import {
 } from "@/components/data-grid/cell-range";
 import { toTsv, writeClipboard } from "@/components/data-grid/clipboard";
 import { columnId, type DataGridColumn } from "@/components/data-grid/columns";
+import { guardFormula } from "@/components/data-grid/formula-guard";
 
 export interface CellRange {
 	rowIds: string[];
@@ -119,14 +120,19 @@ function cellText<TRow>(
 	const node = api.getRowNode(rowId);
 	if (node === undefined) return "";
 	if (own?.exportValue !== undefined) {
-		return node.data === undefined
-			? ""
-			: String(own.exportValue(node.data) ?? "");
+		if (node.data === undefined) return "";
+		const exported = own.exportValue(node.data);
+		return typeof exported === "string"
+			? guardFormula(exported)
+			: String(exported ?? "");
 	}
-	return String(
+	const text = String(
 		api.getCellValue({ rowNode: node, colKey: colId, useFormatter: true }) ??
 			"",
 	);
+	return typeof api.getCellValue({ rowNode: node, colKey: colId }) === "string"
+		? guardFormula(text)
+		: text;
 }
 
 function rangeText<TRow>(
@@ -197,6 +203,8 @@ export function useCellRange<TRow>({
 	const repaintQueued = useRef(false);
 	const dragging = useRef(false);
 	const dragged = useRef(false);
+	// A drag ending on another cell of its row can raise a click on the row.
+	const afterDrag = useRef(false);
 	const [heads, setHeads] = useState(NO_HEADS);
 
 	const tools = useMemo(() => {
@@ -419,6 +427,7 @@ export function useCellRange<TRow>({
 			}
 			dragging.current = true;
 			dragged.current = false;
+			afterDrag.current = false;
 			if (!event.shiftKey) {
 				changed(store.startAt(coord));
 				return;
@@ -449,8 +458,9 @@ export function useCellRange<TRow>({
 		}
 
 		function onClick(event: MouseEvent) {
-			if (!shiftPressed) return;
+			if (!shiftPressed && !afterDrag.current) return;
 			shiftPressed = false;
+			afterDrag.current = false;
 			event.preventDefault();
 			event.stopPropagation();
 		}
@@ -459,6 +469,7 @@ export function useCellRange<TRow>({
 		function onMouseUp() {
 			const end = dragged.current ? store.current()?.focus : undefined;
 			dragging.current = false;
+			afterDrag.current = dragged.current;
 			dragged.current = false;
 			if (end !== undefined) api()?.setFocusedCell(end.rowIndex, end.colId);
 		}
