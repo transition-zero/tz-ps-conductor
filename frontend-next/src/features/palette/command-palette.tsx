@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import {
 	keepPreviousData,
 	type UseQueryResult,
+	useQueries,
 	useQuery,
 } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
@@ -10,6 +11,7 @@ import type {
 	NetworkSummary,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
+	getGetNetworkQueryOptions,
 	getListAllNetworksQueryOptions,
 	getListNetworksQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
@@ -22,11 +24,17 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { recentProjectsQueryOptions } from "@/features/home/recent-projects";
 import { LastSolveDot } from "@/features/networks/last-solve-dot";
 import { useLastSolveWords } from "@/features/networks/use-last-solve-words";
 import { useNewNetwork } from "@/features/networks/use-new-network";
 import { filterByName, lastUpdatedFirst } from "@/features/networks/utils";
+import {
+	forgetNetworks,
+	readRecentNetworks,
+} from "@/features/palette/recent-networks";
 import { useNewProject } from "@/features/projects/use-new-project";
+import { isApiNotFound } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import {
 	Command,
@@ -112,6 +120,7 @@ type Group = {
 };
 
 const LIMIT = 8;
+const BEFORE_TYPING = 4;
 const NOTHING = "\u0000";
 
 function NetworkRow({ network }: { network: Network | NetworkSummary }) {
@@ -157,6 +166,24 @@ function CommandPaletteBody({
 		...getListNetworksQueryOptions(project ?? ""),
 		enabled: project !== undefined,
 	});
+	const [recent] = useState(readRecentNetworks);
+	const opened = useQueries({
+		queries: recent.map(({ project, name }) => ({
+			...getGetNetworkQueryOptions(project, name),
+			refetchOnMount: "always" as const,
+		})),
+		combine: (results) => ({
+			pending: results.some(({ isPending }) => isPending),
+			networks: results.flatMap(({ data, error }) =>
+				data && !isApiNotFound(error) ? [data] : [],
+			),
+			gone: recent.filter((_, at) => isApiNotFound(results[at]?.error)),
+		}),
+	});
+	useEffect(() => {
+		if (opened.gone.length > 0) forgetNetworks(opened.gone);
+	}, [opened.gone]);
+	const latestProjects = useQuery(recentProjectsQueryOptions());
 	const localMatches = (search: string) =>
 		local.data && filterByName(local.data.items, search).sort(lastUpdatedFirst);
 	const searchOptions = {
@@ -193,6 +220,17 @@ function CommandPaletteBody({
 				to: "/projects/$project/networks/$name",
 				params: { project: network.project, name: network.name },
 			}),
+	});
+	const projectRow = (name: string): Row => ({
+		value: JSON.stringify(["project", name]),
+		content: (
+			<>
+				<CustomFolder />
+				<span className="min-w-0 truncate">{name}</span>
+			</>
+		),
+		run: () =>
+			navigate({ to: "/projects/$project", params: { project: name } }),
 	});
 	const served = <T,>(result: UseQueryResult<T>, rows: (data: T) => Row[]) => {
 		const pending = !settled || result.isFetching;
@@ -278,21 +316,48 @@ function CommandPaletteBody({
 			heading: t`Projects`,
 			placeholders: 2,
 			...served(projects, (data) =>
-				data.items.map((each) => ({
-					value: JSON.stringify(["project", each.name]),
-					content: (
-						<>
-							<CustomFolder />
-							<span className="min-w-0 truncate">{each.name}</span>
-						</>
-					),
-					run: () =>
-						navigate({
-							to: "/projects/$project",
-							params: { project: each.name },
-						}),
-				})),
+				data.items.map(({ name }) => projectRow(name)),
 			),
+		});
+	} else {
+		groups.push({
+			heading: t`Recent`,
+			placeholders: recent.length,
+			withProject: true,
+			rows: opened.pending ? undefined : opened.networks.map(networkRow),
+		});
+		if (project !== undefined)
+			groups.push({
+				heading: t`In ${project}`,
+				placeholders: BEFORE_TYPING,
+				withProject: true,
+				rows: local.data
+					? local.data.items
+							.filter(
+								(network) =>
+									!recent.some(
+										(each) =>
+											each.project === network.project &&
+											each.name === network.name,
+									),
+							)
+							.sort(lastUpdatedFirst)
+							.slice(0, BEFORE_TYPING)
+							.map(networkRow)
+					: local.isError
+						? []
+						: undefined,
+			});
+		groups.push({
+			heading: t`Projects`,
+			placeholders: 2,
+			rows: latestProjects.data
+				? latestProjects.data.items
+						.slice(0, BEFORE_TYPING)
+						.map(({ name }) => projectRow(name))
+				: latestProjects.isError
+					? []
+					: undefined,
 		});
 	}
 	groups.push({ heading: t`Navigate`, placeholders: 0, rows: navigation });

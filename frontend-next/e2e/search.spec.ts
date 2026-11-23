@@ -106,6 +106,44 @@ test("⌘K from a text field on a network's Map tab opens the palette, Esc retur
 	await expect(page).toHaveURL(new RegExp(`${other.path}$`));
 });
 
+test("the networks opened last show under Recent, newest first, and one deleted elsewhere drops out on the next open", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const first = await network(request, "Recent first");
+	const second = await network(request, "Recent second");
+	await page.goto(first.path);
+	await expect(bar(page).getByText("Recent first")).toBeVisible();
+	await page.goto(second.path);
+	await expect(bar(page).getByText("Recent second")).toBeVisible();
+	await page.goto("/");
+	await expect(bar(page).getByRole("button", { name: "Search" })).toBeVisible();
+
+	// Act
+	await page.keyboard.press("ControlOrMeta+k");
+
+	// Assert
+	const recent = palette(page).getByRole("group", { name: "Recent" });
+	await expect(recent.getByRole("option")).toHaveText([
+		new RegExp(`^Recent second.*${second.project}$`),
+		new RegExp(`^Recent first.*${first.project}$`),
+	]);
+
+	// Arrange
+	await page.keyboard.press("Escape");
+	await expect(palette(page)).toBeHidden();
+	expect((await request.delete(`/api${first.path}`)).ok()).toBe(true);
+
+	// Act
+	await page.keyboard.press("ControlOrMeta+k");
+
+	// Assert
+	await expect(recent.getByRole("option")).toHaveText([
+		new RegExp(`^Recent second.*${second.project}$`),
+	]);
+});
+
 for (const move of ["ArrowDown", "hover"] as const) {
 	test(`while the network search is held, ${move} selects a found project and Enter opens it`, async ({
 		page,

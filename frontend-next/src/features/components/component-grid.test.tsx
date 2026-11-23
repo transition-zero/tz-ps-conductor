@@ -783,7 +783,11 @@ describe("Columns", () => {
 
 		// Assert
 		await waitFor(() => expect(leafColumns()).toContain("carrier"));
-		expect(localStorage.length).toBe(0);
+		expect(
+			Object.keys(localStorage).filter((key) =>
+				key.startsWith("conductor.columns."),
+			),
+		).toEqual([]);
 	});
 
 	test("a required field cannot be hidden, and an untick hides another", async () => {

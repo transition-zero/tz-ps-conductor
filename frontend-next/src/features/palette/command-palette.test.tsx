@@ -112,7 +112,7 @@ function onPlatform(platform: string) {
 	onTestFinished(() => spy.mockRestore());
 }
 
-test("Ctrl+K opens the palette with its box focused, offering Navigate's five entries", async () => {
+test("Ctrl+K opens the palette with its box focused, offering the projects updated last, then Navigate's five entries", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: "/" });
 	await screen.findByRole("button", { name: "Search" });
@@ -124,14 +124,18 @@ test("Ctrl+K opens the palette with its box focused, offering Navigate's five en
 	expect(opened.getByRole("combobox", { name: "Search" })).toHaveFocus();
 	expect(opened.getByRole("group", { name: "Navigate" })).toBeVisible();
 	expect(rows()).toEqual([
+		"vn",
+		"GB zonal",
 		"Home",
 		"Projects",
 		"Networks",
 		"New project",
 		"New network",
 	]);
-	expect(selected()).toEqual(["Home"]);
+	expect(selected()).toEqual(["vn"]);
 });
+
+const withNoProjects = () => server.use(getListProjectsMockHandler(page([])));
 
 test("clicking Search in the top bar opens the palette", async () => {
 	// Arrange
@@ -146,6 +150,7 @@ test("clicking Search in the top bar opens the palette", async () => {
 
 test("↓ to Projects, then Enter, goes to /projects and closes the palette", async () => {
 	// Arrange
+	withNoProjects();
 	const { router } = await renderWithRouter({ initialLocation: "/" });
 	await screen.findByRole("button", { name: "Search" });
 	await openWithKeys();
@@ -166,6 +171,7 @@ test("↓ to Projects, then Enter, goes to /projects and closes the palette", as
 
 test("↑ on the first row selects the last, and ↓ on the last selects the first", async () => {
 	// Arrange
+	withNoProjects();
 	await renderWithRouter({ initialLocation: "/" });
 	await screen.findByRole("button", { name: "Search" });
 	await openWithKeys();
@@ -326,6 +332,7 @@ test("after a row has been picked, Esc on a later palette returns focus to where
 
 test("holding Ctrl+K opens the palette once rather than toggling it with each repeat", async () => {
 	// Arrange
+	withNoProjects();
 	await renderWithRouter({ initialLocation: "/" });
 	await screen.findByRole("button", { name: "Search" });
 
@@ -712,7 +719,7 @@ test("a 500 on networks says Search failed. Keep typing to retry. in its group w
 	expect(palette().getByRole("status")).toHaveTextContent(
 		"Search failed. Keep typing to retry.",
 	);
-	expect(groupRows("Projects")).toEqual(["New England"]);
+	await waitFor(() => expect(groupRows("Projects")).toEqual(["New England"]));
 	expect(groupRows("Navigate")).toEqual([
 		"Networks",
 		"New project",
@@ -892,4 +899,200 @@ test("inside gb, a failed refetch of its networks keeps In gb's rows", async () 
 	expect(
 		group("In gb").queryByText("Search failed. Keep typing to retry."),
 	).toBeNull();
+});
+
+const RECENT = "conductor:palette-recent";
+
+const stored = () => JSON.parse(localStorage.getItem(RECENT) ?? "null");
+
+function networksThatExist(gone: string[] = []) {
+	return getGetNetworkMockHandler(({ params }) => {
+		if (gone.includes(String(params.name)))
+			throw HttpResponse.json(
+				{ type: "about:blank", title: "Not found", status: 404 },
+				{ status: 404 },
+			);
+		return getGetNetworkResponseMock({
+			project: String(params.project),
+			name: String(params.name),
+			status: "succeeded",
+		});
+	});
+}
+
+test("after opening networks a, b, c, d and b again in turn, Recent lists b, d, c", async () => {
+	// Arrange
+	server.use(networksThatExist());
+	const { router } = await renderWithRouter({
+		initialLocation: "/projects/gb/networks/a",
+	});
+	for (const name of ["b", "c", "d", "b"])
+		await act(() =>
+			router.navigate({
+				to: "/projects/$project/networks/$name",
+				params: { project: "gb", name },
+			}),
+		);
+	await screen.findByRole("button", { name: "Search" });
+
+	// Act
+	await openWithKeys();
+
+	// Assert
+	await waitFor(() =>
+		expect(groupRows("Recent")).toEqual([
+			"bSucceededgb",
+			"dSucceededgb",
+			"cSucceededgb",
+		]),
+	);
+	expect(stored()).toEqual([
+		{ project: "gb", name: "b" },
+		{ project: "gb", name: "d" },
+		{ project: "gb", name: "c" },
+	]);
+});
+
+test("after b is deleted from another client, the next open lists d, c, and storage no longer holds b", async () => {
+	// Arrange
+	localStorage.setItem(
+		RECENT,
+		JSON.stringify([
+			{ project: "gb", name: "d" },
+			{ project: "gb", name: "c" },
+			{ project: "vn", name: "b" },
+		]),
+	);
+	server.use(networksThatExist());
+	await renderWithRouter({ initialLocation: "/" });
+	await screen.findByRole("button", { name: "Search" });
+	await openWithKeys();
+	await waitFor(() => expect(groupRows("Recent")).toHaveLength(3));
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(queryPalette()).toBeNull());
+	server.use(networksThatExist(["b"]));
+
+	// Act
+	await openWithKeys();
+
+	// Assert
+	await waitFor(() =>
+		expect(groupRows("Recent")).toEqual(["dSucceededgb", "cSucceededgb"]),
+	);
+	await waitFor(() =>
+		expect(stored()).toEqual([
+			{ project: "gb", name: "d" },
+			{ project: "gb", name: "c" },
+		]),
+	);
+});
+
+test("inside gb with 7 networks, two of them recent, In gb lists the 4 others updated last, and the groups run Recent, In gb, Projects, Navigate", async () => {
+	// Arrange
+	localStorage.setItem(
+		RECENT,
+		JSON.stringify([
+			{ project: "gb", name: "n1" },
+			{ project: "gb", name: "n4" },
+		]),
+	);
+	server.use(
+		networksThatExist(),
+		getListNetworksMockHandler(
+			page(
+				[6, 1, 3, 7, 2, 5, 4].map((at) =>
+					getGetNetworkResponseMock({
+						project: "gb",
+						name: `n${at}`,
+						status: "not_run",
+						updated_at: minutesAgo(at),
+					}),
+				),
+			),
+		),
+	);
+	await renderWithRouter({ initialLocation: "/projects/gb" });
+	await screen.findByRole("button", { name: "Search" });
+
+	// Act
+	await openWithKeys();
+
+	// Assert
+	await waitFor(() =>
+		expect(groupRows("Recent")).toEqual(["n1Succeededgb", "n4Succeededgb"]),
+	);
+	expect(groupRows("In gb")).toEqual([
+		"n2Not rungb",
+		"n3Not rungb",
+		"n5Not rungb",
+		"n6Not rungb",
+	]);
+	expect(groups()).toEqual(["Recent", "In gb", "Projects", "Navigate"]);
+	expect(selected()).toEqual(["n1Succeededgb"]);
+});
+
+test("with 6 projects, Projects lists the 4 updated last, newest first, the same four Home shows first", async () => {
+	// Arrange
+	const projects = [30, 10, 60, 20, 50, 40].map((at) =>
+		getGetProjectResponseMock({
+			name: `p${at}`,
+			network_count: 0,
+			last_updated_at: minutesAgo(at),
+		}),
+	);
+	server.use(
+		getListProjectsMockHandler(({ request }) => {
+			const params = new URL(request.url).searchParams;
+			return page(
+				params.get("sort") === "-last_updated_at"
+					? [...projects].sort((a, b) =>
+							b.last_updated_at.localeCompare(a.last_updated_at),
+						)
+					: projects,
+			);
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/" });
+	await screen.findByRole("button", { name: "Search" });
+	const home = await waitFor(() => {
+		const cards = screen
+			.getAllByRole("link")
+			.filter((link) =>
+				/^\/projects\/[^/]+$/.test(link.getAttribute("href") ?? ""),
+			)
+			.map((link) => link.querySelector("span")?.textContent);
+		expect(cards).toHaveLength(6);
+		return cards;
+	});
+
+	// Act
+	await openWithKeys();
+
+	// Assert
+	expect(groupRows("Projects")).toEqual(["p10", "p20", "p30", "p40"]);
+	expect(home.slice(0, 4)).toEqual(groupRows("Projects"));
+	expect(groups()).toEqual(["Projects", "Navigate"]);
+});
+
+test("with localStorage throwing, a network's page and the palette open with no Recent group and no error, and nothing is written", async () => {
+	// Arrange
+	const read = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+		throw new DOMException("blocked", "SecurityError");
+	});
+	const write = vi.spyOn(Storage.prototype, "setItem");
+	onTestFinished(() => {
+		read.mockRestore();
+		write.mockRestore();
+	});
+	server.use(networksThatExist());
+	await renderWithRouter({ initialLocation: "/projects/gb/networks/a" });
+	await screen.findByRole("button", { name: "Search" });
+
+	// Act
+	await openWithKeys();
+
+	// Assert
+	await waitFor(() => expect(groups()).toContain("Projects"));
+	expect(groups()).not.toContain("Recent");
+	expect(write.mock.calls.filter(([key]) => key === RECENT)).toEqual([]);
 });
