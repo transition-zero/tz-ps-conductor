@@ -60,9 +60,9 @@ const NOT_ATTRIBUTES = new Set(["component_type", "name", "unmapped"]);
 const focusPanel = (popup: HTMLElement | null) =>
 	popup?.querySelector<HTMLElement>("aside")?.focus({ preventScroll: true });
 
-const keepFocus = (aside: HTMLElement | null) => {
+const keepFocus = (node: HTMLElement | null) => {
 	if (document.activeElement === document.body)
-		aside?.focus({ preventScroll: true });
+		node?.closest("aside")?.focus({ preventScroll: true });
 };
 
 function isSet(value: unknown) {
@@ -262,7 +262,9 @@ function ComponentInspectorPanel({
 	const rest = listed.filter((row) => !row.usual).length;
 
 	let content: React.ReactNode;
-	if (error)
+	let state: string;
+	if (error) {
+		state = "error";
 		content = (
 			<ReadFailed
 				error={error}
@@ -274,11 +276,12 @@ function ComponentInspectorPanel({
 				}}
 			/>
 		);
-	else if (
+	} else if (
 		rows.data === undefined ||
 		description.data === undefined ||
 		series.data === undefined
-	)
+	) {
+		state = "loading";
 		content = (
 			<div className="flex flex-col gap-3 p-4">
 				<Skeleton className="h-4 w-24" />
@@ -287,7 +290,8 @@ function ComponentInspectorPanel({
 				<Skeleton className="h-7.5" />
 			</div>
 		);
-	else if (body === undefined)
+	} else if (body === undefined) {
+		state = "missing";
 		content = (
 			<Empty>
 				<EmptyHeader>
@@ -298,7 +302,8 @@ function ComponentInspectorPanel({
 				</EmptyHeader>
 			</Empty>
 		);
-	else
+	} else {
+		state = `${target.component}@${rows.data.version_id}/${series.data.version_id}`;
 		content = (
 			<div className="pb-20">
 				{GROUPS.map((group) => {
@@ -348,10 +353,10 @@ function ComponentInspectorPanel({
 				)}
 			</div>
 		);
+	}
 
 	return (
 		<aside
-			ref={keepFocus}
 			tabIndex={-1}
 			aria-labelledby={title}
 			onKeyDown={(event) => {
@@ -389,7 +394,11 @@ function ComponentInspectorPanel({
 					<XIcon />
 				</TooltipButton>
 			</div>
-			<ScrollArea className="min-h-0 flex-1">{content}</ScrollArea>
+			<ScrollArea className="min-h-0 flex-1">
+				<div key={state} ref={keepFocus} className="contents">
+					{content}
+				</div>
+			</ScrollArea>
 		</aside>
 	);
 }

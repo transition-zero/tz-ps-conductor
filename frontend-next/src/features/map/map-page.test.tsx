@@ -2215,6 +2215,33 @@ test("a drag takes the tooltip away, and the next idle reads what lies under the
 	);
 });
 
+test("a click released while the map glides shows, at the next idle, the tooltip of what lies under the release point", async () => {
+	// Arrange
+	await openTips();
+	await hover("buses", named("buses", "North"), { x: 100, y: 100 });
+	const south = named("buses", "South");
+	mapDouble.ref.queryRenderedFeatures.mockImplementation((point) =>
+		(point as { x: number }).x === 300
+			? [{ ...south, layer: { id: "buses" } }]
+			: [],
+	);
+
+	// Act
+	act(() => {
+		fireMapEvent("onMouseDown", { point: { x: 100, y: 100 } });
+		fireMapEvent("onMoveStart", {});
+		fireMapEvent("onMouseUp", { point: { x: 300, y: 200 } });
+	});
+	const gliding = screen.queryByRole("tooltip");
+	await act(async () => {
+		fireMapEvent("onIdle", {});
+	});
+
+	// Assert
+	expect(gliding).toBeNull();
+	expect(tooltip().getByText("South")).toBeVisible();
+});
+
 test("a dot's count and a transformer's symbol are hovered as their bus and their transformer", async () => {
 	// Arrange
 	await openTips();

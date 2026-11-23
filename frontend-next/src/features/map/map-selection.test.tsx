@@ -2394,3 +2394,137 @@ test("when the network moves on, a field holding focus keeps it, so Esc still cl
 	await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
 	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
 });
+
+test("Try again that succeeds keeps focus in the inspector, so the first Esc closes it", async () => {
+	// Arrange
+	let fail = true;
+	server.use(
+		http.get("*/projects/:project/networks/:name/components/:type", () =>
+			fail
+				? HttpResponse.json(
+						{ type: "/problems/internal", title: "Failed", status: 500 },
+						{ status: 500 },
+					)
+				: HttpResponse.json({
+						version_id: "v2",
+						items: ROWS.buses,
+						total: 3,
+						limit: null,
+						offset: 0,
+					}),
+		),
+	);
+	await openMap();
+	click("buses", named("buses", "North"));
+	const panel = within(await inspector("North"));
+	fail = false;
+
+	// Act
+	await userEvent.click(
+		await panel.findByRole("button", { name: "Try again" }),
+	);
+	await panel.findByRole("textbox", { name: /Nominal voltage/ });
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+});
+
+test("a refresh that turns the focused field into a time series keeps focus in the inspector, in Full view", async () => {
+	// Arrange
+	let current = "v2";
+	server.use(
+		getGetNetworkMockHandler(({ params }) =>
+			getGetNetworkResponseMock({
+				name: String(params.name),
+				version_id: current,
+				framework: "pypsa",
+			}),
+		),
+		getGetNetworkMapMockHandler(({ request }) => ({
+			...SMALL,
+			version_id: new URL(request.url).searchParams.get("version") ?? "v2",
+		})),
+		getGetNetworkSeriesIndexMockHandler(({ request }) => {
+			const version = new URL(request.url).searchParams.get("version") ?? "v2";
+			const held: Record<string, number> = version === "v3" ? { North: 1 } : {};
+			return { version_id: version, series: { buses: { v_nom: held } } };
+		}),
+	);
+	const { queryClient } = await renderWithRouter({
+		initialLocation: `${NETWORK}/map`,
+	});
+	await screen.findByTestId("map");
+	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
+	click("buses", named("buses", "North"));
+	const panel = within(await inspector("North"));
+	const voltage = await panel.findByRole("textbox", {
+		name: /Nominal voltage/,
+	});
+	act(() => voltage.focus());
+
+	// Act
+	current = "v3";
+	await act(() =>
+		queryClient.invalidateQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+		}),
+	);
+	await settle();
+	await panel.findByText("Time series");
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
+});
+
+test("a component deleted when the network moves on keeps focus in the inspector, and Esc closes it", async () => {
+	// Arrange
+	let current = "v2";
+	server.use(
+		getGetNetworkMockHandler(({ params }) =>
+			getGetNetworkResponseMock({
+				name: String(params.name),
+				version_id: current,
+				framework: "pypsa",
+			}),
+		),
+		getGetNetworkMapMockHandler(({ request }) => ({
+			...SMALL,
+			version_id: new URL(request.url).searchParams.get("version") ?? "v2",
+		})),
+		getListComponentsMockHandler(({ request }) => {
+			const version = new URL(request.url).searchParams.get("version") ?? "v2";
+			const items = (ROWS.buses ?? []).filter(
+				(row) => version === "v2" || row.name !== "North",
+			);
+			return { version_id: version, items, total: 0, limit: null, offset: 0 };
+		}),
+	);
+	const { queryClient } = await renderWithRouter({
+		initialLocation: `${NETWORK}/map`,
+	});
+	await screen.findByTestId("map");
+	click("buses", named("buses", "North"));
+	const aside = await inspector("North");
+	const voltage = await within(aside).findByRole("textbox", {
+		name: /Nominal voltage/,
+	});
+	act(() => voltage.focus());
+
+	// Act
+	current = "v3";
+	await act(() =>
+		queryClient.invalidateQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+		}),
+	);
+	await settle();
+	await within(aside).findByText("Component not found");
+
+	// Assert
+	expect(aside).toContainElement(document.activeElement as HTMLElement);
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+});
