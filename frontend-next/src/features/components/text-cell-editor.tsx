@@ -31,9 +31,9 @@ export interface TextCellEditorProps<T> {
 	close: () => void;
 }
 
-// Enter or a click elsewhere keeps a valid edit; Escape leaves the cell as it was. A
-// click elsewhere with text that does not check is swallowed, so the editor stays open
-// with the reason.
+// Enter, Tab or a click elsewhere keeps a valid edit; Escape leaves the cell as it was.
+// Tab or a click elsewhere with text that does not check is swallowed, so the editor
+// stays open with the reason.
 export function TextCellEditor<T>({
 	label,
 	initial,
@@ -132,6 +132,16 @@ export function TextCellEditor<T>({
 					setError(undefined);
 				}}
 				onKeyDownCapture={(event) => {
+					if (event.key === "Tab") {
+						// Capture, ahead of the grid, which would end the edit and move on.
+						if (composing(event) || text === initial) return;
+						const checked = check(text);
+						if (!("error" in checked)) return;
+						event.preventDefault();
+						event.stopPropagation();
+						setError(checked.error);
+						return;
+					}
 					if (event.key !== "Escape") return;
 					// The grid's popup closes on an Escape that reaches the document.
 					if (composing(event)) event.stopPropagation();
