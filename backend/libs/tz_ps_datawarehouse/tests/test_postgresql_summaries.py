@@ -68,7 +68,9 @@ def test_the_newest_first_page_uses_the_current_created_at_index(
     postgresql_networks: Warehouse, postgresql_url: str
 ) -> None:
     # Arrange
-    query = build_summary_page_query(NetworkOrder.LAST_UPDATED_FIRST, limit=PAGE_SIZE, offset=0)
+    query = build_summary_page_query(
+        NetworkOrder.LAST_UPDATED_FIRST, search="", limit=PAGE_SIZE, offset=0
+    )
     compiled = query.compile(
         dialect=create_async_engine(postgresql_url).dialect, compile_kwargs={"literal_binds": True}
     )

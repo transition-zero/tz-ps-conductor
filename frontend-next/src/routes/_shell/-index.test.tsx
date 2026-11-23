@@ -468,9 +468,29 @@ test("networks list as the server orders them, even after a header click, each w
 	]);
 	expect(listed?.searchParams.get("sort")).toBe("-updated_at");
 	expect(listed?.searchParams.get("limit")).toBe("6");
-	expect(
-		(await section("Networks")).queryByRole("link", { name: "View all" }),
-	).toBeNull();
+});
+
+test("the Networks section's View all opens every network with the Networks tab lit", async () => {
+	// Arrange
+	server.use(getListAllNetworksMockHandler(page([network("base")])));
+	const { router } = await renderWithRouter({ initialLocation: "/" });
+	const tab = screen.getByRole("link", { name: "Networks" });
+	expect(tab).not.toHaveAttribute("aria-current");
+
+	// Act
+	await userEvent.click(
+		(await section("Networks")).getByRole("link", { name: "View all" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(router.state.location.pathname).toBe("/networks"));
+	expect(screen.getByRole("link", { name: "Networks" })).toHaveAttribute(
+		"aria-current",
+		"page",
+	);
+	expect(screen.getByRole("link", { name: "Home" })).not.toHaveAttribute(
+		"aria-current",
+	);
 });
 
 test("a count of a type the network's framework does not declare, and the network holds none of, is plain text", async () => {
@@ -491,7 +511,8 @@ test("a count of a type the network's framework does not declare, and the networ
 	]);
 	expect(
 		(await section("Networks"))
-			.getAllByRole("link")
+			.getAllByRole("gridcell")
+			.flatMap((cell) => within(cell).queryAllByRole("link"))
 			.map((link) => link.textContent),
 	).toEqual(["bare"]);
 });

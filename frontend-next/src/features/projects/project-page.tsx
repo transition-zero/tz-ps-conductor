@@ -1,42 +1,41 @@
-import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
 	getRouteApi,
 	notFound,
 	useMatchRoute,
 	useRouter,
 } from "@tanstack/react-router";
-import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import {
-	getGetNetworkQueryKey,
 	getListNetworksQueryKey,
 	getListNetworksQueryOptions,
-	useDeleteNetwork,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getGetProjectQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import {
 	type ComponentProps,
 	type ReactNode,
 	type RefObject,
-	useEffect,
 	useId,
 	useMemo,
 	useRef,
 	useState,
 } from "react";
-import type { DataGridHandle, DataGridSort } from "@/components/data-grid";
+import {
+	type DataGridHandle,
+	fromGridSort,
+	toGridSort,
+} from "@/components/data-grid";
 import {
 	PageHeader,
 	PageHeaderActions,
 	PageHeaderTitle,
 } from "@/components/page-header";
 import { SearchBox } from "@/components/search-box";
-import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
 import { NewNetworkButton } from "@/features/home/new-network-button";
 import { StartCards } from "@/features/home/start-cards";
-import { DeleteNetworksDialog } from "@/features/networks/delete-networks-dialog";
+import { NETWORKS_SORTS } from "@/features/networks/constants";
+import { DeleteNetworksBar } from "@/features/networks/delete-networks-bar";
 import {
 	NetworksTable,
 	NetworksTableSkeleton,
@@ -46,14 +45,11 @@ import { networkRow } from "@/features/networks/utils";
 import { EmptyState } from "@/features/projects/empty-state";
 import { ProjectDetails } from "@/features/projects/project-details";
 import { ProjectMenu } from "@/features/projects/project-menu";
-import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { useRenameProject } from "@/features/projects/use-rename-project";
 import { isApiNotFound, problemOf } from "@/lib/errors";
-import { removeListItems, removePath } from "@/lib/query-client";
 import { Editable, EditableInput, EditablePreview } from "@/ui/editable";
 import { FieldError } from "@/ui/field";
-import { SearchIcon, Trash2Icon } from "@/ui/icons";
-import { toast } from "@/ui/toast";
+import { SearchIcon } from "@/ui/icons";
 
 const routeApi = getRouteApi("/_shell/projects/$project/");
 
@@ -72,9 +68,13 @@ export function ProjectPage() {
 	const grid = useRef<DataGridHandle>(null);
 	const [renaming, setRenaming] = useState(false);
 	const [renamingIn, setRenamingIn] = useState(name);
+	const [followed, setFollowed] = useState<string>();
+	const [visit, setVisit] = useState(0);
 	if (renamingIn !== name) {
 		setRenamingIn(name);
 		setRenaming(false);
+		setFollowed(undefined);
+		if (name !== followed) setVisit((n) => n + 1);
 	}
 	const showing = (fuzzy: boolean) =>
 		Boolean(
@@ -113,11 +113,6 @@ export function ProjectPage() {
 			? rows?.filter((row) => row.name.toLowerCase().includes(wanted))
 			: rows;
 	}, [rows, search]);
-	const gridSort: DataGridSort | null = sort
-		? sort.startsWith("-")
-			? { colId: sort.slice(1), direction: "desc" }
-			: { colId: sort, direction: "asc" }
-		: null;
 
 	let body: ReactNode;
 	if (error && !data) {
@@ -126,7 +121,7 @@ export function ProjectPage() {
 				{problemOf(error)?.detail ?? t`Could not load the networks. Try again.`}
 			</p>
 		);
-	} else if (!matches) {
+	} else if (!matches || (rows?.length === 0 && !project)) {
 		body = <NetworksTableSkeleton />;
 	} else if (rows?.length === 0) {
 		body = (
@@ -144,22 +139,25 @@ export function ProjectPage() {
 				grid={grid}
 				searchBox={searchBox}
 				networks={matches}
-				removing={gone !== undefined}
-				onRemovingChange={(names) =>
-					setRemoving(names && { project: name, names })
+				onRemovingChange={(chosen) =>
+					setRemoving(
+						chosen && {
+							project: name,
+							names: chosen.map((network) => network.name),
+						},
+					)
 				}
 				showProject={false}
-				sort={gridSort}
-				onSortChange={(next) =>
+				sort={toGridSort(sort)}
+				onSortChange={(next) => {
+					if (!showing(false)) return;
 					void navigate({
 						search: (prev) => ({
 							...prev,
-							sort: next
-								? `${next.direction === "desc" ? "-" : ""}${next.colId}`
-								: undefined,
+							sort: fromGridSort(next, NETWORKS_SORTS),
 						}),
-					})
-				}
+					});
+				}}
 				noRows={
 					<EmptyState
 						icon={<SearchIcon />}
@@ -175,9 +173,11 @@ export function ProjectPage() {
 		<div>
 			<PageHeader>
 				<ProjectTitle
+					key={visit}
 					name={name}
 					editing={renaming}
 					onEditingChange={setRenaming}
+					onFollow={setFollowed}
 				/>
 				<PageHeaderActions>
 					{project && (
@@ -239,82 +239,17 @@ function ProjectNetworks({
 	grid,
 	searchBox,
 	networks,
-	removing,
 	onRemovingChange,
 	...props
 }: ComponentProps<typeof NetworksTable> & {
 	project: string;
-	removing: boolean;
-	onRemovingChange: (names: string[] | undefined) => void;
+	onRemovingChange: ComponentProps<
+		typeof DeleteNetworksBar
+	>["onRemovingChange"];
 	grid: RefObject<DataGridHandle | null>;
 	searchBox: RefObject<HTMLInputElement | null>;
 }) {
-	const { t } = useLingui();
-	const queryClient = useQueryClient();
-	const refresh = useRefreshLists();
 	const [ticked, setTicked] = useState<NetworkSummary[]>([]);
-	const [confirming, setConfirming] = useState<{
-		open: boolean;
-		networks: NetworkSummary[];
-		deleted?: boolean;
-	}>({ open: false, networks: [] });
-	const deleteNetwork = useDeleteNetwork({
-		mutation: {
-			onSuccess: (_, variables) =>
-				removePath(
-					queryClient,
-					getGetNetworkQueryKey(variables.project, variables.name)[0],
-				),
-			onError: (error, { name }) => {
-				const detail = problemOf(error)?.detail;
-				toast.add({
-					title: detail
-						? t`Could not delete ${name}: ${detail}`
-						: t`Could not delete ${name}. Try again.`,
-					type: "error",
-				});
-			},
-		},
-	});
-
-	const dialogOpen = confirming.open;
-	useEffect(() => {
-		if (ticked.length === 0 || dialogOpen) return;
-		const onKeyDown = (event: KeyboardEvent) => {
-			if (event.key === "Escape" && !event.defaultPrevented)
-				grid.current?.deselectAll();
-		};
-		window.addEventListener("keydown", onKeyDown);
-		return () => window.removeEventListener("keydown", onKeyDown);
-	}, [ticked.length, dialogOpen, grid]);
-
-	const remove = async (chosen: NetworkSummary[]) => {
-		setConfirming({ open: false, networks: chosen, deleted: true });
-		grid.current?.deselectAll();
-		onRemovingChange(chosen.map((network) => network.name));
-		const settled = await Promise.allSettled(
-			chosen.map((network) =>
-				deleteNetwork.mutateAsync({ project, name: network.name }),
-			),
-		);
-		const refused = chosen.filter((_, i) => settled[i]?.status === "rejected");
-		removeListItems<Network>(
-			queryClient,
-			getListNetworksQueryKey(project)[0],
-			(item) =>
-				chosen.some(
-					(network, i) =>
-						network.name === item.name && settled[i]?.status === "fulfilled",
-				),
-		);
-		const deleted = chosen.length - refused.length;
-		if (deleted > 0)
-			toast.add({
-				title: t`Deleted ${plural(deleted, { one: "# network", other: "# networks" })}`,
-				type: "success",
-			});
-		await refresh().finally(() => onRemovingChange(undefined));
-	};
 
 	return (
 		<>
@@ -324,41 +259,20 @@ function ProjectNetworks({
 				networks={networks}
 				onSelectionChange={(rows) => {
 					setTicked(rows);
-					if (rows.length > 0) return;
-					if (document.activeElement?.closest("[role=toolbar]"))
+					if (
+						rows.length === 0 &&
+						document.activeElement?.closest("[role=toolbar]")
+					)
 						grid.current?.focus();
-					setConfirming((prev) => ({ ...prev, open: false }));
 				}}
 			/>
-			<SelectionBar
-				count={ticked.length}
-				onClear={() => grid.current?.deselectAll()}
-			>
-				<SelectionBarAction
-					variant="destructive"
-					disabled={removing}
-					onClick={() => setConfirming({ open: true, networks: ticked })}
-				>
-					<Trash2Icon />
-					{t`Delete…`}
-				</SelectionBarAction>
-			</SelectionBar>
-			<DeleteNetworksDialog
-				open={confirming.open}
-				networks={confirming.networks}
-				onOpenChange={(open) => setConfirming((prev) => ({ ...prev, open }))}
-				onDelete={(chosen) => void remove(chosen)}
-				finalFocus={() => {
-					if (!confirming.deleted && ticked.length > 0) return true;
-					const emptied =
-						networks.length === 0 ||
-						(confirming.deleted &&
-							networks.every((network) =>
-								confirming.networks.some((gone) => gone.name === network.name),
-							));
-					(emptied ? searchBox.current : grid.current)?.focus();
-					return false;
-				}}
+			<DeleteNetworksBar
+				ticked={ticked}
+				shown={networks}
+				listPath={getListNetworksQueryKey(project)[0]}
+				grid={grid}
+				searchBox={searchBox}
+				onRemovingChange={onRemovingChange}
 			/>
 		</>
 	);
@@ -368,30 +282,23 @@ function ProjectTitle({
 	name,
 	editing,
 	onEditingChange,
+	onFollow,
 }: {
 	name: string;
 	editing: boolean;
 	onEditingChange: (editing: boolean) => void;
+	onFollow: (name: string) => void;
 }) {
 	const { t } = useLingui();
 	const renameProject = useRenameProject();
 	const router = useRouter();
 	const [refusal, setRefusal] = useState<string>();
-	const [shownName, setShownName] = useState(name);
-	const [renamingTo, setRenamingTo] = useState<string>();
-	const [editorKey, setEditorKey] = useState(name);
 	const refusalId = useId();
-	if (shownName !== name) {
-		setShownName(name);
-		setRefusal(undefined);
-		if (name !== renamingTo) setEditorKey(name);
-	}
 
 	const rename = async (to: string) => {
 		setRefusal(undefined);
-		setRenamingTo(to);
 		try {
-			await renameProject(name, to);
+			await renameProject(name, to, onFollow);
 		} catch (error) {
 			const page = router.state.matches.find(
 				(match) => match.routeId === "/_shell/projects/$project/",
@@ -401,15 +308,12 @@ function ProjectTitle({
 				problemOf(error)?.detail ?? t`Could not rename the project. Try again.`,
 			);
 			throw error;
-		} finally {
-			setRenamingTo(undefined);
 		}
 	};
 
 	return (
 		<div className="-ms-2 me-auto min-w-48 max-w-130 grow basis-0">
 			<Editable
-				key={editorKey}
 				value={name}
 				onSubmit={rename}
 				editing={editing}
