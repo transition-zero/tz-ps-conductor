@@ -176,7 +176,6 @@ mypy_path = [
     "libs/tz_ps_solver_calliope/src",
     "libs/tz_ps_expressions/src",
     "libs/tz_ps_workflow/src",
-    "libs/tz_ps_mcp/src",
 ]
 # No python_version pin: mypy targets the running interpreter, so requires-python
 # stays the only place that names a version.
@@ -251,7 +250,6 @@ root_packages = [
     "tz_ps_solver_calliope",
     "tz_ps_expressions",
     "tz_ps_workflow",
-    "tz_ps_mcp",
 ]
 
 # The adapters are the library's own business: a consumer naming one binds a
@@ -267,7 +265,6 @@ source_modules = [
     "tz_ps_demo_data",
     "tz_ps_http",
     "tz_ps_app",
-    "tz_ps_mcp",
     "tz_ps_workflow",
     "tz_ps_runner",
     "tz_ps_durable_runner",
@@ -293,7 +290,6 @@ source_modules = [
     "tz_ps_demo_data",
     "tz_ps_http",
     "tz_ps_app",
-    "tz_ps_mcp",
     "tz_ps_workflow",
     "tz_ps_runner",
     "tz_ps_durable_runner",
@@ -319,7 +315,7 @@ type = "layers"
 layers = [
     "tz_ps_testing",
     "tz_ps_app",
-    "tz_ps_http | tz_ps_mcp",
+    "tz_ps_http",
     "tz_ps_workflow | tz_ps_demo_data",
     "tz_ps_conductor",
     "tz_ps_solver_pypsa | tz_ps_solver_calliope | tz_ps_runner | tz_ps_durable_runner",
@@ -400,6 +396,21 @@ forbidden_modules = [
     "tz_ps_solver_calliope",
 ]
 
+# The REST API and the MCP server are two protocols over the same composer, and only
+# tz_ps_http.app puts them in one app. A forbidden contract follows every import chain
+# from its source, so the first covers every module the routes reach.
+[[tool.importlinter.contracts]]
+name = "the REST routes do not know the MCP server"
+type = "forbidden"
+source_modules = ["tz_ps_http.routes"]
+forbidden_modules = ["tz_ps_http.mcp", "mcp"]
+
+[[tool.importlinter.contracts]]
+name = "the MCP server does not know the REST routes"
+type = "forbidden"
+source_modules = ["tz_ps_http.mcp"]
+forbidden_modules = ["tz_ps_http.routes", "tz_ps_http.app"]
+
 # The durable adapters must not reach the runner they plug into, nor any entry point,
 # framework or solver: that is what keeps dbos out of the core.
 [[tool.importlinter.contracts]]
@@ -477,7 +488,6 @@ source = [
     "tz_ps_solver_calliope",
     "tz_ps_expressions",
     "tz_ps_workflow",
-    "tz_ps_mcp",
 ]
 branch = true
 parallel = true
@@ -514,4 +524,3 @@ tz-ps-solver-support = { workspace = true }
 tz-ps-solver-calliope = { workspace = true }
 tz-ps-expressions = { workspace = true }
 tz-ps-workflow = { workspace = true }
-tz-ps-mcp = { workspace = true }

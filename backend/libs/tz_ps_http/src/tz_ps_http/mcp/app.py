@@ -9,10 +9,9 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.routing import BaseRoute
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from tz_ps_mcp.server import build_mcp_server
+from tz_ps_http.mcp.server import build_mcp_server
 
 MCP_PATH = "/api/mcp"
-_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 # A web page the browser serves from any other origin is refused with 403, and a Host
 # outside these with 421, so a page cannot reach the server through DNS rebinding.
 _TRANSPORT_SECURITY = TransportSecuritySettings(
@@ -34,10 +33,6 @@ _TRANSPORT_SECURITY = TransportSecuritySettings(
         "http://[::1]:*",
     ],
 )
-
-
-def is_loopback_host(host: str) -> bool:
-    return host.strip("[]") in _LOOPBACK_HOSTS
 
 
 @dataclass(frozen=True)

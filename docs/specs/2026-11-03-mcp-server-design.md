@@ -12,7 +12,7 @@ composer in this process, so there is one writer of the storage root.
 
 **In scope for the scaffold:**
 
-- A workspace member, `backend/libs/tz_ps_mcp`, mounted by `tz_ps_app` at `/api/mcp`.
+- A subpackage, `tz_ps_http.mcp`, mounted by `tz_ps_http`'s `build_app` at `/api/mcp`.
 - An opt-in switch, off by default, and the loopback requirement.
 - `mcp_server` on `GET /api/capabilities`.
 - Read tools `list_projects`, `list_networks` and `get_network`, each read-only and
@@ -41,12 +41,23 @@ storage root. It forwards stdin and stdout to the running server.
 
 ### Where the code lives
 
-`tz_ps_mcp` is a workspace member, a sibling of `tz_ps_http` and below `tz_ps_app`,
-which mounts both. It ships in the one Conductor distribution.
+The server is `tz_ps_http.mcp`, a subpackage of the HTTP adapter, not a workspace member
+of its own. `tz_ps_http.build_app(serves_mcp=...)` mounts it beside the REST routes, so one
+app factory owns every `/api` path, its lifespan and its middleware, and the capability
+reads a flag the same package sets. `tz-ps-http` alone serves MCP, so `make serve` keeps
+installing that package and only the `DATABASE` it names.
+
+Two import-linter contracts keep the protocols apart: `tz_ps_http.routes`, and every module
+it reaches, imports neither `tz_ps_http.mcp` nor the `mcp` SDK, and `tz_ps_http.mcp`
+imports neither the routes nor `tz_ps_http.app`. The cost is that `tz-ps-http` depends on
+the SDK, which the one distribution ships either way.
+
+The stdio proxy is client code, so it lives with the command in `tz_ps_app`
+(`tz_ps_app.mcp_proxy`).
 
 ### Which library
 
-The official `mcp` Python SDK. `tz_ps_mcp` depends on `mcp==2.3.0`, the version the
+The official `mcp` Python SDK. `tz-ps-http` depends on `mcp==2.3.0`, the version the
 lock and the tests use. The release manifest is generated from that pin.
 
 The endpoint is stateless. Responses are streamed, not a single JSON body: a JSON

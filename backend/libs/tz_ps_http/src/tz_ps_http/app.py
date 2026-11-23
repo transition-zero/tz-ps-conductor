@@ -114,6 +114,7 @@ from tz_ps_http.errors import (
     UnsupportedMediaTypeError,
     WorkflowRunUnreadableError,
 )
+from tz_ps_http.mcp import McpEncodingMiddleware, build_mcp_app
 from tz_ps_http.routes import API_PREFIX, router
 from tz_ps_http.schemas import (
     PROBLEM_JSON,
@@ -820,7 +821,7 @@ _GZIP_LEVEL = 1
 level 9."""
 
 
-def build_app(*, allowed_origins: Sequence[str] = ()) -> FastAPI:
+def build_app(*, allowed_origins: Sequence[str] = (), serves_mcp: bool = False) -> FastAPI:
     """Takes ``allowed_origins`` rather than reading config: the module-level ``app``
     is built at import, before ``tz-ps-conductor serve`` has put its flags in place."""
     app = FastAPI(
@@ -852,7 +853,25 @@ def build_app(*, allowed_origins: Sequence[str] = ()) -> FastAPI:
     app.add_exception_handler(StarletteHTTPException, _handle_http_exception)
     app.add_exception_handler(Exception, _handle_unexpected)
     _set_openapi_description(app)
+    app.state.serves_mcp = serves_mcp
+    if serves_mcp:
+        _add_mcp(app)
     return app
+
+
+def _add_mcp(app: FastAPI) -> None:
+    mcp = build_mcp_app()
+    app.router.routes.extend(mcp.routes)
+    # Added last so it runs first, before GZip sees the request's Accept-Encoding.
+    app.add_middleware(McpEncodingMiddleware)
+    inner = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def run_lifespan(app: FastAPI) -> AsyncIterator[Any]:
+        async with inner(app) as state, mcp.run():
+            yield state
+
+    app.router.lifespan_context = run_lifespan
 
 
 def _set_openapi_description(app: FastAPI) -> None:

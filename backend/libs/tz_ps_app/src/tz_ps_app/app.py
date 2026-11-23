@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
-from contextlib import asynccontextmanager
+from collections.abc import Awaitable, Callable, Sequence
 from importlib.resources import files
 from pathlib import Path
-from typing import Any, override
+from typing import override
 
 from fastapi import FastAPI
 from starlette.requests import Request
@@ -14,7 +13,6 @@ from starlette.staticfiles import StaticFiles
 from starlette.types import Scope
 from tz_ps_http import build_app as build_api_app
 from tz_ps_http.routes import API_PREFIX
-from tz_ps_mcp import McpEncodingMiddleware, build_mcp_app
 
 _BUILD_HINT = "No frontend is built here: run `make bundle`, then restart.\n"
 _NO_CACHE = {"Cache-Control": "no-cache"}
@@ -44,10 +42,7 @@ class _FrontendRoute(Route):
 def build_app(
     *, static_dir: Path | None = None, allowed_origins: Sequence[str] = (), serves_mcp: bool = False
 ) -> FastAPI:
-    app = build_api_app(allowed_origins=allowed_origins)
-    app.state.serves_mcp = serves_mcp
-    if serves_mcp:
-        _add_mcp(app)
+    app = build_api_app(allowed_origins=allowed_origins, serves_mcp=serves_mcp)
     static = static_dir or _build_packaged_static_dir()
     if (static / "index.html").is_file():
         app.mount("/assets", _ImmutableStaticFiles(directory=static / "assets", check_dir=False))
@@ -57,20 +52,6 @@ def build_app(
     else:
         app.add_route("/", _build_hint_response, methods=["GET"])
     return app
-
-
-def _add_mcp(app: FastAPI) -> None:
-    mcp = build_mcp_app()
-    app.router.routes.extend(mcp.routes)
-    app.add_middleware(McpEncodingMiddleware)
-    inner = app.router.lifespan_context
-
-    @asynccontextmanager
-    async def run_lifespan(app: FastAPI) -> AsyncIterator[Any]:
-        async with inner(app) as state, mcp.run():
-            yield state
-
-    app.router.lifespan_context = run_lifespan
 
 
 def _build_packaged_static_dir() -> Path:

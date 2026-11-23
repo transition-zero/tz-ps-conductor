@@ -5,7 +5,7 @@ from typing import Any
 import anyio
 import tz_ps_pypsa  # noqa: F401
 from mcp import Client
-from tz_ps_mcp import build_mcp_server
+from tz_ps_http.mcp import build_mcp_server
 
 from tz_ps_conductor import Network, Project
 

@@ -9,8 +9,7 @@ import anyio
 from mcp.client.streamable_http import streamable_http_client
 from mcp.server.stdio import stdio_server
 from mcp.shared.message import SessionMessage
-
-from tz_ps_mcp.app import MCP_PATH
+from tz_ps_http.mcp import MCP_PATH
 
 _PROBE_TIMEOUT_SECONDS = 2.0
 

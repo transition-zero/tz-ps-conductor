@@ -17,11 +17,11 @@ import uvicorn
 from fastapi import FastAPI
 from tz_ps_demo_data import DEMO_PROJECT
 from tz_ps_http.config import HttpServerConfig
-from tz_ps_mcp import McpConfig, is_loopback_host
-from tz_ps_mcp.proxy import BackendUnreachableError, build_mcp_url, run_proxy
+from tz_ps_http.mcp import is_mcp_served
 from uvicorn.config import STARTUP_FAILURE
 
 from tz_ps_app.app import build_app
+from tz_ps_app.mcp_proxy import BackendUnreachableError, build_mcp_url, run_proxy
 from tz_ps_conductor import (
     InvalidConfigError,
     SeedResult,
@@ -156,10 +156,9 @@ def serve(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
                 STARTUP_FAILURE, f"{parser.prog}: error: cannot use the storage root: {exc}\n"
             )
         http_server = get_config(HttpServerConfig)
-        serves_mcp = get_config(McpConfig).enabled and is_loopback_host(http_server.host)
         app = build_app(
             allowed_origins=http_server.allowed_origins,
-            serves_mcp=serves_mcp,
+            serves_mcp=is_mcp_served(http_server.host),
         )
         _set_lifespan_startup_reporting(app)
         server = _ReportingServer(

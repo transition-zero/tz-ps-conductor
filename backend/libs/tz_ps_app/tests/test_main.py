@@ -31,7 +31,8 @@ from tz_ps_app.__main__ import (
     main,
 )
 from tz_ps_http.config import HttpServerConfig
-from tz_ps_mcp import McpConfig
+from tz_ps_http.mcp import McpConfig
+from tz_ps_http.mcp import config as mcp_settings
 from tz_ps_ports import MeasuresWritten
 from uvicorn.config import STARTUP_FAILURE
 
@@ -74,6 +75,7 @@ def test_serve_mounts_mcp_only_when_it_is_enabled_on_a_loopback_host(
         raise RuntimeError("stop")
 
     monkeypatch.setattr(app_main, "get_config", get_config)
+    monkeypatch.setattr(mcp_settings, "get_config", get_config)
     monkeypatch.setattr(app_main, "start_root_lock", lambda: None)
     monkeypatch.setattr(app_main, "build_app", capture)
 

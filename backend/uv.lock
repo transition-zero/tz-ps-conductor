@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.13, <3.15"
 resolution-markers = [
     "python_full_version >= '3.14' and sys_platform == 'win32'",
@@ -24,7 +24,6 @@ members = [
     "tz-ps-files-pypsa",
     "tz-ps-http",
     "tz-ps-local-objectstore",
-    "tz-ps-mcp",
     "tz-ps-models",
     "tz-ps-ports",
     "tz-ps-pypsa",
@@ -309,7 +308,7 @@ name = "cffi"
 version = "2.1.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "pycparser" },
+    { name = "pycparser", marker = "implementation_name != 'PyPy'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/57/5f/ff100cae70ebe9d8df1c01a00e510e45d9adb5c1fdda84791b199141de97/cffi-2.1.0.tar.gz", hash = "sha256:efc1cdd798b1aaf39b4610bba7aad28c9bea9b910f25c784ccf9ec1fa719d1f9", size = 531036, upload-time = "2026-07-06T21:34:30.382Z" }
 wheels = [
@@ -2338,7 +2337,7 @@ name = "pexpect"
 version = "4.9.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "ptyprocess" },
+    { name = "ptyprocess", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/42/92/cc564bf6381ff43ce1f4d06852fc19a2f11d180f23dc32d9588bee2f149d/pexpect-4.9.0.tar.gz", hash = "sha256:ee7d41123f3c9911050ea2c2dac107568dc43b2d3b0c7557a33212c398ead30f", size = 166450, upload-time = "2023-11-25T09:07:26.339Z" }
 wheels = [
@@ -3685,7 +3684,6 @@ dependencies = [
     { name = "tz-ps-conductor-backend", extra = ["git", "pypsa"] },
     { name = "tz-ps-demo-data" },
     { name = "tz-ps-http" },
-    { name = "tz-ps-mcp" },
     { name = "tz-ps-models" },
     { name = "tz-ps-pypsa" },
     { name = "uvicorn" },
@@ -3698,11 +3696,11 @@ calliope = [
 git = [
     { name = "tz-ps-http", extra = ["git"] },
 ]
-pypsa = [
-    { name = "tz-ps-http", extra = ["pypsa"] },
-]
 postgresql = [
     { name = "tz-ps-conductor-backend", extra = ["postgresql"] },
+]
+pypsa = [
+    { name = "tz-ps-http", extra = ["pypsa"] },
 ]
 
 [package.dev-dependencies]
@@ -3722,12 +3720,11 @@ requires-dist = [
     { name = "tz-ps-http", extras = ["calliope"], marker = "extra == 'calliope'", editable = "libs/tz_ps_http" },
     { name = "tz-ps-http", extras = ["git"], marker = "extra == 'git'", editable = "libs/tz_ps_http" },
     { name = "tz-ps-http", extras = ["pypsa"], marker = "extra == 'pypsa'", editable = "libs/tz_ps_http" },
-    { name = "tz-ps-mcp", editable = "libs/tz_ps_mcp" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
     { name = "uvicorn", specifier = ">=0.30" },
 ]
-provides-extras = ["calliope", "git", "postgresql", "pypsa"]
+provides-extras = ["calliope", "git", "pypsa", "postgresql"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -4121,6 +4118,7 @@ version = "0.1.0"
 source = { editable = "libs/tz_ps_http" }
 dependencies = [
     { name = "fastapi" },
+    { name = "mcp" },
     { name = "numpy" },
     { name = "python-multipart" },
     { name = "tz-ps-conductor-backend" },
@@ -4151,12 +4149,14 @@ pypsa = [
 [package.dev-dependencies]
 dev = [
     { name = "tz-ps-datawarehouse", extra = ["sqlite"] },
+    { name = "tz-ps-pypsa" },
     { name = "tz-ps-testing" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.142.2" },
+    { name = "mcp", specifier = "==2.3.0" },
     { name = "numpy", specifier = ">=2" },
     { name = "python-multipart", specifier = ">=0.0.20" },
     { name = "tz-ps-conductor-backend", editable = "." },
@@ -4178,6 +4178,7 @@ provides-extras = ["pypsa", "calliope", "git", "postgresql"]
 [package.metadata.requires-dev]
 dev = [
     { name = "tz-ps-datawarehouse", extras = ["sqlite"], editable = "libs/tz_ps_datawarehouse" },
+    { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
     { name = "tz-ps-testing", editable = "libs/tz_ps_testing" },
 ]
 
@@ -4203,35 +4204,6 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [{ name = "tz-ps-testing", editable = "libs/tz_ps_testing" }]
-
-[[package]]
-name = "tz-ps-mcp"
-version = "0.1.0"
-source = { editable = "libs/tz_ps_mcp" }
-dependencies = [
-    { name = "mcp" },
-    { name = "tz-ps-conductor-backend" },
-    { name = "tz-ps-models" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "tz-ps-pypsa" },
-    { name = "tz-ps-testing" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "mcp", specifier = "==2.3.0" },
-    { name = "tz-ps-conductor-backend", editable = "." },
-    { name = "tz-ps-models", editable = "libs/tz_ps_models" },
-]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
-    { name = "tz-ps-testing", editable = "libs/tz_ps_testing" },
-]
 
 [[package]]
 name = "tz-ps-models"
