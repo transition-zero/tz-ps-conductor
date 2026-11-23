@@ -99,8 +99,7 @@ export interface DataGridProps<TRow> {
 	// How many rows the grid shows, and whether any filter is set, after each filter or
 	// change of rows.
 	onShownChange?: (count: number, filtered: boolean) => void;
-	// Opens each column at its content's width, stretched to fill the grid when they are
-	// narrower, and Reset column widths fits them again.
+	// Opens each column at its content's width, and Reset column widths fits them again.
 	fitContent?: boolean;
 	// Shows only the rows it keeps, as a filter does, so none kept reads as no match.
 	rowFilter?: (row: TRow) => boolean;
@@ -187,7 +186,7 @@ export function DataGrid<TRow>({
 	// when it is next shown.
 	const unfitted = useRef(new Set<string>());
 	const fitColumns = (api: GridApi<TRow>) => {
-		api.autoSizeAllColumns({ scaleUpToFitGridWidth: true });
+		api.autoSizeAllColumns();
 		unfitted.current = new Set(
 			(api.getColumns() ?? [])
 				.filter((column) => !column.isVisible())
