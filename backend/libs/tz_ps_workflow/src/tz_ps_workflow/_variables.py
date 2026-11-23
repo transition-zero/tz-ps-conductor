@@ -10,9 +10,11 @@ from tz_ps_workflow.errors import DuplicateVariableError, VariableOrderError
 
 
 def build_variable(graph: WorkflowGraph, variable: Variable) -> Variable:
+    """A variable with a framework is a network variable, whose type is ``NetworkRef``."""
     validate_variable_name(variable.name)
     _validate_new_variable(graph, variable)
-    validate_variable_type(variable.name, variable.value_type)
+    if variable.framework is None:
+        validate_variable_type(variable.name, variable.value_type)
     if variable.has_default:
         place = f"the default of the variable {variable.name!r}"
         validate_plain_value(variable.default, place)

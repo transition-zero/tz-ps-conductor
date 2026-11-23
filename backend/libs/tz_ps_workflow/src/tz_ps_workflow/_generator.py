@@ -4,6 +4,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 from tz_ps_workflow._condition_code import build_condition_code
+from tz_ps_workflow._frameworks import OfFramework
 from tz_ps_workflow._graph import (
     ConditionStep,
     FinishCheck,
@@ -16,7 +17,7 @@ from tz_ps_workflow._graph import (
     iterate_step_values,
     iterate_steps,
 )
-from tz_ps_workflow._imports import list_imports
+from tz_ps_workflow._imports import ANNOTATED, list_import_sections
 from tz_ps_workflow._layout import (
     Assignment,
     Bracketed,
@@ -61,8 +62,13 @@ def build_module_text(graph: WorkflowGraph, file_name: str) -> str:
 
 
 def _build_import_block(graph: WorkflowGraph) -> list[str]:
-    imports = list_imports(graph)
-    return [line for module, names in imports for line in build_import_lines(module, names)]
+    """The standard library's imports come first, and a blank line ends them, as ruff's isort
+    writes them."""
+    sections = [
+        [line for module, names in section for line in build_import_lines(module, names)]
+        for section in list_import_sections(graph)
+    ]
+    return [*sections[0], *([""] if all(sections) else []), *sections[1]]
 
 
 def _list_read_step_ids(graph: WorkflowGraph) -> frozenset[str]:
@@ -89,10 +95,18 @@ def _build_entry_function_lines(module: _Module) -> list[str]:
 
 
 def _build_parameter_code(variable: Variable) -> ValueCode:
-    annotation = f"{variable.name}: {variable.value_type.__name__}"
+    annotation = _build_variable_annotation(variable)
     if not variable.has_default:
         return annotation
     return build_value_code(variable.default, f"{annotation} = ")
+
+
+def _build_variable_annotation(variable: Variable) -> str:
+    type_name = variable.value_type.__name__
+    if variable.framework is None:
+        return f"{variable.name}: {type_name}"
+    framework = f"{OfFramework.__name__}({build_string_literal(variable.framework)})"
+    return f"{variable.name}: {ANNOTATED}[{type_name}, {framework}]"
 
 
 def _build_pass_function_lines(loop: LoopStep, module: _Module) -> list[str]:
@@ -100,7 +114,7 @@ def _build_pass_function_lines(loop: LoopStep, module: _Module) -> list[str]:
     variables = module.graph.list_loop_variables(loop)
     parameters = (
         f"{LOOP_INPUT_NAME}: {loop_type}",
-        *(f"{variable.name}: {variable.value_type.__name__}" for variable in variables),
+        *(_build_variable_annotation(variable) for variable in variables),
     )
     returns = Operation("|", (f"Finished[{loop_type}]", f"NextPass[{loop_type}]"))
     body = [line for item in loop.body for line in _build_body_item_lines(item, module)]

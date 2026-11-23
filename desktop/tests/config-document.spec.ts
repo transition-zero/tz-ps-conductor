@@ -44,7 +44,7 @@ test.afterEach(() => {
 });
 
 function defaultFile() {
-	return path.join(home, "tz-ps-composer", "config.json");
+	return path.join(home, "tz-ps-conductor", "config.json");
 }
 
 function writeDefaultConfig(text: string) {
@@ -412,7 +412,7 @@ test("reads the owned keys from the document, and the default for each it leaves
 	writeDefaultConfig(
 		JSON.stringify({
 			durable: { worker_concurrency: 4 },
-			logging: { file: { path: "/var/log/composer.log", level: "DEBUG" } },
+			logging: { file: { path: "/var/log/conductor.log", level: "DEBUG" } },
 		}),
 	);
 	const source = readConfigSource({}, home);

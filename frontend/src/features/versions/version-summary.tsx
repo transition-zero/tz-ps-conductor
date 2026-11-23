@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
-import { getGetRunQueryOptions } from "@tz-ps-composer/sdk/generated/runs/runs";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { getGetRunQueryOptions } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import {
 	heldTypes,
 	singular,

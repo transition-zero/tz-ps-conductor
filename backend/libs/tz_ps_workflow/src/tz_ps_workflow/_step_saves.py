@@ -6,7 +6,8 @@ from datetime import UTC, datetime
 from tz_ps_datawarehouse import WorkflowRunStore
 from tz_ps_models import AuthoringStep, NetworkRef, SavedStepOutput, UnpinnedNetworkError
 
-from tz_ps_composer import Network, Project
+from tz_ps_conductor import Network, Project
+from tz_ps_conductor.project import run_in_project
 from tz_ps_workflow.errors import SaveTargetError
 
 SAVE_TITLE = "save from a workflow run"
@@ -66,8 +67,12 @@ def _save_as_new_network(
             f"as_new_network names the version {target.version_id!r}, and a new network has "
             "none; to write a new version of that network, name it as_new_version_of instead"
         )
-    info = Project.get(target.project).save_network_as(
-        net, target.name, title=title, authored_by=authored_by
+    info = run_in_project(
+        Project.build_default_factory(),
+        target.project,
+        lambda project: project.save_network_as(
+            net, target.name, title=title, authored_by=authored_by
+        ),
     )
     return target.model_copy(update={"version_id": info.version_id})
 

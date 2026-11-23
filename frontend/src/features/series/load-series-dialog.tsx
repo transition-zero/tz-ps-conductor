@@ -1,7 +1,7 @@
 import { useStore } from "@tanstack/react-form";
-import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { NetworkSeriesItem } from "@tz-ps-composer/sdk/generated/model/networkSeriesItem";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NetworkSeriesItem } from "@tz-ps-conductor/sdk/generated/model/networkSeriesItem";
 import { type RefObject, useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
@@ -25,14 +25,17 @@ import {
 	SelectValue,
 } from "#/ui/components/select";
 import { type FileDrop, useFileDrop } from "#/ui/hooks/use-file-drop";
-import { type CsvRead, type CsvTable, readValue } from "./csv";
+import type { CsvRead } from "./csv";
 import {
 	type Between,
+	byTimestep,
+	type Finer,
 	type Fit,
 	type FittedColumn,
 	fileSpan,
 	fitSummary,
 	fitTable,
+	isExactFit,
 	readAxis,
 	readSeriesTable,
 	resolution,
@@ -47,8 +50,6 @@ import { trackSeriesWritten } from "./track-series";
 
 export const MAX_BYTES = 50_000_000;
 
-const PREVIEW_DAYS = 3;
-
 interface LoadSeriesDialogProps {
 	network: Network;
 	address: SeriesAddress;
@@ -58,6 +59,11 @@ interface LoadSeriesDialogProps {
 	fallback: ExtendedFloat | undefined;
 	// Where given, the loaded series goes into the draft instead of a new version.
 	intoDraft?: (values: ExtendedFloat[]) => void;
+	// Where given, the loaded series goes back to the form that opened the dialog, which
+	// shows it, so nothing is written or announced.
+	intoForm?: (values: ExtendedFloat[]) => void;
+	// A paste read as the file, as a drop is.
+	pasted?: File;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }
@@ -78,7 +84,7 @@ export function LoadSeriesDialog({
 				}
 				onOpenChange(next);
 			}}
-			className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl"
+			className="sm:max-w-2xl"
 			contentProps={drop.targetProps}
 		>
 			{(body) => (
@@ -95,6 +101,7 @@ interface LoadValues {
 	value: number;
 	years: YearMatch;
 	between: Between;
+	finer: Finer;
 }
 
 const NO_TIME_NOTE = "No time column, so values were read in timestep order.";
@@ -112,40 +119,6 @@ export function fileProblem(
 	return file.size > MAX_BYTES
 		? `The file is over 50 MB, the most ${action} takes.`
 		: undefined;
-}
-
-// A lone numeric column holding one value per timestep, as a table keyed by the
-// network's own timesteps.
-function byTimestep(
-	table: CsvTable,
-	labels: readonly string[],
-): CsvTable | undefined {
-	if (table.columns !== 1) {
-		return undefined;
-	}
-	const head = table.rows[0];
-	const headed = tableHeaders(table) !== undefined;
-	const body = headed ? table.rows.slice(1) : table.rows;
-	if (
-		body.length !== labels.length ||
-		body.some(
-			({ cells }) => readValue(cells[0] ?? "", table.delimiter) === undefined,
-		)
-	) {
-		return undefined;
-	}
-	const rows = body.map(({ row, cells }, index) => ({
-		row,
-		cells: [labels[index] ?? "", cells[0] ?? ""],
-	}));
-	return {
-		...table,
-		columns: 2,
-		rows:
-			headed && head !== undefined
-				? [{ row: head.row, cells: ["", head.cells[0] ?? ""] }, ...rows]
-				: rows,
-	};
 }
 
 function shown(value: ExtendedFloat): string {
@@ -190,6 +163,8 @@ function LoadSeries({
 	held,
 	fallback,
 	intoDraft,
+	intoForm,
+	pasted,
 	over,
 	receive,
 	onSubmittingChange,
@@ -221,12 +196,18 @@ function LoadSeries({
 		value: 1,
 		years: "calendar",
 		between: "line",
+		finer: "mean",
 	};
 	const form = useAppForm({
 		defaultValues,
 		onSubmit: async () => {
 			const ready = readyRef.current;
 			if (ready === undefined) {
+				return;
+			}
+			if (intoForm !== undefined) {
+				intoForm(ready.values);
+				onDone();
 				return;
 			}
 			if (intoDraft !== undefined) {
@@ -288,8 +269,14 @@ function LoadSeries({
 		);
 	};
 	receive.current = (dropped) => load(dropped.files[0]);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a pasted file is read once, when it arrives.
+	useEffect(() => {
+		if (pasted !== undefined) {
+			load(pasted);
+		}
+	}, [pasted]);
 
-	const { file, table, time, value, years, between } = useStore(
+	const { file, table, time, value, years, between, finer } = useStore(
 		form.store,
 		(state) => state.values,
 	);
@@ -316,18 +303,25 @@ function LoadSeries({
 				: fitTable(parsed, { time, values: [value] }, axis, {
 						years,
 						between,
+						finer,
 					}),
-		[parsed, time, value, axis, years, between],
+		[parsed, time, value, axis, years, between, finer],
 	);
 	const fitted = fit !== undefined && "columns" in fit ? fit : undefined;
 	const column = fitted?.columns[0];
 	const good = column !== undefined && "values" in column ? column : undefined;
+	// A file without times is read by position, so there is no match to leave unsaid.
+	const exact =
+		fitted !== undefined &&
+		good !== undefined &&
+		positional === undefined &&
+		isExactFit(fitted, good);
 	const points = useMemo<ChartPoints | undefined>(
 		() =>
-			fitted === undefined || good === undefined
+			fitted === undefined || good === undefined || exact
 				? undefined
 				: { xs: fitted.pointXs, ys: good.pointValues },
-		[fitted, good],
+		[fitted, good, exact],
 	);
 
 	const tableProblem =
@@ -473,7 +467,7 @@ function LoadSeries({
 					)}
 				</div>
 			)}
-			{fitted !== undefined && good !== undefined && (
+			{fitted !== undefined && good !== undefined && !exact && (
 				<FitSection
 					idPrefix="load-series"
 					fit={fitted}
@@ -483,18 +477,21 @@ function LoadSeries({
 					]}
 					onYearsChange={(next) => form.setFieldValue("years", next)}
 					onBetweenChange={(next) => form.setFieldValue("between", next)}
+					onFinerChange={(next) => form.setFieldValue("finer", next)}
 				/>
 			)}
 			{fitted !== undefined && good !== undefined && (
 				<figure className="grid min-w-0 gap-1.5 rounded-lg border p-3">
 					<figcaption className="flex gap-4 text-muted-foreground text-xs">
-						<span className="inline-flex items-center gap-1.5">
-							<span
-								aria-hidden
-								className="size-2 rounded-full bg-warning-accent"
-							/>
-							File
-						</span>
+						{!exact && (
+							<span className="inline-flex items-center gap-1.5">
+								<span
+									aria-hidden
+									className="size-2 rounded-full bg-warning-accent"
+								/>
+								File
+							</span>
+						)}
 						<span className="inline-flex items-center gap-1.5">
 							<span aria-hidden className="h-0.5 w-3.5 bg-chart-2" />
 							{fitted.axis.kind === "dated"
@@ -507,16 +504,12 @@ function LoadSeries({
 						values={good.values}
 						points={points}
 						isPositional={fitted.axis.kind === "labels"}
-						label="The file's points and the fitted series"
-						height={150}
-						initialSteps={
-							fitted.axis.kind === "dated" && fitted.axis.step > 0
-								? Math.max(
-										2,
-										Math.round((PREVIEW_DAYS * 86_400_000) / fitted.axis.step),
-									)
-								: undefined
+						label={
+							exact
+								? "The loaded series"
+								: "The file's points and the fitted series"
 						}
+						height={150}
 					/>
 				</figure>
 			)}

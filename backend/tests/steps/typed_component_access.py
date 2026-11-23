@@ -9,8 +9,8 @@ from pytest_bdd import given, parsers, then, when
 from tz_ps_models import ComponentModel, NetworkModel
 from tz_ps_pypsa.models import Bus
 
-from tz_ps_composer.errors import ComponentNotFoundError, DuplicateComponentError
-from tz_ps_composer.network import Network
+from tz_ps_conductor.errors import ComponentNotFoundError, DuplicateComponentError
+from tz_ps_conductor.network import Network
 
 _BUS = "zone_1"
 _REPLACEMENT_V_NOM = 400.0

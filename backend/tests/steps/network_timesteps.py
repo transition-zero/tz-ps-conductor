@@ -56,6 +56,7 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str, count: in
 @when(
     parsers.re(
         r"the timesteps of the network are replaced with (?P<axis>\[.*\])"
+        r'(?: titled "(?P<title>[^"]+)")?'
         r'(?: if it is still at version "(?P<label>[^"]+)")?$'
     )
 )
@@ -63,11 +64,13 @@ def _(
     lifecycle_context: LifecycleContext,
     versions_context: VersionsContext,
     axis: str,
+    title: str | None,
     label: str | None,
 ) -> None:
     headers = {} if label is None else {"If-Match": f'"{versions_context.by_label[label]}"'}
+    body = {"timesteps": json.loads(axis)} | ({} if title is None else {"title": title})
     response: Response = _client(lifecycle_context).put(
-        _timesteps_url(), json={"timesteps": json.loads(axis)}, headers=headers
+        _timesteps_url(), json=body, headers=headers
     )
     lifecycle_context.response = response
 

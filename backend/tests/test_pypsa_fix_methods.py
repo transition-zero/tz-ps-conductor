@@ -18,9 +18,9 @@ from tz_ps_runner import JobStatus, SolveRun
 
 from tests.support.solved_values import values_of
 from tests.support.waits import wait_until
-from tz_ps_composer.dependencies import get_runner
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.dependencies import get_runner
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 FIX_CAPACITIES = "fix_optimal_capacities"
 

@@ -54,7 +54,7 @@ export type SaveResult =
 	| { readonly outcome: "runs unknown" }
 	| { readonly outcome: "invalid"; readonly errors: SettingsErrors }
 	| { readonly outcome: "read-only" }
-	/** Not applied; `message` is a sentence that says why, and what Composer did. */
+	/** Not applied; `message` is a sentence that says why, and what Conductor did. */
 	| {
 			readonly outcome: "rolled back" | "not written" | "not restored";
 			readonly message: string;

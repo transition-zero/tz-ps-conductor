@@ -17,7 +17,7 @@ from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_pypsa.registry import read_registry_version
 
 from tests.support.held_values import normalise_held_value
-from tz_ps_composer.network import Network
+from tz_ps_conductor.network import Network
 
 
 @dataclass
@@ -263,7 +263,7 @@ def when_the_network_import_is_attempted(
         series_context.network = Network.import_network(
             FRAMEWORK_NAME, series_context.pypsa_network
         )
-    # Every composer error subclasses ValueError, so this catches each refusal a
+    # Every conductor error subclasses ValueError, so this catches each refusal a
     # scenario asserts on and lets anything else fail the scenario where it happened.
     except ValueError as error:
         series_context.import_error = error

@@ -2,9 +2,8 @@
 NON_VERSIONED adapters read - so switching ``storage.warehouse_kind`` away from GIT
 needs no separate step. Kept up to date by the git adapters, which write through this
 module on every call that moves current (``_create_the_first_version``, ``update`` in each
-of its content forms, project ``create``, ``update``, and the reserved-project
-materialize) and never on one that does not - a run's version whose results a person's
-save overtook.
+of its content forms, project ``create`` and ``update``) and never on one that does not - a
+run's version whose results a person's save overtook.
 
 ``NetworkMirror.save_network`` writes whether or not a record is already there, rather than trusting
 whatever the git side knows about insert against update: a mirror record can be missing, or
@@ -187,9 +186,7 @@ class ProjectMirror:
         NetworkMirror.save_network.
 
         Writes through the adapter's internal ``_write_record`` rather than its public
-        create and update: the stamps are git's, not this write's clock, and the
-        reserved project's materialise publishes through here, so no reserved-project
-        guard may sit on this path.
+        create and update: the stamps are git's, not this write's clock.
         """
         self._warehouse._write_record(
             stored.project, created_at=stored.created_at, updated_at=stored.updated_at

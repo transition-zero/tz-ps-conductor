@@ -113,7 +113,7 @@ def test_while_telemetry_runs_each_configured_logger_also_holds_the_export_handl
 
     assert handlers == {
         name: [*_CONFIGURED_HANDLERS, "_LogExportHandler"]
-        for name in ("tz_ps_composer", "tz_ps_runner", "uvicorn", "pypsa")
+        for name in ("tz_ps_conductor", "tz_ps_runner", "uvicorn", "pypsa")
     }
 
 

@@ -2,11 +2,10 @@ import json
 import os
 from pathlib import Path
 
-import httpx
 import pytest
 
 from tests.acceptance.dsl.root import Dsl
-from tests.acceptance.support.server import ComposerServer
+from tests.acceptance.support.server import ConductorServer, build_server_client
 
 OUTPUT_VARIABLE = "ACCEPTANCE_PROBE_OUTPUT"
 # A route of its own for each scenario, so a server whose coverage data is lost shows as
@@ -15,12 +14,13 @@ _ROUTE_BY_SCENARIO = {"first": "projects", "second": "frameworks"}
 
 
 @pytest.mark.parametrize("scenario", list(_ROUTE_BY_SCENARIO))
-def test_probe(scenario: str, dsl: Dsl, composer_server: ComposerServer) -> None:
-    response = httpx.get(f"{composer_server.url}api/{_ROUTE_BY_SCENARIO[scenario]}")
+def test_probe(scenario: str, dsl: Dsl, conductor_server: ConductorServer) -> None:
+    with build_server_client(conductor_server.url) as client:
+        response = client.get(f"api/{_ROUTE_BY_SCENARIO[scenario]}")
     response.raise_for_status()
     record = {
-        "pid": composer_server.pid,
-        "warehouse_kind": composer_server.storage["warehouse_kind"],
+        "pid": conductor_server.pid,
+        "warehouse_kind": conductor_server.storage["warehouse_kind"],
         "alias": dsl.alias("acme"),
         "alias_again": dsl.alias("acme"),
     }

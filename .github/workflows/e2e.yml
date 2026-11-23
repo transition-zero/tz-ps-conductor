@@ -35,17 +35,32 @@ permissions:
   contents: read
 
 jobs:
+  image:
+    if: >-
+      github.event_name != 'pull_request'
+        || !github.event.pull_request.draft
+        || github.event.pull_request.base.ref == 'main'
+    runs-on: ubuntu-latest
+    outputs:
+      ref: ${{ steps.read.outputs.ref }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: frontend/e2e/Dockerfile
+      - id: read
+        run: echo "ref=$(sed -n 's/^FROM //p' frontend/e2e/Dockerfile)" >> "$GITHUB_OUTPUT"
+
   e2e:
+    needs: image
     if: >-
       github.event_name != 'pull_request'
       || !github.event.pull_request.draft
       || github.event.pull_request.base.ref == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # The image the visual baselines are taken in. Bump it with @playwright/test and
-    # PLAYWRIGHT_IMAGE in frontend/Makefile.
+    # The image the visual baselines are taken in, from frontend/e2e/Dockerfile.
     container:
-      image: mcr.microsoft.com/playwright:v1.65.0-noble@sha256:6e3fb709361521eb27161606e6da6d2674e5e89fa16516cb37d6fdd91372273d
+      image: ${{ needs.image.outputs.ref }}
       options: --ipc=host
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

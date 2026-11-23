@@ -11,8 +11,8 @@ import tz_ps_http.__main__ as entrypoint
 from fastapi.testclient import TestClient
 from tz_ps_http.routes import get_warehouse_dependency
 
-from tz_ps_composer import get_warehouse
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_conductor import get_warehouse
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
 
 
 def test_the_runner_is_built_at_startup_and_released_at_shutdown(

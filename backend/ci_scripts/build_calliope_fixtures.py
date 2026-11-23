@@ -148,7 +148,7 @@ def build_transmission_only_outputs() -> Any:
 
 
 def build_bad_label() -> Any:
-    """A carrier named "power,hv", which Calliope accepts and Composer cannot name."""
+    """A carrier named "power,hv", which Calliope accepts and Conductor cannot name."""
     definition = _build_two_region()
     for tech in definition["techs"].values():
         for flag in ("carrier_in", "carrier_out"):

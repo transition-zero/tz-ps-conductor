@@ -1,9 +1,9 @@
 import type { QueryClient } from "@tanstack/react-query";
-import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { SeriesPatch } from "@tz-ps-composer/sdk/generated/model/seriesPatch";
-import { getGetNetworkSuspenseQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getGetFrameworkComponentTypeSuspenseQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { SeriesPatch } from "@tz-ps-conductor/sdk/generated/model/seriesPatch";
+import { getGetNetworkSuspenseQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getGetFrameworkComponentTypeSuspenseQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { type Draft, deletedBy } from "#/features/components/draft/draft";
 import { componentRowsQueryOptions } from "#/features/components/rows/component-rows";
 import {
