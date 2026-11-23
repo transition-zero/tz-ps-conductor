@@ -28,9 +28,7 @@ test("an open CommandDialog names and describes its dialog, search box and resul
 
 	// Assert
 	const dialog = screen.getByRole("dialog", { name: "Command palette" });
-	expect(dialog).toHaveAccessibleDescription(
-		"Search networks and projects, or go to a page.",
-	);
+	expect(dialog).toHaveAccessibleDescription("Type to search.");
 	expect(screen.getByRole("combobox", { name: "Search" })).toBeInTheDocument();
 	expect(screen.getByRole("listbox", { name: "Results" })).toBeInTheDocument();
 	expect((await axe.run(dialog)).violations).toEqual([]);

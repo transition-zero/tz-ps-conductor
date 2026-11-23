@@ -2804,10 +2804,6 @@ msgstr "Search columns"
 msgid "Search networks"
 msgstr "Search networks"
 
-#: src/ui/command.tsx
-msgid "Search networks and projects, or go to a page."
-msgstr "Search networks and projects, or go to a page."
-
 #: src/components/search-box.tsx
 #: src/features/shell/crumbs.tsx
 msgid "Search projects"
@@ -3357,6 +3353,10 @@ msgstr "Turn on hardware acceleration in your browser's settings, then reload th
 #: src/components/confirm-delete-dialog.tsx
 msgid "Type {typed} to confirm"
 msgstr "Type {typed} to confirm"
+
+#: src/ui/command.tsx
+msgid "Type to search."
+msgstr "Type to search."
 
 #: src/features/history/compare-table.tsx
 msgid "Unit"

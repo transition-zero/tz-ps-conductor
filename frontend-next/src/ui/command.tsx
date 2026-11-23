@@ -40,7 +40,7 @@ function CommandDialog({
 				<DialogOverlay />
 				<DialogPrimitive.Viewport
 					data-slot="command-dialog-viewport"
-					className="fixed inset-0 z-50 flex items-start justify-center px-4 pt-[14vh]"
+					className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto px-4 pt-[14vh] pb-10"
 				>
 					<DialogPrimitive.Popup
 						data-slot="command-dialog"
@@ -53,7 +53,7 @@ function CommandDialog({
 							{t`Command palette`}
 						</DialogPrimitive.Title>
 						<DialogPrimitive.Description className="sr-only">
-							{t`Search networks and projects, or go to a page.`}
+							{t`Type to search.`}
 						</DialogPrimitive.Description>
 						{children}
 					</DialogPrimitive.Popup>
@@ -94,10 +94,13 @@ function CommandList({
 }: Omit<React.ComponentProps<typeof CommandPrimitive.List>, "label">) {
 	const { t } = useLingui();
 	return (
-		<ScrollArea className="flex max-h-[min(520px,62vh)] min-h-0 flex-col">
+		<ScrollArea
+			className="flex max-h-[min(520px,62vh)] min-h-0 flex-col"
+			viewportClassName="scroll-py-3"
+		>
 			<CommandPrimitive.List
 				data-slot="command-list"
-				className={cn("scroll-py-3 px-3 pb-3 outline-none", className)}
+				className={cn("px-3 pb-3 outline-none", className)}
 				{...props}
 				label={t`Results`}
 			/>
