@@ -1,11 +1,17 @@
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBody,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
+import {
+	getGetNetworkMockHandler,
+	getGetNetworkResponseMock,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
-import { arrange, field, NETWORK } from "@/test/components";
+import { useSaveVersion } from "@/features/drafts/use-save-version";
+import { arrange, COUNTS, field, NETWORK } from "@/test/components";
 import {
 	abortIndexedDbCommits,
 	storedInIndexedDb,
@@ -20,6 +26,7 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
+import { server } from "@/test/server";
 
 const KEY = draftKey("gb", "zonal");
 
@@ -407,6 +414,24 @@ test("Shift+click after an arrow key extends the range from the focused cell", a
 
 	// Assert
 	expect(copy.text).toBe("Z2\twind\t900\nZ3\t\t300");
+});
+
+test("Copy guards text a spreadsheet would run as a formula, as CSV export does", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	withRows([
+		{ ...Z1_GAS, carrier: "=HYPERLINK(1)" },
+		{ ...Z2_WIND, carrier: "-1+2", p_nom: -5 },
+	]);
+	await open();
+	await user.click(cell("Z1 gas", "carrier"));
+	await user.keyboard("{Shift>}{ArrowDown}{ArrowRight}{/Shift}");
+
+	// Act
+	const copy = copyFromGrid();
+
+	// Assert
+	expect(copy.text).toBe("'=HYPERLINK(1)\t1600\n'-1+2\t-5");
 });
 
 test("dragging across cells selects the rectangle between them", async () => {
@@ -1384,6 +1409,75 @@ test("Revert takes the range's changes out of the draft", async () => {
 	);
 });
 
+test("a range Revert whose write fails keeps the save refusals, so Undo brings the marks back", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await editCell(user, "Z3 solar", "p_nom", "P nom", "7");
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+	await user.paste("5");
+	await stored();
+	act(() =>
+		useSaveVersion.getState().refuse(KEY, [
+			{
+				entry: { type: "generators", name: "Z1 gas" },
+				field: "p_nom",
+				message: "p_nom must be at least 10.",
+				part: "components",
+			},
+		]),
+	);
+	const marked = () =>
+		within(cell("Z1 gas", "p_nom")).queryByTitle("p_nom must be at least 10.");
+	expect(marked()).toBeInTheDocument();
+	const stopAborts = abortIndexedDbCommits();
+	const menu = await rightClick("Z1 gas", "p_nom");
+	await user.click(menu.getByRole("menuitem", { name: "Revert 2 cells" }));
+	await waitFor(() => expect(marked()).toBeNull());
+	stopAborts();
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Undo last edit" }));
+
+	// Assert
+	await waitFor(() => expect(marked()).toBeInTheDocument());
+});
+
+test("a range Delete whose write fails keeps the save refusals marked", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+	await user.paste("5");
+	await stored();
+	act(() =>
+		useSaveVersion.getState().refuse(KEY, [
+			{
+				entry: { type: "generators", name: "Z1 gas" },
+				field: "p_nom",
+				message: "p_nom must be at least 10.",
+				part: "components",
+			},
+		]),
+	);
+	const marked = () =>
+		within(cell("Z1 gas", "p_nom")).queryByTitle("p_nom must be at least 10.");
+	expect(marked()).toBeInTheDocument();
+	const stopAborts = abortIndexedDbCommits();
+
+	// Act
+	await user.keyboard("{Delete}");
+
+	// Assert
+	await settle();
+	expect(marked()).toBeInTheDocument();
+	stopAborts();
+	await user.paste("6");
+	await waitFor(() => expect(marked()).toBeNull());
+});
+
 test("the menu's Paste reads the clipboard", async () => {
 	// Arrange
 	const user = userEvent.setup();
@@ -1647,6 +1741,7 @@ test("a menu Paste whose read ends after the page moved to an earlier version wr
 	);
 	const menu = await rightClick("Z1 gas", "p_nom");
 	await user.click(menu.getByRole("menuitem", { name: /^Paste/ }));
+	await waitFor(() => expect(navigator.clipboard.readText).toHaveBeenCalled());
 	await act(() =>
 		router.navigate({ href: `${NETWORK}/versions/v3/components/generators` }),
 	);
@@ -1884,6 +1979,52 @@ test("a menu Paste whose read ends after the page left its scope and came back w
 	// Assert
 	expect(await stored()).toBeUndefined();
 	expect(screen.queryByText(/^Pasted/)).not.toBeInTheDocument();
+});
+
+test("a Set selected cells dialog left open as the network moves to a new version writes nothing into it", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const { queryClient } = await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(
+		gridTestId.cell("Z1 gas", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+	await user.click(cell("Z1 gas", "p_nom"));
+	const menu = await rightClick("Z1 gas", "p_nom");
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+	await screen.findByRole("dialog", { name: "Set selected cells" });
+	server.use(
+		getGetNetworkMockHandler(
+			getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: "v8",
+				status: "not_run",
+				timesteps: [],
+				component_counts: COUNTS,
+			}),
+		),
+		getListComponentsMockHandler({
+			version_id: "v8",
+			items: GENERATORS,
+			total: GENERATORS.length,
+			limit: null,
+			offset: 0,
+		}),
+	);
+
+	// Act
+	await act(() => queryClient.invalidateQueries());
+	await settle();
+
+	// Assert
+	expect(
+		screen.queryByRole("dialog", { name: "Set selected cells" }),
+	).toBeNull();
 });
 
 test("Space on a true/false cell flips it once", async () => {
@@ -2354,6 +2495,27 @@ describe.each(["Control", "Meta"])(
 	},
 );
 
+test("Ctrl+Enter in a number cell sets text it cannot read into the text cells of the range, and skips the number cells", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "carrier"));
+	await user.keyboard("{Shift>}{ArrowRight}{/Shift}{Enter}");
+	const input = await screen.findByRole("textbox", { name: "P nom of Z1 gas" });
+	await user.clear(input);
+	await user.type(input, "coal");
+
+	// Act
+	await user.keyboard("{Control>}{Enter}{/Control}");
+
+	// Assert
+	expect((await stored())?.entries).toEqual([
+		update("Z1 gas", { carrier: "coal" }, { carrier: null }),
+	]);
+	expect(cell("Z1 gas", "p_nom")).toHaveTextContent("1,600");
+	expect(screen.queryByRole("textbox", { name: /^P nom of / })).toBeNull();
+});
+
 test("a copied blank cell pasted over an optional field resets it", async () => {
 	// Arrange
 	const user = userEvent.setup();
@@ -2676,7 +2838,6 @@ test("Ctrl+D on one row is left to the browser", async () => {
 
 test("a drag whose mouse-up was missed ends when the mouse comes back with no button held", async () => {
 	// Arrange
-	const user = userEvent.setup();
 	await open();
 	fireEvent.mouseDown(cell("Z1 gas", "p_nom"), { button: 0, buttons: 1 });
 	fireEvent.mouseOver(cell("Z2 wind", "p_nom"), { buttons: 1 });
@@ -2686,9 +2847,10 @@ test("a drag whose mouse-up was missed ends when the mouse comes back with no bu
 	fireEvent.mouseOver(cell("Z3 solar", "p_nom"), { buttons: 0 });
 
 	// Assert
-	await user.keyboard("{Escape}");
-	fireEvent.mouseOver(cell("Z2 wind", "p_nom"), { buttons: 0 });
-	await waitFor(() => expect(inRange("Z1 gas", "p_nom")).toBe(false));
+	fireEvent.mouseOver(cell("Z3 solar", "p_nom"), { buttons: 1 });
+	await settle();
+	expect(inRange("Z1 gas", "p_nom")).toBe(true);
+	expect(inRange("Z2 wind", "p_nom")).toBe(true);
 	expect(inRange("Z3 solar", "p_nom")).toBe(false);
 });
 
@@ -2758,6 +2920,24 @@ test("a paste selects a cell that already held the pasted value", async () => {
 	await waitFor(() => expect(inRange("Z2 wind", "p_nom")).toBe(true));
 	expect(inRange("Z1 gas", "p_nom")).toBe(true);
 	expect(inRange("Z3 solar", "p_nom")).toBe(false);
+});
+
+test("a paste that matches every cell it targets writes nothing and ends the range", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+	expect(inRange("Z2 wind", "p_nom")).toBe(true);
+
+	// Act
+	await user.paste("1600\n900");
+
+	// Assert
+	await settle();
+	expect(inRange("Z1 gas", "p_nom")).toBe(false);
+	expect(inRange("Z2 wind", "p_nom")).toBe(false);
+	expect(await stored()).toBeUndefined();
 });
 
 test("a paste that moves its rows apart ends the range rather than select rows it never wrote", async () => {
