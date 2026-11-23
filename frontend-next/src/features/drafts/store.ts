@@ -648,12 +648,13 @@ function write(key: string): Promise<void> {
 function append(
 	key: string,
 	operation: Omit<Operation, "id" | "life" | "writing">,
+	life = freshToken(),
 ): Operation {
 	operations += 1;
 	const added = {
 		...operation,
 		id: operations,
-		life: freshToken(),
+		life,
 		writing: false,
 	};
 	logs.set(key, [...(logs.get(key) ?? []), added]);
@@ -690,10 +691,15 @@ function change(
 	apply: Change,
 	settle?: (outcome: WriteOutcome) => void,
 	reports?: boolean,
+	life?: string,
 ): number | undefined {
 	let id: number | undefined;
 	whenLoaded(key, () => {
-		const operation = append(key, { kind: "edit", apply, settle, reports });
+		const operation = append(
+			key,
+			{ kind: "edit", apply, settle, reports },
+			life,
+		);
 		id = operation.id;
 		show(key, operation);
 		void write(key);
@@ -1165,13 +1171,22 @@ export async function replaceDraft(
 // holds is kept ("kept"), and the old name's then stays put; so does a move the browser
 // refuses ("refused"). A draft the replay empties moves nowhere and leaves the old name
 // ("none").
-export async function moveDraft(
+export function moveDraft(
 	project: string,
 	from: string,
 	to: string,
 ): Promise<"moved" | "kept" | "none" | "refused"> {
-	const source = draftKey(project, from);
-	const target = draftKey(project, to);
+	return moveDraftBetween(project, from, project, to);
+}
+
+async function moveDraftBetween(
+	fromProject: string,
+	from: string,
+	toProject: string,
+	to: string,
+): Promise<"moved" | "kept" | "none" | "refused"> {
+	const source = draftKey(fromProject, from);
+	const target = draftKey(toProject, to);
 	await Promise.all([load(source), load(target)]);
 	if (loaded.get(target)?.record !== undefined) return "kept";
 	const begun = generation;
@@ -1233,6 +1248,31 @@ export async function moveDraft(
 	refresh(target);
 	listen().postMessage(target);
 	return "moved";
+}
+
+// Moves every draft of the project's networks to the project's new name, each as
+// `moveDraft` does.
+export async function moveProjectDrafts(
+	from: string,
+	to: string,
+): Promise<void> {
+	const prefix = `${from}/`;
+	let stored: IDBValidKey[] = [];
+	try {
+		stored = (await run("readonly", (store) => store.getAllKeys())) ?? [];
+	} catch {
+		// The drafts this tab holds still move.
+	}
+	const names = new Set(
+		[...stored, ...loaded.keys()].flatMap((key) =>
+			typeof key === "string" && key.startsWith(prefix)
+				? [key.slice(prefix.length)]
+				: [],
+		),
+	);
+	await Promise.all(
+		[...names].map((name) => moveDraftBetween(from, name, to, name)),
+	);
 }
 
 // Changes on every write, and on a draft another tab wrote, even one that leaves the
