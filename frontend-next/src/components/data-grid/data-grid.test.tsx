@@ -1267,6 +1267,12 @@ describe("a sheet", () => {
 						valueGetter: ({ data }) => data?.id,
 						exportValue: (plant) => `code-${plant.id}`,
 					},
+					{
+						colId: "column-0",
+						headerName: "zero",
+						valueGetter: () => 0,
+						exportValue: () => "zero",
+					},
 				]}
 				rows={PLANTS.slice(0, 1)}
 			/>,
@@ -1281,9 +1287,53 @@ describe("a sheet", () => {
 		// Assert
 		await waitFor(() => expect(downloads).toHaveLength(1));
 		expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
-			'"name","code"',
-			'"Alqueva","code-p1"',
+			'"name","code","zero"',
+			'"Alqueva","code-p1","zero"',
 		]);
+	});
+
+	test("fitted to content, a column that opens hidden is fitted when first shown", async () => {
+		// Arrange
+		const columns = (hide: boolean): DataGridColumnOrGroup<Plant>[] => [
+			{ colId: "name", field: "name", headerName: "name", initialWidth: 150 },
+			{
+				colId: "technology",
+				field: "technology",
+				headerName: "technology",
+				initialWidth: 150,
+				hide,
+			},
+		];
+		const { rerender } = render(
+			<DataGrid
+				aria-label="Plants"
+				look="sheet"
+				fitContent
+				rowId={plantId}
+				columns={columns(true)}
+				rows={PLANTS}
+			/>,
+		);
+		const name = await screen.findByRole("columnheader", { name: "name" });
+		await waitFor(() => expect(name.style.width).not.toBe("150px"));
+
+		// Act
+		rerender(
+			<DataGrid
+				aria-label="Plants"
+				look="sheet"
+				fitContent
+				rowId={plantId}
+				columns={columns(false)}
+				rows={PLANTS}
+			/>,
+		);
+
+		// Assert
+		const header = await screen.findByRole("columnheader", {
+			name: "technology",
+		});
+		await waitFor(() => expect(header.style.width).not.toBe("150px"));
 	});
 
 	test("Reset column widths puts a column with no width of its own back to the grid's default", async () => {
