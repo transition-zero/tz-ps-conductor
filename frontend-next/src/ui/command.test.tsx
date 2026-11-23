@@ -10,12 +10,12 @@ import {
 	CommandList,
 } from "@/ui/command";
 
-test("an open CommandDialog is a named, described dialog with no axe violations", async () => {
+test("an open CommandDialog names and describes its dialog, search box and results, with no axe violations", async () => {
 	// Act
 	renderWithQuery(
 		<CommandDialog open>
 			<Command>
-				<CommandInput aria-label="Search" />
+				<CommandInput />
 				<CommandList>
 					<CommandGroup heading="Navigate">
 						<CommandItem>Home</CommandItem>
@@ -28,6 +28,10 @@ test("an open CommandDialog is a named, described dialog with no axe violations"
 
 	// Assert
 	const dialog = screen.getByRole("dialog", { name: "Command palette" });
-	expect(dialog).toHaveAccessibleDescription("Search for a command to run…");
+	expect(dialog).toHaveAccessibleDescription(
+		"Search networks and projects, or go to a page.",
+	);
+	expect(screen.getByRole("combobox", { name: "Search" })).toBeInTheDocument();
+	expect(screen.getByRole("listbox", { name: "Results" })).toBeInTheDocument();
 	expect((await axe.run(dialog)).violations).toEqual([]);
 });

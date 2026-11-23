@@ -10,7 +10,8 @@ import { ScrollArea } from "@/ui/scroll-area";
 function Command({
 	className,
 	...props
-}: React.ComponentProps<typeof CommandPrimitive>) {
+}: Omit<React.ComponentProps<typeof CommandPrimitive>, "label">) {
+	const { t } = useLingui();
 	return (
 		<CommandPrimitive
 			data-slot="command"
@@ -19,19 +20,16 @@ function Command({
 				className,
 			)}
 			{...props}
+			label={t`Search`}
 		/>
 	);
 }
 
 function CommandDialog({
-	title,
-	description,
 	children,
 	className,
 	...props
 }: Omit<DialogPrimitive.Root.Props, "children"> & {
-	title?: string;
-	description?: string;
 	className?: string;
 	children: React.ReactNode;
 }) {
@@ -52,10 +50,10 @@ function CommandDialog({
 						)}
 					>
 						<DialogPrimitive.Title className="sr-only">
-							{title ?? t`Command palette`}
+							{t`Command palette`}
 						</DialogPrimitive.Title>
 						<DialogPrimitive.Description className="sr-only">
-							{description ?? t`Search for a command to run…`}
+							{t`Search networks and projects, or go to a page.`}
 						</DialogPrimitive.Description>
 						{children}
 					</DialogPrimitive.Popup>
@@ -93,13 +91,15 @@ function CommandInput({
 function CommandList({
 	className,
 	...props
-}: React.ComponentProps<typeof CommandPrimitive.List>) {
+}: Omit<React.ComponentProps<typeof CommandPrimitive.List>, "label">) {
+	const { t } = useLingui();
 	return (
 		<ScrollArea className="flex max-h-[min(520px,62vh)] min-h-0 flex-col">
 			<CommandPrimitive.List
 				data-slot="command-list"
 				className={cn("scroll-py-3 px-3 pb-3 outline-none", className)}
 				{...props}
+				label={t`Results`}
 			/>
 		</ScrollArea>
 	);
@@ -154,7 +154,7 @@ function CommandItem({
 	className,
 	children,
 	...props
-}: React.ComponentProps<typeof CommandPrimitive.Item>) {
+}: Omit<React.ComponentProps<typeof CommandPrimitive.Item>, "asChild">) {
 	return (
 		<CommandPrimitive.Item
 			data-slot="command-item"

@@ -2706,6 +2706,7 @@ msgstr "restored from {from}"
 #: src/features/components/results-switch.tsx
 #: src/features/components/use-group-labels.ts
 #: src/features/inspector/use-group-names.ts
+#: src/ui/command.tsx
 msgid "Results"
 msgstr "Results"
 
@@ -2785,6 +2786,10 @@ msgstr "Saves a new version. The network will need to be run again."
 msgid "Saving components"
 msgstr "Saving components"
 
+#: src/ui/command.tsx
+msgid "Search"
+msgstr "Search"
+
 #: src/features/map/map-legend.tsx
 msgid "Search carriers"
 msgstr "Search carriers"
@@ -2793,15 +2798,15 @@ msgstr "Search carriers"
 msgid "Search columns"
 msgstr "Search columns"
 
-#: src/ui/command.tsx
-msgid "Search for a command to run…"
-msgstr "Search for a command to run…"
-
 #: src/components/search-box.tsx
 #: src/features/networks/copy-network-picker.tsx
 #: src/features/shell/crumbs.tsx
 msgid "Search networks"
 msgstr "Search networks"
+
+#: src/ui/command.tsx
+msgid "Search networks and projects, or go to a page."
+msgstr "Search networks and projects, or go to a page."
 
 #: src/components/search-box.tsx
 #: src/features/shell/crumbs.tsx
