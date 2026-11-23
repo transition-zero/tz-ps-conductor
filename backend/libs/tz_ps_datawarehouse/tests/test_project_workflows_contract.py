@@ -13,7 +13,7 @@ from tz_ps_datawarehouse import (
     WorkflowNotFoundError,
     WorkflowWarehouse,
 )
-from tz_ps_models import ProjectModel, WorkflowKey, WorkflowSave
+from tz_ps_models import ProjectModel, VersionId, WorkflowKey, WorkflowSave
 
 _PROJECT = "Demo"
 _RENAMED = "Renamed"
@@ -28,9 +28,9 @@ def _project_exists(projects: ProjectWarehouse) -> None:
 @pytest.fixture()
 def saved_twice(workflows: WorkflowWarehouse) -> Callable[[], list[str]]:
     def save() -> list[str]:
-        first = workflows.add(WorkflowSave(key=_KEY, code_hash="a" * 64, title="First"))
+        first = workflows.add(WorkflowSave(key=_KEY, code="# first\n", title="First"))
         second = workflows.save(
-            WorkflowSave(key=_KEY, code_hash="b" * 64, title="Second"),
+            WorkflowSave(key=_KEY, code="# second\n", title="Second"),
             expected_version_id=first.version.version_id,
         )
         return [first.version.version_id, second.version.version_id]
@@ -51,6 +51,22 @@ def test_a_rename_moves_each_workflow_and_keeps_every_version_id(
     assert [version.version_id for version in workflows.list_versions(moved)] == held
     assert workflows.get(moved).version.title == "Second"
     assert workflows.exists(_KEY) is False
+
+
+def test_a_rename_takes_the_code_of_every_version_to_the_new_project(
+    projects: ProjectWarehouse,
+    workflows: WorkflowWarehouse,
+    saved_twice: Callable[[], list[str]],
+) -> None:
+    """The move takes each version, and each version names its own module, so a read of
+    any of them must answer under the new project."""
+    held = saved_twice()
+
+    projects.rename(_PROJECT, _RENAMED)
+
+    moved = WorkflowKey(_RENAMED, "raise-gas")
+    assert workflows.read_code(moved) == "# second\n"
+    assert workflows.read_code(moved, version_id=VersionId(held[0])) == "# first\n"
 
 
 def test_a_renamed_workflow_is_listed_under_its_new_project(

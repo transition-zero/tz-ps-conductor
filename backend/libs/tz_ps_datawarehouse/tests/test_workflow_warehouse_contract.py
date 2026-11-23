@@ -268,7 +268,7 @@ _MOVED = WorkflowKey(_PROJECT, "raise-gas-fast")
 
 def _save_a_second_version(workflows: WorkflowWarehouse, first: WorkflowRecord) -> WorkflowRecord:
     return workflows.save(
-        _build_save(code_hash="b" * 64, title="Second"),
+        _build_save(code=_SECOND_CODE, title="Second"),
         expected_version_id=first.version.version_id,
     )
 
@@ -282,6 +282,24 @@ def test_a_rename_takes_the_whole_history_to_the_new_name(workflows: WorkflowWar
     assert (moved.key, moved.version_count) == (_MOVED, 2)
     assert [version.version_number for version in workflows.list_versions(_MOVED)] == [1, 2]
     assert workflows.exists(_KEY) is False
+
+
+def test_a_rename_takes_the_code_of_every_version_to_the_new_name(
+    workflows: WorkflowWarehouse,
+) -> None:
+    """The move takes the whole history, and each version it takes names its own module, so
+    a read of any of them must answer under the new name."""
+    first = workflows.add(_build_save())
+    second = workflows.save(
+        _build_save(code=_SECOND_CODE, title="Second"),
+        expected_version_id=first.version.version_id,
+    )
+    moved = WorkflowKey(_PROJECT, "raise-gas-fast")
+
+    workflows.rename(_KEY, moved.name, expected_version_id=second.version.version_id)
+
+    assert workflows.read_code(moved) == _SECOND_CODE
+    assert workflows.read_code(moved, version_id=first.version.version_id) == _FIRST_CODE
 
 
 def test_a_rename_writes_no_version_and_keeps_the_time_the_workflow_was_first_written(
@@ -306,7 +324,7 @@ def test_a_save_after_a_rename_sits_on_top_of_the_history_the_move_took(
     workflows.rename(_KEY, _MOVED.name, expected_version_id=current)
 
     saved = workflows.save(
-        _build_save(key=_MOVED, code_hash="c" * 64, title="Renamed"),
+        _build_save(key=_MOVED, code="# renamed\n", title="Renamed"),
         expected_version_id=current,
     )
 
@@ -327,7 +345,7 @@ def test_a_rename_to_a_name_the_project_holds_moves_nothing(
     workflows: WorkflowWarehouse,
 ) -> None:
     held = workflows.add(_build_save())
-    taken = workflows.add(_build_save(key=_MOVED, code_hash="d" * 64, title="Taken"))
+    taken = workflows.add(_build_save(key=_MOVED, code="# taken\n", title="Taken"))
 
     with pytest.raises(WorkflowAlreadyExistsError):
         workflows.rename(_KEY, _MOVED.name, expected_version_id=held.version.version_id)
@@ -355,7 +373,7 @@ def test_a_rename_names_a_taken_name_before_a_stale_version(
     """Both guards refuse this move, and every backend must answer the same error."""
     held = workflows.add(_build_save())
     _save_a_second_version(workflows, held)
-    workflows.add(_build_save(key=_MOVED, code_hash="d" * 64, title="Taken"))
+    workflows.add(_build_save(key=_MOVED, code="# taken\n", title="Taken"))
 
     with pytest.raises(WorkflowAlreadyExistsError):
         workflows.rename(_KEY, _MOVED.name, expected_version_id=held.version.version_id)
@@ -369,7 +387,7 @@ def test_a_rename_of_a_workflow_that_is_absent_raises(workflows: WorkflowWarehou
 def test_a_rename_may_take_a_name_another_project_holds(workflows: WorkflowWarehouse) -> None:
     held = workflows.add(_build_save())
     elsewhere = WorkflowKey(_OTHER_PROJECT, _MOVED.name)
-    workflows.add(_build_save(key=elsewhere, code_hash="d" * 64, title="Elsewhere"))
+    workflows.add(_build_save(key=elsewhere, code="# elsewhere\n", title="Elsewhere"))
 
     moved = workflows.rename(_KEY, _MOVED.name, expected_version_id=held.version.version_id)
 

@@ -153,12 +153,15 @@ def build_workflow_code_path(root: Path, project: str, name: str) -> Path:
     return build_workflow_directory(root, project, name) / WORKFLOW_CODE_FILE
 
 
+def build_workflow_code_directory(root: Path, project: str, name: str) -> Path:
+    """Where each version's module sits. See ``build_workflow_version_code_path``."""
+    return build_workflow_directory(root, project, name) / WORKFLOW_CODE_DIRECTORY
+
+
 def build_workflow_version_code_path(root: Path, project: str, name: str, code_hash: str) -> Path:
     """One version's module, named by the hash of its own text, so two versions holding
     equal text name one file and a restore writes none."""
-    return (
-        build_workflow_directory(root, project, name) / WORKFLOW_CODE_DIRECTORY / f"{code_hash}.py"
-    )
+    return build_workflow_code_directory(root, project, name) / f"{code_hash}.py"
 
 
 def build_workflow_code_entry_name(code_hash: str) -> str:

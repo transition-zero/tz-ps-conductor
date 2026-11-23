@@ -35,8 +35,8 @@ def _open(root: Path) -> GitJsonWorkflowWarehouse:
     return workflows
 
 
-def _save(code_hash: str, title: str) -> WorkflowSave:
-    return WorkflowSave(key=_KEY, code_hash=code_hash, title=title)
+def _save(code: str, title: str) -> WorkflowSave:
+    return WorkflowSave(key=_KEY, code=code, title=title)
 
 
 def _stop(*arguments: object, **keywords: object) -> None:
@@ -51,7 +51,7 @@ def test_a_delete_stopped_after_its_document_leaves_no_ref_for_a_later_add(
     the same key would commit onto the deleted workflow's history."""
     # Arrange
     workflows = _open(tmp_path)
-    workflows.add(_save("a" * 64, "First"))
+    workflows.add(_save("# first\n", "First"))
     ref = GitJsonWorkflowWarehouse.build_current_ref(
         encode_project_segment(_KEY.project), encode_segment(_KEY.name)
     )
@@ -77,7 +77,7 @@ def test_a_roll_forward_moves_a_workflows_git_ref_to_the_new_project(tmp_path: P
     lists no workflow under the new name."""
     # Arrange
     workflows = _open(tmp_path)
-    workflows.add(_save("a" * 64, "First"))
+    workflows.add(_save("# first\n", "First"))
     moved = WorkflowKey("Zenith", _KEY.name)
     old_ref = GitJsonWorkflowWarehouse.build_current_ref(
         encode_project_segment(_KEY.project), encode_segment(_KEY.name)
@@ -105,7 +105,7 @@ def test_a_rename_moves_a_workflows_ref_to_the_new_name(tmp_path: Path) -> None:
     steps are the hooks this adapter overrides, so the ref follows the document."""
     # Arrange
     workflows = _open(tmp_path)
-    held = workflows.add(_save("a" * 64, "First"))
+    held = workflows.add(_save("# first\n", "First"))
     moved = WorkflowKey(_KEY.project, "raise-gas-fast")
     old_ref = GitJsonWorkflowWarehouse.build_current_ref(
         encode_project_segment(_KEY.project), encode_segment(_KEY.name)
