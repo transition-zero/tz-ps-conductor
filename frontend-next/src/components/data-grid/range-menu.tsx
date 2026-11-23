@@ -32,6 +32,7 @@ interface Held {
 export function RangeMenu({
 	area,
 	current,
+	press,
 	pasteTarget,
 	onCopy,
 	onPaste,
@@ -41,6 +42,7 @@ export function RangeMenu({
 }: {
 	area: ReactElement;
 	current: () => CellRange | undefined;
+	press: (event: Event) => boolean;
 	pasteTarget: () => PasteTarget | undefined;
 	onCopy: () => void;
 	onPaste: ((text: string, target: PasteTarget) => void) | undefined;
@@ -78,8 +80,12 @@ export function RangeMenu({
 			: groups(held.range).filter((group) => group.length > 0);
 	return (
 		<ContextMenu
-			onOpenChange={(open) => {
+			onOpenChange={(open, details) => {
 				if (!open) return;
+				if (!press(details.event)) {
+					details.cancel();
+					return;
+				}
 				const range = current();
 				setHeld(
 					range === undefined ? undefined : { range, target: pasteTarget() },
