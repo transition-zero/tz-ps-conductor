@@ -172,7 +172,6 @@ Composer's mockups, with this epic's decisions drawn. They show what each state 
 
 ## What this leaves to a later part
 
-- **When `frontend/` is removed, port its `moveOldDrafts` and `migrate`** (`frontend/src/features/components/draft/store.ts`) into `frontend-next/`'s draft store. They carry drafts from the old `composer` database and from localStorage's component drafts and the `series-drafts` store into `drafts`. `frontend-next/` leaves them out while the two apps run on different origins (#2426, Needs decision 5), so a draft still in the old stores when `frontend/` goes is lost.
 - **"Show N changes" is not "Review changes".** In the design, "Show N changes" filters the grid to the rows the draft edits; "Review changes" opens the comparison of the draft against Current that this epic defers (decision 8). The part that draws "Show N changes" builds the filter on its own, without waiting for that comparison.
 - **The rung that lets a create be removed handles the references to it,** a typed reference a retyped row holds among them: once a create can go, a reference that names it names a component that is gone.
 - **When `frontend-next/` gains series editing, it stores the axis fingerprint with its `digest`** (`axisFingerprint`). Without it, a Re-apply whose base version is gone cannot check the axis and leaves every series edit out.

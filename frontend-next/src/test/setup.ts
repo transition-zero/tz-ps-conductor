@@ -51,7 +51,11 @@ FormData.prototype.append = function append(
 		return nodeAppend.call(
 			this,
 			name,
-			new NodeFile([bytes], "blob", { type: value.type }) as unknown as Blob,
+			new NodeFile(
+				[bytes],
+				value instanceof window.File ? value.name : "blob",
+				{ type: value.type },
+			) as unknown as Blob,
 			...rest,
 		);
 	}
