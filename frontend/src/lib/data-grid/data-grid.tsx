@@ -1,6 +1,7 @@
 import {
 	ArrowLineDownIcon,
 	CaretDownIcon,
+	ClipboardTextIcon,
 	CopyIcon,
 	DownloadSimpleIcon,
 	EraserIcon,
@@ -24,6 +25,7 @@ import {
 	type RefObject,
 	useCallback,
 	useEffect,
+	useImperativeHandle,
 	useLayoutEffect,
 	useMemo,
 	useRef,
@@ -51,7 +53,12 @@ import { Input } from "#/ui/components/input";
 import { columnId, type DataGridColumn, toColDef } from "./columns";
 import { useDoubleClickCaret } from "./double-click-caret";
 import type { EditorContext } from "./editor";
-import { type GridCell, type PastedCell, pastedCells } from "./paste";
+import {
+	type GridCell,
+	type PastedCell,
+	type PasteTarget,
+	pastedCells,
+} from "./paste";
 import { gridEdition } from "./register";
 import { gridTheme } from "./theme";
 import { type CellRange, useCellRange } from "./use-cell-range";
@@ -71,6 +78,10 @@ const COMMAND =
 	typeof navigator !== "undefined" && /Mac|iP(hone|ad)/.test(navigator.platform)
 		? "⌘"
 		: "Ctrl+";
+
+export interface DataGridHandle {
+	copySelectedOrAll: () => void;
+}
 
 interface DataGridProps<TRow> {
 	"aria-label": string;
@@ -107,6 +118,9 @@ interface DataGridProps<TRow> {
 	// from the range's top-left or the focused cell. The wrapper counts the cells past
 	// the grid's edge in a toast.
 	onPaste?: (cells: PastedCell[]) => void;
+	// A paste on one cell, by key or menu, with no block selected, that the page takes
+	// whole; true where it took it, so the grid writes nothing.
+	takePaste?: (text: string) => boolean;
 	// The grid's width in pixels, once, when it first renders.
 	onMeasured?: (width: number) => void;
 	// Each change restores every column to the width its definition gives, which drops
@@ -135,6 +149,7 @@ interface DataGridProps<TRow> {
 	// the cells the menu, Delete and Ctrl/Cmd+C act on. Undefined only when no cell
 	// that takes a range is focused.
 	onCellRangeChange?: (range: CellRange | undefined) => void;
+	handle?: RefObject<DataGridHandle | null>;
 }
 
 function focusedCell(api: GridApi | undefined): GridCell | undefined {
@@ -305,6 +320,7 @@ export function DataGrid<TRow>({
 	onRowOpen,
 	onCellFocused,
 	onPaste,
+	takePaste,
 	onMeasured,
 	widthsReset,
 	cellRange = false,
@@ -314,6 +330,7 @@ export function DataGrid<TRow>({
 	onUndo,
 	onCellRangeSpace,
 	onCellRangeChange,
+	handle,
 }: DataGridProps<TRow>) {
 	const grid = useRef<AgGridReact<TRow>>(null);
 
@@ -339,6 +356,59 @@ export function DataGrid<TRow>({
 		onSpace: onCellRangeSpace,
 		onChange: onCellRangeChange,
 	});
+	// A paste the clipboard answers after the grid closed, or stopped taking pastes, writes
+	// nothing.
+	const latestOnPaste = useRef(onPaste);
+	const latestTakePaste = useRef(takePaste);
+	useEffect(() => {
+		latestOnPaste.current = onPaste;
+		latestTakePaste.current = takePaste;
+	}, [onPaste, takePaste]);
+	useEffect(
+		() => () => {
+			latestOnPaste.current = undefined;
+			latestTakePaste.current = undefined;
+		},
+		[],
+	);
+	const pasteInto = (target: PasteTarget, text: string) => {
+		const paste = latestOnPaste.current;
+		const block =
+			(target.range?.rowIds.length ?? 0) * (target.range?.colIds.length ?? 0) >
+			1;
+		if (
+			paste === undefined ||
+			(!block && latestTakePaste.current?.(text) === true)
+		) {
+			return;
+		}
+		const { cells, dropped } = pastedCells(text, target);
+		paste(cells);
+		if (dropped > 0) {
+			toast(`${plural(dropped, "pasted cell")} past the grid's edge left out.`);
+		}
+	};
+	// Reading the clipboard needs the browser's permission, which a key press does not.
+	// The target is taken before the read, so a selection made while it waits is not it.
+	const pasteClipboard = async () => {
+		const target = range.pasteTarget();
+		if (onPaste === undefined || target === undefined) {
+			return;
+		}
+		let text: string;
+		try {
+			text = await navigator.clipboard.readText();
+		} catch {
+			toast.error(
+				`Could not read the clipboard. Press ${COMMAND}V in the grid.`,
+			);
+			return;
+		}
+		pasteInto(target, text);
+	};
+	useImperativeHandle(handle, () => ({
+		copySelectedOrAll: range.copySelectedOrAll,
+	}));
 	const [menuRange, setMenuRange] = useState<CellRange>();
 	const pageItems =
 		menuItems === undefined || menuRange === undefined
@@ -513,18 +583,11 @@ export function DataGrid<TRow>({
 					const typing =
 						event.target instanceof HTMLInputElement ||
 						event.target instanceof HTMLTextAreaElement;
-					if (target !== undefined && !typing) {
+					// A column that takes no range, such as a Timestep, leaves the paste to
+					// the page around the grid.
+					if (target !== undefined && target.columns.length > 0 && !typing) {
 						event.preventDefault();
-						const { cells, dropped } = pastedCells(
-							event.clipboardData.getData("text/plain"),
-							target,
-						);
-						onPaste(cells);
-						if (dropped > 0) {
-							toast(
-								`${plural(dropped, "pasted cell")} past the grid's edge left out.`,
-							);
-						}
+						pasteInto(target, event.clipboardData.getData("text/plain"));
 					}
 				})
 			}
@@ -718,6 +781,13 @@ export function DataGrid<TRow>({
 							Copy with headers
 							<ContextMenuShortcut>{COMMAND}Shift+C</ContextMenuShortcut>
 						</ContextMenuItem>
+						{onPaste !== undefined && (
+							<ContextMenuItem onClick={() => void pasteClipboard()}>
+								<ClipboardTextIcon />
+								Paste
+								<ContextMenuShortcut>{COMMAND}V</ContextMenuShortcut>
+							</ContextMenuItem>
+						)}
 						{onCellRangeClear !== undefined && (
 							<ContextMenuItem
 								onClick={() => menuRange && onCellRangeClear(menuRange)}
