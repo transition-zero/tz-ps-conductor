@@ -337,6 +337,7 @@ export function ComponentsPageCard({
 				: withOutputs(description.data, fields, outputKeysOf(current?.outputs)),
 		[description.data, fields, current?.outputs],
 	);
+	const hasOutputs = withResults.length > fields.length;
 	const [resultsShown, showResults] = useResultsShown(solved);
 	const shownFields = resultsShown ? withResults : fields;
 	const shownSeries = useMemo(
@@ -350,15 +351,17 @@ export function ComponentsPageCard({
 				: inDeclaredOrder(description.data, shownFields),
 		[description.data, shownFields],
 	);
+	const defaultsFor = useCallback(
+		(inputs: ReadonlySet<string>) =>
+			description.data === undefined
+				? []
+				: defaultOutputs(description.data, withResults, inputs),
+		[description.data, withResults],
+	);
 	const defaults = useMemo(() => {
 		const inputs = defaultColumns(fields, bodies, series);
-		return description.data === undefined
-			? inputs
-			: new Set([
-					...inputs,
-					...defaultOutputs(description.data, withResults, inputs),
-				]);
-	}, [description.data, fields, withResults, bodies, series]);
+		return new Set([...inputs, ...defaultsFor(inputs)]);
+	}, [fields, bodies, series, defaultsFor]);
 	const outputNames = useMemo(
 		() =>
 			new Set(
@@ -380,8 +383,7 @@ export function ComponentsPageCard({
 		type,
 		defaults,
 		pinned,
-		outputNames,
-		resultsShown,
+		{ names: outputNames, inView: resultsShown, defaultsFor },
 	);
 	// A field the grid has no column for is found, and marked, on the row's name.
 	const columnOf = useCallback(
@@ -849,7 +851,7 @@ export function ComponentsPageCard({
 							{t`Updating…`}
 						</span>
 					)}
-					{withResults.length > fields.length && (
+					{hasOutputs && (
 						<ResultsSwitch
 							shown={resultsShown}
 							disabled={!loaded}
@@ -877,7 +879,7 @@ export function ComponentsPageCard({
 					/>
 				</div>
 			</div>
-			{version === undefined && loaded && (
+			{version === undefined && loaded && hasOutputs && (
 				<ResultsBanner
 					project={project}
 					name={name}
