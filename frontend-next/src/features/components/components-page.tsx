@@ -21,16 +21,23 @@ import type { DataGridHandle } from "@/components/data-grid";
 import { ColumnChooser } from "@/features/components/column-chooser";
 import { ComponentGrid } from "@/features/components/component-grid";
 import { ExportMenu } from "@/features/components/export-menu";
+import { ResultsBanner } from "@/features/components/results-banner";
+import { ResultsSwitch } from "@/features/components/results-switch";
 import { TypeList } from "@/features/components/type-list";
 import { TypeSwitcher } from "@/features/components/type-switcher";
 import { useColumnChoice } from "@/features/components/use-column-choice";
+import { useResultsShown } from "@/features/components/use-results-shown";
 import { useTypeList } from "@/features/components/use-type-list";
 import {
 	defaultColumns,
+	defaultOutputs,
 	gridFields,
 	inDeclaredOrder,
+	outputKeysOf,
+	outputsBeside,
 	readOnlyNames,
 	type TypeSeries,
+	withOutputs,
 } from "@/features/components/utils";
 import { networkOverviewQueryOptions } from "@/features/networks/network-overview";
 import { ReadFailed } from "@/features/networks/read-failed";
@@ -54,12 +61,10 @@ export function componentRowsQueryOptions(
 	type: string,
 	version?: string,
 ) {
-	return getListComponentsQueryOptions(
-		project,
-		name,
-		type,
-		version === undefined ? undefined : { version },
-	);
+	return getListComponentsQueryOptions(project, name, type, {
+		outputs: true,
+		...(version === undefined ? {} : { version }),
+	});
 }
 
 export function componentTypeQueryOptions(framework: string, type: string) {
@@ -80,6 +85,7 @@ export function componentSeriesQueryOptions(
 
 const NO_SERIES: TypeSeries = {};
 const NO_ROWS: ComponentBody[] = [];
+const NO_SKIP: ReadonlySet<string> = new Set();
 
 export interface ComponentsPageProps {
 	project: string;
@@ -205,7 +211,12 @@ export function ComponentsPageCard({
 	// series.
 	const fresh =
 		rows.data !== undefined && seriesIndex.data !== undefined
-			? { items: rows.data.items, held: seriesIndex.data.series }
+			? {
+					items: rows.data.items,
+					held: seriesIndex.data.series,
+					outputs: rows.data.outputs,
+					version: rows.data.version_id,
+				}
 			: undefined;
 	const [pair, setPair] = useState(fresh);
 	if (
@@ -230,16 +241,53 @@ export function ComponentsPageCard({
 				: gridFields(description.data, items, series),
 		[description.data, items, series],
 	);
+	const solved = current?.outputs?.status === "succeeded";
+	const outputs = useMemo(
+		() => outputsBeside(current?.outputs, NO_SKIP),
+		[current?.outputs],
+	);
+	const outputKeys = useMemo(
+		() => outputKeysOf(current?.outputs),
+		[current?.outputs],
+	);
+	const withResults = useMemo(
+		() =>
+			description.data === undefined
+				? []
+				: withOutputs(description.data, fields, outputKeys),
+		[description.data, fields, outputKeys],
+	);
+	const hasOutputs = withResults.length > fields.length;
+	const [resultsShown, showResults] = useResultsShown(solved);
+	const shownFields = resultsShown ? withResults : fields;
+	const shownSeries = useMemo(
+		() => ({ ...outputs.series, ...series }),
+		[outputs.series, series],
+	);
 	const listed = useMemo(
 		() =>
 			description.data === undefined
 				? []
-				: inDeclaredOrder(description.data, fields),
-		[description.data, fields],
+				: inDeclaredOrder(description.data, shownFields),
+		[description.data, shownFields],
 	);
-	const defaults = useMemo(
-		() => defaultColumns(fields, items, series),
-		[fields, items, series],
+	const defaultsFor = useCallback(
+		(inputs: ReadonlySet<string>) =>
+			description.data === undefined
+				? []
+				: defaultOutputs(description.data, withResults, inputs),
+		[description.data, withResults],
+	);
+	const defaults = useMemo(() => {
+		const inputs = defaultColumns(fields, items, series);
+		return new Set([...inputs, ...defaultsFor(inputs)]);
+	}, [fields, items, series, defaultsFor]);
+	const outputNames = useMemo(
+		() =>
+			new Set(
+				withResults.filter((each) => each.is_output).map((each) => each.name),
+			),
+		[withResults],
 	);
 	const pinned = useMemo(
 		() =>
@@ -250,13 +298,18 @@ export function ComponentsPageCard({
 			),
 		[fields],
 	);
-	const [visible, choose] = useColumnChoice(framework, type, defaults, pinned);
+	const [visible, choose] = useColumnChoice(framework, type, defaults, pinned, {
+		names: outputNames,
+		known: outputKeys.length > 0,
+		inView: resultsShown,
+		defaultsFor,
+	});
 	const shownRows = view?.count ?? items.length;
 	const narrowed = view?.filtered ?? false;
 	// The export writes `name` too, which `fields` never holds.
 	const shownColumnCount =
-		1 + fields.filter((each) => visible.has(each.name)).length;
-	const allColumnCount = 1 + fields.length;
+		1 + shownFields.filter((each) => visible.has(each.name)).length;
+	const allColumnCount = 1 + shownFields.length;
 	const onlyCount = i18n.number(only.size);
 	const exportCsv = (allColumns: boolean) => {
 		if (grid.current === null) return;
@@ -352,6 +405,13 @@ export function ComponentsPageCard({
 					)}
 				</div>
 				<div className="flex shrink-0 items-center gap-3">
+					{hasOutputs && (
+						<ResultsSwitch
+							shown={resultsShown}
+							disabled={!loaded}
+							onChange={showResults}
+						/>
+					)}
 					<ColumnChooser
 						fields={listed}
 						visible={visible}
@@ -371,6 +431,15 @@ export function ComponentsPageCard({
 					/>
 				</div>
 			</div>
+			{version === undefined && loaded && (
+				<ResultsBanner
+					project={project}
+					name={name}
+					type={type}
+					current={current?.version}
+					status={current?.outputs?.status}
+				/>
+			)}
 			{error ? (
 				<ReadFailed
 					title={t`${label} could not be read`}
@@ -389,10 +458,11 @@ export function ComponentsPageCard({
 				<ComponentGrid
 					ref={grid}
 					label={label}
-					fields={fields}
+					fields={shownFields}
 					visible={visible}
 					rows={items}
-					series={series}
+					series={shownSeries}
+					outputs={outputs.values}
 					quickFilter={quickFilter}
 					rowFilter={only.size > 0 ? rowFilter : undefined}
 					onShownChange={onShownChange}

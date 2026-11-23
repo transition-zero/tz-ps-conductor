@@ -15,7 +15,12 @@ import {
 } from "@/components/data-grid";
 import { GREY_BAND, GROUP_BANDS } from "@/features/components/constants";
 import { useGroupLabels } from "@/features/components/use-group-labels";
-import { isSet, stepsOf, type TypeSeries } from "@/features/components/utils";
+import {
+	isSet,
+	type OutputValues,
+	stepsOf,
+	type TypeSeries,
+} from "@/features/components/utils";
 import { shownNumber } from "@/lib/format-number";
 import { LockIcon } from "@/ui/icons";
 
@@ -25,6 +30,7 @@ export interface ComponentGridProps {
 	visible: ReadonlySet<string>;
 	rows: ComponentBody[];
 	series: TypeSeries;
+	outputs: OutputValues;
 	quickFilter: string;
 	rowFilter?: (row: ComponentBody) => boolean;
 	noRows: ReactNode;
@@ -128,6 +134,7 @@ export function ComponentGrid({
 	visible,
 	rows,
 	series,
+	outputs,
 	quickFilter,
 	rowFilter,
 	noRows,
@@ -136,6 +143,23 @@ export function ComponentGrid({
 }: ComponentGridProps) {
 	const { t, i18n } = useLingui();
 	const labels = useGroupLabels();
+	// An output reads the solve beside the row, and is never its field's default.
+	const shownFields = useMemo(
+		() =>
+			fields.map((each) =>
+				each.is_output ? { ...each, default: null } : each,
+			),
+		[fields],
+	);
+	const shownRows = useMemo(
+		() =>
+			rows.map((row) =>
+				outputs[row.name] === undefined
+					? row
+					: { ...row, ...outputs[row.name] },
+			),
+		[rows, outputs],
+	);
 	const columns = useMemo(() => {
 		const words: Words = {
 			yes: t`True`,
@@ -205,9 +229,10 @@ export function ComponentGrid({
 			hide: !visible.has(field.name),
 			initialWidth: columnWidth(field, series),
 			minWidth: headerWidth(field),
+			...(field.is_output && { cellClass: "text-foreground-secondary" }),
 		});
 		const groups: DataGridColumnGroup<ComponentBody>[] = [];
-		for (const field of fields) {
+		for (const field of shownFields) {
 			const key = field.group ?? "other";
 			const last = groups.at(-1);
 			if (last?.groupId === key) last.children.push(fieldColumn(field));
@@ -248,7 +273,7 @@ export function ComponentGrid({
 			},
 			...groups,
 		];
-	}, [fields, visible, series, labels, t, i18n]);
+	}, [shownFields, visible, series, labels, t, i18n]);
 
 	return (
 		<DataGrid<ComponentBody>
@@ -258,7 +283,7 @@ export function ComponentGrid({
 			fitContent
 			framed={false}
 			columns={columns}
-			rows={rows}
+			rows={shownRows}
 			rowId={rowId}
 			quickFilter={quickFilter}
 			rowFilter={rowFilter}
