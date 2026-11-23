@@ -491,6 +491,23 @@ by zero.
 
 **Decided:** A, by @thomaschristopherking.
 
+### 4b. What `calculate` reads on a network with no successful solve: **Decided**
+
+Every edit of a network clears its results and sets its status to `not_run`. So a rule
+that reads nothing but a solved network stops a `calculate` after `update_constraint` or
+`update_component`, which is the limit decision 4 rejected option C for.
+
+- **Option A: inputs on any status.** An expression of input attributes alone is
+  calculated whatever the status. An expression that reads a measure, the objective, or an
+  attribute the solve sets is refused with `NetworkNotSolvedError`. A capacity such as
+  `Generator.p_nom` is a variable, which after a solve reads the capacity the solve chose,
+  so it counts as a result.
+- **Option B: a successful solve only.** Simpler, but it brings back the limit above.
+
+**Recommendation:** A.
+
+**Decided:** A, by @thomaschristopherking.
+
 ### 5. Whether an expression in a workflow can read a measure: **Decided**
 
 - **Option A: carry the run values.** A workflow solve's target sets

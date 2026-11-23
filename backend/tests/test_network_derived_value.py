@@ -164,13 +164,38 @@ def test_calculate_derived_value_refuses_an_expression_that_the_check_refuses(
         solved_wind_network.calculate_derived_value(expression)
 
 
-def test_calculate_derived_value_refuses_a_network_that_holds_no_successful_solve() -> None:
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "sum(Generator.p_nom_opt)",
+        "sum(Generator.p_nom)",
+        "sum(supply(Generator))",
+        "objective()",
+    ],
+    ids=["result", "variable", "measure", "objective"],
+)
+def test_calculate_derived_value_refuses_a_result_on_a_network_that_holds_none(
+    expression: str,
+) -> None:
     # Arrange
     network = _build_wind_network()
 
     # Act and assert
     with pytest.raises(NetworkNotSolvedError, match="not_run"):
-        network.calculate_derived_value("sum(Generator.p_nom)")
+        network.calculate_derived_value(expression)
+
+
+def test_calculate_derived_value_takes_an_expression_of_inputs_on_a_network_that_never_solved() -> (
+    None
+):
+    # Arrange
+    network = _build_wind_network()
+
+    # Act
+    cells = network.calculate_derived_value("sum(Generator.capital_cost)")
+
+    # Assert
+    assert cells.values.tolist() == [[100.0]]
 
 
 def test_calculate_derived_value_refuses_a_framework_that_cannot_calculate_one(

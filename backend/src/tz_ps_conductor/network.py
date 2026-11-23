@@ -27,7 +27,12 @@ from tz_ps_datawarehouse.solved_network import (
     write_handover_run_values,
     write_network_handover,
 )
-from tz_ps_expressions import calculate_derived_value, parse_derived_value
+from tz_ps_expressions import (
+    Expression,
+    ValueSource,
+    calculate_derived_value,
+    parse_derived_value,
+)
 from tz_ps_models import (
     OBJECTIVE,
     AttributeFailure,
@@ -106,6 +111,7 @@ from tz_ps_conductor.errors import (
     TimestepsHaveSeriesError,
 )
 from tz_ps_conductor.expression_checks import (
+    has_result_reference,
     remove_refused_constraints,
     validate_constraints,
     validate_derived_values,
@@ -508,17 +514,35 @@ class Network:
         keeps no run values, so only the version that a run of this network wrote gives the
         same measure.
 
-        Raises NetworkNotSolvedError unless the status is SUCCEEDED,
+        An expression of inputs alone is calculated whatever the status, so a step that edits
+        the network can still read one. An expression that reads a result needs the status
+        SUCCEEDED.
+
+        Raises NetworkNotSolvedError for a result on a network that holds none,
         DerivedValuesNotSupportedError for a framework that cannot calculate one, and
         ConstraintSyntaxError, ConstraintCheckError or DivisionByZeroError (tz_ps_expressions)
         for an expression that it refuses.
         """
-        if self._model.status is not NetworkStatus.SUCCEEDED:
-            raise NetworkNotSolvedError(self.project_name, self.name, self._model.status.value)
+        parsed = parse_derived_value(expression)
         values = build_network_values(self._model, self._find_run_values())
         if values is None:
             raise DerivedValuesNotSupportedError(self.framework_name)
-        return calculate_derived_value(parse_derived_value(expression), values, self.framework_name)
+        self._validate_results_are_held(parsed, values, expression)
+        return calculate_derived_value(parsed, values, self.framework_name)
+
+    def _validate_results_are_held(
+        self, parsed: Expression, values: ValueSource, expression: str
+    ) -> None:
+        if self._model.status is NetworkStatus.SUCCEEDED:
+            return
+        if not has_result_reference(parsed, values):
+            return
+        raise NetworkNotSolvedError(
+            self.project_name,
+            self.name,
+            self._model.status.value,
+            remedy=f"The expression {expression!r} reads a result, so solve the network first.",
+        )
 
     def build_frame(self, component_type: str | type[ComponentModel]) -> pd.DataFrame:
         """One row per component of the type, indexed by name, with a column per
