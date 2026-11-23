@@ -82,11 +82,22 @@ export const columnId = <TRow>(column: DataGridColumn<TRow>) =>
 export function withColumnIds<TRow>(
 	columns: readonly DataGridColumnOrGroup<TRow>[],
 ): DataGridColumnOrGroup<TRow>[] {
+	const taken = new Set(
+		leafColumns(columns)
+			.filter(
+				(column) => column.colId !== undefined || column.field !== undefined,
+			)
+			.map(columnId),
+	);
 	let unnamed = 0;
+	const freeId = () => {
+		while (taken.has(`column-${unnamed}`)) unnamed++;
+		return `column-${unnamed++}`;
+	};
 	const named = (column: DataGridColumn<TRow>): DataGridColumn<TRow> =>
 		column.colId !== undefined || column.field !== undefined
 			? column
-			: { ...column, colId: `column-${unnamed++}` };
+			: { ...column, colId: freeId() };
 	return columns.map((column) =>
 		isColumnGroup(column)
 			? { ...column, children: column.children.map(named) }
