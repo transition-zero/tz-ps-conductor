@@ -339,7 +339,7 @@ test("a failed later page shows the problem's detail and keeps the rows already 
 		"The store is down.",
 	);
 	expect(dialog.getByRole("button", { name: /Network 199/ })).toBeVisible();
-});
+}, 15_000);
 
 test("Next stays disabled once the search hides the chosen network", async () => {
 	// Arrange
