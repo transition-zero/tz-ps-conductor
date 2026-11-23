@@ -1,21 +1,29 @@
-import type {
-	CreateEntry,
-	Draft,
-	DraftEntry,
-	EntryKey,
+import {
+	type CreateEntry,
+	currentName,
+	type Draft,
+	type DraftEntry,
+	deletedBy,
+	type EntryKey,
+	findEntry,
 } from "@/features/drafts/draft";
 import {
 	type AxisFingerprint,
 	type BaseNames,
+	byComponent,
 	changedSeries,
 	isAxisFingerprint,
 	isBaseNames,
 	isSeriesChanges,
 	isSeriesValues,
+	type SeriesAddress,
+	type SeriesCells,
 	type SeriesChanges,
 	type SeriesDraft,
 	type SeriesValues,
+	seriesAt,
 } from "@/features/drafts/series-draft";
+import { own } from "@/lib/own";
 
 // One network's draft: the component entries, and the series edits keyed by each
 // component's entry key, so a series follows its component through a rename. The
@@ -309,6 +317,159 @@ export function followCreates(
 		return undefined;
 	}
 	return { ...after, series, ...(values === undefined ? {} : { values }) };
+}
+
+type ByComponent<T> = Record<string, Record<string, Record<string, T>>>;
+
+// Undefined for a component the draft deletes.
+function savedName(component: Draft, key: EntryKey): string | undefined {
+	if (deletedBy(component, key) !== undefined) {
+		return undefined;
+	}
+	const entry = findEntry(component, key);
+	return entry === undefined ? key.name : currentName(entry);
+}
+
+// What each series is named once the component draft is saved. A deleted component's
+// series are left out.
+export function afterBatch<T>(
+	byType: ByComponent<T>,
+	component: Draft,
+): ByComponent<T> {
+	const moves = new Map<string, Map<string, string | undefined>>();
+	for (const [type, attributes] of Object.entries(byType)) {
+		for (const key of new Set(
+			Object.values(attributes).flatMap((components) =>
+				Object.keys(components),
+			),
+		)) {
+			const name = savedName(component, { type, name: key });
+			if (name !== key) {
+				const names = moves.get(type) ?? new Map();
+				names.set(key, name);
+				moves.set(type, names);
+			}
+		}
+	}
+	return moves.size === 0 ? byType : rekeyed(byType, moves);
+}
+
+// A series left on its base under the name a save gave its component keeps the name
+// it has at that base, where Re-apply reads it.
+function afterSentRenames(series: SeriesDraft, sent: Draft): SeriesDraft {
+	const names: BaseNames = {};
+	const held: ByComponent<unknown>[] = [series.changes, series.values ?? {}];
+	for (const byType of held) {
+		for (const [type, attributes] of Object.entries(byType)) {
+			for (const key of Object.values(attributes).flatMap(Object.keys)) {
+				const to = savedName(sent, { type, name: key });
+				const was = own(own(series.baseNames, type), key) ?? key;
+				if (to !== undefined && to !== was) {
+					names[type] = { ...names[type], [to]: was };
+				}
+			}
+		}
+	}
+	const changes = afterBatch(series.changes, sent);
+	const values = series.values && afterBatch(series.values, sent);
+	return {
+		baseVersion: series.baseVersion,
+		...(series.baseAxis === undefined ? {} : { baseAxis: series.baseAxis }),
+		changes,
+		...(values === undefined ? {} : { values }),
+		...(Object.keys(names).length === 0 ? {} : { baseNames: names }),
+	};
+}
+
+function unsentCells(cells: SeriesCells, sent: SeriesCells = {}): SeriesCells {
+	return Object.fromEntries(
+		Object.entries(cells).filter(([index, text]) => sent[index] !== text),
+	);
+}
+
+function sameArray(
+	a: Float64Array | undefined,
+	b: Float64Array | undefined,
+): boolean {
+	return (
+		a === b ||
+		(a !== undefined &&
+			b !== undefined &&
+			a.length === b.length &&
+			a.every((value, index) => Object.is(value, b[index])))
+	);
+}
+
+// What the draft holds that the save of `saved` did not send: an entry, a series cell
+// or a whole series another tab changed while the save was in flight. Compared by
+// value, since a record another tab wrote is read back as new objects. A sent cell is
+// kept while the whole series under it is, since without it Re-apply would send the
+// array's value there instead. Kept entries stay under the names they were saved
+// under, on the old base; the series kept for a component the save renamed move to
+// its new name.
+export function withoutSaved(
+	current: DraftRecord | undefined,
+	saved: DraftRecord,
+): DraftRecord | undefined {
+	if (current === undefined || current === saved) {
+		return undefined;
+	}
+	const sentEntries = new Set(
+		saved.entries.map((entry) => JSON.stringify(entry)),
+	);
+	const entries = current.entries.filter(
+		(entry) => !sentEntries.has(JSON.stringify(entry)),
+	);
+	const kept = new Set(entries);
+	const sentEdits: Draft = {
+		baseVersion: current.baseVersion,
+		entries: current.entries.filter(
+			(entry) => entry.op !== "create" && !kept.has(entry),
+		),
+	};
+	const series = seriesPart(current);
+	const keptCells: [SeriesAddress, SeriesCells][] = [];
+	const keptValues: [SeriesAddress, Float64Array][] = [];
+	for (const item of changedSeries(series)) {
+		const keepsValues = !sameArray(item.values, seriesAt(saved.values, item));
+		const cells = keepsValues
+			? item.cells
+			: unsentCells(item.cells, seriesAt(saved.series, item));
+		if (Object.keys(cells).length > 0) {
+			keptCells.push([item, cells]);
+		}
+		if (keepsValues && item.values !== undefined) {
+			keptValues.push([item, item.values]);
+		}
+	}
+	const changes: SeriesChanges = byComponent(keptCells);
+	const values: SeriesValues = byComponent(keptValues);
+	return recordOf(
+		{ baseVersion: current.baseVersion, entries },
+		series &&
+			afterSentRenames(
+				{
+					baseVersion: series.baseVersion,
+					...(series.baseAxis === undefined
+						? {}
+						: { baseAxis: series.baseAxis }),
+					changes,
+					...(Object.keys(values).length > 0 ? { values } : {}),
+					...(series.baseNames === undefined
+						? {}
+						: { baseNames: series.baseNames }),
+				},
+				sentEdits,
+			),
+	);
+}
+
+// Whether both parts of the draft rest on `version`.
+export function restsOn(record: DraftRecord, version: string): boolean {
+	return (
+		record.baseVersion === version &&
+		(record.seriesBaseVersion ?? version) === version
+	);
 }
 
 const counted = new WeakMap<object, number>();

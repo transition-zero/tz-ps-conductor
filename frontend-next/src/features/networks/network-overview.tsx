@@ -1,7 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
-import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useState } from "react";
 import { ConstraintsCard } from "@/features/networks/constraints-card";
 import { ImportedTile } from "@/features/networks/imported-tile";
@@ -9,20 +8,9 @@ import { InstalledCapacity } from "@/features/networks/installed-capacity";
 import { NetworkCard } from "@/features/networks/network-card";
 import { NetworkFacts } from "@/features/networks/network-facts";
 import { OverviewHeader } from "@/features/networks/overview-header";
+import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import { VersionHistory } from "@/features/networks/version-history";
 import { isApiNotFound } from "@/lib/errors";
-
-export function networkOverviewQueryOptions(
-	project: string,
-	name: string,
-	version?: string,
-) {
-	return getGetNetworkQueryOptions(
-		project,
-		name,
-		version === undefined ? undefined : { version },
-	);
-}
 
 export function NetworkOverview({
 	project,

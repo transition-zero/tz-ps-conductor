@@ -19,7 +19,9 @@ import {
 	renamesOf,
 	seriesPart,
 	valueCount,
+	withoutSaved,
 } from "@/features/drafts/record";
+import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { toast } from "@/ui/toast";
 
 // IndexedDB rather than localStorage: a draft can hold a year of edits per column,
@@ -80,6 +82,8 @@ interface Operation {
 	// A Discard lands only over the record this tab rests on, at this revision.
 	revision?: number;
 	settle?: (outcome: WriteOutcome) => void;
+	// Its caller reports a refused write, so the generic warning stays quiet.
+	reports?: boolean;
 	// The life the draft takes when this operation starts it.
 	life: string;
 	writing: boolean;
@@ -315,8 +319,18 @@ function keepLife(key: string, life: string | undefined) {
 	else bases.set(key, { ...base, life });
 }
 
+// A draft gone, from this tab or another, takes the last save's refusals with it.
+function dropRefusalsOfGone(key: string, shown: Shown) {
+	const { refused, refuse } = useSaveVersion.getState();
+	if (shown.record === undefined && (refused[key]?.length ?? 0) > 0) {
+		refuse(key, []);
+	}
+}
+
 function refresh(key: string) {
-	loaded.set(key, view(key));
+	const shown = view(key);
+	loaded.set(key, shown);
+	dropRefusalsOfGone(key, shown);
 	bump(key);
 	notify();
 }
@@ -609,7 +623,11 @@ function flush(key: string): Promise<void> {
 					refresh(key);
 				}
 			}
-			if (attempted.some((operation) => operation.kind !== "discard")) {
+			if (
+				attempted.some(
+					(operation) => operation.kind !== "discard" && !operation.reports,
+				)
+			) {
 				warnUnstored();
 			}
 		},
@@ -640,6 +658,7 @@ function show(key: string, operation: Operation) {
 	const shown = step(was, operation);
 	operation.shown = shown.record !== was.record;
 	loaded.set(key, shown);
+	dropRefusalsOfGone(key, shown);
 	bump(key);
 	notify();
 	warnIfLarge(shown.record);
@@ -663,10 +682,11 @@ function change(
 	key: string,
 	apply: Change,
 	settle?: (outcome: WriteOutcome) => void,
+	reports?: boolean,
 ): number | undefined {
 	let id: number | undefined;
 	whenLoaded(key, () => {
-		const operation = append(key, { kind: "edit", apply, settle });
+		const operation = append(key, { kind: "edit", apply, settle, reports });
 		id = operation.id;
 		show(key, operation);
 		void write(key);
@@ -1048,6 +1068,23 @@ export function undoEdit(
 	});
 	show(key, restore);
 	void write(key);
+}
+
+// Takes out of the draft what the save of `saved` sent, keeping what another tab
+// added while it was in flight.
+export function clearSaved(
+	project: string,
+	network: string,
+	saved: DraftRecord,
+): Promise<WriteOutcome> {
+	return new Promise((resolve) => {
+		change(
+			draftKey(project, network),
+			(current) => withoutSaved(current, saved),
+			resolve,
+			true,
+		);
+	});
 }
 
 // Changes on every write, and on a draft another tab wrote, even one that leaves the

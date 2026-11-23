@@ -1,4 +1,8 @@
-import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
+import type {
+	ComponentBatch,
+	ComponentBody,
+	ComponentOperation,
+} from "@tz-ps-conductor/sdk/generated/model";
 
 // `type` is the url token; `name` is the component's name in the saved version, or a
 // create's own name, whatever the draft renames it to.
@@ -49,8 +53,51 @@ export function emptyDraft(baseVersion: string): Draft {
 export const sameKey = (a: EntryKey, b: EntryKey) =>
 	a.type === b.type && a.name === b.name;
 
+type ByKey<T> = Map<string, Map<string, T>>;
+
+interface DraftIndex {
+	entries: ByKey<DraftEntry>;
+	deletes: ByKey<DeleteEntry>;
+}
+
+// Built once per entries array, which an edit replaces rather than changes, so a save
+// looking up thousands of keys does not scan the entries for each.
+const indexes = new WeakMap<readonly DraftEntry[], DraftIndex>();
+
+function addFirst<T>(into: ByKey<T>, { type, name }: EntryKey, value: T) {
+	const names = into.get(type) ?? new Map<string, T>();
+	into.set(type, names);
+	if (!names.has(name)) names.set(name, value);
+}
+
+function indexOf(draft: Draft): DraftIndex {
+	const known = indexes.get(draft.entries);
+	if (known !== undefined) return known;
+	const index: DraftIndex = { entries: new Map(), deletes: new Map() };
+	for (const entry of draft.entries) {
+		addFirst(index.entries, entry, entry);
+		if (entry.op === "delete") addFirst(index.deletes, entry, entry);
+	}
+	// Cascades second: a component's own delete wins over a cascade that also takes it.
+	for (const entry of draft.entries) {
+		if (entry.op === "delete" && entry.cascade) {
+			for (const referrer of entry.referrers) {
+				addFirst(index.deletes, referrer, entry);
+			}
+		}
+	}
+	indexes.set(draft.entries, index);
+	return index;
+}
+
 export function findEntry(draft: Draft, key: EntryKey): DraftEntry | undefined {
-	return draft.entries.find((entry) => sameKey(entry, key));
+	return indexOf(draft).entries.get(key.type)?.get(key.name);
+}
+
+export function currentName(entry: DraftEntry): string {
+	return entry.op === "update" && typeof entry.patch.name === "string"
+		? entry.patch.name
+		: entry.name;
 }
 
 // Given its `id`, the create wherever a rename has moved it; otherwise the one at `key`.
@@ -200,12 +247,6 @@ export interface RenameScope {
 	incoming: readonly IncomingField[];
 	componentType: string;
 	savedOf: (type: string, name: string) => ComponentBody | undefined;
-}
-
-function currentName(entry: DraftEntry): string {
-	return entry.op === "update" && typeof entry.patch.name === "string"
-		? entry.patch.name
-		: entry.name;
 }
 
 // The name the draft gives the component `key`.
@@ -556,6 +597,14 @@ export function revertField(draft: Draft, key: EntryKey, field: string): Draft {
 	);
 }
 
+// The component's own delete, or the cascade that takes it.
+export function deletedBy(
+	draft: Draft,
+	key: EntryKey,
+): DeleteEntry | undefined {
+	return indexOf(draft).deletes.get(key.type)?.get(key.name);
+}
+
 const unchanged = (body: ComponentBody): DraftRow => ({
 	key: body.name,
 	changed: [],
@@ -633,4 +682,72 @@ export function typeCounts(draft: Draft | undefined): Map<string, number> {
 		counts.set(entry.type, (counts.get(entry.type) ?? 0) + 1);
 	}
 	return counts;
+}
+
+const isRename = (entry: DraftEntry) =>
+	entry.op === "update" && "name" in entry.patch;
+
+function toOperation(entry: DraftEntry): ComponentOperation {
+	const { op, type, name } = entry;
+	switch (entry.op) {
+		case "create":
+			return { op, type, name, body: entry.body };
+		case "update":
+			return { op, type, name, body: entry.patch };
+		case "delete":
+			return entry.cascade
+				? { op, type, name, cascade: true }
+				: { op, type, name };
+	}
+}
+
+// Name-only operations go first, so the server's rename cascade runs over the saved
+// rows and every other patch lands under the new names; deletes go last, when the
+// server checks referrers. `sources[n]` is the entry operation n came from.
+export function toBatch(
+	draft: Draft,
+	title: string,
+	description: string,
+): { batch: ComponentBatch; sources: EntryKey[] } {
+	const renames = draft.entries.filter(isRename);
+	const ordered: { entry: DraftEntry; operation: ComponentOperation }[] = [
+		...renames.map((entry) => ({
+			entry,
+			operation: {
+				op: "update" as const,
+				type: entry.type,
+				name: entry.name,
+				body: { name: (entry as UpdateEntry).patch.name },
+			} as ComponentOperation,
+		})),
+		...draft.entries.flatMap((entry) => {
+			if (entry.op === "delete") return [];
+			if (!isRename(entry)) return [{ entry, operation: toOperation(entry) }];
+			const { name: renamedTo, ...rest } = (entry as UpdateEntry).patch;
+			return Object.keys(rest).length === 0
+				? []
+				: [
+						{
+							entry,
+							operation: {
+								op: "update" as const,
+								type: entry.type,
+								name: String(renamedTo),
+								body: rest,
+							} as ComponentOperation,
+						},
+					];
+		}),
+		...draft.entries
+			.filter((entry) => entry.op === "delete")
+			.map((entry) => ({ entry, operation: toOperation(entry) })),
+	];
+	return {
+		batch: {
+			title,
+			...(description.trim() === "" ? {} : { description }),
+			operations: ordered.map(({ operation }) => operation),
+		},
+		sources: ordered.map(({ entry: { type, name } }) => ({ type, name })),
+	};
 }

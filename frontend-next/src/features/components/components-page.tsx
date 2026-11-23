@@ -7,6 +7,7 @@ import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk
 import {
 	type CSSProperties,
 	useCallback,
+	useEffect,
 	useId,
 	useMemo,
 	useRef,
@@ -48,6 +49,7 @@ import {
 	type DraftRow,
 	editField,
 	findCreate,
+	findEntry,
 	holdTypedFields,
 	isHeldAsSaved,
 	nameIn,
@@ -59,7 +61,10 @@ import {
 	rowCreate,
 	sameValue,
 } from "@/features/drafts/draft";
+import type { DraftRecord } from "@/features/drafts/record";
+import { seriesAt } from "@/features/drafts/series-draft";
 import {
+	draftKey,
 	draftLife,
 	holdUnload,
 	readDraft,
@@ -68,10 +73,16 @@ import {
 	type WriteOutcome,
 } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
+import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useDraftUndo } from "@/features/drafts/use-draft-undo";
-import { networkOverviewQueryOptions } from "@/features/networks/network-overview";
+import { useSaveVersion } from "@/features/drafts/use-save-version";
+import { type BatchRefusal, sentCell } from "@/features/drafts/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
-import { typeLabel, typeNoun } from "@/features/networks/utils";
+import {
+	networkOverviewQueryOptions,
+	typeLabel,
+	typeNoun,
+} from "@/features/networks/utils";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
@@ -87,6 +98,51 @@ import { toast } from "@/ui/toast";
 
 const NO_SERIES: TypeSeries = {};
 const NO_ROWS: ComponentBody[] = [];
+const NO_REFUSALS: readonly BatchRefusal[] = [];
+
+// Whether the draft part that sent what was refused still holds it: an edit taken back
+// by Undo, or a field set back, leaves nothing to mark. A cell the save did not send
+// stays marked until it is edited.
+function holdsRefused(
+	record: DraftRecord | undefined,
+	{
+		entry,
+		field,
+		part,
+		sentValue,
+		sentOp,
+		sentCells,
+		sentValues,
+	}: BatchRefusal,
+): boolean {
+	if (part === undefined) return true;
+	if (record === undefined) return false;
+	if (part === "components") {
+		if (!sentCell(record, entry, field)) return false;
+		const held = findEntry(record, entry);
+		if (sentOp === "delete" && held?.op !== "delete") return false;
+		if (held?.op !== "update" || sentValue === undefined) return true;
+		return (
+			field !== undefined &&
+			Object.hasOwn(held.patch, field) &&
+			sameValue(held.patch[field], sentValue)
+		);
+	}
+	if (field === undefined) return false;
+	const at = { type: entry.type, attribute: field, component: entry.name };
+	const cells = seriesAt(record.series, at);
+	const values = seriesAt(record.values, at);
+	if (cells === undefined && values === undefined) return false;
+	if (sentCells === undefined && sentValues === undefined) return true;
+	return (
+		sameValue(cells, sentCells) &&
+		(values === sentValues ||
+			(values !== undefined &&
+				sentValues !== undefined &&
+				values.length === sentValues.length &&
+				values.every((each, index) => each === sentValues[index])))
+	);
+}
 
 export interface ComponentsPageProps {
 	project: string;
@@ -169,6 +225,7 @@ export function ComponentsPageCard({
 	);
 	const network = useQuery(networkOverviewQueryOptions(project, name, version));
 	const framework = network.data?.framework ?? "";
+	const networkVersion = network.data?.version_id;
 	const types = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(framework),
 		enabled: framework !== "",
@@ -184,6 +241,16 @@ export function ComponentsPageCard({
 		...componentSeriesQueryOptions(project, name, rows.data?.version_id ?? ""),
 		enabled: rows.data !== undefined,
 	});
+	// The rows are those of a version the network has moved past, such as one a save just
+	// wrote, and are read again.
+	const behind =
+		version === undefined &&
+		networkVersion !== undefined &&
+		rows.data !== undefined &&
+		rows.data.version_id !== networkVersion;
+	// The network read gave out on an older version than the rows answered at, so
+	// nothing will move the page onto a version both agree on until it is read again.
+	const networkStuck = behind && network.isError;
 	const router = useRouter();
 	// The history's search, not the router's location: that one is re-written from the
 	// parsed values, which turns a typed `1e3` into `1000`.
@@ -202,6 +269,8 @@ export function ComponentsPageCard({
 		(rows.data === undefined && rows.error) ||
 		(description.data === undefined && description.error) ||
 		(seriesIndex.data === undefined && seriesIndex.error) ||
+		(behind && rows.isError && rows.error) ||
+		(networkStuck && network.error) ||
 		null;
 	const listHidden = useTypeList((state) => state.hidden);
 	const toggleList = useTypeList((state) => state.toggleHidden);
@@ -228,6 +297,19 @@ export function ComponentsPageCard({
 	const loaded = description.data !== undefined && current !== undefined;
 	const showsGrid = !error && loaded;
 	const items = current?.items ?? NO_ROWS;
+	const record = useDraftRecord(project, name, version === undefined);
+	const recordKey = draftKey(project, name);
+	const held = useSaveVersion(
+		(state) => state.refused[recordKey] ?? NO_REFUSALS,
+	);
+	const focus = useSaveVersion((state) => state.focus);
+	const target =
+		version === undefined &&
+		focus?.project === project &&
+		focus.name === name &&
+		focus.type === type
+			? focus
+			: undefined;
 	// An earlier version shows what it saved, without the draft.
 	const draft = useDraft(project, name, version === undefined);
 	const componentType = summary?.component_type ?? "";
@@ -251,10 +333,10 @@ export function ComponentsPageCard({
 			),
 		[draftRows],
 	);
-	const held = current?.held;
+	const indexed = current?.held;
 	const series =
-		held !== undefined && Object.hasOwn(held, type)
-			? (held[type] ?? NO_SERIES)
+		indexed !== undefined && Object.hasOwn(indexed, type)
+			? (indexed[type] ?? NO_SERIES)
 			: NO_SERIES;
 	const fields = useMemo(
 		() =>
@@ -320,15 +402,76 @@ export function ComponentsPageCard({
 			),
 		[fields],
 	);
-	const [visible, choose] = useColumnChoice(framework, type, defaults, pinned, {
-		names: outputNames,
-		inView: resultsShown,
-		defaultsFor,
-	});
+	const [visible, choose, reveal] = useColumnChoice(
+		framework,
+		type,
+		defaults,
+		pinned,
+		{ names: outputNames, inView: resultsShown, defaultsFor },
+	);
+	// A field the grid has no column for is found, and marked, on the row's name.
+	const columnOf = useCallback(
+		(field: string | undefined) =>
+			field !== undefined && fields.some((each) => each.name === field)
+				? field
+				: "name",
+		[fields],
+	);
+	const marked = useMemo(() => {
+		if (version !== undefined || record === undefined) return NO_REFUSALS;
+		const found = held.filter(
+			(each) => each.entry.type === type && holdsRefused(record, each),
+		);
+		return found.length === 0
+			? NO_REFUSALS
+			: found.map((each) => ({ ...each, field: columnOf(each.field) }));
+	}, [held, version, record, type, columnOf]);
+	// `record` changes on every draft write, but the grid rebuilds its columns for a new
+	// array, so the previous one is kept while the marked refusals read the same.
+	const signature = JSON.stringify(marked);
+	const kept = useRef({ signature, refusals: marked });
+	if (kept.current.signature !== signature) {
+		kept.current = { signature, refusals: marked };
+	}
+	const refusals = kept.current.refusals;
+	// Undefined until the type's fields have answered.
+	const targetColumn =
+		target === undefined || !loaded ? undefined : columnOf(target.field);
+	const seenTarget = useRef<typeof target>(undefined);
+	useEffect(() => {
+		if (
+			target === undefined ||
+			targetColumn === undefined ||
+			target === seenTarget.current
+		)
+			return;
+		seenTarget.current = target;
+		setQuickFilter("");
+		if (targetColumn !== "name" && !visible.has(targetColumn))
+			reveal(targetColumn);
+	}, [target, targetColumn, visible, reveal]);
+	const focusCell = useMemo(
+		() =>
+			target === undefined || targetColumn === undefined
+				? undefined
+				: { rowId: target.key, colId: targetColumn },
+		[target, targetColumn],
+	);
 	const base = current?.version;
 	const typeItems = types.data?.items;
 	const referencedBy = description.data?.referenced_by;
 	const queryClient = useQueryClient();
+	// Whichever answered first is the one read again: rows read after another writer
+	// moved the network are newer than it.
+	const rowsNewer = behind && rows.dataUpdatedAt > network.dataUpdatedAt;
+	useEffect(() => {
+		if (!behind) return;
+		void queryClient.invalidateQueries({
+			queryKey: rowsNewer
+				? networkOverviewQueryOptions(project, name).queryKey
+				: componentRowsQueryOptions(project, name, type).queryKey,
+		});
+	}, [behind, rowsNewer, queryClient, project, name, type]);
 	// How often this tab has renamed each created row with no id, and to what last, so a
 	// second rename begun before the first landed can tell that from another tab taking
 	// the create away.
@@ -357,9 +500,17 @@ export function ComponentsPageCard({
 	});
 	const editing = useMemo((): EditScope | undefined => {
 		if (version !== undefined || base === undefined) return undefined;
+		// The rows are those of a version the network has moved past, such as one a save
+		// just wrote, until they are read again.
+		if (networkVersion !== undefined && networkVersion !== base)
+			return undefined;
 		const tokens = new Map(
 			(typeItems ?? []).map((each) => [each.component_type, each.url_token]),
 		);
+		const clear = (row: DraftRow, field: string) =>
+			useSaveVersion
+				.getState()
+				.clearRefusal(draftKey(project, name), type, row.key, field);
 		// Resolves once the edit is stored or taken out of the log. A refused write keeps
 		// it there for the next write, which replays it, and calls `refused`.
 		const write = (
@@ -519,6 +670,7 @@ export function ComponentsPageCard({
 					return attempt(true);
 				}
 				if (refusal !== undefined) toast.add({ ...refusal, type: "error" });
+				else if (outcome === "stored") clear(row, "name");
 			};
 			hold();
 			void attempt(false).finally(() => release());
@@ -546,13 +698,18 @@ export function ComponentsPageCard({
 						editField(record, key, field, value, row.saved),
 						row,
 					);
+				}).then((outcome) => {
+					if (outcome === "stored") clear(row, field);
+					return outcome;
 				}),
 			revert: (row, field) => {
 				const key = { type, name: row.key };
 				if (field !== "name") {
-					write((record) =>
+					void write((record) =>
 						holding(record, revertField(record, key, field), row),
-					);
+					).then((outcome) => {
+						if (outcome === "stored") clear(row, field);
+					});
 					return;
 				}
 				if (typeItems === undefined) return;
@@ -599,6 +756,7 @@ export function ComponentsPageCard({
 	}, [
 		version,
 		base,
+		networkVersion,
 		project,
 		name,
 		framework,
@@ -612,6 +770,9 @@ export function ComponentsPageCard({
 		queryClient,
 		t,
 	]);
+	useEffect(() => {
+		if (editing === undefined) grid.current?.cancelEdit();
+	}, [editing]);
 	const shownRows = view?.count ?? draftRows.length;
 	const narrowed = view?.filtered ?? false;
 	// The export writes `name` too, which `fields` never holds.
@@ -713,6 +874,11 @@ export function ComponentsPageCard({
 					)}
 				</div>
 				<div className="flex shrink-0 items-center gap-3">
+					{behind && !error && (
+						<span className="text-sm text-muted-foreground">
+							{t`Updating…`}
+						</span>
+					)}
 					{hasOutputs && (
 						<ResultsSwitch
 							shown={resultsShown}
@@ -753,8 +919,11 @@ export function ComponentsPageCard({
 					title={t`${label} could not be read`}
 					error={error}
 					onRetry={() => {
+						if (network.isError) void network.refetch();
 						// The series' version may have gone, and the rows read the current one.
-						if (rows.isError || seriesIndex.isError) void rows.refetch();
+						if (rows.isError || networkStuck || seriesIndex.isError) {
+							void rows.refetch();
+						}
 						if (description.isError) void description.refetch();
 						if (seriesIndex.isError) void seriesIndex.refetch();
 					}}
@@ -771,6 +940,9 @@ export function ComponentsPageCard({
 					rows={draftRows}
 					series={shownSeries}
 					editing={editing}
+					refusals={refusals}
+					focusCell={focusCell}
+					onFocusCellUsed={useSaveVersion.getState().consumeFocus}
 					outputs={outputValues}
 					quickFilter={quickFilter}
 					rowFilter={only.size > 0 ? rowFilter : undefined}
