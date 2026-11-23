@@ -8,6 +8,8 @@ export {
 	DataGrid,
 	type DataGridHandle,
 	type DataGridSort,
+	fromGridSort,
+	toGridSort,
 } from "@/components/data-grid/data-grid";
 export {
 	type DataGridEditorProps,

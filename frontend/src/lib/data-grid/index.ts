@@ -2,6 +2,7 @@ export type { DataGridCellProps, DataGridColumn } from "./columns";
 export {
 	type CellRange,
 	DataGrid,
+	type DataGridHandle,
 	type DataGridMenuItem,
 	type GridCell,
 } from "./data-grid";

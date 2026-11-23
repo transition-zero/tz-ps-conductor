@@ -125,6 +125,10 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   `tests/support/waits.py`** (`wait_until`, `TIMEOUT_SECONDS`), never a deadline of its
   own (owner, 2026-11-03). Its deadline only catches a hang, so a test never asserts that
   something did not happen by waiting it out.
+- **A client of a server `start_server` started is built with `build_server_client`**
+  (`tests/acceptance/support/server.py`; owner, 2026-11-20), never with httpx's own client
+  or its module calls (`httpx.get`, `httpx.request`), whose five-second default fails a
+  test on a stalled runner.
 - **A test reaches a file outside its own `tests/` folder through `tz_ps_testing.paths`,
   never by counting the parents of `__file__`.** mutmut runs a suite from a copy one
   folder deeper (`mutation.toml`, `.github/workflows/mutation-tests.yml`).
@@ -185,9 +189,10 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   `git` and `postgresql` extras hold each one's driver, and `DATABASE` takes the same
   names: `--build-arg DATABASE` for the image, `make serve DATABASE=…` for
   `scripts/serve.sh`. Only the `git` image installs git, and only the `postgresql` image
-  the driver and DuckDB's `postgres` extension. `serve.sh` syncs with `--no-dev`, because a
-  member's test packages install both databases. The published wheel installs `git` with
-  no extra, through `tz-ps-app`, and offers `postgresql` as its one extra:
+  and the desktop payload carry the driver and DuckDB's `postgres` extension. `serve.sh`
+  syncs with `--no-dev`, because a member's test packages install both databases. The
+  published wheel installs `git` with no extra, through `tz-ps-app`, and offers
+  `postgresql` as its one extra:
   `PUBLISHED_EXTRAS` in `generate_release_manifest.py` names it, and every other extra is
   folded in. A `POSTGRESQL` warehouse built without its driver raises
   `PostgresqlDriverNotInstalledError`, which names the extra.

@@ -8,7 +8,6 @@ import { CopySeriesDialog } from "#/features/series/copy-series-dialog";
 import { parseCsv } from "#/features/series/csv";
 import { LoadSeriesDialog } from "#/features/series/load-series-dialog";
 import {
-	type AxisFingerprint,
 	axisFingerprint,
 	fallbackOf,
 	withValues,
@@ -69,6 +68,7 @@ import {
 	SheetSection,
 	type SheetSeries,
 } from "./sheet-field";
+import { type HeldSeries, useSourceSeries } from "./source-series";
 
 export interface AddComponentProps {
 	scope: NetworkScope;
@@ -86,14 +86,20 @@ export interface AddComponentProps {
 }
 
 // `row` is as the draft shows it; `series` names the fields it holds a series for,
-// which a component body cannot carry.
+// which a component body cannot carry, and `draftOnly` those the network has not saved,
+// undefined until the series index is read.
 export interface SheetSource {
 	mode: "duplicate" | "edit";
 	row: DraftRow;
 	series: readonly string[];
+	draftOnly: readonly string[] | undefined;
 }
 
 type Texts = Readonly<Record<string, string>>;
+
+const NO_SERIES: HeldSeries = {};
+const NO_ATTRIBUTES: readonly string[] = [];
+const NO_TIMESTEPS: readonly string[] = [];
 
 // A separate field's texts, by field and then by `NameEntry.id`.
 type PerName = Readonly<Record<string, Readonly<Record<number, string>>>>;
@@ -354,14 +360,49 @@ function AddComponentForm({
 		),
 	);
 	const [attempted, setAttempted] = useState(false);
-	const [seriesValues, setSeriesValues] = useState<
-		Readonly<
-			Record<
-				string,
-				{ values: readonly ExtendedFloat[]; axis: AxisFingerprint }
-			>
-		>
-	>({});
+	const [seriesValues, setSeriesValues] = useState<HeldSeries>(NO_SERIES);
+	const [fallbacks] = useState(() =>
+		Object.fromEntries(
+			fields.map((field) => [
+				field.name,
+				fallbackOf(field, source?.row.body[field.name]),
+			]),
+		),
+	);
+	const sourceSeries = useSourceSeries(
+		{ project: scope.project, network: scope.network, type },
+		source?.row.key ?? "",
+		source?.mode === "duplicate" ? source.series : NO_ATTRIBUTES,
+		source?.mode === "duplicate" ? source.draftOnly : NO_ATTRIBUTES,
+		fallbacks,
+		network.timesteps ?? NO_TIMESTEPS,
+	);
+	const [copiedSeries, setCopiedSeries] = useState<HeldSeries>(NO_SERIES);
+	const [notCopied, setNotCopied] = useState<readonly string[]>([]);
+	// Copied once there is something to copy, so an index read after the sheet opened
+	// still copies. A series loaded by hand meanwhile is kept, and a field whose value
+	// was typed meanwhile takes no series. What failed then stays named, though a later
+	// read of it succeeds.
+	useEffect(() => {
+		if (
+			sourceSeries.state === "read" &&
+			copiedSeries === NO_SERIES &&
+			Object.keys(sourceSeries.series).length > 0
+		) {
+			const untouched = Object.fromEntries(
+				Object.entries(sourceSeries.series).filter(
+					([attribute]) =>
+						(texts[attribute] ?? "") === (initial[attribute] ?? "") &&
+						Object.values(separate[attribute] ?? {}).every(
+							(text) => text === (initial[attribute] ?? ""),
+						),
+				),
+			);
+			setSeriesValues((current) => ({ ...untouched, ...current }));
+			setCopiedSeries(untouched);
+			setNotCopied(sourceSeries.failed);
+		}
+	}, [sourceSeries, copiedSeries, texts, initial, separate]);
 	const [seriesDialog, setSeriesDialog] = useState<{
 		field: FieldDescription;
 		via: "load" | "copy";
@@ -379,7 +420,9 @@ function AddComponentForm({
 		Object.keys({ ...initial, ...texts }).some(
 			(field) => (texts[field] ?? "") !== (initial[field] ?? ""),
 		) ||
-		Object.keys(seriesValues).length > 0;
+		Object.keys({ ...seriesValues, ...copiedSeries }).some(
+			(attribute) => seriesValues[attribute] !== copiedSeries[attribute],
+		);
 	useEffect(() => {
 		onUnsaved(unsaved);
 		return () => onUnsaved(false);
@@ -888,10 +931,15 @@ function AddComponentForm({
 				className="flex min-h-0 flex-1 flex-col"
 			>
 				<div className="@container flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
-					{source?.mode === "duplicate" && (
+					{sourceSeries.state === "read" && (
 						<HeldNote
-							label="Series are not copied"
-							fields={fields.filter((field) => series.has(field.name))}
+							label="Series could not be copied"
+							fields={fields.filter((field) =>
+								(copiedSeries === NO_SERIES
+									? sourceSeries.failed
+									: notCopied
+								).includes(field.name),
+							)}
 						/>
 					)}
 					<HeldNote label="Series are not edited here" fields={heldSeries} />
@@ -950,7 +998,7 @@ function AddComponentForm({
 					<Button type="button" variant="outline" onClick={onDone}>
 						Cancel
 					</Button>
-					<Button type="submit">
+					<Button type="submit" disabled={sourceSeries.state === "reading"}>
 						{editing !== undefined
 							? "Apply to draft"
 							: names.length > 1

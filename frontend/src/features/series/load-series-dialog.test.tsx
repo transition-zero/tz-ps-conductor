@@ -1,6 +1,6 @@
 import { act, fireEvent } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { drawnLine, stubChartBox } from "#/test/canvas";
 import { drop } from "#/test/drop";
 import { problemResponse } from "#/test/problem";
@@ -66,12 +66,13 @@ let restoreBox = () => {};
 afterEach(() => {
 	restoreBox();
 	server.events.removeAllListeners("request:start");
+	vi.restoreAllMocks();
 });
 
 async function openLoad(sheetButton: string) {
 	restoreBox = stubChartBox(600, 160);
 	const sheet = await openSheet(sheetButton);
-	const load = await sheet.findByRole("button", { name: "Load from CSV" });
+	const load = await sheet.findByRole("button", { name: "Load CSV" });
 	await waitFor(() => expect(load).toBeEnabled());
 	await userEvent.click(load);
 	return within(await screen.findByRole("dialog", { name: /^Load / }));
@@ -364,21 +365,51 @@ test("a file the browser cannot read is refused with a message", async () => {
 	expect(dialog.getByRole("button", { name: /^Load / })).toBeDisabled();
 });
 
-test("a time that is not ISO 8601 is refused on the time column", async () => {
+test("a time that is not a date and time is refused on the time column", async () => {
 	// Arrange
 	arrangeSeries({ timesteps: HOURS });
 	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
 
 	// Act
-	await choose(dialog, ["time,pv", "01/01/2030 00:00,1"].join("\n"));
+	await choose(dialog, ["time,pv", "1 Jan 2030 00:00,1"].join("\n"));
 
 	// Assert
 	expect(
 		await dialog.findByText(
-			/Row 2's time 01\/01\/2030 00:00 is not an ISO 8601 date and time\./,
+			/Row 2's time 1 Jan 2030 00:00 is not a date and time\./,
 		),
 	).toBeInTheDocument();
 	expect(dialog.getByRole("button", { name: /^Load / })).toBeDisabled();
+});
+
+test("a file a spreadsheet saved with US dates loads in a US browser, and the description says how its dates were read", async () => {
+	// Arrange
+	vi.spyOn(navigator, "language", "get").mockReturnValue("en-US");
+	arrangeSeries({ version: "v-9", timesteps: HOURS });
+	const writes = captureWrites();
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
+
+	// Act
+	await choose(
+		dialog,
+		[
+			"time,pv",
+			"1/1/2030 12:00 AM,1",
+			"1/1/2030 1:00 AM,2",
+			"1/1/2030 2:00 AM,3",
+			"1/1/2030 3:00 AM,4",
+			"1/1/2030 4:00 AM,5",
+			"1/1/2030 5:00 AM,6",
+		].join("\n"),
+	);
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Load 6 values" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(writes).toHaveLength(1));
+	expect(writes[0]?.body).toEqual({ values: [1, 2, 3, 4, 5, 6] });
+	expect(writes[0]?.description).toContain("Dates are read as month/day/year.");
 });
 
 test("a file holding the series' values already writes nothing and says Nothing changed", async () => {
@@ -661,7 +692,7 @@ test("the Load button sits in a footer that stays in view while the dialog scrol
 	).toHaveClass("sticky", "-bottom-4");
 });
 
-test("the preview's y range fits the values in the visible window, not the whole file", async () => {
+test("the preview opens on the whole file, its y range reaching the last values", async () => {
 	// Arrange
 	const hours = Array.from({ length: 120 }, (_, index) =>
 		new Date(Date.UTC(2030, 0, 1, index)).toISOString().slice(0, 16),
@@ -683,8 +714,7 @@ test("the preview's y range fits the values in the visible window, not the whole
 	// Assert
 	const chart = dialog.getByRole("img", { name: "The loaded series" });
 	const [, high] = String(chart.dataset.yRange).split(",").map(Number);
-	expect(high).toBeGreaterThan(2);
-	expect(high).toBeLessThan(10);
+	expect(high).toBeGreaterThanOrEqual(1000);
 });
 
 test("a loaded file sends series_uploaded once, with the component type and no name", async () => {

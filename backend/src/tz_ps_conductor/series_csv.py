@@ -106,8 +106,10 @@ class WideSeriesCsv:
 
     read: NetworkSeriesRead
     component_names: tuple[str, ...]
-    """The columns' order. A name that holds no series gets no column."""
     unit: str | None
+    keeps_empty_columns: bool
+    """True gives a name that holds no series an empty column, so the file is a template
+    to fill in; False gives it no column."""
 
     @property
     def version_id(self) -> VersionId:
@@ -120,7 +122,9 @@ class WideSeriesCsv:
 
         try:
             with duckdb.connect() as connection:
-                columns = _create_columns(connection, self.read, self.component_names)
+                columns = _create_columns(
+                    connection, self.read, self.component_names, self.keeps_empty_columns
+                )
                 yield _build_header(columns, self.unit).encode("utf-8")
                 timesteps = self.read.timesteps
                 for start in range(0, len(timesteps), ROW_BLOCK):
@@ -145,9 +149,11 @@ def _build_header(columns: Sequence[str], unit: str | None) -> str:
 
 
 def _create_columns(
-    connection: DuckDBPyConnection, read: NetworkSeriesRead, component_names: Sequence[str]
+    connection: DuckDBPyConnection,
+    read: NetworkSeriesRead,
+    component_names: Sequence[str],
+    keeps_empty_columns: bool,
 ) -> tuple[str, ...]:
-    """Answers the columns, in order: each name that holds a series, once."""
     from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 
     _apply_limits(connection, read.staging.limits)
@@ -157,13 +163,16 @@ def _create_columns(
     connection.execute("SET enable_external_file_cache = false")
     connection.register_filesystem(StoredObjectFileSystem(series=read.staging.staged_parquet))
     connection.execute(_JS_NUMBER_MACROS)
+    names = tuple(dict.fromkeys(component_names))
+    # Read even when every name keeps its column, so an unreadable staged series fails
+    # before the first chunk, while the route can still answer its problem.
     held = {
         row[0]
         for row in connection.execute(
             f"SELECT DISTINCT component_name FROM read_parquet('{SERIES_URL}')"
         ).fetchall()
     }
-    columns = tuple(name for name in dict.fromkeys(component_names) if name in held)
+    columns = names if keeps_empty_columns else tuple(name for name in names if name in held)
     connection.execute(f"CREATE TABLE {_COLUMNS_TABLE} (position INTEGER, component_name VARCHAR)")
     if columns:
         connection.executemany(
