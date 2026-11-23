@@ -968,14 +968,16 @@ class NetworkWarehouse(Protocol):
         self,
         order: NetworkOrder = NetworkOrder.NAME,
         *,
+        search: str = "",
         limit: int,
         offset: int = 0,
     ) -> NetworkSummaryPage:
-        """A page of every project's networks at their current versions.
+        """A page of every project's networks at their current versions, only those whose
+        name holds ``search`` in any case when it is not empty.
 
-        Ties in ``order`` break by project, then name, where the project named "" sorts
-        as ``_unassigned`` and names compare by code point. ``total`` counts every
-        network, not only the page.
+        ``NAME`` compares names in any case. Ties in ``order`` break by project, then name,
+        where the project named "" sorts as ``_unassigned`` and names compare by code point.
+        ``total`` counts every match, not only the page.
         """
         ...
 
@@ -1170,6 +1172,7 @@ class AsyncNetworkWarehouse(Protocol):
         self,
         order: NetworkOrder = NetworkOrder.NAME,
         *,
+        search: str = "",
         limit: int,
         offset: int = 0,
     ) -> NetworkSummaryPage: ...

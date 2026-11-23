@@ -25,7 +25,6 @@ export interface TypeSwitcherProps {
 	counts: Readonly<Record<string, number>>;
 }
 
-// The table's title, which opens every type to switch to, as the list beside it does.
 export function TypeSwitcher({
 	project,
 	name,
