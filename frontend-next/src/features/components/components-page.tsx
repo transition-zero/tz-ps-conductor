@@ -1408,6 +1408,10 @@ export function ComponentsPageCard({
 	}, [editing]);
 	const shownRows = view?.count ?? liveRows;
 	const narrowed = view?.filtered ?? false;
+	// The export writes `name` too, which `fields` never holds.
+	const shownColumnCount =
+		1 + shownFields.filter((each) => visible.has(each.name)).length;
+	const allColumnCount = 1 + columnFields.length;
 	const onlyCount = i18n.number(only.size);
 	const exportCsv = (allColumns: boolean) => {
 		if (grid.current === null) return;
@@ -1531,10 +1535,8 @@ export function ComponentsPageCard({
 							shown={shownRows}
 							total={liveRows}
 							filtered={narrowed}
-							shownColumns={
-								shownFields.filter((each) => visible.has(each.name)).length
-							}
-							allColumns={columnFields.length}
+							shownColumns={shownColumnCount}
+							allColumns={allColumnCount}
 							disabled={!showsGrid || statisticsWait}
 							onExport={exportCsv}
 						/>
@@ -1569,7 +1571,10 @@ export function ComponentsPageCard({
 						error={error}
 						onRetry={() => {
 							if (network.isError) void network.refetch();
-							if (rows.isError || networkStuck) void rows.refetch();
+							// The series' version may have gone, and the rows read the current one.
+							if (rows.isError || networkStuck || seriesIndex.isError) {
+								void rows.refetch();
+							}
 							if (description.isError) void description.refetch();
 							if (seriesIndex.isError) void seriesIndex.refetch();
 						}}

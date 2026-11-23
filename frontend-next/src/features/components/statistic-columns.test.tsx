@@ -446,7 +446,7 @@ test("a shown statistic exports under its column name, and a hidden one is left 
 	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Export" }));
 	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /^CSV \(all columns\)\s*4$/ }),
+		await screen.findByRole("menuitem", { name: /^CSV \(all columns\)\s*5$/ }),
 	);
 
 	// Assert
