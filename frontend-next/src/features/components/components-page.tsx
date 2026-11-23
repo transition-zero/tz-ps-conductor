@@ -802,11 +802,8 @@ export function ComponentsPageCard({
 					name: row.key,
 					field,
 				}));
-				useSaveVersion
-					.getState()
-					.clearRefusals(draftKey(project, name), type, reverts);
 				const rows = new Map(cells.map(({ row }) => [row.key, row]));
-				write((current) => {
+				void write((current) => {
 					const held = holdTypedFieldsOf(
 						revertFields(current, type, reverts),
 						current,
@@ -819,49 +816,62 @@ export function ComponentsPageCard({
 						tokens,
 					);
 					return sameValue(held, current) ? current : held;
+				}).then((outcome) => {
+					if (outcome === "stored")
+						useSaveVersion
+							.getState()
+							.clearRefusals(draftKey(project, name), type, reverts);
 				});
 			},
 			editCells: (writes) => {
-				useSaveVersion.getState().clearRefusals(
-					draftKey(project, name),
-					type,
-					writes.map(({ row, field }) => ({ name: row.key, field })),
-				);
 				const step = useDraftUndo.getState().undoable(project, name, () =>
-					updateDraft(project, name, base, (record) => {
-						const kept = writes.filter(
-							({ row }) =>
-								row.status !== "created" ||
-								rowCreate(record, type, row) !== undefined,
-						);
-						if (kept.length === 0) return record;
-						const edited = editFields(
-							record,
-							type,
-							kept.map(({ row, field, value }) => ({
-								name: row.key,
-								field,
-								value,
-								saved: row.saved,
-							})),
-						);
-						const held =
-							typed.length === 0
-								? edited
-								: holdTypedFieldsOf(
-										edited,
-										record,
-										type,
-										[
-											...new Map(
-												kept.map(({ row }) => [row.key, row]),
-											).values(),
-										].map((row) => ({ name: row.key, saved: row.saved })),
-										typed,
-										tokens,
-									);
-						return sameValue(held, record) ? record : held;
-					}),
+					updateDraft(
+						project,
+						name,
+						base,
+						(record) => {
+							const kept = writes.filter(
+								({ row }) =>
+									row.status !== "created" ||
+									rowCreate(record, type, row) !== undefined,
+							);
+							if (kept.length === 0) return record;
+							const edited = editFields(
+								record,
+								type,
+								kept.map(({ row, field, value }) => ({
+									name: row.key,
+									field,
+									value,
+									saved: row.saved,
+								})),
+							);
+							const held =
+								typed.length === 0
+									? edited
+									: holdTypedFieldsOf(
+											edited,
+											record,
+											type,
+											[
+												...new Map(
+													kept.map(({ row }) => [row.key, row]),
+												).values(),
+											].map((row) => ({ name: row.key, saved: row.saved })),
+											typed,
+											tokens,
+										);
+							return sameValue(held, record) ? record : held;
+						},
+						(outcome) => {
+							if (outcome === "stored")
+								useSaveVersion.getState().clearRefusals(
+									draftKey(project, name),
+									type,
+									writes.map(({ row, field }) => ({ name: row.key, field })),
+								);
+						},
+					),
 				);
 				return step === undefined
 					? undefined

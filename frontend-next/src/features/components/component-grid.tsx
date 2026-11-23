@@ -20,6 +20,7 @@ import {
 	type DataGridColumn,
 	type DataGridColumnGroup,
 	type DataGridHandle,
+	type DataGridProps,
 } from "@/components/data-grid";
 import { BoolEditor } from "@/features/components/bool-editor";
 import { GREY_BAND, GROUP_BANDS } from "@/features/components/constants";
@@ -52,17 +53,21 @@ import {
 import { cn } from "@/lib/utils";
 import { LockIcon, Undo2Icon } from "@/ui/icons";
 
-export interface ComponentGridProps {
+export interface ComponentGridProps
+	extends Pick<
+		DataGridProps<DraftRow>,
+		"selectOnArrival" | "scrollTo" | "onScrolledTo" | "compact" | "rowClasses"
+	> {
 	label: string;
 	fields: readonly FieldDescription[];
 	visible: ReadonlySet<string>;
 	rows: DraftRow[];
 	series: TypeSeries;
-	outputs: OutputValues;
-	quickFilter: string;
+	outputs?: OutputValues;
+	quickFilter?: string;
 	rowFilter?: (row: DraftRow) => boolean;
 	noRows: ReactNode;
-	onShownChange: (count: number, filtered: boolean) => void;
+	onShownChange?: (count: number, filtered: boolean) => void;
 	// Absent on an earlier version, whose grid edits nothing.
 	editing?: EditScope;
 	refusals?: readonly BatchRefusal[];
@@ -72,14 +77,18 @@ export interface ComponentGridProps {
 	// The ids of the ticked rows the grid shows, which the menu's Delete counts.
 	shownTicked?: readonly string[];
 	onShownTickedChange?: (keys: string[]) => void;
-	noun: TypeNoun;
+	// Names a type in the range menu's messages; a grid that edits nothing has none.
+	noun?: TypeNoun;
 	focusCell?: { rowId: string; colId: string };
 	onFocusCellUsed?: () => void;
+	// The Identity group's columns, in place of the locked name.
+	identity?: DataGridColumn<DraftRow>[];
 	ref?: Ref<DataGridHandle>;
 }
 
 const NO_REFUSALS: readonly BatchRefusal[] = [];
 const NO_TICKS: readonly string[] = [];
+const NO_NOUN: TypeNoun = { one: "", other: "" };
 
 const refusalAt = (
 	refusals: readonly BatchRefusal[],
@@ -125,6 +134,8 @@ function Refused({
 		</span>
 	);
 }
+
+const NO_OUTPUTS: OutputValues = {};
 
 const isNumeric = (field: FieldDescription) =>
 	field.value_type === "float" || field.value_type === "int";
@@ -298,7 +309,7 @@ export function ComponentGrid({
 	visible,
 	rows,
 	series,
-	outputs,
+	outputs = NO_OUTPUTS,
 	quickFilter,
 	rowFilter,
 	noRows,
@@ -309,10 +320,12 @@ export function ComponentGrid({
 	onTickedChange,
 	shownTicked = NO_TICKS,
 	onShownTickedChange,
-	noun,
+	noun = NO_NOUN,
 	focusCell,
 	onFocusCellUsed,
+	identity,
 	ref,
+	...grid
 }: ComponentGridProps) {
 	const { t, i18n } = useLingui();
 	const labels = useGroupLabels();
@@ -536,7 +549,7 @@ export function ComponentGrid({
 				headerName: t`Identity`,
 				band: GREY_BAND,
 				muted: true,
-				children: [
+				children: identity ?? [
 					{
 						colId: "name",
 						headerName: "name",
@@ -598,12 +611,23 @@ export function ComponentGrid({
 			},
 			...groups,
 		];
-	}, [shownFields, visible, series, labels, t, i18n, editable, refusals]);
+	}, [
+		shownFields,
+		visible,
+		series,
+		labels,
+		identity,
+		t,
+		i18n,
+		editable,
+		refusals,
+	]);
 
 	return (
 		<EditScopeContext value={editorScope}>
 			<SetCellsContext value={writes?.set}>
 				<DataGrid<DraftRow>
+					{...grid}
 					ref={ref}
 					aria-label={label}
 					look="sheet"

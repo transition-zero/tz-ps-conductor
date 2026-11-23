@@ -1169,8 +1169,8 @@ export async function replaceDraft(
 // tab's edits not yet stored replayed over it, so another tab's edit moves with it and
 // a draft another tab discarded is not brought back. A draft the new name already
 // holds is kept ("kept"), and the old name's then stays put; so does a move the browser
-// refuses ("refused"). A draft the replay empties moves nowhere and leaves the old name
-// ("none").
+// refuses, and a stored draft this build cannot read ("refused"). A draft the replay
+// empties moves nowhere and leaves the old name ("none").
 export function moveDraft(
 	project: string,
 	from: string,
@@ -1199,6 +1199,7 @@ async function moveDraftBetween(
 		moved?: Stored;
 		emptied?: boolean;
 	} = { captured: [] };
+	let unreadable = false;
 	const write = run<unknown>("readwrite", (store) => {
 		const held = store.get(target);
 		held.onsuccess = () => {
@@ -1209,6 +1210,10 @@ async function moveDraftBetween(
 			const read = store.get(source);
 			read.onsuccess = () => {
 				found.source = storedOf(read.result);
+				if (found.source.present && found.source.record === undefined) {
+					unreadable = true;
+					return;
+				}
 				found.captured = [...(logs.get(source) ?? [])];
 				const { record, life } = replayed(source, found.captured, found.source);
 				if (record === undefined) {
@@ -1228,7 +1233,7 @@ async function moveDraftBetween(
 		() => false,
 	);
 	const stored = await holdUnload(write);
-	if (!stored || begun !== generation) return "refused";
+	if (!stored || begun !== generation || unreadable) return "refused";
 	if (found.held !== undefined) {
 		confirm(target, found.held);
 		return "kept";
@@ -1251,11 +1256,13 @@ async function moveDraftBetween(
 }
 
 // Moves every draft of the project's networks to the project's new name, each as
-// `moveDraft` does.
+// `moveDraft` does, and gives each network's outcome.
 export async function moveProjectDrafts(
 	from: string,
 	to: string,
-): Promise<void> {
+): Promise<
+	{ network: string; moved: Awaited<ReturnType<typeof moveDraft>> }[]
+> {
 	const prefix = `${from}/`;
 	let stored: IDBValidKey[] = [];
 	try {
@@ -1270,8 +1277,11 @@ export async function moveProjectDrafts(
 				: [],
 		),
 	);
-	await Promise.all(
-		[...names].map((name) => moveDraftBetween(from, name, to, name)),
+	return Promise.all(
+		[...names].map(async (network) => ({
+			network,
+			moved: await moveDraftBetween(from, network, to, network),
+		})),
 	);
 }
 

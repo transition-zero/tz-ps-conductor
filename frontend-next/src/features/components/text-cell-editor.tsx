@@ -25,7 +25,8 @@ export interface TextCellEditorProps<T> {
 	cell: { width: number; height: number };
 	check: (text: string) => { value: T } | { error: string };
 	onCommit: (value: T) => void;
-	// Ctrl/Cmd+Enter: the checked text set into the range the cell is in.
+	// Ctrl/Cmd+Enter: the text set into the range the cell is in, each cell of which
+	// checks it for itself, so text this cell's `check` refuses can still reach others.
 	onCommitRange?: (text: string) => void;
 	// Enter on the text the editor opened with; it must change nothing, but has the
 	// store retry a write that failed.
@@ -161,18 +162,20 @@ export function TextCellEditor<T>({
 						close();
 						return;
 					}
+					if (toRange !== undefined) {
+						pending.current.settled = true;
+						if (text === initial) onKeep();
+						toRange(text);
+						close();
+						return;
+					}
 					const checked = check(text);
 					if ("error" in checked) {
 						setError(checked.error);
 						return;
 					}
 					pending.current.settled = true;
-					if (toRange !== undefined) {
-						if (text === initial) onKeep();
-						toRange(text);
-					} else {
-						onCommit(checked.value);
-					}
+					onCommit(checked.value);
 					close();
 				}}
 			/>
