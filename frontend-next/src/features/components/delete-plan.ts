@@ -464,10 +464,13 @@ export function planDeletes(
 	};
 
 	// `extra` are saved rows that become roots of their own; one in `ahead` keeps its own
-	// delete, which goes first, though another cascade takes it.
+	// delete, which goes first, though another cascade takes it. One in `own` was reached
+	// only through a struck create and is never folded: a held delete that takes it sends
+	// it first instead, so a Restore of that delete leaves it deleted.
 	const settle = (
 		extra: readonly Candidate[],
 		ahead: ReadonlySet<string> = new Set(),
+		own: ReadonlySet<string> = new Set(),
 	) => {
 		const savedRoots: Node[] = [
 			...chosenSaved,
@@ -489,16 +492,21 @@ export function planDeletes(
 			graph,
 		);
 		const widened = widen(savedRoots, final);
-		const folded = new Set(
+		const taken = new Set(
 			widened.flatMap((each) => each.added.map((added) => id(added.key))),
 		);
+		const folded = new Set([...taken].filter((at) => !own.has(at)));
+		const first = new Set([
+			...ahead,
+			...[...taken].filter((at) => own.has(at)),
+		]);
 		const kept = keep(
 			savedRoots
 				.filter((node) => !folded.has(id(node.key)))
 				.map(closureIn(final)),
-			ahead,
+			first,
 		);
-		return { savedRoots, final, widened, folded, kept, ahead };
+		return { savedRoots, final, widened, folded, kept, ahead: first };
 	};
 
 	// The batch as the server runs it: the struck creates left out, then each delete in
@@ -644,23 +652,26 @@ export function planDeletes(
 								candidate: each,
 								by: listedBy.get(at) ?? [],
 								ahead: removedBy.has(at),
+								struck: through.has(at),
 							},
 						];
 			}),
 		};
 	};
 
-	let stranded: { candidate: Candidate; by: EntryKey[]; ahead: boolean }[] = [];
+	let stranded: {
+		candidate: Candidate;
+		by: EntryKey[];
+		ahead: boolean;
+		struck: boolean;
+	}[] = [];
 	const strandedRoots = () => stranded.map((each) => each.candidate);
-	const resettle = () =>
-		settle(
-			strandedRoots(),
-			new Set(
-				stranded.flatMap((each) =>
-					each.ahead ? [id(each.candidate.key)] : [],
-				),
-			),
+	const strandedIds = (which: "ahead" | "struck") =>
+		new Set(
+			stranded.flatMap((each) => (each[which] ? [id(each.candidate.key)] : [])),
 		);
+	const resettle = () =>
+		settle(strandedRoots(), strandedIds("ahead"), strandedIds("struck"));
 	let settled = resettle();
 	let batch = simulate(settled);
 	for (;;) {

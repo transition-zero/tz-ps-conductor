@@ -19,6 +19,7 @@ import {
 import {
 	componentTypeQueryOptions,
 	incomingFields,
+	type LoadedRenameScope,
 	loadRenameScope,
 } from "@/features/components/utils";
 import {
@@ -29,7 +30,6 @@ import {
 	emptyDraft,
 	findEntry,
 	type IncomingField,
-	type RenameScope,
 	restoreComponent,
 	revertName,
 } from "@/features/drafts/draft";
@@ -48,7 +48,7 @@ interface Graph extends ReferenceGraph {
 
 // By `keyId`, for each saved root the draft renames: the name it was renamed to when
 // the scope was read, and what taking the rename back must rewrite.
-type Scopes = ReadonlyMap<string, { to: string; scope: RenameScope }>;
+type Scopes = ReadonlyMap<string, { to: string } & LoadedRenameScope>;
 
 interface Pending {
 	roots: DeleteRoot[];
@@ -255,7 +255,8 @@ export function useDeleteComponents({
 	};
 
 	// Each delete of the plan whose root the draft renames, with a scope read for the
-	// name it now has; one read for an earlier name is read again.
+	// name it now has; one read for an earlier name, or that misses a reference the
+	// draft has gained since, is read again.
 	const readScopes = async (
 		current: Draft,
 		planned: DeletePlan,
@@ -272,7 +273,8 @@ export function useDeleteComponents({
 			await Promise.all(
 				renamed.map(async ({ key, to }) => {
 					const known = held.get(keyId(key));
-					if (known?.to === to) return [keyId(key), known] as const;
+					if (known?.to === to && known.covers(current, key))
+						return [keyId(key), known] as const;
 					const loaded = await loadRenameScope(
 						queryClient,
 						{ project, name, framework },
@@ -282,7 +284,7 @@ export function useDeleteComponents({
 						key,
 						false,
 					);
-					return [keyId(key), { to, scope: loaded.scope }] as const;
+					return [keyId(key), { to, ...loaded }] as const;
 				}),
 			),
 		);
@@ -442,6 +444,17 @@ export function useDeleteComponents({
 			return true;
 		};
 		if (moved()) return;
+		const rowIds = (planned: DeletePlan) =>
+			planned.rows.map((row) => keyId(row));
+		const shown = new Set(
+			rowIds(
+				planDeletes(
+					readDraft(project, name) ?? emptyDraft(held.version),
+					held.roots,
+					held.graph,
+				),
+			),
+		);
 		void run(
 			held.label,
 			async () => {
@@ -461,7 +474,17 @@ export function useDeleteComponents({
 					held.scopes,
 				);
 				return () => {
-					if (!moved()) apply(held, scopes);
+					if (moved()) return;
+					const latest = planDeletes(
+						readDraft(project, name) ?? emptyDraft(held.version),
+						held.roots,
+						held.graph,
+					);
+					// The reads found more to remove than the dialog listed: it lists it
+					// and asks again.
+					if (rowIds(latest).some((row) => !shown.has(row)))
+						setPending({ ...held, scopes });
+					else apply(held, scopes);
 				};
 			},
 			onConfirmFailed,

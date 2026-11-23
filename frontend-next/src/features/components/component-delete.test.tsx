@@ -395,6 +395,52 @@ test("Restore row in a deleted row's menu brings the row back", async () => {
 	expect(await stored()).toBeUndefined();
 });
 
+test("Shift+F10 on a deleted row's name opens its menu, so Restore row is reached from the keyboard", async () => {
+	// Arrange
+	storeDraft([
+		{
+			op: "delete",
+			type: "buses",
+			name: "Z1_3",
+			cascade: false,
+			referrers: [],
+		},
+	]);
+	await open();
+	await waitFor(() => expect(isDeleted("Z1_3")).toBe(true));
+	act(() => cell("Z1_3", "name").focus());
+
+	// Act
+	await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	await waitFor(() => expect(isDeleted("Z1_3")).toBe(false));
+	expect(await stored()).toBeUndefined();
+});
+
+test("a row menu opened from the keyboard hands focus back to the name, where Enter still edits it", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(cell("Z1_3", "name"));
+	await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+	await screen.findByRole("menu");
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() => expect(cell("Z1_3", "name")).toHaveFocus());
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(await screen.findByRole("textbox", { name: "Name" })).toHaveValue(
+		"Z1_3",
+	);
+});
+
 test("a live row's menu deletes it", async () => {
 	// Arrange
 	await open();
@@ -1545,6 +1591,50 @@ test("a rename the draft takes while the dialog is open is taken back with its r
 	);
 });
 
+test("a reference to a renamed bus the draft gains while the dialog is open follows the name back", async () => {
+	// Arrange
+	storeDraft([
+		{
+			op: "update",
+			type: "buses",
+			name: "Z1_1",
+			patch: { name: "Z7" },
+			before: { name: "Z1_1" },
+		},
+	]);
+	await open();
+	await deleteTicked("Z1_1");
+	await screen.findByRole("dialog", { name: "Delete bus Z7?" });
+	act(() => {
+		updateDraft("gb", "zonal", "v7", (current) =>
+			editField(
+				current,
+				{ type: "generators", name: "G2" },
+				"bus_hint",
+				"Z7",
+				generator("G2", "Z2_1"),
+			),
+		);
+	});
+
+	// Act
+	await confirm(/^Delete 1 component$/);
+
+	// Assert
+	await waitFor(async () =>
+		expect((await stored())?.entries).toEqual([
+			expect.objectContaining({ name: "G2", patch: { bus_hint: "Z1_1" } }),
+			{
+				op: "delete",
+				type: "buses",
+				name: "Z1_1",
+				cascade: false,
+				referrers: [],
+			},
+		]),
+	);
+});
+
 test("a line whose end goes back to a deleted bus joins that bus's delete, so Restore of the other leaves it deleted", async () => {
 	// Arrange
 	setUp({ lines: [LINE_ACROSS] });
@@ -1729,7 +1819,7 @@ test("a Revert that points a live row back at a deleted bus is marked on its cel
 	).toBeInTheDocument();
 });
 
-test("a type the plan first reaches at confirm is read before the delete is written", async () => {
+test("a row the plan first reaches at confirm is listed, and the delete waits for another confirm", async () => {
 	// Arrange
 	arrange({
 		fields: {
@@ -1770,6 +1860,21 @@ test("a type the plan first reaches at confirm is read before the delete is writ
 			),
 		);
 	});
+
+	// Act
+	await confirm();
+
+	// Assert
+	expect(
+		listed(
+			within(await screen.findByRole("dialog", { name: "Delete bus Z1_1?" })),
+		),
+	).toEqual([expect.stringMatching(/^G2/), expect.stringMatching(/^S1/)]);
+	expect(
+		((await stored())?.entries ?? []).filter(
+			(entry) => (entry as DraftEntry).op === "delete",
+		),
+	).toEqual([]);
 
 	// Act
 	await confirm();
@@ -3256,6 +3361,54 @@ test("Restore of one root leaves a row the other took only through a create it s
 		).batch.operations,
 	).toEqual([
 		{ op: "delete", type: "tech_nodes", name: "TN" },
+		{ op: "delete", type: "nodes", name: "N", cascade: true },
+	]);
+});
+
+test("Restore of a held delete that also takes a row another delete took only through a create it strikes leaves that row deleted", async () => {
+	// Arrange
+	arrangeCalliope({
+		nodes: [node("N"), node("M"), node("K")],
+		techs: [tech("T0", "K")],
+		tech_nodes: [techNode("S", "T0", "M")],
+	});
+	storeDraft([
+		{
+			op: "create",
+			type: "techs",
+			name: "T",
+			id: "t",
+			body: { link_from: "N" },
+		},
+		{
+			op: "update",
+			type: "tech_nodes",
+			name: "S",
+			patch: { tech: "T", node: "K" },
+			before: { tech: "T0", node: "M" },
+		},
+		{ op: "delete", type: "nodes", name: "M", cascade: false, referrers: [] },
+	]);
+	await openType("nodes", "N");
+	await deleteTicked("N");
+	await confirm();
+
+	// Act
+	await userEvent.click(
+		(await rowMenu("M")).getByRole("menuitem", { name: "Restore row" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(isDeleted("M")).toBe(false));
+	const record = await stored();
+	expect(
+		toBatch(
+			{ baseVersion: "v7", entries: (record?.entries ?? []) as DraftEntry[] },
+			"Title",
+			"",
+		).batch.operations,
+	).toEqual([
+		{ op: "delete", type: "tech_nodes", name: "S" },
 		{ op: "delete", type: "nodes", name: "N", cascade: true },
 	]);
 });

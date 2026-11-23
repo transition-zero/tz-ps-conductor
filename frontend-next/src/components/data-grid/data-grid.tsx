@@ -666,7 +666,9 @@ export function DataGrid<TRow>({
 				}
 				// The keyboard's row click: Enter on a cell follows its link or button,
 				// or moves focus into its other control, before it opens the row. A
-				// control taken out of the tab order is not the cell's to press.
+				// control taken out of the tab order is not the cell's to press. Shift+F10
+				// or the menu key opens the cell's own menu, though it is out of the tab
+				// order, in place of the range menu.
 				onCellKeyDown={({ api, data, event }: CellKeyDownEvent<TRow>) => {
 					const target = event?.target;
 					if (
@@ -675,6 +677,20 @@ export function DataGrid<TRow>({
 						event.key === "Escape"
 					) {
 						api.deselectAll();
+						return;
+					}
+					if (
+						event instanceof KeyboardEvent &&
+						(event.key === "ContextMenu" ||
+							(event.key === "F10" && event.shiftKey)) &&
+						target instanceof Element &&
+						!target.closest(OWN_CLICK)
+					) {
+						const menu = target.querySelector('[aria-haspopup="menu"]');
+						if (menu instanceof HTMLElement) {
+							event.preventDefault();
+							menu.click();
+						}
 						return;
 					}
 					if (
