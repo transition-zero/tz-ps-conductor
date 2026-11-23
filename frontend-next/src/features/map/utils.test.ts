@@ -8,10 +8,8 @@ import {
 	BASEMAP_INK,
 	CLUSTER_MAX_ZOOM,
 	GLYPH_HALO,
-	MAP_FONT,
 	MAP_FONT_BOLD,
 	MAP_FONT_BOLD_FACES,
-	MAP_FONT_FACES,
 	MAX_ZOOM,
 } from "@/features/map/constants";
 import {
@@ -746,21 +744,33 @@ describe("clustering", () => {
 		const wide = networkMap({ buses: grid("b", 100, 1) });
 		const tight = networkMap({ buses: grid("b", 100, 0.5) });
 
-		// Act / Assert
-		expect(drawAt(wide, 5).bubbles.features).not.toEqual([]);
-		expect(drawAt(wide, 6).bubbles.features).toEqual([]);
-		expect(busNames(drawAt(wide, 6))).toHaveLength(100);
-		expect(drawAt(tight, 6).bubbles.features).not.toEqual([]);
-		expect(drawAt(tight, 7).bubbles.features).toEqual([]);
+		// Act
+		const [wide5, wide6, tight6, tight7] = [
+			drawAt(wide, 5),
+			drawAt(wide, 6),
+			drawAt(tight, 6),
+			drawAt(tight, 7),
+		];
+
+		// Assert
+		expect(wide5.bubbles.features).not.toEqual([]);
+		expect(wide6.bubbles.features).toEqual([]);
+		expect(busNames(wide6)).toHaveLength(100);
+		expect(tight6.bubbles.features).not.toEqual([]);
+		expect(tight7.bubbles.features).toEqual([]);
 	});
 
 	test("stops gathering buses past one fixed zoom", () => {
 		// Arrange
 		const map = networkMap({ buses: grid("b", 100, 0.0001) });
 
-		// Act / Assert
-		expect(drawAt(map, CLUSTER_MAX_ZOOM).bubbles.features).toHaveLength(1);
-		expect(drawAt(map, CLUSTER_MAX_ZOOM + 1).bubbles.features).toEqual([]);
+		// Act
+		const last = drawAt(map, CLUSTER_MAX_ZOOM);
+		const past = drawAt(map, CLUSTER_MAX_ZOOM + 1);
+
+		// Assert
+		expect(last.bubbles.features).toHaveLength(1);
+		expect(past.bubbles.features).toEqual([]);
 	});
 
 	test("gathers buses on the world's edges too, and accounts for every bus at every zoom", () => {
@@ -777,15 +787,16 @@ describe("clustering", () => {
 			],
 		});
 
-		// Act / Assert
-		expect(busNames(drawAt(map, 3))).not.toEqual(
-			expect.arrayContaining(["east"]),
+		// Act
+		const country = drawAt(map, 3);
+		const byZoom = Array.from({ length: MAX_ZOOM + 1 }, (_, zoom) =>
+			drawAt(map, zoom),
 		);
-		expect(busNames(drawAt(map, 3))).not.toEqual(
-			expect.arrayContaining(["west"]),
-		);
-		for (let zoom = 0; zoom <= MAX_ZOOM; zoom += 1)
-			expect(busCount(drawAt(map, zoom))).toBe(70);
+
+		// Assert
+		expect(busNames(country)).not.toEqual(expect.arrayContaining(["east"]));
+		expect(busNames(country)).not.toEqual(expect.arrayContaining(["west"]));
+		for (const drawn of byZoom) expect(busCount(drawn)).toBe(70);
 	});
 
 	test("a bubble counts its buses, sized 22 to 64 px by the square root of its share of the largest installed MW", () => {
@@ -1382,26 +1393,22 @@ describe("quietBasemap", () => {
 		expect(layer("building")).toBeDefined();
 	});
 
-	test("declares regular and bold Figtree for the map's own text", () => {
+	test("declares only bold Figtree, the face the map's own text uses", () => {
 		// Act
 		const quiet = quietBasemap(STYLE, BASEMAP_INK.light);
 
 		// Assert
-		expect(quiet["font-faces"]?.[MAP_FONT]).toEqual(MAP_FONT_FACES);
-		expect(quiet["font-faces"]?.[MAP_FONT_BOLD]).toEqual(MAP_FONT_BOLD_FACES);
+		expect(quiet["font-faces"]).toEqual({
+			[MAP_FONT_BOLD]: MAP_FONT_BOLD_FACES,
+		});
 		expect(
-			[...MAP_FONT_FACES, ...MAP_FONT_BOLD_FACES].map(
+			MAP_FONT_BOLD_FACES.map(
 				(face) => face.url.split("/").at(-1)?.split("?")[0],
 			),
 		).toEqual([
-			"figtree-latin-wght-normal.woff2",
-			"figtree-latin-ext-wght-normal.woff2",
 			"figtree-latin-700-normal.woff2",
 			"figtree-latin-ext-700-normal.woff2",
 		]);
-		expect(MAP_FONT_BOLD_FACES.map((face) => face["unicode-range"])).toEqual(
-			MAP_FONT_FACES.map((face) => face["unicode-range"]),
-		);
 	});
 
 	test("leaves the style's sources and glyphs as they are", () => {

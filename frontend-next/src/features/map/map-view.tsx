@@ -28,7 +28,6 @@ import {
 	BASEMAP_STYLE,
 	BUBBLE_ZOOM_STEPS,
 	FIT_MAX_ZOOM,
-	MAP_FONT,
 	MAP_FONT_BOLD,
 	MAX_ZOOM,
 	type MapKind,
@@ -40,6 +39,7 @@ import { type MapHover, MapTooltip } from "@/features/map/map-tooltip";
 import { ShowOnMap } from "@/features/map/show-on-map";
 import {
 	clusterIndex,
+	drawBadge,
 	drawGlyph,
 	type drawNetwork,
 	drawZoom,
@@ -70,6 +70,8 @@ import {
 	MinusIcon,
 	PlusIcon,
 } from "@/ui/icons";
+
+const BASEMAP_ORIGIN = new URL(BASEMAP_STYLE.light).origin;
 
 const mapLib = import("maplibre-gl").then((lib) => {
 	lib.setWorkerUrl(workerUrl);
@@ -229,7 +231,9 @@ export function MapView({
 		attempt: 0,
 		loaded: false,
 		failed: false,
+		tilesFailed: false,
 	});
+	const unloaded = basemap.failed || basemap.tilesFailed;
 	const [full, setFull] = useState(false);
 	const [noWebGL, setNoWebGL] = useState(false);
 	const section = useRef<HTMLElement | null>(null);
@@ -268,6 +272,8 @@ export function MapView({
 	}>({ open: false, target: null });
 	const inspecting = useInspector((state) => state.target !== null);
 	const live = hover?.drawn === drawn ? hover : null;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: readInk reads the CSS tokens that `dark` switches
+	const ink = useMemo(readInk, [dark]);
 	const pane = useRef<HTMLDivElement | null>(null);
 	const attachPane = useCallback((element: HTMLDivElement | null) => {
 		pane.current = element;
@@ -315,7 +321,7 @@ export function MapView({
 		map.current = ref;
 		if (ref === null) return;
 		const instance = ref.getMap();
-		setZoom(Math.floor(instance.getZoom()));
+		setZoom(Math.round(instance.getZoom()));
 		instance.keyboard.disableRotation();
 		instance.touchZoomRotate.disableRotation();
 		const controls = instance
@@ -324,9 +330,12 @@ export function MapView({
 		const keepBrowserMenu = (event: Event) => event.stopPropagation();
 		controls?.addEventListener("contextmenu", keepBrowserMenu);
 		instance.setMissingStyleImageResolver((id) => {
-			const glyph = drawGlyph(id);
-			if (glyph !== null)
-				instance.addImage(id, glyph.image, { pixelRatio: glyph.pixelRatio });
+			const drawn = id.startsWith("badge|")
+				? drawBadge(id.slice("badge|".length))
+				: drawGlyph(id);
+			if (drawn === null) return;
+			const { image, ...options } = drawn;
+			instance.addImage(id, image, options);
 		});
 		return () => {
 			map.current = null;
@@ -538,9 +547,7 @@ export function MapView({
 							transformRequest={(url, type) =>
 								type === "Glyphs"
 									? {
-											url: url
-												.replace(`${MAP_FONT_BOLD},`, "")
-												.replace(`${MAP_FONT},`, ""),
+											url: url.replace(`${MAP_FONT_BOLD},`, ""),
 										}
 									: undefined
 							}
@@ -566,7 +573,7 @@ export function MapView({
 							onMouseMove={(event) => {
 								const dragging = event.originalEvent.buttons !== 0;
 								pointer.current = dragging ? null : event.point;
-								if (dragging) setHover(null);
+								if (dragging || map.current?.isMoving()) setHover(null);
 								else hoverAt(event.point, event.features ?? []);
 							}}
 							onMouseDown={() => {
@@ -596,7 +603,7 @@ export function MapView({
 									openInspector({ ...open, version });
 								if (pointer.current !== null) readAt(pointer.current);
 							}}
-							onZoom={(event) => setZoom(Math.floor(event.viewState.zoom))}
+							onZoom={(event) => setZoom(Math.round(event.viewState.zoom))}
 							onClick={(event) => {
 								const picked = pickAt(event.point);
 								if (picked === null) {
@@ -637,19 +644,24 @@ export function MapView({
 									setNoWebGL(true);
 									return;
 								}
+								const url = (event.error as Partial<AJAXError> | undefined)
+									?.url;
 								const styleFailed = Object.values(BASEMAP_STYLE).some(
-									(url) =>
-										url ===
-										(event.error as Partial<AJAXError> | undefined)?.url,
+									(style) => style === url,
 								);
-								if ((basemap.loaded && !styleFailed) || basemap.failed) return;
+								if (basemap.failed) return;
+								if (basemap.loaded && !styleFailed) {
+									if (url?.startsWith(BASEMAP_ORIGIN))
+										setBasemap((was) => ({ ...was, tilesFailed: true }));
+									return;
+								}
 								if (section.current?.contains(document.activeElement))
 									section.current.focus();
 								setBasemap((was) => ({ ...was, failed: true }));
 							}}
 						>
 							<AttributionControl position="bottom-left" compact />
-							<MapLayers drawn={drawn} ink={readInk()} hovered={live} />
+							<MapLayers drawn={drawn} ink={ink} hovered={live} />
 						</MapLibre>
 					</ContextMenuTrigger>
 					<MapMenu
@@ -703,9 +715,9 @@ export function MapView({
 				</div>
 				<div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex flex-col items-center gap-2 @max-xl:top-18">
 					<p role="status" className="sr-only">
-						{basemap.failed && t`Map tiles didn't load`}
+						{unloaded && t`Map tiles didn't load`}
 					</p>
-					{basemap.failed && (
+					{unloaded && (
 						<span className={cn(PILL, "ps-3.5 pe-1.5")}>
 							<span aria-hidden>{t`Map tiles didn't load`}</span>
 							<Button
@@ -718,6 +730,7 @@ export function MapView({
 										attempt: was.attempt + 1,
 										loaded: false,
 										failed: false,
+										tilesFailed: false,
 									}));
 								}}
 							>

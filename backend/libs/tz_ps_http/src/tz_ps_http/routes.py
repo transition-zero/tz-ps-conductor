@@ -1240,9 +1240,9 @@ CSV_MEDIA_TYPE = "text/csv"
     tags=["networks"],
     description=(
         "One attribute's input series across the components named, at the version named, "
-        "as a CSV attachment: a time column, then a column for each component that holds "
-        "that series, in the order named. A POST because a set of names does not fit in a "
-        "URL; nothing is written."
+        "as a CSV attachment: a time column, then a column for each component, in the "
+        "order named, empty where it holds no series. A POST because a set of names does "
+        "not fit in a URL; nothing is written."
     ),
 )
 def get_network_series_csv(
@@ -2605,7 +2605,7 @@ def _locate_network_values_problems(written_by: Mapping[tuple[str, str], int]) -
     description=(
         "What a geographic map of the network draws and hovers, one section per component "
         "type keyed by url token, each a column per attribute with one entry per "
-        "component, by name. A load's `p_set` held as a series answers the series' mean. "
+        "component, by name. An attribute held as a series answers the series' mean. "
         "A network whose framework has no map answers 422 `map-not-supported`."
     ),
 )
@@ -2864,7 +2864,8 @@ def get_network_output_series_index(
     tags=["networks"],
     description=(
         "One attribute's output series across the components named, at the version named, "
-        "as `POST …/series:csv` writes the input series."
+        "as `POST …/series:csv` writes the input series, with no column for a component "
+        "that holds none."
     ),
 )
 def get_network_output_series_csv(
