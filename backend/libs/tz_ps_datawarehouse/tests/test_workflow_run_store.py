@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 import pytest
@@ -647,3 +647,19 @@ def test_a_recorded_use_after_the_deletion_conflicts(store: WorkflowRunStore) ->
     result = store.record_outputs_used(_RUN, datetime(2099, 1, 1, tzinfo=UTC))
 
     assert result is RecordResult.CONFLICT
+
+
+def test_a_limit_in_another_zone_lists_the_same_runs_as_the_limit_in_utc(
+    store: WorkflowRunStore,
+) -> None:
+    """A text column compares as text, so a limit written with another offset must reach the
+    store as the same instant in UTC."""
+    _end_run(store)
+    used_at = store.get(_RUN).outputs_used_at
+    assert used_at is not None
+    limit = used_at + timedelta(seconds=1)
+
+    behind = timezone(timedelta(hours=-5))
+    listed = store.list_runs_with_unused_outputs(limit.astimezone(behind))
+
+    assert [record.run_id for record in listed] == [_RUN]

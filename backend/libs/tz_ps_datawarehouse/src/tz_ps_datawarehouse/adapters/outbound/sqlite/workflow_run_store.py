@@ -35,6 +35,7 @@ from tz_ps_datawarehouse.adapters.outbound.sqlite._schema import (
     WORKFLOW_RUNS,
     WORKFLOW_STEPS,
 )
+from tz_ps_datawarehouse.adapters.outbound.sqlite._times import serialize_time
 from tz_ps_datawarehouse.errors import WorkflowRunAlreadyExistsError, WorkflowRunNotFoundError
 from tz_ps_datawarehouse.workflow_run_store import WorkflowRunFilter, WorkflowRunStore
 
@@ -42,7 +43,7 @@ logger = logging.getLogger(__name__)
 
 STATEMENTS: Final = WorkflowRunStatements(
     WorkflowRunTables(WORKFLOW_RUNS, WORKFLOW_STEPS, EXECUTOR_HEARTBEATS),
-    datetime.isoformat,
+    serialize_time,
     build_sqlite_insert,
 )
 

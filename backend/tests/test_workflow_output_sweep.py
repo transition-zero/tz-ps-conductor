@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_models import NetworkRef, ObjectKey, WorkflowRunRequest
+from tz_ps_models import NetworkRef, ObjectKey, StepPreview, WorkflowRunRequest
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run
 from tz_ps_testing.workflow_steps import list_component_names
 from tz_ps_workflow import Output, Var, Workflow, WorkflowRun
@@ -190,3 +190,42 @@ def test_a_listing_that_raises_leaves_the_runs_after_it_swept_and_names_the_run(
     assert sorted(deleted) == sorted([first.run_id, second.run_id])
     assert _list_keys_of(swept) == []
     assert any(unlisted in message for message in said)
+
+
+def _sweep_during(run: WorkflowRun) -> None:
+    """The sweep marks and deletes the run between the use that a read records and the read
+    of the objects, which is the overlap the guarded write cannot cover."""
+    get_workflow_run_store().record_outputs_used(run.run_id, _A_WEEK_AGO)
+    _build_engine().discard_unused_outputs(datetime.now(UTC))
+
+
+def test_a_read_of_an_output_that_the_sweep_takes_mid_read_raises_step_output_expired() -> None:
+    run = _run_load(_save_one_bus())
+    contents = run._get_contents()  # noqa: SLF001
+    read_output = contents.outputs.read_output
+
+    def _sweep_then_read(step_key: str) -> object:
+        _sweep_during(run)
+        return read_output(step_key)
+
+    with (
+        patch.object(contents.outputs, "read_output", _sweep_then_read),
+        pytest.raises(StepOutputExpiredError, match="were deleted"),
+    ):
+        run.get_step_output("names")
+
+
+def test_a_read_of_a_preview_that_the_sweep_takes_mid_read_raises_step_output_expired() -> None:
+    run = _run_load(_save_one_bus())
+    contents = run._get_contents()  # noqa: SLF001
+    read_preview = contents.previews.read_preview
+
+    def _sweep_then_read(step_key: str) -> StepPreview:
+        _sweep_during(run)
+        return read_preview(step_key)
+
+    with (
+        patch.object(contents.previews, "read_preview", _sweep_then_read),
+        pytest.raises(StepOutputExpiredError, match="were deleted"),
+    ):
+        run.get_step_preview("names")

@@ -24,7 +24,12 @@ from tz_ps_workflow._pass_statuses import PassState, list_pass_statuses
 from tz_ps_workflow._run_solve_params import SolveParamsByFramework
 from tz_ps_workflow._step_outputs import StepOutputs
 from tz_ps_workflow._step_previews import StepPreviews
-from tz_ps_workflow.errors import StepOutputExpiredError
+from tz_ps_workflow.errors import (
+    StepOutputExpiredError,
+    StepOutputNotKeptError,
+    StepOutputNotRecordedError,
+    StepPreviewNotFoundError,
+)
 
 DEFAULT_POLL_SECONDS: Final = 1.0
 
@@ -101,16 +106,31 @@ class WorkflowRun:
 
     def get_step_output(self, step_key: str) -> object:
         """The output of a RECORD step that answered, read from storage. A RECOMPUTE step
-        keeps none, so it raises StepOutputNotRecordedError."""
+        keeps none, so it raises StepOutputNotRecordedError, and a sweep that reached the
+        run while this read ran raises StepOutputExpiredError."""
         self._record_outputs_used()
-        return self._get_contents().outputs.read_output(step_key)
+        try:
+            return self._get_contents().outputs.read_output(step_key)
+        except (StepOutputNotRecordedError, StepOutputNotKeptError):
+            self._raise_if_swept()
+            raise
 
     def get_step_preview(self, step_key: str) -> StepPreview:
         """The first rows of the step's output, which every step that answered has, a
         RECOMPUTE step included. Raises StepPreviewNotFoundError, or StepOutputExpiredError
         once the sweep has deleted the run's outputs."""
         self._record_outputs_used()
-        return self._get_contents().previews.read_preview(step_key)
+        try:
+            return self._get_contents().previews.read_preview(step_key)
+        except StepPreviewNotFoundError:
+            self._raise_if_swept()
+            raise
+
+    def _raise_if_swept(self) -> None:
+        """The sweep can mark and delete between the use that a read recorded and the read
+        itself, so an object is gone rather than never written."""
+        if self._store.get(self._run_id).outputs_deleted_at is not None:
+            raise self._build_expired_error()
 
     def _record_outputs_used(self) -> None:
         """A read keeps the run's outputs another cache time, or learns that they are
