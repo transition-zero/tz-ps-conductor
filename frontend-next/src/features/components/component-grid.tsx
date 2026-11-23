@@ -164,10 +164,11 @@ function Gone({
 	row: DraftRow;
 	children: ReactNode;
 }) {
+	const { i18n } = useLingui();
 	const lookup = use(DeletedReferenceContext);
 	const named = row.status === "deleted" ? undefined : lookup?.(field, row);
 	if (named === undefined) return children;
-	const message = deletedMessage(named);
+	const message = deletedMessage(i18n, named);
 	return (
 		<span
 			title={message}

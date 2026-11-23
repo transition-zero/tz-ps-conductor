@@ -5,7 +5,7 @@ import {
 	getListComponentsQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/components/components";
 import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
 	applyDeletePlan,
 	type DeletePlan,
@@ -225,7 +225,9 @@ export function useDeleteComponents({
 	const opener = useRef<HTMLElement>(undefined);
 	// Read when a confirm's reads finish, by then a later render's.
 	const versions = useRef({ base, current });
-	versions.current = { base, current };
+	useLayoutEffect(() => {
+		versions.current = { base, current };
+	}, [base, current]);
 	useEffect(
 		() => () => {
 			ticket.current += 1;
@@ -247,11 +249,18 @@ export function useDeleteComponents({
 
 	if (plan?.rows.every((row) => !row.target)) setPending(undefined);
 
-	const write = (change: (current: Draft) => Draft) => {
+	// A delete keeps Undo even when it empties the draft: a create it removed has no
+	// other way back.
+	const write = (change: (current: Draft) => Draft, keepEmptied = false) => {
 		if (base === undefined) return;
 		useDraftUndo
 			.getState()
-			.undoable(project, name, () => updateDraft(project, name, base, change));
+			.undoable(
+				project,
+				name,
+				() => updateDraft(project, name, base, change),
+				keepEmptied,
+			);
 	};
 
 	// Each delete of the plan whose root the draft renames, with a scope read for the
@@ -337,7 +346,7 @@ export function useDeleteComponents({
 				const held = scopes.get(keyId(key));
 				return held === undefined ? draft : revertName(draft, key, held.scope);
 			});
-		});
+		}, true);
 		onDeleted(deleted);
 	};
 

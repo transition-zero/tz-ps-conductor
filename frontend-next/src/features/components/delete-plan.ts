@@ -42,8 +42,9 @@ export interface DeleteRoot {
 // target; one the cascade reaches through another has none.
 export interface PlannedRow extends EntryKey {
 	shown: string;
-	// The component it refers to, when that is not a target: a held delete's.
-	refersTo?: string;
+	// Each held delete's component it refers to, with the fields that name it, when a
+	// held delete rather than a target takes it.
+	refersTo?: { name: string; attributes: string[] }[];
 	target: boolean;
 	attributes: string[];
 	unsaved: boolean;
@@ -279,9 +280,11 @@ function rootNode(
 			root.id === undefined
 				? findCreate(draft, root.key, undefined)
 				: creates.get(JSON.stringify([root.key.type, root.id]));
-		return entry === undefined
-			? undefined
-			: { key: { type: entry.type, name: entry.name }, names: [entry.name] };
+		if (entry === undefined) return undefined;
+		const key = { type: entry.type, name: entry.name };
+		return deletedBy(draft, key) === undefined
+			? { key, names: [entry.name] }
+			: undefined;
 	}
 	const entry = findEntry(draft, root.key);
 	if (entry?.op === "create" || deletedBy(draft, root.key) !== undefined)
@@ -716,7 +719,7 @@ export function planDeletes(
 		}
 	}
 	// A row a held delete takes refers to that delete's component, not to a target.
-	const held = new Map<string, { attributes: string[]; refersTo: string }>();
+	const held = new Map<string, Map<string, string[]>>();
 	for (const { node, added } of widened) {
 		const addedIds = new Set(added.map((each) => id(each.key)));
 		for (const { candidate, attribute, required } of referencesTo(
@@ -725,17 +728,13 @@ export function planDeletes(
 		)) {
 			const at = id(candidate.key);
 			if (!required || !addedIds.has(at) || binding.has(at)) continue;
-			const known = held.get(at);
-			if (known === undefined)
-				held.set(at, { attributes: [attribute], refersTo: node.key.name });
-			else if (!known.attributes.includes(attribute))
-				known.attributes.push(attribute);
+			const targets = held.get(at) ?? new Map<string, string[]>();
+			held.set(at, targets);
+			const attributes = targets.get(node.key.name) ?? [];
+			targets.set(node.key.name, attributes);
+			if (!attributes.includes(attribute)) attributes.push(attribute);
 		}
 	}
-	const attributesOf = (candidate: Candidate) =>
-		binding.get(id(candidate.key)) ??
-		held.get(id(candidate.key))?.attributes ??
-		[];
 	const taken = [
 		...rows.candidates.filter((each) => removed.has(id(each.key))),
 		...uncovered,
@@ -755,9 +754,11 @@ export function planDeletes(
 			...candidate.key,
 			shown: shown(candidate.key),
 			target: false,
-			attributes: attributesOf(candidate),
+			attributes: binding.get(id(candidate.key)) ?? [],
 			...(held.has(id(candidate.key)) && {
-				refersTo: held.get(id(candidate.key))?.refersTo,
+				refersTo: [...(held.get(id(candidate.key)) ?? [])].map(
+					([name, attributes]) => ({ name, attributes }),
+				),
 			}),
 			unsaved: candidate.created,
 		});

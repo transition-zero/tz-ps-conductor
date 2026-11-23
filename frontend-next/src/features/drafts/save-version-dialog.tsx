@@ -459,13 +459,13 @@ function SaveVersionDialogBody({
 							{
 								entry: { type: entry.type, name: entry.name },
 								field: field.name,
-								message: deletedMessage(named),
+								message: deletedMessage(i18n, named),
 								part: undefined,
 							},
 						];
 			});
 		});
-	}, [draft, deletes, written, descriptionOf, savedByKey, tokens]);
+	}, [draft, deletes, written, descriptionOf, savedByKey, tokens, i18n]);
 	const form = useForm({
 		defaultValues: { title: undefined as string | undefined, description: "" },
 	});

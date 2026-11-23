@@ -497,6 +497,38 @@ test("a row the draft adds leaves the draft at once, asking nothing and reading 
 	expect(await stored()).toBeUndefined();
 });
 
+test("deleting the draft's only create keeps Undo, which brings it back with its body and series", async () => {
+	// Arrange
+	const RECORD = {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "buses",
+				name: "Z9",
+				id: "z9",
+				body: { v_nom: 220 },
+			},
+		],
+		series: { buses: { v_mag_pu_set: { Z9: { "0": "1.02" } } } },
+	};
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, RECORD);
+	await open();
+	await screen.findByTestId(gridTestId.cell("Z9", "name"));
+	await deleteTicked("Z9");
+	await waitFor(() =>
+		expect(screen.queryByTestId(gridTestId.cell("Z9", "name"))).toBeNull(),
+	);
+	expect(await stored()).toBeUndefined();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
+
+	// Assert
+	await screen.findByTestId(gridTestId.cell("Z9", "name"));
+	expect(await stored()).toMatchObject(RECORD);
+});
+
 test("a create that requires a deleted create goes with it, and one that only names it is listed as naming nothing", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
@@ -3633,6 +3665,106 @@ test("Restore of a row the dialog lists takes back every held delete that would 
 	// Assert
 	await waitFor(async () => expect(await stored()).toBeUndefined());
 	expect(isDeleted("K")).toBe(false);
+});
+
+test("a create an Undo strikes again while the referrers are read is left out of the delete, so Restore still brings it back", async () => {
+	// Arrange
+	const G9 = { type: "generators", name: "G9" };
+	const CREATE = {
+		op: "create",
+		type: "generators",
+		name: "G9",
+		id: "g9",
+		body: { bus: "Z1_1" },
+	};
+	const HELD = {
+		op: "delete",
+		type: "buses",
+		name: "Z1_1",
+		cascade: true,
+		referrers: [G9],
+	};
+	storeDraft([CREATE, HELD]);
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getGetComponentReferrersMockHandler(async () => {
+			await held;
+			return NONE;
+		}),
+	);
+	await openType("generators", "G9");
+	await waitFor(() => expect(isDeleted("G9")).toBe(true));
+	await userEvent.click(
+		(await rowMenu("G9")).getByRole("menuitem", { name: "Restore row" }),
+	);
+	await waitFor(() => expect(isDeleted("G9")).toBe(false));
+	await deleteTicked("G9", "G1");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
+	await waitFor(() => expect(isDeleted("G9")).toBe(true));
+	release();
+	await confirm(/^Delete 1 component$/);
+
+	// Assert
+	expect((await stored())?.entries).toEqual([
+		CREATE,
+		HELD,
+		{
+			op: "delete",
+			type: "generators",
+			name: "G1",
+			cascade: false,
+			referrers: [],
+		},
+	]);
+});
+
+test("a row two held deletes now take lists each field with the component it refers to", async () => {
+	// Arrange
+	setUp({
+		lines: [line("L1", "Z1_1", "Z2_1"), line("L2", "Z1_1", "Z2_1")],
+	});
+	storeDraft([
+		{
+			op: "update",
+			type: "lines",
+			name: "L1",
+			patch: { bus0: "Z1_3", bus1: "Z1_3" },
+			before: { bus0: "Z1_1", bus1: "Z2_1" },
+		},
+		{
+			op: "delete",
+			type: "buses",
+			name: "Z1_1",
+			cascade: false,
+			referrers: [],
+		},
+		{
+			op: "delete",
+			type: "buses",
+			name: "Z2_1",
+			cascade: false,
+			referrers: [],
+		},
+	]);
+	await openType("lines", "L1");
+
+	// Act
+	await deleteTicked("L1");
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Delete line L1?" }),
+	);
+	expect(listed(dialog)).toEqual([
+		"L2Line · bus0 · refers to Z1_1 · bus1 · refers to Z2_1",
+		"G1Generator · bus · refers to Z2_1",
+		"G2Generator · bus · refers to Z2_1",
+	]);
 });
 
 test("a bulk delete reads what refers to its type once, not once for each row", async () => {

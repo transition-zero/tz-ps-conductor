@@ -147,9 +147,10 @@ function DeleteDialogBody({
 									{[
 										typeWord(row.type),
 										...row.attributes,
-										...(row.refersTo === undefined
-											? []
-											: [refersToText(row.refersTo)]),
+										...(row.refersTo ?? []).flatMap(({ name, attributes }) => [
+											...attributes,
+											refersToText(name),
+										]),
 										...(row.unsaved ? [t`Added in your draft`] : []),
 									].join(" · ")}
 								</span>
