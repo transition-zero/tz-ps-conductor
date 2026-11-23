@@ -319,12 +319,15 @@ export function gridFields(
 export const isSet = (row: ComponentBody, key: string) =>
 	row[key] !== undefined && row[key] !== null;
 
-// Ranked and required fields, a field a row sets, and one a series holds.
+// Ranked and required fields, a field a row sets, one a series holds, and the
+// unit-commitment inputs where a row is committable. `frontend/` reads the same stored
+// choice, so its defaults must match these.
 export function defaultColumns(
 	fields: readonly FieldDescription[],
 	rows: readonly ComponentBody[],
 	series: TypeSeries,
 ): Set<string> {
+	const committable = rows.some((row) => row.committable === true);
 	return new Set(
 		fields
 			.filter(
@@ -332,7 +335,8 @@ export function defaultColumns(
 					each.default_rank !== null ||
 					each.required === true ||
 					Object.hasOwn(series, each.name) ||
-					rows.some((row) => isSet(row, each.name)),
+					rows.some((row) => isSet(row, each.name)) ||
+					(committable && each.group === ParameterGroup.unit_commitment),
 			)
 			.map((each) => each.name),
 	);
@@ -441,31 +445,35 @@ export function outputKeysOf(outputs: ComponentOutputs | undefined): string[] {
 
 // The input an output sits beside: for a member of an output family, the member of
 // its paired input's family held for the same label when `inputs` has it, else the
-// paired input itself.
+// paired input itself, which `fallback` marks.
 function pairOf(
 	description: ComponentTypeDescription,
 	output: FieldDescription,
 	inputs: ReadonlySet<string>,
-): string | null {
+): { input: string; fallback: boolean } | null {
 	const paired = output.paired_input;
 	if (paired === null) return null;
 	if (description.fields.some((each) => each.name === output.name))
-		return paired;
+		return { input: paired, fallback: false };
 	const family = description.port_families.find(
 		(each) => !each.input && new RegExp(each.pattern).test(output.name),
 	);
 	const pairedFamily = description.port_families.find(
 		(each) => each.input && each.base === paired,
 	);
-	if (family === undefined || pairedFamily === undefined) return paired;
-	const member = pairedFamily.name + memberSuffix(family.name, output.name);
-	return inputs.has(member) ? member : paired;
+	const member =
+		family === undefined || pairedFamily === undefined
+			? undefined
+			: pairedFamily.name + memberSuffix(family.name, output.name);
+	return member !== undefined && inputs.has(member)
+		? { input: member, fallback: false }
+		: { input: paired, fallback: true };
 }
 
 // `inputs` from `gridFields` with the type's outputs among them: each output, then the
-// members of its port family that `keys` names, beside the input it pairs with (a
-// member straight after its input member, the rest after the input's whole family);
-// an output with no such input last in its group.
+// members of its port family that `keys` names, straight after the input it pairs
+// with, or after that input's whole family where a member found no input member of its
+// label; an output with no such input last in its group.
 export function withOutputs(
 	description: ComponentTypeDescription,
 	inputs: readonly FieldDescription[],
@@ -495,15 +503,17 @@ export function withOutputs(
 		];
 	};
 	const named = new Set(inputs.map((each) => each.name));
-	const beside = new Map<string, FieldDescription[]>();
+	const straight = new Map<string, FieldDescription[]>();
+	const afterFamily = new Map<string, FieldDescription[]>();
 	const loose: FieldDescription[] = [];
 	for (const each of outputs.flatMap(runOf)) {
-		const input = pairOf(description, each, named);
-		if (input !== null && named.has(input)) {
-			beside.set(input, [...(beside.get(input) ?? []), each]);
-		} else {
+		const pair = pairOf(description, each, named);
+		if (pair === null || !named.has(pair.input)) {
 			loose.push(each);
+			continue;
 		}
+		const beside = pair.fallback ? afterFamily : straight;
+		beside.set(pair.input, [...(beside.get(pair.input) ?? []), each]);
 	}
 	const families = description.port_families.map((family) => ({
 		pattern: new RegExp(family.pattern),
@@ -516,11 +526,10 @@ export function withOutputs(
 	const placed = inputs.flatMap((each, index) => {
 		const next = inputs[index + 1];
 		const ends = next === undefined || owner(next) !== owner(each);
-		const base = owner(each);
 		return [
 			each,
-			...(each.name === base ? [] : (beside.get(each.name) ?? [])),
-			...(ends ? (beside.get(base) ?? []) : []),
+			...(straight.get(each.name) ?? []),
+			...(ends ? (afterFamily.get(owner(each)) ?? []) : []),
 		];
 	});
 	for (const each of loose) {
@@ -1036,8 +1045,8 @@ export function defaultOutputs(
 		ranked.length > 0
 			? ranked
 			: outputs.filter((each) => {
-					const input = pairOf(description, each, held);
-					return input !== null && inputs.has(input);
+					const pair = pairOf(description, each, held);
+					return pair !== null && inputs.has(pair.input);
 				})
 	).map((each) => each.name);
 }

@@ -1173,6 +1173,10 @@ msgstr "Could not cancel the solve. Try again."
 msgid "Could not check on the import. It may still be running."
 msgstr "Could not check on the import. It may still be running."
 
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Could not check the latest version. Your draft is kept."
+msgstr "Could not check the latest version. Your draft is kept."
+
 #: src/components/data-grid/data-grid.tsx
 msgid "Could not copy the cells."
 msgstr "Could not copy the cells."
@@ -2887,8 +2891,8 @@ msgid "Results"
 msgstr "Results"
 
 #: src/features/components/results-banner.tsx
-msgid "Results are for <0>v{solvedNumber}</0>, the last version solved. v{currentNumber} has not been solved."
-msgstr "Results are for <0>v{solvedNumber}</0>, the last version solved. v{currentNumber} has not been solved."
+msgid "Results are for <0>v{solvedNumber}</0>, the last version with results. v{currentNumber} has not been solved."
+msgstr "Results are for <0>v{solvedNumber}</0>, the last version with results. v{currentNumber} has not been solved."
 
 #: src/features/components/results-banner.tsx
 msgid "Results are for <0>v{solvedNumber}</0>, the last version with results. v{currentNumber} holds no results."
