@@ -2,13 +2,18 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
-import { Map as MapLibre, type MapRef } from "@vis.gl/react-maplibre";
+import {
+	Map as MapLibre,
+	type MapRef,
+	type PointLike,
+} from "@vis.gl/react-maplibre";
 import type { AJAXError } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import {
 	type KeyboardEvent,
 	type RefObject,
 	useCallback,
+	useMemo,
 	useRef,
 	useState,
 } from "react";
@@ -17,15 +22,18 @@ import {
 	BASEMAP_FALLBACK,
 	BASEMAP_INK,
 	BASEMAP_STYLE,
+	BUBBLE_ZOOM_STEPS,
 	FIT_MAX_ZOOM,
 	MAP_FONT_BOLD,
 	MAX_ZOOM,
 } from "@/features/map/constants";
 import { type MapInk, MapLayers } from "@/features/map/map-layers";
 import {
+	clusterIndex,
 	drawBadge,
 	drawGlyph,
 	type drawNetwork,
+	drawZoom,
 	fitPadding,
 	quietBasemap,
 } from "@/features/map/utils";
@@ -60,6 +68,8 @@ function readInk(): MapInk {
 	return {
 		foreground: value("foreground"),
 		halo: value("card"),
+		muted: value("muted-foreground"),
+		border: value("border-strong"),
 		bus: value("type-node"),
 		link: value("type-link"),
 		transformer: value("type-transformer"),
@@ -89,15 +99,17 @@ function trapTab(root: HTMLElement, event: KeyboardEvent<HTMLElement>) {
 	}
 }
 
+const KEEP_NONE = new Set<string>();
+
 const PILL =
 	"pointer-events-auto inline-flex h-9 items-center gap-2 rounded-full border border-border-strong bg-card text-sm shadow-float";
 
 export function MapView({
-	drawn,
+	network,
 	project,
 	name,
 }: {
-	drawn: ReturnType<typeof drawNetwork>;
+	network: ReturnType<typeof drawNetwork>;
 	project: string;
 	name: string;
 }) {
@@ -123,6 +135,15 @@ export function MapView({
 		trigger.current?.focus();
 	};
 	const map = useRef<MapRef | null>(null);
+	const [zoom, setZoom] = useState(0);
+	const [cursor, setCursor] = useState<string>();
+	const pointer = useRef<PointLike | null>(null);
+	const index = useMemo(() => clusterIndex(network, KEEP_NONE), [network]);
+	const drawnZoom = index === null ? 0 : zoom;
+	const drawn = useMemo(
+		() => drawZoom(network, drawnZoom, index),
+		[network, drawnZoom, index],
+	);
 	const pane = useRef<HTMLDivElement | null>(null);
 	const fitOptions = () => ({
 		padding: fitPadding(
@@ -135,6 +156,7 @@ export function MapView({
 		map.current = ref;
 		if (ref === null) return;
 		const instance = ref.getMap();
+		setZoom(Math.round(instance.getZoom()));
 		instance.keyboard.disableRotation();
 		instance.touchZoomRotate.disableRotation();
 		instance.setMissingStyleImageResolver((id) => {
@@ -150,8 +172,8 @@ export function MapView({
 			instance.setMissingStyleImageResolver(null);
 		};
 	}, []);
-	const bounds = drawn.bounds ?? undefined;
-	const hidden = drawn.hidden;
+	const bounds = network.bounds ?? undefined;
+	const hidden = network.hidden;
 
 	if (noWebGL)
 		return (
@@ -232,6 +254,44 @@ export function MapView({
 					touchPitch={false}
 					attributionControl={{ compact: true }}
 					style={{ position: "absolute", inset: 0 }}
+					interactiveLayerIds={["bubbles"]}
+					cursor={cursor}
+					onMouseMove={(event) => {
+						pointer.current = event.point;
+						setCursor(event.features?.length ? "pointer" : undefined);
+					}}
+					onMouseOut={() => {
+						pointer.current = null;
+						setCursor(undefined);
+					}}
+					onIdle={() => {
+						const ref = map.current;
+						if (pointer.current === null || !ref?.getLayer("bubbles")) return;
+						const hit = ref.queryRenderedFeatures(pointer.current, {
+							layers: ["bubbles"],
+						});
+						setCursor(hit.length > 0 ? "pointer" : undefined);
+					}}
+					onZoom={(event) => setZoom(Math.round(event.viewState.zoom))}
+					onClick={(event) => {
+						const ref = map.current;
+						if (!ref?.getLayer("bubbles")) return;
+						const [bubble] = ref.queryRenderedFeatures(event.point, {
+							layers: ["bubbles"],
+						});
+						const expansion = bubble?.properties.expansion;
+						const now = ref.getZoom();
+						if (
+							bubble?.geometry.type !== "Point" ||
+							typeof expansion !== "number" ||
+							expansion <= now
+						)
+							return;
+						ref.easeTo({
+							center: bubble.geometry.coordinates as [number, number],
+							zoom: Math.min(expansion, now + BUBBLE_ZOOM_STEPS),
+						});
+					}}
 					onLoad={() => setBasemap((was) => ({ ...was, loaded: true }))}
 					onError={(event) => {
 						if (event.error?.name === "GPUInitializationError") {

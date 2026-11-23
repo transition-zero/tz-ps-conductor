@@ -4,6 +4,8 @@ import type {
 	LayerSpecification,
 	StyleSpecification,
 } from "@vis.gl/react-maplibre";
+import KDBush from "kdbush";
+import Supercluster from "supercluster";
 import {
 	ARROW_PX,
 	BADGE_PX,
@@ -12,14 +14,21 @@ import {
 	type BASEMAP_INK,
 	BASEMAP_LABELS,
 	BRANCH_PX,
+	BUBBLE_CHAR_PX,
+	BUBBLE_PX,
 	BUS_PX,
+	CLUSTER_MAX_ZOOM,
+	CLUSTER_RADIUS_PX,
+	FULL_SPACING_PX,
 	GLYPH_HALO,
 	GLYPH_PX,
 	MAP_FONT_BOLD,
 	MAP_FONT_BOLD_FACES,
 	MAP_GLYPHS,
 	MARKER_PX,
+	MERGED_PX,
 	PARALLEL_GAP_PX,
+	SMALL_NETWORK_BUSES,
 	TRANSFORMER_PX,
 } from "@/features/map/constants";
 import { GLYPHS } from "@/features/networks/constants";
@@ -158,22 +167,60 @@ function branchSymbol(
 	);
 }
 
+export type MapFormat = {
+	count: (count: number) => string;
+	buses: (count: number) => string;
+};
+
+type Spot = {
+	id: string;
+	at: Position;
+	names: string[];
+	label: string;
+	mw: number;
+};
+
+type Leg = { from: Spot; to: Spot };
+
+type Branch = {
+	name: string;
+	type: "line" | "transformer" | "link";
+	capacity: number;
+	width: number;
+	offset: number;
+	legs: Leg[];
+};
+
 function sameSpot(a: Position, b: Position) {
 	return a[0] === b[0] && a[1] === b[1];
 }
 
-export function drawNetwork(
-	map: NetworkMap,
-	formatCount: (count: number) => string,
-) {
-	const at = new Map<string, Position>();
+export function drawNetwork(map: NetworkMap, format: MapFormat) {
+	const spots = new Map<string, Spot>();
+	const spotOf = new Map<string, Spot>();
 	map.buses.name.forEach((name, i) => {
 		const x = map.buses.x[i] ?? null;
 		const y = map.buses.y[i] ?? null;
-		if (isPlausible(x, y)) at.set(name, [x ?? 0, y ?? 0]);
+		if (!isPlausible(x, y)) return;
+		const at: Position = [x ?? 0, y ?? 0];
+		const key = at.join(",");
+		const spot = spots.get(key) ?? {
+			id: name,
+			at,
+			names: [],
+			label: "",
+			mw: 0,
+		};
+		spot.names.push(name);
+		spots.set(key, spot);
+		spotOf.set(name, spot);
 	});
+	for (const spot of spots.values())
+		spot.label =
+			spot.names.length > 1 ? format.buses(spot.names.length) : spot.id;
 	let bounds: [Position, Position] | null = null;
-	for (const [x, y] of at.values()) {
+	for (const { at } of spots.values()) {
+		const [x, y] = at;
 		if (bounds === null) {
 			bounds = [
 				[x, y],
@@ -188,17 +235,10 @@ export function drawNetwork(
 		];
 	}
 
-	type Branch = {
-		name: string;
-		type: "line" | "transformer" | "link";
-		from: string;
-		to: string[];
-		capacity: number;
-	};
 	const ports = Object.keys(map.links.ports).sort(
 		(a, b) => Number(a.slice(3)) - Number(b.slice(3)),
 	);
-	const branches: Branch[] = [
+	const rows = [
 		...map.lines.name.map((name, i) => ({
 			name,
 			type: "line" as const,
@@ -224,100 +264,45 @@ export function drawNetwork(
 			capacity: map.links.p_nom[i] ?? 0,
 		})),
 	];
-	type Leg = { branch: Branch; end: string; from: Position; to: Position };
-	const legsOf = branches.map((branch) => {
-		const from = at.get(branch.from);
+	const branches: Branch[] = [];
+	for (const row of rows) {
+		const from = spotOf.get(row.from);
+		if (from === undefined) continue;
 		const legs: Leg[] = [];
-		if (from === undefined) return legs;
-		for (const end of branch.to) {
-			const to = at.get(end);
-			if (to === undefined) continue;
-			if (sameSpot(project(from), project(to))) continue;
-			legs.push({ branch, end, from, to });
+		for (const end of row.to) {
+			const to = spotOf.get(end);
+			if (to !== undefined && !sameSpot(project(from.at), project(to.at)))
+				legs.push({ from, to });
 		}
-		return legs;
-	});
+		if (legs.length > 0) branches.push({ ...row, legs, width: 0, offset: 0 });
+	}
 	let maxCapacity = 0;
-	for (const [leg] of legsOf)
-		if (leg) maxCapacity = Math.max(maxCapacity, leg.branch.capacity);
-	const width = (capacity: number) =>
-		maxCapacity > 0
-			? BRANCH_PX.min +
-				(BRANCH_PX.max - BRANCH_PX.min) *
-					Math.sqrt(Math.max(0, capacity) / maxCapacity)
-			: BRANCH_PX.min;
+	for (const branch of branches)
+		maxCapacity = Math.max(maxCapacity, branch.capacity);
+	for (const branch of branches)
+		branch.width =
+			maxCapacity > 0
+				? BRANCH_PX.min +
+					(BRANCH_PX.max - BRANCH_PX.min) *
+						Math.sqrt(Math.max(0, branch.capacity) / maxCapacity)
+				: BRANCH_PX.min;
 
-	const pairs = new Map<string, Leg[]>();
-	for (const legs of legsOf) {
-		const [leg] = legs;
-		if (legs.length !== 1 || leg === undefined) continue;
-		const key = [leg.branch.from, leg.end].sort().join("\u0000");
+	const pairs = new Map<string, Branch[]>();
+	for (const branch of branches) {
+		const [leg] = branch.legs;
+		if (branch.legs.length !== 1 || leg === undefined) continue;
+		const key = [leg.from.id, leg.to.id].sort().join("\u0000");
 		const group = pairs.get(key);
-		if (group) group.push(leg);
-		else pairs.set(key, [leg]);
+		if (group) group.push(branch);
+		else pairs.set(key, [branch]);
 	}
-	const offsets = new Map<Leg, number>();
 	for (const group of pairs.values())
-		group.forEach((leg, i) => {
+		group.forEach((branch, i) => {
 			const slot = (i - (group.length - 1) / 2) * PARALLEL_GAP_PX;
-			const reversed = leg.branch.from > leg.end;
-			offsets.set(leg, reversed && leg.branch.type === "link" ? -slot : slot);
+			const [leg] = branch.legs;
+			const reversed = leg !== undefined && leg.from.id > leg.to.id;
+			branch.offset = reversed && branch.type === "link" ? -slot : slot;
 		});
-
-	const lines: Feature<
-		LineString,
-		{
-			name: string;
-			type: "line" | "transformer";
-			width: number;
-			offsetInPixels: number;
-		}
-	>[] = [];
-	const links: Feature<
-		LineString | MultiLineString,
-		{ name: string; width: number; offsetInPixels: number }
-	>[] = [];
-	const symbols: Feature<Point, BranchSymbol>[] = [];
-	for (const legs of legsOf) {
-		const [first] = legs;
-		if (first === undefined) continue;
-		const { branch } = first;
-		const properties = {
-			name: branch.name,
-			width: width(branch.capacity),
-			offsetInPixels: offsets.get(first) ?? 0,
-		};
-		if (branch.type === "link") {
-			links.push(
-				feature(
-					legs.length === 1
-						? { type: "LineString", coordinates: [first.from, first.to] }
-						: {
-								type: "MultiLineString",
-								coordinates: legs.map(({ from, to }) => [from, to]),
-							},
-					properties,
-				),
-			);
-			for (const leg of legs)
-				symbols.push(
-					branchSymbol("arrow", leg.from, leg.to, offsets.get(leg) ?? 0),
-				);
-			continue;
-		}
-		const ends: [Position, Position] =
-			branch.from > first.end ? [first.to, first.from] : [first.from, first.to];
-		lines.push(
-			feature(
-				{ type: "LineString", coordinates: ends },
-				{ ...properties, type: branch.type },
-			),
-		);
-		if (branch.type === "transformer")
-			symbols.push(
-				branchSymbol("transformer", ...ends, properties.offsetInPixels),
-			);
-	}
 
 	const colors = new Map(
 		map.carriers.name.map((name, i) => {
@@ -325,7 +310,7 @@ export function drawNetwork(
 			return [name, color && CSS.supports("color", color) ? color : null];
 		}),
 	);
-	const groups = new Map<string, Map<string, Group>>();
+	const groups = new Map<Spot, Map<string, Group>>();
 	const add = (
 		buses: (string | null)[],
 		glyph: string,
@@ -334,20 +319,22 @@ export function drawNetwork(
 		carriers: (string | null)[] | null,
 	) => {
 		buses.forEach((bus, i) => {
-			if (bus === null || !at.has(bus)) return;
+			const spot = bus === null ? undefined : spotOf.get(bus);
+			if (spot === undefined) return;
 			const carrier = carriers?.[i] ?? null;
 			const key = `${glyph}:${scale}:${carrier ?? ""}`;
-			const byBus = groups.get(bus) ?? new Map<string, Group>();
-			groups.set(bus, byBus);
-			const seen = byBus.get(key);
+			const bySpot = groups.get(spot) ?? new Map<string, Group>();
+			groups.set(spot, bySpot);
+			const seen = bySpot.get(key);
 			const value = values[i] ?? 0;
+			if (scale === "power") spot.mw += Math.max(0, value);
 			if (seen) {
 				seen.count += 1;
 				seen.value += value;
 				return;
 			}
-			byBus.set(key, {
-				bus,
+			bySpot.set(key, {
+				bus: spot.id,
 				glyph,
 				scale,
 				value,
@@ -375,7 +362,7 @@ export function drawNetwork(
 	);
 	add(stores.bus, "storage_unit", "energy", stores.e_nom, stores.carrier);
 
-	const all = [...groups.values()].flatMap((byBus) => [...byBus.values()]);
+	const all = [...groups.values()].flatMap((bySpot) => [...bySpot.values()]);
 	const largest = new Map<Group["scale"], number>();
 	for (const group of all)
 		largest.set(
@@ -383,8 +370,8 @@ export function drawNetwork(
 			Math.max(largest.get(group.scale) ?? 0, group.value),
 		);
 	const markers: Feature<Point, Marker>[] = [];
-	for (const [name, spot] of at) {
-		const sized = [...(groups.get(name)?.values() ?? [])].map(
+	for (const spot of spots.values()) {
+		const sized = [...(groups.get(spot)?.values() ?? [])].map(
 			({ scale, value, ...marker }) => {
 				const max = largest.get(scale) ?? 0;
 				const size =
@@ -393,7 +380,7 @@ export function drawNetwork(
 							(MARKER_PX.max - MARKER_PX.min) *
 								Math.sqrt(Math.max(0, value) / max)
 						: MARKER_PX.min;
-				return { ...marker, size, label: formatCount(marker.count) };
+				return { ...marker, size, label: format.count(marker.count) };
 			},
 		);
 		const orbit =
@@ -407,7 +394,7 @@ export function drawNetwork(
 			const corner = marker.size * 0.4;
 			markers.push(
 				feature(
-					{ type: "Point", coordinates: spot },
+					{ type: "Point", coordinates: spot.at },
 					{
 						...marker,
 						offsetXInIconUnits: x * iconUnitsPerPixel,
@@ -422,16 +409,249 @@ export function drawNetwork(
 
 	return {
 		bounds,
-		hidden: map.buses.name.length - at.size,
+		hidden: map.buses.name.length - spotOf.size,
+		buses: spotOf.size,
+		spots: [...spots.values()],
+		branches,
+		markers,
+		format,
+	};
+}
+
+type Network = ReturnType<typeof drawNetwork>;
+type SpotPoint = { id: string; buses: number; mw: number };
+type Gathered = { buses: number; mw: number };
+
+export function clusterIndex(network: Network, keep: ReadonlySet<string>) {
+	if (network.buses + network.hidden <= SMALL_NETWORK_BUSES) return null;
+	return new Supercluster<SpotPoint, Gathered>({
+		radius: CLUSTER_RADIUS_PX,
+		maxZoom: CLUSTER_MAX_ZOOM,
+		map: ({ buses, mw }) => ({ buses, mw }),
+		reduce: (sum, { buses, mw }) => {
+			sum.buses += buses;
+			sum.mw += mw;
+		},
+	}).load(
+		network.spots
+			.filter((spot) => !spot.names.some((name) => keep.has(name)))
+			.map((spot) =>
+				feature(
+					{ type: "Point" as const, coordinates: spot.at },
+					{ id: spot.id, buses: spot.names.length, mw: spot.mw },
+				),
+			),
+	);
+}
+
+type Bubble = {
+	id: number;
+	buses: number;
+	label: string;
+	size: number;
+	expansion: number;
+};
+
+type End = { key: string; at: Position };
+
+export function drawZoom(
+	network: Network,
+	zoom: number,
+	index: ReturnType<typeof clusterIndex>,
+) {
+	const gathered = new Map<string, End>();
+	const points = index?.getClusters([-180, -90, 180, 90], zoom) ?? [];
+	let maxMw = 0;
+	let maxBuses = 0;
+	for (const { properties } of points)
+		if ("cluster" in properties) {
+			maxMw = Math.max(maxMw, properties.mw);
+			maxBuses = Math.max(maxBuses, properties.buses);
+		}
+	const bubbles: Feature<Point, Bubble>[] = [];
+	for (const point of points) {
+		const { properties } = point;
+		if (!("cluster" in properties) || index === null) continue;
+		const at = point.geometry.coordinates as Position;
+		const end = { key: `bubble ${properties.cluster_id}`, at };
+		for (const leaf of index.getLeaves(
+			properties.cluster_id,
+			Number.POSITIVE_INFINITY,
+		))
+			gathered.set(leaf.properties.id, end);
+		const label = network.format.count(properties.buses);
+		bubbles.push(
+			feature(
+				{ type: "Point", coordinates: at },
+				{
+					id: properties.cluster_id,
+					buses: properties.buses,
+					label,
+					size: Math.max(
+						BUBBLE_PX.min +
+							(BUBBLE_PX.max - BUBBLE_PX.min) *
+								Math.sqrt(
+									maxMw > 0
+										? properties.mw / maxMw
+										: properties.buses / maxBuses,
+								),
+						(label.length + 1) * BUBBLE_CHAR_PX,
+					),
+					expansion: index.getClusterExpansionZoom(properties.cluster_id),
+				},
+			),
+		);
+	}
+
+	const lone = network.spots.filter((spot) => !gathered.has(spot.id));
+	const scale = (512 * 2 ** zoom) / (2 * Math.PI);
+	const pixels = (at: Position): Position => {
+		const [x, y] = project(at);
+		return [x * scale, y * scale];
+	};
+	const full = new Set(lone.map((spot) => spot.id));
+	if (index !== null) {
+		const lonePixels = lone.map((spot) => pixels(spot.at));
+		const near = new KDBush(lonePixels.length + bubbles.length);
+		for (const [x, y] of [
+			...lonePixels,
+			...bubbles.map((bubble) => pixels(bubble.geometry.coordinates)),
+		])
+			near.add(x, y);
+		near.finish();
+		lonePixels.forEach(([x, y], i) => {
+			const spot = lone[i];
+			if (spot && near.within(x, y, FULL_SPACING_PX).length > 1)
+				full.delete(spot.id);
+		});
+	}
+
+	const endOf = (spot: Spot): End =>
+		gathered.get(spot.id) ?? { key: `bus ${spot.id}`, at: spot.at };
+	const lines: Feature<
+		LineString,
+		{
+			name: string;
+			type: "line" | "transformer";
+			width: number;
+			offsetInPixels: number;
+		}
+	>[] = [];
+	const links: Feature<
+		LineString | MultiLineString,
+		{ name: string; width: number; offsetInPixels: number }
+	>[] = [];
+	const symbols: Feature<Point, BranchSymbol>[] = [];
+	const merged = new Map<
+		string,
+		{ ends: [End, End]; branches: Set<string>; capacity: number }
+	>();
+	for (const branch of network.branches) {
+		const real: Leg[] = [];
+		for (const leg of branch.legs) {
+			if (!gathered.has(leg.from.id) && !gathered.has(leg.to.id)) {
+				real.push(leg);
+				continue;
+			}
+			const a = endOf(leg.from);
+			const b = endOf(leg.to);
+			if (a.key === b.key) continue;
+			const ends: [End, End] = a.key < b.key ? [a, b] : [b, a];
+			const key = `${ends[0].key}\u0000${ends[1].key}`;
+			const line = merged.get(key) ?? {
+				ends,
+				branches: new Set<string>(),
+				capacity: 0,
+			};
+			const id = `${branch.type} ${branch.name}`;
+			if (!line.branches.has(id)) line.capacity += Math.max(0, branch.capacity);
+			line.branches.add(id);
+			merged.set(key, line);
+		}
+		const [first] = real;
+		if (first === undefined) continue;
+		const properties = {
+			name: branch.name,
+			width: branch.width,
+			offsetInPixels: branch.offset,
+		};
+		if (branch.type === "link") {
+			links.push(
+				feature(
+					real.length === 1
+						? {
+								type: "LineString",
+								coordinates: [first.from.at, first.to.at],
+							}
+						: {
+								type: "MultiLineString",
+								coordinates: real.map(({ from, to }) => [from.at, to.at]),
+							},
+					properties,
+				),
+			);
+			for (const leg of real)
+				symbols.push(
+					branchSymbol("arrow", leg.from.at, leg.to.at, branch.offset),
+				);
+			continue;
+		}
+		const ends: [Position, Position] =
+			first.from.id > first.to.id
+				? [first.to.at, first.from.at]
+				: [first.from.at, first.to.at];
+		lines.push(
+			feature(
+				{ type: "LineString", coordinates: ends },
+				{ ...properties, type: branch.type },
+			),
+		);
+		if (
+			branch.type === "transformer" &&
+			full.has(first.from.id) &&
+			full.has(first.to.id)
+		)
+			symbols.push(branchSymbol("transformer", ...ends, branch.offset));
+	}
+
+	let maxMerged = 0;
+	for (const { capacity } of merged.values())
+		maxMerged = Math.max(maxMerged, capacity);
+	const mergedLines = [...merged.values()].map(({ ends, capacity }) =>
+		feature(
+			{ type: "LineString" as const, coordinates: [ends[0].at, ends[1].at] },
+			{
+				width:
+					maxMerged > 0
+						? MERGED_PX.min +
+							(MERGED_PX.max - MERGED_PX.min) * Math.sqrt(capacity / maxMerged)
+						: MERGED_PX.min,
+			},
+		),
+	);
+
+	return {
+		bubbles: collection(bubbles),
 		buses: collection(
-			[...at].map(([name, coordinates]) =>
-				feature({ type: "Point" as const, coordinates }, { name }),
+			lone.map((spot) =>
+				feature(
+					{ type: "Point" as const, coordinates: spot.at },
+					{
+						name: spot.id,
+						label: spot.label,
+						buses: spot.names.length,
+						full: full.has(spot.id),
+					},
+				),
 			),
 		),
 		branches: collection(lines),
 		links: collection(links),
 		symbols: collection(symbols),
-		markers: collection(markers),
+		merged: collection(mergedLines),
+		markers: collection(
+			network.markers.filter((marker) => full.has(marker.properties.bus)),
+		),
 	};
 }
 

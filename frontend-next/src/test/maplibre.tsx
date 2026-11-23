@@ -24,7 +24,9 @@ function drawing() {
 const Drawing = createContext(drawing());
 
 function createDouble() {
+	const camera = { zoom: 0 };
 	const instance = {
+		getZoom: () => camera.zoom,
 		setMissingStyleImageResolver: vi.fn(),
 		addImage: vi.fn(),
 		keyboard: { disableRotation: vi.fn() },
@@ -34,11 +36,18 @@ function createDouble() {
 		props: undefined as MapProps | undefined,
 		built: undefined as MapProps | undefined,
 		mounts: 0,
+		camera,
 		...drawing(),
 		ref: {
 			zoomIn: vi.fn(),
 			zoomOut: vi.fn(),
 			fitBounds: vi.fn(),
+			easeTo: vi.fn(),
+			getZoom: () => camera.zoom,
+			getLayer: (id: string) => mapDouble.layers.get(id),
+			queryRenderedFeatures: vi.fn(
+				(_point: unknown, _options: unknown): unknown[] => [],
+			),
 			getMap: () => instance,
 		},
 		instance,
