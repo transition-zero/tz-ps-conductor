@@ -810,6 +810,7 @@ export function ComponentsPageCard({
 			project,
 			name,
 			framework,
+			base,
 			type,
 			tokens,
 			fields: shownFields,
@@ -987,14 +988,15 @@ export function ComponentsPageCard({
 							saved: row.saved,
 						})),
 					);
-				useSaveVersion.getState().clearRefusals(
-					draftKey(project, name),
-					type,
-					[
-						...writes.map(({ field }) => field),
-						...(to === undefined ? [] : ["name"]),
-					].map((field) => ({ name: row.key, field })),
-				);
+				const clearWritten = () =>
+					useSaveVersion.getState().clearRefusals(
+						draftKey(project, name),
+						type,
+						[
+							...writes.map(({ field }) => field),
+							...(to === undefined ? [] : ["name"]),
+						].map((field) => ({ name: row.key, field })),
+					);
 				// A rename the grid already made leaves only the fields to write.
 				if (to === undefined || to === row.body.name) {
 					const outcome = await settledWrite((record) =>
@@ -1003,10 +1005,12 @@ export function ComponentsPageCard({
 							? record
 							: holding(record, fields(record, row.key), row),
 					);
-					return outcome === "changed" ? "dropped" : "applied";
+					if (outcome === "changed") return "dropped";
+					clearWritten();
+					return "applied";
 				}
 				const from = row.body.name;
-				return renaming(
+				const outcome = await renaming(
 					row,
 					to,
 					t`Couldn't rename ${from}.`,
@@ -1032,6 +1036,8 @@ export function ComponentsPageCard({
 							row,
 						),
 				);
+				if (outcome === "applied") clearWritten();
+				return outcome;
 			},
 			retry: () => void write((record) => record),
 		};
@@ -1447,7 +1453,7 @@ export function ComponentsPageCard({
 					</SelectionBar>
 				)}
 			</Card>
-			{panel !== undefined && panelScope !== undefined && showsGrid && (
+			{panel !== undefined && panelScope !== undefined && loaded && (
 				<AddPanel
 					key={panel.opened}
 					editing={panelScope}
@@ -1468,8 +1474,6 @@ export function ComponentsPageCard({
 					}
 					reserved={barUp}
 					onAdded={(names, mounted) => {
-						if (panel.source === undefined)
-							useAddWay.getState().setWay("panel");
 						if (!mounted) return;
 						setQuickFilter("");
 						// One history step for both, so neither undoes the other.

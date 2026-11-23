@@ -3699,8 +3699,8 @@ msgid "The new version was saved after your draft started."
 msgstr "The new version was saved after your draft started."
 
 #: src/features/components/add-panel.tsx
-msgid "The panel adds up to {most} names. Import a file for more."
-msgstr "The panel adds up to {most} names. Import a file for more."
+msgid "The panel adds up to {most} names at a time. Split them into lists of {most} or fewer."
+msgstr "The panel adds up to {most} names at a time. Split them into lists of {most} or fewer."
 
 #: src/features/drafts/discard-draft-dialog.tsx
 msgid "The saved version stays as it is."
@@ -3749,6 +3749,10 @@ msgstr "Their {networks, plural, one {# network is} other {# networks are}} dele
 #: src/components/theme-toggle.tsx
 msgid "Theme"
 msgstr "Theme"
+
+#: src/features/components/add-panel.tsx
+msgid "These now hold a series, which the panel does not edit: {names}. Put back their values to apply the rest."
+msgstr "These now hold a series, which the panel does not edit: {names}. Put back their values to apply the rest."
 
 #: src/features/history/compare-table.tsx
 msgid "These versions hold the same inputs."
