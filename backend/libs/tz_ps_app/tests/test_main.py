@@ -30,7 +30,7 @@ from tz_ps_app.__main__ import (
     configure_run,
     main,
 )
-from tz_ps_http.config import HttpServerConfig
+from tz_ps_http.config import GRACEFUL_SHUTDOWN_SECONDS, HttpServerConfig
 from tz_ps_http.mcp import McpConfig
 from tz_ps_http.mcp import config as mcp_settings
 from tz_ps_ports import MeasuresWritten
@@ -111,7 +111,9 @@ def test_serve_accepts_its_options(tmp_path: Path) -> None:
     assert (args.root, args.port, args.no_open) == (tmp_path, 9123, True)
 
 
-def test_no_command_prints_usage_and_exits_2(capsys: pytest.CaptureFixture[str]) -> None:
+def test_no_command_prints_usage_and_exits_2(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     with pytest.raises(SystemExit) as exit_info:
         main([])
 
@@ -169,7 +171,10 @@ def test_root_overlays_the_default_config_file(isolated_home: Path, tmp_path: Pa
     configure_run(build_parser(), root=tmp_path)
 
     expected = {**_DEFAULT_DOCUMENT}
-    expected["storage"] = {**_DEFAULT_DOCUMENT["storage"], "root_path": str(tmp_path.resolve())}
+    expected["storage"] = {
+        **_DEFAULT_DOCUMENT["storage"],
+        "root_path": str(tmp_path.resolve()),
+    }
     assert json.loads(os.environ[ENV_VAR]) == expected
 
 
@@ -202,7 +207,9 @@ def test_a_default_config_file_that_is_not_json_is_refused(
 
 @pytest.mark.usefixtures("_unset_config_variable")
 def test_a_default_config_file_that_is_not_json_is_refused_without_a_flag(
-    isolated_home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    isolated_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     path = _write_default_config("{not json")
     monkeypatch.setattr(uvicorn.Server, "run", _refuse_to_serve)
@@ -385,6 +392,33 @@ def served(tmp_path: Path) -> Iterator[_Served]:
             process.wait()
 
 
+def test_an_open_request_does_not_hold_shutdown(
+    start_serve: Callable[..., _Process], tmp_path: Path
+) -> None:
+    # Arrange
+    root = tmp_path / "root"
+    served = start_serve(root, "--port", "0")
+    url = _read_listening_url(served)
+    port = urllib.parse.urlsplit(url).port
+    assert port is not None
+    held = socket.create_connection(("127.0.0.1", port))
+    held.sendall(b"POST /api/projects HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 100\r\n\r\n")
+
+    # Act
+    _interrupt(served.process)
+    try:
+        returncode = served.process.wait(timeout=GRACEFUL_SHUTDOWN_SECONDS + 10)
+    finally:
+        held.close()
+
+    # Assert
+    # uvicorn re-raises the interrupt once shutdown has finished, so the status is the signal.
+    assert returncode == -signal.SIGINT
+    written = _read_log_file(root)
+    assert "timeout graceful shutdown exceeded" in written
+    assert "Application shutdown complete." in written
+
+
 def test_serve_answers_and_stops_cleanly(served: _Served) -> None:
     status = _read_when_up(f"http://127.0.0.1:{served.port}/", served.process)
     _interrupt(served.process)
@@ -452,7 +486,15 @@ def start_serve(tmp_path: Path) -> Iterator[Callable[..., _Process]]:
         env = environment if config is None else {**environment, ENV_VAR: json.dumps(config)}
         with stdout.open("wb") as out, stderr.open("wb") as err:
             process = subprocess.Popen(
-                [sys.executable, "-m", "tz_ps_app", "serve", "--no-open", *root_flags, *flags],
+                [
+                    sys.executable,
+                    "-m",
+                    "tz_ps_app",
+                    "serve",
+                    "--no-open",
+                    *root_flags,
+                    *flags,
+                ],
                 env=env,
                 stdin=subprocess.PIPE,
                 stdout=out,
@@ -782,7 +824,9 @@ def test_a_server_construction_failure_is_reported_as_a_startup_failed_event(
 
 @pytest.mark.usefixtures("_unset_config_variable")
 def test_the_seed_refuses_a_root_a_server_holds(
-    start_serve: Callable[..., _Process], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    start_serve: Callable[..., _Process],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     # Arrange
     root = tmp_path / "root"

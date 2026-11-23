@@ -4,17 +4,21 @@ import uvicorn
 
 from tz_ps_conductor import get_config
 from tz_ps_http.app import build_app
-from tz_ps_http.config import HttpServerConfig
+from tz_ps_http.config import GRACEFUL_SHUTDOWN_SECONDS, HttpServerConfig
 from tz_ps_http.mcp import is_mcp_served
 
 
 def main() -> None:
     server = get_config(HttpServerConfig)
     uvicorn.run(
-        build_app(allowed_origins=server.allowed_origins, serves_mcp=is_mcp_served(server.host)),
+        build_app(
+            allowed_origins=server.allowed_origins,
+            serves_mcp=is_mcp_served(server.host),
+        ),
         host=server.host,
         port=server.port,
         log_config=None,
+        timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS,
     )
 
 

@@ -9,6 +9,7 @@ from unittest.mock import MagicMock
 import pytest
 import tz_ps_http.__main__ as entrypoint
 from fastapi.testclient import TestClient
+from tz_ps_http.config import GRACEFUL_SHUTDOWN_SECONDS
 from tz_ps_http.routes import get_warehouse_dependency
 
 from tz_ps_conductor import get_warehouse
@@ -39,10 +40,14 @@ def test_the_warehouse_is_stopped_at_shutdown_after_the_runner_off_the_event_loo
     events: list[tuple[str, bool]] = []
     monkeypatch.setattr(app_module, "get_runner", lambda: None)
     monkeypatch.setattr(
-        app_module, "stop_runner", lambda: events.append(("released", _is_loop_running()))
+        app_module,
+        "stop_runner",
+        lambda: events.append(("released", _is_loop_running())),
     )
     monkeypatch.setattr(
-        app_module, "stop_persistence", lambda: events.append(("stopped", _is_loop_running()))
+        app_module,
+        "stop_persistence",
+        lambda: events.append(("stopped", _is_loop_running())),
     )
 
     # Act
@@ -177,7 +182,12 @@ def test_main_starts_uvicorn_on_the_configured_address_with_our_logging(
     entrypoint.main()
 
     run.assert_called_once()
-    assert run.call_args.kwargs == {"host": "0.0.0.0", "port": 9999, "log_config": None}
+    assert run.call_args.kwargs == {
+        "host": "0.0.0.0",
+        "port": 9999,
+        "log_config": None,
+        "timeout_graceful_shutdown": GRACEFUL_SHUTDOWN_SECONDS,
+    }
 
 
 def test_main_ignores_bare_host_and_port_env_vars(

@@ -16,7 +16,7 @@ from typing import Any, override
 import uvicorn
 from fastapi import FastAPI
 from tz_ps_demo_data import DEMO_PROJECT
-from tz_ps_http.config import HttpServerConfig
+from tz_ps_http.config import GRACEFUL_SHUTDOWN_SECONDS, HttpServerConfig
 from tz_ps_http.mcp import is_mcp_served
 from uvicorn.config import STARTUP_FAILURE
 
@@ -158,7 +158,8 @@ def serve(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
         except OSError as exc:
             _write_startup_failed(exc)
             parser.exit(
-                STARTUP_FAILURE, f"{parser.prog}: error: cannot use the storage root: {exc}\n"
+                STARTUP_FAILURE,
+                f"{parser.prog}: error: cannot use the storage root: {exc}\n",
             )
         http_server = get_config(HttpServerConfig)
         app = build_app(
@@ -167,7 +168,13 @@ def serve(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
         )
         _set_lifespan_startup_reporting(app)
         server = _ReportingServer(
-            uvicorn.Config(app, host=http_server.host, port=http_server.port, log_config=None),
+            uvicorn.Config(
+                app,
+                host=http_server.host,
+                port=http_server.port,
+                log_config=None,
+                timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS,
+            ),
             open_browser=not args.no_open,
         )
     if args.stop_on_stdin_close:
@@ -183,7 +190,11 @@ def serve(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
 def _write_startup_failed(exc: BaseException) -> None:
     while isinstance(exc, BaseExceptionGroup):
         exc = exc.exceptions[0]
-    event = {"event": "startup-failed", "reason": type(exc).__name__, "detail": str(exc)}
+    event = {
+        "event": "startup-failed",
+        "reason": type(exc).__name__,
+        "detail": str(exc),
+    }
     print(json.dumps(event), flush=True)
 
 
@@ -254,7 +265,8 @@ class _ReportingServer(uvicorn.Server):
 def _detach_stdin() -> int:
     """Moves standard input to a private, uninheritable descriptor and puts the null
     device in its place, so every child, git included, inherits that instead. On Windows
-    a child given the pipe hangs at start-up while the watcher's read is pending on it."""
+    a child given the pipe hangs at start-up while the watcher's read is pending on it.
+    """
     watched = os.dup(0)
     null = os.open(os.devnull, os.O_RDONLY)
     try:
