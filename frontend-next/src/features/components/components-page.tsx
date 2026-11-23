@@ -353,9 +353,10 @@ export function ComponentsPageCard({
 		[draftRows],
 	);
 	// A tick on a row a refresh removed would linger and hold the menu's Delete off the
-	// range. A row a filter hides is loaded. A saved draft's created row comes back keyed
-	// by name, so its tick follows from the draft id to that name. The draft can clear
-	// before the refetch lands, so the name is held until it appears or the rows refresh.
+	// range. A row a filter hides is loaded. A saved draft's created or renamed row comes
+	// back keyed by its name, so its tick follows from the draft id or old key to that
+	// name. The draft can clear before the refetch lands, so the name is held until it
+	// appears or the rows refresh.
 	const createdKeys = useRef(new Map<string, string>());
 	const awaited = useRef(
 		new Map<string, { name: string; rows: typeof items }>(),
@@ -391,9 +392,11 @@ export function ComponentsPageCard({
 		setShownTicked(prune);
 		createdKeys.current = new Map(
 			loadedRows.flatMap((row) =>
-				row.id === undefined && row.status !== "created"
+				row.id === undefined &&
+				row.status !== "created" &&
+				row.body.name === row.key
 					? []
-					: [[tickId(row), row.key] as const],
+					: [[tickId(row), row.body.name] as const],
 			),
 		);
 	}, [loadedRows, items]);

@@ -607,8 +607,11 @@ export function DataGrid<TRow>({
 				onGridPreDestroyed={onSelectionChange && (() => onSelectionChange([]))}
 				onSelectionChanged={
 					onSelectionChange &&
-					(({ api }: SelectionChangedEvent<TRow>) => {
-						onSelectionChange(api.getSelectedRows());
+					(({ api, source }: SelectionChangedEvent<TRow>) => {
+						// A controlled selection is kept by its owner across a row update, which
+						// follows a row that is renamed, so a row going is not reported as an untick.
+						if (source !== "rowDataChanged" || selected === undefined)
+							onSelectionChange(api.getSelectedRows());
 						reportShownTicks?.(api);
 						api.refreshCells({
 							columns: [leadingColumn(api)].filter(
