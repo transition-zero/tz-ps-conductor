@@ -96,8 +96,14 @@ class WorkflowWarehouse(Protocol):
         ...
 
     def delete(self, key: WorkflowKey) -> None:
-        """Remove the workflow and every version of it. The code objects stay, under the
-        rule of #956, decision 11.
+        """Remove the workflow and every version of it.
+
+        Whether the code goes with it is each adapter's business. An adapter that keeps the
+        code in the workflow's own directory removes it, because that directory holds the
+        code of this workflow alone. One that keeps it in the object store leaves it there,
+        under the rule of #956, decision 11: the key is the content's hash, so the same
+        object can be the code of a finished run, which stays readable after its workflow
+        is gone.
 
         #817 asks for no delete of one workflow, so no route reaches this: a project's
         cascade delete is its one caller. Raises WorkflowNotFoundError if absent.

@@ -150,3 +150,37 @@ def test_a_rename_from_a_key_that_was_never_stored_leaves_no_lock_behind(
 
     assert not build_workflow_record_path(tmp_path, *_KEY).parent.exists()
     assert not build_workflow_record_path(tmp_path, _KEY.project, "moved").parent.exists()
+
+
+def test_a_delete_takes_the_code_with_the_document(
+    tmp_path: Path, workflows: JsonWorkflowWarehouse
+) -> None:
+    """The workflow's directory holds the code of that workflow alone, so a delete that
+    left it would leave every version's module behind for good."""
+    workflows.add(_build_save())
+    directory = build_workflow_record_path(tmp_path, *_STORED).parent
+
+    workflows.delete(_STORED)
+
+    assert not build_workflow_code_path(tmp_path, *_STORED).exists()
+    assert not (directory / "code").exists()
+
+
+def test_a_rename_copies_the_code_before_it_clears_the_old_name(
+    tmp_path: Path, workflows: JsonWorkflowWarehouse
+) -> None:
+    """The copy goes before the delete, as the document write does: a stop between them
+    must leave the workflow readable where it still is."""
+    first = workflows.add(_build_save())
+    moved = WorkflowKey(_STORED.project, "raise-gas-fast")
+
+    workflows.rename(_STORED, moved.name, expected_version_id=first.version.version_id)
+
+    assert build_workflow_code_path(tmp_path, *moved).read_text(encoding="utf-8") == _FIRST_CODE
+    assert (
+        build_workflow_version_code_path(tmp_path, *moved, first.version.code_hash).read_text(
+            encoding="utf-8"
+        )
+        == _FIRST_CODE
+    )
+    assert not build_workflow_code_path(tmp_path, *_STORED).exists()

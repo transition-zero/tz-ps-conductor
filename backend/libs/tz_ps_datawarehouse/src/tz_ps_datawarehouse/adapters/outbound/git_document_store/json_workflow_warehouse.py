@@ -17,6 +17,7 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from shutil import rmtree
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -32,6 +33,7 @@ from tz_ps_models import (
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
+    build_workflow_code_directory,
     build_workflow_code_path,
     build_workflow_record_path,
     build_workflow_version_code_path,
@@ -169,8 +171,14 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
             self._delete_record(key, path)
 
     def _delete_record(self, key: WorkflowKey, path: Path) -> None:
-        """The git adapter overrides this to delete the ref as well as the file."""
+        """The document and the code, which this workflow's directory holds alone.
+
+        The directory and its lock file stay: a caller holds that lock across this call.
+        The git adapter overrides this to delete the ref as well.
+        """
         path.unlink()
+        build_workflow_code_path(self._root, key.project, key.name).unlink(missing_ok=True)
+        rmtree(build_workflow_code_directory(self._root, key.project, key.name), ignore_errors=True)
 
     def rename(
         self, key: WorkflowKey, new_name: str, *, expected_version_id: VersionId
@@ -196,6 +204,7 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
             written = document.model_copy(update={"name": moved.name})
             # The write goes before the delete: the other order loses the workflow when a
             # stop falls between them.
+            self._copy_code(key, moved, written)
             self._write_document(written)
             self._delete_record(key, old_path)
             return written.build_record(written.current)
@@ -241,17 +250,33 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
         self._write_document(document)
 
     def _write_code(self, key: WorkflowKey, code: str) -> None:
-        """A version's own module, then the current one beside the document. The hash
-        names the first, so a version holding the text of an earlier one writes equal
-        bytes over it."""
-        root = self._root
-        code_hash = hash_workflow_code(code)
-        write_atomically_under_a_held_lock(
-            build_workflow_version_code_path(root, key.project, key.name, code_hash), code
+        self._write_version_code(key, code)
+        self._write_current_code(key, code)
+
+    def _write_version_code(self, key: WorkflowKey, code: str) -> None:
+        """The hash names the file, so a version holding the text of an earlier one writes
+        equal bytes over it."""
+        path = build_workflow_version_code_path(
+            self._root, key.project, key.name, hash_workflow_code(code)
         )
+        write_atomically_under_a_held_lock(path, code)
+
+    def _write_current_code(self, key: WorkflowKey, code: str) -> None:
         write_atomically_under_a_held_lock(
-            build_workflow_code_path(root, key.project, key.name), code
+            build_workflow_code_path(self._root, key.project, key.name), code
         )
+
+    def _copy_code(
+        self, key: WorkflowKey, moved: WorkflowKey, document: StoredWorkflowDocument
+    ) -> None:
+        """Every module the document names, under ``moved``.
+
+        A copy, not a move: the delete that follows takes the old directory's code, and a
+        stop between the two must leave the workflow readable where it still is.
+        """
+        for code_hash in dict.fromkeys(version.code_hash for version in document.versions):
+            self._write_version_code(moved, self._read_version_code(key, code_hash))
+        self._write_current_code(moved, self._read_version_code(moved, document.current.code_hash))
 
     def _read_version_code(self, key: WorkflowKey, code_hash: str) -> str:
         path = build_workflow_version_code_path(self._root, key.project, key.name, code_hash)
@@ -319,6 +344,7 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
             # advance the destination before the roll-forward runs again. So a move that
             # finds the destination there leaves it alone and only clears the source.
             if not self._build_path(WorkflowKey(new_project, key.name)).exists():
+                self._copy_code(key, WorkflowKey(new_project, key.name), moved)
                 self._write_document(moved)
             self._delete_record(key, old_path)
 

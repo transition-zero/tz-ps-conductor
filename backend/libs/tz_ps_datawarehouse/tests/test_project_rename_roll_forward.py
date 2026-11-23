@@ -178,8 +178,8 @@ def _open_workflows(root: Path) -> JsonWorkflowWarehouse:
     return JsonWorkflowWarehouse(root, partial(has_json_project, root))
 
 
-def _save(key: WorkflowKey, code_hash: str, title: str) -> WorkflowSave:
-    return WorkflowSave(key=key, code_hash=code_hash, title=title)
+def _save(key: WorkflowKey, code: str, title: str) -> WorkflowSave:
+    return WorkflowSave(key=key, code=code, title=title)
 
 
 def test_a_version_saved_while_a_stopped_project_rename_is_pending_survives_the_roll_forward(
@@ -194,13 +194,15 @@ def test_a_version_saved_while_a_stopped_project_rename_is_pending_survives_the_
     projects, _ = _open(tmp_path)
     projects.create(ProjectModel(name=OLD.project))
     workflows = _open_workflows(tmp_path)
-    workflows.add(_save(old_key, "a" * 64, "First"))
+    workflows.add(_save(old_key, "# first\n", "First"))
     with monkeypatch.context() as patch:
         patch.setattr(JsonWorkflowWarehouse, "_delete_record", _stop)
         with pytest.raises(OSError):
             projects.rename(OLD.project, NEW.project)
     first = workflows.get(new_key)
-    workflows.save(_save(new_key, "b" * 64, "Second"), expected_version_id=first.version.version_id)
+    workflows.save(
+        _save(new_key, "# second\n", "Second"), expected_version_id=first.version.version_id
+    )
 
     # Act
     _open(tmp_path)
