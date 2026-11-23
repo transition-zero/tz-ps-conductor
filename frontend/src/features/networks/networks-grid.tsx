@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import type { Framework } from "@tz-ps-composer/sdk/generated/model/framework";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import { getListFrameworksQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import type { Framework } from "@tz-ps-conductor/sdk/generated/model/framework";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import { getListFrameworksQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useMemo } from "react";
 import { VersionName } from "#/features/versions/version-name";
 import {
@@ -41,8 +41,7 @@ function NameCell({ data }: DataGridCellProps<Network>) {
 function ActionsCell({ data }: DataGridCellProps<Network>) {
 	return data ? (
 		<NetworkActions
-			project={data.project}
-			name={data.name}
+			network={data}
 			trigger={
 				<Button
 					variant="ghost"

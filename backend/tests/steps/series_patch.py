@@ -13,11 +13,12 @@ from typing import Any
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import UNASSIGNED_PROJECT_TOKEN, ObjectKey, SeriesIdentity
 
+from tests.acceptance.dsl.templates import SINGLE_SNAPSHOT_DISPATCH
 from tests.steps.api_client import (
-    DISPATCH_COMPONENTS,
     JSON_MEDIA_TYPE,
     URL_TOKENS,
     add_components,
+    build_component_bodies,
     create_network,
     create_project,
     get,
@@ -25,8 +26,8 @@ from tests.steps.api_client import (
     patch_bytes,
 )
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
-from tz_ps_composer.dependencies import get_object_store
-from tz_ps_composer.series_patch import STAGING_KEY_PREFIX
+from tz_ps_conductor.dependencies import get_object_store
+from tz_ps_conductor.series_patch import STAGING_KEY_PREFIX
 
 TWO_TIMESTEPS = ("t0", "t1")
 
@@ -79,7 +80,7 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str, labels: s
     create_project(client, project)
     create_network(client, project, network, timesteps=json.loads(labels))
     lifecycle_context.component_responses = add_components(
-        client, DISPATCH_COMPONENTS, project, network
+        client, build_component_bodies(SINGLE_SNAPSHOT_DISPATCH), project, network
     )
 
 
@@ -91,7 +92,9 @@ def _(lifecycle_context: LifecycleContext, network: str) -> None:
 def _create_dispatch_network(context: LifecycleContext, project: str, network: str) -> None:
     client = _client(context)
     create_network(client, project, network, timesteps=TWO_TIMESTEPS)
-    context.component_responses = add_components(client, DISPATCH_COMPONENTS, project, network)
+    context.component_responses = add_components(
+        client, build_component_bodies(SINGLE_SNAPSHOT_DISPATCH), project, network
+    )
 
 
 @given("the network's current version is remembered")

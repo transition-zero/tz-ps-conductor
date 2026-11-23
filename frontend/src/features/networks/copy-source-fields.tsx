@@ -1,6 +1,6 @@
 import { useStore } from "@tanstack/react-form";
 import { useQuery } from "@tanstack/react-query";
-import { getListNetworksQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getListNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { withFieldGroup } from "#/features/forms/app-form";
 import { FieldControl } from "#/features/forms/field-message";
 import { shownError } from "#/features/forms/refusal";

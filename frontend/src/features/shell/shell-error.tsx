@@ -4,7 +4,7 @@ import {
 	Link,
 	useRouter,
 } from "@tanstack/react-router";
-import { ApiError } from "@tz-ps-composer/sdk/client";
+import { ApiError } from "@tz-ps-conductor/sdk/client";
 import { readProblem } from "#/features/forms/problem";
 import { Button, buttonVariants } from "#/ui/components/button";
 import {

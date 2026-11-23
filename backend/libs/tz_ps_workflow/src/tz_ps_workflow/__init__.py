@@ -5,6 +5,7 @@ import logging
 from tz_ps_workflow._blocks import Branch, LoopBody
 from tz_ps_workflow._comparisons import Equal, NotEqual
 from tz_ps_workflow._conditions import All, Any, Not
+from tz_ps_workflow._frameworks import OfFramework
 from tz_ps_workflow._launch import build_run_handle, get_workflow_run
 from tz_ps_workflow._loop_until import loop_until
 from tz_ps_workflow._loops import Finished, LoopResult, NextPass, OnLimit
@@ -21,6 +22,7 @@ from tz_ps_workflow.errors import (
     DuplicateStepNameError,
     DuplicateStopConditionError,
     DuplicateVariableError,
+    FrameworkMismatchError,
     InvalidPassLimitError,
     LoopInputOutsideLoopError,
     MalformedNameError,
@@ -41,8 +43,10 @@ from tz_ps_workflow.errors import (
     StoredModuleChangedError,
     StoredModuleNotFoundError,
     TypeMismatchError,
+    UndeclaredFrameworkError,
     UnimportableStepError,
     UnknownArgumentError,
+    UnknownFrameworkError,
     UnknownOutputAttributeError,
     UnknownStepError,
     UnreadableOutputError,
@@ -70,6 +74,7 @@ __all__ = [
     "DuplicateVariableError",
     "Equal",
     "Finished",
+    "FrameworkMismatchError",
     "InvalidPassLimitError",
     "LoopBody",
     "LoopInput",
@@ -85,6 +90,7 @@ __all__ = [
     "NotAStepError",
     "NotEqual",
     "NotGeneratedCodeError",
+    "OfFramework",
     "OnLimit",
     "Output",
     "SAVE_TITLE",
@@ -101,8 +107,10 @@ __all__ = [
     "StoredModuleChangedError",
     "StoredModuleNotFoundError",
     "TypeMismatchError",
+    "UndeclaredFrameworkError",
     "UnimportableStepError",
     "UnknownArgumentError",
+    "UnknownFrameworkError",
     "UnknownOutputAttributeError",
     "UnknownStepError",
     "UnreadableOutputError",

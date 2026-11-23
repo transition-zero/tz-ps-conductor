@@ -1,9 +1,9 @@
-import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
-import type { NetworkSeriesIndexSeries } from "@tz-ps-composer/sdk/generated/model/networkSeriesIndexSeries";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
+import type { NetworkSeriesIndexSeries } from "@tz-ps-conductor/sdk/generated/model/networkSeriesIndexSeries";
 import {
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { network, networkPage } from "#/test/fixtures";
@@ -126,9 +126,7 @@ function captureWrites(answer?: () => Response | undefined) {
 async function openCopy() {
 	const sheet = await openSheet("Open the p_max_pu series of ES1-solar");
 	await waitFor(() => expect(stat(sheet, "Length")).toHaveTextContent("3"));
-	await userEvent.click(
-		sheet.getByRole("button", { name: "Copy from another series" }),
-	);
+	await userEvent.click(sheet.getByRole("button", { name: "Copy another" }));
 	return within(
 		await screen.findByRole("dialog", { name: "Copy from another series" }),
 	);
@@ -335,9 +333,7 @@ test("reopened with its source already read, the dialog still writes the title",
 	);
 
 	// Act
-	await userEvent.click(
-		screen.getByRole("button", { name: "Copy from another series" }),
-	);
+	await userEvent.click(screen.getByRole("button", { name: "Copy another" }));
 	dialog = within(
 		await screen.findByRole("dialog", { name: "Copy from another series" }),
 	);
@@ -445,7 +441,7 @@ test("a source that cannot be fitted says why and leaves Save off", async () => 
 
 	// Assert
 	expect(await dialog.findByRole("alert")).toHaveTextContent(
-		"iberia-reordered's timestep 1 is not an ISO 8601 date and time.",
+		"iberia-reordered's timestep 1 is not a date and time.",
 	);
 	expect(save(dialog)).toBeDisabled();
 });

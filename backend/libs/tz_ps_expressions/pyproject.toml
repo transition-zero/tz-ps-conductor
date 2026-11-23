@@ -6,8 +6,12 @@ requires-python = ">=3.13,<3.15"
 # framework; each framework resolves the names itself. The parser in _generated/ is
 # generated from contracts/grammar/Expression.g4 by `make grammar`, and needs the ANTLR
 # runtime of the same version as the tool. numpy holds a derived value's cells while it is
-# calculated.
-dependencies = ["antlr4-python3-runtime==4.13.2", "numpy>=2"]
+# calculated. The shared vocabulary of a reference and a framework's lookups is
+# tz_ps_models', so a framework package does not depend on this one.
+dependencies = ["antlr4-python3-runtime==4.13.2", "numpy>=2", "tz-ps-models"]
+
+[tool.uv.sources]
+tz-ps-models = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

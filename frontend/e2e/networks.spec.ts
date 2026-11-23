@@ -34,6 +34,10 @@ function timeAxis(page: Page) {
 	return page.getByRole("region", { name: "Time axis" });
 }
 
+function inputSeries(page: Page) {
+	return timeAxis(page).getByText(/^Input series /);
+}
+
 async function pickTimestep(
 	page: Page,
 	dialog: Locator,
@@ -109,14 +113,14 @@ test.describe("a new network", () => {
 		await expect(
 			main.getByRole("link", { name: "v1 create network" }),
 		).toBeVisible();
-		await expect(definition(timeAxis(page), "Timesteps")).toHaveText("168");
-		await expect(definition(timeAxis(page), "First")).toHaveText(
-			"2030-01-01 00:00",
-		);
-		await expect(definition(timeAxis(page), "Last")).toHaveText(
-			"2030-01-07 23:00",
-		);
-		await expect(definition(timeAxis(page), "Step")).toHaveText("Hourly");
+		await expect(timeAxis(page).getByText(/ · 168 timesteps$/)).toBeVisible();
+		await expect(
+			timeAxis(page).getByText("2030-01-01 00:00", { exact: true }),
+		).toBeVisible();
+		await expect(
+			timeAxis(page).getByText("2030-01-07 23:00", { exact: true }),
+		).toBeVisible();
+		await expect(timeAxis(page).getByText(/^Hourly · /)).toBeVisible();
 		await expectScreen(page, "network-new");
 	});
 });
@@ -240,6 +244,32 @@ test.describe("Delete network", () => {
 		expect(stored.status()).toBe(404);
 	});
 
+	test("in a short window, its confirm scrolls between the warning and the buttons", async ({
+		page,
+		request,
+	}, testInfo) => {
+		// Arrange
+		const project = uniqueName(testInfo, "Iberia");
+		await emptyNetwork(request, project, "Doomed");
+		await page.goto(networkUrl(project, "Doomed"));
+		await page.setViewportSize({ width: 1280, height: 100 });
+
+		// Act
+		await page.getByRole("button", { name: "Network actions" }).click();
+		await page.getByRole("menuitem", { name: "Delete network" }).click();
+		const dialog = page.getByRole("alertdialog", { name: "Delete Doomed?" });
+
+		// Assert
+		await expect(dialog.getByRole("button", { name: "Delete" })).toBeInViewport(
+			{ ratio: 1 },
+		);
+		await dialog.getByRole("button", { name: "Delete" }).hover();
+		await page.mouse.wheel(0, -1000);
+		await expect(
+			dialog.getByRole("heading", { name: "Delete Doomed?" }),
+		).toBeInViewport({ ratio: 1 });
+	});
+
 	test("from the tree, with no stale row", async ({
 		page,
 		request,
@@ -289,7 +319,7 @@ test("the network page moves on with component and series edits", async ({
 	await expect(
 		main.getByRole("link", { name: "v1 create network" }),
 	).toBeVisible();
-	await expect(definition(timeAxis(page), "Input series")).toHaveText("None");
+	await expect(inputSeries(page)).toHaveText("Input series None");
 
 	// Act
 	await writeComponents(request, project, "Day", {
@@ -313,7 +343,7 @@ test("the network page moves on with component and series edits", async ({
 	await expect(
 		main.getByRole("link", { name: "v3 update series" }),
 	).toBeVisible();
-	await expect(definition(timeAxis(page), "Input series")).toHaveText("1 held");
+	await expect(inputSeries(page)).toHaveText("Input series 1 held");
 	const components = main.getByRole("region", { name: "Components" });
 	await expect(components.getByRole("link")).toHaveText([
 		/^Bus\s*1\s*No series$/,
@@ -346,13 +376,13 @@ test.describe("Edit time axis", () => {
 		await expect(
 			page.getByText("Replaced the time axis of Day."),
 		).toBeVisible();
-		await expect(definition(timeAxis(page), "Timesteps")).toHaveText("7");
-		await expect(definition(timeAxis(page), "First")).toHaveText(
-			"2030-06-01 00:00",
-		);
-		await expect(definition(timeAxis(page), "Last")).toHaveText(
-			"2030-06-07 00:00",
-		);
+		await expect(timeAxis(page).getByText(/ · 7 timesteps$/)).toBeVisible();
+		await expect(
+			timeAxis(page).getByText("2030-06-01 00:00", { exact: true }),
+		).toBeVisible();
+		await expect(
+			timeAxis(page).getByText("2030-06-07 00:00", { exact: true }),
+		).toBeVisible();
 		await expect(page.getByRole("link", { name: /^v2 / })).toBeVisible();
 	});
 
@@ -382,13 +412,11 @@ test.describe("Edit time axis", () => {
 		await expect(
 			page.getByText(`Sliced ${network} to 8 timesteps.`),
 		).toBeVisible();
-		await expect(definition(timeAxis(page), "Timesteps")).toHaveText("8");
-		await expect(definition(timeAxis(page), "First")).toHaveText(
-			"2030-01-01 06:00",
-		);
-		await expect(definition(timeAxis(page), "Input series")).toHaveText(
-			"1 held",
-		);
+		await expect(timeAxis(page).getByText(/ · 8 timesteps$/)).toBeVisible();
+		await expect(
+			timeAxis(page).getByText("2030-01-01 06:00", { exact: true }),
+		).toBeVisible();
+		await expect(inputSeries(page)).toHaveText("Input series 1 held");
 		await page.goto(`${networkUrl(project, network)}/versions`);
 		await page
 			.getByRole("list", { name: "Versions" })
@@ -533,7 +561,7 @@ test.describe("version history", () => {
 				name: "v4 Restore v2: Seed the Iberian network",
 			}),
 		).toBeVisible();
-		await expect(definition(timeAxis(page), "Input series")).toHaveText("None");
+		await expect(inputSeries(page)).toHaveText("Input series None");
 		await expect(
 			page
 				.getByRole("region", { name: "Components" })
@@ -575,9 +603,7 @@ test.describe("Save as new network", () => {
 		await expect(
 			main.getByRole("link", { name: `${project} / ${network} v3` }),
 		).toBeVisible();
-		await expect(definition(timeAxis(page), "Input series")).toHaveText(
-			"1 held",
-		);
+		await expect(inputSeries(page)).toHaveText("Input series 1 held");
 		await expect(
 			main
 				.getByRole("region", { name: "Components" })
@@ -612,7 +638,7 @@ test.describe("Save as new network", () => {
 		await expect(
 			page.getByRole("link", { name: `${project} / ${network} v2` }),
 		).toBeVisible();
-		await expect(definition(timeAxis(page), "Input series")).toHaveText("None");
+		await expect(inputSeries(page)).toHaveText("Input series None");
 	});
 });
 
@@ -651,7 +677,7 @@ test("Load a network imports a PyPSA file as the network's first version", async
 	await expect(report).toContainText("6 timesteps, 0 to 5");
 	await expect(report).toContainText("No warnings");
 	await expect(report.getByRole("listitem")).toHaveCount(11);
-	await expect(definition(timeAxis(page), "Timesteps")).toHaveText("6");
+	await expect(timeAxis(page).getByText(/ · 6 timesteps$/)).toBeVisible();
 	await report.getByRole("button", { name: "Dismiss" }).click();
 	await expect(report).toBeHidden();
 	await expect(

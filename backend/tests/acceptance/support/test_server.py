@@ -11,7 +11,7 @@ from tz_ps_testing.paths import BACKEND
 
 from tests.acceptance.dsl.root import Dsl
 from tests.acceptance.support.probes.server_probe import OUTPUT_VARIABLE
-from tests.acceptance.support.server import _parse_listening_url
+from tests.acceptance.support.server import _parse_listening_url, build_server_client
 
 _PROBE = "tests/acceptance/support/probes/server_probe.py"
 _ROUTES = "libs/tz_ps_http/src/tz_ps_http/routes.py"
@@ -19,12 +19,14 @@ _ROUTES = "libs/tz_ps_http/src/tz_ps_http/routes.py"
 
 def _run_probe(output: Path, *arguments: str) -> list[dict[str, Any]]:
     """Runs the probe's two scenarios in a pytest of their own, with its coverage data
-    under `output`, so it never touches the data of a run that measures this one."""
+    under `output`, so it never touches the data of a run that measures this one. The probe
+    leaves out `PYTEST_ADDOPTS`, whose `-n` would spread one worker's scenarios over several."""
+    inherited = {name: value for name, value in os.environ.items() if name != "PYTEST_ADDOPTS"}
     result = subprocess.run(
         [sys.executable, "-m", "pytest", _PROBE, "-p", "no:cacheprovider", *arguments],
         cwd=BACKEND,
         env={
-            **os.environ,
+            **inherited,
             OUTPUT_VARIABLE: str(output),
             "COVERAGE_FILE": str(output / ".coverage"),
         },
@@ -96,8 +98,9 @@ def test_an_own_server_scenario_reaches_only_the_server_it_starts(
 
     # Assert
     url = dsl.drivers.network.base_url  # type: ignore[attr-defined]
-    assert httpx.get(f"{url}api/projects").status_code == httpx.codes.OK
-    assert "composer_server" not in request.fixturenames
+    with build_server_client(url) as client:
+        assert client.get("api/projects").status_code == httpx.codes.OK
+    assert "conductor_server" not in request.fixturenames
 
 
 @pytest.mark.parametrize("line", ['{"event": "listening"}', '{"event": "listening", "url": null}'])

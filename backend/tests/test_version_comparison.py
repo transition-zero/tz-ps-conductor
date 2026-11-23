@@ -12,9 +12,9 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_models import ComponentModel, Framework, NetworkModel, ProjectModel, VersionId
 
-from tz_ps_composer import Network, Project
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies, get_warehouse
-from tz_ps_composer.version_comparison import (
+from tz_ps_conductor import Network, Project
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies, get_warehouse
+from tz_ps_conductor.version_comparison import (
     ChangedComponent,
     ComparedComponent,
     ComponentTypeComparison,

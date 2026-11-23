@@ -33,10 +33,11 @@ class ProjectDsl:
         return _NETWORK
 
     def has_project(self) -> None:
-        self._root.drivers.import_.has_project(self.name)
+        self._root.drivers.project.has_project(self.name)
 
     def has_network(self, framework: str, snapshots: int, spacing: str | None = None) -> None:
         hours = parse_spacing_hours(optional(spacing, default="hourly"))
+        self.has_project()
         labels = build_snapshots(snapshots, hours)
         self._root.drivers.network.has_network(
             self._root.alias(_PROJECT),
@@ -54,6 +55,7 @@ class ProjectDsl:
 
     def has_network_from_template(self, template: str) -> None:
         chosen = TEMPLATES[template]
+        self.has_project()
         self._root.drivers.network.has_network_from_template(
             self._root.alias(_PROJECT), _NETWORK, chosen
         )

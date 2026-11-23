@@ -1,12 +1,13 @@
 import { type ChildProcessByStdio, spawn } from "node:child_process";
-import { once } from "node:events";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
-import type { ComposerServer } from "./server";
+import type { ConductorServer } from "./server";
 
 const BACKEND = resolve(import.meta.dirname, "../../../backend");
 const SCRIPT = resolve(import.meta.dirname, "start_workflow_run.py");
+// HiGHS writes its banner to stdout when a solver is created, so the id is on a marked line.
+const RUN_ID_PREFIX = "run-id ";
 
 type ScriptProcess = ChildProcessByStdio<Writable, Readable, Readable>;
 
@@ -35,10 +36,10 @@ export interface HeldRun extends StartedRun {
 
 /** Starts the workflow of milestone 1 on a network as a notebook does, in a second process on the server's storage. */
 export class WorkflowRuns {
-	private readonly server: ComposerServer;
+	private readonly server: ConductorServer;
 	private readonly scripts: Script[] = [];
 
-	constructor(server: ComposerServer) {
+	constructor(server: ConductorServer) {
 		this.server = server;
 	}
 
@@ -78,7 +79,7 @@ export class WorkflowRuns {
 	private startScript(args: string[]): Script {
 		const child = spawn("uv", ["run", "--no-sync", "python", SCRIPT, ...args], {
 			cwd: BACKEND,
-			env: { ...process.env, TZ_PS_COMPOSER_CONFIG: this.server.config },
+			env: { ...process.env, TZ_PS_CONDUCTOR_CONFIG: this.server.config },
 			stdio: ["pipe", "pipe", "pipe"],
 		});
 		const script = { child, ended: waitForEnd(child) };
@@ -93,15 +94,22 @@ function passLimitArguments({ maxPasses }: RaiseGasOptions): string[] {
 
 function readRunId(script: Script): Promise<string> {
 	return Promise.race([
-		readFirstLine(script.child),
+		readRunIdLine(script.child),
 		endedWithNoId(script.ended),
 	]);
 }
 
-async function readFirstLine(child: ScriptProcess): Promise<string> {
+function readRunIdLine(child: ScriptProcess): Promise<string> {
+	// The interface stays open after the id so the rest of stdout drains and the
+	// script never blocks on a full pipe.
 	const lines = createInterface({ input: child.stdout });
-	const [line] = (await once(lines, "line")) as [string];
-	return line.trim();
+	return new Promise((found) => {
+		lines.on("line", (line) => {
+			if (line.startsWith(RUN_ID_PREFIX)) {
+				found(line.slice(RUN_ID_PREFIX.length).trim());
+			}
+		});
+	});
 }
 
 async function endedWithNoId(ended: Promise<void>): Promise<never> {
