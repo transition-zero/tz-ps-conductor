@@ -1425,6 +1425,40 @@ test("a range Revert whose write fails keeps the save refusals, so Undo brings t
 	await waitFor(() => expect(marked()).toBeInTheDocument());
 });
 
+test("a range Delete whose write fails keeps the save refusals marked", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+	await user.paste("5");
+	await stored();
+	act(() =>
+		useSaveVersion.getState().refuse(KEY, [
+			{
+				entry: { type: "generators", name: "Z1 gas" },
+				field: "p_nom",
+				message: "p_nom must be at least 10.",
+				part: "components",
+			},
+		]),
+	);
+	const marked = () =>
+		within(cell("Z1 gas", "p_nom")).queryByTitle("p_nom must be at least 10.");
+	expect(marked()).toBeInTheDocument();
+	const stopAborts = abortIndexedDbCommits();
+
+	// Act
+	await user.keyboard("{Delete}");
+
+	// Assert
+	await settle();
+	expect(marked()).toBeInTheDocument();
+	stopAborts();
+	await user.paste("6");
+	await waitFor(() => expect(marked()).toBeNull());
+});
+
 test("the menu's Paste reads the clipboard", async () => {
 	// Arrange
 	const user = userEvent.setup();
