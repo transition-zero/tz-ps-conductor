@@ -589,6 +589,12 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   run a run. The entry point names a callable that takes the two stores, as a solver's takes
   `SolverDependencies`, and the engine reads only the stores it holds. A run recovered into a runtime with none fails with `WorkflowRunsNotBoundError`.
   `tests/test_workflow_engine_announcement.py` checks the announcement.
+- **A run keeps its own copy of the module in the object store, even though a stored
+  version's code now lives in the workflow's own directory** (`WorkflowWarehouse.read_code`).
+  A finished run must stay readable after its workflow or its project is deleted, and a run
+  of a workflow nobody saved has no workflow directory to read. So the engine keeps its two
+  collaborators and is never given the workflow warehouse. On PostgreSQL the two are one
+  object, because the key is the content hash.
 - **The engine reads every run from storage, the first attempt too.** `WorkflowEngine.run`
   reads the record, reads the module by its hash, and parses it with `parse_generated_text`,
   so no other Python from storage runs. A module that is missing

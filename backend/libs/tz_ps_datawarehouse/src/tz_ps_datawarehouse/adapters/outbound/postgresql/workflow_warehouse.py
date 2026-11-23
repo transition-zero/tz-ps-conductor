@@ -38,6 +38,9 @@ class PostgresqlWorkflowWarehouse(WorkflowWarehouse):
     def get(self, key: WorkflowKey, *, version_id: VersionId = VersionId.LATEST) -> NoReturn:
         raise PostgresqlWorkflowsNotBuiltError
 
+    def read_code(self, key: WorkflowKey, *, version_id: VersionId = VersionId.LATEST) -> NoReturn:
+        raise PostgresqlWorkflowsNotBuiltError
+
     def exists(self, key: WorkflowKey) -> NoReturn:
         raise PostgresqlWorkflowsNotBuiltError
 
@@ -70,6 +73,11 @@ class AsyncPostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
         raise PostgresqlWorkflowsNotBuiltError
 
     async def get(self, key: WorkflowKey, *, version_id: VersionId = VersionId.LATEST) -> NoReturn:
+        raise PostgresqlWorkflowsNotBuiltError
+
+    async def read_code(
+        self, key: WorkflowKey, *, version_id: VersionId = VersionId.LATEST
+    ) -> NoReturn:
         raise PostgresqlWorkflowsNotBuiltError
 
     async def exists(self, key: WorkflowKey) -> NoReturn:

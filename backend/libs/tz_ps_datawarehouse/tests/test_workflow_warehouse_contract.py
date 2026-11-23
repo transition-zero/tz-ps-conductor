@@ -21,11 +21,14 @@ from tz_ps_models import (
     WorkflowCopiedFrom,
     WorkflowKey,
     WorkflowSave,
+    hash_workflow_code,
 )
 
 _PROJECT = "Demo"
 _OTHER_PROJECT = "Other"
 _KEY = WorkflowKey(_PROJECT, "raise-gas")
+_FIRST_CODE = "# raise-gas\nTARGET = 1\n"
+_SECOND_CODE = "# raise-gas\nTARGET = 2\n"
 
 
 @pytest.fixture()
@@ -45,9 +48,9 @@ def _projects_exist(builds_workflows: bool, add_project: Callable[[str], None]) 
 
 
 def _build_save(
-    key: WorkflowKey = _KEY, code_hash: str = "a" * 64, title: str = "First"
+    key: WorkflowKey = _KEY, code: str = _FIRST_CODE, title: str = "First"
 ) -> WorkflowSave:
-    return WorkflowSave(key=key, code_hash=code_hash, title=title)
+    return WorkflowSave(key=key, code=code, title=title)
 
 
 def test_add_writes_the_first_version(workflows: WorkflowWarehouse) -> None:
@@ -70,7 +73,7 @@ def test_each_save_appends_a_version_on_top_of_the_current_one(
     first = workflows.add(_build_save())
 
     second = workflows.save(
-        _build_save(code_hash="b" * 64, title="Second"),
+        _build_save(code=_SECOND_CODE, title="Second"),
         expected_version_id=first.version.version_id,
     )
 
@@ -81,13 +84,13 @@ def test_each_save_appends_a_version_on_top_of_the_current_one(
 def test_a_save_that_names_a_stale_version_writes_nothing(workflows: WorkflowWarehouse) -> None:
     first = workflows.add(_build_save())
     second = workflows.save(
-        _build_save(code_hash="b" * 64, title="Second"),
+        _build_save(code=_SECOND_CODE, title="Second"),
         expected_version_id=first.version.version_id,
     )
 
     with pytest.raises(WorkflowChangedError) as refusal:
         workflows.save(
-            _build_save(code_hash="c" * 64, title="Late"),
+            _build_save(code="# late\n", title="Late"),
             expected_version_id=first.version.version_id,
         )
 
@@ -105,7 +108,7 @@ def test_every_backend_keeps_every_version(workflows: WorkflowWarehouse) -> None
     record = workflows.add(_build_save())
     for number in range(2, 5):
         record = workflows.save(
-            _build_save(code_hash=str(number) * 64, title=f"Save {number}"),
+            _build_save(code=f"# save {number}\n", title=f"Save {number}"),
             expected_version_id=record.version.version_id,
         )
 
@@ -118,14 +121,70 @@ def test_every_backend_keeps_every_version(workflows: WorkflowWarehouse) -> None
 def test_get_reads_an_earlier_version_by_its_id(workflows: WorkflowWarehouse) -> None:
     first = workflows.add(_build_save())
     workflows.save(
-        _build_save(code_hash="b" * 64, title="Second"),
+        _build_save(code=_SECOND_CODE, title="Second"),
         expected_version_id=first.version.version_id,
     )
 
     read = workflows.get(_KEY, version_id=first.version.version_id)
 
-    assert (read.version.code_hash, read.version.title) == ("a" * 64, "First")
+    assert (read.version.code_hash, read.version.title) == (
+        hash_workflow_code(_FIRST_CODE),
+        "First",
+    )
     assert read.version_count == 2
+
+
+def test_read_code_answers_the_text_the_save_wrote(workflows: WorkflowWarehouse) -> None:
+    first = workflows.add(_build_save())
+    workflows.save(
+        _build_save(code=_SECOND_CODE, title="Second"), expected_version_id=first.version.version_id
+    )
+
+    assert workflows.read_code(_KEY) == _SECOND_CODE
+
+
+def test_read_code_answers_an_earlier_version_s_text(workflows: WorkflowWarehouse) -> None:
+    first = workflows.add(_build_save())
+    workflows.save(
+        _build_save(code=_SECOND_CODE, title="Second"), expected_version_id=first.version.version_id
+    )
+
+    assert workflows.read_code(_KEY, version_id=first.version.version_id) == _FIRST_CODE
+
+
+def test_read_code_answers_the_code_its_version_s_hash_names(workflows: WorkflowWarehouse) -> None:
+    """The hash is the version's code identity, and a run of the same workflow writes the
+    same one, so the two must agree on every backend."""
+    record = workflows.add(_build_save())
+
+    assert hash_workflow_code(workflows.read_code(_KEY)) == record.version.code_hash
+
+
+def test_read_code_raises_for_a_version_the_workflow_does_not_have(
+    workflows: WorkflowWarehouse,
+) -> None:
+    workflows.add(_build_save())
+
+    with pytest.raises(VersionNotFoundError):
+        workflows.read_code(_KEY, version_id=VersionId("no-such-version"))
+
+
+def test_read_code_raises_for_a_workflow_that_is_absent(workflows: WorkflowWarehouse) -> None:
+    with pytest.raises(WorkflowNotFoundError):
+        workflows.read_code(_KEY)
+
+
+def test_two_versions_holding_equal_code_keep_one_hash(workflows: WorkflowWarehouse) -> None:
+    """The hash names the code, so a save of text an earlier version already holds adds a
+    version and no second copy of the module."""
+    first = workflows.add(_build_save())
+
+    second = workflows.save(
+        _build_save(title="Same code again"), expected_version_id=first.version.version_id
+    )
+
+    assert second.version.code_hash == first.version.code_hash
+    assert workflows.read_code(_KEY) == _FIRST_CODE
 
 
 def test_get_raises_for_a_version_the_workflow_does_not_have(
@@ -142,7 +201,7 @@ def test_a_restore_appends_a_version_holding_the_restored_code(
 ) -> None:
     first = workflows.add(_build_save())
     second = workflows.save(
-        _build_save(code_hash="b" * 64, title="Second"),
+        _build_save(code=_SECOND_CODE, title="Second"),
         expected_version_id=first.version.version_id,
     )
 
@@ -150,9 +209,26 @@ def test_a_restore_appends_a_version_holding_the_restored_code(
         _KEY, first.version.version_id, expected_version_id=second.version.version_id
     )
 
-    assert (restored.version.version_number, restored.version.code_hash) == (3, "a" * 64)
+    assert (restored.version.version_number, restored.version.code_hash) == (
+        3,
+        hash_workflow_code(_FIRST_CODE),
+    )
     assert restored.version.restored_from == first.version.version_id
     assert [version.version_number for version in workflows.list_versions(_KEY)] == [1, 2, 3]
+
+
+def test_a_restore_answers_the_restored_version_s_code(workflows: WorkflowWarehouse) -> None:
+    first = workflows.add(_build_save())
+    second = workflows.save(
+        _build_save(code=_SECOND_CODE, title="Second"),
+        expected_version_id=first.version.version_id,
+    )
+
+    workflows.restore_version(
+        _KEY, first.version.version_id, expected_version_id=second.version.version_id
+    )
+
+    assert workflows.read_code(_KEY) == _FIRST_CODE
 
 
 def test_a_restore_of_the_current_version_writes_nothing(workflows: WorkflowWarehouse) -> None:
@@ -171,7 +247,7 @@ def test_a_restore_that_names_a_stale_version_writes_nothing(
 ) -> None:
     first = workflows.add(_build_save())
     workflows.save(
-        _build_save(code_hash="b" * 64, title="Second"),
+        _build_save(code=_SECOND_CODE, title="Second"),
         expected_version_id=first.version.version_id,
     )
 
@@ -188,7 +264,7 @@ def test_a_copy_records_the_version_it_was_copied_from(workflows: WorkflowWareho
     target = WorkflowKey(_PROJECT, "raise-gas-fast")
 
     copy = workflows.add(
-        _build_save(key=target, code_hash="d" * 64, title="Copy"),
+        _build_save(key=target, code="# copy\n", title="Copy"),
         copied_from=WorkflowCopiedFrom(
             project=_PROJECT, workflow="raise-gas", version_id=source.version.version_id
         ),
@@ -204,14 +280,14 @@ def test_a_copy_keeps_copied_from_on_its_first_version_alone(
     source = workflows.add(_build_save())
     target = WorkflowKey(_PROJECT, "raise-gas-fast")
     copy = workflows.add(
-        _build_save(key=target, code_hash="d" * 64, title="Copy"),
+        _build_save(key=target, code="# copy\n", title="Copy"),
         copied_from=WorkflowCopiedFrom(
             project=_PROJECT, workflow="raise-gas", version_id=source.version.version_id
         ),
     )
 
     second = workflows.save(
-        _build_save(key=target, code_hash="e" * 64, title="Changed"),
+        _build_save(key=target, code="# changed\n", title="Changed"),
         expected_version_id=copy.version.version_id,
     )
 
@@ -233,7 +309,7 @@ def test_list_answers_every_workflow_at_its_current_version(
 ) -> None:
     first = workflows.add(_build_save())
     workflows.save(
-        _build_save(code_hash="b" * 64, title="Second"),
+        _build_save(code=_SECOND_CODE, title="Second"),
         expected_version_id=first.version.version_id,
     )
     workflows.add(_build_save(key=WorkflowKey(_OTHER_PROJECT, "other"), title="Other"))
@@ -278,7 +354,7 @@ def test_created_at_belongs_to_the_record_and_does_not_move(
     first = workflows.add(_build_save())
 
     second = workflows.save(
-        _build_save(code_hash="b" * 64, title="Second"),
+        _build_save(code=_SECOND_CODE, title="Second"),
         expected_version_id=first.version.version_id,
     )
 
@@ -298,21 +374,17 @@ def test_list_orders_by_the_stored_name_not_by_its_encoded_path(
     assert listed == ["Z-workflow", "a-workflow"]
 
 
-def test_an_unfiltered_listing_holds_a_workflow_of_the_reserved_project(
-    workflows: WorkflowWarehouse,
-) -> None:
-    """The reserved unassigned project is the empty name, and a file backend writes no
-    project record for it until something else does, so a listing that read the project
-    records would miss its workflows."""
-    key = WorkflowKey("", "unassigned-workflow")
-    workflows.add(_build_save(key=key, title="Unassigned"))
-
-    assert key in [record.key for record in workflows.list()]
-
-
 def test_a_title_holding_the_nul_character_is_refused(workflows: WorkflowWarehouse) -> None:
     """No stored text holds the NUL character, and the model is the one check."""
     del workflows
 
     with pytest.raises(ValidationError):
-        WorkflowSave(key=_KEY, code_hash="a" * 64, title="bad\x00title")
+        WorkflowSave(key=_KEY, code=_FIRST_CODE, title="bad\x00title")
+
+
+def test_code_holding_the_nul_character_is_refused(workflows: WorkflowWarehouse) -> None:
+    """The module's text is stored text too, so the same one check covers it."""
+    del workflows
+
+    with pytest.raises(ValidationError):
+        WorkflowSave(key=_KEY, code="TARGET = 1\x00", title="First")

@@ -1,5 +1,5 @@
-"""What the stored document of a file-backed workflow warehouse refuses, and what a read
-of a key that was never stored leaves behind."""
+"""Where a file-backed workflow warehouse puts the document and the code, what it
+refuses, and what a read of a key that was never stored leaves behind."""
 
 from __future__ import annotations
 
@@ -8,19 +8,28 @@ from pathlib import Path
 import pytest
 from tz_ps_datawarehouse import CorruptRecordError, WorkflowNotFoundError
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
+    build_workflow_code_path,
     build_workflow_record_path,
+    build_workflow_version_code_path,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_warehouse import (
     JsonWorkflowWarehouse,
 )
-from tz_ps_models import WorkflowKey
+from tz_ps_models import VersionId, WorkflowKey, WorkflowSave, hash_workflow_code
 
 _KEY = WorkflowKey("Demo", "never-stored")
+_STORED = WorkflowKey("Demo", "raise-gas")
+_FIRST_CODE = "# raise-gas\nTARGET = 1\n"
+_SECOND_CODE = "# raise-gas\nTARGET = 2\n"
 
 
 @pytest.fixture()
 def workflows(tmp_path: Path) -> JsonWorkflowWarehouse:
     return JsonWorkflowWarehouse(tmp_path, lambda project: True)
+
+
+def _build_save(code: str = _FIRST_CODE, title: str = "First") -> WorkflowSave:
+    return WorkflowSave(key=_STORED, code=code, title=title)
 
 
 def test_a_read_of_a_key_that_was_never_stored_leaves_no_lock_behind(
@@ -46,3 +55,86 @@ def test_a_stored_document_with_no_version_reads_as_a_corrupt_record(
 
     with pytest.raises(CorruptRecordError):
         workflows.get(WorkflowKey("Demo", "empty"))
+
+
+def test_a_save_writes_the_module_in_the_workflow_s_own_directory(
+    tmp_path: Path, workflows: JsonWorkflowWarehouse
+) -> None:
+    """The code sits in the project directory, so a copy of that directory carries the
+    workflows in it."""
+    record = workflows.add(_build_save())
+
+    version_code = build_workflow_version_code_path(tmp_path, *_STORED, record.version.code_hash)
+    assert version_code.read_text(encoding="utf-8") == _FIRST_CODE
+    assert build_workflow_code_path(tmp_path, *_STORED).read_text(encoding="utf-8") == _FIRST_CODE
+
+
+def test_each_version_keeps_its_own_module_and_the_current_one_stands_beside_the_document(
+    tmp_path: Path, workflows: JsonWorkflowWarehouse
+) -> None:
+    first = workflows.add(_build_save())
+
+    workflows.save(
+        _build_save(code=_SECOND_CODE, title="Second"),
+        expected_version_id=first.version.version_id,
+    )
+
+    directory = build_workflow_record_path(tmp_path, *_STORED).parent
+    assert sorted(path.name for path in (directory / "code").iterdir()) == sorted(
+        [f"{hash_workflow_code(_FIRST_CODE)}.py", f"{hash_workflow_code(_SECOND_CODE)}.py"]
+    )
+    assert build_workflow_code_path(tmp_path, *_STORED).read_text(encoding="utf-8") == _SECOND_CODE
+
+
+def test_a_restore_writes_no_second_copy_of_the_module_it_takes(
+    tmp_path: Path, workflows: JsonWorkflowWarehouse
+) -> None:
+    """A module is named by the hash of its own text, so the restored version names the
+    file that is already there."""
+    first = workflows.add(_build_save())
+    second = workflows.save(
+        _build_save(code=_SECOND_CODE, title="Second"),
+        expected_version_id=first.version.version_id,
+    )
+
+    workflows.restore_version(
+        _STORED, first.version.version_id, expected_version_id=second.version.version_id
+    )
+
+    directory = build_workflow_record_path(tmp_path, *_STORED).parent
+    assert len(list((directory / "code").iterdir())) == 2
+    assert build_workflow_code_path(tmp_path, *_STORED).read_text(encoding="utf-8") == _FIRST_CODE
+
+
+def test_a_read_refuses_a_module_whose_text_hashes_to_another_value(
+    tmp_path: Path, workflows: JsonWorkflowWarehouse
+) -> None:
+    """The hash is the version's code identity, so text that does not hash back is not the
+    code of that version."""
+    record = workflows.add(_build_save())
+    build_workflow_version_code_path(tmp_path, *_STORED, record.version.code_hash).write_text(
+        "# edited by hand\n", encoding="utf-8"
+    )
+
+    with pytest.raises(CorruptRecordError):
+        workflows.read_code(_STORED)
+
+
+def test_a_read_of_a_version_whose_module_is_gone_raises(
+    tmp_path: Path, workflows: JsonWorkflowWarehouse
+) -> None:
+    record = workflows.add(_build_save())
+    build_workflow_version_code_path(tmp_path, *_STORED, record.version.code_hash).unlink()
+
+    with pytest.raises(CorruptRecordError):
+        workflows.read_code(_STORED, version_id=VersionId.LATEST)
+
+
+def test_an_unfiltered_listing_holds_a_workflow_whose_project_has_no_record(
+    workflows: JsonWorkflowWarehouse,
+) -> None:
+    """A listing globs the project directories rather than reading the project records, so
+    it answers the workflows of a project whose own record is absent."""
+    workflows.add(_build_save())
+
+    assert [record.key for record in workflows.list()] == [_STORED]
