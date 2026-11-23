@@ -16,6 +16,7 @@ import {
 } from "@/components/data-grid/cell-range";
 import { toTsv, writeClipboard } from "@/components/data-grid/clipboard";
 import { columnId, type DataGridColumn } from "@/components/data-grid/columns";
+import { guardFormula } from "@/components/data-grid/formula-guard";
 import type { PasteTarget } from "@/components/data-grid/paste";
 
 export interface CellRange {
@@ -141,14 +142,19 @@ function cellText<TRow>(
 	const node = api.getRowNode(rowId);
 	if (node === undefined) return "";
 	if (own?.exportValue !== undefined) {
-		return node.data === undefined
-			? ""
-			: String(own.exportValue(node.data) ?? "");
+		if (node.data === undefined) return "";
+		const exported = own.exportValue(node.data);
+		return typeof exported === "string"
+			? guardFormula(exported)
+			: String(exported ?? "");
 	}
-	return String(
+	const text = String(
 		api.getCellValue({ rowNode: node, colKey: colId, useFormatter: true }) ??
 			"",
 	);
+	return typeof api.getCellValue({ rowNode: node, colKey: colId }) === "string"
+		? guardFormula(text)
+		: text;
 }
 
 function rangeText<TRow>(
@@ -221,6 +227,8 @@ export function useCellRange<TRow>({
 	const repaintQueued = useRef(false);
 	const dragging = useRef(false);
 	const dragged = useRef(false);
+	// A drag ending on another cell of its row can raise a click on the row.
+	const afterDrag = useRef(false);
 	const [heads, setHeads] = useState(NO_HEADS);
 
 	const tools = useMemo(() => {
@@ -495,6 +503,7 @@ export function useCellRange<TRow>({
 			}
 			dragging.current = true;
 			dragged.current = false;
+			afterDrag.current = false;
 			if (!event.shiftKey) {
 				changed(store.startAt(coord));
 				return;
@@ -525,8 +534,9 @@ export function useCellRange<TRow>({
 		}
 
 		function onClick(event: MouseEvent) {
-			if (!shiftPressed) return;
+			if (!shiftPressed && !afterDrag.current) return;
 			shiftPressed = false;
+			afterDrag.current = false;
 			event.preventDefault();
 			event.stopPropagation();
 		}
@@ -535,6 +545,7 @@ export function useCellRange<TRow>({
 		function onMouseUp() {
 			const end = dragged.current ? store.current()?.focus : undefined;
 			dragging.current = false;
+			afterDrag.current = dragged.current;
 			dragged.current = false;
 			if (end !== undefined) api()?.setFocusedCell(end.rowIndex, end.colId);
 		}
@@ -744,22 +755,23 @@ export function useCellRange<TRow>({
 				);
 			},
 			// The smallest rectangle round these cells, with its bottom-right corner,
-			// the moving one, scrolled into view and focused; no cells ends the range.
-			// Cells of a write may sit at positions the grid has yet to apply, so the next
-			// model update selects again, unless the range changes first. A `wrote` of
-			// false has no update coming, so nothing is left pending.
+			// the moving one, scrolled into view and focused; no cells, or no write,
+			// ends the range. Cells of a write may sit at positions the grid has yet to
+			// apply, so the next model update selects again, unless the range changes
+			// first.
 			select(
 				cells: readonly { rowId: string; colId: string }[],
 				wrote: boolean,
 			) {
 				const grid = api();
 				if (!grid) return;
-				if (cells.length === 0) {
+				if (cells.length === 0 || !wrote) {
+					pending = undefined;
 					changed(store.clear());
 					return;
 				}
 				selectCells(grid, cells);
-				if (wrote) pending = cells;
+				pending = cells;
 			},
 			// The selected rectangle alone, never the focused cell in its place.
 			selected(): CellRange | undefined {

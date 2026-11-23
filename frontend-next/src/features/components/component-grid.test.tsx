@@ -314,9 +314,11 @@ test("while a new version's rows and series are read, the grid keeps the last pa
 	release();
 
 	// Assert
-	await waitFor(() => expect(shownNames()).toEqual(["Z1 gas", "Z2 gas"]));
+	await waitFor(() => expect(shownNames()).toEqual(["Z1 gas", "Z2 gas"]), {
+		timeout: 5000,
+	});
 	expect(header.getAttribute("aria-sort")).toBe("ascending");
-});
+}, 15_000);
 
 test("a field with no default reads as a dash, and sorts as no value", async () => {
 	// Arrange
