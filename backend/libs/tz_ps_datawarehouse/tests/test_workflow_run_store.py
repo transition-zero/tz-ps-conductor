@@ -679,3 +679,17 @@ def test_a_use_that_arrives_out_of_order_leaves_the_later_use_stored(
     assert store.record_outputs_used(_RUN, first) is RecordResult.APPLIED
 
     assert store.get(_RUN).outputs_used_at == later
+
+
+def test_the_end_of_a_run_leaves_a_later_use_that_a_read_already_wrote(
+    store: WorkflowRunStore,
+) -> None:
+    """A read can write its use between the moment the end's statement is built and the
+    moment it runs, and the end must not take the last use back."""
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    later = datetime.now(UTC) + timedelta(hours=1)
+    assert store.record_outputs_used(_RUN, later) is RecordResult.APPLIED
+
+    store.record_outcome(_RUN, "executor-1", WorkflowRunStatus.SUCCEEDED)
+
+    assert store.get(_RUN).outputs_used_at == later

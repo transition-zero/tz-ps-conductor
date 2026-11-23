@@ -138,22 +138,26 @@ class WorkflowRunStatements:
             "status": status.value,
             "finished_at": now,
             "note": note,
-            "outputs_used_at": now,
+            "outputs_used_at": self._build_later_use(now),
         }
         return self._build_held_update(run_id, held_by, ended)
 
     def build_outputs_use(self, run_id: str, used_at: datetime) -> Update:
-        """Never moves the last use back: two reads can take their times in one order and
-        write them in the other. A stale write still matches its row, because a caller reads
-        no row as the outputs being gone."""
+        """A stale write still matches its row, because a caller reads no row as the outputs
+        being gone."""
         runs = self._runs
-        use = runs.c.outputs_used_at
-        moved = self._serialize_time(used_at)
         return (
             runs.update()
             .where(runs.c.run_id == run_id, runs.c.outputs_deleted_at.is_(None))
-            .values(outputs_used_at=case((or_(use.is_(None), use < moved), moved), else_=use))
+            .values(outputs_used_at=self._build_later_use(self._serialize_time(used_at)))
         )
+
+    def _build_later_use(self, used_at: object) -> ColumnElement[Any]:
+        """The last use of a run's outputs never moves back. Two writers can take their times
+        in one order and write them in the other, and a sweep whose limit falls between the
+        two would then delete outputs that the later one used."""
+        use = self._runs.c.outputs_used_at
+        return case((or_(use.is_(None), use < used_at), used_at), else_=use)
 
     def build_unused_outputs_query(self, unused_since: datetime) -> Select[Any]:
         runs = self._runs
