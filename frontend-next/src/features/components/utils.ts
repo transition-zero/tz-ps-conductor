@@ -29,6 +29,7 @@ import {
 	type EntryKey,
 	fieldsNaming,
 	type IncomingField,
+	type ReferenceField,
 	type RenameScope,
 	sameValue,
 	savedNeeded,
@@ -1069,6 +1070,35 @@ export function typedFields(
 			? [{ type, field, pattern, typeFromField }]
 			: [];
 	});
+}
+
+// Fields before port families, as the backend finds an attribute's reference.
+export function referenceFields(
+	description: ComponentTypeDescription,
+): ReferenceField[] {
+	return [
+		...description.fields.map((each) => ({
+			field: each.name,
+			pattern: null,
+			references: each.references,
+		})),
+		...description.port_families.map((each) => ({
+			field: each.name,
+			pattern: each.pattern,
+			references: each.references,
+		})),
+	].flatMap(({ field, pattern, references }) =>
+		references?.kind === "component"
+			? [
+					{
+						field,
+						pattern,
+						componentTypes: references.component_types,
+						typeFromField: references.type_from_field,
+					},
+				]
+			: [],
+	);
 }
 
 export interface LoadedRenameScope {
