@@ -123,7 +123,8 @@ export interface SeriesItem {
 		| "axis-changed"
 		| "axis-unverified"
 		| "already-deleted"
-		| "component-gone";
+		| "component-gone"
+		| "create-taken";
 	changed?: "same" | "differs" | "unknown";
 	// The create it rides on; dropping the create drops the series.
 	create?: EntryKey;
@@ -141,7 +142,7 @@ export interface Rebase {
 	typed: ReadonlyMap<string, readonly IncomingField[]>;
 	componentTypes: ReadonlyMap<string, string>;
 	// The rows each cascade delete is found in again once the choices apply.
-	cascades: Pick<AtVersion, "components" | "references" | "drafted">;
+	cascades: Pick<AtVersion, "components" | "references">;
 }
 
 type CascadeRows = Pick<
@@ -457,10 +458,11 @@ interface Candidate {
 }
 
 // By the name a required reference holds, each component that holds it, over the
-// target's rows with the draft's updates on them as Apply writes them: Save sends every
-// update before the deletes, so the server's cascade sees those rows. The row of each
-// update in `eitherWay` is also taken as the target holds it, as Drop leaves it, and a
-// draft reference to its new name as naming its old one, which either choice takes back.
+// target's rows with the draft's updates on them as Apply writes them, and the draft's
+// creates of a name the target does not hold: Save sends every update and create before
+// the deletes, so the server's cascade sees those rows. The row of each update in
+// `eitherWay` is also taken as the target holds it, as Drop leaves it, and a draft
+// reference to its new name as naming its old one, which either choice takes back.
 function candidatesOf(
 	entries: readonly DraftEntry[],
 	{ components, references, typed, drafted }: CascadeRows,
@@ -489,6 +491,43 @@ function candidatesOf(
 	}
 	const draftedRows = byName(drafted);
 	const index = new Map<string, Candidate[]>();
+	const add = (
+		key: EntryKey,
+		{ row, name, patched }: { row: Attributes; name: string; patched: boolean },
+		fields: readonly {
+			named: string;
+			field: IncomingField;
+			componentType: string;
+		}[],
+	) => {
+		for (const attribute in row) {
+			const value = row[attribute];
+			if (typeof value !== "string") continue;
+			for (const { named, field, componentType } of fields) {
+				if (!namesThrough(row, attribute, field, componentType)) continue;
+				const old = patched ? takenBack.get(named)?.get(value) : undefined;
+				for (const each of old === undefined ? [value] : [value, old]) {
+					const held = index.get(each) ?? [];
+					held.push({ key, name, named });
+					index.set(each, held);
+				}
+			}
+		}
+	};
+	const holds = heldBy(components);
+	for (const entry of entries) {
+		const fields = fieldsOf.get(entry.type);
+		if (entry.op !== "create" || fields === undefined || holds(entry)) continue;
+		add(
+			{ type: entry.type, name: entry.name },
+			{
+				row: { ...entry.body, name: entry.name },
+				name: entry.name,
+				patched: true,
+			},
+			fields,
+		);
+	}
 	for (const [type, fields] of fieldsOf) {
 		for (const saved of components.get(type) ?? []) {
 			const key = { type, name: saved.name };
@@ -514,21 +553,7 @@ function candidatesOf(
 								? [{ row: saved, name: saved.name, patched: false }]
 								: []),
 						];
-			for (const { row, name, patched } of rows) {
-				for (const attribute in row) {
-					const value = row[attribute];
-					if (typeof value !== "string") continue;
-					for (const { named, field, componentType } of fields) {
-						if (!namesThrough(row, attribute, field, componentType)) continue;
-						const old = patched ? takenBack.get(named)?.get(value) : undefined;
-						for (const each of old === undefined ? [value] : [value, old]) {
-							const held = index.get(each) ?? [];
-							held.push({ key, name, named });
-							index.set(each, held);
-						}
-					}
-				}
-			}
+			for (const row of rows) add(key, row, fields);
 		}
 	}
 	return index;
@@ -590,17 +615,10 @@ export function renamesOntoHeld(
 	);
 }
 
-// The deletes that land on the target, which holds their component. A cascade takes
-// what it takes in the target's rows, and the referrers the draft stored that the
-// target does not hold.
-export function landingDeletes(
-	{ entries }: { entries: readonly DraftEntry[] },
-	rows: CascadeRows,
-	eitherWay: ReadonlySet<string> = new Set(),
-): DeleteEntry[] {
-	const { components } = rows;
+// Whether the rows hold a component, each type's names gathered once.
+function heldBy(components: ReadonlyMap<string, readonly ComponentBody[]>) {
 	const held = new Map<string, ReadonlySet<string>>();
-	const holds = ({ type, name }: EntryKey) => {
+	return ({ type, name }: EntryKey) => {
 		let names = held.get(type);
 		if (names === undefined) {
 			names = new Set((components.get(type) ?? []).map((body) => body.name));
@@ -608,6 +626,68 @@ export function landingDeletes(
 		}
 		return names.has(name);
 	};
+}
+
+export interface LandingCascades {
+	landing: DeleteEntry[];
+	// By `entryId`, the draft's creates a cascade takes, which Re-apply leaves out.
+	creates: ReadonlyMap<string, EntryKey>;
+}
+
+// The deletes that land on the target, which holds their component. A cascade takes
+// what it takes in the target's rows, and the referrers the draft stored that the
+// target does not hold. Save sends the creates before the deletes, so the server's
+// cascade would also take a create that requires what it deletes, directly or through
+// another component: such a create is left out, and the cascades are found again
+// without it.
+export function landingCascades(
+	{ entries }: { entries: readonly DraftEntry[] },
+	rows: CascadeRows,
+	eitherWay: ReadonlySet<string> = new Set(),
+): LandingCascades {
+	const first = landingOf(entries, rows, eitherWay);
+	// A create of a name the target holds lands only once dropped, and the target's
+	// component of that name is the one a cascade takes.
+	const holds = heldBy(rows.components);
+	const created = new Set(
+		entries.flatMap((entry) =>
+			entry.op === "create" && !holds(entry) ? [entryId(entry)] : [],
+		),
+	);
+	const creates = new Map(
+		first.flatMap((entry) =>
+			entry.cascade
+				? entry.referrers.flatMap((key) =>
+						created.has(entryId(key)) ? [[entryId(key), key] as const] : [],
+					)
+				: [],
+		),
+	);
+	if (creates.size === 0) return { landing: first, creates };
+	return {
+		landing: landingOf(
+			entries.filter(
+				(entry) => entry.op !== "create" || !creates.has(entryId(entry)),
+			),
+			rows,
+			eitherWay,
+		),
+		creates,
+	};
+}
+
+export const landingDeletes = (
+	draft: { entries: readonly DraftEntry[] },
+	rows: CascadeRows,
+	eitherWay: ReadonlySet<string> = new Set(),
+): DeleteEntry[] => landingCascades(draft, rows, eitherWay).landing;
+
+function landingOf(
+	entries: readonly DraftEntry[],
+	rows: CascadeRows,
+	eitherWay: ReadonlySet<string>,
+): DeleteEntry[] {
+	const holds = heldBy(rows.components);
 	let candidates: ReadonlyMap<string, readonly Candidate[]> | undefined;
 	return entries.flatMap((entry): DeleteEntry[] => {
 		if (entry.op !== "delete" || !holds(entry)) return [];
@@ -800,7 +880,6 @@ export function planRebase(
 		cascades: {
 			components: atVersion.components,
 			references: atVersion.references,
-			drafted: atVersion.drafted,
 		},
 	};
 }
@@ -845,6 +924,9 @@ export function seriesLeftOut(
 	}
 	if (item.dropped === "component-gone") {
 		return "component-gone";
+	}
+	if (item.dropped === "create-taken") {
+		return "create-dropped";
 	}
 	return item.create !== undefined &&
 		choices.get(entryId(item.create)) === "drop"
@@ -911,35 +993,49 @@ function withChoices(rebase: Rebase, choices: Choices): Draft {
 	return named;
 }
 
-const landings = new WeakMap<
-	Rebase,
-	{ choices: Choices; entries: ReadonlyMap<string, DraftEntry | undefined> }
->();
+interface Landed {
+	entries: ReadonlyMap<string, DraftEntry | undefined>;
+	creates: ReadonlyMap<string, EntryKey>;
+}
+
+const landings = new WeakMap<Rebase, Landed & { choices: Choices }>();
 
 // By `entryId`, each item's entry as Apply writes it once the choices made so far
 // apply, less what the target then already holds; undefined where that leaves nothing,
 // or the item is left out. A field still awaiting a choice stays. A cascade delete takes
-// what it takes in the rows those entries leave.
-function landed(
-	rebase: Rebase,
-	choices: Choices,
-): ReadonlyMap<string, DraftEntry | undefined> {
+// what it takes in the rows those entries leave, and a create it takes is left out.
+function landedWith(rebase: Rebase, choices: Choices): Landed {
 	const known = landings.get(rebase);
-	if (known?.choices === choices) return known.entries;
+	if (known?.choices === choices) return known;
 	const entries = landedEntries(rebase, choices);
 	const kept = [...entries.values()].flatMap((entry) =>
 		entry === undefined ? [] : [entry],
 	);
+	let creates: ReadonlyMap<string, EntryKey> = new Map();
 	if (kept.some((entry) => entry.op === "delete" && entry.cascade)) {
-		for (const entry of landingDeletes(
+		// Each update already holds the type it writes, so none is taken from the base.
+		const found = landingCascades(
 			{ entries: kept },
-			{ ...rebase.cascades, typed: rebase.typed },
-		))
-			entries.set(entryId(entry), entry);
+			{ ...rebase.cascades, typed: rebase.typed, drafted: new Map() },
+		);
+		for (const entry of found.landing) entries.set(entryId(entry), entry);
+		for (const id of found.creates.keys()) entries.set(id, undefined);
+		creates = found.creates;
 	}
-	landings.set(rebase, { choices, entries });
-	return entries;
+	const result = { entries, creates };
+	landings.set(rebase, { choices, ...result });
+	return result;
 }
+
+const landed = (rebase: Rebase, choices: Choices) =>
+	landedWith(rebase, choices).entries;
+
+// By `entryId`, the creates left out once the choices made so far apply, as a cascade
+// delete of the draft would take them.
+export const createsTaken = (
+	rebase: Rebase,
+	choices: Choices,
+): ReadonlyMap<string, EntryKey> => landedWith(rebase, choices).creates;
 
 function landedEntries(
 	rebase: Rebase,
@@ -1040,7 +1136,8 @@ export function conflictsWith(
 // Each series item once the choices made so far apply, which may move a component onto
 // or off a cascade's root.
 export function seriesAfter(rebase: Rebase, choices: Choices): SeriesItem[] {
-	const entries = [...landed(rebase, choices).values()];
+	const landing = landedWith(rebase, choices);
+	const entries = [...landing.entries.values()];
 	const deleted = seriesDeleted(
 		{
 			baseVersion: rebase.target,
@@ -1050,6 +1147,8 @@ export function seriesAfter(rebase: Rebase, choices: Choices): SeriesItem[] {
 	);
 	return rebase.series.map((item) => {
 		const { key, cells, whole } = item;
+		if (item.create !== undefined && landing.creates.has(entryId(item.create)))
+			return { key, cells, whole, outcome: "dropped", dropped: "create-taken" };
 		if (deleted({ type: key.type, name: key.component }) === undefined)
 			return item.otherwise ?? item;
 		return item.dropped === "already-deleted"

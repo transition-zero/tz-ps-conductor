@@ -35,6 +35,7 @@ import {
 import {
 	type AtVersion,
 	entryId,
+	landingCascades,
 	landingDeletes,
 	planRebase,
 	type Rebase,
@@ -551,6 +552,7 @@ async function readCascades(
 		roots.flatMap(({ referrers }) => referrers.map(({ type }) => type)),
 	);
 	while (pending.size > 0) {
+		signal?.throwIfAborted();
 		const described = await settledAll(
 			[...pending].map(async (type) => ({
 				type,
@@ -625,10 +627,15 @@ async function readCascades(
 			}
 			return known.has(component);
 		};
+		const found = landingCascades(record, rows, eitherWay);
 		pending = new Set(
-			landingDeletes(record, rows, eitherWay)
-				.flatMap((entry) => (entry.cascade ? entry.referrers : []))
-				.filter((key) => !references.has(key.type) && held(key))
+			[
+				...found.landing.flatMap((entry) =>
+					entry.cascade ? entry.referrers.filter(held) : [],
+				),
+				...found.creates.values(),
+			]
+				.filter((key) => !references.has(key.type))
 				.map(({ type }) => type),
 		);
 	}

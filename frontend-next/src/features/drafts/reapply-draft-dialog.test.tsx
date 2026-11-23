@@ -3693,3 +3693,75 @@ test("a row the new version removed says nothing of what its references now name
 	expect(changes.getByText("no longer in v4")).toBeVisible();
 	expect(changes.queryByText("bus now names v4's south")).toBeNull();
 });
+
+test("a create that requires what a cascade delete takes is left out with its series, and the note and the toast say so", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		fields: {
+			generators: [
+				...FIELDS,
+				{
+					...field("bus", { value_type: "string", rank: 3 }),
+					references: {
+						kind: "component",
+						component_types: ["Bus"],
+						type_from_field: null,
+						component_type: null,
+						strength: "required",
+						also_catalogue: false,
+					},
+				},
+			],
+		},
+		referencedBy: {
+			buses: [{ component_type: "Generator", field: "bus", pattern: null }],
+		},
+		rows: {
+			generators: AT_V8,
+			buses: [{ component_type: "Bus", name: "B" }] as ComponentBody[],
+		},
+	});
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "Z9 gas",
+				body: { bus: "B", carrier: "gas" },
+			},
+			{ op: "delete", type: "buses", name: "B", cascade: true, referrers: [] },
+		],
+		series: { generators: { p_nom: { "Z9 gas": { "0": "1" } } } },
+	});
+	await open();
+
+	// Act
+	const dialog = await openReapply();
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	const reapplyOn = dialog.getByRole("button", { name: "Re-apply on v4" });
+	await waitFor(() => expect(reapplyOn).toBeEnabled());
+
+	// Assert
+	const create =
+		"1 new component is left out: it is deleted with what it refers to.";
+	const series = "1 series edit is left out with the component it belongs to.";
+	expect(changes.getByText("deleted with what it refers to")).toBeVisible();
+	const note = dialog.getByRole("status", { name: "Series edits left out" });
+	expect(within(note).getByText(create)).toBeVisible();
+	expect(within(note).getByText(series)).toBeVisible();
+	await userEvent.click(reapplyOn);
+	expect(
+		await screen.findByText(`No clashes. ${create} ${series}`),
+	).toBeVisible();
+	expect(await stored()).toMatchObject({
+		baseVersion: "v8",
+		entries: [
+			{ op: "delete", type: "buses", name: "B", cascade: true, referrers: [] },
+		],
+		series: {},
+	});
+});

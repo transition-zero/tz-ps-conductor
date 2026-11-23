@@ -63,6 +63,11 @@ msgstr "{0, plural, one {# field: {listed}} other {# fields: {listed}}}"
 msgid "{0, plural, one {# network} other {# networks}}"
 msgstr "{0, plural, one {# network} other {# networks}}"
 
+#. placeholder {0}: taken.size
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "{0, plural, one {# new component is left out: it is deleted with what it refers to.} other {# new components are left out: they are deleted with what they refer to.}}"
+msgstr "{0, plural, one {# new component is left out: it is deleted with what it refers to.} other {# new components are left out: they are deleted with what they refer to.}}"
+
 #. placeholder {0}: labels.labels.length
 #. placeholder {0}: plan.count
 #: src/features/networks/time-axis/time-axis-fields.tsx
@@ -1389,6 +1394,10 @@ msgstr "Deleted {deleted, plural, one {# network} other {# networks}}"
 #: src/features/shell/network-menu.tsx
 msgid "Deleted {name}"
 msgstr "Deleted {name}"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "deleted with what it refers to"
+msgstr "deleted with what it refers to"
 
 #: src/features/history/compare-table.tsx
 msgid "Delta"

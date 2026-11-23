@@ -29,6 +29,7 @@ import {
 	canKeepName,
 	chosenEntries,
 	conflictsWith,
+	createsTaken,
 	entryId,
 	type FieldConflict,
 	leftOut,
@@ -175,6 +176,8 @@ function ReapplyDraftDialogBody({
 		rebase === undefined ? new Map() : chosenEntries(rebase, choices);
 	const conflictsOf = (item: RebaseItem): FieldConflict[] =>
 		conflicts.get(entryId(item.entry)) ?? item.conflicts;
+	const taken =
+		rebase === undefined ? new Map() : createsTaken(rebase, choices);
 
 	const detail = (item: RebaseItem): string[] | undefined => {
 		if (item.dropped === "already-deleted")
@@ -223,12 +226,21 @@ function ReapplyDraftDialogBody({
 		const choice = choices.get(id);
 		const entryName = item.entry.name;
 		const now = chosen.get(id);
+		const deleted = taken.has(id);
 		const emptied =
-			now === undefined && item.outcome !== "dropped" && !needsChoice(item);
+			now === undefined &&
+			item.outcome !== "dropped" &&
+			!needsChoice(item) &&
+			!deleted;
 		return {
 			entry: now ?? item.entry,
-			detail: emptied ? [t`already so in ${on}`] : detail(item),
-			muted: item.outcome === "dropped" || choice === "drop" || emptied,
+			detail: deleted
+				? [t`deleted with what it refers to`]
+				: emptied
+					? [t`already so in ${on}`]
+					: detail(item),
+			muted:
+				item.outcome === "dropped" || choice === "drop" || emptied || deleted,
 			action: needsChoice(item) && (
 				<span className="flex shrink-0 gap-1">
 					{canKeepName(item) && (
@@ -319,10 +331,21 @@ function ReapplyDraftDialogBody({
 					"# series edits are left out with the components they belong to.",
 			}),
 	};
-	const seriesLeftOut = Array.from(
-		rebase === undefined ? [] : seriesLeftOutCounts(rebase, choices),
-		([why, count]) => leftOutWords[why](count),
-	);
+	const seriesLeftOut = [
+		...(taken.size === 0
+			? []
+			: [
+					plural(taken.size, {
+						one: "# new component is left out: it is deleted with what it refers to.",
+						other:
+							"# new components are left out: they are deleted with what they refer to.",
+					}),
+				]),
+		...Array.from(
+			rebase === undefined ? [] : seriesLeftOutCounts(rebase, choices),
+			([why, count]) => leftOutWords[why](count),
+		),
+	];
 
 	const apply = async () => {
 		if (!ready || rebase === undefined || read === undefined) return;
