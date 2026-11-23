@@ -252,6 +252,8 @@ from tz_ps_models.workflow import (
     WorkflowRecord,
     WorkflowSave,
     WorkflowVersionInfo,
+    build_workflow_code_key,
+    hash_workflow_code,
 )
 from tz_ps_models.workflow_run import (
     RequiredStep,
@@ -405,6 +407,8 @@ __all__ = [
     "WorkflowRecord",
     "WorkflowSave",
     "WorkflowVersionInfo",
+    "build_workflow_code_key",
+    "hash_workflow_code",
     "WorkflowRunStatus",
     "WorkflowRunRecord",
     "WorkflowRunRequest",

@@ -11,8 +11,11 @@ version record is a title, a time and a hash, so the whole history of a workflow
 enough for each backend to hold. A caller may rely on ``list_versions`` answering every
 version on any backend.
 
-The warehouse never reads a workflow's code. ``code_hash`` names a module in the object
-store, which the caller writes before it saves.
+**A version owns its code.** ``WorkflowSave`` carries the module's text, the warehouse
+writes it, and ``read_code`` answers it. Where the bytes sit is each adapter's business: a
+file-backed adapter keeps them in the workflow's own directory, so a copy of a project
+directory carries the workflows in it, and PostgreSQL keeps them in the object store.
+``code_hash`` stays the version's code identity on every backend.
 
 Names: an adapter accepts every name, stores it verbatim and answers it unchanged.
 """
@@ -40,7 +43,7 @@ class WorkflowWarehouse(Protocol):
 
         ``copied_from`` records the version a copy was made from, and is kept on this
         first version alone. A copy's code is its own, because the workflow's name is in
-        it, so the caller writes that code and passes its hash like any other save.
+        it, so the caller passes that text like any other save.
 
         Raises WorkflowAlreadyExistsError if ``workflow.key`` is taken, and
         ProjectNotFoundError if its project does not exist.
@@ -61,6 +64,17 @@ class WorkflowWarehouse(Protocol):
 
     def get(self, key: WorkflowKey, *, version_id: VersionId = VersionId.LATEST) -> WorkflowRecord:
         """The record read at ``version_id``, the current version by default.
+
+        Raises WorkflowNotFoundError if absent, and VersionNotFoundError if the workflow
+        has no such version.
+        """
+        ...
+
+    def read_code(self, key: WorkflowKey, *, version_id: VersionId = VersionId.LATEST) -> str:
+        """The module's text at ``version_id``, the current version by default.
+
+        An implementer must answer text that hashes to the version's ``code_hash``, and
+        raise CorruptRecordError for stored bytes that do not.
 
         Raises WorkflowNotFoundError if absent, and VersionNotFoundError if the workflow
         has no such version.
@@ -117,6 +131,10 @@ class AsyncWorkflowWarehouse(Protocol):
     async def get(
         self, key: WorkflowKey, *, version_id: VersionId = VersionId.LATEST
     ) -> WorkflowRecord: ...
+
+    async def read_code(
+        self, key: WorkflowKey, *, version_id: VersionId = VersionId.LATEST
+    ) -> str: ...
 
     async def exists(self, key: WorkflowKey) -> bool: ...
 

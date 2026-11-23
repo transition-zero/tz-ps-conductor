@@ -540,6 +540,9 @@ class ThreadedWorkflowWarehouse:
     ) -> WorkflowRecord:
         return await to_thread(self._workflows.get, key, version_id=version_id)
 
+    async def read_code(self, key: WorkflowKey, *, version_id: VersionId = VersionId.LATEST) -> str:
+        return await to_thread(self._workflows.read_code, key, version_id=version_id)
+
     async def exists(self, key: WorkflowKey) -> bool:
         return await to_thread(self._workflows.exists, key)
 

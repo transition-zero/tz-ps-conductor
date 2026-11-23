@@ -653,6 +653,11 @@ class SyncWorkflowWarehouse:
     def get(self, key: WorkflowKey, *, version_id: VersionId = VersionId.LATEST) -> WorkflowRecord:
         return self._loop_thread.run_until_complete(self._workflows.get(key, version_id=version_id))
 
+    def read_code(self, key: WorkflowKey, *, version_id: VersionId = VersionId.LATEST) -> str:
+        return self._loop_thread.run_until_complete(
+            self._workflows.read_code(key, version_id=version_id)
+        )
+
     def exists(self, key: WorkflowKey) -> bool:
         return self._loop_thread.run_until_complete(self._workflows.exists(key))
 
