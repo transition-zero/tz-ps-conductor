@@ -79,6 +79,19 @@ test("⌘K from a text field on a network's Map tab opens the palette, Esc retur
 
 	// Act
 	await page.keyboard.press("ControlOrMeta+k");
+	await expect(palette(page)).toBeVisible();
+	await page.keyboard.press("Escape");
+	await page.keyboard.press("ControlOrMeta+k");
+
+	// Assert
+	await expect(
+		palette(page).getByRole("combobox", { name: "Search" }),
+	).toBeFocused();
+	await page.keyboard.press("Escape");
+	await expect(palette(page)).toBeHidden();
+
+	// Act
+	await page.keyboard.press("ControlOrMeta+k");
 	await page.keyboard.press("ArrowDown");
 	await page.keyboard.press("Enter");
 

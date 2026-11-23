@@ -187,7 +187,12 @@ test("typing zzz shows No results found., and typing net leaves Networks and New
 	await userEvent.type(box, "zzz");
 
 	// Assert
-	expect(opened.getByText("No results found.")).toBeVisible();
+	expect(
+		opened.getByText("No results found.", {
+			selector: "[data-slot=command-empty]",
+		}),
+	).toBeVisible();
+	expect(opened.getByRole("status")).toHaveTextContent("No results found.");
 	expect(opened.queryByRole("option")).toBeNull();
 
 	// Act
@@ -328,6 +333,7 @@ test("holding Ctrl+K opens the palette once rather than toggling it with each re
 	// Assert
 	expect(queryPalette()).not.toBeNull();
 	expect(box).toHaveFocus();
+	expect(selected()).toEqual(["Home"]);
 });
 
 test("Ctrl+K is taken from the browser only when the palette handles it", async () => {
@@ -362,4 +368,18 @@ test("Ctrl+K is taken from the browser only when the palette handles it", async 
 	// Assert
 	expect(overDialog).toBe(true);
 	expect(queryPalette()).toBeNull();
+});
+
+test("picking a Navigate entry that opens no dialog returns focus to the pill", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: "/" });
+	const pill = await screen.findByRole("button", { name: "Search" });
+	await userEvent.click(pill);
+
+	// Act
+	await userEvent.click(palette().getByRole("option", { name: "Home" }));
+
+	// Assert
+	await waitFor(() => expect(queryPalette()).toBeNull());
+	await waitFor(() => expect(pill).toHaveFocus());
 });

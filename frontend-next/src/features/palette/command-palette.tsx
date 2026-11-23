@@ -25,7 +25,12 @@ import {
 	PlusIcon,
 } from "@/ui/icons";
 
-type Entry = { label: string; icon: LucideIcon; run: () => void };
+type Entry = {
+	label: string;
+	icon: LucideIcon;
+	run: () => void;
+	opensDialog?: boolean;
+};
 
 export function CommandPalette({
 	open,
@@ -36,20 +41,20 @@ export function CommandPalette({
 	onOpenChange: (open: boolean) => void;
 	returnFocus: RefObject<HTMLElement | null>;
 }) {
-	const picked = useRef(false);
+	const openedDialog = useRef(false);
 	return (
 		<CommandDialog
 			open={open}
 			onOpenChange={onOpenChange}
 			finalFocus={() => {
-				const target = picked.current ? false : returnFocus.current;
-				picked.current = false;
+				const target = openedDialog.current ? false : returnFocus.current;
+				openedDialog.current = false;
 				return target;
 			}}
 		>
 			<CommandPaletteBody
-				onPick={() => {
-					picked.current = true;
+				onPick={(opensDialog) => {
+					openedDialog.current = opensDialog;
 					onOpenChange(false);
 				}}
 			/>
@@ -72,7 +77,11 @@ export function CommandPaletteKbd({
 	);
 }
 
-function CommandPaletteBody({ onPick }: { onPick: () => void }) {
+function CommandPaletteBody({
+	onPick,
+}: {
+	onPick: (opensDialog: boolean) => void;
+}) {
 	const { t } = useLingui();
 	const navigate = useNavigate();
 	const { project } = useParams({ strict: false });
@@ -94,12 +103,14 @@ function CommandPaletteBody({ onPick }: { onPick: () => void }) {
 			label: t`New project`,
 			icon: FolderPlusIcon,
 			run: () => useNewProject.setState({ open: true }),
+			opensDialog: true,
 		},
 		{
 			label:
 				project === undefined ? t`New network` : t`New network in ${project}`,
 			icon: PlusIcon,
 			run: () => useNewNetwork.getState().open("blank", project),
+			opensDialog: true,
 		},
 	];
 	const needle = query.trim().toLowerCase();
@@ -108,7 +119,7 @@ function CommandPaletteBody({ onPick }: { onPick: () => void }) {
 	);
 
 	return (
-		<Command shouldFilter={false} loop>
+		<Command shouldFilter={false} loop vimBindings={false}>
 			<CommandInput
 				autoFocus
 				value={query}
@@ -118,15 +129,15 @@ function CommandPaletteBody({ onPick }: { onPick: () => void }) {
 				<CommandPaletteKbd>{t`Esc`}</CommandPaletteKbd>
 			</CommandInput>
 			<CommandList>
-				<CommandEmpty>{t`No results found.`}</CommandEmpty>
+				<CommandEmpty aria-hidden>{t`No results found.`}</CommandEmpty>
 				{shown.length > 0 && (
 					<CommandGroup heading={t`Navigate`}>
-						{shown.map(({ label, icon: Icon, run }) => (
+						{shown.map(({ label, icon: Icon, run, opensDialog = false }) => (
 							<CommandItem
 								key={label}
 								value={label}
 								onSelect={() => {
-									onPick();
+									onPick(opensDialog);
 									run();
 								}}
 							>
@@ -137,6 +148,9 @@ function CommandPaletteBody({ onPick }: { onPick: () => void }) {
 					</CommandGroup>
 				)}
 			</CommandList>
+			<div role="status" className="sr-only">
+				{shown.length === 0 && t`No results found.`}
+			</div>
 			<footer className="flex h-11 items-center gap-5 border-t px-6 text-sm text-muted-foreground">
 				<span className="flex items-center gap-1.5">
 					<CommandPaletteKbd>
