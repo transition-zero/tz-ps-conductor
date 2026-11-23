@@ -20,8 +20,9 @@ import {
 	useState,
 } from "react";
 import { LastSolveDot } from "@/features/networks/last-solve-dot";
+import { useLastSolveWords } from "@/features/networks/use-last-solve-words";
 import { useNewNetwork } from "@/features/networks/use-new-network";
-import { filterByName } from "@/features/networks/utils";
+import { filterByName, lastUpdatedFirst } from "@/features/networks/utils";
 import { projectNetworksQueryOptions } from "@/features/projects/project-page";
 import { useNewProject } from "@/features/projects/use-new-project";
 import { cn } from "@/lib/utils";
@@ -103,16 +104,13 @@ type Group = {
 	heading: string;
 	rows: Row[] | undefined;
 	placeholders: number;
-	inProject?: boolean;
+	withProject?: boolean;
 	failed?: boolean;
 	pending?: boolean;
 };
 
 const LIMIT = 8;
 const NOTHING = "\u0000";
-
-const lastUpdatedFirst = (a: Network, b: Network) =>
-	Date.parse(b.updated_at) - Date.parse(a.updated_at);
 
 function NetworkRow({ network }: { network: Network | NetworkSummary }) {
 	const status =
@@ -121,11 +119,13 @@ function NetworkRow({ network }: { network: Network | NetworkSummary }) {
 			: null) ??
 		network.status ??
 		"not_run";
+	const words = useLastSolveWords();
 	return (
 		<>
 			<CustomNetwork />
 			<span className="min-w-0 truncate">{network.name}</span>
 			<LastSolveDot status={status} />
+			<span className="sr-only">{words[status]}</span>
 			<span className="min-w-0 truncate text-sm text-muted-foreground">
 				{network.project}
 			</span>
@@ -192,11 +192,15 @@ function CommandPaletteBody({
 				params: { project: network.project, name: network.name },
 			}),
 	});
-	const served = <T,>(result: UseQueryResult<T>, rows: (data: T) => Row[]) => ({
-		rows: result.data === undefined ? undefined : rows(result.data),
-		failed: result.isError,
-		pending: !settled || result.isFetching,
-	});
+	const served = <T,>(result: UseQueryResult<T>, rows: (data: T) => Row[]) => {
+		const pending = !settled || result.isFetching;
+		const found = result.data === undefined ? undefined : rows(result.data);
+		return {
+			rows: pending && found?.length === 0 ? undefined : found,
+			failed: result.isError,
+			pending,
+		};
+	};
 
 	const navigation: Row[] = [
 		{ label: t`Home`, icon: CustomHome, run: () => navigate({ to: "/" }) },
@@ -242,7 +246,7 @@ function CommandPaletteBody({
 			groups.push({
 				heading: t`Networks`,
 				placeholders: 4,
-				inProject: true,
+				withProject: true,
 				...served(networks, (data) =>
 					data.items.slice(0, LIMIT).map(networkRow),
 				),
@@ -252,14 +256,14 @@ function CommandPaletteBody({
 				{
 					heading: t`In ${project}`,
 					placeholders: 4,
-					inProject: true,
+					withProject: true,
 					rows: localMatches(needle)?.slice(0, LIMIT).map(networkRow),
 					failed: local.isError,
 				},
 				{
 					heading: t`Other projects`,
 					placeholders: 4,
-					inProject: true,
+					withProject: true,
 					...served(networks, (data) =>
 						data.items
 							.filter((network) => network.project !== project)
@@ -292,6 +296,7 @@ function CommandPaletteBody({
 	groups.push({ heading: t`Navigate`, placeholders: 0, rows: navigation });
 	const shown = groups.filter(({ rows }) => rows?.length !== 0);
 	const empty = shown.length === 0 && groups.every(({ pending }) => !pending);
+	const failed = groups.some(({ failed }) => failed);
 
 	const searching =
 		typing && (local.isFetching || networks.isFetching || projects.isFetching);
@@ -319,7 +324,7 @@ function CommandPaletteBody({
 	const moving = useRef(false);
 	const userMoves = () => {
 		moving.current = true;
-		queueMicrotask(() => {
+		setTimeout(() => {
 			moving.current = false;
 		});
 	};
@@ -354,7 +359,7 @@ function CommandPaletteBody({
 				{empty && (
 					<CommandEmpty aria-hidden>{t`No results found.`}</CommandEmpty>
 				)}
-				{shown.map(({ heading, rows, placeholders, inProject, failed }) => (
+				{shown.map(({ heading, rows, placeholders, withProject, failed }) => (
 					<CommandGroup
 						key={heading}
 						heading={
@@ -375,7 +380,7 @@ function CommandPaletteBody({
 								<CommandPalettePlaceholder
 									key={width}
 									width={width}
-									inProject={inProject}
+									withProject={withProject}
 								/>
 							))
 						) : (
@@ -397,6 +402,7 @@ function CommandPaletteBody({
 			</CommandList>
 			<div role="status" className="sr-only">
 				{empty && t`No results found.`}
+				{failed && t`Search failed. Keep typing to retry.`}
 			</div>
 			<footer className="flex h-11 items-center gap-5 border-t px-6 text-sm text-muted-foreground">
 				<span className="flex items-center gap-1.5">
@@ -425,16 +431,16 @@ const PLACEHOLDER_WIDTHS = ["w-52", "w-40", "w-56", "w-44"];
 
 function CommandPalettePlaceholder({
 	width,
-	inProject = false,
+	withProject = false,
 }: {
 	width: string;
-	inProject?: boolean;
+	withProject?: boolean;
 }) {
 	return (
 		<div aria-hidden className="flex h-10 items-center gap-3 px-3">
 			<Skeleton className="size-4 rounded-sm" />
 			<Skeleton className={cn("h-2.5 rounded-full", width)} />
-			{inProject && <Skeleton className="h-2.5 w-24 rounded-full" />}
+			{withProject && <Skeleton className="h-2.5 w-24 rounded-full" />}
 		</div>
 	);
 }

@@ -1,7 +1,7 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { useLingui } from "@lingui/react/macro";
-import { Command as CommandPrimitive } from "cmdk";
-import type * as React from "react";
+import { Command as CommandPrimitive, useCommandState } from "cmdk";
+import * as React from "react";
 import { cn } from "@/lib/utils";
 import { DialogOverlay, DialogPortal } from "@/ui/dialog";
 import { CornerDownLeftIcon, Loader2Icon, SearchIcon } from "@/ui/icons";
@@ -75,6 +75,20 @@ function CommandInput({
 	children?: React.ReactNode;
 	pending?: boolean;
 }) {
+	const input = React.useRef<HTMLInputElement>(null);
+	useCommandState((state) => state.value);
+	// cmdk points aria-activedescendant only at a selection it made itself, never at
+	// one a controlled `value` made.
+	React.useLayoutEffect(() => {
+		const box = input.current;
+		const list = document.getElementById(
+			box?.getAttribute("aria-controls") ?? "",
+		);
+		const id = list?.querySelector('[cmdk-item][aria-selected="true"]')?.id;
+		for (const element of [box, list])
+			if (id) element?.setAttribute("aria-activedescendant", id);
+			else element?.removeAttribute("aria-activedescendant");
+	});
 	return (
 		<div data-slot="command-input-wrapper" className="p-2.5 pb-1">
 			<div className="flex h-12 items-center gap-3 rounded-[12px] bg-background px-4">
@@ -84,6 +98,7 @@ function CommandInput({
 					<SearchIcon className="size-5 shrink-0 text-foreground-secondary" />
 				)}
 				<CommandPrimitive.Input
+					ref={input}
 					data-slot="command-input"
 					className={cn(
 						"h-full min-w-0 flex-1 bg-transparent text-[17px] outline-hidden placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50",

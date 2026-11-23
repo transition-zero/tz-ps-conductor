@@ -439,6 +439,26 @@ async function openAndType(initialLocation: string, text: string) {
 	return rendered;
 }
 
+const spinner = () =>
+	palette()
+		.getByRole("combobox", { name: "Search" })
+		.parentElement?.querySelector(".animate-spin") ?? null;
+
+const placeholders = (name: string) =>
+	palette()
+		.getByRole("group", { name })
+		.querySelectorAll("[data-slot=skeleton]").length;
+
+function activeOption() {
+	const id = palette()
+		.getByRole("combobox", { name: "Search" })
+		.getAttribute("aria-activedescendant");
+	const option = id ? document.getElementById(id) : null;
+	return option?.getAttribute("aria-selected") === "true"
+		? option.textContent
+		: null;
+}
+
 const dot = (option: HTMLElement) =>
 	option.querySelector("[data-slot=last-solve-dot]");
 
@@ -467,9 +487,9 @@ test("typing 2030 on Home lists the matching networks from every project under N
 	// Assert
 	await waitFor(() =>
 		expect(groupRows("Networks")).toEqual([
-			"GB zonal 2030 centralGB zonal",
-			"SciGRID-DE 2030SciGRID-DE",
-			"India 2030 high REIndia grid",
+			"GB zonal 2030 centralSucceededGB zonal",
+			"SciGRID-DE 2030RunningSciGRID-DE",
+			"India 2030 high REInvalidIndia grid",
 		]),
 	);
 	expect(groups()).toEqual(["Networks"]);
@@ -486,11 +506,12 @@ test("typing 2030 on Home lists the matching networks from every project under N
 
 test("inside gb, with 9 of its networks matching wind and 2 elsewhere, In gb lists 8 and Other projects the 2, none twice", async () => {
 	// Arrange
-	const local = Array.from({ length: 9 }, (_, at) =>
+	const local = [5, 2, 9, 1, 7, 3, 8, 4, 6].map((at) =>
 		getGetNetworkResponseMock({
 			project: "gb",
-			name: `wind ${at + 1}`,
-			updated_at: minutesAgo(at + 1),
+			name: `wind ${at}`,
+			status: "not_run",
+			updated_at: minutesAgo(at),
 		}),
 	);
 	const asked: URLSearchParams[] = [];
@@ -517,10 +538,13 @@ test("inside gb, with 9 of its networks matching wind and 2 elsewhere, In gb lis
 
 	// Assert
 	expect(groupRows("In gb")).toEqual(
-		Array.from({ length: 8 }, (_, at) => `wind ${at + 1}gb`),
+		Array.from({ length: 8 }, (_, at) => `wind ${at + 1}Not rungb`),
 	);
 	await waitFor(() =>
-		expect(groupRows("Other projects")).toEqual(["de windde", "vn windvn"]),
+		expect(groupRows("Other projects")).toEqual([
+			"de windSucceededde",
+			"vn windSucceededvn",
+		]),
 	);
 	expect(groups()).toEqual(["In gb", "Other projects"]);
 	expect(asked.at(-1)?.get("limit")).toBe("17");
@@ -564,19 +588,10 @@ test("with Projects answered and Networks held, Projects shows its rows, Network
 	// Assert
 	expect(groups()).toEqual(["Networks", "Projects"]);
 	expect(groupRows("Networks")).toEqual([]);
-	expect(
-		palette()
-			.getByRole("group", { name: "Networks" })
-			.querySelectorAll("[data-slot=skeleton]").length,
-	).toBeGreaterThan(0);
+	expect(placeholders("Networks")).toBeGreaterThan(0);
 	expect(selected()).toEqual([]);
-	await waitFor(() =>
-		expect(
-			palette()
-				.getByRole("combobox", { name: "Search" })
-				.parentElement?.querySelector(".animate-spin"),
-		).not.toBeNull(),
-	);
+	expect(activeOption()).toBeNull();
+	await waitFor(() => expect(spinner()).not.toBeNull());
 
 	// Act
 	await userEvent.keyboard("{Enter}");
@@ -613,13 +628,17 @@ test("when a held answer arrives under the same query, the selection returns to 
 	);
 	await userEvent.keyboard("{ArrowDown}{ArrowDown}");
 	expect(selected()).toEqual(["GB zonal"]);
+	expect(activeOption()).toBe("GB zonal");
 
 	// Act
 	held.release();
 
 	// Assert
-	await waitFor(() => expect(groupRows("Networks")).toEqual(["vn basevn"]));
-	expect(selected()).toEqual(["vn basevn"]);
+	await waitFor(() =>
+		expect(groupRows("Networks")).toEqual(["vn baseSucceededvn"]),
+	);
+	expect(selected()).toEqual(["vn baseSucceededvn"]);
+	expect(activeOption()).toBe("vn baseSucceededvn");
 });
 
 test("typing a further character keeps the earlier rows until the new answer, and never says No results found. in between", async () => {
@@ -636,17 +655,19 @@ test("typing a further character keeps the earlier rows until the new answer, an
 		}),
 	);
 	await openAndType("/", "2030");
-	await waitFor(() => expect(groupRows("Networks")).toEqual(["gb 2030gb"]));
+	await waitFor(() =>
+		expect(groupRows("Networks")).toEqual(["gb 2030Succeededgb"]),
+	);
 
 	// Act
 	await userEvent.type(
 		palette().getByRole("combobox", { name: "Search" }),
 		" h",
 	);
-	await act(() => new Promise((settle) => setTimeout(settle, 400)));
+	await waitFor(() => expect(spinner()).not.toBeNull());
 
 	// Assert
-	expect(groupRows("Networks")).toEqual(["gb 2030gb"]);
+	expect(groupRows("Networks")).toEqual(["gb 2030Succeededgb"]);
 	expect(palette().queryByText("No results found.")).toBeNull();
 
 	// Act
@@ -654,7 +675,7 @@ test("typing a further character keeps the earlier rows until the new answer, an
 
 	// Assert
 	await waitFor(() =>
-		expect(groupRows("Networks")).toEqual(["gb 2030 highgb"]),
+		expect(groupRows("Networks")).toEqual(["gb 2030 highSucceededgb"]),
 	);
 });
 
@@ -685,6 +706,9 @@ test("a 500 on networks says Search failed. Keep typing to retry. in its group w
 			group("Networks").getByText("Search failed. Keep typing to retry."),
 		).toBeVisible(),
 	);
+	expect(palette().getByRole("status")).toHaveTextContent(
+		"Search failed. Keep typing to retry.",
+	);
 	expect(groupRows("Projects")).toEqual(["New England"]);
 	expect(groupRows("Navigate")).toEqual([
 		"Networks",
@@ -700,7 +724,9 @@ test("a 500 on networks says Search failed. Keep typing to retry. in its group w
 	);
 
 	// Assert
-	await waitFor(() => expect(groupRows("Networks")).toEqual(["new vnvn"]));
+	await waitFor(() =>
+		expect(groupRows("Networks")).toEqual(["new vnSucceededvn"]),
+	);
 });
 
 test("Enter on a network, from another network's Map tab, opens its Overview", async () => {
@@ -714,7 +740,9 @@ test("Enter on a network, from another network's Map tab, opens its Overview", a
 		"2030",
 	);
 	await waitFor(() =>
-		expect(groupRows("Other projects")).toEqual(["GB zonal 2030GB zonal"]),
+		expect(groupRows("Other projects")).toEqual([
+			"GB zonal 2030SucceededGB zonal",
+		]),
 	);
 
 	// Act
@@ -750,10 +778,12 @@ test("after an empty answer, a further character says No results found. only onc
 		palette().getByRole("combobox", { name: "Search" }),
 		"z",
 	);
-	await act(() => new Promise((settle) => setTimeout(settle, 400)));
+	await waitFor(() => expect(spinner()).not.toBeNull());
 
 	// Assert
 	expect(palette().queryByText("No results found.")).toBeNull();
+	expect(groups()).toEqual(["Networks"]);
+	expect(placeholders("Networks")).toBeGreaterThan(0);
 
 	// Act
 	held.release();
@@ -764,4 +794,36 @@ test("after an empty answer, a further character says No results found. only onc
 			selector: "[data-slot=command-empty]",
 		}),
 	).toBeVisible();
+});
+
+test("a failed search after an empty answer still says Search failed. Keep typing to retry., not No results found.", async () => {
+	// Arrange
+	server.use(
+		http.get("*/networks", ({ request }) => {
+			const url = new URL(request.url);
+			if (url.pathname.includes("/projects/")) return;
+			return url.searchParams.get("search") === "zzzz"
+				? HttpResponse.json(
+						{ type: "about:blank", title: "Boom", status: 500 },
+						{ status: 500 },
+					)
+				: HttpResponse.json(page([]));
+		}),
+	);
+	await openAndType("/", "zzz");
+	await palette().findByText("No results found.", {
+		selector: "[data-slot=command-empty]",
+	});
+
+	// Act
+	await userEvent.type(
+		palette().getByRole("combobox", { name: "Search" }),
+		"z",
+	);
+
+	// Assert
+	expect(
+		await group("Networks").findByText("Search failed. Keep typing to retry."),
+	).toBeVisible();
+	expect(palette().queryByText("No results found.")).toBeNull();
 });

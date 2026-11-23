@@ -376,6 +376,7 @@ export const networkRow = (network: Network): NetworkSummary => ({
 	snapshot_count: network.timesteps?.length ?? 0,
 });
 
+/** Keeps the rows whose name contains `search` anywhere, in any case. */
 export function filterByName<T extends { name: string }>(
 	rows: readonly T[],
 	search: string | undefined,
@@ -385,6 +386,11 @@ export function filterByName<T extends { name: string }>(
 		? rows.filter((row) => row.name.toLowerCase().includes(wanted))
 		: [...rows];
 }
+
+export const lastUpdatedFirst = (
+	a: { updated_at: string },
+	b: { updated_at: string },
+) => Date.parse(b.updated_at) - Date.parse(a.updated_at);
 
 export type NetworksSearch = {
 	search?: string;

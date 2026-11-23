@@ -48,12 +48,14 @@ function palette(page: Page) {
 	return page.getByRole("dialog", { name: "Command palette" });
 }
 
-test("⌘K from a text field on a network's Map tab opens the palette, Esc returns to the field, and Enter on Projects goes there", async ({
+test("⌘K from a text field on a network's Map tab opens the palette, Esc returns to the field, and Enter on another project's network opens its Overview", async ({
 	page,
 	request,
 }) => {
 	// Arrange
 	const { path } = await network(request, "High wind 2030");
+	const token = Math.random().toString(36).slice(2, 8);
+	const other = await network(request, `Offshore ${token}`);
 	await page.goto(`${path}/map`);
 	await page.getByRole("button", { name: "Split" }).click();
 	await page.getByRole("button", { name: "Columns" }).click();
@@ -92,39 +94,54 @@ test("⌘K from a text field on a network's Map tab opens the palette, Esc retur
 
 	// Act
 	await page.keyboard.press("ControlOrMeta+k");
-	await page.keyboard.press("ArrowDown");
-	await page.keyboard.press("Enter");
-
-	// Assert
-	await expect(page).toHaveURL(/\/projects$/);
-	await expect(palette(page)).toBeHidden();
-});
-
-test("from a network's Map tab, typing another project's network and pressing Enter opens it on its Overview", async ({
-	page,
-	request,
-}) => {
-	// Arrange
-	const { path } = await network(request, "High wind 2030");
-	const token = Math.random().toString(36).slice(2, 8);
-	const other = await network(request, `Offshore ${token}`);
-	await page.goto(`${path}/map`);
-	await expect(bar(page).getByRole("button", { name: "Search" })).toBeVisible();
-	await page.keyboard.press("ControlOrMeta+k");
 	await palette(page).getByRole("combobox", { name: "Search" }).fill(token);
 	const found = palette(page)
 		.getByRole("group", { name: "Other projects" })
 		.getByRole("option", { name: new RegExp(`Offshore ${token}`) });
-	await expect(found).toBeVisible();
 	await expect(found).toHaveAttribute("aria-selected", "true");
-
-	// Act
 	await page.keyboard.press("Enter");
 
 	// Assert
 	await expect(palette(page)).toBeHidden();
 	await expect(page).toHaveURL(new RegExp(`${other.path}$`));
 });
+
+for (const move of ["ArrowDown", "hover"] as const) {
+	test(`while the network search is held, ${move} selects a found project and Enter opens it`, async ({
+		page,
+		request,
+	}) => {
+		// Arrange
+		const { project } = await network(request, "High wind 2030");
+		await page.route(/\/api\/networks\?.*search=/, () => {});
+		await page.goto("/");
+		await expect(
+			bar(page).getByRole("button", { name: "Search" }),
+		).toBeVisible();
+		await page.keyboard.press("ControlOrMeta+k");
+		await palette(page).getByRole("combobox", { name: "Search" }).fill(project);
+		const row = palette(page)
+			.getByRole("group", { name: "Projects" })
+			.getByRole("option", { name: project });
+		await expect(row).toBeVisible();
+		await expect(row).toHaveAttribute("aria-selected", "false");
+
+		// Act
+		if (move === "hover") await row.hover();
+		else await page.keyboard.press("ArrowDown");
+
+		// Assert
+		await expect(row).toHaveAttribute("aria-selected", "true");
+
+		// Act
+		await page.keyboard.press("Enter");
+
+		// Assert
+		await expect(page).toHaveURL(
+			new RegExp(`/projects/${encodeURIComponent(project)}$`),
+		);
+	});
+}
 
 for (const [width, size, hint, label] of [
 	[1440, 200, true, true],
