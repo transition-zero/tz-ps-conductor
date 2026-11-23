@@ -52,18 +52,17 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { MapLinksPorts } from './mapLinksPorts.ts';
 import type { MapNames } from './mapNames.ts';
 import type { MapNumbers } from './mapNumbers.ts';
 import type { MapTexts } from './mapTexts.ts';
 
-/**
- * Each port beyond `bus1` that any link connects is a further column, `bus2` and on, null for a link that does not connect it.
- */
 export interface MapLinks {
   name: MapNames;
   bus0: MapTexts;
   bus1: MapTexts;
   carrier: MapTexts;
   p_nom: MapNumbers;
-  [key: string]: unknown;
+  /** A column for each port beyond `bus1` that any link connects, keyed `bus2` and on, null for a link that does not connect it. */
+  ports: MapLinksPorts;
 }

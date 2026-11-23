@@ -2605,7 +2605,7 @@ def _locate_network_values_problems(written_by: Mapping[tuple[str, str], int]) -
     description=(
         "What a geographic map of the network draws and hovers, one section per component "
         "type keyed by url token, each a column per attribute with one entry per "
-        "component, by name. A load's `p_set` held as a series answers the series' mean. "
+        "component, by name. An attribute held as a series answers the series' mean. "
         "A network whose framework has no map answers 422 `map-not-supported`."
     ),
 )

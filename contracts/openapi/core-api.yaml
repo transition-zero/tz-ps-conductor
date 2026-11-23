@@ -2008,7 +2008,9 @@ components:
     MapTexts:
       type: array
       items: {type: [string, 'null']}
-      description: One text per component; null where the value is unset.
+      description: >-
+        One text per component; null where the value is not a string. An unconnected
+        `bus0` or `bus1` is `""`.
 
     MapNames:
       type: array
@@ -2049,17 +2051,19 @@ components:
 
     MapLinks:
       type: object
-      description: >-
-        Each port beyond `bus1` that any link connects is a further column, `bus2`
-        and on, null for a link that does not connect it.
-      required: [name, bus0, bus1, carrier, p_nom]
+      required: [name, bus0, bus1, carrier, p_nom, ports]
       properties:
         name: {$ref: '#/components/schemas/MapNames'}
         bus0: {$ref: '#/components/schemas/MapTexts'}
         bus1: {$ref: '#/components/schemas/MapTexts'}
         carrier: {$ref: '#/components/schemas/MapTexts'}
         p_nom: {$ref: '#/components/schemas/MapNumbers'}
-      additionalProperties: {$ref: '#/components/schemas/MapTexts'}
+        ports:
+          type: object
+          description: >-
+            A column for each port beyond `bus1` that any link connects, keyed `bus2`
+            and on, null for a link that does not connect it.
+          additionalProperties: {$ref: '#/components/schemas/MapTexts'}
 
     MapUnits:
       type: object
@@ -7260,10 +7264,11 @@ paths:
         is keyed by url token, as in `Network.component_counts`, and holds one column
         per attribute, named as the attributes of
         `GET /frameworks/{framework}/component-types/{type}`, with one entry per
-        component, by name in code-point order. A missing value is null, and a type the
-        network holds none of has empty columns.
+        component, by name in code-point order. A number column answers null for a
+        value that is not a finite number, and a text column for one that is not a
+        string. A type the network holds none of has empty columns.
 
-        A load's `p_set` held as a series answers the series' mean over every
+        An attribute held as a series answers the series' mean over every
         timestep. A network whose framework has no map answers 422
         `map-not-supported`; only PyPSA networks have one.
       parameters:

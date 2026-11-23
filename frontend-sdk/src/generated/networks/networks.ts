@@ -5780,10 +5780,11 @@ export const getGetNetworkMapUrl = (project: string,
  * is keyed by url token, as in `Network.component_counts`, and holds one column
  * per attribute, named as the attributes of
  * `GET /frameworks/{framework}/component-types/{type}`, with one entry per
- * component, by name in code-point order. A missing value is null, and a type the
- * network holds none of has empty columns.
+ * component, by name in code-point order. A number column answers null for a
+ * value that is not a finite number, and a text column for one that is not a
+ * string. A type the network holds none of has empty columns.
  *
- * A load's `p_set` held as a series answers the series' mean over every
+ * An attribute held as a series answers the series' mean over every
  * timestep. A network whose framework has no map answers 422
  * `map-not-supported`; only PyPSA networks have one.
  * @summary Read what a geographic map of the network draws.
@@ -5844,10 +5845,11 @@ export type GetNetworkMapQueryError = ErrorType<void | Error>
  * is keyed by url token, as in `Network.component_counts`, and holds one column
  * per attribute, named as the attributes of
  * `GET /frameworks/{framework}/component-types/{type}`, with one entry per
- * component, by name in code-point order. A missing value is null, and a type the
- * network holds none of has empty columns.
+ * component, by name in code-point order. A number column answers null for a
+ * value that is not a finite number, and a text column for one that is not a
+ * string. A type the network holds none of has empty columns.
  *
- * A load's `p_set` held as a series answers the series' mean over every
+ * An attribute held as a series answers the series' mean over every
  * timestep. A network whose framework has no map answers 422
  * `map-not-supported`; only PyPSA networks have one.
  * @summary Read what a geographic map of the network draws.
@@ -5870,10 +5872,11 @@ export function useGetNetworkMap<TData = Awaited<ReturnType<typeof getNetworkMap
  * is keyed by url token, as in `Network.component_counts`, and holds one column
  * per attribute, named as the attributes of
  * `GET /frameworks/{framework}/component-types/{type}`, with one entry per
- * component, by name in code-point order. A missing value is null, and a type the
- * network holds none of has empty columns.
+ * component, by name in code-point order. A number column answers null for a
+ * value that is not a finite number, and a text column for one that is not a
+ * string. A type the network holds none of has empty columns.
  *
- * A load's `p_set` held as a series answers the series' mean over every
+ * An attribute held as a series answers the series' mean over every
  * timestep. A network whose framework has no map answers 422
  * `map-not-supported`; only PyPSA networks have one.
  * @summary Read what a geographic map of the network draws.
@@ -5896,10 +5899,11 @@ export function useGetNetworkMap<TData = Awaited<ReturnType<typeof getNetworkMap
  * is keyed by url token, as in `Network.component_counts`, and holds one column
  * per attribute, named as the attributes of
  * `GET /frameworks/{framework}/component-types/{type}`, with one entry per
- * component, by name in code-point order. A missing value is null, and a type the
- * network holds none of has empty columns.
+ * component, by name in code-point order. A number column answers null for a
+ * value that is not a finite number, and a text column for one that is not a
+ * string. A type the network holds none of has empty columns.
  *
- * A load's `p_set` held as a series answers the series' mean over every
+ * An attribute held as a series answers the series' mean over every
  * timestep. A network whose framework has no map answers 422
  * `map-not-supported`; only PyPSA networks have one.
  * @summary Read what a geographic map of the network draws.
@@ -5916,10 +5920,11 @@ export function useGetNetworkMap<TData = Awaited<ReturnType<typeof getNetworkMap
  * is keyed by url token, as in `Network.component_counts`, and holds one column
  * per attribute, named as the attributes of
  * `GET /frameworks/{framework}/component-types/{type}`, with one entry per
- * component, by name in code-point order. A missing value is null, and a type the
- * network holds none of has empty columns.
+ * component, by name in code-point order. A number column answers null for a
+ * value that is not a finite number, and a text column for one that is not a
+ * string. A type the network holds none of has empty columns.
  *
- * A load's `p_set` held as a series answers the series' mean over every
+ * An attribute held as a series answers the series' mean over every
  * timestep. A network whose framework has no map answers 422
  * `map-not-supported`; only PyPSA networks have one.
  * @summary Read what a geographic map of the network draws.
@@ -5973,10 +5978,11 @@ export type GetNetworkMapSuspenseQueryError = ErrorType<void | Error>
  * is keyed by url token, as in `Network.component_counts`, and holds one column
  * per attribute, named as the attributes of
  * `GET /frameworks/{framework}/component-types/{type}`, with one entry per
- * component, by name in code-point order. A missing value is null, and a type the
- * network holds none of has empty columns.
+ * component, by name in code-point order. A number column answers null for a
+ * value that is not a finite number, and a text column for one that is not a
+ * string. A type the network holds none of has empty columns.
  *
- * A load's `p_set` held as a series answers the series' mean over every
+ * An attribute held as a series answers the series' mean over every
  * timestep. A network whose framework has no map answers 422
  * `map-not-supported`; only PyPSA networks have one.
  * @summary Read what a geographic map of the network draws.
@@ -5993,10 +5999,11 @@ export function useGetNetworkMapSuspense<TData = Awaited<ReturnType<typeof getNe
  * is keyed by url token, as in `Network.component_counts`, and holds one column
  * per attribute, named as the attributes of
  * `GET /frameworks/{framework}/component-types/{type}`, with one entry per
- * component, by name in code-point order. A missing value is null, and a type the
- * network holds none of has empty columns.
+ * component, by name in code-point order. A number column answers null for a
+ * value that is not a finite number, and a text column for one that is not a
+ * string. A type the network holds none of has empty columns.
  *
- * A load's `p_set` held as a series answers the series' mean over every
+ * An attribute held as a series answers the series' mean over every
  * timestep. A network whose framework has no map answers 422
  * `map-not-supported`; only PyPSA networks have one.
  * @summary Read what a geographic map of the network draws.
@@ -6013,10 +6020,11 @@ export function useGetNetworkMapSuspense<TData = Awaited<ReturnType<typeof getNe
  * is keyed by url token, as in `Network.component_counts`, and holds one column
  * per attribute, named as the attributes of
  * `GET /frameworks/{framework}/component-types/{type}`, with one entry per
- * component, by name in code-point order. A missing value is null, and a type the
- * network holds none of has empty columns.
+ * component, by name in code-point order. A number column answers null for a
+ * value that is not a finite number, and a text column for one that is not a
+ * string. A type the network holds none of has empty columns.
  *
- * A load's `p_set` held as a series answers the series' mean over every
+ * An attribute held as a series answers the series' mean over every
  * timestep. A network whose framework has no map answers 422
  * `map-not-supported`; only PyPSA networks have one.
  * @summary Read what a geographic map of the network draws.
@@ -6033,10 +6041,11 @@ export function useGetNetworkMapSuspense<TData = Awaited<ReturnType<typeof getNe
  * is keyed by url token, as in `Network.component_counts`, and holds one column
  * per attribute, named as the attributes of
  * `GET /frameworks/{framework}/component-types/{type}`, with one entry per
- * component, by name in code-point order. A missing value is null, and a type the
- * network holds none of has empty columns.
+ * component, by name in code-point order. A number column answers null for a
+ * value that is not a finite number, and a text column for one that is not a
+ * string. A type the network holds none of has empty columns.
  *
- * A load's `p_set` held as a series answers the series' mean over every
+ * An attribute held as a series answers the series' mean over every
  * timestep. A network whose framework has no map answers 422
  * `map-not-supported`; only PyPSA networks have one.
  * @summary Read what a geographic map of the network draws.

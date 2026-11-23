@@ -695,16 +695,12 @@ class MapTransformers(BaseModel):
 
 
 class MapLinks(BaseModel):
-    """Each further port a link connects, ``bus2`` and on, is a column of its own."""
-
-    model_config = ConfigDict(extra="allow")
-    __pydantic_extra__: dict[str, MapTexts] = Field(init=False)
-
     name: list[str]
     bus0: MapTexts
     bus1: MapTexts
     carrier: MapTexts
     p_nom: MapNumbers
+    ports: dict[str, MapTexts]
 
 
 class MapUnits(BaseModel):

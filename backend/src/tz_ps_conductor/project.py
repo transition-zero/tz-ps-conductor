@@ -389,7 +389,6 @@ class Project:
         )
 
     def read_network_map(self, record: NetworkRecord, description: MapDescription) -> NetworkMap:
-        """An attribute held as a series answers the series' mean."""
         key = record.key
         framework_name = record.framework_name
         document = self._warehouse.networks.get_document(
