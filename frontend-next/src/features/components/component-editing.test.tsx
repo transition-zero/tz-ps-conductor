@@ -1148,6 +1148,51 @@ test("a reference cell lists a component the draft adds", async () => {
 	);
 });
 
+test("a reference emptied, then typed back, then a click elsewhere, leaves the field as it was", async () => {
+	// Arrange
+	await open(LINE_PATH, "L1");
+	await userEvent.dblClick(cell("L2", "type"));
+	const picker = await screen.findByRole("combobox", { name: "Type of L2" });
+	await userEvent.clear(picker);
+	await userEvent.type(picker, STANDARD);
+
+	// Act
+	await userEvent.click(cell("L1", "name"));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("combobox", { name: "Type of L2" })).toBeNull(),
+	);
+	expect(await stored()).toBeUndefined();
+	expect(cell("L2", "type")).toHaveTextContent(STANDARD);
+});
+
+test("a reference emptied, typed in and emptied again, then a click elsewhere, resets the field to its default", async () => {
+	// Arrange
+	await open(LINE_PATH, "L1");
+	await userEvent.dblClick(cell("L2", "type"));
+	const picker = await screen.findByRole("combobox", { name: "Type of L2" });
+	await userEvent.clear(picker);
+	await userEvent.type(picker, "Al");
+	await userEvent.clear(picker);
+
+	// Act
+	await userEvent.click(cell("L1", "name"));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			{
+				op: "update",
+				type: "lines",
+				name: "L2",
+				patch: { type: null },
+				before: { type: STANDARD },
+			},
+		],
+	});
+});
+
 const LINE_PATH = `${NETWORK}/components/lines`;
 
 test("a line's type can be set to a standard type from the catalogue", async () => {
