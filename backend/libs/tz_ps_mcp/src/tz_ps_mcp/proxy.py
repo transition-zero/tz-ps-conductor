@@ -23,7 +23,8 @@ class BackendUnreachableError(Exception):
 
 
 def build_mcp_url(base_url: str) -> str:
-    return f"{base_url.rstrip('/')}{MCP_PATH}"
+    base = base_url.rstrip("/")
+    return base if urlsplit(base).path == MCP_PATH else f"{base}{MCP_PATH}"
 
 
 def validate_backend_reachable(url: str) -> None:
