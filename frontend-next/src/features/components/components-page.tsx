@@ -261,6 +261,7 @@ export function ComponentsPageCard({
 				: withOutputs(description.data, fields, outputKeysOf(current?.outputs)),
 		[description.data, fields, current?.outputs],
 	);
+	const hasOutputs = withResults.length > fields.length;
 	const [resultsShown, showResults] = useResultsShown(solved);
 	const shownFields = resultsShown ? withResults : fields;
 	const shownSeries = useMemo(
@@ -274,15 +275,17 @@ export function ComponentsPageCard({
 				: inDeclaredOrder(description.data, shownFields),
 		[description.data, shownFields],
 	);
+	const defaultsFor = useCallback(
+		(inputs: ReadonlySet<string>) =>
+			description.data === undefined
+				? []
+				: defaultOutputs(description.data, withResults, inputs),
+		[description.data, withResults],
+	);
 	const defaults = useMemo(() => {
 		const inputs = defaultColumns(fields, bodies, series);
-		return description.data === undefined
-			? inputs
-			: new Set([
-					...inputs,
-					...defaultOutputs(description.data, withResults, inputs),
-				]);
-	}, [description.data, fields, withResults, bodies, series]);
+		return new Set([...inputs, ...defaultsFor(inputs)]);
+	}, [fields, bodies, series, defaultsFor]);
 	const outputNames = useMemo(
 		() =>
 			new Set(
@@ -299,14 +302,11 @@ export function ComponentsPageCard({
 			),
 		[fields],
 	);
-	const [visible, choose] = useColumnChoice(
-		framework,
-		type,
-		defaults,
-		pinned,
-		outputNames,
-		resultsShown,
-	);
+	const [visible, choose] = useColumnChoice(framework, type, defaults, pinned, {
+		names: outputNames,
+		inView: resultsShown,
+		defaultsFor,
+	});
 	const base = current?.version;
 	const typeItems = types.data?.items;
 	const editing = useMemo((): EditScope | undefined => {
@@ -440,7 +440,7 @@ export function ComponentsPageCard({
 					)}
 				</div>
 				<div className="flex shrink-0 items-center gap-3">
-					{withResults.length > fields.length && (
+					{hasOutputs && (
 						<ResultsSwitch
 							shown={resultsShown}
 							disabled={!loaded}
@@ -468,7 +468,7 @@ export function ComponentsPageCard({
 					/>
 				</div>
 			</div>
-			{version === undefined && loaded && (
+			{version === undefined && loaded && hasOutputs && (
 				<ResultsBanner
 					project={project}
 					name={name}

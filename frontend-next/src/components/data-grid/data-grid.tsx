@@ -127,6 +127,25 @@ export function DataGrid<TRow>({
 	const localeText = useGridLocaleText();
 	const identified = useMemo(() => withColumnIds(columns), [columns]);
 	const grid = useRef<AgGridReact<TRow>>(null);
+	// Fitting measures only the columns shown, so one hidden at the time is fitted
+	// when it is next shown.
+	const unfitted = useRef(new Set<string>());
+	const fitColumns = (api: GridApi<TRow>) => {
+		api.autoSizeAllColumns();
+		unfitted.current = new Set(
+			(api.getColumns() ?? [])
+				.filter((column) => !column.isVisible())
+				.map((column) => column.getColId()),
+		);
+	};
+	const fitShown = ({ api }: { api: GridApi<TRow> }) => {
+		const shown = [...unfitted.current].filter((id) =>
+			api.getColumn(id)?.isVisible(),
+		);
+		if (shown.length === 0) return;
+		for (const id of shown) unfitted.current.delete(id);
+		api.autoSizeColumns(shown);
+	};
 	useImperativeHandle(ref, () => ({
 		deselectAll: () => grid.current?.api?.deselectAll(),
 		focus: () => {
@@ -146,7 +165,8 @@ export function DataGrid<TRow>({
 		},
 		resetColumnWidths: () => {
 			if (fitContent) {
-				grid.current?.api?.autoSizeAllColumns();
+				const api = grid.current?.api;
+				if (api) fitColumns(api);
 				return;
 			}
 			grid.current?.api?.applyColumnState({
@@ -251,8 +271,9 @@ export function DataGrid<TRow>({
 				// Not autoSizeStrategy: it hides the body until it has sized the columns, and a
 				// grid that renders no header in time is left hidden.
 				onFirstDataRendered={
-					fitContent ? ({ api }) => api.autoSizeAllColumns() : undefined
+					fitContent ? ({ api }) => fitColumns(api) : undefined
 				}
+				onDisplayedColumnsChanged={fitContent ? fitShown : undefined}
 				quickFilterText={quickFilter}
 				isExternalFilterPresent={externalFilter?.present}
 				doesExternalFilterPass={externalFilter?.passes}
