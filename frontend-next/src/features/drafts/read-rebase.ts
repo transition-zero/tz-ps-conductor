@@ -34,13 +34,13 @@ import {
 } from "@/features/drafts/draft";
 import {
 	type AtVersion,
+	choosableOntoHeld,
 	entryId,
 	landingCascades,
 	landingDeletes,
 	planRebase,
 	type Rebase,
 	type ReferenceFields,
-	renamesOntoHeld,
 	seriesDeleted,
 	seriesId,
 	untypedReferences,
@@ -181,19 +181,24 @@ async function readAll<T, R>(
 // series part's base and at the target in the same parts, keeping of each part only
 // whether each series differs. A base the server will not read leaves every series
 // uncompared, and the axis matched against the draft's stored fingerprint, unless the
-// base network was read and matched label by label. The first failure stops every read
-// before it is thrown.
+// base network was read and matched label by label. Nothing is read where the draft
+// deletes each edited series' component itself, which drops its edits whatever the
+// axis. The first failure stops every read before it is thrown.
 async function readSeriesAt(
 	{ project, name }: Place,
 	record: DraftRecord,
 	target: string,
 	targetAxis: readonly string[],
 	components: ReadonlyMap<string, readonly ComponentBody[]>,
-	deleted: (key: EntryKey) => boolean,
+	deleted: (key: EntryKey) => "own" | "cascade" | undefined,
 	signal: AbortSignal | undefined,
 ): Promise<AtVersion["series"]> {
 	const edited = changedSeries(seriesPart(record));
-	if (edited.length === 0) {
+	if (
+		edited.every(
+			({ type, component }) => deleted({ type, name: component }) === "own",
+		)
+	) {
 		return undefined;
 	}
 	const changed = new Map<string, boolean>();
@@ -246,7 +251,7 @@ async function readSeriesAt(
 		if (
 			!held(type).has(component) ||
 			created.has(entryId({ type, name: component })) ||
-			deleted({ type, name: component })
+			deleted({ type, name: component }) !== undefined
 		) {
 			continue;
 		}
@@ -456,7 +461,7 @@ export async function readRebase(
 				target,
 				timesteps,
 				components,
-				(key) => deleted(key) !== undefined,
+				deleted,
 				signal,
 			);
 			const rebase = planRebase(
@@ -519,8 +524,8 @@ function requiredFields(
 // For each cascade delete whose root the target holds, the rows at the target of every
 // type whose required reference can name a component it takes, added to `components`,
 // so the cascade is found in the target's rows. A type's referrers are read only once
-// the cascade can take one of its components, whichever way each rename onto a taken
-// name is chosen, so the cascade can be found again once the choices apply. The first
+// the cascade can take one of its components, whichever way each rename or create onto
+// a taken name is chosen, so the cascade can be found again once the choices apply. The first
 // pass also reads the types of the referrers the draft stored: one the rows do not
 // hold counts as gone and stays taken. The descriptions come from the cache and are
 // not aborted.
@@ -554,7 +559,7 @@ async function readCascades(
 	);
 	const readDescription = (type: string) =>
 		queryClient.ensureQueryData(componentTypeQueryOptions(framework, type));
-	const eitherWay = renamesOntoHeld(record.entries, components);
+	const eitherWay = choosableOntoHeld(record.entries, components);
 	let pending = new Set(roots.map(({ type }) => type));
 	let stored = new Set(
 		roots.flatMap(({ referrers }) => referrers.map(({ type }) => type)),

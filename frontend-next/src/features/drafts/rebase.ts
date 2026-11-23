@@ -471,7 +471,9 @@ interface Candidate {
 // creates of a name the target does not hold: Save sends every update and create before
 // the deletes, so the server's cascade sees those rows. The row of each update in
 // `eitherWay` is also taken as the target holds it, as Drop leaves it, and a draft
-// reference to its new name as naming its old one, which either choice takes back.
+// reference to its new name as naming its old one, which either choice takes back. A
+// create in `eitherWay` is taken under its name, as a free name would take it and the
+// draft's references to it.
 function candidatesOf(
 	entries: readonly DraftEntry[],
 	{ components, references, typed, drafted }: CascadeRows,
@@ -526,7 +528,12 @@ function candidatesOf(
 	const holds = heldBy(components);
 	for (const entry of entries) {
 		const fields = fieldsOf.get(entry.type);
-		if (entry.op !== "create" || fields === undefined || holds(entry)) continue;
+		if (
+			entry.op !== "create" ||
+			fields === undefined ||
+			(holds(entry) && !eitherWay.has(entryId(entry)))
+		)
+			continue;
 		add(
 			{ type: entry.type, name: entry.name },
 			{
@@ -605,19 +612,20 @@ function cascadeOf(
 	return found;
 }
 
-// By `entryId`, each update Drop can answer on a row the target holds: a rename onto a
-// name the target holds.
-export function renamesOntoHeld(
+// By `entryId`, each entry whose choice decides what it names: a rename onto a name the
+// target holds, of a row the target holds, and a create of a name the target holds.
+export function choosableOntoHeld(
 	entries: readonly DraftEntry[],
 	components: ReadonlyMap<string, readonly ComponentBody[]>,
 ): Set<string> {
 	const saved = byName(components);
 	return new Set(
 		entries.flatMap((entry) =>
-			entry.op === "update" &&
-			currentName(entry) !== entry.name &&
-			saved.get(entry.type)?.has(entry.name) &&
-			saved.get(entry.type)?.has(currentName(entry))
+			(entry.op === "update" &&
+				currentName(entry) !== entry.name &&
+				saved.get(entry.type)?.has(entry.name) &&
+				saved.get(entry.type)?.has(currentName(entry))) ||
+			(entry.op === "create" && saved.get(entry.type)?.has(entry.name))
 				? [entryId(entry)]
 				: [],
 		),
@@ -1119,10 +1127,27 @@ function landedWith(rebase: Rebase, choices: Choices): Landed {
 			{ entries: kept },
 			{ ...rebase.cascades, typed: rebase.typed, drafted: new Map() },
 		);
-		for (const entry of found.landing) entries.set(entryId(entry), entry);
-		for (const id of found.creates.keys()) entries.set(id, undefined);
-		creates = found.creates;
-		dangling = referencesToTaken(kept, creates, rebase.cascades);
+		// A choice may land an entry under a free name; the results are keyed by item.
+		const itemIds = new Map(
+			[...entries].flatMap(([id, entry]) =>
+				entry === undefined ? [] : [[entryId(entry), id] as const],
+			),
+		);
+		const itemId = (id: string) => itemIds.get(id) ?? id;
+		for (const entry of found.landing)
+			entries.set(itemId(entryId(entry)), entry);
+		creates = new Map(
+			[...found.creates].map(([id, key]) => [itemId(id), key] as const),
+		);
+		for (const id of creates.keys()) entries.set(id, undefined);
+		dangling = new Map(
+			[...referencesToTaken(kept, found.creates, rebase.cascades)].map(
+				([id, notes]) => [
+					itemId(id),
+					notes.map((note) => ({ ...note, by: itemId(note.by) })),
+				],
+			),
+		);
 	}
 	const result = { entries, creates, dangling };
 	landings.set(rebase, { choices, ...result });
