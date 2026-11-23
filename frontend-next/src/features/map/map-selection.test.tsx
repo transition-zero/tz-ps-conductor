@@ -2345,7 +2345,7 @@ test("a selected transformer joining buses at one spot keeps that spot out of a 
 	expect(features("buses")).toHaveLength(1);
 });
 
-test("when the network moves on, a field holding focus keeps it, so Esc still closes the inspector", async () => {
+test("when the network moves on, focus in a field moves to the inspector, so Esc still closes it", async () => {
 	// Arrange
 	let current = "v2";
 	server.use(
@@ -2389,7 +2389,9 @@ test("when the network moves on, a field holding focus keeps it, so Esc still cl
 	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
 
 	// Assert
-	expect(document.activeElement).not.toBe(document.body);
+	expect(
+		screen.getByRole("complementary").contains(document.activeElement),
+	).toBe(true);
 	await userEvent.keyboard("{Escape}");
 	await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
 	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
