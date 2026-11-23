@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Final
+from unittest.mock import patch
 
 import pytest
 import tz_ps_pypsa
@@ -187,3 +188,33 @@ def test_a_report_reads_back_once_the_run_discards_the_network_of_an_earlier_ste
     report = outputs.read_output("report")
     assert isinstance(report, SolveResult)
     assert [component.name for component in report.network.list_components("Bus")] == ["bus"]
+
+
+def test_a_discard_that_raises_for_one_step_leaves_the_networks_of_the_others_gone() -> None:
+    """A step whose handover the store refuses must not keep the handovers of the steps
+    after it."""
+    outputs = StepOutputs(
+        "one-refused-step",
+        get_object_store(),
+        {"first": Network, "second": Network, "third": Network},
+    )
+    for step_key in ("first", "second", "third"):
+        outputs.write_output(step_key, _build_one_bus_in_memory())
+    refused = "workflow-run/one-refused-step/first/recorded/value/topology.json"
+    discard = get_object_store().discard
+
+    def _refuse_the_first(key: ObjectKey) -> None:
+        if key == ObjectKey(refused):
+            raise PermissionError("the file is open")
+        discard(key)
+
+    with patch.object(get_object_store(), "discard", _refuse_the_first):
+        for step_key in ("first", "second", "third"):
+            outputs.discard_networks(step_key)
+
+    assert _list_keys_under("workflow-run/one-refused-step/second/recorded") == [
+        "workflow-run/one-refused-step/second/recorded/output.json"
+    ]
+    assert _list_keys_under("workflow-run/one-refused-step/third/recorded") == [
+        "workflow-run/one-refused-step/third/recorded/output.json"
+    ]

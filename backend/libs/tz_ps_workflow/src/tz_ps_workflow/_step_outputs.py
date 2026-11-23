@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 import pkgutil
 import types
@@ -44,6 +45,8 @@ _ARBITRARY_TYPES: Final = ConfigDict(arbitrary_types_allowed=True)
 _ANY: Final[TypeAdapter[Any]] = TypeAdapter(Any)
 
 _UNION_ORIGINS: Final = frozenset({Union, types.UnionType})
+
+logger = logging.getLogger(__name__)
 
 
 class StepOutputs:
@@ -91,17 +94,30 @@ class StepOutputs:
 
     def discard_networks(self, step_key: str) -> None:
         """Discards each handover the step wrote under its own prefix, and leaves the JSON
-        record whole. A handover outside that prefix stays, because another step owns it."""
+        record whole. A handover outside that prefix stays, because another step owns it.
+        Raises nothing: one object the store refuses must not keep the handovers of the
+        steps after this one."""
         owned = f"{build_step_prefix(self._run_id, step_key)}/"
         for keys in self._list_network_keys(step_key):
             if keys.topology.startswith(owned):
-                self._object_store.discard(keys.topology)
-                self._object_store.discard(keys.series)
+                self._discard_object(keys.topology)
+                self._discard_object(keys.series)
+
+    def _discard_object(self, key: ObjectKey) -> None:
+        try:
+            self._object_store.discard(key)
+        except Exception:
+            logger.exception("the end of the run could not discard the object %s", key)
 
     def _list_network_keys(self, step_key: str) -> list[HandoverKeys]:
+        """Empty for a step that kept no output, and for a record the store cannot read, so
+        the end of a run reaches the steps after this one."""
         try:
             record = self._read_record(step_key)
         except StepOutputNotRecordedError:
+            return []
+        except Exception:
+            logger.exception("the end of the run could not read the record of %s", step_key)
             return []
         return list(_iterate_network_keys(json.loads(record)[_VALUE]))
 
