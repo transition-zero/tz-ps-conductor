@@ -789,6 +789,38 @@ function networkAtBase(answer: () => unknown) {
 	);
 }
 
+test("series edits only on components the draft itself deletes read nothing at the base, so a base that cannot be read now does not fail the plan", async () => {
+	// Arrange
+	networkAtBase(() => {
+		throw status(429, "/problems/too-many-requests");
+	});
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "delete",
+				type: "generators",
+				name: "Z1",
+				cascade: false,
+				referrers: [],
+			},
+		],
+		series: { generators: { p_max_pu: { Z1: { "0": "9" } } } },
+	};
+
+	// Act
+	const rebase = await readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		record,
+	);
+
+	// Assert
+	expect(rebase.series).toMatchObject([
+		{ outcome: "dropped", dropped: "already-deleted" },
+	]);
+});
+
 test("a 500 that is not the stored-network problem fails the plan, as a base read", async () => {
 	// Arrange
 	networkAtBase(() => {

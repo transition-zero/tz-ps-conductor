@@ -181,19 +181,24 @@ async function readAll<T, R>(
 // series part's base and at the target in the same parts, keeping of each part only
 // whether each series differs. A base the server will not read leaves every series
 // uncompared, and the axis matched against the draft's stored fingerprint, unless the
-// base network was read and matched label by label. The first failure stops every read
-// before it is thrown.
+// base network was read and matched label by label. Nothing is read where the draft
+// deletes each edited series' component itself, which drops its edits whatever the
+// axis. The first failure stops every read before it is thrown.
 async function readSeriesAt(
 	{ project, name }: Place,
 	record: DraftRecord,
 	target: string,
 	targetAxis: readonly string[],
 	components: ReadonlyMap<string, readonly ComponentBody[]>,
-	deleted: (key: EntryKey) => boolean,
+	deleted: (key: EntryKey) => "own" | "cascade" | undefined,
 	signal: AbortSignal | undefined,
 ): Promise<AtVersion["series"]> {
 	const edited = changedSeries(seriesPart(record));
-	if (edited.length === 0) {
+	if (
+		edited.every(
+			({ type, component }) => deleted({ type, name: component }) === "own",
+		)
+	) {
 		return undefined;
 	}
 	const changed = new Map<string, boolean>();
@@ -246,7 +251,7 @@ async function readSeriesAt(
 		if (
 			!held(type).has(component) ||
 			created.has(entryId({ type, name: component })) ||
-			deleted({ type, name: component })
+			deleted({ type, name: component }) !== undefined
 		) {
 			continue;
 		}
@@ -456,7 +461,7 @@ export async function readRebase(
 				target,
 				timesteps,
 				components,
-				(key) => deleted(key) !== undefined,
+				deleted,
 				signal,
 			);
 			const rebase = planRebase(
