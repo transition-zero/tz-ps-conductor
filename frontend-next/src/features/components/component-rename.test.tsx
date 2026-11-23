@@ -1355,6 +1355,25 @@ test("a name already in use is refused with its reason", async () => {
 	expect(await stored()).toBeUndefined();
 });
 
+test("Tab on a name already in use keeps the editor open with its reason", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z3", "name"));
+	const input = await screen.findByRole("textbox", { name: "Name" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "Z2");
+
+	// Act
+	await userEvent.tab();
+
+	// Assert
+	expect(await screen.findByRole("alert")).toHaveTextContent(
+		"Z2 is already in use.",
+	);
+	expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Z2");
+	expect(await stored()).toBeUndefined();
+});
+
 test("a name another rename gave up stays taken until the save", async () => {
 	// Arrange
 	await open();
@@ -1738,7 +1757,7 @@ test("a rename replayed on another tab's draft that names it in another field re
 });
 
 const DISCARDED =
-	"The draft was discarded or replaced while the components that name it were read.";
+	"The draft was saved, discarded or replaced while the components that name it were read.";
 
 test("a rename that waits on a read is refused by a Discard", async () => {
 	// Arrange
