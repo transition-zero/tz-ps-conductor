@@ -631,12 +631,12 @@ recovery compares byte for byte (`_module_parser.py:45-49`), so the form must be
 before the first version is stored.
 
 - **Option A: the generator writes one form.** It binds each call to the step's signature:
-  the input parameter by position when the call gives it, the members of a `*` parameter by
-  position after it, every other named parameter by keyword in the order of the signature,
-  the entries of a `**` parameter by keyword sorted by name, then `id=`. A notebook, the
-  JSON form and a module read back with `load_module` then give one text for one workflow.
-  A workflow a modeller opens and saves with no change keeps its hash. The proving notebook
-  of milestone 1 prints the new text.
+  the input parameter and every positional-only parameter by position when the call gives
+  them, the members of a `*` parameter by position after it, every other named parameter by
+  keyword in the order of the signature, the entries of a `**` parameter by keyword sorted by
+  name, then `id=`. A notebook, the JSON form and a module read back with `load_module` then
+  give one text for one workflow. A workflow a modeller opens and saves with no change keeps
+  its hash. The proving notebook of milestone 1 prints the new text.
 - **Option B: the HTTP translation uses one fixed form, and the generator stays as it is.**
   A workflow built in a notebook in another form changes its text at its first save through
   the HTTP API, with no change of meaning, and that save makes a version with a new hash.
@@ -647,6 +647,15 @@ before the first version is stored.
 **Decided: A**, by Claude (ledger D14). B leaves a false change in the history, which the
 "Done when" line forbids. C re-opens a merged decision of milestone 1b and keeps the fault.
 A must merge before any server stores code, so it is sub-issue 1.
+
+A workflow run already stores code, so A alone would make every run stored before it
+unreadable: `read_run_graph` generates the module again and compares it, and `GET
+/workflow-runs/{id}/graph` and `/nodes` would answer 409 `workflow-run-unreadable` for the
+life of the run. The read path of a stored run therefore takes a shim, as it does for the
+package rename: `parse_stored_text` tries the one form, and then the form the generator
+wrote before this decision, so a run stored then still reads back and recovers. Nothing
+writes that form, and `Workflow.load_module` does not take the shim: a module on the disk is
+the person's to write again.
 
 ### 15. How the replay resolves a variable's type name — **Decided**
 
