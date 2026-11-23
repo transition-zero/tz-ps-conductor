@@ -528,7 +528,13 @@ def build_persistence() -> Persistence:
     storage = _build_warehouse_storage_config()
     location = datawarehouse.build_log_location(storage)
     logger.info("opening a %s warehouse at %s", storage.warehouse_kind, location)
-    return datawarehouse.build_persistence(storage, get_config(DurableConfig).log_cap)
+    return datawarehouse.build_persistence(
+        datawarehouse.WarehouseDependencies(
+            storage=storage,
+            object_store=get_object_store(),
+            log_cap=get_config(DurableConfig).log_cap,
+        )
+    )
 
 
 def _build_warehouse_storage_config() -> StorageConfig:

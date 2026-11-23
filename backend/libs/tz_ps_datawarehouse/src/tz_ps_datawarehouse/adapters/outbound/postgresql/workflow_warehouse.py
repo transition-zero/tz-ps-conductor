@@ -1,6 +1,11 @@
 """The PostgreSQL WorkflowWarehouse: a ``workflow`` row holds the current version, and a
 ``workflow_version`` row each version.
 
+A version's module is not a column. This kind keeps no file of its own, so the text goes
+to the object store, under a key that is its own hash, and the row keeps the hash. A
+repeat writes equal bytes, so a retry is free and a run of a stored version shares the
+save's object.
+
 A write moves the workflow's current version with one UPDATE whose WHERE clause carries
 the guard, as ``tz_ps_datawarehouse/CLAUDE.md`` asks of a SQL adapter, so no lock is
 needed and a save that lost the race changes no row. The version row is inserted after
@@ -10,6 +15,8 @@ next version number.
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import logging
 import uuid
 from collections.abc import Sequence
@@ -26,7 +33,10 @@ from tz_ps_models import (
     WorkflowRecord,
     WorkflowSave,
     WorkflowVersionInfo,
+    build_workflow_code_key,
+    hash_workflow_code,
 )
+from tz_ps_ports import ObjectNotFoundError, ObjectStore
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound.postgresql._records import (
@@ -39,6 +49,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     WORKFLOW_VERSION,
 )
 from tz_ps_datawarehouse.errors import (
+    CorruptRecordError,
     ProjectNotFoundError,
     VersionNotFoundError,
     WorkflowAlreadyExistsError,
@@ -66,8 +77,9 @@ _VERSION_COLUMNS = (
 
 
 class PostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
-    def __init__(self, engine: AsyncEngine) -> None:
+    def __init__(self, engine: AsyncEngine, object_store: ObjectStore) -> None:
         self._engine = engine
+        self._object_store = object_store
 
     async def add(
         self, workflow: WorkflowSave, *, copied_from: WorkflowCopiedFrom | None = None
@@ -75,6 +87,7 @@ class PostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
         key = workflow.key
         now = datetime.now(UTC)
         version = _build_version(workflow, number=1, created_at=now, copied_from=copied_from)
+        await self._write_code(workflow.code)
         async with self._engine.begin() as connection:
             # Shared, not a plain read: a project delete that commits between the lookup
             # and the insert would fail the foreign key as the driver's own error, where
@@ -107,6 +120,7 @@ class PostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
     async def save(
         self, workflow: WorkflowSave, *, expected_version_id: VersionId
     ) -> WorkflowRecord:
+        await self._write_code(workflow.code)
         async with self._engine.begin() as connection:
             held = await _read(connection, workflow.key)
             version = _build_version(
@@ -134,6 +148,10 @@ class PostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
             if row is None:
                 raise_logged(logger, VersionNotFoundError(key, VersionId(wanted)))
             return _build_record(key, held, _build_version_info(row))
+
+    async def read_code(self, key: WorkflowKey, *, version_id: VersionId = VersionId.LATEST) -> str:
+        record = await self.get(key, version_id=version_id)
+        return await asyncio.to_thread(self._read_code, record.version.code_hash)
 
     async def exists(self, key: WorkflowKey) -> bool:
         async with self._engine.connect() as connection:
@@ -214,6 +232,30 @@ class PostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
                 restored_from=restored.version_id,
             )
             return await _append(connection, held, version, expected_version_id)
+
+    async def _write_code(self, code: str) -> None:
+        """Before the row, so no readable version names a module that is absent. A failed
+        write of the row leaves an object nothing names, which the delete rule of #956,
+        decision 11 keeps anyway."""
+        await asyncio.to_thread(_write_code_object, self._object_store, code)
+
+    def _read_code(self, code_hash: str) -> str:
+        key = build_workflow_code_key(code_hash)
+        try:
+            stream = self._object_store.open_for_read_seekable(key)
+        except ObjectNotFoundError:
+            raise_logged(logger, CorruptRecordError(key))
+        with stream:
+            content = stream.read()
+        # The hash goes first, so bytes that are not UTF-8 read as a changed module.
+        if hashlib.sha256(content).hexdigest() != code_hash:
+            raise_logged(logger, CorruptRecordError(key))
+        return content.decode("utf-8")
+
+
+def _write_code_object(object_store: ObjectStore, code: str) -> None:
+    with object_store.open_for_write(build_workflow_code_key(hash_workflow_code(code))) as stream:
+        stream.write(code.encode("utf-8"))
 
 
 async def _append(

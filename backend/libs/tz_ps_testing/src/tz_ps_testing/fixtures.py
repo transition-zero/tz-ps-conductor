@@ -201,9 +201,12 @@ def run_store(tmp_path: Path) -> DurableRunStore:
 @pytest.fixture
 def _temporary_warehouse(tmp_path: Path) -> Warehouse:
     from tz_ps_datawarehouse import StorageConfig, WarehouseKind, build_warehouse
+    from tz_ps_testing.warehouses import build_warehouse_dependencies
 
     return build_warehouse(
-        StorageConfig(root_path=str(tmp_path), warehouse_kind=WarehouseKind.NON_VERSIONED)
+        build_warehouse_dependencies(
+            StorageConfig(root_path=str(tmp_path), warehouse_kind=WarehouseKind.NON_VERSIONED)
+        )
     )
 
 
