@@ -15,7 +15,7 @@ from tz_ps_ports import NetworkHandover
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solved_handover import write_solved_handover
 
-from tz_ps_composer.dependencies import get_warehouse
+from tz_ps_conductor.dependencies import get_warehouse
 
 
 def write_solved_version(

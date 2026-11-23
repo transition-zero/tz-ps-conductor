@@ -33,9 +33,9 @@ from tz_ps_workflow.steps import (
     update_component,
 )
 
-from tz_ps_composer import get_runner
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor import get_runner
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _PROJECT: Final = "Demo"
 _NETWORK: Final = "short-of-supply"
@@ -82,7 +82,7 @@ def _save_proving_network(gas_mw: float, generator: str) -> VersionId:
 def _build_raise_gas() -> Workflow:
     return (
         Workflow("raise-gas")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("step_mw", float, default=_STEP_MW)
         .add_variable("max_passes", int, default=10)
         .add_step("load", load, Var("base"))
@@ -115,7 +115,7 @@ def _build_raise_gas() -> Workflow:
 def _build_price_check() -> Workflow:
     return (
         Workflow("price-check")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("gas_price", float)
         .add_step("load", load, Var("base"))
         .add_step(
@@ -146,7 +146,7 @@ def _build_price_check() -> Workflow:
 def _build_one_solve() -> Workflow:
     return (
         Workflow("one-solve")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("solve", solve)
         .add_step("save", save, Output("solve").network, as_new_version_of=Var("base"))

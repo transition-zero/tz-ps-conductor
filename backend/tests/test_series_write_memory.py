@@ -1,6 +1,6 @@
 """A network holding a year of hourly values is saved without a Python object per number.
 
-Measured with ``tracemalloc``, as ``test_series_read_memory.py`` measures a read; it sees
+Measured with ``tracemalloc``, as ``contract/test_series_read_memory.py`` measures a read; it sees
 NumPy's buffers as well as Python's objects. The bound is what the save's peak adds on top
 of the peak of a JSON dump of the model, which costs a Python float for each number.
 """
@@ -15,7 +15,7 @@ import pytest
 import tz_ps_pypsa
 from tz_ps_models import ComponentKey, ComponentModel, NetworkModel, Parameter, ProjectModel
 
-from tz_ps_composer.dependencies import get_warehouse
+from tz_ps_conductor.dependencies import get_warehouse
 
 pytestmark = [pytest.mark.slow, pytest.mark.memory]
 

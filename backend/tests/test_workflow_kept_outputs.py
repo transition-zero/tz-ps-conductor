@@ -14,9 +14,9 @@ from tz_ps_workflow.errors import StepOutputNotKeptError
 from tz_ps_workflow.steps import load, solve
 
 from tests.support.waits import TIMEOUT_SECONDS
-from tz_ps_composer import get_object_store
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor import get_object_store
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _HOURS: Final = 24
 
@@ -35,7 +35,7 @@ def _save_one_bus() -> None:
 def _run_load_and_solve(kept: Path) -> WorkflowRun:
     workflow = (
         Workflow("one-solve")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         .add_variable("kept", str)
         .add_step("load", load, Var("base"))
         .add_step("solve", solve)

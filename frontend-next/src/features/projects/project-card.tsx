@@ -1,19 +1,9 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
-import type { Project } from "@tz-ps-composer/sdk/generated/model/project";
-import { UNASSIGNED } from "@/features/projects/constants";
-import { ProjectName } from "@/features/projects/project-name";
+import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
+import { ProjectMenu } from "@/features/projects/project-menu";
 import { useRelativeTime } from "@/lib/relative-time";
-import { Button } from "@/ui/button";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuSeparator,
-	DropdownMenuTrigger,
-} from "@/ui/dropdown-menu";
-import { EllipsisIcon, PencilIcon, Trash2Icon } from "@/ui/icons";
 
 export function ProjectCard({ project }: { project: Project }) {
 	const { t } = useLingui();
@@ -28,44 +18,16 @@ export function ProjectCard({ project }: { project: Project }) {
 				className="flex min-h-29 flex-col justify-between gap-3 rounded-xl border bg-card px-4 py-3.5 transition-colors group-hover/card:border-border-strong"
 			>
 				<span className="truncate pe-8 text-base font-medium">
-					<ProjectName name={project.name} />
+					{project.name}
 				</span>
-				<span className="text-xs text-muted-foreground">
+				<span className="text-sm text-muted-foreground">
 					{t`${plural(count, { one: "# network", other: "# networks" })} · Updated ${updated}`}
 				</span>
 			</Link>
-			{project.name !== UNASSIGNED && <ProjectMenu name={project.name} />}
+			<ProjectMenu
+				project={project}
+				className="absolute end-2 top-2 opacity-0 transition-opacity group-hover/card:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100"
+			/>
 		</div>
-	);
-}
-
-function ProjectMenu({ name }: { name: string }) {
-	const { t } = useLingui();
-	return (
-		<DropdownMenu>
-			<DropdownMenuTrigger
-				render={
-					<Button
-						variant="ghost"
-						size="icon-sm"
-						aria-label={t`Actions for ${name}`}
-						className="absolute end-2 top-2 opacity-0 transition-opacity group-hover/card:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100"
-					/>
-				}
-			>
-				<EllipsisIcon />
-			</DropdownMenuTrigger>
-			<DropdownMenuContent align="end" className="w-48">
-				<DropdownMenuItem disabled>
-					<PencilIcon />
-					{t`Rename…`}
-				</DropdownMenuItem>
-				<DropdownMenuSeparator />
-				<DropdownMenuItem disabled variant="destructive">
-					<Trash2Icon />
-					{t`Delete project…`}
-				</DropdownMenuItem>
-			</DropdownMenuContent>
-		</DropdownMenu>
 	);
 }

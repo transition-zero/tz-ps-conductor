@@ -143,8 +143,11 @@
 										"message": "src/ui fetches no data."
 									},
 									{
-										"group": ["@tz-ps-composer/sdk", "@tz-ps-composer/sdk/**"],
-										"message": "src/ui may not import @tz-ps-composer/sdk."
+										"group": [
+											"@tz-ps-conductor/sdk",
+											"@tz-ps-conductor/sdk/**"
+										],
+										"message": "src/ui may not import @tz-ps-conductor/sdk."
 									},
 									{
 										"group": ["@/lib", "@/lib/**", "!@/lib/utils"],
@@ -186,8 +189,11 @@
 										"message": "src/components fetches no data."
 									},
 									{
-										"group": ["@tz-ps-composer/sdk", "@tz-ps-composer/sdk/**"],
-										"message": "src/components may not import @tz-ps-composer/sdk."
+										"group": [
+											"@tz-ps-conductor/sdk",
+											"@tz-ps-conductor/sdk/**"
+										],
+										"message": "src/components may not import @tz-ps-conductor/sdk."
 									},
 									{
 										"group": ["@/lib", "@/lib/**", "!@/lib/utils"],
@@ -225,8 +231,11 @@
 										"message": "src/hooks fetches no data."
 									},
 									{
-										"group": ["@tz-ps-composer/sdk", "@tz-ps-composer/sdk/**"],
-										"message": "src/hooks may not import @tz-ps-composer/sdk."
+										"group": [
+											"@tz-ps-conductor/sdk",
+											"@tz-ps-conductor/sdk/**"
+										],
+										"message": "src/hooks may not import @tz-ps-conductor/sdk."
 									},
 									{
 										"group": ["@/lib", "@/lib/**", "!@/lib/utils"],
@@ -335,8 +344,8 @@
 								"patterns": [
 									{
 										"group": [
-											"@tz-ps-composer/sdk/**/*.msw",
-											"@tz-ps-composer/sdk/**/*.faker",
+											"@tz-ps-conductor/sdk/**/*.msw",
+											"@tz-ps-conductor/sdk/**/*.faker",
 											"msw",
 											"msw/**",
 											"@faker-js/faker",
@@ -375,8 +384,11 @@
 										"message": "src/ui fetches no data."
 									},
 									{
-										"group": ["@tz-ps-composer/sdk", "@tz-ps-composer/sdk/**"],
-										"message": "src/ui may not import @tz-ps-composer/sdk."
+										"group": [
+											"@tz-ps-conductor/sdk",
+											"@tz-ps-conductor/sdk/**"
+										],
+										"message": "src/ui may not import @tz-ps-conductor/sdk."
 									},
 									{
 										"group": ["@/lib", "@/lib/**", "!@/lib/utils"],
@@ -396,8 +408,8 @@
 									},
 									{
 										"group": [
-											"@tz-ps-composer/sdk/**/*.msw",
-											"@tz-ps-composer/sdk/**/*.faker",
+											"@tz-ps-conductor/sdk/**/*.msw",
+											"@tz-ps-conductor/sdk/**/*.faker",
 											"msw",
 											"msw/**",
 											"@faker-js/faker",
@@ -436,8 +448,11 @@
 										"message": "src/components fetches no data."
 									},
 									{
-										"group": ["@tz-ps-composer/sdk", "@tz-ps-composer/sdk/**"],
-										"message": "src/components may not import @tz-ps-composer/sdk."
+										"group": [
+											"@tz-ps-conductor/sdk",
+											"@tz-ps-conductor/sdk/**"
+										],
+										"message": "src/components may not import @tz-ps-conductor/sdk."
 									},
 									{
 										"group": ["@/lib", "@/lib/**", "!@/lib/utils"],
@@ -453,8 +468,8 @@
 									},
 									{
 										"group": [
-											"@tz-ps-composer/sdk/**/*.msw",
-											"@tz-ps-composer/sdk/**/*.faker",
+											"@tz-ps-conductor/sdk/**/*.msw",
+											"@tz-ps-conductor/sdk/**/*.faker",
 											"msw",
 											"msw/**",
 											"@faker-js/faker",
@@ -493,8 +508,11 @@
 										"message": "src/hooks fetches no data."
 									},
 									{
-										"group": ["@tz-ps-composer/sdk", "@tz-ps-composer/sdk/**"],
-										"message": "src/hooks may not import @tz-ps-composer/sdk."
+										"group": [
+											"@tz-ps-conductor/sdk",
+											"@tz-ps-conductor/sdk/**"
+										],
+										"message": "src/hooks may not import @tz-ps-conductor/sdk."
 									},
 									{
 										"group": ["@/lib", "@/lib/**", "!@/lib/utils"],
@@ -518,8 +536,8 @@
 									},
 									{
 										"group": [
-											"@tz-ps-composer/sdk/**/*.msw",
-											"@tz-ps-composer/sdk/**/*.faker",
+											"@tz-ps-conductor/sdk/**/*.msw",
+											"@tz-ps-conductor/sdk/**/*.faker",
 											"msw",
 											"msw/**",
 											"@faker-js/faker",
@@ -560,8 +578,8 @@
 									},
 									{
 										"group": [
-											"@tz-ps-composer/sdk/**/*.msw",
-											"@tz-ps-composer/sdk/**/*.faker",
+											"@tz-ps-conductor/sdk/**/*.msw",
+											"@tz-ps-conductor/sdk/**/*.faker",
 											"msw",
 											"msw/**",
 											"@faker-js/faker",
@@ -598,8 +616,8 @@
 									},
 									{
 										"group": [
-											"@tz-ps-composer/sdk/**/*.msw",
-											"@tz-ps-composer/sdk/**/*.faker",
+											"@tz-ps-conductor/sdk/**/*.msw",
+											"@tz-ps-conductor/sdk/**/*.faker",
 											"msw",
 											"msw/**",
 											"@faker-js/faker",
@@ -636,8 +654,8 @@
 									},
 									{
 										"group": [
-											"@tz-ps-composer/sdk/**/*.msw",
-											"@tz-ps-composer/sdk/**/*.faker",
+											"@tz-ps-conductor/sdk/**/*.msw",
+											"@tz-ps-conductor/sdk/**/*.faker",
 											"msw",
 											"msw/**",
 											"@faker-js/faker",
@@ -671,8 +689,11 @@
 										"message": "src/ui fetches no data."
 									},
 									{
-										"group": ["@tz-ps-composer/sdk", "@tz-ps-composer/sdk/**"],
-										"message": "src/ui may not import @tz-ps-composer/sdk."
+										"group": [
+											"@tz-ps-conductor/sdk",
+											"@tz-ps-conductor/sdk/**"
+										],
+										"message": "src/ui may not import @tz-ps-conductor/sdk."
 									},
 									{
 										"group": ["@/lib", "@/lib/**", "!@/lib/utils"],
@@ -692,8 +713,8 @@
 									},
 									{
 										"group": [
-											"@tz-ps-composer/sdk/**/*.msw",
-											"@tz-ps-composer/sdk/**/*.faker",
+											"@tz-ps-conductor/sdk/**/*.msw",
+											"@tz-ps-conductor/sdk/**/*.faker",
 											"msw",
 											"msw/**",
 											"@faker-js/faker",

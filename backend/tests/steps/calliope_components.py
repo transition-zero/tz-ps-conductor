@@ -25,8 +25,8 @@ from tests.steps.api_client import (
     put,
 )
 from tests.steps.api_lifecycle import LifecycleContext
-from tz_ps_composer import Project
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor import Project
+from tz_ps_conductor.dependencies import (
     FRAMEWORK_ENTRY_POINT_GROUP,
     get_series_staging_space,
     get_warehouse,

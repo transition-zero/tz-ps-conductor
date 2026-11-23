@@ -8,7 +8,7 @@ from tz_ps_runner import JobStatus
 
 from tests.acceptance.dsl.templates import build_snapshots
 from tests.support.waits import wait_until
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 
 
 def _build_network(weightings: dict[str, list[float]]) -> Network:

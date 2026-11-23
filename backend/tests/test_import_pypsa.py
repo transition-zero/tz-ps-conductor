@@ -15,7 +15,7 @@ from tz_ps_models import ComponentModel
 from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_pypsa.models import Bus, Generator, Line, Load
 
-from tz_ps_composer.network import Network
+from tz_ps_conductor.network import Network
 
 # Real PyPSA v1.3.0 standard type names, named once so a version rename is a
 # single-line change rather than a hunt across every assertion.

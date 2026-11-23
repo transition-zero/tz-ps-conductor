@@ -68,8 +68,8 @@ def through_the_framework(network_file: Path) -> Any:
 
 
 def _from_the_file(path: Path) -> Any:
+    from tz_ps_files_pypsa.loader import load_pypsa_network
     from tz_ps_pypsa.statics import import_pypsa_network
-    from tz_ps_reader_pypsa.loader import load_pypsa_network
 
     return import_pypsa_network(load_pypsa_network(path))
 

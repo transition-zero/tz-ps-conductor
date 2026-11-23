@@ -44,7 +44,7 @@ from tz_ps_workflow.graph import (
     read_run_graph,
 )
 
-from tz_ps_composer.dependencies import get_object_store, get_workflow_run_store
+from tz_ps_conductor.dependencies import get_object_store, get_workflow_run_store
 
 _PLAIN_STEPS = """\
 from tz_ps_workflow import Recovery, step

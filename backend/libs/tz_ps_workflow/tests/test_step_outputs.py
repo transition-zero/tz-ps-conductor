@@ -19,7 +19,7 @@ from tz_ps_workflow import (
     WorkflowRun,
 )
 
-from tz_ps_composer.dependencies import get_object_store
+from tz_ps_conductor.dependencies import get_object_store
 
 _KEPT_STEPS = """\
 from enum import Enum

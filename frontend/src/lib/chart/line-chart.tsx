@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
-import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
 import { formatDate } from "#/lib/format-date";
 import { formatNumber } from "#/lib/format-number";
 import { Button } from "#/ui/components/button";
@@ -43,13 +43,13 @@ type LineChartProps = {
 	points?: ChartPoints;
 	// Draws the x axis as positions even where the labels read as dates.
 	isPositional?: boolean;
-	// Opens zoomed to this many leading steps.
-	initialSteps?: number;
 	// A bare line: no axes, hover or zoom.
 	compact?: boolean;
 	// A translucent band over these steps, from `from` to `to` inclusive, behind the
 	// line. It moves with the x axis and changing it does not reset the zoom.
 	highlight?: { from: number; to: number };
+	// A click that is not a zoom's drag, with the step under the pointer.
+	onStepClick?: (step: number) => void;
 } & (
 	| { values: readonly ExtendedFloat[]; lines?: undefined }
 	// Several lines over `labels`, with a legend naming them and the span shown.
@@ -79,9 +79,9 @@ export function LineChart({
 	height = 160,
 	points,
 	isPositional,
-	initialSteps,
 	compact = false,
 	highlight,
+	onStepClick,
 }: LineChartProps) {
 	const shownLines = useMemo(
 		() => lines ?? [{ name: label, values }],
@@ -103,6 +103,10 @@ export function LineChart({
 	const bandNow = useRef(band);
 	const repaintBand = useRef<() => void>(() => {});
 	const reset = useRef<() => void>(() => {});
+	const stepClick = useRef(onStepClick);
+	useEffect(() => {
+		stepClick.current = onStepClick;
+	}, [onStepClick]);
 	const theme = useColours();
 	const [hover, setHover] = useState<Hover>();
 	const [zoomed, setZoomed] = useState(false);
@@ -131,7 +135,6 @@ export function LineChart({
 			colours,
 			height,
 			points,
-			initialSteps,
 			compact,
 			() => bandNow.current,
 			{
@@ -147,22 +150,13 @@ export function LineChart({
 					),
 				onZoom: setZoomed,
 				onView: (from, to) => setSpan([from, to]),
+				onStepClick: (index) => stepClick.current?.(index),
 			},
 		);
 		reset.current = chart.reset;
 		repaintBand.current = chart.repaintBand;
 		return chart.destroy;
-	}, [
-		series,
-		labels,
-		shownLines,
-		colours,
-		height,
-		points,
-		initialSteps,
-		compact,
-		theme,
-	]);
+	}, [series, labels, shownLines, colours, height, points, compact, theme]);
 	useEffect(() => {
 		bandNow.current = band;
 		repaintBand.current();
@@ -367,19 +361,28 @@ function widestLabel(
 	return Math.ceil(widest) + (axis.ticks?.size ?? 10) + (axis.gap ?? 5);
 }
 
+// uPlot pads the right by half the y axis, less than half a date label centred on the
+// last tick.
+function halfDateLabel(u: uPlot): number {
+	u.ctx.font = u.axes[0]?.font?.[0] ?? u.ctx.font;
+	return (
+		Math.ceil(u.ctx.measureText("0000-00-00").width / uPlot.pxRatio / 2) + 2
+	);
+}
+
 function drawChart(
 	element: HTMLDivElement,
 	{ xs, ys: lines, isDated }: ChartLines,
 	colours: readonly string[],
 	height: number,
 	points: ChartPoints | undefined,
-	initialSteps: number | undefined,
 	compact: boolean,
 	band: () => [number, number] | undefined,
 	on: {
 		onHover: (index: number | undefined, left: number) => void;
 		onZoom: (zoomed: boolean) => void;
 		onView: (from: number, to: number) => void;
+		onStepClick: (index: number) => void;
 	},
 ) {
 	const style = getComputedStyle(element);
@@ -394,16 +397,17 @@ function drawChart(
 		ticks: { stroke: token("--border"), width: 1 },
 	};
 	const last = xs.length - 1;
-	let zoom: [number, number] | undefined =
-		initialSteps !== undefined && initialSteps < xs.length
-			? [xs[0] as number, xs[initialSteps - 1] as number]
-			: undefined;
+	let zoom: [number, number] | undefined;
 	let kept: number[] = [];
 	// The view carries one extra point a step past the last, so the last step has width.
 	let tailed = false;
 	const lastStep =
 		xs.length > 1 ? (xs[last] as number) - (xs[last - 1] as number) : 1;
 	let dragging = false;
+	const stepAt = (index: number | null | undefined) =>
+		index === null || index === undefined
+			? undefined
+			: (kept[index] ?? (tailed ? last : undefined));
 	let bandBox: HTMLDivElement | undefined;
 
 	const paintBand = (u: uPlot) => {
@@ -509,7 +513,9 @@ function drawChart(
 					},
 				}),
 			},
-			...(compact && { padding: [2, 2, 2, 2] }),
+			padding: compact
+				? [2, 2, 2, 2]
+				: [null, isDated ? halfDateLabel : null, null, null],
 			axes: compact
 				? [{ show: false }, { show: false }]
 				: [
@@ -535,7 +541,9 @@ function drawChart(
 			cursor: compact
 				? { show: false }
 				: {
-						drag: { x: true, y: false, setScale: false },
+						// uPlot's own click guard stops any click whose pointer moved at all, so the
+						// plot's click handler applies MIN_DRAG instead.
+						drag: { x: true, y: false, setScale: false, click: () => {} },
 						points: {
 							size: 7,
 							fill: (_u: uPlot, index: number) =>
@@ -562,11 +570,8 @@ function drawChart(
 				],
 				setCursor: [
 					(u) => {
-						const index = u.cursor.idx;
 						on.onHover(
-							dragging || index === null || index === undefined
-								? undefined
-								: (kept[index] ?? (tailed ? last : undefined)),
+							dragging ? undefined : stepAt(u.cursor.idx),
 							(u.cursor.left ?? 0) + u.bbox.left / uPlot.pxRatio,
 						);
 					},
@@ -591,10 +596,22 @@ function drawChart(
 		element,
 	);
 
-	const startDrag = () => {
+	let pressedAt = 0;
+	const startDrag = (event: MouseEvent) => {
 		dragging = true;
+		pressedAt = event.clientX;
 		on.onHover(undefined, 0);
 	};
+	// From the click's own position: a plot redrawn under a still pointer has no hover.
+	const click = (event: MouseEvent) => {
+		const step = stepAt(
+			plot.posToIdx(event.clientX - plot.over.getBoundingClientRect().left),
+		);
+		if (Math.abs(event.clientX - pressedAt) < MIN_DRAG && step !== undefined) {
+			on.onStepClick(step);
+		}
+	};
+	plot.over.addEventListener("click", click);
 	const endDrag = () => {
 		dragging = false;
 	};
@@ -619,9 +636,6 @@ function drawChart(
 		on.onZoom(false);
 	}
 	redraw();
-	if (zoom !== undefined) {
-		on.onZoom(true);
-	}
 
 	const observer = new ResizeObserver(() => {
 		plot.setSize({ width: width(), height });

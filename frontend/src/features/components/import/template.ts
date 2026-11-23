@@ -1,4 +1,4 @@
-import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
+import type { ComponentTypeDescription } from "@tz-ps-conductor/sdk/generated/model/componentTypeDescription";
 import Papa from "papaparse";
 import { guardFormula } from "#/lib/formula-guard";
 import { gridFields } from "../grid/grid-fields";

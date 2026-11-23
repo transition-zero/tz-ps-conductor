@@ -1,6 +1,11 @@
+import {
+	highlight,
+	type Span,
+	type SyntaxKind,
+} from "@tz-ps-conductor/sdk/expressions/highlight";
+import type { Range } from "@tz-ps-conductor/sdk/expressions/position";
 import { cn } from "cn";
 import { type ReactNode, useMemo } from "react";
-import { highlight, type Span, type SyntaxKind } from "./highlight";
 
 const COLOURS: Record<SyntaxKind, string> = {
 	type: "text-syntax-type",
@@ -10,9 +15,7 @@ const COLOURS: Record<SyntaxKind, string> = {
 	keyword: "text-syntax-keyword",
 };
 
-export interface Underline {
-	start: number;
-	end: number;
+export interface Underline extends Range {
 	severity?: "error" | "warning";
 }
 
@@ -20,11 +23,6 @@ const MARKS = {
 	error: "decoration-destructive",
 	warning: "decoration-warning-accent",
 };
-
-export interface Range {
-	start: number;
-	end: number;
-}
 
 /**
  * An expression coloured by class, as spans with no wrapper. `underlines` are ranges
