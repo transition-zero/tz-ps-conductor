@@ -1,7 +1,5 @@
 import figtreeLatinBold from "@fontsource/figtree/files/figtree-latin-700-normal.woff2?url";
 import figtreeLatinExtBold from "@fontsource/figtree/files/figtree-latin-ext-700-normal.woff2?url";
-import figtreeLatinExt from "@fontsource-variable/figtree/files/figtree-latin-ext-wght-normal.woff2?url";
-import figtreeLatin from "@fontsource-variable/figtree/files/figtree-latin-wght-normal.woff2?url";
 
 export const BASEMAP_STYLE = {
 	light: "https://tiles.openfreemap.org/styles/positron",
@@ -79,13 +77,6 @@ const LATIN_EXT = [
 	"U+A720-A7FF",
 ];
 
-export const MAP_FONT = "Figtree";
-
-export const MAP_FONT_FACES = [
-	{ url: figtreeLatin, "unicode-range": LATIN },
-	{ url: figtreeLatinExt, "unicode-range": LATIN_EXT },
-];
-
 export const MAP_FONT_BOLD = "Figtree Bold";
 
 export const MAP_FONT_BOLD_FACES = [
@@ -114,6 +105,8 @@ export const MARKER_PX = { min: 9, max: 20 };
 export const BRANCH_PX = { min: 1, max: 2.5 };
 export const PARALLEL_GAP_PX = 5;
 export const BADGE_TEXT_PX = 9;
+export const BADGE_PX = 11;
+export const LINK_DASH_PX = { on: 5, off: 4 };
 export const TRANSFORMER_PX = 16;
 export const ARROW_PX = 13;
 

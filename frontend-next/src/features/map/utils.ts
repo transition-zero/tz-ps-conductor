@@ -8,6 +8,7 @@ import KDBush from "kdbush";
 import Supercluster from "supercluster";
 import {
 	ARROW_PX,
+	BADGE_PX,
 	BADGE_TEXT_PX,
 	BASEMAP_DETAIL_MIN_ZOOM,
 	type BASEMAP_INK,
@@ -21,10 +22,8 @@ import {
 	FULL_SPACING_PX,
 	GLYPH_HALO,
 	GLYPH_PX,
-	MAP_FONT,
 	MAP_FONT_BOLD,
 	MAP_FONT_BOLD_FACES,
-	MAP_FONT_FACES,
 	MAP_GLYPHS,
 	MARKER_PX,
 	MERGED_PX,
@@ -236,9 +235,9 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 		];
 	}
 
-	const ports = Object.keys(map.links)
-		.filter((key) => /^bus[1-9]\d*$/.test(key))
-		.sort((a, b) => Number(a.slice(3)) - Number(b.slice(3)));
+	const ports = Object.keys(map.links.ports).sort(
+		(a, b) => Number(a.slice(3)) - Number(b.slice(3)),
+	);
 	const rows = [
 		...map.lines.name.map((name, i) => ({
 			name,
@@ -258,11 +257,10 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 			name,
 			type: "link" as const,
 			from: map.links.bus0[i] ?? "",
-			to: ports.map((key) => {
-				const column = map.links[key];
-				const value = Array.isArray(column) ? column[i] : null;
-				return typeof value === "string" ? value : "";
-			}),
+			to: [
+				map.links.bus1[i] ?? "",
+				...ports.map((key) => map.links.ports[key]?.[i] ?? ""),
+			],
 			capacity: map.links.p_nom[i] ?? 0,
 		})),
 	];
@@ -706,6 +704,34 @@ export function drawGlyph(id: string) {
 	};
 }
 
+// The 2 px between the end caps stretch, so icon-text-fit widens the disc into a pill.
+export function drawBadge(color: string) {
+	const ratio = 2;
+	const width = BADGE_PX + 2;
+	const canvas = document.createElement("canvas");
+	canvas.width = width * ratio;
+	canvas.height = BADGE_PX * ratio;
+	const context = canvas.getContext("2d");
+	if (context === null) return null;
+	context.scale(ratio, ratio);
+	context.fillStyle = color;
+	context.beginPath();
+	context.roundRect(0, 0, width, BADGE_PX, BADGE_PX / 2);
+	context.fill();
+	const middle = (BADGE_PX / 2) * ratio;
+	return {
+		image: context.getImageData(0, 0, canvas.width, canvas.height),
+		pixelRatio: ratio,
+		stretchX: [[middle, middle + 2 * ratio]] as [number, number][],
+		content: [0, 0, canvas.width, canvas.height] as [
+			number,
+			number,
+			number,
+			number,
+		],
+	};
+}
+
 const LAND_COVER = new Set(["park", "landcover", "landuse"]);
 
 export function quietBasemap(
@@ -716,7 +742,6 @@ export function quietBasemap(
 		...style,
 		"font-faces": {
 			...style["font-faces"],
-			[MAP_FONT]: MAP_FONT_FACES,
 			[MAP_FONT_BOLD]: MAP_FONT_BOLD_FACES,
 		},
 		layers: style.layers.flatMap((layer): LayerSpecification[] => {

@@ -16,7 +16,6 @@ import {
 	BASEMAP_INK,
 	BASEMAP_STYLE,
 	FIT_MAX_ZOOM,
-	MAP_FONT,
 	MAP_FONT_BOLD,
 	MAX_ZOOM,
 } from "@/features/map/constants";
@@ -421,7 +420,28 @@ test("a basemap that fails to load on a change of theme falls back with Retry", 
 	expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
 });
 
-test("an error after the basemap has loaded keeps the basemap", async () => {
+test("a basemap tile that fails after load shows Retry and keeps the basemap", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	act(() => fireMapEvent("onLoad", {}));
+	const mounts = mapDouble.mounts;
+	const error = Object.assign(new Error("Failed to fetch"), {
+		url: "https://tiles.openfreemap.org/planet/20251119/10/544/335.pbf",
+	});
+
+	// Act
+	act(() => fireMapEvent("onError", { error }));
+
+	// Assert
+	expect(screen.getByRole("status")).toHaveTextContent("Map tiles didn't load");
+	expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
+	expect(mapDouble.props?.mapStyle).toBe(BASEMAP_STYLE.light);
+	expect(mapDouble.mounts).toBe(mounts);
+});
+
+test("an error from elsewhere after the basemap has loaded shows nothing", async () => {
 	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
@@ -429,11 +449,52 @@ test("an error after the basemap has loaded keeps the basemap", async () => {
 	act(() => fireMapEvent("onLoad", {}));
 
 	// Act
-	act(() => fireMapEvent("onError", { error: new Error("one tile failed") }));
+	act(() => fireMapEvent("onError", { error: new Error("layer failed") }));
 
 	// Assert
 	expect(screen.getByRole("status")).toBeEmptyDOMElement();
 	expect(mapDouble.props?.mapStyle).toBe(BASEMAP_STYLE.light);
+});
+
+test("Retry after a tile failure clears the pill and mounts the basemap again", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	act(() => fireMapEvent("onLoad", {}));
+	const error = Object.assign(new Error("Failed to fetch"), {
+		url: "https://tiles.openfreemap.org/planet/20251119/10/544/335.pbf",
+	});
+	act(() => fireMapEvent("onError", { error }));
+	const mounts = mapDouble.mounts;
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+	// Assert
+	expect(screen.getByRole("status")).toBeEmptyDOMElement();
+	expect(mapDouble.mounts).toBeGreaterThan(mounts);
+});
+
+test("links dash 5 px on and 4 px off at any width", async () => {
+	// Arrange
+	serveMap(AURELIA);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+
+	// Assert
+	const links = mapDouble.layers.get("link-lines") as {
+		paint: Record<string, unknown>;
+	};
+	expect(links.paint["line-dasharray"]).toEqual([
+		"semiliteral",
+		[
+			["/", 5, ["get", "width"]],
+			["/", 4, ["get", "width"]],
+		],
+	]);
 });
 
 test("Full view fills the window under a bar naming the map, and Esc closes it", async () => {
@@ -524,21 +585,18 @@ test("the map's own text is set in bold Figtree, falling back to the style's gly
 		const layout = (layer as { layout?: Record<string, unknown> }).layout;
 		return layout?.["text-field"] === undefined ? [] : [layout["text-font"]];
 	});
-	const glyphs = [MAP_FONT_BOLD, MAP_FONT].map((font) =>
-		mapDouble.props?.transformRequest?.(
-			`https://example.test/fonts/${font},Noto Sans Bold/0-255.pbf`,
-			"Glyphs" as ResourceType,
-		),
+	const glyphs = mapDouble.props?.transformRequest?.(
+		`https://example.test/fonts/${MAP_FONT_BOLD},Noto Sans Bold/0-255.pbf`,
+		"Glyphs" as ResourceType,
 	);
 
 	// Assert
 	expect(texts.length).toBeGreaterThan(0);
 	for (const font of texts)
 		expect(font).toEqual([MAP_FONT_BOLD, "Noto Sans Bold"]);
-	expect(glyphs).toEqual([
-		{ url: "https://example.test/fonts/Noto Sans Bold/0-255.pbf" },
-		{ url: "https://example.test/fonts/Noto Sans Bold/0-255.pbf" },
-	]);
+	expect(glyphs).toEqual({
+		url: "https://example.test/fonts/Noto Sans Bold/0-255.pbf",
+	});
 });
 
 test("a change of theme draws the map in the stylesheet's dark type colours", async () => {
@@ -1469,6 +1527,48 @@ test("buses at identical coordinates show as one bus named for their count", asy
 		layout: Record<string, unknown>;
 	};
 	expect(buses.layout["text-field"]).toEqual(["get", "label"]);
+});
+
+test("a marker's count sits on a foreground disc that widens with its digits", async () => {
+	// Arrange
+	const image = { width: 26, height: 22, data: new Uint8ClampedArray(4) };
+	const context = {
+		fillStyle: "",
+		scale: vi.fn(),
+		beginPath: vi.fn(),
+		roundRect: vi.fn(),
+		fill: vi.fn(),
+		getImageData: () => image,
+	};
+	vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+		context as unknown as CanvasRenderingContext2D,
+	);
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	const counts = mapDouble.layers.get("marker-counts") as {
+		layout: Record<string, unknown>;
+		paint: Record<string, unknown>;
+	};
+	const resolve = mapDouble.instance.setMissingStyleImageResolver.mock
+		.calls[0]?.[0] as (id: string) => void;
+	const foreground = getComputedStyle(document.documentElement)
+		.getPropertyValue("--foreground")
+		.trim();
+
+	// Act
+	resolve(String(counts.layout["icon-image"]));
+
+	// Assert
+	expect(counts.layout["icon-image"]).toBe(`badge|${foreground}`);
+	expect(counts.layout["icon-text-fit"]).toBe("both");
+	expect(counts.paint).not.toHaveProperty("text-halo-width");
+	expect(context.fillStyle).toBe(foreground);
+	expect(mapDouble.instance.addImage).toHaveBeenCalledWith(
+		`badge|${foreground}`,
+		image,
+		{ pixelRatio: 2, stretchX: [[11, 15]], content: [0, 0, 26, 22] },
+	);
 });
 
 test("Esc closes Full view after a basemap failure replaces a map that had focus", async () => {
