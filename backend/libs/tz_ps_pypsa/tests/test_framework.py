@@ -5,6 +5,7 @@ from __future__ import annotations
 from tz_ps_models import TypeGlyph, TypeVisibility
 from tz_ps_pypsa import FRAMEWORK_NAME, PyPSAFramework
 from tz_ps_pypsa.registry.type_display import DISPLAY_BY_URL_TOKEN
+from tz_ps_testing.type_sections import list_section_problems
 
 
 def test_every_entry_is_scoped_to_pypsa() -> None:
@@ -50,10 +51,10 @@ def test_each_type_is_drawn_ordered_and_listed_as_the_overview_lists_it() -> Non
         "loads": (TypeGlyph.LOAD, 60, TypeVisibility.ALWAYS),
         "storage_units": (TypeGlyph.STORAGE_UNIT, 70, TypeVisibility.ALWAYS),
         "stores": (TypeGlyph.STORE, 80, TypeVisibility.WHEN_PRESENT),
-        "carriers": (TypeGlyph.CARRIER, 90, TypeVisibility.ON_EXPAND),
-        "global_constraints": (TypeGlyph.CONSTRAINT, 100, TypeVisibility.ON_EXPAND),
+        "carriers": (TypeGlyph.CARRIER, 90, TypeVisibility.ALWAYS),
+        "global_constraints": (TypeGlyph.CONSTRAINT, 100, TypeVisibility.ALWAYS),
         "shunt_impedances": (TypeGlyph.SHUNT, 110, TypeVisibility.ON_EXPAND),
-        "processes": (TypeGlyph.PROCESS, 120, TypeVisibility.ON_EXPAND),
+        "processes": (TypeGlyph.PROCESS, 35, TypeVisibility.ON_EXPAND),
         "shapes": (TypeGlyph.SHAPE, 130, TypeVisibility.ON_EXPAND),
         "line_types": (TypeGlyph.STANDARD_TYPE, 140, TypeVisibility.ON_EXPAND),
         "transformer_types": (TypeGlyph.STANDARD_TYPE, 150, TypeVisibility.ON_EXPAND),
@@ -66,3 +67,11 @@ def test_the_display_table_names_every_pypsa_type_and_no_other() -> None:
 
     # Assert
     assert DISPLAY_BY_URL_TOKEN.keys() == url_tokens
+
+
+def test_each_section_carries_one_rank_and_each_parent_sits_in_its_childs_section() -> None:
+    # Act
+    problems = list_section_problems(PyPSAFramework().component_types)
+
+    # Assert
+    assert problems == []
