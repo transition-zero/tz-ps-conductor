@@ -1025,6 +1025,48 @@ test("a tick on a row the draft created waits for the refetch when the draft cle
 	).toBeChecked();
 });
 
+test("a tick on a saved row stays on it once the save of its rename lands", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "Z1 gas",
+				patch: { name: "Z1 hydro" },
+				before: { name: "Z1 gas" },
+			},
+		],
+		series: {},
+	});
+	const { queryClient } = await open();
+	await tick("Z1 gas");
+	await waitFor(() => expect(bar().getByText("1 selected")).toBeVisible());
+
+	// Act
+	await refreshTo(queryClient, [
+		generator("Z1 hydro", 1600),
+		...GENERATORS.slice(1),
+	]);
+	await act(() => delay(300));
+	await act(async () => {
+		const saved = readDraftRecord("gb", "zonal");
+		if (saved !== undefined) await clearSaved("gb", "zonal", saved);
+	});
+	await waitFor(
+		() => expect(cell("Z1 hydro", "p_nom")).toHaveTextContent("1,600"),
+		{ timeout: 5000 },
+	);
+	await act(() => delay(300));
+
+	// Assert
+	expect(bar().getByText("1 selected")).toBeVisible();
+	expect(
+		screen.getByTestId(gridTestId.selectionColumnCheckbox("Z1 hydro")),
+	).toBeChecked();
+});
+
 test("Clear selection during the refetch gap leaves the created row unticked when the rows land", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {

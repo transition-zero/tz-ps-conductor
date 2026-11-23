@@ -27,18 +27,23 @@ import {
 	type Choice,
 	type Choices,
 	canKeepName,
+	canRename,
 	chosenEntries,
 	conflictsWith,
+	createsTaken,
+	danglingAfter,
 	entryId,
 	type FieldConflict,
 	leftOut,
 	needsChoice,
 	type Rebase,
 	type RebaseItem,
+	type Retarget,
 	type SeriesLeftOut,
 	seriesAfter,
 	seriesId,
 	seriesLeftOutCounts,
+	stillNamed,
 	unresolved,
 	seriesLeftOut as whyLeftOut,
 } from "@/features/drafts/rebase";
@@ -175,6 +180,14 @@ function ReapplyDraftDialogBody({
 		rebase === undefined ? new Map() : chosenEntries(rebase, choices);
 	const conflictsOf = (item: RebaseItem): FieldConflict[] =>
 		conflicts.get(entryId(item.entry)) ?? item.conflicts;
+	const taken =
+		rebase === undefined ? new Map() : createsTaken(rebase, choices);
+	const toTaken =
+		rebase === undefined ? new Map() : danglingAfter(rebase, choices);
+	const danglingOf = (item: RebaseItem): Retarget[] => [
+		...(item.dangling ?? []),
+		...(toTaken.get(entryId(item.entry)) ?? []),
+	];
 
 	const detail = (item: RebaseItem): string[] | undefined => {
 		if (item.dropped === "already-deleted")
@@ -199,11 +212,11 @@ function ReapplyDraftDialogBody({
 								? t`${field}: ${mine} (kept) · ${on} has ${theirs}`
 								: t`${field}: ${before} → ${mine} · ${on} has ${theirs}`;
 						})),
-			...(item.retargeted ?? []).map(
+			...stillNamed(item.retargeted, choices).map(
 				({ field, name: retargeted }) =>
 					t`${field} now names ${on}'s ${retargeted}`,
 			),
-			...(item.dangling ?? []).map(
+			...danglingOf(item).map(
 				({ field, name: dangling }) =>
 					t`${field} names ${dangling}, which is not in ${on}`,
 			),
@@ -222,13 +235,23 @@ function ReapplyDraftDialogBody({
 		const id = entryId(item.entry);
 		const choice = choices.get(id);
 		const entryName = item.entry.name;
+		const suggestion = item.taken?.suggestion;
 		const now = chosen.get(id);
+		const deleted = taken.has(id);
 		const emptied =
-			now === undefined && item.outcome !== "dropped" && !needsChoice(item);
+			now === undefined &&
+			item.outcome !== "dropped" &&
+			!needsChoice(item) &&
+			!deleted;
 		return {
 			entry: now ?? item.entry,
-			detail: emptied ? [t`already so in ${on}`] : detail(item),
-			muted: item.outcome === "dropped" || choice === "drop" || emptied,
+			detail: deleted
+				? [t`deleted with what it refers to`]
+				: emptied
+					? [t`already so in ${on}`]
+					: detail(item),
+			muted:
+				item.outcome === "dropped" || choice === "drop" || emptied || deleted,
 			action: needsChoice(item) && (
 				<span className="flex shrink-0 gap-1">
 					{canKeepName(item) && (
@@ -241,6 +264,18 @@ function ReapplyDraftDialogBody({
 							onPressedChange={(pressed) => choose(id, "keep-name", pressed)}
 						>
 							{t`Keep the old name`}
+						</Toggle>
+					)}
+					{canRename(item) && suggestion !== undefined && (
+						<Toggle
+							size="xs"
+							className="border"
+							aria-label={t`Use ${suggestion} for ${entryName}`}
+							pressed={choice === "rename"}
+							disabled={applying}
+							onPressedChange={(pressed) => choose(id, "rename", pressed)}
+						>
+							{t`Use ${suggestion}`}
 						</Toggle>
 					)}
 					<Toggle
@@ -284,11 +319,11 @@ function ReapplyDraftDialogBody({
 					const theirs = shown(conflict.theirs);
 					return t`${entryName}.${field} was ${theirs} in ${on}; yours wins.`;
 				}),
-				...(item.retargeted ?? []).map(
+				...stillNamed(item.retargeted, choices).map(
 					({ field, name: retargeted }) =>
 						t`${entryName}.${field} now names ${on}'s ${retargeted}.`,
 				),
-				...(item.dangling ?? []).map(
+				...danglingOf(item).map(
 					({ field, name: dangling }) =>
 						t`${entryName}.${field} names ${dangling}, which is not in ${on}.`,
 				),
@@ -319,10 +354,21 @@ function ReapplyDraftDialogBody({
 					"# series edits are left out with the components they belong to.",
 			}),
 	};
-	const seriesLeftOut = Array.from(
-		rebase === undefined ? [] : seriesLeftOutCounts(rebase, choices),
-		([why, count]) => leftOutWords[why](count),
-	);
+	const seriesLeftOut = [
+		...(taken.size === 0
+			? []
+			: [
+					plural(taken.size, {
+						one: "# new component is left out: it is deleted with what it refers to.",
+						other:
+							"# new components are left out: they are deleted with what they refer to.",
+					}),
+				]),
+		...Array.from(
+			rebase === undefined ? [] : seriesLeftOutCounts(rebase, choices),
+			([why, count]) => leftOutWords[why](count),
+		),
+	];
 
 	const apply = async () => {
 		if (!ready || rebase === undefined || read === undefined) return;
@@ -482,7 +528,7 @@ function ReapplyDraftDialogBody({
 			{/* Mounted while empty, so a choice that leaves series out is announced. */}
 			<div
 				role="status"
-				aria-label={t`Series edits left out`}
+				aria-label={t`Left out`}
 				className={
 					seriesLeftOut.length > 0
 						? "rounded-md border border-border px-3 py-2 text-foreground-secondary text-sm"

@@ -786,6 +786,36 @@ export function revertName(
 	return renameComponent(draft, key, key.name, undefined, scope);
 }
 
+// Renames drafted renames again, all at once: each reference moves with the component
+// it names now. One at a time, a rename onto a name another gives up would also take
+// the references that one had just moved off it. `to` equal to the key's name takes
+// the rename back.
+export function renameAll(
+	draft: Draft,
+	renames: readonly { key: EntryKey; to: string; scope: RenameScope }[],
+): Draft {
+	// No component can be named with a control character, so these name none.
+	const parked = renames.reduce(
+		(next, { key, scope }, index) =>
+			renameComponent(next, key, `\u0000${index}`, undefined, scope),
+		draft,
+	);
+	// A create is keyed by its name, so it sits under its placeholder.
+	return renames.reduce(
+		(next, { key, to, scope }, index) =>
+			renameComponent(
+				next,
+				findEntry(draft, key)?.op === "create"
+					? { type: key.type, name: `\u0000${index}` }
+					: key,
+				to,
+				undefined,
+				scope,
+			),
+		parked,
+	);
+}
+
 // The create a row the draft adds was drawn from, still under the row's name: the ids
 // must match, so neither a create given that name with an id nor one without is it.
 export function rowCreate(
