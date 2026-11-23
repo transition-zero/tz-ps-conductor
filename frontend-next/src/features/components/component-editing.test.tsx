@@ -1632,7 +1632,7 @@ test("the open switch shows the value Undo takes it back to", async () => {
 	await stored();
 
 	// Act
-	await userEvent.keyboard("{Meta>}z{/Meta}");
+	await userEvent.keyboard("{Control>}z{/Control}");
 
 	// Assert
 	expect(await stored()).toBeUndefined();
