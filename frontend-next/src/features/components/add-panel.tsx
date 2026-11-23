@@ -71,6 +71,8 @@ export interface AddPanelSource {
 
 export interface AddPanelProps {
 	editing: EditScope;
+	// False while `editing` is held from before a refresh; Add and Apply wait for it.
+	writable: boolean;
 	componentType: string;
 	noun: TypeNoun;
 	// The grid's input fields, a port family's numbered members among them.
@@ -131,6 +133,7 @@ function textsOf(
 
 export function AddPanel({
 	editing,
+	writable,
 	componentType,
 	noun,
 	fields,
@@ -471,7 +474,7 @@ export function AddPanel({
 				className="flex min-h-0 flex-1 flex-col"
 				onSubmit={(event) => {
 					event.preventDefault();
-					void form.handleSubmit();
+					if (writable) void form.handleSubmit();
 				}}
 				// An open list's own Escape closes the list, not the panel.
 				onKeyDown={(event) => {
@@ -622,7 +625,7 @@ export function AddPanel({
 					>
 						{t`Cancel`}
 					</Button>
-					<Button type="submit" disabled={submitting}>
+					<Button type="submit" disabled={submitting || !writable}>
 						{editRow !== undefined
 							? t`Apply to draft`
 							: count > 1
@@ -785,6 +788,7 @@ function AddPanelBool({
 			<SelectTrigger
 				id={id}
 				aria-invalid={invalid}
+				aria-required={field.required === true || undefined}
 				aria-describedby={describedBy}
 				className="h-8 w-full"
 			>

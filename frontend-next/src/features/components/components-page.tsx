@@ -69,6 +69,7 @@ import {
 	outputSeriesOf,
 	outputValuesBeside,
 	readOnlyNames,
+	referenceFields,
 	type TypeSeries,
 	tickId,
 	typedFields,
@@ -378,9 +379,22 @@ export function ComponentsPageCard({
 	// An earlier version shows what it saved, without the draft.
 	const draft = useDraft(project, name, version === undefined);
 	const componentType = summary?.component_type ?? "";
+	const typeItems = types.data?.items;
+	const references = useMemo(
+		() =>
+			description.data === undefined || typeItems === undefined
+				? undefined
+				: {
+						fields: referenceFields(description.data),
+						tokens: new Map(
+							typeItems.map((each) => [each.component_type, each.url_token]),
+						),
+					},
+		[description.data, typeItems],
+	);
 	const draftRows = useMemo(
-		() => overlayRows(draft, type, componentType, items),
-		[draft, type, componentType, items],
+		() => overlayRows(draft, type, componentType, items, references),
+		[draft, type, componentType, items, references],
 	);
 	const drafted = useMemo(
 		() =>
@@ -667,7 +681,6 @@ export function ComponentsPageCard({
 		else useSaveVersion.getState().consumeFocus();
 	}, [target]);
 	const base = current?.version;
-	const typeItems = types.data?.items;
 	const referencedBy = description.data?.referenced_by;
 	const queryClient = useQueryClient();
 	// Whichever answered first is the one read again: rows read after another writer
@@ -1110,6 +1123,7 @@ export function ComponentsPageCard({
 				},
 			}),
 			revertible: (row, field) =>
+				!row.followed?.includes(field) &&
 				!isHeldAsSaved(
 					readDraft(project, name),
 					{ type, name: row.key },
@@ -1353,6 +1367,11 @@ export function ComponentsPageCard({
 		if (panel !== undefined && panelUnsaved.current) setAsking({ next });
 		else showPanel(next);
 	};
+	// The open panel's last scope, kept while a refresh takes `editing` away, so the
+	// panel stays mounted and keeps its input.
+	const [heldScope, setHeldScope] = useState<EditScope>();
+	const panelScope = panel === undefined ? undefined : (editing ?? heldScope);
+	if (panelScope !== heldScope) setHeldScope(panelScope);
 	const [askSeen, setAskSeen] = useState(false);
 	if (askedToAdd !== askSeen) {
 		setAskSeen(askedToAdd);
@@ -1711,10 +1730,11 @@ export function ComponentsPageCard({
 					noun={noun}
 				/>
 			)}
-			{panel !== undefined && editing !== undefined && showsGrid && (
+			{panel !== undefined && panelScope !== undefined && showsGrid && (
 				<AddPanel
 					key={panel.opened}
-					editing={editing}
+					editing={panelScope}
+					writable={editing !== undefined}
 					componentType={componentType}
 					noun={noun}
 					fields={fields}
