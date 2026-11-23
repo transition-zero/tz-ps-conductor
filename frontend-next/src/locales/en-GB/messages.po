@@ -927,6 +927,10 @@ msgstr "Columns"
 msgid "Coming soon"
 msgstr "Coming soon"
 
+#: src/ui/command.tsx
+msgid "Command palette"
+msgstr "Command palette"
+
 #: src/features/history/compare-table.tsx
 #: src/features/history/compare-versions.tsx
 #: src/features/networks/version-history.tsx
@@ -2788,6 +2792,10 @@ msgstr "Search carriers"
 #: src/features/components/column-chooser.tsx
 msgid "Search columns"
 msgstr "Search columns"
+
+#: src/ui/command.tsx
+msgid "Search for a command to run…"
+msgstr "Search for a command to run…"
 
 #: src/components/search-box.tsx
 #: src/features/networks/copy-network-picker.tsx
