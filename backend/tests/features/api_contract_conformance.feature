@@ -50,3 +50,5 @@ Feature: The running API matches the published contract
   Scenario: A component type's display is described as the app serves it
     Then both component type bodies require a display, in the contract and in the app
     And the display's glyphs, visibilities and required fields are the app's
+    And the display's section is a slug and a rank, in the contract and in the app
+    And the display's parent is a string or null, in the contract and in the app

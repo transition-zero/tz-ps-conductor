@@ -2396,12 +2396,14 @@ components:
       properties:
         items:
           type: array
-          description: In `url_token` order. A client lists them by `display.rank`.
+          description: >-
+            In `url_token` order. A client lists them by `display.section.rank`, then
+            `display.rank`, each type with a `display.parent` straight after its parent.
           items: {$ref: '#/components/schemas/ComponentTypeSummary'}
 
     ComponentTypeDisplay:
       type: object
-      required: [glyph, rank, visibility]
+      required: [glyph, rank, visibility, section, parent]
       description: How a client draws the type and where it lists it.
       properties:
         glyph: {$ref: '#/components/schemas/TypeGlyph'}
@@ -2411,6 +2413,41 @@ components:
             Where the type sits in a list, ascending. Types of equal rank keep
             `url_token` order.
         visibility: {$ref: '#/components/schemas/TypeVisibility'}
+        section: {$ref: '#/components/schemas/ComponentTypeSection'}
+        parent:
+          type: [string, 'null']
+          description: >-
+            The `url_token` of the type this one is listed under, as a standard-type
+            table is under the type that names it; null for a type listed at the top
+            of its section. The parent is in the same section, and a client lists
+            each child, by `rank`, straight after it.
+
+    ComponentTypeSection:
+      type: object
+      required: [slug, rank]
+      description: >-
+        The section a client lists the type under. Every type of a framework in one
+        section carries the same rank.
+      properties:
+        slug: {$ref: '#/components/schemas/TypeSection'}
+        rank:
+          type: integer
+          description: >-
+            Where the section sits among the framework's sections, ascending.
+
+    TypeSection:
+      type: string
+      enum:
+        - nodes
+        - branches
+        - supply_and_demand
+        - storage
+        - technologies
+        - network
+        - other
+      description: >-
+        The section a type is listed under. A framework that says nothing gives
+        `other`.
 
     TypeGlyph:
       type: string
