@@ -15,8 +15,10 @@ from tz_ps_models import (
     ComponentModel,
     ComponentType,
     ComponentTypeDisplay,
+    ComponentTypeSection,
     PortFamily,
     TypeGlyph,
+    TypeSection,
     TypeVisibility,
 )
 from tz_ps_models.expressions import AttributeKind
@@ -82,7 +84,10 @@ component_types = (
         url_token="buses",
         description="Fundamental node where all components attach.",  # noqa: E501
         display=ComponentTypeDisplay(
-            glyph=TypeGlyph.NODE, rank=10, visibility=TypeVisibility.ALWAYS
+            glyph=TypeGlyph.NODE,
+            rank=10,
+            visibility=TypeVisibility.ALWAYS,
+            section=ComponentTypeSection(slug=TypeSection.NODES, rank=10),
         ),
         parameter_types=(
             ParameterType(
@@ -360,7 +365,10 @@ component_types = (
         url_token="carriers",
         description='Energy carriers of buses (e.g. "AC" for alternating current, "DC" for direct current, "hydrogen", or "heat") or technologies of other components (e.g. "wind", "gas turbine", "electrolyser", or "heat pump")',  # noqa: E501
         display=ComponentTypeDisplay(
-            glyph=TypeGlyph.CARRIER, rank=90, visibility=TypeVisibility.ON_EXPAND
+            glyph=TypeGlyph.CARRIER,
+            rank=90,
+            visibility=TypeVisibility.ALWAYS,
+            section=ComponentTypeSection(slug=TypeSection.NETWORK, rank=50),
         ),
         parameter_types=(
             ParameterType(
@@ -446,7 +454,10 @@ component_types = (
         url_token="generators",
         description="Power generator for the bus carrier it attaches to.",  # noqa: E501
         display=ComponentTypeDisplay(
-            glyph=TypeGlyph.GENERATOR, rank=50, visibility=TypeVisibility.ALWAYS
+            glyph=TypeGlyph.GENERATOR,
+            rank=50,
+            visibility=TypeVisibility.ALWAYS,
+            section=ComponentTypeSection(slug=TypeSection.SUPPLY_AND_DEMAND, rank=30),
         ),
         parameter_types=(
             ParameterType(
@@ -1411,7 +1422,10 @@ component_types = (
         url_token="global_constraints",
         description="Constraints in the optimisation problem that apply to multiple components at once.",  # noqa: E501
         display=ComponentTypeDisplay(
-            glyph=TypeGlyph.CONSTRAINT, rank=100, visibility=TypeVisibility.ON_EXPAND
+            glyph=TypeGlyph.CONSTRAINT,
+            rank=100,
+            visibility=TypeVisibility.ALWAYS,
+            section=ComponentTypeSection(slug=TypeSection.NETWORK, rank=50),
         ),
         parameter_types=(
             ParameterType(
@@ -1539,7 +1553,10 @@ component_types = (
         url_token="lines",
         description="Lines include distribution and transmission lines, overhead lines and cables.",  # noqa: E501
         display=ComponentTypeDisplay(
-            glyph=TypeGlyph.LINE, rank=20, visibility=TypeVisibility.ALWAYS
+            glyph=TypeGlyph.LINE,
+            rank=20,
+            visibility=TypeVisibility.ALWAYS,
+            section=ComponentTypeSection(slug=TypeSection.BRANCHES, rank=20),
         ),
         parameter_types=(
             ParameterType(
@@ -2239,7 +2256,11 @@ component_types = (
         url_token="line_types",
         description="Standard line types with per length values for impedances.",  # noqa: E501
         display=ComponentTypeDisplay(
-            glyph=TypeGlyph.STANDARD_TYPE, rank=140, visibility=TypeVisibility.ON_EXPAND
+            glyph=TypeGlyph.STANDARD_TYPE,
+            rank=140,
+            visibility=TypeVisibility.ON_EXPAND,
+            section=ComponentTypeSection(slug=TypeSection.BRANCHES, rank=20),
+            parent="lines",
         ),
         parameter_types=(
             ParameterType(
@@ -2358,7 +2379,10 @@ component_types = (
         url_token="links",
         description="Links are used for controllable directed flows between two or more buses with arbitrary energy carriers (e.g. HVDC links, converters, conversions between carriers).",  # noqa: E501
         display=ComponentTypeDisplay(
-            glyph=TypeGlyph.LINK, rank=30, visibility=TypeVisibility.WHEN_PRESENT
+            glyph=TypeGlyph.LINK,
+            rank=30,
+            visibility=TypeVisibility.WHEN_PRESENT,
+            section=ComponentTypeSection(slug=TypeSection.BRANCHES, rank=20),
         ),
         port_families=(
             PortFamily(
@@ -3377,7 +3401,10 @@ component_types = (
         url_token="loads",
         description="Loads represent a demand at the bus they are connected to (e.g. PQ power consumer).",  # noqa: E501
         display=ComponentTypeDisplay(
-            glyph=TypeGlyph.LOAD, rank=60, visibility=TypeVisibility.ALWAYS
+            glyph=TypeGlyph.LOAD,
+            rank=60,
+            visibility=TypeVisibility.ALWAYS,
+            section=ComponentTypeSection(slug=TypeSection.SUPPLY_AND_DEMAND, rank=30),
         ),
         parameter_types=(
             ParameterType(
@@ -3525,7 +3552,10 @@ component_types = (
         url_token="processes",
         description="Processes are used for controllable conversion processes involving two or more buses with arbitrary energy carriers (e.g. conversions between carriers).",  # noqa: E501
         display=ComponentTypeDisplay(
-            glyph=TypeGlyph.PROCESS, rank=120, visibility=TypeVisibility.ON_EXPAND
+            glyph=TypeGlyph.PROCESS,
+            rank=35,
+            visibility=TypeVisibility.ON_EXPAND,
+            section=ComponentTypeSection(slug=TypeSection.BRANCHES, rank=20),
         ),
         port_families=(
             PortFamily(
@@ -4605,7 +4635,10 @@ component_types = (
         url_token="shapes",
         description="Geographical shapes of network components.",  # noqa: E501
         display=ComponentTypeDisplay(
-            glyph=TypeGlyph.SHAPE, rank=130, visibility=TypeVisibility.ON_EXPAND
+            glyph=TypeGlyph.SHAPE,
+            rank=130,
+            visibility=TypeVisibility.ON_EXPAND,
+            section=ComponentTypeSection(slug=TypeSection.NETWORK, rank=50),
         ),
         parameter_types=(
             ParameterType(
@@ -4668,7 +4701,10 @@ component_types = (
         url_token="shunt_impedances",
         description="Shunt with voltage-dependent admittance.",  # noqa: E501
         display=ComponentTypeDisplay(
-            glyph=TypeGlyph.SHUNT, rank=110, visibility=TypeVisibility.ON_EXPAND
+            glyph=TypeGlyph.SHUNT,
+            rank=110,
+            visibility=TypeVisibility.ON_EXPAND,
+            section=ComponentTypeSection(slug=TypeSection.NODES, rank=10),
         ),
         parameter_types=(
             ParameterType(
@@ -4806,7 +4842,10 @@ component_types = (
         url_token="storage_units",
         description="Storage units enable inter-temporal energy shifting with fixed nominal-energy-to-nominal-power ratio.",  # noqa: E501
         display=ComponentTypeDisplay(
-            glyph=TypeGlyph.STORAGE_UNIT, rank=70, visibility=TypeVisibility.ALWAYS
+            glyph=TypeGlyph.STORAGE_UNIT,
+            rank=70,
+            visibility=TypeVisibility.ALWAYS,
+            section=ComponentTypeSection(slug=TypeSection.STORAGE, rank=40),
         ),
         parameter_types=(
             ParameterType(
@@ -5619,7 +5658,10 @@ component_types = (
         url_token="stores",
         description="Stores provide fundamental inter-temporal storage functionality not limited in charging or discharging power.",  # noqa: E501
         display=ComponentTypeDisplay(
-            glyph=TypeGlyph.STORE, rank=80, visibility=TypeVisibility.WHEN_PRESENT
+            glyph=TypeGlyph.STORE,
+            rank=80,
+            visibility=TypeVisibility.WHEN_PRESENT,
+            section=ComponentTypeSection(slug=TypeSection.STORAGE, rank=40),
         ),
         parameter_types=(
             ParameterType(
@@ -6231,7 +6273,10 @@ component_types = (
         url_token="transformers",
         description="2-winding transformer.",  # noqa: E501
         display=ComponentTypeDisplay(
-            glyph=TypeGlyph.TRANSFORMER, rank=40, visibility=TypeVisibility.WHEN_PRESENT
+            glyph=TypeGlyph.TRANSFORMER,
+            rank=40,
+            visibility=TypeVisibility.WHEN_PRESENT,
+            section=ComponentTypeSection(slug=TypeSection.BRANCHES, rank=20),
         ),
         parameter_types=(
             ParameterType(
@@ -7022,7 +7067,11 @@ component_types = (
         url_token="transformer_types",
         description="Standard 2-winding transformer types.",  # noqa: E501
         display=ComponentTypeDisplay(
-            glyph=TypeGlyph.STANDARD_TYPE, rank=150, visibility=TypeVisibility.ON_EXPAND
+            glyph=TypeGlyph.STANDARD_TYPE,
+            rank=150,
+            visibility=TypeVisibility.ON_EXPAND,
+            section=ComponentTypeSection(slug=TypeSection.BRANCHES, rank=20),
+            parent="transformers",
         ),
         parameter_types=(
             ParameterType(
