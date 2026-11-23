@@ -9,7 +9,7 @@ import type {
 import { getListNetworkVersionsMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
-import { componentRowsQueryOptions } from "@/features/components/components-page";
+import { componentRowsQueryOptions } from "@/features/components/utils";
 import { arrange, field, NETWORK } from "@/test/components";
 import { renderWithRouter, screen, waitFor, within } from "@/test/render";
 import { server } from "@/test/server";

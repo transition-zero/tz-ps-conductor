@@ -1,5 +1,12 @@
+import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
 import { expect, test } from "vitest";
-import { editField, emptyDraft } from "@/features/drafts/draft";
+import {
+	type Draft,
+	type DraftEntry,
+	editField,
+	emptyDraft,
+	overlayRows,
+} from "@/features/drafts/draft";
 
 const G1 = { type: "generators", name: "g1" };
 
@@ -21,6 +28,99 @@ test("an object typed over a saved empty list is an edit, and the same list is n
 		},
 	]);
 	expect(list.entries).toEqual([]);
+});
+
+test("a large overlay marks each row by its own type's entries and the cascades that take it", () => {
+	// Arrange
+	const saved: ComponentBody[] = Array.from({ length: 5000 }, (_, index) => ({
+		component_type: "Generator",
+		name: `g${index}`,
+		p_nom: index,
+	}));
+	const entries: DraftEntry[] = [
+		{ op: "create", type: "generators", name: "new", body: { p_nom: 7 } },
+		{ op: "create", type: "buses", name: "bus", body: {} },
+		{
+			op: "update",
+			type: "generators",
+			name: "g10",
+			patch: { p_nom: 99 },
+			before: { p_nom: 10 },
+		},
+		{
+			op: "update",
+			type: "buses",
+			name: "g11",
+			patch: { v_nom: 1 },
+			before: { v_nom: null },
+		},
+		{
+			op: "delete",
+			type: "generators",
+			name: "g20",
+			cascade: false,
+			referrers: [],
+		},
+		{ op: "delete", type: "buses", name: "g21", cascade: false, referrers: [] },
+		{
+			op: "delete",
+			type: "buses",
+			name: "Z1",
+			cascade: true,
+			referrers: [
+				{ type: "generators", name: "g30" },
+				{ type: "loads", name: "g31" },
+			],
+		},
+		{
+			op: "delete",
+			type: "buses",
+			name: "Z2",
+			cascade: false,
+			referrers: [{ type: "generators", name: "g40" }],
+		},
+		...Array.from(
+			{ length: 2000 },
+			(_, index): DraftEntry => ({
+				op: "update",
+				type: "generators",
+				name: `g${1000 + index}`,
+				patch: { p_nom: -index },
+				before: { p_nom: 1000 + index },
+			}),
+		),
+	];
+	const draft: Draft = { baseVersion: "v7", entries };
+
+	// Act
+	const rows = overlayRows(draft, "generators", "Generator", saved);
+
+	// Assert
+	expect(rows).toHaveLength(5001);
+	const byKey = new Map(rows.map((row) => [row.key, row]));
+	expect(byKey.get("new")).toMatchObject({
+		status: "created",
+		body: { component_type: "Generator", name: "new", p_nom: 7 },
+	});
+	expect(byKey.has("bus")).toBe(false);
+	expect(byKey.get("g10")).toMatchObject({
+		status: "updated",
+		changed: ["p_nom"],
+		body: { p_nom: 99 },
+		saved: { p_nom: 10 },
+	});
+	expect(byKey.get("g2999")).toMatchObject({
+		status: "updated",
+		body: { p_nom: -1999 },
+	});
+	expect(byKey.get("g20")?.status).toBe("deleted");
+	expect(byKey.get("g30")?.status).toBe("deleted");
+	for (const untouched of ["g11", "g21", "g31", "g40", "g3000"]) {
+		expect(byKey.get(untouched)).toMatchObject({ changed: [] });
+		expect(byKey.get(untouched)?.status).toBeUndefined();
+	}
+	expect(rows.filter((row) => row.status === "updated")).toHaveLength(2001);
+	expect(rows.filter((row) => row.status === "deleted")).toHaveLength(2);
 });
 
 test("a value with other keys over saved keys left unset is an edit", () => {

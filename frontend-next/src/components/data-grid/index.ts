@@ -12,6 +12,11 @@ export {
 	toGridSort,
 } from "@/components/data-grid/data-grid";
 export {
+	type DataGridEditorProps,
+	editorPopupClass,
+	editorPortalClass,
+} from "@/components/data-grid/editor";
+export {
 	gridEdition,
 	registerGridModules,
 } from "@/components/data-grid/register";

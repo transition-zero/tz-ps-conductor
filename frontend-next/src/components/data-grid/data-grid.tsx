@@ -38,6 +38,8 @@ import { cn } from "@/lib/utils";
 
 export interface DataGridHandle {
 	deselectAll: () => void;
+	// Closes an open cell editor, which keeps what it held out of the row.
+	cancelEdit: () => void;
 	focus: () => void;
 	// The rows the grid shows, in its order; every column, hidden or not, with
 	// `allColumns`.
@@ -103,11 +105,34 @@ interface DataGridProps<TRow> {
 	onSortChange?: (sort: DataGridSort | null) => void;
 	noRows?: ReactNode;
 	onSelectionChange?: (rows: TRow[]) => void;
+	// Scrolled to and focused when it is set or changes. A row a column filter hides
+	// is shown first; until its row and column show, it waits.
+	focusCell?: { rowId: string; colId: string };
+	onFocusCellUsed?: () => void;
 	ref?: Ref<DataGridHandle>;
 }
 
 // AG Grid's own width for a column that sets none, which Reset column widths restores.
 const DEFAULT_WIDTH = 200;
+
+type FocusTarget = { rowId: string; colId: string };
+
+function focusOn<TRow>(
+	api: GridApi<TRow>,
+	target: FocusTarget,
+): "focused" | "waiting" | "absent" {
+	const node = api.getRowNode(target.rowId);
+	if (node === undefined) return "absent";
+	if (node.rowIndex == null) {
+		if (api.isColumnFilterPresent()) api.setFilterModel(null);
+		return "waiting";
+	}
+	if (api.getColumn(target.colId)?.isVisible() !== true) return "waiting";
+	api.ensureNodeVisible(node);
+	api.ensureColumnVisible(target.colId);
+	api.setFocusedCell(node.rowIndex, target.colId);
+	return "focused";
+}
 
 const DEFAULT_COLUMN = { sortable: true, resizable: true, minWidth: 100 };
 
@@ -138,6 +163,8 @@ export function DataGrid<TRow>({
 	onSortChange,
 	noRows,
 	onSelectionChange,
+	focusCell,
+	onFocusCellUsed,
 	ref,
 }: DataGridProps<TRow>) {
 	const localeText = useGridLocaleText();
@@ -164,6 +191,7 @@ export function DataGrid<TRow>({
 	};
 	useImperativeHandle(ref, () => ({
 		deselectAll: () => grid.current?.api?.deselectAll(),
+		cancelEdit: () => grid.current?.api?.stopEditing(true),
 		focus: () => {
 			const api = grid.current?.api;
 			const [column] = api?.getAllDisplayedColumns() ?? [];
@@ -199,6 +227,26 @@ export function DataGrid<TRow>({
 	useEffect(() => {
 		grid.current?.api?.setGridAriaProperty("label", label);
 	}, [label]);
+
+	const pendingFocus = useRef<FocusTarget>(undefined);
+	const focusUsed = useRef(onFocusCellUsed);
+	focusUsed.current = onFocusCellUsed;
+	// A row the grid does not hold, once it has its rows, is not waited for: a later row
+	// of that name would otherwise take the focus.
+	const rowsRead = useRef(false);
+	const tryFocus = useCallback((api: GridApi<TRow> | undefined) => {
+		const target = pendingFocus.current;
+		if (api === undefined || target === undefined) return;
+		const outcome = focusOn(api, target);
+		if (outcome === "waiting" || (outcome === "absent" && !rowsRead.current))
+			return;
+		pendingFocus.current = undefined;
+		focusUsed.current?.();
+	}, []);
+	useEffect(() => {
+		pendingFocus.current = focusCell;
+		tryFocus(grid.current?.api);
+	}, [focusCell, tryFocus]);
 
 	// New callbacks on every render would have the grid read the filter afresh each time.
 	const externalFilter = useMemo(
@@ -286,20 +334,26 @@ export function DataGrid<TRow>({
 				suppressColumnVirtualisation={fitContent ? true : undefined}
 				// Not autoSizeStrategy: it hides the body until it has sized the columns, and a
 				// grid that renders no header in time is left hidden.
-				onFirstDataRendered={
-					fitContent ? ({ api }) => fitColumns(api) : undefined
-				}
-				onDisplayedColumnsChanged={fitContent ? fitShown : undefined}
+				onFirstDataRendered={({ api }) => {
+					if (fitContent) fitColumns(api);
+					rowsRead.current = true;
+					tryFocus(api);
+				}}
 				quickFilterText={quickFilter}
 				isExternalFilterPresent={externalFilter?.present}
 				doesExternalFilterPass={externalFilter?.passes}
-				onModelUpdated={
-					onShownChange &&
-					(({ api }) =>
-						onShownChange(api.getDisplayedRowCount(), api.isAnyFilterPresent()))
-				}
+				onModelUpdated={({ api }) => {
+					onShownChange?.(api.getDisplayedRowCount(), api.isAnyFilterPresent());
+					rowsRead.current = true;
+					tryFocus(api);
+				}}
+				onDisplayedColumnsChanged={({ api }) => {
+					if (fitContent) fitShown({ api });
+					tryFocus(api);
+				}}
 				columnDefs={columnDefs}
 				defaultColDef={DEFAULT_COLUMN}
+				stopEditingWhenCellsLoseFocus
 				rowData={rows}
 				getRowId={getRowId}
 				rowClassRules={rowClassRules}
@@ -351,7 +405,8 @@ export function DataGrid<TRow>({
 					})
 				}
 				// The keyboard's row click: Enter on a cell follows its link or button,
-				// or moves focus into its other control, before it opens the row.
+				// or moves focus into its other control, before it opens the row. A
+				// control taken out of the tab order is not the cell's to press.
 				onCellKeyDown={({ api, data, event }: CellKeyDownEvent<TRow>) => {
 					const target = event?.target;
 					if (
@@ -370,7 +425,9 @@ export function DataGrid<TRow>({
 					) {
 						return;
 					}
-					const control = target.querySelector(OWN_CLICK);
+					const control = [...target.querySelectorAll(OWN_CLICK)].find(
+						(each) => each.getAttribute("tabindex") !== "-1",
+					);
 					if (control instanceof HTMLElement) {
 						if (control.matches("a, button")) {
 							control.click();

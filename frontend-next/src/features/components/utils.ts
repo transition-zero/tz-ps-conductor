@@ -1,18 +1,73 @@
+import type { I18n } from "@lingui/core";
+import { t } from "@lingui/core/macro";
 import type { QueryClient } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
+import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import {
 	type ComponentBody,
 	type ComponentOutputs,
 	type ComponentTypeDescription,
 	type ComponentTypeSummary,
 	type FieldDescription,
+	type FieldReference,
+	type IncomingReference,
 	type Network,
 	ParameterGroup,
 	type TypeSection,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import { networkOverviewQueryOptions } from "@/features/networks/network-overview";
+import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import {
+	getGetFrameworkComponentTypeQueryOptions,
+	getListFrameworkComponentTypesQueryOptions,
+} from "@tz-ps-conductor/sdk/generated/registry/registry";
+import {
+	type Draft,
+	type EntryKey,
+	fieldsNaming,
+	type IncomingField,
+	type RenameScope,
+	savedNeeded,
+} from "@/features/drafts/draft";
+import { shownValue } from "@/features/drafts/utils";
+import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import { isApiNotFound } from "@/lib/errors";
+
+export function componentRowsQueryOptions(
+	project: string,
+	name: string,
+	type: string,
+	version?: string,
+) {
+	return getListComponentsQueryOptions(project, name, type, {
+		outputs: true,
+		...(version === undefined ? {} : { version }),
+	});
+}
+
+// Without the outputs, so a reference lists its names when the results cannot be read.
+export function referenceRowsQueryOptions(
+	project: string,
+	name: string,
+	type: string,
+) {
+	return getListComponentsQueryOptions(project, name, type);
+}
+
+export function componentTypeQueryOptions(framework: string, type: string) {
+	return getGetFrameworkComponentTypeQueryOptions(framework, type, {
+		descriptions: true,
+	});
+}
+
+// Read at the version the rows came from, so a version landing between the two reads
+// cannot pair one version's rows with another's series.
+export function componentSeriesQueryOptions(
+	project: string,
+	name: string,
+	version: string,
+) {
+	return getGetNetworkSeriesIndexQueryOptions(project, name, { version });
+}
 
 export interface ListedType {
 	token: string;
@@ -25,6 +80,14 @@ export interface ListedType {
 export interface TypeListSection {
 	slug: TypeSection;
 	types: ListedType[];
+}
+
+// `added` holds the types the draft creates a row of, which a when_present type counts
+// as presence though `counts` holds only the saved rows.
+interface TypeSectionsOptions {
+	all: boolean;
+	shown?: string;
+	added?: ReadonlySet<string>;
 }
 
 function inListOrder(
@@ -54,22 +117,25 @@ function inListOrder(
 function isListed(
 	{ url_token, display: { visibility } }: ComponentTypeSummary,
 	counts: Readonly<Record<string, number>>,
+	added: ReadonlySet<string> = new Set(),
 ) {
 	return (
 		visibility === "always" ||
-		(visibility === "when_present" && (counts[url_token] ?? 0) > 0)
+		(visibility === "when_present" &&
+			((counts[url_token] ?? 0) > 0 || added.has(url_token)))
 	);
 }
 
 function listedTokens(
 	ordered: readonly ComponentTypeSummary[],
 	counts: Readonly<Record<string, number>>,
-	{ all, shown }: { all: boolean; shown?: string },
+	{ all, shown, added }: TypeSectionsOptions,
 ): Set<string> {
 	const listed = new Set(
 		ordered
 			.filter(
-				(type) => all || type.url_token === shown || isListed(type, counts),
+				(type) =>
+					all || type.url_token === shown || isListed(type, counts, added),
 			)
 			.map(({ url_token }) => url_token),
 	);
@@ -91,11 +157,11 @@ function listedTokens(
 export function typeSections(
 	declared: readonly ComponentTypeSummary[],
 	counts: Readonly<Record<string, number>>,
-	{ all, shown }: { all: boolean; shown?: string },
+	{ all, shown, added }: TypeSectionsOptions,
 ): { sections: TypeListSection[]; hides: boolean } {
 	const ordered = inListOrder(declared);
-	const listed = listedTokens(ordered, counts, { all, shown });
-	const unfolded = listedTokens(ordered, counts, { all: false, shown });
+	const listed = listedTokens(ordered, counts, { all, shown, added });
+	const unfolded = listedTokens(ordered, counts, { all: false, shown, added });
 	const entries = new Map<string, ListedType>();
 	const sections: TypeListSection[] = [];
 	for (const { url_token, display } of ordered) {
@@ -326,19 +392,24 @@ export type OutputValues = Readonly<
 	Record<string, Readonly<Record<string, number>>>
 >;
 
-// The outputs by component then attribute, and the lengths of the longer ones by
-// attribute then component, leaving out the components in `skip`.
-export function outputsBeside(
+// The outputs by component then attribute, leaving out the components in `skip`.
+export function outputValuesBeside(
 	outputs: ComponentOutputs | undefined,
 	skip: ReadonlySet<string>,
-): { values: OutputValues; series: TypeSeries } {
+): OutputValues {
 	const values: Record<string, Record<string, number>> = {};
 	for (const [name, held] of Object.entries(outputs?.values ?? {})) {
 		if (!skip.has(name)) values[name] = held;
 	}
+	return values;
+}
+
+// The lengths of the longer outputs by attribute then component.
+export function outputSeriesOf(
+	outputs: ComponentOutputs | undefined,
+): TypeSeries {
 	const series: Record<string, Record<string, number>> = {};
 	for (const [name, held] of Object.entries(outputs?.series ?? {})) {
-		if (skip.has(name)) continue;
 		for (const [attribute, length] of Object.entries(held)) {
 			let lengths = series[attribute];
 			if (lengths === undefined) {
@@ -348,7 +419,7 @@ export function outputsBeside(
 			lengths[name] = length;
 		}
 	}
-	return { values, series };
+	return series;
 }
 
 export function outputKeysOf(outputs: ComponentOutputs | undefined): string[] {
@@ -456,6 +527,229 @@ export function withOutputs(
 		placed.splice(last < 0 ? placed.length : last + 1, 0, each);
 	}
 	return placed;
+}
+
+const NON_FINITE = ["Infinity", "-Infinity", "NaN"];
+
+// Commas are read as thousands separators only where they group digits in threes.
+const GROUPED = /^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d*)?(?:[eE][+-]?\d+)?$/;
+
+// `Number` alone would also read hex, binary and octal.
+const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+
+function withoutGrouping(text: string): string | undefined {
+	if (!text.includes(",")) return text;
+	return GROUPED.test(text) ? text.replaceAll(",", "") : undefined;
+}
+
+// A float takes "Infinity", "-Infinity" and "NaN" when its default is one of them,
+// which is how the contract marks an ExtendedFloat.
+function takesNonFinite(field: FieldDescription): boolean {
+	return (
+		field.value_type === "float" &&
+		typeof field.default === "string" &&
+		NON_FINITE.includes(field.default)
+	);
+}
+
+// A default of NaN reads as no default, as `frontend/` shows it.
+export function shownDefault(
+	i18n: I18n,
+	field: FieldDescription,
+): string | undefined {
+	const fallback = field.default;
+	return fallback === null || fallback === "" || fallback === "NaN"
+		? undefined
+		: shownValue(i18n, fallback);
+}
+
+export function resetLabel(i18n: I18n, field: FieldDescription): string {
+	const shown = shownDefault(i18n, field);
+	return shown === undefined
+		? t`Reset to default`
+		: t`Reset to default (${shown})`;
+}
+
+// Text left empty resets the field to its default, which a required field refuses.
+export function parseValue(
+	field: FieldDescription,
+	text: string,
+): { value: unknown } | { error: string } {
+	const trimmed = text.trim();
+	if (trimmed === "") {
+		const label = field.display_name;
+		return field.required === true
+			? { error: t`${label} is required.` }
+			: { value: null };
+	}
+	switch (field.value_type) {
+		case "bool": {
+			const lower = trimmed.toLowerCase();
+			return lower === "true" || lower === "false"
+				? { value: lower === "true" }
+				: { error: t`Enter true or false.` };
+		}
+		case "int": {
+			const digits = withoutGrouping(trimmed);
+			if (digits === undefined || !/^[+-]?\d+$/.test(digits)) {
+				return { error: t`Enter a whole number.` };
+			}
+			const number = Number(digits);
+			return Number.isSafeInteger(number)
+				? { value: number }
+				: { error: t`That number is too large to keep exactly.` };
+		}
+		case "float": {
+			if (takesNonFinite(field) && NON_FINITE.includes(trimmed)) {
+				return { value: trimmed };
+			}
+			const digits = withoutGrouping(trimmed);
+			const number =
+				digits !== undefined && DECIMAL.test(digits)
+					? Number(digits)
+					: Number.NaN;
+			if (Number.isFinite(number)) return { value: number };
+			return {
+				error: takesNonFinite(field)
+					? t`Enter a number, Infinity, -Infinity or NaN.`
+					: t`Enter a number.`,
+			};
+		}
+		default:
+			return { value: trimmed };
+	}
+}
+
+// The types a component reference may name, each with its url token; none for a
+// reference of another kind or to a type the framework does not list.
+export function referenceTargets(
+	reference: FieldReference | null,
+	tokens: ReadonlyMap<string, string>,
+): { componentType: string; token: string }[] {
+	if (reference?.kind !== "component") return [];
+	return reference.component_types.flatMap((componentType) => {
+		const token = tokens.get(componentType);
+		return token === undefined ? [] : [{ componentType, token }];
+	});
+}
+
+export function incomingFields(
+	referencedBy: readonly IncomingReference[],
+	tokens: ReadonlyMap<string, string>,
+): IncomingField[] {
+	return referencedBy.flatMap((reference) => {
+		const holder = tokens.get(reference.component_type);
+		return holder === undefined
+			? []
+			: [
+					{
+						type: holder,
+						field: reference.field,
+						pattern: reference.pattern,
+						typeFromField: null,
+					},
+				];
+	});
+}
+
+// The type's own references whose type a sibling field holds, as a Shape's `idx`.
+export function typedFields(
+	description: ComponentTypeDescription,
+	type: string,
+): IncomingField[] {
+	return [
+		...description.fields.map((each) => ({
+			field: each.name,
+			pattern: null,
+			references: each.references,
+		})),
+		...description.port_families.map((each) => ({
+			field: each.name,
+			pattern: each.pattern,
+			references: each.references,
+		})),
+	].flatMap(({ field, pattern, references }) => {
+		const typeFromField = references?.type_from_field;
+		return typeof typeFromField === "string"
+			? [{ type, field, pattern, typeFromField }]
+			: [];
+	});
+}
+
+export interface LoadedRenameScope {
+	scope: RenameScope;
+	// Whether `scope` still holds every saved component a rename of `key` in `draft`
+	// needs: they were read at the draft's base, which another tab may have moved.
+	covers: (draft: Draft, key: EntryKey) => boolean;
+}
+
+// Descriptions are read only for the fields `fieldsNaming` finds, from the cache the page
+// fills, so most renames read nothing. Saved components are read only for the types
+// `savedNeeded` names, at the draft's base.
+export async function loadRenameScope(
+	queryClient: QueryClient,
+	{
+		project,
+		name,
+		framework,
+	}: {
+		project: string;
+		name: string;
+		framework: string;
+	},
+	componentType: string,
+	incoming: readonly IncomingField[],
+	draft: Draft | undefined,
+	key: EntryKey,
+): Promise<LoadedRenameScope> {
+	const naming = draft === undefined ? [] : fieldsNaming(draft, key, incoming);
+	const typed = await Promise.all(
+		naming.map(async (each) => {
+			const description = await queryClient.ensureQueryData(
+				componentTypeQueryOptions(framework, each.type),
+			);
+			const reference =
+				each.pattern === null
+					? description.fields.find((field) => field.name === each.field)
+							?.references
+					: description.port_families.find(
+							(family) => family.name === each.field,
+						)?.references;
+			return { ...each, typeFromField: reference?.type_from_field ?? null };
+		}),
+	);
+	const read =
+		draft === undefined ? new Set<string>() : savedNeeded(draft, key, typed);
+	const readAt = draft?.baseVersion;
+	const saved = new Map<string, ComponentBody>();
+	await Promise.all(
+		[...read].map(async (type) => {
+			const page = await queryClient.ensureQueryData(
+				componentRowsQueryOptions(project, name, type, readAt),
+			);
+			for (const body of page.items)
+				saved.set(JSON.stringify([type, body.name]), body);
+		}),
+	);
+	return {
+		scope: {
+			incoming: typed,
+			componentType,
+			savedOf: (type, component) =>
+				saved.get(JSON.stringify([type, component])),
+		},
+		covers: (current, renamed) => {
+			const needed = [...savedNeeded(current, renamed, typed)];
+			return (
+				fieldsNaming(current, renamed, incoming).every((each) =>
+					naming.includes(each),
+				) &&
+				(needed.length === 0 ||
+					(current.baseVersion === readAt &&
+						needed.every((type) => read.has(type))))
+			);
+		},
+	};
 }
 
 // The ranked outputs; where the type ranks none, each one whose input among `fields`
