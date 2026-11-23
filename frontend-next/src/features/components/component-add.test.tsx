@@ -3,12 +3,14 @@ import type {
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { delay, HttpResponse, http } from "msw";
+import { getGetNetworkMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
-import { arrange, field, NETWORK } from "@/test/components";
+import { arrange, field, GENERIC, NETWORK, PYPSA } from "@/test/components";
 import {
 	holdIndexedDbWrites,
 	storedInIndexedDb,
@@ -49,8 +51,6 @@ beforeEach(() => {
 	localStorage.clear();
 	setUp();
 });
-
-const COMPONENT_TYPE = "*/frameworks/:framework/component-types/:type";
 
 async function openSave() {
 	await userEvent.click(
@@ -409,16 +409,17 @@ test("Save waits for the fields of each type the draft adds to", async () => {
 		series: {},
 	});
 	server.use(
-		http.get(COMPONENT_TYPE, async ({ params }) => {
+		getGetFrameworkComponentTypeMockHandler(async ({ params }) => {
 			if (params.type === "stores") await delay("infinite");
-			return HttpResponse.json({
-				component_type: "Generator",
-				url_token: "generators",
-				display: null,
+			const summary = PYPSA.find((each) => each.url_token === params.type);
+			return {
+				component_type: summary?.component_type ?? "Unknown",
+				url_token: String(params.type),
+				display: GENERIC,
 				fields: FIELDS,
 				port_families: [],
 				referenced_by: [],
-			});
+			};
 		}),
 	);
 	await renderWithRouter({ initialLocation: NETWORK });
@@ -434,12 +435,12 @@ test("a failed read of a type's fields blocks Save with the error and Try again"
 	// Arrange
 	storeCreate({ bus: "Z1" });
 	server.use(
-		http.get(COMPONENT_TYPE, () =>
-			HttpResponse.json(
+		getGetFrameworkComponentTypeMockHandler(() => {
+			throw HttpResponse.json(
 				{ type: "about:blank", title: "Boom", status: 500 },
 				{ status: 500 },
-			),
-		),
+			);
+		}),
 	);
 	await renderWithRouter({ initialLocation: NETWORK });
 	const dialog = await openSave();
@@ -519,12 +520,12 @@ test("a failed read of the network blocks Save with the error and Try again", as
 	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
 	await screen.findByRole("button", { name: "More ways to save" });
 	server.use(
-		http.get("*/projects/:project/networks/:name", () =>
-			HttpResponse.json(
+		getGetNetworkMockHandler(() => {
+			throw HttpResponse.json(
 				{ type: "about:blank", title: "Boom", status: 500 },
 				{ status: 500 },
-			),
-		),
+			);
+		}),
 	);
 	queryClient.removeQueries({
 		queryKey: getGetNetworkQueryKey("gb", "zonal"),

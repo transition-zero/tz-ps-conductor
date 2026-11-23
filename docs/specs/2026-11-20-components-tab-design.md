@@ -203,8 +203,6 @@ Composer's mockups, with this epic's decisions drawn. They show what each state 
 ## What this leaves to a later part
 
 - **Save re-checks the saved rows against the deletes.** Its list of references to deleted components reads only the draft's entries. A saved row that a Revert points back at a deleted component holds no entry, so only its grid marks it, on its own type's page; Save reads no saved row the draft holds no entry for, and the server's cascade would take it.
-
-- **When `frontend/` is removed, port its `moveOldDrafts` and `migrate`** (`frontend/src/features/components/draft/store.ts`) into `frontend-next/`'s draft store. They carry drafts from the old `composer` database and from localStorage's component drafts and the `series-drafts` store into `drafts`. `frontend-next/` leaves them out while the two apps run on different origins (#2426, Needs decision 5), so a draft still in the old stores when `frontend/` goes is lost.
 - **"Show N changes" is not "Review changes".** In the design, "Show N changes" filters the grid to the rows the draft edits; "Review changes" opens the comparison of the draft against Current that this epic defers (decision 8). The part that draws "Show N changes" builds the filter on its own, without waiting for that comparison.
 - **When `frontend-next/` gains series editing, it stores the axis fingerprint with its `digest`** (`axisFingerprint`). Without it, a Re-apply whose base version is gone cannot check the axis and leaves every series edit out.
 - **Save (#2401) awaits `draftsSettled()`** before it reads the draft, so a rename still reading, and an edit whose write is being retried, are in the batch.

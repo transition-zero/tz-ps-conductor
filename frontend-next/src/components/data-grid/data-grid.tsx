@@ -304,6 +304,25 @@ export function DataGrid<TRow>({
 					},
 		[range.cellClassRules, ticking, tickOnlyInCell],
 	);
+	// Fitting measures only the columns shown, so one hidden at the time is fitted
+	// when it is next shown.
+	const unfitted = useRef(new Set<string>());
+	const fitColumns = (api: GridApi<TRow>) => {
+		api.autoSizeAllColumns();
+		unfitted.current = new Set(
+			(api.getColumns() ?? [])
+				.filter((column) => !column.isVisible())
+				.map((column) => column.getColId()),
+		);
+	};
+	const fitShown = ({ api }: { api: GridApi<TRow> }) => {
+		const shown = [...unfitted.current].filter((id) =>
+			api.getColumn(id)?.isVisible(),
+		);
+		if (shown.length === 0) return;
+		for (const id of shown) unfitted.current.delete(id);
+		api.autoSizeColumns(shown);
+	};
 	useImperativeHandle(ref, () => ({
 		deselectAll: () => grid.current?.api?.deselectAll(),
 		cancelEdit: () => grid.current?.api?.stopEditing(true),
@@ -336,7 +355,8 @@ export function DataGrid<TRow>({
 		hasShownRows: () => (grid.current?.api?.getDisplayedRowCount() ?? 0) > 0,
 		resetColumnWidths: () => {
 			if (fitContent) {
-				grid.current?.api?.autoSizeAllColumns();
+				const api = grid.current?.api;
+				if (api) fitColumns(api);
 				return;
 			}
 			grid.current?.api?.applyColumnState({
@@ -529,7 +549,7 @@ export function DataGrid<TRow>({
 				// Not autoSizeStrategy: it hides the body until it has sized the columns, and a
 				// grid that renders no header in time is left hidden.
 				onFirstDataRendered={({ api }) => {
-					if (fitContent) api.autoSizeAllColumns();
+					if (fitContent) fitColumns(api);
 					if (selected !== undefined) selectOnly(api, selected);
 					rowsRead.current = true;
 					tryFocus(api);
@@ -548,6 +568,7 @@ export function DataGrid<TRow>({
 				onCellFocused={range.focusMoved}
 				onDisplayedColumnsChanged={({ api }) => {
 					range.shownChanged();
+					if (fitContent) fitShown({ api });
 					tryFocus(api);
 				}}
 				columnDefs={columnDefs}
