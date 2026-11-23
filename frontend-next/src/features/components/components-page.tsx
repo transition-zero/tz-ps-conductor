@@ -40,6 +40,7 @@ import {
 	outputSeriesOf,
 	outputValuesBeside,
 	readOnlyNames,
+	referenceFields,
 	type TypeSeries,
 	typedFields,
 	withOutputs,
@@ -316,9 +317,22 @@ export function ComponentsPageCard({
 	// An earlier version shows what it saved, without the draft.
 	const draft = useDraft(project, name, version === undefined);
 	const componentType = summary?.component_type ?? "";
+	const typeItems = types.data?.items;
+	const references = useMemo(
+		() =>
+			description.data === undefined || typeItems === undefined
+				? undefined
+				: {
+						fields: referenceFields(description.data),
+						tokens: new Map(
+							typeItems.map((each) => [each.component_type, each.url_token]),
+						),
+					},
+		[description.data, typeItems],
+	);
 	const draftRows = useMemo(
-		() => overlayRows(draft, type, componentType, items),
-		[draft, type, componentType, items],
+		() => overlayRows(draft, type, componentType, items, references),
+		[draft, type, componentType, items, references],
 	);
 	const drafted = useMemo(
 		() =>
@@ -461,7 +475,6 @@ export function ComponentsPageCard({
 		[target, targetColumn],
 	);
 	const base = current?.version;
-	const typeItems = types.data?.items;
 	const referencedBy = description.data?.referenced_by;
 	const queryClient = useQueryClient();
 	// Whichever answered first is the one read again: rows read after another writer
@@ -821,6 +834,7 @@ export function ComponentsPageCard({
 				},
 			}),
 			revertible: (row, field) =>
+				!row.followed?.includes(field) &&
 				!isHeldAsSaved(
 					readDraft(project, name),
 					{ type, name: row.key },
