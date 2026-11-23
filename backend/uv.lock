@@ -3700,6 +3700,7 @@ git = [
 ]
 pypsa = [
     { name = "tz-ps-http", extra = ["pypsa"] },
+]
 postgresql = [
     { name = "tz-ps-conductor-backend", extra = ["postgresql"] },
 ]
@@ -3720,7 +3721,6 @@ requires-dist = [
     { name = "tz-ps-http", editable = "libs/tz_ps_http" },
     { name = "tz-ps-http", extras = ["calliope"], marker = "extra == 'calliope'", editable = "libs/tz_ps_http" },
     { name = "tz-ps-http", extras = ["git"], marker = "extra == 'git'", editable = "libs/tz_ps_http" },
-    { name = "tz-ps-http", extras = ["postgresql"], marker = "extra == 'postgresql'", editable = "libs/tz_ps_http" },
     { name = "tz-ps-http", extras = ["pypsa"], marker = "extra == 'pypsa'", editable = "libs/tz_ps_http" },
     { name = "tz-ps-mcp", editable = "libs/tz_ps_mcp" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
