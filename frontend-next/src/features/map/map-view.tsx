@@ -5,6 +5,7 @@ import { useInspector } from "@/features/inspector/use-inspector";
 import {
 	BASEMAP_STYLE,
 	FIT_MAX_ZOOM,
+	FLY_DURATION_MS,
 	type MapKind,
 	type MapType,
 } from "@/features/map/constants";
@@ -157,7 +158,11 @@ export function MapView({
 				[Math.min(...xs), Math.min(...ys)],
 				[Math.max(...xs), Math.max(...ys)],
 			],
-			{ ...fitOptions(), maxZoom: Math.max(FIT_MAX_ZOOM, ref.getZoom()) },
+			{
+				...fitOptions(),
+				maxZoom: Math.max(FIT_MAX_ZOOM, ref.getZoom()),
+				duration: FLY_DURATION_MS,
+			},
 		);
 	};
 	const mapTable = (open: boolean) => (

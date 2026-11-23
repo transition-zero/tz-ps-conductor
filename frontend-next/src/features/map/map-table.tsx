@@ -82,7 +82,7 @@ function MapTableName({ data }: DataGridCellProps<ComponentBody>) {
 		<Button
 			variant="link"
 			size="xs"
-			className="max-w-full px-0"
+			className="max-w-full px-0 text-foreground"
 			onClick={() => actions.onFly({ type: actions.type, name: data.name })}
 		>
 			<span className="truncate">{data.name}</span>

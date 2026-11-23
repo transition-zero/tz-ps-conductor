@@ -338,7 +338,7 @@ test("only the name cell flies the map, fitting a line's ends", async () => {
 			[10, 51],
 			[11, 54],
 		],
-		expect.objectContaining({ maxZoom: 8 }),
+		expect.objectContaining({ maxZoom: 8, duration: 450 }),
 	);
 	expect(router.state.location.search).toEqual({ selected: "lines/n-c" });
 	expect(line).toHaveAttribute("aria-selected", "true");

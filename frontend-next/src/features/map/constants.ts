@@ -100,6 +100,7 @@ export const BASEMAP_FALLBACK = {
 };
 
 export const FIT_MAX_ZOOM = 8;
+export const FLY_DURATION_MS = 450;
 export const MAX_ZOOM = 14;
 
 export const GLYPH_HALO = {
