@@ -155,3 +155,38 @@ def test_a_read_moves_the_last_use_so_the_sweep_leaves_the_run() -> None:
     # Assert
     assert _build_engine().discard_unused_outputs(limit) == []
     assert _list_keys_of(run.run_id) != []
+
+
+def test_a_listing_that_raises_leaves_the_runs_after_it_swept_and_names_the_run() -> None:
+    """The sweep marks a run before it lists its objects, so a listing that raises must
+    leave that run marked and still reach every run after it."""
+    first = _run_load(_save_one_bus())
+    second = _run_load(NetworkRef(project="Demo", name="one-bus"))
+    object_store = get_object_store()
+    iterate = object_store.iterate_keys_under
+    raised: list[str] = []
+
+    def _raise_once(prefix: ObjectKey) -> list[ObjectKey]:
+        if not raised and prefix.startswith("workflow-run/"):
+            raised.append(prefix)
+            raise OSError("the object store cannot be read")
+        return list(iterate(prefix))
+
+    said: list[str] = []
+    handler = logging.Handler()
+    handler.emit = lambda record: said.append(record.getMessage())  # type: ignore[method-assign]
+    logger = logging.getLogger("tz_ps_workflow._durable_runs")
+    logger.addHandler(handler)
+    limit = max(_build_limit(first.run_id), _build_limit(second.run_id))
+    try:
+        with patch.object(object_store, "iterate_keys_under", _raise_once):
+            deleted = _build_engine().discard_unused_outputs(limit)
+    finally:
+        logger.removeHandler(handler)
+
+    assert raised != []
+    unlisted = raised[0].removeprefix("workflow-run/")
+    swept = second.run_id if unlisted == first.run_id else first.run_id
+    assert sorted(deleted) == sorted([first.run_id, second.run_id])
+    assert _list_keys_of(swept) == []
+    assert any(unlisted in message for message in said)
