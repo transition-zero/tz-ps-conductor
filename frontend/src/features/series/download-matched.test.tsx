@@ -65,7 +65,7 @@ const HOLDERS = WIDE_SERIES.components.filter(
 	(name) => HELD[name] !== undefined,
 );
 
-function arrangeSet() {
+function arrangeSet(holders: readonly string[] = HOLDERS) {
 	const iberia = network("Iberia 2035", "iberia-base", {
 		version_id: "v-7",
 		timesteps: WIDE_SERIES.timesteps,
@@ -92,7 +92,7 @@ function arrangeSet() {
 			series: {
 				generators: {
 					p_max_pu: Object.fromEntries(
-						HOLDERS.map((name) => [name, WIDE_SERIES.timesteps.length]),
+						holders.map((name) => [name, WIDE_SERIES.timesteps.length]),
 					),
 				},
 			},
@@ -139,7 +139,21 @@ test("Download CSV saves the file the server writes for every matched generator,
 	).toBeInTheDocument();
 });
 
-test("the server's file imported through Import a sheet matches every column, writes the same values back and reports every column unchanged", async () => {
+test("Download CSV of an input where no generator holds a series is enabled and asks for every matched generator", async () => {
+	// Arrange
+	arrangeSet([]);
+	const requests = serveSeriesCsv(() => "timestep");
+	await renderSet();
+
+	// Act
+	await userEvent.click(await matchedButton());
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect(requests[0]?.body.components).toEqual(WIDE_SERIES.components);
+});
+
+test("the server's file imported through Import a sheet leaves out the empty column, matches every other, writes the same values back and reports every column unchanged", async () => {
 	// Arrange
 	arrangeSet();
 	serveSeriesCsv(() => WIDE_SERIES.csv);
@@ -355,6 +369,43 @@ test("the download after the save asks for the matched components under the name
 	expect(requests.map(({ body }) => body.components)).toEqual([
 		["renamed", "=SUM(A1)", "with,comma", 'say "hi"', "+plus"],
 	]);
+});
+
+test("a generator the draft adds without a series is matched, saved first and asked for at the version the save made", async () => {
+	// Arrange
+	arrangeSet();
+	captureBatches();
+	const requests = serveSeriesCsv(() => WIDE_SERIES.csv);
+	storeDraft(
+		[
+			{
+				op: "create",
+				type: "generators",
+				name: "new-pv",
+				body: { carrier: "wind" },
+			},
+		],
+		{ baseVersion: "v-7" },
+	);
+	await renderSet();
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: `Download CSV of the ${WIDE_SERIES.components.length + 1} matched`,
+		}),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", {
+			name: "Save the draft before downloading",
+		}),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+	await waitFor(() => expect(downloads).toHaveLength(1));
+
+	// Assert
+	expect(requests.map(({ body }) => body.version)).toEqual(["v-9"]);
+	expect(requests[0]?.body.components).toContain("new-pv");
 });
 
 test("Go to cell on a refusal in the save before a download opens the refused component's type", async () => {
