@@ -99,7 +99,8 @@ export interface DataGridProps<TRow> {
 	// How many rows the grid shows, and whether any filter is set, after each filter or
 	// change of rows.
 	onShownChange?: (count: number, filtered: boolean) => void;
-	// Opens each column at its content's width, and Reset column widths fits them again.
+	// Opens each column at its content's width, stretched to fill the grid when they are
+	// narrower, and Reset column widths fits them again.
 	fitContent?: boolean;
 	// Shows only the rows it keeps, as a filter does, so none kept reads as no match.
 	rowFilter?: (row: TRow) => boolean;
@@ -186,7 +187,7 @@ export function DataGrid<TRow>({
 	// when it is next shown.
 	const unfitted = useRef(new Set<string>());
 	const fitColumns = (api: GridApi<TRow>) => {
-		api.autoSizeAllColumns();
+		api.autoSizeAllColumns({ scaleUpToFitGridWidth: true });
 		unfitted.current = new Set(
 			(api.getColumns() ?? [])
 				.filter((column) => !column.isVisible())
@@ -419,6 +420,20 @@ export function DataGrid<TRow>({
 						event.key === "Escape"
 					) {
 						api.deselectAll();
+						return;
+					}
+					// The keyboard's right-click opens a menu a cell holds.
+					if (
+						event instanceof KeyboardEvent &&
+						target instanceof HTMLElement &&
+						(event.key === "ContextMenu" ||
+							(event.key === "F10" && event.shiftKey))
+					) {
+						const menu = target.querySelector("[aria-haspopup=menu]");
+						if (menu instanceof HTMLElement) {
+							event.preventDefault();
+							menu.click();
+						}
 						return;
 					}
 					if (

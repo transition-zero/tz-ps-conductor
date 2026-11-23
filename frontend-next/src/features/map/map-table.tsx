@@ -95,21 +95,24 @@ function MapTableName({ data }: DataGridCellProps<ComponentBody>) {
 	const actions = useContext(RowActions);
 	if (data === undefined || actions === null) return null;
 	return (
-		<Button
-			variant="link"
-			size="xs"
-			className="max-w-full px-0 text-foreground"
-			onClick={() => actions.onFly({ type: actions.type, name: data.name })}
-		>
-			<span className="truncate">{data.name}</span>
-		</Button>
+		<div className="flex h-full items-center">
+			<Button
+				variant="link"
+				size="xs"
+				className="h-full min-w-0 flex-1 justify-start rounded-none px-2.5 text-foreground"
+				onClick={() => actions.onFly({ type: actions.type, name: data.name })}
+			>
+				<span className="truncate">{data.name}</span>
+			</Button>
+			<MapTableActions data={data} />
+		</div>
 	);
 }
 
-function MapTableActions({ data }: DataGridCellProps<ComponentBody>) {
+function MapTableActions({ data }: { data: ComponentBody }) {
 	const { t } = useLingui();
 	const actions = useContext(RowActions);
-	if (data === undefined || actions === null) return null;
+	if (actions === null) return null;
 	const selection = { type: actions.type, name: data.name };
 	return (
 		<DropdownMenu>
@@ -122,7 +125,7 @@ function MapTableActions({ data }: DataGridCellProps<ComponentBody>) {
 						aria-label={t`${data.name} row actions`}
 						side="left"
 						container={actions.container}
-						className="text-muted-foreground opacity-40 group-hover/row:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100"
+						className="me-1 text-muted-foreground opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100"
 					/>
 				}
 			>
@@ -159,20 +162,9 @@ const IDENTITY: DataGridColumn<ComponentBody>[] = [
 		initialWidth: 200,
 		minWidth: 160,
 		suppressMovable: true,
+		cellClass: "px-0!",
 		valueGetter: ({ data }) => data?.name,
 		cellRenderer: MapTableName,
-	},
-	{
-		colId: "actions",
-		headerName: "",
-		pinned: "left",
-		width: 44,
-		minWidth: 44,
-		sortable: false,
-		resizable: false,
-		suppressMovable: true,
-		cellClass: "flex items-center justify-center px-0!",
-		cellRenderer: MapTableActions,
 	},
 ];
 

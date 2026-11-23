@@ -830,7 +830,7 @@ test("a link's extra ports get columns of their own, and a tiny value keeps a di
 	).toBeInTheDocument();
 });
 
-test("the row menu opens from the keyboard, from its own cell", async () => {
+test("the row menu opens from the keyboard, from the name cell", async () => {
 	// Arrange
 	await openSplit();
 	const north = await row("Buses", "North");
@@ -838,7 +838,7 @@ test("the row menu opens from the keyboard, from its own cell", async () => {
 	name.focus();
 
 	// Act
-	await userEvent.keyboard("{ArrowRight}{Enter}");
+	await userEvent.keyboard("{Shift>}{F10}{/Shift}");
 
 	// Assert
 	expect(
