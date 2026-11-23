@@ -82,6 +82,7 @@ def _run_stored(
             entry,
             stored.values,
             stored.solve_params,
+            object_store,
         )
     )
     set_run_end(run_id, report.ended.exception())

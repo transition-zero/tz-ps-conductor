@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from typing import Final, cast
 
 from tz_ps_models import WorkflowRunStatus
-from tz_ps_ports import StepNotRecordedError, StepRecorder
+from tz_ps_ports import ObjectStore, StepNotRecordedError, StepRecorder
 
 from tz_ps_workflow._feasibility import FeasibilityReport
 from tz_ps_workflow._run_report import RunReport
@@ -49,6 +49,7 @@ class CurrentStep:
     workflow_run_id: str
     step_key: str
     solve_params: SolveParamsByFramework
+    object_store: ObjectStore
 
 
 @dataclass(frozen=True)
@@ -64,6 +65,7 @@ class EngineRun:
     entry: Callable[..., object]
     values: Mapping[str, object]
     solve_params: SolveParamsByFramework
+    object_store: ObjectStore
 
 
 @dataclass(frozen=True)
@@ -74,6 +76,7 @@ class _ActiveRun:
     outputs: StepOutputs
     previews: StepPreviews
     solve_params: SolveParamsByFramework
+    object_store: ObjectStore
     loop: asyncio.AbstractEventLoop
     ended_step_keys: set[str] = field(default_factory=set)
     solve_step_keys: set[str] = field(default_factory=set)
@@ -87,7 +90,7 @@ class _ActiveRun:
         """The store gets the batch of statuses when a RECORD step starts and ends, so it
         shows a long step as running."""
         await self._validate_not_cancelled(step_key)
-        _CURRENT_STEP.set(CurrentStep(self.run_id, step_key, self.solve_params))
+        _CURRENT_STEP.set(CurrentStep(self.run_id, step_key, self.solve_params, self.object_store))
         write_steps = self._build_step_writer(invocation.definition)
         self.report.record_step_started(step_key)
         try:
@@ -307,6 +310,7 @@ async def _run_entry(run: EngineRun) -> None:
         run.outputs,
         run.previews,
         run.solve_params,
+        run.object_store,
         asyncio.get_running_loop(),
     )
     _ACTIVE_RUN.set(active)
