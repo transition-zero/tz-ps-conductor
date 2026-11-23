@@ -10,20 +10,20 @@ import {
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { Link, notFound, useNavigate } from "@tanstack/react-router";
-import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
-import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
-import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
-import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "@tz-ps-conductor/sdk/generated/model/componentTypeDescription";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import {
 	getGetNetworkOutputSeriesIndexQueryOptions,
 	getGetNetworkSeriesIndexSuspenseQueryOptions,
 	getGetNetworkSuspenseQueryOptions,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetFrameworkComponentTypeSuspenseQueryOptions,
 	getListFrameworkComponentTypesSuspenseQueryOptions,
-} from "@tz-ps-composer/sdk/generated/registry/registry";
+} from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { cn } from "cn";
 import { type ReactNode, Suspense, useEffect, useMemo, useState } from "react";
 import { overlayRows } from "#/features/components/draft/draft";
@@ -55,6 +55,7 @@ import {
 	type DataGridMenuItem,
 	type GridCell,
 } from "#/lib/data-grid";
+import { degreesOf, displayUnit, inDegrees } from "#/lib/display-unit";
 import { formatCount, plural } from "#/lib/format-number";
 import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
 import { Badge } from "#/ui/components/badge";
@@ -369,7 +370,7 @@ export function AttributeSeriesPage({
 					</Badge>
 					<span>
 						{[
-							field?.unit,
+							field && displayUnit(field),
 							`${formatCount(networkRead.timesteps?.length ?? 0)} timesteps`,
 						]
 							.filter(Boolean)
@@ -805,6 +806,7 @@ function SeriesSetBoard({
 				component: body.name,
 				held: read?.series[body.name] ?? drafted[body.name],
 				fallback: isOutput ? undefined : fallbackOf(field, body[attribute]),
+				degrees: inDegrees(field),
 			})),
 		[components, read, drafted, field, attribute, isOutput],
 	);
@@ -840,11 +842,13 @@ function SeriesSetBoard({
 					: [
 							{
 								name: component,
-								values: withEditedValues(values, edits[component] ?? {}),
+								values: inDegrees(field)
+									? degreesOf(withEditedValues(values, edits[component] ?? {}))
+									: withEditedValues(values, edits[component] ?? {}),
 							},
 						];
 			}),
-		[read, drafted, components, edits],
+		[read, drafted, components, edits, field],
 	);
 	const intoDraft = (component: string) => (values: ExtendedFloat[]) => {
 		const at = draft?.baseVersion ?? network.version_id;
@@ -910,6 +914,12 @@ function SeriesSetBoard({
 								</Button>
 							),
 						}),
+					...(inDegrees(field) && {
+						exportValue: (row: TimestepRow) =>
+							row.cells[component]?.radians ??
+							row.cells[component]?.text ??
+							null,
+					}),
 					valueGetter: ({ data }) => data?.cells[component]?.text,
 					cellRenderer: ValueCell,
 					numeric: true,

@@ -193,7 +193,7 @@ def _parse_timestamp(text: str) -> datetime:
 def _(network: str) -> None:
     (stored,) = [
         path
-        for path in (Path.home() / "tz-ps-composer").rglob("*.json")
+        for path in (Path.home() / "tz-ps-conductor").rglob("*.json")
         if network in path.read_text()
     ]
     stored.write_text('{"network": {}}')

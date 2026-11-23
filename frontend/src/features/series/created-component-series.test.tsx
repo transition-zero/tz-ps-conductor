@@ -35,7 +35,7 @@ afterEach(() => {
 });
 
 function storeRecord(record: Record<string, unknown>) {
-	storeInIndexedDb("composer", "drafts", `${PROJECT}/${NETWORK}`, {
+	storeInIndexedDb("conductor", "drafts", `${PROJECT}/${NETWORK}`, {
 		baseVersion: "v-7",
 		entries: [],
 		series: {},

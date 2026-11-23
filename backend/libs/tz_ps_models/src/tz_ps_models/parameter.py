@@ -24,7 +24,6 @@ from pydantic import (
     model_serializer,
     model_validator,
 )
-from tz_ps_expressions import AttributeKind
 
 from tz_ps_models.errors import (
     BreakpointOrderError,
@@ -32,6 +31,7 @@ from tz_ps_models.errors import (
     MalformedParameterError,
     ValueCountError,
 )
+from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.float_array import (
     FloatArray,
     FloatArrayLike,

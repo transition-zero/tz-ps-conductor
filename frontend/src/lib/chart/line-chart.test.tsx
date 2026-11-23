@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent } from "@testing-library/react";
-import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
 import { afterEach, expect, test } from "vitest";
 import {
 	CHAR_WIDTH,
@@ -659,4 +659,25 @@ test("a reduced series that ends between its extremes still reads its last value
 
 	// Assert
 	expect(screen.getByText("7")).toBeInTheDocument();
+});
+
+test("a date axis leaves room right of the plot for half its last label, so a label on the end is not cut", async () => {
+	// Arrange
+	const labels = Array.from({ length: 2920 }, (_, index) =>
+		new Date(Date.UTC(2011, 0, 1, index * 3)).toISOString().slice(0, 16),
+	);
+
+	// Act
+	const over = await chart(
+		labels,
+		labels.map((_, index) => index % 7),
+	);
+
+	// Assert
+	const right =
+		WIDTH -
+		Number.parseFloat(over.style.left) -
+		Number.parseFloat(over.style.width);
+	expect(drawnLabels()).toContain("2012-01-01");
+	expect(right).toBeGreaterThanOrEqual(("2012-01-01".length * CHAR_WIDTH) / 2);
 });

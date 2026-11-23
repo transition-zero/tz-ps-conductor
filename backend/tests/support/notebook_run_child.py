@@ -16,8 +16,8 @@ from tz_ps_testing.workflow_runs import get_finished_run
 from tz_ps_workflow import Var, Workflow
 from tz_ps_workflow.steps import load
 
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _NETWORK = "base"
 
@@ -34,7 +34,9 @@ def save_base(project: str) -> NetworkRef:
 def main(project: str, workflow_name: str, run_id_file: Path, seconds: float) -> None:
     base = save_base(project)
     workflow = (
-        Workflow(workflow_name).add_variable("base", NetworkRef).add_step("load", load, Var("base"))
+        Workflow(workflow_name)
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
     )
     run = get_finished_run(workflow.run(project=project, base=base), seconds=seconds)
     run_id_file.write_text(run.run_id, encoding="utf-8")

@@ -3,6 +3,6 @@
   "http_server": {"host": "0.0.0.0", "port": 8080},
   "logging": {
     "console_level": "INFO",
-    "file": {"path": "/data/logs/tz-ps-composer.log", "level": "INFO"}
+    "file": {"path": "/data/logs/tz-ps-conductor.log", "level": "INFO"}
   }
 }

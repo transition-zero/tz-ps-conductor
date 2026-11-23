@@ -19,6 +19,7 @@ from typing import Any
 import numpy as np
 import pytest
 from pydantic import ValidationError
+from tz_ps_models import ComponentTypeDisplay, TypeGlyph, TypeVisibility
 from tz_ps_models.parameter import Parameter, SeriesSupport, ValueKind
 from tz_ps_pypsa.models import (
     Bus,
@@ -28,7 +29,7 @@ from tz_ps_pypsa.models import (
     Transformer,
     TransformerType,
 )
-from tz_ps_pypsa.registry import Attribute
+from tz_ps_pypsa.registry import Attribute, type_display
 from tz_ps_testing.paths import BACKEND
 
 
@@ -52,6 +53,15 @@ def _load_generator() -> ModuleType:
 
 
 gen = _load_generator()
+
+
+@pytest.fixture(autouse=True)
+def _displays_for_the_test_types(monkeypatch: pytest.MonkeyPatch) -> None:
+    display = ComponentTypeDisplay(
+        glyph=TypeGlyph.GENERIC, rank=0, visibility=TypeVisibility.ALWAYS
+    )
+    for url_token in ("widgets", "gadgets"):
+        monkeypatch.setitem(type_display.DISPLAY_BY_URL_TOKEN, url_token, display)
 
 
 def _registry(row: Row, list_name: str = "widgets") -> dict[str, Any]:

@@ -1,4 +1,4 @@
-"""Compares a composer Network against PyPSA's own read of the same file.
+"""Compares a conductor Network against PyPSA's own read of the same file.
 
 Test-side only, and deliberately narrow. It explains an omission only where the reason
 is decidable from PyPSA's own data. Three reasons are not, because deciding them means
@@ -180,7 +180,7 @@ def _check_component(
                     row_name,
                     attribute,
                     f"pypsa {_as_python_scalar(static.at[row_name, attribute])!r} != "
-                    f"composer {held_value!r}",
+                    f"conductor {held_value!r}",
                 )
             )
 
@@ -194,7 +194,7 @@ def _check_absence(
     attribute: str,
     defaults: dict[str, Any],
 ) -> None:
-    """An attribute absent on the composer side is explained when it equals the PyPSA
+    """An attribute absent on the conductor side is explained when it equals the PyPSA
     default, which this check cannot decide. It records nothing rather than guessing,
     except where the value is one a default could never be."""
     if missing.at[row_name, attribute]:
@@ -207,7 +207,7 @@ def _check_absence(
             type_name,
             row_name,
             attribute,
-            f"absent from the composer side, and pypsa holds "
+            f"absent from the conductor side, and pypsa holds "
             f"{_as_python_scalar(value)!r} which is not its default",
         )
     )

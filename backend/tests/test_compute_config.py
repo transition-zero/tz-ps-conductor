@@ -13,9 +13,9 @@ import pytest
 from tz_ps_datawarehouse import StorageConfig
 from tz_ps_datawarehouse.duckdb_limits import DEFAULT_DUCKDB_MEMORY_LIMIT_BYTES
 
-from tz_ps_composer.compute_config import SPILL_DIRECTORY, ComputeConfig
-from tz_ps_composer.dependencies import ENV_VAR, get_config
-from tz_ps_composer.errors import InvalidConfigError
+from tz_ps_conductor.compute_config import SPILL_DIRECTORY, ComputeConfig
+from tz_ps_conductor.dependencies import ENV_VAR, get_config
+from tz_ps_conductor.errors import InvalidConfigError
 
 WriteConfig = Callable[[Path, dict[str, object]], Path]
 

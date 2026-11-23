@@ -1,12 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
-import type { DeleteProjectParams } from "@tz-ps-composer/sdk/generated/model/deleteProjectParams";
+import type { DeleteProjectParams } from "@tz-ps-conductor/sdk/generated/model/deleteProjectParams";
 import {
 	getDeleteProjectMutationKey,
 	getGetProjectQueryKey,
 	getListProjectsQueryKey,
 	useDeleteProject,
-} from "@tz-ps-composer/sdk/generated/projects/projects";
+} from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { useId, useState } from "react";
 import { toast } from "sonner";
 import {

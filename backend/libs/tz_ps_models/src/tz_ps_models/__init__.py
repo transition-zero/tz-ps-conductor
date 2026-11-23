@@ -6,8 +6,11 @@ from tz_ps_models.component import (
     ComponentModel,
     ComponentModelType,
     ComponentType,
+    ComponentTypeDisplay,
     PortFamily,
     StandardType,
+    TypeGlyph,
+    TypeVisibility,
 )
 from tz_ps_models.component_selection import (
     ComponentKeyPage,
@@ -21,7 +24,6 @@ from tz_ps_models.constraints import (
     ConstraintQuantity,
     ConstraintVocabulary,
     CustomConstraint,
-    ProblemSeverity,
     QuantityMatchCount,
 )
 from tz_ps_models.derived_values import (
@@ -63,6 +65,22 @@ from tz_ps_models.errors import (
     ValueCountError,
     ValueShapeError,
 )
+from tz_ps_models.expressions import (
+    AttributeFacts,
+    AttributeKind,
+    Cells,
+    ConstraintLookup,
+    ExpressionLookup,
+    ExpressionProblem,
+    Filter,
+    FilterOperator,
+    MatchCount,
+    ProblemSeverity,
+    Quantity,
+    ReferenceRules,
+    Selection,
+    ValueLookup,
+)
 from tz_ps_models.float_array import FloatArray
 from tz_ps_models.framework import Framework, get_series_fields, is_writable_outside_a_solve
 from tz_ps_models.job import (
@@ -94,9 +112,17 @@ from tz_ps_models.network import (
     normalise_timesteps,
     parse_network_without_series,
 )
+from tz_ps_models.network_export import (
+    ExportFailureReason,
+    ExportOutcome,
+    ExportRequest,
+    ExportStatus,
+    NetworkExport,
+)
 from tz_ps_models.network_import import (
     ImportFailureReason,
     ImportOutcome,
+    ImportPhase,
     ImportRequest,
     ImportStatus,
     NetworkFileWarning,
@@ -275,7 +301,20 @@ __all__ = [
     "ConstraintProblem",
     "ConstraintQuantity",
     "ConstraintVocabulary",
+    "AttributeFacts",
+    "AttributeKind",
+    "Cells",
+    "ConstraintLookup",
     "ConstraintsNotSupportedError",
+    "ExpressionLookup",
+    "ExpressionProblem",
+    "Filter",
+    "FilterOperator",
+    "MatchCount",
+    "Quantity",
+    "ReferenceRules",
+    "Selection",
+    "ValueLookup",
     "CustomConstraint",
     "DerivedValue",
     "DerivedValueResult",
@@ -329,6 +368,9 @@ __all__ = [
     "ParameterType",
     "PortFamily",
     "StandardType",
+    "ComponentTypeDisplay",
+    "TypeGlyph",
+    "TypeVisibility",
     "IncomingReference",
     "ReferenceKind",
     "Referrer",
@@ -391,8 +433,14 @@ __all__ = [
     "ObjectKey",
     "Outcome",
     "Job",
+    "ExportFailureReason",
+    "ExportOutcome",
+    "ExportRequest",
+    "ExportStatus",
+    "NetworkExport",
     "ImportFailureReason",
     "ImportOutcome",
+    "ImportPhase",
     "ImportRequest",
     "ImportStatus",
     "NetworkFileWarning",

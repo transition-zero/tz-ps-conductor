@@ -18,6 +18,13 @@ Feature: Building a Calliope network over HTTP
     When a client gets /frameworks/calliope/component-types
     Then the response lists Global, Node, TechNode and Tech, in url token order (globals, nodes, tech_nodes, techs)
 
+  Scenario: Calliope's nodes, techs and tech nodes are always listed, and its globals only on expand
+    When a client gets /frameworks/calliope/component-types
+    Then listed type "nodes" is drawn as "node" at rank 10, listed "always"
+    And listed type "techs" is drawn as "technology" at rank 20, listed "always"
+    And listed type "tech_nodes" is drawn as "technology" at rank 30, listed "always"
+    And listed type "globals" is drawn as "constraint" at rank 40, listed "on_expand"
+
   Scenario: An empty Calliope network is created and passes the check
     Given a project
     When a client creates a network with framework "calliope" and no components

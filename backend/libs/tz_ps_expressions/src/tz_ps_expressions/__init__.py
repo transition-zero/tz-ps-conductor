@@ -3,8 +3,6 @@ from __future__ import annotations
 import logging
 
 from tz_ps_expressions._checks import (
-    AttributeFacts,
-    ConstraintLookup,
     Shape,
     build_constraint_shape,
     build_derived_shape,
@@ -19,8 +17,6 @@ from tz_ps_expressions._tree import (
     Comparison,
     Condition,
     Expression,
-    Filter,
-    FilterOperator,
     LogicalNot,
     LogicalOperation,
     LogicalOperator,
@@ -29,8 +25,6 @@ from tz_ps_expressions._tree import (
     Operation,
     Operator,
     ParsedConstraint,
-    Quantity,
-    Selection,
     Sense,
     iterate_references,
 )
@@ -40,14 +34,7 @@ from tz_ps_expressions.errors import (
     ConstraintSyntaxError,
     DivisionByZeroError,
 )
-from tz_ps_expressions.evaluation import (
-    Cells,
-    ValueLookup,
-    ValueSource,
-    Weighting,
-    calculate_derived_value,
-)
-from tz_ps_expressions.kinds import AttributeKind
+from tz_ps_expressions.evaluation import ValueSource, calculate_derived_value
 from tz_ps_expressions.measures import (
     BUILT_INS,
     MEASURES,
@@ -56,6 +43,14 @@ from tz_ps_expressions.measures import (
     find_measure,
     list_framework_built_ins,
     list_framework_measures,
+)
+from tz_ps_expressions.problems import (
+    list_constraint_problems,
+    list_derived_syntax_problems,
+    list_derived_value_problems,
+    list_form_problems,
+    list_quantity_match_counts,
+    list_syntax_problems,
 )
 
 logging.getLogger(__name__).addHandler(logging.NullHandler())
@@ -68,22 +63,16 @@ __all__ = [
     "find_measure",
     "list_framework_built_ins",
     "list_framework_measures",
-    "AttributeFacts",
-    "AttributeKind",
     "COMPONENTS",
-    "Cells",
     "Call",
     "Comparator",
     "Comparison",
     "Condition",
     "ConstraintCheckError",
     "ConstraintError",
-    "ConstraintLookup",
     "ConstraintSyntaxError",
     "DivisionByZeroError",
     "Expression",
-    "Filter",
-    "FilterOperator",
     "LogicalNot",
     "LogicalOperation",
     "LogicalOperator",
@@ -92,19 +81,21 @@ __all__ = [
     "Operation",
     "Operator",
     "ParsedConstraint",
-    "Quantity",
-    "Selection",
     "Sense",
     "Shape",
     "TIME",
-    "ValueLookup",
     "ValueSource",
-    "Weighting",
     "build_constraint_shape",
     "build_derived_shape",
     "calculate_derived_value",
     "is_one_name",
     "iterate_references",
+    "list_constraint_problems",
+    "list_derived_syntax_problems",
+    "list_derived_value_problems",
+    "list_form_problems",
+    "list_quantity_match_counts",
+    "list_syntax_problems",
     "parse_constraint",
     "parse_derived_value",
     "validate_derived_measures",

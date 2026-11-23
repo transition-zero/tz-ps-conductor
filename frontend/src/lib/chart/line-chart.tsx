@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
-import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
 import { formatDate } from "#/lib/format-date";
 import { formatNumber } from "#/lib/format-number";
 import { Button } from "#/ui/components/button";
@@ -367,6 +367,15 @@ function widestLabel(
 	return Math.ceil(widest) + (axis.ticks?.size ?? 10) + (axis.gap ?? 5);
 }
 
+// uPlot pads the right by half the y axis, less than half a date label centred on the
+// last tick.
+function halfDateLabel(u: uPlot): number {
+	u.ctx.font = u.axes[0]?.font?.[0] ?? u.ctx.font;
+	return (
+		Math.ceil(u.ctx.measureText("0000-00-00").width / uPlot.pxRatio / 2) + 2
+	);
+}
+
 function drawChart(
 	element: HTMLDivElement,
 	{ xs, ys: lines, isDated }: ChartLines,
@@ -509,7 +518,9 @@ function drawChart(
 					},
 				}),
 			},
-			...(compact && { padding: [2, 2, 2, 2] }),
+			padding: compact
+				? [2, 2, 2, 2]
+				: [null, isDated ? halfDateLabel : null, null, null],
 			axes: compact
 				? [{ show: false }, { show: false }]
 				: [

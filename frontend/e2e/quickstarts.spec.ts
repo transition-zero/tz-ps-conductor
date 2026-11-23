@@ -166,10 +166,8 @@ async function buildQuickstart3(
 	await expect(
 		page
 			.getByRole("region", { name: "Time axis" })
-			.locator("dt")
-			.filter({ hasText: /^Timesteps$/ })
-			.locator("xpath=following-sibling::dd[1]"),
-	).toHaveText("8,760");
+			.getByText(/ · 8,760 timesteps$/),
+	).toBeVisible();
 	for (const carrier of ["grid", "solar", "battery"]) {
 		await addComponent(page, network, { type: "Carrier", name: carrier });
 	}

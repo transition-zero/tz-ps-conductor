@@ -7,7 +7,7 @@ from pydantic import ValidationError
 from tz_ps_calliope import CalliopeFramework
 from tz_ps_calliope.component_types import DERIVED_INPUTS, NODE_ONLY_INPUTS, TECH_ONLY_INPUTS
 from tz_ps_calliope.registry import load_registry
-from tz_ps_models import ComponentType, SeriesSupport
+from tz_ps_models import ComponentType, SeriesSupport, TypeGlyph, TypeVisibility
 
 
 def _types() -> dict[str, ComponentType]:
@@ -44,6 +44,22 @@ def test_the_four_types_are_listed_in_url_token_order() -> None:
         ("TechNode", "tech_nodes"),
         ("Tech", "techs"),
     ]
+
+
+def test_nodes_techs_and_tech_nodes_are_always_listed_and_globals_only_on_expand() -> None:
+    # Act
+    displays = {
+        t.url_token: (t.display.glyph, t.display.rank, t.display.visibility)
+        for t in CalliopeFramework().component_types
+    }
+
+    # Assert
+    assert displays == {
+        "nodes": (TypeGlyph.NODE, 10, TypeVisibility.ALWAYS),
+        "techs": (TypeGlyph.TECHNOLOGY, 20, TypeVisibility.ALWAYS),
+        "tech_nodes": (TypeGlyph.TECHNOLOGY, 30, TypeVisibility.ALWAYS),
+        "globals": (TypeGlyph.CONSTRAINT, 40, TypeVisibility.ON_EXPAND),
+    }
 
 
 def test_every_level_exception_names_a_registry_entry() -> None:

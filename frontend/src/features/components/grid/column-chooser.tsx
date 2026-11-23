@@ -1,6 +1,6 @@
 import { ColumnsIcon } from "@phosphor-icons/react";
-import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
-import { ParameterGroup } from "@tz-ps-composer/sdk/generated/model/parameterGroup";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
+import { ParameterGroup } from "@tz-ps-conductor/sdk/generated/model/parameterGroup";
 import { useMemo, useState } from "react";
 import { Button } from "#/ui/components/button";
 import { Checkbox } from "#/ui/components/checkbox";
@@ -13,7 +13,7 @@ import {
 import { isStatisticName } from "./statistic-columns";
 
 const storageKey = (framework: string, type: string) =>
-	`composer.columns.${framework}/${type}`;
+	`conductor.columns.${framework}/${type}`;
 
 function readStored(key: string): Set<string> | undefined {
 	try {

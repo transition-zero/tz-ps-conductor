@@ -1,9 +1,9 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { importNetwork } from "@tz-ps-composer/sdk/generated/imports/imports";
-import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
-import { getListNetworksQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
+import { importNetwork } from "@tz-ps-conductor/sdk/generated/imports/imports";
+import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import { nextNewName } from "#/features/forms/names";
 import { problemSlug, readProblem } from "#/features/forms/problem";
+import { invalidateNetworkLists } from "#/features/networks/network-lists";
 import {
 	freshNetworkNames,
 	importFailureWords,
@@ -25,7 +25,7 @@ export interface FolderImportJob {
 	file: File;
 	name: string;
 	project: string;
-	framework: string;
+	format: string;
 	queryClient: QueryClient;
 	report: (status: FolderImportStatus) => void;
 }
@@ -93,9 +93,7 @@ async function land(
 						: undefined,
 			};
 		}
-		await job.queryClient.invalidateQueries({
-			queryKey: getListNetworksQueryKey(job.project),
-		});
+		await invalidateNetworkLists(job.queryClient, job.project);
 		return { state: "imported", imported };
 	} catch (error) {
 		return { state: "failed", reason: lostImportWords(error) };
@@ -119,7 +117,7 @@ export async function importFiles(
 			accepted = await importNetwork(
 				job.project,
 				{ file: job.file },
-				{ name: job.name, framework: job.framework },
+				{ name: job.name, format: job.format },
 			);
 		} catch (error) {
 			job.report(await refused(error, job));

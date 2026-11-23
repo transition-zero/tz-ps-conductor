@@ -1,0 +1,411 @@
+import type { I18n } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import type {
+	Run,
+	RunCreateSolveParams,
+	RunMethod,
+	RunPage,
+	SolveOption,
+	SolveOptionCondition,
+} from "@tz-ps-conductor/sdk/generated/model";
+import { getListAllNetworksQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListProjectsQueryKey } from "@tz-ps-conductor/sdk/generated/projects/projects";
+import {
+	getListRunsQueryKey,
+	listRuns,
+} from "@tz-ps-conductor/sdk/generated/runs/runs";
+import { RUN_POLL_MS, UNSET_OPTION_VALUE } from "@/features/runs/constants";
+import { isClientError, problemOf } from "@/lib/errors";
+import { invalidatePath } from "@/lib/query-client";
+
+export function isInFlight(
+	run: Run | undefined,
+): run is Run & { status: "queued" | "running" } {
+	return run?.status === "queued" || run?.status === "running";
+}
+
+export const refreshAfterRun = (queryClient: QueryClient) =>
+	Promise.all(
+		[getListProjectsQueryKey()[0], getListAllNetworksQueryKey()[0]].map(
+			(path) => invalidatePath(queryClient, path),
+		),
+	);
+
+export const hasSettled = (was: readonly Run[] = [], now: readonly Run[]) =>
+	was.some(
+		(run) =>
+			isInFlight(run) &&
+			!now.some((each) => each.id === run.id && isInFlight(each)),
+	);
+
+export const latestRunQueryOptions = (project: string, network: string) => {
+	const params = { project, network, limit: 1 };
+	return queryOptions({
+		queryKey: getListRunsQueryKey(params),
+		queryFn: async ({ client, queryKey, signal }) => {
+			const was = client.getQueryData<RunPage>(queryKey)?.items;
+			const page = await listRuns(params, { signal });
+			if (hasSettled(was, page.items)) {
+				void refreshAfterRun(client);
+			}
+			return page;
+		},
+		refetchInterval: ({ state }) =>
+			isInFlight(state.data?.items[0]) && !isClientError(state.error)
+				? RUN_POLL_MS
+				: false,
+	});
+};
+
+export interface RawRow {
+	id: string;
+	key: string;
+	value: string;
+}
+
+export type ChoiceValue = string | boolean | RawRow[];
+
+export type SolveChoice = Record<string, ChoiceValue>;
+
+export type Control = "switch" | "select" | "text" | "number" | "rows";
+
+export function controlOf(option: SolveOption): Control {
+	switch (option.value_type) {
+		case "boolean":
+			return option.default == null ? "select" : "switch";
+		case "string":
+			return option.allowed_values == null ? "text" : "select";
+		case "integer":
+		case "number":
+			return "number";
+		case "mapping":
+			return "rows";
+	}
+}
+
+const SHOWN_WHOLE = 6;
+
+export function layOutOptions(options: readonly SolveOption[]) {
+	if (options.length <= SHOWN_WHOLE) {
+		return { top: [], rest: [...options], advanced: false };
+	}
+	const isTop = (option: SolveOption) =>
+		option.name === "solver" || option.name === "algorithm";
+	const rest = options.filter((option) => !isTop(option));
+	const isRows = (option: SolveOption) => controlOf(option) === "rows";
+	return {
+		top: options.filter(isTop),
+		rest: [...rest.filter((option) => !isRows(option)), ...rest.filter(isRows)],
+		advanced: true,
+	};
+}
+
+function shownValue(option: SolveOption, sent: unknown): ChoiceValue {
+	const value = sent ?? option.default;
+	switch (controlOf(option)) {
+		case "rows":
+			return value != null && typeof value === "object"
+				? Object.entries(value).map(([key, each]) => ({
+						id: crypto.randomUUID(),
+						key,
+						value: String(each),
+					}))
+				: [];
+		case "switch":
+			return value === true;
+		default:
+			return value == null ? UNSET_OPTION_VALUE : String(value);
+	}
+}
+
+export function choiceFor(
+	options: readonly SolveOption[],
+	params: Record<string, unknown> = {},
+): SolveChoice {
+	return Object.fromEntries(
+		options.map((option) => [
+			option.name,
+			shownValue(option, params[option.name]),
+		]),
+	);
+}
+
+const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+
+function rawValue(text: string): string | number | boolean {
+	const trimmed = text.trim();
+	if (trimmed === "true" || trimmed === "false") {
+		return trimmed === "true";
+	}
+	const number = Number(trimmed);
+	return DECIMAL.test(trimmed) && Number.isFinite(number) ? number : trimmed;
+}
+
+function parse(option: SolveOption, value: ChoiceValue): unknown {
+	if (typeof value === "boolean") {
+		return value;
+	}
+	if (Array.isArray(value)) {
+		const rows = value.filter((row) => row.key.trim() !== "");
+		return rows.length === 0
+			? undefined
+			: Object.fromEntries(
+					rows.map((row) => [row.key.trim(), rawValue(row.value)]),
+				);
+	}
+	const text = value.trim();
+	if (text === UNSET_OPTION_VALUE) {
+		return undefined;
+	}
+	switch (option.value_type) {
+		case "boolean":
+			return text === "true";
+		case "integer":
+		case "number":
+			return Number(text);
+		default:
+			return value;
+	}
+}
+
+export function blockingCondition(
+	option: SolveOption,
+	options: readonly SolveOption[],
+	choice: SolveChoice,
+): SolveOptionCondition | undefined {
+	return option.applies_when?.find((condition) => {
+		const other = options.find((each) => each.name === condition.option);
+		const chosen = other && choice[other.name];
+		const current =
+			other === undefined || chosen === undefined
+				? undefined
+				: (parse(other, chosen) ?? other.default);
+		return !condition.values.some((value) => value === current);
+	});
+}
+
+export function problemOfChoice(
+	option: SolveOption,
+	value: ChoiceValue,
+	i18n: I18n,
+): string | undefined {
+	if (Array.isArray(value)) {
+		const names = value.map((row) => row.key.trim());
+		if (value.some((row, at) => names[at] === "" && row.value.trim() !== "")) {
+			return i18n._(msg`Name each option.`);
+		}
+		if (value.some((row, at) => names[at] !== "" && row.value.trim() === "")) {
+			return i18n._(msg`Give each option a value.`);
+		}
+		const named = names.filter((name) => name !== "");
+		return new Set(named).size < named.length
+			? i18n._(msg`Name each option once.`)
+			: undefined;
+	}
+	if (typeof value === "boolean" || controlOf(option) !== "number") {
+		return undefined;
+	}
+	const text = value.trim();
+	if (text === "") {
+		return undefined;
+	}
+	const number = Number(text);
+	if (!DECIMAL.test(text) || !Number.isFinite(number)) {
+		return i18n._(msg`Enter a number.`);
+	}
+	if (option.value_type === "integer" && !Number.isInteger(number)) {
+		return i18n._(msg`Enter a whole number.`);
+	}
+	if (option.minimum != null && number < option.minimum) {
+		const minimum = i18n.number(option.minimum);
+		return i18n._(msg`At least ${minimum}.`);
+	}
+	return undefined;
+}
+
+export function solveParams(
+	options: readonly SolveOption[],
+	choice: SolveChoice,
+): RunCreateSolveParams | undefined {
+	const params: RunCreateSolveParams = {};
+	for (const option of options) {
+		const chosen = choice[option.name];
+		if (
+			chosen === undefined ||
+			blockingCondition(option, options, choice) !== undefined
+		) {
+			continue;
+		}
+		const value = parse(option, chosen);
+		if (value !== undefined && value !== option.default) {
+			params[option.name] = value;
+		}
+	}
+	return Object.keys(params).length === 0 ? undefined : params;
+}
+
+export function solveRefusal(
+	error: unknown,
+	options: readonly SolveOption[],
+): { fields: Record<string, string>; form?: string } | undefined {
+	const problem = problemOf(error);
+	if (problem?.type !== "/problems/invalid-solve-params") {
+		return undefined;
+	}
+	const mapping: { fields: Record<string, string>; form?: string } = {
+		fields: {},
+	};
+	for (const { location, message } of problem.errors ?? []) {
+		const name = location.replace(/^body\.solve_params\./, "").split(".")[0];
+		if (name !== undefined && options.some((option) => option.name === name)) {
+			mapping.fields[name] ??= message;
+		} else {
+			mapping.form ??= message;
+		}
+	}
+	if (Object.keys(mapping.fields).length === 0) {
+		mapping.form ??= problem.detail;
+	}
+	return mapping;
+}
+
+export const shortId = (id: string) => id.slice(0, 8);
+
+const RUNS_PER_PAGE = 200;
+
+const ALL_RUNS = "all";
+
+export function networkRunsQueryOptions(project: string, network: string) {
+	return {
+		queryKey: [...getListRunsQueryKey({ project, network }), ALL_RUNS],
+		queryFn: async () => {
+			const runs: Run[] = [];
+			let total = Number.POSITIVE_INFINITY;
+			while (runs.length < total) {
+				const page = await listRuns({
+					project,
+					network,
+					limit: RUNS_PER_PAGE,
+					offset: runs.length,
+				});
+				runs.push(...page.items);
+				total = page.items.length === 0 ? 0 : page.total;
+			}
+			return runs;
+		},
+		staleTime: 0,
+	};
+}
+
+// A run authors a new version holding its input and its results, so the version it
+// solved, and each run back along that chain, solved the same inputs. A run whose
+// method writes inputs ends the chain, since its version's inputs are its own.
+function solvedInputs(
+	methods: readonly RunMethod[],
+	runs: readonly Run[],
+	version: string,
+	resultsRunId: string | null | undefined,
+): Set<string> {
+	const writesInputs = new Set(
+		methods
+			.filter((method) => method.writes === "inputs")
+			.map((method) => method.name),
+	);
+	const inputs = new Set([version]);
+	let grew = true;
+	while (grew) {
+		grew = false;
+		for (const run of runs) {
+			const input = run.network?.version_id;
+			const authoredOne =
+				run.id === resultsRunId ||
+				(run.output_version_id != null && inputs.has(run.output_version_id));
+			if (
+				input != null &&
+				!inputs.has(input) &&
+				authoredOne &&
+				!writesInputs.has(run.method)
+			) {
+				inputs.add(input);
+				grew = true;
+			}
+		}
+	}
+	return inputs;
+}
+
+function canonical(value: unknown): string {
+	if (Array.isArray(value)) {
+		return `[${value.map(canonical).join(",")}]`;
+	}
+	if (typeof value === "object" && value !== null) {
+		return `{${Object.keys(value)
+			.sort()
+			.map(
+				(key) =>
+					`${JSON.stringify(key)}:${canonical((value as Record<string, unknown>)[key])}`,
+			)
+			.join(",")}}`;
+	}
+	return JSON.stringify(value);
+}
+
+// An option left out is solved at its default, so `{}` and `{solver: "highs"}` match.
+function effectiveParams(
+	options: readonly SolveOption[],
+	params: RunCreateSolveParams | undefined,
+): string {
+	const effective: Record<string, unknown> = { ...params };
+	for (const option of options) {
+		effective[option.name] ??= option.default;
+		if (effective[option.name] == null) {
+			delete effective[option.name];
+		}
+	}
+	return canonical(effective);
+}
+
+// A run read the results of the run that wrote its input version. A version no listed
+// run wrote, such as a saved one that kept its results, tells nothing, so it is no match.
+function readSameResults(
+	runs: readonly Run[],
+	earlier: Run,
+	resultsRunId: string | null | undefined,
+): boolean {
+	const written = runs.find(
+		(run) =>
+			run.output_version_id != null &&
+			run.output_version_id === earlier.network?.version_id,
+	);
+	return written !== undefined && written.id === resultsRunId;
+}
+
+export function repeatedRun(
+	methods: readonly RunMethod[],
+	runs: readonly Run[],
+	network: { version_id?: string | null; results_run_id?: string | null },
+	method: RunMethod,
+	params: RunCreateSolveParams | undefined,
+): Run | undefined {
+	if (network.version_id == null) {
+		return undefined;
+	}
+	const inputs = solvedInputs(
+		methods,
+		runs,
+		network.version_id,
+		network.results_run_id,
+	);
+	const chosen = effectiveParams(method.options, params);
+	const readsResults = method.preconditions.includes("has_results");
+	return runs.find(
+		(run) =>
+			run.status === "succeeded" &&
+			run.method === method.name &&
+			run.network?.version_id != null &&
+			inputs.has(run.network.version_id) &&
+			effectiveParams(method.options, run.solve_params) === chosen &&
+			(!readsResults || readSameResults(runs, run, network.results_run_id)),
+	);
+}

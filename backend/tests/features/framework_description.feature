@@ -93,7 +93,22 @@ Feature: Describing the installed frameworks over HTTP
     When the component type list of framework "pypsa" is read asking for descriptions
     Then the API answers 200
     And the listing holds 15 component types, in url token order
-    And each listed type carries its spellings, description and field count
+    And each listed type carries its spellings, description, field count and display
+
+  Scenario Outline: A component type is listed and described with how a client draws and lists it
+    Given a running API against an empty warehouse
+    When the component type list of framework "pypsa" is read
+    Then the API answers 200
+    And listed type "<url_token>" is drawn as "<glyph>" at rank <rank>, listed "<visibility>"
+    When component type "<url_token>" of framework "pypsa" is read
+    Then the API answers 200
+    And the type is drawn as "<glyph>" at rank <rank>, listed "<visibility>"
+
+    Examples:
+      | url_token  | glyph         | rank | visibility   |
+      | buses      | node          | 10   | always       |
+      | stores     | store         | 80   | when_present |
+      | line_types | standard_type | 140  | on_expand    |
 
   Scenario: A component type is described with the facts its parameter types hold
     Given a running API against an empty warehouse

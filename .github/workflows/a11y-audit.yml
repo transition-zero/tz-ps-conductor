@@ -59,10 +59,14 @@ jobs:
         run: make bundle
 
       - name: Start the app
+        # TZ_PS_CONDUCTOR_SEED off: a seeded demo project would add its pages to the crawl
+        # from /projects, and so to what the audit reports.
+        env:
+          TZ_PS_CONDUCTOR_SEED: "0"
         run: |
           mkdir -p "$RUNNER_TEMP/servers"
           cd backend
-          setsid nohup uv run --no-sync tz-ps-composer serve --no-open --port 3000 --root "$RUNNER_TEMP/storage" > "$RUNNER_TEMP/servers/backend.log" 2>&1 &
+          setsid nohup uv run --no-sync tz-ps-conductor serve --no-open --port 3000 --root "$RUNNER_TEMP/storage" > "$RUNNER_TEMP/servers/backend.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/servers/backend.pid"
           curl --retry 90 --retry-delay 2 --retry-all-errors -fsS -o /dev/null "$A11Y_BASE_URL/api/projects"
 

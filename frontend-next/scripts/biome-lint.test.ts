@@ -114,8 +114,8 @@ test("src/ui importing a route fails", () => {
 });
 
 test.each([
-	["src/ui", "@tz-ps-composer/sdk/client"],
-	["src/components", "@tz-ps-composer/sdk/client"],
+	["src/ui", "@tz-ps-conductor/sdk/client"],
+	["src/components", "@tz-ps-conductor/sdk/client"],
 	["src/hooks", "@/ui/button"],
 ])("%s importing %s fails", (dir, path) => {
 	// Arrange

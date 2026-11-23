@@ -277,7 +277,7 @@ async function holdDraftStore(page: Page): Promise<() => Promise<void>> {
 			new Promise<void>((resolve, reject) => {
 				const holder = window as unknown as { releaseDrafts?: boolean };
 				holder.releaseDrafts = false;
-				const open = indexedDB.open("composer");
+				const open = indexedDB.open("conductor");
 				open.onerror = () => reject(open.error);
 				open.onsuccess = () => {
 					const store = open.result

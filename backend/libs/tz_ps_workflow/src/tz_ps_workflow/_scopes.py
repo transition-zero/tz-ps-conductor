@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
+from tz_ps_workflow._frameworks import holds_network_or_network_ref
 from tz_ps_workflow._graph import WorkflowGraph
 from tz_ps_workflow._references import LoopInput, Output, Reference, Var
 from tz_ps_workflow._types import build_type_text, find_field_type
@@ -15,53 +16,68 @@ from tz_ps_workflow.errors import (
 
 
 @dataclass(frozen=True)
+class TypedValue:
+    """What a reference gives when the workflow is built: its type, and the framework of each
+    network in it, which is None when it holds no network of a declared framework."""
+
+    value_type: object
+    framework: str | None = None
+
+
+@dataclass(frozen=True)
 class Scope:
     """What a step at one place in a workflow can read: the variables, and the outputs of the
     steps before it in its own branch and in each block that holds it, up to its loop body.
     A loop body reads only its own steps, ``LoopInput()`` and the variables."""
 
     graph: WorkflowGraph
-    outputs: Mapping[str, object] = field(default_factory=dict)
-    # None outside a loop body; a loop of None values has NoneType.
-    loop_input_type: object = None
+    outputs: Mapping[str, TypedValue] = field(default_factory=dict)
+    # None outside a loop body.
+    loop_input: TypedValue | None = None
 
-    def build_with_output(self, step_id: str, output_type: object) -> Scope:
-        return Scope(self.graph, {**self.outputs, step_id: output_type}, self.loop_input_type)
+    def build_with_output(self, step_id: str, output: TypedValue) -> Scope:
+        return Scope(self.graph, {**self.outputs, step_id: output}, self.loop_input)
 
-    def build_body_scope(self, loop_input_type: object) -> Scope:
+    def build_body_scope(self, loop_input: TypedValue) -> Scope:
         """A pass is its own function, so it reads none of the outputs before its loop."""
-        return Scope(self.graph, {}, loop_input_type)
+        return Scope(self.graph, {}, loop_input)
 
     def get_reference_type(self, reference: Reference, place: str) -> object:
+        return self.get_reference_value(reference, place).value_type
+
+    def get_reference_value(self, reference: Reference, place: str) -> TypedValue:
         if isinstance(reference, Var):
-            return self.graph.get_variable(reference.name).value_type
+            variable = self.graph.get_variable(reference.name)
+            return TypedValue(variable.value_type, variable.framework)
         if isinstance(reference, LoopInput):
-            return self._get_loop_input_type(place)
-        return self._get_output_type(reference, place)
+            return self._get_loop_input(place)
+        return self._get_output_value(reference, place)
 
     @property
     def _reach(self) -> str:
-        if self.loop_input_type is None:
+        if self.loop_input is None:
             return "no step before it has that id at its level or a level that holds it"
         return "a loop body reads only its own steps, LoopInput() and the variables"
 
-    def _get_loop_input_type(self, place: str) -> object:
-        if self.loop_input_type is None:
+    def _get_loop_input(self, place: str) -> TypedValue:
+        if self.loop_input is None:
             raise LoopInputOutsideLoopError(
                 f"{place} reads LoopInput(), which names the input of a loop body, and it is "
                 "not in one"
             )
-        return self.loop_input_type
+        return self.loop_input
 
-    def _get_output_type(self, output: Output, place: str) -> object:
+    def _get_output_value(self, output: Output, place: str) -> TypedValue:
         if output.step_id not in self.outputs:
             raise StepNotFoundError(
                 f"{place} reads the output of {output.step_id!r}, but {self._reach}"
             )
-        output_type = self.outputs[output.step_id]
+        held = self.outputs[output.step_id]
+        output_type = held.value_type
         for index in range(len(output.attributes)):
             output_type = _get_field_type(output, index, output_type, place)
-        return output_type
+        framework = held.framework if holds_network_or_network_ref(output_type) else None
+        return TypedValue(output_type, framework)
 
 
 def _get_field_type(output: Output, index: int, owner: object, place: str) -> object:

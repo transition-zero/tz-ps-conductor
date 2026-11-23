@@ -3,7 +3,7 @@ import type {
 	NetworkSeriesIndex,
 	NetworkSeriesItem,
 	NetworkVersionPage,
-} from "@tz-ps-composer/sdk/generated/model";
+} from "@tz-ps-conductor/sdk/generated/model";
 import { expect, test } from "./support/fixtures";
 import { componentsUrl, revealCell } from "./support/grid";
 import {

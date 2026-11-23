@@ -3,13 +3,55 @@ import type {
 	GetRowIdParams,
 	RowClassParams,
 	RowClickedEvent,
+	SelectionChangedEvent,
+	SortChangedEvent,
 } from "ag-grid-community";
 import { AgGridReact } from "ag-grid-react";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef } from "react";
+import {
+	type ReactNode,
+	type Ref,
+	useCallback,
+	useEffect,
+	useImperativeHandle,
+	useMemo,
+	useRef,
+} from "react";
 import { type DataGridColumn, toColDef } from "@/components/data-grid/columns";
 import { useGridLocaleText } from "@/components/data-grid/locale-text";
 import { gridEdition } from "@/components/data-grid/register";
-import { gridTheme } from "@/components/data-grid/theme";
+import { gridTheme, noRowsGridTheme } from "@/components/data-grid/theme";
+
+export interface DataGridHandle {
+	deselectAll: () => void;
+	focus: () => void;
+}
+
+const ROW_SELECTION = {
+	mode: "multiRow",
+	selectAll: "currentPage",
+	enableClickSelection: false,
+} as const;
+
+export interface DataGridSort {
+	colId: string;
+	direction: "asc" | "desc";
+}
+
+export const toGridSort = (sort: string | undefined): DataGridSort | null =>
+	sort
+		? sort.startsWith("-")
+			? { colId: sort.slice(1), direction: "desc" }
+			: { colId: sort, direction: "asc" }
+		: null;
+
+export const fromGridSort = <T extends string>(
+	sort: DataGridSort | null,
+	allowed: readonly T[],
+): T | undefined =>
+	allowed.find(
+		(value) =>
+			sort && value === `${sort.direction === "desc" ? "-" : ""}${sort.colId}`,
+	);
 
 interface DataGridProps<TRow> {
 	"aria-label": string;
@@ -23,13 +65,19 @@ interface DataGridProps<TRow> {
 	// A click on a row, or Enter on one of its cells, other than on a control inside
 	// it, opens the row.
 	onRowOpen?: (row: TRow) => void;
+	sort?: DataGridSort | null;
+	sortOnClient?: boolean;
+	onSortChange?: (sort: DataGridSort | null) => void;
+	noRows?: ReactNode;
+	onSelectionChange?: (rows: TRow[]) => void;
+	ref?: Ref<DataGridHandle>;
 }
 
 const DEFAULT_COLUMN = { sortable: true, resizable: true, minWidth: 100 };
 
 // A click on one of these does its own thing, and does not open the row.
 const OWN_CLICK =
-	"a, button, input, select, textarea, label, [role=button], [role=checkbox], [role=switch], [role=menuitem]";
+	"a, button, input, select, textarea, label, [role=button], [role=checkbox], [role=switch], [role=menuitem], [col-id=ag-Grid-SelectionColumn]";
 
 // Pass `columns` as a module constant or a memoised array: a new array on every
 // render re-applies the column definitions and resets sort and width.
@@ -43,9 +91,29 @@ export function DataGrid<TRow>({
 	fitRows = false,
 	rowClasses,
 	onRowOpen,
+	sort,
+	sortOnClient = false,
+	onSortChange,
+	noRows,
+	onSelectionChange,
+	ref,
 }: DataGridProps<TRow>) {
 	const localeText = useGridLocaleText();
 	const grid = useRef<AgGridReact<TRow>>(null);
+	useImperativeHandle(ref, () => ({
+		deselectAll: () => grid.current?.api?.deselectAll(),
+		focus: () => {
+			const api = grid.current?.api;
+			const [column] = api?.getAllDisplayedColumns() ?? [];
+			const last = (api?.getDisplayedRowCount() ?? 0) - 1;
+			if (!api || !column || last < 0) return;
+			const at = api.getFocusedCell();
+			api.setFocusedCell(
+				Math.min(at?.rowIndex ?? 0, last),
+				at?.column ?? column,
+			);
+		},
+	}));
 
 	// The grid's api does not exist yet at the first effect, so onGridReady names it
 	// at mount and this follows a later label.
@@ -54,9 +122,26 @@ export function DataGrid<TRow>({
 	}, [label]);
 
 	const edition = gridEdition();
+	const controlled = sort !== undefined;
+	const sortColId = sort?.colId;
+	const sortDirection = sort?.direction;
 	const columnDefs = useMemo(
-		() => columns.map((column) => toColDef(column, edition)),
-		[columns, edition],
+		() =>
+			columns.map((column) => {
+				const def = toColDef(column, edition);
+				return controlled
+					? {
+							...def,
+							sort:
+								sortColId !== undefined &&
+								(def.colId ?? def.field) === sortColId
+									? sortDirection
+									: null,
+							...(sortOnClient ? {} : { comparator: () => 0 }),
+						}
+					: def;
+			}),
+		[columns, edition, controlled, sortOnClient, sortColId, sortDirection],
 	);
 	const getRowId = useCallback(
 		({ data }: GetRowIdParams<TRow>) => rowId(data),
@@ -92,7 +177,11 @@ export function DataGrid<TRow>({
 		>
 			<AgGridReact<TRow>
 				ref={grid}
-				theme={gridTheme}
+				theme={
+					rows.length === 0 && noRows !== undefined
+						? noRowsGridTheme
+						: gridTheme
+				}
 				columnDefs={columnDefs}
 				defaultColDef={DEFAULT_COLUMN}
 				rowData={rows}
@@ -100,7 +189,38 @@ export function DataGrid<TRow>({
 				rowClassRules={rowClassRules}
 				domLayout={fitRows ? "autoHeight" : "normal"}
 				localeText={localeText}
+				noRowsOverlayComponent={noRows === undefined ? undefined : NoRows}
+				noRowsOverlayComponentParams={{ children: noRows }}
 				onGridReady={({ api }) => api.setGridAriaProperty("label", label)}
+				rowSelection={onSelectionChange && ROW_SELECTION}
+				onRowDataUpdated={onSelectionChange && (({ api }) => api.deselectAll())}
+				onGridPreDestroyed={onSelectionChange && (() => onSelectionChange([]))}
+				onSelectionChanged={
+					onSelectionChange &&
+					(({ api }: SelectionChangedEvent<TRow>) =>
+						onSelectionChange(api.getSelectedRows()))
+				}
+				onSortChanged={
+					controlled || onSelectionChange
+						? ({ api, columns: changed, source }: SortChangedEvent<TRow>) => {
+								if (onSelectionChange) api.deselectAll();
+								if (!controlled || source !== "uiColumnSorted") return;
+								const sorted = changed?.find((column) => column.getSort());
+								const direction = sorted?.getSort();
+								onSortChange?.(
+									sorted && (direction === "asc" || direction === "desc")
+										? { colId: sorted.getColId(), direction }
+										: null,
+								);
+								api.applyColumnState({
+									state: sortColId
+										? [{ colId: sortColId, sort: sortDirection }]
+										: [],
+									defaultState: { sort: null },
+								});
+							}
+						: undefined
+				}
 				rowClass={onRowOpen && "cursor-pointer"}
 				onRowClicked={
 					onRowOpen &&
@@ -116,8 +236,16 @@ export function DataGrid<TRow>({
 				}
 				// The keyboard's row click: Enter on a cell follows its link or button,
 				// or moves focus into its other control, before it opens the row.
-				onCellKeyDown={({ data, event }: CellKeyDownEvent<TRow>) => {
+				onCellKeyDown={({ api, data, event }: CellKeyDownEvent<TRow>) => {
 					const target = event?.target;
+					if (
+						onSelectionChange &&
+						event instanceof KeyboardEvent &&
+						event.key === "Escape"
+					) {
+						api.deselectAll();
+						return;
+					}
 					if (
 						!(event instanceof KeyboardEvent) ||
 						event.key !== "Enter" ||
@@ -140,4 +268,8 @@ export function DataGrid<TRow>({
 			/>
 		</div>
 	);
+}
+
+function NoRows({ children }: { children: ReactNode }) {
+	return children;
 }

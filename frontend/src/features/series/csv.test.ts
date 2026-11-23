@@ -128,7 +128,66 @@ test("an unterminated quote is refused, naming its row", () => {
 	const read = labelsOf('timestep\n2030-01-01T00:00\n"2030-01-01T01:00\n');
 
 	// Assert
-	expect(read).toEqual({ problem: "Row 3: Quoted field unterminated." });
+	expect(read).toEqual({ problem: "Row 3: a quoted value is not closed." });
+});
+
+test("text after a closing quote is refused in words of its own", () => {
+	// Act
+	const read = parseCsv('timestep\n"a"b\n');
+
+	// Assert
+	expect(read).toEqual({
+		problem: "Row 2: a quoted value has text after its closing quote.",
+	});
+});
+
+test("a label holding the NUL character is refused, naming its row", () => {
+	// Act
+	const read = labelsOf("timestep\nwinter\u0000peak\nsummer night\n");
+
+	// Assert
+	expect(read).toEqual({
+		problem: "Row 2 holds a character that cannot be stored.",
+	});
+});
+
+test.each([
+	["a tab", "winter;peak\t1\nsummer;night\t2"],
+	["a pipe", "winter;peak|1\nsummer;night|2"],
+])("%s file keeps a semicolon inside its labels", (_, text) => {
+	// Act
+	const read = labelsOf(text);
+
+	// Assert
+	expect(read).toEqual({
+		labels: ["winter;peak", "summer;night"],
+		header: undefined,
+	});
+});
+
+test.each([
+	["a tab", "winter\tpeak;5\nsummer\tnight;6"],
+	["a pipe", "winter|peak;5\nsummer|night;6"],
+])(
+	"%s file keeps its delimiter when a semicolon reading holds a value",
+	(_, text) => {
+		// Act
+		const read = labelsOf(text);
+
+		// Assert
+		expect(read).toEqual({ labels: ["winter", "summer"], header: undefined });
+	},
+);
+
+test("a text-only comma file keeps a semicolon inside its labels", () => {
+	// Act
+	const read = labelsOf("winter;peak,red,low\nsummer;night,blue,high");
+
+	// Assert
+	expect(read).toEqual({
+		labels: ["winter;peak", "summer;night"],
+		header: undefined,
+	});
 });
 
 test.each([
@@ -302,13 +361,13 @@ test("a comma file whose text cells hold semicolons is read as comma-delimited",
 
 test.each([
 	[
-		"a trailing semicolon",
-		"Jan, week 1;\nFeb, week 2;\n",
+		"a trailing value",
+		"Jan, week 1;5\nFeb, week 2;6\n",
 		["Jan, week 1", "Feb, week 2"],
 	],
 	[
-		"a second column of text",
-		"Jan, week 1;winter\nFeb, week 2;spring\n",
+		"a decimal comma",
+		"Jan, week 1;1,5\nFeb, week 2;2,5\n",
 		["Jan, week 1", "Feb, week 2"],
 	],
 ])(

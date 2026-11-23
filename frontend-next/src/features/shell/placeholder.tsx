@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 
 type Page =
 	| "projects"
-	| "overview"
 	| "map"
 	| "components"
 	| "visualisation"
@@ -20,7 +19,6 @@ export function Placeholder({
 	const { t } = useLingui();
 	const titles: Record<Page, string> = {
 		projects: t`Projects`,
-		overview: t`Overview`,
 		map: t`Map`,
 		components: t`Components`,
 		visualisation: t`Visualisation`,
