@@ -57,12 +57,13 @@ function writeAware(key: string, aware: boolean) {
 // as frontend/ merges it.
 const LEGACY_SUFFIX = "#solved";
 
-function read(key: string, outputs: ReadonlySet<string>) {
+function read(key: string, outputs: ReadonlySet<string>, known: boolean) {
 	let visible = readChoice(key);
 	const solved = readChoice(key + LEGACY_SUFFIX);
-	// With no outputs known, merging would drop the solved choice and delete its key.
-	const waiting =
-		solved !== undefined && visible !== undefined && outputs.size === 0;
+	// `outputs` holds an expanded member only once the version's output values are in,
+	// so merging earlier would drop one and delete the key. A version no solve wrote
+	// never brings them, and keeps the key.
+	const waiting = solved !== undefined && visible !== undefined && !known;
 	if (solved !== undefined && !waiting) {
 		visible =
 			visible === undefined
@@ -90,6 +91,7 @@ function read(key: string, outputs: ReadonlySet<string>) {
 
 export interface OutputColumns {
 	names: ReadonlySet<string>;
+	known: boolean;
 	inView: boolean;
 	defaultsFor: (inputs: ReadonlySet<string>) => readonly string[];
 }
@@ -105,11 +107,11 @@ export function useColumnChoice(
 	outputs: OutputColumns,
 ) {
 	const key = storageKey(framework, type);
-	const { names, inView, defaultsFor } = outputs;
-	const [chosen, setChosen] = useState(() => read(key, names));
+	const { names, known, inView, defaultsFor } = outputs;
+	const [chosen, setChosen] = useState(() => read(key, names, known));
 	let current = chosen;
-	if (chosen.key !== key || (chosen.waiting && names.size > 0)) {
-		current = read(key, names);
+	if (chosen.key !== key || (chosen.waiting && known)) {
+		current = read(key, names, known);
 		setChosen(current);
 	}
 	const { visible } = current;

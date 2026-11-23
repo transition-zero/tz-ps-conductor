@@ -138,7 +138,7 @@ test("a network never solved shows no banner", async () => {
 	expect(screen.queryByText(/^Results are for/)).toBeNull();
 });
 
-test("a type with no outputs shows no banner, as it shows no Results switch", async () => {
+test("a type with no outputs shows the banner, though it has no Results switch", async () => {
 	// Arrange
 	arrange({
 		fields: { carriers: [field("co2_emissions", { unit: "t/MWh", rank: 1 })] },
@@ -163,7 +163,9 @@ test("a type with no outputs shows no banner, as it shows no Results switch", as
 
 	// Assert
 	expect(screen.queryByRole("switch", { name: "Results" })).toBeNull();
-	expect(screen.queryByText(/^Results are for/)).toBeNull();
+	expect(await screen.findByRole("status")).toHaveTextContent(
+		"Results are for v5, the last version with results. v7 has not been solved.",
+	);
 });
 
 test("the banner names the version the rows were read at", async () => {
