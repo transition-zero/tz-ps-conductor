@@ -6,14 +6,13 @@ dependencies = [
     "numpy>=2",
     "pandas>=3.0.5",
     "pydantic>=2.12",
-    "tz-ps-expressions",
     "tz-ps-models",
 ]
 
-# The composer resolves a network's framework from a registry keyed by name and
+# The conductor resolves a network's framework from a registry keyed by name and
 # may not import this package - the import-linter contracts forbid it - so the
 # composition root discovers it here instead.
-[project.entry-points."tz_ps_composer.frameworks"]
+[project.entry-points."tz_ps_conductor.frameworks"]
 tz-ps-pypsa = "tz_ps_pypsa:PyPSAFramework"
 
 [build-system]
@@ -24,7 +23,6 @@ build-backend = "hatchling.build"
 packages = ["src/tz_ps_pypsa"]
 
 [tool.uv.sources]
-tz-ps-expressions = { workspace = true }
 tz-ps-models = { workspace = true }
 
 [tool.pytest.ini_options]

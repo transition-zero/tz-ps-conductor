@@ -1,10 +1,17 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import TypeAlias
 
 from tz_ps_workflow._arguments import iterate_bound_arguments
 from tz_ps_workflow._changes import AttributeChange
 from tz_ps_workflow._condition_types import validate_condition_types
+from tz_ps_workflow._frameworks import (
+    holds_network,
+    holds_network_or_network_ref,
+    is_other_framework,
+)
 from tz_ps_workflow._graph import (
     ConditionStep,
     FinishCheck,
@@ -15,11 +22,17 @@ from tz_ps_workflow._graph import (
 )
 from tz_ps_workflow._loops import LoopResult, OnLimit
 from tz_ps_workflow._references import Reference
-from tz_ps_workflow._scopes import Scope
+from tz_ps_workflow._scopes import Scope, TypedValue
 from tz_ps_workflow._type_code import validate_writable_type
 from tz_ps_workflow._types import build_type_text, get_return_type, is_assignable
 from tz_ps_workflow._values import validate_value_type
-from tz_ps_workflow.errors import TypeMismatchError
+from tz_ps_workflow.errors import (
+    FrameworkMismatchError,
+    TypeMismatchError,
+    UndeclaredFrameworkError,
+)
+
+ReceivedFrameworks: TypeAlias = tuple[tuple[str, str], ...]
 
 
 def validate_graph(graph: WorkflowGraph) -> None:
@@ -33,64 +46,128 @@ def build_loop_types(graph: WorkflowGraph) -> dict[str, object]:
     return check.loop_types
 
 
+def build_received_frameworks(graph: WorkflowGraph) -> dict[str, ReceivedFrameworks]:
+    """For each step call, by id, each argument that holds a network of a declared framework,
+    as the name of its parameter and the framework."""
+    check = _GraphCheck(graph)
+    check.validate()
+    return check.received_frameworks
+
+
 class _GraphCheck:
     def __init__(self, graph: WorkflowGraph) -> None:
         self._graph = graph
         self.loop_types: dict[str, object] = {}
+        self.received_frameworks: dict[str, ReceivedFrameworks] = {}
 
     def validate(self) -> None:
-        self._validate_block(Scope(self._graph), self._graph.steps, None)
+        self._validate_block(Scope(self._graph), self._graph.steps, TypedValue(None))
 
-    def _validate_block(self, scope: Scope, steps: Sequence[Step], input_type: object) -> object:
-        """The type that the block gives: its last step's, or ``input_type`` when it is empty."""
+    def _validate_block(self, scope: Scope, steps: Sequence[Step], given: TypedValue) -> TypedValue:
+        """What the block gives: its last step's output, or ``given`` when it is empty."""
         for step in steps:
-            input_type = self._validate_step(scope, step)
-            scope = scope.build_with_output(step.step_id, input_type)
-        return input_type
+            given = self._validate_step(scope, step)
+            scope = scope.build_with_output(step.step_id, given)
+        return given
 
-    def _validate_step(self, scope: Scope, step: Step) -> object:
+    def _validate_step(self, scope: Scope, step: Step) -> TypedValue:
         if isinstance(step, StepCall):
-            _validate_reference_arguments(scope, step)
-            return get_return_type(step.function)
+            return self._validate_step_call(scope, step)
         if isinstance(step, LoopStep):
             return self._validate_loop_step(scope, step)
         return self._validate_condition_step(scope, step)
 
-    def _validate_condition_step(self, scope: Scope, step: ConditionStep) -> object:
+    def _validate_step_call(self, scope: Scope, call: StepCall) -> TypedValue:
+        _validate_reference_arguments(scope, call)
+        received = _list_received_frameworks(scope, call)
+        self.received_frameworks[call.step_id] = received
+        return _build_call_output(call, received)
+
+    def _validate_condition_step(self, scope: Scope, step: ConditionStep) -> TypedValue:
         validate_condition_types(scope, step.condition, f"the condition of {step.step_id!r}")
-        input_type = _find_branch_input_type(scope, step)
-        then = self._validate_block(scope, step.then, input_type)
-        otherwise = self._validate_block(scope, step.otherwise, input_type)
-        if then != otherwise:
+        given = _find_branch_input(scope, step)
+        then = self._validate_block(scope, step.then, given)
+        otherwise = self._validate_block(scope, step.otherwise, given)
+        if then.value_type != otherwise.value_type:
             raise TypeMismatchError(
-                f"the condition {step.step_id!r} gives {build_type_text(then)} from then and "
-                f"{build_type_text(otherwise)} from otherwise, and both branches must give one "
-                "type"
+                f"the condition {step.step_id!r} gives {build_type_text(then.value_type)} from "
+                f"then and {build_type_text(otherwise.value_type)} from otherwise, and both "
+                "branches must give one type"
             )
+        _validate_branch_frameworks(step.step_id, then, otherwise)
         return then
 
-    def _validate_loop_step(self, scope: Scope, step: LoopStep) -> object:
+    def _validate_loop_step(self, scope: Scope, step: LoopStep) -> TypedValue:
         place = f"the loop {step.step_id!r}"
-        loop_type = scope.get_reference_type(step.start, place)
-        validate_writable_type(loop_type, place)
+        start = scope.get_reference_value(step.start, place)
+        validate_writable_type(start.value_type, place)
         _validate_max_passes(scope, step)
-        self.loop_types[step.step_id] = loop_type
-        last_type = self._validate_body(scope.build_body_scope(loop_type), step, loop_type)
-        _validate_loop_value(last_type, loop_type, f"the last step of {place} gives")
-        if step.on_limit is OnLimit.STOP:
-            return loop_type
-        return LoopResult[loop_type]  # type: ignore[valid-type]
+        self.loop_types[step.step_id] = start.value_type
+        loop_check = _LoopCheck(step.step_id, start)
+        last = self._validate_body(scope.build_body_scope(start), step, loop_check)
+        loop_check.validate_last(last)
+        return _build_loop_output(step, start)
 
-    def _validate_body(self, scope: Scope, loop: LoopStep, loop_type: object) -> object:
-        """The type of the next pass's input: the last step's, or the loop's own."""
-        last_type = loop_type
+    def _validate_body(self, scope: Scope, loop: LoopStep, loop_check: _LoopCheck) -> TypedValue:
+        """What the next pass reads: the last step's output, or the loop's own input."""
+        last = loop_check.start
         for item in loop.body:
             if isinstance(item, FinishCheck):
-                _validate_finish_check(scope, item, loop.step_id, loop_type)
+                loop_check.validate_finish_check(scope, item)
             else:
-                last_type = self._validate_step(scope, item)
-                scope = scope.build_with_output(item.step_id, last_type)
-        return last_type
+                last = self._validate_step(scope, item)
+                scope = scope.build_with_output(item.step_id, last)
+        return last
+
+
+@dataclass(frozen=True)
+class _LoopCheck:
+    loop_id: str
+    start: TypedValue
+
+    def validate_last(self, last: TypedValue) -> None:
+        place = f"the last step of the loop {self.loop_id!r} gives"
+        _validate_loop_value(last.value_type, self.start.value_type, place)
+        self._validate_framework(last, "the last step of its body gives")
+
+    def validate_finish_check(self, scope: Scope, check: FinishCheck) -> None:
+        place = f"the stop condition of the loop {self.loop_id!r}"
+        validate_condition_types(scope, check.condition, place)
+        if isinstance(check.value, Reference):
+            self._validate_stop_reference(scope, check.value)
+        else:
+            self._validate_stop_literal(check.value)
+
+    @property
+    def _stop_value_place(self) -> str:
+        return f"the stop value of the loop {self.loop_id!r}"
+
+    def _validate_stop_reference(self, scope: Scope, reference: Reference) -> None:
+        given = scope.get_reference_value(reference, self._stop_value_place)
+        _validate_loop_value(
+            given.value_type, self.start.value_type, f"{self._stop_value_place} reads"
+        )
+        self._validate_framework(given, "its stop value reads")
+
+    def _validate_stop_literal(self, value: object) -> None:
+        validate_value_type(value, self.start.value_type, self._stop_value_place)
+        self._validate_framework(TypedValue(type(value)), "its stop value gives")
+
+    def _validate_framework(self, given: TypedValue, part: str) -> None:
+        if not holds_network_or_network_ref(given.value_type):
+            return
+        if is_other_framework(given.framework, self.start.framework):
+            raise FrameworkMismatchError(
+                f"the loop {self.loop_id!r} starts with {_build_network_text(self.start)}, and "
+                f"{part} {_build_network_text(given)}; a loop keeps the framework of its start"
+            )
+
+
+def _build_loop_output(loop: LoopStep, start: TypedValue) -> TypedValue:
+    if loop.on_limit is OnLimit.STOP:
+        return start
+    loop_type = start.value_type
+    return TypedValue(LoopResult[loop_type], start.framework)  # type: ignore[valid-type]
 
 
 def _validate_reference_arguments(scope: Scope, call: StepCall) -> None:
@@ -101,6 +178,64 @@ def _validate_reference_arguments(scope: Scope, call: StepCall) -> None:
             _validate_reference_type(source, argument.annotation, f"{place} reads")
         elif isinstance(argument.value, AttributeChange):
             _validate_change_reference(scope, argument.value, place)
+
+
+def _list_received_frameworks(scope: Scope, call: StepCall) -> ReceivedFrameworks:
+    received = []
+    for argument in iterate_bound_arguments(call):
+        if isinstance(argument.value, Reference):
+            place = call.build_argument_place(argument.name)
+            framework = scope.get_reference_value(argument.value, place).framework
+            if framework is not None:
+                received.append((argument.name, framework))
+    return tuple(received)
+
+
+def _build_call_output(call: StepCall, received: ReceivedFrameworks) -> TypedValue:
+    """A step that gives a network keeps the framework of the networks it reads."""
+    output_type = get_return_type(call.function)
+    if not holds_network_or_network_ref(output_type):
+        return TypedValue(output_type)
+    framework = _find_one_framework(call.step_id, received)
+    if framework is None and holds_network(output_type):
+        raise UndeclaredFrameworkError(
+            f"the step {call.step_id!r} reads its network from a network variable; add one with "
+            "add_network_variable"
+        )
+    return TypedValue(output_type, framework)
+
+
+def _find_one_framework(step_id: str, received: ReceivedFrameworks) -> str | None:
+    frameworks = [framework for _, framework in received]
+    for framework in frameworks[1:]:
+        if is_other_framework(framework, frameworks[0]):
+            raise _build_step_framework_mismatch(step_id, (frameworks[0], framework))
+    return next(iter(frameworks), None)
+
+
+def _build_step_framework_mismatch(
+    step_id: str, frameworks: tuple[str, str]
+) -> FrameworkMismatchError:
+    first, second = sorted(frameworks)
+    return FrameworkMismatchError(
+        f"the step {step_id!r} reads networks of the frameworks {first!r} and {second!r}, so "
+        "the network that it gives has no one framework"
+    )
+
+
+def _validate_branch_frameworks(step_id: str, then: TypedValue, otherwise: TypedValue) -> None:
+    if is_other_framework(then.framework, otherwise.framework):
+        raise FrameworkMismatchError(
+            f"the condition {step_id!r} gives {_build_network_text(then)} from then and "
+            f"{_build_network_text(otherwise)} from otherwise, and both branches must give one "
+            "framework"
+        )
+
+
+def _build_network_text(value: TypedValue) -> str:
+    if value.framework is None:
+        return "a network of no declared framework"
+    return f"a {value.framework} network"
 
 
 def _validate_change_reference(scope: Scope, change: AttributeChange, place: str) -> None:
@@ -116,10 +251,10 @@ def _validate_reference_type(source: object, target: object, place: str) -> None
         )
 
 
-def _find_branch_input_type(scope: Scope, step: ConditionStep) -> object:
+def _find_branch_input(scope: Scope, step: ConditionStep) -> TypedValue:
     if step.branch_input is None:
-        return None
-    return scope.get_reference_type(step.branch_input, f"the condition {step.step_id!r}")
+        return TypedValue(None)
+    return scope.get_reference_value(step.branch_input, f"the condition {step.step_id!r}")
 
 
 def _validate_max_passes(scope: Scope, step: LoopStep) -> None:
@@ -127,18 +262,6 @@ def _validate_max_passes(scope: Scope, step: LoopStep) -> None:
         place = f"the max_passes of the loop {step.step_id!r}"
         source = scope.get_reference_type(step.max_passes, place)
         _validate_reference_type(source, int, f"{place} reads")
-
-
-def _validate_finish_check(
-    scope: Scope, check: FinishCheck, loop_id: str, loop_type: object
-) -> None:
-    validate_condition_types(scope, check.condition, f"the stop condition of the loop {loop_id!r}")
-    place = f"the stop value of the loop {loop_id!r}"
-    if isinstance(check.value, Reference):
-        source = scope.get_reference_type(check.value, place)
-        _validate_loop_value(source, loop_type, f"{place} reads")
-    else:
-        validate_value_type(check.value, loop_type, place)
 
 
 def _validate_loop_value(source: object, loop_type: object, place: str) -> None:

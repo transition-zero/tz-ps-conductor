@@ -1029,7 +1029,7 @@ def test_the_cap_keeps_the_head_and_the_tail(capped_run_store: RunStore) -> None
     head, marker, tail = log.lines[:2], log.lines[2], log.lines[3:]
     assert [line.text for line in head] == ["line 1", "line 2"]
     assert [line.text for line in tail] == ["line 8", "line 9", "line 10"]
-    assert marker.source is LogSource.COMPOSER
+    assert marker.source is LogSource.CONDUCTOR
     assert "5 lines dropped" in marker.text
 
 
@@ -1085,7 +1085,7 @@ def test_a_restart_clears_one_attempt_only(run_store: RunStore) -> None:
         )
 
     [marker] = read(submission.job_id, 1).lines
-    assert marker.source is LogSource.COMPOSER
+    assert marker.source is LogSource.CONDUCTOR
     assert _read_texts(read(submission.job_id, 2)) == ["second attempt"]
     assert _read_texts(read(retry, 1)) == ["another job"]
 

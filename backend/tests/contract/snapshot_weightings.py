@@ -27,15 +27,18 @@ class _Network:
     path: str
 
     def write_weightings(
-        self, weightings: Mapping[str, Sequence[object]], if_match: str | None = None
+        self,
+        weightings: Mapping[str, Sequence[object]],
+        if_match: str | None = None,
+        title: str | None = None,
     ) -> httpx.Response:
         headers = {} if if_match is None else {"If-Match": f'"{if_match}"'}
-        return self.client.put(
-            f"{self.path}/snapshot-weightings", json={"weightings": weightings}, headers=headers
-        )
+        body = {"weightings": weightings} | ({} if title is None else {"title": title})
+        return self.client.put(f"{self.path}/snapshot-weightings", json=body, headers=headers)
 
-    def read_weightings(self) -> httpx.Response:
-        return self.client.get(f"{self.path}/snapshot-weightings")
+    def read_weightings(self, version: str | None = None) -> httpx.Response:
+        params = {} if version is None else {"version": version}
+        return self.client.get(f"{self.path}/snapshot-weightings", params=params)
 
     def add_component(self, url_token: str, body: Mapping[str, object]) -> None:
         _expect_ok(self.client.post(f"{self.path}/components/{url_token}", json=body))
@@ -82,6 +85,21 @@ def test_writing_weightings_answers_200_with_the_version_and_its_etag(network: _
     body = response.json()
     _validate_against_contract("NetworkVersion", body)
     assert response.headers["etag"] == f'"{body["version_id"]}"'
+
+
+def test_writing_weightings_saves_the_title_given_or_says_what_was_replaced(
+    network: _Network,
+) -> None:
+    # Act
+    titled = network.write_weightings(
+        {"objective": [3.0] * len(_SNAPSHOTS)}, title="Set snapshot weightings to 3"
+    )
+    untitled = network.write_weightings({"objective": [2.0] * len(_SNAPSHOTS)})
+
+    # Assert
+    assert titled.status_code == httpx.codes.OK, titled.text
+    assert titled.json()["title"] == "Set snapshot weightings to 3"
+    assert untitled.json()["title"] == "replace snapshot weightings"
 
 
 def test_writing_the_weightings_held_answers_the_current_version(network: _Network) -> None:
@@ -206,6 +224,33 @@ def test_reading_weightings_lists_every_name_the_framework_declares(network: _Ne
         "generators": _ALL_ONE,
         "stores": _ALL_ONE,
     }
+
+
+def test_reading_weightings_at_an_earlier_version_answers_its_weightings_and_etag(
+    network: _Network,
+) -> None:
+    # Arrange
+    earlier = network.write_weightings({"objective": [3.0] * len(_SNAPSHOTS)}).json()
+    _expect_ok(network.write_weightings({"objective": [2.0] * len(_SNAPSHOTS)}))
+
+    # Act
+    response = network.read_weightings(version=earlier["version_id"])
+
+    # Assert
+    assert response.status_code == httpx.codes.OK, response.text
+    body = response.json()
+    _validate_against_contract("NetworkSnapshotWeightings", body)
+    assert body["version_id"] == earlier["version_id"]
+    assert response.headers["etag"] == f'"{earlier["version_id"]}"'
+    assert body["weightings"]["objective"] == [3.0] * len(_SNAPSHOTS)
+
+
+def test_reading_weightings_at_an_unknown_version_answers_404(network: _Network) -> None:
+    # Act
+    response = network.read_weightings(version="absent")
+
+    # Assert
+    _assert_problem(response, httpx.codes.NOT_FOUND, "version-not-found")
 
 
 def test_reading_weightings_of_a_missing_network_answers_404(network: _Network) -> None:

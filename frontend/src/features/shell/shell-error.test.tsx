@@ -4,7 +4,7 @@ import {
 	createRouter,
 	RouterProvider,
 } from "@tanstack/react-router";
-import { ApiError } from "@tz-ps-composer/sdk/client";
+import { ApiError } from "@tz-ps-conductor/sdk/client";
 import { expect, test } from "vitest";
 import { renderWithQuery, screen } from "#/test/render";
 import { ShellError } from "./shell-error";

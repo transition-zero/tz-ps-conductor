@@ -392,7 +392,7 @@ def test_a_solve_error_logs_one_info_with_its_reason_and_detail(
 
 
 class _LogContexts(logging.Handler):
-    """What the composer's context filter would put on each record."""
+    """What the conductor's context filter would put on each record."""
 
     def __init__(self) -> None:
         super().__init__()

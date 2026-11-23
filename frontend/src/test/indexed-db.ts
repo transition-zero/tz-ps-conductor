@@ -1,6 +1,7 @@
 // jsdom has no IndexedDB. This answers the calls the app makes (open with an upgrade
 // to a higher version, which asks every open connection to close and is blocked while one
-// stays open, get, put and delete by key in one object store per transaction, and an
+// stays open, and fails with a VersionError below the stored version; get, getKey, put,
+// delete, getAll, getAllKeys and clear in a transaction over one or more stores; and an
 // index's getKey)
 // asynchronously, as a browser does, and keeps values structured-cloned. Clearing
 // empties every store, as a fresh profile would, while an open database stays usable.
@@ -17,24 +18,36 @@ interface Named {
 	connections: Set<Connection>;
 	// Upgrades waiting for the open connections to close.
 	closing: (() => void)[];
+	// The upgrades waiting for another tab to close its connection.
+	held: (() => void)[] | undefined;
 }
+// A test may switch to fake timers; a request queued under them would never answer once
+// real timers are back, and draftsSettled would wait for ever.
+const realTimeout = globalThis.setTimeout.bind(globalThis);
+
 const databases = new Map<string, Named>();
-const writes = { refuse: false, abort: false, refused: 0, reads: 0 };
+// `abort` names the database whose commits abort, or `true` for every database.
+const writes: {
+	refuse: boolean;
+	abort: boolean | string;
+	refused: number;
+	reads: number;
+} = { refuse: false, abort: false, refused: 0, reads: 0 };
 // A write begun before a clear lands in the profile the clear replaced.
 let epoch = 0;
-// The upgrades waiting for another tab to close its connection.
-let held: (() => void)[] | undefined;
 // While set, a read answers only after it resolves.
 let readGate: Promise<void> | undefined;
 // While set, a put or delete answers only after it resolves.
 let writeGate: Promise<void> | undefined;
 
 // A transaction commits once its last request has answered, as a browser's does once
-// no request is left to make another.
+// no request is left to make another. An abort puts back each store it wrote to.
 interface FakeTransaction {
 	pending: number;
 	abortAtCommit: boolean;
 	ended: boolean;
+	before: Map<Map<IDBValidKey, unknown>, Map<IDBValidKey, unknown>>;
+	epoch: number;
 	error: DOMException | null;
 	oncomplete: (() => void) | null;
 	onabort: (() => void) | null;
@@ -66,8 +79,8 @@ function request<T>(
 	transaction.abortAtCommit ||= abortAtCommit;
 	const begin = (run: () => void) =>
 		gate === undefined
-			? setTimeout(run)
-			: void gate.then(() => setTimeout(run));
+			? realTimeout(run)
+			: void gate.then(() => realTimeout(run));
 	begin(() => {
 		if (transaction.ended) {
 			return;
@@ -78,7 +91,7 @@ function request<T>(
 		if (transaction.pending > 0) {
 			return;
 		}
-		setTimeout(() => {
+		realTimeout(() => {
 			if (transaction.ended) {
 				return;
 			}
@@ -89,6 +102,7 @@ function request<T>(
 					"Quota exceeded",
 					"QuotaExceededError",
 				);
+				rollBack(transaction);
 				transaction.onabort?.();
 			} else {
 				transaction.oncomplete?.();
@@ -107,15 +121,34 @@ function refusal<T>(transaction: FakeTransaction): FakeRequest<T> {
 		onerror: null,
 	};
 	transaction.ended = true;
-	setTimeout(() => {
+	realTimeout(() => {
 		writes.refused += 1;
 		pending.error = new DOMException("Quota exceeded", "QuotaExceededError");
 		pending.onerror?.();
 		transaction.error = pending.error;
 		transaction.onerror?.();
+		rollBack(transaction);
 		transaction.onabort?.();
 	});
 	return pending;
+}
+
+function rollBack(transaction: FakeTransaction) {
+	if (transaction.epoch !== epoch) {
+		return;
+	}
+	for (const [store, before] of transaction.before) {
+		store.clear();
+		for (const [key, value] of before) {
+			store.set(key, value);
+		}
+	}
+}
+
+function touch(transaction: FakeTransaction, store: Map<IDBValidKey, unknown>) {
+	if (!transaction.before.has(store)) {
+		transaction.before.set(store, new Map(store));
+	}
 }
 
 function indexing(indexes: Indexes, name: string) {
@@ -129,26 +162,32 @@ function indexing(indexes: Indexes, name: string) {
 	};
 }
 
-function connect(named: Named) {
+function connect(name: string, named: Named) {
 	const { stores, indexes } = named;
+	const aborts = () => writes.abort === true || writes.abort === name;
 	const connection = {
 		onversionchange: null as (() => void) | null,
 		objectStoreNames: { contains: (name: string) => stores.has(name) },
 		createObjectStore: (name: string) => {
 			stores.set(name, new Map());
 		},
-		transaction: (name: string) => {
+		transaction: (names: string | string[]) => {
 			const begun = epoch;
-			const transaction: FakeTransaction & { objectStore: () => unknown } = {
+			const scope = typeof names === "string" ? [names] : names;
+			const transaction: FakeTransaction & {
+				objectStore: (name: string) => unknown;
+			} = {
 				pending: 0,
 				abortAtCommit: false,
+				before: new Map(),
+				epoch: begun,
 				ended: false,
 				error: null,
 				oncomplete: null,
 				onabort: null,
 				onerror: null,
-				objectStore: () => {
-					const store = stores.get(name);
+				objectStore: (name: string) => {
+					const store = scope.includes(name) ? stores.get(name) : undefined;
 					if (store === undefined) {
 						throw new DOMException(`No store ${name}`, "NotFoundError");
 					}
@@ -163,6 +202,25 @@ function connect(named: Named) {
 								readGate,
 							);
 						},
+						getKey: (key: IDBValidKey) =>
+							request(transaction, () => (store.has(key) ? key : undefined)),
+						getAll: () =>
+							request(transaction, () => structuredClone([...store.values()])),
+						getAllKeys: () => request(transaction, () => [...store.keys()]),
+						clear: () =>
+							writes.refuse
+								? refusal(transaction)
+								: request(
+										transaction,
+										() => {
+											if (begun === epoch) {
+												touch(transaction, store);
+												store.clear();
+											}
+										},
+										aborts(),
+										writeGate,
+									),
 						index: (index: string) => {
 							const keyPath = indexes.get(name)?.get(index);
 							if (keyPath === undefined) {
@@ -191,11 +249,12 @@ function connect(named: Named) {
 										transaction,
 										() => {
 											if (begun === epoch) {
+												touch(transaction, store);
 												store.set(key, structuredClone(value));
 											}
 											return key;
 										},
-										writes.abort,
+										aborts(),
 										writeGate,
 									),
 						delete: (key: IDBValidKey) =>
@@ -205,10 +264,11 @@ function connect(named: Named) {
 										transaction,
 										() => {
 											if (begun === epoch) {
+												touch(transaction, store);
 												store.delete(key);
 											}
 										},
-										writes.abort,
+										aborts(),
 										writeGate,
 									),
 					};
@@ -236,6 +296,7 @@ function databaseNamed(name: string): Named {
 		indexes: new Map(),
 		connections: new Set(),
 		closing: [],
+		held: undefined,
 	};
 	databases.set(name, held);
 	return held;
@@ -265,11 +326,12 @@ export function storedInIndexedDb(
 // As a tab from an earlier build does, which never closes its connection for an
 // upgrade. Returns that tab's close.
 export function openInAnotherTab(name: string, version: number): () => void {
-	databaseNamed(name).version = version;
+	const named = databaseNamed(name);
+	named.version = version;
 	const waiting: (() => void)[] = [];
-	held = waiting;
+	named.held = waiting;
 	return () => {
-		held = undefined;
+		named.held = undefined;
 		for (const upgrade of waiting) {
 			upgrade();
 		}
@@ -280,13 +342,29 @@ export function installIndexedDb(): void {
 	globalThis.indexedDB = {
 		open: (name: string, version = 1) => {
 			const named = databaseNamed(name);
+			if (version < named.version) {
+				const refused: FakeRequest<undefined> = {
+					result: undefined,
+					error: null,
+					onsuccess: null,
+					onerror: null,
+				};
+				realTimeout(() => {
+					refused.error = new DOMException(
+						`Database ${name} is at a higher version`,
+						"VersionError",
+					);
+					refused.onerror?.();
+				});
+				return refused;
+			}
 			const upgrade = version > named.version;
 			named.version = Math.max(version, named.version);
 			const others = [...named.connections];
 			const opening: FakeRequest<ReturnType<typeof connect>> & {
 				transaction: { objectStore: (name: string) => unknown };
 			} = {
-				result: connect(named),
+				result: connect(name, named),
 				error: null,
 				onsuccess: null,
 				onerror: null,
@@ -302,20 +380,20 @@ export function installIndexedDb(): void {
 				}
 				opening.onsuccess?.();
 			};
-			const blocking = upgrade ? held : undefined;
-			setTimeout(() => {
+			const blocking = upgrade ? named.held : undefined;
+			realTimeout(() => {
 				if (upgrade) {
 					for (const other of others) {
 						other.onversionchange?.();
 					}
 				}
 				const open = others.filter((other) => named.connections.has(other));
-				if (blocking === undefined && open.length === 0) {
+				if (!upgrade || (blocking === undefined && open.length === 0)) {
 					finish();
 					return;
 				}
 				opening.onblocked?.();
-				(blocking ?? named.closing).push(() => setTimeout(finish));
+				(blocking ?? named.closing).push(() => realTimeout(finish));
 			});
 			return opening;
 		},
@@ -359,8 +437,12 @@ export function refuseIndexedDbWrites(): void {
 
 // As a browser over its quota usually does: the request succeeds and the
 // transaction aborts at commit.
-export function abortIndexedDbCommits(): void {
-	writes.abort = true;
+// Returns the stop.
+export function abortIndexedDbCommits(name?: string): () => void {
+	writes.abort = name ?? true;
+	return () => {
+		writes.abort = false;
+	};
 }
 
 export function refusedIndexedDbWrites(): number {
@@ -374,7 +456,9 @@ export function indexedDbReads(): number {
 
 export function clearIndexedDb(): void {
 	epoch += 1;
-	held = undefined;
+	for (const named of databases.values()) {
+		named.held = undefined;
+	}
 	readGate = undefined;
 	writes.refuse = false;
 	writes.abort = false;

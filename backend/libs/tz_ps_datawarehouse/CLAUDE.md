@@ -99,7 +99,8 @@ The design is `docs/specs/2026-10-07-postgresql-warehouse-design.md`.
   `write_input_series` copy rows out by row id through `postgres_query`.
 - **DuckDB downloads the `postgres` extension the first time a machine runs `INSTALL`,**
   into `~/.duckdb/extensions`, and a later `INSTALL` reads nothing from the network. The CI
-  runners download it; the release image installs it at build time for the serving user.
+  runners download it; the release image installs it at build time for the serving user,
+  and the desktop payload carries it (`postgresql.bundled_extension`).
   The session connects with the warehouse URL less its driver (`PostgresqlAttachment`), so
   a query option only asyncpg reads would fail the attach.
 - **A version takes a keyframe when its save brings `changes_since_keyframe` to
@@ -154,6 +155,9 @@ The design is `docs/specs/2026-10-07-postgresql-warehouse-design.md`.
   in `jobs.sqlite` for every other kind. Both read their statements from
   `_import_statements.ImportStatements` and build their models in `_import_records`. On
   PostgreSQL its `warnings` column is JSON text, as on SQLite.
+  The export store follows the same shape (`_export_statements`, `_export_records`), and
+  both statement classes take their claim, start and guard from
+  `_job_statements.JobStatements`.
 - **The warehouse kind chooses the workflow run store and the heartbeat store in the same
   way.** Both kinds read their statements from `_workflow_run_statements.WorkflowRunStatements`
   and build their models in `_workflow_run_records`; each passes in its own dialect's

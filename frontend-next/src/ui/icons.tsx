@@ -97,6 +97,16 @@ export const CustomFolder = createLucideIcon("custom-folder", [
 	],
 ]);
 
+export const CustomNetwork = createLucideIcon("custom-network", [
+	["circle", { cx: "12", cy: "5.5", r: "2.5", key: "top" }],
+	["circle", { cx: "4.5", cy: "18.5", r: "2.5", key: "left" }],
+	["circle", { cx: "19.5", cy: "18.5", r: "2.5", key: "right" }],
+	[
+		"path",
+		{ d: "M10.75 7.67 5.75 16.33M13.25 7.67l5 8.66M7 18.5h10", key: "edges" },
+	],
+]);
+
 // Drawn on a 64 grid, too fine for Lucide's 24, so it is a plain SVG.
 export function CustomBrokenBulb() {
 	return (

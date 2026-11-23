@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, vi } from "vitest";
 
 export interface Download {
+	url: string | null;
 	fileName: string | null;
 	text: Promise<string>;
 }
@@ -27,6 +28,7 @@ export function captureDownloads(): Download[] {
 		event.preventDefault();
 		const blob = blobs.get(link.href);
 		downloads.push({
+			url: link.getAttribute("href"),
 			fileName: link.getAttribute("download"),
 			text: blob === undefined ? Promise.resolve("") : blob.text(),
 		});

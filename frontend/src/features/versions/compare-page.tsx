@@ -6,17 +6,17 @@ import {
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
-import type { NetworkVersionComparison } from "@tz-ps-composer/sdk/generated/model/networkVersionComparison";
+import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model/networkVersion";
+import type { NetworkVersionComparison } from "@tz-ps-conductor/sdk/generated/model/networkVersionComparison";
 import {
 	getCompareNetworkVersionsSuspenseQueryOptions,
 	getGetNetworkSuspenseQueryOptions,
 	getListNetworkVersionsSuspenseQueryOptions,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetFrameworkComponentTypeQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
-} from "@tz-ps-composer/sdk/generated/registry/registry";
+} from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useEffect, useState } from "react";
 import { typeMaps, typeNameOf } from "#/features/components/type-label";
 import { problemSlug, readProblem } from "#/features/forms/problem";

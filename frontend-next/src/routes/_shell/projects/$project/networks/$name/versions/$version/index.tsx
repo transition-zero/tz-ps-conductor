@@ -1,8 +1,31 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { Placeholder } from "@/features/shell/placeholder";
+import { createFileRoute, notFound } from "@tanstack/react-router";
+import {
+	NetworkOverview,
+	networkOverviewQueryOptions,
+} from "@/features/networks/network-overview";
+import { isApiNotFound } from "@/lib/errors";
 
 export const Route = createFileRoute(
 	"/_shell/projects/$project/networks/$name/versions/$version/",
 )({
-	component: () => <Placeholder page="overview" />,
+	beforeLoad: async ({ context, params }) => {
+		try {
+			await context.queryClient.query({
+				...networkOverviewQueryOptions(
+					params.project,
+					params.name,
+					params.version,
+				),
+				staleTime: "static",
+			});
+		} catch (error) {
+			if (isApiNotFound(error)) throw notFound();
+
+			throw error;
+		}
+	},
+	component: function VersionOverview() {
+		const { project, name, version } = Route.useParams();
+		return <NetworkOverview project={project} name={name} version={version} />;
+	},
 });

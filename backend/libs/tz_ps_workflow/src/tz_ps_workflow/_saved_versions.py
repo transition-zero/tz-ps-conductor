@@ -4,7 +4,7 @@ from tz_ps_datawarehouse import SavedStepOutputFilter, Warehouse
 from tz_ps_datawarehouse.renames import find_current_key
 from tz_ps_models import NetworkKey, SavedStepOutput
 
-from tz_ps_composer.dependencies import get_warehouse, get_workflow_run_store
+from tz_ps_conductor.dependencies import get_warehouse, get_workflow_run_store
 
 
 def list_saved_versions(project: str, workflow_name: str) -> list[SavedStepOutput]:

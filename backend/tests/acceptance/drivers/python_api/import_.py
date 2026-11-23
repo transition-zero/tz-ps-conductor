@@ -14,8 +14,8 @@ from tests.acceptance.drivers.pypsa_import import (
     WEIGHTING_OTHER_THAN_ONE,
 )
 from tests.acceptance.support.pypsa_files import build_pypsa_network, write_pypsa_file
-from tz_ps_composer import Network, Project
-from tz_ps_composer.logging_config import add_log_handler
+from tz_ps_conductor import Network, Project
+from tz_ps_conductor.logging_config import add_log_handler
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -49,9 +49,6 @@ class PythonImportDriver:
         self._file: Path | None = None
         self._pypsa_network: pypsa.Network | None = None
         self._warnings: list[NetworkFileWarning] = []
-
-    def has_project(self, project: str) -> None:
-        self._project = Project.create(project)
 
     def has_pypsa_file(self, snapshots: Sequence[str], weightings: Mapping[str, Weighting]) -> None:
         self._file = write_pypsa_file(self._files / FILE_NAME, snapshots, weightings)

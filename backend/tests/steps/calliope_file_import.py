@@ -19,7 +19,7 @@ from tz_ps_models import NetworkFileWarning
 from tz_ps_ports import NetworkLoadError
 
 from tests.support.held_values import normalise_held_value
-from tz_ps_composer.network import Network
+from tz_ps_conductor.network import Network
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "calliope"
 _SEASONAL = {"parameters": {"seasonal_factor": {"default": 1, "title": "A custom factor."}}}
