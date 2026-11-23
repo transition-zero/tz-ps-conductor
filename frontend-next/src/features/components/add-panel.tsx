@@ -10,6 +10,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { useAddWay } from "@/features/components/use-add-way";
 import type { EditScope } from "@/features/components/use-edit-scope";
 import type { TypeNoun } from "@/features/components/use-range-writes";
 import {
@@ -151,12 +152,14 @@ export function AddPanel({
 	const heading = useId();
 	const row = source?.row;
 	const editRow = source?.mode === "edit" ? row : undefined;
-	// The fields as the panel opened, so a port member that comes or goes meanwhile
-	// neither appears nor takes a typed change with it.
+	// The fields and series as the panel opened, so a port member or series that comes
+	// or goes meanwhile neither shows a field nor takes a typed change with it.
 	const [opened] = useState(fields);
+	const [openedSeries] = useState(series);
 	const { heldSeries, curves, inputs } = useMemo(() => {
 		const held = (field: FieldDescription) =>
-			row !== undefined && stepsOf(series, field.name, row.key) !== undefined;
+			row !== undefined &&
+			stepsOf(openedSeries, field.name, row.key) !== undefined;
 		const curves =
 			row === undefined
 				? []
@@ -171,7 +174,7 @@ export function AddPanel({
 					!(editRow !== undefined && curves.includes(field)),
 			),
 		};
-	}, [opened, series, row, editRow]);
+	}, [opened, openedSeries, row, editRow]);
 	const references = useReferenceNames(editing, inputs);
 	const inUse = editing.namesInUse(editRow?.key ?? "");
 	const { one, other } = noun;
@@ -216,17 +219,17 @@ export function AddPanel({
 	const nameErrors = (text: string) => {
 		const names = editRow === undefined ? linesOf(text) : [text];
 		if (names.length === 0) return [t`A name is required.`];
+		if (names.length > MOST_NAMES) {
+			const most = i18n.number(MOST_NAMES);
+			return [
+				t`The panel adds up to ${most} names at a time. Split them into lists of ${most} or fewer.`,
+			];
+		}
 		const errors = names.flatMap((name, index) => {
 			const problem = nameProblem(name, editRow?.body.name ?? "", inUse);
 			if (problem !== undefined) return [problem];
 			return names.indexOf(name) < index ? [t`${name} is listed twice.`] : [];
 		});
-		if (names.length > MOST_NAMES) {
-			const most = i18n.number(MOST_NAMES);
-			errors.push(
-				t`The panel adds up to ${most} names. Import a file for more.`,
-			);
-		}
 		return [...new Set(errors)];
 	};
 	// A name the targets lack refuses a required reference, which waits for the names,
@@ -297,6 +300,18 @@ export function AddPanel({
 				? []
 				: [{ field: field.name, value: parsedValue(field, text) }];
 		});
+		const seriesNow = inputs.filter(
+			(field) =>
+				writes.some((each) => each.field === field.name) &&
+				stepsOf(series, field.name, edited.key) !== undefined,
+		);
+		if (seriesNow.length > 0) {
+			const names = listOf(seriesNow);
+			setProblem(
+				t`These now hold a series, which the panel does not edit: ${names}. Put back their values to apply the rest.`,
+			);
+			return;
+		}
 		const name = value.names.trim();
 		const to = name === defaults.names ? undefined : name;
 		if (writes.length === 0 && to === undefined) {
@@ -321,6 +336,8 @@ export function AddPanel({
 			}),
 		);
 		const names = linesOf(value.names);
+		const landed =
+			source === undefined ? useAddWay.getState().begin("panel") : undefined;
 		const outcome = await editing.addComponents(
 			names.map((name) => ({ ...shared, name })),
 		);
@@ -331,6 +348,7 @@ export function AddPanel({
 				);
 			return;
 		}
+		landed?.();
 		onAdded(names, mounted.current);
 		if (names.length > 1) {
 			toast.add({

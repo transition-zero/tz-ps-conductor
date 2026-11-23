@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBody,
@@ -8,6 +9,7 @@ import type {
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getGetNetworkSeriesIndexMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, onTestFinished, test } from "vitest";
@@ -20,6 +22,7 @@ import {
 	forgetLoadedDrafts,
 	updateDraft,
 } from "@/features/drafts/store";
+import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { arrange, field, GENERIC, NETWORK, PYPSA } from "@/test/components";
 import {
 	holdIndexedDbWrites,
@@ -1049,6 +1052,9 @@ test("a failed read of a reference's names shows the error and Try again", async
 
 	// Act
 	await userEvent.click(panel.getByRole("button", { name: "Try again" }));
+	await waitFor(() =>
+		expect(panel.queryByText("The bus names could not be read.")).toBeNull(),
+	);
 	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
 
 	// Assert
@@ -1651,4 +1657,239 @@ test("the panel keeps its input while the network moves past the rows, and Add w
 	const add = await screen.findByRole("button", { name: "Add to draft" });
 	await waitFor(() => expect(add).toBeEnabled());
 	expect(screen.getByLabelText("Names", { exact: false })).toHaveValue("G1");
+});
+
+function moveNetworkTo(queryClient: QueryClient, version: string) {
+	act(() => {
+		queryClient.setQueryData<Network>(
+			getGetNetworkQueryKey("gb", "zonal"),
+			(was) => was && { ...was, version_id: version },
+		);
+	});
+}
+
+test("the panel keeps its input while a failed read of the rows is tried again", async () => {
+	// Arrange
+	const { queryClient } = await open();
+	const panel = await openPanel();
+	await setText(panel, "Names", "G1");
+	let fail = true;
+	server.use(
+		getListComponentsMockHandler(({ params }) => {
+			if (params.type === "generators" && fail)
+				throw HttpResponse.json(BOOM, { status: 500 });
+			return rowsPage(params.type, "v8");
+		}),
+	);
+	moveNetworkTo(queryClient, "v8");
+	await screen.findByText("Generators could not be read");
+	expect(screen.getByLabelText("Names", { exact: false })).toHaveValue("G1");
+	expect(screen.getByRole("button", { name: "Add to draft" })).toBeDisabled();
+	fail = false;
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+	// Assert
+	const add = await screen.findByRole("button", { name: "Add to draft" });
+	await waitFor(() => expect(add).toBeEnabled());
+	expect(screen.getByLabelText("Names", { exact: false })).toHaveValue("G1");
+});
+
+test("a required reference is checked against the names at the version the rows came from", async () => {
+	// Arrange
+	let latest = "v7";
+	server.use(
+		getListComponentsMockHandler(({ params, request }) => {
+			const version =
+				new URL(request.url).searchParams.get("version") ?? latest;
+			return params.type === "buses" && version === "v8"
+				? { ...rowsPage(params.type, version), items: BUSES.slice(1), total: 1 }
+				: rowsPage(params.type, version);
+		}),
+	);
+	const { queryClient } = await open();
+	const panel = await openPanel();
+	await pickBus(panel, "Z9");
+	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
+	await panel.findByText("No bus named Z9.");
+	latest = "v8";
+	moveNetworkTo(queryClient, "v8");
+	const add = await screen.findByRole("button", { name: "Add to draft" });
+	await waitFor(() => expect(add).toBeEnabled());
+
+	// Act
+	await pickBus(panel, "Z1");
+	await userEvent.click(add);
+
+	// Assert
+	expect(await panel.findByText("No bus named Z1.")).toBeVisible();
+	expect(await stored()).toBeUndefined();
+});
+
+test("more names than the panel adds says only how to split them", async () => {
+	// Arrange
+	await open();
+	const panel = await openPanel();
+	const names = panel.getByLabelText("Names", { exact: false });
+	await userEvent.clear(names);
+	const listed = Array.from({ length: 100 }, (_, index) => `G${index}`);
+
+	// Act
+	await userEvent.click(names);
+	await userEvent.paste([...listed, "G0"].join("\n"));
+	await userEvent.click(
+		panel.getByRole("button", { name: "Add 101 generators to draft" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(names).toHaveAccessibleDescription(
+			"The panel adds up to 100 names at a time. Split them into lists of 100 or fewer.",
+		),
+	);
+	expect(await stored()).toBeUndefined();
+});
+
+test("an Edit refuses a typed value whose field a refresh gave a series, and keeps it", async () => {
+	// Arrange
+	const { queryClient } = await open();
+	await userEvent.click(
+		(await rangeMenu("Z2 wind", "p_nom")).getByRole("menuitem", {
+			name: "Edit…",
+		}),
+	);
+	const panel = within(
+		await screen.findByRole("form", { name: "Edit Z2 wind" }),
+	);
+	await userEvent.click(panel.getByRole("button", { name: "More fields…" }));
+	await setText(panel, "P max pu", "0.5");
+	server.use(
+		getListComponentsMockHandler(({ params }) => rowsPage(params.type, "v8")),
+		getGetNetworkSeriesIndexMockHandler(({ request }) => ({
+			version_id: new URL(request.url).searchParams.get("version") ?? "v8",
+			series: { generators: { p_max_pu: { "Z1 gas": 24, "Z2 wind": 24 } } },
+		})),
+	);
+	moveNetworkTo(queryClient, "v8");
+	const apply = await screen.findByRole("button", { name: "Apply to draft" });
+	await screen.findByText("Updating…");
+	await waitFor(() => expect(apply).toBeEnabled());
+
+	// Act
+	await userEvent.click(apply);
+
+	// Assert
+	expect(await panel.findByRole("alert")).toHaveTextContent(
+		"These now hold a series, which the panel does not edit: P max pu. Put back their values to apply the rest.",
+	);
+	expect(panel.getByLabelText("P max pu", { exact: false })).toHaveValue("0.5");
+	expect(await stored()).toBeUndefined();
+});
+
+test("an Edit whose rename fails keeps the cell's Save refusal", async () => {
+	// Arrange
+	arrange({
+		fields: FIELDS_BY_TYPE,
+		rows: ROWS,
+		referencedBy: {
+			generators: [
+				{ component_type: "Store", field: "generator", pattern: null },
+			],
+		},
+	});
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(({ params }) => {
+			if (params.type === "stores")
+				throw HttpResponse.json(BOOM, { status: 500 });
+			return described(params.type, FIELDS_BY_TYPE, {
+				generators: [
+					{ component_type: "Store", field: "generator", pattern: null },
+				],
+			});
+		}),
+	);
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "Z1 gas",
+				patch: { p_nom: 2000 },
+				before: { p_nom: 1600 },
+			},
+			{
+				op: "create",
+				type: "stores",
+				name: "S1",
+				id: "s1",
+				body: { generator: "Z1 gas" },
+			},
+		],
+		series: {},
+	});
+	await open();
+	act(() =>
+		useSaveVersion.getState().refuse(KEY, [
+			{
+				entry: { type: "generators", name: "Z1 gas" },
+				field: "p_nom",
+				message: "p_nom is too large.",
+				part: undefined,
+			},
+		]),
+	);
+	await within(cell("Z1 gas", "p_nom")).findByText(
+		"Refused: p_nom is too large.",
+	);
+	await userEvent.click(
+		(await rangeMenu("Z1 gas", "p_nom")).getByRole("menuitem", {
+			name: "Edit…",
+		}),
+	);
+	const panel = within(
+		await screen.findByRole("form", { name: "Edit Z1 gas" }),
+	);
+	await setText(panel, "Name", "Z1 ocgt");
+	await setText(panel, "P nom", "2100");
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Apply to draft" }));
+
+	// Assert
+	expect(await screen.findByText("Couldn't rename Z1 gas.")).toBeVisible();
+	expect(
+		within(cell("Z1 gas", "p_nom")).getByText("Refused: p_nom is too large."),
+	).toBeInTheDocument();
+});
+
+test("a panel add that lands after a row was added leaves the main click adding rows", async () => {
+	// Arrange
+	await open();
+	const panel = await openPanel();
+	await pickBus(panel, "Z1");
+	const release = holdIndexedDbWrites();
+	onTestFinished(release);
+	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
+	await userEvent.click(
+		screen.getByRole("button", { name: "More ways to add generators" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: /^Add a row/ }),
+	);
+	release();
+	await act(() => draftsSettled());
+	await waitFor(() =>
+		expect(screen.queryByRole("form", { name: "Add generators" })).toBeNull(),
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Add generator" }));
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.cell("New generator 3", "name")),
+	).toBeInTheDocument();
+	expect(screen.queryByRole("form", { name: "Add generators" })).toBeNull();
 });
