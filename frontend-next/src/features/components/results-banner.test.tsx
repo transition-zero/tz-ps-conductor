@@ -9,6 +9,7 @@ import type {
 import { getListNetworkVersionsMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
+import { componentRowsQueryOptions } from "@/features/components/utils";
 import { arrange, field, NETWORK } from "@/test/components";
 import { renderWithRouter, screen, waitFor, within } from "@/test/render";
 import { server } from "@/test/server";
@@ -88,7 +89,7 @@ beforeEach(() => {
 	localStorage.clear();
 });
 
-test("a version no solve wrote names the last version solved and links to it", async () => {
+test("a version no solve wrote names the last version with results and links to it", async () => {
 	// Act
 	await open({
 		versions: [
@@ -102,7 +103,7 @@ test("a version no solve wrote names the last version solved and links to it", a
 	// Assert
 	const banner = await screen.findByRole("status");
 	expect(banner).toHaveTextContent(
-		"Results are for v5, the last version solved. v7 has not been solved.",
+		"Results are for v5, the last version with results. v7 has not been solved.",
 	);
 	expect(within(banner).getByText("v5", { selector: "strong" })).toBeVisible();
 	expect(screen.getByRole("link", { name: "Open v5" })).toHaveAttribute(
@@ -134,6 +135,34 @@ test("a network never solved shows no banner", async () => {
 
 	// Assert
 	expect(screen.getByRole("switch", { name: "Results" })).toBeVisible();
+	expect(screen.queryByText(/^Results are for/)).toBeNull();
+});
+
+test("a type with no outputs shows no banner, as it shows no Results switch", async () => {
+	// Arrange
+	arrange({
+		fields: { carriers: [field("co2_emissions", { unit: "t/MWh", rank: 1 })] },
+		rows: {
+			carriers: [
+				{ component_type: "Carrier", name: "gas", co2_emissions: 0.19 },
+			] as ComponentBody[],
+		},
+		versions: [version("v5", 5, "succeeded"), version("v7", 7, "not_run")],
+	});
+
+	// Act
+	const { queryClient } = await renderWithRouter({
+		initialLocation: `${NETWORK}/components/carriers`,
+	});
+	await screen.findByTestId(
+		gridTestId.cell("gas", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+	await settled(queryClient);
+
+	// Assert
+	expect(screen.queryByRole("switch", { name: "Results" })).toBeNull();
 	expect(screen.queryByText(/^Results are for/)).toBeNull();
 });
 
@@ -217,7 +246,7 @@ test("an earlier version that holds a solve shows its outputs under Results on, 
 	expect(screen.queryByText(/^Results are for/)).toBeNull();
 });
 
-test("a history read after newer versions landed still names the last solve before the rows' version", async () => {
+test("a history read after newer versions landed still names the last version with results before the rows' version", async () => {
 	// Arrange
 	arrangeBanner({
 		versions: [
@@ -232,7 +261,7 @@ test("a history read after newer versions landed still names the last solve befo
 
 	// Assert
 	expect(await screen.findByRole("status")).toHaveTextContent(
-		"Results are for v5, the last version solved. v7 has not been solved.",
+		"Results are for v5, the last version with results. v7 has not been solved.",
 	);
 });
 
@@ -270,6 +299,45 @@ test("a history read before the rows' version landed is read again", async () =>
 
 	// Assert
 	expect(await screen.findByRole("status")).toHaveTextContent(
-		"Results are for v5, the last version solved. v7 has not been solved.",
+		"Results are for v5, the last version with results. v7 has not been solved.",
 	);
+});
+
+test("once the rows' version holds a solve, the history is not read again for it", async () => {
+	// Arrange
+	arrangeBanner({ versions: [] });
+	let reads = 0;
+	server.use(
+		getListNetworkVersionsMockHandler(() => {
+			reads += 1;
+			return {
+				items: [version("v5", 5, "succeeded"), version("v7", 7, "not_run")],
+			};
+		}),
+	);
+	const { queryClient } = await show();
+	await screen.findByRole("status");
+	server.use(
+		getListComponentsMockHandler({
+			version_id: "v8",
+			items: ROWS,
+			total: ROWS.length,
+			limit: null,
+			offset: 0,
+			outputs: SOLVED,
+		}),
+	);
+
+	// Act
+	await queryClient.invalidateQueries({
+		queryKey: componentRowsQueryOptions("gb", "zonal", "generators").queryKey,
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("switch", { name: "Results" })).toBeChecked(),
+	);
+	await settled(queryClient);
+	expect(screen.queryByText(/^Results are for/)).toBeNull();
+	expect(reads).toBe(1);
 });

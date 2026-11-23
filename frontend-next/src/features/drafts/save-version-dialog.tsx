@@ -255,7 +255,8 @@ function SaveVersionDialogBody({
 	const typed = useStore(form.store, (state) => state.values.title);
 	// What the save sent, kept once it landed: the draft it cleared no longer says.
 	const [landed, setLanded] = useState<{ title: string; count: number }>();
-	const title = landed?.title ?? typed ?? suggestTitle(draft, series, names);
+	const title =
+		landed?.title ?? typed ?? suggestTitle(i18n, draft, series, names);
 	const [describing, setDescribing] = useState(false);
 	const [titleProblem, setTitleProblem] = useState<string>();
 	const [outcome, setOutcome] = useState<Outcome>();
@@ -340,7 +341,14 @@ function SaveVersionDialogBody({
 				each.url_token,
 			]),
 		);
-		const mapped = mapBatchProblem(problem, sources, sent, tokens, sentSeries);
+		const mapped = mapBatchProblem(
+			problem,
+			sources,
+			sent,
+			tokens,
+			sentSeries,
+			parts.series,
+		);
 		// Go to cell opens the Components route, which cannot load without the type list.
 		if (typeList === undefined) {
 			const messages = problem.errors?.length
@@ -441,7 +449,7 @@ function SaveVersionDialogBody({
 			sent,
 			(
 				form.state.values.title ??
-				suggestTitle(parts.draft, parts.series, names)
+				suggestTitle(i18n, parts.draft, parts.series, names)
 			).trim(),
 			form.state.values.description,
 		);
@@ -449,15 +457,17 @@ function SaveVersionDialogBody({
 			setOutcome({ kind: "failed", messages });
 			return settle();
 		};
-		const movedOn = async () => {
+		const movedOn = async (): Promise<boolean | undefined> => {
 			const latest = await queryClient
 				.fetchQuery({
 					...getGetNetworkQueryOptions(project, name),
 					staleTime: 0,
 				})
 				.catch(() => undefined);
-			return latest !== undefined && latest.version_id !== settled.baseVersion;
+			return latest && latest.version_id !== settled.baseVersion;
 		};
+		const unchecked = () =>
+			fail([t`Could not check the latest version. Your draft is kept.`]);
 		if (!restsOn(settled, settled.baseVersion)) return refusedStale();
 		// Keyed as the draft is, to mark what the save sent; `patch` is keyed as the
 		// batch leaves the components.
@@ -507,7 +517,9 @@ function SaveVersionDialogBody({
 					: { route: "series", batch, series: patch };
 		try {
 			if (write === undefined) {
-				if (await movedOn()) return await refusedStale();
+				const moved = await movedOn();
+				if (moved === undefined) return unchecked();
+				if (moved) return await refusedStale();
 				return await nothingChanged();
 			}
 			const written = await send(write, settled.baseVersion);
@@ -590,10 +602,12 @@ function SaveVersionDialogBody({
 			// longer holds, rather than answer the If-Match as stale.
 			if (
 				write?.route === "series" &&
-				problemOf(error)?.type === "/problems/invalid-uploaded-series" &&
-				(await movedOn())
-			)
-				return await refusedStale();
+				problemOf(error)?.type === "/problems/invalid-uploaded-series"
+			) {
+				const moved = await movedOn();
+				if (moved === undefined) return unchecked();
+				if (moved) return await refusedStale();
+			}
 			refuse(error, sources, sent, sentSeries, parts);
 			return undefined;
 		} finally {
