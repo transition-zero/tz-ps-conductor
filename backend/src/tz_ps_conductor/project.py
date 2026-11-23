@@ -751,7 +751,7 @@ class Project:
         staging_id: str | None = None,
     ) -> WideSeriesCsv:
         """One attribute's series across ``component_names`` as a wide CSV, a column for
-        each name that holds a series there, in the order given. Raises what
+        each name in the order given, empty where the name holds no series. Raises what
         ``read_series`` raises."""
         read = self.read_series(
             name,
@@ -761,7 +761,9 @@ class Project:
             component_names=component_names,
             staging_id=staging_id,
         )
-        return _build_wide_series_csv(read, url_token, attribute, component_names)
+        return _build_wide_series_csv(
+            read, url_token, attribute, component_names, keeps_empty_columns=True
+        )
 
     def read_output_series(
         self,
@@ -805,8 +807,8 @@ class Project:
         version_id: VersionId,
         staging_id: str | None = None,
     ) -> WideSeriesCsv:
-        """``read_series_csv`` of the output series. Raises what ``read_output_series``
-        raises."""
+        """``read_series_csv`` of the output series, with no column for a name that holds
+        none. Raises what ``read_output_series`` raises."""
         read = self.read_output_series(
             name,
             version_id=version_id,
@@ -815,7 +817,9 @@ class Project:
             component_names=component_names,
             staging_id=staging_id,
         )
-        return _build_wide_series_csv(read, url_token, attribute, component_names)
+        return _build_wide_series_csv(
+            read, url_token, attribute, component_names, keeps_empty_columns=False
+        )
 
     def read_output_series_item(
         self,
@@ -1518,13 +1522,21 @@ def _build_narrowed_index(
 
 
 def _build_wide_series_csv(
-    read: NetworkSeriesRead, url_token: str, attribute: str, component_names: Sequence[str]
+    read: NetworkSeriesRead,
+    url_token: str,
+    attribute: str,
+    component_names: Sequence[str],
+    *,
+    keeps_empty_columns: bool,
 ) -> WideSeriesCsv:
     parameter = read.staging.spellings.get_component_type_by_url_token(
         url_token
     ).find_parameter_type(attribute)
     return WideSeriesCsv(
-        read, tuple(component_names), None if parameter is None else parameter.unit
+        read,
+        tuple(component_names),
+        None if parameter is None else parameter.unit,
+        keeps_empty_columns=keeps_empty_columns,
     )
 
 

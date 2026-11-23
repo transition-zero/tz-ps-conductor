@@ -53,8 +53,100 @@ export function typeLabel(token: string): string {
 		nodes: t`Nodes`,
 		techs: t`Techs`,
 		tech_nodes: t`Tech nodes`,
+		shunt_impedances: t`Shunt impedances`,
+		line_types: t`Line types`,
+		processes: t`Processes`,
+		transformer_types: t`Transformer types`,
+		carriers: t`Carriers`,
+		global_constraints: t`Global constraints`,
+		shapes: t`Shapes`,
+		globals: t`Globals`,
 	};
 	return known[token] ?? tokenLabel(token);
+}
+
+// A type's name as it reads inside a sentence, "Only 2 generators", which each language
+// cases for itself; a url token is already the plural.
+export function typeNoun(token: string): string {
+	const known: Record<string, string> = {
+		buses: t({
+			message: "buses",
+			context: "a component type inside a sentence",
+		}),
+		lines: t({
+			message: "lines",
+			context: "a component type inside a sentence",
+		}),
+		links: t({
+			message: "links",
+			context: "a component type inside a sentence",
+		}),
+		transformers: t({
+			message: "transformers",
+			context: "a component type inside a sentence",
+		}),
+		generators: t({
+			message: "generators",
+			context: "a component type inside a sentence",
+		}),
+		loads: t({
+			message: "loads",
+			context: "a component type inside a sentence",
+		}),
+		storage_units: t({
+			message: "storage units",
+			context: "a component type inside a sentence",
+		}),
+		stores: t({
+			message: "stores",
+			context: "a component type inside a sentence",
+		}),
+		nodes: t({
+			message: "nodes",
+			context: "a component type inside a sentence",
+		}),
+		techs: t({
+			message: "techs",
+			context: "a component type inside a sentence",
+		}),
+		tech_nodes: t({
+			message: "tech nodes",
+			context: "a component type inside a sentence",
+		}),
+		shunt_impedances: t({
+			message: "shunt impedances",
+			context: "a component type inside a sentence",
+		}),
+		line_types: t({
+			message: "line types",
+			context: "a component type inside a sentence",
+		}),
+		processes: t({
+			message: "processes",
+			context: "a component type inside a sentence",
+		}),
+		transformer_types: t({
+			message: "transformer types",
+			context: "a component type inside a sentence",
+		}),
+		carriers: t({
+			message: "carriers",
+			context: "a component type inside a sentence",
+		}),
+		global_constraints: t({
+			message: "global constraints",
+			context: "a component type inside a sentence",
+		}),
+		shapes: t({
+			message: "shapes",
+			context: "a component type inside a sentence",
+		}),
+		globals: t({
+			message: "globals",
+			context: "a component type inside a sentence",
+		}),
+	};
+	return known[token] ?? token.replaceAll("_", " ");
 }
 
 export function weightingLabel(name: string): string {

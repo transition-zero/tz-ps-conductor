@@ -7,9 +7,11 @@ from tz_ps_models.component import (
     ComponentModelType,
     ComponentType,
     ComponentTypeDisplay,
+    ComponentTypeSection,
     PortFamily,
     StandardType,
     TypeGlyph,
+    TypeSection,
     TypeVisibility,
 )
 from tz_ps_models.component_selection import (
@@ -369,7 +371,9 @@ __all__ = [
     "PortFamily",
     "StandardType",
     "ComponentTypeDisplay",
+    "ComponentTypeSection",
     "TypeGlyph",
+    "TypeSection",
     "TypeVisibility",
     "IncomingReference",
     "ReferenceKind",
