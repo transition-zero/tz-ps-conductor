@@ -998,6 +998,43 @@ test.each(COMPOSING)(
 	},
 );
 
+test("Tab on a number that does not parse keeps it in the editor with the reason", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "p_nom"));
+	const input = await screen.findByRole("textbox", { name: "P nom of Z1 gas" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "lots");
+
+	// Act
+	await userEvent.tab();
+
+	// Assert
+	expect(await screen.findByRole("alert")).toHaveTextContent("Enter a number.");
+	expect(screen.getByRole("textbox", { name: "P nom of Z1 gas" })).toHaveValue(
+		"lots",
+	);
+	expect(await stored()).toBeUndefined();
+});
+
+test("Tab on a number that parses keeps the edit", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "p_nom"));
+	const input = await screen.findByRole("textbox", { name: "P nom of Z1 gas" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "2000");
+
+	// Act
+	await userEvent.tab();
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1600 })],
+	});
+	expect(screen.queryByRole("textbox", { name: "P nom of Z1 gas" })).toBeNull();
+});
+
 test("a click elsewhere keeps the edit", async () => {
 	// Arrange
 	await open();
@@ -1109,6 +1146,51 @@ test("a reference cell lists a component the draft adds", async () => {
 		"aria-selected",
 		"true",
 	);
+});
+
+test("a reference emptied, then typed back, then a click elsewhere, leaves the field as it was", async () => {
+	// Arrange
+	await open(LINE_PATH, "L1");
+	await userEvent.dblClick(cell("L2", "type"));
+	const picker = await screen.findByRole("combobox", { name: "Type of L2" });
+	await userEvent.clear(picker);
+	await userEvent.type(picker, STANDARD);
+
+	// Act
+	await userEvent.click(cell("L1", "name"));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("combobox", { name: "Type of L2" })).toBeNull(),
+	);
+	expect(await stored()).toBeUndefined();
+	expect(cell("L2", "type")).toHaveTextContent(STANDARD);
+});
+
+test("a reference emptied, typed in and emptied again, then a click elsewhere, resets the field to its default", async () => {
+	// Arrange
+	await open(LINE_PATH, "L1");
+	await userEvent.dblClick(cell("L2", "type"));
+	const picker = await screen.findByRole("combobox", { name: "Type of L2" });
+	await userEvent.clear(picker);
+	await userEvent.type(picker, "Al");
+	await userEvent.clear(picker);
+
+	// Act
+	await userEvent.click(cell("L1", "name"));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			{
+				op: "update",
+				type: "lines",
+				name: "L2",
+				patch: { type: null },
+				before: { type: STANDARD },
+			},
+		],
+	});
 });
 
 const LINE_PATH = `${NETWORK}/components/lines`;
@@ -1632,7 +1714,7 @@ test("the open switch shows the value Undo takes it back to", async () => {
 	await stored();
 
 	// Act
-	await userEvent.keyboard("{Meta>}z{/Meta}");
+	await userEvent.keyboard("{Control>}z{/Control}");
 
 	// Assert
 	expect(await stored()).toBeUndefined();

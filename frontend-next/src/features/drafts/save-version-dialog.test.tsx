@@ -717,6 +717,86 @@ test("Escape and ⌘S change nothing while the save is being sent", async () => 
 	);
 });
 
+test.each([
+	[
+		"another project's network of the same name",
+		{ project: "uk", name: "zonal" },
+	],
+	["an earlier version", { project: "gb", name: "zonal", version: "v3" }],
+])("the Save dialog closes when the page moves to %s", async (_, params) => {
+	// Arrange
+	saves();
+	const { router } = await open();
+	await openSave();
+
+	// Act
+	await act(() =>
+		"version" in params
+			? router.navigate({
+					to: "/projects/$project/networks/$name/versions/$version/components",
+					params,
+				})
+			: router.navigate({
+					to: "/projects/$project/networks/$name/components",
+					params,
+				}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Save a new version" }),
+		).toBeNull(),
+	);
+	expect(useSaveVersion.getState().network).toBeNull();
+	expect(batches).toEqual([]);
+});
+
+test("the Save dialog stays open while its save is sent, though the page moves to another network", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	saves("v8", () => held);
+	const { router } = await open();
+	const dialog = await openSave();
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	await waitFor(() => expect(batches).toHaveLength(1));
+
+	// Act
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name/components",
+			params: { project: "uk", name: "zonal" },
+		}),
+	);
+
+	// Assert
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	expect(
+		screen.getByRole("dialog", { name: "Save a new version" }),
+	).toBeVisible();
+	release();
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Save a new version" }),
+		).toBeNull(),
+	);
+});
+
+test("the Save dialog closes when the shell unmounts", async () => {
+	// Arrange
+	const { unmount } = await open();
+	await openSave();
+
+	// Act
+	unmount();
+
+	// Assert
+	expect(useSaveVersion.getState().network).toBeNull();
+});
+
 test("⌘S does nothing while the Save dialog is open", async () => {
 	// Arrange
 	await open();
@@ -3313,6 +3393,34 @@ test("a sent series the batch refuses stays marked through an unrelated draft ed
 		baseVersion: "v7",
 		entries: [{ ...EDIT, patch: { p_nom: 2100 } }],
 		series: SERIES,
+	});
+
+	// Assert
+	expect(within(cell()).getByTitle(REFUSED_SERIES)).toBeInTheDocument();
+});
+
+test("a sent whole series holding NaN that the batch refuses stays marked through an unrelated draft edit", async () => {
+	// Arrange
+	const values = {
+		generators: {
+			p_max_pu: { "Z2 wind": new Float64Array([Number.NaN, 0.5, 0.5]) },
+		},
+	};
+	storeDraft([EDIT], { series: {}, extra: { values } });
+	multipartBatches(SERIES_REFUSAL);
+	const dialog = await openSeriesSave();
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	await dialog.findByRole("list", { name: "Refused changes" });
+	await userEvent.click(dialog.getByRole("button", { name: "Keep editing" }));
+	const cell = () => screen.getByTestId(gridTestId.cell("Z2 wind", "p_max_pu"));
+	expect(within(cell()).getByTitle(REFUSED_SERIES)).toBeInTheDocument();
+
+	// Act
+	await fromAnotherTab({
+		baseVersion: "v7",
+		entries: [{ ...EDIT, patch: { p_nom: 2100 } }],
+		series: {},
+		values,
 	});
 
 	// Assert
