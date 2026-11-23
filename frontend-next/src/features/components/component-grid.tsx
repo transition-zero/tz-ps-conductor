@@ -163,13 +163,20 @@ export function ComponentGrid({
 				const cell = shown(field, data);
 				if (cell.kind === "none" || cell.kind === "series") return null;
 				if (isNumeric(field)) {
-					return typeof cell.value === "number" ? cell.value : null;
+					if (typeof cell.value === "number") return cell.value;
+					return cell.value === "Infinity" || cell.value === "-Infinity"
+						? Number(cell.value)
+						: null;
 				}
 				return cell.text;
 			},
+			// Matches "1500" as well as the "1,500" the cell shows.
 			getQuickFilterText: ({ data }) => {
 				const cell = shown(field, data);
-				return cell.kind === "none" ? "" : cell.text;
+				if (cell.kind === "none") return "";
+				return cell.kind !== "series" && typeof cell.value === "number"
+					? `${cell.text} ${cell.value}`
+					: cell.text;
 			},
 			cellRenderer: ({ data }: DataGridCellProps<ComponentBody>) => {
 				const cell = shown(field, data);

@@ -120,7 +120,6 @@ export function typeSections(
 	};
 }
 
-// The first type the network holds, else the first one listed.
 export function firstType(
 	declared: readonly ComponentTypeSummary[],
 	counts: Readonly<Record<string, number>>,

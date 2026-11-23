@@ -253,6 +253,10 @@ export function ComponentsPageCard({
 	const [visible, choose] = useColumnChoice(framework, type, defaults, pinned);
 	const shownRows = view?.count ?? items.length;
 	const narrowed = view?.filtered ?? false;
+	// The export writes `name` too, which `fields` never holds.
+	const shownColumnCount =
+		1 + fields.filter((each) => visible.has(each.name)).length;
+	const allColumnCount = 1 + fields.length;
 	const onlyCount = i18n.number(only.size);
 	const exportCsv = (allColumns: boolean) => {
 		if (grid.current === null) return;
@@ -360,10 +364,8 @@ export function ComponentsPageCard({
 						shown={shownRows}
 						total={items.length}
 						filtered={narrowed}
-						shownColumns={
-							fields.filter((each) => visible.has(each.name)).length
-						}
-						allColumns={fields.length}
+						shownColumns={shownColumnCount}
+						allColumns={allColumnCount}
 						disabled={!showsGrid}
 						onExport={exportCsv}
 					/>
@@ -374,7 +376,8 @@ export function ComponentsPageCard({
 					title={t`${label} could not be read`}
 					error={error}
 					onRetry={() => {
-						if (rows.isError) void rows.refetch();
+						// The series' version may have gone, and the rows read the current one.
+						if (rows.isError || seriesIndex.isError) void rows.refetch();
 						if (description.isError) void description.refetch();
 						if (seriesIndex.isError) void seriesIndex.refetch();
 					}}
