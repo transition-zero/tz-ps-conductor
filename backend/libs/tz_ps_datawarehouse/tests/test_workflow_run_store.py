@@ -663,3 +663,19 @@ def test_a_limit_in_another_zone_lists_the_same_runs_as_the_limit_in_utc(
     listed = store.list_runs_with_unused_outputs(limit.astimezone(behind))
 
     assert [record.run_id for record in listed] == [_RUN]
+
+
+def test_a_use_that_arrives_out_of_order_leaves_the_later_use_stored(
+    store: WorkflowRunStore,
+) -> None:
+    """Two reads can take their times in one order and write them in the other, and a sweep
+    whose limit falls between the two would then delete outputs that the later read used."""
+    _end_run(store)
+    first = store.get(_RUN).outputs_used_at
+    assert first is not None
+    later = first + timedelta(hours=1)
+    assert store.record_outputs_used(_RUN, later) is RecordResult.APPLIED
+
+    assert store.record_outputs_used(_RUN, first) is RecordResult.APPLIED
+
+    assert store.get(_RUN).outputs_used_at == later

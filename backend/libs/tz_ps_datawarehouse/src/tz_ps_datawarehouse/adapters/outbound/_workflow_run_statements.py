@@ -15,6 +15,7 @@ from sqlalchemy import (
     Table,
     Update,
     and_,
+    case,
     delete,
     exists,
     func,
@@ -142,11 +143,16 @@ class WorkflowRunStatements:
         return self._build_held_update(run_id, held_by, ended)
 
     def build_outputs_use(self, run_id: str, used_at: datetime) -> Update:
+        """Never moves the last use back: two reads can take their times in one order and
+        write them in the other. A stale write still matches its row, because a caller reads
+        no row as the outputs being gone."""
         runs = self._runs
+        use = runs.c.outputs_used_at
+        moved = self._serialize_time(used_at)
         return (
             runs.update()
             .where(runs.c.run_id == run_id, runs.c.outputs_deleted_at.is_(None))
-            .values(outputs_used_at=self._serialize_time(used_at))
+            .values(outputs_used_at=case((or_(use.is_(None), use < moved), moved), else_=use))
         )
 
     def build_unused_outputs_query(self, unused_since: datetime) -> Select[Any]:
