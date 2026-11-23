@@ -104,7 +104,7 @@ function stubScope(): EditScope {
 	};
 }
 
-function show(mode: PanelMode) {
+function show(mode: PanelMode, { withAdd = true } = {}) {
 	const editing = stubScope();
 	renderWithQuery(
 		<ComponentPanel
@@ -118,7 +118,7 @@ function show(mode: PanelMode) {
 			editing={editing}
 			writable
 			noun={{ one: "generator", other: "generators" }}
-			add={editing.addComponents}
+			add={withAdd ? editing.addComponents : undefined}
 			liveRow={(row) => row}
 			onAdded={vi.fn()}
 			onUnsavedChange={vi.fn()}
@@ -209,4 +209,15 @@ test("an editable field with no default shows no placeholder", () => {
 	expect(
 		panel.getByRole("textbox", { name: /Marginal cost/ }),
 	).not.toHaveAttribute("placeholder");
+});
+
+test("edit mode needs no add from its host", () => {
+	// Arrange
+	const mode: PanelMode = { kind: "edit", row: ROW };
+
+	// Act
+	const panel = show(mode, { withAdd: false });
+
+	// Assert
+	expect(panel.getByRole("form", { name: "Edit G1" })).toBeVisible();
 });

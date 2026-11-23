@@ -127,7 +127,7 @@ export function ComponentPanel(props: ComponentPanelProps) {
 			description === undefined ||
 			editing === undefined ||
 			noun === undefined ||
-			add === undefined
+			(mode.kind === "add" && add === undefined)
 		)
 			return null;
 		return (
@@ -450,7 +450,6 @@ function FormPanel({
 	shownColumns: ReadonlySet<string>;
 	editing: EditScope;
 	noun: TypeNoun;
-	add: NonNullable<ComponentPanelProps["add"]>;
 	typeName: string;
 }) {
 	const { t, i18n } = useLingui();
@@ -632,6 +631,7 @@ function FormPanel({
 			}),
 		);
 		const names = linesOf(value.names);
+		if (add === undefined) return;
 		const outcome = await add(names.map((name) => ({ ...shared, name })));
 		if (outcome === "changed") {
 			if (mounted.current)
