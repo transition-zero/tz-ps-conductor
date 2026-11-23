@@ -3329,3 +3329,52 @@ test("a free name on one of chained renames and Keep the old name on the other l
 		}),
 	);
 });
+
+test("a plan whose read of one name's references finds it gone waits for the other reads before it plans again", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		rows: {
+			generators: AT_V8,
+			stores: [{ component_type: "Store", name: "S1" }] as ComponentBody[],
+			links: [{ component_type: "Link", name: "L1" }] as ComponentBody[],
+		},
+	});
+	storeDraft([
+		{ op: "create", type: "stores", name: "S1", id: "c1", body: {} },
+		{ op: "create", type: "links", name: "L1", id: "c2", body: {} },
+	]);
+	const log: string[] = [];
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		http.get("*/frameworks/:framework/component-types/stores", () => {
+			log.push("stores");
+			return NOT_FOUND();
+		}),
+		http.get("*/frameworks/:framework/component-types/links", async () => {
+			log.push("links asked");
+			await held;
+			log.push("links answered");
+		}),
+	);
+	await open();
+	await userEvent.click(
+		within(await band()).getByRole("button", { name: /^Re-apply on/ }),
+	);
+	await waitFor(() => expect(log).toContain("links asked"));
+	await act(() => delay(200));
+
+	// Act
+	release();
+
+	// Assert
+	await waitFor(() =>
+		expect(log.filter((each) => each === "stores").length).toBeGreaterThan(1),
+	);
+	expect(log.indexOf("links answered")).toBeLessThan(
+		log.indexOf("stores", log.indexOf("stores") + 1),
+	);
+});

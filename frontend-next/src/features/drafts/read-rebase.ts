@@ -35,6 +35,17 @@ type Place = { project: string; name: string };
 // one version, a newer save retires the one just read.
 const READS = 3;
 
+// For reads through the cache, which are not aborted: each settled before the first
+// failure is thrown, so none outlives the attempt.
+async function settledAll<T>(reads: readonly Promise<T>[]): Promise<T[]> {
+	const values: T[] = [];
+	for (const each of await Promise.allSettled(reads)) {
+		if (each.status === "rejected") throw each.reason;
+		values.push(each.value);
+	}
+	return values;
+}
+
 // Reads the network afresh, then every type the draft touches at that version, so the
 // plan never pairs one version's rows with another's.
 export async function readRebase(
@@ -203,7 +214,7 @@ async function renameScopes(
 		types.items.map((each) => [each.component_type, each.url_token]),
 	);
 	return new Map(
-		await Promise.all(
+		await settledAll(
 			scoped.map(async (entry): Promise<[string, RenameScope]> => {
 				const description = await queryClient.ensureQueryData(
 					componentTypeQueryOptions(framework, entry.type),
