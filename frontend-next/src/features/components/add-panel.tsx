@@ -2,21 +2,15 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useForm, useStore } from "@tanstack/react-form";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
-import {
-	type ReactNode,
-	useEffect,
-	useId,
-	useMemo,
-	useRef,
-	useState,
-} from "react";
-import { useAddWay } from "@/features/components/use-add-way";
-import type { EditScope } from "@/features/components/use-edit-scope";
-import type { TypeNoun } from "@/features/components/use-range-writes";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { PanelRow } from "@/features/component-panel/panel-row";
 import {
 	type ReferenceNames,
 	useReferenceNames,
-} from "@/features/components/use-reference-names";
+} from "@/features/component-panel/use-reference-names";
+import { useAddWay } from "@/features/components/use-add-way";
+import type { EditScope } from "@/features/components/use-edit-scope";
+import type { TypeNoun } from "@/features/components/use-range-writes";
 import {
 	nameProblem,
 	nextFreeName,
@@ -39,13 +33,7 @@ import {
 	ComboboxItem,
 	ComboboxList,
 } from "@/ui/combobox";
-import {
-	Field,
-	FieldError,
-	FieldLabel,
-	FieldDescription as FieldNote,
-} from "@/ui/field";
-import { AsteriskIcon, XIcon } from "@/ui/icons";
+import { XIcon } from "@/ui/icons";
 import {
 	InputGroup,
 	InputGroupAddon,
@@ -450,7 +438,7 @@ export function AddPanel({
 					referenceWarning(field, text);
 				const listed = references.get(field.name);
 				return (
-					<AddPanelRow
+					<PanelRow
 						id={id}
 						label={field.display_name}
 						attribute={field.name}
@@ -472,7 +460,7 @@ export function AddPanel({
 							invalid={error !== undefined}
 							onText={input.handleChange}
 						/>
-					</AddPanelRow>
+					</PanelRow>
 				);
 			}}
 		</form.Field>
@@ -555,7 +543,7 @@ export function AddPanel({
 									: undefined;
 								const errorText = typeof error === "string" ? error : undefined;
 								return editRow === undefined ? (
-									<AddPanelRow
+									<PanelRow
 										id={id}
 										label={t`Names`}
 										required
@@ -581,14 +569,9 @@ export function AddPanel({
 												input.handleChange(event.target.value)
 											}
 										/>
-									</AddPanelRow>
+									</PanelRow>
 								) : (
-									<AddPanelRow
-										id={id}
-										label={t`Name`}
-										required
-										error={errorText}
-									>
+									<PanelRow id={id} label={t`Name`} required error={errorText}>
 										<InputGroup className="h-8">
 											<InputGroupInput
 												id={id}
@@ -605,7 +588,7 @@ export function AddPanel({
 												}
 											/>
 										</InputGroup>
-									</AddPanelRow>
+									</PanelRow>
 								);
 							}}
 						</form.Field>
@@ -669,74 +652,6 @@ function describedBy(id: string, error: unknown, warning: string | undefined) {
 		...(warning === undefined ? [] : [`${id}-warning`]),
 	];
 	return ids.length === 0 ? undefined : ids.join(" ");
-}
-
-export function AddPanelRow({
-	id,
-	label,
-	attribute,
-	required = false,
-	error,
-	warning,
-	hint,
-	retry,
-	children,
-}: {
-	id: string;
-	label: string;
-	attribute?: string;
-	required?: boolean;
-	error?: string;
-	warning?: string;
-	hint?: string;
-	retry?: () => void;
-	children: ReactNode;
-}) {
-	const { t } = useLingui();
-	return (
-		<Field data-invalid={error !== undefined} className="gap-1.5">
-			<FieldLabel htmlFor={id} className="items-baseline gap-1.5">
-				<span className="font-medium text-foreground">{label}</span>
-				{required && (
-					<AsteriskIcon aria-hidden className="-ms-1 size-3 text-destructive" />
-				)}
-				{attribute !== undefined && attribute !== label && (
-					<span className="font-normal text-foreground-faint text-xs">
-						{attribute}
-					</span>
-				)}
-			</FieldLabel>
-			{children}
-			{hint !== undefined && error === undefined && (
-				<FieldNote id={`${id}-hint`} className="text-xs">
-					{hint}
-				</FieldNote>
-			)}
-			{error !== undefined && (
-				<FieldError id={`${id}-error`} className="text-xs">
-					{error.split("\n").map((line) => (
-						<p key={line}>{line}</p>
-					))}
-					{retry !== undefined && (
-						<Button
-							type="button"
-							variant="link"
-							size="xs"
-							className="h-auto p-0"
-							onClick={retry}
-						>
-							{t`Try again`}
-						</Button>
-					)}
-				</FieldError>
-			)}
-			{warning !== undefined && (
-				<FieldNote id={`${id}-warning`} className="text-warning-text text-xs">
-					{warning}
-				</FieldNote>
-			)}
-		</Field>
-	);
 }
 
 interface ControlProps {

@@ -97,6 +97,11 @@ const FIELDS: Record<string, FieldDescription[]> = {
 		}),
 	],
 	lines: [
+		field("bus0", {
+			display_name: "Bus 0",
+			required: true,
+			group: "basics",
+		}),
 		field("s_nom", { display_name: "Nominal power", unit: "MVA" }),
 		field("s_nom_extendable", {
 			display_name: "Extendable",
@@ -323,6 +328,42 @@ test("fields shown only on request wait behind Show all, and a group folds", asy
 		"false",
 	);
 	expect(panel.queryByRole("textbox", { name: /Nominal voltage/ })).toBeNull();
+});
+
+test("required fields come first in their own section, then the parameter groups", async () => {
+	// Arrange
+	await openMap();
+
+	// Act
+	click("branch-lines", named("branches", "n-c"));
+
+	// Assert
+	const panel = await inspector("n-c");
+	await within(panel).findByRole("textbox", { name: /Nominal power/ });
+	const sections = within(panel)
+		.getAllByRole("button", { expanded: true })
+		.map((button) => button.textContent);
+	expect(sections).toEqual(["Required", "Basics", "Capacity"]);
+	expect(
+		within(
+			within(panel).getByRole("region", { name: "Required" }),
+		).getByLabelText(/Bus 0/),
+	).toBeVisible();
+});
+
+test("the header shows the type's glyph, the name, the type badge and Close", async () => {
+	// Arrange
+	await openMap();
+
+	// Act
+	click("buses", named("buses", "North"));
+
+	// Assert
+	const panel = within(await inspector("North"));
+	await panel.findByRole("textbox", { name: /Nominal voltage/ });
+	expect(panel.getByRole("heading", { name: "North" })).toBeVisible();
+	expect(panel.getByText("Bus")).toBeVisible();
+	expect(panel.getByRole("button", { name: "Close" })).toBeVisible();
 });
 
 test("clicking the selection again closes the inspector and clears the selection", async () => {

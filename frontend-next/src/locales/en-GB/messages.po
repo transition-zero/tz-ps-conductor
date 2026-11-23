@@ -153,7 +153,7 @@ msgid "{0, plural, one {Search # carrier} other {Search # carriers}}"
 msgstr "{0, plural, one {Search # carrier} other {Search # carriers}}"
 
 #. placeholder {0}: listed.length
-#: src/features/inspector/component-inspector.tsx
+#: src/features/component-panel/component-panel.tsx
 msgid "{0, plural, one {Show all # field} other {Show all # fields}}"
 msgstr "{0, plural, one {Show all # field} other {Show all # fields}}"
 
@@ -574,7 +574,7 @@ msgstr "{length, plural, one {# value} other {# values}}"
 msgid "{lines, plural, one {# line} other {# lines}}"
 msgstr "{lines, plural, one {# line} other {# lines}}"
 
-#: src/features/components/use-reference-names.ts
+#: src/features/component-panel/use-reference-names.ts
 msgid "{list} or {next}"
 msgstr "{list} or {next}"
 
@@ -1091,8 +1091,8 @@ msgstr "Back"
 msgid "Base"
 msgstr "Base"
 
+#: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
-#: src/features/inspector/use-group-names.ts
 msgid "Basics"
 msgstr "Basics"
 
@@ -1138,7 +1138,7 @@ msgctxt "a single component of a type, inside a sentence"
 msgid "bus"
 msgstr "bus"
 
-#: src/features/inspector/component-inspector.tsx
+#: src/features/component-panel/use-type-name.ts
 #: src/features/map/map-legend.tsx
 #: src/features/map/map-tooltip.tsx
 #: src/features/networks/utils.ts
@@ -1195,8 +1195,8 @@ msgstr "Cancel solve"
 msgid "Cancelled"
 msgstr "Cancelled"
 
+#: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
-#: src/features/inspector/use-group-names.ts
 #: src/features/map/map-tooltip.tsx
 msgid "Capacity"
 msgstr "Capacity"
@@ -1297,9 +1297,9 @@ msgstr "Clear selection"
 msgid "Click two versions in Version history on the left."
 msgstr "Click two versions in Version history on the left."
 
+#: src/features/component-panel/component-panel.tsx
 #: src/features/components/add-panel.tsx
 #: src/features/history/compare-versions.tsx
-#: src/features/inspector/component-inspector.tsx
 #: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/quick-look.tsx
 #: src/features/projects/project-details.tsx
@@ -1413,8 +1413,8 @@ msgstr "Components removed"
 msgid "Conductor"
 msgstr "Conductor"
 
+#: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
-#: src/features/inspector/use-group-names.ts
 msgid "Constraint"
 msgstr "Constraint"
 
@@ -1467,8 +1467,8 @@ msgstr "Copy a network…"
 msgid "Copy saved"
 msgstr "Copy saved"
 
+#: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
-#: src/features/inspector/use-group-names.ts
 msgid "Costs"
 msgstr "Costs"
 
@@ -1689,7 +1689,7 @@ msgid "curve · {0, plural, one {# point} other {# points}}"
 msgstr "curve · {0, plural, one {# point} other {# points}}"
 
 #. placeholder {0}: Object.keys(value as object).length
-#: src/features/inspector/use-shown-value.ts
+#: src/features/component-panel/use-shown-value.ts
 msgid "Curve · {0, plural, one {# point} other {# points}}"
 msgstr "Curve · {0, plural, one {# point} other {# points}}"
 
@@ -1992,13 +1992,13 @@ msgstr "Edit…"
 msgid "Edited in your draft"
 msgstr "Edited in your draft"
 
+#: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
-#: src/features/inspector/use-group-names.ts
 msgid "Electrical"
 msgstr "Electrical"
 
+#: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
-#: src/features/inspector/use-group-names.ts
 msgid "Emissions"
 msgstr "Emissions"
 
@@ -2247,7 +2247,7 @@ msgctxt "a single component of a type, inside a sentence"
 msgid "generator"
 msgstr "generator"
 
-#: src/features/inspector/component-inspector.tsx
+#: src/features/component-panel/use-type-name.ts
 #: src/features/map/map-legend.tsx
 #: src/features/map/map-tooltip.tsx
 #: src/features/networks/utils.ts
@@ -2587,7 +2587,7 @@ msgctxt "a single component of a type, inside a sentence"
 msgid "line"
 msgstr "line"
 
-#: src/features/inspector/component-inspector.tsx
+#: src/features/component-panel/use-type-name.ts
 #: src/features/map/map-legend.tsx
 #: src/features/networks/utils.ts
 msgid "Line"
@@ -2626,7 +2626,7 @@ msgctxt "a single component of a type, inside a sentence"
 msgid "link"
 msgstr "link"
 
-#: src/features/inspector/component-inspector.tsx
+#: src/features/component-panel/use-type-name.ts
 #: src/features/map/map-legend.tsx
 #: src/features/networks/utils.ts
 msgid "Link"
@@ -2650,7 +2650,7 @@ msgstr "load"
 msgid "Load"
 msgstr "Load"
 
-#: src/features/inspector/component-inspector.tsx
+#: src/features/component-panel/use-type-name.ts
 #: src/features/map/map-legend.tsx
 #: src/features/map/map-tooltip.tsx
 msgctxt "component type"
@@ -2686,8 +2686,8 @@ msgstr "Loads"
 msgid "Loads at their bus"
 msgstr "Loads at their bus"
 
+#: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
-#: src/features/inspector/use-group-names.ts
 msgid "Maintenance"
 msgstr "Maintenance"
 
@@ -2741,8 +2741,8 @@ msgstr "Mention the page you're on"
 msgid "Method"
 msgstr "Method"
 
+#: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
-#: src/features/inspector/use-group-names.ts
 msgid "Model settings"
 msgstr "Model settings"
 
@@ -3097,7 +3097,7 @@ msgstr "nodes"
 msgid "Nodes"
 msgstr "Nodes"
 
-#: src/features/inspector/component-inspector.tsx
+#: src/features/component-panel/panel-control.tsx
 msgid "none"
 msgstr "none"
 
@@ -3277,8 +3277,8 @@ msgstr "Open table for {label}"
 msgid "Open v{solvedNumber}"
 msgstr "Open v{solvedNumber}"
 
+#: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
-#: src/features/inspector/use-group-names.ts
 msgid "Operation"
 msgstr "Operation"
 
@@ -3294,9 +3294,9 @@ msgstr "Option value {number}"
 msgid "OR"
 msgstr "OR"
 
+#: src/features/component-panel/component-panel.tsx
 #: src/features/components/type-list.tsx
 #: src/features/components/use-group-labels.ts
-#: src/features/inspector/component-inspector.tsx
 msgid "Other"
 msgstr "Other"
 
@@ -3569,6 +3569,7 @@ msgstr "Renamed to {to}"
 msgid "Report a bug"
 msgstr "Report a bug"
 
+#: src/features/component-panel/component-panel.tsx
 #: src/features/components/column-chooser.tsx
 msgid "Required"
 msgstr "Required"
@@ -3617,9 +3618,9 @@ msgstr "Restore v{from}?"
 msgid "restored from {from}"
 msgstr "restored from {from}"
 
+#: src/features/component-panel/use-group-names.ts
 #: src/features/components/results-switch.tsx
 #: src/features/components/use-group-labels.ts
-#: src/features/inspector/use-group-names.ts
 msgid "Results"
 msgstr "Results"
 
@@ -4004,8 +4005,8 @@ msgstr "Space"
 msgid "Split"
 msgstr "Split"
 
+#: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
-#: src/features/inspector/use-group-names.ts
 msgid "SPORES"
 msgstr "SPORES"
 
@@ -4041,9 +4042,9 @@ msgstr "Step"
 msgid "Stopped"
 msgstr "Stopped"
 
+#: src/features/component-panel/use-group-names.ts
 #: src/features/components/type-list.tsx
 #: src/features/components/use-group-labels.ts
-#: src/features/inspector/use-group-names.ts
 msgid "Storage"
 msgstr "Storage"
 
@@ -4052,7 +4053,7 @@ msgctxt "a single component of a type, inside a sentence"
 msgid "storage unit"
 msgstr "storage unit"
 
-#: src/features/inspector/component-inspector.tsx
+#: src/features/component-panel/use-type-name.ts
 #: src/features/map/map-legend.tsx
 #: src/features/map/map-tooltip.tsx
 #: src/features/networks/utils.ts
@@ -4081,7 +4082,7 @@ msgstr "store"
 msgid "Store"
 msgstr "Store"
 
-#: src/features/inspector/component-inspector.tsx
+#: src/features/component-panel/use-type-name.ts
 #: src/features/map/map-legend.tsx
 #: src/features/map/map-tooltip.tsx
 msgctxt "component type"
@@ -4450,8 +4451,8 @@ msgstr "Tick"
 msgid "ticked"
 msgstr "ticked"
 
+#: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
-#: src/features/inspector/use-group-names.ts
 msgid "Time"
 msgstr "Time"
 
@@ -4468,7 +4469,7 @@ msgstr "Time axis saved"
 msgid "Time axis sliced"
 msgstr "Time axis sliced"
 
-#: src/features/inspector/component-inspector.tsx
+#: src/features/component-panel/panel-control.tsx
 msgid "Time series"
 msgstr "Time series"
 
@@ -4501,7 +4502,7 @@ msgctxt "a single component of a type, inside a sentence"
 msgid "transformer"
 msgstr "transformer"
 
-#: src/features/inspector/component-inspector.tsx
+#: src/features/component-panel/use-type-name.ts
 #: src/features/map/map-legend.tsx
 #: src/features/networks/utils.ts
 msgid "Transformer"
@@ -4556,7 +4557,7 @@ msgstr "Try a different name, or start a new project."
 msgid "Try a different name."
 msgstr "Try a different name."
 
-#: src/features/components/add-panel.tsx
+#: src/features/component-panel/panel-row.tsx
 #: src/features/drafts/discard-draft-dialog.tsx
 #: src/features/drafts/reapply-draft-dialog.tsx
 #: src/features/drafts/save-version-dialog.tsx
@@ -4589,8 +4590,8 @@ msgstr "Undo last edit"
 msgid "Unit"
 msgstr "Unit"
 
+#: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
-#: src/features/inspector/use-group-names.ts
 msgid "Unit commitment"
 msgstr "Unit commitment"
 
