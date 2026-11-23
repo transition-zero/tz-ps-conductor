@@ -236,6 +236,48 @@ test("a paste waiting on the save-or-discard question is dropped when it is canc
 	expect(dialog.getByRole("button", { name: "Load 3 values" })).toBeDisabled();
 });
 
+test("a paste with a Timestep cell focused reaches the sheet", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	const sheet = await openSheet("Open the p_max_pu series of ES1-solar");
+	await waitFor(() => expect(stat(sheet, "Length")).toHaveTextContent("3"));
+	await userEvent.click(sheet.getByTestId(gridTestId.cell("0", "timestep")));
+
+	// Act
+	await userEvent.paste("0.1\n0.2\n0.3");
+
+	// Assert
+	expect(
+		await screen.findByText("Pasted 3 changed values into the draft."),
+	).toBeInTheDocument();
+	expect(
+		sheet.getByTestId(gridTestId.cell("0", "ES1-solar")),
+	).toHaveTextContent("0.1");
+});
+
+test("a paste into a sheet whose series cannot be read opens no Load dialog", async () => {
+	// Arrange
+	arrangeSeries();
+	server.use(
+		http.get(
+			"*/projects/:project/networks/:name/series/generators/p_max_pu/ES1-solar",
+			() => new HttpResponse(null, { status: 500 }),
+		),
+	);
+	const sheet = await openSheet("Open the p_max_pu series of ES1-solar");
+	await waitFor(() =>
+		expect(sheet.getByRole("button", { name: "Load CSV" })).toBeDisabled(),
+	);
+
+	// Act
+	await userEvent.paste("0.1\n0.2\n0.3");
+
+	// Assert
+	expect(screen.queryByRole("dialog", { name: /^Load / })).toBeNull();
+	expect(screen.queryByText(/into the draft\.$/)).toBeNull();
+});
+
 test("one pasted column with a value for every timestep replaces the series in the draft, with no dialog", async () => {
 	// Arrange
 	arrangeSeries();
@@ -456,6 +498,52 @@ test("a duplicate opened before the series index arrives waits for it, then copi
 	expect(
 		sheet.getByTestId(gridTestId.cell("0", "ES1-solar 2")),
 	).toHaveTextContent("0.9");
+});
+
+test("a duplicate made after a save copies the saved series, not the one a closed sheet left in the cache", async () => {
+	// Arrange
+	arrangeSeries();
+	serveSeries([0.5, 0.6, 0.7], LABELS);
+	const { queryClient } = await renderComponentGrid();
+	await userEvent.click(
+		await within(
+			await screen.findByTestId(gridTestId.cell("ES1-solar", "p_max_pu")),
+		).findByRole("button", { name: "Open the p_max_pu series of ES1-solar" }),
+	);
+	const opened = within(await screen.findByRole("dialog"));
+	await waitFor(() => expect(stat(opened, "Length")).toHaveTextContent("3"));
+	await userEvent.click(opened.getByRole("button", { name: "Done" }));
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	serveSeries([0.1, 0.2, 0.3], LABELS);
+	await queryClient.invalidateQueries();
+	await userEvent.click(
+		within(
+			await screen.findByTestId(gridTestId.cell("ES1-solar", "actions")),
+		).getByRole("button", { name: "Duplicate ES1-solar" }),
+	);
+	const form = within(
+		await screen.findByRole("dialog", { name: "Duplicate ES1-solar" }),
+	);
+	const add = form.getByRole("button", { name: "Add to draft" });
+	await waitFor(() => expect(add).toBeEnabled());
+
+	// Act
+	await userEvent.click(add);
+
+	// Assert
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: "Open the p_max_pu series of ES1-solar 2",
+		}),
+	);
+	const sheet = within(
+		await screen.findByRole("dialog", { name: /ES1-solar 2/ }),
+	);
+	await waitFor(() =>
+		expect(
+			sheet.getByTestId(gridTestId.cell("0", "ES1-solar 2")),
+		).toHaveTextContent("0.1"),
+	);
 });
 
 test("a duplicate made when the series index cannot be read copies each series the server holds", async () => {

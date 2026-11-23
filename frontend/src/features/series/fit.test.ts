@@ -877,3 +877,30 @@ test("a component named like a date heads its column though the time column come
 	// Assert
 	expect(tableHeaders(read)).toEqual(["01/02/2030", "timestep"]);
 });
+
+test("Copy all of timesteps written with an offset is an exact fit when pasted back", () => {
+	// Arrange
+	const labels = [
+		"2030-01-01 00:00:00+01:00",
+		"2030-01-01 01:00:00+01:00",
+		"2030-01-01 02:00:00+01:00",
+	];
+	const pasted = (times: readonly string[]) =>
+		table(
+			[
+				"Timestep\tgas",
+				...times.map((time, index) => `${time}\t${index}`),
+			].join("\n"),
+		);
+
+	// Act
+	const back = exactFit(pasted(labels), readAxis(labels));
+	const shifted = exactFit(
+		pasted(labels.map((label) => label.replace("+01:00", "+02:00"))),
+		readAxis(labels),
+	);
+
+	// Assert
+	expect(back?.map(({ values }) => values)).toEqual([[0, 1, 2]]);
+	expect(shifted).toBeUndefined();
+});

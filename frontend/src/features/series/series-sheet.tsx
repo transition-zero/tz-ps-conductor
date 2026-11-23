@@ -254,6 +254,10 @@ function SeriesBoard({
 				: undefined),
 		[stored, draftOnly, draft, labels, drafted],
 	);
+	const writable =
+		!readOnly &&
+		labels.length > 0 &&
+		(held === undefined || saved !== undefined);
 	const column = useMemo<Column>(
 		() => ({
 			component,
@@ -346,11 +350,7 @@ function SeriesBoard({
 	const takeSeries = (text: string) => {
 		const table = readSeriesTable(text);
 		const [exact, ...more] =
-			(writable &&
-				loaded !== undefined &&
-				"rows" in table &&
-				exactFit(table, axis)) ||
-			[];
+			(loaded !== undefined && "rows" in table && exactFit(table, axis)) || [];
 		if (exact !== undefined && more.length === 0 && base != null) {
 			const edits = pastedEdits(
 				component,
@@ -373,9 +373,9 @@ function SeriesBoard({
 		}
 		begin("load", pastedFile(text));
 	};
-	usePastedText(area, readOnly ? undefined : takeSeries);
+	usePastedText(area, writable ? takeSeries : undefined);
 	const takePaste = (text: string) => {
-		if (!isTimedPaste(text, axis)) {
+		if (!writable || !isTimedPaste(text, axis)) {
 			return false;
 		}
 		takeSeries(text);
@@ -398,10 +398,6 @@ function SeriesBoard({
 			),
 		);
 	};
-	const writable =
-		!readOnly &&
-		labels.length > 0 &&
-		(held === undefined || saved !== undefined);
 
 	return (
 		<div ref={area} className="contents">

@@ -490,10 +490,32 @@ export function exactFit(
 	const columns = fit.columns.filter(
 		(column): column is FittedColumn => "values" in column,
 	);
+	const judged =
+		fit.file.kind === "dated" && onAxis(parsed, time, axis)
+			? { ...fit, file: { ...fit.file, zones: [] } }
+			: fit;
 	return columns.length === fit.columns.length &&
-		columns.every((column) => isExactFit(fit, column))
+		columns.every((column) => isExactFit(judged, column))
 		? columns
 		: undefined;
+}
+
+// True when each row's time is the axis's own instant at the same position, so a zone
+// the times are written in converts nothing: Copy all of an axis whose labels carry an
+// offset pastes back those same labels.
+function onAxis(table: CsvTable, time: number, axis: TimeAxis): boolean {
+	if (axis.kind !== "dated") {
+		return false;
+	}
+	const body =
+		tableHeaders(table) === undefined ? table.rows : table.rows.slice(1);
+	return (
+		body.length === axis.times.length &&
+		body.every(
+			({ cells }, index) =>
+				readInstant(cell(cells, time))?.time === axis.times[index],
+		)
+	);
 }
 
 // The columns that could hold the times. On a label axis, those whose every cell is a

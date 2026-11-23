@@ -48,7 +48,9 @@ export function useSourceSeries(
 			enabled: saved(attribute),
 		})),
 	});
-	const states = reads.map((read) => read.status).join();
+	const states = reads
+		.map((read) => `${read.status}:${read.fetchStatus}`)
+		.join();
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `states` and the draft stand for the reads.
 	return useMemo((): SourceSeries => {
 		const axis = axisFingerprint(timesteps);
@@ -62,7 +64,8 @@ export function useSourceSeries(
 		}
 		for (const [index, attribute] of attributes.entries()) {
 			const read = reads[index];
-			if (saved(attribute) && read?.isPending === true) {
+			// A refetch after a save keeps the old data until it lands, under the same key.
+			if (saved(attribute) && (read?.isPending || read?.isFetching)) {
 				return { state: "reading" };
 			}
 			const own = whole(attribute);

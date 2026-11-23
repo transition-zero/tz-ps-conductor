@@ -583,7 +583,9 @@ export function DataGrid<TRow>({
 					const typing =
 						event.target instanceof HTMLInputElement ||
 						event.target instanceof HTMLTextAreaElement;
-					if (target !== undefined && !typing) {
+					// A column that takes no range, such as a Timestep, leaves the paste to
+					// the page around the grid.
+					if (target !== undefined && target.columns.length > 0 && !typing) {
 						event.preventDefault();
 						pasteInto(target, event.clipboardData.getData("text/plain"));
 					}
