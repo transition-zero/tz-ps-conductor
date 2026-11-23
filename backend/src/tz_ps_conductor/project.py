@@ -1599,6 +1599,13 @@ class ProjectFactory:
         return self.warehouse.projects.list()
 
     def list_network_summaries(
-        self, order: NetworkOrder = NetworkOrder.NAME, *, limit: int, offset: int = 0
+        self,
+        order: NetworkOrder = NetworkOrder.NAME,
+        *,
+        search: str = "",
+        limit: int,
+        offset: int = 0,
     ) -> NetworkSummaryPage:
-        return self.warehouse.networks.list_summaries(order, limit=limit, offset=offset)
+        return self.warehouse.networks.list_summaries(
+            order, search=search, limit=limit, offset=offset
+        )
