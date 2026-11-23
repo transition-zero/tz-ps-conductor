@@ -877,6 +877,48 @@ test("a create that requires a component a cascade takes is left out with its se
 	expect(next?.series).toEqual({});
 });
 
+test("a create that requires a component a cascade takes, renamed off a taken name, is left out with its series, and said so", () => {
+	// Arrange
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [
+			{ op: "create", type: "generators", name: "G", body: { bus: "B" } },
+			{ op: "delete", type: "buses", name: "B", cascade: true, referrers: [] },
+		],
+		series: { generators: { p_max_pu: { G: { "0": "0.5" } } } },
+	};
+	const atVersion = cascadeAtV8({ bus: "B2" });
+	const rebase = planRebase(record, {
+		...atVersion,
+		scopes: new Map([
+			[
+				"generators/G",
+				{ incoming: [], componentType: "Generator", savedOf: () => undefined },
+			],
+		]),
+	});
+	const choices = new Map([["generators/G", "rename" as const]]);
+
+	// Act
+	const next = applyRebase(record, rebase, choices);
+
+	// Assert
+	expect([...createsTaken(rebase, choices).keys()]).toEqual(["generators/G"]);
+	expect(seriesLeftOutCounts(rebase, choices)).toEqual(
+		new Map([["create-dropped", 1]]),
+	);
+	expect(next?.entries).toEqual([
+		{
+			op: "delete",
+			type: "buses",
+			name: "B",
+			cascade: true,
+			referrers: [{ type: "loads", name: "L" }],
+		},
+	]);
+	expect(next?.series).toEqual({});
+});
+
 test("an update that points a saved component at a create a cascade takes names nothing once the create is left out", () => {
 	// Arrange
 	const record: DraftRecord = {
