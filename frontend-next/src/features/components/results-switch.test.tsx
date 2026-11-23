@@ -1,9 +1,11 @@
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBody,
 	ComponentOutputs,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { delay, http } from "msw";
+import { getGetNetworkSeriesIndexMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { delay } from "msw";
 import { beforeEach, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { arrange, field, NETWORK, type } from "@/test/components";
@@ -438,8 +440,7 @@ test("an output family's member sits straight after the input family's member of
 
 // Shaped as the PyPSA registry holds a Link: its outputs pair with no bus, so they
 // follow every bus under Results.
-test("a Link's outputs follow its buses under Results, its expanded outputs hidden until chosen", async () => {
-	// Arrange
+function arrangeLink({ solved = true } = {}) {
 	arrange({
 		types: [type("links", "Link", ["branches", 20], 30, "always")],
 		counts: { links: 1 },
@@ -493,14 +494,21 @@ test("a Link's outputs follow its buses under Results, its expanded outputs hidd
 				} as ComponentBody,
 			],
 		},
-		outputs: {
-			links: {
-				status: "succeeded",
-				values: { "Z1 to Z2": { p0: 1, p1: 2, p2: 3, p3: 4 } },
-				series: {},
+		...(solved && {
+			outputs: {
+				links: {
+					status: "succeeded",
+					values: { "Z1 to Z2": { p0: 1, p1: 2, p2: 3, p3: 4 } },
+					series: {},
+				},
 			},
-		},
+		}),
 	});
+}
+
+test("a Link's outputs follow its buses under Results, its expanded outputs hidden until chosen", async () => {
+	// Arrange
+	arrangeLink();
 	await show("links", "Z1 to Z2");
 	expect(leafColumns()).toEqual([
 		"name",
@@ -612,9 +620,10 @@ test("while the rows load, the Results switch waits", async () => {
 	// Arrange
 	arrange({ fields: { generators: FIELDS }, rows: { generators: ROWS } });
 	server.use(
-		http.get("*/projects/:project/networks/:name/components/:type", () =>
-			delay("infinite"),
-		),
+		getListComponentsMockHandler(async () => {
+			await delay("infinite");
+			throw new Error("never answered");
+		}),
 	);
 
 	// Act
@@ -626,6 +635,57 @@ test("while the rows load, the Results switch waits", async () => {
 	expect(
 		await screen.findByRole("switch", { name: "Results" }),
 	).toHaveAttribute("aria-disabled", "true");
+});
+
+const LINK_CHOICE = "conductor.columns.pypsa/links";
+
+test("frontend/'s old solved-grid choice keeps an expanded output member while the series index is slow", async () => {
+	// Arrange
+	arrangeLink();
+	server.use(
+		getGetNetworkSeriesIndexMockHandler(async () => {
+			await delay(300);
+			return { version_id: "v7", series: {} };
+		}),
+	);
+	localStorage.setItem(LINK_CHOICE, JSON.stringify(["bus0", "bus1"]));
+	localStorage.setItem(
+		`${LINK_CHOICE}#solved`,
+		JSON.stringify(["bus0", "bus1", "p0", "p2"]),
+	);
+
+	// Act
+	await show("links", "Z1 to Z2");
+
+	// Assert
+	await waitFor(() => expect(leafColumns()).toContain("p2"));
+	expect(JSON.parse(localStorage.getItem(LINK_CHOICE) ?? "")).toEqual([
+		"bus0",
+		"bus1",
+		"p0",
+		"p2",
+	]);
+	expect(localStorage.getItem(`${LINK_CHOICE}#solved`)).toBeNull();
+});
+
+test("frontend/'s old solved-grid choice stays while the version holds no outputs", async () => {
+	// Arrange
+	arrangeLink({ solved: false });
+	localStorage.setItem(LINK_CHOICE, JSON.stringify(["bus0", "bus1"]));
+	localStorage.setItem(
+		`${LINK_CHOICE}#solved`,
+		JSON.stringify(["bus0", "bus1", "p0", "p2"]),
+	);
+
+	// Act
+	await show("links", "Z1 to Z2");
+
+	// Assert
+	expect(JSON.parse(localStorage.getItem(LINK_CHOICE) ?? "")).toEqual([
+		"bus0",
+		"bus1",
+	]);
+	expect(localStorage.getItem(`${LINK_CHOICE}#solved`)).not.toBeNull();
 });
 
 test("a column choice that names an output was made with them in view, so an output it leaves out stays hidden", async () => {

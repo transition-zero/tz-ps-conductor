@@ -64,7 +64,7 @@ import {
 	rowCreate,
 	sameValue,
 } from "@/features/drafts/draft";
-import type { DraftRecord } from "@/features/drafts/record";
+import { type DraftRecord, sameArray } from "@/features/drafts/record";
 import { seriesAt } from "@/features/drafts/series-draft";
 import {
 	draftKey,
@@ -137,14 +137,7 @@ function holdsRefused(
 	const values = seriesAt(record.values, at);
 	if (cells === undefined && values === undefined) return false;
 	if (sentCells === undefined && sentValues === undefined) return true;
-	return (
-		sameValue(cells, sentCells) &&
-		(values === sentValues ||
-			(values !== undefined &&
-				sentValues !== undefined &&
-				values.length === sentValues.length &&
-				values.every((each, index) => each === sentValues[index])))
-	);
+	return sameValue(cells, sentCells) && sameArray(values, sentValues);
 }
 
 export interface ComponentsPageProps {
@@ -370,12 +363,16 @@ export function ComponentsPageCard({
 		() => outputSeriesOf(current?.outputs),
 		[current?.outputs],
 	);
+	const outputKeys = useMemo(
+		() => outputKeysOf(current?.outputs),
+		[current?.outputs],
+	);
 	const withResults = useMemo(
 		() =>
 			description.data === undefined
 				? []
-				: withOutputs(description.data, fields, outputKeysOf(current?.outputs)),
-		[description.data, fields, current?.outputs],
+				: withOutputs(description.data, fields, outputKeys),
+		[description.data, fields, outputKeys],
 	);
 	const hasOutputs = withResults.length > fields.length;
 	const [resultsShown, showResults] = useResultsShown(solved);
@@ -423,7 +420,12 @@ export function ComponentsPageCard({
 		type,
 		defaults,
 		pinned,
-		{ names: outputNames, inView: resultsShown, defaultsFor },
+		{
+			names: outputNames,
+			known: outputKeys.length > 0,
+			inView: resultsShown,
+			defaultsFor,
+		},
 	);
 	// A field the grid has no column for is found, and marked, on the row's name.
 	const columnOf = useCallback(
@@ -625,7 +627,7 @@ export function ComponentsPageCard({
 						if (life !== undefined && currentLife !== life)
 							return refuse(
 								failed,
-								t`The draft was discarded or replaced while the components that name it were read.`,
+								t`The draft was saved, discarded or replaced while the components that name it were read.`,
 							);
 						const created =
 							row.status === "created"
@@ -970,7 +972,7 @@ export function ComponentsPageCard({
 					/>
 				</div>
 			</div>
-			{version === undefined && loaded && hasOutputs && (
+			{version === undefined && loaded && (
 				<ResultsBanner
 					project={project}
 					name={name}
