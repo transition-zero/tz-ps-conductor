@@ -1757,7 +1757,7 @@ test("a rename replayed on another tab's draft that names it in another field re
 });
 
 const DISCARDED =
-	"The draft was discarded or replaced while the components that name it were read.";
+	"The draft was saved, discarded or replaced while the components that name it were read.";
 
 test("a rename that waits on a read is refused by a Discard", async () => {
 	// Arrange

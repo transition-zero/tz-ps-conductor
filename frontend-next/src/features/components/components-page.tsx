@@ -616,7 +616,7 @@ export function ComponentsPageCard({
 						if (life !== undefined && currentLife !== life)
 							return refuse(
 								failed,
-								t`The draft was discarded or replaced while the components that name it were read.`,
+								t`The draft was saved, discarded or replaced while the components that name it were read.`,
 							);
 						const created =
 							row.status === "created"
