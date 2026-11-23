@@ -152,7 +152,7 @@ export function MapView({
 		map.current = ref;
 		if (ref === null) return;
 		const instance = ref.getMap();
-		setZoom(Math.floor(instance.getZoom()));
+		setZoom(Math.round(instance.getZoom()));
 		instance.keyboard.disableRotation();
 		instance.touchZoomRotate.disableRotation();
 		instance.setMissingStyleImageResolver((id) => {
@@ -267,7 +267,7 @@ export function MapView({
 						});
 						setCursor(hit.length > 0 ? "pointer" : undefined);
 					}}
-					onZoom={(event) => setZoom(Math.floor(event.viewState.zoom))}
+					onZoom={(event) => setZoom(Math.round(event.viewState.zoom))}
 					onClick={(event) => {
 						const ref = map.current;
 						if (!ref?.getLayer("bubbles")) return;

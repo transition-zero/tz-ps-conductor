@@ -1126,6 +1126,10 @@ test("a network as dense as SciGRID-DE opens zoomed in with its buses apart, and
 	const filter = (id: string) =>
 		(mapDouble.layers.get(id) as { filter: unknown }).filter;
 	expect(filter("bus-dots")).toEqual(["!", ["get", "full"]]);
+	expect(
+		(mapDouble.layers.get("bus-dots") as { paint: Record<string, unknown> })
+			.paint["circle-radius"],
+	).toEqual(["interpolate", ["linear"], ["zoom"], 6, 3.5, 7, 6, 8, 7]);
 	expect(filter("buses")).toEqual(["get", "full"]);
 	expect(mapDouble.layers.get("merged-lines")).toMatchObject({
 		paint: { "line-width": ["get", "width"] },
@@ -1145,6 +1149,25 @@ test("a network as dense as SciGRID-DE opens zoomed in with its buses apart, and
 		expect(width).toBeGreaterThanOrEqual(1);
 		expect(width).toBeLessThanOrEqual(4);
 	}
+});
+
+test("a camera past the middle of a zoom level draws the next whole zoom", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 5.6;
+	serveMap({
+		...GERMANY,
+		buses: networkMap({
+			buses: [...GERMANY_BUSES, { name: "b100", x: 6, y: 47.95 }],
+		}).buses,
+	});
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+
+	// Assert
+	expect(features("bubbles")).toEqual([]);
+	expect(sourceNames("buses")).toHaveLength(101);
 });
 
 const PACKED = networkMap({
@@ -1262,6 +1285,7 @@ test("a merged spot drawn as a dot still reads its count", async () => {
 		[">", ["get", "buses"], 1],
 	]);
 	expect(labels.layout["text-field"]).toEqual(["get", "label"]);
+	expect(labels.layout["text-allow-overlap"]).toBe(true);
 	expect(labels.layout["text-variable-anchor"]).toEqual([
 		"top",
 		"bottom",

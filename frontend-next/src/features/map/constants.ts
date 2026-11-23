@@ -125,7 +125,12 @@ export const SMALL_NETWORK_BUSES = 60;
 export const CLUSTER_RADIUS_PX = 52;
 export const CLUSTER_MAX_ZOOM = 9;
 export const FULL_SPACING_PX = 64;
-export const DOT_PX = 10;
+export const DOT_PX_BY_ZOOM: [number, number][] = [
+	[6, 7],
+	[7, 12],
+	[8, 14],
+];
+export const DOT_RING_PX = 1.5;
 export const BUBBLE_PX = { min: 22, max: 64 };
 export const BUBBLE_TEXT_PX = 12;
 export const BUBBLE_CHAR_PX = 7;

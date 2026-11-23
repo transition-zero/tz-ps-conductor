@@ -1,10 +1,12 @@
 import { Layer, Source } from "@vis.gl/react-maplibre";
+import type { ExpressionSpecification } from "maplibre-gl";
 import {
 	ARROW_PX,
 	BADGE_TEXT_PX,
 	BUBBLE_TEXT_PX,
 	BUS_PX,
-	DOT_PX,
+	DOT_PX_BY_ZOOM,
+	DOT_RING_PX,
 	GLYPH_PX,
 	MAP_FONT_BOLD,
 	TRANSFORMER_PX,
@@ -26,6 +28,15 @@ export type MapInk = {
 };
 
 const FONT = [MAP_FONT_BOLD, "Noto Sans Bold"];
+const DOT_LABEL_TEXT_PX = 11;
+
+const byZoom = (size: (px: number) => number): ExpressionSpecification =>
+	[
+		"interpolate",
+		["linear"],
+		["zoom"],
+		...DOT_PX_BY_ZOOM.flatMap(([zoom, px]) => [zoom, size(px)]),
+	] as ExpressionSpecification;
 
 export function MapLayers({
 	drawn,
@@ -123,10 +134,10 @@ export function MapLayers({
 					type="circle"
 					filter={["!", ["get", "full"]]}
 					paint={{
-						"circle-radius": DOT_PX / 2,
+						"circle-radius": byZoom((px) => px / 2),
 						"circle-color": ink.muted,
 						"circle-stroke-color": ink.halo,
-						"circle-stroke-width": DOT_PX * 0.175,
+						"circle-stroke-width": DOT_RING_PX,
 					}}
 				/>
 				<Layer
@@ -136,9 +147,12 @@ export function MapLayers({
 					layout={{
 						"text-field": ["get", "label"],
 						"text-font": FONT,
-						"text-size": 11,
+						"text-size": DOT_LABEL_TEXT_PX,
 						"text-variable-anchor": ["top", "bottom", "left", "right"],
-						"text-radial-offset": 0.6,
+						"text-radial-offset": byZoom(
+							(px) => (px / 2 + DOT_RING_PX) / DOT_LABEL_TEXT_PX,
+						),
+						"text-allow-overlap": true,
 					}}
 					paint={{
 						"text-color": ink.foreground,

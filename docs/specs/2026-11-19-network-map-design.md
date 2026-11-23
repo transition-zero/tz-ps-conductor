@@ -185,6 +185,9 @@ These are the states and behaviours the design does not draw, or draws different
 - **Show in table from Map view** opens the Buses tab with that bus's row highlighted.
 - **On a pane narrower than 384 px,** the zoom controls hide while the inspector is open.
 - **Links with three or more ports fan out from `bus0`.** The design draws only `bus0`→`bus1`.
+- **Bubbles use this tree's tokens:** a `card` fill, a 1 px `border-strong` outline and a Figtree Bold count. The design has a raised fill, a `line-strong` outline and a weight-600 count.
+- **Bubbles split and merge without motion;** the bubbles swap at each whole zoom. Motion needs its own design for MapLibre layers.
+- **A dot grows from 7 px at zoom 6 to 12 px at zoom 7 and 14 px at zoom 8.** The design measures the same stops from the zoom the map opened at.
 
 ## Coordinates
 
