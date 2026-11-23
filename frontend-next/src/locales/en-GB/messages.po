@@ -3713,8 +3713,16 @@ msgid "The components the draft changes could not be read."
 msgstr "The components the draft changes could not be read."
 
 #: src/features/components/delete-dialog.tsx
+msgid "The delete goes to your draft. Undo brings it back."
+msgstr "The delete goes to your draft. Undo brings it back."
+
+#: src/features/components/delete-dialog.tsx
 msgid "The delete goes to your draft. Undo or Discard brings it back."
 msgstr "The delete goes to your draft. Undo or Discard brings it back."
+
+#: src/features/components/delete-dialog.tsx
+msgid "The deletes go to your draft. Undo brings them back."
+msgstr "The deletes go to your draft. Undo brings them back."
 
 #: src/features/components/delete-dialog.tsx
 msgid "The deletes go to your draft. Undo or Discard brings them back."
@@ -3788,6 +3796,10 @@ msgstr "The hours each snapshot stands for in a solve. A value here applies to e
 #: src/features/networks/import-network-dialog.tsx
 msgid "The import failed."
 msgstr "The import failed."
+
+#: src/features/components/use-delete-components.ts
+msgid "The network moved to another version while the delete was read. Delete again."
+msgstr "The network moved to another version while the delete was read. Delete again."
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "the new version"

@@ -14,7 +14,6 @@ import {
 	findEntry,
 	type IncomingField,
 	revertFields,
-	sameKey,
 } from "@/features/drafts/draft";
 
 // A field of another type that can name a component of the type it is listed under.
@@ -221,13 +220,6 @@ const without = (rows: Rows, left: ReadonlySet<string>): Rows =>
 const referencesTo = (rows: Rows, { key, names }: Node): Reference[] =>
 	names.flatMap((name) => rows.naming.get(id({ type: key.type, name })) ?? []);
 
-// Each attribute of `candidate` that names `node`, and whether it requires it. A typed
-// reference is read through the row's own type field.
-const naming = (rows: Rows, candidate: Candidate, node: Node) =>
-	referencesTo(rows, node).filter((each) =>
-		sameKey(each.candidate.key, candidate.key),
-	);
-
 interface Node {
 	key: EntryKey;
 	names: string[];
@@ -389,16 +381,27 @@ export function planDeletes(
 	);
 	const covered = (key: EntryKey) =>
 		deletedBy(draft, key) !== undefined || firstTaken.has(id(key));
+	// By `id` of each row, its required fields naming a removed create, gathered in one
+	// pass over those creates' references.
+	const requiring = new Map<string, string[]>();
+	for (const create of removed.values()) {
+		for (const { candidate, attribute, required } of referencesTo(rows, {
+			key: create,
+			names: [create.name],
+		})) {
+			if (!required) continue;
+			const at = id(candidate.key);
+			const list = requiring.get(at);
+			if (list === undefined) requiring.set(at, [attribute]);
+			else list.push(attribute);
+		}
+	}
 	const reverts = promoted.flatMap((candidate) =>
 		covered(candidate.key)
 			? [
 					{
 						key: candidate.key,
-						attributes: [...removed.values()].flatMap((create) =>
-							naming(rows, candidate, { key: create, names: [create.name] })
-								.filter((each) => each.required)
-								.map((each) => each.attribute),
-						),
+						attributes: requiring.get(id(candidate.key)) ?? [],
 					},
 				]
 			: [],
@@ -832,13 +835,16 @@ function applyChanges(
 	reverts: DeletePlan["reverts"],
 	created: readonly EntryKey[],
 ): Draft {
-	let next = draft;
+	// One pass over the entries for each type, however many rows it reverts.
+	const byType = new Map<string, { name: string; field: string }[]>();
 	for (const { key, attributes } of reverts) {
-		next = revertFields(
-			next,
-			key.type,
-			attributes.map((field) => ({ name: key.name, field })),
-		);
+		const list = byType.get(key.type) ?? [];
+		byType.set(key.type, list);
+		for (const field of attributes) list.push({ name: key.name, field });
+	}
+	let next = draft;
+	for (const [type, fields] of byType) {
+		if (fields.length > 0) next = revertFields(next, type, fields);
 	}
 	if (created.length === 0) return next;
 	const gone = new Set(created.map(id));
@@ -859,7 +865,8 @@ export const isQuiet = (plan: DeletePlan) =>
 	plan.advisory.length === 0;
 
 // `revertName` takes back a rename of a saved root, with its references, before the
-// delete replaces its entry; the delete is sent under the saved name.
+// delete replaces its entry; the delete is sent under the saved name. A plan that
+// changes no entry answers `draft` itself, so writing it records no Undo step.
 export function applyDeletePlan(
 	draft: Draft,
 	plan: DeletePlan,
@@ -901,13 +908,14 @@ export function applyDeletePlan(
 	// The batch sends the deletes in the draft's order.
 	const first = kept.findIndex((entry) => entry.op === "delete");
 	const at = first === -1 ? kept.length : first;
-	return {
-		...next,
-		entries: [
-			...kept.slice(0, at),
-			...made(true),
-			...kept.slice(at),
-			...made(false),
-		],
-	};
+	const entries = [
+		...kept.slice(0, at),
+		...made(true),
+		...kept.slice(at),
+		...made(false),
+	];
+	return entries.length === draft.entries.length &&
+		entries.every((entry, index) => entry === draft.entries[index])
+		? draft
+		: { ...next, entries };
 }

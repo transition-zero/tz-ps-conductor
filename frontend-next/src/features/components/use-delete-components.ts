@@ -311,6 +311,7 @@ export function useDeleteComponents({
 		setReading(true);
 		let progress: string | undefined;
 		const announce = () => {
+			if (mine !== ticket.current) return;
 			progress ??= toast.add({
 				title: t`Reading what refers to ${label}…`,
 				type: "loading",
@@ -439,24 +440,32 @@ export function useDeleteComponents({
 		if (tokens === undefined) return;
 		const moved = () => {
 			const shown = versions.current;
+			const drafted = readDraft(project, name)?.baseVersion;
 			if (
-				(readDraft(project, name)?.baseVersion ?? shown.base) ===
-					held.version &&
+				(drafted ?? shown.base) === held.version &&
 				(shown.current === undefined || shown.current === shown.base)
 			)
 				return false;
 			toast.add({
-				title: t`The draft moved to another version while the delete was read. Delete again.`,
+				title:
+					drafted !== undefined && drafted !== held.version
+						? t`The draft moved to another version while the delete was read. Delete again.`
+						: t`The network moved to another version while the delete was read. Delete again.`,
 				type: "error",
 			});
 			onConfirmFailed();
 			return true;
 		};
 		if (moved()) return;
-		const rowIds = (planned: DeletePlan) =>
-			planned.rows.map((row) => keyId(row));
+		// What the dialog listed: the rows it removes and the fields left naming nothing.
+		const listedIds = (planned: DeletePlan) => [
+			...planned.rows.map((row) => keyId(row)),
+			...planned.advisory.map(({ type, name, attribute }) =>
+				JSON.stringify([type, name, attribute]),
+			),
+		];
 		const shown = new Set(
-			rowIds(
+			listedIds(
 				planDeletes(
 					readDraft(project, name) ?? emptyDraft(held.version),
 					held.roots,
@@ -489,9 +498,9 @@ export function useDeleteComponents({
 						held.roots,
 						held.graph,
 					);
-					// The reads found more to remove than the dialog listed: it lists it
-					// and asks again.
-					if (rowIds(latest).some((row) => !shown.has(row)))
+					// The reads, or an edit made while they ran, found more than the
+					// dialog listed: it lists it and asks again.
+					if (listedIds(latest).some((each) => !shown.has(each)))
 						setPending({ ...held, scopes });
 					else apply(held, scopes);
 				};

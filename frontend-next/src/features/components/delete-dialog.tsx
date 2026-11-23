@@ -111,10 +111,16 @@ function DeleteDialogBody({
 					other: `# components refer to ${component}. They are deleted with it.`,
 				});
 	const refersToText = (name: string) => t`refers to ${name}`;
+	// Discard brings back only what was saved: a row the draft adds leaves with it.
+	const discardable = plan.rows.every((row) => !row.unsaved);
 	const draftNote =
 		plan.rows.length === 1
-			? t`The delete goes to your draft. Undo or Discard brings it back.`
-			: t`The deletes go to your draft. Undo or Discard brings them back.`;
+			? discardable
+				? t`The delete goes to your draft. Undo or Discard brings it back.`
+				: t`The delete goes to your draft. Undo brings it back.`
+			: discardable
+				? t`The deletes go to your draft. Undo or Discard brings them back.`
+				: t`The deletes go to your draft. Undo brings them back.`;
 	return (
 		<>
 			<DialogHeader>
