@@ -19,13 +19,6 @@ import {
 	InputGroupInput,
 	InputGroupText,
 } from "@/ui/input-group";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/ui/select";
 import { Switch } from "@/ui/switch";
 
 export interface PanelControlProps {
@@ -92,20 +85,9 @@ export function PanelControl({
 				colour={colour}
 			/>
 		);
-	// A switch cannot show a required field that is not set, which a list can.
-	if (field.value_type === "bool" && field.required === true && !readOnly)
-		return (
-			<RequiredBool
-				id={id}
-				field={field}
-				text={text}
-				invalid={invalid}
-				describedBy={describedBy}
-				onText={onText}
-			/>
-		);
 	if (field.value_type === "bool") {
 		const reset = resetLabel(i18n, field);
+		const required = field.required === true;
 		return (
 			<div className="flex items-center gap-3">
 				<Switch
@@ -113,11 +95,15 @@ export function PanelControl({
 					aria-labelledby={`${id}-label`}
 					aria-describedby={describedBy}
 					aria-invalid={invalid}
+					aria-required={required || undefined}
 					readOnly={readOnly}
 					checked={text === "" ? Boolean(field.default) : text === "true"}
 					onCheckedChange={(checked) => onText?.(String(checked))}
 				/>
-				{!readOnly && field.required !== true && text !== "" && (
+				{!readOnly && required && text === "" && (
+					<span className="text-muted-foreground text-sm">{t`Not set`}</span>
+				)}
+				{!readOnly && !required && text !== "" && (
 					<Button
 						type="button"
 						variant="link"
@@ -164,48 +150,6 @@ type EditableProps = Pick<
 	PanelControlProps,
 	"id" | "field" | "text" | "invalid" | "describedBy" | "onText"
 >;
-
-const DEFAULT = "default";
-
-function RequiredBool({
-	id,
-	text,
-	invalid,
-	describedBy,
-	onText,
-}: EditableProps) {
-	const { t } = useLingui();
-	const items = [
-		{ value: "true", label: t`True` },
-		{ value: "false", label: t`False` },
-	];
-	return (
-		<Select
-			value={text === "" ? DEFAULT : text}
-			items={items}
-			onValueChange={(value) =>
-				onText?.(value === null || value === DEFAULT ? "" : value)
-			}
-		>
-			<SelectTrigger
-				id={id}
-				aria-invalid={invalid}
-				aria-required
-				aria-describedby={describedBy}
-				className="w-full"
-			>
-				<SelectValue />
-			</SelectTrigger>
-			<SelectContent>
-				{items.map((item) => (
-					<SelectItem key={item.value} value={item.value}>
-						{item.label}
-					</SelectItem>
-				))}
-			</SelectContent>
-		</Select>
-	);
-}
 
 const TYPED = new Set<string>([
 	"input-change",

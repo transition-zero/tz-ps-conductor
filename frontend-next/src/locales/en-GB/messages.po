@@ -2153,7 +2153,6 @@ msgstr "Failed"
 msgid "false"
 msgstr "false"
 
-#: src/features/component-panel/panel-control.tsx
 #: src/features/drafts/utils.ts
 msgid "False"
 msgstr "False"
@@ -3118,6 +3117,7 @@ msgstr "Not picked"
 msgid "Not run"
 msgstr "Not run"
 
+#: src/features/component-panel/panel-control.tsx
 #: src/features/networks/network-facts.tsx
 msgid "Not set"
 msgstr "Not set"
@@ -4538,7 +4538,6 @@ msgstr "Transformers between voltage levels"
 msgid "true"
 msgstr "true"
 
-#: src/features/component-panel/panel-control.tsx
 #: src/features/drafts/utils.ts
 msgid "True"
 msgstr "True"

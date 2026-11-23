@@ -253,6 +253,61 @@ test("a required field left empty keeps the panel open with its reason", async (
 	expect(await stored()).toBeUndefined();
 });
 
+const COMMITTABLE = field("committable", {
+	value_type: "bool",
+	default: false,
+	rank: 4,
+});
+const REQUIRED_FLAG = field("required_flag", {
+	value_type: "bool",
+	required: true,
+	rank: 5,
+});
+
+test("a true/false field is a switch, with Reset to default while it holds a value", async () => {
+	// Arrange
+	arrange({ fields: { generators: [...FIELDS, COMMITTABLE] }, rows: ROWS });
+	await open();
+	const panel = await openPanel();
+	await pickBus(panel, "Z1");
+
+	// Act
+	await userEvent.click(panel.getByRole("switch", { name: /Committable/ }));
+
+	// Assert
+	expect(panel.getByRole("switch", { name: /Committable/ })).toBeChecked();
+	await userEvent.click(
+		panel.getByRole("button", { name: "Reset to default (False)" }),
+	);
+	expect(panel.queryByRole("button", { name: /Reset to default/ })).toBeNull();
+	expect(panel.getByRole("switch", { name: /Committable/ })).not.toBeChecked();
+	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
+	const draft = (await stored()) as { entries: { body: object }[] };
+	expect(draft.entries[0]?.body).not.toHaveProperty("committable");
+});
+
+test("a required true/false field shows Not set until it is touched", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: [...FIELDS, REQUIRED_FLAG] },
+		rows: ROWS,
+	});
+	await open();
+	const panel = await openPanel();
+	await pickBus(panel, "Z1");
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
+
+	// Assert
+	expect(panel.getByText("Not set")).toBeVisible();
+	expect(panel.getByText("Required flag is required.")).toBeVisible();
+	expect(await stored()).toBeUndefined();
+	await userEvent.click(panel.getByRole("switch", { name: /Required flag/ }));
+	expect(panel.queryByText("Not set")).toBeNull();
+	expect(panel.getByRole("switch", { name: /Required flag/ })).toBeChecked();
+});
+
 test("a name in use, or listed twice, is refused", async () => {
 	// Arrange
 	await open();
