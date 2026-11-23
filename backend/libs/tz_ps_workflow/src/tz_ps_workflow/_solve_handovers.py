@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 
 from tz_ps_models import HandoverKeys
@@ -7,6 +8,8 @@ from tz_ps_ports import ObjectStore
 
 from tz_ps_workflow._engine import CurrentStep
 from tz_ps_workflow._step_objects import build_handover_keys, build_step_prefix
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -18,9 +21,15 @@ class SolveHandovers:
 
 def discard_solve_input(keys: HandoverKeys, object_store: ObjectStore) -> None:
     """The solve has its outcome, and a replay gets the same run through its idempotency
-    key, so it writes the input again only when there is no run to answer it."""
-    object_store.discard(keys.topology)
-    object_store.discard(keys.series)
+    key, so it writes the input again only when there is no run to answer it. A store that
+    cannot free the input must not change the outcome of the step, so this raises nothing.
+    The engine's sweep reaches an input only through a recorded output, so a step that
+    fails frees its own."""
+    try:
+        object_store.discard(keys.topology)
+        object_store.discard(keys.series)
+    except Exception as error:
+        logger.warning("the input of a solve was not discarded: %s", error)
 
 
 def build_solve_handovers(current: CurrentStep) -> SolveHandovers:
