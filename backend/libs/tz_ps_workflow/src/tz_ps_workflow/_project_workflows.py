@@ -2,8 +2,7 @@
 
 A notebook and an HTTP route call these same methods, which is what #817 asks for: the
 HTTP API translates each request into calls to the fluent API. The warehouse keeps the
-version records and the object store keeps the code, so a run and a version of the same
-workflow share one code object.
+version records and the code of each version, so these calls name no object store.
 """
 
 from __future__ import annotations
@@ -20,15 +19,13 @@ from tz_ps_models import (
     WorkflowSave,
     WorkflowVersionInfo,
 )
-from tz_ps_ports import ObjectStore
 
 from tz_ps_conductor import Project
-from tz_ps_conductor.dependencies import get_object_store, get_warehouse
+from tz_ps_conductor.dependencies import get_warehouse
 from tz_ps_workflow._generator import build_module_text
 from tz_ps_workflow._graph import WorkflowGraph
 from tz_ps_workflow._module_parser import parse_generated_text
 from tz_ps_workflow._names import build_python_name, validate_workflow_name
-from tz_ps_workflow._stored_code import read_module_text, write_module_text
 from tz_ps_workflow._workflow import Workflow
 
 
@@ -50,20 +47,18 @@ class ProjectWorkflows:
 
     project: str
     warehouse: WorkflowWarehouse
-    object_store: ObjectStore
 
     @classmethod
     def get(cls, project: str) -> ProjectWorkflows:
         """Raises ProjectNotFoundError for a project that does not exist."""
         Project.get(project)
-        return cls(project, get_warehouse().workflows, get_object_store())
+        return cls(project, get_warehouse().workflows)
 
     def add(self, workflow: Workflow, *, title: str, description: str = "") -> StoredWorkflow:
         """Store a workflow's first version. Raises WorkflowAlreadyExistsError if the name
         is taken."""
         graph = workflow._graph
-        written = self._write_code(graph)
-        record = self.warehouse.add(self._build_save(graph, written, title, description))
+        record = self.warehouse.add(self._build_save(graph, title, description))
         return _build_stored(record, workflow.copy())
 
     def save(
@@ -84,9 +79,8 @@ class ProjectWorkflows:
         modeller to reload.
         """
         graph = workflow._graph
-        written = self._write_code(graph)
         record = self.warehouse.save(
-            self._build_save(graph, written, title, description),
+            self._build_save(graph, title, description),
             expected_version_id=expected_version_id,
         )
         return _build_stored(record, workflow.copy())
@@ -101,8 +95,13 @@ class ProjectWorkflows:
         package that is gone or changed can cause. ``read_code`` answers the text either
         way (#1438, decision 11).
         """
-        record = self.warehouse.get(self._build_key(name), version_id=version_id)
-        graph = parse_generated_text(self._read_code(record.version))
+        key = self._build_key(name)
+        record = self.warehouse.get(key, version_id=version_id)
+        # The version the record was read at, not ``version_id``: a save between the two
+        # calls would otherwise answer a builder the record does not describe.
+        graph = parse_generated_text(
+            self.warehouse.read_code(key, version_id=record.version.version_id)
+        )
         return _build_stored(record, Workflow._build_around(graph))
 
     def get_record(self, name: str, *, version_id: VersionId = VersionId.LATEST) -> WorkflowRecord:
@@ -111,8 +110,7 @@ class ProjectWorkflows:
 
     def read_code(self, name: str, *, version_id: VersionId = VersionId.LATEST) -> str:
         """The stored module's text, which reads whether or not it still parses."""
-        record = self.warehouse.get(self._build_key(name), version_id=version_id)
-        return self._read_code(record.version)
+        return self.warehouse.read_code(self._build_key(name), version_id=version_id)
 
     def list(self) -> Sequence[WorkflowRecord]:
         return self.warehouse.list(self.project)
@@ -171,41 +169,32 @@ class ProjectWorkflows:
         The copy's code holds its own name, so its hash differs from the source's
         (#1438, decision 8). Its first version records ``copied_from``.
         """
-        source = self.warehouse.get(self._build_key(name), version_id=version_id)
+        key = self._build_key(name)
+        source = self.warehouse.get(key, version_id=version_id)
         graph = replace(
-            parse_generated_text(self._read_code(source.version)),
+            parse_generated_text(
+                self.warehouse.read_code(key, version_id=source.version.version_id)
+            ),
             name=validate_workflow_name(to_name),
         )
-        written = self._write_code(graph)
         record = self.warehouse.add(
-            self._build_save(graph, written, title or source.version.title, ""),
+            self._build_save(graph, title or source.version.title, ""),
             copied_from=WorkflowCopiedFrom(
                 project=self.project, workflow=name, version_id=source.version.version_id
             ),
         )
         return _build_stored(record, Workflow._build_around(graph))
 
-    def _build_save(
-        self, graph: WorkflowGraph, code_hash: str, title: str, description: str
-    ) -> WorkflowSave:
+    def _build_save(self, graph: WorkflowGraph, title: str, description: str) -> WorkflowSave:
         return WorkflowSave(
             key=self._build_key(graph.name),
-            code_hash=code_hash,
+            code=build_module_text(graph, f"{build_python_name(graph.name)}.py"),
             title=title,
             description=description,
         )
 
     def _build_key(self, name: str) -> WorkflowKey:
         return WorkflowKey(self.project, name)
-
-    def _write_code(self, graph: WorkflowGraph) -> str:
-        """Answers the hash. The text is the one a run of the same workflow writes, so a
-        run and a version share one object."""
-        text = build_module_text(graph, f"{build_python_name(graph.name)}.py")
-        return write_module_text(self.object_store, text)
-
-    def _read_code(self, version: WorkflowVersionInfo) -> str:
-        return read_module_text(self.object_store, version.code_hash)
 
 
 def _build_stored(record: WorkflowRecord, workflow: Workflow) -> StoredWorkflow:

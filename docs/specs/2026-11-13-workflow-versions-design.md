@@ -176,14 +176,17 @@ workflows.save(stored.workflow, title="Late edit", expected_version_id=second.ve
 
 ### The stored code
 
+> Superseded in part by `docs/specs/2026-11-23-workflow-code-storage-design.md`: a
+> version's code now lives where the workflow lives, and the warehouse writes it. A run
+> still writes its own module to the object store, for the reasons that design gives.
+
 Each version names the hash of one module, and `code_hash` stays that identity on every
 backend. The module is the text that a run writes for the same workflow
 (`_launch.py:45`, `:48`).
 
-**Where a version's bytes sit changed after this design.**
-`docs/specs/2026-11-23-workflow-code-storage-design.md` moves them into the workflow's own
-directory on the file-backed backends, so a copy of a project directory carries the code of
-the workflows in it. A run keeps its own copy in the object store, at
+**Where a version's bytes sit changed after this design.** The later design moves them into
+the workflow's own directory on the file-backed backends, so a copy of a project directory
+carries the code of the workflows in it. A run keeps its own copy in the object store, at
 `workflow-code/<hash>.py` (`_stored_code.py`), because a finished run must stay readable
 after its workflow is gone. The later design controls each sentence below that puts a
 version's code in the object store.
