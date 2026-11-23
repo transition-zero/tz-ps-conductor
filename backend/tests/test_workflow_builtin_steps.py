@@ -289,22 +289,26 @@ def test_load_reads_the_version_that_the_default_of_a_network_variable_names() -
     first = _save_short_of_supply()
     project = Project.get("Demo")
     later = project.get_network("short-of-supply")
-    later.description = "a later version"
+    later.remove_component("Generator", "gas")
     later.save(title="v2")
     pinned = _base().model_copy(update={"version_id": first.version_id})
     workflow = (
         Workflow("pinned-default")
         .add_network_variable("base", framework="pypsa", default=pinned)
         .add_step("load", load, Var("base"))
+        .add_step(
+            "check-gas",
+            check_predicate,
+            has_component=ComponentId(component_type="Generator", name="gas"),
+        )
     )
 
     # Act
     run = get_finished_run(workflow.run(project=RUN_PROJECT))
 
     # Assert
-    loaded = run.get_step_output("load")
-    assert isinstance(loaded, Network)
-    assert (run.values["base"], loaded.description) == (pinned, "")
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
+    assert run.values["base"] == pinned
 
 
 def test_load_refuses_a_network_ref_from_a_step_that_names_no_version() -> None:
