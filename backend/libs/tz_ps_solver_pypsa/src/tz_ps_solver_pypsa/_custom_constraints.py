@@ -12,7 +12,12 @@ import linopy
 import numpy as np
 import xarray as xr
 from linopy.constants import TERM_DIM
-from tz_ps_expressions import ConstraintSyntaxError, ParsedConstraint, parse_constraint
+from tz_ps_expressions import (
+    ConstraintSyntaxError,
+    ParsedConstraint,
+    list_form_problems,
+    parse_constraint,
+)
 from tz_ps_models import (
     CustomConstraint,
     FailureReason,
@@ -25,7 +30,7 @@ from tz_ps_models import (
     build_global_constraint_not_applied_key,
 )
 from tz_ps_ports import SolveError
-from tz_ps_pypsa.constraint_forms import NetworkLookup, list_form_problems
+from tz_ps_pypsa.network_lookup import NetworkLookup
 
 from tz_ps_solver_pypsa._constraint_cells import (
     CellBuilder,
@@ -66,7 +71,7 @@ class CompiledConstraint:
 
     @property
     def model_name(self) -> str:
-        return f"Composer-{self.name}"
+        return f"Conductor-{self.name}"
 
 
 @dataclass(frozen=True)
@@ -106,9 +111,9 @@ def _compile(model: NetworkModel, constraint: CustomConstraint) -> CompiledConst
             detail=f"Custom constraint `{constraint.name}` does not resolve on PyPSA.",
         ) from refusal
     errors = [
-        message
-        for message, _, _, severity in list_form_problems(model, parsed, with_unset_inputs=False)
-        if severity is ProblemSeverity.ERROR
+        problem.message
+        for problem in list_form_problems(parsed, NetworkLookup.build_without_series(model))
+        if problem.severity is ProblemSeverity.ERROR
     ]
     if errors:
         raise SolveError(

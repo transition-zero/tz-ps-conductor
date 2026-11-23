@@ -2,7 +2,7 @@ import type { Browser, Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
 import { cell, componentsUrl, editCell } from "./support/grid";
 import { iberia, uniqueName } from "./support/seed";
-import type { ComposerServer } from "./support/server";
+import type { ConductorServer } from "./support/server";
 import { expectScreen } from "./support/visual";
 
 function draftBar(page: Page) {
@@ -19,7 +19,7 @@ async function saveDraft(page: Page) {
 // Two people on one server: each context is a browser of its own, with its own draft.
 async function saveTheirs(
 	browser: Browser,
-	server: ComposerServer,
+	server: ConductorServer,
 	url: string,
 ) {
 	const theirs = await browser.newContext({

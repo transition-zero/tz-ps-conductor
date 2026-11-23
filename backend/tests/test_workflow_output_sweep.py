@@ -15,10 +15,10 @@ from tz_ps_workflow._durable_runs import WorkflowEngine
 from tz_ps_workflow.errors import StepOutputExpiredError
 from tz_ps_workflow.steps import load
 
-from tz_ps_composer import get_object_store
-from tz_ps_composer.dependencies import get_workflow_run_store
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor import get_object_store
+from tz_ps_conductor.dependencies import get_workflow_run_store
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _LIVE_RUN: Final = "live-run"
 
@@ -41,7 +41,7 @@ def _save_one_bus() -> NetworkRef:
 def _run_load(base: NetworkRef) -> WorkflowRun:
     workflow = (
         Workflow("one-load")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         .add_step("load", load, Var("base"))
         .add_step("names", list_component_names, Output("load"), "Generator")
     )

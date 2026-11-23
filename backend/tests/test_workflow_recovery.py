@@ -26,14 +26,14 @@ from tests.support.workflow_child import (
     TALLY,
     build_noting_solvers,
 )
-from tz_ps_composer import dependencies
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor import dependencies
+from tz_ps_conductor.dependencies import (
     ENV_VAR,
     clear_dependencies,
     get_runner,
     get_workflow_run_store,
 )
-from tz_ps_composer.project import Project
+from tz_ps_conductor.project import Project
 
 _CHILD = Path(__file__).parent / "support" / "workflow_child.py"
 _PACKAGE_CHILD = Path(__file__).parent / "support" / "workflow_package_child.py"

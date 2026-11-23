@@ -1,12 +1,12 @@
-import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
-import type { MeasureQuery } from "@tz-ps-composer/sdk/generated/model/measureQuery";
-import type { MeasureValues } from "@tz-ps-composer/sdk/generated/model/measureValues";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { RunMeasures } from "@tz-ps-composer/sdk/generated/model/runMeasures";
-import type { UnavailableMeasure } from "@tz-ps-composer/sdk/generated/model/unavailableMeasure";
-import { getGetNetworkMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
-import { getGetFrameworkConstraintVocabularyMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
-import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import type { MeasureQuery } from "@tz-ps-conductor/sdk/generated/model/measureQuery";
+import type { MeasureValues } from "@tz-ps-conductor/sdk/generated/model/measureValues";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { RunMeasures } from "@tz-ps-conductor/sdk/generated/model/runMeasures";
+import type { UnavailableMeasure } from "@tz-ps-conductor/sdk/generated/model/unavailableMeasure";
+import { getGetNetworkMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getGetFrameworkConstraintVocabularyMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { RUN_POLL_MS } from "#/features/runs/run-status";
@@ -20,6 +20,7 @@ import {
 	screen,
 	userEvent,
 	waitFor,
+	within,
 } from "#/test/render";
 import { server } from "#/test/server";
 
@@ -158,7 +159,31 @@ describe("Built-in statistics", () => {
 		]);
 	});
 
-	test("the key columns are narrow enough for more measures to fit at 1440 px", async () => {
+	test("a measure with no value in any row is left out of the table", async () => {
+		// Arrange
+		arrangeRun();
+		arrangeMeasures(() =>
+			measures({}, [
+				OPTIMAL_CAPACITY,
+				{ ...SUPPLY, name: "optimal_energy_capacity", rows: [] },
+				SUPPLY,
+			]),
+		);
+
+		// Act
+		await renderPage();
+		const table = await findGrid();
+
+		// Assert
+		expect(headersOf(table)).toEqual([
+			"Component type",
+			"Component",
+			"Optimal CapacityGW",
+			"SupplyTWh",
+		]);
+	});
+
+	test("the key columns are narrow enough for eleven measures to fit at 1440 px, and a measure's name wraps rather than being cut", async () => {
 		// Arrange
 		arrangeRun();
 		arrangeMeasures();
@@ -171,8 +196,51 @@ describe("Built-in statistics", () => {
 		const width = (colId: string) =>
 			table.querySelector<HTMLElement>(`[role=columnheader][col-id='${colId}']`)
 				?.style.width;
-		expect(width("group:component_type")).toBe("150px");
-		expect(width("group:component")).toBe("150px");
+		expect(width("group:component_type")).toBe("120px");
+		expect(width("group:component")).toBe("120px");
+		const name = within(
+			table.querySelector<HTMLElement>("[col-id='measure:optimal_capacity']") ??
+				table,
+		).getByText("Optimal Capacity");
+		expect(name).not.toHaveClass("truncate");
+	});
+
+	test("the grid is shaded at its right edge while more columns are to the right, and not at the end of the scroll", async () => {
+		// Arrange
+		arrangeRun();
+		arrangeMeasures();
+		await renderPage();
+		await findGrid();
+		const scroller = document.querySelector<HTMLElement>(
+			".ag-body-horizontal-scroll-viewport",
+		);
+		if (scroller === null) {
+			throw new Error("the grid has no horizontal scroller");
+		}
+		let left = 0;
+		Object.defineProperties(scroller, {
+			scrollWidth: { value: 2000 },
+			clientWidth: { value: 800 },
+			scrollLeft: { get: () => left, set: () => {} },
+		});
+		const shadow = () => document.querySelector("[data-grid-more-right]");
+
+		// Act
+		act(() => {
+			scroller.dispatchEvent(new Event("scroll"));
+		});
+
+		// Assert
+		expect(shadow()).not.toBeNull();
+
+		// Act
+		left = 1200;
+		act(() => {
+			scroller.dispatchEvent(new Event("scroll"));
+		});
+
+		// Assert
+		expect(shadow()).toBeNull();
 	});
 
 	test("a column shows every row in one unit, the one its largest value takes", async () => {
@@ -205,6 +273,68 @@ describe("Built-in statistics", () => {
 			["Generator", "ES1-solar", "6.912"],
 		]);
 	});
+
+	test("measures in one unit share one scale, the one the largest of their values takes", async () => {
+		// Arrange
+		arrangeRun();
+		arrangeMeasures(() =>
+			measures({}, [
+				{
+					name: "optimal_energy_capacity",
+					unit: "MWh",
+					dimensions: ["components"],
+					rows: [{ group: CCGT, total: 3_000_000, values: null }],
+				},
+				{
+					name: "installed_energy_capacity",
+					unit: "MWh",
+					dimensions: ["components"],
+					rows: [{ group: CCGT, total: 900, values: null }],
+				},
+			]),
+		);
+
+		// Act
+		await renderPage();
+		const table = await findGrid();
+
+		// Assert
+		expect(headersOf(table)).toEqual([
+			"Component type",
+			"Component",
+			"Optimal Energy CapacityTWh",
+			"Installed Energy CapacityTWh",
+		]);
+		expect(rowsOf(table)).toEqual([["Generator", "ES1-ccgt", "3", "0.0009"]]);
+	});
+
+	test("a measure with a very large number of groups still tabulates", async () => {
+		// Arrange
+		arrangeRun();
+		// More totals than a spread can pass as arguments on V8's default stack.
+		const groups = 200_000;
+		arrangeMeasures(() =>
+			measures({}, [
+				{
+					name: "optimal_capacity",
+					unit: "MW",
+					dimensions: ["components"],
+					rows: Array.from({ length: groups }, (_, index) => ({
+						group: { component_type: "Generator", component: `g${index}` },
+						total: 3_000_000,
+						values: null,
+					})),
+				},
+			]),
+		);
+
+		// Act
+		await renderPage();
+		const table = await findGrid();
+
+		// Assert
+		expect(headersOf(table)).toContain("Optimal CapacityTW");
+	}, 30_000);
 
 	test("a measure in a word unit shows it as it is, unscaled", async () => {
 		// Arrange

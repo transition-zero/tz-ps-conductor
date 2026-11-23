@@ -22,9 +22,9 @@ from tz_ps_runner import JobStatus, SolveRun
 from tz_ps_testing.paths import BACKEND
 
 from tests.support.waits import wait_until
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 FIX_CAPACITIES = "fix_optimal_capacities"
 
