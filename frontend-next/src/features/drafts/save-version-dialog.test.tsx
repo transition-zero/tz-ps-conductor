@@ -47,6 +47,7 @@ import {
 	storedInIndexedDb,
 	storeInIndexedDb,
 } from "@/test/indexed-db";
+import { installMultipartFormData } from "@/test/multipart-form-data";
 import {
 	act,
 	fireEvent,
@@ -58,6 +59,8 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 import { toast } from "@/ui/toast";
+
+installMultipartFormData();
 
 const onMac = vi.hoisted(() => ({ value: true }));
 
