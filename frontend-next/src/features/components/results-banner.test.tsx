@@ -216,6 +216,7 @@ test("a server that keeps no history shows no banner", async () => {
 				detail: "",
 				formats: [],
 			},
+			mcp_server: { is_available: false, reason: "configured", detail: "" },
 		}),
 	);
 
