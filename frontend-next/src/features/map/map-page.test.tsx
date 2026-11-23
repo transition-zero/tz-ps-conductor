@@ -6,8 +6,6 @@ import {
 	getGetNetworkMapMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
-	getGetNetworkVersionMockHandler,
-	getGetNetworkVersionResponseMock,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import type { ResourceType } from "maplibre-gl";
 import { delay, HttpResponse, http } from "msw";
@@ -20,10 +18,22 @@ import {
 	MAX_ZOOM,
 	TOOLTIP_ROOM_PX,
 } from "@/features/map/constants";
+import { clusterIndex } from "@/features/map/draw-zoom";
 import { MapPage } from "@/features/map/map-page";
-import { clusterIndex, drawNetwork } from "@/features/map/utils";
-import { fireMapEvent, mapDouble } from "@/test/maplibre";
-import { networkMap } from "@/test/network-map";
+import { drawNetwork } from "@/features/map/network";
+import {
+	type DrawnFeature,
+	features,
+	fireMapEvent,
+	mapDouble,
+	named,
+} from "@/test/maplibre";
+import {
+	NETWORK,
+	networkMap,
+	serveMap,
+	serveNetwork,
+} from "@/test/network-map";
 import {
 	act,
 	fireEvent,
@@ -35,8 +45,6 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
-
-const NETWORK = "/projects/gb/networks/zonal";
 
 const AURELIA = networkMap({
 	buses: [
@@ -62,34 +70,8 @@ const AURELIA = networkMap({
 	stores: [{ name: "tank", bus: "South", e_nom: 40 }],
 });
 
-let requested: URL[] = [];
-
-function serveMap(map: NetworkMap) {
-	server.use(
-		getGetNetworkMapMockHandler(({ request }) => {
-			requested.push(new URL(request.url));
-			return map;
-		}),
-	);
-}
-
 beforeEach(() => {
-	requested = [];
-	server.use(
-		getGetNetworkMockHandler(({ params }) =>
-			getGetNetworkResponseMock({
-				name: String(params.name),
-				version_id: "v2",
-				framework: "pypsa",
-			}),
-		),
-		getGetNetworkVersionMockHandler(({ params }) =>
-			getGetNetworkVersionResponseMock({
-				version_id: String(params.versionId),
-				version_number: 1,
-			}),
-		),
-	);
+	serveNetwork();
 });
 
 function sourceNames(id: string) {
@@ -103,7 +85,7 @@ function sourceNames(id: string) {
 
 test("the map draws every plausible bus with its lines, links, transformers and markers", async () => {
 	// Arrange
-	serveMap(AURELIA);
+	const requested = serveMap(AURELIA);
 
 	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
@@ -124,9 +106,74 @@ test("the map draws every plausible bus with its lines, links, transformers and 
 	]);
 });
 
-test("an earlier version's map is read at that version", async () => {
+test("from zoom 7 to 12 a bus and its markers grow up to 1.6 times and the markers fan out to 2.2 times as far, the selection ring growing with the bus", async () => {
 	// Arrange
 	serveMap(AURELIA);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+
+	// Assert
+	const layer = (id: string) =>
+		mapDouble.layers.get(id) as {
+			layout: Record<string, unknown>;
+			paint: Record<string, unknown>;
+		};
+	expect(layer("buses").layout["icon-size"]).toEqual([
+		"interpolate",
+		["linear"],
+		["zoom"],
+		7,
+		1,
+		12,
+		1.6,
+	]);
+	expect(layer("markers").layout["icon-size"]).toEqual([
+		"interpolate",
+		["linear"],
+		["zoom"],
+		7,
+		["*", 1 / 20, ["get", "size"]],
+		12,
+		["*", 1.6 / 20, ["get", "size"]],
+	]);
+	expect(layer("markers").layout["icon-offset"]).toEqual([
+		"interpolate",
+		["linear"],
+		["zoom"],
+		7,
+		[
+			"semiliteral",
+			[
+				["*", 1, ["number", ["get", "offsetXInIconUnits"]]],
+				["*", 1, ["number", ["get", "offsetYInIconUnits"]]],
+			],
+		],
+		12,
+		[
+			"semiliteral",
+			[
+				["*", 2.2 / 1.6, ["number", ["get", "offsetXInIconUnits"]]],
+				["*", 2.2 / 1.6, ["number", ["get", "offsetYInIconUnits"]]],
+			],
+		],
+	]);
+	const full = (radius: unknown) =>
+		Number(((radius as unknown[])[2] as number).toFixed(1));
+	const ring = layer("bus-selection").paint["circle-radius"] as unknown[];
+	expect(ring.slice(3).filter((_, i) => i % 2 === 0)).toEqual([6, 7, 8, 12]);
+	expect(
+		ring
+			.slice(4)
+			.filter((_, i) => i % 2 === 0)
+			.map(full),
+	).toEqual([13, 13, 14.2, 19]);
+});
+
+test("an earlier version's map is read at that version", async () => {
+	// Arrange
+	const requested = serveMap(AURELIA);
 
 	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v1/map` });
@@ -718,7 +765,7 @@ test("a network without a version id has its current map read", async () => {
 			getGetNetworkResponseMock({ name: "zonal", version_id: null }),
 		),
 	);
-	serveMap(AURELIA);
+	const requested = serveMap(AURELIA);
 
 	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
@@ -785,7 +832,7 @@ test("Esc closes Full view after a click on its bar's text", async () => {
 	const view = screen.getByRole("dialog", { name: "Map, full view" });
 
 	// Act
-	await userEvent.click(within(view).getByText("Map"));
+	await userEvent.click(within(view).getByText("Map", { selector: "span" }));
 	await userEvent.keyboard("{Escape}");
 
 	// Assert
@@ -929,7 +976,7 @@ test("an earlier version's map is read once, however long the visit", async () =
 		vi.useRealTimers();
 	});
 	vi.useFakeTimers({ toFake: ["Date"] });
-	serveMap(AURELIA);
+	const requested = serveMap(AURELIA);
 	const { router } = await renderWithRouter({
 		initialLocation: `${NETWORK}/versions/v1/map`,
 	});
@@ -958,7 +1005,7 @@ test("the current map of a network without a version id is read again once stale
 			getGetNetworkResponseMock({ name: "zonal", version_id: null }),
 		),
 	);
-	serveMap(AURELIA);
+	const requested = serveMap(AURELIA);
 	const { router } = await renderWithRouter({
 		initialLocation: `${NETWORK}/map`,
 	});
@@ -1133,18 +1180,6 @@ const GERMANY = networkMap({
 		s_nom: 100 * (i + 1),
 	})),
 });
-
-function features(id: string) {
-	const { data } = mapDouble.sources.get(id) as unknown as {
-		data: {
-			features: {
-				geometry: { coordinates: number[] };
-				properties: Record<string, unknown>;
-			}[];
-		};
-	};
-	return data.features;
-}
 
 test("a five-bus UK network draws every bus and no bubble at country zoom", async () => {
 	// Arrange
@@ -1354,6 +1389,7 @@ test("a merged spot drawn as a dot still reads its count", async () => {
 			shown: true,
 			kept: false,
 			selected: false,
+			fade: 1,
 		}),
 	);
 	const labels = mapDouble.layers.get("bus-dot-labels") as {
@@ -1577,8 +1613,6 @@ test("a marker's count sits on a foreground disc that widens with its digits", a
 	);
 });
 
-type DrawnFeature = ReturnType<typeof features>[number];
-
 async function hover(
 	layer: string,
 	feature: DrawnFeature | undefined,
@@ -1607,9 +1641,6 @@ function placed() {
 	const tip = screen.getByRole("tooltip");
 	return [tip.dataset.side, tip.parentElement?.style.transform];
 }
-
-const named = (id: string, name: string) =>
-	features(id).find((f) => f.properties.name === name);
 
 const TIPS = networkMap({
 	buses: [
@@ -3045,7 +3076,7 @@ test("Only Bus names keeps every name on the map and draws no bus glyph or dot",
 	expect(layer("buses").paint["icon-opacity"]).toEqual([
 		"case",
 		["get", "shown"],
-		1,
+		["get", "fade"],
 		0,
 	]);
 });
@@ -3133,7 +3164,7 @@ test("an earlier version's map is kept after it has gone unused past the cache's
 	onTestFinished(() => {
 		vi.useRealTimers();
 	});
-	serveMap(AURELIA);
+	const requested = serveMap(AURELIA);
 	const { router } = await renderWithRouter({
 		initialLocation: `${NETWORK}/versions/v1/map`,
 	});

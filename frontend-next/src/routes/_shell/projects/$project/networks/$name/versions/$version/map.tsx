@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { MapPage } from "@/features/map/map-page";
-import { inspectorRoute, networkMapQueryOptions } from "@/features/map/utils";
+import { networkMapQueryOptions } from "@/features/map/network";
+import { inspectorRoute } from "@/features/map/selection";
 
 export const Route = createFileRoute(
 	"/_shell/projects/$project/networks/$name/versions/$version/map",
@@ -30,7 +31,10 @@ function VersionMap() {
 			name={name}
 			version={version}
 			selected={selected}
-			onSelect={(next) => navigate({ search: { selected: next } })}
+			onSelect={(next) =>
+				// Restoring scroll on each selection would move the table off the row it just revealed.
+				navigate({ search: { selected: next }, resetScroll: false })
+			}
 		/>
 	);
 }

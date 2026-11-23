@@ -91,6 +91,7 @@ export const BASEMAP_FALLBACK = {
 };
 
 export const FIT_MAX_ZOOM = 8;
+export const FLY_DURATION_MS = 450;
 export const MAX_ZOOM = 14;
 
 export const GLYPH_HALO = {
@@ -102,6 +103,10 @@ export const GLYPH_HALO = {
 export const HOVER_OPACITY = 0.5;
 
 export const BUS_PX = 20;
+export const GROW_BY_ZOOM = [
+	{ zoom: 7, size: 1, spread: 1 },
+	{ zoom: 12, size: 1.6, spread: 2.2 },
+];
 export const GLYPH_PX = 20;
 export const MARKER_PX = { min: 9, max: 20 };
 export const BRANCH_PX = { min: 1, max: 2.5 };
@@ -163,3 +168,11 @@ export type MapKind =
 	| "stores"
 	| "names";
 export const LEGEND_CARRIERS = 6;
+
+export const MAP_TYPES = Object.keys(MAP_TYPE_GLYPH) as MapType[];
+export const TABLE_PX = { default: 260, min: 56, close: 180 };
+export const TABLE_MAX = "75vh";
+export const MAP_MIN_PX = 160;
+export const PILL =
+	"pointer-events-auto inline-flex h-9 items-center gap-2 rounded-full border border-border-strong bg-card text-sm shadow-float";
+export const DIM = { tab: 0.35, filter: 0.15 };

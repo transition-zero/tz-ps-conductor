@@ -5,7 +5,7 @@ import { notFound } from "@tanstack/react-router";
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useMemo } from "react";
 import { MapView } from "@/features/map/map-view";
-import { drawNetwork, networkMapQueryOptions } from "@/features/map/utils";
+import { drawNetwork, networkMapQueryOptions } from "@/features/map/network";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/ui/empty";

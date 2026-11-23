@@ -121,7 +121,8 @@ The selected component lives in the URL search as `?selected=<url token>/<name>`
 Split docks the component table under the map. Its tabs, in order, are Buses, Lines, Links, Transformers, Generators, Loads, Storage units and Stores, each with its count.
 
 - **Resizing:** drag the handle between 56 px and 75% of the window. The map keeps at least 160 px, and the 75% cap gives way on a window too short for both. Releasing below 180 px closes it back to Map, and a double-click resets the height.
-- **Rows:** the grid shows every attribute of one type, read-only.
+- **Rows:** the grid is the Components page's, read-only, with the map's name cell and ⋯ in front. It opens on the type's default columns, and Columns shows or hides any; the choice is the one the Components page keeps for that type. A field held as a series reads its step count.
+- **Switching to Split** with the Map | Split toggle refits the map to the network once the pane has shrunk. Show in table keeps the camera on its bus.
 - **The name cell:** clicking it flies the map to the bus, or fits a line's or link's ends. No other cell does anything until the editing epic.
 - **The ⋯ menu:** each row has one, holding **Open in inspector**. It reads **Close inspector** while that row's inspector is the one open.
 - **Dimming:** choosing a tab dims buses that have none of that type.
@@ -183,6 +184,7 @@ These are the states and behaviours the design does not draw, or draws different
 - **A field held as a time series** shows a "Time series" badge in the inspector instead of its static value.
 - **Buses at one spot:** each bus in the list opens a submenu with that bus's actions.
 - **Show in table from Map view** opens the Buses tab with that bus's row highlighted.
+- **The map's filter chip gives way to the inspector** in a pane narrower than 64rem; the table header, or the tab strip in Map view, still shows it (owner, 23 Nov 2026).
 - **On a pane narrower than 384 px,** the zoom controls hide while the inspector is open.
 - **Links with three or more ports fan out from `bus0`.** The design draws only `bus0`→`bus1`.
 - **Bubbles use this tree's tokens:** a `card` fill, a 1 px `border-strong` outline and a Figtree Bold count. The design has a raised fill, a `line-strong` outline and a weight-600 count.

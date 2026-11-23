@@ -199,11 +199,20 @@ msgstr "{0} MWh"
 msgid "{0} removed"
 msgstr "{0} removed"
 
+#. placeholder {0}: data.name
+#: src/features/map/map-table.tsx
+msgid "{0} row actions"
+msgstr "{0} row actions"
+
 #. placeholder {0}: plan.first
 #. placeholder {1}: plan.last
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "{0} to {1}"
 msgstr "{0} to {1}"
+
+#: src/features/map/map-filter-chip.tsx
+msgid "{bus} bus"
+msgstr "{bus} bus"
 
 #: src/features/map/map-tooltip.tsx
 #: src/features/networks/import-network-dialog.tsx
@@ -498,7 +507,7 @@ msgstr "{total} series removed"
 msgid "{typeName} \"{0}\" no longer exists."
 msgstr "{typeName} \"{0}\" no longer exists."
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-status.tsx
 msgid "{unplotted, plural, one {# bus not shown} other {# buses not shown}}"
 msgstr "{unplotted, plural, one {# bus not shown} other {# buses not shown}}"
 
@@ -692,7 +701,7 @@ msgid "Base"
 msgstr "Base"
 
 #: src/features/components/use-group-labels.ts
-#: src/features/inspector/component-inspector.tsx
+#: src/features/inspector/use-group-names.ts
 msgid "Basics"
 msgstr "Basics"
 
@@ -785,7 +794,7 @@ msgid "Cancelled"
 msgstr "Cancelled"
 
 #: src/features/components/use-group-labels.ts
-#: src/features/inspector/component-inspector.tsx
+#: src/features/inspector/use-group-names.ts
 #: src/features/map/map-tooltip.tsx
 msgid "Capacity"
 msgstr "Capacity"
@@ -847,6 +856,14 @@ msgstr "Choose file"
 msgid "Choose one"
 msgstr "Choose one"
 
+#: src/features/map/map-filter-chip.tsx
+msgid "Clear"
+msgstr "Clear"
+
+#: src/features/map/map-filter-chip.tsx
+msgid "Clear filter"
+msgstr "Clear filter"
+
 #: src/features/projects/projects-page.tsx
 msgid "Clear search"
 msgstr "Clear search"
@@ -867,6 +884,14 @@ msgstr "Click two versions in Version history on the left."
 #: src/ui/dialog.tsx
 msgid "Close"
 msgstr "Close"
+
+#: src/features/map/map-table.tsx
+msgid "Close inspector"
+msgstr "Close inspector"
+
+#: src/features/map/map-table.tsx
+msgid "Close table"
+msgstr "Close table"
 
 #: src/ui/toast.tsx
 msgid "Close toast"
@@ -930,7 +955,12 @@ msgstr "Component"
 msgid "Component not found"
 msgstr "Component not found"
 
+#: src/features/map/map-table.tsx
+msgid "Component table"
+msgstr "Component table"
+
 #: src/features/components/type-list.tsx
+#: src/features/map/map-table.tsx
 msgid "Component types"
 msgstr "Component types"
 
@@ -947,13 +977,13 @@ msgstr "Components added"
 msgid "Components removed"
 msgstr "Components removed"
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-pane.tsx
 #: src/features/shell/top-bar.tsx
 msgid "Conductor"
 msgstr "Conductor"
 
 #: src/features/components/use-group-labels.ts
-#: src/features/inspector/component-inspector.tsx
+#: src/features/inspector/use-group-names.ts
 msgid "Constraint"
 msgstr "Constraint"
 
@@ -1003,7 +1033,7 @@ msgid "Copy saved"
 msgstr "Copy saved"
 
 #: src/features/components/use-group-labels.ts
-#: src/features/inspector/component-inspector.tsx
+#: src/features/inspector/use-group-names.ts
 msgid "Costs"
 msgstr "Costs"
 
@@ -1176,7 +1206,7 @@ msgid "curve · {0, plural, one {# point} other {# points}}"
 msgstr "curve · {0, plural, one {# point} other {# points}}"
 
 #. placeholder {0}: Object.keys(value as object).length
-#: src/features/inspector/component-inspector.tsx
+#: src/features/inspector/use-shown-value.ts
 msgid "Curve · {0, plural, one {# point} other {# points}}"
 msgstr "Curve · {0, plural, one {# point} other {# points}}"
 
@@ -1321,6 +1351,10 @@ msgstr "Does not equal"
 msgid "Done"
 msgstr "Done"
 
+#: src/features/map/map-pane.tsx
+msgid "Drag to resize · double-click to reset"
+msgstr "Drag to resize · double-click to reset"
+
 #: src/features/networks/import-network-dialog.tsx
 msgid "Drop a .nc file here"
 msgstr "Drop a .nc file here"
@@ -1350,12 +1384,12 @@ msgid "Edit time axis"
 msgstr "Edit time axis"
 
 #: src/features/components/use-group-labels.ts
-#: src/features/inspector/component-inspector.tsx
+#: src/features/inspector/use-group-names.ts
 msgid "Electrical"
 msgstr "Electrical"
 
 #: src/features/components/use-group-labels.ts
-#: src/features/inspector/component-inspector.tsx
+#: src/features/inspector/use-group-names.ts
 msgid "Emissions"
 msgstr "Emissions"
 
@@ -1459,11 +1493,12 @@ msgstr "every minute"
 msgid "Every unit"
 msgstr "Every unit"
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-controls.tsx
+#: src/features/map/map-pane.tsx
 msgid "Exit full view"
 msgstr "Exit full view"
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-pane.tsx
 msgid "Exit full view (Esc)"
 msgstr "Exit full view (Esc)"
 
@@ -1542,7 +1577,7 @@ msgstr "First snapshot"
 msgid "First-order PDLP (pdlp)"
 msgstr "First-order PDLP (pdlp)"
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-controls.tsx
 msgid "Fit to network"
 msgstr "Fit to network"
 
@@ -1563,7 +1598,7 @@ msgstr "From"
 msgid "From version"
 msgstr "From version"
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-controls.tsx
 msgid "Full view"
 msgstr "Full view"
 
@@ -1807,6 +1842,10 @@ msgstr "Last solve"
 msgid "Last updated"
 msgstr "Last updated"
 
+#: src/features/map/map-controls.tsx
+msgid "Layout"
+msgstr "Layout"
+
 #: src/features/map/map-legend.tsx
 msgid "Legend"
 msgstr "Legend"
@@ -1911,7 +1950,7 @@ msgid "Loads at their bus"
 msgstr "Loads at their bus"
 
 #: src/features/components/use-group-labels.ts
-#: src/features/inspector/component-inspector.tsx
+#: src/features/inspector/use-group-names.ts
 msgid "Maintenance"
 msgstr "Maintenance"
 
@@ -1926,20 +1965,30 @@ msgstr "Make a copy"
 msgid "Make a copy…"
 msgstr "Make a copy…"
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-canvas.tsx
+#: src/features/map/map-controls.tsx
+#: src/features/map/map-pane.tsx
 #: src/features/shell/network-tabs.tsx
 msgid "Map"
 msgstr "Map"
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-controls.tsx
+msgid "Map above, table below"
+msgstr "Map above, table below"
+
+#: src/features/map/map-canvas.tsx
 msgid "Map feedback"
 msgstr "Map feedback"
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-controls.tsx
+msgid "Map only"
+msgstr "Map only"
+
+#: src/features/map/map-status.tsx
 msgid "Map tiles didn't load"
 msgstr "Map tiles didn't load"
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-pane.tsx
 msgid "Map, full view"
 msgstr "Map, full view"
 
@@ -1956,7 +2005,7 @@ msgid "Method"
 msgstr "Method"
 
 #: src/features/components/use-group-labels.ts
-#: src/features/inspector/component-inspector.tsx
+#: src/features/inspector/use-group-names.ts
 msgid "Model settings"
 msgstr "Model settings"
 
@@ -2027,7 +2076,7 @@ msgstr "Network {name}, switch network"
 msgid "Network at a glance"
 msgstr "Network at a glance"
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-pane.tsx
 msgid "Network map"
 msgstr "Network map"
 
@@ -2093,6 +2142,7 @@ msgstr "Next"
 msgid "No {lower} in this network"
 msgstr "No {lower} in this network"
 
+#: src/features/map/map-table.tsx
 #: src/features/networks/network-card.tsx
 msgid "No buses yet."
 msgstr "No buses yet."
@@ -2121,6 +2171,14 @@ msgstr "No description."
 msgid "No differences"
 msgstr "No differences"
 
+#: src/features/map/map-table.tsx
+msgid "No generators at {filter} bus."
+msgstr "No generators at {filter} bus."
+
+#: src/features/map/map-table.tsx
+msgid "No generators yet."
+msgstr "No generators yet."
+
 #: src/features/networks/constraints-card.tsx
 msgid "No global constraints."
 msgstr "No global constraints."
@@ -2128,6 +2186,30 @@ msgstr "No global constraints."
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "no header"
 msgstr "no header"
+
+#: src/features/map/map-table.tsx
+msgid "No lines at {filter} bus."
+msgstr "No lines at {filter} bus."
+
+#: src/features/map/map-table.tsx
+msgid "No lines yet."
+msgstr "No lines yet."
+
+#: src/features/map/map-table.tsx
+msgid "No links at {filter} bus."
+msgstr "No links at {filter} bus."
+
+#: src/features/map/map-table.tsx
+msgid "No links yet."
+msgstr "No links yet."
+
+#: src/features/map/map-table.tsx
+msgid "No loads at {filter} bus."
+msgstr "No loads at {filter} bus."
+
+#: src/features/map/map-table.tsx
+msgid "No loads yet."
+msgstr "No loads yet."
 
 #: src/components/data-grid/locale-text.ts
 msgid "No matching rows"
@@ -2174,9 +2256,33 @@ msgstr "No rows to show"
 msgid "No snapshot matches."
 msgstr "No snapshot matches."
 
+#: src/features/map/map-table.tsx
+msgid "No storage units at {filter} bus."
+msgstr "No storage units at {filter} bus."
+
+#: src/features/map/map-table.tsx
+msgid "No storage units yet."
+msgstr "No storage units yet."
+
+#: src/features/map/map-table.tsx
+msgid "No stores at {filter} bus."
+msgstr "No stores at {filter} bus."
+
+#: src/features/map/map-table.tsx
+msgid "No stores yet."
+msgstr "No stores yet."
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "No time axis for now. You can add one later."
 msgstr "No time axis for now. You can add one later."
+
+#: src/features/map/map-table.tsx
+msgid "No transformers at {filter} bus."
+msgstr "No transformers at {filter} bus."
+
+#: src/features/map/map-table.tsx
+msgid "No transformers yet."
+msgstr "No transformers yet."
 
 #. placeholder {0}: query.trim()
 #: src/features/shell/crumbs.tsx
@@ -2309,7 +2415,12 @@ msgstr "Open history"
 msgid "Open History"
 msgstr "Open History"
 
+#: src/features/map/map-table.tsx
+msgid "Open in Components"
+msgstr "Open in Components"
+
 #: src/features/map/map-menu.tsx
+#: src/features/map/map-table.tsx
 msgid "Open in inspector"
 msgstr "Open in inspector"
 
@@ -2344,7 +2455,7 @@ msgid "Open v{solvedNumber}"
 msgstr "Open v{solvedNumber}"
 
 #: src/features/components/use-group-labels.ts
-#: src/features/inspector/component-inspector.tsx
+#: src/features/inspector/use-group-names.ts
 msgid "Operation"
 msgstr "Operation"
 
@@ -2568,6 +2679,10 @@ msgstr "Reset"
 msgid "Reset column widths"
 msgstr "Reset column widths"
 
+#: src/features/map/map-pane.tsx
+msgid "Resize table"
+msgstr "Resize table"
+
 #: src/features/shell/restore-version.tsx
 msgid "Restore"
 msgstr "Restore"
@@ -2586,7 +2701,7 @@ msgstr "restored from {from}"
 
 #: src/features/components/results-switch.tsx
 #: src/features/components/use-group-labels.ts
-#: src/features/inspector/component-inspector.tsx
+#: src/features/inspector/use-group-names.ts
 msgid "Results"
 msgstr "Results"
 
@@ -2598,7 +2713,7 @@ msgstr "Results are for <0>v{solvedNumber}</0>, the last version with results. v
 msgid "Results are for <0>v{solvedNumber}</0>, the last version with results. v{currentNumber} holds no results."
 msgstr "Results are for <0>v{solvedNumber}</0>, the last version with results. v{currentNumber} holds no results."
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-status.tsx
 #: src/features/networks/networks-page.tsx
 #: src/features/projects/projects-page.tsx
 msgid "Retry"
@@ -2629,6 +2744,10 @@ msgstr "Row {number}: a quoted value has text after its closing quote."
 #: src/lib/csv.ts
 msgid "Row {number}: a quoted value is not closed."
 msgstr "Row {number}: a quoted value is not closed."
+
+#: src/features/map/map-table.tsx
+msgid "Row actions"
+msgstr "Row actions"
 
 #. placeholder {0}: shortId(repeated.id)
 #: src/features/runs/solve-form.tsx
@@ -2793,6 +2912,10 @@ msgstr "Show every row"
 msgid "Show fewer"
 msgstr "Show fewer"
 
+#: src/features/map/map-menu.tsx
+msgid "Show in table"
+msgstr "Show in table"
+
 #: src/features/components/column-chooser.tsx
 msgid "Show Name (required)"
 msgstr "Show Name (required)"
@@ -2804,6 +2927,10 @@ msgstr "Show on map"
 #: src/features/map/show-on-map.tsx
 msgid "Show on the map"
 msgstr "Show on the map"
+
+#: src/features/map/map-table.tsx
+msgid "Show table"
+msgstr "Show table"
 
 #: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
@@ -2858,8 +2985,12 @@ msgstr "some ticked"
 msgid "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 msgstr "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 
+#: src/features/map/map-controls.tsx
+msgid "Split"
+msgstr "Split"
+
 #: src/features/components/use-group-labels.ts
-#: src/features/inspector/component-inspector.tsx
+#: src/features/inspector/use-group-names.ts
 msgid "SPORES"
 msgstr "SPORES"
 
@@ -2881,7 +3012,7 @@ msgstr "Stopped"
 
 #: src/features/components/type-list.tsx
 #: src/features/components/use-group-labels.ts
-#: src/features/inspector/component-inspector.tsx
+#: src/features/inspector/use-group-names.ts
 msgid "Storage"
 msgstr "Storage"
 
@@ -3074,7 +3205,7 @@ msgstr "This cannot be undone. The project and its description are removed."
 msgid "This deletes {name} and its {networks, plural, one {# network} other {# networks}}, with all their versions. It cannot be undone."
 msgstr "This deletes {name} and its {networks, plural, one {# network} other {# networks}}, with all their versions. It cannot be undone."
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-status.tsx
 msgid "This device can't draw the map"
 msgstr "This device can't draw the map"
 
@@ -3112,7 +3243,7 @@ msgid "ticked"
 msgstr "ticked"
 
 #: src/features/components/use-group-labels.ts
-#: src/features/inspector/component-inspector.tsx
+#: src/features/inspector/use-group-names.ts
 msgid "Time"
 msgstr "Time"
 
@@ -3149,7 +3280,7 @@ msgstr "To"
 msgid "To (inclusive)"
 msgstr "To (inclusive)"
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-canvas.tsx
 msgid "Toggle attribution"
 msgstr "Toggle attribution"
 
@@ -3206,7 +3337,7 @@ msgstr "Try again"
 msgid "Try again."
 msgstr "Try again."
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-status.tsx
 msgid "Turn on hardware acceleration in your browser's settings, then reload the page."
 msgstr "Turn on hardware acceleration in your browser's settings, then reload the page."
 
@@ -3219,7 +3350,7 @@ msgid "Unit"
 msgstr "Unit"
 
 #: src/features/components/use-group-labels.ts
-#: src/features/inspector/component-inspector.tsx
+#: src/features/inspector/use-group-names.ts
 msgid "Unit commitment"
 msgstr "Unit commitment"
 
@@ -3431,10 +3562,10 @@ msgstr "yyyy-mm-dd"
 msgid "Zoom here"
 msgstr "Zoom here"
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-controls.tsx
 msgid "Zoom in"
 msgstr "Zoom in"
 
-#: src/features/map/map-view.tsx
+#: src/features/map/map-controls.tsx
 msgid "Zoom out"
 msgstr "Zoom out"

@@ -3,10 +3,10 @@ import { useLingui } from "@lingui/react/macro";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
-import {
-	type ComponentBody,
-	type ComponentTypeDescription,
-	type FieldDescription,
+import type {
+	ComponentBody,
+	ComponentTypeDescription,
+	FieldDescription,
 	ParameterGroup,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
@@ -14,10 +14,13 @@ import { getGetFrameworkComponentTypeQueryOptions } from "@tz-ps-conductor/sdk/g
 import { useId, useState } from "react";
 import { createPortal } from "react-dom";
 import { TooltipButton } from "@/components/tooltip-button";
+import { GROUPS } from "@/features/inspector/constants";
+import { useGroupNames } from "@/features/inspector/use-group-names";
 import {
 	type InspectorTarget,
 	useInspector,
 } from "@/features/inspector/use-inspector";
+import { useShownValue } from "@/features/inspector/use-shown-value";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { isApiNotFound, problemOf } from "@/lib/errors";
@@ -57,8 +60,6 @@ type Row = {
 
 const namesCarrier = (field: FieldDescription) =>
 	field.references?.component_types.includes("Carrier") ?? false;
-
-const GROUPS = [...Object.values(ParameterGroup), null];
 
 const focusPanel = (popup: HTMLElement | null) =>
 	popup?.querySelector<HTMLElement>("aside")?.focus({ preventScroll: true });
@@ -165,7 +166,7 @@ export function ComponentInspector() {
 }
 
 function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
-	const { t, i18n } = useLingui();
+	const { t } = useLingui();
 	const title = useId();
 	const rows = useQuery({
 		...getListComponentsQueryOptions(target.project, target.name, target.type, {
@@ -221,41 +222,8 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 	};
 	const typeName =
 		typeNames[target.type] ?? description.data?.component_type ?? target.type;
-	const groupName: Record<ParameterGroup, string> = {
-		basics: t`Basics`,
-		electrical: t`Electrical`,
-		capacity: t`Capacity`,
-		costs: t`Costs`,
-		operation: t`Operation`,
-		storage: t`Storage`,
-		unit_commitment: t`Unit commitment`,
-		maintenance: t`Maintenance`,
-		emissions: t`Emissions`,
-		constraint: t`Constraint`,
-		model_settings: t`Model settings`,
-		time: t`Time`,
-		spores: t`SPORES`,
-		results: t`Results`,
-	};
-	const shown = (value: unknown, row: Row) => {
-		if (!isSet(value)) return "";
-		if (typeof value === "number")
-			return i18n.number(value, {
-				maximumSignificantDigits: 15,
-				useGrouping: row.unit !== "year",
-			});
-		if (
-			row.numeric &&
-			(value === "Infinity" || value === "-Infinity" || value === "NaN")
-		)
-			return i18n.number(Number(value));
-		if (typeof value === "object")
-			return t`Curve · ${plural(Object.keys(value as object).length, {
-				one: "# point",
-				other: "# points",
-			})}`;
-		return String(value);
-	};
+	const groupName = useGroupNames();
+	const shown = useShownValue();
 
 	if (
 		isApiNotFound(rows.error) &&

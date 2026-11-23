@@ -13,6 +13,7 @@ import {
 	DOT_PX_BY_ZOOM,
 	DOT_RING_PX,
 	GLYPH_PX,
+	GROW_BY_ZOOM,
 	HIT_PX,
 	HOVER_OPACITY,
 	LINK_DASH_PX,
@@ -20,7 +21,8 @@ import {
 	RING_PX,
 	TRANSFORMER_PX,
 } from "@/features/map/constants";
-import type { drawZoom } from "@/features/map/utils";
+import type { drawZoom } from "@/features/map/draw-zoom";
+import { LAYER } from "@/features/map/map-hits";
 
 export type MapInk = {
 	foreground: string;
@@ -38,6 +40,13 @@ export type MapInk = {
 };
 
 const SELECTED: ExpressionSpecification = ["get", "selected"];
+const FADE: ExpressionSpecification = ["get", "fade"];
+const HIGHLIGHT_FADE: ExpressionSpecification = [
+	"case",
+	["get", "selected"],
+	1,
+	FADE,
+];
 const NOT_SELECTED: ExpressionSpecification = ["!", SELECTED];
 const KEPT: ExpressionSpecification = ["get", "kept"];
 const NOT_KEPT: ExpressionSpecification = ["!", KEPT];
@@ -53,6 +62,45 @@ const byZoom = (size: (px: number) => number): ExpressionSpecification =>
 		["zoom"],
 		...DOT_PX_BY_ZOOM.flatMap(([zoom, px]) => [zoom, size(px)]),
 	] as ExpressionSpecification;
+
+const grow = (
+	at: (stop: (typeof GROW_BY_ZOOM)[number]) => unknown,
+): ExpressionSpecification =>
+	[
+		"interpolate",
+		["linear"],
+		["zoom"],
+		...GROW_BY_ZOOM.flatMap((stop) => [stop.zoom, at(stop)]),
+	] as ExpressionSpecification;
+
+// An icon offset is in icon units, which icon-size already scales; this scales it on to spread.
+const spreadOffset = (x: string, y: string) =>
+	grow(({ size, spread }) => [
+		"semiliteral",
+		[
+			["*", spread / size, ["number", ["get", x]]],
+			["*", spread / size, ["number", ["get", y]]],
+		],
+	]);
+
+const badgeOffset = grow(({ size, spread }) => {
+	const corner = ["*", size, ["number", ["get", "badgeCornerInEms"]]];
+	return [
+		"semiliteral",
+		[
+			["+", ["*", spread, ["number", ["get", "badgeXInEms"]]], corner],
+			["-", ["*", spread, ["number", ["get", "badgeYInEms"]]], corner],
+		],
+	];
+});
+
+const valueAt = (stops: [number, number][], zoom: number) => {
+	const below = stops.filter(([z]) => z <= zoom).at(-1);
+	const above = stops.find(([z]) => z > zoom);
+	if (!below || !above) return (below ?? above)?.[1] ?? 0;
+	const [[z0, v0], [z1, v1]] = [below, above];
+	return v0 + ((v1 - v0) * (zoom - z0)) / (z1 - z0);
+};
 
 export const MapLayers = memo(function MapLayers({
 	drawn,
@@ -107,14 +155,8 @@ export const MapLayers = memo(function MapLayers({
 			["case", ["get", "outline"], "outline", "fill"],
 			["case", SELECTED, `|${ink.selected}`, ""],
 		],
-		"icon-size": ["/", ["get", "size"], GLYPH_PX],
-		"icon-offset": [
-			"semiliteral",
-			[
-				["number", ["get", "offsetXInIconUnits"]],
-				["number", ["get", "offsetYInIconUnits"]],
-			],
-		],
+		"icon-size": grow(({ size }) => ["*", size / GLYPH_PX, ["get", "size"]]),
+		"icon-offset": spreadOffset("offsetXInIconUnits", "offsetYInIconUnits"),
 		"icon-allow-overlap": true,
 		"icon-ignore-placement": true,
 	};
@@ -152,6 +194,8 @@ export const MapLayers = memo(function MapLayers({
 		"circle-color": ink.muted,
 		"circle-stroke-color": ink.halo,
 		"circle-stroke-width": DOT_RING_PX,
+		"circle-opacity": FADE,
+		"circle-stroke-opacity": FADE,
 	};
 	const dotLabelLayout: SymbolLayerSpecification["layout"] = {
 		"text-field": ["get", "label"],
@@ -167,34 +211,29 @@ export const MapLayers = memo(function MapLayers({
 		"text-color": ink.foreground,
 		"text-halo-color": ink.halo,
 		"text-halo-width": 1.5,
+		"text-opacity": FADE,
 	};
 	const busLayout: SymbolLayerSpecification["layout"] = {
 		"icon-image": fill("node", ink.bus),
-		"icon-size": BUS_PX / GLYPH_PX,
+		"icon-size": grow(({ size }) => (size * BUS_PX) / GLYPH_PX),
 		"icon-allow-overlap": true,
 		"icon-ignore-placement": true,
 		"text-field": ["get", "label"],
 		"text-font": FONT,
 		"text-size": 11,
 		"text-anchor": "top",
-		"text-offset": [0, 0.9],
+		"text-offset": grow(({ size }) => ["literal", [0, 0.9 * size]]),
 		"text-optional": true,
 	};
 	const busPaint: SymbolLayerSpecification["paint"] = {
-		"icon-opacity": ["case", ["get", "shown"], 1, 0],
+		"icon-opacity": ["case", ["get", "shown"], FADE, 0],
 		...labelPaint,
 	};
 	const countLayout: SymbolLayerSpecification["layout"] = {
 		"text-field": ["get", "label"],
 		"text-font": FONT,
 		"text-size": BADGE_TEXT_PX,
-		"text-offset": [
-			"semiliteral",
-			[
-				["number", ["get", "badgeXInEms"]],
-				["number", ["get", "badgeYInEms"]],
-			],
-		],
+		"text-offset": badgeOffset,
 		"text-allow-overlap": true,
 		"text-ignore-placement": true,
 		"icon-image": `badge|${ink.foreground}`,
@@ -205,42 +244,42 @@ export const MapLayers = memo(function MapLayers({
 	};
 	const countPaint: SymbolLayerSpecification["paint"] = {
 		"text-color": ink.halo,
+		"text-opacity": FADE,
+		"icon-opacity": FADE,
 	};
-	// Without version, a new version that draws the same never redraws, so an open inspector never follows it.
-	const buses = { ...drawn.buses, version: drawn.version };
 	return (
 		<>
 			<Source id="merged" type="geojson" data={drawn.merged}>
 				<Layer
-					id="merged-lines"
+					id={LAYER["merged-lines"]}
 					type="line"
 					layout={{ "line-cap": "round" }}
 					paint={{
 						"line-color": ink.muted,
-						"line-opacity": 0.4,
+						"line-opacity": ["*", 0.4, FADE],
 						"line-width": ["get", "width"],
 					}}
 				/>
 				<Layer
-					id="merged-hits"
+					id={LAYER["merged-hits"]}
 					type="line"
 					paint={{ "line-opacity": 0, "line-width": HIT_PX }}
 				/>
 			</Source>
 			<Source id="branches" type="geojson" data={drawn.branches}>
 				<Layer
-					id="branch-lines"
+					id={LAYER["branch-lines"]}
 					type="line"
 					layout={{ "line-cap": "round", "line-join": "round" }}
 					paint={{
 						"line-color": ink.foreground,
-						"line-opacity": 0.32,
+						"line-opacity": ["case", SELECTED, 0, ["*", 0.32, FADE]],
 						"line-width": ["get", "width"],
 						"line-offset": ["get", "offsetInPixels"],
 					}}
 				/>
 				<Layer
-					id="branch-hits"
+					id={LAYER["branch-hits"]}
 					type="line"
 					paint={{
 						"line-opacity": 0,
@@ -251,11 +290,11 @@ export const MapLayers = memo(function MapLayers({
 			</Source>
 			<Source id="links" type="geojson" data={drawn.links}>
 				<Layer
-					id="link-lines"
+					id={LAYER["link-lines"]}
 					type="line"
 					paint={{
 						"line-color": ink.link,
-						"line-opacity": 0.65,
+						"line-opacity": ["case", SELECTED, 0, ["*", 0.65, FADE]],
 						"line-width": ["get", "width"],
 						"line-offset": ["get", "offsetInPixels"],
 						"line-dasharray": [
@@ -268,7 +307,7 @@ export const MapLayers = memo(function MapLayers({
 					}}
 				/>
 				<Layer
-					id="link-hits"
+					id={LAYER["link-hits"]}
 					type="line"
 					paint={{
 						"line-opacity": 0,
@@ -279,7 +318,7 @@ export const MapLayers = memo(function MapLayers({
 			</Source>
 			<Source id="branch-symbols" type="geojson" data={drawn.symbols}>
 				<Layer
-					id="transformer-symbols"
+					id={LAYER["transformer-symbols"]}
 					type="symbol"
 					filter={[
 						"all",
@@ -287,24 +326,25 @@ export const MapLayers = memo(function MapLayers({
 						NOT_SELECTED,
 					]}
 					layout={transformerLayout}
+					paint={{ "icon-opacity": FADE }}
 				/>
 				<Layer
-					id="link-arrows"
+					id={LAYER["link-arrows"]}
 					type="symbol"
 					filter={["all", ["==", ["get", "glyph"], "arrow"], NOT_SELECTED]}
 					layout={arrowLayout}
-					paint={{ "icon-opacity": 0.65 }}
+					paint={{ "icon-opacity": ["*", 0.65, FADE] }}
 				/>
 			</Source>
-			<Source id="buses" type="geojson" data={buses}>
+			<Source id="buses" type="geojson" data={drawn.buses}>
 				<Layer
-					id="bus-dots"
+					id={LAYER["bus-dots"]}
 					type="circle"
 					filter={["all", ["get", "shown"], ["!", ["get", "full"]], NOT_KEPT]}
 					paint={dotPaint}
 				/>
 				<Layer
-					id="bus-dot-labels"
+					id={LAYER["bus-dot-labels"]}
 					type="symbol"
 					filter={[
 						"all",
@@ -316,7 +356,7 @@ export const MapLayers = memo(function MapLayers({
 					paint={labelPaint}
 				/>
 				<Layer
-					id="buses"
+					id={LAYER.buses}
 					type="symbol"
 					filter={["all", ["get", "full"], NOT_KEPT]}
 					layout={busLayout}
@@ -325,13 +365,14 @@ export const MapLayers = memo(function MapLayers({
 			</Source>
 			<Source id="markers" type="geojson" data={drawn.markers}>
 				<Layer
-					id="markers"
+					id={LAYER.markers}
 					type="symbol"
 					filter={["!", ON_TOP]}
 					layout={markerLayout}
+					paint={{ "icon-opacity": FADE }}
 				/>
 				<Layer
-					id="marker-counts"
+					id={LAYER["marker-counts"]}
 					type="symbol"
 					filter={["all", [">", ["get", "count"], 1], ["!", ON_TOP]]}
 					layout={countLayout}
@@ -340,10 +381,12 @@ export const MapLayers = memo(function MapLayers({
 			</Source>
 			<Source id="bubbles" type="geojson" data={drawn.bubbles}>
 				<Layer
-					id="bubbles"
+					id={LAYER.bubbles}
 					type="circle"
 					paint={{
 						"circle-radius": ["/", ["get", "size"], 2],
+						"circle-opacity": FADE,
+						"circle-stroke-opacity": FADE,
 						"circle-color": ink.halo,
 						"circle-stroke-color": [
 							"case",
@@ -355,7 +398,7 @@ export const MapLayers = memo(function MapLayers({
 					}}
 				/>
 				<Layer
-					id="bubble-counts"
+					id={LAYER["bubble-counts"]}
 					type="symbol"
 					layout={{
 						"text-field": ["get", "label"],
@@ -364,54 +407,54 @@ export const MapLayers = memo(function MapLayers({
 						"text-allow-overlap": true,
 						"text-ignore-placement": true,
 					}}
-					paint={{ "text-color": ink.foreground }}
+					paint={{ "text-color": ink.foreground, "text-opacity": FADE }}
 				/>
 			</Source>
 			<Layer
 				source="branches"
-				id="branch-selection"
+				id={LAYER["branch-selection"]}
 				type="line"
 				filter={SELECTED}
 				paint={{
 					"line-color": ink.selected,
-					"line-opacity": 0.2,
+					"line-opacity": ["*", 0.2, HIGHLIGHT_FADE],
 					"line-width": ["+", ["get", "width"], 2 * RING_PX],
 					"line-offset": ["get", "offsetInPixels"],
 				}}
 			/>
 			<Layer
-				id="branch-selected"
+				id={LAYER["branch-selected"]}
 				source="branches"
 				type="line"
 				filter={["any", SELECTED, hoveredBranch]}
 				layout={{ "line-cap": "round", "line-join": "round" }}
 				paint={{
 					"line-color": ink.selected,
-					"line-opacity": lit,
+					"line-opacity": ["*", lit, HIGHLIGHT_FADE],
 					"line-width": ["get", "width"],
 					"line-offset": ["get", "offsetInPixels"],
 				}}
 			/>
 			<Layer
 				source="links"
-				id="link-selection"
+				id={LAYER["link-selection"]}
 				type="line"
 				filter={SELECTED}
 				paint={{
 					"line-color": ink.selected,
-					"line-opacity": 0.2,
+					"line-opacity": ["*", 0.2, HIGHLIGHT_FADE],
 					"line-width": ["+", ["get", "width"], 2 * RING_PX],
 					"line-offset": ["get", "offsetInPixels"],
 				}}
 			/>
 			<Layer
-				id="link-selected"
+				id={LAYER["link-selected"]}
 				source="links"
 				type="line"
 				filter={["any", SELECTED, hoveredLink]}
 				paint={{
 					"line-color": ink.selected,
-					"line-opacity": lit,
+					"line-opacity": ["*", lit, HIGHLIGHT_FADE],
 					"line-width": ["get", "width"],
 					"line-offset": ["get", "offsetInPixels"],
 					"line-dasharray": [
@@ -424,28 +467,30 @@ export const MapLayers = memo(function MapLayers({
 				}}
 			/>
 			<Layer
-				id="transformer-symbols-selected"
+				id={LAYER["transformer-symbols-selected"]}
 				source="branch-symbols"
 				type="symbol"
 				filter={["all", ["==", ["get", "glyph"], "transformer"], SELECTED]}
 				layout={transformerLayout}
+				paint={{ "icon-opacity": HIGHLIGHT_FADE }}
 			/>
 			<Layer
-				id="link-arrows-selected"
+				id={LAYER["link-arrows-selected"]}
 				source="branch-symbols"
 				type="symbol"
 				filter={["all", ["==", ["get", "glyph"], "arrow"], SELECTED]}
 				layout={arrowLayout}
+				paint={{ "icon-opacity": HIGHLIGHT_FADE }}
 			/>
 			<Layer
-				id="bus-dots-kept"
+				id={LAYER["bus-dots-kept"]}
 				source="buses"
 				type="circle"
 				filter={["all", ["get", "shown"], ["!", ["get", "full"]], KEPT]}
 				paint={dotPaint}
 			/>
 			<Layer
-				id="bus-dot-labels-kept"
+				id={LAYER["bus-dot-labels-kept"]}
 				source="buses"
 				type="symbol"
 				filter={[
@@ -458,7 +503,7 @@ export const MapLayers = memo(function MapLayers({
 				paint={labelPaint}
 			/>
 			<Layer
-				id="bus-kept"
+				id={LAYER["bus-kept"]}
 				source="buses"
 				type="symbol"
 				filter={["all", ["get", "full"], KEPT]}
@@ -467,7 +512,7 @@ export const MapLayers = memo(function MapLayers({
 			/>
 			<Layer
 				source="buses"
-				id="bus-selection"
+				id={LAYER["bus-selection"]}
 				type="circle"
 				filter={["all", ["get", "shown"], ["any", SELECTED, hoveredBus]]}
 				paint={{
@@ -475,26 +520,45 @@ export const MapLayers = memo(function MapLayers({
 						"interpolate",
 						["linear"],
 						["zoom"],
-						...DOT_PX_BY_ZOOM.flatMap(([zoom, px]) => [
-							zoom,
-							["case", ["get", "full"], BUS_PX / 2 + RING_PX, px / 2 + RING_PX],
-						]),
+						...[
+							...new Set([
+								...DOT_PX_BY_ZOOM.map(([zoom]) => zoom),
+								...GROW_BY_ZOOM.map((stop) => stop.zoom),
+							]),
+						]
+							.sort((a, b) => a - b)
+							.flatMap((zoom) => [
+								zoom,
+								[
+									"case",
+									["get", "full"],
+									(valueAt(
+										GROW_BY_ZOOM.map((stop) => [stop.zoom, stop.size]),
+										zoom,
+									) *
+										BUS_PX) /
+										2 +
+										RING_PX,
+									valueAt(DOT_PX_BY_ZOOM, zoom) / 2 + RING_PX,
+								],
+							]),
 					] as ExpressionSpecification,
 					"circle-opacity": 0,
 					"circle-stroke-color": ink.selected,
-					"circle-stroke-opacity": lit,
+					"circle-stroke-opacity": ["*", lit, HIGHLIGHT_FADE],
 					"circle-stroke-width": 2,
 				}}
 			/>
 			<Layer
-				id="markers-kept"
+				id={LAYER["markers-kept"]}
 				source="markers"
 				type="symbol"
 				filter={ON_TOP}
 				layout={markerLayout}
+				paint={{ "icon-opacity": FADE }}
 			/>
 			<Layer
-				id="marker-counts-kept"
+				id={LAYER["marker-counts-kept"]}
 				source="markers"
 				type="symbol"
 				filter={["all", [">", ["get", "count"], 1], ON_TOP]}
@@ -502,23 +566,22 @@ export const MapLayers = memo(function MapLayers({
 				paint={countPaint}
 			/>
 			<Layer
-				id="marker-ring"
+				id={LAYER["marker-ring"]}
 				source="markers"
 				type="symbol"
 				filter={SELECTED}
 				layout={{
 					"icon-image": `ring|${ink.selected}|outline|${ink.halo}`,
-					"icon-size": ["/", ["+", ["get", "size"], RING_PX * 2], GLYPH_PX],
-					"icon-offset": [
-						"semiliteral",
-						[
-							["number", ["get", "ringXInIconUnits"]],
-							["number", ["get", "ringYInIconUnits"]],
-						],
-					],
+					"icon-size": grow(({ size }) => [
+						"*",
+						size / GLYPH_PX,
+						["+", ["get", "size"], RING_PX * 2],
+					]),
+					"icon-offset": spreadOffset("ringXInIconUnits", "ringYInIconUnits"),
 					"icon-allow-overlap": true,
 					"icon-ignore-placement": true,
 				}}
+				paint={{ "icon-opacity": HIGHLIGHT_FADE }}
 			/>
 		</>
 	);

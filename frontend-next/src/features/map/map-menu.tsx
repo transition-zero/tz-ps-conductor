@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
 import type { RefObject } from "react";
 import { MAP_TYPE_GLYPH, type MapType } from "@/features/map/constants";
-import type { Selection } from "@/features/map/utils";
+import type { Selection } from "@/features/map/selection";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { placeLink } from "@/features/shell/place-link";
 import {
@@ -14,7 +14,12 @@ import {
 	ContextMenuSubContent,
 	ContextMenuSubTrigger,
 } from "@/ui/context-menu";
-import { ExternalLinkIcon, PanelRightIcon, ScanIcon } from "@/ui/icons";
+import {
+	ExternalLinkIcon,
+	ListFilterIcon,
+	PanelRightIcon,
+	ScanIcon,
+} from "@/ui/icons";
 import { ScrollArea } from "@/ui/scroll-area";
 
 export type MapMenuTarget = { at: { x: number; y: number } } & (
@@ -31,6 +36,7 @@ export function MapMenu({
 	name,
 	pinned,
 	onInspect,
+	onShowInTable,
 	onSelect,
 }: {
 	menu: MapMenuTarget | null;
@@ -40,6 +46,7 @@ export function MapMenu({
 	name: string;
 	pinned?: string;
 	onInspect: (selection: Selection) => void;
+	onShowInTable: (bus: string) => void;
 	onSelect: (selection: Selection) => void;
 }) {
 	const { t } = useLingui();
@@ -69,6 +76,12 @@ export function MapMenu({
 				<ComponentGlyph glyph={MAP_TYPE_GLYPH[selection.type]} />
 				{select[selection.type]}
 			</ContextMenuItem>
+			{selection.type === "buses" && (
+				<ContextMenuItem onClick={() => onShowInTable(selection.name)}>
+					<ListFilterIcon />
+					{t`Show in table`}
+				</ContextMenuItem>
+			)}
 			<ContextMenuItem
 				render={
 					<Link

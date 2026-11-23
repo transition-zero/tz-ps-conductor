@@ -39,6 +39,8 @@ import { cn } from "@/lib/utils";
 export interface DataGridHandle {
 	deselectAll: () => void;
 	focus: () => void;
+	scrollToRow: (id: string) => boolean;
+	selectRow: (id: string | null) => void;
 	// The rows the grid shows, in its order; every column, hidden or not, with
 	// `allColumns`.
 	exportCsv: (options: { fileName: string; allColumns: boolean }) => void;
@@ -49,6 +51,12 @@ export interface DataGridHandle {
 const ROW_SELECTION = {
 	mode: "multiRow",
 	selectAll: "currentPage",
+	enableClickSelection: false,
+} as const;
+
+const ONE_ROW = {
+	mode: "singleRow",
+	checkboxes: false,
 	enableClickSelection: false,
 } as const;
 
@@ -73,8 +81,10 @@ export const fromGridSort = <T extends string>(
 			sort && value === `${sort.direction === "desc" ? "-" : ""}${sort.colId}`,
 	);
 
-interface DataGridProps<TRow> {
+export interface DataGridProps<TRow> {
 	"aria-label": string;
+	className?: string;
+	compact?: boolean;
 	columns: DataGridColumnOrGroup<TRow>[];
 	rows: TRow[];
 	rowId: (row: TRow) => string;
@@ -103,7 +113,24 @@ interface DataGridProps<TRow> {
 	onSortChange?: (sort: DataGridSort | null) => void;
 	noRows?: ReactNode;
 	onSelectionChange?: (rows: TRow[]) => void;
+	selectOnArrival?: string | null;
+	scrollTo?: string | null;
+	onScrolledTo?: () => void;
 	ref?: Ref<DataGridHandle>;
+}
+
+const COMPACT = { row: 34, header: 36 };
+
+function show<TRow>(api: GridApi<TRow>, id: string) {
+	const node = api.getRowNode(id);
+	if (node) api.ensureNodeVisible(node);
+	return node?.displayed === true;
+}
+
+function choose<TRow>(api: GridApi<TRow>, id: string | null) {
+	const node = id === null ? undefined : api.getRowNode(id);
+	if (node) node.setSelected(true, true);
+	else api.deselectAll();
 }
 
 // AG Grid's own width for a column that sets none, which Reset column widths restores.
@@ -120,6 +147,8 @@ const OWN_CLICK =
 // `fitRows` renders every row with no scroll of its own, so keep it to short lists.
 export function DataGrid<TRow>({
 	"aria-label": label,
+	className,
+	compact = false,
 	columns,
 	rows,
 	rowId,
@@ -138,11 +167,21 @@ export function DataGrid<TRow>({
 	onSortChange,
 	noRows,
 	onSelectionChange,
+	selectOnArrival,
+	scrollTo,
+	onScrolledTo,
 	ref,
 }: DataGridProps<TRow>) {
 	const localeText = useGridLocaleText();
 	const identified = useMemo(() => withColumnIds(columns), [columns]);
 	const grid = useRef<AgGridReact<TRow>>(null);
+	const arrived = (api: GridApi<TRow>) => {
+		if (selectOnArrival !== undefined) choose(api, selectOnArrival);
+		if (scrollTo === undefined || scrollTo === null) return;
+		setTimeout(() => {
+			if (!api.isDestroyed() && show(api, scrollTo)) onScrolledTo?.();
+		});
+	};
 	// Fitting measures only the columns shown, so one hidden at the time is fitted
 	// when it is next shown.
 	const unfitted = useRef(new Set<string>());
@@ -174,6 +213,14 @@ export function DataGrid<TRow>({
 				Math.min(at?.rowIndex ?? 0, last),
 				at?.column ?? column,
 			);
+		},
+		scrollToRow: (id) => {
+			const api = grid.current?.api;
+			return api ? show(api, id) : false;
+		},
+		selectRow: (id) => {
+			const api = grid.current?.api;
+			if (api) choose(api, id);
 		},
 		exportCsv: ({ fileName, allColumns }) => {
 			const api = grid.current?.api;
@@ -269,6 +316,7 @@ export function DataGrid<TRow>({
 				"overflow-hidden bg-card",
 				!fitRows && "min-h-0 flex-1",
 				framed && "rounded-xl border border-border",
+				className,
 			)}
 		>
 			<AgGridReact<TRow>
@@ -301,6 +349,8 @@ export function DataGrid<TRow>({
 				columnDefs={columnDefs}
 				defaultColDef={DEFAULT_COLUMN}
 				rowData={rows}
+				rowHeight={compact ? COMPACT.row : undefined}
+				headerHeight={compact ? COMPACT.header : undefined}
 				getRowId={getRowId}
 				rowClassRules={rowClassRules}
 				domLayout={fitRows ? "autoHeight" : "normal"}
@@ -308,8 +358,17 @@ export function DataGrid<TRow>({
 				noRowsOverlayComponent={noRows === undefined ? undefined : NoRows}
 				noRowsOverlayComponentParams={{ children: noRows }}
 				onGridReady={({ api }) => api.setGridAriaProperty("label", label)}
-				rowSelection={onSelectionChange && ROW_SELECTION}
-				onRowDataUpdated={onSelectionChange && (({ api }) => api.deselectAll())}
+				rowSelection={
+					onSelectionChange
+						? ROW_SELECTION
+						: selectOnArrival === undefined
+							? undefined
+							: ONE_ROW
+				}
+				onRowDataUpdated={({ api }) => {
+					if (onSelectionChange) api.deselectAll();
+					arrived(api);
+				}}
 				onGridPreDestroyed={onSelectionChange && (() => onSelectionChange([]))}
 				onSelectionChanged={
 					onSelectionChange &&
@@ -360,6 +419,20 @@ export function DataGrid<TRow>({
 						event.key === "Escape"
 					) {
 						api.deselectAll();
+						return;
+					}
+					// The keyboard's right-click opens a menu a cell holds.
+					if (
+						event instanceof KeyboardEvent &&
+						target instanceof HTMLElement &&
+						(event.key === "ContextMenu" ||
+							(event.key === "F10" && event.shiftKey))
+					) {
+						const menu = target.querySelector("[aria-haspopup=menu]");
+						if (menu instanceof HTMLElement) {
+							event.preventDefault();
+							menu.click();
+						}
 						return;
 					}
 					if (

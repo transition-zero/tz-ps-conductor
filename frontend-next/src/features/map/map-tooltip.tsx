@@ -7,11 +7,8 @@ import {
 	TOOLTIP_ROOM_PX,
 	TOOLTIP_ROWS,
 } from "@/features/map/constants";
-import {
-	bubbleMix,
-	type clusterIndex,
-	type drawNetwork,
-} from "@/features/map/utils";
+import { bubbleMix, type clusterIndex } from "@/features/map/draw-zoom";
+import type { drawNetwork } from "@/features/map/network";
 import { HoverCard, HoverCardContent } from "@/ui/hover-card";
 
 export type MapHover = {
