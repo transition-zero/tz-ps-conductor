@@ -20,7 +20,6 @@ from tz_ps_models import (
     UnpinnedNetworkError,
 )
 from tz_ps_models.values import is_series_value
-from tz_ps_ports import ObjectStore
 
 from tz_ps_conductor import ComponentHandle, Network, Project
 from tz_ps_conductor.project import run_in_project
@@ -248,17 +247,7 @@ async def solve(
             _build_solve_result, run.run_id, outcome, handovers.target, on_infeasible
         )
     finally:
-        await asyncio.to_thread(_free_solve_input, handovers.input, current.object_store)
-
-
-def _free_solve_input(keys: HandoverKeys, object_store: ObjectStore) -> None:
-    """The solve has its outcome, and the engine's sweep reaches an input only through a
-    recorded output, so a step that fails frees its own input. A store that cannot free it
-    must not change the outcome."""
-    try:
-        discard_solve_input(keys, object_store)
-    except Exception as error:
-        logger.warning("the input of a solve was not discarded: %s", error)
+        await asyncio.to_thread(discard_solve_input, handovers.input, current.object_store)
 
 
 @step(

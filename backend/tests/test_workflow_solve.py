@@ -212,17 +212,23 @@ def test_an_infeasible_solve_that_fails_still_discards_its_input(tmp_path: Path)
 def test_a_solve_whose_input_discard_fails_still_answers_its_result(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Freeing storage must not change the outcome of a solve."""
+    """Freeing storage must not change the outcome of a solve. The store itself refuses, so
+    the test holds whatever function owns the policy."""
     _save_one_bus(gas_mw=200.0)
+    object_store = get_object_store()
+    discard = object_store.discard
 
-    def _raise(keys: HandoverKeys) -> None:
-        raise OSError("the object store is unreachable")
+    def _refuse_an_input(key: ObjectKey) -> None:
+        if "/input/" in key:
+            raise OSError("the object store is unreachable")
+        discard(key)
 
-    monkeypatch.setattr("tz_ps_workflow.steps.discard_solve_input", _raise)
+    monkeypatch.setattr(object_store, "discard", _refuse_an_input)
     run = _run(_build_one_solve(), tmp_path / "kept.jsonl")
 
     assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
     assert _get_step(run, "solve").status is StepStatus.SUCCEEDED
+    assert _list_keys_under(f"workflow-run/{run.run_id}/solve/input") != []
 
 
 class _TimingOutSolver:
