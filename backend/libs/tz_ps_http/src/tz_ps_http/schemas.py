@@ -47,6 +47,7 @@ from tz_ps_models import (
     StepStatus,
     StorableText,
     TypeGlyph,
+    TypeSection,
     TypeVisibility,
     ValueType,
     WorkflowRunStatus,
@@ -875,10 +876,17 @@ class AppVersion(BaseModel):
     newer_release: NewerRelease | None
 
 
+class ComponentTypeSection(BaseModel):
+    slug: TypeSection
+    rank: int
+
+
 class ComponentTypeDisplay(BaseModel):
     glyph: TypeGlyph
     rank: int
     visibility: TypeVisibility
+    section: ComponentTypeSection
+    parent: str | None
 
 
 class ComponentTypeSummary(BaseModel):
