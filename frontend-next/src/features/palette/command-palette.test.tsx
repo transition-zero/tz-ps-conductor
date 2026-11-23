@@ -591,6 +591,9 @@ test("with Projects answered and Networks held, Projects shows its rows, Network
 	expect(placeholders("Networks")).toBeGreaterThan(0);
 	expect(selected()).toEqual([]);
 	expect(activeOption()).toBeNull();
+	expect(
+		palette().getByRole("combobox", { name: "Search" }),
+	).not.toHaveAttribute("aria-activedescendant");
 	await waitFor(() => expect(spinner()).not.toBeNull());
 
 	// Act
@@ -826,4 +829,67 @@ test("a failed search after an empty answer still says Search failed. Keep typin
 		await group("Networks").findByText("Search failed. Keep typing to retry."),
 	).toBeVisible();
 	expect(palette().queryByText("No results found.")).toBeNull();
+});
+
+test("a failed refetch of a search that answered empty says Search failed. Keep typing to retry., not No results found.", async () => {
+	// Arrange
+	let reads = 0;
+	server.use(
+		http.get("*/networks", ({ request }) => {
+			const url = new URL(request.url);
+			if (url.pathname.includes("/projects/")) return;
+			if (url.searchParams.get("search") !== "zzz")
+				return HttpResponse.json(page([]));
+			reads += 1;
+			return reads === 1
+				? HttpResponse.json(page([]))
+				: HttpResponse.json(
+						{ type: "about:blank", title: "Boom", status: 500 },
+						{ status: 500 },
+					);
+		}),
+	);
+	const { queryClient } = await openAndType("/", "zzz");
+	await palette().findByText("No results found.", {
+		selector: "[data-slot=command-empty]",
+	});
+
+	// Act
+	await act(() => queryClient.refetchQueries({ type: "active" }));
+
+	// Assert
+	expect(
+		await group("Networks").findByText("Search failed. Keep typing to retry."),
+	).toBeVisible();
+	expect(palette().queryByText("No results found.")).toBeNull();
+});
+
+test("inside gb, a failed refetch of its networks keeps In gb's rows", async () => {
+	// Arrange
+	let reads = 0;
+	server.use(
+		http.get("*/projects/:project/networks", () => {
+			reads += 1;
+			return reads === 1
+				? HttpResponse.json(
+						page([getGetNetworkResponseMock({ project: "gb", name: "wind" })]),
+					)
+				: HttpResponse.json(
+						{ type: "about:blank", title: "Boom", status: 500 },
+						{ status: 500 },
+					);
+		}),
+	);
+	const { queryClient } = await openAndType("/projects/gb", "wind");
+	await waitFor(() => expect(groupRows("In gb")).toHaveLength(1));
+
+	// Act
+	await act(() => queryClient.refetchQueries({ type: "active" }));
+
+	// Assert
+	await waitFor(() => expect(reads).toBeGreaterThan(1));
+	expect(groupRows("In gb")).toHaveLength(1);
+	expect(
+		group("In gb").queryByText("Search failed. Keep typing to retry."),
+	).toBeNull();
 });

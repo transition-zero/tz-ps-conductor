@@ -9,7 +9,10 @@ import type {
 	Network,
 	NetworkSummary,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { getListAllNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import {
+	getListAllNetworksQueryOptions,
+	getListNetworksQueryOptions,
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListProjectsQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import {
 	type ComponentProps,
@@ -23,7 +26,6 @@ import { LastSolveDot } from "@/features/networks/last-solve-dot";
 import { useLastSolveWords } from "@/features/networks/use-last-solve-words";
 import { useNewNetwork } from "@/features/networks/use-new-network";
 import { filterByName, lastUpdatedFirst } from "@/features/networks/utils";
-import { projectNetworksQueryOptions } from "@/features/projects/project-page";
 import { useNewProject } from "@/features/projects/use-new-project";
 import { cn } from "@/lib/utils";
 import {
@@ -152,7 +154,7 @@ function CommandPaletteBody({
 	const settled = searched === needle;
 
 	const local = useQuery({
-		...projectNetworksQueryOptions(project ?? ""),
+		...getListNetworksQueryOptions(project ?? ""),
 		enabled: project !== undefined,
 	});
 	const localMatches = (search: string) =>
@@ -258,7 +260,7 @@ function CommandPaletteBody({
 					placeholders: 4,
 					withProject: true,
 					rows: localMatches(needle)?.slice(0, LIMIT).map(networkRow),
-					failed: local.isError,
+					failed: local.isError && !local.data,
 				},
 				{
 					heading: t`Other projects`,
@@ -294,7 +296,9 @@ function CommandPaletteBody({
 		});
 	}
 	groups.push({ heading: t`Navigate`, placeholders: 0, rows: navigation });
-	const shown = groups.filter(({ rows }) => rows?.length !== 0);
+	const shown = groups.filter(
+		({ rows, failed }) => failed || rows?.length !== 0,
+	);
 	const empty = shown.length === 0 && groups.every(({ pending }) => !pending);
 	const failed = groups.some(({ failed }) => failed);
 
