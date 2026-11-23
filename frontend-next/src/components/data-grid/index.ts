@@ -7,6 +7,7 @@ export type {
 export {
 	DataGrid,
 	type DataGridHandle,
+	type DataGridProps,
 	type DataGridSort,
 	fromGridSort,
 	toGridSort,
