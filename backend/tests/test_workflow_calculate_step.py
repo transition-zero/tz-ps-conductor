@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Callable
 from typing import Any, Final
@@ -20,6 +21,7 @@ from tz_ps_workflow import (
 from tz_ps_workflow.errors import ExpressionGapError
 from tz_ps_workflow.steps import Scale, calculate, load, solve, update_constraint
 
+from tz_ps_conductor.errors import NetworkNotSolvedError
 from tz_ps_conductor.network import Network
 
 _WIND_MW: Final = 'sum(Generator[carrier="wind"].p_nom)'
@@ -235,3 +237,90 @@ def test_calculate_called_with_no_id_checks_its_expression_as_add_step_does(
     # Act and assert
     with pytest.raises(error_type, match=re.escape(f"the expression {expression!r}")):
         calculate(_build_solved_network(), expression)
+
+
+@pytest.mark.parametrize("function", ["min", "max"])
+def test_calculate_refuses_an_extreme_over_a_selection_that_matches_nothing(
+    function: str,
+) -> None:
+    # Arrange
+    expression = f'{function}(Generator[carrier="coal"].p_nom)'
+
+    # Act and assert
+    with pytest.raises(ExpressionGapError, match="gives no value"):
+        calculate(_build_solved_network(), expression)
+
+
+def test_calculate_refuses_a_value_that_is_not_finite_and_names_it() -> None:
+    # Arrange
+    network = _build_network_with_no_capacity_limit()
+
+    # Act and assert
+    with pytest.raises(ExpressionGapError, match="gives inf .* not a finite number"):
+        calculate(network, "sum(Generator.p_nom_max)")
+
+
+@pytest.mark.calliope
+def test_calculate_refuses_an_input_that_the_network_holds_for_each_label() -> None:
+    # Arrange
+    import tz_ps_calliope  # noqa: F401, PLC0415
+
+    network = _build_calliope_network_with_a_labelled_input()
+
+    # Act and assert
+    with pytest.raises(InvalidExpressionError, match="held for each of its carriers"):
+        calculate(network, "sum(TechNode.flow_cap_max)")
+
+
+def _build_network_with_no_capacity_limit() -> Network:
+    network = Network(name="one-bus", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    network.timesteps = ["t0", "t1"]
+    network.add_component("Bus", "bus")
+    network.add_component(
+        "Generator", "gas", bus="bus", carrier="gas", p_nom=150.0, p_nom_max=math.inf
+    )
+    return _build_succeeded(network)
+
+
+def _build_calliope_network_with_a_labelled_input() -> Network:
+    network = Network(name="model", framework="calliope")
+    network.add_component("Node", "region1")
+    network.add_component(
+        "Tech", "ccgt", base_tech="supply", **{"carrier_out[carriers=power]": True}
+    )
+    network.add_component(
+        "TechNode",
+        "ccgt@region1",
+        tech="ccgt",
+        node="region1",
+        **{"flow_cap_max[carriers=power]": 100.0},
+    )
+    return _build_succeeded(network)
+
+
+def _build_succeeded(network: Network) -> Network:
+    document: dict[str, Any] = network.model_dump()
+    document["status"] = "succeeded"
+    return Network.parse_model(document)
+
+
+def test_calculate_reads_an_input_on_a_network_that_a_step_changed_after_the_solve() -> None:
+    # Arrange
+    network = _build_solved_network()
+    network.update_component("Generator", "gas", set={"marginal_cost": 70.0})
+
+    # Act
+    calculated = calculate(network, 'sum(Generator[carrier="gas"].marginal_cost)')
+
+    # Assert
+    assert calculated == pytest.approx(140.0)
+
+
+def test_calculate_refuses_a_result_on_a_network_that_a_step_changed_after_the_solve() -> None:
+    # Arrange
+    network = _build_solved_network()
+    network.update_component("Generator", "gas", set={"marginal_cost": 70.0})
+
+    # Act and assert
+    with pytest.raises(NetworkNotSolvedError, match="reads a result"):
+        calculate(network, 'sum(Generator[carrier="wind"].p_nom)')

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Annotated, get_args, get_origin
@@ -14,7 +15,7 @@ from tz_ps_expressions import (
     list_derived_form_problems,
     parse_derived_value,
 )
-from tz_ps_models import Framework, ProblemSeverity
+from tz_ps_models import Framework, NetworkModel, ProblemSeverity
 from tz_ps_models.expressions import Cells, ExpressionProblem, ValueLookup
 
 from tz_ps_conductor import Network
@@ -49,7 +50,9 @@ def validate_call_expressions(call: StepCall, frameworks: Mapping[str, str]) -> 
 
 def calculate_one_number(net: Network, text: str) -> float:
     subject = f"the expression {text!r}"
-    _validate_expression_text(text, net.framework_name, subject)
+    expression = _parse(text, subject)
+    _validate_parsed_expression(expression, net.framework_name, subject)
+    _validate_names_on_network(expression, net, subject)
     cells = _calculate_cells(net, text, subject)
     return _get_one_number(cells, net, subject)
 
@@ -74,13 +77,27 @@ def _validate_written_expression(value: object, framework: str | None, place: st
 
 
 def _validate_expression_text(text: str, framework: str | None, subject: str) -> None:
-    expression = _parse(text, subject)
-    lookup = _find_framework_lookup(framework)
+    _validate_parsed_expression(_parse(text, subject), framework, subject)
+
+
+def _validate_parsed_expression(
+    expression: Expression, framework: str | None, subject: str
+) -> None:
+    """The lookup has no network, so this check aligns no names and lets pass what only a
+    network decides."""
+    lookup = _find_framework_lookup(framework, None)
     if framework is not None and lookup is not None:
         _validate_names(expression, lookup, framework, subject)
-        _validate_one_number(
-            _build_shape(expression, lookup, framework, subject), framework, subject
-        )
+        shape = build_derived_shape(expression, lookup, framework)
+        _validate_one_number(shape, framework, subject)
+
+
+def _validate_names_on_network(expression: Expression, net: Network, subject: str) -> None:
+    """Only the network decides some names, such as a Calliope input held for each label, so
+    the check with no network takes them."""
+    lookup = _find_framework_lookup(net.framework_name, net.model)
+    if lookup is not None:
+        _validate_names(expression, lookup, net.framework_name, subject)
 
 
 def _parse(text: str, subject: str) -> Expression:
@@ -90,20 +107,11 @@ def _parse(text: str, subject: str) -> Expression:
         raise _build_syntax_refusal(refusal, subject) from refusal
 
 
-def _build_shape(
-    expression: Expression, lookup: ValueLookup, framework: str, subject: str
-) -> Shape:
-    try:
-        return build_derived_shape(expression, lookup, framework)
-    except ConstraintCheckError as refusal:
-        raise _build_check_refusal(refusal, framework, subject) from refusal
-
-
 def _validate_names(
     expression: Expression, lookup: ValueLookup, framework: str, subject: str
 ) -> None:
-    """The framework refuses each name and filter key it does not hold. The lookup has no
-    network, so the shared check asks it nothing a network decides."""
+    """The framework refuses each name and filter key it does not hold. What the lookup
+    decides depends on whether it was built with the network."""
     problems = list_derived_form_problems(expression, lookup, framework)
     errors = [problem for problem in problems if problem.severity is ProblemSeverity.ERROR]
     if errors:
@@ -152,13 +160,17 @@ def _validate_one_number(shape: Shape, framework: str, subject: str) -> None:
 def _get_one_number(cells: Cells, net: Network, subject: str) -> float:
     if not cells.is_held[0, 0]:
         raise ExpressionGapError(f"{subject} gives no value on the network {net.name!r}")
-    return float(cells.values[0, 0])
+    value = float(cells.values[0, 0])
+    if not math.isfinite(value):
+        raise ExpressionGapError(
+            f"{subject} gives {value} on the network {net.name!r}, not a finite number"
+        )
+    return value
 
 
-def _find_framework_lookup(framework: str | None) -> ValueLookup | None:
-    """A framework that this process does not register gets the syntax check alone, so a
-    stored module still loads on a host without it. The lookup has no network, so the check
-    aligns no names."""
+def _find_framework_lookup(framework: str | None, net: NetworkModel | None) -> ValueLookup | None:
+    """None for a framework this process does not register, or one that offers no lookup: the
+    check then reads the syntax alone."""
     if framework is None or not Framework.is_registered(framework):
         return None
-    return Framework.get(framework).find_value_lookup(None)
+    return Framework.get(framework).find_value_lookup(net)
