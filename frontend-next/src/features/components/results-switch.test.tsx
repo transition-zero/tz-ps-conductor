@@ -716,14 +716,14 @@ test("turning Results off leaves the outputs out of the all-columns CSV", async 
 		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 		return count;
 	};
-	expect(await allColumns()).toBe("6");
+	expect(await allColumns()).toBe("7");
 
 	// Act
 	await userEvent.click(screen.getByRole("switch", { name: "Results" }));
 
 	// Assert
 	await waitFor(() => expect(leafColumns()).not.toContain("p_nom_opt"));
-	expect(await allColumns()).toBe("4");
+	expect(await allColumns()).toBe("5");
 	await userEvent.click(screen.getByRole("button", { name: "Export" }));
 	await userEvent.click(
 		await screen.findByRole("menuitem", { name: /^CSV \(all columns\)/ }),

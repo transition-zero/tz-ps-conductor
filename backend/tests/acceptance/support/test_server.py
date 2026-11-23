@@ -11,7 +11,7 @@ from tz_ps_testing.paths import BACKEND
 
 from tests.acceptance.dsl.root import Dsl
 from tests.acceptance.support.probes.server_probe import OUTPUT_VARIABLE
-from tests.acceptance.support.server import _parse_listening_url
+from tests.acceptance.support.server import _parse_listening_url, build_server_client
 
 _PROBE = "tests/acceptance/support/probes/server_probe.py"
 _ROUTES = "libs/tz_ps_http/src/tz_ps_http/routes.py"
@@ -98,7 +98,8 @@ def test_an_own_server_scenario_reaches_only_the_server_it_starts(
 
     # Assert
     url = dsl.drivers.network.base_url  # type: ignore[attr-defined]
-    assert httpx.get(f"{url}api/projects").status_code == httpx.codes.OK
+    with build_server_client(url) as client:
+        assert client.get("api/projects").status_code == httpx.codes.OK
     assert "conductor_server" not in request.fixturenames
 
 
