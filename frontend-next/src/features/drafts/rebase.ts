@@ -132,7 +132,7 @@ export interface SeriesItem {
 	otherwise?: SeriesItem;
 }
 
-type Retarget = { field: string; name: string; by: string };
+export type Retarget = { field: string; name: string; by: string };
 
 export interface Rebase {
 	target: string;
@@ -996,6 +996,50 @@ function withChoices(rebase: Rebase, choices: Choices): Draft {
 interface Landed {
 	entries: ReadonlyMap<string, DraftEntry | undefined>;
 	creates: ReadonlyMap<string, EntryKey>;
+	dangling: ReadonlyMap<string, Retarget[]>;
+}
+
+// By `entryId`, each landed update's required references to a create a cascade takes,
+// which then name nothing.
+function referencesToTaken(
+	entries: readonly DraftEntry[],
+	creates: ReadonlyMap<string, EntryKey>,
+	{ components, references }: Rebase["cascades"],
+): Map<string, Retarget[]> {
+	const notes = new Map<string, Retarget[]>();
+	if (creates.size === 0) return notes;
+	const taken = new Map<string, EntryKey[]>();
+	for (const key of creates.values()) {
+		taken.set(key.name, [...(taken.get(key.name) ?? []), key]);
+	}
+	const saved = byName(components);
+	for (const entry of entries) {
+		if (entry.op !== "update") continue;
+		const row = {
+			...saved.get(entry.type)?.get(entry.name),
+			...entry.patch,
+		};
+		for (const [attribute, value] of Object.entries(entry.patch)) {
+			if (typeof value !== "string") continue;
+			for (const create of taken.get(value) ?? []) {
+				const named = references.get(create.type);
+				if (
+					named?.incoming.some(
+						(field) =>
+							field.type === entry.type &&
+							namesThrough(row, attribute, field, named.componentType),
+					)
+				) {
+					const id = entryId(entry);
+					notes.set(id, [
+						...(notes.get(id) ?? []),
+						{ field: attribute, name: value, by: entryId(create) },
+					]);
+				}
+			}
+		}
+	}
+	return notes;
 }
 
 const landings = new WeakMap<Rebase, Landed & { choices: Choices }>();
@@ -1012,6 +1056,7 @@ function landedWith(rebase: Rebase, choices: Choices): Landed {
 		entry === undefined ? [] : [entry],
 	);
 	let creates: ReadonlyMap<string, EntryKey> = new Map();
+	let dangling: ReadonlyMap<string, Retarget[]> = new Map();
 	if (kept.some((entry) => entry.op === "delete" && entry.cascade)) {
 		// Each update already holds the type it writes, so none is taken from the base.
 		const found = landingCascades(
@@ -1021,8 +1066,9 @@ function landedWith(rebase: Rebase, choices: Choices): Landed {
 		for (const entry of found.landing) entries.set(entryId(entry), entry);
 		for (const id of found.creates.keys()) entries.set(id, undefined);
 		creates = found.creates;
+		dangling = referencesToTaken(kept, creates, rebase.cascades);
 	}
-	const result = { entries, creates };
+	const result = { entries, creates, dangling };
 	landings.set(rebase, { choices, ...result });
 	return result;
 }
@@ -1036,6 +1082,13 @@ export const createsTaken = (
 	rebase: Rebase,
 	choices: Choices,
 ): ReadonlyMap<string, EntryKey> => landedWith(rebase, choices).creates;
+
+// By `entryId`, as `RebaseItem.dangling`, each landed reference to a create
+// `createsTaken` leaves out.
+export const danglingAfter = (
+	rebase: Rebase,
+	choices: Choices,
+): ReadonlyMap<string, Retarget[]> => landedWith(rebase, choices).dangling;
 
 function landedEntries(
 	rebase: Rebase,

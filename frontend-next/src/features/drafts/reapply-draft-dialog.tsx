@@ -30,12 +30,14 @@ import {
 	chosenEntries,
 	conflictsWith,
 	createsTaken,
+	danglingAfter,
 	entryId,
 	type FieldConflict,
 	leftOut,
 	needsChoice,
 	type Rebase,
 	type RebaseItem,
+	type Retarget,
 	type SeriesLeftOut,
 	seriesAfter,
 	seriesId,
@@ -178,6 +180,12 @@ function ReapplyDraftDialogBody({
 		conflicts.get(entryId(item.entry)) ?? item.conflicts;
 	const taken =
 		rebase === undefined ? new Map() : createsTaken(rebase, choices);
+	const toTaken =
+		rebase === undefined ? new Map() : danglingAfter(rebase, choices);
+	const danglingOf = (item: RebaseItem): Retarget[] => [
+		...(item.dangling ?? []),
+		...(toTaken.get(entryId(item.entry)) ?? []),
+	];
 
 	const detail = (item: RebaseItem): string[] | undefined => {
 		if (item.dropped === "already-deleted")
@@ -206,7 +214,7 @@ function ReapplyDraftDialogBody({
 				({ field, name: retargeted }) =>
 					t`${field} now names ${on}'s ${retargeted}`,
 			),
-			...(item.dangling ?? []).map(
+			...danglingOf(item).map(
 				({ field, name: dangling }) =>
 					t`${field} names ${dangling}, which is not in ${on}`,
 			),
@@ -300,7 +308,7 @@ function ReapplyDraftDialogBody({
 					({ field, name: retargeted }) =>
 						t`${entryName}.${field} now names ${on}'s ${retargeted}.`,
 				),
-				...(item.dangling ?? []).map(
+				...danglingOf(item).map(
 					({ field, name: dangling }) =>
 						t`${entryName}.${field} names ${dangling}, which is not in ${on}.`,
 				),
@@ -505,7 +513,7 @@ function ReapplyDraftDialogBody({
 			{/* Mounted while empty, so a choice that leaves series out is announced. */}
 			<div
 				role="status"
-				aria-label={t`Series edits left out`}
+				aria-label={t`Left out`}
 				className={
 					seriesLeftOut.length > 0
 						? "rounded-md border border-border px-3 py-2 text-foreground-secondary text-sm"

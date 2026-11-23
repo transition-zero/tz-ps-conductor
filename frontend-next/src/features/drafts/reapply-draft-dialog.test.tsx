@@ -558,7 +558,7 @@ async function reapply(leftOut: string | null, toast = "Re-applied on v4") {
 	);
 	const reapplyOn = dialog.getByRole("button", { name: "Re-apply on v4" });
 	await waitFor(() => expect(reapplyOn).toBeEnabled());
-	const note = dialog.getByRole("status", { name: "Series edits left out" });
+	const note = dialog.getByRole("status", { name: "Left out" });
 	if (leftOut === null) {
 		expect(note).toBeEmptyDOMElement();
 	} else {
@@ -927,7 +927,7 @@ test("dropping a create whose name the new version holds drops its series edits 
 		await dialog.findByRole("list", { name: "Changes to re-apply" }),
 	);
 
-	const leftOut = dialog.getByRole("status", { name: "Series edits left out" });
+	const leftOut = dialog.getByRole("status", { name: "Left out" });
 	expect(leftOut).toBeEmptyDOMElement();
 
 	// Act
@@ -989,9 +989,9 @@ test("Re-apply lists a series it carries and not one it leaves out, which the no
 	);
 	expect(series.getByText("Z2 wind")).toBeVisible();
 	expect(series.queryByText("Z3 coal")).toBeNull();
-	expect(
-		dialog.getByRole("status", { name: "Series edits left out" }),
-	).toHaveTextContent("1 series edit is left out: its component is gone.");
+	expect(dialog.getByRole("status", { name: "Left out" })).toHaveTextContent(
+		"1 series edit is left out: its component is gone.",
+	);
 	expect(dialog.queryByText("Z3 coal")).toBeNull();
 });
 
@@ -1027,7 +1027,7 @@ test("Re-apply does not list a series of a component the draft deletes, nor coun
 	expect(series.getByText("Z2 wind")).toBeVisible();
 	expect(series.queryByText("Z1 gas")).toBeNull();
 	expect(
-		dialog.getByRole("status", { name: "Series edits left out" }),
+		dialog.getByRole("status", { name: "Left out" }),
 	).toBeEmptyDOMElement();
 });
 
@@ -3750,7 +3750,7 @@ test("a create that requires what a cascade delete takes is left out with its se
 		"1 new component is left out: it is deleted with what it refers to.";
 	const series = "1 series edit is left out with the component it belongs to.";
 	expect(changes.getByText("deleted with what it refers to")).toBeVisible();
-	const note = dialog.getByRole("status", { name: "Series edits left out" });
+	const note = dialog.getByRole("status", { name: "Left out" });
 	expect(within(note).getByText(create)).toBeVisible();
 	expect(within(note).getByText(series)).toBeVisible();
 	await userEvent.click(reapplyOn);
@@ -3764,4 +3764,97 @@ test("a create that requires what a cascade delete takes is left out with its se
 		],
 		series: {},
 	});
+});
+
+test("an update that points at a create a cascade delete takes says the reference names nothing, in the list and the toast", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		fields: {
+			generators: [
+				...FIELDS,
+				{
+					...field("bus", { value_type: "string", rank: 3 }),
+					references: {
+						kind: "component",
+						component_types: ["Bus"],
+						type_from_field: null,
+						component_type: null,
+						strength: "required",
+						also_catalogue: false,
+					},
+				},
+			],
+			shapes: [
+				field("component", { value_type: "string", rank: 1 }),
+				{
+					...field("idx", { value_type: "string", rank: 2 }),
+					references: {
+						kind: "component",
+						component_types: [],
+						type_from_field: "component",
+						component_type: null,
+						strength: "required",
+						also_catalogue: false,
+					},
+				},
+			],
+		},
+		referencedBy: {
+			buses: [{ component_type: "Generator", field: "bus", pattern: null }],
+			generators: [{ component_type: "Shape", field: "idx", pattern: null }],
+		},
+		rows: {
+			generators: AT_V8,
+			buses: [{ component_type: "Bus", name: "B" }] as ComponentBody[],
+			shapes: [
+				{
+					component_type: "Shape",
+					name: "S1",
+					component: "Generator",
+					idx: "Z1 gas",
+				},
+			] as ComponentBody[],
+		},
+	});
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "Z9 gas",
+				body: { bus: "B", carrier: "gas" },
+			},
+			{
+				op: "update",
+				type: "shapes",
+				name: "S1",
+				patch: { idx: "Z9 gas" },
+				before: { idx: "Z1 gas" },
+			},
+			{ op: "delete", type: "buses", name: "B", cascade: true, referrers: [] },
+		],
+		series: {},
+	});
+	await open();
+
+	// Act
+	const dialog = await openReapply();
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	const reapplyOn = dialog.getByRole("button", { name: "Re-apply on v4" });
+	await waitFor(() => expect(reapplyOn).toBeEnabled());
+
+	// Assert
+	expect(
+		changes.getByText("idx names Z9 gas, which is not in v4"),
+	).toBeVisible();
+	await userEvent.click(reapplyOn);
+	expect(
+		await screen.findByText("S1.idx names Z9 gas, which is not in v4.", {
+			exact: false,
+		}),
+	).toBeVisible();
 });

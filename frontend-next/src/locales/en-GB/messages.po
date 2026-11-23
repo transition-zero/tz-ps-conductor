@@ -2018,6 +2018,10 @@ msgstr "Last solve"
 msgid "Last updated"
 msgstr "Last updated"
 
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Left out"
+msgstr "Left out"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Length"
 msgstr "Length"
@@ -2969,10 +2973,6 @@ msgstr "Series added"
 #: src/features/history/compare-table.tsx
 msgid "Series are compared by length, not by value."
 msgstr "Series are compared by length, not by value."
-
-#: src/features/drafts/reapply-draft-dialog.tsx
-msgid "Series edits left out"
-msgstr "Series edits left out"
 
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Series in the way"

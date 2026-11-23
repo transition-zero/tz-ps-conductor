@@ -5,6 +5,7 @@ import {
 	type AtVersion,
 	applyRebase,
 	createsTaken,
+	danglingAfter,
 	planRebase,
 	type ReferenceFields,
 	seriesId,
@@ -874,4 +875,45 @@ test("a create that requires a component a cascade takes is left out with its se
 		},
 	]);
 	expect(next?.series).toEqual({});
+});
+
+test("an update that points a saved component at a create a cascade takes names nothing once the create is left out", () => {
+	// Arrange
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "shapes",
+				name: "S9",
+				body: { component: "Line", idx: "L" },
+			},
+			{
+				op: "update",
+				type: "shapes",
+				name: "S",
+				patch: { component: "Shape", idx: "S9" },
+				before: { component: "Generator", idx: "L" },
+			},
+			{ op: "delete", type: "buses", name: "B", cascade: true, referrers: [] },
+		],
+		series: {},
+	};
+	const atVersion: AtVersion = {
+		...throughAtV8("Generator"),
+		references: new Map([
+			...REFERENCES,
+			["shapes", { componentType: "Shape", incoming: [SHAPE_IDX] }],
+		]),
+		typed: new Map([["shapes", [SHAPE_IDX]]]),
+	};
+
+	// Act
+	const rebase = planRebase(record, atVersion);
+
+	// Assert
+	expect([...createsTaken(rebase, new Map()).keys()]).toEqual(["shapes/S9"]);
+	expect(danglingAfter(rebase, new Map())).toEqual(
+		new Map([["shapes/S", [{ field: "idx", name: "S9", by: "shapes/S9" }]]]),
+	);
 });
