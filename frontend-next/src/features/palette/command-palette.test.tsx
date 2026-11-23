@@ -920,13 +920,13 @@ function networksThatExist(gone: string[] = []) {
 	});
 }
 
-test("after opening networks a, b, c, d and b again in turn, Recent lists b, d, c", async () => {
+test("after opening networks a, b, c, d and c again in turn, Recent lists c, d, b", async () => {
 	// Arrange
 	server.use(networksThatExist());
 	const { router } = await renderWithRouter({
 		initialLocation: "/projects/gb/networks/a",
 	});
-	for (const name of ["b", "c", "d", "b"])
+	for (const name of ["b", "c", "d", "c"])
 		await act(() =>
 			router.navigate({
 				to: "/projects/$project/networks/$name",
@@ -941,15 +941,15 @@ test("after opening networks a, b, c, d and b again in turn, Recent lists b, d, 
 	// Assert
 	await waitFor(() =>
 		expect(groupRows("Recent")).toEqual([
-			"bSucceededgb",
-			"dSucceededgb",
 			"cSucceededgb",
+			"dSucceededgb",
+			"bSucceededgb",
 		]),
 	);
 	expect(stored()).toEqual([
-		{ project: "gb", name: "b" },
-		{ project: "gb", name: "d" },
 		{ project: "gb", name: "c" },
+		{ project: "gb", name: "d" },
+		{ project: "gb", name: "b" },
 	]);
 });
 
@@ -1322,9 +1322,13 @@ test("a 404 cached from an earlier open neither hides nor forgets a network that
 	remember("b", "c");
 	const held = gate();
 	onTestFinished(held.release);
+	let asked = false;
 	server.use(
 		getGetNetworkMockHandler(async ({ params }) => {
-			if (params.name === "b") await held.opened;
+			if (params.name === "b") {
+				asked = true;
+				await held.opened;
+			}
 			return getGetNetworkResponseMock({
 				project: "gb",
 				name: String(params.name),
@@ -1335,7 +1339,8 @@ test("a 404 cached from an earlier open neither hides nor forgets a network that
 
 	// Act
 	await openWithKeys();
-	await act(() => new Promise((settle) => setTimeout(settle, 50)));
+	await waitFor(() => expect(asked).toBe(true));
+	expect(placeholders("Recent")).toBeGreaterThan(0);
 
 	// Assert
 	expect(stored()).toEqual([
@@ -1379,12 +1384,12 @@ test("on a network's page, a palette re-check of that network answering 404 leav
 test("Projects before typing is not retried after a 500, so it leaves at once even where the app retries", async () => {
 	// Arrange
 	server.use(
-		http.get("*/projects", () =>
-			HttpResponse.json(
+		getListProjectsMockHandler(() => {
+			throw HttpResponse.json(
 				{ type: "about:blank", title: "Boom", status: 500 },
 				{ status: 500 },
-			),
-		),
+			);
+		}),
 	);
 	const { queryClient } = await renderWithRouter({
 		initialLocation: "/projects/gb",
