@@ -3214,3 +3214,53 @@ test("a row the new version removed says nothing of what its references now name
 	expect(changes.getByText("no longer in v4")).toBeVisible();
 	expect(changes.queryByText("bus now names v4's south")).toBeNull();
 });
+
+// The draft renames south to west, then north to south; v8 holds west, and points Z2
+// wind at east.
+async function chainedRenames() {
+	current = "v8";
+	serve({
+		rows: {
+			generators: [
+				{ ...AT_V8[0], bus: "north" },
+				{ ...AT_V8[1], bus: "east" },
+			] as ComponentBody[],
+			buses: [bus("north"), bus("south"), bus("east"), bus("west")],
+		},
+		referencedBy: BUS_REFERENCES,
+	});
+	storeDraft([
+		RENAME("buses", "south", "west"),
+		update("Z2 wind", { bus: "west" }, { bus: "south" }),
+		RENAME("buses", "north", "south"),
+		update("Z1 gas", { bus: "south" }, { bus: "north" }),
+	]);
+	await open();
+	const dialog = await openReapply();
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	return { dialog, changes };
+}
+
+test("Keep the old name on chained renames takes each reference back to the component it named", async () => {
+	// Arrange
+	const { dialog, changes } = await chainedRenames();
+
+	// Act
+	await userEvent.click(
+		changes.getByRole("button", { name: "Keep the old name of south" }),
+	);
+	await userEvent.click(
+		changes.getByRole("button", { name: "Keep the old name of north" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(await stored()).toEqual(
+		expect.objectContaining({
+			entries: [update("Z2 wind", { bus: "south" }, { bus: "east" })],
+		}),
+	);
+});

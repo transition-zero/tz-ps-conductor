@@ -11,7 +11,7 @@ import {
 	type IncomingField,
 	type RenameScope,
 	referencesTo,
-	revertName,
+	renameAll,
 	sameType,
 	sameValue,
 	typedReferences,
@@ -532,19 +532,19 @@ function withoutName(
 // name, which the target gives to another component. A reference is let go only where
 // the target holds the old name, so each `before` is set first.
 function withChoices(rebase: Rebase, choices: Choices): Draft {
-	let named: Draft = {
-		baseVersion: rebase.target,
-		entries: rebase.items.map(onTarget),
-	};
-	for (const item of rebase.items) {
-		if (
-			item.scope !== undefined &&
-			canKeepName(item) &&
-			choices.get(entryId(item.entry)) !== undefined
-		)
-			named = revertName(named, item.entry, item.scope);
-	}
-	return named;
+	return renameAll(
+		{ baseVersion: rebase.target, entries: rebase.items.map(onTarget) },
+		rebase.items.flatMap((item) => {
+			const { scope } = item;
+			if (
+				scope === undefined ||
+				!canKeepName(item) ||
+				choices.get(entryId(item.entry)) === undefined
+			)
+				return [];
+			return [{ key: item.entry, to: item.entry.name, scope }];
+		}),
+	);
 }
 
 // By `entryId`, each item's entry as Apply writes it once the choices made so far
