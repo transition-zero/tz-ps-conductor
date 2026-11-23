@@ -2,9 +2,11 @@ import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/ca
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBody,
+	ComponentOutputs,
 	ComponentTypeSummary,
 	FieldDescription,
 	NetworkSeriesIndexSeries,
+	NetworkVersion,
 	PortFamily,
 	TypeSection,
 	TypeVisibility,
@@ -117,6 +119,8 @@ export function arrange({
 	rows = {},
 	versionRows = rows,
 	series = {},
+	outputs = {},
+	versions = [],
 }: {
 	framework?: string;
 	types?: ComponentTypeSummary[];
@@ -128,6 +132,9 @@ export function arrange({
 	rows?: Record<string, ComponentBody[]>;
 	versionRows?: Record<string, ComponentBody[]>;
 	series?: NetworkSeriesIndexSeries;
+	// By url token, answered only to a read that asks for them.
+	outputs?: Record<string, ComponentOutputs>;
+	versions?: NetworkVersion[];
 } = {}) {
 	const network = getGetNetworkResponseMock({
 		project: "gb",
@@ -154,7 +161,7 @@ export function arrange({
 			parent_version_id: null,
 			status: "not_run",
 		})),
-		getListNetworkVersionsMockHandler({ items: [] }),
+		getListNetworkVersionsMockHandler({ items: versions }),
 		getListFrameworkComponentTypesMockHandler({ items: types }),
 		getGetFrameworkComponentTypeMockHandler(({ params }) => {
 			const summary = types.find((each) => each.url_token === params.type);
@@ -170,7 +177,8 @@ export function arrange({
 			};
 		}),
 		getListComponentsMockHandler(({ params, request }) => {
-			const version = new URL(request.url).searchParams.get("version");
+			const asked = new URL(request.url).searchParams;
+			const version = asked.get("version");
 			const items =
 				(version === null ? rows : versionRows)[String(params.type)] ?? [];
 			return {
@@ -179,6 +187,13 @@ export function arrange({
 				total: items.length,
 				limit: null,
 				offset: 0,
+				...(asked.get("outputs") === "true" && {
+					outputs: outputs[String(params.type)] ?? {
+						status: "not_run",
+						values: {},
+						series: {},
+					},
+				}),
 			};
 		}),
 		getGetNetworkSeriesIndexMockHandler(({ request }) => ({
@@ -216,6 +231,7 @@ export function field(
 		required = false,
 		rank = null,
 		series = "none",
+		pairedInput,
 	}: {
 		group?: FieldDescription["group"];
 		value_type?: FieldDescription["value_type"];
@@ -224,6 +240,8 @@ export function field(
 		required?: boolean;
 		rank?: number | null;
 		series?: FieldDescription["series_support"];
+		// Makes it an output; null for one paired with no input.
+		pairedInput?: string | null;
 	} = {},
 ): FieldDescription {
 	return {
@@ -234,12 +252,12 @@ export function field(
 		default: fallback,
 		required,
 		series_support: series,
-		is_output: false,
-		kind: "input",
+		is_output: pairedInput !== undefined,
+		kind: pairedInput === undefined ? "input" : "result",
 		curve: null,
 		references: null,
 		default_rank: rank,
 		group,
-		paired_input: null,
+		paired_input: pairedInput ?? null,
 	};
 }
