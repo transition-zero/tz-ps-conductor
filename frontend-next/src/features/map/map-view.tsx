@@ -3,9 +3,10 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
 import {
+	type MapGeoJSONFeature,
 	Map as MapLibre,
 	type MapRef,
-	type PointLike,
+	type Point,
 } from "@vis.gl/react-maplibre";
 import type { AJAXError } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
@@ -26,8 +27,12 @@ import {
 	FIT_MAX_ZOOM,
 	MAP_FONT_BOLD,
 	MAX_ZOOM,
+	type MapKind,
 } from "@/features/map/constants";
 import { type MapInk, MapLayers } from "@/features/map/map-layers";
+import { MapLegend } from "@/features/map/map-legend";
+import { type MapHover, MapTooltip } from "@/features/map/map-tooltip";
+import { ShowOnMap } from "@/features/map/show-on-map";
 import {
 	clusterIndex,
 	drawBadge,
@@ -35,6 +40,7 @@ import {
 	type drawNetwork,
 	drawZoom,
 	fitPadding,
+	holds,
 	quietBasemap,
 } from "@/features/map/utils";
 import {
@@ -101,6 +107,26 @@ function trapTab(root: HTMLElement, event: KeyboardEvent<HTMLElement>) {
 
 const KEEP_NONE = new Set<string>();
 
+const BANDS = new Set(["link-hits", "branch-hits", "merged-hits"]);
+const HOVER_AS = new Map([
+	["link-lines", "link-hits"],
+	["branch-lines", "branch-hits"],
+	["merged-lines", "merged-hits"],
+	["transformer-symbols", "branch-hits"],
+	["link-arrows", "link-hits"],
+	["marker-counts", "markers"],
+	["bus-dot-labels", "bus-dots"],
+]);
+const INTERACTIVE = [
+	"bubbles",
+	"markers",
+	"buses",
+	"bus-dots",
+	...HOVER_AS.keys(),
+	...BANDS,
+];
+const CLICKABLE = new Set(["bubbles"]);
+
 const PILL =
 	"pointer-events-auto inline-flex h-9 items-center gap-2 rounded-full border border-border-strong bg-card text-sm shadow-float";
 
@@ -136,15 +162,54 @@ export function MapView({
 	};
 	const map = useRef<MapRef | null>(null);
 	const [zoom, setZoom] = useState(0);
-	const [cursor, setCursor] = useState<string>();
-	const pointer = useRef<PointLike | null>(null);
+	const [hover, setHover] = useState<
+		(MapHover & { drawn: ReturnType<typeof drawZoom> }) | null
+	>(null);
+	const pointer = useRef<Point | null>(null);
+	const [kindsOff, setKindsOff] = useState<ReadonlySet<MapKind>>(new Set());
 	const index = useMemo(() => clusterIndex(network, KEEP_NONE), [network]);
 	const drawnZoom = index === null ? 0 : zoom;
 	const drawn = useMemo(
-		() => drawZoom(network, drawnZoom, index),
-		[network, drawnZoom, index],
+		() => drawZoom(network, drawnZoom, index, kindsOff),
+		[network, drawnZoom, index, kindsOff],
 	);
+	const live = hover?.drawn === drawn ? hover : null;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: readInk reads the CSS tokens that `dark` switches
+	const ink = useMemo(readInk, [dark]);
 	const pane = useRef<HTMLDivElement | null>(null);
+	const hoverAt = (point: Point, features: MapGeoJSONFeature[]) => {
+		const hits = features
+			.map(({ layer, properties }) => ({
+				band: BANDS.has(layer.id),
+				layer: HOVER_AS.get(layer.id) ?? layer.id,
+				properties,
+			}))
+			.filter((hit) => holds(drawn, hit.layer, hit.properties));
+		const hit = hits.find(({ band }) => !band) ?? hits[0];
+		setHover(
+			hit === undefined
+				? null
+				: {
+						layer: hit.layer,
+						properties: hit.properties,
+						x: point.x,
+						y: point.y,
+						width: pane.current?.clientWidth ?? 0,
+						height: pane.current?.clientHeight ?? 0,
+						drawn,
+					},
+		);
+	};
+	const readAt = (point: Point) => {
+		const ref = map.current;
+		if (ref === null) return;
+		hoverAt(
+			point,
+			ref.queryRenderedFeatures(point, {
+				layers: INTERACTIVE.filter((id) => ref.getLayer(id)),
+			}),
+		);
+	};
 	const fitOptions = () => ({
 		padding: fitPadding(
 			pane.current?.clientWidth ?? 0,
@@ -173,7 +238,7 @@ export function MapView({
 		};
 	}, []);
 	const bounds = network.bounds ?? undefined;
-	const hidden = network.hidden;
+	const unplotted = network.hidden;
 
 	if (noWebGL)
 		return (
@@ -210,7 +275,10 @@ export function MapView({
 					onExit={exitFull}
 				/>
 			)}
-			<div ref={pane} className={cn("relative flex-1", full && "border-t")}>
+			<div
+				ref={pane}
+				className={cn("@container relative flex-1", full && "border-t")}
+			>
 				<MapLibre
 					key={`${basemap.attempt}:${basemap.failed}`}
 					ref={attach}
@@ -254,23 +322,30 @@ export function MapView({
 					touchPitch={false}
 					attributionControl={{ compact: true }}
 					style={{ position: "absolute", inset: 0 }}
-					interactiveLayerIds={["bubbles"]}
-					cursor={cursor}
+					interactiveLayerIds={INTERACTIVE}
+					cursor={live && CLICKABLE.has(live.layer) ? "pointer" : undefined}
 					onMouseMove={(event) => {
-						pointer.current = event.point;
-						setCursor(event.features?.length ? "pointer" : undefined);
+						const dragging = event.originalEvent.buttons !== 0;
+						pointer.current = dragging ? null : event.point;
+						if (dragging || map.current?.isMoving()) setHover(null);
+						else hoverAt(event.point, event.features ?? []);
+					}}
+					onMouseDown={() => {
+						pointer.current = null;
+						setHover(null);
+					}}
+					onMouseUp={(event) => {
+						const released = event.originalEvent.buttons === 0;
+						pointer.current = released ? event.point : null;
+						if (released && !map.current?.isMoving()) readAt(event.point);
 					}}
 					onMouseOut={() => {
 						pointer.current = null;
-						setCursor(undefined);
+						setHover(null);
 					}}
+					onMoveStart={() => setHover(null)}
 					onIdle={() => {
-						const ref = map.current;
-						if (pointer.current === null || !ref?.getLayer("bubbles")) return;
-						const hit = ref.queryRenderedFeatures(pointer.current, {
-							layers: ["bubbles"],
-						});
-						setCursor(hit.length > 0 ? "pointer" : undefined);
+						if (pointer.current !== null) readAt(pointer.current);
 					}}
 					onZoom={(event) => setZoom(Math.round(event.viewState.zoom))}
 					onClick={(event) => {
@@ -313,16 +388,30 @@ export function MapView({
 						setBasemap((was) => ({ ...was, failed: true }));
 					}}
 				>
-					<MapLayers drawn={drawn} ink={readInk()} />
+					<MapLayers drawn={drawn} ink={ink} />
 				</MapLibre>
-				<div className="absolute start-3 top-3 z-10 rounded-xl border bg-card p-1 shadow-float">
+				{live && (
+					<MapTooltip
+						hover={live}
+						network={network}
+						index={index}
+						container={pane}
+					/>
+				)}
+				<div className="absolute start-3 top-3 z-10 flex gap-1 rounded-xl border bg-card p-1 shadow-float">
+					<ShowOnMap
+						hidden={kindsOff}
+						onHiddenChange={setKindsOff}
+						container={section}
+					/>
+					<MapLegend network={network} container={section} />
 					<TooltipButton
 						ref={trigger}
 						variant="ghost"
 						size="icon-lg"
 						label={full ? t`Exit full view` : t`Full view`}
 						aria-label={t`Full view`}
-						side="right"
+						side="bottom"
 						container={section}
 						aria-hidden={full || undefined}
 						tabIndex={full ? -1 : undefined}
@@ -331,7 +420,7 @@ export function MapView({
 						{full ? <Minimize2Icon /> : <Maximize2Icon />}
 					</TooltipButton>
 				</div>
-				<div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex flex-col items-center gap-2">
+				<div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex flex-col items-center gap-2 @max-xl:top-18">
 					<p role="status" className="sr-only">
 						{unloaded && t`Map tiles didn't load`}
 					</p>
@@ -356,9 +445,9 @@ export function MapView({
 							</Button>
 						</span>
 					)}
-					{hidden > 0 && (
+					{unplotted > 0 && (
 						<span className={cn(PILL, "px-3.5")}>
-							{t`${plural(hidden, {
+							{t`${plural(unplotted, {
 								one: "# bus not shown",
 								other: "# buses not shown",
 							})}`}

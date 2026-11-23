@@ -17,6 +17,7 @@ import {
 	drawGlyph,
 	drawNetwork,
 	drawZoom,
+	holds,
 	isPlausible,
 	quietBasemap,
 } from "@/features/map/utils";
@@ -572,6 +573,30 @@ describe("drawNetwork branch symbols", () => {
 });
 
 describe("drawNetwork markers", () => {
+	test.each([
+		"var(--x, url(https://example.test/a.png))",
+		"VAR(--x, url(https://example.test/a.png))",
+		"env(safe-area-inset-top, url(https://example.test/a.png))",
+		"Env(x)",
+	])(
+		"drops a carrier colour that refers to a variable, which could resolve to an image: %s",
+		(color) => {
+			// Act
+			const network = drawNetwork(
+				networkMap({
+					buses: FOUR_BUSES,
+					generators: [{ name: "g", bus: "a", carrier: "gas" }],
+					carriers: [{ name: "gas", color }],
+				}),
+				FORMAT,
+			);
+
+			// Assert
+			expect(network.carriers.get("gas")?.color).toBeNull();
+			expect(network.markers[0]?.properties.color).toBeNull();
+		},
+	);
+
 	test("labels a marker's count with the formatter it is given", () => {
 		// Act
 		const drawn = draw(
@@ -917,6 +942,94 @@ describe("clustering", () => {
 		expect(merged[0]?.geometry.coordinates).toContainEqual([9, 54]);
 	});
 
+	test("a merged line counts its lines, transformers and links apart, each with its own capacity", () => {
+		// Arrange
+		const map = networkMap({
+			buses: [
+				...grid("w", 40, 0.001, [6, 50]),
+				...grid("e", 40, 0.001, [12, 50]),
+			],
+			lines: [
+				{ name: "a", bus0: "w000", bus1: "e000", s_nom: 300 },
+				{ name: "b", bus0: "e001", bus1: "w001", s_nom: 200 },
+				{ name: "inside", bus0: "w000", bus1: "w001", s_nom: 999 },
+			],
+			transformers: [{ name: "a", bus0: "w002", bus1: "e001", s_nom: 100 }],
+			links: [
+				{ name: "fan", bus0: "w003", bus1: "e002", bus2: "e003", p_nom: 400 },
+			],
+		});
+
+		// Act
+		const drawn = drawAt(map, 5);
+
+		// Assert
+		expect(drawn.merged.features.map((f) => f.properties)).toEqual([
+			expect.objectContaining({
+				lines: 2,
+				lineCapacity: 500,
+				transformers: 1,
+				transformerCapacity: 100,
+				links: 1,
+				linkCapacity: 400,
+			}),
+		]);
+	});
+
+	test("a merged line keeps the width scale of every branch when a type is hidden, and sizes itself by what is left", () => {
+		// Arrange
+		const network = drawNetwork(
+			networkMap({
+				buses: [
+					...grid("w", 40, 0.001, [6, 50]),
+					...grid("e", 40, 0.001, [12, 50]),
+				],
+				lines: [{ name: "a", bus0: "w000", bus1: "e000", s_nom: 900 }],
+				links: [{ name: "k", bus0: "e001", bus1: "w001", p_nom: 100 }],
+			}),
+			FORMAT,
+		);
+		const index = clusterIndex(network, NONE);
+
+		// Act
+		const shown = drawZoom(network, 5, index);
+		const linksOnly = drawZoom(network, 5, index, new Set(["lines"]));
+
+		// Assert
+		expect(shown.merged.features[0]?.properties.width).toBe(4);
+		expect(linksOnly.merged.features.map((f) => f.properties)).toEqual([
+			expect.objectContaining({
+				lines: 0,
+				lineCapacity: 0,
+				links: 1,
+				linkCapacity: 100,
+				width: 1 + 3 * Math.sqrt(0.1),
+			}),
+		]);
+	});
+
+	test("hiding buses keeps their features for their names, marked as not shown", () => {
+		// Arrange
+		const network = drawNetwork(
+			networkMap({ buses: [{ name: "North", x: 10, y: 54 }] }),
+			FORMAT,
+		);
+
+		// Act
+		const drawn = drawZoom(network, MAX_ZOOM, null, new Set(["buses"]));
+
+		// Assert
+		expect(drawn.buses.features.map((f) => f.properties)).toEqual([
+			expect.objectContaining({
+				name: "North",
+				label: "North",
+				buses: 1,
+				full: true,
+				shown: false,
+			}),
+		]);
+	});
+
 	test("joins two bubbles by their only intertie, with or without a lone bus elsewhere", () => {
 		// Arrange
 		const buses = [
@@ -1073,6 +1186,46 @@ describe("clustering", () => {
 			"selected",
 		]);
 		expect(drawn.bubbles.features.map((f) => f.properties.buses)).toEqual([68]);
+	});
+});
+
+describe("holds", () => {
+	test("refuses a hit from an earlier drawing, such as a marker just switched off", () => {
+		// Arrange
+		const network = drawNetwork(
+			networkMap({
+				buses: [{ name: "North", x: 10, y: 54 }],
+				generators: [{ name: "g", bus: "North", carrier: "wind", p_nom: 5 }],
+			}),
+			FORMAT,
+		);
+		const before = drawZoom(network, MAX_ZOOM, null);
+		const [marker] = before.markers.features;
+		const [bus] = before.buses.features;
+
+		// Act
+		const after = drawZoom(network, MAX_ZOOM, null, new Set(["generators"]));
+
+		// Assert
+		expect(holds(before, "markers", { ...marker?.properties })).toBe(true);
+		expect(holds(after, "markers", { ...marker?.properties })).toBe(false);
+		expect(holds(after, "buses", { ...bus?.properties })).toBe(false);
+	});
+});
+
+describe("drawNetwork legend", () => {
+	test("lists a carrier in use that no Carrier row declares, under its own name", () => {
+		// Act
+		const { legend } = drawNetwork(
+			networkMap({
+				buses: [{ name: "North", x: 10, y: 54, carrier: "" }],
+				generators: [{ name: "g", bus: "North", carrier: "wind", p_nom: 5 }],
+			}),
+			FORMAT,
+		);
+
+		// Assert
+		expect(legend).toEqual([{ name: "wind", label: "wind", color: null }]);
 	});
 });
 

@@ -1,5 +1,6 @@
 import { Layer, Source } from "@vis.gl/react-maplibre";
 import type { ExpressionSpecification } from "maplibre-gl";
+import { memo } from "react";
 import {
 	ARROW_PX,
 	BADGE_TEXT_PX,
@@ -8,6 +9,7 @@ import {
 	DOT_PX_BY_ZOOM,
 	DOT_RING_PX,
 	GLYPH_PX,
+	HIT_PX,
 	LINK_DASH_PX,
 	MAP_FONT_BOLD,
 	TRANSFORMER_PX,
@@ -39,7 +41,7 @@ const byZoom = (size: (px: number) => number): ExpressionSpecification =>
 		...DOT_PX_BY_ZOOM.flatMap(([zoom, px]) => [zoom, size(px)]),
 	] as ExpressionSpecification;
 
-export function MapLayers({
+export const MapLayers = memo(function MapLayers({
 	drawn,
 	ink,
 }: {
@@ -60,6 +62,11 @@ export function MapLayers({
 						"line-width": ["get", "width"],
 					}}
 				/>
+				<Layer
+					id="merged-hits"
+					type="line"
+					paint={{ "line-opacity": 0, "line-width": HIT_PX }}
+				/>
 			</Source>
 			<Source id="branches" type="geojson" data={drawn.branches}>
 				<Layer
@@ -70,6 +77,15 @@ export function MapLayers({
 						"line-color": ink.foreground,
 						"line-opacity": 0.32,
 						"line-width": ["get", "width"],
+						"line-offset": ["get", "offsetInPixels"],
+					}}
+				/>
+				<Layer
+					id="branch-hits"
+					type="line"
+					paint={{
+						"line-opacity": 0,
+						"line-width": HIT_PX,
 						"line-offset": ["get", "offsetInPixels"],
 					}}
 				/>
@@ -90,6 +106,15 @@ export function MapLayers({
 								["/", LINK_DASH_PX.off, ["get", "width"]],
 							],
 						],
+					}}
+				/>
+				<Layer
+					id="link-hits"
+					type="line"
+					paint={{
+						"line-opacity": 0,
+						"line-width": HIT_PX,
+						"line-offset": ["get", "offsetInPixels"],
 					}}
 				/>
 			</Source>
@@ -139,7 +164,7 @@ export function MapLayers({
 				<Layer
 					id="bus-dots"
 					type="circle"
-					filter={["!", ["get", "full"]]}
+					filter={["all", ["get", "shown"], ["!", ["get", "full"]]]}
 					paint={{
 						"circle-radius": byZoom((px) => px / 2),
 						"circle-color": ink.muted,
@@ -184,6 +209,7 @@ export function MapLayers({
 						"text-optional": true,
 					}}
 					paint={{
+						"icon-opacity": ["case", ["get", "shown"], 1, 0],
 						"text-color": ink.foreground,
 						"text-halo-color": ink.halo,
 						"text-halo-width": 1.5,
@@ -279,4 +305,4 @@ export function MapLayers({
 			</Source>
 		</>
 	);
-}
+});

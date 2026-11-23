@@ -4,7 +4,9 @@ type Sections = Omit<NetworkMap, "version_id">;
 type Row<S> = { [K in keyof S]?: S[K] extends (infer V)[] ? V : unknown };
 type Port = `bus${number}`;
 type Rows = { [K in keyof Sections]?: Row<Sections[K]>[] } & {
-	links?: (Row<Sections["links"]> & { [port: Port]: string | null })[];
+	links?: (Row<Sections["links"]> & {
+		[port: Port]: string | null | undefined;
+	})[];
 };
 
 // A link's ports beyond bus1 travel under `ports`, as the API sends them.
