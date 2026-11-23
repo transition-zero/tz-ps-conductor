@@ -161,7 +161,15 @@ const NO_COLUMNS: ReadonlySet<string> = new Set();
 // stays marked until it is edited.
 function holdsRefused(
 	record: DraftRecord | undefined,
-	{ entry, field, part, sentValue, sentOp }: BatchRefusal,
+	{
+		entry,
+		field,
+		part,
+		sentValue,
+		sentOp,
+		sentCells,
+		sentValues,
+	}: BatchRefusal,
 ): boolean {
 	if (part === undefined) return true;
 	if (record === undefined) return false;
@@ -178,9 +186,17 @@ function holdsRefused(
 	}
 	if (field === undefined) return false;
 	const at = { type: entry.type, attribute: field, component: entry.name };
+	const cells = seriesAt(record.series, at);
+	const values = seriesAt(record.values, at);
+	if (cells === undefined && values === undefined) return false;
+	if (sentCells === undefined && sentValues === undefined) return true;
 	return (
-		seriesAt(record.series, at) !== undefined ||
-		seriesAt(record.values, at) !== undefined
+		sameValue(cells, sentCells) &&
+		(values === sentValues ||
+			(values !== undefined &&
+				sentValues !== undefined &&
+				values.length === sentValues.length &&
+				values.every((each, index) => each === sentValues[index])))
 	);
 }
 
@@ -492,6 +508,7 @@ export function ComponentsPageCard({
 					],
 		[description.data, fields, current?.outputs, statisticFields],
 	);
+	const hasOutputs = withResults.length > fields.length;
 	const shownFields = resultsShown ? withResults : fields;
 	const shownSeries = useMemo(
 		() => ({ ...outputSeries, ...series }),
@@ -510,26 +527,22 @@ export function ComponentsPageCard({
 					],
 		[description.data, shownFields],
 	);
+	const defaultsFor = useCallback(
+		(inputs: ReadonlySet<string>) =>
+			description.data === undefined
+				? []
+				: [
+						...defaultOutputs(description.data, withResults, inputs),
+						...defaultStatistics(componentType).filter((name) =>
+							statisticFields.some((each) => each.name === name),
+						),
+					],
+		[description.data, withResults, componentType, statisticFields],
+	);
 	const defaults = useMemo(() => {
 		const inputs = defaultColumns(fields, bodies, series);
-		return description.data === undefined
-			? inputs
-			: new Set([
-					...inputs,
-					...defaultOutputs(description.data, withResults, inputs),
-					...defaultStatistics(componentType).filter((name) =>
-						statisticFields.some((each) => each.name === name),
-					),
-				]);
-	}, [
-		description.data,
-		fields,
-		withResults,
-		bodies,
-		series,
-		componentType,
-		statisticFields,
-	]);
+		return new Set([...inputs, ...defaultsFor(inputs)]);
+	}, [fields, bodies, series, defaultsFor]);
 	const outputNames = useMemo(
 		() =>
 			new Set(
@@ -551,8 +564,7 @@ export function ComponentsPageCard({
 		type,
 		defaults,
 		pinned,
-		outputNames,
-		resultsShown,
+		{ names: outputNames, inView: resultsShown, defaultsFor },
 	);
 	const networkRef = useMemo(() => ({ project, name }), [project, name]);
 	const waitingOnNetwork =
@@ -1500,7 +1512,7 @@ export function ComponentsPageCard({
 								{t`Updating…`}
 							</span>
 						)}
-						{withResults.length > fields.length && (
+						{hasOutputs && (
 							<ResultsSwitch
 								shown={resultsShown}
 								disabled={!loaded}
@@ -1542,7 +1554,7 @@ export function ComponentsPageCard({
 						)}
 					</div>
 				</div>
-				{version === undefined && loaded && (
+				{version === undefined && loaded && hasOutputs && (
 					<ResultsBanner
 						project={project}
 						name={name}

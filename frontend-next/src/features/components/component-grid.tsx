@@ -222,14 +222,13 @@ type Shown =
 	| { kind: "value" | "default"; text: string; value: unknown }
 	| { kind: "none" };
 
-// A number field's "NaN" is the framework's word for no value; a text field's is text.
+// A number field's "NaN" is the framework's word for no value; a text field's is text,
+// and its empty string is no value.
 function hasNoValue(field: FieldDescription, value: unknown) {
-	return (
-		value === null ||
-		value === undefined ||
-		(isNumeric(field) &&
-			(value === "NaN" || (typeof value === "number" && Number.isNaN(value))))
-	);
+	if (value === null || value === undefined) return true;
+	return isNumeric(field)
+		? value === "NaN" || (typeof value === "number" && Number.isNaN(value))
+		: value === "";
 }
 
 function shownOf(
@@ -578,13 +577,15 @@ export function ComponentGrid({
 				exportHeader: field.name,
 				...(field.unit === null ? {} : { headerUnit: field.unit }),
 				// Sort and the column filter take the number a numeric cell shows, and the
-				// text any other shows; a series or a dash is no value.
+				// text any other shows; a series, a dash or a numeric field's curve is no
+				// value, as a text among the numbers would break the sort.
 				valueGetter: ({ data }) => {
 					const cell = shown(field, data);
 					if (cell.kind === "none" || cell.kind === "series") return null;
-					return isNumeric(field) && typeof cell.value === "number"
-						? cell.value
-						: cell.text;
+					if (isNumeric(field)) {
+						return typeof cell.value === "number" ? cell.value : null;
+					}
+					return cell.text;
 				},
 				getQuickFilterText: ({ data }) => {
 					const cell = shown(field, data);

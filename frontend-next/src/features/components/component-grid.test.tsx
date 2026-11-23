@@ -12,6 +12,7 @@ import { captureDownloads } from "@/test/download";
 import {
 	act,
 	cleanup,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -353,6 +354,95 @@ test("a field with no default reads as a dash, and sorts as no value", async () 
 	await waitFor(() => expect(shownNames()).toEqual(["B", "C", "A"]));
 });
 
+test("a curve sorts as no value, leaving the numbers around it in order", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			generators: [
+				field("marginal_cost", { group: "costs", default: 0, rank: 1 }),
+			],
+		},
+		rows: {
+			generators: [
+				generator("A", { marginal_cost: 3 }),
+				generator("B", { marginal_cost: { "0": 1 } }),
+				generator("C", { marginal_cost: 1 }),
+			],
+		},
+	});
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(
+		gridTestId.cell("B", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+
+	// Act
+	const header = await screen.findByRole("columnheader", {
+		name: /^marginal_cost/,
+	});
+	await userEvent.click(within(header).getByText("marginal_cost"));
+
+	// Assert
+	await waitFor(() => expect(shownNames()).toEqual(["B", "C", "A"]));
+	expect(cell("B", "marginal_cost")).toHaveTextContent(/^Curve · 1 point$/);
+});
+
+test("a text field set to an empty string reads as a dash", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			generators: [field("carrier", { value_type: "string", rank: 1 })],
+		},
+		rows: { generators: [generator("A", { carrier: "" })] },
+	});
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+
+	// Assert
+	await screen.findByTestId(
+		gridTestId.cell("A", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+	expect(cell("A", "carrier")).toHaveTextContent(/^—$/);
+});
+
+test("a committable row shows the type's unit-commitment inputs by default", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			generators: [
+				field("committable", { value_type: "bool", default: false, rank: 1 }),
+				field("min_up_time", {
+					group: "unit_commitment",
+					value_type: "int",
+					default: 0,
+				}),
+			],
+		},
+		rows: { generators: [generator("A", { committable: true })] },
+	});
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+
+	// Assert
+	await screen.findByTestId(
+		gridTestId.cell("A", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+	expect(leafColumns()).toContain("min_up_time");
+});
+
 test("a small number keeps its digits, and minus zero reads as zero", async () => {
 	// Arrange
 	arrange({
@@ -678,6 +768,37 @@ describe("Columns", () => {
 		// Assert
 		await waitFor(() => expect(leafColumns()).not.toContain("efficiency"));
 		expect(leafColumns()).not.toContain("p_max_pu");
+	});
+
+	test("Reset column widths fits a column that was hidden when it is shown again", async () => {
+		// Arrange
+		await open();
+		await screen.findByRole("columnheader", { name: /^carrier/ });
+		const header = () => screen.getByRole("columnheader", { name: /^carrier/ });
+		const fitted = header().style.width;
+		const handle = header().querySelector(".ag-header-cell-resize");
+		if (!(handle instanceof HTMLElement)) throw new Error("no resize handle");
+		fireEvent.mouseDown(handle, { button: 0, clientX: 100, clientY: 10 });
+		fireEvent.mouseMove(document, { button: 0, clientX: 400, clientY: 10 });
+		fireEvent.mouseMove(document, { button: 0, clientX: 420, clientY: 10 });
+		fireEvent.mouseUp(document, { button: 0, clientX: 420, clientY: 10 });
+		await waitFor(() => expect(header().style.width).not.toBe(fitted));
+		const columns = await openColumns();
+		await userEvent.click(
+			columns.getByRole("checkbox", { name: "Show Carrier" }),
+		);
+		await waitFor(() => expect(leafColumns()).not.toContain("carrier"));
+
+		// Act
+		await userEvent.click(
+			columns.getByRole("button", { name: "Reset column widths" }),
+		);
+		await userEvent.click(
+			columns.getByRole("checkbox", { name: "Show Carrier" }),
+		);
+
+		// Assert
+		await waitFor(() => expect(header().style.width).toBe(fitted));
 	});
 
 	test("the choice is kept for the type when the page opens again", async () => {
