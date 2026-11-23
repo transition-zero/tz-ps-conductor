@@ -1,4 +1,7 @@
 import { expect, test } from "vitest";
+import { installMultipartFormData } from "@/test/multipart-form-data";
+
+installMultipartFormData();
 
 async function sent(append: (form: FormData) => void) {
 	const form = new FormData();
