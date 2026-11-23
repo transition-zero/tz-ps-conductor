@@ -361,12 +361,16 @@ export function ComponentsPageCard({
 		() => outputSeriesOf(current?.outputs),
 		[current?.outputs],
 	);
+	const outputKeys = useMemo(
+		() => outputKeysOf(current?.outputs),
+		[current?.outputs],
+	);
 	const withResults = useMemo(
 		() =>
 			description.data === undefined
 				? []
-				: withOutputs(description.data, fields, outputKeysOf(current?.outputs)),
-		[description.data, fields, current?.outputs],
+				: withOutputs(description.data, fields, outputKeys),
+		[description.data, fields, outputKeys],
 	);
 	const hasOutputs = withResults.length > fields.length;
 	const [resultsShown, showResults] = useResultsShown(solved);
@@ -414,7 +418,12 @@ export function ComponentsPageCard({
 		type,
 		defaults,
 		pinned,
-		{ names: outputNames, inView: resultsShown, defaultsFor },
+		{
+			names: outputNames,
+			known: outputKeys.length > 0,
+			inView: resultsShown,
+			defaultsFor,
+		},
 	);
 	// A field the grid has no column for is found, and marked, on the row's name.
 	const columnOf = useCallback(
@@ -912,7 +921,7 @@ export function ComponentsPageCard({
 					/>
 				</div>
 			</div>
-			{version === undefined && loaded && hasOutputs && (
+			{version === undefined && loaded && (
 				<ResultsBanner
 					project={project}
 					name={name}
