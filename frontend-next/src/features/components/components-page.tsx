@@ -1151,6 +1151,11 @@ export function ComponentsPageCard({
 		if (panel !== undefined && panelUnsaved.current) setAsking({ next });
 		else showPanel(next);
 	};
+	// The open panel's last scope, kept while a refresh takes `editing` away, so the
+	// panel stays mounted and keeps its input.
+	const [heldScope, setHeldScope] = useState<EditScope>();
+	const panelScope = panel === undefined ? undefined : (editing ?? heldScope);
+	if (panelScope !== heldScope) setHeldScope(panelScope);
 	const [askSeen, setAskSeen] = useState(false);
 	if (askedToAdd !== askSeen) {
 		setAskSeen(askedToAdd);
@@ -1428,10 +1433,11 @@ export function ComponentsPageCard({
 					</SelectionBar>
 				)}
 			</Card>
-			{panel !== undefined && editing !== undefined && showsGrid && (
+			{panel !== undefined && panelScope !== undefined && showsGrid && (
 				<AddPanel
 					key={panel.opened}
-					editing={editing}
+					editing={panelScope}
+					writable={editing !== undefined}
 					componentType={componentType}
 					noun={noun}
 					fields={fields}
