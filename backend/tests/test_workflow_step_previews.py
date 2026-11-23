@@ -16,8 +16,8 @@ from tz_ps_workflow import Output, Var, Workflow, WorkflowRun
 from tz_ps_workflow.errors import StepPreviewNotFoundError
 from tz_ps_workflow.steps import load
 
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _GENERATOR_COUNT: Final = 25
 
@@ -53,7 +53,7 @@ def _save_wide_network() -> NetworkRef:
 def _run_preview_workflow(base: NetworkRef) -> WorkflowRun:
     workflow = (
         Workflow("previews")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         .add_step("load", load, Var("base"))
         .add_step("names", list_component_names, Output("load"), "Generator")
         .add_step("limits", list_limits, Output("load"))
@@ -159,7 +159,7 @@ def test_a_component_row_is_named_for_the_component_not_for_an_unmapped_column()
     base = _save_wide_network()
     workflow = (
         Workflow("previews")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         .add_step("load", load, Var("base"))
         .add_step("relabel", add_unmapped_name, Output("load"), "Generator", "gas-00")
     )

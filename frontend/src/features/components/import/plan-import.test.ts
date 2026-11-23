@@ -1,5 +1,5 @@
-import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
-import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
+import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "@tz-ps-conductor/sdk/generated/model/componentTypeDescription";
 import { describe, expect, test } from "vitest";
 import {
 	component,

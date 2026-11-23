@@ -16,6 +16,8 @@ export interface ToastEnd {
 export interface ProgressToast {
 	pending(message: string, step?: ToastEnd): void;
 	succeed(message: string, end?: ToastEnd): void;
+	// An end that is neither, such as work the user stopped.
+	finish(message: string, end?: ToastEnd): void;
 	fail(message: string, end?: ToastEnd): void;
 	dismiss(): void;
 }
@@ -28,11 +30,16 @@ export function progressToast(): ProgressToast {
 		pending(message, step = {}) {
 			id = toast.loading(message, { id, ...step });
 		},
+		// Sonner merges an update into the toast this id holds, so each end clears the
+		// action of the step before it; an end that passes its own action still wins.
 		succeed(message, end = {}) {
-			id = toast.success(message, { id, ...end });
+			id = toast.success(message, { id, action: undefined, ...end });
+		},
+		finish(message, end = {}) {
+			id = toast(message, { id, action: undefined, ...end });
 		},
 		fail(message, end = {}) {
-			id = toast.error(message, { id, ...end });
+			id = toast.error(message, { id, action: undefined, ...end });
 		},
 		dismiss() {
 			if (id !== undefined) {

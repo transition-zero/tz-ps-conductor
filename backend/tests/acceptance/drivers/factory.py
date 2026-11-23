@@ -9,10 +9,17 @@ import pytest
 
 from tests.acceptance.drivers.http.import_ import HttpImportDriver
 from tests.acceptance.drivers.http.network import HttpNetworkDriver
+from tests.acceptance.drivers.http.project import HttpProjectDriver
 from tests.acceptance.drivers.http.run import HttpRunDriver
-from tests.acceptance.drivers.interfaces import ImportDriver, NetworkDriver, RunDriver
+from tests.acceptance.drivers.interfaces import (
+    ImportDriver,
+    NetworkDriver,
+    ProjectDriver,
+    RunDriver,
+)
 from tests.acceptance.drivers.python_api.import_ import PythonImportDriver
 from tests.acceptance.drivers.python_api.network import PythonNetworkDriver
+from tests.acceptance.drivers.python_api.project import PythonProjectDriver
 from tests.acceptance.drivers.python_api.run import PythonRunDriver
 
 PROTOCOL_VARIABLE = "ACCEPTANCE_PROTOCOL"
@@ -25,6 +32,7 @@ class AcceptanceProtocol(StrEnum):
 
 @dataclass(frozen=True)
 class Drivers:
+    project: ProjectDriver
     network: NetworkDriver
     import_: ImportDriver
     run: RunDriver
@@ -48,6 +56,16 @@ def build_drivers(
     `files` is the folder a driver writes a scenario's files to, outside the system under
     test."""
     if protocol is AcceptanceProtocol.PYTHON:
-        return Drivers(PythonNetworkDriver(), PythonImportDriver(files), PythonRunDriver())
+        return Drivers(
+            PythonProjectDriver(),
+            PythonNetworkDriver(),
+            PythonImportDriver(files),
+            PythonRunDriver(),
+        )
     url = start_server()
-    return Drivers(HttpNetworkDriver(url), HttpImportDriver(url, files), HttpRunDriver(url))
+    return Drivers(
+        HttpProjectDriver(url),
+        HttpNetworkDriver(url),
+        HttpImportDriver(url, files),
+        HttpRunDriver(url),
+    )

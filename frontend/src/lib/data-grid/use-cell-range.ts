@@ -37,13 +37,17 @@ const NAVIGATION_KEYS = new Set(["Tab", "Home", "End", "PageUp", "PageDown"]);
 
 // A column with no value, such as the checkbox column or one of buttons, holds
 // nothing to copy or set.
-function takesRange(column: Column): boolean {
+function holdsValue(column: Column): boolean {
 	const def = column.getColDef();
-	return (
-		def.suppressNavigable !== true &&
-		(def.field !== undefined || def.valueGetter !== undefined)
-	);
+	return def.field !== undefined || def.valueGetter !== undefined;
 }
+
+function takesRange(column: Column): boolean {
+	return column.getColDef().suppressNavigable !== true && holdsValue(column);
+}
+
+// Each this many pixels the pointer is past the rows adds a row a frame to a held drag.
+const SCROLL_STEP = 16;
 
 function rangeColumnIds(api: GridApi | undefined): string[] {
 	return (
@@ -159,6 +163,7 @@ interface CellRangeOptions<TRow> {
 	onClear: ((range: CellRange) => void) | undefined;
 	onFillDown: ((range: CellRange) => void) | undefined;
 	onUndo: (() => void) | undefined;
+	onSpace: ((range: CellRange) => boolean) | undefined;
 	onChange: ((range: CellRange | undefined) => void) | undefined;
 }
 
@@ -169,6 +174,7 @@ export function useCellRange<TRow>({
 	onClear,
 	onFillDown,
 	onUndo,
+	onSpace,
 	onChange,
 }: CellRangeOptions<TRow>) {
 	const [store] = useState(() =>
@@ -177,14 +183,32 @@ export function useCellRange<TRow>({
 			indexOf: (rowId) => api()?.getRowNode(rowId)?.rowIndex ?? undefined,
 		}),
 	);
-	const latest = useRef({ columns, onClear, onFillDown, onUndo, onChange });
+	const latest = useRef({
+		columns,
+		onClear,
+		onFillDown,
+		onUndo,
+		onSpace,
+		onChange,
+	});
 	useLayoutEffect(() => {
-		latest.current = { columns, onClear, onFillDown, onUndo, onChange };
+		latest.current = {
+			columns,
+			onClear,
+			onFillDown,
+			onUndo,
+			onSpace,
+			onChange,
+		};
 	});
 	const repaintQueued = useRef(false);
 	const dragging = useRef(false);
 
 	return useMemo(() => {
+		let attached: HTMLElement | undefined;
+		let pointerY: number | undefined;
+		let frame: number | undefined;
+
 		// Deferred and coalesced: a forced refresh during mousedown would replace the
 		// clicked cell before the browser focused it.
 		function repaint() {
@@ -288,6 +312,58 @@ export function useCellRange<TRow>({
 
 		function onMouseUp() {
 			dragging.current = false;
+			pointerY = undefined;
+		}
+
+		// A drag held above or below the rows shown goes on along the rows, faster the
+		// further out the pointer is, so it reaches rows not yet shown.
+		function onWindowMouseMove(event: MouseEvent) {
+			// A button let go outside the window sends no mouseup.
+			if ((event.buttons & 1) === 0) {
+				dragging.current = false;
+				pointerY = undefined;
+			}
+			if (!dragging.current) {
+				return;
+			}
+			pointerY = event.clientY;
+			if (frame === undefined) {
+				frame = requestAnimationFrame(scrollWhileHeld);
+			}
+		}
+
+		function scrollWhileHeld() {
+			frame = undefined;
+			const grid = api();
+			const viewport = attached?.querySelector(".ag-grid-viewport");
+			if (
+				!dragging.current ||
+				pointerY === undefined ||
+				grid === undefined ||
+				!(viewport instanceof HTMLElement)
+			) {
+				return;
+			}
+			// The header sticks inside the viewport, so the rows start below it.
+			const { top, bottom } = viewport.getBoundingClientRect();
+			const rowsTop = Math.max(
+				top,
+				attached?.querySelector(".ag-header")?.getBoundingClientRect().bottom ??
+					top,
+			);
+			const past =
+				pointerY > bottom
+					? pointerY - bottom
+					: pointerY < rowsTop
+						? pointerY - rowsTop
+						: 0;
+			if (past === 0) {
+				return;
+			}
+			const rows =
+				Math.sign(past) * (1 + Math.floor(Math.abs(past) / SCROLL_STEP));
+			extendBy(grid, { rows, cols: 0 });
+			frame = requestAnimationFrame(scrollWhileHeld);
 		}
 
 		// Off the range's columns the event stops here, so the menu around the grid
@@ -326,7 +402,12 @@ export function useCellRange<TRow>({
 				onClear: clear,
 				onFillDown: fillDown,
 				onUndo: undo,
+				onSpace: space,
 			} = latest.current;
+			const spaced =
+				space !== undefined && !command && event.key === " "
+					? rangeOf(grid, store)
+					: undefined;
 			if (command && key === "a") {
 				selectAll(grid);
 			} else if (command && key === "c") {
@@ -352,6 +433,12 @@ export function useCellRange<TRow>({
 				if (range !== undefined) {
 					clear(range);
 				}
+			} else if (
+				spaced !== undefined &&
+				spaced.rowIds.length * spaced.colIds.length > 1 &&
+				space?.(spaced) === true
+			) {
+				// Handled by `space`.
 			} else if (step !== undefined && event.shiftKey && !command) {
 				extendBy(grid, step);
 			} else {
@@ -414,6 +501,34 @@ export function useCellRange<TRow>({
 					copyRange(grid, headers);
 				}
 			},
+			// A rectangle of two or more cells, else every row shown with its headers, in
+			// every column that holds a value, those the range skips included.
+			copySelectedOrAll() {
+				const grid = api();
+				if (grid === undefined) {
+					return;
+				}
+				const shown = rangeOf(grid, store);
+				if (
+					shown !== undefined &&
+					shown.rowIds.length * shown.colIds.length > 1
+				) {
+					copy(grid, shown, latest.current.columns, false);
+				} else {
+					copy(
+						grid,
+						{
+							rowIds: shownFrom(grid, 0),
+							colIds: grid
+								.getAllDisplayedColumns()
+								.filter(holdsValue)
+								.map((column) => column.getColId()),
+						},
+						latest.current.columns,
+						true,
+					);
+				}
+			},
 			current(): CellRange | undefined {
 				const grid = api();
 				return grid === undefined ? undefined : reported(grid, store);
@@ -463,12 +578,20 @@ export function useCellRange<TRow>({
 				element.addEventListener("keydown", onKeyDown, true);
 				element.addEventListener("contextmenu", onContextMenu);
 				window.addEventListener("mouseup", onMouseUp);
+				window.addEventListener("mousemove", onWindowMouseMove);
+				attached = element;
 				return () => {
 					element.removeEventListener("mousedown", onMouseDown);
 					element.removeEventListener("mouseover", onMouseOver);
 					element.removeEventListener("keydown", onKeyDown, true);
 					element.removeEventListener("contextmenu", onContextMenu);
 					window.removeEventListener("mouseup", onMouseUp);
+					window.removeEventListener("mousemove", onWindowMouseMove);
+					if (frame !== undefined) {
+						cancelAnimationFrame(frame);
+						frame = undefined;
+					}
+					attached = undefined;
 				};
 			},
 		};

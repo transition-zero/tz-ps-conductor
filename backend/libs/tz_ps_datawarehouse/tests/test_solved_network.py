@@ -24,7 +24,6 @@ from tz_ps_datawarehouse.solved_network import (
     read_network_handover,
     write_network_handover,
 )
-from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     OBJECTIVE,
     ComponentKey,
@@ -44,6 +43,7 @@ from tz_ps_models import (
     ValueType,
     VersionId,
 )
+from tz_ps_models.expressions import AttributeKind
 from tz_ps_ports import NetworkHandover
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solved_handover import write_solved_handover

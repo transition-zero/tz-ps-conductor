@@ -9,7 +9,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { chromium } from "@playwright/test";
-import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
+import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import lighthouse, {
 	desktopConfig,
 	type Flags,
@@ -77,7 +77,10 @@ async function seed(): Promise<void> {
 
 	const form = new FormData();
 	form.append("file", new Blob([readFileSync(FIXTURE)]), "example_3.nc");
-	const query = new URLSearchParams({ name: NETWORK, framework: "pypsa" });
+	const query = new URLSearchParams({
+		name: NETWORK,
+		format: "pypsa-netcdf",
+	});
 	const accepted = await api(`/projects/${PROJECT}/networks:import?${query}`, {
 		method: "POST",
 		body: form,

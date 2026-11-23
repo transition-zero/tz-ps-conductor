@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from tz_ps_datawarehouse.backends import get_backend
 from tz_ps_datawarehouse.config import StorageConfig
+from tz_ps_datawarehouse.export_store import AsyncExportStore, ExportStore
 from tz_ps_datawarehouse.heartbeat_store import ExecutorHeartbeatStore
 from tz_ps_datawarehouse.import_store import AsyncImportStore, ImportStore
 from tz_ps_datawarehouse.log_cap import LogCap
@@ -54,6 +55,14 @@ def build_import_store(storage: StorageConfig) -> ImportStore:
 
 def build_async_import_store(storage: StorageConfig) -> AsyncImportStore:
     return get_backend(storage.warehouse_kind).build_async_import_store(storage)
+
+
+def build_export_store(storage: StorageConfig) -> ExportStore:
+    return get_backend(storage.warehouse_kind).build_export_store(storage)
+
+
+def build_async_export_store(storage: StorageConfig) -> AsyncExportStore:
+    return get_backend(storage.warehouse_kind).build_async_export_store(storage)
 
 
 def build_workflow_run_store(storage: StorageConfig) -> WorkflowRunStore:

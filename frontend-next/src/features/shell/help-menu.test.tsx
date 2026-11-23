@@ -1,13 +1,13 @@
 import {
 	getGetVersionMockHandler,
 	getGetVersionResponseMock,
-} from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
+} from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getGetNetworkVersionMockHandler,
 	getGetNetworkVersionResponseMock,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { renderWithRouter, screen, userEvent } from "@/test/render";
 import { server } from "@/test/server";

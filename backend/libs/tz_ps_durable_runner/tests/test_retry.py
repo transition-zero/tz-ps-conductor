@@ -1,6 +1,6 @@
 """The retry loop lives in the workflow body, so DBOS checkpoints each attempt and
 the count is not held in memory. These drive the workflow directly; the restart case
-needs a real process kill and lives in the composer's acceptance suite.
+needs a real process kill and lives in the conductor's acceptance suite.
 """
 
 from __future__ import annotations

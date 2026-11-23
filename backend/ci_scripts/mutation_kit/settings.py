@@ -39,6 +39,7 @@ class Package:
 @dataclass(frozen=True)
 class Limits:
     workers: int
+    coverage_shards: int
     mutmut_minutes: float
     matrix_minutes: float
     matrix_timeout_multiplier: float
@@ -110,6 +111,7 @@ _RUN_KEYS = {
     "command",
     "install",
     "workers",
+    "coverage_shards",
     "mutmut_minutes",
     "matrix_minutes",
     "matrix_timeout_multiplier",
@@ -121,11 +123,20 @@ def _build_limits(run: Mapping[str, Any]) -> Limits:
     _validate_keys("[run]", run, _RUN_KEYS)
     return Limits(
         workers=int(run["workers"]),
+        coverage_shards=_read_shard_count(run),
         mutmut_minutes=float(run["mutmut_minutes"]),
         matrix_minutes=float(run["matrix_minutes"]),
         matrix_timeout_multiplier=float(run.get("matrix_timeout_multiplier", 3.0)),
         matrix_timeout_seconds=float(run.get("matrix_timeout_seconds", 60.0)),
     )
+
+
+def _read_shard_count(run: Mapping[str, Any]) -> int:
+    """One part needs no ``--shard`` option from the project, so one is the default."""
+    count = int(run.get("coverage_shards", 1))
+    if count < 1:
+        raise SettingsError(f"[run] coverage_shards is {count}; it must be 1 or more")
+    return count
 
 
 def _build_level(level: Mapping[str, Any]) -> Level:

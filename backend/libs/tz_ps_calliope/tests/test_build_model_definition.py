@@ -11,7 +11,7 @@ from tz_ps_calliope import CalliopeFramework
 from tz_ps_calliope.export import build_model_definition
 from tz_ps_models import Parameter, ValueKind
 
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 
 _MATH = """\
 extra_a:

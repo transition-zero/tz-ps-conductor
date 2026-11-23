@@ -29,7 +29,7 @@ from tests.steps.workflow_run_reads import (
     _read_rows,
     create_workflow_run,
 )
-from tz_ps_composer.dependencies import get_object_store
+from tz_ps_conductor.dependencies import get_object_store
 
 _RAISE_GAS_VALUES: Final[dict[str, JsonValue]] = {
     "base": {"project": "Demo", "name": "short-of-supply", "version_id": "9a3f11"},
@@ -136,7 +136,7 @@ def _(
 ) -> None:
     workflow = (
         Workflow("keyed")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("describe", set_description, description={1: "one"})
     )
@@ -160,7 +160,7 @@ def _(
 ) -> None:
     workflow = (
         Workflow("branched")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("count", calculate_component_count, component_type="Generator")
         .add_condition(

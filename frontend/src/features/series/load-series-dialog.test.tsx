@@ -1,6 +1,6 @@
 import { act, fireEvent } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { drawnLine, stubChartBox } from "#/test/canvas";
 import { drop } from "#/test/drop";
 import { problemResponse } from "#/test/problem";
@@ -66,12 +66,13 @@ let restoreBox = () => {};
 afterEach(() => {
 	restoreBox();
 	server.events.removeAllListeners("request:start");
+	vi.restoreAllMocks();
 });
 
 async function openLoad(sheetButton: string) {
 	restoreBox = stubChartBox(600, 160);
 	const sheet = await openSheet(sheetButton);
-	const load = await sheet.findByRole("button", { name: "Load from CSV" });
+	const load = await sheet.findByRole("button", { name: "Load CSV" });
 	await waitFor(() => expect(load).toBeEnabled());
 	await userEvent.click(load);
 	return within(await screen.findByRole("dialog", { name: /^Load / }));
@@ -188,6 +189,73 @@ test("match by position from the start, holding the last value, writes the file'
 	);
 });
 
+test("a finer file takes the mean within each timestep, or the value at the timestep when chosen", async () => {
+	// Arrange
+	arrangeSeries({ timesteps: ["2030-01-01T00:00", "2030-01-01T03:00"] });
+	const writes = captureWrites();
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
+	await choose(
+		dialog,
+		["utc_time,pv", ...HOURS.map((hour, index) => `${hour},${index}`)].join(
+			"\n",
+		),
+	);
+	expect(
+		dialog.getByText(
+			"Each timestep takes the mean of the file's values within it.",
+		),
+	).toBeInTheDocument();
+	expect(
+		dialog.getByRole("radio", { name: "Mean within the timestep" }),
+	).toBeChecked();
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("radio", { name: "Value at the timestep" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Load 2 values" }));
+
+	// Assert
+	await waitFor(() => expect(writes).toHaveLength(1));
+	expect(writes[0]?.body).toEqual({ values: [0, 3] });
+	expect(writes[0]?.description).toContain(
+		"Each timestep takes the file's value at its start.",
+	);
+});
+
+test("the value at the timestep is not kept when the file is replaced by one that is not finer", async () => {
+	// Arrange
+	arrangeSeries({ timesteps: ["2030-01-01T01:00", "2030-01-01T04:00"] });
+	const writes = captureWrites();
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
+	await choose(
+		dialog,
+		["utc_time,pv", ...HOURS.map((hour, index) => `${hour},${index}`)].join(
+			"\n",
+		),
+	);
+	await userEvent.click(
+		dialog.getByRole("radio", { name: "Value at the timestep" }),
+	);
+
+	// Act
+	await choose(
+		dialog,
+		[
+			"utc_time,pv",
+			"2030-01-01T00:00,0",
+			"2030-01-01T03:00,3",
+			"2030-01-01T06:00,6",
+		].join("\n"),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Load 2 values" }));
+
+	// Assert
+	await waitFor(() => expect(writes).toHaveLength(1));
+	expect(writes[0]?.body).toEqual({ values: [3, 6] });
+	expect(writes[0]?.description).not.toContain("value at its start");
+});
+
 test("a network without regular dates matches by label and offers no year choice", async () => {
 	// Arrange
 	arrangeSeries({ timesteps: ["d1h1", "d1h2", "d1h3"] });
@@ -238,22 +306,12 @@ test.each([
 	[
 		"an uneven dated axis",
 		["2030-01-01T00:00", "2030-01-02T00:00", "2030-01-09T00:00"],
-		[
-			"utc_time,pv",
-			"2030-01-01T00:00,1",
-			"2030-01-02T00:00,2",
-			"2030-01-09T00:00,3",
-		],
+		["utc_time,pv", "2030-01-01T00:00,1", "2030-01-09T00:00,3"],
 	],
 	[
 		"labels with an offset",
 		["2030-01-01T00:00+01", "2030-01-01T01:00+01", "2030-01-01T02:00+01"],
-		[
-			"utc_time,pv",
-			"2030-01-01T00:00+01,1",
-			"2030-01-01T01:00+01,2",
-			"2030-01-01T02:00+01,3",
-		],
+		["utc_time,pv", "2030-01-01T00:00+01,1", "2030-01-01T02:00+01,3"],
 	],
 ])(
 	"the preview draws the file's points on %s",
@@ -307,21 +365,51 @@ test("a file the browser cannot read is refused with a message", async () => {
 	expect(dialog.getByRole("button", { name: /^Load / })).toBeDisabled();
 });
 
-test("a time that is not ISO 8601 is refused on the time column", async () => {
+test("a time that is not a date and time is refused on the time column", async () => {
 	// Arrange
 	arrangeSeries({ timesteps: HOURS });
 	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
 
 	// Act
-	await choose(dialog, ["time,pv", "01/01/2030 00:00,1"].join("\n"));
+	await choose(dialog, ["time,pv", "1 Jan 2030 00:00,1"].join("\n"));
 
 	// Assert
 	expect(
 		await dialog.findByText(
-			/Row 2's time 01\/01\/2030 00:00 is not an ISO 8601 date and time\./,
+			/Row 2's time 1 Jan 2030 00:00 is not a date and time\./,
 		),
 	).toBeInTheDocument();
 	expect(dialog.getByRole("button", { name: /^Load / })).toBeDisabled();
+});
+
+test("a file a spreadsheet saved with US dates loads in a US browser, and the description says how its dates were read", async () => {
+	// Arrange
+	vi.spyOn(navigator, "language", "get").mockReturnValue("en-US");
+	arrangeSeries({ version: "v-9", timesteps: HOURS });
+	const writes = captureWrites();
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
+
+	// Act
+	await choose(
+		dialog,
+		[
+			"time,pv",
+			"1/1/2030 12:00 AM,1",
+			"1/1/2030 1:00 AM,2",
+			"1/1/2030 2:00 AM,3",
+			"1/1/2030 3:00 AM,4",
+			"1/1/2030 4:00 AM,5",
+			"1/1/2030 5:00 AM,6",
+		].join("\n"),
+	);
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Load 6 values" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(writes).toHaveLength(1));
+	expect(writes[0]?.body).toEqual({ values: [1, 2, 3, 4, 5, 6] });
+	expect(writes[0]?.description).toContain("Dates are read as month/day/year.");
 });
 
 test("a file holding the series' values already writes nothing and says Nothing changed", async () => {
@@ -484,6 +572,72 @@ test("a file dropped anywhere on the dialog goes through the file field's extens
 	expect(dialog.queryByText("Choose a .csv file.")).not.toBeInTheDocument();
 });
 
+test("a file whose times are the network's timesteps shows no fit, and only the loaded series", async () => {
+	// Arrange
+	arrangeSeries({ timesteps: HOURS });
+	const writes = captureWrites();
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
+
+	// Act
+	await choose(
+		dialog,
+		["utc_time,pv", ...HOURS.map((hour, index) => `${hour},${index}`)].join(
+			"\n",
+		),
+	);
+
+	// Assert
+	expect(
+		dialog.queryByRole("region", { name: "Fit to the network's timesteps" }),
+	).toBeNull();
+	const chart = dialog.getByRole("img", { name: "The loaded series" });
+	expect(chart).not.toHaveAttribute("data-markers");
+	expect(within(dialog.getByRole("figure")).queryByText("File")).toBeNull();
+	await userEvent.click(dialog.getByRole("button", { name: "Load 6 values" }));
+	await waitFor(() => expect(writes).toHaveLength(1));
+	expect(writes[0]?.body).toEqual({ values: [0, 1, 2, 3, 4, 5] });
+});
+
+test("a file whose times fall between the network's timesteps keeps the fit and the file points", async () => {
+	// Arrange
+	arrangeSeries({ timesteps: HOURS });
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
+	const halfPast = HOURS.map((hour) => hour.replace(":00", ":30"));
+
+	// Act
+	await choose(
+		dialog,
+		["utc_time,pv", ...halfPast.map((hour, index) => `${hour},${index}`)].join(
+			"\n",
+		),
+	);
+
+	// Assert
+	expect(
+		dialog.getByRole("region", { name: "Fit to the network's timesteps" }),
+	).toBeInTheDocument();
+});
+
+test("a file with one extra row between timesteps keeps the fit", async () => {
+	// Arrange
+	arrangeSeries({ timesteps: HOURS });
+	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
+	const rows = [...HOURS, "2030-01-01T05:30"];
+
+	// Act
+	await choose(
+		dialog,
+		["utc_time,pv", ...rows.map((hour, index) => `${hour},${index}`)].join(
+			"\n",
+		),
+	);
+
+	// Assert
+	expect(
+		dialog.getByRole("region", { name: "Fit to the network's timesteps" }),
+	).toBeInTheDocument();
+});
+
 test("a lone numeric column with one value per timestep is read in timestep order", async () => {
 	// Arrange
 	arrangeSeries({ timesteps: HOURS });
@@ -538,7 +692,7 @@ test("the Load button sits in a footer that stays in view while the dialog scrol
 	).toHaveClass("sticky", "-bottom-4");
 });
 
-test("the preview's y range fits the file's points in the visible window, not the whole file", async () => {
+test("the preview opens on the whole file, its y range reaching the last values", async () => {
 	// Arrange
 	const hours = Array.from({ length: 120 }, (_, index) =>
 		new Date(Date.UTC(2030, 0, 1, index)).toISOString().slice(0, 16),
@@ -558,12 +712,9 @@ test("the preview's y range fits the file's points in the visible window, not th
 	);
 
 	// Assert
-	const chart = dialog.getByRole("img", {
-		name: "The file's points and the fitted series",
-	});
+	const chart = dialog.getByRole("img", { name: "The loaded series" });
 	const [, high] = String(chart.dataset.yRange).split(",").map(Number);
-	expect(high).toBeGreaterThan(2);
-	expect(high).toBeLessThan(10);
+	expect(high).toBeGreaterThanOrEqual(1000);
 });
 
 test("a loaded file sends series_uploaded once, with the component type and no name", async () => {

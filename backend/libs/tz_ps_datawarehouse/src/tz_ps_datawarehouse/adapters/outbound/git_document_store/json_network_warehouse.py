@@ -869,6 +869,18 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         if expected_version_id != found:
             raise_logged(logger, VersionConflictError(key, expected_version_id, found))
 
+    def _validate_current_import(
+        self, path: Path, key: NetworkKey, expected_import_id: str | None
+    ) -> None:
+        if expected_import_id is None:
+            return
+        if StoredNetwork.payload_in(path).get(AUTHORING_IMPORT_KEY) != expected_import_id:
+            found = self._read_version_id(path)
+            raise_logged(
+                logger,
+                VersionConflictError(key, found, found, expected_import_id=expected_import_id),
+            )
+
     def _validate_version(self, path: Path, key: NetworkKey, version_id: VersionId) -> None:
         if version_id == VersionId.LATEST:
             return
@@ -939,8 +951,16 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         _json_network_rename.rename_network(self._root, intent)
         return self._read_record(self._build_record_path(intent.new_key))
 
-    def delete(self, key: NetworkKey) -> None:
+    def delete(
+        self,
+        key: NetworkKey,
+        *,
+        expected_version_id: VersionId | None = None,
+        expected_import_id: str | None = None,
+    ) -> None:
         with self._hold_existing_record(key) as path:
+            self._validate_current_import(path, key, expected_import_id)
+            self._validate_current_version(path, key, expected_version_id)
             path.unlink()
             discard_series_except(path, keep=None)
             discard_run_values_except(path, keep=None)
@@ -1092,11 +1112,16 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         return _json_network_rename.read_aliases(self._root)
 
     def list_summaries(
-        self, order: NetworkOrder = NetworkOrder.NAME, *, limit: int, offset: int = 0
+        self,
+        order: NetworkOrder = NetworkOrder.NAME,
+        *,
+        search: str = "",
+        limit: int,
+        offset: int = 0,
     ) -> NetworkSummaryPage:
         records = self._iterate_readable_records(None)
         summaries = (build_network_summary(record) for record in records)
-        return build_summary_page(summaries, order, limit=limit, offset=offset)
+        return build_summary_page(summaries, order, search=search, limit=limit, offset=offset)
 
     def read_records_in_project(self, project: str) -> list[NetworkRecord]:
         records = sorted(self._iterate_readable_records(project), key=lambda record: record.key)
