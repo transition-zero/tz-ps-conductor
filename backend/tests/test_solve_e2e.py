@@ -12,7 +12,7 @@ from tz_ps_runner import JobStatus, SolveRun
 
 from tests.support.solved_values import values_of
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
-from tz_ps_composer.network import Network
+from tz_ps_conductor.network import Network
 
 
 @pytest.fixture

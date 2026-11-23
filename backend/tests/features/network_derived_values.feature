@@ -38,6 +38,14 @@ Feature: A network's derived values
     And version "replaced" of network "baseline" of "acme" is read
     Then the version body is titled "replace derived values"
 
+  Scenario: A replace of the derived values saves the title it is given
+    Given a running API against an empty versioned warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the derived values of the network are replaced with [{"name": "out", "expression": "sum(Generator.p)"}] titled "Add custom statistic out"
+    And the version the body reports is remembered as "replaced"
+    And version "replaced" of network "baseline" of "acme" is read
+    Then the version body is titled "Add custom statistic out"
+
   Scenario Outline: The derived values a network already holds write nothing on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
     And project "acme" holds network "baseline" over 2 timesteps

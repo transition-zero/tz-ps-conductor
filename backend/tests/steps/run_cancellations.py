@@ -26,8 +26,8 @@ from tests.support.solve_process_stand_in import (
     build_stand_in_settings_builder,
 )
 from tests.support.waits import stops_growing, wait_until
-from tz_ps_composer import dependencies
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies, get_config, get_warehouse
+from tz_ps_conductor import dependencies
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies, get_config, get_warehouse
 
 # Longer than a solve process takes to start, so one that was going to start has.
 _NO_START_SECONDS = 3.0

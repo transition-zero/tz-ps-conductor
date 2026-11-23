@@ -15,7 +15,7 @@ from tz_ps_solver_calliope import CalliopeSolver
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.paths import BACKEND
 
-from tz_ps_composer.network import Network
+from tz_ps_conductor.network import Network
 
 FIXTURES = BACKEND / "tests" / "fixtures" / "calliope"
 
@@ -34,7 +34,7 @@ def _solve_directly(model: Any) -> float:
     return float(model.results[model.config.build.objective])
 
 
-def _solve_through_composer(model: NetworkModel, build_solve_request: Any) -> float:
+def _solve_through_conductor(model: NetworkModel, build_solve_request: Any) -> float:
     solver = CalliopeSolver(SolverDependencies(object_store=InMemoryObjectStore()))
     written = solver.solve(build_solve_request(model))
     with written.open_topology_for_read() as stream:
@@ -150,7 +150,7 @@ def test_the_objective_matches_a_direct_calliope_solve(
 
     expected = _solve_directly(direct)
 
-    assert _solve_through_composer(composed, build_solve_request) == pytest.approx(
+    assert _solve_through_conductor(composed, build_solve_request) == pytest.approx(
         expected, rel=1e-6
     )
     assert expected > 0

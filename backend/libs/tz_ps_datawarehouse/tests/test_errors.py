@@ -8,7 +8,6 @@ from tz_ps_datawarehouse import (
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     ProjectNotFoundError,
-    ReservedProjectError,
     VersionNotFoundError,
 )
 from tz_ps_datawarehouse.errors import GitCommandError, GitNotInstalledError
@@ -134,21 +133,3 @@ def test_an_idempotency_conflict_is_a_state_precondition_not_a_key_miss() -> Non
 
 def test_an_empty_idempotency_key_error_stays_catchable_as_a_value_error() -> None:
     assert isinstance(EmptyIdempotencyKeyError(), ValueError)
-
-
-class TestReservedProjectError:
-    def test_it_names_the_project(self) -> None:
-        # Act
-        error = ReservedProjectError("")
-
-        # Assert
-        assert error.name == ""
-        assert "reserved" in str(error)
-
-    def test_it_is_a_refusal_not_a_missing_key(self) -> None:
-        # Act
-        error = ReservedProjectError("")
-
-        # Assert
-        assert isinstance(error, RuntimeError)
-        assert not isinstance(error, KeyError)

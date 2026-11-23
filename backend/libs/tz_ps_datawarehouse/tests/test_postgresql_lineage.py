@@ -20,7 +20,6 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import (
     DEFAULT_KEYFRAME_INTERVAL,
     PostgresqlSettings,
 )
-from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -36,6 +35,7 @@ from tz_ps_models import (
     ValueType,
     VersionId,
 )
+from tz_ps_models.expressions import AttributeKind
 
 FRAMEWORK = "lineage_fw"
 KEY = NetworkKey(project="acme", name="baseline")

@@ -16,6 +16,7 @@ class ParsedVariable:
     node: ast.arg
     value_type: type
     default: object
+    framework: str | None = None
 
 
 @dataclass(frozen=True)

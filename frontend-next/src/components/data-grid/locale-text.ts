@@ -8,6 +8,7 @@ export function useGridLocaleText(): Record<string, string> {
 	return useMemo(
 		() => ({
 			noRowsToShow: t`No rows to show`,
+			noMatchingRows: t`No matching rows`,
 			ariaSortableColumn: t`Press Enter to sort`,
 			filterOoo: t`Filter…`,
 			empty: t`Choose one`,
@@ -37,6 +38,13 @@ export function useGridLocaleText(): Record<string, string> {
 			ariaDateFilterInput: t`Date filter input`,
 			ariaLabelColumnFilter: t`Column filter`,
 			ariaColumnFiltered: t`Column filtered`,
+			ariaRowToggleSelection: t`Press Space to tick or untick this row`,
+			ariaRowSelectAll: t`Press Space to tick or untick every row`,
+			ariaRowSelectionDisabled: t`This row cannot be ticked`,
+			ariaHeaderSelection: t`Column of ticks`,
+			ariaChecked: t`ticked`,
+			ariaUnchecked: t`not ticked`,
+			ariaIndeterminate: t`some ticked`,
 		}),
 		[t],
 	);

@@ -8,7 +8,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
-from tz_ps_pypsa.registry import attribute_groups
+from tz_ps_pypsa.registry import attribute_groups, type_display
 from tz_ps_pypsa.registry.vocabulary import FieldType
 
 
@@ -49,6 +49,13 @@ def test_an_attribute_with_no_group_stops_generation(monkeypatch: pytest.MonkeyP
     monkeypatch.delitem(attribute_groups.GROUP_BY_NAME, "p_nom")
 
     with pytest.raises(ValueError, match=r"Generator\.p_nom: no attribute group"):
+        gen.build(_committed_registry())
+
+
+def test_a_type_with_no_display_stops_generation(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delitem(type_display.DISPLAY_BY_URL_TOKEN, "stores")
+
+    with pytest.raises(ValueError, match=r"Store: no display for 'stores'"):
         gen.build(_committed_registry())
 
 

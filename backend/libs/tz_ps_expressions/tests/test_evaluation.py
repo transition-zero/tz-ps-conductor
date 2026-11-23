@@ -9,15 +9,17 @@ import numpy as np
 import numpy.typing as npt
 import pytest
 from tz_ps_expressions import (
+    DivisionByZeroError,
+    Measure,
+    calculate_derived_value,
+    parse_derived_value,
+)
+from tz_ps_models.expressions import (
     AttributeFacts,
     AttributeKind,
     Cells,
-    DivisionByZeroError,
-    Measure,
     Quantity,
     Selection,
-    calculate_derived_value,
-    parse_derived_value,
 )
 
 _FACTS = {

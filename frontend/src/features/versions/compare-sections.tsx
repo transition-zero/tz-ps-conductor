@@ -1,7 +1,7 @@
 import { Link, linkOptions } from "@tanstack/react-router";
-import type { ComponentTypeComparison } from "@tz-ps-composer/sdk/generated/model/componentTypeComparison";
-import type { NetworkVersionComparison } from "@tz-ps-composer/sdk/generated/model/networkVersionComparison";
-import type { TimestepsSummary } from "@tz-ps-composer/sdk/generated/model/timestepsSummary";
+import type { ComponentTypeComparison } from "@tz-ps-conductor/sdk/generated/model/componentTypeComparison";
+import type { NetworkVersionComparison } from "@tz-ps-conductor/sdk/generated/model/networkVersionComparison";
+import type { TimestepsSummary } from "@tz-ps-conductor/sdk/generated/model/timestepsSummary";
 import { cn } from "cn";
 import type { ReactNode } from "react";
 import { displayValue } from "#/features/components/format-value";

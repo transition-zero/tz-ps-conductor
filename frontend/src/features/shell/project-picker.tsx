@@ -1,11 +1,7 @@
 import { PlusIcon } from "@phosphor-icons/react";
-import {
-	useQuery,
-	useSuspenseQueries,
-	useSuspenseQuery,
-} from "@tanstack/react-query";
+import { useSuspenseQueries, useSuspenseQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { getListProjectsSuspenseQueryOptions } from "@tz-ps-composer/sdk/generated/projects/projects";
+import { getListProjectsSuspenseQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { type ReactNode, useState } from "react";
 import { ProjectsBoundary } from "#/features/explorer/projects-boundary";
 import { NewProjectDialog } from "#/features/projects/new-project-dialog";
@@ -13,12 +9,6 @@ import {
 	FIRST_PROJECTS_PAGE,
 	laterProjectPages,
 } from "#/features/projects/project-pages";
-import {
-	isReservedProject,
-	projectLabel,
-	reservedNetworksQueryOptions,
-	shownProjectNames,
-} from "#/features/projects/reserved-project";
 import {
 	Command,
 	CommandEmpty,
@@ -63,7 +53,6 @@ interface ProjectPickerListProps {
 	currentNote?: string;
 	onPick: (project: string) => void;
 	onCreate?: () => void;
-	reservedLast?: boolean;
 }
 
 export function ProjectPickerList({
@@ -71,24 +60,12 @@ export function ProjectPickerList({
 	currentNote,
 	onPick,
 	onCreate,
-	reservedLast = false,
 }: ProjectPickerListProps) {
 	const { data: first } = useSuspenseQuery(
 		getListProjectsSuspenseQueryOptions(FIRST_PROJECTS_PAGE),
 	);
 	const projects = useSuspenseQueries(laterProjectPages(first));
-	const { data: unassigned } = useQuery(reservedNetworksQueryOptions());
-	const shown = shownProjectNames(
-		projects.map((project) => project.name),
-		unassigned,
-		current,
-	);
-	const names = reservedLast
-		? [
-				...shown.filter((name) => !isReservedProject(name)),
-				...shown.filter(isReservedProject),
-			]
-		: shown;
+	const names = projects.map((project) => project.name);
 
 	return (
 		<Command label="Filter projects">
@@ -100,12 +77,11 @@ export function ProjectPickerList({
 						<PickerItem
 							key={name}
 							value={name}
-							keywords={[projectLabel(name)]}
 							current={name === current}
 							currentNote={currentNote}
 							onSelect={() => onPick(name)}
 						>
-							{projectLabel(name)}
+							{name}
 						</PickerItem>
 					))}
 				</CommandGroup>

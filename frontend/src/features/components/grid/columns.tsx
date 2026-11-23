@@ -8,16 +8,18 @@ import {
 	TrashIcon,
 } from "@phosphor-icons/react";
 import { Link } from "@tanstack/react-router";
-import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
-import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
-import type { FieldReference } from "@tz-ps-composer/sdk/generated/model/fieldReference";
+import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model/componentBody";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
+import type { FieldReference } from "@tz-ps-conductor/sdk/generated/model/fieldReference";
 import { cn } from "cn";
 import type { ReactNode } from "react";
+import { HelpPopover } from "#/features/forms/help";
 import {
 	type DataGridCellProps,
 	type DataGridColumn,
 	startEditing,
 } from "#/lib/data-grid";
+import { displayUnit, inDegrees, toDegrees } from "#/lib/display-unit";
 import { plural } from "#/lib/format-number";
 import { Badge } from "#/ui/components/badge";
 import { Button } from "#/ui/components/button";
@@ -38,6 +40,7 @@ import {
 } from "./editors";
 import {
 	asBool,
+	isBool,
 	isNumeric,
 	isSeriesCapable,
 	isSet,
@@ -79,6 +82,17 @@ export interface GridContext extends ViewContext, EditContext {
 }
 
 const CHANGED = "bg-warning-accent/25";
+
+function isChanged(
+	row: DraftRow,
+	field: FieldDescription,
+	context: Pick<ViewContext, "unsaved">,
+): boolean {
+	return (
+		row.changed.includes(field.name) ||
+		context.unsaved?.[field.name]?.[row.key] !== undefined
+	);
+}
 
 const OUTPUT = "bg-primary/5";
 
@@ -433,6 +447,7 @@ function FieldValue({
 				value={asBool(isSet(data, field.name) ? data[field.name] : null)}
 				fallback={asBool(field.default)}
 				resettable={field.required !== true}
+				changed={isChanged(row, field, context)}
 				disabled={
 					field.is_output ||
 					!isEditing(context) ||
@@ -457,7 +472,18 @@ function FieldValue({
 			</span>
 		);
 	}
-	const value = displayValue(data[field.name]);
+	const stored = data[field.name];
+	if (inDegrees(field) && typeof stored === "number") {
+		return (
+			<Tooltip>
+				<TooltipTrigger render={<span />}>
+					{displayValue(toDegrees(stored))}
+				</TooltipTrigger>
+				<TooltipContent>{`${displayValue(stored)} radians`}</TooltipContent>
+			</Tooltip>
+		);
+	}
+	const value = displayValue(stored);
 	const target = targetToken(field.references, context.tokens);
 	if (target === undefined) {
 		return <span>{value}</span>;
@@ -483,7 +509,8 @@ function headerSubtitle(
 ): string | undefined {
 	if (field.is_output) {
 		const kind = isStatisticName(field.name) ? "statistic" : "output";
-		return field.unit === null ? kind : `${field.unit} · ${kind}`;
+		const unit = displayUnit(field);
+		return unit === null ? kind : `${unit} · ${kind}`;
 	}
 	if (field.unit !== null) {
 		return field.unit;
@@ -524,10 +551,6 @@ function nameColumn(
 	};
 }
 
-function isBool(field: FieldDescription): boolean {
-	return field.value_type === "bool" && field.references === null;
-}
-
 function editing(field: FieldDescription, context: GridContext) {
 	const editable = editableIn(field, context);
 	if (!isBool(field)) {
@@ -565,15 +588,15 @@ export function editableIn(
 }
 
 // About 7px a character at the header's 12px, plus the cell padding and the filter
-// button; a series chip, or a value beside "Add series", needs 190, and a header
-// holding a series count another 110.
+// button; a series chip, or a value beside "Add series", needs 190, a header
+// holding a series count another 110, and its help button 24.
 function columnWidth(
 	field: FieldDescription,
 	subtitle: string | undefined,
 	series: TypeSeries,
 ): number {
 	const longest = Math.max(field.display_name.length, subtitle?.length ?? 0);
-	const header = Math.min(longest * 7 + 60, 240);
+	const header = Math.min(longest * 7 + 60, 240) + (field.description ? 24 : 0);
 	const hasSeries = series[field.name] !== undefined;
 	return Math.max(
 		hasSeries ? header + 110 : header,
@@ -744,11 +767,22 @@ export function componentColumns(
 				headerName: field.display_name,
 				headerSubtitle: subtitle,
 				headerHint: context.headerNotes?.[field.name],
-				...(held === 0
+				...(held === 0 && !field.description
 					? {}
 					: {
 							headerEnd: (
-								<SeriesCount field={field} held={held} context={context} />
+								<span className="flex items-center gap-1">
+									{field.description && (
+										<HelpPopover
+											label={field.display_name}
+											name={field.name}
+											description={field.description}
+										/>
+									)}
+									{held > 0 && (
+										<SeriesCount field={field} held={held} context={context} />
+									)}
+								</span>
 							),
 						}),
 				exportHeader: field.name,
@@ -778,9 +812,7 @@ export function componentColumns(
 					: {}),
 				width: columnWidth(field, subtitle, context.series),
 				cellClass: (row) =>
-					row?.changed.includes(field.name) ||
-					(row !== undefined &&
-						context.unsaved?.[field.name]?.[row.key] !== undefined)
+					row !== undefined && isChanged(row, field, context)
 						? CHANGED
 						: field.is_output
 							? OUTPUT
