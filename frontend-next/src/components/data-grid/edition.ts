@@ -16,6 +16,7 @@ import {
 	RowAutoHeightModule,
 	RowSelectionModule,
 	RowStyleModule,
+	ScrollApiModule,
 	TextFilterModule,
 } from "ag-grid-community";
 
@@ -50,6 +51,7 @@ export async function loadGridEdition(): Promise<GridEdition> {
 			RowAutoHeightModule,
 			RowSelectionModule,
 			RowStyleModule,
+			ScrollApiModule,
 			LocaleModule,
 		],
 	};

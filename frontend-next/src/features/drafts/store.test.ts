@@ -173,6 +173,24 @@ test("a stored record that is not a draft reads as none", async () => {
 	]).toEqual([undefined, undefined, undefined]);
 });
 
+test("an edit its replay drops leaves the draft as stored, not as first shown", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	let replayed = false;
+	updateDraft("p", "n", "v7", (draft) =>
+		replayed ? draft : editField(draft, G1, "p_nom", 20, undefined),
+	);
+	expect(readDraft("p", "n")).toEqual(edited);
+
+	// Act
+	replayed = true;
+	await draftsSettled();
+
+	// Assert
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toBeUndefined();
+	expect(readDraft("p", "n")).toBeUndefined();
+});
+
 test("a write made before the stored draft is read keeps what was stored", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {

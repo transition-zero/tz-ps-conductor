@@ -10,6 +10,7 @@ import {
 	type ComponentTypeSummary,
 	type FieldDescription,
 	type FieldReference,
+	type IncomingReference,
 	type Network,
 	ParameterGroup,
 	type TypeSection,
@@ -19,8 +20,16 @@ import {
 	getGetFrameworkComponentTypeQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import {
+	type Draft,
+	type EntryKey,
+	fieldsNaming,
+	type IncomingField,
+	type RenameScope,
+	savedNeeded,
+} from "@/features/drafts/draft";
 import { shownValue } from "@/features/drafts/utils";
-import { networkOverviewQueryOptions } from "@/features/networks/network-overview";
+import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import { isApiNotFound } from "@/lib/errors";
 
 export function componentRowsQueryOptions(
@@ -622,6 +631,125 @@ export function referenceTargets(
 		const token = tokens.get(componentType);
 		return token === undefined ? [] : [{ componentType, token }];
 	});
+}
+
+export function incomingFields(
+	referencedBy: readonly IncomingReference[],
+	tokens: ReadonlyMap<string, string>,
+): IncomingField[] {
+	return referencedBy.flatMap((reference) => {
+		const holder = tokens.get(reference.component_type);
+		return holder === undefined
+			? []
+			: [
+					{
+						type: holder,
+						field: reference.field,
+						pattern: reference.pattern,
+						typeFromField: null,
+					},
+				];
+	});
+}
+
+// The type's own references whose type a sibling field holds, as a Shape's `idx`.
+export function typedFields(
+	description: ComponentTypeDescription,
+	type: string,
+): IncomingField[] {
+	return [
+		...description.fields.map((each) => ({
+			field: each.name,
+			pattern: null,
+			references: each.references,
+		})),
+		...description.port_families.map((each) => ({
+			field: each.name,
+			pattern: each.pattern,
+			references: each.references,
+		})),
+	].flatMap(({ field, pattern, references }) => {
+		const typeFromField = references?.type_from_field;
+		return typeof typeFromField === "string"
+			? [{ type, field, pattern, typeFromField }]
+			: [];
+	});
+}
+
+export interface LoadedRenameScope {
+	scope: RenameScope;
+	// Whether `scope` still holds every saved component a rename of `key` in `draft`
+	// needs: they were read at the draft's base, which another tab may have moved.
+	covers: (draft: Draft, key: EntryKey) => boolean;
+}
+
+// Descriptions are read only for the fields `fieldsNaming` finds, from the cache the page
+// fills, so most renames read nothing. Saved components are read only for the types
+// `savedNeeded` names, at the draft's base.
+export async function loadRenameScope(
+	queryClient: QueryClient,
+	{
+		project,
+		name,
+		framework,
+	}: {
+		project: string;
+		name: string;
+		framework: string;
+	},
+	componentType: string,
+	incoming: readonly IncomingField[],
+	draft: Draft | undefined,
+	key: EntryKey,
+): Promise<LoadedRenameScope> {
+	const naming = draft === undefined ? [] : fieldsNaming(draft, key, incoming);
+	const typed = await Promise.all(
+		naming.map(async (each) => {
+			const description = await queryClient.ensureQueryData(
+				componentTypeQueryOptions(framework, each.type),
+			);
+			const reference =
+				each.pattern === null
+					? description.fields.find((field) => field.name === each.field)
+							?.references
+					: description.port_families.find(
+							(family) => family.name === each.field,
+						)?.references;
+			return { ...each, typeFromField: reference?.type_from_field ?? null };
+		}),
+	);
+	const read =
+		draft === undefined ? new Set<string>() : savedNeeded(draft, key, typed);
+	const readAt = draft?.baseVersion;
+	const saved = new Map<string, ComponentBody>();
+	await Promise.all(
+		[...read].map(async (type) => {
+			const page = await queryClient.ensureQueryData(
+				componentRowsQueryOptions(project, name, type, readAt),
+			);
+			for (const body of page.items)
+				saved.set(JSON.stringify([type, body.name]), body);
+		}),
+	);
+	return {
+		scope: {
+			incoming: typed,
+			componentType,
+			savedOf: (type, component) =>
+				saved.get(JSON.stringify([type, component])),
+		},
+		covers: (current, renamed) => {
+			const needed = [...savedNeeded(current, renamed, typed)];
+			return (
+				fieldsNaming(current, renamed, incoming).every((each) =>
+					naming.includes(each),
+				) &&
+				(needed.length === 0 ||
+					(current.baseVersion === readAt &&
+						needed.every((type) => read.has(type))))
+			);
+		},
+	};
 }
 
 // The ranked outputs; where the type ranks none, each one whose input among `fields`

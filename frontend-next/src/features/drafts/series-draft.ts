@@ -1,3 +1,9 @@
+import type {
+	ExtendedFloat,
+	FieldDescription,
+} from "@tz-ps-conductor/sdk/generated/model";
+import { own } from "@/lib/own";
+
 // url token -> attribute -> component -> timestep index -> the text typed into it.
 export type SeriesCells = Record<string, string>;
 export type SeriesChanges = Record<
@@ -68,6 +74,46 @@ export function changedSeries(draft: SeriesDraft | undefined): ChangedSeries[] {
 	return [...found.values()];
 }
 
+export type SeriesAddress = Pick<
+	ChangedSeries,
+	"type" | "attribute" | "component"
+>;
+
+export function seriesAt<T>(
+	byType:
+		| Readonly<Record<string, Record<string, Record<string, T>>>>
+		| undefined,
+	{ type, attribute, component }: SeriesAddress,
+): T | undefined {
+	return own(own(own(byType, type), attribute), component);
+}
+
+// Built once, by `fromEntries`: a spread per item is quadratic, and an assignment to a
+// component named `__proto__` sets the prototype instead.
+export function byComponent<T>(
+	items: Iterable<readonly [SeriesAddress, T]>,
+): Record<string, Record<string, Record<string, T>>> {
+	const types = new Map<string, Map<string, [string, T][]>>();
+	for (const [{ type, attribute, component }, value] of items) {
+		const attributes = types.get(type) ?? new Map<string, [string, T][]>();
+		types.set(type, attributes);
+		const components = attributes.get(attribute) ?? [];
+		attributes.set(attribute, components);
+		components.push([component, value]);
+	}
+	return Object.fromEntries(
+		Array.from(types, ([type, attributes]) => [
+			type,
+			Object.fromEntries(
+				Array.from(attributes, ([attribute, components]) => [
+					attribute,
+					Object.fromEntries(components),
+				]),
+			),
+		]),
+	);
+}
+
 const isRecord = (item: unknown): item is Record<string, unknown> =>
 	typeof item === "object" && item !== null && !Array.isArray(item);
 
@@ -102,3 +148,69 @@ export const isSeriesValues = (value: unknown): value is SeriesValues =>
 		(series) =>
 			Object.prototype.toString.call(series) === "[object Float64Array]",
 	);
+
+const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+const INFINITY = /^\+?inf(inity)?$/i;
+const NEGATIVE_INFINITY = /^-inf(inity)?$/i;
+
+// A typed cell's value; undefined for text that is no number.
+export function readValue(cell: string): ExtendedFloat | undefined {
+	const text = cell.trim();
+	if (NUMBER.test(text)) {
+		const value = Number(text);
+		return Number.isFinite(value) ? value : undefined;
+	}
+	if (/^nan$/i.test(text)) return "NaN";
+	if (INFINITY.test(text)) return "Infinity";
+	return NEGATIVE_INFINITY.test(text) ? "-Infinity" : undefined;
+}
+
+export const extendedFloat = (value: number): ExtendedFloat =>
+	Number.isFinite(value)
+		? value
+		: Number.isNaN(value)
+			? "NaN"
+			: value > 0
+				? "Infinity"
+				: "-Infinity";
+
+function isExtendedFloat(value: unknown): value is ExtendedFloat {
+	return (
+		typeof value === "number" ||
+		value === "NaN" ||
+		value === "Infinity" ||
+		value === "-Infinity"
+	);
+}
+
+// What a component's attribute holds at every timestep while it has no series.
+export function fallbackOf(
+	field: FieldDescription,
+	value: unknown,
+): ExtendedFloat | undefined {
+	if (value !== undefined && value !== null) {
+		return isExtendedFloat(value) ? value : undefined;
+	}
+	return isExtendedFloat(field.default) ? field.default : undefined;
+}
+
+// The series as it will be saved; undefined where a timestep has no value.
+export function editedSeries(
+	held: readonly ExtendedFloat[] | undefined,
+	length: number,
+	fallback: ExtendedFloat | undefined,
+	cells: SeriesCells,
+): (ExtendedFloat | undefined)[] {
+	const values = Array.from(
+		{ length },
+		(_, index) => held?.[index] ?? fallback,
+	);
+	for (const [key, text] of Object.entries(cells)) {
+		const index = Number(key);
+		// A cell kept from a longer time axis has no timestep now.
+		if (Number.isInteger(index) && index >= 0 && index < length) {
+			values[index] = readValue(text);
+		}
+	}
+	return values;
+}
