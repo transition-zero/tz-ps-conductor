@@ -40,11 +40,12 @@ export function CommandPalette({
 	return (
 		<CommandDialog
 			open={open}
-			onOpenChange={(next) => {
-				if (next) picked.current = false;
-				onOpenChange(next);
+			onOpenChange={onOpenChange}
+			finalFocus={() => {
+				const target = picked.current ? false : returnFocus.current;
+				picked.current = false;
+				return target;
 			}}
-			finalFocus={() => (picked.current ? false : returnFocus.current)}
 		>
 			<CommandPaletteBody
 				onPick={() => {

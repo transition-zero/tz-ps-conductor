@@ -16,6 +16,8 @@ import {
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import {
+	act,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -269,12 +271,12 @@ test("on Home, New network opens the blank dialog with no project chosen, so it 
 });
 
 test.each([
-	["Linux x86_64", "Ctrl+K", "{Control>}k{/Control}"],
-	["Win32", "Ctrl+K", "{Control>}k{/Control}"],
-	["MacIntel", "⌘ K", "{Meta>}k{/Meta}"],
+	["Linux x86_64", "Ctrl+K", "Control+K", "{Control>}k{/Control}"],
+	["Win32", "Ctrl+K", "Control+K", "{Control>}k{/Control}"],
+	["MacIntel", "⌘ K", "Meta+K", "{Meta>}k{/Meta}"],
 ])(
-	"on %s the pill's hint reads %s, and that key opens the palette",
-	async (platform, hint, keys) => {
+	"on %s the pill's hint reads %s, it announces %s, and that key opens the palette",
+	async (platform, hint, shortcut, keys) => {
 		// Arrange
 		onPlatform(platform);
 		await renderWithRouter({ initialLocation: "/" });
@@ -285,6 +287,79 @@ test.each([
 
 		// Assert
 		expect(pill).toHaveTextContent(hint);
+		expect(pill).toHaveAttribute("aria-keyshortcuts", shortcut);
 		expect(palette().getByRole("combobox", { name: "Search" })).toHaveFocus();
 	},
 );
+
+test("after a row has been picked, Esc on a later palette returns focus to where it was", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: "/" });
+	const pill = await screen.findByRole("button", { name: "Search" });
+	await openWithKeys();
+	await userEvent.click(palette().getByRole("option", { name: "New project" }));
+	const dialog = await screen.findByRole("dialog", { name: "New project" });
+	await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await userEvent.click(pill);
+	await screen.findByRole("dialog", { name: "Command palette" });
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() => expect(queryPalette()).toBeNull());
+	await waitFor(() => expect(pill).toHaveFocus());
+});
+
+test("holding Ctrl+K opens the palette once rather than toggling it with each repeat", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: "/" });
+	await screen.findByRole("button", { name: "Search" });
+
+	const hold = { key: "k", code: "KeyK", ctrlKey: true };
+	fireEvent.keyDown(document.body, hold);
+	const box = await screen.findByRole("combobox", { name: "Search" });
+
+	// Act
+	fireEvent.keyDown(box, { ...hold, repeat: true });
+	await act(() => new Promise((settle) => setTimeout(settle, 100)));
+
+	// Assert
+	expect(queryPalette()).not.toBeNull();
+	expect(box).toHaveFocus();
+});
+
+test("Ctrl+K is taken from the browser only when the palette handles it", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: "/" });
+	await screen.findByRole("button", { name: "Search" });
+	const press = () =>
+		fireEvent.keyDown(document.activeElement ?? document.body, {
+			key: "k",
+			code: "KeyK",
+			ctrlKey: true,
+		});
+
+	// Act
+	const opening = press();
+
+	// Assert
+	expect(opening).toBe(false);
+	await screen.findByRole("dialog", { name: "Command palette" });
+
+	// Arrange
+	await userEvent.click(palette().getByRole("option", { name: "New project" }));
+	const dialog = await screen.findByRole("dialog", { name: "New project" });
+	await waitFor(() => expect(queryPalette()).toBeNull());
+	await waitFor(() =>
+		expect(dialog).toContainElement(document.activeElement as HTMLElement),
+	);
+
+	// Act
+	const overDialog = press();
+
+	// Assert
+	expect(overDialog).toBe(true);
+	expect(queryPalette()).toBeNull();
+});

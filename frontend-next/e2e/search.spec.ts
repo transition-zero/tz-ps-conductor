@@ -17,6 +17,23 @@ async function network(request: APIRequestContext, name: string) {
 		data: { name, framework: "PyPSA" },
 	});
 	expect(created.ok()).toBe(true);
+	const seeded = await request.post(
+		`/api/projects/${at}/networks/${encodeURIComponent(name)}/components:batch`,
+		{
+			data: {
+				operations: [
+					{
+						op: "create",
+						type: "buses",
+						name: "North",
+						body: { x: -1, y: 53 },
+					},
+				],
+				title: "Seed",
+			},
+		},
+	);
+	expect(seeded.ok()).toBe(true);
 	return {
 		project,
 		path: `/projects/${at}/networks/${encodeURIComponent(name)}`,
@@ -31,14 +48,17 @@ function palette(page: Page) {
 	return page.getByRole("dialog", { name: "Command palette" });
 }
 
-test("⌘K on a network's Map tab opens the palette, and Enter on Projects goes there", async ({
+test("⌘K from a text field on a network's Map tab opens the palette, Esc returns to the field, and Enter on Projects goes there", async ({
 	page,
 	request,
 }) => {
 	// Arrange
 	const { path } = await network(request, "High wind 2030");
 	await page.goto(`${path}/map`);
-	await expect(bar(page).getByRole("button", { name: "Search" })).toBeVisible();
+	await page.getByRole("button", { name: "Split" }).click();
+	await page.getByRole("button", { name: "Columns" }).click();
+	const field = page.getByRole("searchbox", { name: "Search columns" });
+	await field.fill("v_n");
 
 	// Act
 	await page.keyboard.press("ControlOrMeta+k");
@@ -53,6 +73,8 @@ test("⌘K on a network's Map tab opens the palette, and Enter on Projects goes 
 
 	// Assert
 	await expect(palette(page)).toBeHidden();
+	await expect(field).toBeFocused();
+	await expect(field).toHaveValue("v_n");
 	await expect(page).toHaveURL(/\/map$/);
 
 	// Act
@@ -65,12 +87,12 @@ test("⌘K on a network's Map tab opens the palette, and Enter on Projects goes 
 	await expect(palette(page)).toBeHidden();
 });
 
-for (const [width, hint, label] of [
-	[1440, true, true],
-	[600, false, true],
-	[440, false, false],
+for (const [width, size, hint, label] of [
+	[1440, 200, true, true],
+	[600, 140, false, true],
+	[440, 40, false, false],
 ] as const) {
-	test(`at ${width} px the Search pill ${label ? (hint ? "shows its ⌘K hint" : "has no hint") : "is an icon"} and opens the palette`, async ({
+	test(`at ${width} px the Search pill is ${size} px wide, ${label ? (hint ? "with its ⌘K hint" : "with no hint") : "an icon"}, and opens the palette`, async ({
 		page,
 		request,
 	}) => {
@@ -82,6 +104,7 @@ for (const [width, hint, label] of [
 
 		// Assert
 		await expect(pill).toBeVisible();
+		expect((await pill.boundingBox())?.width).toBe(size);
 		await expect(pill.locator("kbd")).toBeVisible({ visible: hint });
 		await expect(pill.getByText("Search", { exact: true })).toBeVisible({
 			visible: label,

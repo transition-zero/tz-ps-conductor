@@ -1,5 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
-import { useFormatForDisplay, useHotkey } from "@tanstack/react-hotkeys";
+import {
+	detectPlatform,
+	useFormatForDisplay,
+	useHotkey,
+} from "@tanstack/react-hotkeys";
 import { useRef, useState } from "react";
 import {
 	CommandPalette,
@@ -23,9 +27,12 @@ export function SearchPill() {
 
 	useHotkey(
 		"Mod+K",
-		() => {
+		(event) => {
+			if (!open && behindModal()) return;
+			event.preventDefault();
+			event.stopPropagation();
 			if (open) setOpen(false);
-			else if (!behindModal()) {
+			else {
 				returnFocus.current =
 					document.activeElement instanceof HTMLElement
 						? document.activeElement
@@ -33,7 +40,12 @@ export function SearchPill() {
 				setOpen(true);
 			}
 		},
-		{ ignoreInputs: false },
+		{
+			ignoreInputs: false,
+			requireReset: true,
+			preventDefault: false,
+			stopPropagation: false,
+		},
 	);
 
 	return (
@@ -43,6 +55,7 @@ export function SearchPill() {
 				variant="outline"
 				size="lg"
 				aria-label={t`Search`}
+				aria-keyshortcuts={detectPlatform() === "mac" ? "Meta+K" : "Control+K"}
 				onClick={() => {
 					returnFocus.current = pill.current;
 					setOpen(true);

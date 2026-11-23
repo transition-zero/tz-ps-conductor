@@ -3059,6 +3059,22 @@ test("with the cursor in the Legend's search, Ctrl+K opens the palette with its 
 	);
 });
 
+test("Ctrl+K in Full view opens no palette and leaves Full view open", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Full view" }),
+	);
+
+	// Act
+	await userEvent.keyboard("{Control>}k{/Control}");
+
+	// Assert
+	expect(screen.queryByRole("dialog", { name: "Command palette" })).toBeNull();
+	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
+});
+
 test("the Legend paints no carrier colour that refers to a variable", async () => {
 	// Act
 	const legend = await openLegend(
