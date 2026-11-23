@@ -14,11 +14,11 @@ import pytest
 import tz_ps_datawarehouse
 from dbos import DBOS
 from tz_ps_datawarehouse import (
-    LogCap,
     Persistence,
     RunRequest,
     StorageConfig,
     Warehouse,
+    WarehouseDependencies,
     WarehouseKind,
 )
 from tz_ps_datawarehouse import build_persistence as build_real_persistence
@@ -226,8 +226,8 @@ class TestWarehouseKind:
 def _spy_on_the_warehouse_kind(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     chosen: list[str] = []
 
-    def _record(storage: StorageConfig, log_cap: object) -> object:
-        chosen.append(storage.warehouse_kind)
+    def _record(dependencies: WarehouseDependencies) -> object:
+        chosen.append(dependencies.storage.warehouse_kind)
         return object()
 
     monkeypatch.setattr(tz_ps_datawarehouse, "build_persistence", _record)
@@ -627,8 +627,8 @@ class _StubScheduledJobs:
 
 @pytest.fixture()
 def persistence_with_a_job(monkeypatch: pytest.MonkeyPatch) -> None:
-    def build(storage: StorageConfig, log_cap: LogCap) -> Persistence:
-        built = build_real_persistence(storage, log_cap)
+    def build(dependencies: WarehouseDependencies) -> Persistence:
+        built = build_real_persistence(dependencies)
         return replace(built, scheduled_jobs=_StubScheduledJobs())
 
     monkeypatch.setattr(tz_ps_datawarehouse, "build_persistence", build)
@@ -677,8 +677,8 @@ def _build_a_persistence_that_records_its_stop(
     """Answers the persistences each stop was called on, in order."""
     stopped: list[Persistence] = []
 
-    def build(storage: StorageConfig, log_cap: LogCap) -> Persistence:
-        built = build_real_persistence(storage, log_cap)
+    def build(dependencies: WarehouseDependencies) -> Persistence:
+        built = build_real_persistence(dependencies)
         recording = replace(built, stop=lambda: stopped.append(recording))
         return recording
 
@@ -726,6 +726,27 @@ class TestStopPersistence:
         # Assert
         assert get_warehouse() is persistence.warehouse
         assert dependencies.get_import_store() is persistence.import_store
+
+    def test_the_warehouse_takes_the_one_object_store_of_the_service(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A warehouse kind that keeps no file of its own holds a stored workflow
+        version's module in the object store, and a run reads its own module from the same
+        one (#208 §5)."""
+        # Arrange
+        taken: list[WarehouseDependencies] = []
+
+        def _record(given: WarehouseDependencies) -> object:
+            taken.append(given)
+            return object()
+
+        monkeypatch.setattr(tz_ps_datawarehouse, "build_persistence", _record)
+
+        # Act
+        build_persistence()
+
+        # Assert
+        assert [given.object_store for given in taken] == [dependencies.get_object_store()]
 
 
 class TestStorageConfig:

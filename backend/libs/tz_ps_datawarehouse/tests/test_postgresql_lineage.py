@@ -36,6 +36,7 @@ from tz_ps_models import (
     VersionId,
 )
 from tz_ps_models.expressions import AttributeKind
+from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 FRAMEWORK = "lineage_fw"
 KEY = NetworkKey(project="acme", name="baseline")
@@ -116,9 +117,11 @@ def _open_warehouse(
     url: str, keyframe_interval: int, record_run: Callable[[str], None]
 ) -> Iterator[Warehouse]:
     built = build_warehouse(
-        StorageConfig(
-            warehouse_kind=WarehouseKind.POSTGRESQL,
-            warehouse_settings=PostgresqlSettings(url=url, keyframe_interval=keyframe_interval),
+        build_warehouse_dependencies(
+            StorageConfig(
+                warehouse_kind=WarehouseKind.POSTGRESQL,
+                warehouse_settings=PostgresqlSettings(url=url, keyframe_interval=keyframe_interval),
+            )
         )
     )
     try:

@@ -113,6 +113,7 @@ from tz_ps_models import RUN_VALUES_COLUMNS, NetworkKey, NetworkStatus, ObjectKe
 from tz_ps_ports import NetworkHandover
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.postgresql import build_server_url, create_test_database, run_embedded_server
+from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 
 @pytest.fixture()
@@ -537,7 +538,7 @@ def _build_file_storage(root: Path, kind: WarehouseKind) -> StorageConfig:
 
 
 def _open_projects(storage: StorageConfig) -> ProjectWarehouse:
-    return build_warehouse(storage).projects
+    return build_warehouse(build_warehouse_dependencies(storage)).projects
 
 
 def _json_warehouses(root: Path) -> _Warehouses:
@@ -606,7 +607,7 @@ def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Wareh
         warehouse_settings=PostgresqlSettings(url=request.getfixturevalue("postgresql_url")),
         root_path=str(root),
     )
-    warehouse = build_warehouse(storage)
+    warehouse = build_warehouse(build_warehouse_dependencies(storage))
     request.addfinalizer(warehouse.stop)
     return _Warehouses(
         warehouse.networks,
@@ -626,7 +627,7 @@ def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Wareh
 def _open_postgresql_projects(
     storage: StorageConfig, request: pytest.FixtureRequest
 ) -> ProjectWarehouse:
-    warehouse = build_warehouse(storage)
+    warehouse = build_warehouse(build_warehouse_dependencies(storage))
     request.addfinalizer(warehouse.stop)
     return warehouse.projects
 
@@ -655,7 +656,9 @@ def _through_the_async_form(
 def _open_projects_through_the_async_form(
     storage: StorageConfig, loop_thread: EventLoopThread
 ) -> ProjectWarehouse:
-    return SyncProjectWarehouse(build_async_warehouse(storage).projects, loop_thread)
+    return SyncProjectWarehouse(
+        build_async_warehouse(build_warehouse_dependencies(storage)).projects, loop_thread
+    )
 
 
 def _directly(

@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from tz_ps_datawarehouse.import_store import AsyncImportStore, ImportStore
     from tz_ps_datawarehouse.log_cap import LogCap
     from tz_ps_datawarehouse.run_store import AsyncDurableRunStore, DurableRunStore
+    from tz_ps_datawarehouse.warehouse_dependencies import WarehouseDependencies
     from tz_ps_datawarehouse.warehouse_settings import WarehouseSettings
     from tz_ps_datawarehouse.workflow_run_store import WorkflowRunStore
 
@@ -33,7 +34,7 @@ class _FileWarehouseBackend(ABC):
     kind: str
 
     @abstractmethod
-    def build_warehouse(self, storage: StorageConfig) -> Warehouse: ...
+    def build_warehouse(self, dependencies: WarehouseDependencies) -> Warehouse: ...
 
     def build_log_location(self, storage: StorageConfig) -> str:
         return str(storage.resolved_root_path)
@@ -41,22 +42,23 @@ class _FileWarehouseBackend(ABC):
     def find_workflows_url(self, storage: StorageConfig) -> str | None:
         return None
 
-    def build_async_warehouse(self, storage: StorageConfig) -> AsyncWarehouse:
+    def build_async_warehouse(self, dependencies: WarehouseDependencies) -> AsyncWarehouse:
         from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
             ThreadedNetworkWarehouse,
             ThreadedProjectWarehouse,
             ThreadedWorkflowWarehouse,
         )
 
-        warehouse = self.build_warehouse(storage)
+        warehouse = self.build_warehouse(dependencies)
         return AsyncWarehouse(
             networks=ThreadedNetworkWarehouse(warehouse.networks),
             projects=ThreadedProjectWarehouse(warehouse.projects),
             workflows=ThreadedWorkflowWarehouse(warehouse.workflows),
         )
 
-    def build_persistence(self, storage: StorageConfig, log_cap: LogCap) -> Persistence:
-        warehouse = self.build_warehouse(storage)
+    def build_persistence(self, dependencies: WarehouseDependencies) -> Persistence:
+        storage, log_cap = dependencies.storage, dependencies.log_cap
+        warehouse = self.build_warehouse(dependencies)
         return Persistence(
             warehouse=warehouse,
             run_store=self.build_run_store(storage, log_cap),
@@ -125,7 +127,7 @@ class GitBackend(_FileWarehouseBackend):
     settings_type: type[WarehouseSettings] = GitSettings
     retired_keys: Mapping[str, str] = MappingProxyType({"git_path": "git_path"})
 
-    def build_warehouse(self, storage: StorageConfig) -> Warehouse:
+    def build_warehouse(self, dependencies: WarehouseDependencies) -> Warehouse:
         from tz_ps_datawarehouse.adapters.outbound._unassigned_project import (
             create_the_unassigned_project_if_it_holds_networks,
             discard_an_empty_unassigned_project,
@@ -138,6 +140,7 @@ class GitBackend(_FileWarehouseBackend):
             git_json_workflow_warehouse,
         )
 
+        storage = dependencies.storage
         _git.configure_git(storage.get_warehouse_settings(GitSettings).git_path)
         root = storage.resolved_root_path
         networks = git_json_network_warehouse.GitJsonNetworkWarehouse(
@@ -169,7 +172,7 @@ class NonVersionedBackend(_FileWarehouseBackend):
     settings_type: type[WarehouseSettings] = NonVersionedSettings
     retired_keys: Mapping[str, str] = MappingProxyType({})
 
-    def build_warehouse(self, storage: StorageConfig) -> Warehouse:
+    def build_warehouse(self, dependencies: WarehouseDependencies) -> Warehouse:
         from tz_ps_datawarehouse.adapters.outbound._unassigned_project import (
             create_the_unassigned_project_if_it_holds_networks,
             discard_an_empty_unassigned_project,
@@ -184,6 +187,7 @@ class NonVersionedBackend(_FileWarehouseBackend):
             JsonWorkflowWarehouse,
         )
 
+        storage = dependencies.storage
         root = storage.resolved_root_path
         networks = JsonNetworkWarehouse(
             root, storage.max_inline_series_length, storage.duckdb_limits

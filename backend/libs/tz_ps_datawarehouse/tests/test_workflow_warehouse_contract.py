@@ -423,7 +423,7 @@ def test_list_and_get_agree_on_the_current_version(workflows: WorkflowWarehouse)
     `created_at`, so a query that does not name them apart reports the workflow's."""
     first = workflows.add(_build_save())
     workflows.save(
-        _build_save(code_hash="b" * 64, title="Second"),
+        _build_save(code=_SECOND_CODE, title="Second"),
         expected_version_id=first.version.version_id,
     )
 

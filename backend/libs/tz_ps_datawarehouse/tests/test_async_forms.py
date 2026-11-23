@@ -85,6 +85,7 @@ from tz_ps_models import (
     StoredVersionInput,
     VersionId,
 )
+from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 KEY = NetworkKey(project="acme", name="baseline")
 
@@ -109,7 +110,9 @@ class TestEachBackendAnswersThroughItsAsyncForm:
     ) -> None:
         # Arrange
         warehouse = build_async_warehouse(
-            StorageConfig(root_path=str(tmp_path), warehouse_kind=kind)
+            build_warehouse_dependencies(
+                StorageConfig(root_path=str(tmp_path), warehouse_kind=kind)
+            )
         )
         network = NetworkModel(project_name="acme", name="baseline", framework_name="acme-fw")
 
@@ -130,9 +133,11 @@ class TestEachBackendAnswersThroughItsAsyncForm:
     ) -> None:
         # Arrange
         warehouse = build_async_warehouse(
-            StorageConfig(
-                warehouse_kind=WarehouseKind.POSTGRESQL,
-                warehouse_settings=PostgresqlSettings(url=postgresql_url),
+            build_warehouse_dependencies(
+                StorageConfig(
+                    warehouse_kind=WarehouseKind.POSTGRESQL,
+                    warehouse_settings=PostgresqlSettings(url=postgresql_url),
+                )
             )
         )
         network = NetworkModel(project_name="acme", name="baseline", framework_name="acme-fw")
