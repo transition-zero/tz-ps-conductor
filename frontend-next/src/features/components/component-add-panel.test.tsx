@@ -1,8 +1,15 @@
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBody,
+	ComponentPage,
+	ComponentTypeDescription,
 	FieldDescription,
+	IncomingReference,
+	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { delay, HttpResponse, http } from "msw";
+import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { useAddWay } from "@/features/components/use-add-way";
@@ -13,7 +20,7 @@ import {
 	forgetLoadedDrafts,
 	updateDraft,
 } from "@/features/drafts/store";
-import { arrange, field, NETWORK } from "@/test/components";
+import { arrange, field, GENERIC, NETWORK, PYPSA } from "@/test/components";
 import {
 	holdIndexedDbWrites,
 	refuseIndexedDbWrites,
@@ -75,24 +82,59 @@ const BUSES = [
 	{ component_type: "Bus", name: "Z2" },
 ] as ComponentBody[];
 
+const FIELDS_BY_TYPE: Record<string, FieldDescription[]> = {
+	generators: FIELDS,
+	global_constraints: CONSTRAINT_FIELDS,
+	stores: FIELDS,
+};
+
+const ROWS: Record<string, ComponentBody[]> = {
+	generators: GENERATORS,
+	buses: BUSES,
+	carriers: [{ component_type: "Carrier", name: "gas" }] as ComponentBody[],
+	global_constraints: [],
+	stores: [],
+};
+
 beforeEach(() => {
 	localStorage.clear();
 	arrange({
-		fields: {
-			generators: FIELDS,
-			global_constraints: CONSTRAINT_FIELDS,
-			stores: FIELDS,
-		},
-		rows: {
-			generators: GENERATORS,
-			buses: BUSES,
-			carriers: [{ component_type: "Carrier", name: "gas" }] as ComponentBody[],
-			global_constraints: [],
-			stores: [],
-		},
+		fields: FIELDS_BY_TYPE,
+		rows: ROWS,
 		series: { generators: { p_max_pu: { "Z1 gas": 24 } } },
 	});
 });
+
+// What `arrange` answers, for an override that answers only some requests itself.
+function rowsPage(type: unknown, version = "v7"): ComponentPage {
+	const items = ROWS[String(type)] ?? [];
+	return {
+		version_id: version,
+		items,
+		total: items.length,
+		limit: null,
+		offset: 0,
+	};
+}
+
+function described(
+	type: unknown,
+	fields = FIELDS_BY_TYPE,
+	referencedBy: Record<string, IncomingReference[]> = {},
+): ComponentTypeDescription {
+	const token = String(type);
+	const summary = PYPSA.find((each) => each.url_token === token);
+	return {
+		component_type: summary?.component_type ?? "Unknown",
+		url_token: token,
+		display: summary?.display ?? GENERIC,
+		fields: fields[token] ?? [],
+		port_families: [],
+		referenced_by: referencedBy[token] ?? [],
+	};
+}
+
+const BOOM = { type: "about:blank", title: "Boom", status: 500 };
 
 async function open(path = `${NETWORK}/components/generators`) {
 	const rendered = await renderWithRouter({ initialLocation: path });
@@ -856,8 +898,6 @@ test("the panel keeps room for the selection bar", async () => {
 	).toHaveClass("pb-20");
 });
 
-const COMPONENTS = "*/projects/:project/networks/:name/components/:type";
-
 test("a field whose name holds brackets is read and written under its own name", async () => {
 	// Arrange
 	const dimensioned = "cost_flow_cap[costs=monetary]";
@@ -971,10 +1011,9 @@ test("an add from ?only and ?add takes both off the address, so the new row show
 test("a required reference waits while its names are read", async () => {
 	// Arrange
 	server.use(
-		http.get(COMPONENTS, async ({ params }) => {
-			if (params.type !== "buses") return undefined;
-			await delay("infinite");
-			return HttpResponse.json({});
+		getListComponentsMockHandler(async ({ params }) => {
+			if (params.type === "buses") await delay("infinite");
+			return rowsPage(params.type);
 		}),
 	);
 	await open();
@@ -993,14 +1032,11 @@ test("a failed read of a reference's names shows the error and Try again", async
 	// Arrange
 	let fail = true;
 	server.use(
-		http.get(COMPONENTS, ({ params }) =>
-			params.type === "buses" && fail
-				? HttpResponse.json(
-						{ type: "about:blank", title: "Boom", status: 500 },
-						{ status: 500 },
-					)
-				: undefined,
-		),
+		getListComponentsMockHandler(({ params }) => {
+			if (params.type === "buses" && fail)
+				throw HttpResponse.json(BOOM, { status: 500 });
+			return rowsPage(params.type);
+		}),
 	);
 	await open();
 	const panel = await openPanel();
@@ -1145,8 +1181,6 @@ test("?add on an earlier version comes off the address", async () => {
 	expect(screen.queryByRole("form", { name: "Add generators" })).toBeNull();
 });
 
-const COMPONENT_TYPE = "*/frameworks/:framework/component-types/:type";
-
 test("?add waits for the type's fields before the panel shows", async () => {
 	// Arrange
 	let release = () => {};
@@ -1154,10 +1188,9 @@ test("?add waits for the type's fields before the panel shows", async () => {
 		release = resolve;
 	});
 	server.use(
-		http.get(COMPONENT_TYPE, async ({ params }) => {
-			if (params.type !== "generators") return undefined;
-			await held;
-			return undefined;
+		getGetFrameworkComponentTypeMockHandler(async ({ params }) => {
+			if (params.type === "generators") await held;
+			return described(params.type);
 		}),
 	);
 	await renderWithRouter({
@@ -1379,14 +1412,16 @@ test("Apply writes its field changes when a grid rename lands while Apply waits"
 	const held = new Promise<void>((resolve) => {
 		release = resolve;
 	});
+	const fields = {
+		generators: FIELDS,
+		buses: [field("v_nom", { default: 1, rank: 1 })],
+	};
+	const referencedBy: Record<string, IncomingReference[]> = {
+		buses: [{ component_type: "Generator", field: "bus", pattern: null }],
+	};
 	arrange({
-		fields: {
-			generators: FIELDS,
-			buses: [field("v_nom", { default: 1, rank: 1 })],
-		},
-		referencedBy: {
-			buses: [{ component_type: "Generator", field: "bus", pattern: null }],
-		},
+		fields,
+		referencedBy,
 		rows: { generators: GENERATORS, buses: BUSES },
 	});
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
@@ -1403,10 +1438,9 @@ test("Apply writes its field changes when a grid rename lands while Apply waits"
 		series: {},
 	});
 	server.use(
-		http.get(COMPONENT_TYPE, async ({ params }) => {
-			if (params.type !== "generators") return undefined;
-			await held;
-			return undefined;
+		getGetFrameworkComponentTypeMockHandler(async ({ params }) => {
+			if (params.type === "generators") await held;
+			return described(params.type, fields, referencedBy);
 		}),
 	);
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/buses` });
@@ -1564,14 +1598,11 @@ test("a reference's check clears once its names are read again", async () => {
 	// Arrange
 	let fail = true;
 	server.use(
-		http.get(COMPONENTS, ({ params }) =>
-			params.type === "buses" && fail
-				? HttpResponse.json(
-						{ type: "about:blank", title: "Boom", status: 500 },
-						{ status: 500 },
-					)
-				: undefined,
-		),
+		getListComponentsMockHandler(({ params }) => {
+			if (params.type === "buses" && fail)
+				throw HttpResponse.json(BOOM, { status: 500 });
+			return rowsPage(params.type);
+		}),
 	);
 	await open();
 	const panel = await openPanel();
@@ -1587,4 +1618,37 @@ test("a reference's check clears once its names are read again", async () => {
 	await waitFor(() =>
 		expect(panel.queryByText("The bus names could not be read.")).toBeNull(),
 	);
+});
+
+test("the panel keeps its input while the network moves past the rows, and Add waits for them", async () => {
+	// Arrange
+	const { queryClient } = await open();
+	const panel = await openPanel();
+	await setText(panel, "Names", "G1");
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getListComponentsMockHandler(async ({ params }) => {
+			if (params.type === "generators") await held;
+			return rowsPage(params.type, "v8");
+		}),
+	);
+
+	// Act
+	act(() => {
+		queryClient.setQueryData<Network>(
+			getGetNetworkQueryKey("gb", "zonal"),
+			(was) => was && { ...was, version_id: "v8" },
+		);
+	});
+	await screen.findByText("Updating…");
+	expect(screen.getByRole("button", { name: "Add to draft" })).toBeDisabled();
+	release();
+
+	// Assert
+	const add = await screen.findByRole("button", { name: "Add to draft" });
+	await waitFor(() => expect(add).toBeEnabled());
+	expect(screen.getByLabelText("Names", { exact: false })).toHaveValue("G1");
 });

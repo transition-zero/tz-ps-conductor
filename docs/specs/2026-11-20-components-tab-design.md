@@ -47,6 +47,7 @@ Read it for behaviour; nothing is ported from it. `frontend/src/features/compone
 The owner put renaming from the name cell into #2400 part 3 ([#2396, comment](https://github.com/transition-zero/tz-ps-composer/issues/2396#issuecomment-7049175006)). Enter or a double-click on a name opens a text editor, and the new name is a drafted change to `name`:
 
 - **A reference follows it.** A reference to the old name in another draft entry takes the new name, and a Revert of the name takes it back. The server rewrites saved components when the draft is saved.
+- **The grid shows a saved reference under the new name** (the owner's decision, 23 Nov). Before the save, a saved component's reference to a component the draft renames shows the new name with the changed-cell mark, so the user sees what the rename reaches. It shows what the server's cascade (`list_referrers`) will write at the save: only a field the draft does not set, as a field of an update's patch is the draft's own value; only a field whose reference can name the renamed component's type; and a typed reference only where its saved row's type field names that type, as the cascade follows the saved row. A row the draft deletes stays as saved. It is display only: no draft entry holds it, the draft's count leaves it out, and the cell has no Revert of its own. A Revert or Undo of the rename puts the old name back.
 - **A typed reference on a retyped row is held in the draft.** A typed reference is a field whose target type a sibling field holds, as a Shape's `idx` names a component of the type its `component` holds. The server's rename cascade follows one only where the saved row names the renamed component under its saved type (`list_referrers`), so on a row the draft gives another type the draft states the reference itself. The owner chose this rule over per-reference pins on 21 Nov:
   1. **Explicit carry.** While the row's type field differs from its saved value, compared as the backend matches types (case and surrounding spaces alone are no change), each typed reference the saved row sets is in the patch, even where its text is the saved text: on a retyped row the same text names another component. It is never a no-op there, and never left to the cascade.
   2. **Draft renames.** The draft's own rename rewrites a held typed reference only where it names the renamed component of the row's current type, as it rewrites any reference. A reference held after the rename names what its text says.
@@ -63,19 +64,19 @@ The owner put renaming from the name cell into #2400 part 3 ([#2396, comment](ht
   | Row 3's first rename, with a created Link Z9 too, then rename Link Z9 to Z5 | S-line unchanged: it names a Bus | S-line on Bus Z9 |
   | Row 3's first rename, with a created Link Z9 too, then retype S-line to Link | `{component: Link, idx: Z9}`: the held text stays | S-line on Link Z9 |
   | Revert of the type | `idx: L1` leaves with the type | S-line as saved |
-  | Revert of the type, then rename Line L1 to L7 | nothing for S-line | the cascade moves S-line to L7 |
+  | Revert of the type, then rename Line L1 to L7 | nothing for S-line | the cascade moves S-line to L7, as the grid shows, marked |
   | Rename the created Bus L1 to Z9, then Revert of the type | `{idx: Z9}`, the user's value | S-line on Line Z9 |
   | A Shape saved on Bus Z9, which no saved bus holds, drafts `idx: Z3`, Bus Z3 is renamed to Z9, the Shape is retyped to Line, then Revert of the type | `{idx: Z9}`, which the rename put there | the Shape on the renamed Bus Z9; a Revert of the name gives it `idx: Z3` again |
   | Edit of the idx to L2, on the retyped row | `idx: L2` | S-line on Bus L2 |
   | Edit of the idx back to L1, on the retyped row | `idx: L1`, held | S-line on Bus L1 |
   | Edit of the idx on a row of its saved type, then back to L1 | `idx` leaves, as any field's saved value | S-line as saved |
   | Revert of the idx, on the retyped row | `idx: L1`, held | S-line on Bus L1 |
-  | Rename saved Bus Z3 to Z9, then retype a Shape `{Line, Z3}` to Bus | `{component: Bus, idx: Z3}`: the earlier rename does not reach back | that Shape on Bus Z3, which the rename gave up, as the grid shows |
+  | Rename saved Bus Z3 to Z9, then retype a Shape `{Line, Z3}` to Bus | `{component: Bus, idx: Z3}`: the earlier rename does not reach back | that Shape on Bus Z3, which the rename gave up, as the grid shows: its saved row names a Line, so the rename does not reach it |
   | Case-only change of S-bus's type, `Bus` to `bus` | `{component: bus}`, no idx: not a retype | the cascade governs S-bus's idx |
   | Then rename an unrelated Bus Z3 | the rename writes at once, reading no saved row | Z3 renamed; S-bus untouched |
   | Edits and Reverts while the framework's types are read | the carry needs no types, so it applies at once; a rename still waits for the types | as the rows above |
   | A draft whose base is older than the version shown | the held value and its `before` come from the saved row the grid shows, as every edit's `before` does; Re-apply (#2402) checks a moved base | as the rows above |
-  | A record `frontend/` wrote, retyped with no idx held | nothing to rewrite: the cascade governs it, and the next edit or Revert of the row, of its name too, holds it | the cascade's result |
+  | A record `frontend/` wrote, retyped with no idx held | nothing to rewrite: the cascade governs it, and the next edit or Revert of the row, of its name too, holds it | the cascade's result, which the grid shows |
 
   The rename reads a referrer's saved row, at the draft's base version, only for a drafted update that holds a typed reference without its type field, as S-bus `{idx: Z3}` does: the saved row then gives the type.
 - **A rename waits only on what the draft makes it need.** The page reads each referring type's description when it opens on the current version, never on an earlier one, which renames nothing. A rename waits on that read only where a draft entry holds the old name in that type's referring field, so a rename no entry refers to writes at once, even while the read is slow.
