@@ -788,6 +788,7 @@ function AddPanelBool({
 			<SelectTrigger
 				id={id}
 				aria-invalid={invalid}
+				aria-required={field.required === true || undefined}
 				aria-describedby={describedBy}
 				className="h-8 w-full"
 			>
