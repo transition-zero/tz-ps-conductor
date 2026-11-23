@@ -157,8 +157,12 @@ export function TextCellEditor<T>({
 						return;
 					}
 					pending.current.settled = true;
-					if (toRange !== undefined) toRange(text);
-					else onCommit(checked.value);
+					if (toRange !== undefined) {
+						if (text === initial) onKeep();
+						toRange(text);
+					} else {
+						onCommit(checked.value);
+					}
 					close();
 				}}
 			/>
