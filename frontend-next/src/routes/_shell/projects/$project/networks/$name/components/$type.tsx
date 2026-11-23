@@ -2,6 +2,7 @@ import { createFileRoute, notFound } from "@tanstack/react-router";
 import {
 	ComponentsPage,
 	componentRowsQueryOptions,
+	componentSeriesQueryOptions,
 	componentTypeQueryOptions,
 } from "@/features/components/components-page";
 import { loadComponentTypes } from "@/features/components/utils";
@@ -27,9 +28,22 @@ export const Route = createFileRoute(
 		void queryClient.prefetchQuery(
 			componentTypeQueryOptions(framework, params.type),
 		);
-		void queryClient.prefetchQuery(
-			componentRowsQueryOptions(params.project, params.name, params.type),
-		);
+		// The series are read at the version the rows answer with; a failed read
+		// shows in the page, which reads both again.
+		void queryClient
+			.fetchQuery(
+				componentRowsQueryOptions(params.project, params.name, params.type),
+			)
+			.then((page) =>
+				queryClient.prefetchQuery(
+					componentSeriesQueryOptions(
+						params.project,
+						params.name,
+						page.version_id,
+					),
+				),
+			)
+			.catch(() => {});
 	},
 	component: function Components() {
 		const { project, name, type } = Route.useParams();
