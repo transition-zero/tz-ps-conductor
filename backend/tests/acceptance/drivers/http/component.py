@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 _PROBLEM_BY_REFUSAL: Mapping[RenameRefusal, tuple[int, str]] = {
     "taken": (httpx.codes.CONFLICT, "component-exists"),
 }
-_REFUSALS = {status for status, _ in _PROBLEM_BY_REFUSAL.values()}
+_REFUSALS = {(status, f"/problems/{slug}") for status, slug in _PROBLEM_BY_REFUSAL.values()}
 
 
 class HttpComponentDriver(HttpDriver):
@@ -56,7 +56,7 @@ class HttpComponentDriver(HttpDriver):
             f"{_network_path(project, network)}/components:batch",
             json={"operations": [operation]},
         )
-        if response.status_code in _REFUSALS:
+        if _is_refusal(response):
             self._refusal = response
             return
         expect(response, httpx.codes.OK)
@@ -134,6 +134,13 @@ class HttpComponentDriver(HttpDriver):
         response = self._send("GET", f"{_network_path(project, network)}/versions")
         expect(response, httpx.codes.OK)
         return len(response.json()["items"])
+
+
+def _is_refusal(response: httpx.Response) -> bool:
+    if response.is_success:
+        return False
+    problem_type = response.json().get("type")
+    return (response.status_code, problem_type) in _REFUSALS
 
 
 def _network_path(project: str, network: str) -> str:
