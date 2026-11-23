@@ -5,8 +5,11 @@ same document ``JsonWorkflowWarehouse`` writes.
 The document already holds every version, because a version record is a title, a time
 and a hash. So this adapter does not keep a ref per version as the network adapter does;
 it adds the commit that makes a workflow's history travel with the repository, and keeps
-the file in the layout ``NON_VERSIONED`` reads, so switching back is a setting rather
+the files in the layout ``NON_VERSIONED`` reads, so switching back is a setting rather
 than a conversion.
+
+The commit carries the code as well as the document, so ``git log -p`` on the ref shows a
+line diff of the module.
 """
 
 from __future__ import annotations
@@ -16,7 +19,11 @@ from typing import Final
 
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
+    WORKFLOW_CODE_DIRECTORY,
+    WORKFLOW_CODE_FILE,
     WORKFLOW_FILE,
+    build_workflow_code_entry_name,
+    build_workflow_version_code_path,
     encode_project_segment,
     encode_segment,
 )
@@ -55,8 +62,7 @@ class GitJsonWorkflowWarehouse(JsonWorkflowWarehouse):
             encode_project_segment(document.project), encode_segment(document.name)
         )
         parent = _git.find_ref_sha(root, ref)
-        blob = _git.write_object(root, document.model_dump_json().encode("utf-8"))
-        tree = _git.write_tree(root, {WORKFLOW_FILE: blob})
+        tree = _git.write_tree(root, self._build_entries(document, parent))
         current = document.current
         commit = _git.commit_tree(
             root,
@@ -68,3 +74,31 @@ class GitJsonWorkflowWarehouse(JsonWorkflowWarehouse):
             restored_from=current.restored_from,
         )
         _git.update_refs(root, [_git.RefUpdate(ref, commit, parent or _git.UNBORN)])
+
+    def _build_entries(
+        self, document: StoredWorkflowDocument, parent: str | None
+    ) -> dict[str, str]:
+        """The document, every version's module under ``code/``, and the current version's
+        again as ``workflow.py``, so a clone carries the code as well as the history.
+
+        A module the parent commit already holds is taken by its blob sha, so a save writes
+        one new blob. The rest are read from the directory, which the caller has written
+        before this runs.
+        """
+        root = self._root
+        held = dict(_git.list_blobs_under(root, parent, WORKFLOW_CODE_DIRECTORY)) if parent else {}
+        for code_hash in dict.fromkeys(version.code_hash for version in document.versions):
+            name = build_workflow_code_entry_name(code_hash)
+            if name not in held:
+                held[name] = self._write_code_object(document, code_hash)
+        return {
+            **held,
+            WORKFLOW_CODE_FILE: held[build_workflow_code_entry_name(document.current.code_hash)],
+            WORKFLOW_FILE: _git.write_object(root, document.model_dump_json().encode("utf-8")),
+        }
+
+    def _write_code_object(self, document: StoredWorkflowDocument, code_hash: str) -> str:
+        path = build_workflow_version_code_path(
+            self._root, document.project, document.name, code_hash
+        )
+        return _git.write_object(self._root, path.read_bytes())

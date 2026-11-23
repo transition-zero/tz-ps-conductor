@@ -1,6 +1,11 @@
-"""One ``<root>/projects/<project-segment>/workflows/<name-segment>/workflow.json`` per
-workflow, holding every version. A version record is a title, a time and a hash, so the
-whole history fits in the document and ``NON_VERSIONED`` keeps it too.
+"""One ``<root>/projects/<project-segment>/workflows/<name-segment>/`` per workflow,
+holding ``workflow.json`` with every version, ``workflow.py`` with the current version's
+module, and ``code/<hash>.py`` for each distinct module. A version record is a title, a
+time and a hash, so the whole history fits in the document and ``NON_VERSIONED`` keeps it
+too.
+
+The code sits here, and not in the object store, so a copy of a project directory carries
+the workflows in it.
 """
 
 from __future__ import annotations
@@ -22,15 +27,19 @@ from tz_ps_models import (
     WorkflowRecord,
     WorkflowSave,
     WorkflowVersionInfo,
+    hash_workflow_code,
 )
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
+    build_workflow_code_path,
     build_workflow_record_path,
+    build_workflow_version_code_path,
     list_workflow_record_paths,
     record_lock,
     record_lock_if_present,
     write_atomically,
+    write_atomically_under_a_held_lock,
 )
 from tz_ps_datawarehouse.errors import (
     CorruptRecordError,
@@ -107,7 +116,7 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
                 created_at=now,
                 versions=(version,),
             )
-            self._write_document(document)
+            self._write(document, workflow.code)
             return document.build_record(version)
 
     def save(self, workflow: WorkflowSave, *, expected_version_id: VersionId) -> WorkflowRecord:
@@ -120,15 +129,17 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
                 created_at=datetime.now(UTC),
                 parent_version_id=document.current.version_id,
             )
-            return self._append(document, version)
+            return self._append(document, version, workflow.code)
 
     def get(self, key: WorkflowKey, *, version_id: VersionId = VersionId.LATEST) -> WorkflowRecord:
         with self._get_lock(key):
             document = self._read(key)
-            version = document.find_version(version_id)
-            if version is None:
-                raise_logged(logger, VersionNotFoundError(key, version_id))
-            return document.build_record(version)
+            return document.build_record(self._get_version(document, version_id))
+
+    def read_code(self, key: WorkflowKey, *, version_id: VersionId = VersionId.LATEST) -> str:
+        with self._get_lock(key):
+            document = self._read(key)
+            return self._read_version_code(key, self._get_version(document, version_id).code_hash)
 
     def exists(self, key: WorkflowKey) -> bool:
         with record_lock_if_present(self._build_path(key)) as present:
@@ -160,12 +171,11 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
     ) -> WorkflowRecord:
         with self._get_lock(key):
             document = self._read(key)
-            restored = document.find_version(version_id)
-            if restored is None:
-                raise_logged(logger, VersionNotFoundError(key, version_id))
+            restored = self._get_version(document, version_id)
             self._validate_current(document, expected_version_id)
             if restored.version_id == document.current.version_id:
                 return document.build_record(document.current)
+            code = self._read_version_code(key, restored.code_hash)
             version = WorkflowVersionInfo(
                 version_id=_build_version_id(),
                 version_number=document.current.version_number + 1,
@@ -176,18 +186,57 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
                 parent_version_id=document.current.version_id,
                 restored_from=restored.version_id,
             )
-            return self._append(document, version)
+            return self._append(document, version, code)
 
     def _append(
-        self, document: StoredWorkflowDocument, version: WorkflowVersionInfo
+        self, document: StoredWorkflowDocument, version: WorkflowVersionInfo, code: str
     ) -> WorkflowRecord:
         written = document.model_copy(update={"versions": (*document.versions, version)})
-        self._write_document(written)
+        self._write(written, code)
         return written.build_record(version)
+
+    def _write(self, document: StoredWorkflowDocument, code: str) -> None:
+        """The code goes first. The document is what every read answers, so the other
+        order would leave a readable version naming a module that is absent."""
+        self._write_code(document.key, code)
+        self._write_document(document)
+
+    def _write_code(self, key: WorkflowKey, code: str) -> None:
+        """A version's own module, then the current one beside the document. The hash
+        names the first, so a version holding the text of an earlier one writes equal
+        bytes over it."""
+        root = self._root
+        code_hash = hash_workflow_code(code)
+        write_atomically_under_a_held_lock(
+            build_workflow_version_code_path(root, key.project, key.name, code_hash), code
+        )
+        write_atomically_under_a_held_lock(
+            build_workflow_code_path(root, key.project, key.name), code
+        )
+
+    def _read_version_code(self, key: WorkflowKey, code_hash: str) -> str:
+        path = build_workflow_version_code_path(self._root, key.project, key.name, code_hash)
+        try:
+            code = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as error:
+            raise_logged(logger, CorruptRecordError(path), error)
+        # The hash is the version's code identity, so text that does not hash back is not
+        # this version's code.
+        if hash_workflow_code(code) != code_hash:
+            raise_logged(logger, CorruptRecordError(path))
+        return code
 
     def _write_document(self, document: StoredWorkflowDocument) -> None:
         """The git adapter overrides this to commit the document as well as writing it."""
         _write(self._build_path(document.key), document)
+
+    def _get_version(
+        self, document: StoredWorkflowDocument, version_id: VersionId
+    ) -> WorkflowVersionInfo:
+        version = document.find_version(version_id)
+        if version is None:
+            raise_logged(logger, VersionNotFoundError(document.key, version_id))
+        return version
 
     def _validate_project(self, project: str) -> None:
         if not self._project_exists(project):
