@@ -28,6 +28,7 @@ import {
 	extendedFloat,
 	fallbackOf,
 	type SeriesAddress,
+	type SeriesCells,
 	type SeriesDraft,
 	seriesAt,
 } from "@/features/drafts/series-draft";
@@ -65,6 +66,7 @@ function counted(
 }
 
 function seriesTitle(
+	i18n: I18n,
 	series: SeriesDraft | undefined,
 	typeNames: ReadonlyMap<string, string>,
 ): string {
@@ -79,12 +81,13 @@ function seriesTitle(
 		const parts = counted(typeNames, first.type, changed.length);
 		return t`edit ${first.attribute} for ${parts}`;
 	}
-	const count = changed.length;
+	const count = i18n.number(changed.length);
 	return t`edit ${count} series`;
 }
 
 // `typeNames` maps each url token to its `component_type`.
 export function suggestTitle(
+	i18n: I18n,
 	draft: Draft | undefined,
 	series: SeriesDraft | undefined,
 	typeNames: ReadonlyMap<string, string>,
@@ -107,7 +110,7 @@ export function suggestTitle(
 		);
 		return [verbs[op](parts.join(", "))];
 	});
-	const edited = seriesTitle(series, typeNames);
+	const edited = seriesTitle(i18n, series, typeNames);
 	const title = [...clauses, ...(edited === "" ? [] : [edited])].join("; ");
 	return title.charAt(0).toUpperCase() + title.slice(1);
 }
@@ -122,6 +125,9 @@ export interface BatchRefusal {
 	// The value the batch sent for an updated field, which the refusal was for.
 	sentValue?: unknown;
 	sentOp?: "create" | "update" | "delete";
+	// For a series part: the cells and whole series the draft held when it was sent.
+	sentCells?: SeriesCells;
+	sentValues?: Float64Array;
 }
 
 export function sentCell(
@@ -182,6 +188,7 @@ export function mapBatchProblem(
 	draft: Draft,
 	tokens: ReadonlyMap<string, string>,
 	series?: SeriesPatch,
+	seriesDraft?: SeriesDraft,
 ): MappedBatchProblem {
 	const mapped: MappedBatchProblem = { refusals: [] };
 	const detail = problem.detail ?? "";
@@ -214,6 +221,13 @@ export function mapBatchProblem(
 				component: found.entry.name,
 			}) !== undefined;
 		const sentEntry = findEntry(draft, found.entry);
+		const at = {
+			type: found.entry.type,
+			attribute: found.field ?? "",
+			component: found.entry.name,
+		};
+		const sentCells = bySeries ? seriesAt(seriesDraft?.changes, at) : undefined;
+		const sentValues = bySeries ? seriesAt(seriesDraft?.values, at) : undefined;
 		mapped.refusals.push({
 			...found,
 			message,
@@ -222,6 +236,8 @@ export function mapBatchProblem(
 				: sentCell(draft, found.entry, found.field)
 					? "components"
 					: undefined,
+			...(sentCells === undefined ? {} : { sentCells }),
+			...(sentValues === undefined ? {} : { sentValues }),
 			...(!bySeries && sentEntry !== undefined ? { sentOp: sentEntry.op } : {}),
 			...(!bySeries &&
 			sentEntry?.op === "update" &&
