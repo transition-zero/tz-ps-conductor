@@ -3254,6 +3254,45 @@ test("a rename onto a taken name can take the next free name, and the references
 	);
 });
 
+test("a created row onto a taken name can take the next free name, and the references to it follow", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		rows: {
+			generators: [{ ...AT_V8[0], bus: "west" }, AT_V8[1]] as ComponentBody[],
+			buses: [bus("south"), bus("west")],
+		},
+		referencedBy: BUS_REFERENCES,
+	});
+	storeDraft([
+		{ op: "create", type: "buses", name: "south", id: "c1", body: {} },
+		update("Z1 gas", { bus: "south" }, { bus: "west" }),
+	]);
+	await open();
+	const dialog = await openReapply();
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	expect(changes.getByText("south is taken in v4")).toBeVisible();
+
+	// Act
+	await userEvent.click(
+		changes.getByRole("button", { name: "Use south 2 for south" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(await stored()).toEqual(
+		expect.objectContaining({
+			entries: [
+				{ op: "create", type: "buses", name: "south 2", id: "c1", body: {} },
+				update("Z1 gas", { bus: "south 2" }, { bus: "west" }),
+			],
+		}),
+	);
+});
+
 // The draft renames south to west, then north to south; v8 holds west, and points Z2
 // wind at east.
 async function chainedRenames() {

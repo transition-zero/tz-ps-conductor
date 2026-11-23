@@ -26,6 +26,7 @@ import {
 	type Choice,
 	type Choices,
 	canKeepName,
+	canRename,
 	chosenEntries,
 	conflictsWith,
 	entryId,
@@ -34,6 +35,7 @@ import {
 	needsChoice,
 	type Rebase,
 	type RebaseItem,
+	stillNamed,
 	unresolved,
 } from "@/features/drafts/rebase";
 import { type DraftRecord, seriesPart } from "@/features/drafts/record";
@@ -195,7 +197,7 @@ function ReapplyDraftDialogBody({
 								? t`${field}: ${mine} (kept) · ${on} has ${theirs}`
 								: t`${field}: ${before} → ${mine} · ${on} has ${theirs}`;
 						})),
-			...(item.retargeted ?? []).map(
+			...stillNamed(item.retargeted, choices).map(
 				({ field, name: retargeted }) =>
 					t`${field} now names ${on}'s ${retargeted}`,
 			),
@@ -240,7 +242,7 @@ function ReapplyDraftDialogBody({
 							{t`Keep the old name`}
 						</Toggle>
 					)}
-					{canKeepName(item) && suggestion !== undefined && (
+					{canRename(item) && suggestion !== undefined && (
 						<Toggle
 							size="xs"
 							className="border"
@@ -282,7 +284,7 @@ function ReapplyDraftDialogBody({
 					const theirs = shown(conflict.theirs);
 					return t`${entryName}.${field} was ${theirs} in ${on}; yours wins.`;
 				}),
-				...(item.retargeted ?? []).map(
+				...stillNamed(item.retargeted, choices).map(
 					({ field, name: retargeted }) =>
 						t`${entryName}.${field} now names ${on}'s ${retargeted}.`,
 				),

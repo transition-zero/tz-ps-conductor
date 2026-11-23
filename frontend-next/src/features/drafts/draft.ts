@@ -668,9 +668,18 @@ export function renameAll(
 			renameComponent(next, key, `\u0000${index}`, undefined, scope),
 		draft,
 	);
+	// A create is keyed by its name, so it sits under its placeholder.
 	return renames.reduce(
-		(next, { key, to, scope }) =>
-			renameComponent(next, key, to, undefined, scope),
+		(next, { key, to, scope }, index) =>
+			renameComponent(
+				next,
+				findEntry(draft, key)?.op === "create"
+					? { type: key.type, name: `\u0000${index}` }
+					: key,
+				to,
+				undefined,
+				scope,
+			),
 		parked,
 	);
 }
