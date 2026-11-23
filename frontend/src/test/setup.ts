@@ -22,7 +22,8 @@ import { server } from "./server";
 
 // jsdom lacks these. The sidebar and the theme provider read matchMedia, the resizable
 // panels and Base UI popups observe sizes, cmdk scrolls its active item into view,
-// and Base UI's ScrollArea polls running animations.
+// Base UI's ScrollArea polls running animations, and sonner captures the pointer on a
+// toast it lets the user swipe away.
 window.matchMedia ??= (query: string) =>
 	({
 		matches: false,
@@ -41,6 +42,8 @@ globalThis.ResizeObserver ??= class {
 };
 Element.prototype.scrollIntoView ??= () => {};
 Element.prototype.getAnimations ??= () => [];
+Element.prototype.setPointerCapture ??= () => {};
+Element.prototype.releasePointerCapture ??= () => {};
 // jsdom defines scrollTo but only to report it is not implemented; the router
 // calls it on every navigation.
 window.scrollTo = () => {};

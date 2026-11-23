@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import { getListNetworkVersionsQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import { getListNetworkVersionsQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	capabilitiesQueryOptions,
 	keepsHistory,

@@ -9,7 +9,7 @@ from tz_ps_models import ComponentModel, NetworkModel
 
 from tests.steps.api_client import FRAMEWORK, create_project
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
-from tz_ps_composer.dependencies import get_warehouse
+from tz_ps_conductor.dependencies import get_warehouse
 
 
 @given(

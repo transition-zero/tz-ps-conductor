@@ -1,0 +1,145 @@
+"""A network's custom constraints and derived values, checked through the framework's
+lookup and the one shared check in ``tz_ps_expressions``.
+
+A framework that registers no lookup, and one this deployment does not register at all,
+are checked against the shared grammar alone.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Sequence
+
+import tz_ps_expressions
+from tz_ps_models import (
+    ConstraintCheck,
+    ConstraintProblem,
+    ConstraintsNotSupportedError,
+    CustomConstraint,
+    DerivedValue,
+    Framework,
+    InvalidConstraintsError,
+    InvalidDerivedValuesError,
+    NetworkFileWarning,
+    NetworkModel,
+    ProblemSeverity,
+    QuantityMatchCount,
+)
+from tz_ps_models.expressions import ConstraintLookup
+
+logger = logging.getLogger(__name__)
+
+_IMPORT_LOCATION = "constraints"
+
+
+def validate_constraints(model: NetworkModel) -> None:
+    """Raise InvalidConstraintsError listing every error the check finds, warnings left
+    out, or ConstraintsNotSupportedError when the framework takes none."""
+    if not model.constraints:
+        return
+    errors = _list_errors(list_constraint_problems(model, model.constraints))
+    if errors:
+        raise InvalidConstraintsError(errors)
+
+
+def validate_derived_values(model: NetworkModel) -> None:
+    """Raise InvalidDerivedValuesError listing every error the check finds, warnings left
+    out."""
+    errors = _list_errors(list_derived_value_problems(model, model.derived_values))
+    if errors:
+        raise InvalidDerivedValuesError(errors)
+
+
+def build_constraint_check(
+    model: NetworkModel, constraints: Sequence[CustomConstraint]
+) -> ConstraintCheck:
+    """Every problem of ``constraints`` on ``model``, warnings included, and how many
+    components each quantity matches, raising nothing for a problem. Raises
+    ConstraintsNotSupportedError as ``validate_constraints`` does."""
+    problems = list_constraint_problems(model, constraints)
+    return ConstraintCheck(
+        problems=tuple(problems), quantities=tuple(_list_match_counts(model, constraints))
+    )
+
+
+def list_constraint_problems(
+    model: NetworkModel, constraints: Sequence[CustomConstraint]
+) -> list[ConstraintProblem]:
+    """Every problem of ``constraints`` on ``model``, warnings included, raising nothing
+    for a problem."""
+    if not constraints:
+        return []
+    lookup = _find_constraint_lookup(model)
+    if lookup is None:
+        return tz_ps_expressions.list_syntax_problems(constraints)
+    return tz_ps_expressions.list_constraint_problems(constraints, lookup)
+
+
+def list_derived_value_problems(
+    model: NetworkModel, derived_values: Sequence[DerivedValue]
+) -> list[ConstraintProblem]:
+    """Every problem of ``derived_values`` on ``model``, warnings included, raising nothing
+    for a problem. A message names the framework as it registers itself, not as the network
+    spells it."""
+    if not derived_values:
+        return []
+    if not Framework.is_registered(model.framework_name):
+        return tz_ps_expressions.list_derived_syntax_problems(derived_values, model.framework_name)
+    framework = model.framework
+    lookup = framework.find_value_lookup(model)
+    if lookup is None:
+        return tz_ps_expressions.list_derived_syntax_problems(derived_values, framework.name)
+    return tz_ps_expressions.list_derived_value_problems(derived_values, lookup, framework.name)
+
+
+def remove_refused_constraints(model: NetworkModel) -> None:
+    """Take out each constraint the check refuses on ``model``, after logging every problem
+    it finds, as a file import reports what it could not carry over. A constraint with only
+    warnings is kept and reported.
+
+    Raises ConstraintsNotSupportedError for a framework that takes no constraints, which
+    no file reader fills.
+    """
+    if not model.constraints:
+        return
+    problems = list_constraint_problems(model, model.constraints)
+    for problem in problems:
+        _log_problem(problem)
+    refused = {problem.index for problem in _list_errors(problems)}
+    model.constraints = tuple(
+        constraint for index, constraint in enumerate(model.constraints) if index not in refused
+    )
+
+
+def _list_match_counts(
+    model: NetworkModel, constraints: Sequence[CustomConstraint]
+) -> list[QuantityMatchCount]:
+    lookup = None if not constraints else _find_constraint_lookup(model)
+    if lookup is None:
+        return []
+    return tz_ps_expressions.list_quantity_match_counts(constraints, lookup)
+
+
+def _find_constraint_lookup(model: NetworkModel) -> ConstraintLookup | None:
+    """Raises ConstraintsNotSupportedError for a registered framework that takes no
+    constraints, which is the refusal a save makes."""
+    if not Framework.is_registered(model.framework_name):
+        return None
+    framework = model.framework
+    if not framework.supports_constraints:
+        raise ConstraintsNotSupportedError(framework.name)
+    return framework.find_constraint_lookup(model)
+
+
+def _list_errors(problems: Sequence[ConstraintProblem]) -> list[ConstraintProblem]:
+    return [problem for problem in problems if problem.severity is ProblemSeverity.ERROR]
+
+
+def _log_problem(problem: ConstraintProblem) -> None:
+    where = "" if problem.position is None else f" (at position {problem.position})"
+    prefix = "Left out: " if problem.severity is ProblemSeverity.ERROR else ""
+    logger.warning(
+        "%s",
+        f"{prefix}{problem.message}{where}",
+        extra=NetworkFileWarning.build_log_extra(_IMPORT_LOCATION, problem.name, "expression"),
+    )

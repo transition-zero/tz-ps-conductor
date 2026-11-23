@@ -1,11 +1,11 @@
 import { DownloadSimpleIcon, UploadSimpleIcon } from "@phosphor-icons/react";
-import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
-import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
+import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model/componentBody";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import {
 	getNetworkOutputSeriesCsv,
 	getNetworkSeriesCsv,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useState } from "react";
 import { savedName } from "#/features/components/draft/record";
 import { SaveDraftDialog } from "#/features/components/save/save-draft-dialog";
@@ -25,9 +25,8 @@ export function saveCsv(fileName: string, text: string) {
 
 // The server writes the file from the version the board shows, so it holds only saved
 // values: with unsaved edits to the input in the draft, or a matched `drafted` component
-// that the draft creates with a series, the whole draft is saved first and the file is
-// written from the version that save leaves current, under the names it gave the
-// matched components.
+// that the draft creates, the whole draft is saved first and the file is written from
+// the version that save leaves current, under the names it gave the matched components.
 const NONE: readonly string[] = [];
 
 export function DownloadMatchedButton({
@@ -92,7 +91,11 @@ export function DownloadMatchedButton({
 			<Button
 				variant="outline"
 				size="sm"
-				disabled={busy || (holders.length === 0 && !unsaved)}
+				disabled={
+					busy ||
+					(!unsaved &&
+						(field.is_output ? holders.length : matched.length) === 0)
+				}
 				onClick={() =>
 					unsaved ? setSaving(true) : void download(version, matched)
 				}
@@ -129,6 +132,8 @@ export function ImportSheetButton({
 	unsaved,
 	held,
 	version,
+	pasted,
+	onPastedClose,
 }: {
 	network: Network;
 	type: string;
@@ -138,6 +143,8 @@ export function ImportSheetButton({
 	unsaved?: readonly string[];
 	held: Readonly<Record<string, number>>;
 	version: string;
+	pasted: File | undefined;
+	onPastedClose: () => void;
 }) {
 	const [open, setOpen] = useState(false);
 	return (
@@ -160,8 +167,14 @@ export function ImportSheetButton({
 				{...(unsaved !== undefined && { unsaved })}
 				held={held}
 				version={version}
-				open={open}
-				onOpenChange={setOpen}
+				{...(pasted !== undefined && { pasted })}
+				open={open || pasted !== undefined}
+				onOpenChange={(next) => {
+					setOpen(next);
+					if (!next) {
+						onPastedClose();
+					}
+				}}
 			/>
 		</>
 	);

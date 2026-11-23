@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
-import { getListNetworkVersionsQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
+import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model/networkVersion";
+import { getListNetworkVersionsQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { cn } from "cn";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -225,10 +225,7 @@ export function RebaseDialog({
 				}
 			}}
 		>
-			<DialogContent
-				className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl"
-				showCloseButton={!applying}
-			>
+			<DialogContent className="sm:max-w-2xl" showCloseButton={!applying}>
 				<DialogHeader>
 					<DialogTitle>Re-apply your changes on {version}</DialogTitle>
 					<DialogDescription>

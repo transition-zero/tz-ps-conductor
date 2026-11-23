@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, JsonValue, TypeAdapter
 from tz_ps_models import HandoverKeys, ObjectKey
 from tz_ps_ports import ObjectNotFoundError, ObjectStore
 
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 from tz_ps_workflow._step_objects import build_handover_keys, build_step_prefix
 from tz_ps_workflow.errors import (
     StepOutputNotRecordedError,

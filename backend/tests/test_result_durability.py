@@ -19,7 +19,6 @@ from tz_ps_datawarehouse import (
     build_solved_network_writer,
 )
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
-from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     OBJECTIVE,
     ComponentKey,
@@ -41,6 +40,7 @@ from tz_ps_models import (
     StoredVersionInput,
     VersionId,
 )
+from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.parameter import SeriesSupport, ValueType
 from tz_ps_ports import (
     NetworkHandover,
@@ -52,12 +52,12 @@ from tz_ps_ports import (
 from tz_ps_runner import HandoverSpace, LocalSolveWorker, Runner, SolverRegistry
 from tz_ps_testing.solved_handover import write_solved_handover
 
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.dependencies import (
     build_object_store,
     get_series_staging_space,
     get_warehouse,
 )
-from tz_ps_composer.project import Project
+from tz_ps_conductor.project import Project
 
 _FRAMEWORK = "faux"
 _GAS = ComponentKey(name="gas", component_type="Generator")

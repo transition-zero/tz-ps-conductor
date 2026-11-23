@@ -39,9 +39,9 @@ from tz_ps_models import (
     VersionInfo,
 )
 
-from tz_ps_composer import Network, Project
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies, get_warehouse
-from tz_ps_composer.errors import SeriesValuesNotReadError
+from tz_ps_conductor import Network, Project
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies, get_warehouse
+from tz_ps_conductor.errors import SeriesValuesNotReadError
 
 _COUNT = 600
 

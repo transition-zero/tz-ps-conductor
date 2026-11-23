@@ -1,6 +1,6 @@
 import type { useRender } from "@base-ui/react/use-render";
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
-import type { RunStatus } from "@tz-ps-composer/sdk/generated/model/runStatus";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
+import type { RunStatus } from "@tz-ps-conductor/sdk/generated/model/runStatus";
 import { type ComponentProps, useEffect, useState } from "react";
 import { isClientError } from "#/lib/client-error";
 import { StatusDot, StatusPill, type Tone } from "#/ui/components/status";

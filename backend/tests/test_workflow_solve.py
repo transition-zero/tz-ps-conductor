@@ -38,10 +38,10 @@ from tz_ps_workflow._durable_runs import WorkflowEngine
 from tz_ps_workflow.steps import OnInfeasible, load, solve
 
 from tests.support.waits import TIMEOUT_SECONDS
-from tz_ps_composer import dependencies, get_object_store, get_runner
-from tz_ps_composer.dependencies import get_workflow_run_executor, get_workflow_run_store
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor import dependencies, get_object_store, get_runner
+from tz_ps_conductor.dependencies import get_workflow_run_executor, get_workflow_run_store
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _HOURS = 24
 
@@ -62,7 +62,7 @@ def _save_one_bus(gas_mw: float) -> None:
 def _build_one_solve(**solve_arguments: object) -> Workflow:
     return (
         Workflow("one-solve")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("kept", str)
         .add_step("load", load, Var("base"))
         .add_step("solve", solve, **solve_arguments)

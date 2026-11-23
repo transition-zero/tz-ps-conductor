@@ -4,19 +4,24 @@ version = "0.1.0"
 requires-python = ">=3.13,<3.15"
 # No tz-ps-runner dependency: a solver is pure compute. It implements the Solver
 # contract from tz-ps-ports (the shared plug-in contracts), not the runner.
-# This solver is the only component that runs pypsa, so it declares the runtime here;
-# tz-ps-pypsa itself stays pypsa-free (its converters are duck-typed).
+# tz-ps-pypsa itself stays pypsa-free (its converters are duck-typed). tz-ps-files-pypsa
+# builds the pypsa.Network a solve runs on.
 # xarray arrives with pypsa regardless; declared rather than taken transitively because
 # extract_solution reads solved values out of pypsa's own frames. A lower bound, not a
 # pin: nothing is generated from it, unlike the exact pypsa pin the registry artefact is
 # built against.
+# highspy-extras loads only into a highspy of its own version, so the two are bumped
+# together. It is Apache-2.0 AND BSD-3-Clause, because HiPO's libraries are.
 dependencies = [
     "tz-ps-expressions",
+    "tz-ps-files-pypsa",
     "tz-ps-models",
     "tz-ps-ports",
     "tz-ps-pypsa",
     "tz-ps-solver-support",
     "pypsa==1.4.0",
+    "highspy==1.16.0",
+    "highspy-extras==1.16.0",
     "xarray>=2023.1",
 ]
 
@@ -27,10 +32,10 @@ dependencies = [
 pypsa = "tz_ps_solver_pypsa:PyPSASolver"
 
 # Imported before a solve process applies its memory limit.
-[project.entry-points."tz_ps_composer.solve_runtimes"]
+[project.entry-points."tz_ps_conductor.solve_runtimes"]
 pypsa = "tz_ps_solver_pypsa.solve"
 
-[project.entry-points."tz_ps_composer.library_loggers"]
+[project.entry-points."tz_ps_conductor.library_loggers"]
 pypsa = "pypsa"
 linopy = "linopy"
 
@@ -47,6 +52,7 @@ packages = ["src/tz_ps_solver_pypsa"]
 
 [tool.uv.sources]
 tz-ps-testing = { workspace = true }
+tz-ps-files-pypsa = { workspace = true }
 tz-ps-models = { workspace = true }
 tz-ps-ports = { workspace = true }
 tz-ps-pypsa = { workspace = true }

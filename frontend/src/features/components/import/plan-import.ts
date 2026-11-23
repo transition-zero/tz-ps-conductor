@@ -1,5 +1,5 @@
-import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
-import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import type { ComponentTypeDescription } from "@tz-ps-conductor/sdk/generated/model/componentTypeDescription";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
 import { readValue } from "#/features/series/csv";
 import { unguardFormula } from "#/lib/formula-guard";
 import { type DraftRow, sameValue } from "../draft/draft";

@@ -1,7 +1,8 @@
 name: Frontend SDK
 
 # `contracts/**` is in the filter because the SDK is generated from it: a contract
-# change with no SDK change still has to prove the committed client still matches.
+# change with no SDK change still has to prove the committed client and parser still
+# match.
 # frontend.yml and frontend-next.yml filter on `frontend-sdk/**` as well, so a change
 # here also builds and tests both apps. The two lockfiles are in it because `lock-check`
 # reads them: a Dependabot bump that touches only one still has to prove it.
@@ -58,12 +59,14 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # src/generated is committed, so this is what stops it drifting from the
-      # contract. It runs first: everything below compiles against its output.
-      - name: Check the committed client matches the contract
+      # src/generated and src/expressions/generated are committed, so this is what
+      # stops them drifting from contracts/openapi and contracts/grammar. It runs
+      # first: everything below compiles against their output. antlr-ng generates the
+      # parser with no Java.
+      - name: Check the committed client and parser match the contracts
         run: make drift
 
-      - name: Check both apps' lockfiles record the peer ranges
+      - name: Check both apps' lockfiles record the SDK's peers and dependencies
         run: make lock-check
 
       - name: Typecheck

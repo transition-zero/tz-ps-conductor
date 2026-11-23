@@ -1,7 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { getGetComponentReferrersQueryOptions } from "@tz-ps-composer/sdk/generated/components/components";
-import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
-import { getGetNetworkQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getGetComponentReferrersQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
+import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model/componentBody";
+import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	axisFingerprint,
 	changedSeries,
