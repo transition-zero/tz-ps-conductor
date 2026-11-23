@@ -106,7 +106,7 @@ test("the map draws every plausible bus with its lines, links, transformers and 
 	]);
 });
 
-test("a bus and its markers grow by up to 1.6 times from zoom 7 to 12, and its selection ring grows with it", async () => {
+test("from zoom 7 to 12 a bus and its markers grow up to 1.6 times and the markers fan out to 2.2 times as far, the selection ring growing with the bus", async () => {
 	// Arrange
 	serveMap(AURELIA);
 
@@ -137,6 +137,27 @@ test("a bus and its markers grow by up to 1.6 times from zoom 7 to 12, and its s
 		["*", 1 / 20, ["get", "size"]],
 		12,
 		["*", 1.6 / 20, ["get", "size"]],
+	]);
+	expect(layer("markers").layout["icon-offset"]).toEqual([
+		"interpolate",
+		["linear"],
+		["zoom"],
+		7,
+		[
+			"semiliteral",
+			[
+				["*", 1, ["number", ["get", "offsetXInIconUnits"]]],
+				["*", 1, ["number", ["get", "offsetYInIconUnits"]]],
+			],
+		],
+		12,
+		[
+			"semiliteral",
+			[
+				["*", 2.2 / 1.6, ["number", ["get", "offsetXInIconUnits"]]],
+				["*", 2.2 / 1.6, ["number", ["get", "offsetYInIconUnits"]]],
+			],
+		],
 	]);
 	const full = (radius: unknown) =>
 		Number(((radius as unknown[])[2] as number).toFixed(1));

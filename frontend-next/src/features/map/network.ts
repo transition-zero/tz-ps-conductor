@@ -38,6 +38,7 @@ type Marker = Omit<Group, "scale"> & {
 	offsetYInIconUnits: number;
 	badgeXInEms: number;
 	badgeYInEms: number;
+	badgeCornerInEms: number;
 	ringXInIconUnits: number;
 	ringYInIconUnits: number;
 };
@@ -449,8 +450,9 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 						offsetYInIconUnits: y * iconUnitsPerPixel,
 						ringXInIconUnits: (x * GLYPH_PX) / (marker.size + RING_PX * 2),
 						ringYInIconUnits: (y * GLYPH_PX) / (marker.size + RING_PX * 2),
-						badgeXInEms: (x + corner) / BADGE_TEXT_PX,
-						badgeYInEms: (y - corner) / BADGE_TEXT_PX,
+						badgeXInEms: x / BADGE_TEXT_PX,
+						badgeYInEms: y / BADGE_TEXT_PX,
+						badgeCornerInEms: corner / BADGE_TEXT_PX,
 					},
 				),
 			);

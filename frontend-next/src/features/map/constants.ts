@@ -103,9 +103,9 @@ export const GLYPH_HALO = {
 export const HOVER_OPACITY = 0.5;
 
 export const BUS_PX = 20;
-export const GROW_BY_ZOOM: [number, number][] = [
-	[7, 1],
-	[12, 1.6],
+export const GROW_BY_ZOOM = [
+	{ zoom: 7, size: 1, spread: 1 },
+	{ zoom: 12, size: 1.6, spread: 2.2 },
 ];
 export const GLYPH_PX = 20;
 export const MARKER_PX = { min: 9, max: 20 };

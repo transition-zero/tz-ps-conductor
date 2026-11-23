@@ -1511,13 +1511,12 @@ test("a selected marker is ringed, the ring centred on the marker", async () => 
 		layout: Record<string, unknown>;
 	};
 	expect(ring.filter).toEqual(["get", "selected"]);
-	expect(ring.layout["icon-offset"]).toEqual([
-		"semiliteral",
-		[
-			["number", ["get", "ringXInIconUnits"]],
-			["number", ["get", "ringYInIconUnits"]],
-		],
-	]);
+	expect(JSON.stringify(ring.layout["icon-offset"])).toBe(
+		JSON.stringify(
+			(mapDouble.layers.get("markers") as { layout: Record<string, unknown> })
+				.layout["icon-offset"],
+		).replaceAll("offset", "ring"),
+	);
 	const marker = features("markers").find((f) => f.properties.selected);
 	const properties = marker?.properties ?? {};
 	const size = Number(properties.size);

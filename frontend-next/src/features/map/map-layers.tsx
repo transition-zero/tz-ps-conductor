@@ -63,22 +63,36 @@ const byZoom = (size: (px: number) => number): ExpressionSpecification =>
 		...DOT_PX_BY_ZOOM.flatMap(([zoom, px]) => [zoom, size(px)]),
 	] as ExpressionSpecification;
 
-const grow = (at: (scale: number) => unknown): ExpressionSpecification =>
+const grow = (
+	at: (stop: (typeof GROW_BY_ZOOM)[number]) => unknown,
+): ExpressionSpecification =>
 	[
 		"interpolate",
 		["linear"],
 		["zoom"],
-		...GROW_BY_ZOOM.flatMap(([zoom, scale]) => [zoom, at(scale)]),
+		...GROW_BY_ZOOM.flatMap((stop) => [stop.zoom, at(stop)]),
 	] as ExpressionSpecification;
 
-const scaledPair = (x: string, y: string) =>
-	grow((scale) => [
+// An icon offset is in icon units, which icon-size already scales; this scales it on to spread.
+const spreadOffset = (x: string, y: string) =>
+	grow(({ size, spread }) => [
 		"semiliteral",
 		[
-			["*", scale, ["number", ["get", x]]],
-			["*", scale, ["number", ["get", y]]],
+			["*", spread / size, ["number", ["get", x]]],
+			["*", spread / size, ["number", ["get", y]]],
 		],
 	]);
+
+const badgeOffset = grow(({ size, spread }) => {
+	const corner = ["*", size, ["number", ["get", "badgeCornerInEms"]]];
+	return [
+		"semiliteral",
+		[
+			["+", ["*", spread, ["number", ["get", "badgeXInEms"]]], corner],
+			["-", ["*", spread, ["number", ["get", "badgeYInEms"]]], corner],
+		],
+	];
+});
 
 const valueAt = (stops: [number, number][], zoom: number) => {
 	const below = stops.filter(([z]) => z <= zoom).at(-1);
@@ -141,14 +155,8 @@ export const MapLayers = memo(function MapLayers({
 			["case", ["get", "outline"], "outline", "fill"],
 			["case", SELECTED, `|${ink.selected}`, ""],
 		],
-		"icon-size": grow((scale) => ["*", scale / GLYPH_PX, ["get", "size"]]),
-		"icon-offset": [
-			"semiliteral",
-			[
-				["number", ["get", "offsetXInIconUnits"]],
-				["number", ["get", "offsetYInIconUnits"]],
-			],
-		],
+		"icon-size": grow(({ size }) => ["*", size / GLYPH_PX, ["get", "size"]]),
+		"icon-offset": spreadOffset("offsetXInIconUnits", "offsetYInIconUnits"),
 		"icon-allow-overlap": true,
 		"icon-ignore-placement": true,
 	};
@@ -207,14 +215,14 @@ export const MapLayers = memo(function MapLayers({
 	};
 	const busLayout: SymbolLayerSpecification["layout"] = {
 		"icon-image": fill("node", ink.bus),
-		"icon-size": grow((scale) => (scale * BUS_PX) / GLYPH_PX),
+		"icon-size": grow(({ size }) => (size * BUS_PX) / GLYPH_PX),
 		"icon-allow-overlap": true,
 		"icon-ignore-placement": true,
 		"text-field": ["get", "label"],
 		"text-font": FONT,
 		"text-size": 11,
 		"text-anchor": "top",
-		"text-offset": grow((scale) => ["literal", [0, 0.9 * scale]]),
+		"text-offset": grow(({ size }) => ["literal", [0, 0.9 * size]]),
 		"text-optional": true,
 	};
 	const busPaint: SymbolLayerSpecification["paint"] = {
@@ -225,7 +233,7 @@ export const MapLayers = memo(function MapLayers({
 		"text-field": ["get", "label"],
 		"text-font": FONT,
 		"text-size": BADGE_TEXT_PX,
-		"text-offset": scaledPair("badgeXInEms", "badgeYInEms"),
+		"text-offset": badgeOffset,
 		"text-allow-overlap": true,
 		"text-ignore-placement": true,
 		"icon-image": `badge|${ink.foreground}`,
@@ -513,7 +521,10 @@ export const MapLayers = memo(function MapLayers({
 						["linear"],
 						["zoom"],
 						...[
-							...new Set([...DOT_PX_BY_ZOOM, ...GROW_BY_ZOOM].map(([z]) => z)),
+							...new Set([
+								...DOT_PX_BY_ZOOM.map(([zoom]) => zoom),
+								...GROW_BY_ZOOM.map((stop) => stop.zoom),
+							]),
 						]
 							.sort((a, b) => a - b)
 							.flatMap((zoom) => [
@@ -521,7 +532,13 @@ export const MapLayers = memo(function MapLayers({
 								[
 									"case",
 									["get", "full"],
-									(valueAt(GROW_BY_ZOOM, zoom) * BUS_PX) / 2 + RING_PX,
+									(valueAt(
+										GROW_BY_ZOOM.map((stop) => [stop.zoom, stop.size]),
+										zoom,
+									) *
+										BUS_PX) /
+										2 +
+										RING_PX,
 									valueAt(DOT_PX_BY_ZOOM, zoom) / 2 + RING_PX,
 								],
 							]),
@@ -555,18 +572,12 @@ export const MapLayers = memo(function MapLayers({
 				filter={SELECTED}
 				layout={{
 					"icon-image": `ring|${ink.selected}|outline|${ink.halo}`,
-					"icon-size": grow((scale) => [
+					"icon-size": grow(({ size }) => [
 						"*",
-						scale / GLYPH_PX,
+						size / GLYPH_PX,
 						["+", ["get", "size"], RING_PX * 2],
 					]),
-					"icon-offset": [
-						"semiliteral",
-						[
-							["number", ["get", "ringXInIconUnits"]],
-							["number", ["get", "ringYInIconUnits"]],
-						],
-					],
+					"icon-offset": spreadOffset("ringXInIconUnits", "ringYInIconUnits"),
 					"icon-allow-overlap": true,
 					"icon-ignore-placement": true,
 				}}
