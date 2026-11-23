@@ -102,6 +102,7 @@ from tz_ps_conductor.telemetry import (
     start_telemetry,
     stop_telemetry,
 )
+from tz_ps_http.config import HttpServerConfig
 from tz_ps_http.correlation import CorrelationIdMiddleware, get_correlation_id
 from tz_ps_http.errors import (
     BatchRefusedError,
@@ -114,7 +115,7 @@ from tz_ps_http.errors import (
     UnsupportedMediaTypeError,
     WorkflowRunUnreadableError,
 )
-from tz_ps_http.mcp import McpEncodingMiddleware, build_mcp_app
+from tz_ps_http.mcp import McpEncodingMiddleware, build_mcp_app, log_unserved_mcp
 from tz_ps_http.routes import API_PREFIX, router
 from tz_ps_http.schemas import (
     PROBLEM_JSON,
@@ -769,6 +770,7 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
         _write_the_demo_project()
         # Logged here and not at start: get_warehouse() is what configures logging.
         log_telemetry_state(get_config(TelemetryConfig))
+        log_unserved_mcp(get_config(HttpServerConfig).host)
         # Also what registers the frameworks: discovering a solver imports its
         # framework package, so a create-component request cannot arrive before the
         # vocabulary exists.

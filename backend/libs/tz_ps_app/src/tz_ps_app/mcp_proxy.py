@@ -21,17 +21,27 @@ class BackendUnreachableError(Exception):
         )
 
 
+class McpNotServedError(Exception):
+    def __init__(self, url: str) -> None:
+        super().__init__(
+            f"Conductor at {url} does not serve MCP: set mcp.enabled to true and serve on a "
+            "loopback host"
+        )
+
+
 def build_mcp_url(base_url: str) -> str:
     base = base_url.rstrip("/")
     return base if urlsplit(base).path == MCP_PATH else f"{base}{MCP_PATH}"
 
 
 def validate_backend_reachable(url: str) -> None:
-    """A port that accepts TCP is not enough: the URL has to serve the MCP path."""
+    """A port that accepts TCP is not enough: the URL has to serve the MCP path. The MCP
+    endpoint answers a GET that does not accept an event stream with an error status,
+    so a 404 or any 2xx means something else answers there."""
     parts = urlsplit(url)
     if parts.hostname is None:
         raise BackendUnreachableError(url)
-    request = Request(url, method="GET")
+    request = Request(url, method="GET", headers={"Accept": "application/json"})
     try:
         with urlopen(request, timeout=_PROBE_TIMEOUT_SECONDS) as response:
             status = response.status
@@ -39,8 +49,8 @@ def validate_backend_reachable(url: str) -> None:
         status = exc.code
     except (TimeoutError, URLError, OSError) as exc:
         raise BackendUnreachableError(url) from exc
-    if status == 404:
-        raise BackendUnreachableError(url)
+    if status == 404 or 200 <= status < 300:
+        raise McpNotServedError(url)
 
 
 def run_proxy(url: str) -> None:

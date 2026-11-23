@@ -60,8 +60,11 @@ The stdio proxy is client code, so it lives with the command in `tz_ps_app`
 The official `mcp` Python SDK. `tz-ps-http` depends on `mcp==2.3.0`, the version the
 lock and the tests use. The release manifest is generated from that pin.
 
-The endpoint is stateless. Responses are streamed, not a single JSON body: a JSON
-response drops the progress notifications `get_import` sends while it waits.
+The endpoint is stateless and answers each request with one JSON body
+(`json_response=True`). The read tools send no progress notifications, so nothing is
+lost. A later tool that reports progress while it waits, such as `get_import`, needs
+streamed responses, because a JSON body drops those notifications; that part switches
+the setting.
 
 ### Whether it is on
 
@@ -75,6 +78,11 @@ is mounted, and false with reason `configured` when it is not. The capability fo
 the mount, not the setting alone: a true setting on a non-loopback host is still
 unavailable. `detail` says to set `mcp.enabled` and serve on a loopback host.
 
+`is_mcp_served(host)` makes the decision for both `tz-ps-http` and
+`tz-ps-conductor serve`. A true setting on a host that is not loopback logs a WARNING
+naming the host at start-up, from the app's lifespan, because logging is configured
+there and not before.
+
 ### What a request must be
 
 DNS-rebinding protection is on. `Host` and `Origin` must be loopback: `127.0.0.1`,
@@ -85,10 +93,17 @@ endpoint.
 ### How a client that speaks only stdio finds the server
 
 `tz-ps-conductor mcp` derives the MCP URL from `--url`, or from the configured host
-and port. It then requests that URL. A refused connection and a 404 are the same
-failure: exit code 1, naming the URL and `--url`. A port that accepts TCP but does
-not serve `/api/mcp` is that failure. Any other HTTP status means the endpoint is
-there.
+and port. `--url` may be the base URL or the MCP URL itself. It then sends a `GET` to
+that URL, accepting only JSON. Each failure exits with code 1:
+
+- Nothing answers: the message names the URL and says to start Conductor or pass
+  `--url`.
+- A 404 or any 2xx: something answers, but not the MCP endpoint, which answers such a
+  `GET` with an error status. A Conductor with MCP off answers 404, and a server with a
+  fallback page answers 200. The message names the URL and says to set `mcp.enabled` to
+  true and serve on a loopback host.
+
+Any other status means the endpoint is there.
 
 The proxy keeps the stdout stream open until the relay's task group has exited, then
 closes it before the stdio server itself exits, so the writer can finish.
@@ -96,23 +111,41 @@ closes it before the stdio server itself exits, so the writer can finish.
 ## Tools
 
 Each tool calls the composer in this process. A read tool sets `readOnlyHint` and
-declares an output schema from its return type.
+declares an output schema from its return type. A listing reads records
+(`list_project_records`, `list_network_records`), never a whole `Project`, and opens a
+project only to list the networks of one that matches.
+
+A failure the tool expects, such as a project, network or version that does not exist,
+is raised as the SDK's `ToolError`, so the client reads the reason. The SDK reports any
+other exception as a crash, with a generic message.
 
 - `list_projects` lists every project: name, description, when it was created, and how
   many networks it holds. It does not embed the networks.
 - `list_networks` lists each project's networks, with no values. `project` and
   `network` keep only the names that hold the text.
 - `get_network` reads one network's facts, the same facts as one entry of
-  `list_networks` plus the project name, and no values. `version_id` omitted reads
-  the current version.
+  `list_networks` plus the project name, and no values. `project` and `network` are
+  exact names. `version_id` omitted reads the current version.
 
 Tools that create or change a network also call `Project` in this process. A file they
 read has to be inside the import folder, which is the storage root's `imports` folder
 unless `mcp.import_folder` names another.
 
+## Tests
+
+- `tests/features/mcp_server.feature` drives the tools through the SDK's in-memory
+  client: the tool list, `list_projects` and `get_network`.
+- `tests/contract/mcp_endpoint.py` holds the route checks: the endpoint answers beside
+  the API's own 405, is absent and reported unavailable when off, accepts a loopback
+  `Host` without a port, and refuses a foreign `Origin` with 403.
+- `tz_ps_http`'s own tests cover each tool's answers and schema, and the start-up
+  warning; `tz_ps_app`'s cover the proxy's two failure messages.
+
 ## Left to a later part
 
 - The desktop Settings window, the image notes, and the quickstart.
+- A switch in the frontend that turns MCP on and off while Conductor runs, with no
+  restart. Until then `mcp.enabled` and a restart are the switch.
 - Framework resources and prompts.
 - Paged reads of a solve's results.
 - A manual matrix of clients and model sizes.

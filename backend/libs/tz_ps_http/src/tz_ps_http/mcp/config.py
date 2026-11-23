@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import logging
 from typing import ClassVar
 
 from tz_ps_models import Config
 
 from tz_ps_conductor import get_config
+
+logger = logging.getLogger(__name__)
 
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
@@ -22,3 +25,11 @@ def is_loopback_host(host: str) -> bool:
 
 def is_mcp_served(host: str) -> bool:
     return get_config(McpConfig).enabled and is_loopback_host(host)
+
+
+def log_unserved_mcp(host: str) -> None:
+    if get_config(McpConfig).enabled and not is_loopback_host(host):
+        logger.warning(
+            "mcp.enabled is true, but %s is not a loopback host, so /api/mcp is not served",
+            host,
+        )

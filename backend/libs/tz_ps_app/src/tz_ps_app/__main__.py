@@ -21,7 +21,12 @@ from tz_ps_http.mcp import is_mcp_served
 from uvicorn.config import STARTUP_FAILURE
 
 from tz_ps_app.app import build_app
-from tz_ps_app.mcp_proxy import BackendUnreachableError, build_mcp_url, run_proxy
+from tz_ps_app.mcp_proxy import (
+    BackendUnreachableError,
+    McpNotServedError,
+    build_mcp_url,
+    run_proxy,
+)
 from tz_ps_conductor import (
     InvalidConfigError,
     SeedResult,
@@ -319,7 +324,7 @@ def run_mcp_proxy(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         base_url = build_url(http_server.host, http_server.port)
     try:
         run_proxy(build_mcp_url(base_url))
-    except BackendUnreachableError as exc:
+    except (BackendUnreachableError, McpNotServedError) as exc:
         parser.exit(MCP_PROXY_FAILED_EXIT_CODE, f"{parser.prog}: error: {exc}\n")
 
 

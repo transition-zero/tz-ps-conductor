@@ -22,11 +22,15 @@ def _call_list_networks(**arguments: str) -> Any:
 
 
 def _call_tool(name: str, **arguments: str) -> Any:
+    result = _call_tool_result(name, **arguments)
+    assert not result.is_error, result.content
+    return result.structured_content
+
+
+def _call_tool_result(name: str, **arguments: str) -> Any:
     async def call() -> Any:
         async with Client(build_mcp_server()) as client:
-            result = await client.call_tool(name, arguments)
-            assert not result.is_error, result.content
-            return result.structured_content
+            return await client.call_tool(name, arguments)
 
     return anyio.run(call)
 
@@ -104,3 +108,55 @@ def test_list_networks_is_read_only_and_publishes_its_output_shape() -> None:
 
     assert tool.annotations.read_only_hint is True
     assert tool.output_schema["properties"]["projects"]["type"] == "array"
+
+
+def test_get_network_answers_one_networks_facts_and_its_project() -> None:
+    # Arrange
+    britain = Project.create("gb")
+    _save_network(britain, "zonal", ["t1", "t2"])
+
+    # Act
+    facts = _call_tool("get_network", project="gb", network="zonal")
+
+    # Assert
+    assert facts["project"] == "gb"
+    assert facts["name"] == "zonal"
+    assert facts["timestep_count"] == 2
+    assert facts["component_counts"] == {"Bus": 1}
+    assert facts["version_id"] == britain.get_network_record("zonal").version.version_id
+
+
+def test_get_network_reads_the_version_it_is_given() -> None:
+    # Arrange
+    britain = Project.create("gb")
+    _save_network(britain, "zonal", ["t1"])
+    first = britain.get_network_record("zonal").version.version_id
+    network = britain.get_network("zonal")
+    network.add_component("Bus", "south")
+    britain.save_network(network, title="add south")
+
+    # Act
+    facts = _call_tool("get_network", project="gb", network="zonal", version_id=first)
+
+    # Assert
+    assert facts["version_id"] == first
+    assert facts["component_counts"] == {"Bus": 1}
+
+
+def test_get_network_reports_a_network_that_does_not_exist() -> None:
+    # Arrange
+    Project.create("gb")
+
+    # Act
+    result = _call_tool_result("get_network", project="gb", network="absent")
+
+    # Assert
+    assert result.is_error
+    assert "absent" in result.content[0].text
+
+
+def test_get_network_is_read_only_and_publishes_its_output_shape() -> None:
+    tool = _list_tools()["get_network"]
+
+    assert tool.annotations.read_only_hint is True
+    assert tool.output_schema["properties"]["project"]["type"] == "string"
