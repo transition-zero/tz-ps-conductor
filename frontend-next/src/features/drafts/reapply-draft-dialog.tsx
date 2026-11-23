@@ -218,6 +218,7 @@ function ReapplyDraftDialogBody({
 		const id = entryId(item.entry);
 		const choice = choices.get(id);
 		const entryName = item.entry.name;
+		const suggestion = item.taken?.suggestion;
 		const now = chosen.get(id);
 		const emptied =
 			now === undefined && item.outcome !== "dropped" && !needsChoice(item);
@@ -237,6 +238,18 @@ function ReapplyDraftDialogBody({
 							onPressedChange={(pressed) => choose(id, "keep-name", pressed)}
 						>
 							{t`Keep the old name`}
+						</Toggle>
+					)}
+					{canKeepName(item) && suggestion !== undefined && (
+						<Toggle
+							size="xs"
+							className="border"
+							aria-label={t`Use ${suggestion} for ${entryName}`}
+							pressed={choice === "rename"}
+							disabled={applying}
+							onPressedChange={(pressed) => choose(id, "rename", pressed)}
+						>
+							{t`Use ${suggestion}`}
 						</Toggle>
 					)}
 					<Toggle

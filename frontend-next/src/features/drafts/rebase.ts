@@ -29,6 +29,7 @@ import type {
 	AxisFingerprint,
 	SeriesDraft,
 } from "@/features/drafts/series-draft";
+import { nextFreeName } from "@/features/forms/names";
 
 export const entryId = ({ type, name }: EntryKey) => `${type}/${name}`;
 
@@ -64,7 +65,8 @@ export interface RebaseItem {
 	dropped?: "already-deleted" | "already-applied";
 	conflicts: FieldConflict[];
 	gone?: boolean;
-	taken?: { name: string };
+	// `suggestion`, for a rename, is the next name free on the target and in the draft.
+	taken?: { name: string; suggestion?: string };
 	// For a rename that can keep its old name: what taking it back must rewrite.
 	scope?: RenameScope;
 	// For an update the target holds: its value of each field the draft patches, and of
@@ -90,7 +92,8 @@ export interface Rebase {
 	componentTypes: ReadonlyMap<string, string>;
 }
 
-export type Choice = "drop" | "keep-name";
+// "rename" takes the taken name's `suggestion`.
+export type Choice = "drop" | "keep-name" | "rename";
 
 // By `entryId` of each item's entry.
 export type Choices = ReadonlyMap<string, Choice>;
@@ -266,9 +269,13 @@ function planUpdate(
 	retargeted: readonly { field: string }[],
 	renamedFrom: readonly Renamed[],
 	drafted: ComponentBody | undefined,
+	suggest: (name: string) => string,
 ): RebaseItem {
 	const name = currentName(entry);
-	const taken = name !== entry.name && saved.has(name) ? { name } : undefined;
+	const taken =
+		name !== entry.name && saved.has(name)
+			? { name, suggestion: suggest(name) }
+			: undefined;
 	const body = saved.get(entry.name);
 	if (body === undefined) {
 		return {
@@ -460,6 +467,13 @@ export function planRebase(record: DraftRecord, atVersion: AtVersion): Rebase {
 			notes ?? [],
 			renamedFrom,
 			draftedOf(entry.type, entry.name),
+			(name) =>
+				nextFreeName(name, [
+					...saved.keys(),
+					...record.entries
+						.filter((each) => each.type === entry.type)
+						.flatMap((each) => [each.name, currentName(each)]),
+				]),
 		);
 		const scope = atVersion.scopes.get(entryId(entry));
 		return noted(
@@ -487,7 +501,7 @@ function resolved(item: RebaseItem, choice: Choice | undefined): boolean {
 	return (
 		!needsChoice(item) ||
 		choice === "drop" ||
-		(choice === "keep-name" && canKeepName(item))
+		((choice === "keep-name" || choice === "rename") && canKeepName(item))
 	);
 }
 
@@ -529,20 +543,19 @@ function withoutName(
 }
 
 // A kept or dropped name takes back the references the rename moved onto the new
-// name, which the target gives to another component. A reference is let go only where
-// the target holds the old name, so each `before` is set first.
+// name, which the target gives to another component; a free name takes them on to it.
+// A reference is let go only where the target holds the old name, so each `before` is
+// set first.
 function withChoices(rebase: Rebase, choices: Choices): Draft {
 	return renameAll(
 		{ baseVersion: rebase.target, entries: rebase.items.map(onTarget) },
 		rebase.items.flatMap((item) => {
-			const { scope } = item;
-			if (
-				scope === undefined ||
-				!canKeepName(item) ||
-				choices.get(entryId(item.entry)) === undefined
-			)
+			const choice = choices.get(entryId(item.entry));
+			const { scope, taken } = item;
+			if (scope === undefined || !canKeepName(item) || choice === undefined)
 				return [];
-			return [{ key: item.entry, to: item.entry.name, scope }];
+			const to = choice === "rename" ? taken?.suggestion : undefined;
+			return [{ key: item.entry, to: to ?? item.entry.name, scope }];
 		}),
 	);
 }

@@ -3215,6 +3215,45 @@ test("a row the new version removed says nothing of what its references now name
 	expect(changes.queryByText("bus now names v4's south")).toBeNull();
 });
 
+test("a rename onto a taken name can take the next free name, and the references the rename moved follow it", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		rows: {
+			generators: [{ ...AT_V8[0], bus: "north" }, AT_V8[1]] as ComponentBody[],
+			buses: [bus("north"), bus("south"), bus("south 2")],
+		},
+		referencedBy: BUS_REFERENCES,
+	});
+	storeDraft([
+		RENAME("buses", "north", "south"),
+		update("Z1 gas", { bus: "south" }, { bus: "north" }),
+	]);
+	await open();
+	const dialog = await openReapply();
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	expect(changes.getByText("south is taken in v4")).toBeVisible();
+
+	// Act
+	await userEvent.click(
+		changes.getByRole("button", { name: "Use south 3 for north" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(await stored()).toEqual(
+		expect.objectContaining({
+			entries: [
+				RENAME("buses", "north", "south 3"),
+				update("Z1 gas", { bus: "south 3" }, { bus: "north" }),
+			],
+		}),
+	);
+});
+
 // The draft renames south to west, then north to south; v8 holds west, and points Z2
 // wind at east.
 async function chainedRenames() {
@@ -3261,6 +3300,32 @@ test("Keep the old name on chained renames takes each reference back to the comp
 	expect(await stored()).toEqual(
 		expect.objectContaining({
 			entries: [update("Z2 wind", { bus: "south" }, { bus: "east" })],
+		}),
+	);
+});
+
+test("a free name on one of chained renames and Keep the old name on the other leave each reference on the component it named", async () => {
+	// Arrange
+	const { dialog, changes } = await chainedRenames();
+
+	// Act
+	await userEvent.click(
+		changes.getByRole("button", { name: "Keep the old name of south" }),
+	);
+	await userEvent.click(
+		changes.getByRole("button", { name: "Use south 2 for north" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(await stored()).toEqual(
+		expect.objectContaining({
+			entries: [
+				update("Z2 wind", { bus: "south" }, { bus: "east" }),
+				RENAME("buses", "north", "south 2"),
+				update("Z1 gas", { bus: "south 2" }, { bus: "north" }),
+			],
 		}),
 	);
 });

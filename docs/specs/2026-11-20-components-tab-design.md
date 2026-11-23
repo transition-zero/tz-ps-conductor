@@ -94,6 +94,8 @@ The owner put renaming from the name cell into #2400 part 3 ([#2396, comment](ht
 1. The name rules are `frontend/`'s component rules: not empty, not `.` or `..`, and not a name in use, which includes a saved name another rename gave up, until the save.
 2. A reference whose target types the framework does not list opens the text editor, as `frontend/` does.
 
+**Re-apply's rename choices** (the owner's decision, 23 Nov, [#2433, Needs decision, item 14](https://github.com/transition-zero/tz-ps-conductor/pull/2433)): when a drafted rename lands on a name the new version holds, Re-apply offers three choices: Keep the old name, Use the next free name, and Drop. The free name is `frontend/`'s `nextFreeName`: the taken name with the next number after any that the new version or the draft uses ("south 2" beside `south`). References follow the free name as they follow a rename, and Keep the old name and Drop take them back to the old name. Re-apply applies all the choices together, so each reference ends on the component it named at the draft's base, also where the renames chain (the draft renames B to C, then A to B).
+
 ## Screenshots
 
 From the design prototype, 1440×900, settings applied (network `gb-zonal-2019`).
