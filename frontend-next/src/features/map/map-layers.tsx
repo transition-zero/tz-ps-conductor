@@ -1,13 +1,16 @@
 import { Layer, Source } from "@vis.gl/react-maplibre";
+import type { ExpressionSpecification } from "maplibre-gl";
 import { memo } from "react";
 import {
 	ARROW_PX,
 	BADGE_TEXT_PX,
 	BUBBLE_TEXT_PX,
 	BUS_PX,
-	DOT_PX,
+	DOT_PX_BY_ZOOM,
+	DOT_RING_PX,
 	GLYPH_PX,
 	HIT_PX,
+	LINK_DASH_PX,
 	MAP_FONT_BOLD,
 	TRANSFORMER_PX,
 } from "@/features/map/constants";
@@ -28,6 +31,15 @@ export type MapInk = {
 };
 
 const FONT = [MAP_FONT_BOLD, "Noto Sans Bold"];
+const DOT_LABEL_TEXT_PX = 11;
+
+const byZoom = (size: (px: number) => number): ExpressionSpecification =>
+	[
+		"interpolate",
+		["linear"],
+		["zoom"],
+		...DOT_PX_BY_ZOOM.flatMap(([zoom, px]) => [zoom, size(px)]),
+	] as ExpressionSpecification;
 
 export const MapLayers = memo(function MapLayers({
 	drawn,
@@ -87,7 +99,13 @@ export const MapLayers = memo(function MapLayers({
 						"line-opacity": 0.65,
 						"line-width": ["get", "width"],
 						"line-offset": ["get", "offsetInPixels"],
-						"line-dasharray": [3, 2.5],
+						"line-dasharray": [
+							"semiliteral",
+							[
+								["/", LINK_DASH_PX.on, ["get", "width"]],
+								["/", LINK_DASH_PX.off, ["get", "width"]],
+							],
+						],
 					}}
 				/>
 				<Layer
@@ -148,10 +166,10 @@ export const MapLayers = memo(function MapLayers({
 					type="circle"
 					filter={["all", ["get", "shown"], ["!", ["get", "full"]]]}
 					paint={{
-						"circle-radius": DOT_PX / 2,
+						"circle-radius": byZoom((px) => px / 2),
 						"circle-color": ink.muted,
 						"circle-stroke-color": ink.halo,
-						"circle-stroke-width": DOT_PX * 0.175,
+						"circle-stroke-width": DOT_RING_PX,
 					}}
 				/>
 				<Layer
@@ -161,9 +179,12 @@ export const MapLayers = memo(function MapLayers({
 					layout={{
 						"text-field": ["get", "label"],
 						"text-font": FONT,
-						"text-size": 11,
+						"text-size": DOT_LABEL_TEXT_PX,
 						"text-variable-anchor": ["top", "bottom", "left", "right"],
-						"text-radial-offset": 0.6,
+						"text-radial-offset": byZoom(
+							(px) => (px / 2 + DOT_RING_PX) / DOT_LABEL_TEXT_PX,
+						),
+						"text-allow-overlap": true,
 					}}
 					paint={{
 						"text-color": ink.foreground,
@@ -249,12 +270,13 @@ export const MapLayers = memo(function MapLayers({
 						],
 						"text-allow-overlap": true,
 						"text-ignore-placement": true,
+						"icon-image": `badge|${ink.foreground}`,
+						"icon-text-fit": "both",
+						"icon-text-fit-padding": [0, 2.5, 0, 2.5],
+						"icon-allow-overlap": true,
+						"icon-ignore-placement": true,
 					}}
-					paint={{
-						"text-color": ink.halo,
-						"text-halo-color": ink.foreground,
-						"text-halo-width": 2.2,
-					}}
+					paint={{ "text-color": ink.halo }}
 				/>
 			</Source>
 			<Source id="bubbles" type="geojson" data={drawn.bubbles}>

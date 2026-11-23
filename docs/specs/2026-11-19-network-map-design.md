@@ -185,6 +185,9 @@ These are the states and behaviours the design does not draw, or draws different
 - **Show in table from Map view** opens the Buses tab with that bus's row highlighted.
 - **On a pane narrower than 384 px,** the zoom controls hide while the inspector is open.
 - **Links with three or more ports fan out from `bus0`.** The design draws only `bus0`→`bus1`.
+- **Bubbles use this tree's tokens:** a `card` fill, a 1 px `border-strong` outline and a Figtree Bold count. The design has a raised fill, a `line-strong` outline and a weight-600 count.
+- **Bubbles split and merge without motion;** the bubbles swap at each whole zoom. Motion needs its own design for MapLibre layers.
+- **A dot grows from 7 px at zoom 6 to 12 px at zoom 7 and 14 px at zoom 8.** The design measures the same stops from the zoom the map opened at.
 
 ## Coordinates
 
@@ -206,7 +209,7 @@ Nothing is guessed or reprojected. Longitudes are passed to `supercluster` as th
   "buses":         { "name": [], "x": [], "y": [], "carrier": [], "v_nom": [] },
   "lines":         { "name": [], "bus0": [], "bus1": [], "s_nom": [], "length": [] },
   "transformers":  { "name": [], "bus0": [], "bus1": [], "s_nom": [] },
-  "links":         { "name": [], "bus0": [], "bus1": [], "bus2": [], "carrier": [], "p_nom": [] },
+  "links":         { "name": [], "bus0": [], "bus1": [], "carrier": [], "p_nom": [], "ports": { "bus2": [] } },
   "generators":    { "name": [], "bus": [], "carrier": [], "p_nom": [] },
   "loads":         { "name": [], "bus": [], "p_set": [] },
   "storage_units": { "name": [], "bus": [], "carrier": [], "p_nom": [] },
@@ -219,11 +222,14 @@ Nothing is guessed or reprojected. Longitudes are passed to `supercluster` as th
 - **Columns** are named as the attributes in `GET /frameworks/pypsa/component-types/{type}`.
 - **Every array in a section** has one entry per component.
 - **Values:**
-  - a missing value is `null`;
+  - a number column answers `null` for any value that is not a finite number, booleans and numeric text included;
+  - a text column answers `null` for any value that is not a string;
+  - an unconnected `bus0` or `bus1` is `""`, as `list_components` answers it;
   - a type the network holds none of has empty arrays;
   - each section is sorted by name in code-point order, as `list_components` is.
-- **`links`** carries one `busN` column for each extra port any link uses, with `null` where a link has no such port.
-- **`loads.p_set`** is the mean of the load's `p_set` series when it has one, and its static value otherwise.
+- **`links.ports`** holds one `busN` column for each extra port any link uses, with `null` where a link has no such port or holds `""` there.
+- **An attribute held as a series** answers the series' mean, so `loads.p_set` is the mean of the load's `p_set` series when it has one, and its static value otherwise.
+- **Two stored spellings of one type** holding the same name answer once: the declared spelling wins, then the first in code-point order. The series read applies the same rule.
 - **`ETag`** is the `version_id`. A matching `If-None-Match` answers `304`.
 - **Problems:**
   - a network whose framework has no map description answers `422` with `map-not-supported`;
@@ -245,6 +251,8 @@ The network layout's query already gives the `version_id`. When the network move
 ## Performance
 
 **Target:** a cold Map tab on a 1,000-bus network is interactive in under 2 s on local HTTP, aiming lower. A revisit within a version is instant from the cache. It is a target, not a gate.
+
+On SciGRID-DE (585 buses, 24 snapshots) the endpoint answers in a warm p50/p95 of 88/95 ms on git and 153/239 ms on PostgreSQL, and a `304` in a p50 of 17 ms and 8 ms.
 
 On a full-year PyPSA-Eur network of 1,024 buses, with the load-series mean, the endpoint answers in a warm p95 of 1,873 ms on git and 961 ms on PostgreSQL, inside the target, so `loads.p_set` keeps the mean.
 

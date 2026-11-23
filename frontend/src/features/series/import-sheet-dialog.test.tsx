@@ -212,6 +212,39 @@ test("a column can be pointed at another generator or not imported, and a genera
 	).toBeInTheDocument();
 });
 
+test("a downloaded template's untouched columns are left out, and the filled ones import", async () => {
+	// Arrange
+	const { patches } = arrange();
+	const dialog = await choose(
+		csv(
+			"timestep,ES1-solar [per unit],ES1-ccgt [per unit],ES1-nuclear [per unit]",
+			"2030-01-01T00:00,0.1,,",
+			"2030-01-01T01:00,0.2,,",
+			"2030-01-01T02:00,0.3,,",
+		),
+	);
+	const columns = within(await dialog.findByRole("list", { name: "Columns" }));
+	expect(
+		within(
+			columns.getByRole("listitem", { name: "ES1-ccgt [per unit]" }),
+		).getByText("Empty"),
+	).toBeInTheDocument();
+	expect(
+		dialog.getByText("ES1-wind gets no column and keeps what it holds."),
+	).toBeInTheDocument();
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 1 series" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(patches).toHaveLength(1));
+	expect(patches[0]?.body).toEqual({
+		generators: { p_max_pu: { "ES1-solar": [0.1, 0.2, 0.3] } },
+	});
+});
+
 test("a column pointed at a generator by hand counts as matched, and one refused as a duplicate does not", async () => {
 	// Arrange
 	arrange();
