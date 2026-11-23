@@ -791,6 +791,7 @@ const EDITING: EditScope = {
 	project: "gb",
 	name: "zonal",
 	framework: "pypsa",
+	base: "v7",
 	type: "generators",
 	tokens: new Map(),
 	fields: FIELDS,

@@ -3744,13 +3744,13 @@ msgstr "The draft moved to another version while the components that name it wer
 msgid "The draft moved to another version while the delete was read. Delete again."
 msgstr "The draft moved to another version while the delete was read. Delete again."
 
-#: src/features/components/components-page.tsx
-msgid "The draft was discarded or replaced while the components that name it were read."
-msgstr "The draft was discarded or replaced while the components that name it were read."
-
 #: src/features/drafts/save-version-dialog.tsx
 msgid "The draft was not cleared."
 msgstr "The draft was not cleared."
+
+#: src/features/components/components-page.tsx
+msgid "The draft was saved, discarded or replaced while the components that name it were read."
+msgstr "The draft was saved, discarded or replaced while the components that name it were read."
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "The end date is before the start."
@@ -3798,8 +3798,8 @@ msgid "The new version was saved after your draft started."
 msgstr "The new version was saved after your draft started."
 
 #: src/features/components/add-panel.tsx
-msgid "The panel adds up to {most} names. Import a file for more."
-msgstr "The panel adds up to {most} names. Import a file for more."
+msgid "The panel adds up to {most} names at a time. Split them into lists of {most} or fewer."
+msgstr "The panel adds up to {most} names at a time. Split them into lists of {most} or fewer."
 
 #: src/features/drafts/discard-draft-dialog.tsx
 msgid "The saved version stays as it is."
@@ -3852,6 +3852,10 @@ msgstr "Theme"
 #: src/features/components/use-delete-components.ts
 msgid "these components"
 msgstr "these components"
+
+#: src/features/components/add-panel.tsx
+msgid "These now hold a series, which the panel does not edit: {names}. Put back their values to apply the rest."
+msgstr "These now hold a series, which the panel does not edit: {names}. Put back their values to apply the rest."
 
 #: src/features/history/compare-table.tsx
 msgid "These versions hold the same inputs."

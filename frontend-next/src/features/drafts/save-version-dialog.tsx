@@ -2,7 +2,7 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useForm, useStore } from "@tanstack/react-form";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useParams } from "@tanstack/react-router";
 import {
 	editComponentsWithFormData,
 	editComponentsWithJson,
@@ -26,7 +26,14 @@ import {
 	updateNetworkSeries,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import {
 	componentTypeQueryOptions,
 	deletedMessage,
@@ -168,6 +175,29 @@ export function SaveVersionDialog() {
 	const onDone = useCallback(() => {
 		if (network !== null) useSaveVersion.getState().close(network);
 	}, [network]);
+	const page = useParams({ strict: false });
+	// The shell stays mounted, so Back can leave the network the draft belongs to; Save
+	// would then write to a network no longer shown.
+	const elsewhere =
+		network !== null &&
+		(network.project !== page.project ||
+			network.name !== page.name ||
+			page.version !== undefined);
+	useEffect(() => {
+		if (elsewhere && !locked) onDone();
+	}, [elsewhere, locked, onDone]);
+	const sending = useRef(locked);
+	useLayoutEffect(() => {
+		sending.current = locked;
+	}, [locked]);
+	useEffect(
+		() => () => {
+			const opened = useSaveVersion.getState().network;
+			if (opened !== null && !sending.current)
+				useSaveVersion.getState().close(opened);
+		},
+		[],
+	);
 	return (
 		<Dialog
 			open={network !== null}

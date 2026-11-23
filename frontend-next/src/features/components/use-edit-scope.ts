@@ -19,6 +19,8 @@ export interface EditScope {
 	project: string;
 	name: string;
 	framework: string;
+	// The version the draft's edits apply to.
+	base: string;
 	// The url token of the type the grid shows.
 	type: string;
 	// component_type -> url token
