@@ -761,10 +761,11 @@ Composer can follow the how-to on a clean machine and reach a solved network.
 - **Documentation** (docs). The default set exists and the documentation gate passes.
 - **Runtime** (platform). The solver runtime runs on macOS (ARM), Linux and Windows from
   `tz-ps-composer provision sienna`, and in the `-sienna` image, with one launcher and
-  one configuration. With the sysimage, c_sys5 reaches the solving phase within 30 s of
-  launch and exits within 45 s, the bound the owner approved at the rung 1 review on the
-  spike's figure from a Mac. The nightly `Sienna runtime` workflow checks the bound in the
-  `-sienna` image on a GitHub-hosted Linux runner. No job measures it on macOS or Windows.
+  one configuration. The cold-start bound is the design's decision 42: without a
+  sysimage, in a container on a Mac, c_sys5 reaches the solving phase 145 s after launch
+  on a cold file cache and 66 s on a warm one, and exits after 170 s and 89 s. The
+  nightly `Sienna runtime` workflow checks the bound in the `-sienna` image on a
+  GitHub-hosted Linux runner. No job measures it on macOS or Windows.
 - **Reuse** (engineering). The epic for the next Julia framework records which runtime
   and licence decisions it reused unchanged.
 
@@ -967,7 +968,12 @@ flowchart TB
 
 ## Decisions
 
-### 1. Where the solver runtime runs - **Decided**
+### 1. Where the solver runtime runs - **Reversed**
+
+**Reversed for the runtime image:** the runtime is an OCI image that Composer runs as a
+container on a laptop, and as a subprocess of the solve process in the `-sienna` image.
+The design's "Decisions settled for the runtime image" and its decisions 39 to 42 hold the
+decision. The text below is the decision as it was.
 
 A `julia` subprocess, everywhere. On a laptop, `tz-ps-composer provision sienna`
 installs Julia with `juliaup` into `~/tz-ps-composer/runtimes/sienna/`, instantiates the
@@ -1181,6 +1187,9 @@ wheel and the runtime in the one image (reverses Calliope's decision 8 and adds 
 2 GB to every deployment, the spike's estimate); no image support (leaves Cloud Run previews unable to
 show Sienna).
 
+**Changed for the runtime image:** the `-sienna` image copies the Julia install and the
+depot from the runtime image and has no sysimage (the design's decisions 40 and 42).
+
 ### 18. Limits, phases and time - **Decided**
 
 The launcher passes `SolveLimits.memory_limit_bytes` to Julia as `--heap-size-hint` and
@@ -1196,14 +1205,15 @@ processes, each under `compute.solve_memory_limit_bytes`. The runtime prints a p
 
 | Stretch | Allowance | On overrun |
 | --- | --- | --- |
-| Start to `solving` | start-up allowance (config, default 120 s) | `solver_error`: did not reach "solving" within N s |
+| Start to `solving` | start-up allowance (config, default 300 s) | `solver_error`: did not reach "solving" within N s |
 | `solving` to `writing` | `time_limit` plus grace (`compute.solve_grace_seconds`, default 30 s); with `time_limit` omitted, HiGHS has no limit and the launcher applies the configured maximum solve wall-clock, default none | kill, then `timed_out` |
 | `writing` to exit | writing allowance (config, default 60 s) | `solver_error`: did not finish "writing" within N s |
 
 `timed_out` therefore means the solving stretch exceeded its limit, whether HiGHS ended
-the solve itself (exit status 3) or the launcher killed it. The cold-start bound, approved
-by the owner at the rung 1 review on the spike's figure from a Mac: with the sysimage,
-c_sys5 reaches `solving` within 30 s of launch and exits within 45 s. The nightly
+the solve itself (exit status 3) or the launcher killed it. The cold-start bound is the
+design's decision 42, which replaced the sysimage bound of 30 s to `solving` that the owner
+approved at the rung 1 review: without a sysimage, c_sys5 reaches `solving` 145 s after
+launch on a cold file cache and exits after 170 s, on a Mac. The nightly
 `Sienna runtime` workflow checks the bound in the `-sienna` image on a GitHub-hosted Linux
 runner. Cancellation is decision 24.
 
@@ -1521,9 +1531,11 @@ rewrites it, as for PyPSA.
 - **Schema churn.** Pre-1.0 schemas change incompatibly. Mitigation: exact pins, the
   drift check, and `unsupported-schema-version` refusal at import rather than a partial
   read.
-- **Cold start.** Julia without a sysimage took 52 s to reach `solving` on c_sys5 in the
-  spike. Mitigation: the sysimage (3.6 s warm, 14.2 s cold on a Mac), the start-up
-  allowance separate from `time_limit`, and the approved bound of 30 s to `solving`.
+- **Cold start.** There is no sysimage, because a sysimage build does not fit a hosted
+  runner (the design's decision 42). Without one, c_sys5 took 145 s to reach `solving` on
+  a cold file cache and 66 s on a warm one, in a container on a Mac. Mitigation: the
+  start-up allowance of 300 s, separate from `time_limit`, and a follow-up PrecompileTools
+  workload that compiles the solve path into the package images.
 - **Image size.** The `-sienna` image adds about 2 GB, the spike's estimate.
 - **Unreleased upstream.** The runtime pins Sienna development branches by tree hash.
   Upstream can change the format before a release; a document at a schema version the

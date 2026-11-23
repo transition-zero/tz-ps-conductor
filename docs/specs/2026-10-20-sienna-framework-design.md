@@ -82,8 +82,8 @@ Left out:
   answers true, kills the solve process at once. It does not end the processes that the
   solve process started.
 - **A version has nowhere to keep bytes.** `MetadataValue` is `bool | int | float | str`
-  (`tz_ps_models/values.py:14`), and every edit clears metadata through
-  `clear_results` (`tz_ps_models/network.py:541`).
+  (`MetadataValue` in `tz_ps_models/values.py`), and every edit clears metadata through
+  `clear_results` (`tz_ps_models/network.py`).
 - **No framework writes a network file.** `backend/src/tz_ps_composer/network.py` has
   `import_network` and `load_network_file` only.
 - **Sienna's format is pre-1.0.** SiennaSchemas holds OpenAPI specs for 183 types in six
@@ -101,7 +101,7 @@ Left out:
 - **The Calliope epic is the worked example.** Its decision 19 says to overturn its
   shared-code choice if "a third framework arrives; then the generator plumbing and the
   multi-port class behaviour are worth a shared design"
-  (`docs/specs/2026-10-01-calliope-framework-design.md:1355-1356`).
+  (the "Overturn if" of `docs/specs/2026-10-01-calliope-framework-design.md`).
 
 ## Decisions
 
@@ -986,7 +986,7 @@ contract (decision 24), so these replace the bullets above where they differ:
   anything is staged. The route decides by the loader's capability, a `SeriesFileLoader`,
   not by the framework's name. PyPSA and Calliope imports keep skipping extra parts.
 - The carried data cap applies after the upload, when the reader knows the carried bytes.
-- SQLite revision `0010` adds two nullable columns to `imports`, `staged_series_file` and
+- A new SQLite revision, the Sienna revision, adds two nullable columns to `imports`, `staged_series_file` and
   `series_file_name`, with a `downgrade` that drops them. `ImportRequest` gains both as
   optional fields, so an import the previous build recorded still parses and runs.
 
@@ -1310,7 +1310,7 @@ Decision 33 removed process records because the solve process's group ended the 
 That is no longer true on a laptop.
 
 **Ending one runtime.** Each container gets a name derived from the solve, such as
-`tz-ps-sienna-<solve id>-<attempt>`, and `--init`, so that Julia does not run as PID 1 and
+`tz-ps-sienna-<solve id>-<run directory name>`, and `--init`, so that Julia does not run as PID 1 and
 ignore SIGTERM. A cancel then needs an explicit stop:
 
 - **Option A: the solve process stops it.** The solve process handles SIGTERM, runs
@@ -2033,11 +2033,33 @@ Exit 4 is `OUT_OF_MEMORY`. On a cancel, `LocalProcessSolver`, not the launcher, 
 checked: that the runtime starts and solves under the inherited memory limit on each
 platform; rung 8 checks it.
 
+**Changed for the runtime image:** the run directory, the input and result files, the
+phase markers and the exit statuses stay as above. The `process` block changes
+(decisions 40 to 42):
+
+```text
+process
+  julia --startup-file=no --project=<runtime project>
+        --compiled-modules=existing --pkgimages=existing
+        --heap-size-hint=<hint> <entry point> <run directory>
+  no --sysimage (decision 42)
+  <hint> is sienna.runtime_memory_limit_bytes in a container, and
+    SolveLimits.memory_limit_bytes in a subprocess
+  on a laptop: a container of the pinned image, through the container CLI, named
+    tz-ps-sienna-<solve id>-<run directory name>, with --init, the owner labels,
+    --memory and --memory-swap of sienna.runtime_memory_limit_bytes, and no --rm;
+    the run directory is bind-mounted. The container daemon owns it, so ending the
+    solve process's group does not end it: LocalProcessSolver ends it through
+    DetachedRuntimeSolver after the solve process ends, and Composer ends left
+    containers at start-up. State.OOMKilled maps to out_of_memory.
+  in the hosted image: a subprocess of the solve process, as above (decision 40)
+```
+
 ## Rollback plan
 
 This plan says how a deployment goes back from the build that adds Sienna to the build
 before it, and what that costs. It covers the changes that are hard to undo: attachments in
-a version's tree, the stored `resolution` and `id_counters` keys, SQLite revision `0010`
+a version's tree, the stored `resolution` and `id_counters` keys, the Sienna revision of the jobs database
 and the `-sienna` image. **It has not been rehearsed.**
 
 ### What breaks
@@ -2046,9 +2068,9 @@ On the previous build, after this build has written data:
 
 | Change | What the previous build does | How you would know |
 |---|---|---|
-| A version document with a `resolution` key or an `id_counters` key | `NetworkModel` is `extra="forbid"` (`backend/libs/tz_ps_models/src/tz_ps_models/types.py:67`), so loading that version raises `CorruptRecordError`. That covers every imported Sienna network with series, and any PyPSA or Calliope network a client gave a resolution. | Opening the network fails, and the server logs the corrupt record. |
+| A version document with a `resolution` key or an `id_counters` key | `NetworkModel` is `extra="forbid"` (`NetworkModel.model_config` in `backend/libs/tz_ps_models/src/tz_ps_models/types.py`), so loading that version raises `CorruptRecordError`. That covers every imported Sienna network with series, and any PyPSA or Calliope network a client gave a resolution. | Opening the network fails, and the server logs the corrupt record. |
 | Attachments at `attachments/<name>` in a version's tree, or in the JSON network directory | Not read. A save by the previous build writes a version without them, so the carried data is missing from that new version. Older versions keep it. | The next Sienna write after a roll-forward lacks carried data, unless the modeller restores an older version. |
-| SQLite revision `0010` on `<root>/state/jobs.sqlite` | The previous build's revisions end at `0009`. Not checked: Alembic refuses to upgrade from a revision it cannot find, so the store would fail at construction. | The process does not start, and the log names the unknown revision. |
+| The Sienna revision on `<root>/state/jobs.sqlite` | The previous build's revisions end at the Sienna revision's parent. Not checked: Alembic refuses to upgrade from a revision it cannot find, so the store would fail at construction. | The process does not start, and the log names the unknown revision. |
 | The `tz-ps-composer:<version>-sienna` image | Separate from the main image, which this build does not change. | none |
 | Contract additions (`resolution`, the `series_file` part) | A client generated from the new contract gets 422 for a `resolution` in a body. The bundled frontend matches its own server. | The client reports the error. |
 
@@ -2065,7 +2087,7 @@ cannot run at all.
 |---|---|---|
 | 1 | Stop the new build: `docker stop <container>`, or end `tz-ps-composer serve`. | No process holds the storage root. |
 | 2 | With the new build installed, let in-flight imports and runs finish. Fail any that cannot finish through their routes. | No import holds a staged series file. |
-| 3 | Downgrade the jobs database with the new build's code: `uv run --project backend python -c "from alembic import command; from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import build_migration_config as c; cfg = c(); cfg.set_main_option('sqlalchemy.url', 'sqlite:///<root>/state/jobs.sqlite'); command.downgrade(cfg, '0009')"` | `alembic_version` is `0009`; the two series-file columns are gone. |
+| 3 | Downgrade the jobs database with the new build's code to `<parent>`, the `down_revision` of the Sienna revision, which `alembic history` shows. Never downgrade further: an earlier revision drops tables that other features use. `uv run --project backend python -c "from alembic import command; from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_migration_config as c; cfg = c(); cfg.set_main_option('sqlalchemy.url', 'sqlite:///<root>/state/jobs.sqlite'); command.downgrade(cfg, '<parent>')"` | `alembic_version` is `<parent>`; the two series-file columns are gone. |
 | 4 | Deploy the previous image tag, or install the previous wheel, on the same storage root. | The previous build starts and lists every network. |
 | 5 | Do not save a Sienna network on the previous build. | Its attachments stay only in versions written by this build. |
 
