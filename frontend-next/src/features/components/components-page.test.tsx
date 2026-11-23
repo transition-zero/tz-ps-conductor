@@ -1,4 +1,5 @@
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import { getGetNetworkSeriesIndexMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
@@ -643,6 +644,50 @@ test("a failed read of the type's fields says so, and Try again reads only the f
 	expect(await within(table).findByText("G1")).toBeVisible();
 	expect(fieldReads).toBe(fieldsBefore + 1);
 	expect(rowReads).toBe(rowsBefore);
+});
+
+test("when the rows' version has gone before its series are read, Try again reads the rows again too", async () => {
+	// Arrange
+	let rowsAt = "v7";
+	server.use(
+		getListComponentsMockHandler(() => ({
+			version_id: rowsAt,
+			items: [{ component_type: "Generator", name: `G at ${rowsAt}` }],
+			total: 1,
+			limit: null,
+			offset: 0,
+		})),
+		getGetNetworkSeriesIndexMockHandler(({ request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			if (version !== "v8") {
+				throw HttpResponse.json(
+					{
+						type: "version-not-found",
+						title: "Not found",
+						status: 404,
+						detail: "No such version.",
+					},
+					{ status: 404 },
+				);
+			}
+			return { version_id: "v8", series: {} };
+		}),
+	);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	const table = await screen.findByRole("region", { name: "Generators" });
+	expect(await within(table).findByText("No such version.")).toBeVisible();
+
+	// Act
+	rowsAt = "v8";
+	await userEvent.click(
+		within(table).getByRole("button", { name: "Try again" }),
+	);
+
+	// Assert
+	expect(await within(table).findByText("G at v8")).toBeVisible();
+	expect(within(table).queryByRole("alert")).toBeNull();
 });
 
 test("a framework that declares no types shows Page not found for /components", async () => {
