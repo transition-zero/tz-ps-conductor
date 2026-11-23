@@ -10,7 +10,7 @@ import {
 	getGetNetworkVersionResponseMock,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import type { ResourceType } from "maplibre-gl";
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import {
 	BASEMAP_INK,
@@ -382,6 +382,44 @@ test("Retry mounts the basemap again", async () => {
 	expect(screen.getByRole("status")).toBeEmptyDOMElement();
 	expect(mapDouble.props?.mapStyle).toBe(BASEMAP_STYLE.light);
 	expect(mapDouble.mounts).toBeGreaterThan(mounts);
+});
+
+test("a map read slower than the pending delay builds the map once", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkMapMockHandler(async () => {
+			await delay(450);
+			return AURELIA;
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	await act(() => delay(400));
+
+	// Assert
+	expect(mapDouble.mounts).toBe(1);
+});
+
+test("a basemap that fails to load on a change of theme falls back with Retry", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	act(() => fireMapEvent("onLoad", {}));
+	onTestFinished(() => document.documentElement.classList.remove("dark"));
+	act(() => document.documentElement.classList.add("dark"));
+	const error = Object.assign(new Error("style failed"), {
+		url: BASEMAP_STYLE.dark,
+	});
+
+	// Act
+	act(() => fireMapEvent("onError", { error }));
+
+	// Assert
+	expect(screen.getByRole("status")).toHaveTextContent("Map tiles didn't load");
+	expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
 });
 
 test("an error after the basemap has loaded keeps the basemap", async () => {
@@ -1995,6 +2033,7 @@ const UNSET = networkMap({
 		})),
 	],
 	loads: [
+		{ name: "plant", bus: "North", p_set: 1500 },
 		{ name: "export", bus: "South", p_set: -20 },
 		{ name: "power", bus: "Twin", p_set: 30 },
 		{ name: "heat", bus: "Twin heat", p_set: 12 },
@@ -2072,10 +2111,15 @@ test("a value that rounds to a thousand reads in the larger unit", async () => {
 
 	// Act
 	await hover("markers", marker("South", "generator"));
+	const big = tooltip().getByText("big").nextSibling?.textContent;
+	const small = tooltip().getByText("small").nextSibling?.textContent;
+	await hover("buses", named("buses", "North"));
 
 	// Assert
-	expect(tooltip().getByText("big").nextSibling).toHaveTextContent("1 GW");
-	expect(tooltip().getByText("small").nextSibling).toHaveTextContent("1 MW");
+	expect([big, small]).toEqual(["1 GW", "1 MW"]);
+	expect(tooltip().getByText("Avg load").nextSibling).toHaveTextContent(
+		"1.5 GW",
+	);
 });
 
 test("the tooltip is no wider than the room its placement keeps", async () => {
@@ -2203,7 +2247,10 @@ test("a drag takes the tooltip away, and the next idle reads what lies under the
 	});
 	const pressed = screen.queryByRole("tooltip");
 	act(() => {
-		fireMapEvent("onMouseUp", { point: { x: 300, y: 200 } });
+		fireMapEvent("onMouseUp", {
+			point: { x: 300, y: 200 },
+			originalEvent: { buttons: 0 },
+		});
 		fireMapEvent("onIdle", {});
 	});
 
@@ -2213,6 +2260,86 @@ test("a drag takes the tooltip away, and the next idle reads what lies under the
 		{ x: 300, y: 200 },
 		expect.anything(),
 	);
+});
+
+function release(buttons = 0) {
+	fireMapEvent("onMouseUp", {
+		point: { x: 100, y: 100 },
+		features: [{ ...named("buses", "North"), layer: { id: "buses" } }],
+		originalEvent: { buttons },
+	});
+}
+
+test("a click without a drag shows the tooltip again for what the map draws under the pointer now", async () => {
+	// Arrange
+	await openTips();
+	await hover("buses", named("buses", "North"));
+	mapDouble.ref.queryRenderedFeatures.mockReturnValue([
+		{ ...named("buses", "South"), layer: { id: "buses" } },
+	]);
+
+	// Act
+	act(() => {
+		fireMapEvent("onMouseDown", { point: { x: 100, y: 100 } });
+	});
+	const pressed = screen.queryByRole("tooltip");
+	await act(async () => {
+		release();
+	});
+
+	// Assert
+	expect(pressed).toBeNull();
+	expect(mapDouble.ref.queryRenderedFeatures).toHaveBeenLastCalledWith(
+		{ x: 100, y: 100 },
+		expect.anything(),
+	);
+	expect(tooltip().getByText("South")).toBeVisible();
+});
+
+test("a release while the map still glides, or with another button held, opens no tooltip", async () => {
+	// Arrange
+	await openTips();
+	await hover("buses", named("buses", "North"));
+	mapDouble.ref.queryRenderedFeatures.mockReturnValue([
+		{ ...named("buses", "North"), layer: { id: "buses" } },
+	]);
+
+	// Act
+	vi.mocked(mapDouble.ref.isMoving).mockReturnValue(true);
+	await act(async () => {
+		fireMapEvent("onMouseDown", { point: { x: 100, y: 100 } });
+		release();
+	});
+	const gliding = screen.queryByRole("tooltip");
+	vi.mocked(mapDouble.ref.isMoving).mockReturnValue(false);
+	await act(async () => {
+		fireMapEvent("onMouseDown", { point: { x: 100, y: 100 } });
+		release(2);
+		fireMapEvent("onIdle", {});
+	});
+
+	// Assert
+	expect(gliding).toBeNull();
+	expect(screen.queryByRole("tooltip")).toBeNull();
+});
+
+test("an idle while the button is held opens no tooltip", async () => {
+	// Arrange
+	await openTips();
+	await hover("buses", named("buses", "North"));
+	mapDouble.ref.queryRenderedFeatures.mockReturnValue([
+		{ ...named("buses", "North"), layer: { id: "buses" } },
+	]);
+
+	// Act
+	act(() => {
+		fireMapEvent("onMouseDown", { point: { x: 100, y: 100 } });
+		fireMapEvent("onIdle", {});
+	});
+
+	// Assert
+	expect(screen.queryByRole("tooltip")).toBeNull();
+	expect(mapDouble.ref.queryRenderedFeatures).not.toHaveBeenCalled();
 });
 
 test("a click released while the map glides shows, at the next idle, the tooltip of what lies under the release point", async () => {
@@ -2227,12 +2354,17 @@ test("a click released while the map glides shows, at the next idle, the tooltip
 	);
 
 	// Act
+	vi.mocked(mapDouble.ref.isMoving).mockReturnValue(true);
 	act(() => {
 		fireMapEvent("onMouseDown", { point: { x: 100, y: 100 } });
 		fireMapEvent("onMoveStart", {});
-		fireMapEvent("onMouseUp", { point: { x: 300, y: 200 } });
+		fireMapEvent("onMouseUp", {
+			point: { x: 300, y: 200 },
+			originalEvent: { buttons: 0 },
+		});
 	});
 	const gliding = screen.queryByRole("tooltip");
+	vi.mocked(mapDouble.ref.isMoving).mockReturnValue(false);
 	await act(async () => {
 		fireMapEvent("onIdle", {});
 	});

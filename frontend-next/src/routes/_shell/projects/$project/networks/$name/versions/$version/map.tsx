@@ -16,7 +16,8 @@ export const Route = createFileRoute(
 				])
 			: undefined,
 	component: VersionMap,
-	pendingComponent: VersionMap,
+	pendingComponent: () => null,
+	pendingMinMs: 0,
 });
 
 function VersionMap() {

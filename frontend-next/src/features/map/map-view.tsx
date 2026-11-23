@@ -9,7 +9,7 @@ import {
 	type MapRef,
 	type Point,
 } from "@vis.gl/react-maplibre";
-import type { PointLike } from "maplibre-gl";
+import type { AJAXError, PointLike } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { type RefObject, useCallback, useMemo, useRef, useState } from "react";
 import { TooltipButton } from "@/components/tooltip-button";
@@ -286,6 +286,16 @@ export function MapView({
 					},
 		);
 	};
+	const readAt = (point: Point) => {
+		const ref = map.current;
+		if (ref === null) return;
+		hoverAt(
+			point,
+			ref.queryRenderedFeatures(point, {
+				layers: INTERACTIVE.filter((id) => ref.getLayer(id)),
+			}),
+		);
+	};
 	const fitOptions = () => ({
 		padding: fitPadding(
 			pane.current?.clientWidth ?? 0,
@@ -525,13 +535,19 @@ export function MapView({
 							interactiveLayerIds={INTERACTIVE}
 							cursor={live && CLICKABLE.has(live.layer) ? "pointer" : undefined}
 							onMouseMove={(event) => {
-								pointer.current = event.point;
-								if (event.originalEvent.buttons !== 0) setHover(null);
+								const dragging = event.originalEvent.buttons !== 0;
+								pointer.current = dragging ? null : event.point;
+								if (dragging) setHover(null);
 								else hoverAt(event.point, event.features ?? []);
 							}}
-							onMouseDown={() => setHover(null)}
+							onMouseDown={() => {
+								pointer.current = null;
+								setHover(null);
+							}}
 							onMouseUp={(event) => {
-								pointer.current = event.point;
+								const released = event.originalEvent.buttons === 0;
+								pointer.current = released ? event.point : null;
+								if (released && !map.current?.isMoving()) readAt(event.point);
 							}}
 							onMouseOut={() => {
 								pointer.current = null;
@@ -549,14 +565,7 @@ export function MapView({
 									open.version !== version
 								)
 									openInspector({ ...open, version });
-								const ref = map.current;
-								if (pointer.current === null || ref === null) return;
-								hoverAt(
-									pointer.current,
-									ref.queryRenderedFeatures(pointer.current, {
-										layers: INTERACTIVE.filter((id) => ref.getLayer(id)),
-									}),
-								);
+								if (pointer.current !== null) readAt(pointer.current);
 							}}
 							onZoom={(event) => setZoom(Math.floor(event.viewState.zoom))}
 							onClick={(event) => {
@@ -599,7 +608,12 @@ export function MapView({
 									setNoWebGL(true);
 									return;
 								}
-								if (basemap.loaded || basemap.failed) return;
+								const styleFailed = Object.values(BASEMAP_STYLE).some(
+									(url) =>
+										url ===
+										(event.error as Partial<AJAXError> | undefined)?.url,
+								);
+								if ((basemap.loaded && !styleFailed) || basemap.failed) return;
 								if (section.current?.contains(document.activeElement))
 									section.current.focus();
 								setBasemap((was) => ({ ...was, failed: true }));

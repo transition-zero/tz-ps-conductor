@@ -70,13 +70,13 @@ class SeriesSelection:
             _is_kept(self.attributes, identity.attribute)
             and _is_kept(self.component_names, identity.component_name)
             and _is_kept(
-                frozenset(_fold_type(name) for name in self.component_types),
-                _fold_type(identity.component_type),
+                frozenset(_normalise_component_type(name) for name in self.component_types),
+                _normalise_component_type(identity.component_type),
             )
         )
 
 
-def _fold_type(component_type: str) -> str:
+def _normalise_component_type(component_type: str) -> str:
     return component_type.strip().lower()
 
 

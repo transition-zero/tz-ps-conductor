@@ -14,6 +14,7 @@ import {
 	type BASEMAP_INK,
 	BASEMAP_LABELS,
 	BRANCH_PX,
+	BUBBLE_CHAR_PX,
 	BUBBLE_PX,
 	BUS_PX,
 	CLUSTER_MAX_ZOOM,
@@ -659,6 +660,7 @@ export function drawZoom(
 			Number.POSITIVE_INFINITY,
 		))
 			gathered.set(leaf.properties.id, end);
+		const label = network.format.count(properties.buses);
 		bubbles.push(
 			feature(
 				{ type: "Point", coordinates: at },
@@ -667,13 +669,17 @@ export function drawZoom(
 					drawing,
 					buses: properties.buses,
 					mw: properties.mw,
-					label: network.format.count(properties.buses),
-					size:
+					label,
+					size: Math.max(
 						BUBBLE_PX.min +
-						(BUBBLE_PX.max - BUBBLE_PX.min) *
-							Math.sqrt(
-								maxMw > 0 ? properties.mw / maxMw : properties.buses / maxBuses,
-							),
+							(BUBBLE_PX.max - BUBBLE_PX.min) *
+								Math.sqrt(
+									maxMw > 0
+										? properties.mw / maxMw
+										: properties.buses / maxBuses,
+								),
+						(label.length + 1) * BUBBLE_CHAR_PX,
+					),
 					expansion: index.getClusterExpansionZoom(properties.cluster_id),
 				},
 			),
@@ -686,26 +692,26 @@ export function drawZoom(
 		const [x, y] = project(at);
 		return [x * scale, y * scale];
 	};
-	const lonePixels = lone.map((spot) => pixels(spot.at));
-	const near = new KDBush(lonePixels.length + bubbles.length);
-	for (const [x, y] of [
-		...lonePixels,
-		...bubbles.map((bubble) => pixels(bubble.geometry.coordinates)),
-	])
-		near.add(x, y);
-	near.finish();
-	const crowded = ([x, y]: Position) =>
-		near.within(x, y, FULL_SPACING_PX).length > 1;
-	const full = new Set(
-		lone
-			.filter(
-				(spot, i) =>
-					index === null ||
-					spot.names.some((name) => keep.has(name)) ||
-					!crowded(lonePixels[i] ?? [0, 0]),
+	const full = new Set(lone.map((spot) => spot.id));
+	if (index !== null) {
+		const lonePixels = lone.map((spot) => pixels(spot.at));
+		const near = new KDBush(lonePixels.length + bubbles.length);
+		for (const [x, y] of [
+			...lonePixels,
+			...bubbles.map((bubble) => pixels(bubble.geometry.coordinates)),
+		])
+			near.add(x, y);
+		near.finish();
+		lonePixels.forEach(([x, y], i) => {
+			const spot = lone[i];
+			if (
+				spot &&
+				!spot.names.some((name) => keep.has(name)) &&
+				near.within(x, y, FULL_SPACING_PX).length > 1
 			)
-			.map((spot) => spot.id),
-	);
+				full.delete(spot.id);
+		});
+	}
 
 	const endOf = (spot: Spot): End =>
 		gathered.get(spot.id) ?? { key: `bus ${spot.id}`, at: spot.at };
