@@ -4,6 +4,7 @@ import {
 	BADGE_TEXT_PX,
 	BUS_PX,
 	GLYPH_PX,
+	LINK_DASH_PX,
 	MAP_FONT_BOLD,
 	TRANSFORMER_PX,
 } from "@/features/map/constants";
@@ -55,7 +56,13 @@ export function MapLayers({
 						"line-opacity": 0.65,
 						"line-width": ["get", "width"],
 						"line-offset": ["get", "offsetInPixels"],
-						"line-dasharray": [3, 2.5],
+						"line-dasharray": [
+							"semiliteral",
+							[
+								["/", LINK_DASH_PX.on, ["get", "width"]],
+								["/", LINK_DASH_PX.off, ["get", "width"]],
+							],
+						],
 					}}
 				/>
 			</Source>
@@ -178,12 +185,13 @@ export function MapLayers({
 						],
 						"text-allow-overlap": true,
 						"text-ignore-placement": true,
+						"icon-image": `badge|${ink.foreground}`,
+						"icon-text-fit": "both",
+						"icon-text-fit-padding": [0, 2.5, 0, 2.5],
+						"icon-allow-overlap": true,
+						"icon-ignore-placement": true,
 					}}
-					paint={{
-						"text-color": ink.halo,
-						"text-halo-color": ink.foreground,
-						"text-halo-width": 2.2,
-					}}
+					paint={{ "text-color": ink.halo }}
 				/>
 			</Source>
 		</>

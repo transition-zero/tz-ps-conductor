@@ -6,6 +6,7 @@ import type {
 } from "@vis.gl/react-maplibre";
 import {
 	ARROW_PX,
+	BADGE_PX,
 	BADGE_TEXT_PX,
 	BASEMAP_DETAIL_MIN_ZOOM,
 	type BASEMAP_INK,
@@ -14,10 +15,8 @@ import {
 	BUS_PX,
 	GLYPH_HALO,
 	GLYPH_PX,
-	MAP_FONT,
 	MAP_FONT_BOLD,
 	MAP_FONT_BOLD_FACES,
-	MAP_FONT_FACES,
 	MAP_GLYPHS,
 	MARKER_PX,
 	PARALLEL_GAP_PX,
@@ -486,6 +485,34 @@ export function drawGlyph(id: string) {
 	};
 }
 
+// The 2 px between the end caps stretch, so icon-text-fit widens the disc into a pill.
+export function drawBadge(color: string) {
+	const ratio = 2;
+	const width = BADGE_PX + 2;
+	const canvas = document.createElement("canvas");
+	canvas.width = width * ratio;
+	canvas.height = BADGE_PX * ratio;
+	const context = canvas.getContext("2d");
+	if (context === null) return null;
+	context.scale(ratio, ratio);
+	context.fillStyle = color;
+	context.beginPath();
+	context.roundRect(0, 0, width, BADGE_PX, BADGE_PX / 2);
+	context.fill();
+	const middle = (BADGE_PX / 2) * ratio;
+	return {
+		image: context.getImageData(0, 0, canvas.width, canvas.height),
+		pixelRatio: ratio,
+		stretchX: [[middle, middle + 2 * ratio]] as [number, number][],
+		content: [0, 0, canvas.width, canvas.height] as [
+			number,
+			number,
+			number,
+			number,
+		],
+	};
+}
+
 const LAND_COVER = new Set(["park", "landcover", "landuse"]);
 
 export function quietBasemap(
@@ -496,7 +523,6 @@ export function quietBasemap(
 		...style,
 		"font-faces": {
 			...style["font-faces"],
-			[MAP_FONT]: MAP_FONT_FACES,
 			[MAP_FONT_BOLD]: MAP_FONT_BOLD_FACES,
 		},
 		layers: style.layers.flatMap((layer): LayerSpecification[] => {

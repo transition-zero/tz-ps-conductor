@@ -18,12 +18,12 @@ import {
 	BASEMAP_INK,
 	BASEMAP_STYLE,
 	FIT_MAX_ZOOM,
-	MAP_FONT,
 	MAP_FONT_BOLD,
 	MAX_ZOOM,
 } from "@/features/map/constants";
 import { type MapInk, MapLayers } from "@/features/map/map-layers";
 import {
+	drawBadge,
 	drawGlyph,
 	type drawNetwork,
 	fitPadding,
@@ -46,6 +46,8 @@ import {
 	MinusIcon,
 	PlusIcon,
 } from "@/ui/icons";
+
+const BASEMAP_ORIGIN = new URL(BASEMAP_STYLE.light).origin;
 
 const mapLib = import("maplibre-gl").then((lib) => {
 	lib.setWorkerUrl(workerUrl);
@@ -105,7 +107,9 @@ export function MapView({
 		attempt: 0,
 		loaded: false,
 		failed: false,
+		tilesFailed: false,
 	});
+	const unloaded = basemap.failed || basemap.tilesFailed;
 	const [full, setFull] = useState(false);
 	const [noWebGL, setNoWebGL] = useState(false);
 	const section = useRef<HTMLElement | null>(null);
@@ -134,9 +138,12 @@ export function MapView({
 		instance.keyboard.disableRotation();
 		instance.touchZoomRotate.disableRotation();
 		instance.setMissingStyleImageResolver((id) => {
-			const glyph = drawGlyph(id);
-			if (glyph !== null)
-				instance.addImage(id, glyph.image, { pixelRatio: glyph.pixelRatio });
+			const drawn = id.startsWith("badge|")
+				? drawBadge(id.slice("badge|".length))
+				: drawGlyph(id);
+			if (drawn === null) return;
+			const { image, ...options } = drawn;
+			instance.addImage(id, image, options);
 		});
 		return () => {
 			map.current = null;
@@ -204,9 +211,7 @@ export function MapView({
 					transformRequest={(url, type) =>
 						type === "Glyphs"
 							? {
-									url: url
-										.replace(`${MAP_FONT_BOLD},`, "")
-										.replace(`${MAP_FONT},`, ""),
+									url: url.replace(`${MAP_FONT_BOLD},`, ""),
 								}
 							: undefined
 					}
@@ -233,11 +238,16 @@ export function MapView({
 							setNoWebGL(true);
 							return;
 						}
+						const url = (event.error as Partial<AJAXError> | undefined)?.url;
 						const styleFailed = Object.values(BASEMAP_STYLE).some(
-							(url) =>
-								url === (event.error as Partial<AJAXError> | undefined)?.url,
+							(style) => style === url,
 						);
-						if ((basemap.loaded && !styleFailed) || basemap.failed) return;
+						if (basemap.failed) return;
+						if (basemap.loaded && !styleFailed) {
+							if (url?.startsWith(BASEMAP_ORIGIN))
+								setBasemap((was) => ({ ...was, tilesFailed: true }));
+							return;
+						}
 						if (section.current?.contains(document.activeElement))
 							section.current.focus();
 						setBasemap((was) => ({ ...was, failed: true }));
@@ -263,9 +273,9 @@ export function MapView({
 				</div>
 				<div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex flex-col items-center gap-2">
 					<p role="status" className="sr-only">
-						{basemap.failed && t`Map tiles didn't load`}
+						{unloaded && t`Map tiles didn't load`}
 					</p>
-					{basemap.failed && (
+					{unloaded && (
 						<span className={cn(PILL, "ps-3.5 pe-1.5")}>
 							<span aria-hidden>{t`Map tiles didn't load`}</span>
 							<Button
@@ -278,6 +288,7 @@ export function MapView({
 										attempt: was.attempt + 1,
 										loaded: false,
 										failed: false,
+										tilesFailed: false,
 									}));
 								}}
 							>
