@@ -40,6 +40,7 @@ import { type FileDrop, useFileDrop } from "#/ui/hooks/use-file-drop";
 import { type CsvRead, readSeriesHeader } from "./csv";
 import {
 	type Between,
+	blankColumns,
 	type Finer,
 	type Fit,
 	type FittedColumn,
@@ -58,8 +59,6 @@ import { fileProblem } from "./load-series-dialog";
 import { SaveProblems, SeriesWriteDialog, useSeriesPatch } from "./series-save";
 import { trackSeriesWritten } from "./track-series";
 
-const PREVIEW_DAYS = 7;
-
 const NO_NAMES: readonly string[] = [];
 
 interface ImportSheetDialogProps {
@@ -75,6 +74,8 @@ interface ImportSheetDialogProps {
 	held: Readonly<Record<string, number>>;
 	// The version the index was read at, which the write must still find current.
 	version: string;
+	// A paste read as the file, as a drop is.
+	pasted?: File;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }
@@ -117,7 +118,7 @@ interface SheetValues {
 }
 
 type Row =
-	| { kind: "skipped"; unmatched: boolean; unsaved?: string }
+	| { kind: "skipped"; unmatched: boolean; blank: boolean; unsaved?: string }
 	| { kind: "refused"; problem: string }
 	| {
 			kind: "ready";
@@ -135,6 +136,7 @@ function ImportSheet({
 	unsaved = NO_NAMES,
 	held,
 	version,
+	pasted,
 	over,
 	receive,
 	onSubmittingChange,
@@ -210,6 +212,7 @@ function ImportSheet({
 				return {};
 			}
 			const headers = tableHeaders(table);
+			const blank = blankColumns(table);
 			const indexes = Array.from(
 				{ length: table.columns },
 				(_, index) => index,
@@ -221,7 +224,10 @@ function ImportSheet({
 				names,
 			);
 			return Object.fromEntries(
-				indexes.map((index, at) => [index, found[at] ?? NOT_IMPORTED]),
+				indexes.map((index, at) => [
+					index,
+					blank.has(index) ? NOT_IMPORTED : (found[at] ?? NOT_IMPORTED),
+				]),
 			);
 		},
 		[names],
@@ -257,6 +263,12 @@ function ImportSheet({
 		);
 	};
 	receive.current = (dropped) => load(dropped.files[0]);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a pasted file is read once, when it arrives.
+	useEffect(() => {
+		if (pasted !== undefined) {
+			load(pasted);
+		}
+	}, [pasted]);
 
 	const { file, table, time, targets, years, between, finer } = useStore(
 		form.store,
@@ -284,6 +296,10 @@ function ImportSheet({
 	const auto = useMemo(
 		() => (parsed === undefined ? {} : matchColumns(parsed, time)),
 		[parsed, time, matchColumns],
+	);
+	const blank = useMemo(
+		() => (parsed === undefined ? new Set<number>() : blankColumns(parsed)),
+		[parsed],
 	);
 
 	const mappedKey = columns
@@ -318,6 +334,7 @@ function ImportSheet({
 				result.set(index, {
 					kind: "skipped",
 					unmatched: auto[index] === NOT_IMPORTED,
+					blank: blank.has(index),
 					unsaved:
 						auto[index] === NOT_IMPORTED && header
 							? matchByName([readSeriesHeader(header).name], unsaved)[0]
@@ -360,6 +377,7 @@ function ImportSheet({
 		columns,
 		targets,
 		auto,
+		blank,
 		columnNames,
 		noun.one,
 		fitted,
@@ -386,7 +404,17 @@ function ImportSheet({
 	const reached = new Set(
 		Object.values(targets).filter((target) => target !== NOT_IMPORTED),
 	);
-	const unreached = names.filter((name) => !reached.has(name));
+	const emptied = new Set(
+		matchByName(
+			[...blank].map((index) =>
+				headers?.[index] ? readSeriesHeader(headers[index]).name : undefined,
+			),
+			names,
+		),
+	);
+	const unreached = names.filter(
+		(name) => !reached.has(name) && !emptied.has(name),
+	);
 
 	const patch = useMemo(() => {
 		const written: Record<string, ExtendedFloat[]> = {};
@@ -546,7 +574,6 @@ function ImportSheet({
 								noun={noun.one}
 								labels={axis.labels}
 								row={rows.get(index)}
-								step={axis.kind === "dated" ? axis.step : 0}
 								onTarget={setTarget}
 							/>
 						))}
@@ -622,7 +649,6 @@ const ColumnRow = memo(function ColumnRow({
 	noun,
 	labels,
 	row,
-	step,
 	onTarget,
 }: {
 	index: number;
@@ -632,14 +658,9 @@ const ColumnRow = memo(function ColumnRow({
 	noun: string;
 	labels: readonly string[];
 	row: Row | undefined;
-	step: number;
 	onTarget: (index: number, target: string) => void;
 }) {
 	const [picking, setPicking] = useState(false);
-	const preview =
-		step > 0
-			? Math.max(2, Math.round((PREVIEW_DAYS * 86_400_000) / step))
-			: 168;
 	return (
 		<li
 			aria-label={name}
@@ -650,12 +671,7 @@ const ColumnRow = memo(function ColumnRow({
 			</span>
 			<div className="hidden md:block">
 				{row?.kind === "ready" && (
-					<LazyChart
-						labels={labels}
-						values={row.column.values}
-						steps={preview}
-						label={`First week of ${name}`}
-					/>
+					<LazyChart labels={labels} values={row.column.values} label={name} />
 				)}
 			</div>
 			<Select
@@ -702,11 +718,13 @@ function ColumnResult({ row, noun }: { row: Row | undefined; noun: string }) {
 	if (row.kind === "skipped") {
 		return (
 			<span className="text-muted-foreground text-sm">
-				{row.unsaved !== undefined
-					? `${row.unsaved} is not saved yet`
-					: row.unmatched
-						? `No ${noun} by this name`
-						: "Not imported"}
+				{row.blank
+					? "Empty"
+					: row.unsaved !== undefined
+						? `${row.unsaved} is not saved yet`
+						: row.unmatched
+							? `No ${noun} by this name`
+							: "Not imported"}
 			</span>
 		);
 	}
@@ -726,12 +744,10 @@ function ColumnResult({ row, noun }: { row: Row | undefined; noun: string }) {
 function LazyChart({
 	labels,
 	values,
-	steps,
 	label,
 }: {
 	labels: readonly string[];
 	values: readonly ExtendedFloat[];
-	steps: number;
 	label: string;
 }) {
 	const host = useRef<HTMLDivElement>(null);
@@ -758,7 +774,6 @@ function LazyChart({
 					values={values}
 					label={label}
 					height={40}
-					initialSteps={steps}
 				/>
 			)}
 		</div>

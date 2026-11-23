@@ -48,7 +48,7 @@ export function removeListItems<T>(
 	queryClient.setQueriesData<{ items: T[]; total?: number }>(
 		{ predicate: ({ queryKey: [key] }) => key === path },
 		(page) => {
-			if (!page) return page;
+			if (!page?.items) return page;
 			const items = page.items.filter((item) => !match(item));
 			const removed = page.items.length - items.length;
 			if (removed === 0) return page;
