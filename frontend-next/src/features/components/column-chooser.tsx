@@ -3,7 +3,7 @@ import {
 	type FieldDescription,
 	ParameterGroup,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { useId, useState } from "react";
+import { type ComponentProps, useId, useState } from "react";
 import { useGroupLabels } from "@/features/components/use-group-labels";
 import { Button } from "@/ui/button";
 import { Checkbox } from "@/ui/checkbox";
@@ -25,6 +25,7 @@ export interface ColumnChooserProps {
 	// Undefined goes back to the type's default columns.
 	onChange: (visible: ReadonlySet<string> | undefined) => void;
 	onResetWidths: () => void;
+	container?: ComponentProps<typeof PopoverContent>["container"];
 }
 
 const ORDER = [...Object.values(ParameterGroup), null] as const;
@@ -35,6 +36,7 @@ export function ColumnChooser({
 	disabled,
 	onChange,
 	onResetWidths,
+	container,
 }: ColumnChooserProps) {
 	const { t, i18n } = useLingui();
 	const labels = useGroupLabels();
@@ -86,6 +88,7 @@ export function ColumnChooser({
 				<ChevronDown className="size-3.5 text-muted-foreground" />
 			</PopoverTrigger>
 			<PopoverContent
+				container={container}
 				align="end"
 				aria-labelledby={title}
 				className="max-h-(--available-height) w-80 gap-1.5 rounded-2xl p-2"

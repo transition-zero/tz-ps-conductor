@@ -385,8 +385,8 @@ function SaveVersionDialogBody({
 		return undefined;
 	};
 
-	const refusedStale = async () => {
-		await invalidatePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
+	const refusedStale = () => {
+		void invalidatePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
 		onDone();
 		useReapplyDraft.getState().open({ project, name });
 		return settle();
@@ -422,7 +422,19 @@ function SaveVersionDialogBody({
 		useSaveVersion.getState().setSaving(draftKey(project, name));
 		// A rename still reading what names it lands in the draft first, so the batch
 		// carries it.
-		await draftsSettled();
+		const flushed = await draftsSettled().then(
+			() => true,
+			() => false,
+		);
+		if (!flushed) {
+			setOutcome({
+				kind: "failed",
+				messages: [
+					t`Could not finish storing your draft. Nothing was saved, and your draft is kept.`,
+				],
+			});
+			return settle();
+		}
 		const settled = readDraftRecord(project, name);
 		if (settled === undefined) {
 			settle();
@@ -515,7 +527,7 @@ function SaveVersionDialogBody({
 			if (write === undefined) {
 				const moved = await movedOn();
 				if (moved === undefined) return unchecked();
-				if (moved) return await refusedStale();
+				if (moved) return refusedStale();
 				return await nothingChanged();
 			}
 			const written = await send(write, settled.baseVersion);
@@ -523,7 +535,7 @@ function SaveVersionDialogBody({
 			// a new version means another writer already made this change.
 			if (written.version_id === settled.baseVersion)
 				return await nothingChanged();
-			if (!written.created) return await refusedStale();
+			if (!written.created) return refusedStale();
 			saved.current = { version: written.version_id, saved: true };
 			setLanded({ title: batch.title ?? title, count: changeCount(settled) });
 			setOutcome(undefined);
@@ -593,7 +605,7 @@ function SaveVersionDialogBody({
 			);
 			return saved.current;
 		} catch (error) {
-			if (isStale(error)) return await refusedStale();
+			if (isStale(error)) return refusedStale();
 			// The series route can refuse a series for a component that a newer version no
 			// longer holds, rather than answer the If-Match as stale.
 			if (
@@ -602,7 +614,7 @@ function SaveVersionDialogBody({
 			) {
 				const moved = await movedOn();
 				if (moved === undefined) return unchecked();
-				if (moved) return await refusedStale();
+				if (moved) return refusedStale();
 			}
 			refuse(error, sources, sent, sentSeries, parts);
 			return undefined;

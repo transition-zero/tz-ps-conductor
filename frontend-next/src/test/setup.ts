@@ -10,6 +10,7 @@ import {
 	releaseIndexedDbReads,
 	releaseIndexedDbWrites,
 } from "@/test/indexed-db";
+import { resetMapDouble } from "@/test/maplibre";
 import { server } from "@/test/server";
 import "@/test/zustand";
 
@@ -23,6 +24,8 @@ vi.mock("zustand", async () => ({
 	...(await vi.importActual("zustand")),
 	...(await import("@/test/zustand")),
 }));
+
+vi.mock("@vis.gl/react-maplibre", () => import("@/test/maplibre"));
 
 beforeAll(() => {
 	server.listen({ onUnhandledFrame: "error" });
@@ -65,6 +68,7 @@ beforeAll(async () => {
 
 afterEach(async () => {
 	cleanup();
+	resetMapDouble();
 	server.resetHandlers();
 	localStorage.clear();
 	releaseIndexedDbReads();

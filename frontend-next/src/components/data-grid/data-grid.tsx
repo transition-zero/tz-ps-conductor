@@ -30,6 +30,7 @@ import {
 	toColDefs,
 	withColumnIds,
 } from "@/components/data-grid/columns";
+import { guardFormula } from "@/components/data-grid/formula-guard";
 import { useGridLocaleText } from "@/components/data-grid/locale-text";
 import {
 	type PastedCell,
@@ -61,6 +62,8 @@ export interface DataGridHandle {
 	// Closes an open cell editor, which keeps what it held out of the row.
 	cancelEdit: () => void;
 	focus: () => void;
+	scrollToRow: (id: string) => boolean;
+	selectRow: (id: string | null) => void;
 	// The rows the grid shows, in its order; every column, hidden or not, with
 	// `allColumns`.
 	exportCsv: (options: { fileName: string; allColumns: boolean }) => void;
@@ -71,6 +74,12 @@ export interface DataGridHandle {
 const ROW_SELECTION = {
 	mode: "multiRow",
 	selectAll: "currentPage",
+	enableClickSelection: false,
+} as const;
+
+const ONE_ROW = {
+	mode: "singleRow",
+	checkboxes: false,
 	enableClickSelection: false,
 } as const;
 
@@ -95,8 +104,10 @@ export const fromGridSort = <T extends string>(
 			sort && value === `${sort.direction === "desc" ? "-" : ""}${sort.colId}`,
 	);
 
-interface DataGridProps<TRow> {
+export interface DataGridProps<TRow> {
 	"aria-label": string;
+	className?: string;
+	compact?: boolean;
 	columns: DataGridColumnOrGroup<TRow>[];
 	rows: TRow[];
 	rowId: (row: TRow) => string;
@@ -156,7 +167,24 @@ interface DataGridProps<TRow> {
 	// The page's groups of items in the range's right-click menu, after the grid's own.
 	menuItems?: (range: CellRange) => DataGridMenuItem[][];
 	onFocusCellUsed?: () => void;
+	selectOnArrival?: string | null;
+	scrollTo?: string | null;
+	onScrolledTo?: () => void;
 	ref?: Ref<DataGridHandle>;
+}
+
+const COMPACT = { row: 34, header: 36 };
+
+function show<TRow>(api: GridApi<TRow>, id: string) {
+	const node = api.getRowNode(id);
+	if (node) api.ensureNodeVisible(node);
+	return node?.displayed === true;
+}
+
+function choose<TRow>(api: GridApi<TRow>, id: string | null) {
+	const node = id === null ? undefined : api.getRowNode(id);
+	if (node) node.setSelected(true, true);
+	else api.deselectAll();
 }
 
 // AG Grid's own width for a column that sets none, which Reset column widths restores.
@@ -192,6 +220,8 @@ const OWN_CLICK =
 // `fitRows` renders every row with no scroll of its own, so keep it to short lists.
 export function DataGrid<TRow>({
 	"aria-label": label,
+	className,
+	compact = false,
 	columns,
 	rows,
 	rowId,
@@ -218,6 +248,9 @@ export function DataGrid<TRow>({
 	onPaste,
 	menuItems,
 	onFocusCellUsed,
+	selectOnArrival,
+	scrollTo,
+	onScrolledTo,
 	ref,
 }: DataGridProps<TRow>) {
 	const { t } = useLingui();
@@ -273,6 +306,13 @@ export function DataGrid<TRow>({
 				: { ...DEFAULT_COLUMN, cellClassRules: range.cellClassRules },
 		[range.cellClassRules],
 	);
+	const arrived = (api: GridApi<TRow>) => {
+		if (selectOnArrival !== undefined) choose(api, selectOnArrival);
+		if (scrollTo === undefined || scrollTo === null) return;
+		setTimeout(() => {
+			if (!api.isDestroyed() && show(api, scrollTo)) onScrolledTo?.();
+		});
+	};
 	// Fitting measures only the columns shown, so one hidden at the time is fitted
 	// when it is next shown.
 	const unfitted = useRef(new Set<string>());
@@ -305,6 +345,14 @@ export function DataGrid<TRow>({
 				Math.min(at?.rowIndex ?? 0, last),
 				at?.column ?? column,
 			);
+		},
+		scrollToRow: (id) => {
+			const api = grid.current?.api;
+			return api ? show(api, id) : false;
+		},
+		selectRow: (id) => {
+			const api = grid.current?.api;
+			if (api) choose(api, id);
 		},
 		exportCsv: ({ fileName, allColumns }) => {
 			const api = grid.current?.api;
@@ -438,6 +486,7 @@ export function DataGrid<TRow>({
 				"overflow-hidden bg-card",
 				!fitRows && "min-h-0 flex-1",
 				framed && "rounded-xl border border-border",
+				className,
 			)}
 		>
 			{range.heads.length > 0 && (
@@ -491,6 +540,8 @@ export function DataGrid<TRow>({
 				defaultColDef={defaultColumn}
 				stopEditingWhenCellsLoseFocus
 				rowData={rows}
+				rowHeight={compact ? COMPACT.row : undefined}
+				headerHeight={compact ? COMPACT.header : undefined}
 				getRowId={getRowId}
 				rowClassRules={rowClassRules}
 				domLayout={fitRows ? "autoHeight" : "normal"}
@@ -498,8 +549,17 @@ export function DataGrid<TRow>({
 				noRowsOverlayComponent={noRows === undefined ? undefined : NoRows}
 				noRowsOverlayComponentParams={{ children: noRows }}
 				onGridReady={({ api }) => api.setGridAriaProperty("label", label)}
-				rowSelection={onSelectionChange && ROW_SELECTION}
-				onRowDataUpdated={onSelectionChange && (({ api }) => api.deselectAll())}
+				rowSelection={
+					onSelectionChange
+						? ROW_SELECTION
+						: selectOnArrival === undefined
+							? undefined
+							: ONE_ROW
+				}
+				onRowDataUpdated={({ api }) => {
+					if (onSelectionChange) api.deselectAll();
+					arrived(api);
+				}}
 				onGridPreDestroyed={onSelectionChange && (() => onSelectionChange([]))}
 				onSelectionChanged={
 					onSelectionChange &&
@@ -554,6 +614,20 @@ export function DataGrid<TRow>({
 						api.deselectAll();
 						return;
 					}
+					// The keyboard's right-click opens a menu a cell holds.
+					if (
+						event instanceof KeyboardEvent &&
+						target instanceof HTMLElement &&
+						(event.key === "ContextMenu" ||
+							(event.key === "F10" && event.shiftKey))
+					) {
+						const menu = target.querySelector("[aria-haspopup=menu]");
+						if (menu instanceof HTMLElement) {
+							event.preventDefault();
+							menu.click();
+						}
+						return;
+					}
 					if (
 						!(event instanceof KeyboardEvent) ||
 						event.key !== "Enter" ||
@@ -602,13 +676,6 @@ const quoted = (text: string) => text.replace(/["\\]/g, "\\$&");
 function NoRows({ children }: { children: ReactNode }) {
 	return children;
 }
-
-// A spreadsheet runs a cell that opens with one of these as a formula, so such text
-// gets a leading `'`, as `unguardFormula` in src/lib reads back.
-const FORMULA_START = /^'*[=+\-@\t\r\n]/;
-
-const guardFormula = (text: string) =>
-	FORMULA_START.test(text) ? `'${text}` : text;
 
 function exportCell<TRow>(
 	{ value, node }: ProcessCellForExportParams<TRow>,

@@ -1,5 +1,6 @@
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import {
+	getGetNetworkMapMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getGetNetworkVersionMockHandler,
@@ -12,6 +13,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { networkMap } from "@/test/network-map";
 import {
 	act,
 	renderWithRouter,
@@ -66,6 +68,9 @@ beforeEach(() => {
 				version_id: "v2",
 			}),
 		),
+		getGetNetworkMapMockHandler(
+			networkMap({ buses: [{ name: "a", x: 1, y: 50 }] }),
+		),
 		getGetNetworkVersionMockHandler(({ params }) =>
 			getGetNetworkVersionResponseMock({
 				version_id: String(params.versionId),
@@ -86,12 +91,14 @@ function selectedTabs() {
 		.map((link) => link.textContent);
 }
 
-test("a network's map shows its placeholder with Map selected among five tabs", async () => {
+test("a network's map shows with Map selected among five tabs", async () => {
 	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 
 	// Assert
-	expect(await screen.findByRole("heading", { name: "Map" })).toBeVisible();
+	expect(
+		await screen.findByRole("region", { name: "Network map" }),
+	).toBeVisible();
 	expect(
 		tabs()
 			.getAllByRole("link")
@@ -130,7 +137,9 @@ test("an earlier version's map shows the same tabs under the version", async () 
 	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v1/map` });
 
 	// Assert
-	expect(await screen.findByRole("heading", { name: "Map" })).toBeVisible();
+	expect(
+		await screen.findByRole("region", { name: "Network map" }),
+	).toBeVisible();
 	expect(selectedTabs()).toEqual(["Map"]);
 	expect(tabs().getByRole("link", { name: "Overview" })).toHaveAttribute(
 		"href",
@@ -149,7 +158,9 @@ test("the current version's id redirects to the same tab without the version", a
 	});
 
 	// Assert
-	expect(await screen.findByRole("heading", { name: "Map" })).toBeVisible();
+	expect(
+		await screen.findByRole("region", { name: "Network map" }),
+	).toBeVisible();
 	expect(router.state.location.href).toBe(`${NETWORK}/map?x=1`);
 	expect(tabs().getByRole("link", { name: "Overview" })).toHaveAttribute(
 		"href",
@@ -198,7 +209,7 @@ test("a version that answers 404 shows Page not found inside the shell", async (
 		await screen.findByRole("heading", { name: "Page not found" }),
 	).toBeVisible();
 	expect(screen.getByRole("banner")).toBeInTheDocument();
-	expect(screen.queryByRole("heading", { name: "Map" })).toBeNull();
+	expect(screen.queryByRole("region", { name: "Network map" })).toBeNull();
 });
 
 test("a network that answers 404 shows Page not found inside the shell", async () => {
@@ -227,10 +238,8 @@ test("a URL that is no page shows Page not found inside the shell", async () => 
 });
 
 test.each([
-	["/map", "Map"],
 	["/visualisation", "Visualisation"],
 	["/solve", "Solve"],
-	["/versions/v1/map", "Map"],
 	["/versions/v1/visualisation", "Visualisation"],
 ])(
 	"%s shows the %s placeholder under the network's tabs",
@@ -250,7 +259,7 @@ test("the redirect reads the network afresh, not a current version cached earlie
 	const { router } = await renderWithRouter({
 		initialLocation: `${NETWORK}/map`,
 	});
-	await screen.findByRole("heading", { name: "Map" });
+	await screen.findByRole("region", { name: "Network map" });
 	server.use(
 		getGetNetworkMockHandler(({ params }) =>
 			getGetNetworkResponseMock({

@@ -416,6 +416,24 @@ test("Shift+click after an arrow key extends the range from the focused cell", a
 	expect(copy.text).toBe("Z2\twind\t900\nZ3\t\t300");
 });
 
+test("Copy guards text a spreadsheet would run as a formula, as CSV export does", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	withRows([
+		{ ...Z1_GAS, carrier: "=HYPERLINK(1)" },
+		{ ...Z2_WIND, carrier: "-1+2", p_nom: -5 },
+	]);
+	await open();
+	await user.click(cell("Z1 gas", "carrier"));
+	await user.keyboard("{Shift>}{ArrowDown}{ArrowRight}{/Shift}");
+
+	// Act
+	const copy = copyFromGrid();
+
+	// Assert
+	expect(copy.text).toBe("'=HYPERLINK(1)\t1600\n'-1+2\t-5");
+});
+
 test("dragging across cells selects the rectangle between them", async () => {
 	// Arrange
 	const user = userEvent.setup();
