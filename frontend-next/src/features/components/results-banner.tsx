@@ -39,7 +39,8 @@ export function ResultsBanner({
 	const at = items.findIndex((each) => each.version_id === current);
 	const currentVersion = items[at];
 	// A history read before the rows' version landed is read once more.
-	const missing = versions.data !== undefined && at < 0 ? current : undefined;
+	const missing =
+		looking && versions.data !== undefined && at < 0 ? current : undefined;
 	const [reread, setReread] = useState<string | null>();
 	const { refetch } = versions;
 	useEffect(() => {
@@ -59,15 +60,15 @@ export function ResultsBanner({
 	return (
 		<div
 			role="status"
-			className="flex h-10 shrink-0 items-center gap-2.5 border-b bg-brand-soft px-4 text-sm"
+			className="flex min-h-10 shrink-0 items-center gap-2.5 border-b bg-brand-soft px-4 py-2 text-sm"
 		>
 			<InfoIcon className="size-4 shrink-0 text-brand" />
-			<span className="min-w-0 flex-1 truncate">
+			<span className="min-w-0 flex-1">
 				{/* biome-ignore-start lint/style/noJsxLiterals: the message holds markup, so it is a Trans */}
 				{status === "not_run" ? (
 					<Trans>
 						Results are for <strong>v{solvedNumber}</strong>, the last version
-						solved. v{currentNumber} has not been solved.
+						with results. v{currentNumber} has not been solved.
 					</Trans>
 				) : (
 					<Trans>
