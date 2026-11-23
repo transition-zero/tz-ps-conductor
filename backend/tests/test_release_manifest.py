@@ -242,6 +242,18 @@ def test_the_manifest_declares_the_licence_and_both_of_its_files() -> None:
     assert project["license-files"] == ["LICENSE", "NOTICE"]
 
 
+def test_the_manifest_requires_a_hatchling_that_writes_the_licence_expression() -> None:
+    # Act
+    requires = _committed()["build-system"]["requires"]
+
+    # Assert
+    # 1.27 is the first hatchling that writes `project.license` as `License-Expression`.
+    # A measured build of the staged manifest on 1.26 carries no licence in its metadata,
+    # or carries the old free-text `License` field, so the wheel loses the declaration
+    # this file exists to make.
+    assert requires == ["hatchling>=1.27"]
+
+
 def test_staging_copies_every_licence_file_the_manifest_declares(tmp_path: Path) -> None:
     # Arrange
     destination = tmp_path / "release"
