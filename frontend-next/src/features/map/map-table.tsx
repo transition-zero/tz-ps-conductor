@@ -20,19 +20,18 @@ import { TooltipButton } from "@/components/tooltip-button";
 import { ColumnChooser } from "@/features/components/column-chooser";
 import { ComponentGrid } from "@/features/components/component-grid";
 import {
-	componentSeriesQueryOptions,
-	componentTypeQueryOptions,
-} from "@/features/components/components-page";
-import {
 	type OutputColumns,
 	useColumnChoice,
 } from "@/features/components/use-column-choice";
 import {
+	componentSeriesQueryOptions,
+	componentTypeQueryOptions,
 	defaultColumns,
 	gridFields,
 	inDeclaredOrder,
 	type TypeSeries,
 } from "@/features/components/utils";
+import { type DraftRow, overlayRows } from "@/features/drafts/draft";
 import { useInspector } from "@/features/inspector/use-inspector";
 import {
 	MAP_TYPE_GLYPH,
@@ -91,7 +90,7 @@ const ROW_CLASSES = { "group/row": () => true };
 
 const clearReveal = () => useMapTable.setState({ reveal: null });
 
-function MapTableName({ data }: DataGridCellProps<ComponentBody>) {
+function MapTableName({ data }: DataGridCellProps<DraftRow>) {
 	const actions = useContext(RowActions);
 	if (data === undefined || actions === null) return null;
 	return (
@@ -100,11 +99,13 @@ function MapTableName({ data }: DataGridCellProps<ComponentBody>) {
 				variant="link"
 				size="xs"
 				className="h-full min-w-0 flex-1 justify-start rounded-none px-2.5 text-foreground"
-				onClick={() => actions.onFly({ type: actions.type, name: data.name })}
+				onClick={() =>
+					actions.onFly({ type: actions.type, name: data.body.name })
+				}
 			>
-				<span className="truncate">{data.name}</span>
+				<span className="truncate">{data.body.name}</span>
 			</Button>
-			<MapTableActions data={data} />
+			<MapTableActions data={data.body} />
 		</div>
 	);
 }
@@ -154,7 +155,7 @@ function MapTableActions({ data }: { data: ComponentBody }) {
 	);
 }
 
-const IDENTITY: DataGridColumn<ComponentBody>[] = [
+const IDENTITY: DataGridColumn<DraftRow>[] = [
 	{
 		colId: "name",
 		headerName: "name",
@@ -163,7 +164,7 @@ const IDENTITY: DataGridColumn<ComponentBody>[] = [
 		minWidth: 160,
 		suppressMovable: true,
 		cellClass: "px-0!",
-		valueGetter: ({ data }) => data?.name,
+		valueGetter: ({ data }) => data?.body.name,
 		cellRenderer: MapTableName,
 	},
 ];
@@ -300,10 +301,15 @@ export function MapTable({
 	const actions = { type, inspected, container, onFly, onInspect };
 	const listed = useMemo(
 		() =>
-			rowsAt === null
-				? (items ?? [])
-				: (items ?? []).filter((item) => rowsAt.has(item.name)),
-		[items, rowsAt],
+			overlayRows(
+				undefined,
+				type,
+				type,
+				rowsAt === null
+					? (items ?? [])
+					: (items ?? []).filter((item) => rowsAt.has(item.name)),
+			),
+		[items, rowsAt, type],
 	);
 	if (
 		isApiNotFound(rows.error) &&

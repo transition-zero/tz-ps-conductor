@@ -57,6 +57,8 @@ function writeAware(key: string, aware: boolean) {
 // as frontend/ merges it.
 const LEGACY_SUFFIX = "#solved";
 
+const NONE: ReadonlySet<string> = new Set();
+
 function read(key: string, outputs: ReadonlySet<string>, known: boolean) {
 	let visible = readChoice(key);
 	const solved = readChoice(key + LEGACY_SUFFIX);
@@ -86,6 +88,7 @@ function read(key: string, outputs: ReadonlySet<string>, known: boolean) {
 		visible,
 		waiting,
 		aware: visible !== undefined && readAware(key),
+		revealed: NONE,
 	};
 }
 
@@ -98,7 +101,9 @@ export interface OutputColumns {
 
 // The columns a person chose for a type in this browser, else `defaults`; `pinned`
 // always shows. A choice never made with the outputs in view leaves them to their
-// defaults beside the inputs it shows. Choosing undefined goes back to the defaults.
+// defaults beside the inputs it shows. Choosing undefined goes back to the defaults. A
+// revealed column shows beside the defaults without storing them as a choice the person
+// never made.
 export function useColumnChoice(
 	framework: string,
 	type: string,
@@ -114,7 +119,7 @@ export function useColumnChoice(
 		current = read(key, names, known);
 		setChosen(current);
 	}
-	const { visible } = current;
+	const { visible, revealed } = current;
 	// frontend/ writes the same key and always lists outputs, so a choice naming one
 	// was made with them in view.
 	const aware =
@@ -136,12 +141,19 @@ export function useColumnChoice(
 			visible: kept && new Set(kept),
 			waiting: false,
 			aware: nextAware,
+			revealed: NONE,
 		});
 	};
+	const reveal = (column: string) => {
+		if (visible !== undefined) choose(new Set([...visible, column]));
+		else setChosen({ ...current, revealed: new Set([...revealed, column]) });
+	};
 	const withPinned = useMemo(() => {
-		if (visible === undefined) return new Set([...defaults, ...pinned]);
-		const shown = new Set([...visible, ...pinned]);
+		if (visible === undefined) {
+			return new Set([...defaults, ...revealed, ...pinned]);
+		}
+		const shown = new Set([...visible, ...revealed, ...pinned]);
 		return aware ? shown : new Set([...shown, ...defaultsFor(shown)]);
-	}, [visible, aware, defaults, pinned, defaultsFor]);
-	return [withPinned, choose] as const;
+	}, [visible, aware, defaults, revealed, pinned, defaultsFor]);
+	return [withPinned, choose, reveal] as const;
 }

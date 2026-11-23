@@ -11,6 +11,9 @@ export { agTestIdFor as gridTestId } from "ag-grid-community";
 // buffer. jsdom resolves CSS variables, so AG Grid takes it for a browser and keeps
 // column virtualisation on even though the viewport measures zero wide. An option the
 // edition lacks must fail the run rather than log and do nothing.
+//
+// Every 200ms AG Grid closes a popup editor whose cell measures 0x0, taking the cell to
+// have left the page, and in jsdom every element measures 0x0.
 export function configureGridForTests(): void {
 	setupAgTestIds();
 	provideGlobalGridOptions({
@@ -18,6 +21,12 @@ export function configureGridForTests(): void {
 		suppressColumnVirtualisation: true,
 	});
 	enableDevValidations({ throwOn: ["error"], showOverlayOn: [] });
+	const measure = Element.prototype.getBoundingClientRect;
+	Element.prototype.getBoundingClientRect = function (this: Element) {
+		return this.classList.contains("ag-cell")
+			? new DOMRect(0, 0, 120, 32)
+			: measure.call(this);
+	};
 }
 
 export function watchScroll() {
