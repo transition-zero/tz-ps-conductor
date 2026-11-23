@@ -641,12 +641,13 @@ function write(key: string): Promise<void> {
 function append(
 	key: string,
 	operation: Omit<Operation, "id" | "life" | "writing">,
+	life = freshToken(),
 ): Operation {
 	operations += 1;
 	const added = {
 		...operation,
 		id: operations,
-		life: freshToken(),
+		life,
 		writing: false,
 	};
 	logs.set(key, [...(logs.get(key) ?? []), added]);
@@ -683,10 +684,15 @@ function change(
 	apply: Change,
 	settle?: (outcome: WriteOutcome) => void,
 	reports?: boolean,
+	life?: string,
 ): number | undefined {
 	let id: number | undefined;
 	whenLoaded(key, () => {
-		const operation = append(key, { kind: "edit", apply, settle, reports });
+		const operation = append(
+			key,
+			{ kind: "edit", apply, settle, reports },
+			life,
+		);
 		id = operation.id;
 		show(key, operation);
 		void write(key);
@@ -1085,6 +1091,69 @@ export function clearSaved(
 			true,
 		);
 	});
+}
+
+type NetworkKey = { project: string; name: string };
+
+// `frontend/`'s moveDraft: a draft `to` already holds is kept, and `from`'s then stays
+// put; `from`'s is deleted only as this tab read it, so another tab's later edit there
+// stays too. The draft keeps its base version, so the version a rename writes leaves it
+// stale, and its life, as the same draft.
+export function moveDraft(from: NetworkKey, to: NetworkKey): Promise<void> {
+	const source = draftKey(from.project, from.name);
+	const target = draftKey(to.project, to.name);
+	const moving = async () => {
+		await Promise.all([load(source), load(target)]);
+		const shown = loaded.get(source);
+		const record = shown?.record;
+		if (record === undefined || loaded.get(target)?.record !== undefined)
+			return;
+		const revision = revisions.get(source) ?? 0;
+		// Another tab can store a draft under the new name before this write lands; the
+		// change then runs again on it, so whether the draft moved is known only after.
+		let moved = false;
+		const outcome = await new Promise<WriteOutcome>((resolve) => {
+			change(
+				target,
+				(current) => {
+					moved = current === undefined;
+					return current ?? record;
+				},
+				resolve,
+				false,
+				shown?.life,
+			);
+		});
+		if (!moved || outcome !== "stored") return;
+		await discardDraft(from.project, from.name, revision);
+	};
+	return holdUnload(moving());
+}
+
+// Moves every draft of the project's networks, each as `moveDraft` does.
+export async function moveProjectDrafts(
+	from: string,
+	to: string,
+): Promise<void> {
+	const prefix = `${from}/`;
+	let stored: IDBValidKey[] = [];
+	try {
+		stored = (await run("readonly", (store) => store.getAllKeys())) ?? [];
+	} catch {
+		// The drafts this tab holds still move.
+	}
+	const names = new Set(
+		[...stored, ...loaded.keys()].flatMap((key) =>
+			typeof key === "string" && key.startsWith(prefix)
+				? [key.slice(prefix.length)]
+				: [],
+		),
+	);
+	await Promise.all(
+		[...names].map((name) =>
+			moveDraft({ project: from, name }, { project: to, name }),
+		),
+	);
 }
 
 // Changes on every write, and on a draft another tab wrote, even one that leaves the
