@@ -1119,10 +1119,27 @@ function landedWith(rebase: Rebase, choices: Choices): Landed {
 			{ entries: kept },
 			{ ...rebase.cascades, typed: rebase.typed, drafted: new Map() },
 		);
-		for (const entry of found.landing) entries.set(entryId(entry), entry);
-		for (const id of found.creates.keys()) entries.set(id, undefined);
-		creates = found.creates;
-		dangling = referencesToTaken(kept, creates, rebase.cascades);
+		// A choice may land an entry under a free name; the results are keyed by item.
+		const itemIds = new Map(
+			[...entries].flatMap(([id, entry]) =>
+				entry === undefined ? [] : [[entryId(entry), id] as const],
+			),
+		);
+		const itemId = (id: string) => itemIds.get(id) ?? id;
+		for (const entry of found.landing)
+			entries.set(itemId(entryId(entry)), entry);
+		creates = new Map(
+			[...found.creates].map(([id, key]) => [itemId(id), key] as const),
+		);
+		for (const id of creates.keys()) entries.set(id, undefined);
+		dangling = new Map(
+			[...referencesToTaken(kept, found.creates, rebase.cascades)].map(
+				([id, notes]) => [
+					itemId(id),
+					notes.map((note) => ({ ...note, by: itemId(note.by) })),
+				],
+			),
+		);
 	}
 	const result = { entries, creates, dangling };
 	landings.set(rebase, { choices, ...result });
