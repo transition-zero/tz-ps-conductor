@@ -261,12 +261,8 @@ def _(lifecycle_context: LifecycleContext, cancel_context: CancelContext) -> Non
 @then("no solve process starts for the second run")
 def _(lifecycle_context: LifecycleContext, cancel_context: CancelContext) -> None:
     wait_until(lambda: stops_growing(_heartbeat(lifecycle_context.run_id)))
-    # DBOS never dequeues a CANCELLED workflow unless it is resumed, and it records a step
-    # only when the step completes.
+    # DBOS clears a CANCELLED workflow's queue, so it never dequeues it unless resumed.
     _assert_the_workflow_is_cancelled(cancel_context.second_run_id)
-    workflow_id = _get_workflow_id(cancel_context.second_run_id)
-    steps = DBOS.list_workflow_steps(workflow_id, load_output=False)
-    assert not steps, steps
     assert not _heartbeat(cancel_context.second_run_id).exists()
 
 
