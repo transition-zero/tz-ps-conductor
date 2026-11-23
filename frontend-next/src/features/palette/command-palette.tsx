@@ -68,6 +68,14 @@ export function CommandPalette({
 	returnFocus: RefObject<HTMLElement | null>;
 }) {
 	const openedDialog = useRef(false);
+	// Base UI keeps the closing body when the palette reopens mid-exit; each open reads
+	// Recent afresh.
+	const [opens, setOpens] = useState(open ? 1 : 0);
+	const [wasOpen, setWasOpen] = useState(open);
+	if (open !== wasOpen) {
+		setWasOpen(open);
+		if (open) setOpens(opens + 1);
+	}
 	return (
 		<CommandDialog
 			open={open}
@@ -79,6 +87,7 @@ export function CommandPalette({
 			}}
 		>
 			<CommandPaletteBody
+				key={opens}
 				onPick={(opensDialog) => {
 					openedDialog.current = opensDialog;
 					onOpenChange(false);
@@ -171,11 +180,12 @@ function CommandPaletteBody({
 		queries: recent.map(({ project, name }) => ({
 			...getGetNetworkQueryOptions(project, name),
 			refetchOnMount: "always" as const,
+			retry: false,
 		})),
 		combine: (results) => ({
-			pending: results.some(({ isPending }) => isPending),
-			networks: results.flatMap(({ data, error }) =>
-				data && !isApiNotFound(error) ? [data] : [],
+			pending: results.some(({ isFetching }) => isFetching),
+			networks: results.flatMap(({ data, isSuccess }) =>
+				isSuccess ? [data] : [],
 			),
 			gone: recent.filter((_, at) => isApiNotFound(results[at]?.error)),
 		}),
@@ -350,7 +360,7 @@ function CommandPaletteBody({
 			});
 		groups.push({
 			heading: t`Projects`,
-			placeholders: 2,
+			placeholders: BEFORE_TYPING,
 			rows: latestProjects.data
 				? latestProjects.data.items
 						.slice(0, BEFORE_TYPING)

@@ -17,6 +17,10 @@ function parse(stored: string | null): RecentNetwork[] {
 							typeof entry?.name === "string",
 					)
 					.map(({ project, name }) => ({ project, name }))
+					.filter(
+						(entry, at, entries) =>
+							entries.findIndex((each) => same(each, entry)) === at,
+					)
 			: [];
 	} catch {
 		return [];
