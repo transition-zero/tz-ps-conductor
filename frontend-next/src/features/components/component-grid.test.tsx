@@ -351,6 +351,42 @@ test("a field with no default reads as a dash, and sorts as no value", async () 
 	await waitFor(() => expect(shownNames()).toEqual(["B", "C", "A"]));
 });
 
+test("an unbounded value sorts above every number, not as no value", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			generators: [
+				field("p_nom_max", { group: "capacity", default: "NaN", rank: 1 }),
+			],
+		},
+		rows: {
+			generators: [
+				generator("A", { p_nom_max: 3 }),
+				generator("B", { p_nom_max: "Infinity" }),
+				generator("C", { p_nom_max: 1 }),
+				generator("D", { p_nom_max: "-Infinity" }),
+			],
+		},
+	});
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(
+		gridTestId.cell("B", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+
+	// Act
+	const header = await screen.findByRole("columnheader", {
+		name: /^p_nom_max/,
+	});
+	await userEvent.click(within(header).getByText("p_nom_max"));
+
+	// Assert
+	await waitFor(() => expect(shownNames()).toEqual(["D", "C", "A", "B"]));
+});
+
 test("a curve sorts as no value, leaving the numbers around it in order", async () => {
 	// Arrange
 	arrange({
@@ -586,6 +622,21 @@ test("Filter rows keeps the rows whose text holds it", async () => {
 
 	// Assert
 	await waitFor(() => expect(shownNames()).toEqual(["Z3 wind"]));
+});
+
+test("Filter rows matches a number as typed, without the grouping it shows", async () => {
+	// Arrange
+	await open();
+	expect(cell("Z1 gas", "p_nom")).toHaveTextContent("1,600");
+
+	// Act
+	await userEvent.type(
+		screen.getByRole("searchbox", { name: "Filter rows" }),
+		"1600",
+	);
+
+	// Assert
+	await waitFor(() => expect(shownNames()).toEqual(["Z1 gas", "Z2 gas"]));
 });
 
 test("Filter rows matches a default as it reads, and not a series' hidden value", async () => {
@@ -1104,7 +1155,7 @@ describe("Export", () => {
 		await userEvent.click(screen.getByRole("button", { name: "Export" }));
 		expect(await screen.findByText("Filtered: 3 of 5 rows")).toBeVisible();
 		await userEvent.click(
-			screen.getByRole("menuitem", { name: /^CSV \(shown columns\)/ }),
+			screen.getByRole("menuitem", { name: /^CSV \(shown columns\)\s*8$/ }),
 		);
 
 		// Assert
@@ -1134,7 +1185,7 @@ describe("Export", () => {
 		// Assert
 		expect(await screen.findByText("Filtered: 5 of 5 rows")).toBeVisible();
 		await userEvent.click(
-			screen.getByRole("menuitem", { name: /^CSV \(shown columns\)/ }),
+			screen.getByRole("menuitem", { name: /^CSV \(shown columns\)\s*8$/ }),
 		);
 		await waitFor(() => expect(downloads).toHaveLength(1));
 		expect(downloads[0]?.fileName).toBe("generators-filtered.csv");
@@ -1201,7 +1252,7 @@ describe("Export", () => {
 		await open();
 
 		// Act
-		await exportAs(/^CSV \(all columns\)\s*8$/);
+		await exportAs(/^CSV \(all columns\)\s*9$/);
 
 		// Assert
 		await waitFor(() => expect(downloads).toHaveLength(1));

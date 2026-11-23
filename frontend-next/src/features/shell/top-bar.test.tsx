@@ -161,7 +161,7 @@ test("the version badge reads the current version's number", async () => {
 	expect(await screen.findByText("V1")).toBeVisible();
 });
 
-test("outside a network the bar names Conductor over the Home and Projects tabs", async () => {
+test("outside a network the bar names Conductor over the Home, Projects and Networks tabs", async () => {
 	// Act
 	await renderWithRouter({ initialLocation: "/" });
 
@@ -178,5 +178,6 @@ test("outside a network the bar names Conductor over the Home and Projects tabs"
 	).toEqual([
 		["Home", "page"],
 		["Projects", null],
+		["Networks", null],
 	]);
 });
