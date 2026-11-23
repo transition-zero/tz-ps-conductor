@@ -31,15 +31,14 @@ _PROBLEM_BY_REFUSAL: Mapping[ComponentRefusal, tuple[int, str]] = {
     "not held": (httpx.codes.NOT_FOUND, "component-not-found"),
     "invalid value": (httpx.codes.UNPROCESSABLE_ENTITY, "invalid-component-attributes"),
 }
-_REFUSALS = {
-    httpx.codes.NOT_FOUND,
-    httpx.codes.CONFLICT,
-    httpx.codes.PRECONDITION_FAILED,
-    httpx.codes.UNPROCESSABLE_ENTITY,
-}
 _UNRESOLVED = "/problems/invalid-network-values"
 _NEEDED = "/problems/component-has-referrers"
 _INVALID_ATTRIBUTES = "/problems/invalid-component-attributes"
+_REFUSALS = {
+    *((status, f"/problems/{slug}") for status, slug in _PROBLEM_BY_REFUSAL.values()),
+    (httpx.codes.CONFLICT, _NEEDED),
+    (httpx.codes.UNPROCESSABLE_ENTITY, _UNRESOLVED),
+}
 _WARNING_KINDS: Mapping[str, WarningKind] = {
     "unresolved-advisory-reference": "names nothing",
     "negative-capacity": "below zero",
@@ -248,7 +247,7 @@ class HttpComponentDriver(HttpDriver):
             json=series,
             headers=self._expect_version_read(project, network),
         )
-        if response.status_code in _REFUSALS:
+        if _is_refusal(response):
             self._refusal = response
             return
         expect(response, httpx.codes.OK)
@@ -432,7 +431,7 @@ class HttpComponentDriver(HttpDriver):
         return errors
 
     def _keep_answer(self, response: httpx.Response, landed: httpx.codes = httpx.codes.OK) -> None:
-        if response.status_code in _REFUSALS:
+        if _is_refusal(response):
             self._refusal = response
             return
         expect(response, landed)
@@ -491,6 +490,13 @@ class HttpComponentDriver(HttpDriver):
 def _split_location(location: str) -> tuple[str, str]:
     component_type, rest = location.split(".", 1)
     return component_type, rest.rsplit(".", 1)[0]
+
+
+def _is_refusal(response: httpx.Response) -> bool:
+    if response.is_success:
+        return False
+    problem_type = response.json().get("type")
+    return (response.status_code, problem_type) in _REFUSALS
 
 
 def _network_path(project: str, network: str) -> str:
