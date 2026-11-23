@@ -14,7 +14,6 @@ import {
 	BASEMAP_INK,
 	BASEMAP_STYLE,
 	FIT_MAX_ZOOM,
-	MAP_FONT,
 	MAP_FONT_BOLD,
 	MAX_ZOOM,
 	TOOLTIP_ROOM_PX,
@@ -404,7 +403,28 @@ test("a basemap that fails to load on a change of theme falls back with Retry", 
 	expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
 });
 
-test("an error after the basemap has loaded keeps the basemap", async () => {
+test("a basemap tile that fails after load shows Retry and keeps the basemap", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	act(() => fireMapEvent("onLoad", {}));
+	const mounts = mapDouble.mounts;
+	const error = Object.assign(new Error("Failed to fetch"), {
+		url: "https://tiles.openfreemap.org/planet/20251119/10/544/335.pbf",
+	});
+
+	// Act
+	act(() => fireMapEvent("onError", { error }));
+
+	// Assert
+	expect(screen.getByRole("status")).toHaveTextContent("Map tiles didn't load");
+	expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
+	expect(mapDouble.props?.mapStyle).toBe(BASEMAP_STYLE.light);
+	expect(mapDouble.mounts).toBe(mounts);
+});
+
+test("an error from elsewhere after the basemap has loaded shows nothing", async () => {
 	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
@@ -412,11 +432,52 @@ test("an error after the basemap has loaded keeps the basemap", async () => {
 	act(() => fireMapEvent("onLoad", {}));
 
 	// Act
-	act(() => fireMapEvent("onError", { error: new Error("one tile failed") }));
+	act(() => fireMapEvent("onError", { error: new Error("layer failed") }));
 
 	// Assert
 	expect(screen.getByRole("status")).toBeEmptyDOMElement();
 	expect(mapDouble.props?.mapStyle).toBe(BASEMAP_STYLE.light);
+});
+
+test("Retry after a tile failure clears the pill and mounts the basemap again", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	act(() => fireMapEvent("onLoad", {}));
+	const error = Object.assign(new Error("Failed to fetch"), {
+		url: "https://tiles.openfreemap.org/planet/20251119/10/544/335.pbf",
+	});
+	act(() => fireMapEvent("onError", { error }));
+	const mounts = mapDouble.mounts;
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+	// Assert
+	expect(screen.getByRole("status")).toBeEmptyDOMElement();
+	expect(mapDouble.mounts).toBeGreaterThan(mounts);
+});
+
+test("links dash 5 px on and 4 px off at any width", async () => {
+	// Arrange
+	serveMap(AURELIA);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+
+	// Assert
+	const links = mapDouble.layers.get("link-lines") as {
+		paint: Record<string, unknown>;
+	};
+	expect(links.paint["line-dasharray"]).toEqual([
+		"semiliteral",
+		[
+			["/", 5, ["get", "width"]],
+			["/", 4, ["get", "width"]],
+		],
+	]);
 });
 
 test("Full view fills the window under a bar naming the map, and Esc closes it", async () => {
@@ -507,21 +568,18 @@ test("the map's own text is set in bold Figtree, falling back to the style's gly
 		const layout = (layer as { layout?: Record<string, unknown> }).layout;
 		return layout?.["text-field"] === undefined ? [] : [layout["text-font"]];
 	});
-	const glyphs = [MAP_FONT_BOLD, MAP_FONT].map((font) =>
-		mapDouble.props?.transformRequest?.(
-			`https://example.test/fonts/${font},Noto Sans Bold/0-255.pbf`,
-			"Glyphs" as ResourceType,
-		),
+	const glyphs = mapDouble.props?.transformRequest?.(
+		`https://example.test/fonts/${MAP_FONT_BOLD},Noto Sans Bold/0-255.pbf`,
+		"Glyphs" as ResourceType,
 	);
 
 	// Assert
 	expect(texts.length).toBeGreaterThan(0);
 	for (const font of texts)
 		expect(font).toEqual([MAP_FONT_BOLD, "Noto Sans Bold"]);
-	expect(glyphs).toEqual([
-		{ url: "https://example.test/fonts/Noto Sans Bold/0-255.pbf" },
-		{ url: "https://example.test/fonts/Noto Sans Bold/0-255.pbf" },
-	]);
+	expect(glyphs).toEqual({
+		url: "https://example.test/fonts/Noto Sans Bold/0-255.pbf",
+	});
 });
 
 test("a change of theme draws the map in the stylesheet's dark type colours", async () => {
@@ -1107,6 +1165,10 @@ test("a network as dense as SciGRID-DE opens zoomed in with its buses apart, and
 		["get", "full"],
 		["!", ["get", "kept"]],
 	]);
+	expect(
+		(mapDouble.layers.get("bus-dots") as { paint: Record<string, unknown> })
+			.paint["circle-radius"],
+	).toEqual(["interpolate", ["linear"], ["zoom"], 6, 3.5, 7, 6, 8, 7]);
 	expect(mapDouble.layers.get("merged-lines")).toMatchObject({
 		paint: { "line-width": ["get", "width"] },
 	});
@@ -1125,6 +1187,25 @@ test("a network as dense as SciGRID-DE opens zoomed in with its buses apart, and
 		expect(width).toBeGreaterThanOrEqual(1);
 		expect(width).toBeLessThanOrEqual(4);
 	}
+});
+
+test("a camera past the middle of a zoom level draws the next whole zoom", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 5.6;
+	serveMap({
+		...GERMANY,
+		buses: networkMap({
+			buses: [...GERMANY_BUSES, { name: "b100", x: 6, y: 47.95 }],
+		}).buses,
+	});
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+
+	// Assert
+	expect(features("bubbles")).toEqual([]);
+	expect(sourceNames("buses")).toHaveLength(101);
 });
 
 const PACKED = networkMap({
@@ -1257,6 +1338,7 @@ test("a merged spot drawn as a dot still reads its count", async () => {
 		["!", ["get", "kept"]],
 	]);
 	expect(labels.layout["text-field"]).toEqual(["get", "label"]);
+	expect(labels.layout["text-allow-overlap"]).toBe(true);
 	expect(labels.layout["text-variable-anchor"]).toEqual([
 		"top",
 		"bottom",
@@ -1424,6 +1506,48 @@ test("buses at identical coordinates show as one bus named for their count", asy
 	expect(buses.layout["text-field"]).toEqual(["get", "label"]);
 });
 
+test("a marker's count sits on a foreground disc that widens with its digits", async () => {
+	// Arrange
+	const image = { width: 26, height: 22, data: new Uint8ClampedArray(4) };
+	const context = {
+		fillStyle: "",
+		scale: vi.fn(),
+		beginPath: vi.fn(),
+		roundRect: vi.fn(),
+		fill: vi.fn(),
+		getImageData: () => image,
+	};
+	vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+		context as unknown as CanvasRenderingContext2D,
+	);
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	const counts = mapDouble.layers.get("marker-counts") as {
+		layout: Record<string, unknown>;
+		paint: Record<string, unknown>;
+	};
+	const resolve = mapDouble.instance.setMissingStyleImageResolver.mock
+		.calls[0]?.[0] as (id: string) => void;
+	const foreground = getComputedStyle(document.documentElement)
+		.getPropertyValue("--foreground")
+		.trim();
+
+	// Act
+	resolve(String(counts.layout["icon-image"]));
+
+	// Assert
+	expect(counts.layout["icon-image"]).toBe(`badge|${foreground}`);
+	expect(counts.layout["icon-text-fit"]).toBe("both");
+	expect(counts.paint).not.toHaveProperty("text-halo-width");
+	expect(context.fillStyle).toBe(foreground);
+	expect(mapDouble.instance.addImage).toHaveBeenCalledWith(
+		`badge|${foreground}`,
+		image,
+		{ pixelRatio: 2, stretchX: [[11, 15]], content: [0, 0, 26, 22] },
+	);
+});
+
 async function hover(
 	layer: string,
 	feature: DrawnFeature | undefined,
@@ -1527,10 +1651,10 @@ test("hovering a bus shows its carrier, voltage, average load and installed mix"
 	expect(tip.getByText("Carrier").nextSibling).toHaveTextContent("AC");
 	expect(tip.getByText("Voltage").nextSibling).toHaveTextContent("380 kV");
 	expect(tip.getByText("Avg load").nextSibling).toHaveTextContent("67 MW");
-	expect(tip.getByText("1,585")).toBeVisible();
-	expect(tip.getByText("MW installed")).toBeVisible();
+	expect(tip.getByText("1.6")).toBeVisible();
+	expect(tip.getByText("GW installed")).toBeVisible();
 	expect(tip.getByText("Onshore wind").closest("div")).toHaveTextContent(
-		"Onshore wind1,200 MW",
+		"Onshore wind1.2 GW",
 	);
 	expect(tip.getByText("Solar PV")).toBeVisible();
 	expect(tip.getByText("nuclear")).toBeVisible();
@@ -1538,7 +1662,7 @@ test("hovering a bus shows its carrier, voltage, average load and installed mix"
 	expect(tip.getByText("1 more")).toBeVisible();
 });
 
-test("a bus without a carrier reads AC, and one without load or capacity hides them", async () => {
+test("a bus without a carrier reads AC, and one without load hides it and reads 0 MW installed", async () => {
 	// Arrange
 	await openTips();
 
@@ -1548,7 +1672,7 @@ test("a bus without a carrier reads AC, and one without load or capacity hides t
 	await hover("buses", named("buses", "Capital"));
 
 	// Assert
-	expect(isle).toBe("IsleCarrierACVoltage0 kV");
+	expect(isle).toBe("IsleCarrierACVoltage0 kV0MW installed");
 	expect(tooltip().getByText("Carrier").nextSibling).toHaveTextContent("AC");
 	expect(tooltip().getByText("Avg load").nextSibling).toHaveTextContent(
 		"42 MW",
@@ -1616,7 +1740,7 @@ test("hovering a marker for one component shows its fields: a load's mean demand
 
 	// Assert
 	expect(load).toBe("cityBusCapitalDemand42 MW avg");
-	expect(generator).toBe("windCarrierwindCapacity1.2 GW");
+	expect(generator).toBe("windCarrierOnshore windCapacity1.2 GW");
 	expect(store).toBe("tankCarrierH2Energy40 MWh");
 	expect(screen.getByRole("tooltip")).toHaveTextContent(
 		"batteryCarrierbatteryPower20 MW",
@@ -2153,7 +2277,7 @@ test("values under one keep their leading digits, and a zero average load hides"
 	await hover("buses", named("buses", "Idle"));
 
 	// Assert
-	expect(bus).toBe("LowCarrierACVoltage0.4 kVAvg load0.004 MW");
+	expect(bus).toBe("LowCarrierACVoltage0.4 kVAvg load0.004 MW0MW installed");
 	expect([line, load]).toEqual(["0.3 km", "0.004 MW avg"]);
 	expect(tooltip().queryByText("Avg load")).toBeNull();
 });
@@ -2287,6 +2411,31 @@ test("a release while the map still glides, or with another button held, opens n
 	// Assert
 	expect(gliding).toBeNull();
 	expect(screen.queryByRole("tooltip")).toBeNull();
+});
+
+test("a move while the map still glides opens no tooltip, and the next idle reads under the pointer", async () => {
+	// Arrange
+	await openTips();
+	mapDouble.ref.queryRenderedFeatures.mockReturnValue([
+		{ ...named("buses", "South"), layer: { id: "buses" } },
+	]);
+
+	// Act
+	vi.mocked(mapDouble.ref.isMoving).mockReturnValue(true);
+	await hover("buses", named("buses", "North"), { x: 300, y: 200 });
+	const gliding = screen.queryByRole("tooltip");
+	vi.mocked(mapDouble.ref.isMoving).mockReturnValue(false);
+	await act(async () => {
+		fireMapEvent("onIdle", {});
+	});
+
+	// Assert
+	expect(gliding).toBeNull();
+	expect(mapDouble.ref.queryRenderedFeatures).toHaveBeenLastCalledWith(
+		{ x: 300, y: 200 },
+		expect.anything(),
+	);
+	expect(tooltip().getByText("South")).toBeVisible();
 });
 
 test("an idle while the button is held opens no tooltip", async () => {

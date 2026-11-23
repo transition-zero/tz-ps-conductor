@@ -79,13 +79,18 @@ msgstr "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots.
 msgid "{0, plural, one {Search # carrier} other {Search # carriers}}"
 msgstr "{0, plural, one {Search # carrier} other {Search # carriers}}"
 
+#. placeholder {0}: listed.length
+#: src/features/inspector/component-inspector.tsx
+msgid "{0, plural, one {Show all # field} other {Show all # fields}}"
+msgstr "{0, plural, one {Show all # field} other {Show all # fields}}"
+
 #. placeholder {0}: member.bus
 #. placeholder {1}: power(member.value)
 #: src/features/map/map-tooltip.tsx
 msgid "{0} · {1} avg"
 msgstr "{0} · {1} avg"
 
-#. placeholder {0}: detail?.carrier || "AC"
+#. placeholder {0}: carrierLabel(detail?.carrier || "AC")
 #. placeholder {1}: number(detail?.vNom ?? 0, 2)
 #: src/features/map/map-tooltip.tsx
 msgid "{0} · {1} kV"
@@ -303,6 +308,10 @@ msgstr "{count, plural, one {year} other {years}}"
 msgid "{count} · {0} installed"
 msgstr "{count} · {0} installed"
 
+#: src/features/components/column-chooser.tsx
+msgid "{counted} of {of}"
+msgstr "{counted} of {of}"
+
 #: src/lib/relative-time.ts
 msgid "{days}d ago"
 msgstr "{days}d ago"
@@ -344,6 +353,10 @@ msgstr "{label} · {tableLabel}"
 #: src/features/history/compare-table.tsx
 msgid "{label} · {words}"
 msgstr "{label} · {words}"
+
+#: src/features/components/components-page.tsx
+msgid "{label} could not be read"
+msgstr "{label} could not be read"
 
 #: src/features/history/use-section-text.ts
 msgid "{length, plural, one {# value} other {# values}}"
@@ -436,9 +449,9 @@ msgstr "{only} at every snapshot"
 msgid "{other_snapshots, plural, one {+# other snapshot} other {+# other snapshots}}"
 msgstr "{other_snapshots, plural, one {+# other snapshot} other {+# other snapshots}}"
 
-#: src/features/inspector/component-inspector.tsx
-msgid "{rest, plural, one {Show all # field} other {Show all # fields}}"
-msgstr "{rest, plural, one {Show all # field} other {Show all # fields}}"
+#: src/features/components/component-grid.tsx
+msgid "{points, plural, one {Curve · # point} other {Curve · # points}}"
+msgstr "{points, plural, one {Curve · # point} other {Curve · # points}}"
 
 #: src/features/runs/run-status-label.tsx
 msgid "{s}s"
@@ -452,10 +465,22 @@ msgstr "{selected} selected"
 msgid "{shown} at every snapshot"
 msgstr "{shown} at every snapshot"
 
+#: src/features/components/column-chooser.tsx
+msgid "{shownCount} of {total} shown"
+msgstr "{shownCount} of {total} shown"
+
+#: src/features/components/components-page.tsx
+msgid "{shownRows, plural, one {Exported # row as CSV} other {Exported # rows as CSV}}"
+msgstr "{shownRows, plural, one {Exported # row as CSV} other {Exported # rows as CSV}}"
+
 #: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/imported-tile.tsx
 msgid "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 msgstr "{snapshots, plural, one {# snapshot} other {# snapshots}}"
+
+#: src/features/components/component-grid.tsx
+msgid "{steps, plural, one {Series · # step} other {Series · # steps}}"
+msgstr "{steps, plural, one {Series · # step} other {Series · # steps}}"
 
 #: src/features/networks/imported-tile.tsx
 msgid "{total, plural, one {# component} other {# components}} in {held, plural, one {# type} other {# types}}"
@@ -468,6 +493,14 @@ msgstr "{total, plural, one {# input series uses this axis, so it cannot be repl
 #: src/features/networks/version-history.tsx
 msgid "{total, plural, one {# version} other {# versions}}"
 msgstr "{total, plural, one {# version} other {# versions}}"
+
+#: src/features/components/export-menu.tsx
+msgid "{total, plural, one {All # row} other {All # rows}}"
+msgstr "{total, plural, one {All # row} other {All # rows}}"
+
+#: src/features/components/export-menu.tsx
+msgid "{total, plural, one {Filtered: {rows} of # row} other {Filtered: {rows} of # rows}}"
+msgstr "{total, plural, one {Filtered: {rows} of # row} other {Filtered: {rows} of # rows}}"
 
 #: src/features/history/compare-table.tsx
 msgid "{total} series added"
@@ -595,6 +628,10 @@ msgstr "Added"
 msgid "Advanced"
 msgstr "Advanced"
 
+#: src/features/components/type-list.tsx
+msgid "Advanced fields"
+msgstr "Advanced fields"
+
 #: src/components/data-grid/locale-text.ts
 msgid "After"
 msgstr "After"
@@ -675,6 +712,7 @@ msgstr "Back"
 msgid "Base"
 msgstr "Base"
 
+#: src/features/components/use-group-labels.ts
 #: src/features/inspector/use-group-names.ts
 msgid "Basics"
 msgstr "Basics"
@@ -700,6 +738,10 @@ msgstr "Blank"
 msgid "Blank network"
 msgstr "Blank network"
 
+#: src/features/components/type-list.tsx
+msgid "Branches"
+msgstr "Branches"
+
 #: src/features/map/map-legend.tsx
 msgid "Bubble = nearby buses, sized by installed MW"
 msgstr "Bubble = nearby buses, sized by installed MW"
@@ -721,6 +763,11 @@ msgstr "Bus"
 #: src/features/map/show-on-map.tsx
 msgid "Bus names"
 msgstr "Bus names"
+
+#: src/features/networks/utils.ts
+msgctxt "a component type inside a sentence"
+msgid "buses"
+msgstr "buses"
 
 #: src/features/map/map-legend.tsx
 #: src/features/networks/networks-table.tsx
@@ -758,6 +805,7 @@ msgstr "Cancel solve"
 msgid "Cancelled"
 msgstr "Cancelled"
 
+#: src/features/components/use-group-labels.ts
 #: src/features/inspector/use-group-names.ts
 #: src/features/map/map-tooltip.tsx
 msgid "Capacity"
@@ -771,7 +819,13 @@ msgstr "Cards"
 msgid "Carrier"
 msgstr "Carrier"
 
+#: src/features/networks/utils.ts
+msgctxt "a component type inside a sentence"
+msgid "carriers"
+msgstr "carriers"
+
 #: src/features/map/map-legend.tsx
+#: src/features/networks/utils.ts
 msgid "Carriers"
 msgstr "Carriers"
 
@@ -876,6 +930,7 @@ msgstr "Column filtered"
 msgid "Column of ticks"
 msgstr "Column of ticks"
 
+#: src/features/components/column-chooser.tsx
 #: src/features/map/map-columns.tsx
 msgid "Columns"
 msgstr "Columns"
@@ -917,13 +972,13 @@ msgstr "Component not found"
 msgid "Component table"
 msgstr "Component table"
 
+#: src/features/components/type-list.tsx
 #: src/features/map/map-table.tsx
 msgid "Component types"
 msgstr "Component types"
 
 #: src/features/networks/network-facts.tsx
 #: src/features/shell/network-tabs.tsx
-#: src/features/shell/placeholder.tsx
 msgid "Components"
 msgstr "Components"
 
@@ -940,6 +995,7 @@ msgstr "Components removed"
 msgid "Conductor"
 msgstr "Conductor"
 
+#: src/features/components/use-group-labels.ts
 #: src/features/inspector/use-group-names.ts
 msgid "Constraint"
 msgstr "Constraint"
@@ -989,6 +1045,7 @@ msgstr "Copy a network…"
 msgid "Copy saved"
 msgstr "Copy saved"
 
+#: src/features/components/use-group-labels.ts
 #: src/features/inspector/use-group-names.ts
 msgid "Costs"
 msgstr "Costs"
@@ -1140,6 +1197,14 @@ msgstr "Create project"
 msgid "Created"
 msgstr "Created"
 
+#: src/features/components/export-menu.tsx
+msgid "CSV (all columns)"
+msgstr "CSV (all columns)"
+
+#: src/features/components/export-menu.tsx
+msgid "CSV (shown columns)"
+msgstr "CSV (shown columns)"
+
 #: src/features/networks/version-history.tsx
 msgid "current version"
 msgstr "current version"
@@ -1194,6 +1259,10 @@ msgstr "default"
 #: src/features/runs/option-control.tsx
 msgid "Default"
 msgstr "Default"
+
+#: src/features/components/column-chooser.tsx
+msgid "Default columns"
+msgstr "Default columns"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Define"
@@ -1327,10 +1396,12 @@ msgstr "Edit snapshot weightings"
 msgid "Edit time axis"
 msgstr "Edit time axis"
 
+#: src/features/components/use-group-labels.ts
 #: src/features/inspector/use-group-names.ts
 msgid "Electrical"
 msgstr "Electrical"
 
+#: src/features/components/use-group-labels.ts
 #: src/features/inspector/use-group-names.ts
 msgid "Emissions"
 msgstr "Emissions"
@@ -1419,6 +1490,14 @@ msgstr "every"
 msgid "Every"
 msgstr "Every"
 
+#: src/features/components/component-grid.tsx
+msgid "Every component needs a name"
+msgstr "Every component needs a name"
+
+#: src/features/components/column-chooser.tsx
+msgid "Every component needs a name, so it can't be hidden"
+msgstr "Every component needs a name, so it can't be hidden"
+
 #: src/features/networks/time-axis/timesteps.ts
 msgid "every minute"
 msgstr "every minute"
@@ -1435,6 +1514,10 @@ msgstr "Exit full view"
 #: src/features/map/map-pane.tsx
 msgid "Exit full view (Esc)"
 msgstr "Exit full view (Esc)"
+
+#: src/features/components/export-menu.tsx
+msgid "Export"
+msgstr "Export"
 
 #: src/features/shell/network-menu.tsx
 msgid "Export netCDF"
@@ -1457,6 +1540,7 @@ msgstr "Failed"
 msgid "false"
 msgstr "false"
 
+#: src/features/components/component-grid.tsx
 #: src/features/map/map-table.tsx
 msgid "False"
 msgstr "False"
@@ -1473,6 +1557,10 @@ msgstr "Field"
 msgid "Filter input"
 msgstr "Filter input"
 
+#: src/features/components/components-page.tsx
+msgid "Filter rows"
+msgstr "Filter rows"
+
 #: src/features/shell/crumbs.tsx
 msgid "Filter versions"
 msgstr "Filter versions"
@@ -1480,6 +1568,10 @@ msgstr "Filter versions"
 #: src/components/data-grid/locale-text.ts
 msgid "Filter…"
 msgstr "Filter…"
+
+#: src/features/components/components-page.tsx
+msgid "Filtered view: {count} of {of} {lower}"
+msgstr "Filtered view: {count} of {of} {lower}"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Filtering operator"
@@ -1530,6 +1622,11 @@ msgstr "Full view"
 msgid "Generator"
 msgstr "Generator"
 
+#: src/features/networks/utils.ts
+msgctxt "a component type inside a sentence"
+msgid "generators"
+msgstr "generators"
+
 #: src/features/networks/networks-table.tsx
 #: src/features/networks/utils.ts
 msgid "Generators"
@@ -1553,6 +1650,24 @@ msgctxt "constraints"
 msgid "Global"
 msgstr "Global"
 
+#: src/features/networks/utils.ts
+msgctxt "a component type inside a sentence"
+msgid "global constraints"
+msgstr "global constraints"
+
+#: src/features/networks/utils.ts
+msgid "Global constraints"
+msgstr "Global constraints"
+
+#: src/features/networks/utils.ts
+msgctxt "a component type inside a sentence"
+msgid "globals"
+msgstr "globals"
+
+#: src/features/networks/utils.ts
+msgid "Globals"
+msgstr "Globals"
+
 #: src/features/shell/shell-not-found.tsx
 msgid "Go to Home"
 msgstr "Go to Home"
@@ -1573,6 +1688,10 @@ msgstr "Greater than"
 msgid "Greater than or equal to"
 msgstr "Greater than or equal to"
 
+#: src/features/map/map-tooltip.tsx
+msgid "GW installed"
+msgstr "GW installed"
+
 #. placeholder {0}: labels.header
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "header “{0}” skipped"
@@ -1581,6 +1700,18 @@ msgstr "header “{0}” skipped"
 #: src/features/shell/help-menu.tsx
 msgid "Help and feedback"
 msgstr "Help and feedback"
+
+#: src/features/components/type-list.tsx
+msgid "Hide advanced fields"
+msgstr "Hide advanced fields"
+
+#: src/features/components/type-switcher.tsx
+msgid "Hide advanced types"
+msgstr "Hide advanced types"
+
+#: src/features/components/components-page.tsx
+msgid "Hide components list"
+msgstr "Hide components list"
 
 #: src/features/runs/use-option-value-label.ts
 msgid "HiPO interior point (hipo)"
@@ -1607,6 +1738,10 @@ msgstr "Hourly"
 #: src/features/shell/feedback-form.tsx
 msgid "Idea opened on GitHub"
 msgstr "Idea opened on GitHub"
+
+#: src/features/components/component-grid.tsx
+msgid "Identity"
+msgstr "Identity"
 
 #: src/features/home/start-cards.tsx
 #: src/features/networks/import-network-dialog.tsx
@@ -1763,6 +1898,20 @@ msgstr "Like"
 msgid "Line"
 msgstr "Line"
 
+#: src/features/networks/utils.ts
+msgctxt "a component type inside a sentence"
+msgid "line types"
+msgstr "line types"
+
+#: src/features/networks/utils.ts
+msgid "Line types"
+msgstr "Line types"
+
+#: src/features/networks/utils.ts
+msgctxt "a component type inside a sentence"
+msgid "lines"
+msgstr "lines"
+
 #: src/features/networks/networks-table.tsx
 #: src/features/networks/utils.ts
 msgid "Lines"
@@ -1772,6 +1921,11 @@ msgstr "Lines"
 #: src/features/map/map-legend.tsx
 msgid "Link"
 msgstr "Link"
+
+#: src/features/networks/utils.ts
+msgctxt "a component type inside a sentence"
+msgid "links"
+msgstr "links"
 
 #: src/features/networks/utils.ts
 msgid "Links"
@@ -1797,6 +1951,11 @@ msgid "Loading installed capacity"
 msgstr "Loading installed capacity"
 
 #: src/features/networks/utils.ts
+msgctxt "a component type inside a sentence"
+msgid "loads"
+msgstr "loads"
+
+#: src/features/networks/utils.ts
 msgid "Loads"
 msgstr "Loads"
 
@@ -1804,6 +1963,7 @@ msgstr "Loads"
 msgid "Loads at their bus"
 msgstr "Loads at their bus"
 
+#: src/features/components/use-group-labels.ts
 #: src/features/inspector/use-group-names.ts
 msgid "Maintenance"
 msgstr "Maintenance"
@@ -1858,6 +2018,7 @@ msgstr "Mention the page you're on"
 msgid "Method"
 msgstr "Method"
 
+#: src/features/components/use-group-labels.ts
 #: src/features/inspector/use-group-names.ts
 msgid "Model settings"
 msgstr "Model settings"
@@ -1895,6 +2056,7 @@ msgid "MW installed"
 msgstr "MW installed"
 
 #: src/components/rename-dialog.tsx
+#: src/features/components/column-chooser.tsx
 #: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/make-copy-dialog.tsx
 #: src/features/networks/networks-table.tsx
@@ -1913,6 +2075,7 @@ msgstr "Name each option once."
 msgid "Name each option."
 msgstr "Name each option."
 
+#: src/features/components/type-list.tsx
 #: src/features/networks/network-card.tsx
 #: src/features/networks/new-blank-network-dialog.tsx
 #: src/features/shell/network-tabs.tsx
@@ -1989,6 +2152,10 @@ msgstr "Newest versions"
 msgid "Next"
 msgstr "Next"
 
+#: src/features/components/components-page.tsx
+msgid "No {lower} in this network"
+msgstr "No {lower} in this network"
+
 #: src/features/map/map-table.tsx
 #: src/features/networks/network-card.tsx
 msgid "No buses yet."
@@ -2002,6 +2169,10 @@ msgstr "No carrier matches"
 #: src/features/map/map-columns.tsx
 msgid "No column matches \"{0}\"."
 msgstr "No column matches \"{0}\"."
+
+#: src/features/components/column-chooser.tsx
+msgid "No column matches “{needle}”."
+msgstr "No column matches “{needle}”."
 
 #: src/features/networks/constraints-card.tsx
 msgid "No constraints."
@@ -2058,6 +2229,10 @@ msgstr "No loads at {filter} bus."
 #: src/features/map/map-table.tsx
 msgid "No loads yet."
 msgstr "No loads yet."
+
+#: src/components/data-grid/locale-text.ts
+msgid "No matching rows"
+msgstr "No matching rows"
 
 #: src/features/networks/networks-page.tsx
 #: src/features/projects/project-page.tsx
@@ -2133,6 +2308,12 @@ msgstr "No transformers yet."
 msgid "No versions match “{0}”"
 msgstr "No versions match “{0}”"
 
+#: src/features/networks/utils.ts
+msgctxt "a component type inside a sentence"
+msgid "nodes"
+msgstr "nodes"
+
+#: src/features/components/type-list.tsx
 #: src/features/networks/utils.ts
 msgid "Nodes"
 msgstr "Nodes"
@@ -2220,6 +2401,10 @@ msgstr "Only"
 msgid "Only {label}"
 msgstr "Only {label}"
 
+#: src/features/components/components-page.tsx
+msgid "Only {onlyCount} {lower}"
+msgstr "Only {onlyCount} {lower}"
+
 #: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/quick-look.tsx
 msgid "Open"
@@ -2284,6 +2469,11 @@ msgstr "Open table"
 msgid "Open table for {label}"
 msgstr "Open table for {label}"
 
+#: src/features/components/results-banner.tsx
+msgid "Open v{solvedNumber}"
+msgstr "Open v{solvedNumber}"
+
+#: src/features/components/use-group-labels.ts
 #: src/features/inspector/use-group-names.ts
 msgid "Operation"
 msgstr "Operation"
@@ -2300,6 +2490,8 @@ msgstr "Option value {number}"
 msgid "OR"
 msgstr "OR"
 
+#: src/features/components/type-list.tsx
+#: src/features/components/use-group-labels.ts
 #: src/features/inspector/component-inspector.tsx
 #: src/features/map/map-columns.tsx
 msgid "Other"
@@ -2368,6 +2560,15 @@ msgstr "Press Space to tick or untick this row"
 #: src/ui/pagination.tsx
 msgid "Previous"
 msgstr "Previous"
+
+#: src/features/networks/utils.ts
+msgctxt "a component type inside a sentence"
+msgid "processes"
+msgstr "processes"
+
+#: src/features/networks/utils.ts
+msgid "Processes"
+msgstr "Processes"
 
 #: src/features/networks/make-copy-dialog.tsx
 #: src/features/networks/network-destination-fields.tsx
@@ -2486,9 +2687,17 @@ msgstr "Renamed to {to}"
 msgid "Report a bug"
 msgstr "Report a bug"
 
+#: src/features/components/column-chooser.tsx
+msgid "Required"
+msgstr "Required"
+
 #: src/features/map/show-on-map.tsx
 msgid "Reset"
 msgstr "Reset"
+
+#: src/features/components/column-chooser.tsx
+msgid "Reset column widths"
+msgstr "Reset column widths"
 
 #: src/features/map/map-pane.tsx
 msgid "Resize table"
@@ -2510,9 +2719,19 @@ msgstr "Restore v{from}?"
 msgid "restored from {from}"
 msgstr "restored from {from}"
 
+#: src/features/components/results-switch.tsx
+#: src/features/components/use-group-labels.ts
 #: src/features/inspector/use-group-names.ts
 msgid "Results"
 msgstr "Results"
+
+#: src/features/components/results-banner.tsx
+msgid "Results are for <0>v{solvedNumber}</0>, the last version with results. v{currentNumber} has not been solved."
+msgstr "Results are for <0>v{solvedNumber}</0>, the last version with results. v{currentNumber} has not been solved."
+
+#: src/features/components/results-banner.tsx
+msgid "Results are for <0>v{solvedNumber}</0>, the last version with results. v{currentNumber} holds no results."
+msgstr "Results are for <0>v{solvedNumber}</0>, the last version with results. v{currentNumber} holds no results."
 
 #: src/features/map/map-status.tsx
 #: src/features/networks/networks-page.tsx
@@ -2586,6 +2805,7 @@ msgstr "Saving components"
 msgid "Search carriers"
 msgstr "Search carriers"
 
+#: src/features/components/column-chooser.tsx
 #: src/features/map/map-columns.tsx
 msgid "Search columns"
 msgstr "Search columns"
@@ -2666,16 +2886,38 @@ msgstr "Series removed"
 msgid "Set weightings"
 msgstr "Set weightings"
 
+#: src/features/networks/utils.ts
+msgctxt "a component type inside a sentence"
+msgid "shapes"
+msgstr "shapes"
+
+#: src/features/networks/utils.ts
+msgid "Shapes"
+msgstr "Shapes"
+
 #. placeholder {0}: field.display_name
 #: src/features/map/map-columns.tsx
 msgid "Show {0}"
 msgstr "Show {0}"
+
+#: src/features/components/column-chooser.tsx
+msgid "Show {name}"
+msgstr "Show {name}"
+
+#: src/features/components/column-chooser.tsx
+msgid "Show {name} (required)"
+msgstr "Show {name} (required)"
+
+#: src/features/components/type-switcher.tsx
+msgid "Show advanced types"
+msgstr "Show advanced types"
 
 #. placeholder {0}: i18n.number(carriers.length)
 #: src/features/map/map-legend.tsx
 msgid "Show all {0}"
 msgstr "Show all {0}"
 
+#: src/features/components/column-chooser.tsx
 #: src/features/map/map-columns.tsx
 msgid "Show all {label} columns"
 msgstr "Show all {label} columns"
@@ -2684,18 +2926,26 @@ msgstr "Show all {label} columns"
 msgid "Show all types"
 msgstr "Show all types"
 
+#: src/features/components/components-page.tsx
+msgid "Show components list"
+msgstr "Show components list"
+
+#: src/features/components/components-page.tsx
+msgid "Show every row"
+msgstr "Show every row"
+
 #: src/features/map/map-legend.tsx
 #: src/features/networks/network-facts.tsx
 msgid "Show fewer"
 msgstr "Show fewer"
 
-#: src/features/inspector/component-inspector.tsx
-msgid "Show fewer fields"
-msgstr "Show fewer fields"
-
 #: src/features/map/map-menu.tsx
 msgid "Show in table"
 msgstr "Show in table"
+
+#: src/features/components/column-chooser.tsx
+msgid "Show Name (required)"
+msgstr "Show Name (required)"
 
 #: src/features/map/show-on-map.tsx
 msgid "Show on map"
@@ -2708,6 +2958,15 @@ msgstr "Show on the map"
 #: src/features/map/map-table.tsx
 msgid "Show table"
 msgstr "Show table"
+
+#: src/features/networks/utils.ts
+msgctxt "a component type inside a sentence"
+msgid "shunt impedances"
+msgstr "shunt impedances"
+
+#: src/features/networks/utils.ts
+msgid "Shunt impedances"
+msgstr "Shunt impedances"
 
 #: src/features/runs/use-option-value-label.ts
 msgid "Simplex"
@@ -2757,6 +3016,7 @@ msgstr "Someone saved a newer version since you opened this. The versions are re
 msgid "Split"
 msgstr "Split"
 
+#: src/features/components/use-group-labels.ts
 #: src/features/inspector/use-group-names.ts
 msgid "SPORES"
 msgstr "SPORES"
@@ -2777,6 +3037,8 @@ msgstr "Step"
 msgid "Stopped"
 msgstr "Stopped"
 
+#: src/features/components/type-list.tsx
+#: src/features/components/use-group-labels.ts
 #: src/features/inspector/use-group-names.ts
 msgid "Storage"
 msgstr "Storage"
@@ -2786,6 +3048,11 @@ msgstr "Storage"
 #: src/features/map/map-tooltip.tsx
 msgid "Storage unit"
 msgstr "Storage unit"
+
+#: src/features/networks/utils.ts
+msgctxt "a component type inside a sentence"
+msgid "storage units"
+msgstr "storage units"
 
 #: src/features/networks/utils.ts
 msgid "Storage units"
@@ -2801,6 +3068,11 @@ msgstr "Storage units at their bus"
 msgctxt "component type"
 msgid "Store"
 msgstr "Store"
+
+#: src/features/networks/utils.ts
+msgctxt "a component type inside a sentence"
+msgid "stores"
+msgstr "stores"
 
 #: src/features/networks/utils.ts
 msgid "Stores"
@@ -2825,6 +3097,10 @@ msgstr "Succeeded"
 msgid "Suggest an idea"
 msgstr "Suggest an idea"
 
+#: src/features/components/type-list.tsx
+msgid "Supply and demand"
+msgstr "Supply and demand"
+
 #: src/features/history/compare-versions.tsx
 msgid "Swap Base and Compare"
 msgstr "Swap Base and Compare"
@@ -2838,8 +3114,22 @@ msgid "Table"
 msgstr "Table"
 
 #: src/features/networks/utils.ts
+msgctxt "a component type inside a sentence"
+msgid "tech nodes"
+msgstr "tech nodes"
+
+#: src/features/networks/utils.ts
 msgid "Tech nodes"
 msgstr "Tech nodes"
+
+#: src/features/components/type-list.tsx
+msgid "Technologies"
+msgstr "Technologies"
+
+#: src/features/networks/utils.ts
+msgctxt "a component type inside a sentence"
+msgid "techs"
+msgstr "techs"
 
 #: src/features/networks/utils.ts
 msgid "Techs"
@@ -2979,6 +3269,7 @@ msgstr "This solves v{0}, the current version of {name}."
 msgid "ticked"
 msgstr "ticked"
 
+#: src/features/components/use-group-labels.ts
 #: src/features/inspector/use-group-names.ts
 msgid "Time"
 msgstr "Time"
@@ -3026,6 +3317,20 @@ msgid "Transformer"
 msgstr "Transformer"
 
 #: src/features/networks/utils.ts
+msgctxt "a component type inside a sentence"
+msgid "transformer types"
+msgstr "transformer types"
+
+#: src/features/networks/utils.ts
+msgid "Transformer types"
+msgstr "Transformer types"
+
+#: src/features/networks/utils.ts
+msgctxt "a component type inside a sentence"
+msgid "transformers"
+msgstr "transformers"
+
+#: src/features/networks/utils.ts
 msgid "Transformers"
 msgstr "Transformers"
 
@@ -3037,6 +3342,7 @@ msgstr "Transformers between voltage levels"
 msgid "true"
 msgstr "true"
 
+#: src/features/components/component-grid.tsx
 #: src/features/map/map-table.tsx
 msgid "True"
 msgstr "True"
@@ -3071,6 +3377,7 @@ msgstr "Type {typed} to confirm"
 msgid "Unit"
 msgstr "Unit"
 
+#: src/features/components/use-group-labels.ts
 #: src/features/inspector/use-group-names.ts
 msgid "Unit commitment"
 msgstr "Unit commitment"

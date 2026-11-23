@@ -184,6 +184,7 @@ export * from './mapBuses.ts';
 export * from './mapCarriers.ts';
 export * from './mapLines.ts';
 export * from './mapLinks.ts';
+export * from './mapLinksPorts.ts';
 export * from './mapLoads.ts';
 export * from './mapNames.ts';
 export * from './mapNumbers.ts';

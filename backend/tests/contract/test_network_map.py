@@ -27,7 +27,7 @@ _COLUMNS = {
     "buses": ("name", "x", "y", "carrier", "v_nom"),
     "lines": ("name", "bus0", "bus1", "s_nom", "length"),
     "transformers": ("name", "bus0", "bus1", "s_nom"),
-    "links": ("name", "bus0", "bus1", "carrier", "p_nom"),
+    "links": ("name", "bus0", "bus1", "carrier", "p_nom", "ports"),
     "generators": ("name", "bus", "carrier", "p_nom"),
     "loads": ("name", "bus", "p_set"),
     "storage_units": ("name", "bus", "carrier", "p_nom"),
@@ -71,7 +71,7 @@ def test_the_map_of_scigrid_holds_what_list_components_answers_column_for_column
         section = body[url_token]
         assert tuple(section) == columns, url_token
         for column in columns:
-            if (url_token, column) == ("loads", "p_set"):
+            if (url_token, column) in {("loads", "p_set"), ("links", "ports")}:
                 continue
             assert section[column] == [item.get(column) for item in items], (url_token, column)
     assert len(body["buses"]["name"]) == 585
@@ -106,7 +106,7 @@ def test_a_load_answers_the_mean_of_its_series_or_its_static_value(client: TestC
     assert loads["p_set"] == [40.0, None, 3.0]
 
 
-def test_each_extra_port_a_link_uses_is_a_column_with_null_where_a_link_lacks_it(
+def test_each_extra_port_a_link_uses_is_a_port_column_with_null_where_a_link_lacks_it(
     client: TestClient,
 ) -> None:
     # Arrange
@@ -123,9 +123,9 @@ def test_each_extra_port_a_link_uses_is_a_column_with_null_where_a_link_lacks_it
     # Assert
     assert response.status_code == 200, response.text
     links = response.json()["links"]
-    assert set(links) == {"name", "bus0", "bus1", "bus2", "carrier", "p_nom"}
+    assert set(links) == {"name", "bus0", "bus1", "carrier", "p_nom", "ports"}
     assert links["name"] == ["electrolyser", "interconnector"]
-    assert links["bus2"] == ["heat", None]
+    assert links["ports"] == {"bus2": ["heat", None]}
 
 
 def test_a_type_the_network_holds_none_of_answers_empty_columns(client: TestClient) -> None:
@@ -289,8 +289,9 @@ def test_a_component_with_a_blank_type_leaves_the_rest_of_the_map(
     assert response.json()["buses"]["name"] == ["north"]
 
 
+@pytest.mark.parametrize("stored_type", ["\tLoad ", "Load\xa0"])
 def test_a_load_whose_stored_type_has_surrounding_whitespace_answers_its_mean(
-    monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object]
+    monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object], stored_type: str
 ) -> None:
     # Arrange
     with ExitStack() as stack:
@@ -299,7 +300,7 @@ def test_a_load_whose_stored_type_has_surrounding_whitespace_answers_its_mean(
         create_network(client, timesteps=("t0", "t1"))
         network = NetworkModel(project_name="acme", name="baseline", framework_name="pypsa")
         network.timesteps = ("t0", "t1")
-        load = ComponentModel(name="demand", component_type="\tLoad ")
+        load = ComponentModel(name="demand", component_type=stored_type)
         network.add_or_replace(load)
         load.set_parameter(Parameter(attribute="p_set", values=(2.0, 4.0)), check_capability=False)
         get_warehouse().networks.update(NetworkKey(project="acme", name="baseline"), network, "add")
@@ -379,7 +380,7 @@ def test_a_text_that_is_not_a_string_answers_null_and_keeps_the_rest(client: Tes
     # Assert
     assert response.status_code == 200, response.text
     assert response.json()["buses"]["carrier"] == ["AC", None]
-    assert response.json()["links"]["bus2"] == [None]
+    assert response.json()["links"]["ports"] == {"bus2": [None]}
 
 
 def test_a_port_number_with_a_leading_zero_is_not_a_link_port(client: TestClient) -> None:
@@ -396,4 +397,31 @@ def test_a_port_number_with_a_leading_zero_is_not_a_link_port(client: TestClient
 
     # Assert
     assert response.status_code == 200, response.text
-    assert set(response.json()["links"]) == {"name", "bus0", "bus1", "bus2", "carrier", "p_nom"}
+    assert set(response.json()["links"]["ports"]) == {"bus2"}
+
+
+def test_two_stored_spellings_of_one_load_answer_the_declared_spelling_once(
+    monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object]
+) -> None:
+    # Arrange
+    with ExitStack() as stack:
+        client = build_client_on(stack, monkeypatch, default_storage)
+        create_project(client)
+        create_network(client, timesteps=("t0", "t1"))
+        network = NetworkModel(project_name="acme", name="baseline", framework_name="pypsa")
+        network.timesteps = ("t0", "t1")
+        for stored_type, values in (("Load ", (10.0, 20.0)), ("Load", (2.0, 4.0))):
+            load = ComponentModel(name="demand", component_type=stored_type)
+            network.add_or_replace(load)
+            load.set_parameter(Parameter(attribute="p_set", values=values), check_capability=False)
+        get_warehouse().networks.update(NetworkKey(project="acme", name="baseline"), network, "add")
+
+        # Act
+        response = get(client, _map_url())
+        series = get(client, f"{network_url()}/series?type=loads&attribute=p_set")
+
+    # Assert
+    assert response.status_code == 200, response.text
+    assert response.json()["loads"]["name"] == ["demand"]
+    assert response.json()["loads"]["p_set"] == [3.0]
+    assert series.json()["series"]["loads"]["p_set"] == {"demand": [2.0, 4.0]}

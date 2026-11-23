@@ -4,15 +4,18 @@ import type {
 	ExpressionSpecification,
 	SymbolLayerSpecification,
 } from "maplibre-gl";
+import { memo } from "react";
 import {
 	ARROW_PX,
 	BADGE_TEXT_PX,
 	BUBBLE_TEXT_PX,
 	BUS_PX,
-	DOT_PX,
+	DOT_PX_BY_ZOOM,
+	DOT_RING_PX,
 	GLYPH_PX,
 	HIT_PX,
 	HOVER_OPACITY,
+	LINK_DASH_PX,
 	MAP_FONT_BOLD,
 	RING_PX,
 	TRANSFORMER_PX,
@@ -43,8 +46,17 @@ const NOT_KEPT: ExpressionSpecification = ["!", KEPT];
 const ON_TOP: ExpressionSpecification = ["any", KEPT, SELECTED];
 
 const FONT = [MAP_FONT_BOLD, "Noto Sans Bold"];
+const DOT_LABEL_TEXT_PX = 11;
 
-export function MapLayers({
+const byZoom = (size: (px: number) => number): ExpressionSpecification =>
+	[
+		"interpolate",
+		["linear"],
+		["zoom"],
+		...DOT_PX_BY_ZOOM.flatMap(([zoom, px]) => [zoom, size(px)]),
+	] as ExpressionSpecification;
+
+export const MapLayers = memo(function MapLayers({
 	drawn,
 	ink,
 	hovered,
@@ -138,19 +150,22 @@ export function MapLayers({
 		"icon-ignore-placement": true,
 	};
 	const dotPaint: CircleLayerSpecification["paint"] = {
-		"circle-radius": DOT_PX / 2,
+		"circle-radius": byZoom((px) => px / 2),
 		"circle-color": ink.muted,
 		"circle-stroke-color": ink.halo,
-		"circle-stroke-width": DOT_PX * 0.175,
+		"circle-stroke-width": DOT_RING_PX,
 		"circle-opacity": FADE,
 		"circle-stroke-opacity": FADE,
 	};
 	const dotLabelLayout: SymbolLayerSpecification["layout"] = {
 		"text-field": ["get", "label"],
 		"text-font": FONT,
-		"text-size": 11,
+		"text-size": DOT_LABEL_TEXT_PX,
 		"text-variable-anchor": ["top", "bottom", "left", "right"],
-		"text-radial-offset": 0.6,
+		"text-radial-offset": byZoom(
+			(px) => (px / 2 + DOT_RING_PX) / DOT_LABEL_TEXT_PX,
+		),
+		"text-allow-overlap": true,
 	};
 	const labelPaint: SymbolLayerSpecification["paint"] = {
 		"text-color": ink.foreground,
@@ -187,12 +202,16 @@ export function MapLayers({
 		],
 		"text-allow-overlap": true,
 		"text-ignore-placement": true,
+		"icon-image": `badge|${ink.foreground}`,
+		"icon-text-fit": "both",
+		"icon-text-fit-padding": [0, 2.5, 0, 2.5],
+		"icon-allow-overlap": true,
+		"icon-ignore-placement": true,
 	};
 	const countPaint: SymbolLayerSpecification["paint"] = {
 		"text-color": ink.halo,
-		"text-halo-color": ink.foreground,
-		"text-halo-width": 2.2,
 		"text-opacity": FADE,
+		"icon-opacity": FADE,
 	};
 	return (
 		<>
@@ -244,7 +263,13 @@ export function MapLayers({
 						"line-opacity": ["case", SELECTED, 0, ["*", 0.65, FADE]],
 						"line-width": ["get", "width"],
 						"line-offset": ["get", "offsetInPixels"],
-						"line-dasharray": [3, 2.5],
+						"line-dasharray": [
+							"semiliteral",
+							[
+								["/", LINK_DASH_PX.on, ["get", "width"]],
+								["/", LINK_DASH_PX.off, ["get", "width"]],
+							],
+						],
 					}}
 				/>
 				<Layer
@@ -398,7 +423,13 @@ export function MapLayers({
 					"line-opacity": ["*", lit, FADE],
 					"line-width": ["get", "width"],
 					"line-offset": ["get", "offsetInPixels"],
-					"line-dasharray": [3, 2.5],
+					"line-dasharray": [
+						"semiliteral",
+						[
+							["/", LINK_DASH_PX.on, ["get", "width"]],
+							["/", LINK_DASH_PX.off, ["get", "width"]],
+						],
+					],
 				}}
 			/>
 			<Layer
@@ -452,11 +483,14 @@ export function MapLayers({
 				filter={["all", ["get", "shown"], ["any", SELECTED, hoveredBus]]}
 				paint={{
 					"circle-radius": [
-						"case",
-						["get", "full"],
-						BUS_PX / 2 + RING_PX,
-						DOT_PX / 2 + RING_PX,
-					],
+						"interpolate",
+						["linear"],
+						["zoom"],
+						...DOT_PX_BY_ZOOM.flatMap(([zoom, px]) => [
+							zoom,
+							["case", ["get", "full"], BUS_PX / 2 + RING_PX, px / 2 + RING_PX],
+						]),
+					] as ExpressionSpecification,
 					"circle-opacity": 0,
 					"circle-stroke-color": ink.selected,
 					"circle-stroke-opacity": ["*", lit, FADE],
@@ -501,4 +535,4 @@ export function MapLayers({
 			/>
 		</>
 	);
-}
+});

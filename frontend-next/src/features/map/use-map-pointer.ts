@@ -152,7 +152,7 @@ export function useMapPointer({
 			onMouseMove: (event: MapLayerMouseEvent) => {
 				const dragging = event.originalEvent.buttons !== 0;
 				pointer.current = dragging ? null : event.point;
-				if (dragging) setHover(null);
+				if (dragging || map.current?.isMoving()) setHover(null);
 				else hoverAt(event.point, event.features ?? []);
 			},
 			onMouseDown: () => {

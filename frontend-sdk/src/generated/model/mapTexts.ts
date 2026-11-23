@@ -54,6 +54,6 @@
  */
 
 /**
- * One text per component; null where the value is unset.
+ * One text per component; null where the value is not a string. An unconnected `bus0` or `bus1` is `""`.
  */
 export type MapTexts = (string | null)[];

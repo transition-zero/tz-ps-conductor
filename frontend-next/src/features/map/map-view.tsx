@@ -34,6 +34,8 @@ import { fitPadding } from "@/features/map/utils";
 import { cn } from "@/lib/utils";
 import { ContextMenu, ContextMenuTrigger } from "@/ui/context-menu";
 
+const BASEMAP_ORIGIN = new URL(BASEMAP_STYLE.light).origin;
+
 export function MapView({
 	network,
 	project,
@@ -55,6 +57,7 @@ export function MapView({
 		attempt: 0,
 		loaded: false,
 		failed: false,
+		tilesFailed: false,
 	});
 	const [full, setFull] = useState(false);
 	const [noWebGL, setNoWebGL] = useState(false);
@@ -237,11 +240,16 @@ export function MapView({
 								setNoWebGL(true);
 								return;
 							}
+							const url = (event.error as Partial<AJAXError> | undefined)?.url;
 							const styleFailed = Object.values(BASEMAP_STYLE).some(
-								(url) =>
-									url === (event.error as Partial<AJAXError> | undefined)?.url,
+								(style) => style === url,
 							);
-							if ((basemap.loaded && !styleFailed) || basemap.failed) return;
+							if (basemap.failed) return;
+							if (basemap.loaded && !styleFailed) {
+								if (url?.startsWith(BASEMAP_ORIGIN))
+									setBasemap((was) => ({ ...was, tilesFailed: true }));
+								return;
+							}
 							if (section.current?.contains(document.activeElement))
 								section.current.focus();
 							setBasemap((was) => ({ ...was, failed: true }));
@@ -292,7 +300,7 @@ export function MapView({
 				onFull={full ? exitFull : enterFull}
 			/>
 			<MapStatus
-				tilesFailed={basemap.failed}
+				tilesFailed={basemap.failed || basemap.tilesFailed}
 				unplotted={network.hidden}
 				belowChip={Boolean(chip)}
 				onRetry={() => {
@@ -301,6 +309,7 @@ export function MapView({
 						attempt: was.attempt + 1,
 						loaded: false,
 						failed: false,
+						tilesFailed: false,
 					}));
 				}}
 			/>

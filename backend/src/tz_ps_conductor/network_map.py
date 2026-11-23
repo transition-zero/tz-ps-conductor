@@ -19,7 +19,7 @@ from tz_ps_models.values import is_series_value
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.errors import MapNotSupportedError
 
-Columns = dict[str, list[Any]]
+Columns = dict[str, list[Any] | dict[str, list[Any]]]
 
 
 @dataclass(frozen=True)
@@ -27,12 +27,11 @@ class NetworkMap:
     version_id: VersionId
     sections: dict[str, Columns]
     """Keyed by url token, each column a list with one entry per component, in name
-    order."""
+    order. A type with port families also holds ``ports``, a column per port it uses."""
 
 
 def get_map_description(name: str, framework_name: str) -> MapDescription:
-    """Raises UnknownFrameworkError as ``Framework.get`` does, and MapNotSupportedError
-    when the framework describes no map."""
+    """Raises MapNotSupportedError when the framework describes no map."""
     description = Framework.get(framework_name).map_description
     if description is None:
         raise MapNotSupportedError(name, framework_name)
@@ -46,7 +45,8 @@ def build_network_map(
     means: Mapping[SeriesIdentity, float | None],
 ) -> NetworkMap:
     """``means`` answers each series the document holds. A series, or a constant parameter,
-    stands in for its attribute's value."""
+    stands in for its attribute's value. Where two stored spellings of a type hold one name,
+    the declared spelling wins, as in the series read."""
     held: dict[SeriesIdentity, Any] = {
         series.identity: means.get(series.identity) for series in document.series
     }
@@ -56,27 +56,44 @@ def build_network_map(
                 parameter["component_type"], parameter["component_name"], parameter["attribute"]
             )
             held[identity] = parameter["values"][0]
-    components_by_type: dict[str, list[Mapping[str, Any]]] = {}
+    components_by_type: dict[str, dict[str, Mapping[str, Any]]] = {}
     for component in document.document["components"]:
         declared = spellings.find_declared_type(component["component_type"])
-        if declared is not None:
-            components_by_type.setdefault(declared.name, []).append(component)
-    sections = {}
+        if declared is None:
+            continue
+        by_name = components_by_type.setdefault(declared.name, {})
+        kept = by_name.get(component["name"])
+        if kept is None or _build_spelling_order(component, declared.name) < _build_spelling_order(
+            kept, declared.name
+        ):
+            by_name[component["name"]] = component
+    sections: dict[str, Columns] = {}
     for layer in description.layers:
         declared = spellings.get_declared_type(layer.component_type)
-        components = components_by_type.get(declared.name, [])
+        components = list(components_by_type.get(declared.name, {}).values())
         sections[declared.url_token] = {
             "name": [component["name"] for component in components],
             **{
                 attribute: [_read_value(component, attribute, held) for component in components]
                 for attribute in sorted(layer.attributes)
             },
-            **{
-                port: [component.get(port) or None for component in components]
-                for port in _list_used_ports(layer, components)
-            },
+            **(
+                {
+                    "ports": {
+                        port: [component.get(port) or None for component in components]
+                        for port in _list_used_ports(layer, components)
+                    }
+                }
+                if layer.port_families
+                else {}
+            ),
         }
     return NetworkMap(document.record.version.version_id, sections)
+
+
+def _build_spelling_order(component: Mapping[str, Any], declared_name: str) -> tuple[bool, str]:
+    stored = component["component_type"]
+    return (stored != declared_name, stored)
 
 
 def _list_used_ports(layer: TypeColumns, components: list[Mapping[str, Any]]) -> list[str]:

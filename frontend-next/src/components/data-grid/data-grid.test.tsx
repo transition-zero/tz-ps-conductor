@@ -3,12 +3,14 @@ import { resolve } from "node:path";
 import { setupI18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import axe from "axe-core";
-import { createRef } from "react";
-import { afterEach, expect, onTestFinished, test, vi } from "vitest";
+import { createRef, useState } from "react";
+import { afterEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId, watchScroll } from "@/components/data-grid/testing";
 import { gridTheme } from "@/components/data-grid/theme";
+import { captureDownloads } from "@/test/download";
 import {
 	act,
+	fireEvent,
 	renderWithQuery as render,
 	// biome-ignore lint/plugin/no-bare-render: the locale test supplies its own I18nProvider.
 	render as renderBare,
@@ -20,6 +22,7 @@ import {
 import {
 	DataGrid,
 	type DataGridColumn,
+	type DataGridColumnOrGroup,
 	type DataGridHandle,
 	gridEdition,
 } from ".";
@@ -43,6 +46,27 @@ const COLUMNS: DataGridColumn<Plant>[] = [
 	{ field: "name", headerName: "Name" },
 	{ field: "capacity", headerName: "Capacity" },
 ];
+
+const keepAllButCestas = (plant: Plant) => plant.id !== "p2";
+
+// Keeps a fresh object of what the grid reports, as a page does.
+function ReportingHost({ onReport }: { onReport: () => void }) {
+	const [, setReport] = useState({});
+	return (
+		<DataGrid
+			aria-label="Plants"
+			look="sheet"
+			rowId={plantId}
+			columns={[{ field: "name", headerName: "Name" }]}
+			rows={PLANTS}
+			rowFilter={keepAllButCestas}
+			onShownChange={(count, filtered) => {
+				onReport();
+				setReport({ count, filtered });
+			}}
+		/>
+	);
+}
 
 afterEach(() => {
 	window.location.hash = "";
@@ -860,6 +884,487 @@ test("a click in the tick column beside the box does not open the row", async ()
 
 	// Assert
 	expect(onRowOpen).not.toHaveBeenCalled();
+});
+
+describe("a sheet", () => {
+	const downloads = captureDownloads();
+
+	const GROUPED: DataGridColumnOrGroup<Plant>[] = [
+		{ colId: "name", field: "name", headerName: "name" },
+		{
+			groupId: "basics",
+			headerName: "Basics",
+			band: "var(--color-foreground)",
+			children: [
+				{ colId: "technology", field: "technology", headerName: "technology" },
+			],
+		},
+		{
+			groupId: "capacity",
+			headerName: "Capacity",
+			band: "var(--color-brand)",
+			children: [
+				{
+					colId: "capacity",
+					field: "capacity",
+					headerName: "capacity",
+					headerUnit: "MW",
+					numeric: true,
+				},
+			],
+		},
+	];
+
+	test("draws a band over each group of columns and a column's unit beside its name", async () => {
+		// Act
+		render(
+			<DataGrid
+				aria-label="Plants"
+				look="sheet"
+				rowId={plantId}
+				columns={GROUPED}
+				rows={PLANTS}
+			/>,
+		);
+
+		// Assert
+		await screen.findByText("Cestas");
+		const capacity = screen.getByRole("columnheader", { name: "Capacity" });
+		expect(capacity.getAttribute("style")).toContain("var(--color-brand)");
+		expect(
+			await screen.findByRole("columnheader", { name: /^capacity/ }),
+		).toHaveTextContent("capacityMW");
+	});
+
+	test("the quick filter keeps the rows whose text holds it", async () => {
+		// Arrange
+		const { rerender } = render(
+			<DataGrid
+				aria-label="Plants"
+				rowId={plantId}
+				columns={GROUPED}
+				rows={PLANTS}
+			/>,
+		);
+		await screen.findByText("Cestas");
+
+		// Act
+		rerender(
+			<DataGrid
+				aria-label="Plants"
+				rowId={plantId}
+				columns={GROUPED}
+				rows={PLANTS}
+				quickFilter="wind"
+			/>,
+		);
+
+		// Assert
+		await waitFor(() => expect(screen.queryByText("Cestas")).toBeNull());
+		expect(screen.getByText("Tarifa")).toBeVisible();
+	});
+
+	test("reports how many rows it shows after a filter", async () => {
+		// Arrange
+		const onShownChange = vi.fn();
+		render(
+			<DataGrid
+				aria-label="Plants"
+				rowId={plantId}
+				columns={GROUPED}
+				rows={PLANTS}
+				quickFilter="l"
+				onShownChange={onShownChange}
+			/>,
+		);
+
+		// Assert
+		await waitFor(() =>
+			expect(onShownChange).toHaveBeenLastCalledWith(2, true),
+		);
+	});
+
+	test("exports the rows it shows as CSV, the shown columns or all of them", async () => {
+		// Arrange
+		const ref = createRef<DataGridHandle>();
+		const columns: DataGridColumnOrGroup<Plant>[] = [
+			...GROUPED,
+			{
+				colId: "id",
+				field: "id",
+				headerName: "id",
+				hide: true,
+				exportValue: (plant) => `=${plant.id}`,
+			},
+		];
+		render(
+			<DataGrid
+				ref={ref}
+				aria-label="Plants"
+				rowId={plantId}
+				columns={columns}
+				rows={PLANTS}
+				quickFilter="l"
+			/>,
+		);
+		await waitFor(() => expect(screen.queryByText("Tarifa")).toBeNull());
+
+		// Act
+		act(() =>
+			ref.current?.exportCsv({ fileName: "plants", allColumns: false }),
+		);
+		act(() => ref.current?.exportCsv({ fileName: "all", allColumns: true }));
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(2));
+		expect(downloads[0]?.fileName).toBe("plants.csv");
+		expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
+			'"name","technology","capacity"',
+			'"Alqueva","hydro","520"',
+			'"Cestas","solar","300"',
+		]);
+		expect((await downloads[1]?.text)?.split(/\r?\n/)).toEqual([
+			'"name","technology","capacity","id"',
+			`"Alqueva","hydro","520","'=p1"`,
+			`"Cestas","solar","300","'=p2"`,
+		]);
+	});
+
+	test("a column keeps the width it opened at when its definition changes, until the widths are reset", async () => {
+		// Arrange
+		const ref = createRef<DataGridHandle>();
+		const columns = (width: number): DataGridColumnOrGroup<Plant>[] => [
+			{ colId: "name", field: "name", headerName: "name", initialWidth: width },
+		];
+		const { rerender } = render(
+			<DataGrid
+				ref={ref}
+				aria-label="Plants"
+				look="sheet"
+				rowId={plantId}
+				columns={columns(150)}
+				rows={PLANTS}
+			/>,
+		);
+		const header = await screen.findByRole("columnheader", { name: "name" });
+		expect(header.style.width).toBe("150px");
+
+		// Act
+		rerender(
+			<DataGrid
+				ref={ref}
+				aria-label="Plants"
+				look="sheet"
+				rowId={plantId}
+				columns={columns(220)}
+				rows={PLANTS}
+			/>,
+		);
+
+		// Assert
+		expect(header.style.width).toBe("150px");
+
+		// Act
+		act(() => ref.current?.resetColumnWidths());
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				screen.getByRole("columnheader", { name: "name" }).style.width,
+			).toBe("220px"),
+		);
+	});
+
+	test("rows a row filter leaves out show the no-match note", async () => {
+		// Act
+		render(
+			<DataGrid
+				aria-label="Plants"
+				look="sheet"
+				rowId={plantId}
+				columns={GROUPED}
+				rows={PLANTS}
+				rowFilter={() => false}
+				noRows="Nothing here"
+			/>,
+		);
+
+		// Assert
+		expect(await screen.findByText("No matching rows")).toBeVisible();
+		expect(screen.queryByText("Nothing here")).toBeNull();
+	});
+
+	test("a header's hint is its tooltip, and its end sits beside its name", async () => {
+		// Act
+		render(
+			<DataGrid
+				aria-label="Plants"
+				look="sheet"
+				rowId={plantId}
+				columns={[
+					{
+						colId: "name",
+						field: "name",
+						headerName: "name",
+						headerHint: "Plant name",
+						headerEnd: <span role="img" aria-label="Locked" />,
+					},
+				]}
+				rows={PLANTS}
+			/>,
+		);
+
+		// Assert
+		const header = await screen.findByRole("columnheader", { name: /^name/ });
+		expect(await within(header).findByTitle("Plant name")).toBeVisible();
+		expect(within(header).getByRole("img", { name: "Locked" })).toBeVisible();
+	});
+
+	test("fitted to content, a column opens at its content's width, not its definition's", async () => {
+		// Act
+		render(
+			<DataGrid
+				aria-label="Plants"
+				look="sheet"
+				fitContent
+				rowId={plantId}
+				columns={[
+					{
+						colId: "name",
+						field: "name",
+						headerName: "name",
+						initialWidth: 150,
+					},
+				]}
+				rows={PLANTS}
+			/>,
+		);
+
+		// Assert
+		const header = await screen.findByRole("columnheader", { name: "name" });
+		await waitFor(() => expect(header.style.width).not.toBe("150px"));
+	});
+
+	test("a muted group's header is marked muted", async () => {
+		// Act
+		render(
+			<DataGrid
+				aria-label="Plants"
+				look="sheet"
+				rowId={plantId}
+				columns={[
+					{
+						groupId: "id",
+						headerName: "Identity",
+						muted: true,
+						children: [{ colId: "name", field: "name", headerName: "name" }],
+					},
+					...GROUPED.slice(1),
+				]}
+				rows={PLANTS}
+			/>,
+		);
+
+		// Assert
+		expect(
+			await screen.findByRole("columnheader", { name: "Identity" }),
+		).toHaveClass("ag-header-group-muted");
+		expect(
+			screen.getByRole("columnheader", { name: "Capacity" }),
+		).not.toHaveClass("ag-header-group-muted");
+	});
+
+	test("a host that keeps what the grid reports settles, with a row filter set", async () => {
+		// Arrange
+		let reports = 0;
+
+		// Act
+		render(<ReportingHost onReport={() => reports++} />);
+		await screen.findByText("Tarifa");
+		await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+
+		// Assert
+		expect(reports).toBeLessThan(5);
+		expect(screen.queryByText("Cestas")).toBeNull();
+	});
+
+	test("fitted to content, a column far to the right is fitted too", async () => {
+		// Act
+		render(
+			<DataGrid
+				aria-label="Plants"
+				look="sheet"
+				fitContent
+				rowId={plantId}
+				columns={[
+					...Array.from({ length: 30 }, (_, index) => ({
+						colId: `c${index}`,
+						headerName: `c${index}`,
+						initialWidth: 150,
+					})),
+					{ colId: "far", field: "name", headerName: "far", initialWidth: 150 },
+				]}
+				rows={PLANTS}
+			/>,
+		);
+
+		// Assert
+		const header = await screen.findByRole("columnheader", { name: "far" });
+		await waitFor(() => expect(header.style.width).not.toBe("150px"));
+	});
+
+	test("Reset column widths fits a column again after a person resized it", async () => {
+		// Arrange
+		const ref = createRef<DataGridHandle>();
+		render(
+			<DataGrid
+				ref={ref}
+				aria-label="Plants"
+				look="sheet"
+				fitContent
+				rowId={plantId}
+				columns={[
+					{
+						colId: "name",
+						field: "name",
+						headerName: "name",
+						initialWidth: 150,
+					},
+				]}
+				rows={PLANTS}
+			/>,
+		);
+		const header = await screen.findByRole("columnheader", { name: "name" });
+		await waitFor(() => expect(header.style.width).not.toBe("150px"));
+		const fitted = header.style.width;
+		const handle = header.querySelector(".ag-header-cell-resize");
+		if (!(handle instanceof HTMLElement)) throw new Error("no resize handle");
+		fireEvent.mouseDown(handle, { button: 0, clientX: 100, clientY: 10 });
+		fireEvent.mouseMove(document, { button: 0, clientX: 400, clientY: 10 });
+		fireEvent.mouseMove(document, { button: 0, clientX: 420, clientY: 10 });
+		fireEvent.mouseUp(document, { button: 0, clientX: 420, clientY: 10 });
+		await waitFor(() => expect(header.style.width).not.toBe(fitted));
+
+		// Act
+		act(() => ref.current?.resetColumnWidths());
+
+		// Assert
+		await waitFor(() => expect(header.style.width).toBe(fitted));
+	});
+
+	test("a column with neither colId nor field still exports its own value", async () => {
+		// Arrange
+		const ref = createRef<DataGridHandle>();
+		render(
+			<DataGrid
+				ref={ref}
+				aria-label="Plants"
+				rowId={plantId}
+				columns={[
+					{ colId: "name", field: "name", headerName: "name" },
+					{
+						headerName: "code",
+						valueGetter: ({ data }) => data?.id,
+						exportValue: (plant) => `code-${plant.id}`,
+					},
+					{
+						colId: "column-0",
+						headerName: "zero",
+						valueGetter: () => 0,
+						exportValue: () => "zero",
+					},
+				]}
+				rows={PLANTS.slice(0, 1)}
+			/>,
+		);
+		await screen.findByText("Alqueva");
+
+		// Act
+		act(() =>
+			ref.current?.exportCsv({ fileName: "plants", allColumns: false }),
+		);
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
+			'"name","code","zero"',
+			'"Alqueva","code-p1","zero"',
+		]);
+	});
+
+	test("fitted to content, a column that opens hidden is fitted when first shown", async () => {
+		// Arrange
+		const columns = (hide: boolean): DataGridColumnOrGroup<Plant>[] => [
+			{ colId: "name", field: "name", headerName: "name", initialWidth: 150 },
+			{
+				colId: "technology",
+				field: "technology",
+				headerName: "technology",
+				initialWidth: 150,
+				hide,
+			},
+		];
+		const { rerender } = render(
+			<DataGrid
+				aria-label="Plants"
+				look="sheet"
+				fitContent
+				rowId={plantId}
+				columns={columns(true)}
+				rows={PLANTS}
+			/>,
+		);
+		const name = await screen.findByRole("columnheader", { name: "name" });
+		await waitFor(() => expect(name.style.width).not.toBe("150px"));
+
+		// Act
+		rerender(
+			<DataGrid
+				aria-label="Plants"
+				look="sheet"
+				fitContent
+				rowId={plantId}
+				columns={columns(false)}
+				rows={PLANTS}
+			/>,
+		);
+
+		// Assert
+		const header = await screen.findByRole("columnheader", {
+			name: "technology",
+		});
+		await waitFor(() => expect(header.style.width).not.toBe("150px"));
+	});
+
+	test("Reset column widths puts a column with no width of its own back to the grid's default", async () => {
+		// Arrange
+		const ref = createRef<DataGridHandle>();
+		render(
+			<DataGrid
+				ref={ref}
+				aria-label="Plants"
+				look="sheet"
+				rowId={plantId}
+				columns={[{ colId: "name", field: "name", headerName: "name" }]}
+				rows={PLANTS}
+			/>,
+		);
+		const header = await screen.findByRole("columnheader", { name: "name" });
+		const opened = header.style.width;
+		const handle = header.querySelector(".ag-header-cell-resize");
+		if (!(handle instanceof HTMLElement)) throw new Error("no resize handle");
+		fireEvent.mouseDown(handle, { button: 0, clientX: 100, clientY: 10 });
+		fireEvent.mouseMove(document, { button: 0, clientX: 400, clientY: 10 });
+		fireEvent.mouseMove(document, { button: 0, clientX: 420, clientY: 10 });
+		fireEvent.mouseUp(document, { button: 0, clientX: 420, clientY: 10 });
+		await waitFor(() => expect(header.style.width).not.toBe(opened));
+
+		// Act
+		act(() => ref.current?.resetColumnWidths());
+
+		// Assert
+		await waitFor(() => expect(header.style.width).toBe(opened));
+	});
 });
 
 const MANY: Plant[] = Array.from({ length: 40 }, (_, i) => ({

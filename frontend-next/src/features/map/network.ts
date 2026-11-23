@@ -234,9 +234,9 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 		];
 	}
 
-	const ports = Object.keys(map.links)
-		.filter((key) => /^bus[1-9]\d*$/.test(key))
-		.sort((a, b) => Number(a.slice(3)) - Number(b.slice(3)));
+	const ports = Object.keys(map.links.ports).sort(
+		(a, b) => Number(a.slice(3)) - Number(b.slice(3)),
+	);
 	const rows = [
 		...map.lines.name.map((name, i) => ({
 			name,
@@ -260,11 +260,10 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 			name,
 			type: "link" as const,
 			from: map.links.bus0[i] ?? "",
-			to: ports.map((key) => {
-				const column = map.links[key];
-				const value = Array.isArray(column) ? column[i] : null;
-				return typeof value === "string" ? value : "";
-			}),
+			to: [
+				map.links.bus1[i] ?? "",
+				...ports.map((key) => map.links.ports[key]?.[i] ?? ""),
+			],
 			capacity: map.links.p_nom[i] ?? 0,
 			length: null,
 			carrier: map.links.carrier[i] ?? null,
@@ -486,10 +485,8 @@ export function drawNetwork(map: NetworkMap, format: MapFormat) {
 			]),
 			links: portsOf(map.links.name, [
 				map.links.bus0,
-				...ports.map((key) => {
-					const column = map.links[key];
-					return Array.isArray(column) ? column : [];
-				}),
+				map.links.bus1,
+				...ports.map((key) => map.links.ports[key] ?? []),
 			]),
 			generators: portsOf(generators.name, [generators.bus]),
 			loads: portsOf(loads.name, [loads.bus]),

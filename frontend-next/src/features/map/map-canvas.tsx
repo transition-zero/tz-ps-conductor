@@ -10,13 +10,12 @@ import {
 } from "@vis.gl/react-maplibre";
 import type { FitBoundsOptions } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
-import { type RefObject, useCallback } from "react";
-import { drawGlyph, quietBasemap } from "@/features/map/basemap";
+import { type RefObject, useCallback, useMemo } from "react";
+import { drawBadge, drawGlyph, quietBasemap } from "@/features/map/basemap";
 import {
 	BASEMAP_FALLBACK,
 	BASEMAP_INK,
 	BASEMAP_STYLE,
-	MAP_FONT,
 	MAP_FONT_BOLD,
 	MAX_ZOOM,
 } from "@/features/map/constants";
@@ -86,12 +85,14 @@ export function MapCanvas({
 }) {
 	const { t } = useLingui();
 	const dark = useDarkMode();
+	// biome-ignore lint/correctness/useExhaustiveDependencies: readInk reads the CSS tokens that `dark` switches
+	const ink = useMemo(readInk, [dark]);
 	const attach = useCallback(
 		(ref: MapRef | null) => {
 			map.current = ref;
 			if (ref === null) return;
 			const instance = ref.getMap();
-			onZoom(Math.floor(instance.getZoom()));
+			onZoom(Math.round(instance.getZoom()));
 			instance.keyboard.disableRotation();
 			instance.touchZoomRotate.disableRotation();
 			const controls = instance
@@ -100,9 +101,12 @@ export function MapCanvas({
 			const keepBrowserMenu = (event: Event) => event.stopPropagation();
 			controls?.addEventListener("contextmenu", keepBrowserMenu);
 			instance.setMissingStyleImageResolver((id) => {
-				const glyph = drawGlyph(id);
-				if (glyph !== null)
-					instance.addImage(id, glyph.image, { pixelRatio: glyph.pixelRatio });
+				const drawn = id.startsWith("badge|")
+					? drawBadge(id.slice("badge|".length))
+					: drawGlyph(id);
+				if (drawn === null) return;
+				const { image, ...options } = drawn;
+				instance.addImage(id, image, options);
 			});
 			return () => {
 				map.current = null;
@@ -135,9 +139,7 @@ export function MapCanvas({
 			transformRequest={(url, type) =>
 				type === "Glyphs"
 					? {
-							url: url
-								.replace(`${MAP_FONT_BOLD},`, "")
-								.replace(`${MAP_FONT},`, ""),
+							url: url.replace(`${MAP_FONT_BOLD},`, ""),
 						}
 					: undefined
 			}
@@ -162,12 +164,12 @@ export function MapCanvas({
 			cursor={cursor}
 			{...mapEvents}
 			onIdle={onIdle}
-			onZoom={(event) => onZoom(Math.floor(event.viewState.zoom))}
+			onZoom={(event) => onZoom(Math.round(event.viewState.zoom))}
 			onLoad={onLoad}
 			onError={onError}
 		>
 			<AttributionControl position="bottom-left" compact />
-			<MapLayers drawn={drawn} ink={readInk()} hovered={live} />
+			<MapLayers drawn={drawn} ink={ink} hovered={live} />
 		</MapLibre>
 	);
 }

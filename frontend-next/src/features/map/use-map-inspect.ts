@@ -1,6 +1,13 @@
-import { type RefObject, useCallback, useRef } from "react";
+import { useRouter } from "@tanstack/react-router";
+import {
+	type RefObject,
+	useCallback,
+	useEffect,
+	useEffectEvent,
+	useRef,
+} from "react";
 import { useInspector } from "@/features/inspector/use-inspector";
-import type { Selection } from "@/features/map/selection";
+import { parseSelected, type Selection } from "@/features/map/selection";
 
 export function useMapInspect({
 	project,
@@ -34,6 +41,9 @@ export function useMapInspect({
 	const inspect = (next: Selection) => {
 		if (pane.current)
 			openInspector({
+				framework: "pypsa",
+				type: next.type,
+				component: next.name,
 				project,
 				name,
 				version,
@@ -48,6 +58,23 @@ export function useMapInspect({
 		const encoded = `${next.type}/${next.name}`;
 		if (encoded !== selected) onSelect(encoded);
 	};
+	const history = useRouter({ warn: false })?.history;
+	const traversed = useRef(false);
+	useEffect(
+		() =>
+			history?.subscribe(({ action }) => {
+				traversed.current = action.type !== "PUSH" && action.type !== "REPLACE";
+			}),
+		[history],
+	);
+	const reopen = useEffectEvent((linked: Selection | null) => {
+		if (linked && useInspector.getState().target === null) inspect(linked);
+	});
+	useEffect(() => {
+		if (!traversed.current) return;
+		traversed.current = false;
+		reopen(parseSelected(selected));
+	}, [selected]);
 	const followVersion = () => {
 		const open = useInspector.getState().target;
 		if (

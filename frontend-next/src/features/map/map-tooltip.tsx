@@ -75,6 +75,7 @@ export function MapTooltip({
 	const rows: Row[] = [];
 	let parts: ReturnType<typeof ranked> = [];
 	let bubble = false;
+	let installed = false;
 
 	if (hover.layer === "buses" || hover.layer === "bus-dots") {
 		const spot =
@@ -85,7 +86,7 @@ export function MapTooltip({
 				const detail = network.details.get(bus);
 				rows.push([
 					bus,
-					t`${detail?.carrier || "AC"} · ${number(detail?.vNom ?? 0, 2)} kV`,
+					t`${carrierLabel(detail?.carrier || "AC")} · ${number(detail?.vNom ?? 0, 2)} kV`,
 				]);
 			}
 			if (spot.names.length > TOOLTIP_ROWS.several)
@@ -94,12 +95,13 @@ export function MapTooltip({
 			const detail = network.details.get(name);
 			title = name;
 			rows.push(
-				[t`Carrier`, detail?.carrier || "AC"],
+				[t`Carrier`, carrierLabel(detail?.carrier || "AC")],
 				[t`Voltage`, t`${number(detail?.vNom ?? 0, 2)} kV`],
 			);
 			if (Math.abs(detail?.load ?? 0) >= LOAD_SHOWN_MW)
 				rows.push([t`Avg load`, power(detail?.load ?? 0)]);
 			parts = ranked(detail?.mix);
+			installed = true;
 		}
 	} else if (hover.layer === "branch-hits" || hover.layer === "link-hits") {
 		const type = hover.layer === "link-hits" ? "link" : properties.type;
@@ -107,7 +109,7 @@ export function MapTooltip({
 		title = name;
 		if (branch?.type === "link")
 			rows.push(
-				[t`Carrier`, branch.carrier || "DC"],
+				[t`Carrier`, carrierLabel(branch.carrier || "DC")],
 				[t`Capacity`, t`${number(branch.capacity)} MW`],
 			);
 		else if (branch) {
@@ -143,7 +145,7 @@ export function MapTooltip({
 				rows.push([more(members.length - TOOLTIP_ROWS.several), ""]);
 		} else if (group && only) {
 			title = only.name;
-			const carrier = group.carrier || "—";
+			const carrier = carrierLabel(group.carrier ?? "");
 			if (group.type === "load")
 				rows.push([t`Bus`, only.bus], [t`Demand`, t`${power(only.value)} avg`]);
 			else if (group.type === "store")
@@ -246,13 +248,15 @@ export function MapTooltip({
 						{parts.map((part) => mixRow(part, power(part.mw)))}
 					</div>
 				)}
-				{!bubble && parts.length > 0 && (
+				{installed && (
 					<div className="mt-2.5 w-52.5 max-w-full border-t pt-2.5">
 						<div className="flex items-baseline gap-1.5">
 							<span className="text-lg font-medium tabular-nums">
-								{number(total)}
+								{large(total) ? number(total / 1000, 1) : number(total)}
 							</span>
-							<span className="text-xs text-muted-foreground">{t`MW installed`}</span>
+							<span className="text-xs text-muted-foreground">
+								{large(total) ? t`GW installed` : t`MW installed`}
+							</span>
 						</div>
 						<div className="mt-1.5 flex h-2 overflow-hidden rounded-full bg-muted">
 							{parts.map((part) => (
@@ -268,7 +272,7 @@ export function MapTooltip({
 						<div className="mt-2 flex flex-col gap-1">
 							{parts
 								.slice(0, TOOLTIP_ROWS.mix)
-								.map((part) => mixRow(part, t`${number(part.mw)} MW`))}
+								.map((part) => mixRow(part, power(part.mw)))}
 							{parts.length > TOOLTIP_ROWS.mix && (
 								<div className="text-xs text-muted-foreground">
 									{more(parts.length - TOOLTIP_ROWS.mix)}
