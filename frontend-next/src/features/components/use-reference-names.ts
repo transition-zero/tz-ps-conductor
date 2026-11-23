@@ -37,13 +37,14 @@ export interface ReferenceNames {
 	sorted: readonly string[];
 }
 
-// Each reference field's names to pick from: the saved and drafted components of its
-// target types, not deleted, and the framework's standard types where it lists them.
+// Each reference field's names to pick from: the saved components of its target types
+// at the draft's base version and the drafted ones, not deleted, and the framework's
+// standard types where it lists them.
 export function useReferenceNames(
 	editing: EditScope,
 	fields: readonly FieldDescription[],
 ): ReadonlyMap<string, ReferenceNames> {
-	const { project, name, framework, tokens } = editing;
+	const { project, name, framework, base, tokens } = editing;
 	const draft = useDraft(project, name);
 	const targeted = useMemo(
 		() =>
@@ -75,7 +76,7 @@ export function useReferenceNames(
 	);
 	const rows = useQueries({
 		queries: types.map((target) =>
-			referenceRowsQueryOptions(project, name, target.token),
+			referenceRowsQueryOptions(project, name, target.token, base),
 		),
 		combine: readOf,
 	});

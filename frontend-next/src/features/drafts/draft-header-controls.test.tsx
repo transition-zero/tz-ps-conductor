@@ -1,5 +1,5 @@
 import { HttpResponse, http } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import { editField } from "@/features/drafts/draft";
 import {
 	DRAFT_STORE,
@@ -35,10 +35,19 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 
+const onMac = vi.hoisted(() => ({ value: true }));
+
+vi.mock("@/features/drafts/constants", () => ({
+	get ON_MAC() {
+		return onMac.value;
+	},
+}));
+
 const KEY = draftKey("gb", "zonal");
 const SERIES = { generators: { p_max_pu: { g1: { "0": "0.5" } } } };
 
 beforeEach(() => {
+	onMac.value = true;
 	arrange();
 });
 
@@ -990,6 +999,49 @@ test("the draft's Discard is reached from the version filter by keyboard", async
 		await screen.findByRole("dialog", { name: "Discard the draft?" }),
 	).toBeVisible();
 });
+
+test.each([
+	["Ctrl+Z on a Mac", true, { ctrlKey: true }],
+	["⌘Z elsewhere", false, { metaKey: true }],
+	["⌘Ctrl+Z on a Mac", true, { metaKey: true, ctrlKey: true }],
+])("%s takes back nothing", async (_, mac, modifiers) => {
+	// Arrange
+	onMac.value = mac;
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await chip();
+	edit("g1", "p_nom", 30);
+
+	// Act
+	fireEvent.keyDown(document.body, { key: "z", code: "KeyZ", ...modifiers });
+	await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+	// Assert
+	await expectChip("V3 · Draft · 1 change");
+});
+
+test.each([
+	["Ctrl+Z off a Mac", false, { ctrlKey: true }],
+	["⌘Z on a Mac", true, { metaKey: true }],
+])(
+	"%s takes back the last edit on a layout that types no Latin letter",
+	async (_, mac, modifiers) => {
+		// Arrange
+		onMac.value = mac;
+		await renderWithRouter({
+			initialLocation: `${NETWORK}/components/generators`,
+		});
+		await chip();
+		edit("g1", "p_nom", 30);
+
+		// Act
+		fireEvent.keyDown(document.body, { key: "я", code: "KeyZ", ...modifiers });
+
+		// Assert
+		await expectChip(/^V3$/);
+	},
+);
 
 test("⌘Z stands aside for a handler that takes the key after a microtask", async () => {
 	// Arrange
