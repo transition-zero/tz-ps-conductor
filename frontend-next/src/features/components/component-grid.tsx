@@ -12,6 +12,7 @@ import {
 	type DataGridColumn,
 	type DataGridColumnGroup,
 	type DataGridHandle,
+	type DataGridProps,
 } from "@/components/data-grid";
 import { GREY_BAND, GROUP_BANDS } from "@/features/components/constants";
 import { useGroupLabels } from "@/features/components/use-group-labels";
@@ -24,19 +25,27 @@ import {
 import { shownNumber } from "@/lib/format-number";
 import { LockIcon } from "@/ui/icons";
 
-export interface ComponentGridProps {
+export interface ComponentGridProps
+	extends Pick<
+		DataGridProps<ComponentBody>,
+		"selectOnArrival" | "scrollTo" | "onScrolledTo" | "compact" | "rowClasses"
+	> {
 	label: string;
 	fields: readonly FieldDescription[];
 	visible: ReadonlySet<string>;
 	rows: ComponentBody[];
 	series: TypeSeries;
-	outputs: OutputValues;
-	quickFilter: string;
+	outputs?: OutputValues;
+	quickFilter?: string;
 	rowFilter?: (row: ComponentBody) => boolean;
 	noRows: ReactNode;
-	onShownChange: (count: number, filtered: boolean) => void;
+	onShownChange?: (count: number, filtered: boolean) => void;
+	// The Identity group's columns, in place of the locked name.
+	identity?: DataGridColumn<ComponentBody>[];
 	ref?: Ref<DataGridHandle>;
 }
+
+const NO_OUTPUTS: OutputValues = {};
 
 const isNumeric = (field: FieldDescription) =>
 	field.value_type === "float" || field.value_type === "int";
@@ -134,12 +143,14 @@ export function ComponentGrid({
 	visible,
 	rows,
 	series,
-	outputs,
+	outputs = NO_OUTPUTS,
 	quickFilter,
 	rowFilter,
 	noRows,
 	onShownChange,
+	identity,
 	ref,
+	...grid
 }: ComponentGridProps) {
 	const { t, i18n } = useLingui();
 	const labels = useGroupLabels();
@@ -251,7 +262,7 @@ export function ComponentGrid({
 				headerName: t`Identity`,
 				band: GREY_BAND,
 				muted: true,
-				children: [
+				children: identity ?? [
 					{
 						colId: "name",
 						headerName: "name",
@@ -273,10 +284,11 @@ export function ComponentGrid({
 			},
 			...groups,
 		];
-	}, [shownFields, visible, series, labels, t, i18n]);
+	}, [shownFields, visible, series, labels, identity, t, i18n]);
 
 	return (
 		<DataGrid<ComponentBody>
+			{...grid}
 			ref={ref}
 			aria-label={label}
 			look="sheet"

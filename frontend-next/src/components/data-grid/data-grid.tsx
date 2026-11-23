@@ -81,7 +81,7 @@ export const fromGridSort = <T extends string>(
 			sort && value === `${sort.direction === "desc" ? "-" : ""}${sort.colId}`,
 	);
 
-interface DataGridProps<TRow> {
+export interface DataGridProps<TRow> {
 	"aria-label": string;
 	className?: string;
 	compact?: boolean;

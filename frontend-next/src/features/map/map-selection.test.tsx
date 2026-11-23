@@ -2110,11 +2110,19 @@ test("an inspector's rows at a fixed version never go stale and are never droppe
 	});
 
 	// Assert
-	const [rows] = queryClient.getQueryCache().findAll({
-		predicate: (query) => String(query.queryKey[0]).includes("/components/"),
-	});
-	expect(rows?.options).toHaveProperty("staleTime", "static");
-	expect(rows?.options).toHaveProperty("gcTime", Number.POSITIVE_INFINITY);
+	// The Split table observes the same rows with its own options.
+	const rows = queryClient
+		.getQueryCache()
+		.findAll({
+			predicate: (query) =>
+				String(query.queryKey[0]).includes("/components/buses"),
+		})
+		.find((query) =>
+			query.observers.some(
+				(observer) => observer.options.staleTime === "static",
+			),
+		);
+	expect(rows?.gcTime).toBe(Number.POSITIVE_INFINITY);
 });
 
 test("the inspector takes focus when it opens, not when the selection moves", async () => {

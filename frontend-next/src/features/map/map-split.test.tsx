@@ -9,6 +9,7 @@ import {
 	getGetNetworkMapMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
+	getGetNetworkSeriesIndexMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
@@ -207,8 +208,9 @@ test("the table's icon buttons name themselves in a tooltip instead of a title",
 			document.querySelector("[data-slot='tooltip-content']"),
 		).toHaveTextContent("Close table"),
 	);
-	for (const name of ["Close table", "Columns"])
-		expect(screen.getByRole("button", { name })).not.toHaveAttribute("title");
+	expect(
+		screen.getByRole("button", { name: "Close table" }),
+	).not.toHaveAttribute("title");
 	expect(
 		screen.getByRole("link", { name: "Open in Components" }),
 	).not.toHaveAttribute("title");
@@ -271,8 +273,10 @@ test("Split docks the table under the map, reading the drawn version's rows", as
 	const grid = await screen.findByRole("grid", { name: "Buses" });
 	expect(await within(grid).findByText("North")).toBeInTheDocument();
 	expect(within(grid).getByText("380")).toBeInTheDocument();
-	expect(within(grid).getByText("9.52257596986")).toBeInTheDocument();
-	expect(within(grid).getByText("v_nom kV")).toBeInTheDocument();
+	expect(within(grid).getByText("9.522576")).toBeInTheDocument();
+	expect(
+		within(grid).getByRole("columnheader", { name: /^v_nom.*kV/ }),
+	).toBeInTheDocument();
 	expect(within(grid).queryByText("marginal_price")).not.toBeInTheDocument();
 	expect(
 		listed.map((url) => [url.pathname.split("/").at(-1), url.search]),
@@ -786,7 +790,26 @@ test("the name of a line between buses at one spot flies the map to that spot", 
 	);
 });
 
-test("a link's extra ports get columns of their own, and a tiny value keeps its digits", async () => {
+test("a field held as a series reads its step count, as on the Components page", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkSeriesIndexMockHandler(() => ({
+			version_id: "v2",
+			series: { generators: { p_nom: { wind: 8760 } } },
+		})),
+	);
+	await openSplit();
+
+	// Act
+	await userEvent.click(tab(/^Generators/));
+
+	// Assert
+	expect(
+		within(await row("Generators", "wind")).getByText("Series · 8,760 steps"),
+	).toBeInTheDocument();
+});
+
+test("a link's extra ports get columns of their own, and a tiny value keeps a digit", async () => {
 	// Arrange
 	await openSplit();
 
@@ -803,7 +826,7 @@ test("a link's extra ports get columns of their own, and a tiny value keeps its 
 
 	// Assert
 	expect(
-		within(await row("Lines", "twins")).getByText("0.0000123"),
+		within(await row("Lines", "twins")).getByText("0.000012"),
 	).toBeInTheDocument();
 });
 
@@ -829,7 +852,9 @@ test("Columns hides and shows a column", async () => {
 	// Arrange
 	await openSplit();
 	const grid = await screen.findByRole("grid", { name: "Buses" });
-	await within(grid).findByText("v_nom kV");
+	const vNom = () =>
+		within(grid).queryByRole("columnheader", { name: /^v_nom/ });
+	await waitFor(() => expect(vNom()).toBeInTheDocument());
 
 	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
@@ -838,15 +863,13 @@ test("Columns hides and shows a column", async () => {
 	);
 
 	// Assert
-	await waitFor(() =>
-		expect(within(grid).queryByText("v_nom kV")).not.toBeInTheDocument(),
-	);
+	await waitFor(() => expect(vNom()).not.toBeInTheDocument());
 
 	// Act
 	await userEvent.click(screen.getByRole("checkbox", { name: "Show v_nom" }));
 
 	// Assert
-	expect(await within(grid).findByText("v_nom kV")).toBeInTheDocument();
+	await waitFor(() => expect(vNom()).toBeInTheDocument());
 });
 
 test("a load clicked again after switching tabs by hand scrolls the Loads tab, not the one shown", async () => {

@@ -193,18 +193,6 @@ msgstr "{0} MW"
 msgid "{0} MWh"
 msgstr "{0} MWh"
 
-#. placeholder {0}: i18n.number(shown)
-#. placeholder {1}: i18n.number(names.length)
-#: src/features/map/map-columns.tsx
-msgid "{0} of {1}"
-msgstr "{0} of {1}"
-
-#. placeholder {0}: i18n.number(shownCount)
-#. placeholder {1}: i18n.number(fields.length)
-#: src/features/map/map-columns.tsx
-msgid "{0} of {1} shown"
-msgstr "{0} of {1} shown"
-
 #. placeholder {0}: i18n.number(group.removed.length)
 #. placeholder {0}: i18n.number(n)
 #: src/features/history/compare-table.tsx
@@ -931,7 +919,6 @@ msgid "Column of ticks"
 msgstr "Column of ticks"
 
 #: src/features/components/column-chooser.tsx
-#: src/features/map/map-columns.tsx
 msgid "Columns"
 msgstr "Columns"
 
@@ -1541,7 +1528,6 @@ msgid "false"
 msgstr "false"
 
 #: src/features/components/component-grid.tsx
-#: src/features/map/map-table.tsx
 msgid "False"
 msgstr "False"
 
@@ -2165,11 +2151,6 @@ msgstr "No buses yet."
 msgid "No carrier matches"
 msgstr "No carrier matches"
 
-#. placeholder {0}: query.trim()
-#: src/features/map/map-columns.tsx
-msgid "No column matches \"{0}\"."
-msgstr "No column matches \"{0}\"."
-
 #: src/features/components/column-chooser.tsx
 msgid "No column matches “{needle}”."
 msgstr "No column matches “{needle}”."
@@ -2493,7 +2474,6 @@ msgstr "OR"
 #: src/features/components/type-list.tsx
 #: src/features/components/use-group-labels.ts
 #: src/features/inspector/component-inspector.tsx
-#: src/features/map/map-columns.tsx
 msgid "Other"
 msgstr "Other"
 
@@ -2806,7 +2786,6 @@ msgid "Search carriers"
 msgstr "Search carriers"
 
 #: src/features/components/column-chooser.tsx
-#: src/features/map/map-columns.tsx
 msgid "Search columns"
 msgstr "Search columns"
 
@@ -2895,11 +2874,6 @@ msgstr "shapes"
 msgid "Shapes"
 msgstr "Shapes"
 
-#. placeholder {0}: field.display_name
-#: src/features/map/map-columns.tsx
-msgid "Show {0}"
-msgstr "Show {0}"
-
 #: src/features/components/column-chooser.tsx
 msgid "Show {name}"
 msgstr "Show {name}"
@@ -2918,7 +2892,6 @@ msgid "Show all {0}"
 msgstr "Show all {0}"
 
 #: src/features/components/column-chooser.tsx
-#: src/features/map/map-columns.tsx
 msgid "Show all {label} columns"
 msgstr "Show all {label} columns"
 
@@ -3343,7 +3316,6 @@ msgid "true"
 msgstr "true"
 
 #: src/features/components/component-grid.tsx
-#: src/features/map/map-table.tsx
 msgid "True"
 msgstr "True"
 

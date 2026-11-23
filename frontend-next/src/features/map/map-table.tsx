@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, notFound } from "@tanstack/react-router";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
-import { getGetFrameworkComponentTypeQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
 	createContext,
 	type ReactNode,
@@ -11,23 +10,35 @@ import {
 	useCallback,
 	useContext,
 	useMemo,
-	useState,
 } from "react";
-import {
-	DataGrid,
-	type DataGridCellProps,
-	type DataGridColumn,
-	type DataGridHandle,
+import type {
+	DataGridCellProps,
+	DataGridColumn,
+	DataGridHandle,
 } from "@/components/data-grid";
 import { TooltipButton } from "@/components/tooltip-button";
+import { ColumnChooser } from "@/features/components/column-chooser";
+import { ComponentGrid } from "@/features/components/component-grid";
+import {
+	componentSeriesQueryOptions,
+	componentTypeQueryOptions,
+} from "@/features/components/components-page";
+import {
+	type OutputColumns,
+	useColumnChoice,
+} from "@/features/components/use-column-choice";
+import {
+	defaultColumns,
+	gridFields,
+	inDeclaredOrder,
+	type TypeSeries,
+} from "@/features/components/utils";
 import { useInspector } from "@/features/inspector/use-inspector";
-import { useShownValue } from "@/features/inspector/use-shown-value";
 import {
 	MAP_TYPE_GLYPH,
 	MAP_TYPES,
 	type MapType,
 } from "@/features/map/constants";
-import { MapColumns } from "@/features/map/map-columns";
 import type { Selection } from "@/features/map/selection";
 import { tableAt } from "@/features/map/selection";
 import { useMapTable } from "@/features/map/use-map-table";
@@ -66,9 +77,14 @@ type MapTableRow = {
 
 const RowActions = createContext<MapTableRow | null>(null);
 
-const rowName = (row: ComponentBody) => row.name;
-
-const NONE: ReadonlySet<string> = new Set();
+const NO_SERIES: TypeSeries = {};
+// The table shows inputs only.
+const NO_OUTPUTS: OutputColumns = {
+	names: new Set(),
+	known: false,
+	inView: false,
+	defaultsFor: () => [],
+};
 const NO_ROWS: ComponentBody[] = [];
 
 const ROW_CLASSES = { "group/row": () => true };
@@ -135,6 +151,31 @@ function MapTableActions({ data }: DataGridCellProps<ComponentBody>) {
 	);
 }
 
+const IDENTITY: DataGridColumn<ComponentBody>[] = [
+	{
+		colId: "name",
+		headerName: "name",
+		pinned: "left",
+		initialWidth: 200,
+		minWidth: 160,
+		suppressMovable: true,
+		valueGetter: ({ data }) => data?.name,
+		cellRenderer: MapTableName,
+	},
+	{
+		colId: "actions",
+		headerName: "",
+		pinned: "left",
+		width: 44,
+		minWidth: 44,
+		sortable: false,
+		resizable: false,
+		suppressMovable: true,
+		cellClass: "flex items-center justify-center px-0!",
+		cellRenderer: MapTableActions,
+	},
+];
+
 export function MapTable({
 	count,
 	project,
@@ -173,7 +214,6 @@ export function MapTable({
 	onInspect: (selection: Selection) => void;
 }) {
 	const { t, i18n } = useLingui();
-	const shown = useShownValue();
 	const at = tableAt({ project, name, version: pinned });
 	const reveal = useMapTable((state) =>
 		state.reveal?.at === at && state.reveal.type === type
@@ -190,17 +230,17 @@ export function MapTable({
 		},
 		[at],
 	);
-	const [hiddenBy, setHiddenBy] = useState<
-		Partial<Record<MapType, ReadonlySet<string>>>
-	>({});
-	const hidden = hiddenBy[type] ?? NONE;
 	const rows = useQuery({
 		...getListComponentsQueryOptions(project, name, type, { version }),
 		enabled: open,
 	});
 	const description = useQuery({
-		...getGetFrameworkComponentTypeQueryOptions("pypsa", type),
+		...componentTypeQueryOptions("pypsa", type),
 		enabled: open,
+	});
+	const seriesIndex = useQuery({
+		...componentSeriesQueryOptions(project, name, rows.data?.version_id ?? ""),
+		enabled: open && rows.data !== undefined,
 	});
 	const inspecting = useInspector(
 		(state) => state.target?.project === project && state.target.name === name,
@@ -225,89 +265,45 @@ export function MapTable({
 		storage_units: t`No storage units at ${filter} bus.`,
 		stores: t`No stores at ${filter} bus.`,
 	};
-	const yes = t`True`;
-	const no = t`False`;
 	const items = rows.data?.items;
-	const families = description.data?.port_families;
-	const members = useMemo(() => {
-		const patterns = (families ?? [])
-			.filter((family) => family.input)
-			.map((family) => ({
-				base: family.base,
-				match: new RegExp(family.pattern),
-			}));
-		const found = new Map<string, string>();
-		for (const item of items ?? [])
-			for (const key of Object.keys(item))
-				for (const { base, match } of patterns)
-					if (match.test(key)) found.set(key, base);
-		return [...found].sort(([a], [b]) =>
-			a.localeCompare(b, undefined, { numeric: true }),
-		);
-	}, [items, families]);
+	const held = seriesIndex.data?.series;
+	const series =
+		held !== undefined && Object.hasOwn(held, type)
+			? (held[type] ?? NO_SERIES)
+			: NO_SERIES;
 	const fields = useMemo(
 		() =>
-			(description.data?.fields ?? [])
-				.filter((field) => !field.is_output)
-				.flatMap((field) => [
-					field,
-					...members
-						.filter(([, base]) => base === field.name)
-						.map(([member]) => ({
-							...field,
-							name: member,
-							display_name: member,
-						})),
-				]),
-		[description.data, members],
+			description.data === undefined
+				? []
+				: gridFields(description.data, items ?? NO_ROWS, series),
+		[description.data, items, series],
 	);
-	const columns = useMemo<DataGridColumn<ComponentBody>[]>(
-		() => [
-			{
-				colId: "name",
-				headerName: "name",
-				pinned: "left",
-				initialWidth: 200,
-				suppressMovable: true,
-				valueGetter: ({ data }) => data?.name,
-				cellRenderer: MapTableName,
-			},
-			{
-				colId: "actions",
-				headerName: "",
-				pinned: "left",
-				width: 44,
-				minWidth: 44,
-				sortable: false,
-				resizable: false,
-				suppressMovable: true,
-				cellClass: "flex items-center justify-center px-0!",
-				cellRenderer: MapTableActions,
-			},
-			...fields.map((field): DataGridColumn<ComponentBody> => {
-				const numeric =
-					field.value_type === "float" || field.value_type === "int";
-				const unset = (row: ComponentBody | undefined) =>
-					row?.[field.name] === undefined || row[field.name] === null;
-				return {
-					colId: field.name,
-					headerName: field.unit ? `${field.name} ${field.unit}` : field.name,
-					hide: hidden.has(field.name),
-					numeric,
-					valueGetter: ({ data }) =>
-						unset(data) ? field.default : data?.[field.name],
-					valueFormatter: ({ value }) =>
-						typeof value === "boolean"
-							? value
-								? yes
-								: no
-							: shown(value, { numeric, unit: field.unit }) || "—",
-					cellClass: (row) =>
-						unset(row) ? "italic text-foreground-faint" : undefined,
-				};
-			}),
-		],
-		[fields, hidden, shown, yes, no],
+	const chosen = useMemo(
+		() =>
+			description.data === undefined
+				? []
+				: inDeclaredOrder(description.data, fields),
+		[description.data, fields],
+	);
+	const defaults = useMemo(
+		() => defaultColumns(fields, items ?? NO_ROWS, series),
+		[fields, items, series],
+	);
+	const required = useMemo(
+		() =>
+			new Set(
+				fields
+					.filter((each) => each.required === true)
+					.map((each) => each.name),
+			),
+		[fields],
+	);
+	const [visible, choose] = useColumnChoice(
+		"pypsa",
+		type,
+		defaults,
+		required,
+		NO_OUTPUTS,
 	);
 	const actions = { type, inspected, container, onFly, onInspect };
 	const listed = useMemo(
@@ -325,8 +321,11 @@ export function MapTable({
 		)
 	)
 		throw notFound();
-	const error = rows.error ?? description.error;
-	const loading = rows.data === undefined || description.data === undefined;
+	const error = rows.error ?? description.error ?? seriesIndex.error;
+	const loading =
+		rows.data === undefined ||
+		description.data === undefined ||
+		seriesIndex.data === undefined;
 
 	return (
 		<section
@@ -360,13 +359,15 @@ export function MapTable({
 					))}
 				</ToggleGroup>
 				<div className="min-w-2 flex-1" />
-				{open && fields.length > 0 && (
-					<MapColumns
-						fields={fields}
-						hidden={hidden}
+				{open && (
+					<ColumnChooser
+						fields={chosen}
+						visible={visible}
+						disabled={loading || Boolean(error)}
 						container={container}
-						onHiddenChange={(next) =>
-							setHiddenBy((was) => ({ ...was, [type]: next }))
+						onChange={choose}
+						onResetWidths={() =>
+							useMapTable.getState().grid?.resetColumnWidths()
 						}
 					/>
 				)}
@@ -430,36 +431,38 @@ export function MapTable({
 							onRetry={() => {
 								if (rows.error) void rows.refetch();
 								if (description.error) void description.refetch();
+								if (seriesIndex.error) void seriesIndex.refetch();
 							}}
 						/>
 					) : (
 						<RowActions value={actions}>
-							<DataGrid
-								ref={registerGrid}
-								selectOnArrival={picked}
-								scrollTo={reveal}
-								onScrolledTo={clearReveal}
-								aria-label={typeLabel(type)}
-								className="rounded-none border-0"
-								compact
-								columns={columns}
-								rows={loading ? NO_ROWS : listed}
-								rowId={rowName}
-								rowClasses={ROW_CLASSES}
-								empty={
-									loading ? (
-										<div className="flex flex-col gap-3 p-4">
-											<Skeleton className="h-7.5" />
-											<Skeleton className="h-7.5" />
-											<Skeleton className="h-7.5" />
-										</div>
-									) : (
-										<p className="px-4 py-6 text-center text-sm text-muted-foreground">
+							{loading ? (
+								<div className="flex flex-col gap-3 p-4">
+									<Skeleton className="h-7.5" />
+									<Skeleton className="h-7.5" />
+									<Skeleton className="h-7.5" />
+								</div>
+							) : (
+								<ComponentGrid
+									ref={registerGrid}
+									label={typeLabel(type)}
+									fields={fields}
+									visible={visible}
+									rows={listed}
+									series={series}
+									identity={IDENTITY}
+									selectOnArrival={picked}
+									scrollTo={reveal}
+									onScrolledTo={clearReveal}
+									compact
+									rowClasses={ROW_CLASSES}
+									noRows={
+										<p className="text-sm text-muted-foreground">
 											{(rowsAt !== null && noneAt[type]) || none[type]}
 										</p>
-									)
-								}
-							/>
+									}
+								/>
+							)}
 						</RowActions>
 					)}
 				</div>
