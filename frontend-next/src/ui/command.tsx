@@ -4,7 +4,7 @@ import { Command as CommandPrimitive } from "cmdk";
 import type * as React from "react";
 import { cn } from "@/lib/utils";
 import { DialogOverlay, DialogPortal } from "@/ui/dialog";
-import { CornerDownLeftIcon, SearchIcon } from "@/ui/icons";
+import { CornerDownLeftIcon, Loader2Icon, SearchIcon } from "@/ui/icons";
 import { ScrollArea } from "@/ui/scroll-area";
 
 function Command({
@@ -69,14 +69,20 @@ function CommandDialog({
 function CommandInput({
 	className,
 	children,
+	pending = false,
 	...props
 }: React.ComponentProps<typeof CommandPrimitive.Input> & {
 	children?: React.ReactNode;
+	pending?: boolean;
 }) {
 	return (
 		<div data-slot="command-input-wrapper" className="p-2.5 pb-1">
 			<div className="flex h-12 items-center gap-3 rounded-[12px] bg-background px-4">
-				<SearchIcon className="size-5 shrink-0 text-foreground-secondary" />
+				{pending ? (
+					<Loader2Icon className="size-5 shrink-0 animate-spin text-foreground-secondary" />
+				) : (
+					<SearchIcon className="size-5 shrink-0 text-foreground-secondary" />
+				)}
 				<CommandPrimitive.Input
 					data-slot="command-input"
 					className={cn(

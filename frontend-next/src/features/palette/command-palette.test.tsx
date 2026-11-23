@@ -1,3 +1,4 @@
+import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
@@ -14,6 +15,7 @@ import {
 	getListFrameworksMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
+import { HttpResponse, http } from "msw";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import {
 	act,
@@ -56,15 +58,20 @@ beforeEach(() => {
 		),
 		getListNetworksMockHandler(page([])),
 		getListAllNetworksMockHandler(page([])),
-		getListProjectsMockHandler(({ request }) =>
-			page(
-				new URL(request.url).searchParams.get("sort") === "-last_updated_at"
-					? [...PROJECTS].sort((a, b) =>
+		getListProjectsMockHandler(({ request }) => {
+			const params = new URL(request.url).searchParams;
+			const search = params.get("search")?.toLowerCase() ?? "";
+			const found = PROJECTS.filter((p) =>
+				p.name.toLowerCase().includes(search),
+			);
+			return page(
+				params.get("sort") === "-last_updated_at"
+					? found.sort((a, b) =>
 							b.last_updated_at.localeCompare(a.last_updated_at),
 						)
-					: PROJECTS,
-			),
-		),
+					: found,
+			);
+		}),
 		getListRunsMockHandler(page([])),
 		getListFrameworksMockHandler({
 			items: [getGetFrameworkResponseMock({ name: "pypsa" })],
@@ -188,7 +195,7 @@ test("typing zzz shows No results found., and typing net leaves Networks and New
 
 	// Assert
 	expect(
-		opened.getByText("No results found.", {
+		await opened.findByText("No results found.", {
 			selector: "[data-slot=command-empty]",
 		}),
 	).toBeVisible();
@@ -200,8 +207,8 @@ test("typing zzz shows No results found., and typing net leaves Networks and New
 	await userEvent.type(box, "NeT");
 
 	// Assert
+	await waitFor(() => expect(selected()).toEqual(["Networks"]));
 	expect(rows()).toEqual(["Networks", "New network"]);
-	expect(selected()).toEqual(["Networks"]);
 	expect(opened.queryByText("No results found.")).toBeNull();
 });
 
@@ -382,4 +389,379 @@ test("picking a Navigate entry that opens no dialog returns focus to the pill", 
 	// Assert
 	await waitFor(() => expect(queryPalette()).toBeNull());
 	await waitFor(() => expect(pill).toHaveFocus());
+});
+
+const summary = (
+	project: string,
+	name: string,
+	status: NetworkSummary["status"] = "succeeded",
+	unfinished: NetworkSummary["unfinished_run_status"] = null,
+	updatedMinutesAgo = 10,
+): NetworkSummary => ({
+	project,
+	name,
+	framework: "PyPSA",
+	created_at: minutesAgo(600),
+	updated_at: minutesAgo(updatedMinutesAgo),
+	version_id: "v1",
+	status,
+	unfinished_run_status: unfinished,
+	component_counts: {},
+	snapshot_count: 0,
+});
+
+function gate() {
+	let release = () => {};
+	const opened = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	return { opened, release };
+}
+
+const group = (name: string) => within(palette().getByRole("group", { name }));
+
+const groupRows = (name: string) =>
+	group(name)
+		.queryAllByRole("option")
+		.map((option) => option.textContent);
+
+const groups = () =>
+	palette()
+		.getAllByRole("group")
+		.map((each) => each.getAttribute("aria-labelledby"))
+		.map((id) => (id ? document.getElementById(id)?.textContent : null));
+
+async function openAndType(initialLocation: string, text: string) {
+	const rendered = await renderWithRouter({ initialLocation });
+	await screen.findByRole("button", { name: "Search" });
+	const opened = await openWithKeys();
+	await userEvent.type(opened.getByRole("combobox", { name: "Search" }), text);
+	return rendered;
+}
+
+const dot = (option: HTMLElement) =>
+	option.querySelector("[data-slot=last-solve-dot]");
+
+test("typing 2030 on Home lists the matching networks from every project under Networks, each with its project and its dot", async () => {
+	// Arrange
+	const asked: URLSearchParams[] = [];
+	server.use(
+		getListAllNetworksMockHandler(({ request }) => {
+			const params = new URL(request.url).searchParams;
+			asked.push(params);
+			return page(
+				params.get("search") === "2030"
+					? [
+							summary("GB zonal", "GB zonal 2030 central"),
+							summary("SciGRID-DE", "SciGRID-DE 2030", "succeeded", "running"),
+							summary("India grid", "India 2030 high RE", "invalid"),
+						]
+					: [],
+			);
+		}),
+	);
+
+	// Act
+	await openAndType("/", "2030");
+
+	// Assert
+	await waitFor(() =>
+		expect(groupRows("Networks")).toEqual([
+			"GB zonal 2030 centralGB zonal",
+			"SciGRID-DE 2030SciGRID-DE",
+			"India 2030 high REIndia grid",
+		]),
+	);
+	expect(groups()).toEqual(["Networks"]);
+	expect(
+		asked
+			.filter((params) => params.has("search"))
+			.map((params) => params.toString()),
+	).toEqual(["search=2030&sort=-updated_at&limit=8"]);
+	const running = palette().getByRole("option", { name: /SciGRID-DE 2030/ });
+	expect(dot(running)).toHaveClass("bg-warning", "motion-safe:animate-pulse");
+	const invalid = palette().getByRole("option", { name: /India 2030/ });
+	expect(dot(invalid)).toHaveClass("bg-destructive");
+});
+
+test("inside gb, with 9 of its networks matching wind and 2 elsewhere, In gb lists 8 and Other projects the 2, none twice", async () => {
+	// Arrange
+	const local = Array.from({ length: 9 }, (_, at) =>
+		getGetNetworkResponseMock({
+			project: "gb",
+			name: `wind ${at + 1}`,
+			updated_at: minutesAgo(at + 1),
+		}),
+	);
+	const asked: URLSearchParams[] = [];
+	server.use(
+		getListNetworksMockHandler(
+			page([
+				...local,
+				getGetNetworkResponseMock({ project: "gb", name: "solar" }),
+			]),
+		),
+		getListAllNetworksMockHandler(({ request }) => {
+			const params = new URL(request.url).searchParams;
+			asked.push(params);
+			return page([
+				...local.map((each) => summary("gb", each.name)),
+				summary("de", "de wind"),
+				summary("vn", "vn wind"),
+			]);
+		}),
+	);
+
+	// Act
+	await openAndType("/projects/gb", "WIND");
+
+	// Assert
+	expect(groupRows("In gb")).toEqual(
+		Array.from({ length: 8 }, (_, at) => `wind ${at + 1}gb`),
+	);
+	await waitFor(() =>
+		expect(groupRows("Other projects")).toEqual(["de windde", "vn windvn"]),
+	);
+	expect(groups()).toEqual(["In gb", "Other projects"]);
+	expect(asked.at(-1)?.get("limit")).toBe("17");
+});
+
+test("typing ZONAL lists GB zonal under Projects, and Projects comes before Navigate", async () => {
+	// Act
+	await openAndType("/", "ZONAL");
+
+	// Assert
+	await waitFor(() => expect(groupRows("Projects")).toEqual(["GB zonal"]));
+	expect(groups()).toEqual(["Projects"]);
+
+	// Act
+	await userEvent.clear(palette().getByRole("combobox", { name: "Search" }));
+	await userEvent.type(
+		palette().getByRole("combobox", { name: "Search" }),
+		"n",
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(groupRows("Projects")).toEqual(["vn", "GB zonal"]),
+	);
+	expect(groups()).toEqual(["Projects", "Navigate"]);
+});
+
+test("with Projects answered and Networks held, Projects shows its rows, Networks placeholders, and Enter does nothing until a row is selected", async () => {
+	// Arrange
+	const held = gate();
+	onTestFinished(held.release);
+	server.use(
+		getListAllNetworksMockHandler(async ({ request }) => {
+			if (new URL(request.url).searchParams.has("search")) await held.opened;
+			return page([]);
+		}),
+	);
+	const { router } = await openAndType("/", "zonal");
+	await waitFor(() => expect(groupRows("Projects")).toEqual(["GB zonal"]));
+
+	// Assert
+	expect(groups()).toEqual(["Networks", "Projects"]);
+	expect(groupRows("Networks")).toEqual([]);
+	expect(
+		palette()
+			.getByRole("group", { name: "Networks" })
+			.querySelectorAll("[data-slot=skeleton]").length,
+	).toBeGreaterThan(0);
+	expect(selected()).toEqual([]);
+	await waitFor(() =>
+		expect(
+			palette()
+				.getByRole("combobox", { name: "Search" })
+				.parentElement?.querySelector(".animate-spin"),
+		).not.toBeNull(),
+	);
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(queryPalette()).not.toBeNull();
+	expect(router.state.location.pathname).toBe("/");
+
+	// Act
+	await userEvent.keyboard("{ArrowDown}");
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe("/projects/GB zonal"),
+	);
+	await waitFor(() => expect(queryPalette()).toBeNull());
+});
+
+test("when a held answer arrives under the same query, the selection returns to the first row", async () => {
+	// Arrange
+	const held = gate();
+	onTestFinished(held.release);
+	server.use(
+		getListAllNetworksMockHandler(async ({ request }) => {
+			if (!new URL(request.url).searchParams.has("search")) return page([]);
+			await held.opened;
+			return page([summary("vn", "vn base")]);
+		}),
+	);
+	await openAndType("/", "n");
+	await waitFor(() =>
+		expect(groupRows("Projects")).toEqual(["vn", "GB zonal"]),
+	);
+	await userEvent.keyboard("{ArrowDown}{ArrowDown}");
+	expect(selected()).toEqual(["GB zonal"]);
+
+	// Act
+	held.release();
+
+	// Assert
+	await waitFor(() => expect(groupRows("Networks")).toEqual(["vn basevn"]));
+	expect(selected()).toEqual(["vn basevn"]);
+});
+
+test("typing a further character keeps the earlier rows until the new answer, and never says No results found. in between", async () => {
+	// Arrange
+	const held = gate();
+	onTestFinished(held.release);
+	server.use(
+		getListAllNetworksMockHandler(async ({ request }) => {
+			const search = new URL(request.url).searchParams.get("search");
+			if (search === null) return page([]);
+			if (search === "2030") return page([summary("gb", "gb 2030")]);
+			await held.opened;
+			return page([summary("gb", "gb 2030 high")]);
+		}),
+	);
+	await openAndType("/", "2030");
+	await waitFor(() => expect(groupRows("Networks")).toEqual(["gb 2030gb"]));
+
+	// Act
+	await userEvent.type(
+		palette().getByRole("combobox", { name: "Search" }),
+		" h",
+	);
+	await act(() => new Promise((settle) => setTimeout(settle, 400)));
+
+	// Assert
+	expect(groupRows("Networks")).toEqual(["gb 2030gb"]);
+	expect(palette().queryByText("No results found.")).toBeNull();
+
+	// Act
+	held.release();
+
+	// Assert
+	await waitFor(() =>
+		expect(groupRows("Networks")).toEqual(["gb 2030 highgb"]),
+	);
+});
+
+test("a 500 on networks says Search failed. Keep typing to retry. in its group while Projects and Navigate still match, and the next keystroke retries", async () => {
+	// Arrange
+	server.use(
+		http.get("*/networks", ({ request }) => {
+			const url = new URL(request.url);
+			if (url.pathname.includes("/projects/")) return;
+			return url.searchParams.get("search") === "ne"
+				? HttpResponse.json(
+						{ type: "about:blank", title: "Boom", status: 500 },
+						{ status: 500 },
+					)
+				: HttpResponse.json(page([summary("vn", "new vn")]));
+		}),
+		getListProjectsMockHandler(
+			page([getGetProjectResponseMock({ name: "New England" })]),
+		),
+	);
+
+	// Act
+	await openAndType("/", "ne");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			group("Networks").getByText("Search failed. Keep typing to retry."),
+		).toBeVisible(),
+	);
+	expect(groupRows("Projects")).toEqual(["New England"]);
+	expect(groupRows("Navigate")).toEqual([
+		"Networks",
+		"New project",
+		"New network",
+	]);
+	expect(palette().queryByText("No results found.")).toBeNull();
+
+	// Act
+	await userEvent.type(
+		palette().getByRole("combobox", { name: "Search" }),
+		"w",
+	);
+
+	// Assert
+	await waitFor(() => expect(groupRows("Networks")).toEqual(["new vnvn"]));
+});
+
+test("Enter on a network, from another network's Map tab, opens its Overview", async () => {
+	// Arrange
+	server.use(
+		getListNetworksMockHandler(page([])),
+		getListAllNetworksMockHandler(page([summary("GB zonal", "GB zonal 2030")])),
+	);
+	const { router } = await openAndType(
+		"/projects/vn/networks/vn%20base/map",
+		"2030",
+	);
+	await waitFor(() =>
+		expect(groupRows("Other projects")).toEqual(["GB zonal 2030GB zonal"]),
+	);
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/GB zonal/networks/GB zonal 2030",
+		),
+	);
+	await waitFor(() => expect(queryPalette()).toBeNull());
+});
+
+test("after an empty answer, a further character says No results found. only once its own answer is empty too", async () => {
+	// Arrange
+	const held = gate();
+	onTestFinished(held.release);
+	server.use(
+		getListAllNetworksMockHandler(async ({ request }) => {
+			if (new URL(request.url).searchParams.get("search") === "zzzz")
+				await held.opened;
+			return page([]);
+		}),
+	);
+	await openAndType("/", "zzz");
+	await palette().findByText("No results found.", {
+		selector: "[data-slot=command-empty]",
+	});
+
+	// Act
+	await userEvent.type(
+		palette().getByRole("combobox", { name: "Search" }),
+		"z",
+	);
+	await act(() => new Promise((settle) => setTimeout(settle, 400)));
+
+	// Assert
+	expect(palette().queryByText("No results found.")).toBeNull();
+
+	// Act
+	held.release();
+
+	// Assert
+	expect(
+		await palette().findByText("No results found.", {
+			selector: "[data-slot=command-empty]",
+		}),
+	).toBeVisible();
 });

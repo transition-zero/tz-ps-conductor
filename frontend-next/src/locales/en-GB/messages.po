@@ -1779,6 +1779,10 @@ msgstr "Imported {name}, {count, plural, one {# value left out} other {# values 
 msgid "Importing {name}"
 msgstr "Importing {name}"
 
+#: src/features/palette/command-palette.tsx
+msgid "In {project}"
+msgstr "In {project}"
+
 #: src/features/networks/import-network-dialog.tsx
 msgid "In progress"
 msgstr "In progress"
@@ -2517,6 +2521,10 @@ msgstr "OR"
 msgid "Other"
 msgstr "Other"
 
+#: src/features/palette/command-palette.tsx
+msgid "Other projects"
+msgstr "Other projects"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "over the {limit} limit"
 msgstr "over the {limit} limit"
@@ -2835,6 +2843,10 @@ msgstr "Search carriers"
 #: src/features/components/column-chooser.tsx
 msgid "Search columns"
 msgstr "Search columns"
+
+#: src/features/palette/command-palette.tsx
+msgid "Search failed. Keep typing to retry."
+msgstr "Search failed. Keep typing to retry."
 
 #: src/components/search-box.tsx
 #: src/features/networks/copy-network-picker.tsx

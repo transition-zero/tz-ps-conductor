@@ -1,7 +1,28 @@
 import { useLingui } from "@lingui/react/macro";
+import {
+	keepPreviousData,
+	type UseQueryResult,
+	useQuery,
+} from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
-import { type ComponentProps, type RefObject, useRef, useState } from "react";
+import type {
+	Network,
+	NetworkSummary,
+} from "@tz-ps-conductor/sdk/generated/model";
+import { getListAllNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListProjectsQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
+import {
+	type ComponentProps,
+	type ReactNode,
+	type RefObject,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
+import { LastSolveDot } from "@/features/networks/last-solve-dot";
 import { useNewNetwork } from "@/features/networks/use-new-network";
+import { filterByName } from "@/features/networks/utils";
+import { projectNetworksQueryOptions } from "@/features/projects/project-page";
 import { useNewProject } from "@/features/projects/use-new-project";
 import { cn } from "@/lib/utils";
 import {
@@ -16,21 +37,15 @@ import {
 import {
 	ArrowDownIcon,
 	ArrowUpIcon,
+	CircleAlertIcon,
 	CornerDownLeftIcon,
 	CustomFolder,
 	CustomHome,
 	CustomNetwork,
 	FolderPlusIcon,
-	type LucideIcon,
 	PlusIcon,
 } from "@/ui/icons";
-
-type Entry = {
-	label: string;
-	icon: LucideIcon;
-	run: () => void;
-	opensDialog?: boolean;
-};
+import { Skeleton } from "@/ui/skeleton";
 
 export function CommandPalette({
 	open,
@@ -77,6 +92,47 @@ export function CommandPaletteKbd({
 	);
 }
 
+type Row = {
+	value: string;
+	content: ReactNode;
+	run: () => void;
+	opensDialog?: boolean;
+};
+
+type Group = {
+	heading: string;
+	rows: Row[] | undefined;
+	placeholders: number;
+	inProject?: boolean;
+	failed?: boolean;
+	pending?: boolean;
+};
+
+const LIMIT = 8;
+const NOTHING = "\u0000";
+
+const lastUpdatedFirst = (a: Network, b: Network) =>
+	Date.parse(b.updated_at) - Date.parse(a.updated_at);
+
+function NetworkRow({ network }: { network: Network | NetworkSummary }) {
+	const status =
+		("unfinished_run_status" in network
+			? network.unfinished_run_status
+			: null) ??
+		network.status ??
+		"not_run";
+	return (
+		<>
+			<CustomNetwork />
+			<span className="min-w-0 truncate">{network.name}</span>
+			<LastSolveDot status={status} />
+			<span className="min-w-0 truncate text-sm text-muted-foreground">
+				{network.project}
+			</span>
+		</>
+	);
+}
+
 function CommandPaletteBody({
 	onPick,
 }: {
@@ -86,8 +142,63 @@ function CommandPaletteBody({
 	const navigate = useNavigate();
 	const { project } = useParams({ strict: false });
 	const [query, setQuery] = useState("");
+	const needle = query.trim();
+	const typing = needle !== "";
+	const [searched, setSearched] = useState(needle);
+	useEffect(() => {
+		const timer = setTimeout(() => setSearched(needle), 150);
+		return () => clearTimeout(timer);
+	}, [needle]);
+	const settled = searched === needle;
 
-	const navigation: Entry[] = [
+	const local = useQuery({
+		...projectNetworksQueryOptions(project ?? ""),
+		enabled: project !== undefined,
+	});
+	const localMatches = (search: string) =>
+		local.data && filterByName(local.data.items, search).sort(lastUpdatedFirst);
+	const searchOptions = {
+		enabled: searched !== "",
+		placeholderData: keepPreviousData,
+		retry: false,
+	};
+	const networks = useQuery(
+		getListAllNetworksQueryOptions(
+			{
+				search: searched,
+				sort: "-updated_at",
+				limit: Math.min(
+					LIMIT +
+						(project === undefined ? 0 : (localMatches(searched)?.length ?? 0)),
+					200,
+				),
+			},
+			{ query: searchOptions },
+		),
+	);
+	const projects = useQuery(
+		getListProjectsQueryOptions(
+			{ search: searched, sort: "-last_updated_at", limit: LIMIT },
+			{ query: searchOptions },
+		),
+	);
+
+	const networkRow = (network: Network | NetworkSummary): Row => ({
+		value: JSON.stringify(["network", network.project, network.name]),
+		content: <NetworkRow network={network} />,
+		run: () =>
+			navigate({
+				to: "/projects/$project/networks/$name",
+				params: { project: network.project, name: network.name },
+			}),
+	});
+	const served = <T,>(result: UseQueryResult<T>, rows: (data: T) => Row[]) => ({
+		rows: result.data === undefined ? undefined : rows(result.data),
+		failed: result.isError,
+		pending: !settled || result.isFetching,
+	});
+
+	const navigation: Row[] = [
 		{ label: t`Home`, icon: CustomHome, run: () => navigate({ to: "/" }) },
 		{
 			label: t`Projects`,
@@ -112,44 +223,180 @@ function CommandPaletteBody({
 			run: () => useNewNetwork.getState().open("blank", project),
 			opensDialog: true,
 		},
-	];
-	const needle = query.trim().toLowerCase();
-	const shown = navigation.filter((entry) =>
-		entry.label.toLowerCase().includes(needle),
-	);
+	]
+		.filter(({ label }) => label.toLowerCase().includes(needle.toLowerCase()))
+		.map(({ label, icon: Icon, ...entry }) => ({
+			...entry,
+			value: JSON.stringify(["navigate", label]),
+			content: (
+				<>
+					<Icon />
+					<span className="min-w-0 truncate">{label}</span>
+				</>
+			),
+		}));
+
+	const groups: Group[] = [];
+	if (typing) {
+		if (project === undefined)
+			groups.push({
+				heading: t`Networks`,
+				placeholders: 4,
+				inProject: true,
+				...served(networks, (data) =>
+					data.items.slice(0, LIMIT).map(networkRow),
+				),
+			});
+		else
+			groups.push(
+				{
+					heading: t`In ${project}`,
+					placeholders: 4,
+					inProject: true,
+					rows: localMatches(needle)?.slice(0, LIMIT).map(networkRow),
+					failed: local.isError,
+				},
+				{
+					heading: t`Other projects`,
+					placeholders: 4,
+					inProject: true,
+					...served(networks, (data) =>
+						data.items
+							.filter((network) => network.project !== project)
+							.slice(0, LIMIT)
+							.map(networkRow),
+					),
+				},
+			);
+		groups.push({
+			heading: t`Projects`,
+			placeholders: 2,
+			...served(projects, (data) =>
+				data.items.map((each) => ({
+					value: JSON.stringify(["project", each.name]),
+					content: (
+						<>
+							<CustomFolder />
+							<span className="min-w-0 truncate">{each.name}</span>
+						</>
+					),
+					run: () =>
+						navigate({
+							to: "/projects/$project",
+							params: { project: each.name },
+						}),
+				})),
+			),
+		});
+	}
+	groups.push({ heading: t`Navigate`, placeholders: 0, rows: navigation });
+	const shown = groups.filter(({ rows }) => rows?.length !== 0);
+	const empty = shown.length === 0 && groups.every(({ pending }) => !pending);
+
+	const searching =
+		typing && (local.isFetching || networks.isFetching || projects.isFetching);
+	const [spinning, setSpinning] = useState(false);
+	useEffect(() => {
+		if (!searching) return setSpinning(false);
+		const timer = setTimeout(() => setSpinning(true), 150);
+		return () => clearTimeout(timer);
+	}, [searching]);
+
+	// cmdk selects its first item on every search and mount, even under a group still
+	// loading above it. While one is, nothing is selected unless the user moved there:
+	// a value no item has, renewed to undo cmdk's own pick, keeps Enter from opening a
+	// row the user has not seen.
+	const firstGroup = shown.find(({ failed }) => !failed);
+	const first = firstGroup?.rows?.[0]?.value;
+	const shape = [
+		needle,
+		...shown.map(({ rows, failed }) =>
+			failed ? "!" : (rows?.map(({ value }) => value).join() ?? "…"),
+		),
+	].join("\n");
+	const [picked, setPicked] = useState<{ shape: string; value: string }>();
+	const [refused, setRefused] = useState(0);
+	const moving = useRef(false);
+	const userMoves = () => {
+		moving.current = true;
+		queueMicrotask(() => {
+			moving.current = false;
+		});
+	};
+	const selected =
+		picked?.shape === shape ? picked.value : (first ?? `${NOTHING}${refused}`);
 
 	return (
-		<Command shouldFilter={false} loop vimBindings={false}>
+		<Command
+			shouldFilter={false}
+			loop
+			vimBindings={false}
+			value={selected}
+			onValueChange={(value) => {
+				if (moving.current) setPicked({ shape, value });
+				else if (first === undefined) setRefused((count) => count + 1);
+			}}
+			onKeyDownCapture={(event) => {
+				if (/^(Arrow|Home$|End$)/.test(event.key)) userMoves();
+			}}
+			onPointerMoveCapture={userMoves}
+		>
 			<CommandInput
 				autoFocus
 				value={query}
 				onValueChange={setQuery}
 				placeholder={t`Search…`}
+				pending={spinning}
 			>
 				<CommandPaletteKbd>{t`Esc`}</CommandPaletteKbd>
 			</CommandInput>
 			<CommandList>
-				<CommandEmpty aria-hidden>{t`No results found.`}</CommandEmpty>
-				{shown.length > 0 && (
-					<CommandGroup heading={t`Navigate`}>
-						{shown.map(({ label, icon: Icon, run, opensDialog = false }) => (
-							<CommandItem
-								key={label}
-								value={label}
-								onSelect={() => {
-									onPick(opensDialog);
-									run();
-								}}
-							>
-								<Icon />
-								<span className="min-w-0 truncate">{label}</span>
-							</CommandItem>
-						))}
-					</CommandGroup>
+				{empty && (
+					<CommandEmpty aria-hidden>{t`No results found.`}</CommandEmpty>
 				)}
+				{shown.map(({ heading, rows, placeholders, inProject, failed }) => (
+					<CommandGroup
+						key={heading}
+						heading={
+							rows === undefined && !failed ? (
+								<span className="text-foreground-faint">{heading}</span>
+							) : (
+								heading
+							)
+						}
+					>
+						{failed ? (
+							<div className="flex h-10 items-center gap-3 px-3 text-sm">
+								<CircleAlertIcon className="size-4.25 shrink-0 text-destructive" />
+								{t`Search failed. Keep typing to retry.`}
+							</div>
+						) : rows === undefined ? (
+							PLACEHOLDER_WIDTHS.slice(0, placeholders).map((width) => (
+								<CommandPalettePlaceholder
+									key={width}
+									width={width}
+									inProject={inProject}
+								/>
+							))
+						) : (
+							rows.map(({ value, content, run, opensDialog = false }) => (
+								<CommandItem
+									key={value}
+									value={value}
+									onSelect={() => {
+										onPick(opensDialog);
+										run();
+									}}
+								>
+									{content}
+								</CommandItem>
+							))
+						)}
+					</CommandGroup>
+				))}
 			</CommandList>
 			<div role="status" className="sr-only">
-				{shown.length === 0 && t`No results found.`}
+				{empty && t`No results found.`}
 			</div>
 			<footer className="flex h-11 items-center gap-5 border-t px-6 text-sm text-muted-foreground">
 				<span className="flex items-center gap-1.5">
@@ -171,5 +418,23 @@ function CommandPaletteBody({
 				</span>
 			</footer>
 		</Command>
+	);
+}
+
+const PLACEHOLDER_WIDTHS = ["w-52", "w-40", "w-56", "w-44"];
+
+function CommandPalettePlaceholder({
+	width,
+	inProject = false,
+}: {
+	width: string;
+	inProject?: boolean;
+}) {
+	return (
+		<div aria-hidden className="flex h-10 items-center gap-3 px-3">
+			<Skeleton className="size-4 rounded-sm" />
+			<Skeleton className={cn("h-2.5 rounded-full", width)} />
+			{inProject && <Skeleton className="h-2.5 w-24 rounded-full" />}
+		</div>
 	);
 }

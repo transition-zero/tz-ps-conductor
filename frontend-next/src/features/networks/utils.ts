@@ -376,6 +376,16 @@ export const networkRow = (network: Network): NetworkSummary => ({
 	snapshot_count: network.timesteps?.length ?? 0,
 });
 
+export function filterByName<T extends { name: string }>(
+	rows: readonly T[],
+	search: string | undefined,
+): T[] {
+	const wanted = search?.toLowerCase();
+	return wanted
+		? rows.filter((row) => row.name.toLowerCase().includes(wanted))
+		: [...rows];
+}
+
 export type NetworksSearch = {
 	search?: string;
 	sort?: ListAllNetworksSort;

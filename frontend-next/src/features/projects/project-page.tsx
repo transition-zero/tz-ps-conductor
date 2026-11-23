@@ -41,7 +41,7 @@ import {
 	NetworksTableSkeleton,
 } from "@/features/networks/networks-table";
 import { useNewNetwork } from "@/features/networks/use-new-network";
-import { networkRow } from "@/features/networks/utils";
+import { filterByName, networkRow } from "@/features/networks/utils";
 import { EmptyState } from "@/features/projects/empty-state";
 import { ProjectDetails } from "@/features/projects/project-details";
 import { ProjectMenu } from "@/features/projects/project-menu";
@@ -107,12 +107,10 @@ export function ProjectPage() {
 				.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at)),
 		[data, gone],
 	);
-	const matches = useMemo(() => {
-		const wanted = search?.toLowerCase();
-		return wanted
-			? rows?.filter((row) => row.name.toLowerCase().includes(wanted))
-			: rows;
-	}, [rows, search]);
+	const matches = useMemo(
+		() => rows && filterByName(rows, search),
+		[rows, search],
+	);
 
 	let body: ReactNode;
 	if (error && !data) {
