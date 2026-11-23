@@ -4,7 +4,7 @@ import {
 	useSuspenseQuery,
 } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { getGetNetworkSuspenseQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getGetNetworkSuspenseQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useEffect } from "react";
 import {
 	capabilitiesQueryOptions,

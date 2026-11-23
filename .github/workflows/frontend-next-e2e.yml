@@ -55,7 +55,7 @@ jobs:
         working-directory: backend
         run: uv python install ${{ steps.resolve.outputs.version }}
 
-      # tz-ps-app owns `tz-ps-composer serve`.
+      # tz-ps-app owns `tz-ps-conductor serve`.
       - name: Sync what serve needs
         working-directory: backend
         run: uv sync --locked --package tz-ps-app

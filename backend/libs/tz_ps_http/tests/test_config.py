@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from tz_ps_http.config import DEFAULT_HOST, DEFAULT_PORT, HttpServerConfig
 
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies, get_config
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies, get_config
 
 
 def _use_config(

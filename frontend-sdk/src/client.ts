@@ -10,6 +10,10 @@ export class ApiError<TBody = unknown> extends Error {
 	}
 }
 
+export function apiUrl(path: string): string {
+	return `${BASE_URL}${path}`;
+}
+
 // Orval reads this name off the mutator and types every generated hook's TError
 // with it. Without it they declare the problem document itself, which is what a
 // rejection carries under `body` rather than what it is.
@@ -23,7 +27,7 @@ export async function customFetch<T>(
 	// an entry array, neither of which survives object spread. The generated calls
 	// set their own Content-Type, so adding one here would only override the
 	// boundary fetch picks for FormData.
-	const response = await fetch(`${BASE_URL}${url}`, {
+	const response = await fetch(apiUrl(url), {
 		...init,
 		headers: new Headers(init?.headers),
 	});

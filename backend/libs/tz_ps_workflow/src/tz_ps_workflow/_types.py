@@ -13,16 +13,21 @@ from tz_ps_models import NetworkRef
 from tz_ps_workflow._step_definition import is_step_enum
 from tz_ps_workflow.errors import UnresolvedAnnotationError, UnsupportedVariableTypeError
 
-_VARIABLE_TYPES: Final = frozenset({bool, int, float, str, NetworkRef})
+_VARIABLE_TYPES: Final = frozenset({bool, int, float, str})
 _UNION_ORIGINS: Final = frozenset({Union, types.UnionType})
 
 
 def validate_variable_type(name: str, value_type: type) -> None:
     if value_type in _VARIABLE_TYPES or is_step_enum(value_type):
         return
+    if _remove_metadata(value_type) is NetworkRef:
+        raise UnsupportedVariableTypeError(
+            f"the variable {name!r} names a network; add it with add_network_variable"
+        )
     raise UnsupportedVariableTypeError(
         f"the variable {name!r} has the type {build_type_text(value_type)}; a variable holds a "
-        "NetworkRef, bool, int, float, str or an Enum that a step module defines"
+        "bool, int, float, str or an Enum that a step module defines, and a network variable "
+        "comes from add_network_variable"
     )
 
 

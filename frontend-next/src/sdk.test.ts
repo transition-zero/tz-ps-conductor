@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { QueryClient } from "@tanstack/react-query";
-import { getGetCapabilitiesSuspenseQueryOptions } from "@tz-ps-composer/sdk/generated/capabilities/capabilities";
+import { getGetCapabilitiesSuspenseQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import { afterEach, expect, test, vi } from "vitest";
 
 afterEach(() => {
@@ -11,7 +11,7 @@ afterEach(() => {
 test("the SDK resolves the app's own @tanstack/react-query", () => {
 	// Arrange
 	const fromApp = createRequire(import.meta.url);
-	const fromSdk = createRequire(fromApp.resolve("@tz-ps-composer/sdk/client"));
+	const fromSdk = createRequire(fromApp.resolve("@tz-ps-conductor/sdk/client"));
 
 	// Act
 	const sdkCopy = realpathSync(fromSdk.resolve("@tanstack/react-query"));

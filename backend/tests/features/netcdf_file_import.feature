@@ -1,19 +1,19 @@
 Feature: Importing a network from a NetCDF file
 
-  Reading a PyPSA .nc file straight into a composer Network, without the caller
+  Reading a PyPSA .nc file straight into a conductor Network, without the caller
   having to construct a pypsa object first, and without persisting anything.
 
-  Scenario: a PyPSA NetCDF file becomes a composer Network
+  Scenario: a PyPSA NetCDF file becomes a conductor Network
     Given a NetCDF file written by PyPSA holding a network named "small-net"
     And that network has 2 Bus components and 1 Generator component
     When the file is passed to the file-import entrypoint for the "pypsa" framework
-    Then a composer Network named "small-net" is returned
+    Then a conductor Network named "small-net" is returned
     And it holds 2 Bus components and 1 Generator component
 
   Scenario: a file whose network has no name loads under the name the caller gives
     Given a NetCDF file written by PyPSA whose network has no name
     When the file is passed to the file-import entrypoint naming the network "given"
-    Then a composer Network called "given" is returned
+    Then a conductor Network called "given" is returned
 
   Scenario: importing a file persists nothing
     Given a NetCDF file written by PyPSA
@@ -24,14 +24,14 @@ Feature: Importing a network from a NetCDF file
 
   Scenario: the file route and the already-loaded route produce the same network
     Given a NetCDF file written by PyPSA
-    And the composer Network produced by loading that file and calling import_network
+    And the conductor Network produced by loading that file and calling import_network
     When the same file is passed to the file-import entrypoint
     Then the returned Network's model equals the separately-produced one's model
 
   Scenario: a network with no components imports as an empty network
     Given a NetCDF file written by PyPSA whose network has no components
     When the file is passed to the file-import entrypoint
-    Then a composer Network is returned
+    Then a conductor Network is returned
     And it holds no components
     And it carries the file's timesteps
     And no error is raised
@@ -48,7 +48,7 @@ Feature: Importing a network from a NetCDF file
     Then the file loads successfully but the import fails
     And the failure names structured or MultiIndex timesteps as the reason
     And the failure is not one of the load reason codes, because the load succeeded
-    And no composer Network is returned
+    And no conductor Network is returned
 
   # A file written by a fork of the framework, or a newer version, carries columns the
   # installed one declares no attribute for. They used to vanish: the import walks the
@@ -66,7 +66,7 @@ Feature: Importing a network from a NetCDF file
   Scenario: a row with no name is skipped rather than failing the import
     Given a NetCDF file written by PyPSA holding a carrier with an empty name
     When the file is passed to the file-import entrypoint
-    Then a composer Network is returned
+    Then a conductor Network is returned
     And the named carriers are imported
     And no component has an empty name
 
@@ -74,7 +74,7 @@ Feature: Importing a network from a NetCDF file
   # the attribute. Those are not a component type and must not read as one.
   Scenario: A network carrying a marginal_cost curve keeps it
     Given a NetCDF file whose generator carries a marginal_cost curve
-    And the composer Network produced by loading that file and calling import_network
+    And the conductor Network produced by loading that file and calling import_network
     When the file is passed to the file-import entrypoint
     Then the generator keeps its p_nom of 400
     And the returned Network's model equals the separately-produced one's model

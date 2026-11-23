@@ -1,8 +1,16 @@
 export type {
 	DataGridCellProps,
 	DataGridColumn,
+	DataGridColumnGroup,
+	DataGridColumnOrGroup,
 } from "@/components/data-grid/columns";
-export { DataGrid } from "@/components/data-grid/data-grid";
+export {
+	DataGrid,
+	type DataGridHandle,
+	type DataGridSort,
+	fromGridSort,
+	toGridSort,
+} from "@/components/data-grid/data-grid";
 export {
 	gridEdition,
 	registerGridModules,

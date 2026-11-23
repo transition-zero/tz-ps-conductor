@@ -11,9 +11,11 @@ const rightAlignedHeaders = createPart({
 .ag-right-aligned-header .ag-header-cell-filter-button { margin-inline-start: 6px; }`,
 });
 
+// An image, not a colour, so the tint lies over a cell's own background, which a page
+// may set with !important, as a draft's edited cell does.
 const cellRange = createPart({
 	feature: "cellRange",
-	css: `.ag-cell.${CELL_RANGE_CLASS} { background-color: var(--grid-range); }`,
+	css: `.ag-cell.${CELL_RANGE_CLASS} { background-image: linear-gradient(var(--grid-range), var(--grid-range)); }`,
 });
 
 const quartz = themeQuartz.withPart(rightAlignedHeaders).withPart(cellRange);

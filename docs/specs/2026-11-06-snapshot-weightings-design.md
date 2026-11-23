@@ -393,7 +393,7 @@ Add to `GLOSSARY.md` under "Time axis":
 
 ### Network templates the DSL gains
 
-Each template is a small PyPSA network in `dsl/templates.py`, with its PyPSA reference values. The reference values are computed once with PyPSA 1.4.0 and HiGHS 1.15.1 and recorded beside the template, as #1303 does for `dispatch`, `expansion` and `coupled`.
+Each template is a small PyPSA network in `dsl/templates.py`, with its PyPSA reference values. The reference values are computed with PyPSA 1.4.0 and HiGHS 1.15.1 by `backend/ci_scripts/compute_template_references.py` and recorded beside the template, as #1303 does for `dispatch`, `expansion` and `coupled`.
 
 | Template | What it holds | Reference values |
 |---|---|---|
@@ -727,7 +727,7 @@ DSL (`dsl/run.py`):
 
 Driver interface (`RunDriver`): the same names. Both drivers solve with the real HiGHS solver, selected through the solve options, and poll the run to a terminal state.
 
-Reference values: each comes from a separate build of the template in PyPSA alone (`pypsa.Network.add` for each component, the weightings set on `n.snapshot_weightings`), solved once with `n.optimize(solver_name="highs")` and the scenario's solve options on PyPSA 1.4.0 and HiGHS 1.15.1. `model energy` is the committed file, read with `pypsa.Network(path)`. `unequal weightings` solves with `linearized_unit_commitment=True`, because PyPSA gives no prices for a mixed-integer solve; `gas` still starts twice. Each value is compared with a relative tolerance of 1e-6, because another HiGHS build or thread count can change the last digits. No script is committed: when a template changes, compute its values again this way.
+Reference values: `backend/ci_scripts/compute_template_references.py` builds each template in PyPSA alone and solves it with HiGHS on PyPSA 1.4.0 and HiGHS 1.15.1. `make -C backend template-references` prints the values and `make -C backend template-references-check` fails when a recorded value differs by more than the relative tolerance of 1e-6, because another HiGHS build or thread count can change the last digits. CI runs the same comparison in `backend/tests/test_compute_template_references.py`, and the target prints each difference. `model energy` is the committed file, read with `pypsa.Network(path)`, and the script leaves it out. `unequal weightings` solves with `linearized_unit_commitment=True`, because PyPSA gives no prices for a mixed-integer solve; `gas` still starts twice.
 
 Contract checks: `POST …/runs` answers `422` `/problems/invalid-snapshot-weightings` for an objective weighting of 0, with one error for each snapshot, up to 20, located as `objective[1]` and naming the snapshot's label (decision 14), in `tests/contract/solve_preflight.py`.
 
@@ -808,17 +808,17 @@ Feature: The time axis shows and sets snapshot weightings
   Scenario: The time axis shows each snapshot weighting
     Given a project with the "model energy" network
     When the modeller opens the network's time axis
-    Then the time axis shows the objective, generators and stores weightings as 3 on 2,920 snapshots
+    Then the time axis shows the weightings as 3 at every snapshot
 
   Scenario: The modeller sets one weighting for every snapshot
     Given a project with a PyPSA network over 4 three-hourly snapshots
     When the modeller sets the objective weighting to 3 for every snapshot on the time axis
-    Then the time axis shows the objective weighting as 3 on 4 snapshots
+    Then the time axis shows the objective weighting as 3 at every snapshot, and the generators and stores weightings as 1 at every snapshot
 
   Scenario: The modeller sets every weighting from the snapshot spacing
     Given a project with a PyPSA network whose snapshots are at 00:00, 01:00, 03:00 and 06:00
     When the modeller sets the weightings from the snapshot spacing
-    Then the time axis shows every weighting as 1, 2, 3, 3
+    Then the time axis shows the weightings as 1 to 3, 3 values
 
   Scenario: Setting the weightings from the spacing needs dated snapshots
     Given a project with a PyPSA network whose snapshots are labelled "a", "b" and "c"

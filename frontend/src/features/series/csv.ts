@@ -1,4 +1,4 @@
-import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
 import Papa from "papaparse";
 import { guardFormula, unguardFormula } from "#/lib/formula-guard";
 
@@ -42,33 +42,21 @@ function holdsValue(rows: readonly string[][], delimiter: string): boolean {
 // Papaparse guesses `,` for a file whose every cell holds a decimal comma, such as
 // `2030-01-01T00:00;1,5`, or whose labels hold commas, such as `Jan, week 1;5`, so a
 // file whose every row splits into the same number of cells, two or more, on `;` is
-// read as `;` when one of them reads as a value there, or, at two cells a row, when
-// no cell read on `,` is a value. A comma file whose text cells hold semicolons splits
-// evenly on `;` too, but its values are read on `,`.
+// read as `;` only when one of them reads as a value there. A text-only file stays
+// on `,`, since a semicolon inside a label is as likely as a comma. A detected tab
+// or pipe is kept.
 function isEvenOnSemicolon(text: string): boolean {
 	const { data, errors } = Papa.parse<string[]>(text, {
 		delimiter: ";",
 		skipEmptyLines: "greedy",
 	});
 	const count = data[0]?.length ?? 0;
-	if (
-		count < 2 ||
-		errors.length > 0 ||
-		data.some((cells) => cells.length !== count)
-	) {
-		return false;
-	}
-	if (holdsValue(data, ";")) {
-		return true;
-	}
-	if (count !== 2) {
-		return false;
-	}
-	const onComma = Papa.parse<string[]>(text, {
-		delimiter: ",",
-		skipEmptyLines: "greedy",
-	}).data;
-	return !holdsValue(onComma, ",");
+	return (
+		count >= 2 &&
+		errors.length === 0 &&
+		data.every((cells) => cells.length === count) &&
+		holdsValue(data, ";")
+	);
 }
 
 /**
@@ -81,14 +69,14 @@ export function parseCsv(text: string): CsvRead {
 		skipEmptyLines: "greedy",
 		preview: 20,
 	}).meta.delimiter;
-	const delimiter = isEvenOnSemicolon(text) ? ";" : guess;
+	const delimiter = guess === "," && isEvenOnSemicolon(text) ? ";" : guess;
 	const parsed = Papa.parse<string[]>(text, {
 		delimiter,
 		skipEmptyLines: false,
 	});
 	const broken = parsed.errors.find((error) => error.type !== "Delimiter");
 	if (broken !== undefined) {
-		return { problem: `Row ${(broken.row ?? 0) + 1}: ${broken.message}.` };
+		return { problem: parseProblem(broken) };
 	}
 	const rows = parsed.data.map((cells, index) => ({ row: index + 1, cells }));
 	while (rows.length > 0 && isBlank(rows[rows.length - 1]?.cells ?? [])) {
@@ -99,6 +87,18 @@ export function parseCsv(text: string): CsvRead {
 		0,
 	);
 	return { rows, delimiter, columns };
+}
+
+function parseProblem({ code, row }: Papa.ParseError): string {
+	const number = (row ?? 0) + 1;
+	switch (code) {
+		case "MissingQuotes":
+			return `Row ${number}: a quoted value is not closed.`;
+		case "InvalidQuotes":
+			return `Row ${number}: a quoted value has text after its closing quote.`;
+		default:
+			return `Row ${number} could not be read.`;
+	}
 }
 
 function isLabelsHeader(first: string, second: string | undefined): boolean {
@@ -126,6 +126,9 @@ export function readLabels(table: CsvTable, column: number): LabelsRead {
 	for (const { row, label } of body) {
 		if (label === "") {
 			return { problem: `Row ${row} has no label.` };
+		}
+		if (label.includes("\u0000")) {
+			return { problem: `Row ${row} holds a character that cannot be stored.` };
 		}
 		const earlier = seen.get(label);
 		if (earlier !== undefined) {
