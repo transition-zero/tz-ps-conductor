@@ -582,7 +582,7 @@ describe("fading", () => {
 		]);
 	});
 
-	test("with edges, a branch fades unless every end is lit", () => {
+	test("with edges, a branch fades only when none of its ends is lit", () => {
 		// Arrange
 		const network = drawNetwork(
 			networkMap({
@@ -601,7 +601,7 @@ describe("fading", () => {
 
 		// Act
 		const drawn = drawZoom(network, MAX_ZOOM, null, new Set(), null, {
-			lit: new Set(["A", "B"]),
+			lit: new Set(["A"]),
 			fade: 0.15,
 			edges: true,
 		});
@@ -610,7 +610,7 @@ describe("fading", () => {
 		expect(fadesOf(drawn.branches.features)).toEqual({ "a-b": 1, "b-c": 0.15 });
 	});
 
-	test("a bubble stays lit while it holds a lit bus, and a merged line while both its ends are lit", () => {
+	test("a bubble stays lit while it holds a lit bus, and a merged line while either end is lit", () => {
 		// Arrange
 		const buses = [
 			...grid("w", 40, 0.001, [6, 50]),
@@ -628,14 +628,14 @@ describe("fading", () => {
 
 		// Act
 		const one = at(["w001"]);
-		const both = at(["w001", "e002"]);
+		const none = at(["elsewhere"]);
 
 		// Assert
 		expect(one.bubbles.features.map((f) => f.properties.fade).sort()).toEqual([
 			0.15, 1,
 		]);
-		expect(one.merged.features.map((f) => f.properties.fade)).toEqual([0.15]);
-		expect(both.merged.features.map((f) => f.properties.fade)).toEqual([1]);
+		expect(one.merged.features.map((f) => f.properties.fade)).toEqual([1]);
+		expect(none.merged.features.map((f) => f.properties.fade)).toEqual([0.15]);
 	});
 });
 

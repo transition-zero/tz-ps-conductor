@@ -86,7 +86,7 @@ export function drawZoom(
 			: faded.fade;
 	const dimIf = (dim: boolean) => (faded?.edges && dim ? faded.fade : 1);
 	const edgeFade = (spots: (Spot | undefined)[]) =>
-		dimIf(spots.some((spot) => spotFade(spot) !== 1));
+		dimIf(spots.every((spot) => spotFade(spot) !== 1));
 	const endFade = new Map<string, number>();
 	const picked = (type: string, name: string) =>
 		selected?.type === type && selected.name === name;
@@ -322,7 +322,7 @@ export function drawZoom(
 				links: by.links.count,
 				linkCapacity: by.links.capacity,
 				fade: dimIf(
-					endFade.get(ends[0].key) !== 1 || endFade.get(ends[1].key) !== 1,
+					endFade.get(ends[0].key) !== 1 && endFade.get(ends[1].key) !== 1,
 				),
 				width:
 					maxMerged > 0

@@ -25,6 +25,7 @@ export function MapControls({
 	container,
 	onHiddenChange,
 	onFull,
+	onSplit,
 }: {
 	network: Network;
 	split: boolean;
@@ -34,6 +35,7 @@ export function MapControls({
 	container: RefObject<HTMLElement | null>;
 	onHiddenChange: (hidden: ReadonlySet<MapKind>) => void;
 	onFull: () => void;
+	onSplit: () => void;
 }) {
 	const { t } = useLingui();
 	return (
@@ -44,8 +46,9 @@ export function MapControls({
 					className="h-10 rounded-lg"
 					value={[split ? "split" : "map"]}
 					onValueChange={([next]) => {
-						if (next !== undefined)
-							useMapLayout.setState({ split: next === "split" });
+						if (next === undefined) return;
+						useMapLayout.setState({ split: next === "split" });
+						if (next === "split") onSplit();
 					}}
 				>
 					<ToggleGroupItem value="map" title={t`Map only`}>

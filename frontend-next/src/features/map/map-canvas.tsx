@@ -62,6 +62,7 @@ export function MapCanvas({
 	onIdle,
 	onLoad,
 	onError,
+	onResize,
 }: {
 	map: RefObject<MapRef | null>;
 	basemap: { attempt: number; failed: boolean };
@@ -82,6 +83,7 @@ export function MapCanvas({
 	onIdle: () => void;
 	onLoad: () => void;
 	onError: (event: ErrorEvent) => void;
+	onResize: () => void;
 }) {
 	const { t } = useLingui();
 	const dark = useDarkMode();
@@ -167,6 +169,7 @@ export function MapCanvas({
 			onZoom={(event) => onZoom(Math.round(event.viewState.zoom))}
 			onLoad={onLoad}
 			onError={onError}
+			onResize={onResize}
 		>
 			<AttributionControl position="bottom-left" compact />
 			<MapLayers drawn={drawn} ink={ink} hovered={live} />

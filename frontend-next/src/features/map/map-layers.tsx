@@ -40,6 +40,12 @@ export type MapInk = {
 
 const SELECTED: ExpressionSpecification = ["get", "selected"];
 const FADE: ExpressionSpecification = ["get", "fade"];
+const HIGHLIGHT_FADE: ExpressionSpecification = [
+	"case",
+	["get", "selected"],
+	1,
+	FADE,
+];
 const NOT_SELECTED: ExpressionSpecification = ["!", SELECTED];
 const KEPT: ExpressionSpecification = ["get", "kept"];
 const NOT_KEPT: ExpressionSpecification = ["!", KEPT];
@@ -383,7 +389,7 @@ export const MapLayers = memo(function MapLayers({
 				filter={SELECTED}
 				paint={{
 					"line-color": ink.selected,
-					"line-opacity": ["*", 0.2, FADE],
+					"line-opacity": ["*", 0.2, HIGHLIGHT_FADE],
 					"line-width": ["+", ["get", "width"], 2 * RING_PX],
 					"line-offset": ["get", "offsetInPixels"],
 				}}
@@ -396,7 +402,7 @@ export const MapLayers = memo(function MapLayers({
 				layout={{ "line-cap": "round", "line-join": "round" }}
 				paint={{
 					"line-color": ink.selected,
-					"line-opacity": ["*", lit, FADE],
+					"line-opacity": ["*", lit, HIGHLIGHT_FADE],
 					"line-width": ["get", "width"],
 					"line-offset": ["get", "offsetInPixels"],
 				}}
@@ -408,7 +414,7 @@ export const MapLayers = memo(function MapLayers({
 				filter={SELECTED}
 				paint={{
 					"line-color": ink.selected,
-					"line-opacity": ["*", 0.2, FADE],
+					"line-opacity": ["*", 0.2, HIGHLIGHT_FADE],
 					"line-width": ["+", ["get", "width"], 2 * RING_PX],
 					"line-offset": ["get", "offsetInPixels"],
 				}}
@@ -420,7 +426,7 @@ export const MapLayers = memo(function MapLayers({
 				filter={["any", SELECTED, hoveredLink]}
 				paint={{
 					"line-color": ink.selected,
-					"line-opacity": ["*", lit, FADE],
+					"line-opacity": ["*", lit, HIGHLIGHT_FADE],
 					"line-width": ["get", "width"],
 					"line-offset": ["get", "offsetInPixels"],
 					"line-dasharray": [
@@ -438,7 +444,7 @@ export const MapLayers = memo(function MapLayers({
 				type="symbol"
 				filter={["all", ["==", ["get", "glyph"], "transformer"], SELECTED]}
 				layout={transformerLayout}
-				paint={{ "icon-opacity": FADE }}
+				paint={{ "icon-opacity": HIGHLIGHT_FADE }}
 			/>
 			<Layer
 				id={LAYER["link-arrows-selected"]}
@@ -446,7 +452,7 @@ export const MapLayers = memo(function MapLayers({
 				type="symbol"
 				filter={["all", ["==", ["get", "glyph"], "arrow"], SELECTED]}
 				layout={arrowLayout}
-				paint={{ "icon-opacity": FADE }}
+				paint={{ "icon-opacity": HIGHLIGHT_FADE }}
 			/>
 			<Layer
 				id={LAYER["bus-dots-kept"]}
@@ -493,7 +499,7 @@ export const MapLayers = memo(function MapLayers({
 					] as ExpressionSpecification,
 					"circle-opacity": 0,
 					"circle-stroke-color": ink.selected,
-					"circle-stroke-opacity": ["*", lit, FADE],
+					"circle-stroke-opacity": ["*", lit, HIGHLIGHT_FADE],
 					"circle-stroke-width": 2,
 				}}
 			/>
@@ -531,7 +537,7 @@ export const MapLayers = memo(function MapLayers({
 					"icon-allow-overlap": true,
 					"icon-ignore-placement": true,
 				}}
-				paint={{ "icon-opacity": FADE }}
+				paint={{ "icon-opacity": HIGHLIGHT_FADE }}
 			/>
 		</>
 	);

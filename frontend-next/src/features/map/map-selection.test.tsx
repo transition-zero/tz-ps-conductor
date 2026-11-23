@@ -1871,7 +1871,7 @@ test("hovering a line, a link or a bus draws it in the selection layers, lighter
 	expect(layer("branch-selected").paint["line-opacity"]).toEqual([
 		"*",
 		["case", ["get", "selected"], 1, HOVER_OPACITY],
-		["get", "fade"],
+		["case", ["get", "selected"], 1, ["get", "fade"]],
 	]);
 });
 

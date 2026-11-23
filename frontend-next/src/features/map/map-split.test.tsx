@@ -214,6 +214,50 @@ test("the table's icon buttons name themselves in a tooltip instead of a title",
 	).not.toHaveAttribute("title");
 });
 
+test("switching to Split refits the map to the network once the pane has shrunk", async () => {
+	// Arrange
+	await openMap();
+	mapDouble.ref.fitBounds.mockClear();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Split" }));
+	const beforeResize = mapDouble.ref.fitBounds.mock.calls.length;
+	act(() => {
+		fireMapEvent("onResize", {});
+	});
+	act(() => {
+		fireMapEvent("onResize", {});
+	});
+
+	// Assert
+	expect(beforeResize).toBe(0);
+	expect(mapDouble.ref.fitBounds).toHaveBeenCalledTimes(1);
+	expect(mapDouble.ref.fitBounds.mock.calls[0]?.[0]).toEqual([
+		[10, 48],
+		[11.5, 54],
+	]);
+});
+
+test("Show in table opens Split without moving the camera", async () => {
+	// Arrange
+	await openMap();
+	mapDouble.ref.fitBounds.mockClear();
+	rightClick("buses", named("buses", "North"));
+
+	// Act
+	await userEvent.click(
+		within(await screen.findByRole("menu")).getByRole("menuitem", {
+			name: "Show in table",
+		}),
+	);
+	act(() => {
+		fireMapEvent("onResize", {});
+	});
+
+	// Assert
+	expect(mapDouble.ref.fitBounds).not.toHaveBeenCalled();
+});
+
 test("Split docks the table under the map, reading the drawn version's rows", async () => {
 	// Act
 	await openSplit();
@@ -556,7 +600,7 @@ test("Show in table opens Split filtered to the bus, narrowing every tab and dim
 	expect(within(grid).queryByText("Capital")).not.toBeInTheDocument();
 	expect(fadeOf("buses", "North")).toBe(1);
 	expect(fadeOf("buses", "Capital")).toBeLessThan(1);
-	expect(fadeOf("branches", "n-c")).toBeLessThan(1);
+	expect(fadeOf("branches", "n-c")).toBe(1);
 
 	// Act
 	await userEvent.click(tab(/^Lines/));
@@ -983,7 +1027,18 @@ const PROBES = [false, true].flatMap((selected) =>
 	),
 );
 
-test("every layer that draws takes its feature's fade, the selection's too", async () => {
+const HIGHLIGHTS = new Set([
+	"branch-selection",
+	"branch-selected",
+	"link-selection",
+	"link-selected",
+	"transformer-symbols-selected",
+	"link-arrows-selected",
+	"bus-selection",
+	"marker-ring",
+]);
+
+test("every layer that draws takes its feature's fade, but a selection's highlight stays bright", async () => {
 	// Act
 	await openMap();
 
@@ -996,9 +1051,14 @@ test("every layer that draws takes its feature's fade, the selection's too", asy
 			key.endsWith("-opacity"),
 		);
 		expect(opacities.length, id).toBeGreaterThan(0);
-		for (const [key, value] of opacities)
-			for (const probe of PROBES)
-				expect(evaluate(value, probe), `${id} ${key}`).toBe(0);
+		for (const probe of PROBES) {
+			const drawn = opacities.map(([, value]) =>
+				Number(evaluate(value, probe)),
+			);
+			if (HIGHLIGHTS.has(id) && probe.selected)
+				expect(Math.max(...drawn), id).toBeGreaterThan(0);
+			else expect(drawn, id).toEqual(drawn.map(() => 0));
+		}
 	}
 });
 
@@ -1030,7 +1090,7 @@ function drawsOf(source: string, feature: DrawnFeature | undefined) {
 	return Object.fromEntries(draws);
 }
 
-test("a faded selected line and its kept bus are each drawn once", async () => {
+test("a selected line under the filter draws lit, once, and its kept bus once", async () => {
 	// Arrange
 	await openMap();
 	await showNorthInTable();
@@ -1043,7 +1103,7 @@ test("a faded selected line and its kept bus are each drawn once", async () => {
 	const line = named("branches", "n-c");
 	const capital = named("buses", "Capital");
 	expect(line?.properties).toMatchObject({ selected: true });
-	expect(fadeOf("branches", "n-c")).toBeLessThan(1);
+	expect(fadeOf("branches", "n-c")).toBe(1);
 	expect(capital?.properties).toMatchObject({ kept: true });
 	expect(fadeOf("buses", "Capital")).toBeLessThan(1);
 	expect(drawsOf("branches", line)).toEqual({
@@ -1053,7 +1113,7 @@ test("a faded selected line and its kept bus are each drawn once", async () => {
 		expect(ids).toHaveLength(1);
 });
 
-test("a faded selected marker and its kept bus are each drawn once", async () => {
+test("a faded selected marker keeps its ring bright, and it and its kept bus are each drawn once", async () => {
 	// Arrange
 	await openSplit(`${NETWORK}/map?selected=generators/wind`);
 
@@ -1073,9 +1133,19 @@ test("a faded selected marker and its kept bus are each drawn once", async () =>
 	expect(drawsOf("markers", marker)).toEqual({
 		"icon-opacity": ["markers-kept"],
 	});
+	expect(opacityOf("marker-ring", marker)).toBe(1);
 	for (const ids of Object.values(drawsOf("buses", north)))
 		expect(ids).toHaveLength(1);
 });
+
+function opacityOf(id: string, feature: DrawnFeature | undefined) {
+	const paint = (mapDouble.layers.get(id) as { paint: Record<string, unknown> })
+		.paint;
+	const [value] = Object.entries(paint).filter(([key]) =>
+		key.endsWith("-opacity"),
+	);
+	return value && feature ? evaluate(value[1], feature.properties) : undefined;
+}
 
 test("a filter on a bus the next version drops is gone", async () => {
 	// Arrange

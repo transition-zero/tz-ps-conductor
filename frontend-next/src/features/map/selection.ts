@@ -57,6 +57,7 @@ export function followSelection(
 	if (inside) target.returnFocus.focus();
 }
 
+/** The network and version a table shows, so a reveal lands only on that version's grid. */
 export const tableAt = ({
 	project,
 	name,
@@ -75,6 +76,10 @@ export function enterSelection(selected: string | undefined, at: string) {
 	});
 }
 
+/**
+ * Selects and scrolls to the row when the live grid shows `at` on the selection's tab;
+ * otherwise switches the tab and leaves a pending reveal for the grid that shows it.
+ */
 export function revealSelection(selected: string | undefined, at: string) {
 	const next = parseSelected(selected);
 	const { type, grid, shows } = useMapTable.getState();
