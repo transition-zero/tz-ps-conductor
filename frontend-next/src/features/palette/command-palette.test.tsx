@@ -1060,7 +1060,7 @@ test("with 6 projects, Projects lists the 4 updated last, newest first, the same
 			.filter((link) =>
 				/^\/projects\/[^/]+$/.test(link.getAttribute("href") ?? ""),
 			)
-			.map((link) => link.querySelector("span")?.textContent);
+			.map((link) => within(link).getByText(/^p\d+$/).textContent);
 		expect(cards).toHaveLength(6);
 		return cards;
 	});
@@ -1278,12 +1278,14 @@ test("nothing is selected while Recent is still loading, and its first row once 
 	);
 	expect(placeholders("Recent")).toBeGreaterThan(0);
 	expect(selected()).toEqual([]);
+	expect(palette().getByRole("status")).toHaveTextContent("Loading…");
 
 	// Act
 	held.release();
 
 	// Assert
 	await waitFor(() => expect(selected()).toEqual(["bSucceededgb"]));
+	expect(palette().getByRole("status")).toHaveTextContent("");
 });
 
 test("Projects before typing draws 4 placeholders while it loads", async () => {
@@ -1305,3 +1307,114 @@ test("Projects before typing draws 4 placeholders while it loads", async () => {
 	// Assert
 	expect(placeholders("Projects")).toBe(4);
 });
+
+test("a 404 cached from an earlier open neither hides nor forgets a network that this open finds", async () => {
+	// Arrange
+	remember("b", "c");
+	server.use(networksThatExist());
+	await openOnHomeAndClose(2);
+	server.use(networksThatExist(["b"]));
+	await openWithKeys();
+	await waitFor(() => expect(groupRows("Recent")).toEqual(["cSucceededgb"]));
+	await waitFor(() => expect(stored()).toEqual([{ project: "gb", name: "c" }]));
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(queryPalette()).toBeNull());
+	remember("b", "c");
+	const held = gate();
+	onTestFinished(held.release);
+	server.use(
+		getGetNetworkMockHandler(async ({ params }) => {
+			if (params.name === "b") await held.opened;
+			return getGetNetworkResponseMock({
+				project: "gb",
+				name: String(params.name),
+				status: "succeeded",
+			});
+		}),
+	);
+
+	// Act
+	await openWithKeys();
+	await act(() => new Promise((settle) => setTimeout(settle, 50)));
+
+	// Assert
+	expect(stored()).toEqual([
+		{ project: "gb", name: "b" },
+		{ project: "gb", name: "c" },
+	]);
+	expect(groupRows("Recent")).toEqual([]);
+
+	// Act
+	held.release();
+
+	// Assert
+	await waitFor(() =>
+		expect(groupRows("Recent")).toEqual(["bSucceededgb", "cSucceededgb"]),
+	);
+	expect(stored()).toEqual([
+		{ project: "gb", name: "b" },
+		{ project: "gb", name: "c" },
+	]);
+});
+
+test("on a network's page, a palette re-check of that network answering 404 leaves the page behind as it was", async () => {
+	// Arrange
+	server.use(networksThatExist());
+	await renderWithRouter({ initialLocation: "/projects/gb/networks/b" });
+	await screen.findByRole("button", { name: "Search" });
+	await waitFor(() => expect(stored()).toEqual([{ project: "gb", name: "b" }]));
+	server.use(networksThatExist(["b"]));
+
+	// Act
+	await openWithKeys();
+	await waitFor(() => expect(groups()).toEqual(["Projects", "Navigate"]));
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(queryPalette()).toBeNull());
+
+	// Assert
+	expect(screen.queryByRole("heading", { name: "Page not found" })).toBeNull();
+	expect(screen.getByRole("button", { name: "Search" })).toBeVisible();
+});
+
+test("Projects before typing is not retried after a 500, so it leaves at once even where the app retries", async () => {
+	// Arrange
+	server.use(
+		http.get("*/projects", () =>
+			HttpResponse.json(
+				{ type: "about:blank", title: "Boom", status: 500 },
+				{ status: 500 },
+			),
+		),
+	);
+	const { queryClient } = await renderWithRouter({
+		initialLocation: "/projects/gb",
+	});
+	await screen.findByRole("button", { name: "Search" });
+	queryClient.setDefaultOptions({
+		queries: { ...queryClient.getDefaultOptions().queries, retry: 3 },
+	});
+
+	// Act
+	await openWithKeys();
+
+	// Assert
+	await waitFor(() => expect(groups()).toEqual(["Navigate"]));
+	expect(selected()).toEqual(["Home"]);
+});
+
+test.each(["{", '[{"project":1,"name":"b"},"b",null]'])(
+	"stored Recent of %s shows no Recent group",
+	async (corrupt) => {
+		// Arrange
+		localStorage.setItem(RECENT, corrupt);
+		server.use(networksThatExist());
+		await renderWithRouter({ initialLocation: "/" });
+		await screen.findByRole("button", { name: "Search" });
+
+		// Act
+		await openWithKeys();
+
+		// Assert
+		await waitFor(() => expect(groups()).toEqual(["Projects", "Navigate"]));
+	},
+);

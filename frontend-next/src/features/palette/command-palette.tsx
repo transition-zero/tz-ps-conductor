@@ -11,6 +11,7 @@ import type {
 	NetworkSummary,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
+	getGetNetworkQueryKey,
 	getGetNetworkQueryOptions,
 	getListAllNetworksQueryOptions,
 	getListNetworksQueryOptions,
@@ -177,23 +178,36 @@ function CommandPaletteBody({
 	});
 	const [recent] = useState(readRecentNetworks);
 	const opened = useQueries({
-		queries: recent.map(({ project, name }) => ({
-			...getGetNetworkQueryOptions(project, name),
-			refetchOnMount: "always" as const,
-			retry: false,
-		})),
-		combine: (results) => ({
-			pending: results.some(({ isFetching }) => isFetching),
-			networks: results.flatMap(({ data, isSuccess }) =>
-				isSuccess ? [data] : [],
-			),
-			gone: recent.filter((_, at) => isApiNotFound(results[at]?.error)),
-		}),
+		// Its own key: a 404 here must not reach the network page behind the palette.
+		queries: recent.map(({ project, name }) =>
+			getGetNetworkQueryOptions(project, name, undefined, {
+				query: {
+					queryKey: [...getGetNetworkQueryKey(project, name), "palette-recent"],
+					refetchOnMount: "always",
+					retry: false,
+				},
+			}),
+		),
+		combine: (results) => {
+			const checked = results.map((result) =>
+				result.isFetchedAfterMount ? result : undefined,
+			);
+			return {
+				pending: checked.some((result) => result === undefined),
+				networks: checked.flatMap((result) =>
+					result?.isSuccess ? [result.data] : [],
+				),
+				gone: recent.filter((_, at) => isApiNotFound(checked[at]?.error)),
+			};
+		},
 	});
 	useEffect(() => {
 		if (opened.gone.length > 0) forgetNetworks(opened.gone);
 	}, [opened.gone]);
-	const latestProjects = useQuery(recentProjectsQueryOptions());
+	const latestProjects = useQuery({
+		...recentProjectsQueryOptions(),
+		retry: false,
+	});
 	const localMatches = (search: string) =>
 		local.data && filterByName(local.data.items, search).sort(lastUpdatedFirst);
 	const searchOptions = {
@@ -482,6 +496,9 @@ function CommandPaletteBody({
 			<div role="status" className="sr-only">
 				{empty && t`No results found.`}
 				{failed && t`Search failed. Keep typing to retry.`}
+				{!typing &&
+					shown.some(({ rows, failed }) => rows === undefined && !failed) &&
+					t`Loading…`}
 			</div>
 			<footer className="flex h-11 items-center gap-5 border-t px-6 text-sm text-muted-foreground">
 				<span className="flex items-center gap-1.5">

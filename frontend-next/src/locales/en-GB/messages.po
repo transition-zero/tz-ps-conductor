@@ -1957,6 +1957,10 @@ msgstr "Loading global constraints"
 msgid "Loading installed capacity"
 msgstr "Loading installed capacity"
 
+#: src/features/palette/command-palette.tsx
+msgid "Loading…"
+msgstr "Loading…"
+
 #: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
 msgid "loads"

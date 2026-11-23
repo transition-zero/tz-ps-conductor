@@ -35,7 +35,7 @@ function update(change: (entries: RecentNetwork[]) => RecentNetwork[]) {
 	} catch {}
 }
 
-/** The networks this browser opened last, most recent first; none while storage throws. */
+/** Empty while storage throws. */
 export function readRecentNetworks(): RecentNetwork[] {
 	try {
 		return parse(localStorage.getItem(KEY)).slice(0, KEPT);
