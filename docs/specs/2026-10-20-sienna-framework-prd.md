@@ -812,12 +812,30 @@ corrections the spike findings require.
 and the owner settled the changes it requires on 20 October 2026. The notes below carry
 those changes too.
 
+**The runtime image** (the design's "Decisions settled for the runtime image" and its
+decisions 39 to 42, settled on 29 and 30 October 2026) replaces these notes where they
+describe the runtime. These notes do not carry those changes except where marked:
+
+- On a laptop the runtime is a container of a pinned image, through `docker` or `podman`,
+  so a laptop needs a container runtime to solve a Sienna network (decision 39). In the
+  `-sienna` image it is a subprocess of the solve process (decision 40). There are two
+  launch paths, not one launcher.
+- A laptop container belongs to the container daemon, not to the solve process's group or
+  job. `LocalProcessSolver` ends it through `DetachedRuntimeSolver`, and its memory limit is
+  `sienna.runtime_memory_limit_bytes`, not the solve process's inherited limit
+  (decision 41). This replaces "The runtime protocol" and "Solve flow" below where they say
+  that the runtime starts in the solve process's group or job, and the risks "Two
+  processes for a Sienna solve" and "The inherited memory limit".
+- There is no sysimage and no Julia build stage: the image copies the runtime image's files
+  (decisions 40 and 42). This replaces sub-issues 8 and 9 below where they name the Julia
+  build stages, the sysimage or the process-group launcher.
+
 ## What exists
 
 A framework is three packages found by entry point (checked:
-`backend/libs/tz_ps_models/src/tz_ps_models/framework.py:44`,
+`Framework` in `backend/libs/tz_ps_models/src/tz_ps_models/framework.py`,
 `backend/libs/tz_ps_ports/src/tz_ps_ports/solver.py`,
-`backend/src/tz_ps_composer/dependencies.py:75,117`,
+`backend/src/tz_ps_composer/dependencies.py`,
 `backend/libs/tz_ps_runner/src/tz_ps_runner/registry.py`):
 
 | Role | Entry point group | Contract | Imports the framework's runtime? |
@@ -846,7 +864,7 @@ so stopping the server and stopping the worker are one event today. `MetadataVal
 keep structured data or bytes. No framework writes a network file (checked:
 `backend/src/tz_ps_composer/network.py` has `import_network` and `load_network_file`
 only). `FailureReason`
-(`tz_ps_models/job.py:12`) already has `INVALID`: "the network cannot be solved as it
+(`FailureReason` in `tz_ps_models/job.py`) already has `INVALID`: "the network cannot be solved as it
 stands"; `JobStatus` and the HTTP run status already have `CANCELLED`. Composer deploys
 to Cloud Run (`docs/specs/2026-09-28-install-and-deploy-design.md`), which gives a
 container no Docker socket.
@@ -1030,7 +1048,7 @@ unchanged. A `DeterministicSingleTimeSeries` row is a view of a modelled
 `SingleTimeSeries` and shares its array, so its array is not carried: on write, the row is
 pointed at the series' new array. A carried series takes no part in the common-axis check. The three source
 properties are not metadata, because an edit clears metadata
-(`tz_ps_models/network.py:556`); a network created in Composer writes its own name and
+(`tz_ps_models/network.py`); a network created in Composer writes its own name and
 no frequency. The import log names each carried component type with its count, each
 carried association table and the number of carried forecasts; carried data is not an
 import warning, because nothing is lost. `network.list_carried()` lists each carried
@@ -1194,8 +1212,8 @@ depot from the runtime image and has no sysimage (the design's decisions 40 and 
 
 The launcher passes `SolveLimits.memory_limit_bytes` to Julia as `--heap-size-hint` and
 keeps the run directory under `spill_directory`; with `limits=None` it passes neither.
-In a solve process `SolveLimits.memory_limit_bytes` is `compute.memory_limit_bytes`, 1 GiB
-by default, and the spill directory is the solve's own directory. The launcher starts the
+In a solve process `SolveLimits.memory_limit_bytes` is `compute.memory_limit_bytes`, at
+most 1 GiB by default, and the spill directory is the solve's own directory. The launcher starts the
 runtime in the process group that the solve process leads on POSIX, and in the solve
 process's job object on Windows, and the solve process ends that group or job (decision
 24). The runtime inherits the solve process's memory limit, so a Sienna solve holds two
@@ -1253,7 +1271,7 @@ not carry attachments, so a solver never sees them. A version the warehouse publ
 from a solve, whatever its status (solved, infeasible or failed), carries the
 attachments of the exact version the run was submitted from, unchanged; a solve never
 adds, changes or removes an attachment. `build_solved_document` builds from the parent
-already (`_solved_document.py:30`); the attachment copy sits beside it. A per-network
+already (`build_solved_document` in `_solved_document.py`); the attachment copy sits beside it. A per-network
 cap on total
 attachment size is config (`storage.attachment_cap_bytes`, default 256 MB, 256,000,000
 bytes), and an import over it is refused with `carried-data-too-large`. Sienna uses two
@@ -1466,11 +1484,15 @@ Added to `GLOSSARY.md` with this document:
 - **Attachment**: A named byte blob that belongs to one version of a network and is
   saved and versioned with it. _Avoid_: Blob, sidecar, extra file.
 - **Solve preflight problem**: A reason a network cannot be solved as it stands, reported
-  when a run is submitted; it does not stop a save or a write. _Avoid_: Validation
-  error, invalid network.
+  when a run is submitted, for example a network with no time axis. It does not stop a
+  save or a write, except that an irregular time axis also refuses a write. _Avoid_:
+  Validation error, invalid network.
 - *Network file* widens to "one or more files".
 
 ## The runtime protocol
+
+The design's "The runtime protocol, as the spike found it" replaces this sketch, and its
+"Changed for the runtime image" block gives the command in each launch path.
 
 ```text
 run directory (under SolveLimits.spill_directory when there is one)
@@ -1536,7 +1558,9 @@ rewrites it, as for PyPSA.
   a cold file cache and 66 s on a warm one, in a container on a Mac. Mitigation: the
   start-up allowance of 300 s, separate from `time_limit`, and a follow-up PrecompileTools
   workload that compiles the solve path into the package images.
-- **Image size.** The `-sienna` image adds about 2 GB, the spike's estimate.
+- **Image size.** The spike estimated that the `-sienna` image adds about 2 GB, of which
+  the sysimage was 1.14 GB. Without the sysimage (decision 42) it adds about 1 GB. Not
+  checked: the size of a built Linux image.
 - **Unreleased upstream.** The runtime pins Sienna development branches by tree hash.
   Upstream can change the format before a release; a document at a schema version the
   pinned `power-openapi-models` does not read is refused with `unsupported-schema-version`.
