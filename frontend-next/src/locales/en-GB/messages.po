@@ -1135,6 +1135,10 @@ msgstr "Could not delete the network. Try again."
 msgid "Could not delete the project. Try again."
 msgstr "Could not delete the project. Try again."
 
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Could not finish storing your draft. Nothing was saved, and your draft is kept."
+msgstr "Could not finish storing your draft. Nothing was saved, and your draft is kept."
+
 #. placeholder {0}: imported.name
 #: src/features/networks/import-network-dialog.tsx
 msgid "Could not import {0}"

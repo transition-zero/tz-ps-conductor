@@ -4585,3 +4585,29 @@ test("⌘S over text the editor refuses keeps the editor open with its reason an
 		screen.queryByRole("dialog", { name: "Save a new version" }),
 	).toBeNull();
 });
+
+test("a Save whose drafts do not settle says nothing was saved, and Save can be pressed again", async () => {
+	// Arrange
+	saves();
+	await open();
+	const dialog = await openSave();
+	const aborted = Promise.reject(new Error("The transaction was aborted."));
+	aborted.catch(() => {});
+	gate.hold = aborted;
+	onTestFinished(() => {
+		gate.hold = undefined;
+	});
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	expect(
+		await dialog.findByText(
+			"Could not finish storing your draft. Nothing was saved, and your draft is kept.",
+		),
+	).toBeVisible();
+	gate.hold = undefined;
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	await waitFor(() => expect(batches).toHaveLength(1));
+});

@@ -422,7 +422,19 @@ function SaveVersionDialogBody({
 		useSaveVersion.getState().setSaving(draftKey(project, name));
 		// A rename still reading what names it lands in the draft first, so the batch
 		// carries it.
-		await draftsSettled();
+		const flushed = await draftsSettled().then(
+			() => true,
+			() => false,
+		);
+		if (!flushed) {
+			setOutcome({
+				kind: "failed",
+				messages: [
+					t`Could not finish storing your draft. Nothing was saved, and your draft is kept.`,
+				],
+			});
+			return settle();
+		}
 		const settled = readDraftRecord(project, name);
 		if (settled === undefined) {
 			settle();
