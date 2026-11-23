@@ -1239,9 +1239,9 @@ CSV_MEDIA_TYPE = "text/csv"
     tags=["networks"],
     description=(
         "One attribute's input series across the components named, at the version named, "
-        "as a CSV attachment: a time column, then a column for each component that holds "
-        "that series, in the order named. A POST because a set of names does not fit in a "
-        "URL; nothing is written."
+        "as a CSV attachment: a time column, then a column for each component, in the "
+        "order named, empty where it holds no series. A POST because a set of names does "
+        "not fit in a URL; nothing is written."
     ),
 )
 def get_network_series_csv(
@@ -2828,7 +2828,8 @@ def get_network_output_series_index(
     tags=["networks"],
     description=(
         "One attribute's output series across the components named, at the version named, "
-        "as `POST …/series:csv` writes the input series."
+        "as `POST …/series:csv` writes the input series, with no column for a component "
+        "that holds none."
     ),
 )
 def get_network_output_series_csv(
