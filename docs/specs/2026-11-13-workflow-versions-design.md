@@ -175,10 +175,17 @@ workflows.save(stored.workflow, title="Late edit", expected_version_id=second.ve
 
 ### The stored code
 
-Each version names the hash of one module in the object store, at
-`workflow-code/<hash>.py` (`_stored_code.py:11`, `:19-25`, `:49-50`). The module is the
-text that a run writes for the same workflow (`_launch.py:45`, `:48`), so a run and a
-version share one code object.
+Each version names the hash of one module, and `code_hash` stays that identity on every
+backend. The module is the text that a run writes for the same workflow
+(`_launch.py:45`, `:48`).
+
+**Where a version's bytes sit changed after this design.**
+`docs/specs/2026-11-23-workflow-code-storage-design.md` moves them into the workflow's own
+directory on the file-backed backends, so a copy of a project directory carries the code of
+the workflows in it. A run keeps its own copy in the object store, at
+`workflow-code/<hash>.py` (`_stored_code.py`), because a finished run must stay readable
+after its workflow is gone. The later design controls each sentence below that puts a
+version's code in the object store.
 
 This is the text that `main` generates today, run on 2026-11-13 at `685c07c41`:
 
@@ -444,9 +451,11 @@ same Python code that the fluent API makes". A refusal names the fault instead.
 
 ### 3. #1998 — Where the versions of a workflow live — **Decided**
 
-This answers open question 6 of #817. The code stays in the object store under its hash
-(#956, decision 11). This decision is about the version records: the title, the author, the
-time, the hash and the current version.
+This answers open question 6 of #817. This decision is about the version records: the
+title, the author, the time, the hash and the current version. It put the code in the object
+store under its hash (#956, decision 11), which
+`docs/specs/2026-11-23-workflow-code-storage-design.md` later changed for the file-backed
+backends.
 
 - **Option A: a `WorkflowWarehouse` port in `tz_ps_datawarehouse`, with one adapter for
   each storage kind,** beside `NetworkWarehouse` and `ProjectWarehouse` in `Warehouse`.
@@ -480,8 +489,8 @@ The principle of #817 is "fluent API first". `Project` is in `tz_ps_composer`, b
 - **Option A: a `ProjectWorkflows` class in `tz_ps_workflow`.** `ProjectWorkflows.get(project)`
   gives `add`, `save`, `get`, `list`, `list_versions`, `restore_version` and `copy`. `get`
   answers a `StoredWorkflow` holding a `Workflow` and a `WorkflowVersionInfo`. A notebook
-  and an HTTP route call the same methods. It reaches the warehouse and the object store
-  through the composition root, as `run_workflow` does (`_launch.py:10-16`).
+  and an HTTP route call the same methods. It reaches the warehouse through the composition
+  root, as `run_workflow` does (`_launch.py:10-16`).
 - **Option B: text methods on `Project`,** with `Workflow.build_code()` and
   `Workflow.parse_code()` in `tz_ps_workflow`, joined by the route. A notebook then calls
   two objects for one save, and the check that the text is generated code sits in the
@@ -600,7 +609,8 @@ readable. This matches what milestone 1b already does for the graph of a run
 - **Option A: a workflow counts as content of the project.** A rename moves its workflows.
   A delete without cascade refuses a project with workflows, with a new 409
   `project-has-workflows`. A cascade deletes them, and the code objects stay (#956,
-  decision 11).
+  decision 11). A file-backed backend deletes the code in the workflow directory with the
+  directory, which `docs/specs/2026-11-23-workflow-code-storage-design.md` settles.
 - **Option B: the same slug, `project-has-networks`, for both.** The slug then says the
   wrong thing for a project with only workflows, and a slug must not change later.
 
@@ -792,15 +802,16 @@ The spec travels with it, under the epic rule that no sub-issue is for the spec 
 - **Acceptance criteria:**
   - A rename moves each workflow and keeps every version id.
   - A delete without cascade raises `ProjectHasWorkflowsError`.
-  - A cascade deletes the workflows and leaves the code objects.
+  - A cascade deletes the workflows, the code in each workflow directory included, and
+    leaves the code objects of the runs.
 - **Depends on:** #1997, #1998
 - **Size:** M
 
 ### 5. #2000 — Save, open, list, restore and copy a workflow from Python
 
 - **Goal:** `ProjectWorkflows` and `StoredWorkflow` in `tz_ps_workflow`.
-- **Scope:** the calls of the notebook sample; the stored code through the object store,
-  with the text that a run writes. Not the JSON form.
+- **Scope:** the calls of the notebook sample; the stored code through the warehouse, with
+  the text that a run writes. Not the JSON form.
 - **Acceptance criteria:**
   - A stored workflow reads back as a `Workflow` that generates the same text.
   - The hash of a version equals the hash a run of the same workflow writes.
