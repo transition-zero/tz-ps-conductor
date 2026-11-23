@@ -10,8 +10,9 @@ from tz_ps_models import NetworkRef, ObjectKey, WorkflowRunStatus
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run
 from tz_ps_testing.workflow_steps import append_solve_result
 from tz_ps_workflow import Var, Workflow, WorkflowRun
+from tz_ps_workflow._step_outputs import StepOutputs
 from tz_ps_workflow.errors import StepOutputNotKeptError
-from tz_ps_workflow.steps import load, solve
+from tz_ps_workflow.steps import SolveResult, load, solve
 
 from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_conductor import get_object_store
@@ -135,3 +136,54 @@ def test_the_preview_of_a_step_stays_after_the_run_ends(tmp_path: Path) -> None:
     run = _run_load_and_solve(tmp_path / "kept.jsonl")
 
     assert run.get_step_preview("load").tables != ()
+
+
+def _build_outputs(run_id: str) -> StepOutputs:
+    return StepOutputs(run_id, get_object_store(), {"shape": Network, "report": SolveResult})
+
+
+def _build_one_bus_in_memory() -> Network:
+    network = Network(name="one-bus", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    network.timesteps = tuple(f"2030-01-01T{hour:02d}:00" for hour in range(_HOURS))
+    network.add_component("Bus", "bus")
+    return network
+
+
+def _write_a_report_of_a_replayed_network(run_id: str) -> StepOutputs:
+    """A replay reads the network of an earlier step back from its handover, so the network
+    that the report answers holds the keys of that step."""
+    outputs = _build_outputs(run_id)
+    outputs.write_output("shape", _build_one_bus_in_memory())
+    replayed = outputs.read_output("shape")
+    assert isinstance(replayed, Network)
+    assert replayed.find_unchanged_handover() is not None
+    outputs.write_output(
+        "report",
+        SolveResult(is_feasible=True, detail=None, objective=1.0, run_id=run_id, network=replayed),
+    )
+    return outputs
+
+
+def test_a_report_names_its_own_handover_and_not_the_one_of_an_earlier_step() -> None:
+    run_id = "report-of-a-replayed-network"
+
+    _write_a_report_of_a_replayed_network(run_id)
+
+    key = ObjectKey(f"workflow-run/{run_id}/report/recorded/output.json")
+    with get_object_store().open_for_read_seekable(key) as stream:
+        record = json.loads(stream.read().decode("utf-8"))
+    network = record["value"]["model"]["fields"]["network"]["network"]
+    assert network["topology"] == (
+        f"workflow-run/{run_id}/report/recorded/value/network/topology.json"
+    )
+
+
+def test_a_report_reads_back_once_the_run_discards_the_network_of_an_earlier_step() -> None:
+    run_id = "report-that-outlives-an-earlier-step"
+    outputs = _write_a_report_of_a_replayed_network(run_id)
+
+    outputs.discard_networks("shape")
+
+    report = outputs.read_output("report")
+    assert isinstance(report, SolveResult)
+    assert [component.name for component in report.network.list_components("Bus")] == ["bus"]
