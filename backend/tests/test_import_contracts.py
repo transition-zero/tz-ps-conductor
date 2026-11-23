@@ -296,18 +296,9 @@ def _imports_module(path: Path, module: str) -> bool:
 # without importing pypsa. solver.py is the entry point, which must load where pypsa is
 # not installed; the solve that imports pypsa is in _solve.py. _limits_as_bounds.py reads
 # PyPSA's row names off the linopy model it is given. errors.py holds the PyPSA solver's
-# own errors, which name no pypsa type. _openblas_core.py sets OPENBLAS_CORETYPE for the
-# OpenBLAS inside HiGHS's Windows DLL before the first import highspy, and names no pypsa
-# type.
+# own errors, which name no pypsa type.
 _PYPSA_ONLY_WITHOUT_THE_IMPORT = frozenset(
-    {
-        "_limits_as_bounds.py",
-        "_openblas_core.py",
-        "_optimize_call.py",
-        "_solve_log.py",
-        "errors.py",
-        "solver.py",
-    }
+    {"_limits_as_bounds.py", "_solve_log.py", "_optimize_call.py", "errors.py", "solver.py"}
 )
 
 
