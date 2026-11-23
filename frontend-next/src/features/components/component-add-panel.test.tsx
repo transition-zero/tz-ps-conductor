@@ -271,20 +271,117 @@ test("a name in use, or listed twice, is refused", async () => {
 	expect(await stored()).toBeUndefined();
 });
 
-test("required fields come first, and More fields… shows the rest", async () => {
+// Every field in FIELDS is one the panel offers.
+const FIELDS_COUNT = FIELDS.length;
+
+function sectionNames(panel: ReturnType<typeof within>) {
+	return panel
+		.getAllByRole("region")
+		.map(
+			(section: HTMLElement) =>
+				document.getElementById(section.getAttribute("aria-labelledby") ?? "")
+					?.textContent,
+		);
+}
+
+test("required fields come first, then the groups, and Show all N fields shows the rest", async () => {
 	// Arrange
 	await open();
-	const panel = await openPanel();
-	expect(panel.queryByLabelText("Efficiency", { exact: false })).toBeNull();
-	expect(
-		panel.getByText("Bus").compareDocumentPosition(panel.getByText("Carrier")),
-	).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 
 	// Act
-	await userEvent.click(panel.getByRole("button", { name: "More fields…" }));
+	const panel = await openPanel();
 
 	// Assert
+	expect(sectionNames(panel)).toEqual([
+		"Required",
+		"Basics",
+		"Capacity",
+		"Operation",
+	]);
+	const section = (name: string) => within(panel.getByRole("region", { name }));
+	expect(section("Required").getByText("Bus")).toBeVisible();
+	expect(section("Basics").queryByText("Bus")).toBeNull();
+	expect(panel.queryByLabelText("Efficiency", { exact: false })).toBeNull();
+	await userEvent.click(
+		panel.getByRole("button", { name: `Show all ${FIELDS_COUNT} fields` }),
+	);
 	expect(panel.getByLabelText("Efficiency", { exact: false })).toBeVisible();
+});
+
+test("Duplicate of a row holding a hidden field's value opens with every field shown", async () => {
+	// Arrange
+	arrange({
+		fields: FIELDS_BY_TYPE,
+		rows: {
+			...ROWS,
+			generators: [
+				{ ...GENERATORS[0], efficiency: 0.4 } as ComponentBody,
+				...GENERATORS.slice(1),
+			],
+		},
+	});
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+	await userEvent.click(
+		within(await screen.findByRole("dialog", { name: "Columns" })).getByRole(
+			"checkbox",
+			{ name: "Show Efficiency" },
+		),
+	);
+	await userEvent.keyboard("{Escape}");
+
+	// Act
+	await userEvent.click(
+		(await rangeMenu("Z1 gas", "p_nom")).getByRole("menuitem", {
+			name: "Duplicate…",
+		}),
+	);
+
+	// Assert
+	const panel = within(
+		await screen.findByRole("form", { name: "Duplicate Z1 gas" }),
+	);
+	expect(panel.getByLabelText("Efficiency", { exact: false })).toHaveValue(
+		"0.4",
+	);
+	expect(panel.queryByRole("button", { name: /^Show all/ })).toBeNull();
+});
+
+test("the header shows the type's glyph, the title and the type badge in Add, Duplicate and Edit", async () => {
+	// Arrange
+	await open();
+	const header = (panel: ReturnType<typeof within>, title: string) => {
+		const heading = panel.getByRole("heading", { name: title });
+		expect(heading).toBeVisible();
+		expect(heading.parentElement?.querySelector("svg")).not.toBeNull();
+		expect(panel.getByText("Generator")).toBeVisible();
+	};
+
+	// Act
+	const added = await openPanel();
+	header(added, "Add generators");
+	await userEvent.click(added.getByRole("button", { name: "Cancel" }));
+	await userEvent.click(
+		(await rangeMenu("Z1 gas", "p_nom")).getByRole("menuitem", {
+			name: "Duplicate…",
+		}),
+	);
+	const duplicated = within(
+		await screen.findByRole("form", { name: "Duplicate Z1 gas" }),
+	);
+	header(duplicated, "Duplicate Z1 gas");
+	await userEvent.click(duplicated.getByRole("button", { name: "Cancel" }));
+	await userEvent.click(
+		(await rangeMenu("Z1 gas", "p_nom")).getByRole("menuitem", {
+			name: "Edit…",
+		}),
+	);
+
+	// Assert
+	header(
+		within(await screen.findByRole("form", { name: "Edit Z1 gas" })),
+		"Edit Z1 gas",
+	);
 });
 
 test("?add opens the panel, and closing it takes ?add off the address", async () => {
@@ -1397,6 +1494,14 @@ test("Duplicate says a curve is not copied", async () => {
 		},
 	});
 	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+	await userEvent.click(
+		within(await screen.findByRole("dialog", { name: "Columns" })).getByRole(
+			"checkbox",
+			{ name: "Show Efficiency" },
+		),
+	);
+	await userEvent.keyboard("{Escape}");
 
 	// Act
 	await userEvent.click(
@@ -1762,7 +1867,9 @@ test("an Edit refuses a typed value whose field a refresh gave a series, and kee
 	const panel = within(
 		await screen.findByRole("form", { name: "Edit Z2 wind" }),
 	);
-	await userEvent.click(panel.getByRole("button", { name: "More fields…" }));
+	await userEvent.click(
+		panel.getByRole("button", { name: `Show all ${FIELDS_COUNT} fields` }),
+	);
 	await setText(panel, "P max pu", "0.5");
 	server.use(
 		getListComponentsMockHandler(({ params }) => rowsPage(params.type, "v8")),

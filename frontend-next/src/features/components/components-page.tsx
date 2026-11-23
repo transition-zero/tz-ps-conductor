@@ -23,8 +23,10 @@ import {
 } from "react";
 import type { DataGridHandle } from "@/components/data-grid";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
+import { ComponentPanel } from "@/features/component-panel/component-panel";
+import { namesCarrier } from "@/features/component-panel/panel-fields";
+import { useBeforeUnload } from "@/features/component-panel/use-before-unload";
 import { AddMenu } from "@/features/components/add-menu";
-import { AddPanel, type AddPanelSource } from "@/features/components/add-panel";
 import { ColumnChooser } from "@/features/components/column-chooser";
 import { ComponentGrid } from "@/features/components/component-grid";
 import { DeleteDialog } from "@/features/components/delete-dialog";
@@ -57,6 +59,7 @@ import {
 	outputValuesBeside,
 	readOnlyNames,
 	referenceFields,
+	referenceRowsQueryOptions,
 	type TypeSeries,
 	tickId,
 	typedFields,
@@ -174,8 +177,13 @@ function holdsRefused(
 	return sameValue(cells, sentCells) && sameArray(values, sentValues);
 }
 
+interface PanelSource {
+	mode: "duplicate" | "edit";
+	row: DraftRow;
+}
+
 interface PanelRequest {
-	source?: AddPanelSource;
+	source?: PanelSource;
 }
 
 export interface ComponentsPageProps {
@@ -1197,15 +1205,20 @@ export function ComponentsPageCard({
 	// Undefined while closed. `opened` counts each opening, so one reopened over
 	// discarded input starts afresh.
 	const [panel, setPanel] = useState<{
-		source?: AddPanelSource;
+		source?: PanelSource;
 		opened: number;
 	}>();
+	const panelHeading = useId();
 	const openings = useRef(0);
 	const addTrigger = useRef<HTMLButtonElement>(null);
 	const panelUnsaved = useRef(false);
-	const onPanelUnsaved = useCallback((unsaved: boolean) => {
-		panelUnsaved.current = unsaved;
+	const [unsaved, setUnsaved] = useState(false);
+	const onPanelUnsaved = useCallback((next: boolean) => {
+		panelUnsaved.current = next;
+		setUnsaved(next);
 	}, []);
+	// The draft store guards only the draft; the panel's input is the panel's.
+	useBeforeUnload(unsaved);
 	// The panel that would replace one holding input, while Discard your input? asks.
 	const [asking, setAsking] = useState<{ next: PanelRequest | undefined }>();
 	const blocker = useBlocker({
@@ -1264,6 +1277,20 @@ export function ComponentsPageCard({
 	const [heldScope, setHeldScope] = useState<EditScope>();
 	const panelScope = panel === undefined ? undefined : (editing ?? heldScope);
 	if (panelScope !== heldScope) setHeldScope(panelScope);
+	const carriers = useQuery({
+		...referenceRowsQueryOptions(project, name, "carriers", panelScope?.base),
+		enabled: panelScope !== undefined && fields.some(namesCarrier),
+	});
+	const colours = useMemo(
+		() =>
+			new Map(
+				carriers.data?.items.map((item) => [
+					item.name,
+					typeof item.color === "string" ? item.color : null,
+				]),
+			),
+		[carriers.data],
+	);
 	const [askSeen, setAskSeen] = useState(false);
 	if (askedToAdd !== askSeen) {
 		setAskSeen(askedToAdd);
@@ -1276,7 +1303,7 @@ export function ComponentsPageCard({
 		if (askedToAdd && version !== undefined) takeOff(["add"]);
 	});
 	const way = useAddWay((state) => state.way);
-	const openRow = (mode: AddPanelSource["mode"]) => (row: DraftRow) =>
+	const openRow = (mode: PanelSource["mode"]) => (row: DraftRow) =>
 		requestPanel({ source: { mode, row } });
 	const duplicating = liveTicked.length === 1 ? liveTicked[0] : undefined;
 	const barUp = showsGrid && editing !== undefined && liveTicked.length > 0;
@@ -1569,39 +1596,62 @@ export function ComponentsPageCard({
 				}}
 			/>
 			{panel !== undefined && panelScope !== undefined && loaded && (
-				<AddPanel
-					key={panel.opened}
-					editing={panelScope}
-					writable={editing !== undefined}
-					componentType={componentType}
-					noun={noun}
-					fields={fields}
-					shownColumns={visible}
-					series={series}
-					source={panel.source}
-					liveRow={(row) =>
-						overlayRows(
-							readDraft(project, name),
-							type,
-							componentType,
-							items,
-						).find((each) => tickId(each) === tickId(row))
-					}
-					reserved={barUp}
-					onAdded={(names, mounted) => {
-						if (!mounted) return;
-						setQuickFilter("");
-						// One history step for both, so neither undoes the other.
-						if (askedToAdd) takeOff(["add", "only"]);
-						else unhide();
-						const [first] = names;
-						if (first !== undefined)
-							setAddedFocus({ rowId: first, colId: "name" });
-					}}
-					onUnsavedChange={onPanelUnsaved}
-					onDone={() => showPanel(undefined)}
-					onCancel={() => requestPanel(undefined)}
-				/>
+				<Card
+					className={cn(
+						"max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none md:w-95",
+						barUp && "pb-20",
+					)}
+				>
+					<ComponentPanel
+						key={panel.opened}
+						mode={
+							panel.source === undefined
+								? { kind: "add" }
+								: panel.source.mode === "edit"
+									? { kind: "edit", row: panel.source.row }
+									: { kind: "add", source: panel.source.row }
+						}
+						description={description.data}
+						fields={fields}
+						series={series}
+						shownColumns={visible}
+						colours={colours}
+						headingId={panelHeading}
+						editing={panelScope}
+						writable={editing !== undefined}
+						noun={noun}
+						add={async (bodies) => {
+							const landed =
+								panel.source === undefined
+									? useAddWay.getState().begin("panel")
+									: undefined;
+							const outcome = await panelScope.addComponents(bodies);
+							if (outcome !== "changed") landed?.();
+							return outcome;
+						}}
+						liveRow={(row) =>
+							overlayRows(
+								readDraft(project, name),
+								type,
+								componentType,
+								items,
+							).find((each) => tickId(each) === tickId(row))
+						}
+						onAdded={(names, mounted) => {
+							if (!mounted) return;
+							setQuickFilter("");
+							// One history step for both, so neither undoes the other.
+							if (askedToAdd) takeOff(["add", "only"]);
+							else unhide();
+							const [first] = names;
+							if (first !== undefined)
+								setAddedFocus({ rowId: first, colId: "name" });
+						}}
+						onUnsavedChange={onPanelUnsaved}
+						onDone={() => showPanel(undefined)}
+						onCancel={() => requestPanel(undefined)}
+					/>
+				</Card>
 			)}
 			<Dialog
 				open={asking !== undefined || blocker.status === "blocked"}
