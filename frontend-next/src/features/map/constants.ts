@@ -103,6 +103,10 @@ export const GLYPH_HALO = {
 export const HOVER_OPACITY = 0.5;
 
 export const BUS_PX = 20;
+export const GROW_BY_ZOOM: [number, number][] = [
+	[7, 1],
+	[12, 1.6],
+];
 export const GLYPH_PX = 20;
 export const MARKER_PX = { min: 9, max: 20 };
 export const BRANCH_PX = { min: 1, max: 2.5 };

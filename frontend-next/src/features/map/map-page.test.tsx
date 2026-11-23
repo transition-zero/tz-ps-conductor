@@ -106,6 +106,50 @@ test("the map draws every plausible bus with its lines, links, transformers and 
 	]);
 });
 
+test("a bus and its markers grow by up to 1.6 times from zoom 7 to 12, and its selection ring grows with it", async () => {
+	// Arrange
+	serveMap(AURELIA);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+
+	// Assert
+	const layer = (id: string) =>
+		mapDouble.layers.get(id) as {
+			layout: Record<string, unknown>;
+			paint: Record<string, unknown>;
+		};
+	expect(layer("buses").layout["icon-size"]).toEqual([
+		"interpolate",
+		["linear"],
+		["zoom"],
+		7,
+		1,
+		12,
+		1.6,
+	]);
+	expect(layer("markers").layout["icon-size"]).toEqual([
+		"interpolate",
+		["linear"],
+		["zoom"],
+		7,
+		["*", 1 / 20, ["get", "size"]],
+		12,
+		["*", 1.6 / 20, ["get", "size"]],
+	]);
+	const full = (radius: unknown) =>
+		Number(((radius as unknown[])[2] as number).toFixed(1));
+	const ring = layer("bus-selection").paint["circle-radius"] as unknown[];
+	expect(ring.slice(3).filter((_, i) => i % 2 === 0)).toEqual([6, 7, 8, 12]);
+	expect(
+		ring
+			.slice(4)
+			.filter((_, i) => i % 2 === 0)
+			.map(full),
+	).toEqual([13, 13, 14.2, 19]);
+});
+
 test("an earlier version's map is read at that version", async () => {
 	// Arrange
 	const requested = serveMap(AURELIA);

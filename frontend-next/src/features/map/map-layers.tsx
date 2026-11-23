@@ -13,6 +13,7 @@ import {
 	DOT_PX_BY_ZOOM,
 	DOT_RING_PX,
 	GLYPH_PX,
+	GROW_BY_ZOOM,
 	HIT_PX,
 	HOVER_OPACITY,
 	LINK_DASH_PX,
@@ -61,6 +62,31 @@ const byZoom = (size: (px: number) => number): ExpressionSpecification =>
 		["zoom"],
 		...DOT_PX_BY_ZOOM.flatMap(([zoom, px]) => [zoom, size(px)]),
 	] as ExpressionSpecification;
+
+const grow = (at: (scale: number) => unknown): ExpressionSpecification =>
+	[
+		"interpolate",
+		["linear"],
+		["zoom"],
+		...GROW_BY_ZOOM.flatMap(([zoom, scale]) => [zoom, at(scale)]),
+	] as ExpressionSpecification;
+
+const scaledPair = (x: string, y: string) =>
+	grow((scale) => [
+		"semiliteral",
+		[
+			["*", scale, ["number", ["get", x]]],
+			["*", scale, ["number", ["get", y]]],
+		],
+	]);
+
+const valueAt = (stops: [number, number][], zoom: number) => {
+	const below = stops.filter(([z]) => z <= zoom).at(-1);
+	const above = stops.find(([z]) => z > zoom);
+	if (!below || !above) return (below ?? above)?.[1] ?? 0;
+	const [[z0, v0], [z1, v1]] = [below, above];
+	return v0 + ((v1 - v0) * (zoom - z0)) / (z1 - z0);
+};
 
 export const MapLayers = memo(function MapLayers({
 	drawn,
@@ -115,7 +141,7 @@ export const MapLayers = memo(function MapLayers({
 			["case", ["get", "outline"], "outline", "fill"],
 			["case", SELECTED, `|${ink.selected}`, ""],
 		],
-		"icon-size": ["/", ["get", "size"], GLYPH_PX],
+		"icon-size": grow((scale) => ["*", scale / GLYPH_PX, ["get", "size"]]),
 		"icon-offset": [
 			"semiliteral",
 			[
@@ -181,14 +207,14 @@ export const MapLayers = memo(function MapLayers({
 	};
 	const busLayout: SymbolLayerSpecification["layout"] = {
 		"icon-image": fill("node", ink.bus),
-		"icon-size": BUS_PX / GLYPH_PX,
+		"icon-size": grow((scale) => (scale * BUS_PX) / GLYPH_PX),
 		"icon-allow-overlap": true,
 		"icon-ignore-placement": true,
 		"text-field": ["get", "label"],
 		"text-font": FONT,
 		"text-size": 11,
 		"text-anchor": "top",
-		"text-offset": [0, 0.9],
+		"text-offset": grow((scale) => ["literal", [0, 0.9 * scale]]),
 		"text-optional": true,
 	};
 	const busPaint: SymbolLayerSpecification["paint"] = {
@@ -199,13 +225,7 @@ export const MapLayers = memo(function MapLayers({
 		"text-field": ["get", "label"],
 		"text-font": FONT,
 		"text-size": BADGE_TEXT_PX,
-		"text-offset": [
-			"semiliteral",
-			[
-				["number", ["get", "badgeXInEms"]],
-				["number", ["get", "badgeYInEms"]],
-			],
-		],
+		"text-offset": scaledPair("badgeXInEms", "badgeYInEms"),
 		"text-allow-overlap": true,
 		"text-ignore-placement": true,
 		"icon-image": `badge|${ink.foreground}`,
@@ -492,10 +512,19 @@ export const MapLayers = memo(function MapLayers({
 						"interpolate",
 						["linear"],
 						["zoom"],
-						...DOT_PX_BY_ZOOM.flatMap(([zoom, px]) => [
-							zoom,
-							["case", ["get", "full"], BUS_PX / 2 + RING_PX, px / 2 + RING_PX],
-						]),
+						...[
+							...new Set([...DOT_PX_BY_ZOOM, ...GROW_BY_ZOOM].map(([z]) => z)),
+						]
+							.sort((a, b) => a - b)
+							.flatMap((zoom) => [
+								zoom,
+								[
+									"case",
+									["get", "full"],
+									(valueAt(GROW_BY_ZOOM, zoom) * BUS_PX) / 2 + RING_PX,
+									valueAt(DOT_PX_BY_ZOOM, zoom) / 2 + RING_PX,
+								],
+							]),
 					] as ExpressionSpecification,
 					"circle-opacity": 0,
 					"circle-stroke-color": ink.selected,
@@ -526,7 +555,11 @@ export const MapLayers = memo(function MapLayers({
 				filter={SELECTED}
 				layout={{
 					"icon-image": `ring|${ink.selected}|outline|${ink.halo}`,
-					"icon-size": ["/", ["+", ["get", "size"], RING_PX * 2], GLYPH_PX],
+					"icon-size": grow((scale) => [
+						"*",
+						scale / GLYPH_PX,
+						["+", ["get", "size"], RING_PX * 2],
+					]),
 					"icon-offset": [
 						"semiliteral",
 						[
