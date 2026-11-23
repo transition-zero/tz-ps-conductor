@@ -2189,3 +2189,44 @@ test("a create that requires another create a cascade takes is left out too", as
 		"shapes/S9",
 	]);
 });
+
+test("a component that requires a create a cascade takes once renamed off a taken name is found and left out with it", async () => {
+	// Arrange
+	serveCascade(
+		{ buses: [{ name: "B" }], generators: [{ name: "G", bus: "B2" }] },
+		"required",
+	);
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [
+			{ op: "create", type: "generators", name: "G", body: { bus: "B" } },
+			{
+				op: "create",
+				type: "shapes",
+				name: "S9",
+				body: { component: "Generator", idx: "G" },
+			},
+			{ op: "delete", type: "buses", name: "B", cascade: true, referrers: [] },
+		],
+		series: { shapes: { p_set: { S9: { "0": "9" } } } },
+	};
+	const choices = new Map([["generators/G", "rename" as const]]);
+
+	// Act
+	const rebase = await readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		record,
+	);
+
+	// Assert
+	expect([...createsTaken(rebase, choices).keys()].sort()).toEqual([
+		"generators/G",
+		"shapes/S9",
+	]);
+	const next = applyRebase(record, rebase, choices);
+	expect(next?.entries).toEqual([
+		{ op: "delete", type: "buses", name: "B", cascade: true, referrers: [] },
+	]);
+	expect(next?.series).toEqual({});
+});

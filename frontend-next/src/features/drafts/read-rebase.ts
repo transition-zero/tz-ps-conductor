@@ -34,13 +34,13 @@ import {
 } from "@/features/drafts/draft";
 import {
 	type AtVersion,
+	choosableOntoHeld,
 	entryId,
 	landingCascades,
 	landingDeletes,
 	planRebase,
 	type Rebase,
 	type ReferenceFields,
-	renamesOntoHeld,
 	seriesDeleted,
 	seriesId,
 	untypedReferences,
@@ -519,8 +519,8 @@ function requiredFields(
 // For each cascade delete whose root the target holds, the rows at the target of every
 // type whose required reference can name a component it takes, added to `components`,
 // so the cascade is found in the target's rows. A type's referrers are read only once
-// the cascade can take one of its components, whichever way each rename onto a taken
-// name is chosen, so the cascade can be found again once the choices apply. The first
+// the cascade can take one of its components, whichever way each rename or create onto
+// a taken name is chosen, so the cascade can be found again once the choices apply. The first
 // pass also reads the types of the referrers the draft stored: one the rows do not
 // hold counts as gone and stays taken. The descriptions come from the cache and are
 // not aborted.
@@ -554,7 +554,7 @@ async function readCascades(
 	);
 	const readDescription = (type: string) =>
 		queryClient.ensureQueryData(componentTypeQueryOptions(framework, type));
-	const eitherWay = renamesOntoHeld(record.entries, components);
+	const eitherWay = choosableOntoHeld(record.entries, components);
 	let pending = new Set(roots.map(({ type }) => type));
 	let stored = new Set(
 		roots.flatMap(({ referrers }) => referrers.map(({ type }) => type)),
