@@ -1,0 +1,115 @@
+import figtreeLatinBold from "@fontsource/figtree/files/figtree-latin-700-normal.woff2?url";
+import figtreeLatinExtBold from "@fontsource/figtree/files/figtree-latin-ext-700-normal.woff2?url";
+
+export const BASEMAP_STYLE = {
+	light: "https://tiles.openfreemap.org/styles/positron",
+	dark: "https://tiles.openfreemap.org/styles/dark",
+};
+
+export const BASEMAP_INK = {
+	light: {
+		land: "#fafaf8",
+		water: "#d4dadc",
+		country: "#8a99a4",
+		city: "#697b89",
+		halo: "#fafaf8",
+	},
+	dark: {
+		land: "#0e0e0e",
+		water: "#2c353c",
+		country: "#8a8a8a",
+		city: "#b4bcc2",
+		halo: "#0e0e0e",
+	},
+};
+
+export const BASEMAP_LABELS: Record<string, "country" | "capital" | "city"> = {
+	label_country_1: "country",
+	label_country_2: "country",
+	label_country_3: "country",
+	place_country_major: "country",
+	place_country_minor: "country",
+	place_country_other: "country",
+	label_city_capital: "capital",
+	place_city_large: "capital",
+	label_city: "city",
+	place_city: "city",
+};
+
+export const BASEMAP_DETAIL_MIN_ZOOM = 7;
+
+const LATIN = [
+	"U+0000-00FF",
+	"U+0131",
+	"U+0152-0153",
+	"U+02BB-02BC",
+	"U+02C6",
+	"U+02DA",
+	"U+02DC",
+	"U+0304",
+	"U+0308",
+	"U+0329",
+	"U+2000-206F",
+	"U+20AC",
+	"U+2122",
+	"U+2191",
+	"U+2193",
+	"U+2212",
+	"U+2215",
+	"U+FEFF",
+	"U+FFFD",
+];
+
+const LATIN_EXT = [
+	"U+0100-02BA",
+	"U+02BD-02C5",
+	"U+02C7-02CC",
+	"U+02CE-02D7",
+	"U+02DD-02FF",
+	"U+1D00-1DBF",
+	"U+1E00-1E9F",
+	"U+1EF2-1EFF",
+	"U+2020",
+	"U+20A0-20AB",
+	"U+20AD-20C0",
+	"U+2113",
+	"U+2C60-2C7F",
+	"U+A720-A7FF",
+];
+
+export const MAP_FONT_BOLD = "Figtree Bold";
+
+export const MAP_FONT_BOLD_FACES = [
+	{ url: figtreeLatinBold, "unicode-range": LATIN },
+	{ url: figtreeLatinExtBold, "unicode-range": LATIN_EXT },
+];
+
+export const BASEMAP_FALLBACK = {
+	version: 8 as const,
+	sources: {},
+	layers: [],
+};
+
+export const FIT_MAX_ZOOM = 8;
+export const MAX_ZOOM = 14;
+
+export const GLYPH_HALO = {
+	light: "#ffffff",
+	dark: "#1c1917",
+	switchAt: 0.2,
+};
+
+export const BUS_PX = 20;
+export const GLYPH_PX = 20;
+export const MARKER_PX = { min: 9, max: 20 };
+export const BRANCH_PX = { min: 1, max: 2.5 };
+export const PARALLEL_GAP_PX = 5;
+export const BADGE_TEXT_PX = 9;
+export const BADGE_PX = 11;
+export const LINK_DASH_PX = { on: 5, off: 4 };
+export const TRANSFORMER_PX = 16;
+export const ARROW_PX = 13;
+
+export const MAP_GLYPHS: Record<string, string> = {
+	arrow: "M0 1.4 12 6 0 10.6z",
+};

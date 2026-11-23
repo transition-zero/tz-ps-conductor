@@ -219,6 +219,10 @@ msgstr "{from}–{to} of {count}"
 msgid "{h}h {m}m"
 msgstr "{h}h {m}m"
 
+#: src/features/map/map-view.tsx
+msgid "{hidden, plural, one {# bus not shown} other {# buses not shown}}"
+msgstr "{hidden, plural, one {# bus not shown} other {# buses not shown}}"
+
 #: src/lib/relative-time.ts
 msgid "{hours}h ago"
 msgstr "{hours}h ago"
@@ -795,6 +799,7 @@ msgstr "Components added"
 msgid "Components removed"
 msgstr "Components removed"
 
+#: src/features/map/map-view.tsx
 #: src/features/shell/top-bar.tsx
 msgid "Conductor"
 msgstr "Conductor"
@@ -1285,6 +1290,14 @@ msgstr "every minute"
 msgid "Every unit"
 msgstr "Every unit"
 
+#: src/features/map/map-view.tsx
+msgid "Exit full view"
+msgstr "Exit full view"
+
+#: src/features/map/map-view.tsx
+msgid "Exit full view (Esc)"
+msgstr "Exit full view (Esc)"
+
 #: src/features/components/export-menu.tsx
 msgid "Export"
 msgstr "Export"
@@ -1360,6 +1373,10 @@ msgstr "First snapshot"
 msgid "First-order PDLP (pdlp)"
 msgstr "First-order PDLP (pdlp)"
 
+#: src/features/map/map-view.tsx
+msgid "Fit to network"
+msgstr "Fit to network"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "for"
 msgstr "for"
@@ -1376,6 +1393,10 @@ msgstr "From"
 #: src/features/networks/make-copy-dialog.tsx
 msgid "From version"
 msgstr "From version"
+
+#: src/features/map/map-view.tsx
+msgid "Full view"
+msgstr "Full view"
 
 #: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
@@ -1695,10 +1716,26 @@ msgstr "Make a copy"
 msgid "Make a copy…"
 msgstr "Make a copy…"
 
+#: src/features/map/map-view.tsx
 #: src/features/shell/network-tabs.tsx
-#: src/features/shell/placeholder.tsx
 msgid "Map"
 msgstr "Map"
+
+#: src/features/map/map-view.tsx
+msgid "Map feedback"
+msgstr "Map feedback"
+
+#: src/features/map/map-view.tsx
+msgid "Map tiles didn't load"
+msgstr "Map tiles didn't load"
+
+#: src/features/map/map-view.tsx
+msgid "Map, full view"
+msgstr "Map, full view"
+
+#: src/features/map/map-page.tsx
+msgid "Maps are available for PyPSA networks"
+msgstr "Maps are available for PyPSA networks"
 
 #: src/features/shell/feedback-form.tsx
 msgid "Mention the page you're on"
@@ -1774,6 +1811,10 @@ msgstr "Network {name}, switch network"
 #: src/features/networks/network-overview.tsx
 msgid "Network at a glance"
 msgstr "Network at a glance"
+
+#: src/features/map/map-view.tsx
+msgid "Network map"
+msgstr "Network map"
 
 #: src/features/shell/network-menu.tsx
 msgid "Network menu"
@@ -2299,6 +2340,7 @@ msgstr "Results are for <0>v{solvedNumber}</0>, the last version with results. v
 msgid "Results are for <0>v{solvedNumber}</0>, the last version with results. v{currentNumber} holds no results."
 msgstr "Results are for <0>v{solvedNumber}</0>, the last version with results. v{currentNumber} holds no results."
 
+#: src/features/map/map-view.tsx
 #: src/features/networks/networks-page.tsx
 #: src/features/projects/projects-page.tsx
 msgid "Retry"
@@ -2701,6 +2743,14 @@ msgstr "This cannot be undone. The project and its description are removed."
 msgid "This deletes {name} and its {networks, plural, one {# network} other {# networks}}, with all their versions. It cannot be undone."
 msgstr "This deletes {name} and its {networks, plural, one {# network} other {# networks}}, with all their versions. It cannot be undone."
 
+#: src/features/map/map-view.tsx
+msgid "This device can't draw the map"
+msgstr "This device can't draw the map"
+
+#: src/features/map/map-page.tsx
+msgid "This network has no buses"
+msgstr "This network has no buses"
+
 #: src/features/history/compare-versions.tsx
 msgid "This network has one version"
 msgstr "This network has one version"
@@ -2708,6 +2758,10 @@ msgstr "This network has one version"
 #: src/features/networks/quick-look.tsx
 msgid "This network no longer exists."
 msgstr "This network no longer exists."
+
+#: src/features/map/map-page.tsx
+msgid "This network's buses have no coordinates"
+msgstr "This network's buses have no coordinates"
 
 #: src/components/data-grid/locale-text.ts
 msgid "This row cannot be ticked"
@@ -2759,6 +2813,10 @@ msgstr "To"
 msgid "To (inclusive)"
 msgstr "To (inclusive)"
 
+#: src/features/map/map-view.tsx
+msgid "Toggle attribution"
+msgstr "Toggle attribution"
+
 #: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
 msgid "transformer types"
@@ -2802,6 +2860,10 @@ msgstr "Try again"
 #: src/features/projects/projects-page.tsx
 msgid "Try again."
 msgstr "Try again."
+
+#: src/features/map/map-view.tsx
+msgid "Turn on hardware acceleration in your browser's settings, then reload the page."
+msgstr "Turn on hardware acceleration in your browser's settings, then reload the page."
 
 #: src/components/confirm-delete-dialog.tsx
 msgid "Type {typed} to confirm"
@@ -3014,3 +3076,11 @@ msgstr "You can close this. The import carries on and you will be told when it i
 #: src/components/data-grid/locale-text.ts
 msgid "yyyy-mm-dd"
 msgstr "yyyy-mm-dd"
+
+#: src/features/map/map-view.tsx
+msgid "Zoom in"
+msgstr "Zoom in"
+
+#: src/features/map/map-view.tsx
+msgid "Zoom out"
+msgstr "Zoom out"

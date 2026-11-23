@@ -3,6 +3,7 @@ import { cleanup } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, vi } from "vitest";
 import { registerGridModules } from "@/components/data-grid";
 import { configureGridForTests } from "@/components/data-grid/testing";
+import { resetMapDouble } from "@/test/maplibre";
 import { server } from "@/test/server";
 import "@/test/zustand";
 
@@ -16,6 +17,8 @@ vi.mock("zustand", async () => ({
 	...(await vi.importActual("zustand")),
 	...(await import("@/test/zustand")),
 }));
+
+vi.mock("@vis.gl/react-maplibre", () => import("@/test/maplibre"));
 
 beforeAll(() => {
 	server.listen({ onUnhandledFrame: "error" });
@@ -57,6 +60,7 @@ beforeAll(async () => {
 
 afterEach(() => {
 	cleanup();
+	resetMapDouble();
 	server.resetHandlers();
 	localStorage.clear();
 	document.documentElement.className = "";
