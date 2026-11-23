@@ -85,7 +85,7 @@ msgstr "{0, plural, one {Search # carrier} other {Search # carriers}}"
 msgid "{0} · {1} avg"
 msgstr "{0} · {1} avg"
 
-#. placeholder {0}: detail?.carrier || "AC"
+#. placeholder {0}: carrierLabel(detail?.carrier || "AC")
 #. placeholder {1}: number(detail?.vNom ?? 0, 2)
 #: src/features/map/map-tooltip.tsx
 msgid "{0} · {1} kV"
@@ -1472,6 +1472,10 @@ msgstr "Greater than"
 #: src/components/data-grid/locale-text.ts
 msgid "Greater than or equal to"
 msgstr "Greater than or equal to"
+
+#: src/features/map/map-tooltip.tsx
+msgid "GW installed"
+msgstr "GW installed"
 
 #. placeholder {0}: labels.header
 #: src/features/networks/time-axis/time-axis-fields.tsx

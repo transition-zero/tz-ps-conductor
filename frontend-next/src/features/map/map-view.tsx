@@ -170,6 +170,8 @@ export function MapView({
 		[network, drawnZoom, index, kindsOff],
 	);
 	const live = hover?.drawn === drawn ? hover : null;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: readInk reads the CSS tokens that `dark` switches
+	const ink = useMemo(readInk, [dark]);
 	const pane = useRef<HTMLDivElement | null>(null);
 	const hoverAt = (point: Point, features: MapGeoJSONFeature[]) => {
 		const hits = features
@@ -320,7 +322,7 @@ export function MapView({
 					onMouseMove={(event) => {
 						const dragging = event.originalEvent.buttons !== 0;
 						pointer.current = dragging ? null : event.point;
-						if (dragging) setHover(null);
+						if (dragging || map.current?.isMoving()) setHover(null);
 						else hoverAt(event.point, event.features ?? []);
 					}}
 					onMouseDown={() => {
@@ -376,7 +378,7 @@ export function MapView({
 						setBasemap((was) => ({ ...was, failed: true }));
 					}}
 				>
-					<MapLayers drawn={drawn} ink={readInk()} />
+					<MapLayers drawn={drawn} ink={ink} />
 				</MapLibre>
 				{live && (
 					<MapTooltip

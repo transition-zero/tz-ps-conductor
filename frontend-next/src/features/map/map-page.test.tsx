@@ -1545,10 +1545,10 @@ test("hovering a bus shows its carrier, voltage, average load and installed mix"
 	expect(tip.getByText("Carrier").nextSibling).toHaveTextContent("AC");
 	expect(tip.getByText("Voltage").nextSibling).toHaveTextContent("380 kV");
 	expect(tip.getByText("Avg load").nextSibling).toHaveTextContent("67 MW");
-	expect(tip.getByText("1,585")).toBeVisible();
-	expect(tip.getByText("MW installed")).toBeVisible();
+	expect(tip.getByText("1.6")).toBeVisible();
+	expect(tip.getByText("GW installed")).toBeVisible();
 	expect(tip.getByText("Onshore wind").closest("div")).toHaveTextContent(
-		"Onshore wind1,200 MW",
+		"Onshore wind1.2 GW",
 	);
 	expect(tip.getByText("Solar PV")).toBeVisible();
 	expect(tip.getByText("nuclear")).toBeVisible();
@@ -1556,7 +1556,7 @@ test("hovering a bus shows its carrier, voltage, average load and installed mix"
 	expect(tip.getByText("1 more")).toBeVisible();
 });
 
-test("a bus without a carrier reads AC, and one without load or capacity hides them", async () => {
+test("a bus without a carrier reads AC, and one without load hides it and reads 0 MW installed", async () => {
 	// Arrange
 	await openTips();
 
@@ -1566,7 +1566,7 @@ test("a bus without a carrier reads AC, and one without load or capacity hides t
 	await hover("buses", named("buses", "Capital"));
 
 	// Assert
-	expect(isle).toBe("IsleCarrierACVoltage0 kV");
+	expect(isle).toBe("IsleCarrierACVoltage0 kV0MW installed");
 	expect(tooltip().getByText("Carrier").nextSibling).toHaveTextContent("AC");
 	expect(tooltip().getByText("Avg load").nextSibling).toHaveTextContent(
 		"42 MW",
@@ -1634,7 +1634,7 @@ test("hovering a marker for one component shows its fields: a load's mean demand
 
 	// Assert
 	expect(load).toBe("cityBusCapitalDemand42 MW avg");
-	expect(generator).toBe("windCarrierwindCapacity1.2 GW");
+	expect(generator).toBe("windCarrierOnshore windCapacity1.2 GW");
 	expect(store).toBe("tankCarrierH2Energy40 MWh");
 	expect(screen.getByRole("tooltip")).toHaveTextContent(
 		"batteryCarrierbatteryPower20 MW",
@@ -2175,7 +2175,7 @@ test("values under one keep their leading digits, and a zero average load hides"
 	await hover("buses", named("buses", "Idle"));
 
 	// Assert
-	expect(bus).toBe("LowCarrierACVoltage0.4 kVAvg load0.004 MW");
+	expect(bus).toBe("LowCarrierACVoltage0.4 kVAvg load0.004 MW0MW installed");
 	expect([line, load]).toEqual(["0.3 km", "0.004 MW avg"]);
 	expect(tooltip().queryByText("Avg load")).toBeNull();
 });
@@ -2309,6 +2309,31 @@ test("a release while the map still glides, or with another button held, opens n
 	// Assert
 	expect(gliding).toBeNull();
 	expect(screen.queryByRole("tooltip")).toBeNull();
+});
+
+test("a move while the map still glides opens no tooltip, and the next idle reads under the pointer", async () => {
+	// Arrange
+	await openTips();
+	mapDouble.ref.queryRenderedFeatures.mockReturnValue([
+		{ ...named("buses", "South"), layer: { id: "buses" } },
+	]);
+
+	// Act
+	vi.mocked(mapDouble.ref.isMoving).mockReturnValue(true);
+	await hover("buses", named("buses", "North"), { x: 300, y: 200 });
+	const gliding = screen.queryByRole("tooltip");
+	vi.mocked(mapDouble.ref.isMoving).mockReturnValue(false);
+	await act(async () => {
+		fireMapEvent("onIdle", {});
+	});
+
+	// Assert
+	expect(gliding).toBeNull();
+	expect(mapDouble.ref.queryRenderedFeatures).toHaveBeenLastCalledWith(
+		{ x: 300, y: 200 },
+		expect.anything(),
+	);
+	expect(tooltip().getByText("South")).toBeVisible();
 });
 
 test("an idle while the button is held opens no tooltip", async () => {

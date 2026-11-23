@@ -1,4 +1,5 @@
 import { Layer, Source } from "@vis.gl/react-maplibre";
+import { memo } from "react";
 import {
 	ARROW_PX,
 	BADGE_TEXT_PX,
@@ -28,7 +29,7 @@ export type MapInk = {
 
 const FONT = [MAP_FONT_BOLD, "Noto Sans Bold"];
 
-export function MapLayers({
+export const MapLayers = memo(function MapLayers({
 	drawn,
 	ink,
 }: {
@@ -282,4 +283,4 @@ export function MapLayers({
 			</Source>
 		</>
 	);
-}
+});
