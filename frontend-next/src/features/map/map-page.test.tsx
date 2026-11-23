@@ -10,7 +10,7 @@ import {
 	getGetNetworkVersionResponseMock,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import type { ResourceType } from "maplibre-gl";
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import {
 	BASEMAP_INK,
@@ -382,6 +382,44 @@ test("Retry mounts the basemap again", async () => {
 	expect(screen.getByRole("status")).toBeEmptyDOMElement();
 	expect(mapDouble.props?.mapStyle).toBe(BASEMAP_STYLE.light);
 	expect(mapDouble.mounts).toBeGreaterThan(mounts);
+});
+
+test("a map read slower than the pending delay builds the map once", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkMapMockHandler(async () => {
+			await delay(450);
+			return AURELIA;
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	await act(() => delay(400));
+
+	// Assert
+	expect(mapDouble.mounts).toBe(1);
+});
+
+test("a basemap that fails to load on a change of theme falls back with Retry", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await screen.findByTestId("map");
+	act(() => fireMapEvent("onLoad", {}));
+	onTestFinished(() => document.documentElement.classList.remove("dark"));
+	act(() => document.documentElement.classList.add("dark"));
+	const error = Object.assign(new Error("style failed"), {
+		url: BASEMAP_STYLE.dark,
+	});
+
+	// Act
+	act(() => fireMapEvent("onError", { error }));
+
+	// Assert
+	expect(screen.getByRole("status")).toHaveTextContent("Map tiles didn't load");
+	expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
 });
 
 test("an error after the basemap has loaded keeps the basemap", async () => {

@@ -44,12 +44,10 @@ describe("isPlausible", () => {
 		[180.5, 10, false],
 		[10, -90.5, false],
 	])("x %s, y %s is %s", (x, y, plausible) => {
-		// Act / Assert
 		expect(isPlausible(x, y)).toBe(plausible);
 	});
 
 	test("an unset coordinate counts as PyPSA's default of 0", () => {
-		// Act / Assert
 		expect(isPlausible(null, 51.5)).toBe(true);
 		expect(isPlausible(0, null)).toBe(false);
 	});
@@ -844,6 +842,28 @@ describe("clustering", () => {
 		);
 	});
 
+	test("a bubble is never smaller than its count", () => {
+		// Arrange
+		const map = networkMap({
+			buses: [
+				...grid("w", 40, 0.001, [6, 50]),
+				...grid("e", 100, 0.001, [12, 50]),
+			],
+			generators: [{ name: "g1", bus: "w000", p_nom: 300 }],
+		});
+
+		// Act
+		const drawn = drawAt(map, 5);
+
+		// Assert
+		expect(
+			drawn.bubbles.features.map(({ properties }) => [
+				properties.label,
+				properties.size,
+			]),
+		).toEqual(expect.arrayContaining([["100", 28]]));
+	});
+
 	test("buses at identical coordinates show as one bus, labelled with their count, at every zoom", () => {
 		// Arrange
 		const twins = [
@@ -1243,7 +1263,6 @@ describe("drawGlyph", () => {
 		// Arrange
 		document.documentElement.classList.toggle("dark", theme === "dark");
 
-		// Act / Assert
 		expect(haloOf(`generator|${color}|fill`)).toBe(halo);
 		expect(haloOf(`store|${color}|outline`)).toBe(halo);
 	});
