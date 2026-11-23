@@ -1,6 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { notFound, useSearch } from "@tanstack/react-router";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import type {
@@ -62,6 +62,11 @@ const NOT_ATTRIBUTES = new Set(["component_type", "name", "unmapped"]);
 const focusPanel = (popup: HTMLElement | null) =>
 	popup?.querySelector<HTMLElement>("aside")?.focus({ preventScroll: true });
 
+const keepFocus = (node: HTMLElement | null) => {
+	if (document.activeElement === document.body)
+		node?.closest("aside")?.focus({ preventScroll: true });
+};
+
 function isSet(value: unknown) {
 	return value !== undefined && value !== null;
 }
@@ -69,6 +74,7 @@ function isSet(value: unknown) {
 function rowsOf(
 	{ fields, port_families: families }: ComponentTypeDescription,
 	body: ComponentBody,
+	held: Set<string>,
 ): Row[] {
 	const inputs = fields.filter((field) => !field.is_output);
 	const baseOf = (key: string) => {
@@ -91,9 +97,10 @@ function rowsOf(
 			usual:
 				field.default_rank !== null ||
 				field.required === true ||
-				isSet(body[field.name]),
+				isSet(body[field.name]) ||
+				held.has(field.name),
 		})),
-		...Object.keys(body)
+		...[...new Set([...Object.keys(body), ...held])]
 			.filter((key) => !NOT_ATTRIBUTES.has(key) && !known.has(key))
 			.map((key) => {
 				const base = baseOf(key);
@@ -124,6 +131,7 @@ export function ComponentInspector() {
 	const picked = parseSelected(selected);
 	const [kept, setKept] = useState(picked);
 	if (
+		target !== null &&
 		picked !== null &&
 		(picked.type !== kept?.type || picked.name !== kept.name)
 	)
@@ -173,6 +181,7 @@ function ComponentInspectorPanel({
 		}),
 		staleTime: "static",
 		gcTime: Number.POSITIVE_INFINITY,
+		placeholderData: keepPreviousData,
 	});
 	const description = useQuery(
 		getGetFrameworkComponentTypeQueryOptions("pypsa", target.type),
@@ -184,8 +193,14 @@ function ComponentInspectorPanel({
 			component: [target.component],
 		}),
 		staleTime: "static",
+		placeholderData: keepPreviousData,
 	});
 	const held = series.data?.series[target.type] ?? {};
+	const heldHere = new Set(
+		Object.keys(held).filter(
+			(field) => held[field]?.[target.component] !== undefined,
+		),
+	);
 	const [all, setAll] = useState(false);
 	const typeNames: Record<string, string> = {
 		buses: t`Bus`,
@@ -211,11 +226,14 @@ function ComponentInspectorPanel({
 		throw notFound();
 	const error = rows.error ?? description.error ?? series.error;
 	const body = rows.data?.items.find((item) => item.name === target.component);
-	const listed = body && description.data ? rowsOf(description.data, body) : [];
+	const listed =
+		body && description.data ? rowsOf(description.data, body, heldHere) : [];
 	const rest = listed.filter((row) => !row.usual).length;
 
 	let content: React.ReactNode;
-	if (error)
+	let state: string;
+	if (error) {
+		state = "error";
 		content = (
 			<ReadFailed
 				error={error}
@@ -227,11 +245,12 @@ function ComponentInspectorPanel({
 				}}
 			/>
 		);
-	else if (
+	} else if (
 		rows.data === undefined ||
 		description.data === undefined ||
 		series.data === undefined
-	)
+	) {
+		state = "loading";
 		content = (
 			<div className="flex flex-col gap-3 p-4">
 				<Skeleton className="h-4 w-24" />
@@ -240,7 +259,8 @@ function ComponentInspectorPanel({
 				<Skeleton className="h-7.5" />
 			</div>
 		);
-	else if (body === undefined)
+	} else if (body === undefined) {
+		state = "missing";
 		content = (
 			<Empty>
 				<EmptyHeader>
@@ -251,7 +271,8 @@ function ComponentInspectorPanel({
 				</EmptyHeader>
 			</Empty>
 		);
-	else
+	} else {
+		state = `${target.component}@${rows.data.version_id}/${series.data.version_id}`;
 		content = (
 			<div className="pb-20">
 				{GROUPS.map((group) => {
@@ -277,7 +298,7 @@ function ComponentInspectorPanel({
 										key={row.name}
 										row={row}
 										shown={shown}
-										series={held[row.name]?.[target.component] !== undefined}
+										series={heldHere.has(row.name)}
 									/>
 								))}
 							</CollapsibleContent>
@@ -301,6 +322,7 @@ function ComponentInspectorPanel({
 				)}
 			</div>
 		);
+	}
 
 	return (
 		<aside
@@ -341,7 +363,11 @@ function ComponentInspectorPanel({
 					<XIcon />
 				</TooltipButton>
 			</div>
-			<ScrollArea className="min-h-0 flex-1">{content}</ScrollArea>
+			<ScrollArea className="min-h-0 flex-1">
+				<div key={state} ref={keepFocus} className="contents">
+					{content}
+				</div>
+			</ScrollArea>
 		</aside>
 	);
 }

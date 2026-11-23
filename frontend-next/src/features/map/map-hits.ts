@@ -65,6 +65,12 @@ export const INTERACTIVE = ids.filter((id) => {
 	return Boolean(role.hoverAs || role.band || role.point || role.clickable);
 });
 
+const HOVER_SHARED = new Set<string>([
+	"branch-selected",
+	"link-selected",
+	"bus-selection",
+]);
+
 export const CLICKABLE = new Set<string>(
 	ids.filter((id) => roleOf(id).clickable),
 );
@@ -94,7 +100,10 @@ export function readHits(
 		.map((feature) => {
 			const role = roleOf(feature.layer.id);
 			return {
-				above: role.aboveBubbles === true,
+				above:
+					role.aboveBubbles === true &&
+					(!HOVER_SHARED.has(feature.layer.id) ||
+						feature.properties.selected === true),
 				band: role.band === true,
 				layer: role.hoverAs ?? feature.layer.id,
 				properties: feature.properties,
@@ -120,18 +129,21 @@ export function pickAt(
 	| { bubble: MapGeoJSONFeature }
 	| { hit: NonNullable<ReturnType<typeof readHits>> }
 	| { merged: true }
+	| { stale: true }
 	| null {
 	if (ref === null) return null;
 	const present = INTERACTIVE.filter((id) => ref.getLayer(id));
-	const hit =
+	const features =
 		present.length === 0
-			? undefined
-			: readHits(
-					drawn,
-					ref.queryRenderedFeatures(point, { layers: present }),
-					true,
-				);
-	if (hit === undefined) return null;
+			? []
+			: ref.queryRenderedFeatures(point, { layers: present });
+	const hit = readHits(drawn, features, true);
+	if (hit === undefined)
+		return features.some(
+			({ properties }) => properties.drawing !== drawn.drawing,
+		)
+			? { stale: true }
+			: null;
 	if (hit.layer === "bubbles") return { bubble: hit.feature };
 	if (hit.layer === "merged-hits") return { merged: true };
 	return { hit };

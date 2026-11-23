@@ -61,6 +61,16 @@ export function useMapPointer({
 					},
 		);
 	};
+	const readAt = (point: Point) => {
+		const ref = map.current;
+		if (ref === null) return;
+		hoverAt(
+			point,
+			ref.queryRenderedFeatures(point, {
+				layers: INTERACTIVE.filter((id) => ref.getLayer(id)),
+			}),
+		);
+	};
 	const spotOf = (hit: {
 		layer: string;
 		properties: Record<string, unknown>;
@@ -96,7 +106,7 @@ export function useMapPointer({
 			at.x - rect.left,
 			at.y - rect.top,
 		]);
-		if (picked === null || "merged" in picked) return null;
+		if (picked === null || "merged" in picked || "stale" in picked) return null;
 		if ("bubble" in picked)
 			return {
 				at,
@@ -125,14 +135,7 @@ export function useMapPointer({
 		menu,
 		cursor: live && CLICKABLE.has(live.layer) ? "pointer" : undefined,
 		rehover: () => {
-			const ref = map.current;
-			if (pointer.current === null || ref === null) return;
-			hoverAt(
-				pointer.current,
-				ref.queryRenderedFeatures(pointer.current, {
-					layers: INTERACTIVE.filter((id) => ref.getLayer(id)),
-				}),
-			);
+			if (pointer.current !== null) readAt(pointer.current);
 		},
 		onMenuOpenChange: (open: boolean, details: { event?: Event }) => {
 			if (!open) setMenu((was) => ({ ...was, open: false }));
@@ -147,13 +150,19 @@ export function useMapPointer({
 		},
 		mapEvents: {
 			onMouseMove: (event: MapLayerMouseEvent) => {
-				pointer.current = event.point;
-				if (event.originalEvent.buttons !== 0) setHover(null);
+				const dragging = event.originalEvent.buttons !== 0;
+				pointer.current = dragging ? null : event.point;
+				if (dragging) setHover(null);
 				else hoverAt(event.point, event.features ?? []);
 			},
-			onMouseDown: () => setHover(null),
+			onMouseDown: () => {
+				pointer.current = null;
+				setHover(null);
+			},
 			onMouseUp: (event: MapLayerMouseEvent) => {
-				pointer.current = event.point;
+				const released = event.originalEvent.buttons === 0;
+				pointer.current = released ? event.point : null;
+				if (released && !map.current?.isMoving()) readAt(event.point);
 			},
 			onMouseOut: () => {
 				pointer.current = null;
@@ -169,7 +178,7 @@ export function useMapPointer({
 					onEmpty();
 					return;
 				}
-				if ("merged" in picked) return;
+				if ("merged" in picked || "stale" in picked) return;
 				if ("bubble" in picked) {
 					zoomInto(picked.bubble);
 					return;

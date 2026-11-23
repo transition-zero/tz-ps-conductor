@@ -58,7 +58,6 @@ describe("drawGlyph", () => {
 		// Arrange
 		document.documentElement.classList.toggle("dark", theme === "dark");
 
-		// Act / Assert
 		expect(haloOf(`generator|${color}|fill`)).toBe(halo);
 		expect(haloOf(`store|${color}|outline`)).toBe(halo);
 	});

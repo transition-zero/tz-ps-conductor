@@ -98,7 +98,7 @@ export function MapTooltip({
 				[t`Voltage`, t`${number(detail?.vNom ?? 0, 2)} kV`],
 			);
 			if (Math.abs(detail?.load ?? 0) >= LOAD_SHOWN_MW)
-				rows.push([t`Avg load`, t`${number(detail?.load ?? 0)} MW`]);
+				rows.push([t`Avg load`, power(detail?.load ?? 0)]);
 			parts = ranked(detail?.mix);
 		}
 	} else if (hover.layer === "branch-hits" || hover.layer === "link-hits") {
@@ -234,7 +234,9 @@ export function MapTooltip({
 						{rows.map(([label, value]) => (
 							<div key={label} className="flex justify-between gap-4 text-xs">
 								<span className="min-w-0 text-muted-foreground">{label}</span>
-								<span className="tabular-nums">{value}</span>
+								<span className="min-w-0 text-end tabular-nums wrap-anywhere">
+									{value}
+								</span>
 							</div>
 						))}
 					</div>

@@ -12,7 +12,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import { useInspector } from "@/features/inspector/use-inspector";
 import { HOVER_OPACITY } from "@/features/map/constants";
 import { ABOVE_BUBBLES } from "@/features/map/map-hits";
@@ -1407,13 +1407,22 @@ test("Select closes an open inspector and keeps the new selection", async () => 
 	click("buses", named("buses", "North"));
 	await inspector("North");
 	rightClick("branch-hits", named("branches", "n-c"));
+	const menuItem = await screen.findByRole("menuitem", { name: "Select line" });
+	let finish = () => {};
+	const held = vi
+		.spyOn(Element.prototype, "getAnimations")
+		.mockReturnValue([
+			{ finished: new Promise<void>((resolve) => (finish = resolve)) },
+		] as unknown as Animation[]);
 
 	// Act
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: "Select line" }),
-	);
+	await userEvent.click(menuItem);
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
 
 	// Assert
+	expect(screen.queryByRole("complementary", { name: "n-c" })).toBeNull();
+	held.mockRestore();
+	act(() => finish());
 	await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
 	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(router.state.location.search).toEqual({ selected: "lines/n-c" });
@@ -2093,4 +2102,345 @@ test("a refresh that leaves nothing to draw closes the inspector", async () => {
 	// Assert
 	expect(await screen.findByText("This network has no buses")).toBeVisible();
 	expect(useInspector.getState().target).toBeNull();
+});
+
+test("a field held only as a time series shows without Show all, a port among them", async () => {
+	// Arrange
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(({ params }) => ({
+			component_type: String(params.type),
+			url_token: String(params.type),
+			fields:
+				params.type === "links"
+					? [
+							field("efficiency", {
+								display_name: "Efficiency",
+								default_rank: null,
+							}),
+						]
+					: (FIELDS[String(params.type)] ?? []),
+			display: { glyph: "link", rank: 0, visibility: "always" },
+			port_families:
+				params.type === "links"
+					? [
+							{
+								name: "efficiency",
+								members: "efficiency2, efficiency3, …",
+								pattern: "^efficiency(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
+								base: "efficiency",
+								input: true,
+								references: null,
+							},
+						]
+					: [],
+			referenced_by: [],
+		})),
+		getListComponentsMockHandler({
+			version_id: "v2",
+			items: [{ component_type: "Link", name: "hvdc" }],
+			total: 1,
+			limit: null,
+			offset: 0,
+		}),
+		getGetNetworkSeriesIndexMockHandler({
+			version_id: "v2",
+			series: {
+				links: { efficiency: { hvdc: 8760 }, efficiency2: { hvdc: 8760 } },
+			},
+		}),
+	);
+	await openMap();
+
+	// Act
+	click("link-hits", named("links", "hvdc"));
+
+	// Assert
+	const panel = within(await inspector("hvdc"));
+	for (const label of ["Efficiency", "efficiency2"])
+		expect(
+			(await panel.findAllByText(label))[0]?.closest("div")?.parentElement,
+		).toHaveTextContent("Time series");
+	expect(panel.queryByRole("button", { name: /Show all/ })).toBeNull();
+});
+
+test("a selection that is not text selects nothing", async () => {
+	// Arrange
+	await openMap(`${NETWORK}/map?selected=123`);
+
+	// Assert
+	expect(screen.getByTestId("map")).toBeVisible();
+	expect(screen.queryByRole("complementary")).toBeNull();
+});
+
+test("a hovered line does not cover a bubble it crosses", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 2;
+	serveMap(
+		networkMap({
+			buses: [
+				...DENSE_BUSES,
+				{ name: "west", x: -60, y: 47.55 },
+				{ name: "east", x: 70, y: 47.55 },
+			],
+			lines: [{ name: "l", bus0: "west", bus1: "east" }],
+		}),
+	);
+	await openMap();
+	expect(named("branches", "l")).toBeDefined();
+	const stack: [string, DrawnFeature | undefined][] = [
+		["branch-selected", named("branches", "l")],
+		["bubbles", features("bubbles")[0]],
+	];
+
+	// Act
+	await hoverStack(stack);
+	underAll(stack);
+	clickAt();
+
+	// Assert
+	expect(screen.getByRole("tooltip")).toHaveTextContent("buses");
+	expect(mapDouble.ref.easeTo).toHaveBeenCalled();
+});
+
+test("a click on a feature from the last drawing keeps the selection", async () => {
+	// Arrange
+	const { router } = await openMap(`${NETWORK}/map?selected=buses/North`);
+	const north = named("buses", "North");
+
+	// Act
+	click(
+		"buses",
+		north && { ...north, properties: { ...north.properties, drawing: -1 } },
+	);
+
+	// Assert
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	expect(router.state.location.search).toEqual({ selected: "buses/North" });
+});
+
+test("Back to another selection keeps focus in the inspector, so Esc still closes it", async () => {
+	// Arrange
+	const { router } = await openMap();
+	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
+	click("buses", named("buses", "North"));
+	await inspector("North");
+	click("branch-hits", named("branches", "n-c"));
+	within(await inspector("n-c"))
+		.getByRole("button", { name: "Close" })
+		.focus();
+
+	// Act
+	act(() => router.history.back());
+
+	// Assert
+	const north = await inspector("North");
+	await waitFor(() =>
+		expect(north.contains(document.activeElement)).toBe(true),
+	);
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
+});
+
+test("a selected transformer joining buses at one spot keeps that spot out of a bubble", async () => {
+	// Arrange
+	mapDouble.camera.zoom = 2;
+	const dense = networkMap({
+		buses: [...DENSE_BUSES, { name: "twin", x: 6, y: 47.5 }],
+		transformers: [{ name: "t", bus0: "b000", bus1: "twin" }],
+	});
+
+	// Act
+	serveMap(dense);
+	await openMap(`${NETWORK}/map?selected=transformers/t`);
+
+	// Assert
+	expect(features("bubbles").length).toBeGreaterThan(0);
+	expect(features("buses")).toHaveLength(1);
+});
+
+test("when the network moves on, focus in a field moves to the inspector, so Esc still closes it", async () => {
+	// Arrange
+	let current = "v2";
+	server.use(
+		getGetNetworkMockHandler(({ params }) =>
+			getGetNetworkResponseMock({
+				name: String(params.name),
+				version_id: current,
+				framework: "pypsa",
+			}),
+		),
+		getGetNetworkMapMockHandler(({ request }) => ({
+			...SMALL,
+			version_id: new URL(request.url).searchParams.get("version") ?? "v2",
+		})),
+	);
+	const { queryClient } = await renderWithRouter({
+		initialLocation: `${NETWORK}/map`,
+	});
+	await screen.findByTestId("map");
+	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
+	click("buses", named("buses", "North"));
+	const panel = within(await inspector("North"));
+	const voltage = await panel.findByRole("textbox", {
+		name: /Nominal voltage/,
+	});
+	act(() => voltage.focus());
+
+	// Act
+	current = "v3";
+	await act(() =>
+		queryClient.invalidateQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+		}),
+	);
+	await settle();
+	await waitFor(() =>
+		expect(listed.map((url) => url.searchParams.get("version"))).toContain(
+			"v3",
+		),
+	);
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+	// Assert
+	expect(
+		screen.getByRole("complementary").contains(document.activeElement),
+	).toBe(true);
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
+});
+
+test("Try again that succeeds keeps focus in the inspector, so the first Esc closes it", async () => {
+	// Arrange
+	let fail = true;
+	server.use(
+		http.get("*/projects/:project/networks/:name/components/:type", () =>
+			fail
+				? HttpResponse.json(
+						{ type: "/problems/internal", title: "Failed", status: 500 },
+						{ status: 500 },
+					)
+				: HttpResponse.json({
+						version_id: "v2",
+						items: ROWS.buses,
+						total: 3,
+						limit: null,
+						offset: 0,
+					}),
+		),
+	);
+	await openMap();
+	click("buses", named("buses", "North"));
+	const panel = within(await inspector("North"));
+	fail = false;
+
+	// Act
+	await userEvent.click(
+		await panel.findByRole("button", { name: "Try again" }),
+	);
+	await panel.findByRole("textbox", { name: /Nominal voltage/ });
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+});
+
+test("a refresh that turns the focused field into a time series keeps focus in the inspector, in Full view", async () => {
+	// Arrange
+	let current = "v2";
+	server.use(
+		getGetNetworkMockHandler(({ params }) =>
+			getGetNetworkResponseMock({
+				name: String(params.name),
+				version_id: current,
+				framework: "pypsa",
+			}),
+		),
+		getGetNetworkMapMockHandler(({ request }) => ({
+			...SMALL,
+			version_id: new URL(request.url).searchParams.get("version") ?? "v2",
+		})),
+		getGetNetworkSeriesIndexMockHandler(({ request }) => {
+			const version = new URL(request.url).searchParams.get("version") ?? "v2";
+			const held: Record<string, number> = version === "v3" ? { North: 1 } : {};
+			return { version_id: version, series: { buses: { v_nom: held } } };
+		}),
+	);
+	const { queryClient } = await renderWithRouter({
+		initialLocation: `${NETWORK}/map`,
+	});
+	await screen.findByTestId("map");
+	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
+	click("buses", named("buses", "North"));
+	const panel = within(await inspector("North"));
+	const voltage = await panel.findByRole("textbox", {
+		name: /Nominal voltage/,
+	});
+	act(() => voltage.focus());
+
+	// Act
+	current = "v3";
+	await act(() =>
+		queryClient.invalidateQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+		}),
+	);
+	await settle();
+	await panel.findByText("Time series");
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
+});
+
+test("a component deleted when the network moves on keeps focus in the inspector, and Esc closes it", async () => {
+	// Arrange
+	let current = "v2";
+	server.use(
+		getGetNetworkMockHandler(({ params }) =>
+			getGetNetworkResponseMock({
+				name: String(params.name),
+				version_id: current,
+				framework: "pypsa",
+			}),
+		),
+		getGetNetworkMapMockHandler(({ request }) => ({
+			...SMALL,
+			version_id: new URL(request.url).searchParams.get("version") ?? "v2",
+		})),
+		getListComponentsMockHandler(({ request }) => {
+			const version = new URL(request.url).searchParams.get("version") ?? "v2";
+			const items = (ROWS.buses ?? []).filter(
+				(row) => version === "v2" || row.name !== "North",
+			);
+			return { version_id: version, items, total: 0, limit: null, offset: 0 };
+		}),
+	);
+	const { queryClient } = await renderWithRouter({
+		initialLocation: `${NETWORK}/map`,
+	});
+	await screen.findByTestId("map");
+	click("buses", named("buses", "North"));
+	const aside = await inspector("North");
+	const voltage = await within(aside).findByRole("textbox", {
+		name: /Nominal voltage/,
+	});
+	act(() => voltage.focus());
+
+	// Act
+	current = "v3";
+	await act(() =>
+		queryClient.invalidateQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+		}),
+	);
+	await settle();
+	await within(aside).findByText("Component not found");
+
+	// Assert
+	expect(aside).toContainElement(document.activeElement as HTMLElement);
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
 });
