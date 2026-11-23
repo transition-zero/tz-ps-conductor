@@ -92,7 +92,7 @@ def _read_attempts(run_id: str) -> int:
     return len(path.read_text().splitlines()) if path.exists() else 0
 
 
-def _workflow_id(run_id: str) -> str:
+def _get_workflow_id(run_id: str) -> str:
     workflow_id = dependencies.get_runner().get_latest_job(run_id).workflow_id
     assert workflow_id is not None
     return workflow_id
@@ -236,7 +236,7 @@ def _(lifecycle_context: LifecycleContext) -> None:
 
 
 def _assert_the_workflow_is_cancelled(run_id: str) -> None:
-    status = DBOS.get_workflow_status(_workflow_id(run_id))
+    status = DBOS.get_workflow_status(_get_workflow_id(run_id))
     assert status is not None
     assert status.status == WorkflowStatusString.CANCELLED.value, status.status
 
@@ -261,12 +261,10 @@ def _(lifecycle_context: LifecycleContext, cancel_context: CancelContext) -> Non
 @then("no solve process starts for the second run")
 def _(lifecycle_context: LifecycleContext, cancel_context: CancelContext) -> None:
     wait_until(lambda: stops_growing(_heartbeat(lifecycle_context.run_id)))
-    # A workflow out of every queue that has run no step never starts unless resumed.
-    workflow_id = _workflow_id(cancel_context.second_run_id)
-    queued = DBOS.list_queued_workflows(
-        workflow_ids=[workflow_id], load_input=False, load_output=False
-    )
-    assert not queued, queued
+    # DBOS never dequeues a CANCELLED workflow unless it is resumed, and it records a step
+    # only when the step completes.
+    _assert_the_workflow_is_cancelled(cancel_context.second_run_id)
+    workflow_id = _get_workflow_id(cancel_context.second_run_id)
     steps = DBOS.list_workflow_steps(workflow_id, load_output=False)
     assert not steps, steps
     assert not _heartbeat(cancel_context.second_run_id).exists()
@@ -282,7 +280,7 @@ def _has_woken_cancelled(caplog: pytest.LogCaptureFixture, workflow_id: str) -> 
 @then(parsers.parse("the run made {count:d} attempt, after the retry wait has passed"))
 def _(lifecycle_context: LifecycleContext, caplog: pytest.LogCaptureFixture, count: int) -> None:
     run_id = lifecycle_context.run_id
-    workflow_id = _workflow_id(run_id)
+    workflow_id = _get_workflow_id(run_id)
     wait_until(
         lambda: _read_attempts(run_id) != count or _has_woken_cancelled(caplog, workflow_id),
         "the workflow to wake cancelled or attempt again",
