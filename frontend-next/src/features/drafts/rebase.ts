@@ -13,7 +13,7 @@ import {
 	namesThrough,
 	type RenameScope,
 	referencesTo,
-	revertName,
+	renameAll,
 	sameType,
 	sameValue,
 	typedReferences,
@@ -35,6 +35,7 @@ import {
 	type SeriesAddress,
 	type SeriesDraft,
 } from "@/features/drafts/series-draft";
+import { nextFreeName } from "@/features/forms/names";
 
 export const entryId = ({ type, name }: EntryKey) => `${type}/${name}`;
 
@@ -88,8 +89,11 @@ export interface RebaseItem {
 	dropped?: "already-deleted" | "already-applied";
 	conflicts: FieldConflict[];
 	gone?: boolean;
-	taken?: { name: string };
-	// For a rename that can keep its old name: what taking it back must rewrite.
+	// `suggestion`, for a rename or create, is the next name free on the target and in
+	// the draft, and not claimed by another item's suggestion.
+	taken?: { name: string; suggestion?: string };
+	// For a rename that can keep its old name, or a create that can take a free name:
+	// what moving it must rewrite.
 	scope?: RenameScope;
 	// For an update the target holds: its value of each field the draft patches, and of
 	// the type field of each patched typed reference.
@@ -150,7 +154,8 @@ type CascadeRows = Pick<
 	"components" | "references" | "typed" | "drafted"
 >;
 
-export type Choice = "drop" | "keep-name";
+// "rename" takes the taken name's `suggestion`, for a rename or a create.
+export type Choice = "drop" | "keep-name" | "rename";
 
 // By `entryId` of each item's entry.
 export type Choices = ReadonlyMap<string, Choice>;
@@ -326,9 +331,13 @@ function planUpdate(
 	retargeted: readonly { field: string }[],
 	renamedFrom: readonly Renamed[],
 	drafted: ComponentBody | undefined,
+	suggest: (name: string) => string,
 ): RebaseItem {
 	const name = currentName(entry);
-	const taken = name !== entry.name && saved.has(name) ? { name } : undefined;
+	const taken =
+		name !== entry.name && saved.has(name)
+			? { name, suggestion: suggest(name) }
+			: undefined;
 	const body = saved.get(entry.name);
 	if (body === undefined) {
 		return {
@@ -823,6 +832,18 @@ export function planRebase(
 	);
 	const renamedFrom = renamedFromOf(record.entries, atVersion.componentTypes);
 	const landingById = new Map(landing.map((entry) => [entryId(entry), entry]));
+	const claimed = new Map<string, string[]>();
+	const suggestFor = (type: string) => (name: string) => {
+		const free = nextFreeName(name, [
+			...savedOf(type).keys(),
+			...record.entries
+				.filter((each) => each.type === type)
+				.flatMap((each) => [each.name, currentName(each)]),
+			...(claimed.get(type) ?? []),
+		]);
+		claimed.set(type, [...(claimed.get(type) ?? []), free]);
+		return free;
+	};
 	const items = record.entries.map((entry): RebaseItem => {
 		const saved = savedOf(entry.type);
 		const notes = retargets.get(entryId(entry));
@@ -845,13 +866,18 @@ export function planRebase(
 			return noted(planDelete(entry, landingById.get(entryId(entry))));
 		}
 		if (entry.op === "create") {
+			const scope = atVersion.scopes.get(entryId(entry));
 			return noted(
 				saved.has(entry.name)
 					? {
 							entry,
 							outcome: "flagged",
 							conflicts: [],
-							taken: { name: entry.name },
+							taken: {
+								name: entry.name,
+								suggestion: suggestFor(entry.type)(entry.name),
+							},
+							...(scope === undefined ? {} : { scope }),
 						}
 					: carried(entry),
 			);
@@ -864,6 +890,7 @@ export function planRebase(
 			notes ?? [],
 			renamedFrom,
 			draftedOf(entry.type, entry.name),
+			suggestFor(entry.type),
 		);
 		const scope = atVersion.scopes.get(entryId(entry));
 		return noted(
@@ -892,13 +919,27 @@ export const needsChoice = (item: RebaseItem) =>
 export const canKeepName = (item: RebaseItem) =>
 	item.taken !== undefined && item.entry.op === "update" && !item.gone;
 
+// A rename or create onto a name the target holds can take the next free name.
+export const canRename = (item: RebaseItem) =>
+	item.taken?.suggestion !== undefined &&
+	item.entry.op !== "delete" &&
+	!item.gone;
+
 function resolved(item: RebaseItem, choice: Choice | undefined): boolean {
 	return (
 		!needsChoice(item) ||
 		choice === "drop" ||
-		(choice === "keep-name" && canKeepName(item))
+		(choice === "keep-name" && canKeepName(item)) ||
+		(choice === "rename" && canRename(item))
 	);
 }
+
+// The notes on a reference to a name only Drop can answer, less those of a create
+// that takes a free name, which its references follow.
+export const stillNamed = (
+	notes: readonly Retarget[] | undefined,
+	choices: Choices,
+) => (notes ?? []).filter(({ by }) => choices.get(by) !== "rename");
 
 export const leftOut = (item: RebaseItem, choice: Choice | undefined) =>
 	item.outcome === "dropped" || choice === "drop" || !resolved(item, choice);
@@ -975,22 +1016,37 @@ function withoutName(
 }
 
 // A kept or dropped name takes back the references the rename moved onto the new
-// name, which the target gives to another component. A reference is let go only where
-// the target holds the old name, so each `before` is set first.
+// name, which the target gives to another component; a free name takes them on to it,
+// as it takes a create and the references to it.
+// A reference is let go only where the target holds the old name, so each `before` is
+// set first.
 function withChoices(rebase: Rebase, choices: Choices): Draft {
-	let named: Draft = {
-		baseVersion: rebase.target,
-		entries: rebase.items.map(onTarget),
-	};
-	for (const item of rebase.items) {
-		if (
-			item.scope !== undefined &&
-			canKeepName(item) &&
-			choices.get(entryId(item.entry)) !== undefined
-		)
-			named = revertName(named, item.entry, item.scope);
-	}
-	return named;
+	return renameAll(
+		{ baseVersion: rebase.target, entries: rebase.items.map(onTarget) },
+		rebase.items.flatMap((item) => {
+			const choice = choices.get(entryId(item.entry));
+			const { scope, taken } = item;
+			if (scope === undefined || choice === undefined) return [];
+			if (choice === "rename") {
+				return canRename(item) && taken?.suggestion !== undefined
+					? [{ key: item.entry, to: taken.suggestion, scope }]
+					: [];
+			}
+			return canKeepName(item)
+				? [{ key: item.entry, to: item.entry.name, scope }]
+				: [];
+		}),
+	);
+}
+
+// A create that took a free name is found under it.
+function placed(draft: Draft, item: RebaseItem, choice: Choice | undefined) {
+	const { entry, taken } = item;
+	return entry.op === "create" &&
+		choice === "rename" &&
+		taken?.suggestion !== undefined
+		? findEntry(draft, { type: entry.type, name: taken.suggestion })
+		: findEntry(draft, entry);
 }
 
 interface Landed {
@@ -1102,7 +1158,7 @@ function landedEntries(
 			item,
 			entry: leftOut(item, choice)
 				? undefined
-				: withoutName(findEntry(named, item.entry), choice),
+				: withoutName(placed(named, item, choice), choice),
 		};
 	});
 	const renamedFrom = renamedFromOf(

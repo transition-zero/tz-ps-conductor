@@ -1,3 +1,4 @@
+import type { Query } from "@tanstack/react-query";
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBatch,
@@ -3248,6 +3249,38 @@ const NOT_FOUND = () =>
 		{ status: 404 },
 	);
 
+test("a plan whose rows read finds the version retired reports another read's failure rather than reading again", async () => {
+	// Arrange
+	current = "v8";
+	storeDraft([
+		{
+			op: "update",
+			type: "buses",
+			name: "north",
+			patch: { v_nom: 400 },
+			before: { v_nom: 220 },
+		},
+	]);
+	server.use(
+		http.get("*/projects/:project/networks/:name/components/buses", () =>
+			NOT_FOUND(),
+		),
+		http.get("*/frameworks/:framework/component-types/buses", async () => {
+			await delay(50);
+			return STORAGE_DOWN();
+		}),
+	);
+	await open();
+
+	// Act
+	const dialog = await openReapply();
+
+	// Assert
+	const alert = within(await dialog.findByRole("alert"));
+	expect(alert.getByText("The results cannot be read.")).toBeVisible();
+	expect(alert.queryByText("No such version.")).toBeNull();
+});
+
 test("a type whose rows at the drafted version are gone does not lose another type's drafted type", async () => {
 	// Arrange
 	current = "v8";
@@ -3857,4 +3890,219 @@ test("an update that points at a create a cascade delete takes says the referenc
 			exact: false,
 		}),
 	).toBeVisible();
+});
+
+test("a rename onto a taken name can take the next free name, and the references the rename moved follow it", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		rows: {
+			generators: [{ ...AT_V8[0], bus: "north" }, AT_V8[1]] as ComponentBody[],
+			buses: [bus("north"), bus("south"), bus("south 2")],
+		},
+		referencedBy: BUS_REFERENCES,
+	});
+	storeDraft([
+		RENAME("buses", "north", "south"),
+		update("Z1 gas", { bus: "south" }, { bus: "north" }),
+	]);
+	await open();
+	const dialog = await openReapply();
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	expect(changes.getByText("south is taken in v4")).toBeVisible();
+
+	// Act
+	await userEvent.click(
+		changes.getByRole("button", { name: "Use south 3 for north" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(await stored()).toEqual(
+		expect.objectContaining({
+			entries: [
+				RENAME("buses", "north", "south 3"),
+				update("Z1 gas", { bus: "south 3" }, { bus: "north" }),
+			],
+		}),
+	);
+});
+
+test("a created row onto a taken name can take the next free name, and the references to it follow", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		rows: {
+			generators: [{ ...AT_V8[0], bus: "west" }, AT_V8[1]] as ComponentBody[],
+			buses: [bus("south"), bus("west")],
+		},
+		referencedBy: BUS_REFERENCES,
+	});
+	storeDraft([
+		{ op: "create", type: "buses", name: "south", id: "c1", body: {} },
+		update("Z1 gas", { bus: "south" }, { bus: "west" }),
+	]);
+	await open();
+	const dialog = await openReapply();
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	expect(changes.getByText("south is taken in v4")).toBeVisible();
+
+	// Act
+	await userEvent.click(
+		changes.getByRole("button", { name: "Use south 2 for south" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(await stored()).toEqual(
+		expect.objectContaining({
+			entries: [
+				{ op: "create", type: "buses", name: "south 2", id: "c1", body: {} },
+				update("Z1 gas", { bus: "south 2" }, { bus: "west" }),
+			],
+		}),
+	);
+});
+
+// The draft renames south to west, then north to south; v8 holds west, and points Z2
+// wind at east.
+async function chainedRenames() {
+	current = "v8";
+	serve({
+		rows: {
+			generators: [
+				{ ...AT_V8[0], bus: "north" },
+				{ ...AT_V8[1], bus: "east" },
+			] as ComponentBody[],
+			buses: [bus("north"), bus("south"), bus("east"), bus("west")],
+		},
+		referencedBy: BUS_REFERENCES,
+	});
+	storeDraft([
+		RENAME("buses", "south", "west"),
+		update("Z2 wind", { bus: "west" }, { bus: "south" }),
+		RENAME("buses", "north", "south"),
+		update("Z1 gas", { bus: "south" }, { bus: "north" }),
+	]);
+	await open();
+	const dialog = await openReapply();
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	return { dialog, changes };
+}
+
+test("Keep the old name on chained renames takes each reference back to the component it named", async () => {
+	// Arrange
+	const { dialog, changes } = await chainedRenames();
+
+	// Act
+	await userEvent.click(
+		changes.getByRole("button", { name: "Keep the old name of south" }),
+	);
+	await userEvent.click(
+		changes.getByRole("button", { name: "Keep the old name of north" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(await stored()).toEqual(
+		expect.objectContaining({
+			entries: [update("Z2 wind", { bus: "south" }, { bus: "east" })],
+		}),
+	);
+});
+
+test("a free name on one of chained renames and Keep the old name on the other leave each reference on the component it named", async () => {
+	// Arrange
+	const { dialog, changes } = await chainedRenames();
+
+	// Act
+	await userEvent.click(
+		changes.getByRole("button", { name: "Keep the old name of south" }),
+	);
+	await userEvent.click(
+		changes.getByRole("button", { name: "Use south 2 for north" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(await stored()).toEqual(
+		expect.objectContaining({
+			entries: [
+				update("Z2 wind", { bus: "south" }, { bus: "east" }),
+				RENAME("buses", "north", "south 2"),
+				update("Z1 gas", { bus: "south 2" }, { bus: "north" }),
+			],
+		}),
+	);
+});
+
+test("a plan whose read of one name's references finds it gone waits for the other reads before it plans again", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		rows: {
+			generators: AT_V8,
+			stores: [{ component_type: "Store", name: "S1" }] as ComponentBody[],
+			links: [{ component_type: "Link", name: "L1" }] as ComponentBody[],
+		},
+	});
+	storeDraft([
+		{ op: "create", type: "stores", name: "S1", id: "c1", body: {} },
+		{ op: "create", type: "links", name: "L1", id: "c2", body: {} },
+	]);
+	const log: string[] = [];
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		http.get("*/frameworks/:framework/component-types/stores", () => {
+			log.push("stores");
+			return NOT_FOUND();
+		}),
+		http.get("*/frameworks/:framework/component-types/links", async () => {
+			log.push("links asked");
+			await held;
+			log.push("links answered");
+		}),
+	);
+	const { queryClient } = await open();
+	const typeRead = (type: string) => (query: Query) =>
+		String(query.queryKey[0]).endsWith(`/component-types/${type}`);
+	await userEvent.click(
+		within(await band()).getByRole("button", { name: /^Re-apply on/ }),
+	);
+	await waitFor(() => {
+		expect(
+			queryClient.getQueryCache().findAll({ predicate: typeRead("stores") })[0]
+				?.state.status,
+		).toBe("error");
+		expect(
+			queryClient.isFetching({
+				predicate: (query) => !typeRead("links")(query),
+			}),
+		).toBe(0);
+	});
+	expect(log).toEqual(["stores", "links asked"]);
+
+	// Act
+	release();
+
+	// Assert
+	await waitFor(() =>
+		expect(log.filter((each) => each === "stores").length).toBeGreaterThan(1),
+	);
+	expect(log.indexOf("links answered")).toBeLessThan(
+		log.indexOf("stores", log.indexOf("stores") + 1),
+	);
 });

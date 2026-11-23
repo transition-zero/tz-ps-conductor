@@ -27,6 +27,7 @@ import {
 	type Choice,
 	type Choices,
 	canKeepName,
+	canRename,
 	chosenEntries,
 	conflictsWith,
 	createsTaken,
@@ -42,6 +43,7 @@ import {
 	seriesAfter,
 	seriesId,
 	seriesLeftOutCounts,
+	stillNamed,
 	unresolved,
 	seriesLeftOut as whyLeftOut,
 } from "@/features/drafts/rebase";
@@ -210,7 +212,7 @@ function ReapplyDraftDialogBody({
 								? t`${field}: ${mine} (kept) · ${on} has ${theirs}`
 								: t`${field}: ${before} → ${mine} · ${on} has ${theirs}`;
 						})),
-			...(item.retargeted ?? []).map(
+			...stillNamed(item.retargeted, choices).map(
 				({ field, name: retargeted }) =>
 					t`${field} now names ${on}'s ${retargeted}`,
 			),
@@ -233,6 +235,7 @@ function ReapplyDraftDialogBody({
 		const id = entryId(item.entry);
 		const choice = choices.get(id);
 		const entryName = item.entry.name;
+		const suggestion = item.taken?.suggestion;
 		const now = chosen.get(id);
 		const deleted = taken.has(id);
 		const emptied =
@@ -261,6 +264,18 @@ function ReapplyDraftDialogBody({
 							onPressedChange={(pressed) => choose(id, "keep-name", pressed)}
 						>
 							{t`Keep the old name`}
+						</Toggle>
+					)}
+					{canRename(item) && suggestion !== undefined && (
+						<Toggle
+							size="xs"
+							className="border"
+							aria-label={t`Use ${suggestion} for ${entryName}`}
+							pressed={choice === "rename"}
+							disabled={applying}
+							onPressedChange={(pressed) => choose(id, "rename", pressed)}
+						>
+							{t`Use ${suggestion}`}
 						</Toggle>
 					)}
 					<Toggle
@@ -304,7 +319,7 @@ function ReapplyDraftDialogBody({
 					const theirs = shown(conflict.theirs);
 					return t`${entryName}.${field} was ${theirs} in ${on}; yours wins.`;
 				}),
-				...(item.retargeted ?? []).map(
+				...stillNamed(item.retargeted, choices).map(
 					({ field, name: retargeted }) =>
 						t`${entryName}.${field} now names ${on}'s ${retargeted}.`,
 				),

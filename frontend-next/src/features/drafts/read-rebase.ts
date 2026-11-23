@@ -88,23 +88,31 @@ const unreadableBase = (error: unknown) =>
 		(error.status === 500 &&
 			problemOf(error)?.type === "/problems/stored-network-unreadable"));
 
-// Both settled before either's failure is thrown, so no read outlives the plan.
+// Both settled before either's failure is thrown, so no read outlives the plan. A
+// failure other than a 404 is thrown ahead of a 404, as `settledAll` does.
 async function both<A, B>(a: Promise<A>, b: Promise<B>): Promise<[A, B]> {
 	const [first, second] = await Promise.allSettled([a, b]);
-	if (first.status === "rejected") throw first.reason;
-	if (second.status === "rejected") throw second.reason;
-	return [first.value, second.value];
+	if (first.status === "fulfilled" && second.status === "fulfilled") {
+		return [first.value, second.value];
+	}
+	const failures = [first, second].flatMap((each) =>
+		each.status === "rejected" ? [each.reason] : [],
+	);
+	throw failures.find((reason) => !isApiNotFound(reason)) ?? failures[0];
 }
 
-// For reads through the cache, which are not aborted: each settled before the first
-// failure is thrown, so none outlives the attempt.
+// For reads through the cache, which are not aborted: each settled before a failure
+// is thrown, so none outlives the attempt. A failure other than a 404 is thrown ahead
+// of a 404, so the read again on a retired version never hides it.
 async function settledAll<T>(reads: readonly Promise<T>[]): Promise<T[]> {
-	const values: T[] = [];
-	for (const each of await Promise.allSettled(reads)) {
-		if (each.status === "rejected") throw each.reason;
-		values.push(each.value);
+	const settled = await Promise.allSettled(reads);
+	const failures = settled.flatMap((each) =>
+		each.status === "rejected" ? [each.reason] : [],
+	);
+	if (failures.length > 0) {
+		throw failures.find((reason) => !isApiNotFound(reason)) ?? failures[0];
 	}
-	return values;
+	return settled.map((each) => (each as PromiseFulfilledResult<T>).value);
 }
 
 // Not through a cached query: a cancelled read would fail every reader that joined it,
@@ -740,7 +748,7 @@ async function renameScopes(
 		types.items.map((each) => [each.component_type, each.url_token]),
 	);
 	return new Map(
-		await Promise.all(
+		await settledAll(
 			scoped.map(async (entry): Promise<[string, RenameScope]> => {
 				const description = await queryClient.ensureQueryData(
 					componentTypeQueryOptions(framework, entry.type),
