@@ -6,11 +6,10 @@ from pathlib import Path
 
 import pytest
 from tz_ps_datawarehouse import WorkflowChangedError, WorkflowNotFoundError
-from tz_ps_models import NetworkRef
+from tz_ps_models import hash_workflow_code
 from tz_ps_testing.workflow_runs import RUN_PROJECT
 from tz_ps_workflow import ProjectWorkflows, Var, Workflow
 from tz_ps_workflow._generator import build_module_text
-from tz_ps_workflow._stored_code import hash_module_text
 from tz_ps_workflow.errors import MalformedNameError
 from tz_ps_workflow.steps import load, save
 
@@ -20,7 +19,7 @@ _NAME = "raise-gas"
 def _build(name: str = _NAME, *, with_a_note: bool = False) -> Workflow:
     built = (
         Workflow(name)
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("save", save, as_new_version_of=Var("base"))
     )
@@ -67,7 +66,7 @@ def test_the_hash_of_a_version_is_the_hash_a_run_of_the_same_workflow_writes(
     stored = workflows.add(built, title="First")
 
     text = build_module_text(built._graph, "raise_gas.py")
-    assert stored.version.code_hash == hash_module_text(text)
+    assert stored.version.code_hash == hash_workflow_code(text)
 
 
 def test_each_save_makes_a_version_and_a_stale_save_is_refused(

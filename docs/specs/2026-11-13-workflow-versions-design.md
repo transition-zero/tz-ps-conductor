@@ -176,6 +176,10 @@ workflows.save(stored.workflow, title="Late edit", expected_version_id=second.ve
 
 ### The stored code
 
+> Superseded in part by `docs/specs/2026-11-23-workflow-code-storage-design.md`: a
+> version's code now lives where the workflow lives, and the warehouse writes it. A run
+> still writes its own module to the object store, for the reasons that design gives.
+
 Each version names the hash of one module in the object store, at
 `workflow-code/<hash>.py` (`_stored_code.py:11`, `:19-25`, `:49-50`). The module is the
 text that a run writes for the same workflow (`_launch.py:45`, `:48`), so a run and a
