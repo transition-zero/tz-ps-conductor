@@ -1467,6 +1467,18 @@ def test_the_parser_refuses_the_first_of_two_parts_outside_the_grammar(
     assert (refusal.value.line, refusal.value.column) == _find_position(text, edit.at)
 
 
+def test_a_named_argument_given_by_position_is_refused_at_that_argument(tmp_path: Path) -> None:
+    """The generated call holds fewer positional arguments than this one, and the place of the
+    whole call sorts before every argument in it."""
+    text = _CHEAP_GAS.replace('carrier="gas", cost_per_mwh=35.0', '"gas", 35.0')
+    (tmp_path / "module.py").write_text(text, encoding="utf-8")
+
+    with pytest.raises(NotGeneratedCodeError) as refusal:
+        Workflow.load_module(tmp_path / "module.py")
+
+    assert (refusal.value.line, refusal.value.column) == _find_position(text, '"gas"')
+
+
 @pytest.mark.parametrize(
     "text",
     [
