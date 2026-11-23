@@ -2396,12 +2396,14 @@ components:
       properties:
         items:
           type: array
-          description: In `url_token` order. A client lists them by `display.rank`.
+          description: >-
+            In `url_token` order. A client lists them by `display.section.rank`, then
+            `display.rank`, each type with a `display.parent` straight after its parent.
           items: {$ref: '#/components/schemas/ComponentTypeSummary'}
 
     ComponentTypeDisplay:
       type: object
-      required: [glyph, rank, visibility]
+      required: [glyph, rank, visibility, section, parent]
       description: How a client draws the type and where it lists it.
       properties:
         glyph: {$ref: '#/components/schemas/TypeGlyph'}
@@ -2411,6 +2413,41 @@ components:
             Where the type sits in a list, ascending. Types of equal rank keep
             `url_token` order.
         visibility: {$ref: '#/components/schemas/TypeVisibility'}
+        section: {$ref: '#/components/schemas/ComponentTypeSection'}
+        parent:
+          type: [string, 'null']
+          description: >-
+            The `url_token` of the type this one is listed under, as a standard-type
+            table is under the type that names it; null for a type listed at the top
+            of its section. The parent is in the same section, and a client lists
+            each child, by `rank`, straight after it.
+
+    ComponentTypeSection:
+      type: object
+      required: [slug, rank]
+      description: >-
+        The section a client lists the type under. Every type of a framework in one
+        section carries the same rank.
+      properties:
+        slug: {$ref: '#/components/schemas/TypeSection'}
+        rank:
+          type: integer
+          description: >-
+            Where the section sits among the framework's sections, ascending.
+
+    TypeSection:
+      type: string
+      enum:
+        - nodes
+        - branches
+        - supply_and_demand
+        - storage
+        - technologies
+        - network
+        - other
+      description: >-
+        The section a type is listed under. A framework that says nothing gives
+        `other`.
 
     TypeGlyph:
       type: string
@@ -5892,11 +5929,11 @@ paths:
         URL.
 
         The first column is the time axis, headed `timestep`. Then each named
-        component that holds a series of the attribute at that version gets a
-        column, in the order named, headed by its name and, where the attribute has
-        one, its unit in brackets (`gas [per unit]`). A component holding no such
-        series, or one the network does not hold, gets no column. A name or time
-        label opening with `=`, `+`, `-`, `@`, a tab, a carriage return or a line
+        component gets a column, in the order named, headed by its name and, where
+        the attribute has one, its unit in brackets (`gas [per unit]`). A component
+        holding no such series at that version, or one the network does not hold,
+        gets a column of empty cells, so the file is a template to fill in. A name
+        or time label opening with `=`, `+`, `-`, `@`, a tab, a carriage return or a line
         feed, after any leading `'`, takes one more leading `'`, so a spreadsheet
         does not run it as a formula. Numbers are written as JavaScript writes
         them, and a non-finite one as `NaN`, `Infinity` or `-Infinity`; a timestep
@@ -5904,7 +5941,7 @@ paths:
         commas, and one holding a comma, a quote, a line break or a byte order mark,
         or a space at either end, is quoted with its quotes doubled. Rows end in
         CRLF, and the last row has no line ending. So the file reads back through
-        the series import as all unchanged.
+        the series import as all unchanged, the empty columns left out.
       requestBody:
         required: true
         content:
@@ -6933,7 +6970,8 @@ paths:
         Writes the output series of one attribute, across the components the body
         names, at the version it names, as a CSV attachment laid out and spelled
         exactly as `POST /projects/{project}/networks/{name}/series:csv` writes the
-        input series. A non-finite value is written as `NaN`, `Infinity` or
+        input series, except that a component holding no such output series gets no
+        column. A non-finite value is written as `NaN`, `Infinity` or
         `-Infinity`. The series import takes no output, so the file is for reading,
         not for sending back. Nothing is written to the network.
       requestBody:

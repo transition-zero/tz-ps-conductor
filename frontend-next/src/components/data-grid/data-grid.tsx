@@ -1,6 +1,9 @@
 import type {
 	CellKeyDownEvent,
 	GetRowIdParams,
+	GridApi,
+	IRowNode,
+	ProcessCellForExportParams,
 	RowClassParams,
 	RowClickedEvent,
 	SelectionChangedEvent,
@@ -16,14 +19,31 @@ import {
 	useMemo,
 	useRef,
 } from "react";
-import { type DataGridColumn, toColDef } from "@/components/data-grid/columns";
+import {
+	columnId,
+	type DataGridColumn,
+	type DataGridColumnOrGroup,
+	leafColumns,
+	toColDefs,
+	withColumnIds,
+} from "@/components/data-grid/columns";
 import { useGridLocaleText } from "@/components/data-grid/locale-text";
 import { gridEdition } from "@/components/data-grid/register";
-import { gridTheme, noRowsGridTheme } from "@/components/data-grid/theme";
+import {
+	gridTheme,
+	noRowsGridTheme,
+	sheetGridTheme,
+} from "@/components/data-grid/theme";
+import { cn } from "@/lib/utils";
 
 export interface DataGridHandle {
 	deselectAll: () => void;
 	focus: () => void;
+	// The rows the grid shows, in its order; every column, hidden or not, with
+	// `allColumns`.
+	exportCsv: (options: { fileName: string; allColumns: boolean }) => void;
+	// Each column back to its definition's width, as before a person dragged it.
+	resetColumnWidths: () => void;
 }
 
 const ROW_SELECTION = {
@@ -55,11 +75,24 @@ export const fromGridSort = <T extends string>(
 
 interface DataGridProps<TRow> {
 	"aria-label": string;
-	columns: DataGridColumn<TRow>[];
+	columns: DataGridColumnOrGroup<TRow>[];
 	rows: TRow[];
 	rowId: (row: TRow) => string;
 	empty?: ReactNode;
 	fitRows?: boolean;
+	// False draws no border of its own, for a grid that fills a card.
+	framed?: boolean;
+	// `sheet` is the dense look of a spreadsheet, with column borders and group bands.
+	look?: "list" | "sheet";
+	// Shows only the rows whose cells' text holds it, ignoring case.
+	quickFilter?: string;
+	// How many rows the grid shows, and whether any filter is set, after each filter or
+	// change of rows.
+	onShownChange?: (count: number, filtered: boolean) => void;
+	// Opens each column at its content's width, and Reset column widths fits them again.
+	fitContent?: boolean;
+	// Shows only the rows it keeps, as a filter does, so none kept reads as no match.
+	rowFilter?: (row: TRow) => boolean;
 	// Class name -> whether a row has it, checked again whenever the row changes.
 	rowClasses?: Record<string, (row: TRow) => boolean>;
 	// A click on a row, or Enter on one of its cells, other than on a control inside
@@ -72,6 +105,9 @@ interface DataGridProps<TRow> {
 	onSelectionChange?: (rows: TRow[]) => void;
 	ref?: Ref<DataGridHandle>;
 }
+
+// AG Grid's own width for a column that sets none, which Reset column widths restores.
+const DEFAULT_WIDTH = 200;
 
 const DEFAULT_COLUMN = { sortable: true, resizable: true, minWidth: 100 };
 
@@ -89,6 +125,12 @@ export function DataGrid<TRow>({
 	rowId,
 	empty,
 	fitRows = false,
+	framed = true,
+	look = "list",
+	quickFilter,
+	onShownChange,
+	fitContent = false,
+	rowFilter,
 	rowClasses,
 	onRowOpen,
 	sort,
@@ -99,7 +141,27 @@ export function DataGrid<TRow>({
 	ref,
 }: DataGridProps<TRow>) {
 	const localeText = useGridLocaleText();
+	const identified = useMemo(() => withColumnIds(columns), [columns]);
 	const grid = useRef<AgGridReact<TRow>>(null);
+	// Fitting measures only the columns shown, so one hidden at the time is fitted
+	// when it is next shown.
+	const unfitted = useRef(new Set<string>());
+	const fitColumns = (api: GridApi<TRow>) => {
+		api.autoSizeAllColumns();
+		unfitted.current = new Set(
+			(api.getColumns() ?? [])
+				.filter((column) => !column.isVisible())
+				.map((column) => column.getColId()),
+		);
+	};
+	const fitShown = ({ api }: { api: GridApi<TRow> }) => {
+		const shown = [...unfitted.current].filter((id) =>
+			api.getColumn(id)?.isVisible(),
+		);
+		if (shown.length === 0) return;
+		for (const id of shown) unfitted.current.delete(id);
+		api.autoSizeColumns(shown);
+	};
 	useImperativeHandle(ref, () => ({
 		deselectAll: () => grid.current?.api?.deselectAll(),
 		focus: () => {
@@ -113,6 +175,23 @@ export function DataGrid<TRow>({
 				at?.column ?? column,
 			);
 		},
+		exportCsv: ({ fileName, allColumns }) => {
+			const api = grid.current?.api;
+			if (api) exportCsv(api, leafColumns(identified), fileName, allColumns);
+		},
+		resetColumnWidths: () => {
+			if (fitContent) {
+				const api = grid.current?.api;
+				if (api) fitColumns(api);
+				return;
+			}
+			grid.current?.api?.applyColumnState({
+				state: leafColumns(identified).map((column) => ({
+					colId: columnId(column),
+					width: column.initialWidth ?? column.width ?? DEFAULT_WIDTH,
+				})),
+			});
+		},
 	}));
 
 	// The grid's api does not exist yet at the first effect, so onGridReady names it
@@ -121,14 +200,31 @@ export function DataGrid<TRow>({
 		grid.current?.api?.setGridAriaProperty("label", label);
 	}, [label]);
 
+	// New callbacks on every render would have the grid read the filter afresh each time.
+	const externalFilter = useMemo(
+		() =>
+			rowFilter && {
+				present: () => true,
+				passes: ({ data }: IRowNode<TRow>) =>
+					data !== undefined && rowFilter(data),
+			},
+		[rowFilter],
+	);
+	// The grid asks for the row filter again only when told the filters changed.
+	const appliedFilter = useRef(rowFilter);
+	useEffect(() => {
+		if (appliedFilter.current === rowFilter) return;
+		appliedFilter.current = rowFilter;
+		grid.current?.api?.onFilterChanged();
+	}, [rowFilter]);
+
 	const edition = gridEdition();
 	const controlled = sort !== undefined;
 	const sortColId = sort?.colId;
 	const sortDirection = sort?.direction;
 	const columnDefs = useMemo(
 		() =>
-			columns.map((column) => {
-				const def = toColDef(column, edition);
+			toColDefs(identified, edition, (def) => {
 				return controlled
 					? {
 							...def,
@@ -141,7 +237,7 @@ export function DataGrid<TRow>({
 						}
 					: def;
 			}),
-		[columns, edition, controlled, sortOnClient, sortColId, sortDirection],
+		[identified, edition, controlled, sortOnClient, sortColId, sortDirection],
 	);
 	const getRowId = useCallback(
 		({ data }: GetRowIdParams<TRow>) => rowId(data),
@@ -169,18 +265,38 @@ export function DataGrid<TRow>({
 	return (
 		<div
 			data-grid=""
-			className={
-				fitRows
-					? "overflow-hidden rounded-xl border border-border bg-card"
-					: "min-h-0 flex-1 overflow-hidden rounded-xl border border-border bg-card"
-			}
+			className={cn(
+				"overflow-hidden bg-card",
+				!fitRows && "min-h-0 flex-1",
+				framed && "rounded-xl border border-border",
+			)}
 		>
 			<AgGridReact<TRow>
 				ref={grid}
 				theme={
-					rows.length === 0 && noRows !== undefined
-						? noRowsGridTheme
-						: gridTheme
+					look === "sheet"
+						? sheetGridTheme
+						: rows.length === 0 && noRows !== undefined
+							? noRowsGridTheme
+							: gridTheme
+				}
+				groupHeaderHeight={look === "sheet" ? 40 : undefined}
+				suppressMovableColumns={look === "sheet"}
+				// Only a rendered header can be measured to fit its column.
+				suppressColumnVirtualisation={fitContent ? true : undefined}
+				// Not autoSizeStrategy: it hides the body until it has sized the columns, and a
+				// grid that renders no header in time is left hidden.
+				onFirstDataRendered={
+					fitContent ? ({ api }) => fitColumns(api) : undefined
+				}
+				onDisplayedColumnsChanged={fitContent ? fitShown : undefined}
+				quickFilterText={quickFilter}
+				isExternalFilterPresent={externalFilter?.present}
+				doesExternalFilterPass={externalFilter?.passes}
+				onModelUpdated={
+					onShownChange &&
+					(({ api }) =>
+						onShownChange(api.getDisplayedRowCount(), api.isAnyFilterPresent()))
 				}
 				columnDefs={columnDefs}
 				defaultColDef={DEFAULT_COLUMN}
@@ -272,4 +388,43 @@ export function DataGrid<TRow>({
 
 function NoRows({ children }: { children: ReactNode }) {
 	return children;
+}
+
+// A spreadsheet runs a cell that opens with one of these as a formula, so such text
+// gets a leading `'`, as `unguardFormula` in src/lib reads back.
+const FORMULA_START = /^'*[=+\-@\t\r\n]/;
+
+const guardFormula = (text: string) =>
+	FORMULA_START.test(text) ? `'${text}` : text;
+
+function exportCell<TRow>(
+	{ value, node }: ProcessCellForExportParams<TRow>,
+	own: DataGridColumn<TRow> | undefined,
+) {
+	const exported =
+		own?.exportValue === undefined
+			? value
+			: node?.data === undefined
+				? null
+				: own.exportValue(node.data);
+	if (exported === null || exported === undefined) return "";
+	return typeof exported === "string"
+		? guardFormula(exported)
+		: String(exported);
+}
+
+function exportCsv<TRow>(
+	api: GridApi<TRow>,
+	columns: DataGridColumn<TRow>[],
+	fileName: string,
+	allColumns: boolean,
+) {
+	const byId = new Map(columns.map((column) => [columnId(column), column]));
+	api.exportDataAsCsv({
+		fileName: `${fileName}.csv`,
+		allColumns,
+		skipColumnGroupHeaders: true,
+		processCellCallback: (params) =>
+			exportCell(params, byId.get(params.column.getColId())),
+	});
 }
