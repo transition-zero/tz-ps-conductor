@@ -2,13 +2,14 @@ import { useLingui } from "@lingui/react/macro";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getGetFrameworkComponentTypeQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { type ReactNode, useId } from "react";
 import { createPortal } from "react-dom";
 import {
-	PanelBody,
-	PanelHeader,
+	ComponentPanel,
+	type PanelMode,
 } from "@/features/component-panel/component-panel";
 import { namesCarrier } from "@/features/component-panel/panel-fields";
 import { useTypeName } from "@/features/component-panel/use-type-name";
@@ -22,10 +23,10 @@ import { isApiNotFound, problemOf } from "@/lib/errors";
 import { trapTab } from "@/lib/trap-tab";
 import { Drawer, DrawerContent } from "@/ui/drawer";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/ui/empty";
-import { ScrollArea } from "@/ui/scroll-area";
 import { Skeleton } from "@/ui/skeleton";
 
 const NO_SERIES: TypeSeries = {};
+const NO_FIELDS: FieldDescription[] = [];
 
 const keepFocus = (node: HTMLElement | null) => {
 	if (document.activeElement === document.body)
@@ -122,12 +123,18 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		throw notFound();
 	const error = rows.error ?? description.error ?? series.error;
 	const body = rows.data?.items.find((item) => item.name === target.component);
+	const status = (children: ReactNode): PanelMode => ({
+		kind: "status",
+		type: target.type,
+		name: target.component,
+		body: children,
+	});
 
-	let content: ReactNode;
+	let mode: PanelMode;
 	let state: string;
 	if (error) {
 		state = "error";
-		content = (
+		mode = status(
 			<ReadFailed
 				error={error}
 				className="p-4"
@@ -136,7 +143,7 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 					if (description.error) void description.refetch();
 					if (series.error) void series.refetch();
 				}}
-			/>
+			/>,
 		);
 	} else if (
 		rows.data === undefined ||
@@ -144,17 +151,17 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		series.data === undefined
 	) {
 		state = "loading";
-		content = (
+		mode = status(
 			<div className="flex flex-col gap-3 p-4">
 				<Skeleton className="h-4 w-24" />
 				<Skeleton className="h-7.5" />
 				<Skeleton className="h-7.5" />
 				<Skeleton className="h-7.5" />
-			</div>
+			</div>,
 		);
 	} else if (body === undefined) {
 		state = "missing";
-		content = (
+		mode = status(
 			<Empty>
 				<EmptyHeader>
 					<EmptyTitle>{t`Component not found`}</EmptyTitle>
@@ -162,22 +169,14 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 						{t`${typeName} "${target.component}" no longer exists.`}
 					</EmptyDescription>
 				</EmptyHeader>
-			</Empty>
+			</Empty>,
 		);
 	} else {
 		state = `${target.component}@${rows.data.version_id}/${series.data.version_id}`;
-		content = (
-			<PanelBody
-				mode={{
-					kind: "view",
-					row: { key: body.name, body, saved: body, changed: [] },
-				}}
-				description={description.data}
-				fields={gridFields(description.data, [body], held)}
-				series={held}
-				colours={colours}
-			/>
-		);
+		mode = {
+			kind: "view",
+			row: { key: body.name, body, saved: body, changed: [] },
+		};
 	}
 
 	return (
@@ -197,19 +196,22 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 			}}
 			className="flex min-h-0 flex-1 flex-col outline-none"
 		>
-			<PanelHeader
-				glyph={description.data?.display.glyph ?? "generic"}
-				title={target.component}
-				typeName={typeName}
+			<ComponentPanel
+				mode={mode}
+				description={description.data}
+				fields={
+					description.data && body
+						? gridFields(description.data, [body], held)
+						: NO_FIELDS
+				}
+				series={held}
+				colours={colours}
 				headingId={title}
 				onClose={target.onClose}
 				closeContainer={target.container}
+				bodyKey={state}
+				bodyRef={keepFocus}
 			/>
-			<ScrollArea className="min-h-0 flex-1">
-				<div key={state} ref={keepFocus} className="contents">
-					{content}
-				</div>
-			</ScrollArea>
 		</aside>
 	);
 }

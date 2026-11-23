@@ -53,6 +53,7 @@ export function PanelControl({
 	if (field.value_type === "bool")
 		return (
 			<Switch
+				id={id}
 				aria-labelledby={`${id}-label`}
 				aria-describedby={describedBy}
 				aria-invalid={invalid}

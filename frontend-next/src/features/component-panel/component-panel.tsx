@@ -17,7 +17,7 @@ import { PanelRow } from "@/features/component-panel/panel-row";
 import { useGroupNames } from "@/features/component-panel/use-group-names";
 import { useShownValue } from "@/features/component-panel/use-shown-value";
 import { useTypeName } from "@/features/component-panel/use-type-name";
-import { stepsOf, type TypeSeries } from "@/features/components/utils";
+import { isSet, stepsOf, type TypeSeries } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { Badge } from "@/ui/badge";
@@ -33,11 +33,15 @@ import { ScrollArea } from "@/ui/scroll-area";
 export type PanelMode =
 	| { kind: "view"; row: DraftRow }
 	| { kind: "add"; source?: DraftRow }
-	| { kind: "edit"; row: DraftRow };
+	| { kind: "edit"; row: DraftRow }
+	// A host's own loading, failed or missing state for the component `name` of the
+	// type `type`, shown in the body.
+	| { kind: "status"; type: string; name: string; body: ReactNode };
 
 export interface ComponentPanelProps {
 	mode: PanelMode;
-	description: ComponentTypeDescription;
+	// Undefined only while a host in a status mode reads it.
+	description: ComponentTypeDescription | undefined;
 	// The type's fields as `gridFields` gives them.
 	fields: readonly FieldDescription[];
 	series: TypeSeries;
@@ -47,41 +51,60 @@ export interface ComponentPanelProps {
 	headingId: string;
 	onClose: () => void;
 	closeContainer?: HTMLElement;
+	// Remounts the body when it changes, with `bodyRef` called on the new one.
+	bodyKey?: string;
+	bodyRef?: (node: HTMLElement | null) => void;
 	footer?: ReactNode;
 }
 
 const NO_COLUMNS: ReadonlySet<string> = new Set();
 
-const isSet = (value: unknown) => value !== undefined && value !== null;
-
-// The header, the fields and the footer, for a host that has the row. A host that
-// shows its own loading or failed state in the same frame composes `PanelHeader` and
-// `PanelBody`, so the header outlives that state.
 export function ComponentPanel({
+	mode,
+	description,
+	fields,
+	series,
+	shownColumns = NO_COLUMNS,
+	colours,
 	headingId,
 	onClose,
 	closeContainer,
+	bodyKey,
+	bodyRef,
 	footer,
-	...body
 }: ComponentPanelProps) {
-	const { mode, description } = body;
 	const typeName = useTypeName(
-		description.url_token,
-		description.component_type,
+		mode.kind === "status" ? mode.type : (description?.url_token ?? ""),
+		description?.component_type,
 	);
-	if (mode.kind !== "view") return null;
+	if (mode.kind === "add" || mode.kind === "edit") return null;
+	const body =
+		mode.kind === "status" ? (
+			mode.body
+		) : description === undefined ? null : (
+			<ViewBody
+				row={mode.row}
+				description={description}
+				fields={fields}
+				series={series}
+				shownColumns={shownColumns}
+				colours={colours}
+			/>
+		);
 	return (
 		<>
 			<PanelHeader
-				glyph={description.display.glyph}
-				title={mode.row.body.name}
+				glyph={description?.display.glyph ?? "generic"}
+				title={mode.kind === "status" ? mode.name : mode.row.body.name}
 				typeName={typeName}
 				headingId={headingId}
 				onClose={onClose}
 				closeContainer={closeContainer}
 			/>
 			<ScrollArea className="min-h-0 flex-1">
-				<PanelBody {...body} />
+				<div key={bodyKey} ref={bodyRef} className="contents">
+					{body}
+				</div>
 			</ScrollArea>
 			{footer !== undefined && (
 				<div className="shrink-0 border-t p-3">{footer}</div>
@@ -90,7 +113,7 @@ export function ComponentPanel({
 	);
 }
 
-export function PanelHeader({
+function PanelHeader({
 	glyph,
 	title,
 	typeName,
@@ -129,24 +152,26 @@ export function PanelHeader({
 	);
 }
 
-export function PanelBody({
-	mode,
+function ViewBody({
+	row,
 	description,
 	fields,
 	series,
-	shownColumns = NO_COLUMNS,
+	shownColumns,
 	colours,
-}: Pick<
-	ComponentPanelProps,
-	"mode" | "description" | "fields" | "series" | "shownColumns" | "colours"
->) {
+}: {
+	row: DraftRow;
+	description: ComponentTypeDescription;
+	fields: readonly FieldDescription[];
+	series: TypeSeries;
+	shownColumns: ReadonlySet<string>;
+	colours: ReadonlyMap<string, string | null> | undefined;
+}) {
 	const { t } = useLingui();
 	const groupName = useGroupNames();
 	const shown = useShownValue();
 	const ids = useId();
 	const [all, setAll] = useState(false);
-	if (mode.kind !== "view") return null;
-	const { row } = mode;
 	const held = new Set(
 		fields
 			.map((field) => field.name)
@@ -170,7 +195,7 @@ export function PanelBody({
 					field={field}
 					text={
 						field.value_type === "bool"
-							? isSet(value)
+							? isSet(row.body, field.name)
 								? String(Boolean(value))
 								: ""
 							: shown(value, {
@@ -183,7 +208,9 @@ export function PanelBody({
 					series={held.has(field.name)}
 					curve={curve ? value : undefined}
 					colour={
-						colours !== undefined && namesCarrier(field) && isSet(value)
+						colours !== undefined &&
+						namesCarrier(field) &&
+						isSet(row.body, field.name)
 							? (colours.get(String(value)) ?? null)
 							: undefined
 					}
