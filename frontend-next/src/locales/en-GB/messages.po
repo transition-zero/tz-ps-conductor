@@ -156,6 +156,18 @@ msgstr "{changes} on v{shown}"
 msgid "{chosen, plural, one {# set} other {# set}}"
 msgstr "{chosen, plural, one {# set} other {# set}}"
 
+#: src/features/drafts/utils.ts
+msgid "{component} {attribute} has no value at {at}."
+msgstr "{component} {attribute} has no value at {at}."
+
+#: src/features/drafts/utils.ts
+msgid "{component} {attribute}: \"{typed}\" is not a number at {at}."
+msgstr "{component} {attribute}: \"{typed}\" is not a number at {at}."
+
+#: src/features/drafts/utils.ts
+msgid "{component} is no longer in {name}."
+msgstr "{component} is no longer in {name}."
+
 #: src/features/history/compare-table.tsx
 msgid "{component}, {words}, Base: {value}"
 msgstr "{component}, {words}, Base: {value}"
@@ -993,6 +1005,10 @@ msgstr "Could not cancel the solve. Try again."
 msgid "Could not check on the import. It may still be running."
 msgstr "Could not check on the import. It may still be running."
 
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Could not check the latest version. Your draft is kept."
+msgstr "Could not check the latest version. Your draft is kept."
+
 #: src/features/networks/new-blank-network-dialog.tsx
 msgid "Could not create the network. Try again."
 msgstr "Could not create the network. Try again."
@@ -1076,6 +1092,10 @@ msgstr "Could not make the copy. Try again."
 #: src/features/networks/use-stale-reload.ts
 msgid "Could not read the network. Try again."
 msgstr "Could not read the network. Try again."
+
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Could not read the series to save."
+msgstr "Could not read the series to save."
 
 #: src/features/runs/solve-form.tsx
 msgid "Could not read the solve options. Solve with the defaults."
@@ -1359,6 +1379,15 @@ msgstr "Each is deleted with every version. Their runs are kept. This cannot be 
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Each series holds one value per snapshot. New labels would leave them without a match. Remove the series first, or keep a range of the snapshots you have."
 msgstr "Each series holds one value per snapshot. New labels would leave them without a match. Remove the series first, or keep a range of the snapshots you have."
+
+#. placeholder {0}: first.attribute
+#: src/features/drafts/utils.ts
+msgid "edit {0} for {parts}"
+msgstr "edit {0} for {parts}"
+
+#: src/features/drafts/utils.ts
+msgid "edit {count} series"
+msgstr "edit {count} series"
 
 #: src/ui/editable.tsx
 msgid "Edit {label}"
@@ -2754,10 +2783,6 @@ msgstr "Series added"
 msgid "Series are compared by length, not by value."
 msgstr "Series are compared by length, not by value."
 
-#: src/features/runs/run-controls.tsx
-msgid "Series edits cannot be saved yet."
-msgstr "Series edits cannot be saved yet."
-
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Series in the way"
 msgstr "Series in the way"
@@ -3076,6 +3101,10 @@ msgstr "The hours each snapshot stands for in a solve. A value here applies to e
 #: src/features/networks/import-network-dialog.tsx
 msgid "The import failed."
 msgstr "The import failed."
+
+#: src/features/drafts/save-version-dialog.tsx
+msgid "The network version changed. Your draft is kept."
+msgstr "The network version changed. Your draft is kept."
 
 #: src/features/drafts/discard-draft-dialog.tsx
 msgid "The saved version stays as it is."

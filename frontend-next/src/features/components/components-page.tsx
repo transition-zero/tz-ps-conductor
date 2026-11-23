@@ -49,6 +49,7 @@ import {
 	type DraftRow,
 	editField,
 	findCreate,
+	findEntry,
 	holdTypedFields,
 	isHeldAsSaved,
 	nameIn,
@@ -61,6 +62,7 @@ import {
 	sameValue,
 } from "@/features/drafts/draft";
 import type { DraftRecord } from "@/features/drafts/record";
+import { seriesAt } from "@/features/drafts/series-draft";
 import {
 	draftKey,
 	draftLife,
@@ -74,10 +76,13 @@ import { useDraft } from "@/features/drafts/use-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useDraftUndo } from "@/features/drafts/use-draft-undo";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
-import type { BatchRefusal } from "@/features/drafts/utils";
-import { networkOverviewQueryOptions } from "@/features/networks/network-overview";
+import { type BatchRefusal, sentCell } from "@/features/drafts/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
-import { typeLabel, typeNoun } from "@/features/networks/utils";
+import {
+	networkOverviewQueryOptions,
+	typeLabel,
+	typeNoun,
+} from "@/features/networks/utils";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
@@ -95,28 +100,47 @@ const NO_SERIES: TypeSeries = {};
 const NO_ROWS: ComponentBody[] = [];
 const NO_REFUSALS: readonly BatchRefusal[] = [];
 
-// Whether the draft still holds what was refused: an edit taken back by Undo, or a
-// field set back, leaves nothing to mark. A cell the save did not send stays marked
-// until it is edited.
+// Whether the draft part that sent what was refused still holds it: an edit taken back
+// by Undo, or a field set back, leaves nothing to mark. A cell the save did not send
+// stays marked until it is edited.
 function holdsRefused(
 	record: DraftRecord | undefined,
-	{ entry: { type, name }, field, sent, sentValue, sentOp }: BatchRefusal,
+	{
+		entry,
+		field,
+		part,
+		sentValue,
+		sentOp,
+		sentCells,
+		sentValues,
+	}: BatchRefusal,
 ): boolean {
-	if (!sent) return true;
-	const entry = record?.entries.find(
-		(each) => each.type === type && each.name === name,
-	);
-	if (entry === undefined)
+	if (part === undefined) return true;
+	if (record === undefined) return false;
+	if (part === "components") {
+		if (!sentCell(record, entry, field)) return false;
+		const held = findEntry(record, entry);
+		if (sentOp === "delete" && held?.op !== "delete") return false;
+		if (held?.op !== "update" || sentValue === undefined) return true;
 		return (
-			field !== undefined && record?.series[type]?.[field]?.[name] !== undefined
+			field !== undefined &&
+			Object.hasOwn(held.patch, field) &&
+			sameValue(held.patch[field], sentValue)
 		);
-	if (sentOp === "delete" && entry.op !== "delete") return false;
+	}
+	if (field === undefined) return false;
+	const at = { type: entry.type, attribute: field, component: entry.name };
+	const cells = seriesAt(record.series, at);
+	const values = seriesAt(record.values, at);
+	if (cells === undefined && values === undefined) return false;
+	if (sentCells === undefined && sentValues === undefined) return true;
 	return (
-		entry.op !== "update" ||
-		field === undefined ||
-		(field === "name" && sentValue === undefined) ||
-		(field in entry.patch &&
-			(sentValue === undefined || sameValue(entry.patch[field], sentValue)))
+		sameValue(cells, sentCells) &&
+		(values === sentValues ||
+			(values !== undefined &&
+				sentValues !== undefined &&
+				values.length === sentValues.length &&
+				values.every((each, index) => each === sentValues[index])))
 	);
 }
 

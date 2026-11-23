@@ -29,7 +29,7 @@ import {
 	savedNeeded,
 } from "@/features/drafts/draft";
 import { shownValue } from "@/features/drafts/utils";
-import { networkOverviewQueryOptions } from "@/features/networks/network-overview";
+import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import { isApiNotFound } from "@/lib/errors";
 
 export function componentRowsQueryOptions(

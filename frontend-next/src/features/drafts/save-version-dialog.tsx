@@ -3,11 +3,17 @@ import { useLingui } from "@lingui/react/macro";
 import { useForm, useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { editComponentsWithJson } from "@tz-ps-conductor/sdk/generated/components/components";
+import {
+	editComponentsWithFormData,
+	editComponentsWithJson,
+} from "@tz-ps-conductor/sdk/generated/components/components";
 import type {
+	ComponentBatch,
 	ComponentTypeSummaryPage,
 	Network,
 	Error as Problem,
+	SeriesPatch,
+	WriteWarning,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkQueryKey,
@@ -15,11 +21,24 @@ import {
 	getGetNetworkVersionQueryOptions,
 	getListAllNetworksQueryKey,
 	getListNetworksQueryKey,
+	updateNetworkSeries,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type Draft, type EntryKey, toBatch } from "@/features/drafts/draft";
-import { componentPart, type DraftRecord } from "@/features/drafts/record";
+import {
+	type Draft,
+	type EntryKey,
+	emptyDraft,
+	toBatch,
+} from "@/features/drafts/draft";
+import {
+	afterBatch,
+	componentPart,
+	type DraftRecord,
+	restsOn,
+	seriesPart,
+} from "@/features/drafts/record";
+import type { SeriesDraft } from "@/features/drafts/series-draft";
 import {
 	clearSaved,
 	draftKey,
@@ -34,13 +53,18 @@ import {
 import {
 	type BatchRefusal,
 	changeCount,
+	draftPatch,
 	mapBatchProblem,
 	suggestTitle,
 } from "@/features/drafts/utils";
-import { typeLabel, typeSingularLabel } from "@/features/networks/utils";
+import {
+	isStale,
+	typeLabel,
+	typeSingularLabel,
+} from "@/features/networks/utils";
 import { FloatingField } from "@/features/runs/floating-field";
 import { type Post, SolveForm } from "@/features/runs/solve-form";
-import { problemOf } from "@/lib/errors";
+import { isApiNotFound, problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
 import {
@@ -58,9 +82,23 @@ import { ScrollArea } from "@/ui/scroll-area";
 import { Textarea } from "@/ui/textarea";
 import { toast } from "@/ui/toast";
 
+// `draft` and `series` are the parts the refused save was given, compared by identity
+// to tell whether either has changed since.
 type Outcome =
-	| { kind: "refused"; draft: Draft; refusals: BatchRefusal[]; form?: string[] }
+	| {
+			kind: "refused";
+			draft: Draft | undefined;
+			series: SeriesDraft | undefined;
+			refusals: BatchRefusal[];
+			form?: string[];
+	  }
 	| { kind: "failed"; messages: string[] };
+
+// A batch holds at least one operation, so a draft of series alone is written by the
+// series route, with the batch's title and description.
+type Write =
+	| { route: "batch"; batch: ComponentBatch; series: SeriesPatch | undefined }
+	| { route: "series"; batch: ComponentBatch; series: SeriesPatch };
 
 const SHOWN_WARNINGS = 5;
 
@@ -175,6 +213,7 @@ function SaveVersionDialogBody({
 		[types.data],
 	);
 	const draft = componentPart(record);
+	const series = seriesPart(record);
 	const form = useForm({
 		defaultValues: { title: undefined as string | undefined, description: "" },
 	});
@@ -182,9 +221,7 @@ function SaveVersionDialogBody({
 	// What the save sent, kept once it landed: the draft it cleared no longer says.
 	const [landed, setLanded] = useState<{ title: string; count: number }>();
 	const title =
-		landed?.title ??
-		typed ??
-		(draft === undefined ? "" : suggestTitle(draft, names));
+		landed?.title ?? typed ?? suggestTitle(i18n, draft, series, names);
 	const [describing, setDescribing] = useState(false);
 	const [titleProblem, setTitleProblem] = useState<string>();
 	const [outcome, setOutcome] = useState<Outcome>();
@@ -216,6 +253,8 @@ function SaveVersionDialogBody({
 		error: unknown,
 		sources: readonly EntryKey[],
 		sent: Draft,
+		sentSeries: SeriesPatch | undefined,
+		parts: { draft: Draft | undefined; series: SeriesDraft | undefined },
 	) => {
 		const problem = problemOf(error);
 		if (problem === null || problem === undefined) {
@@ -223,7 +262,7 @@ function SaveVersionDialogBody({
 			return;
 		}
 		const show = (typeList: ComponentTypeSummaryPage | undefined) =>
-			showRefusal(problem, typeList, sources, sent);
+			showRefusal(problem, typeList, sources, sent, sentSeries, parts);
 		// A location by type and name is read through the type list. Until it answers,
 		// the server's messages are shown, so the dialog is not held on it.
 		const listed = getListFrameworkComponentTypesQueryOptions(framework);
@@ -245,6 +284,8 @@ function SaveVersionDialogBody({
 		typeList: ComponentTypeSummaryPage | undefined,
 		sources: readonly EntryKey[],
 		sent: Draft,
+		sentSeries: SeriesPatch | undefined,
+		parts: { draft: Draft | undefined; series: SeriesDraft | undefined },
 	) => {
 		const tokens = new Map(
 			(typeList?.items ?? []).map((each) => [
@@ -252,7 +293,14 @@ function SaveVersionDialogBody({
 				each.url_token,
 			]),
 		);
-		const mapped = mapBatchProblem(problem, sources, sent, tokens);
+		const mapped = mapBatchProblem(
+			problem,
+			sources,
+			sent,
+			tokens,
+			sentSeries,
+			parts.series,
+		);
 		// Go to cell opens the Components route, which cannot load without the type list.
 		if (typeList === undefined) {
 			const messages = problem.errors?.length
@@ -280,7 +328,7 @@ function SaveVersionDialogBody({
 		}
 		setOutcome({
 			kind: "refused",
-			draft: sent,
+			...parts,
 			refusals: mapped.refusals,
 			form: mapped.form,
 		});
@@ -323,45 +371,111 @@ function SaveVersionDialogBody({
 			onDone();
 			return undefined;
 		}
-		const sent = componentPart(settled);
-		if (sent === undefined) {
+		const parts = {
+			draft: componentPart(settled),
+			series: seriesPart(settled),
+		};
+		if (parts.draft === undefined && parts.series === undefined) {
 			sending.current = false;
 			onBusyChange(false);
 			if (toSolve) return nothingToSave(settled.baseVersion);
 			onDone();
 			return undefined;
 		}
+		const sent = parts.draft ?? emptyDraft(settled.baseVersion);
 		const { batch, sources } = toBatch(
 			sent,
-			(form.state.values.title ?? suggestTitle(sent, names)).trim(),
+			(
+				form.state.values.title ??
+				suggestTitle(i18n, parts.draft, parts.series, names)
+			).trim(),
 			form.state.values.description,
 		);
-		try {
-			const written = await editComponentsWithJson(project, name, batch, {
-				headers: { "If-Match": `"${settled.baseVersion}"` },
-			});
-			const sentRecord: DraftRecord = {
-				baseVersion: settled.baseVersion,
-				entries: settled.entries,
-				series: {},
-			};
-			// The current version back means the batch changed nothing.
-			if (written.version_id === settled.baseVersion) {
-				saved.current = { version: settled.baseVersion, saved: false };
-				setLanded({ title: batch.title ?? title, count: changeCount(settled) });
-				setOutcome(undefined);
-				setTitleProblem(undefined);
-				await clearDraft(sentRecord, false);
-				useSaveVersion.getState().refuse(draftKey(project, name), []);
-				toast.add({ title: t`Nothing changed.`, type: "success" });
-				return saved.current;
+		const fail = (messages: string[]) => {
+			setOutcome({ kind: "failed", messages });
+			sending.current = false;
+			onBusyChange(false);
+			return undefined;
+		};
+		const stale = () =>
+			fail([t`The network version changed. Your draft is kept.`]);
+		const movedOn = async (): Promise<boolean | undefined> => {
+			const latest = await queryClient
+				.fetchQuery({
+					...getGetNetworkQueryOptions(project, name),
+					staleTime: 0,
+				})
+				.catch(() => undefined);
+			return latest && latest.version_id !== settled.baseVersion;
+		};
+		const unchecked = () =>
+			fail([t`Could not check the latest version. Your draft is kept.`]);
+		if (!restsOn(settled, settled.baseVersion)) return stale();
+		// Keyed as the draft is, to mark what the save sent; `patch` is keyed as the
+		// batch leaves the components.
+		let sentSeries: SeriesPatch | undefined;
+		let patch: SeriesPatch | undefined;
+		if (parts.series !== undefined) {
+			let built: Awaited<ReturnType<typeof draftPatch>>;
+			try {
+				built = await draftPatch(
+					queryClient,
+					{ project, name, framework },
+					parts.series,
+					parts.draft,
+				);
+			} catch (error) {
+				// A read at a base version that is gone fails as not found.
+				if (isApiNotFound(error) && (await movedOn())) return stale();
+				return fail([
+					problemOf(error)?.detail || t`Could not read the series to save.`,
+				]);
 			}
+			if ("stale" in built) return stale();
+			if ("problems" in built) return fail(built.problems);
+			if (Object.keys(built.patch).length > 0) {
+				sentSeries = built.patch;
+				patch =
+					parts.draft === undefined
+						? built.patch
+						: afterBatch(built.patch, parts.draft);
+			}
+		}
+		const nothingChanged = async () => {
+			saved.current = { version: settled.baseVersion, saved: false };
+			setLanded({ title: batch.title ?? title, count: changeCount(settled) });
+			setOutcome(undefined);
+			setTitleProblem(undefined);
+			await clearDraft(settled, false);
+			useSaveVersion.getState().refuse(draftKey(project, name), []);
+			toast.add({ title: t`Nothing changed.`, type: "success" });
+			return saved.current;
+		};
+		const write: Write | undefined =
+			batch.operations.length > 0
+				? { route: "batch", batch, series: patch }
+				: patch === undefined
+					? undefined
+					: { route: "series", batch, series: patch };
+		try {
+			if (write === undefined) {
+				const moved = await movedOn();
+				if (moved === undefined) return unchecked();
+				if (moved) return stale();
+				return await nothingChanged();
+			}
+			const written = await send(write, settled.baseVersion);
+			// The current version back means the save changed nothing; a newer one without
+			// a new version means another writer already made this change.
+			if (written.version_id === settled.baseVersion)
+				return await nothingChanged();
+			if (!written.created) return stale();
 			saved.current = { version: written.version_id, saved: true };
 			setLanded({ title: batch.title ?? title, count: changeCount(settled) });
 			setOutcome(undefined);
 			setTitleProblem(undefined);
 			// What is left of the draft stays on its base, to be re-applied.
-			await clearDraft(sentRecord, true);
+			await clearDraft(settled, true);
 			useSaveVersion.getState().refuse(draftKey(project, name), []);
 			// Not awaited: it waits on every active query under the network, and the
 			// draft is already cleared.
@@ -425,12 +539,55 @@ function SaveVersionDialogBody({
 			);
 			return saved.current;
 		} catch (error) {
-			refuse(error, sources, sent);
+			if (isStale(error)) return stale();
+			// The series route can refuse a series for a component that a newer version no
+			// longer holds, rather than answer the If-Match as stale.
+			if (
+				write?.route === "series" &&
+				problemOf(error)?.type === "/problems/invalid-uploaded-series"
+			) {
+				const moved = await movedOn();
+				if (moved === undefined) return unchecked();
+				if (moved) return stale();
+			}
+			refuse(error, sources, sent, sentSeries, parts);
 			return undefined;
 		} finally {
 			sending.current = false;
 			onBusyChange(false);
 		}
+	};
+
+	const send = async (
+		write: Write,
+		base: string,
+	): Promise<{
+		version_id: string;
+		created: boolean;
+		warnings: readonly WriteWarning[];
+	}> => {
+		const headers = { "If-Match": `"${base}"` };
+		const { batch, series } = write;
+		if (write.route === "series") {
+			const written = await updateNetworkSeries(
+				project,
+				name,
+				write.series,
+				{ title: batch.title, description: batch.description },
+				{ headers },
+			);
+			return { ...written, warnings: [] };
+		}
+		const written =
+			series === undefined
+				? await editComponentsWithJson(project, name, batch, { headers })
+				: await editComponentsWithFormData(
+						project,
+						name,
+						{ batch, series },
+						{ headers },
+					);
+		return { ...written, created: true };
 	};
 
 	const goTo = (refusal: BatchRefusal) => {
@@ -448,13 +605,15 @@ function SaveVersionDialogBody({
 	};
 
 	const unchangedSinceRefusal =
-		outcome?.kind === "refused" && outcome.draft === draft;
+		outcome?.kind === "refused" &&
+		outcome.draft === draft &&
+		outcome.series === series;
 	const blank = title.trim() === "";
-	const untitled = blank && draft !== undefined && landed === undefined;
+	const untitled = blank && record !== undefined && landed === undefined;
 	const cannotSave =
 		busy ||
 		(landed === undefined &&
-			(blank || unchangedSinceRefusal || draft === undefined));
+			(blank || unchangedSinceRefusal || record === undefined));
 	const next = current.data?.version_number;
 
 	const fields = (

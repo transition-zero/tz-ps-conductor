@@ -1,4 +1,5 @@
 import {
+	getEditComponentsWithFormDataMockHandler,
 	getEditComponentsWithJsonMockHandler,
 	getListComponentsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/components/components.msw";
@@ -14,7 +15,9 @@ import { getListAllNetworksQueryKey } from "@tz-ps-conductor/sdk/generated/netwo
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
+	getGetNetworkSeriesMockHandler,
 	getGetNetworkVersionMockHandler,
+	getUpdateNetworkSeriesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getListFrameworkComponentTypesMockHandler,
@@ -44,6 +47,7 @@ import {
 	storedInIndexedDb,
 	storeInIndexedDb,
 } from "@/test/indexed-db";
+import { installMultipartFormData } from "@/test/multipart-form-data";
 import {
 	act,
 	fireEvent,
@@ -55,6 +59,8 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 import { toast } from "@/ui/toast";
+
+installMultipartFormData();
 
 const onMac = vi.hoisted(() => ({ value: true }));
 
@@ -84,6 +90,12 @@ const KEY = draftKey("gb", "zonal");
 const FIELDS: FieldDescription[] = [
 	field("carrier", { value_type: "string", rank: 1 }),
 	field("p_nom", { group: "capacity", unit: "MW", default: 0, rank: 2 }),
+	field("p_max_pu", {
+		group: "operation",
+		default: 1,
+		series: "optional",
+		rank: 3,
+	}),
 ];
 
 const GENERATORS = [
@@ -112,6 +124,20 @@ const METHODS = [
 ] as RunMethod[];
 
 const NUMBERS: Record<string, number> = { v7: 3, v8: 4, v9: 5 };
+const STEPS = [
+	"2026-01-01T00:00:00Z",
+	"2026-01-01T01:00:00Z",
+	"2026-01-01T02:00:00Z",
+];
+const EDIT = {
+	op: "update",
+	type: "generators",
+	name: "Z1 gas",
+	patch: { p_nom: 2000 },
+	before: { p_nom: 1600 },
+};
+// The first step of Z2 wind's p_max_pu typed as 0.5.
+const SERIES = { generators: { p_max_pu: { "Z2 wind": { "0": "0.5" } } } };
 const update = (
 	type: string,
 	name: string,
@@ -146,7 +172,7 @@ beforeEach(() => {
 				framework: "pypsa",
 				version_id: current,
 				status: "not_run",
-				timesteps: [],
+				timesteps: STEPS,
 				component_counts: { generators: 2 },
 			}),
 		),
@@ -1151,7 +1177,7 @@ test("a refusal of a delete marks nothing once Undo has brought the component ba
 				entry: { type: "generators", name: "Z1 gas" },
 				field: undefined,
 				message: "Z1 gas is used by Z1 line.",
-				sent: true,
+				part: "components",
 				sentOp: "delete",
 			},
 		]),
@@ -1615,30 +1641,7 @@ test("the solve options are locked while the save is sent, and a retry after a f
 	expect(batches).toHaveLength(1);
 });
 
-test("a draft of series alone cannot be saved yet: Save and solve is off and says why, and ⌘S opens nothing", async () => {
-	// Arrange
-	storeEntries([], { generators: { p_max_pu: { "Z2 wind": { "0": "0.5" } } } });
-	await renderWithRouter({ initialLocation: NETWORK });
-	const button = await screen.findByRole("button", { name: "Save and solve" });
-
-	// Act
-	pressSave();
-	await userEvent.hover(button);
-
-	// Assert
-	expect(button).toHaveAttribute("aria-disabled", "true");
-	expect(
-		screen.getByRole("button", { name: "More ways to save" }),
-	).toBeDisabled();
-	expect(
-		await screen.findByText("Series edits cannot be saved yet."),
-	).toBeVisible();
-	expect(
-		screen.queryByRole("dialog", { name: "Save a new version" }),
-	).toBeNull();
-});
-
-test("a Save dialog whose component edits are taken away shows no title error", async () => {
+test("a Save dialog whose component edits are taken away suggests a title from the series left, and can still save", async () => {
 	// Arrange
 	storeEntries([update("generators", "Z1 gas", "p_nom", 1600, 2000)], {
 		generators: { p_max_pu: { "Z2 wind": { "0": "0.5" } } },
@@ -1656,8 +1659,11 @@ test("a Save dialog whose component edits are taken away shows no title error", 
 
 	// Assert
 	expect(await dialog.findByText("1 change")).toBeVisible();
+	expect(dialog.getByRole("textbox", { name: "Title" })).toHaveValue(
+		"Edit p_max_pu for 1 generator",
+	);
 	expect(dialog.queryByText("A version needs a title.")).toBeNull();
-	expect(dialog.getByRole("button", { name: "Save v4" })).toBeDisabled();
+	expect(dialog.getByRole("button", { name: "Save v4" })).toBeEnabled();
 });
 
 test("⌘S does nothing while a drawer is open", async () => {
@@ -1733,8 +1739,13 @@ function stale() {
 }
 
 // The draft store's channel, as another tab of this browser posts on it.
-async function fromAnotherTab(record: unknown) {
-	storeInIndexedDb("conductor", DRAFT_STORE, KEY, record);
+async function fromAnotherTab(record: object | undefined) {
+	storeInIndexedDb(
+		"conductor",
+		DRAFT_STORE,
+		KEY,
+		record && { ...record, stamp: "another tab" },
+	);
 	const channel = new BroadcastChannel("conductor.drafts");
 	channel.postMessage(KEY);
 	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
@@ -2124,23 +2135,18 @@ test("a refusal with two messages that name no cell shows both beside the cells 
 
 test("a draft whose component edits settle away is not sent as an empty batch", async () => {
 	// Arrange
-	storeEntries([update("generators", "Z1 gas", "p_nom", 1600, 2000)], {
-		generators: { p_max_pu: { "Z2 wind": { "0": "0.5" } } },
+	storeDraft([update("generators", "Z1 gas", "p_nom", 1600, 2000)], {
+		series: { generators: { p_max_pu: { "Z2 wind": { "0": "0.5" } } } },
+		held: { "Z2 wind": [0.5, 0.9, 0.8] },
 	});
-	await renderWithRouter({ initialLocation: NETWORK });
-	await screen.findByRole("button", { name: "More ways to save" });
-	const dialog = await openSave();
+	const dialog = await openSeriesSave();
 
 	// Act
 	fireEvent.click(dialog.getByRole("button", { name: "Save v4" }));
 	updateDraft("gb", "zonal", "v7", (draft) => ({ ...draft, entries: [] }));
 
 	// Assert
-	await waitFor(() =>
-		expect(
-			screen.queryByRole("dialog", { name: "Save a new version" }),
-		).toBeNull(),
-	);
+	expect(await screen.findByText("Nothing changed.")).toBeVisible();
 	expect(batches).toHaveLength(0);
 });
 
@@ -2195,8 +2201,9 @@ test("a refusal of a draft another tab discards while Components is not shown ma
 
 test("a save the server finds unchanged takes away the refusals held from before", async () => {
 	// Arrange
-	storeEntries([update("generators", "Z1 gas", "p_nom", 1600, 2000)], {
-		generators: { p_max_pu: { "Z2 wind": { "0": "0.5" } } },
+	// The series edit leaves the series as held, so only the batch is sent.
+	storeDraft([update("generators", "Z1 gas", "p_nom", 1600, 2000)], {
+		series: { generators: { p_max_pu: { "Z2 wind": { "0": "1" } } } },
 	});
 	refuses([
 		{ location: "Generator.Z2 wind.carrier", message: "No carrier nuclear." },
@@ -2263,6 +2270,79 @@ test("the toast keeps the version's title first and lists at most five warnings"
 	expect(screen.getByText("and 2 more")).toBeVisible();
 });
 
+// Read by hand: undici's formData() refuses the File that jsdom's realm hands it.
+async function multipart(request: Request): Promise<Record<string, string>> {
+	const boundary = /boundary=(.+)$/.exec(
+		request.headers.get("content-type") ?? "",
+	)?.[1];
+	const text = await request.text();
+	return Object.fromEntries(
+		text.split(`--${boundary}`).flatMap((part) => {
+			const name = /name="([^"]+)"/.exec(part)?.[1];
+			const body = part.split("\r\n\r\n").slice(1).join("\r\n\r\n");
+			return name === undefined ? [] : [[name, body.replace(/\r\n$/, "")]];
+		}),
+	);
+}
+
+function storeDraft(
+	entries: unknown[],
+	{
+		series = SERIES,
+		extra = {},
+		held = { "Z2 wind": [1, 0.9, 0.8] },
+		heldAt = "v7",
+		steps = STEPS,
+	}: {
+		series?: object;
+		extra?: object;
+		held?: Record<string, number[]>;
+		heldAt?: string;
+		steps?: string[];
+	} = {},
+) {
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries,
+		series,
+		...extra,
+	});
+	server.use(
+		getGetNetworkSeriesMockHandler({
+			version_id: heldAt,
+			timesteps: steps,
+			series: { generators: { p_max_pu: held } },
+		}),
+	);
+}
+
+async function openSeriesSave() {
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByRole("button", { name: "More ways to save" });
+	return openSave();
+}
+
+function seriesWrites() {
+	const patches: unknown[] = [];
+	server.use(
+		getUpdateNetworkSeriesMockHandler(async ({ request }) => {
+			patches.push(await request.json());
+			return {
+				version_id: "v7",
+				version_number: 3,
+				title: "A version",
+				created_at: "2026-11-20T09:30:00Z",
+				created: false,
+				changed: [],
+				unchanged: [],
+			};
+		}),
+	);
+	return patches;
+}
+
 test("a save that keeps a reference naming no component shows the server's warning", async () => {
 	// Arrange
 	server.use(
@@ -2294,24 +2374,1290 @@ test("a save that keeps a reference naming no component shows the server's warni
 	).toBeVisible();
 });
 
-test("the keyboard reaches why a draft of series alone cannot be saved", async () => {
+test("a draft holding series saves them with its components, and its series part is cleared", async () => {
 	// Arrange
-	storeEntries([], { generators: { p_max_pu: { "Z2 wind": { "0": "0.5" } } } });
-	await renderWithRouter({ initialLocation: NETWORK });
-	const button = await screen.findByRole("button", { name: "Save and solve" });
+	storeDraft([EDIT]);
+	const sent: { batch: unknown; series: unknown; ifMatch: string | null }[] =
+		[];
+	server.use(
+		getEditComponentsWithFormDataMockHandler(async ({ request }) => {
+			const parts = await multipart(request);
+			sent.push({
+				batch: JSON.parse(parts.batch ?? ""),
+				series: JSON.parse(parts.series ?? ""),
+				ifMatch: request.headers.get("If-Match"),
+			});
+			current = "v8";
+			return {
+				version_id: "v8",
+				components: [],
+				warnings: [],
+				removed: [],
+			};
+		}),
+	);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByRole("button", { name: "More ways to save" });
+	const dialog = await openSave();
+	expect(dialog.getByText("2 changes")).toBeVisible();
 
 	// Act
-	for (let step = 0; step < 60 && document.activeElement !== button; step++) {
-		await userEvent.tab();
-	}
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
 
 	// Assert
-	expect(button).toHaveFocus();
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]).toEqual({
+		ifMatch: '"v7"',
+		batch: {
+			title: "Edit 1 generator; edit p_max_pu for 1 generator",
+			operations: [
+				{
+					op: "update",
+					type: "generators",
+					name: "Z1 gas",
+					body: { p_nom: 2000 },
+				},
+			],
+		},
+		series: { generators: { p_max_pu: { "Z2 wind": [0.5, 0.9, 0.8] } } },
+	});
 	expect(
-		await screen.findByText("Series edits cannot be saved yet."),
+		await screen.findByRole("button", { name: "Version 4, open versions" }),
 	).toBeVisible();
-	await userEvent.keyboard("{Enter}");
-	expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull();
+	expect(await stored()).toBeUndefined();
+});
+
+test("a draft of series alone is saved through the series route", async () => {
+	// Arrange
+	storeDraft([]);
+	const patches: {
+		body: unknown;
+		title: string | null;
+		ifMatch: string | null;
+	}[] = [];
+	server.use(
+		getUpdateNetworkSeriesMockHandler(async ({ request }) => {
+			patches.push({
+				body: await request.json(),
+				title: new URL(request.url).searchParams.get("title"),
+				ifMatch: request.headers.get("If-Match"),
+			});
+			current = "v8";
+			return {
+				version_id: "v8",
+				version_number: 4,
+				title: "Edit p_max_pu for 1 generator",
+				created_at: "2026-11-20T09:30:00Z",
+				created: true,
+				changed: [],
+				unchanged: [],
+			};
+		}),
+	);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByRole("button", { name: "More ways to save" });
+	const dialog = await openSave();
+	expect(dialog.getByRole("textbox", { name: "Title" })).toHaveValue(
+		"Edit p_max_pu for 1 generator",
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	await waitFor(() => expect(patches).toHaveLength(1));
+	expect(patches[0]).toEqual({
+		body: { generators: { p_max_pu: { "Z2 wind": [0.5, 0.9, 0.8] } } },
+		title: "Edit p_max_pu for 1 generator",
+		ifMatch: '"v7"',
+	});
+	expect(batches).toEqual([]);
+	expect(
+		await screen.findByRole("button", { name: "Version 4, open versions" }),
+	).toBeVisible();
+	expect(await stored()).toBeUndefined();
+});
+
+test("a series fallback is read at the draft's base, not from rows cached at a newer version", async () => {
+	// Arrange
+	storeDraft([], { held: {} });
+	server.use(
+		getListComponentsMockHandler(({ request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			const items = GENERATORS.map((row) =>
+				row.name === "Z2 wind"
+					? { ...row, p_max_pu: version === "v7" ? 0.6 : 0.7 }
+					: row,
+			);
+			return {
+				version_id: version ?? "v7",
+				items,
+				total: items.length,
+				limit: null,
+				offset: 0,
+			};
+		}),
+	);
+	const patches: unknown[] = [];
+	server.use(
+		getUpdateNetworkSeriesMockHandler(async ({ request }) => {
+			patches.push(await request.json());
+			current = "v8";
+			return {
+				version_id: "v8",
+				version_number: 4,
+				title: "A version",
+				created_at: "2026-11-20T09:30:00Z",
+				created: true,
+				changed: [],
+				unchanged: [],
+			};
+		}),
+	);
+	const dialog = await openSeriesSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	await waitFor(() => expect(patches).toHaveLength(1));
+	expect(patches[0]).toEqual({
+		generators: { p_max_pu: { "Z2 wind": [0.5, 0.6, 0.6] } },
+	});
+});
+
+test("a draft whose parts rest on different versions is not written", async () => {
+	// Arrange
+	saves();
+	// The series read answers at the series' own base, so only the parts' check stops it.
+	storeDraft([EDIT], { extra: { seriesBaseVersion: "v6" }, heldAt: "v6" });
+	const dialog = await openSeriesSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	expect(
+		await dialog.findByText("The network version changed. Your draft is kept."),
+	).toBeVisible();
+	expect(batches).toEqual([]);
+	expect(await stored()).toMatchObject({ seriesBaseVersion: "v6" });
+});
+
+test("series the network holds since the draft was made are stale: nothing is written and the draft is kept", async () => {
+	// Arrange
+	const patches = seriesWrites();
+	storeDraft([], { heldAt: "v8" });
+	const dialog = await openSeriesSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	expect(
+		await dialog.findByText("The network version changed. Your draft is kept."),
+	).toBeVisible();
+	expect(patches).toEqual([]);
+	expect(await stored()).toMatchObject({ series: SERIES });
+});
+
+test("series edits that leave every series as held send nothing, clear the draft and say so", async () => {
+	// Arrange
+	const patches = seriesWrites();
+	storeDraft([], {
+		series: { generators: { p_max_pu: { "Z2 wind": { "0": "1" } } } },
+	});
+	const dialog = await openSeriesSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	expect(await screen.findByText("Nothing changed.")).toBeVisible();
+	expect(patches).toEqual([]);
+	expect(await stored()).toBeUndefined();
+});
+
+test("series edits that leave every series as held keep the draft when a solve published a newer version meanwhile", async () => {
+	// Arrange
+	const patches = seriesWrites();
+	storeDraft([], {
+		series: { generators: { p_max_pu: { "Z2 wind": { "0": "1" } } } },
+	});
+	server.use(
+		getGetNetworkSeriesMockHandler(() => {
+			const read = {
+				version_id: "v7",
+				timesteps: STEPS,
+				series: { generators: { p_max_pu: { "Z2 wind": [1, 0.9, 0.8] } } },
+			};
+			current = "v8";
+			return read;
+		}),
+	);
+	const dialog = await openSeriesSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	expect(
+		await dialog.findByText("The network version changed. Your draft is kept."),
+	).toBeVisible();
+	expect(screen.queryByText("Nothing changed.")).toBeNull();
+	expect(patches).toEqual([]);
+	expect(await stored()).toMatchObject({ baseVersion: "v7" });
+});
+
+test("series edits that leave every series as held keep the draft when the latest version cannot be checked", async () => {
+	// Arrange
+	const patches = seriesWrites();
+	storeDraft([], {
+		series: { generators: { p_max_pu: { "Z2 wind": { "0": "1" } } } },
+	});
+	let unreachable = false;
+	server.use(
+		getGetNetworkSeriesMockHandler(() => {
+			unreachable = true;
+			return {
+				version_id: "v7",
+				timesteps: STEPS,
+				series: { generators: { p_max_pu: { "Z2 wind": [1, 0.9, 0.8] } } },
+			};
+		}),
+		getGetNetworkMockHandler(() => {
+			if (unreachable) {
+				throw HttpResponse.json(
+					{
+						type: "/problems/unavailable",
+						title: "Unavailable",
+						status: 503,
+						detail: "The server is busy.",
+					},
+					{ status: 503 },
+				);
+			}
+			return getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: "v7",
+				status: "not_run",
+				timesteps: STEPS,
+				component_counts: { generators: 2 },
+			});
+		}),
+	);
+	const dialog = await openSeriesSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"Could not check the latest version. Your draft is kept.",
+		),
+	).toBeVisible();
+	expect(screen.queryByText("Nothing changed.")).toBeNull();
+	expect(patches).toEqual([]);
+	expect(await stored()).toMatchObject({ baseVersion: "v7" });
+});
+
+test("a series write the server finds unchanged says Nothing changed.", async () => {
+	// Arrange
+	const patches = seriesWrites();
+	storeDraft([]);
+	const dialog = await openSeriesSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	expect(await screen.findByText("Nothing changed.")).toBeVisible();
+	expect(patches).toHaveLength(1);
+});
+
+test("a series write the server answers with a newer version than the draft's base keeps the draft as stale", async () => {
+	// Arrange
+	server.use(
+		getUpdateNetworkSeriesMockHandler(() => ({
+			version_id: "v8",
+			version_number: 4,
+			title: "A version",
+			created_at: "2026-11-20T09:30:00Z",
+			created: false,
+			changed: [],
+			unchanged: [],
+		})),
+	);
+	storeDraft([]);
+	const dialog = await openSeriesSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	expect(
+		await dialog.findByText("The network version changed. Your draft is kept."),
+	).toBeVisible();
+	expect(screen.queryByText("Nothing changed.")).toBeNull();
+	expect(await stored()).toMatchObject({ series: SERIES });
+});
+
+test("a solve that fails after a series write the server found unchanged is tried again on the base version", async () => {
+	// Arrange
+	seriesWrites();
+	storeDraft([]);
+	const sent: (string | null)[] = [];
+	server.use(
+		getCreateRunMockHandler(({ request }) => {
+			sent.push(request.headers.get("If-Match"));
+			if (sent.length === 1) {
+				throw HttpResponse.json(
+					{
+						type: "/problems/unavailable",
+						title: "Unavailable",
+						status: 503,
+						detail: "The server is busy.",
+					},
+					{ status: 503 },
+				);
+			}
+			return getGetRunResponseMock({
+				id: "r1",
+				status: "queued",
+				network: { project: "gb", name: "zonal", version_id: "v7" },
+			}) as Run;
+		}),
+	);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Save and solve" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and solve" }),
+	);
+	await dialog.findByRole("combobox", { name: "Solver" });
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+	expect(await dialog.findByText("The server is busy.")).toBeVisible();
+	expect(dialog.getByRole("button", { name: "Save and solve" })).toBeEnabled();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull(),
+	);
+	expect(sent).toEqual(['"v7"', '"v7"']);
+});
+
+test("a partial edit of a port-family member series falls back on the member's own value", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			links: [
+				field("bus0", { value_type: "string", required: true, rank: 1 }),
+				field("efficiency", { default: 1, series: "optional", rank: 2 }),
+			],
+		},
+		families: {
+			links: [
+				{
+					name: "efficiency",
+					base: "efficiency",
+					input: true,
+					pattern: "^efficiency[2-9]$",
+					members: "",
+					references: null,
+				},
+			],
+		},
+		rows: {
+			links: [
+				{ component_type: "Link", name: "L1", bus0: "Z1", efficiency2: 0.8 },
+			] as ComponentBody[],
+		},
+	});
+	const patches = seriesWrites();
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: { links: { efficiency2: { L1: { "0": "0.7" } } } },
+	});
+	server.use(
+		getGetNetworkSeriesMockHandler({
+			version_id: "v7",
+			timesteps: STEPS,
+			series: {},
+		}),
+	);
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/links` });
+	await screen.findByRole("button", { name: "More ways to save" });
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	await waitFor(() => expect(patches).toHaveLength(1));
+	expect(patches[0]).toEqual({
+		links: { efficiency2: { L1: [0.7, 0.8, 0.8] } },
+	});
+});
+
+test("a series cell that is no number keeps the dialog open, naming the cell's text and timestep", async () => {
+	// Arrange
+	const patches = seriesWrites();
+	storeDraft([], {
+		series: { generators: { p_max_pu: { "Z2 wind": { "1": "lots" } } } },
+	});
+	const dialog = await openSeriesSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			'Z2 wind p_max_pu: "lots" is not a number at 2026-01-01T01:00:00Z.',
+		),
+	).toBeVisible();
+	expect(patches).toEqual([]);
+});
+
+test("a series cell left empty keeps the dialog open, naming its timestep", async () => {
+	// Arrange
+	const patches = seriesWrites();
+	storeDraft([], {
+		series: { generators: { p_max_pu: { "Z2 wind": { "2": "" } } } },
+	});
+	const dialog = await openSeriesSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"Z2 wind p_max_pu has no value at 2026-01-01T02:00:00Z.",
+		),
+	).toBeVisible();
+	expect(patches).toEqual([]);
+});
+
+test("a series that cannot be read says so, and is not taken for a refusal", async () => {
+	// Arrange
+	storeDraft([]);
+	server.use(
+		getGetNetworkSeriesMockHandler(() => {
+			throw HttpResponse.json(
+				{
+					type: "/problems/validation-failed",
+					title: "Validation failed",
+					status: 422,
+					detail: "The store is unavailable.",
+					errors: [
+						{
+							location: "Generator.Z2 wind.p_max_pu",
+							message: "Not a readable attribute.",
+						},
+					],
+				},
+				{ status: 422 },
+			);
+		}),
+	);
+	const dialog = await openSeriesSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	expect(await dialog.findByText("The store is unavailable.")).toBeVisible();
+	expect(dialog.queryByRole("list", { name: "Refused changes" })).toBeNull();
+});
+
+test("a refused series of a series-only save lists it with Go to cell, which focuses the cell holding the server's text", async () => {
+	// Arrange
+	storeDraft([]);
+	server.use(
+		getUpdateNetworkSeriesMockHandler(() => {
+			throw HttpResponse.json(
+				{
+					type: "/problems/invalid-uploaded-series",
+					title: "Invalid series",
+					status: 422,
+					detail: "One series is invalid.",
+					errors: [
+						{
+							location: "Generator.Z2 wind.p_max_pu",
+							message: "p_max_pu must be at most 1 (got 1.5).",
+						},
+					],
+				},
+				{ status: 422 },
+			);
+		}),
+	);
+	const dialog = await openSeriesSave();
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	const refusals = within(
+		await dialog.findByRole("list", { name: "Refused changes" }),
+	);
+	expect(
+		refusals.getByText("p_max_pu: p_max_pu must be at most 1 (got 1.5)."),
+	).toBeVisible();
+
+	// Act
+	await userEvent.click(refusals.getByRole("button", { name: "Go to cell" }));
+
+	// Assert
+	const refused = screen.getByTestId(gridTestId.cell("Z2 wind", "p_max_pu"));
+	await waitFor(() => expect(refused).toHaveFocus());
+	expect(
+		within(refused).getByTitle("p_max_pu must be at most 1 (got 1.5)."),
+	).toBeInTheDocument();
+});
+
+// Each multipart batch as sent, refused with `refuse` when given.
+function multipartBatches(refuse?: () => Response) {
+	const sent: { batch: ComponentBatch; series: unknown }[] = [];
+	server.use(
+		getEditComponentsWithFormDataMockHandler(async ({ request }) => {
+			const parts = await multipart(request);
+			sent.push({
+				batch: JSON.parse(parts.batch ?? "") as ComponentBatch,
+				series: JSON.parse(parts.series ?? ""),
+			});
+			if (refuse !== undefined) throw refuse();
+			current = "v8";
+			return { version_id: "v8", components: [], warnings: [], removed: [] };
+		}),
+	);
+	return sent;
+}
+
+const refusal = (location: string, message: string) => () =>
+	HttpResponse.json(
+		{
+			type: "/problems/invalid-component-attributes",
+			title: "Invalid component attributes",
+			status: 422,
+			detail: "One component is invalid.",
+			errors: [{ location, message }],
+		},
+		{ status: 422 },
+	);
+
+const RENAME = update("generators", "Z2 wind", "name", "Z2 wind", "__proto__");
+
+test("the series of a component the draft renames to __proto__ are sent under that name", async () => {
+	// Arrange
+	storeDraft([EDIT, RENAME]);
+	const sent = multipartBatches();
+	const dialog = await openSeriesSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(1));
+	// A string, since `__proto__` in an object literal sets the prototype instead.
+	expect(JSON.stringify(sent[0]?.series)).toBe(
+		'{"generators":{"p_max_pu":{"__proto__":[0.5,0.9,0.8]}}}',
+	);
+});
+
+const SERIES_REFUSAL = refusal(
+	"Generator.Z2 wind.p_max_pu",
+	"p_max_pu must be at most 1 (got 1.5).",
+);
+const EDITED_AGAIN = {
+	generators: { p_max_pu: { "Z2 wind": { "0": "0.4" } } },
+};
+
+test("after a series-only refusal, Save stays off until the series changes", async () => {
+	// Arrange
+	storeDraft([]);
+	server.use(
+		getUpdateNetworkSeriesMockHandler(() => {
+			throw SERIES_REFUSAL();
+		}),
+	);
+	const dialog = await openSeriesSave();
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	await dialog.findByRole("list", { name: "Refused changes" });
+	expect(dialog.getByRole("button", { name: "Save v4" })).toBeDisabled();
+
+	// Act
+	await fromAnotherTab({
+		baseVersion: "v7",
+		entries: [],
+		series: EDITED_AGAIN,
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(dialog.getByRole("button", { name: "Save v4" })).toBeEnabled(),
+	);
+});
+
+test("after a refusal of a draft with both parts, a change to the series alone allows a retry", async () => {
+	// Arrange
+	storeDraft([EDIT]);
+	multipartBatches(SERIES_REFUSAL);
+	const dialog = await openSeriesSave();
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	await dialog.findByRole("list", { name: "Refused changes" });
+	expect(dialog.getByRole("button", { name: "Save v4" })).toBeDisabled();
+
+	// Act
+	await fromAnotherTab({
+		baseVersion: "v7",
+		entries: [EDIT],
+		series: EDITED_AGAIN,
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(dialog.getByRole("button", { name: "Save v4" })).toBeEnabled(),
+	);
+});
+
+test("a series whose base version is gone, on a network that has moved on, is stale and the draft is kept", async () => {
+	// Arrange
+	current = "v8";
+	const patches = seriesWrites();
+	storeDraft([]);
+	server.use(
+		getGetNetworkMockHandler(({ request }) => {
+			if (new URL(request.url).searchParams.get("version") === "v7") {
+				throw HttpResponse.json(
+					{
+						type: "/problems/version-not-found",
+						title: "Version not found",
+						status: 404,
+						detail: "No version v7 of zonal.",
+					},
+					{ status: 404 },
+				);
+			}
+			return getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: current,
+				status: "not_run",
+				timesteps: STEPS,
+				component_counts: { generators: 2 },
+			});
+		}),
+	);
+	const dialog = await openSeriesSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: /^Save v/ }));
+
+	// Assert
+	expect(
+		await dialog.findByText("The network version changed. Your draft is kept."),
+	).toBeVisible();
+	expect(dialog.queryByText("No version v7 of zonal.")).toBeNull();
+	expect(patches).toEqual([]);
+	expect(await stored()).toMatchObject({ series: SERIES });
+});
+
+const STALE_WRITES = [
+	["precondition-failed", 412],
+	["version-conflict", 409],
+] as const;
+
+test.each(STALE_WRITES)(
+	"a batch refused as %s says the network version changed and keeps the draft",
+	async (slug, status) => {
+		// Arrange
+		storeDraft([EDIT]);
+		multipartBatches(() =>
+			HttpResponse.json(
+				{
+					type: `/problems/${slug}`,
+					title: "Stale",
+					status,
+					detail: "The network has a newer version.",
+				},
+				{ status },
+			),
+		);
+		const dialog = await openSeriesSave();
+
+		// Act
+		await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+		// Assert
+		expect(
+			await dialog.findByText(
+				"The network version changed. Your draft is kept.",
+			),
+		).toBeVisible();
+		expect(dialog.queryByText("The network has a newer version.")).toBeNull();
+		expect(await stored()).toMatchObject({ entries: [EDIT], series: SERIES });
+	},
+);
+
+test.each(STALE_WRITES)(
+	"a series write refused as %s says the network version changed and keeps the draft",
+	async (slug, status) => {
+		// Arrange
+		storeDraft([]);
+		server.use(
+			getUpdateNetworkSeriesMockHandler(() => {
+				throw HttpResponse.json(
+					{
+						type: `/problems/${slug}`,
+						title: "Stale",
+						status,
+						detail: "The network has a newer version.",
+					},
+					{ status },
+				);
+			}),
+		);
+		const dialog = await openSeriesSave();
+
+		// Act
+		await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+		// Assert
+		expect(
+			await dialog.findByText(
+				"The network version changed. Your draft is kept.",
+			),
+		).toBeVisible();
+		expect(dialog.queryByText("The network has a newer version.")).toBeNull();
+		expect(await stored()).toMatchObject({ entries: [], series: SERIES });
+	},
+);
+
+test("a draft of 6,000 series sends each one in full", async () => {
+	// Arrange
+	const names = Array.from({ length: 6000 }, (_, index) => `G${index}`);
+	storeDraft([], {
+		series: {
+			generators: {
+				p_max_pu: Object.fromEntries(
+					names.map((each) => [each, { "0": "0.5" }]),
+				),
+			},
+		},
+		held: {},
+	});
+	server.use(
+		getListComponentsMockHandler(() => {
+			const items = names.map(
+				(each) =>
+					({
+						component_type: "Generator",
+						name: each,
+						carrier: "wind",
+					}) as ComponentBody,
+			);
+			return {
+				version_id: "v7",
+				items,
+				total: items.length,
+				limit: null,
+				offset: 0,
+			};
+		}),
+	);
+	const patches: unknown[] = [];
+	server.use(
+		getUpdateNetworkSeriesMockHandler(async ({ request }) => {
+			patches.push(await request.json());
+			current = "v8";
+			return {
+				version_id: "v8",
+				version_number: 4,
+				title: "A version",
+				created_at: "2026-11-20T09:30:00Z",
+				created: true,
+				changed: [],
+				unchanged: [],
+			};
+		}),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "More ways to save" });
+	const dialog = await openSave();
+	expect(dialog.getByRole("textbox", { name: "Title" })).toHaveValue(
+		"Edit p_max_pu for 6,000 generators",
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	await waitFor(() => expect(patches).toHaveLength(1), { timeout: 5000 });
+	expect(patches[0]).toEqual({
+		generators: {
+			p_max_pu: Object.fromEntries(names.map((each) => [each, [0.5, 1, 1]])),
+		},
+	});
+}, 15_000);
+
+const RENAMED = update(
+	"generators",
+	"Z2 wind",
+	"name",
+	"Z2 wind",
+	"Z2 offshore",
+);
+
+test.each([
+	["as held", [EDIT], "Z2 wind"],
+	["under the name the draft gives it", [EDIT, RENAMED], "Z2 offshore"],
+])(
+	"a sent series the batch refuses, %s, is marked until its edit is taken back",
+	async (_, entries, saved) => {
+		// Arrange
+		storeDraft(entries);
+		const sent = multipartBatches(
+			refusal(
+				`Generator.${saved}.p_max_pu`,
+				"p_max_pu must be at most 1 (got 1.5).",
+			),
+		);
+		const dialog = await openSeriesSave();
+		await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+		await dialog.findByRole("list", { name: "Refused changes" });
+		await userEvent.click(dialog.getByRole("button", { name: "Keep editing" }));
+		expect(sent[0]?.series).toEqual({
+			generators: { p_max_pu: { [saved]: [0.5, 0.9, 0.8] } },
+		});
+		const cell = () =>
+			screen.getByTestId(gridTestId.cell("Z2 wind", "p_max_pu"));
+		expect(
+			within(cell()).getByTitle("p_max_pu must be at most 1 (got 1.5)."),
+		).toBeInTheDocument();
+
+		// Act
+		// The series edit is taken back where it was made: series are edited in
+		// `frontend/`, which shares the draft.
+		await fromAnotherTab({ baseVersion: "v7", entries, series: {} });
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				within(cell()).queryByTitle("p_max_pu must be at most 1 (got 1.5)."),
+			).toBeNull(),
+		);
+	},
+);
+
+const REFUSED_SERIES = "p_max_pu must be at most 1 (got 1.5).";
+
+async function refusedSeriesCell() {
+	storeDraft([EDIT]);
+	multipartBatches(SERIES_REFUSAL);
+	const dialog = await openSeriesSave();
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	await dialog.findByRole("list", { name: "Refused changes" });
+	await userEvent.click(dialog.getByRole("button", { name: "Keep editing" }));
+	const cell = () => screen.getByTestId(gridTestId.cell("Z2 wind", "p_max_pu"));
+	expect(within(cell()).getByTitle(REFUSED_SERIES)).toBeInTheDocument();
+	return cell;
+}
+
+test("a sent series the batch refuses stays marked through an unrelated draft edit", async () => {
+	// Arrange
+	const cell = await refusedSeriesCell();
+
+	// Act
+	await fromAnotherTab({
+		baseVersion: "v7",
+		entries: [{ ...EDIT, patch: { p_nom: 2100 } }],
+		series: SERIES,
+	});
+
+	// Assert
+	expect(within(cell()).getByTitle(REFUSED_SERIES)).toBeInTheDocument();
+});
+
+test("a sent series the batch refuses is cleared when its value changes", async () => {
+	// Arrange
+	const cell = await refusedSeriesCell();
+
+	// Act
+	await fromAnotherTab({
+		baseVersion: "v7",
+		entries: [EDIT],
+		series: EDITED_AGAIN,
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(within(cell()).queryByTitle(REFUSED_SERIES)).toBeNull(),
+	);
+});
+
+test("a series the route refuses for a missing component, when the latest version cannot be read, leaves Save to retry", async () => {
+	// Arrange
+	storeDraft([]);
+	let written = false;
+	let patches = 0;
+	server.use(
+		getUpdateNetworkSeriesMockHandler(() => {
+			patches += 1;
+			written = true;
+			throw HttpResponse.json(
+				{
+					type: "/problems/invalid-uploaded-series",
+					title: "Invalid series",
+					status: 422,
+					detail: "One series is invalid.",
+					errors: [
+						{
+							location: "Generator.Z2 wind.p_max_pu",
+							message: "No such component.",
+						},
+					],
+				},
+				{ status: 422 },
+			);
+		}),
+		getGetNetworkMockHandler(() => {
+			if (written) {
+				throw HttpResponse.json(
+					{
+						type: "/problems/unavailable",
+						title: "Unavailable",
+						status: 503,
+						detail: "The server is busy.",
+					},
+					{ status: 503 },
+				);
+			}
+			return getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: "v7",
+				status: "not_run",
+				timesteps: STEPS,
+				component_counts: { generators: 2 },
+			});
+		}),
+	);
+	const dialog = await openSeriesSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"Could not check the latest version. Your draft is kept.",
+		),
+	).toBeVisible();
+	expect(dialog.queryByRole("list", { name: "Refused changes" })).toBeNull();
+	expect(dialog.getByRole("button", { name: "Save v4" })).toBeEnabled();
+	written = false;
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	await waitFor(() => expect(patches).toBe(2));
+});
+
+test("a mixed-attribute series draft of over a thousand series suggests a title with a formatted count", async () => {
+	// Arrange
+	const cells = (prefix: string) =>
+		Object.fromEntries(
+			Array.from({ length: 600 }, (_, index) => [
+				`${prefix}${index}`,
+				{ "0": "0.5" },
+			]),
+		);
+	storeDraft([], {
+		series: { generators: { p_max_pu: cells("A"), p_min_pu: cells("B") } },
+		held: {},
+	});
+
+	// Act
+	const dialog = await openSeriesSave();
+
+	// Assert
+	expect(dialog.getByRole("textbox", { name: "Title" })).toHaveValue(
+		"Edit 1,200 series",
+	);
+});
+
+test("a mixed draft of 6,000 series and 6,000 renames sends every series under its new name", async () => {
+	// Arrange
+	const names = Array.from({ length: 6000 }, (_, index) => `G${index}`);
+	storeDraft(
+		names.map((each) =>
+			update("generators", each, "name", each, each.replace("G", "H")),
+		),
+		{
+			series: {
+				generators: {
+					p_max_pu: Object.fromEntries(
+						names.map((each) => [each, { "0": "0.5" }]),
+					),
+				},
+			},
+			held: {},
+		},
+	);
+	server.use(
+		getListComponentsMockHandler(() => {
+			const items = names.map(
+				(each) =>
+					({
+						component_type: "Generator",
+						name: each,
+						carrier: "wind",
+					}) as ComponentBody,
+			);
+			return {
+				version_id: "v7",
+				items,
+				total: items.length,
+				limit: null,
+				offset: 0,
+			};
+		}),
+	);
+	const sent = multipartBatches();
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "More ways to save" });
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(1), { timeout: 5000 });
+	expect(sent[0]?.batch.operations).toHaveLength(6000);
+	expect(sent[0]?.series).toEqual({
+		generators: {
+			p_max_pu: Object.fromEntries(
+				names.map((each) => [each.replace("G", "H"), [0.5, 1, 1]]),
+			),
+		},
+	});
+}, 15_000);
+
+test("an existing component named constructor with no held series, on a one-timestep network, saves its series edit", async () => {
+	// Arrange
+	const step = STEPS.slice(0, 1);
+	storeDraft([], {
+		series: { generators: { p_max_pu: { constructor: { "0": "0.5" } } } },
+		held: {},
+		steps: step,
+	});
+	server.use(
+		getGetNetworkMockHandler(() =>
+			getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: current,
+				status: "not_run",
+				timesteps: step,
+				component_counts: { generators: 3 },
+			}),
+		),
+		getListComponentsMockHandler(() => {
+			const items = [
+				...GENERATORS,
+				{ component_type: "Generator", name: "constructor", carrier: "wind" },
+			] as ComponentBody[];
+			return {
+				version_id: "v7",
+				items,
+				total: items.length,
+				limit: null,
+				offset: 0,
+			};
+		}),
+	);
+	const patches = seriesWrites();
+	const dialog = await openSeriesSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	await waitFor(() => expect(patches).toHaveLength(1));
+	expect(patches[0]).toEqual({
+		generators: { p_max_pu: { constructor: [0.5] } },
+	});
+});
+
+test("a series-only save refused for a component gone from a network that moved on is stale, not a refusal", async () => {
+	// Arrange
+	storeDraft([]);
+	server.use(
+		getGetNetworkSeriesMockHandler(() => {
+			current = "v8";
+			return {
+				version_id: "v7",
+				timesteps: STEPS,
+				series: { generators: { p_max_pu: { "Z2 wind": [1, 0.9, 0.8] } } },
+			};
+		}),
+		getUpdateNetworkSeriesMockHandler(() => {
+			throw HttpResponse.json(
+				{
+					type: "/problems/invalid-uploaded-series",
+					title: "Invalid series",
+					status: 422,
+					detail: "One series is invalid.",
+					errors: [
+						{
+							location: "Generator.Z2 wind.p_max_pu",
+							message: "No generator Z2 wind.",
+						},
+					],
+				},
+				{ status: 422 },
+			);
+		}),
+	);
+	const dialog = await openSeriesSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: /^Save v/ }));
+
+	// Assert
+	expect(
+		await dialog.findByText("The network version changed. Your draft is kept."),
+	).toBeVisible();
+	expect(dialog.queryByRole("list", { name: "Refused changes" })).toBeNull();
+	expect(await stored()).toMatchObject({ series: SERIES });
+});
+
+const CREATE = {
+	op: "create",
+	type: "generators",
+	name: "New wind",
+	body: { carrier: "wind" },
+};
+
+test("a refused series of a component the draft creates is unmarked once its series edit is taken back, though the create stays", async () => {
+	// Arrange
+	const series = { generators: { p_max_pu: { "New wind": { "0": "0.5" } } } };
+	storeDraft([CREATE], { series });
+	const sent = multipartBatches(
+		refusal("Generator.New wind.p_max_pu", "p_max_pu must be at most 1."),
+	);
+	const dialog = await openSeriesSave();
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	await dialog.findByRole("list", { name: "Refused changes" });
+	await userEvent.click(dialog.getByRole("button", { name: "Keep editing" }));
+	expect(sent[0]?.series).toEqual({
+		generators: { p_max_pu: { "New wind": [0.5, 1, 1] } },
+	});
+	const cell = () =>
+		screen.getByTestId(gridTestId.cell("New wind", "p_max_pu"));
+	expect(
+		await within(cell()).findByTitle("p_max_pu must be at most 1."),
+	).toBeInTheDocument();
+
+	// Act
+	await fromAnotherTab({ baseVersion: "v7", entries: [CREATE], series: {} });
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			within(cell()).queryByTitle("p_max_pu must be at most 1."),
+		).toBeNull(),
+	);
+});
+
+const TITLE_REFUSAL = (location: string) =>
+	HttpResponse.json(
+		{
+			type: "/problems/validation-failed",
+			title: "Validation failed",
+			status: 422,
+			detail: "the request is not valid",
+			errors: [{ location, message: "The title is too long." }],
+		},
+		{ status: 422 },
+	);
+
+test("a component refused in a mixed save is listed with Go to cell and marked", async () => {
+	// Arrange
+	storeDraft([update("generators", "Z1 gas", "name", "Z1 gas", "Z1 renamed")]);
+	multipartBatches(
+		refusal("body.batch.operations.0.body.name", "Name is taken."),
+	);
+	const dialog = await openSeriesSave();
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	const refusals = within(
+		await dialog.findByRole("list", { name: "Refused changes" }),
+	);
+	expect(refusals.getByText("name: Name is taken.")).toBeVisible();
+
+	// Act
+	await userEvent.click(refusals.getByRole("button", { name: "Go to cell" }));
+
+	// Assert
+	const refused = await screen.findByTestId(
+		gridTestId.cell("Z1 gas", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+	await waitFor(() => expect(refused).toHaveFocus());
+	expect(within(refused).getByTitle("Name is taken.")).toBeInTheDocument();
+});
+
+test("a title the multipart batch refuses is shown on the title field", async () => {
+	// Arrange
+	storeDraft([EDIT]);
+	multipartBatches(() => TITLE_REFUSAL("body.batch.title"));
+	const dialog = await openSeriesSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			dialog.getByRole("textbox", { name: "Title" }),
+		).toHaveAccessibleDescription("The title is too long."),
+	);
+	expect(dialog.getAllByText("The title is too long.")).toHaveLength(1);
+});
+
+test("a title the series route refuses is shown on the title field", async () => {
+	// Arrange
+	storeDraft([]);
+	server.use(
+		getUpdateNetworkSeriesMockHandler(() => {
+			throw TITLE_REFUSAL("query.title");
+		}),
+	);
+	const dialog = await openSeriesSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			dialog.getByRole("textbox", { name: "Title" }),
+		).toHaveAccessibleDescription("The title is too long."),
+	);
+	expect(dialog.getAllByText("The title is too long.")).toHaveLength(1);
 });
 
 test("the draft is cleared before a slow refetch of the network's queries answers", async () => {
@@ -2367,8 +3713,9 @@ test("a save that lands marks Home's list of all networks stale", async () => {
 
 test("Save and solve whose component edits settle away solves the base version without a batch", async () => {
 	// Arrange
-	storeEntries([update("generators", "Z1 gas", "p_nom", 1600, 2000)], {
-		generators: { p_max_pu: { "Z2 wind": { "0": "0.5" } } },
+	storeDraft([update("generators", "Z1 gas", "p_nom", 1600, 2000)], {
+		series: { generators: { p_max_pu: { "Z2 wind": { "0": "0.5" } } } },
+		held: { "Z2 wind": [0.5, 0.9, 0.8] },
 	});
 	await renderWithRouter({ initialLocation: NETWORK });
 	await screen.findByRole("button", { name: "Save and solve" });

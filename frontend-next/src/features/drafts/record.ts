@@ -10,17 +10,20 @@ import {
 import {
 	type AxisFingerprint,
 	type BaseNames,
-	type ChangedSeries,
+	byComponent,
 	changedSeries,
 	isAxisFingerprint,
 	isBaseNames,
 	isSeriesChanges,
 	isSeriesValues,
+	type SeriesAddress,
 	type SeriesCells,
 	type SeriesChanges,
 	type SeriesDraft,
 	type SeriesValues,
+	seriesAt,
 } from "@/features/drafts/series-draft";
+import { own } from "@/lib/own";
 
 // One network's draft: the component entries, and the series edits keyed by each
 // component's entry key, so a series follows its component through a rename. The
@@ -329,7 +332,7 @@ function savedName(component: Draft, key: EntryKey): string | undefined {
 
 // What each series is named once the component draft is saved. A deleted component's
 // series are left out.
-function afterBatch<T>(
+export function afterBatch<T>(
 	byType: ByComponent<T>,
 	component: Draft,
 ): ByComponent<T> {
@@ -360,7 +363,7 @@ function afterSentRenames(series: SeriesDraft, sent: Draft): SeriesDraft {
 		for (const [type, attributes] of Object.entries(byType)) {
 			for (const key of Object.values(attributes).flatMap(Object.keys)) {
 				const to = savedName(sent, { type, name: key });
-				const was = series.baseNames?.[type]?.[key] ?? key;
+				const was = own(own(series.baseNames, type), key) ?? key;
 				if (to !== undefined && to !== was) {
 					names[type] = { ...names[type], [to]: was };
 				}
@@ -397,15 +400,6 @@ function sameArray(
 	);
 }
 
-function put<T>(byType: ByComponent<T>, at: ChangedSeries, value: T) {
-	const attributes = byType[at.type] ?? {};
-	attributes[at.attribute] = {
-		...attributes[at.attribute],
-		[at.component]: value,
-	};
-	byType[at.type] = attributes;
-}
-
 // What the draft holds that the save of `saved` did not send: an entry, a series cell
 // or a whole series another tab changed while the save was in flight. Compared by
 // value, since a record another tab wrote is read back as new objects. A sent cell is
@@ -426,32 +420,30 @@ export function withoutSaved(
 	const entries = current.entries.filter(
 		(entry) => !sentEntries.has(JSON.stringify(entry)),
 	);
+	const kept = new Set(entries);
 	const sentEdits: Draft = {
 		baseVersion: current.baseVersion,
 		entries: current.entries.filter(
-			(entry) => entry.op !== "create" && !entries.includes(entry),
+			(entry) => entry.op !== "create" && !kept.has(entry),
 		),
 	};
 	const series = seriesPart(current);
-	const changes: SeriesChanges = {};
-	const values: SeriesValues = {};
+	const keptCells: [SeriesAddress, SeriesCells][] = [];
+	const keptValues: [SeriesAddress, Float64Array][] = [];
 	for (const item of changedSeries(series)) {
-		const at = (byType: ByComponent<unknown> | undefined) =>
-			byType?.[item.type]?.[item.attribute]?.[item.component];
-		const keepsValues = !sameArray(
-			item.values,
-			at(saved.values) as Float64Array | undefined,
-		);
+		const keepsValues = !sameArray(item.values, seriesAt(saved.values, item));
 		const cells = keepsValues
 			? item.cells
-			: unsentCells(item.cells, at(saved.series) as SeriesCells | undefined);
+			: unsentCells(item.cells, seriesAt(saved.series, item));
 		if (Object.keys(cells).length > 0) {
-			put(changes, item, cells);
+			keptCells.push([item, cells]);
 		}
 		if (keepsValues && item.values !== undefined) {
-			put(values, item, item.values);
+			keptValues.push([item, item.values]);
 		}
 	}
+	const changes: SeriesChanges = byComponent(keptCells);
+	const values: SeriesValues = byComponent(keptValues);
 	return recordOf(
 		{ baseVersion: current.baseVersion, entries },
 		series &&
@@ -469,6 +461,14 @@ export function withoutSaved(
 				},
 				sentEdits,
 			),
+	);
+}
+
+// Whether both parts of the draft rest on `version`.
+export function restsOn(record: DraftRecord, version: string): boolean {
+	return (
+		record.baseVersion === version &&
+		(record.seriesBaseVersion ?? version) === version
 	);
 }
 
