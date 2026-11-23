@@ -13,18 +13,6 @@ _PREVIOUS_CALL_REFUSAL: Final = (
 )
 
 
-def parse_previous_reads(function: ast.FunctionDef, names: FunctionNames) -> dict[str, Previous]:
-    """Each ``previous_wind_mw = current_pass.previous("wind-mw")`` at the top level of a pass
-    function, by its name. The comparison with the generated module reads where each stands."""
-    reads: dict[str, Previous] = {}
-    for statement in function.body:
-        found = find_previous_read(statement, names)
-        if found is not None:
-            target, call = found
-            reads[target.id] = _parse_previous_call(call, names)
-    return reads
-
-
 def find_previous_read(
     statement: ast.stmt, names: FunctionNames
 ) -> tuple[ast.Name, ast.Call] | None:
@@ -44,7 +32,7 @@ def _is_previous_call(node: ast.expr) -> TypeIs[ast.Call]:
     return is_owner and node.func.attr == PREVIOUS_METHOD_NAME
 
 
-def _parse_previous_call(call: ast.Call, names: FunctionNames) -> Previous:
+def parse_previous_call(call: ast.Call, names: FunctionNames) -> Previous:
     texts = _list_text_arguments(call)
     if call.keywords or not texts or len(texts) < len(call.args):
         raise names.build_refusal(call, _PREVIOUS_CALL_REFUSAL)

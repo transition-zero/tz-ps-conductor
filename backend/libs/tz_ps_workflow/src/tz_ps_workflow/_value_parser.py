@@ -75,8 +75,8 @@ def _parse_key(key: ast.expr | None, value: ast.expr, names: FunctionNames) -> o
 
 
 def _parse_name(node: ast.Name, names: FunctionNames) -> Reference | Previous:
-    found = names.find_reference(node.id)
-    reference = names.previous_reads.get(node.id) if found is None else found
+    found = names.previous_reads.get(node.id)
+    reference = names.find_reference(node.id) if found is None else found
     if reference is None:
         raise names.build_refusal(
             node,

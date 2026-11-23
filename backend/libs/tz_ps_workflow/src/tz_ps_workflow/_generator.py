@@ -116,8 +116,7 @@ def _build_variable_annotation(variable: Variable) -> str:
 
 
 def _build_pass_function_lines(loop: LoopStep, module: _Module) -> list[str]:
-    """A pass function takes the pass only when its test reads it, so the code of a loop that
-    does not stays as it was."""
+    """A pass function takes the pass only when its test reads it."""
     loop_type = build_annotation_code(module.loop_types[loop.step_id])
     parameters = _build_pass_parameters(loop, loop_type, module)
     returns = Operation("|", (f"Finished[{loop_type}]", f"NextPass[{loop_type}]"))

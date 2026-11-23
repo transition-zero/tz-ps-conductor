@@ -450,6 +450,25 @@ def _build_right_brackets() -> Workflow:
     )
 
 
+def _build_output_suffix() -> Workflow:
+    """A step id that ends in -output: its read of the pass before generates the local
+    ``previous_wind_mw_output``, which the ``_output`` suffix would read as another step."""
+    wind = Output("wind-mw-output")
+    body = (
+        LoopBody()
+        .add_step("solve", solve)
+        .add_step("wind-mw-output", calculate, Output("solve").network, expression=WIND_MW)
+        .set_finished_when(wind - Previous(wind) < 1.0, value=Output("solve").network)
+        .add_step("lower", update_constraint, LoopInput(), name="gas-cap", bound=Scale(0.5))
+    )
+    return (
+        Workflow("output-suffix")
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_loop_until("cut-loop", body=body, max_passes=3)
+    )
+
+
 _LONG_NAME = (
     "a-workflow-with-a-name-so-long-that-its-entry-function-cannot-fit-on-one-line-of-the-module"
 )
@@ -472,6 +491,7 @@ _SAMPLES: dict[str, Callable[[], Workflow]] = {
     "three_valued.py": build_three_valued_workflow,
     "right_brackets.py": _build_right_brackets,
     "network_variables.py": _build_network_variables,
+    "output_suffix.py": _build_output_suffix,
     "empty.py": lambda: Workflow("empty"),
     "long_name.py": lambda: Workflow(_LONG_NAME).add_network_variable("base", framework="pypsa"),
 }
@@ -1400,6 +1420,13 @@ _OTHER_PYTHON: dict[str, _Edit] = {
         'current_pass.previous("wind-mw")',
         "current_pass.previous(1)",
         "current_pass.previous(1)",
+    ),
+    "a statement outside the grammar before a malformed read of the pass before": _Edit(
+        _CUT_GAS,
+        '    solve_output = solve(loop_input, id="solve")\n',
+        '    while True:\n        pass\n    solve_output = solve(loop_input, id="solve")\n',
+        "while True:",
+        more=(('current_pass.previous("wind-mw")', "current_pass.previous(1)"),),
     ),
     "a read of the pass before of no step": _Edit(
         _CUT_GAS,

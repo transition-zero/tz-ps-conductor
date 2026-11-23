@@ -13,8 +13,14 @@ from tz_ps_workflow._function_names import FunctionNames
 from tz_ps_workflow._import_parser import FINISHED, NEXT_PASS, ImportedName
 from tz_ps_workflow._module_parts import ModuleParts, build_read_names
 from tz_ps_workflow._names import CURRENT_PASS_NAME, LOOP_INPUT_NAME
-from tz_ps_workflow._parsed import ParsedBody, ParsedPass, ParsedVariable, ParsedWorkflow
-from tz_ps_workflow._pass_read_parser import find_previous_read, parse_previous_reads
+from tz_ps_workflow._parsed import (
+    ParsedBody,
+    ParsedPass,
+    ParsedStatement,
+    ParsedVariable,
+    ParsedWorkflow,
+)
+from tz_ps_workflow._pass_read_parser import find_previous_read, parse_previous_call
 from tz_ps_workflow._source import Positioned, Source
 from tz_ps_workflow._statement_parser import (
     BlockContext,
@@ -84,13 +90,28 @@ class _BodyParse:
         """A pass function ends with ``return NextPass(...)``, and its stop test is an ``if``
         with no ``else`` at its top level."""
         names = self._parse_pass_head(function, passes)
-        context = BlockContext(names, passes, can_hold_stop_test=True)
         *statements, last = function.body
-        steps = [statement for statement in statements if not find_previous_read(statement, names)]
-        parsed = tuple(parse_statement(statement, context) for statement in steps)
+        names, parsed = self._parse_pass_body(statements, names, passes)
         if find_returned_call(last, NEXT_PASS, names) is None:
             raise self.source.build_refusal(last, "a pass function ends with return NextPass(...)")
         self.parsed.passes[function.name] = ParsedPass(function, parsed)
+
+    def _parse_pass_body(
+        self, statements: list[ast.stmt], names: FunctionNames, passes: PassNames
+    ) -> tuple[FunctionNames, tuple[ParsedStatement, ...]]:
+        """In source order, so a refusal names the first statement outside the grammar, and a
+        read of the pass before binds only for the statements after it."""
+        parsed = []
+        for statement in statements:
+            found = find_previous_read(statement, names)
+            if found is None:
+                context = BlockContext(names, passes, can_hold_stop_test=True)
+                parsed.append(parse_statement(statement, context))
+                continue
+            target, call = found
+            reads = {**names.previous_reads, target.id: parse_previous_call(call, names)}
+            names = replace(names, previous_reads=reads)
+        return names, tuple(parsed)
 
     def _parse_pass_head(self, function: ast.FunctionDef, passes: PassNames) -> FunctionNames:
         passes.add_read(function, self.source)
@@ -100,7 +121,6 @@ class _BodyParse:
         _validate_no_type_parameter(self.source, function)
         names = self._build_names(function, variables)
         names = replace(names, is_pass=True, has_current_pass=has_current_pass)
-        names = replace(names, previous_reads=parse_previous_reads(function, names))
         _validate_pass_returns(function, names)
         return names
 
