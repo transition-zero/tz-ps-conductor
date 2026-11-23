@@ -195,9 +195,9 @@ export function drawNetwork(
 		to: string[];
 		capacity: number;
 	};
-	const ports = Object.keys(map.links)
-		.filter((key) => /^bus[1-9]\d*$/.test(key))
-		.sort((a, b) => Number(a.slice(3)) - Number(b.slice(3)));
+	const ports = Object.keys(map.links.ports).sort(
+		(a, b) => Number(a.slice(3)) - Number(b.slice(3)),
+	);
 	const branches: Branch[] = [
 		...map.lines.name.map((name, i) => ({
 			name,
@@ -217,11 +217,10 @@ export function drawNetwork(
 			name,
 			type: "link" as const,
 			from: map.links.bus0[i] ?? "",
-			to: ports.map((key) => {
-				const column = map.links[key];
-				const value = Array.isArray(column) ? column[i] : null;
-				return typeof value === "string" ? value : "";
-			}),
+			to: [
+				map.links.bus1[i] ?? "",
+				...ports.map((key) => map.links.ports[key]?.[i] ?? ""),
+			],
 			capacity: map.links.p_nom[i] ?? 0,
 		})),
 	];
