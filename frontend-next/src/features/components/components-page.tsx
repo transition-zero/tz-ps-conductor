@@ -62,7 +62,7 @@ import {
 	rowCreate,
 	sameValue,
 } from "@/features/drafts/draft";
-import type { DraftRecord } from "@/features/drafts/record";
+import { type DraftRecord, sameArray } from "@/features/drafts/record";
 import { seriesAt } from "@/features/drafts/series-draft";
 import {
 	draftKey,
@@ -135,14 +135,7 @@ function holdsRefused(
 	const values = seriesAt(record.values, at);
 	if (cells === undefined && values === undefined) return false;
 	if (sentCells === undefined && sentValues === undefined) return true;
-	return (
-		sameValue(cells, sentCells) &&
-		(values === sentValues ||
-			(values !== undefined &&
-				sentValues !== undefined &&
-				values.length === sentValues.length &&
-				values.every((each, index) => each === sentValues[index])))
-	);
+	return sameValue(cells, sentCells) && sameArray(values, sentValues);
 }
 
 export interface ComponentsPageProps {

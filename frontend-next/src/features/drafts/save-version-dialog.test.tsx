@@ -3291,6 +3291,34 @@ test("a sent series the batch refuses stays marked through an unrelated draft ed
 	expect(within(cell()).getByTitle(REFUSED_SERIES)).toBeInTheDocument();
 });
 
+test("a sent whole series holding NaN that the batch refuses stays marked through an unrelated draft edit", async () => {
+	// Arrange
+	const values = {
+		generators: {
+			p_max_pu: { "Z2 wind": new Float64Array([Number.NaN, 0.5, 0.5]) },
+		},
+	};
+	storeDraft([EDIT], { series: {}, extra: { values } });
+	multipartBatches(SERIES_REFUSAL);
+	const dialog = await openSeriesSave();
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	await dialog.findByRole("list", { name: "Refused changes" });
+	await userEvent.click(dialog.getByRole("button", { name: "Keep editing" }));
+	const cell = () => screen.getByTestId(gridTestId.cell("Z2 wind", "p_max_pu"));
+	expect(within(cell()).getByTitle(REFUSED_SERIES)).toBeInTheDocument();
+
+	// Act
+	await fromAnotherTab({
+		baseVersion: "v7",
+		entries: [{ ...EDIT, patch: { p_nom: 2100 } }],
+		series: {},
+		values,
+	});
+
+	// Assert
+	expect(within(cell()).getByTitle(REFUSED_SERIES)).toBeInTheDocument();
+});
+
 test("a sent series the batch refuses is cleared when its value changes", async () => {
 	// Arrange
 	const cell = await refusedSeriesCell();

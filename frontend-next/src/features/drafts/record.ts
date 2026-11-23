@@ -387,7 +387,7 @@ function unsentCells(cells: SeriesCells, sent: SeriesCells = {}): SeriesCells {
 	);
 }
 
-function sameArray(
+export function sameArray(
 	a: Float64Array | undefined,
 	b: Float64Array | undefined,
 ): boolean {
