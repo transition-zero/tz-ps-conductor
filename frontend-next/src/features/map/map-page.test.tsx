@@ -3025,6 +3025,40 @@ test("the Legend ranks the carriers in use by capacity, shows six, and Show all 
 	expect(legend.queryByRole("searchbox")).toBeNull();
 });
 
+test("with the cursor in the Legend's search, Ctrl+K opens the palette with its box focused, and Esc closes only the palette", async () => {
+	// Arrange
+	const legend = await openLegend(CARRIERS);
+	await userEvent.click(legend.getByRole("button", { name: "Show all 9" }));
+	const search = legend.getByRole("searchbox", { name: "Search carriers" });
+	await userEvent.type(search, "wind");
+
+	// Act
+	await userEvent.keyboard("{Control>}k{/Control}");
+
+	// Assert
+	const palette = within(
+		await screen.findByRole("dialog", { name: "Command palette" }),
+	);
+	expect(palette.getByRole("combobox", { name: "Search" })).toHaveFocus();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Command palette" }),
+		).toBeNull(),
+	);
+	expect(screen.getByRole("dialog", { name: "Legend" })).toBeVisible();
+	expect(search).toHaveValue("wind");
+	await waitFor(() => expect(search).toHaveFocus());
+	expect(screen.getByRole("link", { name: "Map" })).toHaveAttribute(
+		"aria-current",
+		"page",
+	);
+});
+
 test("the Legend paints no carrier colour that refers to a variable", async () => {
 	// Act
 	const legend = await openLegend(

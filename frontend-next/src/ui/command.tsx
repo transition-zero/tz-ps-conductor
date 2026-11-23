@@ -28,11 +28,13 @@ function Command({
 function CommandDialog({
 	children,
 	className,
+	finalFocus,
 	...props
-}: Omit<DialogPrimitive.Root.Props, "children"> & {
-	className?: string;
-	children: React.ReactNode;
-}) {
+}: Omit<DialogPrimitive.Root.Props, "children"> &
+	Pick<DialogPrimitive.Popup.Props, "finalFocus"> & {
+		className?: string;
+		children: React.ReactNode;
+	}) {
 	const { t } = useLingui();
 	return (
 		<DialogPrimitive.Root data-slot="dialog" {...props}>
@@ -48,6 +50,7 @@ function CommandDialog({
 							"w-[720px] max-w-full overflow-hidden rounded-[20px] bg-card text-card-foreground shadow-menu duration-100 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
 							className,
 						)}
+						finalFocus={finalFocus}
 					>
 						<DialogPrimitive.Title className="sr-only">
 							{t`Command palette`}
