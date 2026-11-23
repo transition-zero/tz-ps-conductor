@@ -1,3 +1,4 @@
+import type { Query } from "@tanstack/react-query";
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBatch,
@@ -2769,6 +2770,38 @@ const NOT_FOUND = () =>
 		{ status: 404 },
 	);
 
+test("a plan whose rows read finds the version retired reports another read's failure rather than reading again", async () => {
+	// Arrange
+	current = "v8";
+	storeDraft([
+		{
+			op: "update",
+			type: "buses",
+			name: "north",
+			patch: { v_nom: 400 },
+			before: { v_nom: 220 },
+		},
+	]);
+	server.use(
+		http.get("*/projects/:project/networks/:name/components/buses", () =>
+			NOT_FOUND(),
+		),
+		http.get("*/frameworks/:framework/component-types/buses", async () => {
+			await delay(50);
+			return STORAGE_DOWN();
+		}),
+	);
+	await open();
+
+	// Act
+	const dialog = await openReapply();
+
+	// Assert
+	const alert = within(await dialog.findByRole("alert"));
+	expect(alert.getByText("The results cannot be read.")).toBeVisible();
+	expect(alert.queryByText("No such version.")).toBeNull();
+});
+
 test("a type whose rows at the drafted version are gone does not lose another type's drafted type", async () => {
 	// Arrange
 	current = "v8";
@@ -3399,12 +3432,24 @@ test("a plan whose read of one name's references finds it gone waits for the oth
 			log.push("links answered");
 		}),
 	);
-	await open();
+	const { queryClient } = await open();
+	const typeRead = (type: string) => (query: Query) =>
+		String(query.queryKey[0]).endsWith(`/component-types/${type}`);
 	await userEvent.click(
 		within(await band()).getByRole("button", { name: /^Re-apply on/ }),
 	);
-	await waitFor(() => expect(log).toContain("links asked"));
-	await act(() => delay(200));
+	await waitFor(() => {
+		expect(
+			queryClient.getQueryCache().findAll({ predicate: typeRead("stores") })[0]
+				?.state.status,
+		).toBe("error");
+		expect(
+			queryClient.isFetching({
+				predicate: (query) => !typeRead("links")(query),
+			}),
+		).toBe(0);
+	});
+	expect(log).toEqual(["stores", "links asked"]);
 
 	// Act
 	release();

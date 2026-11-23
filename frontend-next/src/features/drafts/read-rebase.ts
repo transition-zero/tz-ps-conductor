@@ -35,15 +35,18 @@ type Place = { project: string; name: string };
 // one version, a newer save retires the one just read.
 const READS = 3;
 
-// For reads through the cache, which are not aborted: each settled before the first
-// failure is thrown, so none outlives the attempt.
+// For reads through the cache, which are not aborted: each settled before a failure
+// is thrown, so none outlives the attempt. A failure other than a 404 is thrown ahead
+// of a 404, so the read again on a retired version never hides it.
 async function settledAll<T>(reads: readonly Promise<T>[]): Promise<T[]> {
-	const values: T[] = [];
-	for (const each of await Promise.allSettled(reads)) {
-		if (each.status === "rejected") throw each.reason;
-		values.push(each.value);
+	const settled = await Promise.allSettled(reads);
+	const failures = settled.flatMap((each) =>
+		each.status === "rejected" ? [each.reason] : [],
+	);
+	if (failures.length > 0) {
+		throw failures.find((reason) => !isApiNotFound(reason)) ?? failures[0];
 	}
-	return values;
+	return settled.map((each) => (each as PromiseFulfilledResult<T>).value);
 }
 
 // Reads the network afresh, then every type the draft touches at that version, so the
@@ -69,26 +72,25 @@ export async function readRebase(
 			),
 		];
 		try {
-			const [pages, typed] = await Promise.all([
-				Promise.all(
-					types.map(async (type): Promise<[string, ComponentBody[]]> => {
-						const { page } = await rowsAt(queryClient, place, type, target);
-						return [type, page.items];
-					}),
-				),
-				Promise.all(
-					updated.map(async (type) => {
-						const description = await queryClient.ensureQueryData(
-							componentTypeQueryOptions(network.framework, type),
-						);
-						return {
-							type,
-							fields: typedFields(description, type),
-							componentType: description.component_type,
-						};
-					}),
-				),
-			]);
+			const pageReads = types.map(
+				async (type): Promise<[string, ComponentBody[]]> => {
+					const { page } = await rowsAt(queryClient, place, type, target);
+					return [type, page.items];
+				},
+			);
+			const typeReads = updated.map(async (type) => {
+				const description = await queryClient.ensureQueryData(
+					componentTypeQueryOptions(network.framework, type),
+				);
+				return {
+					type,
+					fields: typedFields(description, type),
+					componentType: description.component_type,
+				};
+			});
+			await settledAll<unknown>([...pageReads, ...typeReads]);
+			const pages = await Promise.all(pageReads);
+			const typed = await Promise.all(typeReads);
 			const components = new Map(pages);
 			const typedFieldsOf = new Map(
 				typed.map(({ type, fields }) => [type, fields]),

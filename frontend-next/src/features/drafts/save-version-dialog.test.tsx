@@ -3223,6 +3223,43 @@ test.each(STALE_WRITES)(
 	},
 );
 
+test("a save refused as stale opens Re-apply while the network is still read again", async () => {
+	// Arrange
+	storeDraft([EDIT]);
+	let hold = false;
+	server.use(
+		http.get("*/projects/:project/networks/:name", async () => {
+			if (hold) await delay("infinite");
+		}),
+	);
+	multipartBatches(() => {
+		current = "v8";
+		hold = true;
+		return HttpResponse.json(
+			{
+				type: "/problems/precondition-failed",
+				title: "Stale",
+				status: 412,
+				detail: "The network has a newer version.",
+			},
+			{ status: 412 },
+		);
+	});
+	const dialog = await openSeriesSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: /^Re-apply your changes on/ }),
+	).toBeVisible();
+	expect(
+		screen.queryByRole("dialog", { name: "Save a new version" }),
+	).toBeNull();
+	expect(await stored()).toMatchObject({ entries: [EDIT], series: SERIES });
+});
+
 test.each(STALE_WRITES)(
 	"a series write refused as %s shows the draft stale, opens Re-apply and keeps the draft",
 	async (slug, status) => {

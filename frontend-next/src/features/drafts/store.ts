@@ -1256,11 +1256,13 @@ async function moveDraftBetween(
 }
 
 // Moves every draft of the project's networks to the project's new name, each as
-// `moveDraft` does.
+// `moveDraft` does, and gives each network's outcome.
 export async function moveProjectDrafts(
 	from: string,
 	to: string,
-): Promise<void> {
+): Promise<
+	{ network: string; moved: Awaited<ReturnType<typeof moveDraft>> }[]
+> {
 	const prefix = `${from}/`;
 	let stored: IDBValidKey[] = [];
 	try {
@@ -1275,8 +1277,11 @@ export async function moveProjectDrafts(
 				: [],
 		),
 	);
-	await Promise.all(
-		[...names].map((name) => moveDraftBetween(from, name, to, name)),
+	return Promise.all(
+		[...names].map(async (network) => ({
+			network,
+			moved: await moveDraftBetween(from, network, to, network),
+		})),
 	);
 }
 

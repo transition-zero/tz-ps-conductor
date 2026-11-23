@@ -557,6 +557,10 @@ msgstr "{name} is back to how v{from} was. v{latest} stays in History."
 msgid "{name} now has a newer version, so nothing was solved."
 msgstr "{name} now has a newer version, so nothing was solved."
 
+#: src/features/drafts/move-on-rename.ts
+msgid "{network} in {to} already had a draft in this browser, so the draft made in {from} was not moved."
+msgstr "{network} in {to} already had a draft in this browser, so the draft made in {from} was not moved."
+
 #. placeholder {0}: version.title
 #: src/features/networks/version-history.tsx
 msgid "{number}, {0}"
@@ -3833,6 +3837,10 @@ msgstr "Theme"
 #: src/features/history/compare-table.tsx
 msgid "These versions hold the same inputs."
 msgstr "These versions hold the same inputs."
+
+#: src/features/drafts/move-on-rename.ts
+msgid "This browser would not move your draft of {network} to {to}."
+msgstr "This browser would not move your draft of {network} to {to}."
 
 #: src/features/drafts/move-on-rename.ts
 msgid "This browser would not move your draft to {to}."
