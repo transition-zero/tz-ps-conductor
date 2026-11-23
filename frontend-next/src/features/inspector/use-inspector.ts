@@ -1,6 +1,9 @@
 import { create } from "zustand";
 
 export type InspectorTarget = {
+	framework: string;
+	type: string;
+	component: string;
 	project: string;
 	name: string;
 	version: string;

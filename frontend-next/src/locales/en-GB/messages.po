@@ -79,6 +79,11 @@ msgstr "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots.
 msgid "{0, plural, one {Search # carrier} other {Search # carriers}}"
 msgstr "{0, plural, one {Search # carrier} other {Search # carriers}}"
 
+#. placeholder {0}: listed.length
+#: src/features/inspector/component-inspector.tsx
+msgid "{0, plural, one {Show all # field} other {Show all # fields}}"
+msgstr "{0, plural, one {Show all # field} other {Show all # fields}}"
+
 #. placeholder {0}: member.bus
 #. placeholder {1}: power(member.value)
 #: src/features/map/map-tooltip.tsx
@@ -414,10 +419,6 @@ msgstr "{only} at every snapshot"
 #: src/features/history/use-section-text.ts
 msgid "{other_snapshots, plural, one {+# other snapshot} other {+# other snapshots}}"
 msgstr "{other_snapshots, plural, one {+# other snapshot} other {+# other snapshots}}"
-
-#: src/features/inspector/component-inspector.tsx
-msgid "{rest, plural, one {Show all # field} other {Show all # fields}}"
-msgstr "{rest, plural, one {Show all # field} other {Show all # fields}}"
 
 #: src/features/runs/run-status-label.tsx
 msgid "{s}s"
@@ -2527,10 +2528,6 @@ msgstr "Show all types"
 #: src/features/networks/network-facts.tsx
 msgid "Show fewer"
 msgstr "Show fewer"
-
-#: src/features/inspector/component-inspector.tsx
-msgid "Show fewer fields"
-msgstr "Show fewer fields"
 
 #: src/features/map/show-on-map.tsx
 msgid "Show on map"

@@ -101,7 +101,7 @@ Average load is the mean of the load's `p_set` series, or its static `p_set` whe
 
 ### Selection and the inspector
 
-The selected component lives in the URL search as `?selected=<url token>/<name>`, the single source of what is selected. Back restores the previous selection. On load it opens the inspector, and in Split it opens that type's tab and highlights the row.
+The selected component lives in the URL search as `?selected=<url token>/<name>`, the single source of what is selected. Back restores the previous selection, and Back or Forward onto a selection opens its inspector. On load it opens the inspector, and in Split it opens that type's tab and highlights the row.
 
 **In Map view:**
 - Clicking a bus, line, link, transformer or marker selects it and opens the **inspector**.
@@ -114,7 +114,7 @@ The selected component lives in the URL search as `?selected=<url token>/<name>`
 
 **In Split view,** a map click does not open the inspector. It switches the table to that type and highlights and scrolls to the row.
 
-**The inspector is generic.** It is mounted once in `_shell.tsx` and opened through a Zustand store, so the Components table and the editing epic reuse it (decision 8).
+**The inspector is generic.** It is mounted once in `_shell.tsx` and opened through a Zustand store, so the Components table and the editing epic reuse it (decision 8). Its target names the framework, the type and the component; the map passes them from `?selected=`.
 
 ### Split view
 
@@ -185,6 +185,13 @@ These are the states and behaviours the design does not draw, or draws different
 - **Show in table from Map view** opens the Buses tab with that bus's row highlighted.
 - **On a pane narrower than 384 px,** the zoom controls hide while the inspector is open.
 - **Links with three or more ports fan out from `bus0`.** The design draws only `bus0`→`bus1`.
+- **Inspector fields** follow the API and `frontend/`, not the design's own field list (owner, 23 Nov 2026):
+  - each label is the framework's `display_name`, with no help icon or required star;
+  - a curve reads "Curve · N points";
+  - an unset field shows the framework's default as faint placeholder text;
+  - the carrier reads as text with its colour dot, and the bus as text, with no picker;
+  - "Show all N fields" is one-way and counts every field;
+  - a port member (`bus2`, `efficiency2`) follows its base field, in its group, labelled from it ("Bus2", "Efficiency 2").
 
 ## Coordinates
 

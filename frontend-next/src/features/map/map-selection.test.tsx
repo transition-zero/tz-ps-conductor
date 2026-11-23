@@ -408,11 +408,12 @@ test("fields shown only on request wait behind Show all, and a group folds", asy
 
 	// Act
 	await userEvent.click(
-		panel.getByRole("button", { name: "Show all 2 fields" }),
+		panel.getByRole("button", { name: "Show all 5 fields" }),
 	);
 	await userEvent.click(panel.getByRole("button", { name: "Electrical" }));
 
 	// Assert
+	expect(panel.queryByRole("button", { name: /Show/ })).toBeNull();
 	expect(panel.getByRole("button", { name: "Operation" })).toBeVisible();
 	expect(panel.getByRole("textbox", { name: /Control/ })).toHaveAttribute(
 		"placeholder",
@@ -492,6 +493,135 @@ test("Back restores the previous selection, and the inspector follows it", async
 	// Assert
 	expect(await inspector("North")).toBeVisible();
 	expect(router.state.location.search).toEqual({ selected: "buses/North" });
+});
+
+test("Back onto a selection after closing its inspector opens it again, as a link to it does", async () => {
+	// Arrange
+	const { router } = await openMap();
+	click("buses", named("buses", "North"));
+	const panel = within(await inspector("North"));
+	await userEvent.click(panel.getByRole("button", { name: "Close" }));
+	await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+
+	// Act
+	act(() => router.history.back());
+
+	// Assert
+	expect(await inspector("North")).toBeVisible();
+	expect(router.state.location.search).toEqual({ selected: "buses/North" });
+});
+
+test("a closed inspector keeps showing its component until it has slid out", async () => {
+	// Arrange
+	await openMap();
+	click("buses", named("buses", "North"));
+	const panel = within(await inspector("North"));
+	let finish = () => {};
+	const held = vi
+		.spyOn(Element.prototype, "getAnimations")
+		.mockReturnValue([
+			{ finished: new Promise<void>((resolve) => (finish = resolve)) },
+		] as unknown as Animation[]);
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Close" }));
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+	// Assert
+	expect(screen.getByRole("heading", { name: "North" })).toBeInTheDocument();
+
+	// Act
+	held.mockRestore();
+	act(() => finish());
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("heading", { name: "North" })).toBeNull(),
+	);
+});
+
+test("a component opened while the last one slides out stays open once that slide has ended", async () => {
+	// Arrange
+	await openMap();
+	click("buses", named("buses", "North"));
+	const panel = within(await inspector("North"));
+	let finish = () => {};
+	const held = vi
+		.spyOn(Element.prototype, "getAnimations")
+		.mockReturnValue([
+			{ finished: new Promise<void>((resolve) => (finish = resolve)) },
+		] as unknown as Animation[]);
+	await userEvent.click(panel.getByRole("button", { name: "Close" }));
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	held.mockRestore();
+
+	// Act
+	click("branch-lines", named("branches", "n-c"));
+	act(() => finish());
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+	// Assert
+	expect(await inspector("n-c")).toBeVisible();
+});
+
+test("a carrier reads with its colour from the network's carriers", async () => {
+	// Arrange
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(({ params }) => ({
+			component_type: String(params.type),
+			url_token: String(params.type),
+			fields: [
+				field("carrier", {
+					display_name: "Carrier",
+					value_type: "string",
+					references: {
+						kind: "component",
+						component_types: ["Carrier"],
+						type_from_field: null,
+						component_type: null,
+						strength: "advisory",
+						also_catalogue: false,
+					},
+				}),
+			],
+			display: {
+				glyph: "node",
+				rank: 0,
+				visibility: "always",
+				section: { slug: "other", rank: 0 },
+				parent: null,
+			},
+			port_families: [],
+			referenced_by: [],
+		})),
+		getListComponentsMockHandler(({ params }) => {
+			const items =
+				params.type === "carriers"
+					? [{ component_type: "Carrier", name: "AC", color: "#123456" }]
+					: [{ component_type: "Bus", name: "North", carrier: "AC" }];
+			return {
+				version_id: "v2",
+				items,
+				total: items.length,
+				limit: null,
+				offset: 0,
+			};
+		}),
+	);
+	await openMap();
+
+	// Act
+	click("buses", named("buses", "North"));
+
+	// Assert
+	const panel = within(await inspector("North"));
+	const carrier = await panel.findByRole("textbox", { name: /Carrier/ });
+	expect(carrier).toHaveValue("AC");
+	await waitFor(() =>
+		expect(
+			carrier.closest('[data-slot="input-group"]')?.querySelector("[style]"),
+		).toHaveStyle({ backgroundColor: "#123456" }),
+	);
 });
 
 test("a link to a selection draws it selected, and leaving the map closes the inspector until the map is back", async () => {
@@ -1982,7 +2112,7 @@ test("a merged line is hovered but not clicked", async () => {
 	expect(router.state.location.search).toEqual({ selected: "buses/b055" });
 });
 
-test("an extra link port reads with its base field's unit", async () => {
+test("an extra link port follows its base field, named and measured as it is", async () => {
 	// Arrange
 	server.use(
 		getGetFrameworkComponentTypeMockHandler(({ params }) => ({
@@ -2035,9 +2165,13 @@ test("an extra link port reads with its base field's unit", async () => {
 
 	// Assert
 	const panel = within(await inspector("hvdc"));
-	const port = await panel.findByRole("textbox", { name: /delay2/ });
+	const port = await panel.findByRole("textbox", { name: /^Delay 2/ });
 	expect(port).toHaveValue("4,000");
 	expect(port.closest('[data-slot="input-group"]')).toHaveTextContent("h");
+	expect(
+		panel.getAllByRole("textbox").map((box) => box.getAttribute("id")),
+	).toEqual([panel.getByRole("textbox", { name: /^Delay(?! 2)/ }).id, port.id]);
+	expect(panel.queryByRole("button", { name: "Other" })).toBeNull();
 });
 
 test("a version route named other than by its id keeps the inspector open, and another version closes it", async () => {
@@ -2267,7 +2401,7 @@ test("a field held only as a time series shows without Show all, a port among th
 
 	// Assert
 	const panel = within(await inspector("hvdc"));
-	for (const label of ["Efficiency", "efficiency2"])
+	for (const label of ["Efficiency", "Efficiency 2"])
 		expect(
 			(await panel.findAllByText(label))[0]?.closest("div")?.parentElement,
 		).toHaveTextContent("Time series");

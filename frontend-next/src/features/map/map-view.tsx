@@ -1,7 +1,7 @@
 import "maplibre-gl/dist/maplibre-gl.css";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import {
 	AttributionControl,
 	type MapGeoJSONFeature,
@@ -11,7 +11,15 @@ import {
 } from "@vis.gl/react-maplibre";
 import type { AJAXError, PointLike } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
-import { type RefObject, useCallback, useMemo, useRef, useState } from "react";
+import {
+	type RefObject,
+	useCallback,
+	useEffect,
+	useEffectEvent,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { TooltipButton } from "@/components/tooltip-button";
 import { useInspector } from "@/features/inspector/use-inspector";
 import {
@@ -337,6 +345,7 @@ export function MapView({
 		const ref = map.current;
 		if (ref === null) return null;
 		const present = INTERACTIVE.filter((id) => ref.getLayer(id));
+		// Not event.features: it can still hold the last feature hovered.
 		const features =
 			present.length === 0
 				? []
@@ -378,6 +387,9 @@ export function MapView({
 	const inspect = (next: Selection) => {
 		if (pane.current)
 			openInspector({
+				framework: "pypsa",
+				type: next.type,
+				component: next.name,
 				project,
 				name,
 				version,
@@ -392,6 +404,23 @@ export function MapView({
 		const encoded = `${next.type}/${next.name}`;
 		if (encoded !== selected) onSelect(encoded);
 	};
+	const history = useRouter({ warn: false })?.history;
+	const traversed = useRef(false);
+	useEffect(
+		() =>
+			history?.subscribe(({ action }) => {
+				traversed.current = action.type !== "PUSH" && action.type !== "REPLACE";
+			}),
+		[history],
+	);
+	const reopen = useEffectEvent((linked: Selection | null) => {
+		if (linked && useInspector.getState().target === null) inspect(linked);
+	});
+	useEffect(() => {
+		if (!traversed.current) return;
+		traversed.current = false;
+		reopen(selection);
+	}, [selection]);
 	const menuAt = (event: Event | undefined): MapMenuTarget | null => {
 		const rect = map.current?.getContainer().getBoundingClientRect();
 		const held =

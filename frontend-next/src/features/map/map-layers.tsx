@@ -188,6 +188,7 @@ export function MapLayers({
 		"text-halo-color": ink.foreground,
 		"text-halo-width": 2.2,
 	};
+	// Without version, a new version that draws the same never redraws, so an open inspector never follows it.
 	const buses = { ...drawn.buses, version: drawn.version };
 	return (
 		<>

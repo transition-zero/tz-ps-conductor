@@ -1,11 +1,12 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { notFound, useSearch } from "@tanstack/react-router";
+import { notFound } from "@tanstack/react-router";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import {
 	type ComponentBody,
 	type ComponentTypeDescription,
+	type FieldDescription,
 	ParameterGroup,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
@@ -17,7 +18,6 @@ import {
 	type InspectorTarget,
 	useInspector,
 } from "@/features/inspector/use-inspector";
-import { parseSelected } from "@/features/map/utils";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { isApiNotFound, problemOf } from "@/lib/errors";
@@ -52,10 +52,13 @@ type Row = {
 	fallback: unknown;
 	group: ParameterGroup | null;
 	usual: boolean;
+	carrier: boolean;
 };
 
+const namesCarrier = (field: FieldDescription) =>
+	field.references?.component_types.includes("Carrier") ?? false;
+
 const GROUPS = [...Object.values(ParameterGroup), null];
-const NOT_ATTRIBUTES = new Set(["component_type", "name", "unmapped"]);
 
 const focusPanel = (popup: HTMLElement | null) =>
 	popup?.querySelector<HTMLElement>("aside")?.focus({ preventScroll: true });
@@ -69,75 +72,70 @@ function isSet(value: unknown) {
 	return value !== undefined && value !== null;
 }
 
+const isPortNumber = (suffix: string) => /^\d+$/.test(suffix);
+
+function memberLabel(base: FieldDescription, suffix: string) {
+	return isPortNumber(suffix) && /\d+$/.test(base.display_name)
+		? base.display_name.replace(/\d+$/, suffix)
+		: `${base.display_name} ${suffix}`;
+}
+
 function rowsOf(
 	{ fields, port_families: families }: ComponentTypeDescription,
 	body: ComponentBody,
 	held: Set<string>,
 ): Row[] {
-	const inputs = fields.filter((field) => !field.is_output);
-	const baseOf = (key: string) => {
-		const family = families.find(({ pattern }) =>
-			new RegExp(pattern).test(key),
-		);
-		return fields.find((field) => field.name === family?.base);
-	};
-	const known = new Set(fields.map((field) => field.name));
-	return [
-		...inputs.map((field) => ({
-			name: field.name,
-			label: field.display_name,
-			unit: field.unit,
-			bool: field.value_type === "bool",
-			numeric: field.value_type === "float" || field.value_type === "int",
-			value: body[field.name],
-			fallback: field.default,
-			group: field.group,
-			usual:
-				field.default_rank !== null ||
-				field.required === true ||
-				isSet(body[field.name]) ||
-				held.has(field.name),
-		})),
-		...[...new Set([...Object.keys(body), ...held])]
-			.filter((key) => !NOT_ATTRIBUTES.has(key) && !known.has(key))
-			.map((key) => {
-				const base = baseOf(key);
-				return {
-					name: key,
-					label: key,
-					unit: base?.unit ?? null,
-					bool: base
-						? base.value_type === "bool"
-						: typeof body[key] === "boolean",
-					numeric: base
-						? base.value_type === "float" || base.value_type === "int"
-						: typeof body[key] === "number",
-					value: body[key],
-					fallback: null,
-					group: null,
-					usual: true,
-				};
-			}),
-	];
+	const keys = [...new Set([...Object.keys(body), ...held])];
+	const rowOf = (field: FieldDescription, key: string, label: string) => ({
+		name: key,
+		label,
+		unit: field.unit,
+		bool: field.value_type === "bool",
+		numeric: field.value_type === "float" || field.value_type === "int",
+		value: body[key],
+		fallback: key === field.name ? field.default : null,
+		group: field.group,
+		usual:
+			key !== field.name ||
+			field.default_rank !== null ||
+			field.required === true ||
+			isSet(body[key]) ||
+			held.has(key),
+		carrier: namesCarrier(field),
+	});
+	return fields
+		.filter((field) => !field.is_output)
+		.flatMap((field) => [
+			rowOf(field, field.name, field.display_name),
+			...families
+				.filter((family) => family.input && family.base === field.name)
+				.flatMap((family) => {
+					const pattern = new RegExp(family.pattern);
+					return keys
+						.filter((key) => pattern.test(key))
+						.map((key) => ({ key, suffix: key.slice(family.name.length) }))
+						.sort((a, b) =>
+							isPortNumber(a.suffix) && isPortNumber(b.suffix)
+								? Number(a.suffix) - Number(b.suffix)
+								: a.suffix < b.suffix
+									? -1
+									: 1,
+						)
+						.map(({ key, suffix }) =>
+							rowOf(field, key, memberLabel(field, suffix)),
+						);
+				}),
+		]);
 }
 
 export function ComponentInspector() {
 	const target = useInspector((state) => state.target);
 	const shown = useInspector((state) => state.shown);
 	const closed = useInspector((state) => state.closed);
-	const { selected } = useSearch({ strict: false });
-	const picked = parseSelected(selected);
-	const [kept, setKept] = useState(picked);
-	if (
-		target !== null &&
-		picked !== null &&
-		(picked.type !== kept?.type || picked.name !== kept.name)
-	)
-		setKept(picked);
-	if (shown === null || kept === null) return null;
+	if (shown === null) return null;
 	return createPortal(
 		<Drawer
-			open={target !== null && picked !== null}
+			open={target !== null}
 			modal={false}
 			disablePointerDismissal
 			swipeDirection="right"
@@ -157,8 +155,8 @@ export function ComponentInspector() {
 				className="w-90 rounded-xl border shadow-float @max-sm:start-0 @max-sm:w-auto"
 			>
 				<ComponentInspectorPanel
-					key={`${kept.type}/${kept.name}`}
-					target={{ ...shown, type: kept.type, component: kept.name }}
+					key={`${shown.type}/${shown.component}`}
+					target={shown}
 				/>
 			</DrawerContent>
 		</Drawer>,
@@ -166,11 +164,7 @@ export function ComponentInspector() {
 	);
 }
 
-function ComponentInspectorPanel({
-	target,
-}: {
-	target: InspectorTarget & { type: string; component: string };
-}) {
+function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 	const { t, i18n } = useLingui();
 	const title = useId();
 	const rows = useQuery({
@@ -182,7 +176,22 @@ function ComponentInspectorPanel({
 		placeholderData: keepPreviousData,
 	});
 	const description = useQuery(
-		getGetFrameworkComponentTypeQueryOptions("pypsa", target.type),
+		getGetFrameworkComponentTypeQueryOptions(target.framework, target.type),
+	);
+	const carriers = useQuery({
+		...getListComponentsQueryOptions(target.project, target.name, "carriers", {
+			version: target.version,
+		}),
+		staleTime: "static",
+		gcTime: Number.POSITIVE_INFINITY,
+		placeholderData: keepPreviousData,
+		enabled: description.data?.fields.some(namesCarrier) ?? false,
+	});
+	const colours = new Map(
+		carriers.data?.items.map((item) => [
+			item.name,
+			typeof item.color === "string" ? item.color : null,
+		]),
 	);
 	const series = useQuery({
 		...getGetNetworkSeriesIndexQueryOptions(target.project, target.name, {
@@ -210,7 +219,8 @@ function ComponentInspectorPanel({
 		storage_units: t`Storage unit`,
 		stores: t({ message: "Store", context: "component type" }),
 	};
-	const typeName = typeNames[target.type] ?? target.type;
+	const typeName =
+		typeNames[target.type] ?? description.data?.component_type ?? target.type;
 	const groupName: Record<ParameterGroup, string> = {
 		basics: t`Basics`,
 		electrical: t`Electrical`,
@@ -259,7 +269,6 @@ function ComponentInspectorPanel({
 	const body = rows.data?.items.find((item) => item.name === target.component);
 	const listed =
 		body && description.data ? rowsOf(description.data, body, heldHere) : [];
-	const rest = listed.filter((row) => !row.usual).length;
 
 	let content: React.ReactNode;
 	let state: string;
@@ -330,25 +339,28 @@ function ComponentInspectorPanel({
 										row={row}
 										shown={shown}
 										series={heldHere.has(row.name)}
+										colour={
+											row.carrier && isSet(row.value)
+												? (colours.get(String(row.value)) ?? null)
+												: undefined
+										}
 									/>
 								))}
 							</CollapsibleContent>
 						</Collapsible>
 					);
 				})}
-				{rest > 0 && (
+				{!all && listed.some((row) => !row.usual) && (
 					<Button
 						variant="link"
 						size="xs"
 						className="ms-2 mt-2"
-						onClick={() => setAll(!all)}
+						onClick={() => setAll(true)}
 					>
-						{all
-							? t`Show fewer fields`
-							: t`${plural(rest, {
-									one: "Show all # field",
-									other: "Show all # fields",
-								})}`}
+						{t`${plural(listed.length, {
+							one: "Show all # field",
+							other: "Show all # fields",
+						})}`}
 					</Button>
 				)}
 			</div>
@@ -407,10 +419,12 @@ function ComponentInspectorField({
 	row,
 	shown,
 	series,
+	colour,
 }: {
 	row: Row;
 	shown: (value: unknown, row: Row) => string;
 	series: boolean;
+	colour?: string | null;
 }) {
 	const { t } = useLingui();
 	const id = useId();
@@ -446,6 +460,14 @@ function ComponentInspectorField({
 				{label}
 			</label>
 			<InputGroup>
+				{colour !== undefined && (
+					<InputGroupAddon align="inline-start">
+						<span
+							className="size-2.5 rounded-full bg-muted-foreground"
+							style={colour === null ? undefined : { backgroundColor: colour }}
+						/>
+					</InputGroupAddon>
+				)}
 				<InputGroupInput
 					id={id}
 					readOnly

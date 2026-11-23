@@ -1082,15 +1082,19 @@ export function followSelection(
 	}: { project: string; name: string; version?: string },
 	selected: string | undefined,
 ) {
-	const { target, close } = useInspector.getState();
+	const { target, open, close } = useInspector.getState();
+	const picked = parseSelected(selected);
+	if (target === null) return;
 	if (
-		target === null ||
-		(parseSelected(selected) !== null &&
-			target.project === project &&
-			target.name === name &&
-			target.pinned === version)
-	)
+		picked !== null &&
+		target.project === project &&
+		target.name === name &&
+		target.pinned === version
+	) {
+		if (picked.type !== target.type || picked.name !== target.component)
+			open({ ...target, type: picked.type, component: picked.name });
 		return;
+	}
 	const inside = target.container.contains(document.activeElement);
 	close();
 	if (inside) target.returnFocus.focus();
