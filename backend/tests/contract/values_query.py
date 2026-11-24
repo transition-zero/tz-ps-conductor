@@ -9,7 +9,16 @@ import tz_ps_pypsa  # noqa: F401
 from fastapi.testclient import TestClient
 from tz_ps_datawarehouse import SolveResult
 from tz_ps_datawarehouse.adapters.outbound import _grouped_values
-from tz_ps_models import DerivedValue, NetworkKey, NetworkStatus, ObjectKey, RunAttempt
+from tz_ps_models import (
+    DerivedValue,
+    NetworkKey,
+    NetworkStatus,
+    ObjectKey,
+    QueriedValue,
+    QueriedValueKind,
+    RunAttempt,
+    ValueQuery,
+)
 from tz_ps_ports import NetworkHandover
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solved_handover import write_solved_handover
@@ -67,6 +76,7 @@ def test_a_value_read_answers_the_version_the_value_and_its_groups(
     response = _query(client)
 
     assert response.status_code == 200, response.text
+    assert response.headers["etag"] == f'"{version_id}"'
     assert response.json() == {
         "version_id": version_id,
         "results_run_id": None,
@@ -76,6 +86,20 @@ def test_a_value_read_answers_the_version_the_value_and_its_groups(
         "keys": [{"by": "carrier", "values": ["gas", "wind"], "total": 2, "has_other": False}],
         "series": [{"groups": [], "values": [10.0, 0.0], "negative": None, "at": None}],
     }
+
+
+def test_a_library_query_spelling_the_type_in_another_case_reads_its_components(
+    version_id: str,
+) -> None:
+    query = ValueQuery(
+        component_type="generator",
+        value=QueriedValue(QueriedValueKind.ATTRIBUTE, "p_nom"),
+        group_by=("carrier",),
+    )
+
+    read = Project.get("acme").read_grouped_values("baseline", query)
+
+    assert read.grouped.series[0].values == (10.0, 0.0)
 
 
 @pytest.mark.parametrize(

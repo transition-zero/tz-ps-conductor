@@ -2793,6 +2793,7 @@ def query_network_values(
     project: ProjectSegment,
     name: NetworkNameSegment,
     body: schemas.ValueQuery,
+    response: Response,
     projects: ProjectsDep,
     version: VersionQuery = None,
 ) -> schemas.GroupedValues:
@@ -2804,6 +2805,7 @@ def query_network_values(
     read = holder.read_grouped_values(
         name, build_value_query(body, declared.name), version_id=record.version.version_id
     )
+    _set_etag(response, read.version_id)
     return build_grouped_values(body, read)
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from bisect import bisect_right
+from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -508,18 +509,22 @@ def _build_series(
     is_time_first: bool,
 ) -> tuple[GroupedSeries, ...]:
     is_m4 = query.time.reduce is TimeReduction.M4 and is_time_first
-    values: dict[tuple[int, ...], list[float | None]] = {}
-    negative: dict[tuple[int, ...], list[float | None]] = {}
-    at: dict[tuple[int, ...], list[int]] = {}
+    values: defaultdict[tuple[int, ...], list[float | None]] = defaultdict(
+        lambda: [] if is_m4 else [None] * positions
+    )
+    negative: defaultdict[tuple[int, ...], list[float | None]] = defaultdict(
+        lambda: [None] * positions
+    )
+    at: defaultdict[tuple[int, ...], list[int]] = defaultdict(list)
     for row in rows:
         groups = tuple(int(position) for position in row[1:-2])
         if is_m4:
-            values.setdefault(groups, []).append(row[-2])
-            at.setdefault(groups, []).append(int(row[0]))
+            values[groups].append(row[-2])
+            at[groups].append(int(row[0]))
             continue
-        values.setdefault(groups, [None] * positions)[row[0]] = row[-2]
+        values[groups][row[0]] = row[-2]
         if query.split_by_sign:
-            negative.setdefault(groups, [None] * positions)[row[0]] = row[-1]
+            negative[groups][row[0]] = row[-1]
     return tuple(
         GroupedSeries(
             groups,

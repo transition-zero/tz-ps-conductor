@@ -552,6 +552,7 @@ class Project:
             key,
             replace(
                 query,
+                component_type=component_type.name,
                 default=facts.default,
                 key_defaults=facts.key_defaults,
                 varies_over_time=facts.varies_over_time,
