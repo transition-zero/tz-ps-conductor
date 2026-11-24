@@ -1117,6 +1117,31 @@ test("a slow add cannot close the panel opened after it", async () => {
 	expect(screen.getByRole("form", { name: "Duplicate Z1 gas" })).toBeVisible();
 });
 
+test("an add onto a name another tab took meanwhile keeps the panel open and says so", async () => {
+	// Arrange
+	await open();
+	const panel = await openPanel();
+	await setText(panel, "Name", "G5");
+	await pickBus(panel, "Z1");
+	const theirs = { ...create("G5", { bus: "Z2" }), id: "theirs" };
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [theirs],
+		series: {},
+		stamp: "another-tab",
+	});
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
+
+	// Assert
+	expect(
+		await panel.findByText("G5 is already in use, so nothing was added."),
+	).toBeVisible();
+	expect(panel.getByRole("textbox", { name: "Name" })).toHaveValue("G5");
+	expect(await stored()).toMatchObject({ entries: [theirs] });
+});
+
 test("an add the draft takes back before it lands keeps the panel open and says so", async () => {
 	// Arrange
 	await open();
@@ -2224,6 +2249,88 @@ test("an Edit whose rename fails keeps the cell's Save refusal", async () => {
 		within(cell("Z1 gas", "p_nom")).getByText("Refused: p_nom is too large."),
 	).toBeInTheDocument();
 });
+
+async function refusedOnZ1Gas() {
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "Z1 gas",
+				patch: { p_nom: 2000 },
+				before: { p_nom: 1600 },
+			},
+		],
+		series: {},
+	});
+	await open();
+	act(() =>
+		useSaveVersion.getState().refuse(KEY, [
+			{
+				entry: { type: "generators", name: "Z1 gas" },
+				field: "p_nom",
+				message: "p_nom is too large.",
+				part: undefined,
+			},
+		]),
+	);
+	await within(cell("Z1 gas", "p_nom")).findByText(
+		"Refused: p_nom is too large.",
+	);
+}
+
+async function editZ2Wind() {
+	await userEvent.dblClick(cell("Z2 wind", "p_nom"));
+	const input = await screen.findByRole("textbox", { name: /of Z2 wind/ });
+	await userEvent.clear(input);
+	await userEvent.type(input, "950{Enter}");
+}
+
+test.each([
+	["its fields", undefined],
+	["its fields and name", "Z1 ocgt"],
+])(
+	"an Edit of %s whose write is refused keeps the cell's Save refusal until a later write stores it",
+	async (_, rename) => {
+		// Arrange
+		await refusedOnZ1Gas();
+		const stop = abortIndexedDbCommits();
+		onTestFinished(stop);
+		await userEvent.click(
+			(await rangeMenu("Z1 gas", "p_nom")).getByRole("menuitem", {
+				name: "Edit…",
+			}),
+		);
+		const panel = within(
+			await screen.findByRole("form", { name: "Edit Z1 gas" }),
+		);
+		if (rename !== undefined) await setText(panel, "Name", rename);
+		await setText(panel, "P nom", "2100");
+
+		// Act
+		await userEvent.click(
+			panel.getByRole("button", { name: "Apply to draft" }),
+		);
+		await screen.findByText("This browser would not store your draft.");
+		await waitFor(() =>
+			expect(screen.queryByRole("form", { name: "Edit Z1 gas" })).toBeNull(),
+		);
+
+		// Assert
+		expect(
+			within(cell("Z1 gas", "p_nom")).getByText("Refused: p_nom is too large."),
+		).toBeInTheDocument();
+		stop();
+		await editZ2Wind();
+		await act(() => draftsSettled());
+		expect(
+			within(cell("Z1 gas", "p_nom")).queryByText(
+				"Refused: p_nom is too large.",
+			),
+		).toBeNull();
+	},
+);
 
 test("an Edit's rename whose write failed says it was not kept when a later write finds a reference it did not read", async () => {
 	// Arrange
