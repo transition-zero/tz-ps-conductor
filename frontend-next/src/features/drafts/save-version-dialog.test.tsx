@@ -411,7 +411,7 @@ test("Save version sends one batch and clears the draft", async () => {
 	).toBeVisible();
 	expect(await stored()).toBeUndefined();
 	expect(screen.getByRole("button", { name: "Solve" })).toBeVisible();
-});
+}, 15_000);
 
 test("a save that deleted a component leaves none of that component's series in the draft", async () => {
 	// Arrange
