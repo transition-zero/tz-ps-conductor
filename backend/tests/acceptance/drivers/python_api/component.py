@@ -56,6 +56,8 @@ _REFUSALS = (
     VersionConflictError,
 )
 
+_IDENTITY = frozenset({"name", "component_type"})
+
 
 class PythonComponentDriver:
     def __init__(self) -> None:
@@ -280,6 +282,22 @@ class PythonComponentDriver:
         held = _get_network(project, network)
         self._referrers = held.list_referrers(component_type, name)
         self._dependents = held.list_dependents(component_type, name)
+
+    def confirm_holds_only(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        attributes: Sequence[str],
+    ) -> None:
+        held = _get_component(project, network, component_type, name).serialize_write_body()
+        found = sorted(set(held) - _IDENTITY)
+        if found != sorted(attributes):
+            raise AssertionError(
+                f"expected {component_type} {name!r} to hold only {sorted(attributes)}, "
+                f"found {found}"
+            )
 
     def confirm_unset(
         self, project: str, network: str, component_type: str, name: str, attribute: str

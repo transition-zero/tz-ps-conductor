@@ -10,7 +10,7 @@ Feature: What a component must be given
     And the network holds bus "b"
     When the modeller adds transformer "t1" from bus "a" to bus "b"
     Then the network holds transformer "t1"
-    And transformer "t1" holds no model, x or r of its own
+    And transformer "t1" holds nothing of its own but bus0 and bus1
 
   Scenario: A transformer given only one of its buses is not added
     Given a project with an empty network

@@ -25,7 +25,7 @@ Feature: Removing a component
     And the removal makes no new version of the network
     And the network holds bus "b"
 
-  Scenario: A bus a link needs at two of its ports is not removed, and the link is named once
+  Scenario: A bus a link needs at two of its ports is not removed
     Given a project with an empty network
     And the network holds bus "b"
     And the network holds bus "x"

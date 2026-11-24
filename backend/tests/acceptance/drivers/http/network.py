@@ -780,10 +780,18 @@ class HttpNetworkDriver(HttpDriver):
         expect(read, httpx.codes.OK)
         solved = self._send("GET", f"{path}/versions", params={"solved": True})
         expect(solved, httpx.codes.OK)
-        found = (read.json()["status"], solved.json()["items"])
-        if found != ("not_run", []):
+        results = self._send("GET", f"{path}/results")
+        found = (
+            read.json()["status"],
+            read.json()["metadata"],
+            solved.json()["items"],
+            results.status_code,
+            results.json().get("type"),
+        )
+        if found != ("not_run", {}, [], httpx.codes.CONFLICT, _NOT_SOLVED):
             raise AssertionError(
-                f"expected {network!r} not run and holding no solved version, found {found}"
+                f"expected {network!r} not run, with no result metadata, no solved version "
+                f"and no results to read, found {found}"
             )
 
     def confirm_first_version(
@@ -825,6 +833,17 @@ class HttpNetworkDriver(HttpDriver):
         held = self._list_version_bodies(project, network)
         if len(held) != 1:
             raise AssertionError(f"expected {network!r} to hold one version, found {held}")
+
+    def confirm_network_timesteps(
+        self, project: str, network: str, snapshots: Sequence[str]
+    ) -> None:
+        response = self._send("GET", f"/projects/{project}/networks/{network}")
+        expect(response, httpx.codes.OK)
+        found = response.json()["timesteps"]
+        if found != list(snapshots):
+            raise AssertionError(
+                f"expected {network!r} to hold the snapshots {list(snapshots)}, found {found}"
+            )
 
     def confirm_description(self, project: str, network: str, description: str) -> None:
         response = self._send("GET", f"/projects/{project}/networks/{network}")

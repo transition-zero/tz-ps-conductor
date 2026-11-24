@@ -74,16 +74,6 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str) -> None:
     _create_dispatch_network(lifecycle_context, project, network)
 
 
-@given(parsers.parse('project "{project}" holds network "{network}" over the timesteps {labels}'))
-def _(lifecycle_context: LifecycleContext, project: str, network: str, labels: str) -> None:
-    client = _client(lifecycle_context)
-    create_project(client, project)
-    create_network(client, project, network, timesteps=json.loads(labels))
-    lifecycle_context.component_responses = add_components(
-        client, build_component_bodies(SINGLE_SNAPSHOT_DISPATCH), project, network
-    )
-
-
 @given(parsers.parse('the unassigned project holds network "{network}" over 2 timesteps'))
 def _(lifecycle_context: LifecycleContext, network: str) -> None:
     _create_dispatch_network(lifecycle_context, UNASSIGNED_PROJECT_TOKEN, network)

@@ -737,10 +737,12 @@ class PythonNetworkDriver:
         found = (
             holder.get_network_record(network).version.status,
             holder.list_versions(network, solved=True),
+            holder.has_results(network),
         )
-        if found != (NetworkStatus.NOT_RUN, []):
+        if found != (NetworkStatus.NOT_RUN, [], False):
             raise AssertionError(
-                f"expected {network!r} not run and holding no solved version, found {found}"
+                f"expected {network!r} not run, with no solved version and no results to read, "
+                f"found {found}"
             )
 
     def confirm_first_version(
@@ -782,6 +784,15 @@ class PythonNetworkDriver:
         held = get_project(project).list_versions(network)
         if len(held) != 1:
             raise AssertionError(f"expected {network!r} to hold one version, found {held}")
+
+    def confirm_network_timesteps(
+        self, project: str, network: str, snapshots: Sequence[str]
+    ) -> None:
+        found = list(get_project(project).get_network_record(network).timesteps)
+        if found != list(snapshots):
+            raise AssertionError(
+                f"expected {network!r} to hold the snapshots {list(snapshots)}, found {found}"
+            )
 
     def confirm_description(self, project: str, network: str, description: str) -> None:
         found = get_project(project).get_network_record(network).description
