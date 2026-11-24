@@ -1,10 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
-import {
-	detectPlatform,
-	useFormatForDisplay,
-	useHotkey,
-} from "@tanstack/react-hotkeys";
+import { useFormatForDisplay, useHotkey } from "@tanstack/react-hotkeys";
 import { useRef, useState } from "react";
+import { ON_MAC } from "@/features/drafts/constants";
 import { CommandPalette } from "@/features/palette/command-palette";
 import { Button } from "@/ui/button";
 import { SearchIcon } from "@/ui/icons";
@@ -55,7 +52,7 @@ export function SearchPill() {
 				aria-label={t`Search`}
 				aria-haspopup="dialog"
 				aria-expanded={open}
-				aria-keyshortcuts={detectPlatform() === "mac" ? "Meta+K" : "Control+K"}
+				aria-keyshortcuts={ON_MAC ? "Meta+K" : "Control+K"}
 				onClick={() => {
 					returnFocus.current = pill.current;
 					setOpen(true);
@@ -68,7 +65,7 @@ export function SearchPill() {
 				</span>
 				<Kbd className="@max-3xl/bar:hidden">
 					{formatForDisplay("Mod+K", {
-						separatorToken: detectPlatform() === "mac" ? "" : null,
+						separatorToken: ON_MAC ? "" : null,
 					})}
 				</Kbd>
 			</Button>

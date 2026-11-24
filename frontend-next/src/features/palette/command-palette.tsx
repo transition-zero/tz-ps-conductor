@@ -201,6 +201,14 @@ function CommandPaletteBody({
 	});
 	const localMatches = (search: string) =>
 		local.data && filterByName(local.data.items, search).sort(lastUpdatedFirst);
+	// Settled once per search, so the project's list refetching mid-search does not send it again.
+	const matched = project === undefined ? 0 : localMatches(searched)?.length;
+	const [asked, setAsked] = useState({ search: searched, matched });
+	if (
+		asked.search !== searched ||
+		(asked.matched === undefined && matched !== undefined)
+	)
+		setAsked({ search: searched, matched });
 	const searchOptions = {
 		enabled: searched !== "",
 		placeholderData: keepPreviousData,
@@ -211,11 +219,7 @@ function CommandPaletteBody({
 			{
 				search: searched,
 				sort: "-updated_at",
-				limit: Math.min(
-					LIMIT +
-						(project === undefined ? 0 : (localMatches(searched)?.length ?? 0)),
-					200,
-				),
+				limit: Math.min(LIMIT + (asked.matched ?? 0), 200),
 			},
 			{ query: searchOptions },
 		),
@@ -422,7 +426,7 @@ function CommandPaletteBody({
 		?.rows?.[0]?.value;
 	const shape = [
 		needle,
-		...listed.map(({ rows, failed }) =>
+		...shown.map(({ rows, failed }) =>
 			failed ? "!" : (rows?.map(({ value }) => value).join() ?? "…"),
 		),
 	].join("\n");

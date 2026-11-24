@@ -37,6 +37,16 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 
+// ON_MAC is read once at import; onPlatform changes the platform per test.
+vi.mock("@/features/drafts/constants", async () => {
+	const { detectPlatform } = await import("@tanstack/react-hotkeys");
+	return {
+		get ON_MAC() {
+			return detectPlatform() === "mac";
+		},
+	};
+});
+
 const page = <T,>(items: T[]) => ({
 	items,
 	total: items.length,
@@ -1362,6 +1372,24 @@ test("a search still held 150ms after it is sent draws placeholders, and not a m
 
 	// Assert
 	expect(placeholders("Networks")).toBeGreaterThan(0);
+});
+
+test("a row selected with ↓ before a held search draws its placeholders stays selected once they draw", async () => {
+	// Arrange
+	heldSearch();
+	await typeOnFakeTimeouts("zonal");
+	await act(() => vi.advanceTimersByTimeAsync(10));
+	expect(groupRows("Projects")).toEqual(["GB zonal"]);
+
+	// Act
+	fireEvent.keyDown(palette().getByRole("combobox", { name: "Search" }), {
+		key: "ArrowDown",
+	});
+	await act(() => vi.advanceTimersByTimeAsync(150));
+
+	// Assert
+	expect(placeholders("Networks")).toBeGreaterThan(0);
+	expect(activeOption()).toBe("GB zonal");
 });
 
 test("a search answered within 150ms of being sent shows its rows and never a placeholder", async () => {
