@@ -19,19 +19,22 @@ import type {
 import { TooltipButton } from "@/components/tooltip-button";
 import { ColumnChooser } from "@/features/components/column-chooser";
 import { ComponentGrid } from "@/features/components/component-grid";
+import { DraftMark } from "@/features/components/draft-mark";
 import {
 	type OutputColumns,
 	useColumnChoice,
 } from "@/features/components/use-column-choice";
+import { useTypeReferences } from "@/features/components/use-type-references";
 import {
 	componentSeriesQueryOptions,
-	componentTypeQueryOptions,
 	defaultColumns,
 	gridFields,
 	inDeclaredOrder,
+	referenceFields,
 	type TypeSeries,
 } from "@/features/components/utils";
 import { type DraftRow, overlayRows } from "@/features/drafts/draft";
+import { useDraft } from "@/features/drafts/use-draft";
 import { useInspector } from "@/features/inspector/use-inspector";
 import {
 	MAP_TYPE_GLYPH,
@@ -90,31 +93,54 @@ const ROW_CLASSES = { "group/row": () => true };
 
 const clearReveal = () => useMapTable.setState({ reveal: null });
 
+// A saved row is selected and flown to by its saved name; a row added in the draft,
+// struck or not, is not on the canvas, so it does not fly.
 function MapTableName({ data }: DataGridCellProps<DraftRow>) {
+	const { t } = useLingui();
 	const actions = useContext(RowActions);
 	if (data === undefined || actions === null) return null;
+	const added = data.saved === undefined;
+	const name = added ? data.body.name : data.key;
+	const label = (
+		<span
+			className={cn("truncate", data.status === "deleted" && "line-through")}
+		>
+			{data.body.name}
+		</span>
+	);
 	return (
-		<div className="flex h-full items-center">
-			<Button
-				variant="link"
-				size="xs"
-				className="h-full min-w-0 flex-1 justify-start rounded-none px-2.5 text-foreground"
-				onClick={() =>
-					actions.onFly({ type: actions.type, name: data.body.name })
-				}
-			>
-				<span className="truncate">{data.body.name}</span>
-			</Button>
-			<MapTableActions data={data.body} />
+		<div className="relative flex h-full items-center">
+			{added ? (
+				<span className="flex h-full min-w-0 flex-1 items-center px-2.5">
+					{label}
+				</span>
+			) : (
+				<Button
+					variant="link"
+					size="xs"
+					className="h-full min-w-0 flex-1 justify-start rounded-none px-2.5 text-foreground"
+					onClick={() => actions.onFly({ type: actions.type, name })}
+				>
+					{label}
+				</Button>
+			)}
+			{data.status === "created" && (
+				<DraftMark label={t`Added in your draft`} />
+			)}
+			{data.status !== "deleted" && data.changed.includes("name") && (
+				<DraftMark label={t`Edited in your draft`} />
+			)}
+			<MapTableActions name={data.body.name} saved={name} />
 		</div>
 	);
 }
 
-function MapTableActions({ data }: { data: ComponentBody }) {
+// `name` is the name shown; the actions take the row by its `saved` one.
+function MapTableActions({ name, saved }: { name: string; saved: string }) {
 	const { t } = useLingui();
 	const actions = useContext(RowActions);
 	if (actions === null) return null;
-	const selection = { type: actions.type, name: data.name };
+	const selection = { type: actions.type, name: saved };
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger
@@ -123,7 +149,7 @@ function MapTableActions({ data }: { data: ComponentBody }) {
 						variant="ghost"
 						size="icon-xs"
 						label={t`Row actions`}
-						aria-label={t`${data.name} row actions`}
+						aria-label={t`${name} row actions`}
 						side="left"
 						container={actions.container}
 						className="me-1 text-muted-foreground opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100"
@@ -137,7 +163,7 @@ function MapTableActions({ data }: { data: ComponentBody }) {
 				className="w-50"
 				container={actions.container}
 			>
-				{actions.inspected === data.name ? (
+				{actions.inspected === saved ? (
 					<DropdownMenuItem
 						onClick={() => useInspector.getState().target?.onClose()}
 					>
@@ -227,10 +253,12 @@ export function MapTable({
 		...getListComponentsQueryOptions(project, name, type, { version }),
 		enabled: open,
 	});
-	const description = useQuery({
-		...componentTypeQueryOptions("pypsa", type),
-		enabled: open,
-	});
+	// Read only while the table is open.
+	const { types, description, typeItems, tokens } = useTypeReferences(
+		open ? "pypsa" : "",
+		type,
+	);
+	const draft = useDraft(project, name, pinned === undefined);
 	const seriesIndex = useQuery({
 		...componentSeriesQueryOptions(project, name, rows.data?.version_id ?? ""),
 		enabled: open && rows.data !== undefined,
@@ -264,12 +292,37 @@ export function MapTable({
 		held !== undefined && Object.hasOwn(held, type)
 			? (held[type] ?? NO_SERIES)
 			: NO_SERIES;
+	const componentType = description.data?.component_type;
+	const references = useMemo(
+		() =>
+			description.data === undefined || typeItems === undefined
+				? undefined
+				: { fields: referenceFields(description.data), tokens },
+		[description.data, typeItems, tokens],
+	);
+	const overlaid = useMemo(
+		() =>
+			componentType === undefined
+				? []
+				: overlayRows(draft, type, componentType, items ?? NO_ROWS, references),
+		[draft, items, type, componentType, references],
+	);
+	// Each row as saved and as drafted, so a field only the draft sets gets a column.
+	const bodies = useMemo(
+		() =>
+			overlaid.flatMap((row) =>
+				row.saved === undefined || row.saved === row.body
+					? [row.body]
+					: [row.saved, row.body],
+			),
+		[overlaid],
+	);
 	const fields = useMemo(
 		() =>
 			description.data === undefined
 				? []
-				: gridFields(description.data, items ?? NO_ROWS, series),
-		[description.data, items, series],
+				: gridFields(description.data, bodies, series),
+		[description.data, bodies, series],
 	);
 	const chosen = useMemo(
 		() =>
@@ -279,8 +332,8 @@ export function MapTable({
 		[description.data, fields],
 	);
 	const defaults = useMemo(
-		() => defaultColumns(fields, items ?? NO_ROWS, series),
-		[fields, items, series],
+		() => defaultColumns(fields, bodies, series),
+		[fields, bodies, series],
 	);
 	const required = useMemo(
 		() =>
@@ -299,17 +352,16 @@ export function MapTable({
 		NO_OUTPUTS,
 	);
 	const actions = { type, inspected, container, onFly, onInspect };
+	// The bus filter is on the saved network, so it keeps the saved rows at its bus
+	// and leaves out the rows the draft adds, struck or not.
 	const listed = useMemo(
 		() =>
-			overlayRows(
-				undefined,
-				type,
-				type,
-				rowsAt === null
-					? (items ?? [])
-					: (items ?? []).filter((item) => rowsAt.has(item.name)),
-			),
-		[items, rowsAt, type],
+			rowsAt === null
+				? overlaid
+				: overlaid.filter(
+						(each) => each.saved !== undefined && rowsAt.has(each.key),
+					),
+		[overlaid, rowsAt],
 	);
 	if (
 		isApiNotFound(rows.error) &&
@@ -319,7 +371,8 @@ export function MapTable({
 		)
 	)
 		throw notFound();
-	const error = rows.error ?? description.error ?? seriesIndex.error;
+	const error =
+		rows.error ?? description.error ?? types.error ?? seriesIndex.error;
 	const loading =
 		rows.data === undefined ||
 		description.data === undefined ||
@@ -429,6 +482,7 @@ export function MapTable({
 							onRetry={() => {
 								if (rows.error) void rows.refetch();
 								if (description.error) void description.refetch();
+								if (types.error) void types.refetch();
 								if (seriesIndex.error) void seriesIndex.refetch();
 							}}
 						/>

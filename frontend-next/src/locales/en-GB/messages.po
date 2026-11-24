@@ -272,11 +272,6 @@ msgstr "{0} MWh"
 msgid "{0} removed"
 msgstr "{0} removed"
 
-#. placeholder {0}: data.name
-#: src/features/map/map-table.tsx
-msgid "{0} row actions"
-msgstr "{0} row actions"
-
 #. placeholder {0}: plan.first
 #. placeholder {1}: plan.last
 #: src/features/networks/time-axis/time-axis-fields.tsx
@@ -709,6 +704,7 @@ msgid "{name} now has a newer version, so nothing was solved."
 msgstr "{name} now has a newer version, so nothing was solved."
 
 #: src/features/components/row-menu.tsx
+#: src/features/map/map-table.tsx
 msgid "{name} row actions"
 msgstr "{name} row actions"
 
@@ -782,7 +778,7 @@ msgstr "{taken} is taken in {on}"
 msgid "{to} already had a draft in this browser, so the draft made on {from} was not moved."
 msgstr "{to} already had a draft in this browser, so the draft made on {from} was not moved."
 
-#: src/features/components/components-page.tsx
+#: src/features/components/use-type-edit-scope.ts
 msgid "{to} is already in use, so the rename of {from} was not kept."
 msgstr "{to} is already in use, so the rename of {from} was not kept."
 
@@ -991,8 +987,13 @@ msgstr "Add to draft"
 msgid "Added"
 msgstr "Added"
 
+#: src/features/inspector/component-inspector.tsx
+msgid "Added in the draft; edit it in Components"
+msgstr "Added in the draft; edit it in Components"
+
 #: src/features/components/component-grid.tsx
 #: src/features/components/delete-dialog.tsx
+#: src/features/map/map-table.tsx
 msgid "Added in your draft"
 msgstr "Added in your draft"
 
@@ -1044,6 +1045,10 @@ msgstr "already so in {on}"
 #: src/features/drafts/use-stale-words.ts
 msgid "an earlier version"
 msgstr "an earlier version"
+
+#: src/features/inspector/component-inspector.tsx
+msgid "An earlier version is read-only."
+msgstr "An earlier version is read-only."
 
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "An empty label sits in this range, so a slice cannot keep it. Choose a range without it."
@@ -1661,7 +1666,7 @@ msgstr "Could not slice the time axis. Try again."
 msgid "Could not start the solve. Try again."
 msgstr "Could not start the solve. Try again."
 
-#: src/features/components/components-page.tsx
+#: src/features/components/use-type-edit-scope.ts
 msgid "Couldn't put back the name of {component}."
 msgstr "Couldn't put back the name of {component}."
 
@@ -1673,7 +1678,7 @@ msgstr "Couldn't read the clipboard. Use Ctrl/⌘V to paste."
 msgid "Couldn't read what refers to {label}."
 msgstr "Couldn't read what refers to {label}."
 
-#: src/features/components/components-page.tsx
+#: src/features/components/use-type-edit-scope.ts
 msgid "Couldn't rename {from}."
 msgstr "Couldn't rename {from}."
 
@@ -1836,6 +1841,10 @@ msgstr "Deleted {deleted, plural, one {# network} other {# networks}}"
 msgid "Deleted {name}"
 msgstr "Deleted {name}"
 
+#: src/features/inspector/component-inspector.tsx
+msgid "Deleted in the draft"
+msgstr "Deleted in the draft"
+
 #: src/features/components/delete-dialog.tsx
 msgid "Deleted with it"
 msgstr "Deleted with it"
@@ -1882,7 +1891,7 @@ msgstr "Description"
 msgid "Differ by kind"
 msgstr "Differ by kind"
 
-#: src/features/components/components-page.tsx
+#: src/features/component-panel/discard-dialog.tsx
 #: src/features/drafts/draft-header-controls.tsx
 #: src/features/drafts/stale-draft-band.tsx
 #: src/features/shell/crumbs.tsx
@@ -1901,7 +1910,7 @@ msgstr "Discard draft"
 msgid "Discard the draft?"
 msgstr "Discard the draft?"
 
-#: src/features/components/components-page.tsx
+#: src/features/component-panel/discard-dialog.tsx
 msgid "Discard your input?"
 msgstr "Discard your input?"
 
@@ -1983,6 +1992,10 @@ msgstr "Each is deleted with every version. Their runs are kept. This cannot be 
 msgid "Each series holds one value per snapshot. New labels would leave them without a match. Remove the series first, or keep a range of the snapshots you have."
 msgstr "Each series holds one value per snapshot. New labels would leave them without a match. Remove the series first, or keep a range of the snapshots you have."
 
+#: src/features/component-panel/component-panel.tsx
+msgid "Edit"
+msgstr "Edit"
+
 #. placeholder {0}: row.body.name
 #: src/features/component-panel/form-panel.tsx
 msgid "Edit {0}"
@@ -2018,7 +2031,9 @@ msgstr "Edit time axis"
 msgid "Edit…"
 msgstr "Edit…"
 
+#: src/features/component-panel/component-panel.tsx
 #: src/features/components/component-grid.tsx
+#: src/features/map/map-table.tsx
 msgid "Edited in your draft"
 msgstr "Edited in your draft"
 
@@ -2495,7 +2510,15 @@ msgstr "It is kept in this tab only and will be lost if the page reloads. Save i
 msgid "It stays in this browser under the old name, {from}."
 msgstr "It stays in this browser under the old name, {from}."
 
-#: src/features/components/components-page.tsx
+#: src/features/components/use-type-edit-scope.ts
+msgid "It was deleted while the components that name it were read."
+msgstr "It was deleted while the components that name it were read."
+
+#: src/features/components/use-type-edit-scope.ts
+msgid "It was removed while the components that name it were read."
+msgstr "It was removed while the components that name it were read."
+
+#: src/features/components/use-type-edit-scope.ts
 msgid "It was renamed again while the components that name it were read."
 msgstr "It was renamed again while the components that name it were read."
 
@@ -2507,7 +2530,7 @@ msgstr "Its {networks, plural, one {# network is} other {# networks are}} delete
 msgid "just now"
 msgstr "just now"
 
-#: src/features/components/components-page.tsx
+#: src/features/component-panel/discard-dialog.tsx
 #: src/features/drafts/discard-draft-dialog.tsx
 #: src/features/drafts/save-version-dialog.tsx
 #: src/features/runs/solve-form.tsx
@@ -3757,6 +3780,10 @@ msgstr "Save version…"
 msgid "Saved a new version"
 msgstr "Saved a new version"
 
+#: src/features/component-panel/panel-header.tsx
+msgid "Saved as {savedAs}"
+msgstr "Saved as {savedAs}"
+
 #. placeholder {0}: i18n.number(number)
 #. placeholder {0}: i18n.number(restored.version_number)
 #: src/features/drafts/save-version-dialog.tsx
@@ -4252,7 +4279,7 @@ msgstr "The comparison could not be read."
 msgid "The component types could not be read."
 msgstr "The component types could not be read."
 
-#: src/features/components/components-page.tsx
+#: src/features/components/use-type-edit-scope.ts
 msgid "The components that name it could not be read."
 msgstr "The components that name it could not be read."
 
@@ -4288,11 +4315,11 @@ msgstr "The draft could not be discarded. It is still in this browser."
 msgid "The draft has changed. Check the changes, then discard again."
 msgstr "The draft has changed. Check the changes, then discard again."
 
-#: src/features/components/components-page.tsx
+#: src/features/components/use-type-edit-scope.ts
 msgid "The draft kept changing while the components that name it were read."
 msgstr "The draft kept changing while the components that name it were read."
 
-#: src/features/components/components-page.tsx
+#: src/features/components/use-type-edit-scope.ts
 msgid "The draft moved to another version while the components that name it were read."
 msgstr "The draft moved to another version while the components that name it were read."
 
@@ -4304,7 +4331,7 @@ msgstr "The draft moved to another version while the delete was read. Delete aga
 msgid "The draft was not cleared."
 msgstr "The draft was not cleared."
 
-#: src/features/components/components-page.tsx
+#: src/features/components/use-type-edit-scope.ts
 msgid "The draft was saved, discarded or replaced while the components that name it were read."
 msgstr "The draft was saved, discarded or replaced while the components that name it were read."
 
@@ -4344,6 +4371,10 @@ msgstr "The hours each snapshot stands for in a solve. A value here applies to e
 #: src/features/networks/import-network-dialog.tsx
 msgid "The import failed."
 msgstr "The import failed."
+
+#: src/features/inspector/component-inspector.tsx
+msgid "The map shows the saved version until you save."
+msgstr "The map shows the saved version until you save."
 
 #: src/features/components/use-delete-components.ts
 msgid "The network moved to another version while the delete was read. Delete again."

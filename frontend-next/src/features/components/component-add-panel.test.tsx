@@ -26,6 +26,7 @@ import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { i18n } from "@/i18n";
 import { arrange, field, GENERIC, NETWORK, PYPSA } from "@/test/components";
 import {
+	abortIndexedDbCommits,
 	holdIndexedDbWrites,
 	refuseIndexedDbWrites,
 	storedInIndexedDb,
@@ -2222,6 +2223,71 @@ test("an Edit whose rename fails keeps the cell's Save refusal", async () => {
 	expect(
 		within(cell("Z1 gas", "p_nom")).getByText("Refused: p_nom is too large."),
 	).toBeInTheDocument();
+});
+
+test("an Edit's rename whose write failed says it was not kept when a later write finds a reference it did not read", async () => {
+	// Arrange
+	arrange({
+		fields: FIELDS_BY_TYPE,
+		rows: ROWS,
+		referencedBy: {
+			generators: [
+				{ component_type: "Store", field: "generator", pattern: null },
+			],
+		},
+	});
+	await open();
+	const stop = abortIndexedDbCommits();
+	await userEvent.click(
+		(await rangeMenu("Z1 gas", "p_nom")).getByRole("menuitem", {
+			name: "Edit…",
+		}),
+	);
+	const panel = within(
+		await screen.findByRole("form", { name: "Edit Z1 gas" }),
+	);
+	await setText(panel, "Name", "Z1 ocgt");
+	await userEvent.click(panel.getByRole("button", { name: "Apply to draft" }));
+	expect(
+		await screen.findByText("This browser would not store your draft."),
+	).toBeVisible();
+	stop();
+	const theirs = {
+		op: "create",
+		type: "stores",
+		name: "S1",
+		id: "s1",
+		body: { generator: "Z1 gas" },
+	};
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [theirs],
+		series: {},
+		stamp: "another-tab",
+	});
+	const channel = new BroadcastChannel("conductor.drafts");
+	channel.postMessage(KEY);
+	channel.close();
+	await waitFor(() =>
+		expect(cell("Z1 gas", "name")).toHaveTextContent("Z1 gas"),
+	);
+
+	// Act
+	await userEvent.dblClick(cell("Z2 wind", "p_nom"));
+	const input = await screen.findByRole("textbox", { name: /of Z2 wind/ });
+	await userEvent.clear(input);
+	await userEvent.type(input, "950{Enter}");
+
+	// Assert
+	expect(await screen.findByText("Couldn't rename Z1 gas.")).toBeVisible();
+	expect(
+		screen.getByText(
+			"The draft kept changing while the components that name it were read.",
+		),
+	).toBeVisible();
+	expect(await stored()).toMatchObject({
+		entries: [theirs, { name: "Z2 wind", patch: { p_nom: 950 } }],
+	});
 });
 
 test("a panel add that lands after a row was added leaves the main click adding rows", async () => {
