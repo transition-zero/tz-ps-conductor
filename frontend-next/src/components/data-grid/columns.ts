@@ -1,6 +1,7 @@
 import type { CellClassParams, ColDef, ColGroupDef } from "ag-grid-community";
 import type { CustomCellRendererProps } from "ag-grid-react";
 import type { ComponentType, ReactNode } from "react";
+import { onCellItself } from "@/components/data-grid/cell-range";
 import type { GridEditionName } from "@/components/data-grid/edition";
 import {
 	type DataGridEditorProps,
@@ -202,10 +203,6 @@ export function toColDef<TRow>(
 					suppressKeyboardEvent: ({ editing, event, data }) => {
 						// The editor commits on Enter itself; the grid would only close it.
 						if (editing) return editor !== undefined && event.key === "Enter";
-						// A control inside the cell takes its own keys.
-						const onCell =
-							event.target instanceof HTMLElement &&
-							event.target.classList.contains("ag-cell");
 						const handler =
 							event.key === " "
 								? onSpace
@@ -216,7 +213,7 @@ export function toColDef<TRow>(
 							handler === undefined ||
 							event.type !== "keydown" ||
 							data === undefined ||
-							!onCell ||
+							!onCellItself(event.target) ||
 							!handler(data)
 						) {
 							return false;

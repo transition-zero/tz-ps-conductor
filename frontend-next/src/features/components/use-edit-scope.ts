@@ -12,6 +12,9 @@ export interface WriteUndo {
 // What an editor in the grid writes through. Each write goes to the draft by the
 // row's key and the field, never as the row body the grid shows, which holds outputs.
 export interface EditScope {
+	// The network, component type and base version written to. A scope rebuilt for the
+	// same three, as when Results is toggled, keeps it.
+	key: string;
 	project: string;
 	name: string;
 	framework: string;
@@ -30,6 +33,9 @@ export interface EditScope {
 	editCells: (
 		writes: readonly { row: DraftRow; field: string; value: unknown }[],
 	) => WriteUndo | undefined;
+	// Each cell back to the value the draft recorded before its edit, as one draft
+	// change.
+	revertCells: (cells: readonly { row: DraftRow; field: string }[]) => void;
 	// Absent while the framework's types are read, which tell what can name the row.
 	rename?: (row: DraftRow, name: string) => void;
 	// The names a rename of the row keyed `key` may not take: every other row's name,

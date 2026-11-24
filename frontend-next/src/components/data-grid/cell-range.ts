@@ -1,4 +1,5 @@
 export const CELL_RANGE_CLASS = "data-grid-range";
+export const TICKED_CELL_CLASS = "data-grid-ticked";
 
 export interface CellCoord {
 	rowIndex: number;
@@ -62,6 +63,10 @@ export function cellCoordFromEvent(event: Event): CellCoord | undefined {
 	}
 	return { rowIndex: Number(rowIndex), colId };
 }
+
+// A key on a control inside a cell, such as a focused switch, is the control's own.
+export const onCellItself = (target: EventTarget | null) =>
+	target instanceof HTMLElement && target.classList.contains("ag-cell");
 
 const same = (a: Corner | undefined, b: Corner) =>
 	a?.rowId === b.rowId && a.colId === b.colId;
@@ -177,3 +182,10 @@ export function cellRangeStore(columnIds: () => string[], rows: ShownRows) {
 }
 
 export type CellRangeStore = ReturnType<typeof cellRangeStore>;
+
+export function onMac(): boolean {
+	return (
+		typeof navigator !== "undefined" &&
+		/Mac|iP(hone|ad)/.test(navigator.platform)
+	);
+}
