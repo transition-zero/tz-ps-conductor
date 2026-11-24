@@ -109,13 +109,14 @@ export function MapView({
 		),
 		maxZoom: FIT_MAX_ZOOM,
 	});
-	const pick = (next: Selection) => {
-		const encoded = `${next.type}/${next.name}`;
-		if (bus !== null && !filtered?.get(next.type)?.has(next.name))
-			setFilter(null);
-		revealSelection(encoded, tableAt({ project, name, version: pinned }));
-		if (encoded !== selected) onSelect(encoded);
-	};
+	const pick = (next: Selection) =>
+		useInspector.getState().guard(() => {
+			const encoded = `${next.type}/${next.name}`;
+			if (bus !== null && !filtered?.get(next.type)?.has(next.name))
+				setFilter(null);
+			revealSelection(encoded, tableAt({ project, name, version: pinned }));
+			if (encoded !== selected) onSelect(encoded);
+		});
 	const pointer = useMapPointer({
 		map,
 		pane,
@@ -145,31 +146,32 @@ export function MapView({
 		useMapTable.setState({ type: next, reveal: null });
 		useMapLayout.setState({ split: true });
 	};
-	const fly = (next: Selection) => {
-		useInspector.getState().close();
-		onSelect(`${next.type}/${next.name}`);
-		const buses = new Set(
-			network.ports[next.type].find(({ name }) => name === next.name)?.buses,
-		);
-		const points = network.spots
-			.filter((spot) => spot.names.some((bus) => buses.has(bus)))
-			.map((spot) => spot.at);
-		const ref = map.current;
-		if (ref === null || points.length === 0) return;
-		const xs = points.map(([x]) => x);
-		const ys = points.map(([, y]) => y);
-		ref.fitBounds(
-			[
-				[Math.min(...xs), Math.min(...ys)],
-				[Math.max(...xs), Math.max(...ys)],
-			],
-			{
-				...fitOptions(),
-				maxZoom: Math.max(FIT_MAX_ZOOM, ref.getZoom()),
-				duration: FLY_DURATION_MS,
-			},
-		);
-	};
+	const fly = (next: Selection) =>
+		useInspector.getState().guard(() => {
+			useInspector.getState().close();
+			onSelect(`${next.type}/${next.name}`);
+			const buses = new Set(
+				network.ports[next.type].find(({ name }) => name === next.name)?.buses,
+			);
+			const points = network.spots
+				.filter((spot) => spot.names.some((bus) => buses.has(bus)))
+				.map((spot) => spot.at);
+			const ref = map.current;
+			if (ref === null || points.length === 0) return;
+			const xs = points.map(([x]) => x);
+			const ys = points.map(([, y]) => y);
+			ref.fitBounds(
+				[
+					[Math.min(...xs), Math.min(...ys)],
+					[Math.max(...xs), Math.max(...ys)],
+				],
+				{
+					...fitOptions(),
+					maxZoom: Math.max(FIT_MAX_ZOOM, ref.getZoom()),
+					duration: FLY_DURATION_MS,
+				},
+			);
+		});
 	const mapTable = (open: boolean) => (
 		<MapTable
 			count={(each) => filtered?.get(each)?.size ?? network.counts[each]}
@@ -276,16 +278,20 @@ export function MapView({
 					name={name}
 					pinned={pinned}
 					onInspect={inspect}
-					onShowInTable={(bus) => {
-						pick({ type: "buses", name: bus });
-						setFilter(bus);
-						useMapLayout.setState({ split: true });
-					}}
-					onSelect={(next) => {
-						useInspector.getState().close();
-						if (split) pick(next);
-						else onSelect(`${next.type}/${next.name}`);
-					}}
+					onShowInTable={(bus) =>
+						useInspector.getState().guard(() => {
+							pick({ type: "buses", name: bus });
+							setFilter(bus);
+							useMapLayout.setState({ split: true });
+						})
+					}
+					onSelect={(next) =>
+						useInspector.getState().guard(() => {
+							useInspector.getState().close();
+							if (split) pick(next);
+							else onSelect(`${next.type}/${next.name}`);
+						})
+					}
 				/>
 			</ContextMenu>
 			{pointer.live && (

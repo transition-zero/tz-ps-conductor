@@ -1,6 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	useBlocker,
 	useNavigate,
@@ -20,8 +20,11 @@ import {
 } from "react";
 import type { DataGridHandle } from "@/components/data-grid";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
+import { ComponentPanel } from "@/features/component-panel/component-panel";
+import { DiscardDialog } from "@/features/component-panel/discard-dialog";
+import { namesCarrier } from "@/features/component-panel/panel-fields";
+import { useBeforeUnload } from "@/features/component-panel/use-before-unload";
 import { AddMenu } from "@/features/components/add-menu";
-import { AddPanel, type AddPanelSource } from "@/features/components/add-panel";
 import { ColumnChooser } from "@/features/components/column-chooser";
 import { ComponentGrid } from "@/features/components/component-grid";
 import { ExportMenu } from "@/features/components/export-menu";
@@ -33,65 +36,37 @@ import { useAddWay } from "@/features/components/use-add-way";
 import { useColumnChoice } from "@/features/components/use-column-choice";
 import type { EditScope } from "@/features/components/use-edit-scope";
 import { useResultsShown } from "@/features/components/use-results-shown";
+import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
 import { useTypeList } from "@/features/components/use-type-list";
+import { useTypeReferences } from "@/features/components/use-type-references";
 import {
 	componentRowsQueryOptions,
 	componentSeriesQueryOptions,
-	componentTypeQueryOptions,
 	defaultColumns,
 	defaultOutputs,
 	gridFields,
-	incomingFields,
 	inDeclaredOrder,
-	type LoadedRenameScope,
-	loadRenameScope,
-	nextFreeName,
 	outputKeysOf,
 	outputSeriesOf,
 	outputValuesBeside,
 	readOnlyNames,
 	referenceFields,
+	referenceRowsQueryOptions,
 	type TypeSeries,
 	tickId,
-	typedFields,
 	withOutputs,
 } from "@/features/components/utils";
 import {
-	createComponent,
-	currentName,
-	type Draft,
 	type DraftRow,
-	editField,
-	editFields,
-	findCreate,
 	findEntry,
-	holdTypedFields,
-	holdTypedFieldsOf,
-	isHeldAsSaved,
-	nameIn,
 	overlayRows,
-	type RenameScope,
-	renameComponent,
-	revertField,
-	revertFields,
-	revertName,
-	rowCreate,
 	sameValue,
 } from "@/features/drafts/draft";
 import { type DraftRecord, sameArray } from "@/features/drafts/record";
 import { seriesAt } from "@/features/drafts/series-draft";
-import {
-	draftKey,
-	draftLife,
-	holdUnload,
-	readDraft,
-	readDraftRecord,
-	updateDraft,
-	type WriteOutcome,
-} from "@/features/drafts/store";
+import { draftKey, readDraft } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
-import { useDraftUndo, watchStep } from "@/features/drafts/use-draft-undo";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { type BatchRefusal, sentCell, singular } from "@/features/drafts/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
@@ -104,13 +79,6 @@ import {
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
-import {
-	Dialog,
-	DialogContent,
-	DialogFooter,
-	DialogHeader,
-	DialogTitle,
-} from "@/ui/dialog";
 import {
 	CopyIcon,
 	DownloadIcon,
@@ -167,8 +135,13 @@ function holdsRefused(
 	return sameValue(cells, sentCells) && sameArray(values, sentValues);
 }
 
+interface PanelSource {
+	mode: "duplicate" | "edit";
+	row: DraftRow;
+}
+
 interface PanelRequest {
-	source?: AddPanelSource;
+	source?: PanelSource;
 }
 
 export interface ComponentsPageProps {
@@ -255,14 +228,10 @@ export function ComponentsPageCard({
 	const network = useQuery(networkOverviewQueryOptions(project, name, version));
 	const framework = network.data?.framework ?? "";
 	const networkVersion = network.data?.version_id;
-	const types = useQuery({
-		...getListFrameworkComponentTypesQueryOptions(framework),
-		enabled: framework !== "",
-	});
-	const description = useQuery({
-		...componentTypeQueryOptions(framework, type),
-		enabled: framework !== "",
-	});
+	const { typeItems, componentType, description, tokens } = useTypeReferences(
+		framework,
+		type,
+	);
 	const rows = useQuery(
 		componentRowsQueryOptions(project, name, type, version),
 	);
@@ -291,7 +260,7 @@ export function ComponentsPageCard({
 	// `only` names saved names, so a row the draft renames stays shown.
 	const rowFilter = useCallback((row: DraftRow) => only.has(row.key), [only]);
 	const counts = network.data?.component_counts ?? {};
-	const summary = types.data?.items.find((each) => each.url_token === type);
+	const summary = typeItems?.find((each) => each.url_token === type);
 	const label = typeLabel(type);
 	const lower = typeNoun(type);
 	// A read that failed again after it once answered keeps what it answered.
@@ -342,19 +311,12 @@ export function ComponentsPageCard({
 			: undefined;
 	// An earlier version shows what it saved, without the draft.
 	const draft = useDraft(project, name, version === undefined);
-	const componentType = summary?.component_type ?? "";
-	const typeItems = types.data?.items;
 	const references = useMemo(
 		() =>
 			description.data === undefined || typeItems === undefined
 				? undefined
-				: {
-						fields: referenceFields(description.data),
-						tokens: new Map(
-							typeItems.map((each) => [each.component_type, each.url_token]),
-						),
-					},
-		[description.data, typeItems],
+				: { fields: referenceFields(description.data), tokens },
+		[description.data, typeItems, tokens],
 	);
 	const draftRows = useMemo(
 		() => overlayRows(draft, type, componentType, items, references),
@@ -565,8 +527,6 @@ export function ComponentsPageCard({
 		if (target === undefined) setAddedFocus(undefined);
 		else useSaveVersion.getState().consumeFocus();
 	}, [target]);
-	const base = current?.version;
-	const referencedBy = description.data?.referenced_by;
 	const queryClient = useQueryClient();
 	// Whichever answered first is the one read again: rows read after another writer
 	// moved the network are newer than it.
@@ -579,502 +539,15 @@ export function ComponentsPageCard({
 				: componentRowsQueryOptions(project, name, type).queryKey,
 		});
 	}, [behind, rowsNewer, queryClient, project, name, type]);
-	// How often this tab has renamed each created row with no id, and to what last, so a
-	// second rename begun before the first landed can tell that from another tab taking
-	// the create away.
-	const createRenames = useRef(
-		new Map<string, { count: number; to: string }>(),
-	);
-	const incoming = useMemo(
-		() =>
-			typeItems === undefined
-				? []
-				: incomingFields(
-						referencedBy ?? [],
-						new Map(
-							typeItems.map((each) => [each.component_type, each.url_token]),
-						),
-					),
-		[typeItems, referencedBy],
-	);
-	// Held here so a rename finds them in the cache and writes at once. An earlier
-	// version renames nothing.
-	useQueries({
-		queries: [...new Set(incoming.map((each) => each.type))].map((holder) => ({
-			...componentTypeQueryOptions(framework, holder),
-			enabled: framework !== "" && version === undefined,
-		})),
-	});
-	const editing = useMemo((): EditScope | undefined => {
-		if (version !== undefined || base === undefined) return undefined;
-		// The rows are those of a version the network has moved past, such as one a save
-		// just wrote, until they are read again.
-		if (networkVersion !== undefined && networkVersion !== base)
-			return undefined;
-		const tokens = new Map(
-			(typeItems ?? []).map((each) => [each.component_type, each.url_token]),
-		);
-		const clear = (row: DraftRow, field: string) =>
-			useSaveVersion
-				.getState()
-				.clearRefusal(draftKey(project, name), type, row.key, field);
-		// Resolves once the edit is stored or taken out of the log. A refused write keeps
-		// it there for the next write, which replays it, and calls `refused`.
-		const write = (
-			change: Parameters<typeof updateDraft>[3],
-			refused?: () => void,
-		) =>
-			new Promise<WriteOutcome>((settled) => {
-				useDraftUndo.getState().undoable(project, name, () =>
-					updateDraft(project, name, base, change, (outcome) => {
-						if (outcome === "refused") refused?.();
-						else settled(outcome);
-					}),
-				);
-			});
-		// As `write`, but settles a refused write too, for a caller that must answer.
-		const settledWrite = (
-			change: Parameters<typeof updateDraft>[3],
-			refused?: () => void,
-		) =>
-			new Promise<WriteOutcome>((done) => {
-				void write(change, () => {
-					refused?.();
-					done("refused");
-				}).then((outcome) => done(outcome as WriteOutcome));
-			});
-		const typed =
-			description.data === undefined ? [] : typedFields(description.data, type);
-		const holding = (record: Draft, next: Draft, row: DraftRow) => {
-			const held = holdTypedFields(
-				next,
-				record,
-				{ type, name: row.key },
-				row.saved,
-				typed,
-				tokens,
-			);
-			return sameValue(held, record) ? record : held;
-		};
-		// An entry for a component the version shown lacks, as a stale draft holds, keeps
-		// its name too.
-		const taken = (draft: Draft | undefined, key: string) =>
-			new Set([
-				...overlayRows(draft, type, componentType, items)
-					.filter((each) => each.key !== key)
-					.flatMap((each) => [each.body.name, each.saved?.name ?? each.key]),
-				...(draft?.entries ?? [])
-					.filter((each) => each.type === type && each.name !== key)
-					.flatMap((each) => [each.name, currentName(each)]),
-			]);
-		// A rename and a name's Revert may wait on a read, and apply only to the draft
-		// they began on, in this tab or a replay of another tab's, while the row keeps the
-		// name it showed.
-		// `to` is the name the row ends with; a draft that already holds it needs nothing.
-		const renaming = (
-			row: DraftRow,
-			to: string,
-			failed: string,
-			change: (
-				current: Draft,
-				scope: RenameScope,
-				refuse: (title: string, description?: string) => Draft,
-			) => Draft,
-			// Answers a refused write at once rather than waiting for its replay, which
-			// would read the referrers again if they moved meanwhile.
-			answerRefused = false,
-			// What still applies once the component already holds `to`, as when another
-			// rename of it landed first.
-			renamedAlready: (current: Draft) => Draft = (current) => current,
-		) => {
-			const key = { type, name: row.key };
-			const shown = row.body.name;
-			const startBase = readDraftRecord(project, name)?.baseVersion ?? base;
-			const life = draftLife(project, name);
-			// Another tab can rename the create away and give its name to another, which
-			// only the id tells apart; a create `frontend/` wrote has none.
-			const createId = row.status === "created" ? row.id : undefined;
-			const renamedBefore = createRenames.current.get(row.key)?.count ?? 0;
-			// Leaving asks while a read or write is under way, but not once a write is
-			// refused; the store's warning says the rest.
-			let release = () => {};
-			const hold = () => {
-				release();
-				void holdUnload(
-					new Promise<void>((resolve) => {
-						release = resolve;
-					}),
-				);
-			};
-			const attempt = async (
-				retried: boolean,
-			): Promise<"applied" | "told" | "dropped"> => {
-				let loaded: LoadedRenameScope;
-				try {
-					loaded = await loadRenameScope(
-						queryClient,
-						{ project, name, framework },
-						componentType,
-						incoming,
-						readDraft(project, name),
-						key,
-					);
-				} catch {
-					toast.add({
-						title: failed,
-						description: t`The components that name it could not be read.`,
-						type: "error",
-					});
-					return "told";
-				}
-				// The edit can run more than once; the last run is the one stored.
-				let refusal: { title: string; description?: string } | undefined;
-				let stale = false;
-				const outcome = await (answerRefused ? settledWrite : write)(
-					(current, currentLife) => {
-						refusal = undefined;
-						stale = false;
-						const refuse = (title: string, description?: string) => {
-							refusal = { title, description };
-							return current;
-						};
-						if (life !== undefined && currentLife !== life)
-							return refuse(
-								failed,
-								t`The draft was saved, discarded or replaced while the components that name it were read.`,
-							);
-						const created =
-							row.status === "created"
-								? findCreate(current, key, createId)
-								: undefined;
-						const ours = createRenames.current.get(row.key);
-						if (row.status === "created" && created === undefined)
-							return createId !== undefined ||
-								(ours?.count ?? 0) === renamedBefore ||
-								(ours?.to === to &&
-									findCreate(current, { type, name: to }, undefined) !==
-										undefined)
-								? current
-								: refuse(
-										failed,
-										t`It was renamed again while the components that name it were read.`,
-									);
-						if (current.baseVersion !== startBase)
-							return refuse(
-								failed,
-								t`The draft moved to another version while the components that name it were read.`,
-							);
-						const now = created?.name ?? nameIn(current, key);
-						if (now === to) return renamedAlready(current);
-						if (now !== shown)
-							return refuse(
-								failed,
-								t`It was renamed again while the components that name it were read.`,
-							);
-						if (!loaded.covers(current, key)) {
-							if (retried)
-								return refuse(
-									failed,
-									t`The draft kept changing while the components that name it were read.`,
-								);
-							stale = true;
-							return current;
-						}
-						const changed = change(current, loaded.scope, refuse);
-						const next =
-							changed === current || refusal !== undefined
-								? changed
-								: holding(current, changed, row);
-						if (row.status === "created" && next !== current)
-							createRenames.current.set(row.key, {
-								count: renamedBefore + 1,
-								to,
-							});
-						return next;
-					},
-					() => release(),
-				);
-				// "changed" is an Undo taking the rename out of the log, which a retry would
-				// put back.
-				if (stale && outcome === "stored") {
-					hold();
-					return attempt(true);
-				}
-				if (refusal !== undefined) {
-					toast.add({ ...refusal, type: "error" });
-					return "told";
-				}
-				if (outcome === "stored") clear(row, "name");
-				return outcome === "changed" ? "dropped" : "applied";
-			};
-			hold();
-			return attempt(false).finally(() => release());
-		};
-		return {
-			key: JSON.stringify([project, name, type, base]),
-			project,
-			name,
-			framework,
-			base,
-			type,
-			tokens,
-			fields: shownFields,
-			// Checked against the draft the change applies to, which the store can replay it
-			// over: a row the draft added takes no edit once another tab drops the create.
-			edit: (row, field, value) =>
-				write((record) => {
-					const key = { type, name: row.key };
-					if (
-						row.status === "created" &&
-						rowCreate(record, type, row) === undefined
-					) {
-						return record;
-					}
-					return holding(
-						record,
-						editField(record, key, field, value, row.saved),
-						row,
-					);
-				}).then((outcome) => {
-					if (outcome === "stored") clear(row, field);
-					return outcome;
-				}),
-			revert: (row, field) => {
-				const key = { type, name: row.key };
-				if (field !== "name") {
-					void write((record) =>
-						holding(record, revertField(record, key, field), row),
-					).then((outcome) => {
-						if (outcome === "stored") clear(row, field);
-					});
-					return;
-				}
-				if (typeItems === undefined) return;
-				const component = row.body.name;
-				void renaming(
-					row,
-					row.key,
-					t`Couldn't put back the name of ${component}.`,
-					(current, scope) => revertName(current, key, scope),
-				);
-			},
-			revertCells: (cells) => {
-				const reverts = cells.map(({ row, field }) => ({
-					name: row.key,
-					field,
-				}));
-				const rows = new Map(cells.map(({ row }) => [row.key, row]));
-				void write((current) => {
-					const held = holdTypedFieldsOf(
-						revertFields(current, type, reverts),
-						current,
-						type,
-						[...rows.values()].map((row) => ({
-							name: row.key,
-							saved: row.saved,
-						})),
-						typed,
-						tokens,
-					);
-					return sameValue(held, current) ? current : held;
-				}).then((outcome) => {
-					if (outcome === "stored")
-						useSaveVersion
-							.getState()
-							.clearRefusals(draftKey(project, name), type, reverts);
-				});
-			},
-			editCells: (writes) => {
-				let applied: typeof writes = [];
-				const step = useDraftUndo.getState().undoable(project, name, () =>
-					updateDraft(
-						project,
-						name,
-						base,
-						(record) => {
-							const kept = writes.filter(
-								({ row }) =>
-									row.status !== "created" ||
-									rowCreate(record, type, row) !== undefined,
-							);
-							applied = kept;
-							if (kept.length === 0) return record;
-							const edited = editFields(
-								record,
-								type,
-								kept.map(({ row, field, value }) => ({
-									name: row.key,
-									field,
-									value,
-									saved: row.saved,
-								})),
-							);
-							const held =
-								typed.length === 0
-									? edited
-									: holdTypedFieldsOf(
-											edited,
-											record,
-											type,
-											[
-												...new Map(
-													kept.map(({ row }) => [row.key, row]),
-												).values(),
-											].map((row) => ({ name: row.key, saved: row.saved })),
-											typed,
-											tokens,
-										);
-							return sameValue(held, record) ? record : held;
-						},
-						(outcome) => {
-							if (outcome === "stored")
-								useSaveVersion.getState().clearRefusals(
-									draftKey(project, name),
-									type,
-									applied.map(({ row, field }) => ({ name: row.key, field })),
-								);
-						},
-					),
-				);
-				return step === undefined
-					? undefined
-					: {
-							undo: () => useDraftUndo.getState().undoStep(project, name, step),
-							onStale: (listener) => watchStep(project, name, step, listener),
-						};
-			},
-			...(typeItems !== undefined && {
-				rename: (row: DraftRow, to: string) => {
-					const from = row.body.name;
-					void renaming(
-						row,
-						to,
-						t`Couldn't rename ${from}.`,
-						(current, scope, refuse) =>
-							taken(current, row.key).has(to)
-								? refuse(
-										t`${to} is already in use, so the rename of ${from} was not kept.`,
-									)
-								: renameComponent(
-										current,
-										{ type, name: row.key },
-										to,
-										row.saved,
-										scope,
-									),
-					);
-				},
-			}),
-			revertible: (row, field) =>
-				!row.followed?.includes(field) &&
-				!isHeldAsSaved(
-					readDraft(project, name),
-					{ type, name: row.key },
-					field,
-					typed,
-				),
-			namesInUse: (key) => taken(readDraft(project, name), key),
-			// The store applies an edit to the draft it shows before writing it, so the
-			// name is known, and the row drawn, at once.
-			addRow: (base) => {
-				let added: string | undefined;
-				void write((record) => {
-					const name = nextFreeName(base, taken(record, ""));
-					const next = createComponent(record, type, { name });
-					added = next === record ? undefined : name;
-					return next;
-				});
-				return added;
-			},
-			addComponents: (bodies) =>
-				settledWrite((record) =>
-					bodies.reduce(
-						(draft, body) => createComponent(draft, type, body),
-						record,
-					),
-				),
-			applyEdit: async (row, writes, to) => {
-				const fields = (draft: Draft, key: string) =>
-					editFields(
-						draft,
-						type,
-						writes.map(({ field, value }) => ({
-							name: key,
-							field,
-							value,
-							saved: row.saved,
-						})),
-					);
-				const clearWritten = () =>
-					useSaveVersion.getState().clearRefusals(
-						draftKey(project, name),
-						type,
-						[
-							...writes.map(({ field }) => field),
-							...(to === undefined ? [] : ["name"]),
-						].map((field) => ({ name: row.key, field })),
-					);
-				// A rename the grid already made leaves only the fields to write.
-				if (to === undefined || to === row.body.name) {
-					const outcome = await settledWrite((record) =>
-						row.status === "created" &&
-						rowCreate(record, type, row) === undefined
-							? record
-							: holding(record, fields(record, row.key), row),
-					);
-					if (outcome === "changed") return "dropped";
-					clearWritten();
-					return "applied";
-				}
-				const from = row.body.name;
-				const outcome = await renaming(
-					row,
-					to,
-					t`Couldn't rename ${from}.`,
-					(current, scope, refuse) => {
-						if (taken(current, row.key).has(to))
-							return refuse(
-								t`${to} is already in use, so the rename of ${from} was not kept.`,
-							);
-						const renamed = renameComponent(
-							current,
-							{ type, name: row.key },
-							to,
-							row.saved,
-							scope,
-						);
-						return fields(renamed, row.status === "created" ? to : row.key);
-					},
-					true,
-					(current) =>
-						holding(
-							current,
-							fields(current, row.status === "created" ? to : row.key),
-							row,
-						),
-				);
-				if (outcome === "applied") clearWritten();
-				return outcome;
-			},
-			retry: () => void write((record) => record),
-		};
-	}, [
-		version,
-		base,
-		networkVersion,
+	const editing = useTypeEditScope({
 		project,
 		name,
+		version,
 		framework,
-		typeItems,
-		incoming,
-		description.data,
-		shownFields,
 		type,
-		componentType,
-		items,
-		queryClient,
-		t,
-	]);
+		fields: shownFields,
+		rows: current,
+	});
 	// A row carries its component type while the type list is read again.
 	const noun = useMemo(() => {
 		const kind = componentType || (items[0]?.component_type ?? "");
@@ -1126,15 +599,20 @@ export function ComponentsPageCard({
 	// Undefined while closed. `opened` counts each opening, so one reopened over
 	// discarded input starts afresh.
 	const [panel, setPanel] = useState<{
-		source?: AddPanelSource;
+		source?: PanelSource;
 		opened: number;
 	}>();
+	const panelHeading = useId();
 	const openings = useRef(0);
 	const addTrigger = useRef<HTMLButtonElement>(null);
 	const panelUnsaved = useRef(false);
-	const onPanelUnsaved = useCallback((unsaved: boolean) => {
-		panelUnsaved.current = unsaved;
+	const [unsaved, setUnsaved] = useState(false);
+	const onPanelUnsaved = useCallback((next: boolean) => {
+		panelUnsaved.current = next;
+		setUnsaved(next);
 	}, []);
+	// The draft store guards only the draft; the panel's input is the panel's.
+	useBeforeUnload(unsaved);
 	// The panel that would replace one holding input, while Discard your input? asks.
 	const [asking, setAsking] = useState<{ next: PanelRequest | undefined }>();
 	const blocker = useBlocker({
@@ -1193,6 +671,31 @@ export function ComponentsPageCard({
 	const [heldScope, setHeldScope] = useState<EditScope>();
 	const panelScope = panel === undefined ? undefined : (editing ?? heldScope);
 	if (panelScope !== heldScope) setHeldScope(panelScope);
+	const carriers = useQuery({
+		...referenceRowsQueryOptions(project, name, "carriers", panelScope?.base),
+		enabled: panelScope !== undefined && fields.some(namesCarrier),
+	});
+	const colours = useMemo(
+		() =>
+			new Map(
+				overlayRows(
+					draft,
+					"carriers",
+					"Carrier",
+					carriers.data?.items ?? [],
+				).flatMap((row) =>
+					row.status === "deleted"
+						? []
+						: [
+								[
+									row.body.name,
+									typeof row.body.color === "string" ? row.body.color : null,
+								] as const,
+							],
+				),
+			),
+		[carriers.data, draft],
+	);
 	const [askSeen, setAskSeen] = useState(false);
 	if (askedToAdd !== askSeen) {
 		setAskSeen(askedToAdd);
@@ -1205,7 +708,7 @@ export function ComponentsPageCard({
 		if (askedToAdd && version !== undefined) takeOff(["add"]);
 	});
 	const way = useAddWay((state) => state.way);
-	const openRow = (mode: AddPanelSource["mode"]) => (row: DraftRow) =>
+	const openRow = (mode: PanelSource["mode"]) => (row: DraftRow) =>
 		requestPanel({ source: { mode, row } });
 	const duplicating =
 		shownTicked.length === 1
@@ -1279,7 +782,7 @@ export function ComponentsPageCard({
 								name={name}
 								version={version ?? null}
 								type={type}
-								declared={types.data?.items ?? []}
+								declared={typeItems ?? []}
 								counts={counts}
 							/>
 						</h1>
@@ -1471,77 +974,77 @@ export function ComponentsPageCard({
 				)}
 			</Card>
 			{panel !== undefined && panelScope !== undefined && loaded && (
-				<AddPanel
-					key={panel.opened}
-					editing={panelScope}
-					writable={editing !== undefined}
-					componentType={componentType}
-					noun={noun}
-					fields={fields}
-					shownColumns={visible}
-					series={series}
-					source={panel.source}
-					liveRow={(row) =>
-						overlayRows(
-							readDraft(project, name),
-							type,
-							componentType,
-							items,
-						).find((each) => tickId(each) === tickId(row))
-					}
-					reserved={barUp}
-					onAdded={(names, mounted) => {
-						if (!mounted) return;
-						setQuickFilter("");
-						// One history step for both, so neither undoes the other.
-						if (askedToAdd) takeOff(["add", "only"]);
-						else unhide();
-						const [first] = names;
-						if (first !== undefined)
-							setAddedFocus({ rowId: first, colId: "name" });
-					}}
-					onUnsavedChange={onPanelUnsaved}
-					onDone={() => showPanel(undefined)}
-					onCancel={() => requestPanel(undefined)}
-				/>
+				<Card
+					className={cn(
+						"max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none md:w-95",
+						barUp && "pb-20",
+					)}
+				>
+					<ComponentPanel
+						key={panel.opened}
+						mode={
+							panel.source === undefined
+								? { kind: "add" }
+								: panel.source.mode === "edit"
+									? { kind: "edit", row: panel.source.row }
+									: { kind: "add", source: panel.source.row }
+						}
+						description={description.data}
+						fields={fields}
+						series={series}
+						shownColumns={visible}
+						colours={colours}
+						headingId={panelHeading}
+						editing={panelScope}
+						writable={editing !== undefined}
+						noun={noun}
+						add={async (bodies) => {
+							const landed =
+								panel.source === undefined
+									? useAddWay.getState().begin("panel")
+									: undefined;
+							const outcome = await panelScope.addComponents(bodies);
+							if (outcome !== "changed") landed?.();
+							return outcome;
+						}}
+						liveRow={(row) =>
+							overlayRows(
+								readDraft(project, name),
+								type,
+								componentType,
+								items,
+							).find((each) => tickId(each) === tickId(row))
+						}
+						onAdded={(names, mounted) => {
+							if (!mounted) return;
+							setQuickFilter("");
+							// One history step for both, so neither undoes the other.
+							if (askedToAdd) takeOff(["add", "only"]);
+							else unhide();
+							const [first] = names;
+							if (first !== undefined)
+								setAddedFocus({ rowId: first, colId: "name" });
+						}}
+						onUnsavedChange={onPanelUnsaved}
+						onDone={() => showPanel(undefined)}
+						onCancel={() => requestPanel(undefined)}
+					/>
+				</Card>
 			)}
-			<Dialog
+			<DiscardDialog
 				open={asking !== undefined || blocker.status === "blocked"}
-				onOpenChange={(open) => {
-					if (open) return;
+				onKeep={() => {
 					setAsking(undefined);
 					blocker.reset?.();
 				}}
-			>
-				<DialogContent showCloseButton={false} className="sm:max-w-100">
-					<DialogHeader>
-						<DialogTitle>{t`Discard your input?`}</DialogTitle>
-					</DialogHeader>
-					<DialogFooter>
-						<Button
-							variant="outline"
-							onClick={() => {
-								setAsking(undefined);
-								blocker.reset?.();
-							}}
-						>
-							{t`Keep editing`}
-						</Button>
-						<Button
-							variant="destructive"
-							onClick={() => {
-								if (blocker.status === "blocked") {
-									panelUnsaved.current = false;
-									blocker.proceed();
-								} else if (asking !== undefined) showPanel(asking.next);
-								setAsking(undefined);
-							}}
-						>
-							{t`Discard`}
-						</Button>
-					</DialogFooter>
-				</DialogContent>
-			</Dialog>
+				onDiscard={() => {
+					if (blocker.status === "blocked") {
+						panelUnsaved.current = false;
+						blocker.proceed();
+					} else if (asking !== undefined) showPanel(asking.next);
+					setAsking(undefined);
+				}}
+			/>
 		</div>
 	);
 }

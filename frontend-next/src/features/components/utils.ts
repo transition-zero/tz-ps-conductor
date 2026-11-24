@@ -64,6 +64,10 @@ export function referenceRowsQueryOptions(
 	);
 }
 
+// Each type's url token, by its component_type.
+export const typeTokens = (items: readonly ComponentTypeSummary[]) =>
+	new Map(items.map((each) => [each.component_type, each.url_token]));
+
 export function componentTypeQueryOptions(framework: string, type: string) {
 	return getGetFrameworkComponentTypeQueryOptions(framework, type, {
 		descriptions: true,
