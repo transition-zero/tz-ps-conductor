@@ -21,6 +21,7 @@ from tz_ps_datawarehouse import (
     WorkflowChangedError,
     WorkflowNotFoundError,
 )
+from tz_ps_datawarehouse.adapters.outbound.postgresql import workflow_warehouse
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import build_engine, migrate_to_head
 from tz_ps_datawarehouse.adapters.outbound.postgresql.project_warehouse import (
     PostgresqlProjectWarehouse,
@@ -85,6 +86,49 @@ def test_two_savers_that_overlap_leave_one_version_and_one_refusal(postgresql_ur
 
     assert [type(found) for found in outcomes].count(WorkflowChangedError) == 1
     assert version_count == 2
+
+
+def test_two_renames_that_overlap_leave_one_name_and_one_refusal(postgresql_url: str) -> None:
+    """A rename writes no version, so the version id cannot tell the two apart. The
+    barrier holds both calls until each has read the row, which is the one interleaving
+    where a guard without the source name lets both renames through."""
+
+    async def run() -> tuple[list[BaseException | None], list[str]]:
+        async with _open_engine(postgresql_url) as engine:
+            await PostgresqlProjectWarehouse(engine).create(ProjectModel(name=_PROJECT))
+            object_store = InMemoryObjectStore()
+            workflows = PostgresqlWorkflowWarehouse(engine, object_store)
+            first = await workflows.add(_build_save())
+            barrier = asyncio.Barrier(2)
+            rename_the_row = workflow_warehouse._rename_the_row
+
+            async def rename_once_both_have_read(*arguments: object) -> None:
+                await barrier.wait()
+                await rename_the_row(*arguments)  # type: ignore[arg-type]
+
+            workflow_warehouse._rename_the_row = rename_once_both_have_read  # type: ignore[assignment]
+            try:
+
+                async def rename(new_name: str) -> BaseException | None:
+                    try:
+                        await PostgresqlWorkflowWarehouse(engine, object_store).rename(
+                            _KEY, new_name, expected_version_id=first.version.version_id
+                        )
+                    except BaseException as refusal:  # noqa: BLE001
+                        return refusal
+                    return None
+
+                outcomes = list(await asyncio.gather(rename("alpha"), rename("beta")))
+            finally:
+                workflow_warehouse._rename_the_row = rename_the_row
+            held = [record.key.name for record in await workflows.list(_PROJECT)]
+            return outcomes, held
+
+    outcomes, held = asyncio.run(run())
+
+    assert [type(found) for found in outcomes].count(WorkflowNotFoundError) == 1
+    assert len(held) == 1
+    assert held[0] in ("alpha", "beta")
 
 
 def test_an_add_holds_the_project_row_against_a_delete(postgresql_url: str) -> None:

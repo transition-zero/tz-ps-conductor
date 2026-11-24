@@ -32,7 +32,7 @@ def workflows(tmp_path: Path) -> GitJsonWorkflowWarehouse:
     networks = GitJsonNetworkWarehouse(tmp_path)
     projects = GitJsonProjectWarehouse(tmp_path, networks)
     projects.create(ProjectModel(name=_KEY.project))
-    return GitJsonWorkflowWarehouse(tmp_path, projects.exists)
+    return GitJsonWorkflowWarehouse(tmp_path, projects.exists, lambda project: None)
 
 
 def _build_save(code: str = _FIRST_CODE, title: str = "First") -> WorkflowSave:

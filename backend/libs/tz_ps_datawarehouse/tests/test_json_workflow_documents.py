@@ -26,7 +26,7 @@ _SECOND_CODE = "# raise-gas\nTARGET = 2\n"
 
 @pytest.fixture()
 def workflows(tmp_path: Path) -> JsonWorkflowWarehouse:
-    return JsonWorkflowWarehouse(tmp_path, lambda project: True)
+    return JsonWorkflowWarehouse(tmp_path, lambda project: True, lambda project: None)
 
 
 def _build_save(code: str = _FIRST_CODE, title: str = "First") -> WorkflowSave:

@@ -43,6 +43,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     write_atomically,
     write_atomically_under_a_held_lock,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_gate import project_lock
 from tz_ps_datawarehouse.errors import (
     CorruptRecordError,
     ProjectNotFoundError,
@@ -96,32 +97,51 @@ ProjectExists = Callable[[str], bool]
 """Whether a project record is there. A callable rather than the project warehouse itself,
 so this adapter does not reach through one collaborator to another."""
 
+RenameEveryPendingProject = Callable[[str], None]
+"""Finish every stopped project rename naming the project, as the network adapter's method
+of this name does. A write that skipped it could append a version to the source document
+of a half-finished move, which the roll-forward then deletes."""
+
 
 class JsonWorkflowWarehouse(WorkflowWarehouse):
-    def __init__(self, root: Path, project_exists: ProjectExists) -> None:
+    def __init__(
+        self,
+        root: Path,
+        project_exists: ProjectExists,
+        rename_every_pending_project: RenameEveryPendingProject,
+    ) -> None:
         self._root = root
         self._project_exists = project_exists
+        self._rename_every_pending_project = rename_every_pending_project
 
     def add(
         self, workflow: WorkflowSave, *, copied_from: WorkflowCopiedFrom | None = None
     ) -> WorkflowRecord:
-        self._validate_project(workflow.key.project)
-        path = self._build_path(workflow.key)
-        with record_lock(path):
-            if path.exists():
-                raise_logged(logger, WorkflowAlreadyExistsError(workflow.key))
-            now = datetime.now(UTC)
-            version = _build_version(workflow, number=1, created_at=now, copied_from=copied_from)
-            document = StoredWorkflowDocument(
-                project=workflow.key.project,
-                name=workflow.key.name,
-                created_at=now,
-                versions=(version,),
-            )
-            self._write(document, workflow.code)
-            return document.build_record(version)
+        self._rename_every_pending_project(workflow.key.project)
+        # The project lock across the check and the write, as the network adapter's add
+        # takes it. A cascade project delete holds that lock for its whole listing, so an
+        # add under the record lock alone could land after the project record was removed.
+        with project_lock(self._root, workflow.key.project):
+            self._validate_project(workflow.key.project)
+            path = self._build_path(workflow.key)
+            with record_lock(path):
+                if path.exists():
+                    raise_logged(logger, WorkflowAlreadyExistsError(workflow.key))
+                now = datetime.now(UTC)
+                version = _build_version(
+                    workflow, number=1, created_at=now, copied_from=copied_from
+                )
+                document = StoredWorkflowDocument(
+                    project=workflow.key.project,
+                    name=workflow.key.name,
+                    created_at=now,
+                    versions=(version,),
+                )
+                self._write(document, workflow.code)
+                return document.build_record(version)
 
     def save(self, workflow: WorkflowSave, *, expected_version_id: VersionId) -> WorkflowRecord:
+        self._rename_every_pending_project(workflow.key.project)
         with self._get_lock(workflow.key):
             document = self._read(workflow.key)
             self._validate_current(document, expected_version_id)
@@ -164,6 +184,7 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
             return self._read(key).versions
 
     def delete(self, key: WorkflowKey) -> None:
+        self._rename_every_pending_project(key.project)
         path = self._build_path(key)
         with record_lock(path):
             if not path.exists():
@@ -183,14 +204,18 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
     def rename(
         self, key: WorkflowKey, new_name: str, *, expected_version_id: VersionId
     ) -> WorkflowRecord:
-        if new_name == key.name:
-            with self._get_lock(key):
-                document = self._read(key)
-                self._validate_current(document, expected_version_id)
-                return document.build_record(document.current)
-        if not self.exists(key):
-            raise_logged(logger, WorkflowNotFoundError(key))
-        return self._rename_held(key, WorkflowKey(key.project, new_name), expected_version_id)
+        self._rename_every_pending_project(key.project)
+        # The project lock for the same reason add takes it: a cascade project delete that
+        # listed the old name would otherwise leave the renamed workflow behind.
+        with project_lock(self._root, key.project):
+            if new_name == key.name:
+                with self._get_lock(key):
+                    document = self._read(key)
+                    self._validate_current(document, expected_version_id)
+                    return document.build_record(document.current)
+            if not self.exists(key):
+                raise_logged(logger, WorkflowNotFoundError(key))
+            return self._rename_held(key, WorkflowKey(key.project, new_name), expected_version_id)
 
     def _rename_held(
         self, key: WorkflowKey, moved: WorkflowKey, expected_version_id: VersionId
@@ -217,6 +242,7 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
         expected_version_id: VersionId,
         title: str | None = None,
     ) -> WorkflowRecord:
+        self._rename_every_pending_project(key.project)
         with self._get_lock(key):
             document = self._read(key)
             restored = self._get_version(document, version_id)

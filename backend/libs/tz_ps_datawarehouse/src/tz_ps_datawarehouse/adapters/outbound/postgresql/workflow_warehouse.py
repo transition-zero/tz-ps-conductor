@@ -313,12 +313,14 @@ async def _rename_the_row(
     expected: VersionId,
 ) -> None:
     """One guarded UPDATE, so a move that lost its race, or onto a name the project holds,
-    changes no row."""
+    changes no row. The source name is in the guard because a rename keeps the version id:
+    without it the guard still matches a row another rename already moved."""
     taken = WORKFLOW.alias("taken")
     moved = await connection.execute(
         update(WORKFLOW)
         .where(
             WORKFLOW.c.workflow_id == held.workflow_id,
+            WORKFLOW.c.name == key.name,
             WORKFLOW.c.current_version_id == expected,
             ~select(taken.c.workflow_id)
             .where(taken.c.project_id == held.project_id, taken.c.name == new_name)
@@ -337,10 +339,12 @@ async def _validate_the_rename(
     new_name: str,
     expected: VersionId,
 ) -> NoReturn:
-    """The UPDATE matched no row, so the project holds ``new_name``, the workflow moved
-    on, or it was deleted meanwhile."""
+    """The UPDATE matched no row, so the project holds ``new_name``, another rename moved
+    the source away, the workflow moved on, or it was deleted meanwhile."""
     if await _find_workflow_id(connection, held.project_id, new_name) is not None:
         raise_logged(logger, WorkflowAlreadyExistsError(WorkflowKey(key.project, new_name)))
+    if await _find_workflow_id(connection, held.project_id, key.name) is None:
+        raise_logged(logger, WorkflowNotFoundError(key))
     await _validate_current_version(connection, key, held.workflow_id, expected)
 
 

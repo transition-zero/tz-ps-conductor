@@ -30,7 +30,9 @@ _KEY = WorkflowKey("Demo", "raise-gas")
 
 def _open(root: Path) -> GitJsonWorkflowWarehouse:
     networks = GitJsonNetworkWarehouse(root)
-    workflows = GitJsonWorkflowWarehouse(root, partial(has_json_project, root))
+    workflows = GitJsonWorkflowWarehouse(
+        root, partial(has_json_project, root), networks.rename_every_pending_project
+    )
     GitJsonProjectWarehouse(root, networks, workflows).create(ProjectModel(name=_KEY.project))
     return workflows
 

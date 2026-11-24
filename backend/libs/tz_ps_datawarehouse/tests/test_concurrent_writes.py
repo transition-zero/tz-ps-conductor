@@ -16,6 +16,7 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import AbstractContextManager, contextmanager
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -28,6 +29,7 @@ from tz_ps_datawarehouse import (
     NetworkWarehouse,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
+    ProjectHasWorkflowsError,
     ProjectWarehouse,
     SolveResult,
     StorageConfig,
@@ -51,11 +53,17 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     encode_project_segment,
     encode_segment,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_gate import (
+    has_json_project,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
     GitJsonNetworkWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_project_warehouse import (
     GitJsonProjectWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_workflow_warehouse import (
+    GitJsonWorkflowWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
     JsonNetworkWarehouse,
@@ -73,6 +81,8 @@ from tz_ps_models import (
     RunAttempt,
     VersionId,
     VersionInfo,
+    WorkflowKey,
+    WorkflowSave,
 )
 from tz_ps_models.types import NetworkStatus
 from tz_ps_testing.warehouses import build_warehouse_dependencies
@@ -851,6 +861,62 @@ class TestAddRacesAProjectDelete:
 
         assert warehouses.projects.exists(PROJECT)
         assert warehouses.networks.exists(KEY)
+
+
+class TestWorkflowAddRacesAProjectDelete:
+    """WorkflowWarehouse.add validates the project and then writes the workflow; a
+    project delete checks for remaining workflows and then removes the project's
+    record. Neither guard sees the other unless both are held under the same project
+    lock, and then they interleave into the one state ``add`` exists to refuse: the add
+    sees the project, the delete sees no workflows, and the workflow lands after the
+    record is gone. ``_write`` recreates the directory, so the orphan is then readable,
+    and a later project of the same name inherits it.
+
+    Project lock outside, record lock inside, which is the order `_paths` documents and
+    ``JsonProjectWarehouse.delete`` already nests them in. This is the workflow twin of
+    TestAddRacesAProjectDelete above.
+    """
+
+    def test_a_project_delete_waits_for_a_workflow_being_added(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        networks = GitJsonNetworkWarehouse(tmp_path)
+        workflows = GitJsonWorkflowWarehouse(
+            tmp_path,
+            partial(has_json_project, tmp_path),
+            networks.rename_every_pending_project,
+        )
+        projects = GitJsonProjectWarehouse(tmp_path, networks, workflows)
+        projects.create(ProjectModel(name=PROJECT))
+        entered, release = threading.Event(), threading.Event()
+        real_write = workflows._write
+
+        def blocking_write(document: Any, code: str) -> None:
+            entered.set()
+            release.wait(timeout=_HELD_WRITE_SECONDS)
+            real_write(document, code)
+
+        monkeypatch.setattr(workflows, "_write", blocking_write)
+        save = WorkflowSave(key=WorkflowKey(PROJECT, "raise-gas"), code="# plan\n", title="First")
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            adding = pool.submit(workflows.add, save)
+            assert entered.wait(timeout=_HELD_WRITE_SECONDS), _why(adding)
+
+            deleting = pool.submit(projects.delete, PROJECT)
+            assert not wait([deleting], timeout=_BLOCKED_SECONDS).done, (
+                "the delete proceeded while add held the project lock"
+            )
+
+            release.set()
+            adding.result(timeout=_HELD_WRITE_SECONDS)
+            # The workflow landed first, so the delete now has a reason to refuse -
+            # rather than removing the project from under it.
+            with pytest.raises(ProjectHasWorkflowsError):
+                deleting.result(timeout=_HELD_WRITE_SECONDS)
+
+        assert projects.exists(PROJECT)
+        assert workflows.exists(save.key)
 
 
 class TestProjectUpdateRacesADelete:
