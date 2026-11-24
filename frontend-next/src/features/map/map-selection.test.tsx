@@ -361,7 +361,9 @@ test("the header shows the type's glyph, the name, the type badge and Close", as
 	// Assert
 	const panel = within(await inspector("North"));
 	await panel.findByRole("textbox", { name: /Nominal voltage/ });
-	expect(panel.getByRole("heading", { name: "North" })).toBeVisible();
+	const heading = panel.getByRole("heading", { name: "North" });
+	expect(heading).toBeVisible();
+	expect(heading.parentElement?.querySelector("svg")).not.toBeNull();
 	expect(panel.getByText("Bus")).toBeVisible();
 	expect(panel.getByRole("button", { name: "Close" })).toBeVisible();
 });
@@ -1122,6 +1124,64 @@ test("when the network moves on, an open inspector reads the new version, and sa
 		"v2",
 		"v3",
 	]);
+});
+
+test("Show all stays on when the network moves on to a new version", async () => {
+	// Arrange
+	let current = "v2";
+	server.use(
+		getGetNetworkMockHandler(({ params }) =>
+			getGetNetworkResponseMock({
+				name: String(params.name),
+				version_id: current,
+				framework: "pypsa",
+			}),
+		),
+		getGetNetworkMapMockHandler(({ request }) => ({
+			...SMALL,
+			version_id: new URL(request.url).searchParams.get("version") ?? "v2",
+		})),
+		getListComponentsMockHandler(({ request }) => {
+			const url = new URL(request.url);
+			listed.push(url);
+			return {
+				version_id: url.searchParams.get("version") ?? "v2",
+				items: ROWS.buses ?? [],
+				total: 0,
+				limit: null,
+				offset: 0,
+			};
+		}),
+	);
+	const { queryClient } = await renderWithRouter({
+		initialLocation: `${NETWORK}/map`,
+	});
+	await screen.findByTestId("map");
+	click("buses", named("buses", "North"));
+	const panel = within(await inspector("North"));
+	await panel.findByRole("textbox", { name: /Nominal voltage/ });
+	await userEvent.click(
+		panel.getByRole("button", { name: "Show all 5 fields" }),
+	);
+	expect(panel.getByRole("textbox", { name: /Control/ })).toBeVisible();
+
+	// Act
+	current = "v3";
+	await act(() =>
+		queryClient.invalidateQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+		}),
+	);
+	await settle();
+	await waitFor(() =>
+		expect(listed.map((url) => url.searchParams.get("version"))).toContain(
+			"v3",
+		),
+	);
+
+	// Assert
+	expect(await panel.findByRole("textbox", { name: /Control/ })).toBeVisible();
+	expect(panel.queryByRole("button", { name: /Show all/ })).toBeNull();
 });
 
 test("a selection that names no map type, or no component, selects nothing and opens nothing", async () => {

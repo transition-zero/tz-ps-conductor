@@ -139,7 +139,7 @@ The panel's body is the same in every mode. In add and edit mode it has the same
 **Grouping** is the same in every mode:
 1. A **Required** section, with every required field.
 2. The parameter groups, each with its usual fields.
-3. A "Show all N fields" link, which shows every field. It opens by itself when a hidden field holds a value.
+3. A "Show all N fields" link, which shows every field.
 
 A field is **usual** when it has a default rank, holds a value or a series, is a port member, or is a shown column of the grid.
 

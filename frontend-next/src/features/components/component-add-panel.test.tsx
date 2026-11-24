@@ -286,6 +286,22 @@ test("a true/false field is a switch, with Reset to default while it holds a val
 	expect(draft.entries[0]?.body).not.toHaveProperty("committable");
 });
 
+test("turning a true/false field on stores it as true in the draft", async () => {
+	// Arrange
+	arrange({ fields: { generators: [...FIELDS, COMMITTABLE] }, rows: ROWS });
+	await open();
+	const panel = await openPanel();
+	await pickBus(panel, "Z1");
+
+	// Act
+	await userEvent.click(panel.getByRole("switch", { name: /Committable/ }));
+	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
+
+	// Assert
+	const draft = (await stored()) as { entries: { body: object }[] };
+	expect(draft.entries[0]?.body).toMatchObject({ committable: true });
+});
+
 test("a required true/false field shows Not set until it is touched", async () => {
 	// Arrange
 	arrange({
@@ -301,6 +317,12 @@ test("a required true/false field shows Not set until it is touched", async () =
 
 	// Assert
 	expect(panel.getByText("Not set")).toBeVisible();
+	expect(
+		panel.getByRole("switch", { name: /Required flag/ }),
+	).not.toBeChecked();
+	expect(
+		panel.getByRole("switch", { name: /Required flag/ }),
+	).toHaveAccessibleDescription(/Not set/);
 	expect(panel.getByText("Required flag is required.")).toBeVisible();
 	expect(await stored()).toBeUndefined();
 	await userEvent.click(panel.getByRole("switch", { name: /Required flag/ }));
@@ -363,7 +385,7 @@ test("required fields come first, then the groups, and Show all N fields shows t
 	expect(panel.getByLabelText("Efficiency", { exact: false })).toBeVisible();
 });
 
-test("Duplicate of a row holding a hidden field's value opens with every field shown", async () => {
+test("Duplicate of a row holding a hidden field's value shows that field in its group, with Show all still offered", async () => {
 	// Arrange
 	arrange({
 		fields: FIELDS_BY_TYPE,
@@ -396,25 +418,29 @@ test("Duplicate of a row holding a hidden field's value opens with every field s
 	const panel = within(
 		await screen.findByRole("form", { name: "Duplicate Z1 gas" }),
 	);
-	expect(panel.getByLabelText("Efficiency", { exact: false })).toHaveValue(
+	const operation = within(panel.getByRole("region", { name: "Operation" }));
+	expect(operation.getByLabelText("Efficiency", { exact: false })).toHaveValue(
 		"0.4",
 	);
-	expect(panel.queryByRole("button", { name: /^Show all/ })).toBeNull();
+	expect(panel.getByRole("button", { name: /^Show all/ })).toBeVisible();
 });
+
+const headerOf = (panel: ReturnType<typeof within>, title: string) => {
+	const heading = panel.getByRole("heading", { name: title });
+	return {
+		title: heading.textContent,
+		glyph: heading.parentElement?.querySelector("svg") != null,
+		badge: panel.queryByText("Generator") !== null,
+	};
+};
 
 test("the header shows the type's glyph, the title and the type badge in Add, Duplicate and Edit", async () => {
 	// Arrange
 	await open();
-	const header = (panel: ReturnType<typeof within>, title: string) => {
-		const heading = panel.getByRole("heading", { name: title });
-		expect(heading).toBeVisible();
-		expect(heading.parentElement?.querySelector("svg")).not.toBeNull();
-		expect(panel.getByText("Generator")).toBeVisible();
-	};
 
 	// Act
 	const added = await openPanel();
-	header(added, "Add generators");
+	const addHeader = headerOf(added, "Add generators");
 	await userEvent.click(added.getByRole("button", { name: "Cancel" }));
 	await userEvent.click(
 		(await rangeMenu("Z1 gas", "p_nom")).getByRole("menuitem", {
@@ -424,19 +450,24 @@ test("the header shows the type's glyph, the title and the type badge in Add, Du
 	const duplicated = within(
 		await screen.findByRole("form", { name: "Duplicate Z1 gas" }),
 	);
-	header(duplicated, "Duplicate Z1 gas");
+	const duplicateHeader = headerOf(duplicated, "Duplicate Z1 gas");
 	await userEvent.click(duplicated.getByRole("button", { name: "Cancel" }));
 	await userEvent.click(
 		(await rangeMenu("Z1 gas", "p_nom")).getByRole("menuitem", {
 			name: "Edit…",
 		}),
 	);
-
-	// Assert
-	header(
+	const editHeader = headerOf(
 		within(await screen.findByRole("form", { name: "Edit Z1 gas" })),
 		"Edit Z1 gas",
 	);
+
+	// Assert
+	expect([addHeader, duplicateHeader, editHeader]).toEqual([
+		{ title: "Add generators", glyph: true, badge: true },
+		{ title: "Duplicate Z1 gas", glyph: true, badge: true },
+		{ title: "Edit Z1 gas", glyph: true, badge: true },
+	]);
 });
 
 test("?add opens the panel, and closing it takes ?add off the address", async () => {

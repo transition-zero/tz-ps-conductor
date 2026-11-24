@@ -100,7 +100,6 @@ export interface ComponentPanelProps {
 }
 
 const NO_COLUMNS: ReadonlySet<string> = new Set();
-const NO_HELD: ReadonlySet<string> = new Set();
 
 export function ComponentPanel(props: ComponentPanelProps) {
 	const {
@@ -117,6 +116,7 @@ export function ComponentPanel(props: ComponentPanelProps) {
 		bodyRef,
 		footer,
 	} = props;
+	const [all, setAll] = useState(false);
 	const typeName = useTypeName(
 		mode.kind === "status" ? mode.type : (description?.url_token ?? ""),
 		description?.component_type,
@@ -154,6 +154,8 @@ export function ComponentPanel(props: ComponentPanelProps) {
 				series={series}
 				shownColumns={shownColumns}
 				colours={colours}
+				all={all}
+				onShowAll={() => setAll(true)}
 			/>
 		);
 	return (
@@ -287,6 +289,8 @@ function ViewBody({
 	series,
 	shownColumns,
 	colours,
+	all,
+	onShowAll,
 }: {
 	row: DraftRow;
 	description: ComponentTypeDescription;
@@ -294,10 +298,11 @@ function ViewBody({
 	series: TypeSeries;
 	shownColumns: ReadonlySet<string>;
 	colours: ReadonlyMap<string, string | null> | undefined;
+	all: boolean;
+	onShowAll: () => void;
 }) {
 	const shown = useShownValue();
 	const ids = useId();
-	const [all, setAll] = useState(false);
 	const held = new Set(
 		fields
 			.map((field) => field.name)
@@ -350,7 +355,7 @@ function ViewBody({
 				listed={listed}
 				renderField={renderField}
 				all={all}
-				onShowAll={() => setAll(true)}
+				onShowAll={onShowAll}
 			/>
 		</div>
 	);
@@ -491,16 +496,15 @@ function FormPanel({
 	}));
 	// Fixed at opening, so hiding a column does not unmount a field holding text.
 	const [listed] = useState(() =>
-		panelFields(description, inputs, undefined, NO_HELD, shownColumns),
-	);
-	const [all, setAll] = useState(() =>
-		listed.some(
-			(each) =>
-				!each.required &&
-				!each.usual &&
-				defaults.values[keyOf(each.field.name)] !== "",
+		panelFields(
+			description,
+			inputs,
+			row?.body,
+			new Set(heldSeries.map((field) => field.name)),
+			shownColumns,
 		),
 	);
+	const [all, setAll] = useState(false);
 	const [problem, setProblem] = useState<string>();
 	const mounted = useRef(true);
 	useEffect(() => {
@@ -744,6 +748,7 @@ function FormPanel({
 							listed={listed}
 							text={text}
 							readOnly={false}
+							disabled={submitting}
 							invalid={error !== undefined}
 							onText={input.handleChange}
 							colour={

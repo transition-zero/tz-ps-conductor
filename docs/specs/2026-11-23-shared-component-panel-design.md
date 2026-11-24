@@ -61,7 +61,7 @@ The map's inspector and the Components tab's Add/Edit panel show the same thing,
 - **Grouping** (decision 3):
   1. A **Required** section, with every required field.
   2. The parameter groups, in the inspector's `GROUPS` order, each a collapsible section that starts open. A group shows its usual fields.
-  3. A "Show all N fields" link that shows every field. It opens by itself when a hidden field holds a value.
+  3. A "Show all N fields" link that shows every field.
 
   A field is **usual** when any of these holds:
   - it has a `default_rank`;

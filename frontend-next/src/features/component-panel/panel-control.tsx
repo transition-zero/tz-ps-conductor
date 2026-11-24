@@ -26,6 +26,7 @@ export interface PanelControlProps {
 	field: FieldDescription;
 	text: string;
 	readOnly: boolean;
+	disabled?: boolean;
 	invalid?: boolean;
 	describedBy?: string;
 	onText?: (text: string) => void;
@@ -55,6 +56,7 @@ export function PanelControl({
 	field,
 	text,
 	readOnly,
+	disabled,
 	invalid,
 	describedBy,
 	onText,
@@ -88,20 +90,29 @@ export function PanelControl({
 	if (field.value_type === "bool") {
 		const reset = resetLabel(i18n, field);
 		const required = field.required === true;
+		const unset = !readOnly && required && text === "";
 		return (
 			<div className="flex items-center gap-3">
 				<Switch
 					id={id}
 					aria-labelledby={`${id}-label`}
-					aria-describedby={describedBy}
+					aria-describedby={
+						[describedBy, unset ? `${id}-unset` : undefined]
+							.filter(Boolean)
+							.join(" ") || undefined
+					}
+					disabled={disabled}
 					aria-invalid={invalid}
 					aria-required={required || undefined}
 					readOnly={readOnly}
 					checked={text === "" ? Boolean(field.default) : text === "true"}
 					onCheckedChange={(checked) => onText?.(String(checked))}
 				/>
-				{!readOnly && required && text === "" && (
-					<span className="text-muted-foreground text-sm">{t`Not set`}</span>
+				{unset && (
+					<span
+						id={`${id}-unset`}
+						className="text-muted-foreground text-sm"
+					>{t`Not set`}</span>
 				)}
 				{!readOnly && !required && text !== "" && (
 					<Button
