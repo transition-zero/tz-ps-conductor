@@ -5,12 +5,12 @@ import {
 	useHotkey,
 } from "@tanstack/react-hotkeys";
 import { useRef, useState } from "react";
-import {
-	CommandPalette,
-	CommandPaletteKbd,
-} from "@/features/palette/command-palette";
+import { CommandPalette } from "@/features/palette/command-palette";
+import { KBD } from "@/features/palette/constants";
+import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { SearchIcon } from "@/ui/icons";
+import { Kbd } from "@/ui/kbd";
 
 export function SearchPill() {
 	const { t } = useLingui();
@@ -66,9 +66,9 @@ export function SearchPill() {
 				<span className="flex-1 truncate text-start @max-lg/bar:hidden">
 					{t`Search`}
 				</span>
-				<CommandPaletteKbd className="@max-3xl/bar:hidden">
+				<Kbd className={cn(KBD, "@max-3xl/bar:hidden")}>
 					{formatForDisplay("Mod+K")}
-				</CommandPaletteKbd>
+				</Kbd>
 			</Button>
 			<CommandPalette
 				open={open}

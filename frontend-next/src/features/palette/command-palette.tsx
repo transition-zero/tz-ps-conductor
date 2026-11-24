@@ -1,7 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
 import { useNavigate, useParams } from "@tanstack/react-router";
-import { type ComponentProps, type RefObject, useRef, useState } from "react";
+import { type RefObject, useRef, useState } from "react";
 import { useNewNetwork } from "@/features/networks/use-new-network";
+import { KBD } from "@/features/palette/constants";
 import { useNewProject } from "@/features/projects/use-new-project";
 import { cn } from "@/lib/utils";
 import {
@@ -24,6 +25,7 @@ import {
 	type LucideIcon,
 	PlusIcon,
 } from "@/ui/icons";
+import { Kbd } from "@/ui/kbd";
 
 type Entry = {
 	label: string;
@@ -59,21 +61,6 @@ export function CommandPalette({
 				}}
 			/>
 		</CommandDialog>
-	);
-}
-
-export function CommandPaletteKbd({
-	className,
-	...props
-}: ComponentProps<"kbd">) {
-	return (
-		<kbd
-			className={cn(
-				"inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-sm border bg-card px-1.5 font-sans text-xs leading-none text-muted-foreground",
-				className,
-			)}
-			{...props}
-		/>
 	);
 }
 
@@ -126,7 +113,7 @@ function CommandPaletteBody({
 				onValueChange={setQuery}
 				placeholder={t`Search…`}
 			>
-				<CommandPaletteKbd>{t`Esc`}</CommandPaletteKbd>
+				<Kbd className={KBD}>{t`Esc`}</Kbd>
 			</CommandInput>
 			<CommandList>
 				<CommandEmpty aria-hidden>{t`No results found.`}</CommandEmpty>
@@ -153,20 +140,20 @@ function CommandPaletteBody({
 			</div>
 			<footer className="flex h-11 items-center gap-5 border-t px-6 text-sm text-muted-foreground">
 				<span className="flex items-center gap-1.5">
-					<CommandPaletteKbd>
-						<ArrowUpIcon className="size-3" />
-						<ArrowDownIcon className="size-3" />
-					</CommandPaletteKbd>
+					<Kbd className={cn(KBD, "gap-0")}>
+						<ArrowUpIcon />
+						<ArrowDownIcon />
+					</Kbd>
 					{t`navigate`}
 				</span>
 				<span className="flex items-center gap-1.5">
-					<CommandPaletteKbd>
-						<CornerDownLeftIcon className="size-3" />
-					</CommandPaletteKbd>
+					<Kbd className={KBD}>
+						<CornerDownLeftIcon />
+					</Kbd>
 					{t`open`}
 				</span>
 				<span className="flex items-center gap-1.5">
-					<CommandPaletteKbd>{t`esc`}</CommandPaletteKbd>
+					<Kbd className={KBD}>{t`esc`}</Kbd>
 					{t`close`}
 				</span>
 			</footer>
