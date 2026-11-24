@@ -4,12 +4,11 @@ import type {
 	ComponentBody,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useMemo, useRef } from "react";
 import type { EditScope } from "@/features/components/use-edit-scope";
+import { useTypeReferences } from "@/features/components/use-type-references";
 import {
 	componentTypeQueryOptions,
-	incomingFields,
 	type LoadedRenameScope,
 	loadRenameScope,
 	nextFreeName,
@@ -76,42 +75,12 @@ export function useTypeEditScope({
 	const queryClient = useQueryClient();
 	const network = useQuery(networkOverviewQueryOptions(project, name, version));
 	const networkVersion = network.data?.version_id;
-	const types = useQuery({
-		...getListFrameworkComponentTypesQueryOptions(framework),
-		enabled: framework !== "",
-	});
-	const description = useQuery({
-		...componentTypeQueryOptions(framework, type),
-		enabled: framework !== "",
-	});
-	const typeItems = types.data?.items;
-	const componentType =
-		typeItems?.find((each) => each.url_token === type)?.component_type ?? "";
+	const { typeItems, componentType, description, tokens, incoming } =
+		useTypeReferences(framework, type);
 	const base = rows?.version;
 	const items = rows?.items ?? NO_ROWS;
-	const referencedBy = description.data?.referenced_by;
-	const incoming = useMemo(
-		() =>
-			typeItems === undefined
-				? []
-				: incomingFields(
-						referencedBy ?? [],
-						new Map(
-							typeItems.map((each) => [each.component_type, each.url_token]),
-						),
-					),
-		[typeItems, referencedBy],
-	);
-	const tokens = useMemo(
-		() =>
-			new Map(
-				(typeItems ?? []).map((each) => [each.component_type, each.url_token]),
-			),
-		[typeItems],
-	);
-
-	// How often this tab has renamed each created row with no id, and to what last, so a
-	// second rename begun before the first landed can tell that from another tab taking
+	// How often this scope has renamed each created row with no id, and to what last, so
+	// a second rename begun before the first landed can tell that from another tab taking
 	// the create away.
 	const createRenames = useRef(
 		new Map<string, { count: number; to: string }>(),

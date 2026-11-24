@@ -42,15 +42,14 @@ import type { EditScope } from "@/features/components/use-edit-scope";
 import { useResultsShown } from "@/features/components/use-results-shown";
 import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
 import { useTypeList } from "@/features/components/use-type-list";
+import { useTypeReferences } from "@/features/components/use-type-references";
 import {
 	componentRowsQueryOptions,
 	componentSeriesQueryOptions,
-	componentTypeQueryOptions,
 	defaultColumns,
 	defaultOutputs,
 	deletedReferenceIn,
 	gridFields,
-	incomingFields,
 	inDeclaredOrder,
 	outputKeysOf,
 	outputSeriesOf,
@@ -244,14 +243,8 @@ export function ComponentsPageCard({
 	const network = useQuery(networkOverviewQueryOptions(project, name, version));
 	const framework = network.data?.framework ?? "";
 	const networkVersion = network.data?.version_id;
-	const types = useQuery({
-		...getListFrameworkComponentTypesQueryOptions(framework),
-		enabled: framework !== "",
-	});
-	const description = useQuery({
-		...componentTypeQueryOptions(framework, type),
-		enabled: framework !== "",
-	});
+	const { typeItems, componentType, description, tokens, incoming } =
+		useTypeReferences(framework, type);
 	const rows = useQuery(
 		componentRowsQueryOptions(project, name, type, version),
 	);
@@ -280,7 +273,7 @@ export function ComponentsPageCard({
 	// `only` names saved names, so a row the draft renames stays shown.
 	const rowFilter = useCallback((row: DraftRow) => only.has(row.key), [only]);
 	const counts = network.data?.component_counts ?? {};
-	const summary = types.data?.items.find((each) => each.url_token === type);
+	const summary = typeItems?.find((each) => each.url_token === type);
 	const label = typeLabel(type);
 	const lower = typeNoun(type);
 	// A read that failed again after it once answered keeps what it answered.
@@ -331,19 +324,12 @@ export function ComponentsPageCard({
 			: undefined;
 	// An earlier version shows what it saved, without the draft.
 	const draft = useDraft(project, name, version === undefined);
-	const componentType = summary?.component_type ?? "";
-	const typeItems = types.data?.items;
 	const references = useMemo(
 		() =>
 			description.data === undefined || typeItems === undefined
 				? undefined
-				: {
-						fields: referenceFields(description.data),
-						tokens: new Map(
-							typeItems.map((each) => [each.component_type, each.url_token]),
-						),
-					},
-		[description.data, typeItems],
+				: { fields: referenceFields(description.data), tokens },
+		[description.data, typeItems, tokens],
 	);
 	const draftRows = useMemo(
 		() => overlayRows(draft, type, componentType, items, references),
@@ -567,7 +553,6 @@ export function ComponentsPageCard({
 		else useSaveVersion.getState().consumeFocus();
 	}, [target]);
 	const base = current?.version;
-	const referencedBy = description.data?.referenced_by;
 	const queryClient = useQueryClient();
 	// Whichever answered first is the one read again: rows read after another writer
 	// moved the network are newer than it.
@@ -580,25 +565,6 @@ export function ComponentsPageCard({
 				: componentRowsQueryOptions(project, name, type).queryKey,
 		});
 	}, [behind, rowsNewer, queryClient, project, name, type]);
-	const incoming = useMemo(
-		() =>
-			typeItems === undefined
-				? []
-				: incomingFields(
-						referencedBy ?? [],
-						new Map(
-							typeItems.map((each) => [each.component_type, each.url_token]),
-						),
-					),
-		[typeItems, referencedBy],
-	);
-	const tokens = useMemo(
-		() =>
-			new Map(
-				(typeItems ?? []).map((each) => [each.component_type, each.url_token]),
-			),
-		[typeItems],
-	);
 	const deleting = useDeleteComponents({
 		project,
 		name,
@@ -873,7 +839,7 @@ export function ComponentsPageCard({
 								name={name}
 								version={version ?? null}
 								type={type}
-								declared={types.data?.items ?? []}
+								declared={typeItems ?? []}
 								counts={shownCounts}
 							/>
 						</h1>
