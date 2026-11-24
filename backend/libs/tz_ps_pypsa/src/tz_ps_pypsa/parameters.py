@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from typing import Any, get_args
 
-from tz_ps_expressions import AttributeKind
 from tz_ps_models.component import ComponentModel, ComponentType
+from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.parameter import ParameterType, ValueType
 
 import tz_ps_pypsa.models as models

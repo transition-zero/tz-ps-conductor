@@ -1,13 +1,14 @@
-import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
-import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
+import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "@tz-ps-conductor/sdk/generated/model/componentTypeDescription";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
+	getGetNetworkSnapshotWeightingsMockHandler,
 	getListNetworksMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
-import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
-import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
-import { HttpResponse, http } from "msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { delay, HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { generateTimesteps } from "#/features/networks/timesteps";
 import { gridTestId } from "#/lib/data-grid/testing";
@@ -53,6 +54,12 @@ const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 			}),
 		],
 	}),
+	storage_units: componentTypeDescription("StorageUnit", "storage_units", {
+		fields: [
+			field("max_hours", { display_name: "Max Hours", unit: "h", default: 1 }),
+			CAPITAL_COST,
+		],
+	}),
 	buses: componentTypeDescription("Bus", "buses", {
 		fields: [field("v_nom", { display_name: "V Nom", unit: "kV" })],
 	}),
@@ -68,6 +75,12 @@ const SAVED: Record<string, ComponentBody[]> = {
 		component("Link", "L6", { length: 10, capital_cost: { "0": 0, "500": 4 } }),
 		component("Link", "L7", { length: 10 }),
 	],
+	storage_units: [
+		component("StorageUnit", "S2", { max_hours: 2 }),
+		component("StorageUnit", "S4", { max_hours: 4 }),
+		component("StorageUnit", "S0", { max_hours: 0 }),
+		component("StorageUnit", "SD", {}),
+	],
 	buses: [component("Bus", "B1", { v_nom: 110 })],
 };
 
@@ -81,11 +94,19 @@ const HOURLY_YEAR = generateTimesteps({
 	unit: "hours",
 });
 
-function arrange() {
+function arrange({
+	timesteps = HOURLY_YEAR,
+	objective = 1,
+	weightings = "read",
+}: {
+	timesteps?: string[];
+	objective?: number;
+	weightings?: "read" | "pending" | "failing" | "stale";
+} = {}) {
 	const iberia = network("Iberia 2035", "iberia-base", {
 		version_id: "v-8",
-		component_counts: { links: 7, buses: 1 },
-		timesteps: HOURLY_YEAR,
+		component_counts: { links: 7, buses: 1, storage_units: 4 },
+		timesteps,
 	});
 	server.use(
 		getListProjectsMockHandler(
@@ -97,6 +118,7 @@ function arrange() {
 			componentTypeSummaryPage([
 				componentTypeSummary("Link", "links"),
 				componentTypeSummary("Bus", "buses"),
+				componentTypeSummary("StorageUnit", "storage_units"),
 			]),
 		),
 		http.get("*/frameworks/:framework/component-types/:type", ({ params }) =>
@@ -111,11 +133,25 @@ function arrange() {
 			version_id: "v-8",
 			series: { links: { capital_cost: { L7: 3 } } },
 		}),
+		weightings === "read" || weightings === "stale"
+			? getGetNetworkSnapshotWeightingsMockHandler({
+					version_id: weightings === "stale" ? "v-7" : "v-8",
+					weightings: { objective: timesteps.map(() => objective) },
+				})
+			: http.get(
+					"*/projects/:project/networks/:name/snapshot-weightings",
+					async () => {
+						if (weightings === "pending") {
+							await delay("infinite");
+						}
+						return HttpResponse.json({ title: "Failed" }, { status: 500 });
+					},
+				),
 	);
 }
 
-async function renderLinks() {
-	arrange();
+async function renderLinks(network: Parameters<typeof arrange>[0] = {}) {
+	arrange(network);
 	await renderComponentGrid("links");
 	await screen.findByTestId(gridTestId.rowNode("L1"));
 }
@@ -258,6 +294,77 @@ test("without per km every selected link gets the same value", async () => {
 	);
 });
 
+test("on a 3-hourly axis weighted 3, every selected link gets the full-year cost", async () => {
+	// Arrange
+	await renderLinks({
+		timesteps: HOURLY_YEAR.filter((_, index) => index % 3 === 0),
+		objective: 3,
+	});
+	await select("L1", "L2");
+	const panel = await openCalculator();
+	await enterCost(panel);
+
+	// Act
+	await userEvent.click(
+		panel.getByRole("button", { name: "Apply to 2 selected" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(patches()).toEqual({
+			L1: { capital_cost: 130102.87016055314 },
+			L2: { capital_cost: 130102.87016055314 },
+		}),
+	);
+});
+
+test("Apply stays off while the objective weightings are being read", async () => {
+	// Arrange
+	await renderLinks({ weightings: "pending" });
+	await select("L1", "L2");
+	const panel = await openCalculator();
+
+	// Act
+	await enterCost(panel);
+
+	// Assert
+	expect(
+		panel.getByRole("button", { name: "Apply to 2 selected" }),
+	).toBeDisabled();
+	expect(patches()).toEqual({});
+});
+
+test("Apply stays off and says so when the objective weightings could not be read", async () => {
+	// Arrange
+	await renderLinks({ weightings: "failing" });
+	await select("L1", "L2");
+	const panel = await openCalculator();
+
+	// Act
+	await enterCost(panel);
+
+	// Assert
+	const apply = panel.getByRole("button", { name: "Apply to 2 selected" });
+	await waitFor(() => expect(apply).toHaveAccessibleDescription(/weightings/));
+	expect(apply).toBeDisabled();
+});
+
+test("Apply stays off when the objective weightings were read at another network version", async () => {
+	// Arrange
+	await renderLinks({ weightings: "stale" });
+	await select("L1", "L2");
+	const panel = await openCalculator();
+
+	// Act
+	await enterCost(panel);
+
+	// Assert
+	const apply = panel.getByRole("button", { name: "Apply to 2 selected" });
+	await new Promise((resolve) => setTimeout(resolve, 200));
+	expect(apply).toBeDisabled();
+	expect(patches()).toEqual({});
+});
+
 test("the panel warns how many selected links have an overnight cost set", async () => {
 	// Arrange
 	await renderLinks();
@@ -298,4 +405,38 @@ test("the action is absent for a type with no capital cost", async () => {
 	expect(
 		screen.queryByRole("button", { name: "Cost calculator" }),
 	).not.toBeInTheDocument();
+});
+
+test("a per kWh x Max Hours part writes each selected storage unit its own Max Hours' cost", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid("storage_units");
+	await select("S2", "S4", "S0");
+	const panel = await openCalculator();
+	await typeInto(panel, "Overnight cost", "150");
+	await userEvent.click(panel.getByRole("button", { name: "kWh × Max Hours" }));
+	await typeInto(panel, "Discount rate (per unit)", "0");
+	await typeInto(panel, "Lifetime", "1");
+	await userEvent.click(panel.getByRole("button", { name: "Add a part" }));
+	const inverter = within(panel.getByRole("group", { name: "Part 2" }));
+	await typeInto(inverter, "Overnight cost", "10");
+	await userEvent.click(inverter.getByRole("button", { name: "kW" }));
+	await typeInto(inverter, "Lifetime", "1");
+
+	// Act
+	const skipped = panel.getByRole("list", { name: "Not written" });
+	await userEvent.click(
+		panel.getByRole("button", { name: "Apply to 3 selected" }),
+	);
+
+	// Assert
+	expect(within(skipped).getByText("S0").closest("li")).toHaveTextContent(
+		"Max Hours is 0",
+	);
+	await waitFor(() =>
+		expect(patches()).toEqual({
+			S2: { capital_cost: 310_000 },
+			S4: { capital_cost: 610_000 },
+		}),
+	);
 });

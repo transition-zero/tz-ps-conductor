@@ -31,7 +31,7 @@ class WorkflowRunDeletions(Protocol):
 
 class WorkflowRuns(Protocol):
     """Satisfied by the engine of ``tz_ps_workflow``, which announces it in the
-    ``tz_ps_composer.workflow_runs`` entry point group."""
+    ``tz_ps_conductor.workflow_runs`` entry point group."""
 
     def run(self, run_id: str, recorder: StepRecorder) -> None:
         """Runs the run from its stored code to its end, and records the end in the workflow

@@ -7,6 +7,10 @@ from tz_ps_models import Config
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8080
+# Applied only while /api/mcp is served. An MCP client holds its connection open, and
+# without a bound uvicorn waits for it forever, so the storage lock stays held. Without
+# MCP there is no bound, so an import or save in flight is never cut off.
+GRACEFUL_SHUTDOWN_SECONDS = 5
 DEFAULT_MAX_IMPORT_BYTES = 1 << 30
 DEFAULT_LIVE_EVALUATION_MAX_VALUES = 250_000
 DEFAULT_LIVE_EVALUATION_MAX_COMPONENTS = 1_000

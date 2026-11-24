@@ -1,4 +1,4 @@
-import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
 import { finiteIn } from "#/features/costs/cost-calculator-helper";
 import type { BulkRow } from "#/features/costs/cost-calculator-panel";
 import type { DraftRow } from "./draft/draft";
@@ -9,6 +9,7 @@ export function bulkRows(
 	rows: readonly DraftRow[],
 	field: FieldDescription,
 	lengthField: FieldDescription | undefined,
+	maxHoursField: FieldDescription | undefined,
 	series: TypeSeries,
 ): BulkRow[] {
 	const editable = editableIn(field, { series });
@@ -22,6 +23,14 @@ export function bulkRows(
 		lengthSet:
 			lengthField !== undefined &&
 			finiteIn(row.body, lengthField.name) !== undefined,
+		maxHours:
+			maxHoursField === undefined
+				? 0
+				: (finiteIn(row.body, maxHoursField.name) ??
+					(Number(maxHoursField.default) || 0)),
+		maxHoursSet:
+			maxHoursField !== undefined &&
+			finiteIn(row.body, maxHoursField.name) !== undefined,
 		overnightCostSet: finiteIn(row.body, "overnight_cost") !== undefined,
 		...(editable(row)
 			? {}

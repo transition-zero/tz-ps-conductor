@@ -7,10 +7,18 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from tz_ps_expressions import AttributeKind
 from tz_ps_models import ComponentModel, NetworkModel
-from tz_ps_models.component import ComponentType, PortFamily
+from tz_ps_models.component import (
+    ComponentType,
+    ComponentTypeDisplay,
+    ComponentTypeSection,
+    PortFamily,
+    TypeGlyph,
+    TypeSection,
+    TypeVisibility,
+)
 from tz_ps_models.errors import UnknownFrameworkError, UnsupportedFrameworkWarning
+from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.framework import (
     ComponentModelFramework,
     Framework,
@@ -96,6 +104,19 @@ def test_register_distinct_names_return_different_instances() -> None:
     fw1 = Framework.register(MockFramework("pypsa"))
     fw2 = Framework.register(MockFramework("pandapower"))
     assert fw1 is not fw2
+
+
+def test_register_accepts_a_framework_that_supplies_only_public_members() -> None:
+    # Arrange
+    public = {name: object() for name in dir(Framework) if not name.startswith("_")}
+    public["name"] = "duck"
+    duck = type("Duck", (), public)()
+
+    # Act
+    registered = Framework.register(duck)
+
+    # Assert
+    assert registered is duck
 
 
 # ---------------------------------------------------------------------------
@@ -346,6 +367,57 @@ def test_the_revision_moves_with_what_the_framework_describes_and_only_with_it()
     # Assert
     assert revisions[0] == revisions[1]
     assert revisions[0] != revisions[2]
+
+
+def test_the_revision_moves_with_a_types_display() -> None:
+    # Arrange
+    plain = MockFramework("stub", component_types=(_component_type("Bus", "stub"),))
+    drawn = _component_type("Bus", "stub").model_copy(
+        update={
+            "display": ComponentTypeDisplay(
+                glyph=TypeGlyph.NODE,
+                rank=10,
+                visibility=TypeVisibility.ALWAYS,
+                section=ComponentTypeSection(slug=TypeSection.NODES, rank=10),
+            )
+        }
+    )
+    redrawn = MockFramework("stub", component_types=(drawn,))
+
+    # Act
+    revisions = (plain.revision, redrawn.revision)
+
+    # Assert
+    assert revisions[0] != revisions[1]
+
+
+def test_a_display_built_without_a_section_keeps_its_drawing_and_lands_in_other() -> None:
+    # Act
+    display = ComponentTypeDisplay(
+        glyph=TypeGlyph.NODE, rank=10, visibility=TypeVisibility.WHEN_PRESENT
+    )
+
+    # Assert
+    assert (display.glyph, display.rank, display.visibility, display.section, display.parent) == (
+        TypeGlyph.NODE,
+        10,
+        TypeVisibility.WHEN_PRESENT,
+        ComponentTypeSection(slug=TypeSection.OTHER, rank=0),
+        None,
+    )
+
+
+def test_a_type_its_framework_gives_no_display_is_always_listed_at_rank_0_as_generic() -> None:
+    # Act
+    display = _component_type("Bus", "stub").display
+
+    # Assert
+    assert display == ComponentTypeDisplay(
+        glyph=TypeGlyph.GENERIC,
+        rank=0,
+        visibility=TypeVisibility.ALWAYS,
+        section=ComponentTypeSection(slug=TypeSection.OTHER, rank=0),
+    )
 
 
 # ---------------------------------------------------------------------------

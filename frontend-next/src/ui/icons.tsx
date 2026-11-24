@@ -97,6 +97,16 @@ export const CustomFolder = createLucideIcon("custom-folder", [
 	],
 ]);
 
+export const CustomNetwork = createLucideIcon("custom-network", [
+	["circle", { cx: "12", cy: "5.5", r: "2.5", key: "top" }],
+	["circle", { cx: "4.5", cy: "18.5", r: "2.5", key: "left" }],
+	["circle", { cx: "19.5", cy: "18.5", r: "2.5", key: "right" }],
+	[
+		"path",
+		{ d: "M10.75 7.67 5.75 16.33M13.25 7.67l5 8.66M7 18.5h10", key: "edges" },
+	],
+]);
+
 // Drawn on a 64 grid, too fine for Lucide's 24, so it is a plain SVG.
 export function CustomBrokenBulb() {
 	return (
@@ -139,3 +149,24 @@ export function CustomBrokenBulb() {
 		</svg>
 	);
 }
+
+// Lucide's Save, open at the lower right for a solid play mark.
+export const CustomSavePlay = createLucideIcon("custom-save-play", [
+	[
+		"path",
+		{
+			d: "M21 12V8.8a2 2 0 0 0-.6-1.4l-3.8-3.8a2 2 0 0 0-1.4-.6H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7",
+			key: "disk",
+		},
+	],
+	["path", { d: "M7 3v4a1 1 0 0 0 1 1h7", key: "shutter" }],
+	["path", { d: "M7 21v-7a1 1 0 0 1 1-1h4", key: "label" }],
+	[
+		"path",
+		{
+			d: "M15.5 15.2v6.6a.7.7 0 0 0 1.05.6l5.3-3.3a.7.7 0 0 0 0-1.2l-5.3-3.3a.7.7 0 0 0-1.05.6z",
+			fill: "currentColor",
+			key: "play",
+		},
+	],
+]);

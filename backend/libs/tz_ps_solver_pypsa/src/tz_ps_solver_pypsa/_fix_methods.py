@@ -43,7 +43,7 @@ def solve_fix(request: SolveRequest, limits: SolveLimits | None) -> None:
         [
             LogLine(
                 at=datetime.now(UTC),
-                source=LogSource.COMPOSER,
+                source=LogSource.CONDUCTOR,
                 text=f"Running {request.method}()",
             )
         ]

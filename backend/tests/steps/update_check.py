@@ -18,8 +18,8 @@ from pytest_bdd import given, parsers, then, when
 from tests.steps.api_client import build_config, get
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 from tests.support.waits import TIMEOUT_SECONDS
-from tz_ps_composer import update_check
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_conductor import update_check
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
 
 _REPOSITORY_PAGE = "https://github.com/transition-zero/tz-ps-composer/releases/tag"
 _STUB_LOOKUP_SECONDS = 60.0
@@ -30,7 +30,7 @@ def _releases(tags: str) -> list[dict[str, Any]]:
         {
             "tag_name": tag,
             "draft": False,
-            "prerelease": "-nightly." in tag,
+            "prerelease": "-" in tag,
             "html_url": f"{_REPOSITORY_PAGE}/{tag}",
         }
         for tag in (part.strip() for part in tags.split(","))

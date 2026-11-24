@@ -1,7 +1,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import Protocol
+
+from tz_ps_models.expressions import (
+    AttributeFacts,
+    AttributeKind,
+    ExpressionLookup,
+    Filter,
+    FilterOperator,
+    Quantity,
+    Selection,
+)
 
 from tz_ps_expressions._dimensions import COMPONENTS, TIME
 from tz_ps_expressions._functions import find_function, list_functions
@@ -11,8 +20,6 @@ from tz_ps_expressions._tree import (
     Comparison,
     Condition,
     Expression,
-    Filter,
-    FilterOperator,
     LogicalNot,
     LogicalOperation,
     Negation,
@@ -20,12 +27,9 @@ from tz_ps_expressions._tree import (
     Operation,
     Operator,
     ParsedConstraint,
-    Quantity,
-    Selection,
     find_start,
 )
 from tz_ps_expressions.errors import ConstraintCheckError
-from tz_ps_expressions.kinds import AttributeKind
 from tz_ps_expressions.measures import Measure, find_built_in, find_measure
 
 _NAME_KEY = "name"
@@ -33,28 +37,6 @@ _WHERE = "where"
 _RESULT_SUFFIX = "_opt"
 _WEIGHTED = frozenset({"sum", "mean", "count"})
 """The functions that count the hours each timestep stands for when they collapse time."""
-
-
-@dataclass(frozen=True)
-class AttributeFacts:
-    kind: AttributeKind
-    is_over_time: bool
-    references: str | None = None
-    """The one component type the attribute's value names, which a step follows."""
-
-
-class ConstraintLookup(Protocol):
-    """What a framework tells the checker about its attributes and a network."""
-
-    def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None: ...
-
-    def has_network(self) -> bool:
-        """False where no network is at hand, which skips the alignment check."""
-        ...
-
-    def list_matches(self, quantity: Quantity | Selection) -> list[str]:
-        """The sorted names of the components ``quantity``'s selection admits."""
-        ...
 
 
 @dataclass(frozen=True)
@@ -81,12 +63,12 @@ _SCALAR = _Checked(Shape(has_components=False, has_time=False), None, None)
 
 @dataclass(frozen=True)
 class _Rules:
-    lookup: ConstraintLookup
+    lookup: ExpressionLookup
     derived_on: str | None = None
     """The framework a derived value is read on, or None for a constraint."""
 
 
-def build_constraint_shape(parsed: ParsedConstraint, lookup: ConstraintLookup) -> Shape:
+def build_constraint_shape(parsed: ParsedConstraint, lookup: ExpressionLookup) -> Shape:
     """The shape of the constraint's rows, by decision 20: ``sum`` and ``mean`` collapse
     what ``over=`` names, or both; sides align by component name and broadcast a
     dimension only one holds; one name written alone drops the component dimension.
@@ -97,7 +79,7 @@ def build_constraint_shape(parsed: ParsedConstraint, lookup: ConstraintLookup) -
     return _build_combined(left, right, parsed.sense_position, parsed.sense_end).shape
 
 
-def build_derived_shape(expression: Expression, lookup: ConstraintLookup, framework: str) -> Shape:
+def build_derived_shape(expression: Expression, lookup: ExpressionLookup, framework: str) -> Shape:
     """The shape of a derived value on ``framework``, by the rules of a constraint's shape.
     It reads results and the measures ``framework`` provides, and multiplies or divides
     anything, since it is evaluated after the solve. Raises ``ConstraintCheckError`` at the
@@ -414,7 +396,7 @@ def is_one_name(filters: tuple[Filter, ...]) -> bool:
 
 
 def _get_step_target(
-    lookup: ConstraintLookup, component_type: str, attribute: str, where: tuple[int, int]
+    lookup: ExpressionLookup, component_type: str, attribute: str, where: tuple[int, int]
 ) -> str:
     """``where`` is the position and end a refusal marks."""
     facts = _get_facts(lookup, component_type, attribute, where)
@@ -424,7 +406,7 @@ def _get_step_target(
 
 
 def _get_facts(
-    lookup: ConstraintLookup, component_type: str, attribute: str, where: tuple[int, int]
+    lookup: ExpressionLookup, component_type: str, attribute: str, where: tuple[int, int]
 ) -> AttributeFacts:
     facts = lookup.find_attribute(component_type, attribute)
     if facts is None:
@@ -433,7 +415,7 @@ def _get_facts(
 
 
 def _build_result_error(
-    lookup: ConstraintLookup, component_type: str, attribute: str, where: tuple[int, int]
+    lookup: ExpressionLookup, component_type: str, attribute: str, where: tuple[int, int]
 ) -> ConstraintCheckError:
     name = f"{component_type}.{attribute}"
     if attribute.endswith(_RESULT_SUFFIX):

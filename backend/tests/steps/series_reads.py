@@ -21,8 +21,8 @@ from tests.steps.api_client import (
     patch_bytes,
 )
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
-from tz_ps_composer import series_read
-from tz_ps_composer.dependencies import build_logging_config
+from tz_ps_conductor import series_read
+from tz_ps_conductor.dependencies import build_logging_config
 
 SeriesByToken = dict[str, dict[str, dict[str, list[Any]]]]
 

@@ -16,7 +16,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import override
+from typing import Any, override
 
 from tz_ps_models import LogLine, LogSource
 from tz_ps_ports import SolverLog
@@ -29,9 +29,11 @@ _UNACTIONABLE = (
     "have carriers which are not defined. Run n.sanitize()",
     "have zero r, which could break the linear load flow",
     "were not assigned to the network",
+    "we didn't reach the required tolerance within",
 )
-"""Fragments of PyPSA messages that tell a UI user to run a Python call, or that the
-Results show to be untrue. Such a record is dropped, not reworded. Each is specific
+"""Fragments of PyPSA messages that tell a UI user to run a Python call or read PyPSA's
+documentation, that the Results show to be untrue, or that a conductor line states better.
+Such a record is dropped, not reworded. Each is specific
 enough to leave PyPSA's undefined-bus and zero-reactance warnings, which a user can act on."""
 
 
@@ -100,6 +102,19 @@ _current: contextvars.ContextVar[_SolveOutput | None] = contextvars.ContextVar(
 ``optimize``, so a record goes to its own solve and never to a concurrent one's."""
 
 
+def _normalise_sub_network_args(record: logging.LogRecord) -> logging.LogRecord:
+    """PyPSA passes a sub-network as a record argument, which prints as an object repr.
+    Matched by class name because this module does not import pypsa."""
+    if not isinstance(record.args, tuple):
+        return record
+    arguments: tuple[Any, ...] = record.args
+    named = tuple(
+        argument.name if type(argument).__name__ == "SubNetwork" else argument
+        for argument in arguments
+    )
+    return logging.makeLogRecord({**record.__dict__, "args": named})
+
+
 class _RecordRouter(logging.Handler):
     @override
     def emit(self, record: logging.LogRecord) -> None:
@@ -107,7 +122,7 @@ class _RecordRouter(logging.Handler):
         if output is None:
             return
         try:
-            message = record.getMessage()
+            message = _normalise_sub_network_args(record).getMessage()
             if any(fragment in message for fragment in _UNACTIONABLE):
                 return
             source = _LOGGER_SOURCES[record.name.partition(".")[0]]

@@ -126,7 +126,7 @@ class TestResolveCommitIdentity:
 
         subprocess.run(["git", "config", "user.email", "ada@example.com"], cwd=repo)
         name, email = _git._read_commit_identity(repo)
-        assert name == "TZ PS Composer"
+        assert name == "TZ PS Conductor"
         assert email == "warehouse@transitionzero.org"
 
     def test_falls_back_to_bot_identity_when_both_are_unset(
@@ -138,7 +138,7 @@ class TestResolveCommitIdentity:
         monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty_config))
 
         name, email = _git._read_commit_identity(repo)
-        assert name == "TZ PS Composer"
+        assert name == "TZ PS Conductor"
         assert email == "warehouse@transitionzero.org"
 
     def test_uses_global_config_when_no_local_config(

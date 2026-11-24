@@ -1,9 +1,9 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { importNetwork } from "@tz-ps-composer/sdk/generated/imports/imports";
-import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
-import { getListNetworksQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
+import { importNetwork } from "@tz-ps-conductor/sdk/generated/imports/imports";
+import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import { nextNewName } from "#/features/forms/names";
 import { problemSlug, readProblem } from "#/features/forms/problem";
+import { invalidateNetworkLists } from "#/features/networks/network-lists";
 import { progressToast } from "#/lib/progress-toast";
 import {
 	freshNetworkNames,
@@ -17,15 +17,15 @@ export interface ImportRequest {
 	project: string;
 	file: File;
 	name: string;
-	framework: string;
+	format: string;
 	description?: string;
 }
 
 export interface ImportToastContext {
 	queryClient: QueryClient;
 	openNetwork: (imported: NetworkImport) => void;
-	// Offered when the framework cannot read the file.
-	chooseFramework?: () => void;
+	// Offered when the format cannot read the file.
+	chooseFormat?: () => void;
 }
 
 export interface ImportToast {
@@ -57,9 +57,7 @@ export function importToast(
 		},
 		async land(imported) {
 			if (imported.status === "succeeded") {
-				await context.queryClient.invalidateQueries({
-					queryKey: getListNetworksQueryKey(request.project),
-				});
+				await invalidateNetworkLists(context.queryClient, request.project);
 				shown.succeed(`Imported ${imported.name}.`, {
 					action: {
 						label: "Open",
@@ -77,12 +75,12 @@ export function importToast(
 				});
 				return;
 			}
-			const { chooseFramework } = context;
+			const { chooseFormat } = context;
 			shown.fail(failed, {
 				description,
 				...(imported.failure_reason === "network-file-unreadable" &&
-				chooseFramework !== undefined
-					? { action: { label: "Choose framework", onClick: chooseFramework } }
+				chooseFormat !== undefined
+					? { action: { label: "Choose format", onClick: chooseFormat } }
 					: {}),
 			});
 		},
@@ -116,7 +114,7 @@ export async function importInBackground(
 			{ file: request.file },
 			{
 				name: request.name,
-				framework: request.framework,
+				format: request.format,
 				...(request.description !== undefined
 					? { description: request.description }
 					: {}),

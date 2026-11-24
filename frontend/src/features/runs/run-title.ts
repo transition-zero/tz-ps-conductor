@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
-import { getListNetworkVersionsQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
+import { getListNetworkVersionsQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { shortId } from "#/lib/short-id";
 import { useRunMethod } from "./run-method";
 
