@@ -19,6 +19,7 @@ export function PanelRow({
 	hint,
 	retry,
 	action,
+	group = false,
 	children,
 }: {
 	id: string;
@@ -31,13 +32,15 @@ export function PanelRow({
 	retry?: () => void;
 	// Sits at the right of the label.
 	action?: ReactNode;
+	// The children are several controls, so the label names their group, not an input.
+	group?: boolean;
 	children: ReactNode;
 }) {
 	const { t } = useLingui();
 	const heading = (
 		<FieldLabel
 			id={`${id}-label`}
-			htmlFor={id}
+			htmlFor={group ? undefined : id}
 			className="items-baseline gap-1.5"
 		>
 			<span className="font-medium text-foreground">{label}</span>
@@ -61,7 +64,14 @@ export function PanelRow({
 					{action}
 				</div>
 			)}
-			{children}
+			{group ? (
+				<fieldset className="flex min-w-0 flex-col gap-1.5">
+					<legend className="sr-only">{label}</legend>
+					{children}
+				</fieldset>
+			) : (
+				children
+			)}
 			{hint !== undefined && error === undefined && (
 				<FieldNote id={`${id}-hint`} className="text-xs">
 					{hint}

@@ -40,18 +40,20 @@ export function PanelHeader({
 					</p>
 				)}
 			</div>
-			<TooltipButton
-				type="button"
-				variant="ghost"
-				size="icon-sm"
-				label={t`Close`}
-				side="left"
-				container={closeContainer}
-				disabled={closeDisabled}
-				onClick={onClose}
-			>
-				<XIcon />
-			</TooltipButton>
+			{onClose !== undefined && (
+				<TooltipButton
+					type="button"
+					variant="ghost"
+					size="icon-sm"
+					label={t`Close`}
+					side="left"
+					container={closeContainer}
+					disabled={closeDisabled}
+					onClick={onClose}
+				>
+					<XIcon />
+				</TooltipButton>
+			)}
 		</div>
 	);
 }
