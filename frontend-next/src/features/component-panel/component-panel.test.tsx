@@ -104,7 +104,7 @@ function stubScope(): EditScope {
 	};
 }
 
-function show(mode: PanelMode, { withAdd = true } = {}) {
+function show(mode: PanelMode, { withAdd = true, closable = true } = {}) {
 	const editing = stubScope();
 	renderWithQuery(
 		<ComponentPanel
@@ -114,7 +114,7 @@ function show(mode: PanelMode, { withAdd = true } = {}) {
 			series={SERIES}
 			colours={COLOURS}
 			headingId="panel-heading"
-			onClose={vi.fn()}
+			onClose={closable ? vi.fn() : undefined}
 			editing={editing}
 			writable
 			noun={{ one: "generator", other: "generators" }}
@@ -123,7 +123,7 @@ function show(mode: PanelMode, { withAdd = true } = {}) {
 			onAdded={vi.fn()}
 			onUnsavedChange={vi.fn()}
 			onDone={vi.fn()}
-			onCancel={vi.fn()}
+			onCancel={closable ? vi.fn() : undefined}
 		/>,
 	);
 	return within(document.body);
@@ -222,6 +222,30 @@ test("edit mode needs no add from its host", () => {
 	expect(panel.getByRole("form", { name: "Edit G1" })).toBeVisible();
 });
 
+test("Close shows only where the host gives a way to close", () => {
+	// Arrange
+	const modes: PanelMode[] = [
+		{ kind: "view", row: ROW },
+		{ kind: "edit", row: ROW },
+	];
+	const closeButtons = (closable: boolean) =>
+		modes.map((mode) => {
+			cleanup();
+			return show(mode, { closable }).queryAllByRole("button", {
+				name: "Close",
+			}).length;
+		});
+
+	// Act
+	const shown = {
+		closable: closeButtons(true),
+		unclosable: closeButtons(false),
+	};
+
+	// Assert
+	expect(shown).toEqual({ closable: [1, 1], unclosable: [0, 0] });
+});
+
 test("a series field's label does not point at its Time series badge", () => {
 	// Arrange
 	const view = show({ kind: "view", row: ROW });
@@ -231,4 +255,25 @@ test("a series field's label does not point at its Time series badge", () => {
 
 	// Assert
 	expect(label?.tagName).not.toBe("LABEL");
+});
+
+test("a value edited in the draft is described as such on its control", () => {
+	// Arrange
+	const row: DraftRow = {
+		...ROW,
+		status: "updated",
+		changed: ["p_nom"],
+		body: { ...BODY, p_nom: 120 } as ComponentBody,
+	};
+
+	// Act
+	const view = show({ kind: "view", row });
+
+	// Assert
+	expect(
+		view.getByRole("textbox", { name: /P nom/ }),
+	).toHaveAccessibleDescription("Edited in your draft");
+	expect(
+		view.getByRole("textbox", { name: /Marginal cost/ }),
+	).not.toHaveAccessibleDescription();
 });

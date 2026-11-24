@@ -1,24 +1,37 @@
 import { useLingui } from "@lingui/react/macro";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { notFound } from "@tanstack/react-router";
+import { notFound, useBlocker } from "@tanstack/react-router";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { getGetFrameworkComponentTypeQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
 	ComponentPanel,
 	type PanelMode,
 } from "@/features/component-panel/component-panel";
+import { DiscardDialog } from "@/features/component-panel/discard-dialog";
 import { namesCarrier } from "@/features/component-panel/panel-fields";
+import { useBeforeUnload } from "@/features/component-panel/use-before-unload";
 import { useTypeName } from "@/features/component-panel/use-type-name";
-import { gridFields, type TypeSeries } from "@/features/components/utils";
+import type { EditScope } from "@/features/components/use-edit-scope";
+import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
+import { useTypeReferences } from "@/features/components/use-type-references";
+import {
+	gridFields,
+	referenceFields,
+	type TypeSeries,
+} from "@/features/components/utils";
+import { type DraftRow, overlayRows } from "@/features/drafts/draft";
+import { readDraft } from "@/features/drafts/store";
+import { useDraft } from "@/features/drafts/use-draft";
+import { singular } from "@/features/drafts/utils";
 import {
 	type InspectorTarget,
 	useInspector,
 } from "@/features/inspector/use-inspector";
 import { ReadFailed } from "@/features/networks/read-failed";
+import { typeNoun, typeNounOne } from "@/features/networks/utils";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { trapTab } from "@/lib/trap-tab";
 import { Drawer, DrawerContent } from "@/ui/drawer";
@@ -83,8 +96,9 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		gcTime: Number.POSITIVE_INFINITY,
 		placeholderData: keepPreviousData,
 	});
-	const description = useQuery(
-		getGetFrameworkComponentTypeQueryOptions(target.framework, target.type),
+	const { description, typeItems, tokens } = useTypeReferences(
+		target.framework,
+		target.type,
 	);
 	const carriers = useQuery({
 		...getListComponentsQueryOptions(target.project, target.name, "carriers", {
@@ -112,6 +126,100 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 	});
 	const held = series.data?.series[target.type] ?? NO_SERIES;
 	const typeName = useTypeName(target.type, description.data?.component_type);
+	const setUnsaved = useInspector((state) => state.setUnsaved);
+	const draft = useDraft(
+		target.project,
+		target.name,
+		target.pinned === undefined,
+	);
+	const componentType = description.data?.component_type;
+	// A rename elsewhere in the draft reaches the fields that name it, as on the
+	// Components tab.
+	const references = useMemo(
+		() =>
+			description.data === undefined || typeItems === undefined
+				? undefined
+				: { fields: referenceFields(description.data), tokens },
+		[description.data, typeItems, tokens],
+	);
+	const items = rows.data?.items;
+	const overlaid = useMemo(
+		() =>
+			items === undefined || componentType === undefined
+				? undefined
+				: overlayRows(draft, target.type, componentType, items, references),
+		[draft, target.type, componentType, items, references],
+	);
+	const row = useMemo(() => {
+		if (overlaid === undefined) return undefined;
+		return (
+			overlaid.find((each) => each.key === target.component) ??
+			overlaid.find(
+				(each) =>
+					each.status === "created" && each.body.name === target.component,
+			)
+		);
+	}, [overlaid, target.component]);
+	const fields = useMemo(
+		() =>
+			description.data && row
+				? gridFields(description.data, [row.body], held)
+				: NO_FIELDS,
+		[description.data, row, held],
+	);
+	const versionId = rows.data?.version_id;
+	const scopeRows = useMemo(
+		() =>
+			items === undefined || versionId === undefined
+				? undefined
+				: { items, version: versionId },
+		[items, versionId],
+	);
+	const scope = useTypeEditScope({
+		project: target.project,
+		name: target.name,
+		version: target.pinned,
+		framework: target.framework,
+		type: target.type,
+		fields,
+		rows: scopeRows,
+	});
+	// Edit and Apply wait for the series of the version the rows are of.
+	const upToDate = scope !== undefined && series.data?.version_id === versionId;
+	// The row as Edit opened it; undefined in view mode.
+	const [editRow, setEditRow] = useState<DraftRow>();
+	// The scope Edit last had, kept while a refresh takes `scope` away, so the form
+	// stays mounted and keeps its input.
+	const [heldScope, setHeldScope] = useState<EditScope>();
+	const panelScope = editRow === undefined ? undefined : (scope ?? heldScope);
+	if (panelScope !== heldScope) setHeldScope(panelScope);
+	const unsaved = useInspector((state) => state.unsaved);
+	const asking = useInspector((state) => state.asking !== null);
+	useBeforeUnload(unsaved);
+	const blocker = useBlocker({
+		shouldBlockFn: ({ current, next }) =>
+			useInspector.getState().unsaved &&
+			(current.pathname !== next.pathname ||
+				(current.search as { selected?: string }).selected !==
+					(next.search as { selected?: string }).selected),
+		withResolver: true,
+		enableBeforeUnload: false,
+	});
+	// An Apply that lands calls the `leave` of the render that clicked it, so `leave`
+	// reads the blocker through a ref to see Back pressed while it waited.
+	const blockerRef = useRef(blocker);
+	blockerRef.current = blocker;
+	// Ends the edit and runs what waits on Discard your input?, as Discard does and as an
+	// Apply that lands does, leaving nothing to discard. One runs one navigation, and the
+	// blocked one wins.
+	const leave = () => {
+		setEditRow(undefined);
+		const current = blockerRef.current;
+		if (current.status === "blocked") {
+			useInspector.setState({ unsaved: false, asking: null });
+			current.proceed?.();
+		} else useInspector.getState().discard();
+	};
 
 	if (
 		isApiNotFound(rows.error) &&
@@ -122,7 +230,6 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 	)
 		throw notFound();
 	const error = rows.error ?? description.error ?? series.error;
-	const body = rows.data?.items.find((item) => item.name === target.component);
 	const status = (children: ReactNode): PanelMode => ({
 		kind: "status",
 		type: target.type,
@@ -132,7 +239,12 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 
 	let mode: PanelMode;
 	let state: string;
-	if (error) {
+	// The form outlasts a refresh that fails or finds the component gone, so its input
+	// is kept and Apply says what became of the component.
+	if (editRow !== undefined && panelScope !== undefined) {
+		state = "edit";
+		mode = { kind: "edit", row: editRow };
+	} else if (error) {
 		state = "error";
 		mode = status(
 			<ReadFailed
@@ -159,7 +271,7 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 				<Skeleton className="h-7.5" />
 			</div>,
 		);
-	} else if (body === undefined) {
+	} else if (row === undefined) {
 		state = "missing";
 		mode = status(
 			<Empty>
@@ -173,9 +285,24 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		);
 	} else {
 		state = `${target.component}@${rows.data.version_id}/${series.data.version_id}`;
+		const notes =
+			row.status === undefined && row.changed.length === 0
+				? []
+				: [t`The map shows the saved version until you save.`];
+		if (row.status === "deleted") notes.push(t`Deleted in the draft`);
+		if (row.status === "created")
+			notes.push(t`Added in the draft; edit it in Components`);
+		const editable =
+			target.pinned === undefined &&
+			upToDate &&
+			row.status !== "created" &&
+			row.status !== "deleted";
 		mode = {
 			kind: "view",
-			row: { key: body.name, body, saved: body, changed: [] },
+			row,
+			notes,
+			...(row.body.name !== row.key && { savedAs: row.key }),
+			...(editable && { onEdit: () => setEditRow(row) }),
 		};
 	}
 
@@ -192,18 +319,15 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 				}
 				if (event.key !== "Escape") return;
 				event.stopPropagation();
-				target.onClose();
+				// The form's own Escape returns to view mode.
+				if (mode.kind !== "edit") target.onClose();
 			}}
 			className="flex min-h-0 flex-1 flex-col outline-none"
 		>
 			<ComponentPanel
 				mode={mode}
 				description={description.data}
-				fields={
-					description.data && body
-						? gridFields(description.data, [body], held)
-						: NO_FIELDS
-				}
+				fields={fields}
 				series={held}
 				colours={colours}
 				headingId={title}
@@ -211,6 +335,41 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 				closeContainer={target.container}
 				bodyKey={state}
 				bodyRef={keepFocus}
+				footer={
+					target.pinned === undefined ? undefined : (
+						<p className="text-foreground-secondary text-xs">
+							{t`An earlier version is read-only.`}
+						</p>
+					)
+				}
+				editing={panelScope}
+				writable={upToDate}
+				noun={{
+					one: typeNounOne(target.type) ?? singular(componentType ?? ""),
+					other: typeNoun(target.type),
+				}}
+				liveRow={(edited) =>
+					overlayRows(
+						readDraft(target.project, target.name),
+						target.type,
+						componentType ?? "",
+						items ?? [],
+						references,
+					).find((each) => each.key === edited.key)
+				}
+				onUnsavedChange={setUnsaved}
+				onDone={leave}
+				onCancel={() =>
+					useInspector.getState().guard(() => setEditRow(undefined))
+				}
+			/>
+			<DiscardDialog
+				open={asking || blocker.status === "blocked"}
+				onKeep={() => {
+					useInspector.getState().keep();
+					blocker.reset?.();
+				}}
+				onDiscard={leave}
 			/>
 		</aside>
 	);

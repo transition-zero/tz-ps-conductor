@@ -19,6 +19,8 @@ export function PanelRow({
 	warning,
 	hint,
 	retry,
+	action,
+	group = false,
 	children,
 }: {
 	id: string;
@@ -31,10 +33,14 @@ export function PanelRow({
 	warning?: string;
 	hint?: string;
 	retry?: () => void;
+	// Sits at the right of the label.
+	action?: ReactNode;
+	// The children are several controls, so the label names their group, not an input.
+	group?: boolean;
 	children: ReactNode;
 }) {
 	const { t } = useLingui();
-	const heading = (
+	const text = (
 		<>
 			<span className="font-medium text-foreground">{label}</span>
 			{required && (
@@ -47,25 +53,37 @@ export function PanelRow({
 			)}
 		</>
 	);
+	const heading = plain ? (
+		<span id={`${id}-label`} className="flex items-baseline gap-1.5 text-sm">
+			{text}
+		</span>
+	) : (
+		<FieldLabel
+			id={`${id}-label`}
+			htmlFor={group ? undefined : id}
+			className="items-baseline gap-1.5"
+		>
+			{text}
+		</FieldLabel>
+	);
 	return (
 		<Field data-invalid={error !== undefined} className="gap-1.5">
-			{plain ? (
-				<span
-					id={`${id}-label`}
-					className="flex items-baseline gap-1.5 text-sm"
-				>
-					{heading}
-				</span>
+			{action === undefined ? (
+				heading
 			) : (
-				<FieldLabel
-					id={`${id}-label`}
-					htmlFor={id}
-					className="items-baseline gap-1.5"
-				>
+				<div className="flex items-baseline justify-between gap-2">
 					{heading}
-				</FieldLabel>
+					{action}
+				</div>
 			)}
-			{children}
+			{group ? (
+				<fieldset className="flex min-w-0 flex-col gap-1.5">
+					<legend className="sr-only">{label}</legend>
+					{children}
+				</fieldset>
+			) : (
+				children
+			)}
 			{hint !== undefined && error === undefined && (
 				<FieldNote id={`${id}-hint`} className="text-xs">
 					{hint}

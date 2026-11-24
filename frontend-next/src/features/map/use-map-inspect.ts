@@ -38,7 +38,7 @@ export function useMapInspect({
 			if (target?.container === element) close();
 		};
 	}, []);
-	const inspect = (next: Selection) => {
+	const show = (next: Selection) => {
 		if (pane.current)
 			openInspector({
 				framework: "pypsa",
@@ -57,6 +57,16 @@ export function useMapInspect({
 			});
 		const encoded = `${next.type}/${next.name}`;
 		if (encoded !== selected) onSelect(encoded);
+	};
+	const inspect = (next: Selection) => {
+		const { target, guard } = useInspector.getState();
+		if (
+			target?.container === pane.current &&
+			target?.type === next.type &&
+			target.component === next.name
+		)
+			show(next);
+		else guard(() => show(next));
 	};
 	const history = useRouter({ warn: false })?.history;
 	const traversed = useRef(false);
