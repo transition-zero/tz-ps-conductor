@@ -185,7 +185,9 @@ export function StepBrowser({
 						aria-activedescendant={current && `step-option-${current.key}`}
 						aria-label={t`Find a step`}
 						placeholder={
-							filtering ? t`Find a step that takes this` : t`Find a step`
+							filtering
+								? t`Find a step that takes ${kindWords(takes)}`
+								: t`Find a step`
 						}
 						value={query}
 						onChange={(event) => {

@@ -2346,9 +2346,10 @@ msgstr "Find a name…"
 msgid "Find a step"
 msgstr "Find a step"
 
+#. placeholder {0}: kindWords(takes)
 #: src/features/workflows/step-browser.tsx
-msgid "Find a step that takes this"
-msgstr "Find a step that takes this"
+msgid "Find a step that takes {0}"
+msgstr "Find a step that takes {0}"
 
 #: src/features/workflows/node-frame.tsx
 msgid "Finished when"
