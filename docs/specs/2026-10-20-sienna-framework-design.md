@@ -1238,10 +1238,10 @@ the remedy:
 | The pinned image is not present (`docker image inspect <name>@<digest>` fails) | Run `tz-ps-composer provision sienna`. |
 
 The checks start a process and can take a second when the daemon is slow, so the answer is
-cached for a short time. There is no capability for Sienna solves ("Decisions settled
-after #901"): the three cases are details of `solver_not_provisioned`, not capability
-`reason` slugs. A capability that reports them would be a contract change. The desktop app
-has no Sienna code today; it shows the failed run's detail as it shows any other.
+cached for a short time. There is no capability for Sienna solves ("Other decisions"):
+the three cases are details of `solver_not_provisioned`, not capability `reason` slugs. A
+capability that reports them would be a contract change. The desktop app has no Sienna
+code today; it shows the failed run's detail as it shows any other.
 
 **README wording.** "Run fully locally with no dependency" becomes: "Run fully locally. A
 developer can install, run and complete a full workflow on their own machine without cloud
@@ -1347,7 +1347,8 @@ through the container's cgroup. The daemon then reports an out-of-memory kill as
 `State.OOMKilled` in `docker inspect`, so a kill maps to `out_of_memory` with certainty,
 not to `solver_error` with a guess, as now.
 
-- **Option M1:** the container's limit is `compute.solve_memory_limit_bytes`, as now.
+- **Option M1:** the container's limit is `compute.solve_memory_limit_bytes`, as now. That
+  limit would then need a 3 GiB floor, which every framework's solve would carry.
 - **Option M2:** a new key, `sienna.runtime_memory_limit_bytes`, default 4 GiB. A value
   below 3 GiB is refused when the config loads, because c_sys5 peaks at about 2.2 GiB (the
   spike's container runs). The solve process then needs only what a PyPSA solve needs.
@@ -1846,9 +1847,6 @@ Without the sysimage, the first `solve!` also compiles: `solving` to `writing` t
 - The image needs no fixture packages. Not checked: whether a depot holding only the
   sysimage's packages, with no compiled caches, starts under `--compiled-modules=existing`.
 
-**Changed for the runtime image:** the sysimage is not required. Decision 42 removes it and
-sets the cold-start bound without it, with a start-up allowance of 300 s.
-
 **The cold-start bound.** With the sysimage, c_sys5 reaches `::phase solving` within 30 s
 of launch, and the run exits within 45 s. That is about twice this Mac's cold-cache figure.
 The owner approved the bound on this Mac's figure. The start-up allowance's default of
@@ -1861,6 +1859,11 @@ and the Windows child-process check, are measured when the rungs are pushed for 
 `ubuntu-24.04`, `macos-15` and `windows-2025`, instantiates and precompiles the spike
 environment, builds the sysimage, and runs the cold-start timer three times without and
 five times with the sysimage, recording child processes.
+
+**Changed for the runtime image:** the sysimage is not required, and the cold-start bound
+and the runner measurement above are replaced. Decision 42 removes the sysimage and sets
+the bound without it, with a start-up allowance of 300 s. The nightly `Sienna runtime`
+workflow measures it in the `-sienna` image on a GitHub-hosted Linux runner only.
 
 ### 9. Child processes of the runtime
 
