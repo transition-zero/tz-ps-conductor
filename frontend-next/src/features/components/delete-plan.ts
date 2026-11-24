@@ -302,8 +302,10 @@ const existingDeletes = (draft: Draft): Node[] =>
 			: [],
 	);
 
-// The types whose rows a plan of `roots` needs to know what refers to each component it
-// takes.
+/**
+ * The types whose rows a plan of `roots` needs to know what refers to each component it
+ * takes.
+ */
 export function takenTypes(
 	draft: Draft,
 	roots: readonly DeleteRoot[],
@@ -323,14 +325,16 @@ export function takenTypes(
 	return types;
 }
 
-// A chosen root a draft change has since taken away is left out. A create leaves the
-// draft with every create that requires it; a saved row that requires it becomes a
-// root of its own, unless another delete already takes it, when only its end naming the
-// create goes back. A saved root a held delete's cascade takes once the root's own
-// edits go joins that delete, as the server's cascade would take it first. A saved root
-// inside another's cascade joins only through it. A component already deleted stays
-// among a new cascade's referrers, so a Restore of the other delete leaves it deleted,
-// but is not listed again.
+/**
+ * A chosen root a draft change has since taken away is left out. A create leaves the
+ * draft with every create that requires it; a saved row that requires it becomes a
+ * root of its own, unless another delete already takes it, when only its end naming the
+ * create goes back. A saved root a held delete's cascade takes once the root's own
+ * edits go joins that delete, as the server's cascade would take it first. A saved root
+ * inside another's cascade joins only through it. A component already deleted stays
+ * among a new cascade's referrers, so a Restore of the other delete leaves it deleted,
+ * but is not listed again.
+ */
 export function planDeletes(
 	draft: Draft,
 	roots: readonly DeleteRoot[],
@@ -898,17 +902,21 @@ function applyChanges(
 	};
 }
 
-// Asks nothing: it removes only the creates it was given, and leaves nothing naming
-// nothing.
+/**
+ * Asks nothing: it removes only the creates it was given, and leaves nothing naming
+ * nothing.
+ */
 export const isQuiet = (plan: DeletePlan) =>
 	plan.deletes.length === 0 &&
 	plan.widened.length === 0 &&
 	plan.rows.every((row) => row.target || row.unsaved) &&
 	plan.advisory.length === 0;
 
-// `revertName` takes back a rename of a saved root, with its references, before the
-// delete replaces its entry; the delete is sent under the saved name. A plan that
-// changes no entry answers `draft` itself, so writing it records no Undo step.
+/**
+ * `revertName` takes back a rename of a saved root, with its references, before the
+ * delete replaces its entry; the delete is sent under the saved name. A plan that
+ * changes no entry answers `draft` itself, so writing it records no Undo step.
+ */
 export function applyDeletePlan(
 	draft: Draft,
 	plan: DeletePlan,
