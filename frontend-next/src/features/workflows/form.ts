@@ -384,3 +384,19 @@ export function buildFrameNode(form: WorkflowForm, kind: FrameKind): IdNode {
 			};
 	}
 }
+
+/** Puts a node in the body of a new loop that stands where it stood. */
+export function wrapInLoop(
+	form: WorkflowForm,
+	id: string,
+): { form: WorkflowForm; id: string | undefined } {
+	const node = findNode(form, id);
+	const place = findPlace(form, id);
+	if (node === undefined || place === undefined) return { form, id: undefined };
+	const loop = buildFrameNode(form, "loop_until");
+	if (loop.kind !== "loop_until") return { form, id: undefined };
+	return {
+		form: insertNode(removeNode(form, id), place, { ...loop, body: [node] }),
+		id: loop.id,
+	};
+}

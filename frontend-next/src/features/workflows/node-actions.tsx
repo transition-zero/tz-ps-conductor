@@ -4,6 +4,7 @@ import {
 	listIds,
 	moveNode,
 	removeNode,
+	wrapInLoop,
 } from "@/features/workflows/form";
 import { useEditor } from "@/features/workflows/use-editor";
 import { useEditorStore } from "@/features/workflows/use-editor-store";
@@ -24,6 +25,7 @@ import {
 	EllipsisIcon,
 	FlagTriangleRightIcon,
 	PanelBottomOpenIcon,
+	Repeat2Icon,
 	SkipForwardIcon,
 	Trash2Icon,
 } from "@/ui/icons";
@@ -142,6 +144,19 @@ export function NodeActions({
 						<ArrowDownIcon />
 						{t`Move down`}
 						<DropdownMenuShortcut>{"⌥↓"}</DropdownMenuShortcut>
+					</DropdownMenuItem>
+					<DropdownMenuItem
+						onClick={() => {
+							const result = wrapInLoop(form, id);
+							edit(() => result.form);
+							useEditorStore.setState({
+								focusId: result.id,
+								selectedId: result.id,
+							});
+						}}
+					>
+						<Repeat2Icon />
+						{t`Wrap in a loop`}
 					</DropdownMenuItem>
 					<DropdownMenuSeparator />
 					<DropdownMenuItem variant="destructive" onClick={remove}>

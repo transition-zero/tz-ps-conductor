@@ -9,6 +9,7 @@ import type { ColumnStep } from "@/features/workflows/layout";
 import { NodeActions } from "@/features/workflows/node-actions";
 import { handleNodeKeys } from "@/features/workflows/node-keys";
 import { NodeOutput } from "@/features/workflows/node-output";
+import { RefusalMessage } from "@/features/workflows/refusal-message";
 import { readRefusedParameter } from "@/features/workflows/refusals";
 import { StatusDot } from "@/features/workflows/status-dot";
 import {
@@ -141,7 +142,9 @@ export function StepNode({
 					className="ms-4 mt-1.5 grid max-w-lg gap-0.5 rounded-lg border border-destructive/45 bg-popover px-3 py-2 text-xs animate-in fade-in-0 slide-in-from-top-1 motion-reduce:animate-none"
 				>
 					<span className="text-sm font-semibold">{t`The check refused this step`}</span>
-					<span className="text-foreground-secondary">{refusal.message}</span>
+					<span className="text-foreground-secondary">
+						<RefusalMessage message={refusal.message} />
+					</span>
 				</div>
 			)}
 			<NodeOutput

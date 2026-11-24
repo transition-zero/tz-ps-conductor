@@ -996,9 +996,17 @@ msgstr "Add a description"
 msgid "Add a step"
 msgstr "Add a step"
 
+#: src/features/workflows/shortcuts-help.tsx
+msgid "Add a step after the selected one"
+msgstr "Add a step after the selected one"
+
 #: src/features/workflows/add-gap.tsx
 msgid "Add a step here"
 msgstr "Add a step here"
+
+#: src/features/workflows/condition-editor.tsx
+msgid "Add another test to {label}"
+msgstr "Add another test to {label}"
 
 #: src/features/drafts/save-version-dialog.tsx
 #: src/features/networks/new-blank-network-dialog.tsx
@@ -1087,6 +1095,10 @@ msgstr "An empty label sits in this range, so a slice cannot keep it. Choose a r
 msgid "An input left empty takes its default."
 msgstr "An input left empty takes its default."
 
+#: src/features/workflows/condition-editor.tsx
+msgid "and"
+msgstr "and"
+
 #: src/components/data-grid/locale-text.ts
 msgid "AND"
 msgstr "AND"
@@ -1153,6 +1165,10 @@ msgstr "Avg load"
 #: src/features/shell/feedback-form.tsx
 msgid "Back"
 msgstr "Back"
+
+#: src/features/workflows/shortcuts-help.tsx
+msgid "Back to the step from one of its values"
+msgstr "Back to the step from one of its values"
 
 #: src/features/history/compare-table.tsx
 #: src/features/history/compare-versions.tsx
@@ -1377,6 +1393,7 @@ msgstr "Choose a network"
 msgid "Choose a step"
 msgstr "Choose a step"
 
+#: src/features/workflows/condition-editor.tsx
 #: src/features/workflows/node-frame.tsx
 msgid "choose a test"
 msgstr "choose a test"
@@ -1508,6 +1525,10 @@ msgstr "Compare versions"
 #: src/features/networks/import-network-dialog.tsx
 msgid "Complete"
 msgstr "Complete"
+
+#: src/features/workflows/shortcuts-help.tsx
+msgid "Complete an expression"
+msgstr "Complete an expression"
 
 #: src/features/expressions/expression-editor.tsx
 msgid "Completions"
@@ -1831,6 +1852,10 @@ msgstr "CSV (all columns)"
 msgid "CSV (shown columns)"
 msgstr "CSV (shown columns)"
 
+#: src/features/workflows/shortcuts-help.tsx
+msgid "Ctrl Space"
+msgstr "Ctrl Space"
+
 #: src/features/runs/run-controls.tsx
 msgid "Ctrl+S"
 msgstr "Ctrl+S"
@@ -1943,6 +1968,10 @@ msgstr "Delete project…"
 #: src/features/workflows/step-pane.tsx
 msgid "Delete step"
 msgstr "Delete step"
+
+#: src/features/workflows/shortcuts-help.tsx
+msgid "Delete the step"
+msgstr "Delete the step"
 
 #: src/features/workflows/step-pane.tsx
 msgid "Delete with its steps"
@@ -2098,6 +2127,10 @@ msgstr "Drop one file at a time."
 msgid "Duplicate"
 msgstr "Duplicate"
 
+#: src/features/workflows/shortcuts-help.tsx
+msgid "Duplicate the step"
+msgstr "Duplicate the step"
+
 #: src/features/expressions/expression-editor.tsx
 msgid "e.g. {example}"
 msgstr "e.g. {example}"
@@ -2178,6 +2211,7 @@ msgstr "Ends with"
 msgid "Energy"
 msgstr "Energy"
 
+#: src/features/workflows/shortcuts-help.tsx
 #: src/features/workflows/step-browser.tsx
 msgid "Enter"
 msgstr "Enter"
@@ -2252,6 +2286,7 @@ msgstr "Enter true or false."
 msgid "Equals"
 msgstr "Equals"
 
+#: src/features/workflows/shortcuts-help.tsx
 #: src/features/workflows/step-browser.tsx
 msgid "Esc"
 msgstr "Esc"
@@ -2618,6 +2653,10 @@ msgstr "Hourly"
 msgid "How {label} changes"
 msgstr "How {label} changes"
 
+#: src/features/workflows/condition-editor.tsx
+msgid "How {label} compares"
+msgstr "How {label} compares"
+
 #: src/features/workflows/step-node.tsx
 msgid "How {name} changes"
 msgstr "How {name} changes"
@@ -2709,6 +2748,10 @@ msgstr "Interior point (ipm)"
 msgid "Invalid"
 msgstr "Invalid"
 
+#: src/features/workflows/condition-editor.tsx
+msgid "is true"
+msgstr "is true"
+
 #: src/features/workflows/output-pane.tsx
 msgid "It failed in run {runShort}, so it has no output."
 msgstr "It failed in run {runShort}, so it has no output."
@@ -2748,6 +2791,10 @@ msgstr "Items"
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "Its {networks, plural, one {# network is} other {# networks are}} deleted with it, with every version. This cannot be undone."
 msgstr "Its {networks, plural, one {# network is} other {# networks are}} deleted with it, with every version. This cannot be undone."
+
+#: src/features/workflows/condition-editor.tsx
+msgid "Join the tests of {label}"
+msgstr "Join the tests of {label}"
 
 #: src/lib/relative-time.ts
 msgid "just now"
@@ -2791,6 +2838,14 @@ msgstr "Keeps {0} of {1, plural, one {# snapshot} other {# snapshots}} and cuts 
 #: src/features/networks/edit-weightings-dialog.tsx
 msgid "Kept as is · {0}"
 msgstr "Kept as is · {0}"
+
+#: src/features/workflows/shortcuts-help.tsx
+msgid "Keyboard"
+msgstr "Keyboard"
+
+#: src/features/workflows/shortcuts-help.tsx
+msgid "Keyboard shortcuts"
+msgstr "Keyboard shortcuts"
 
 #: src/features/history/compare-table.tsx
 msgid "Labels"
@@ -3079,9 +3134,21 @@ msgstr "More ways to save"
 msgid "move"
 msgstr "move"
 
+#: src/features/workflows/shortcuts-help.tsx
+msgid "Move between steps, into and out of loops"
+msgstr "Move between steps, into and out of loops"
+
 #: src/features/workflows/node-actions.tsx
 msgid "Move down"
 msgstr "Move down"
+
+#: src/features/workflows/shortcuts-help.tsx
+msgid "Move the step up or down"
+msgstr "Move the step up or down"
+
+#: src/features/workflows/shortcuts-help.tsx
+msgid "Move through a step's values"
+msgstr "Move through a step's values"
 
 #: src/features/shell/network-menu.tsx
 msgid "Move to project…"
@@ -3121,6 +3188,10 @@ msgstr "Name each option once."
 #: src/features/runs/utils.ts
 msgid "Name each option."
 msgstr "Name each option."
+
+#: src/features/workflows/node-frame.tsx
+msgid "needs a test: choose one"
+msgstr "needs a test: choose one"
 
 #: src/features/components/type-list.tsx
 #: src/features/networks/network-card.tsx
@@ -3432,6 +3503,10 @@ msgstr "None"
 msgid "none yet"
 msgstr "none yet"
 
+#: src/features/workflows/condition-editor.tsx
+msgid "not"
+msgstr "not"
+
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Not a snapshot on this axis."
 msgstr "Not a snapshot on this axis."
@@ -3563,6 +3638,10 @@ msgstr "Open {name} {number}"
 msgid "Open {project}"
 msgstr "Open {project}"
 
+#: src/features/workflows/shortcuts-help.tsx
+msgid "Open an expression in the larger editor"
+msgstr "Open an expression in the larger editor"
+
 #: src/features/networks/networks-table.tsx
 msgid "Open buses"
 msgstr "Open buses"
@@ -3635,6 +3714,10 @@ msgstr "Option value {number}"
 #: src/features/workflows/step-pane.tsx
 msgid "optional"
 msgstr "optional"
+
+#: src/features/workflows/condition-editor.tsx
+msgid "or"
+msgstr "or"
 
 #: src/components/data-grid/locale-text.ts
 msgid "OR"
@@ -3950,6 +4033,10 @@ msgstr "Remove the change of {name}"
 msgid "Remove the input {0}"
 msgstr "Remove the input {0}"
 
+#: src/features/workflows/condition-editor.tsx
+msgid "Remove this test from {label}"
+msgstr "Remove this test from {label}"
+
 #: src/features/drafts/draft-change-list.tsx
 #: src/features/history/compare-table.tsx
 msgid "Removed"
@@ -4138,6 +4225,7 @@ msgstr "Run to here"
 
 #: src/features/workflows/editor-toolbar.tsx
 #: src/features/workflows/runs-pane.tsx
+#: src/features/workflows/shortcuts-help.tsx
 msgid "Run to the selected step"
 msgstr "Run to the selected step"
 
@@ -4182,6 +4270,7 @@ msgid "Runs one list of steps when a test holds, and another when it does not."
 msgstr "Runs one list of steps when a test holds, and another when it does not."
 
 #: src/features/workflows/editor-toolbar.tsx
+#: src/features/workflows/shortcuts-help.tsx
 msgid "Save"
 msgstr "Save"
 
@@ -4196,6 +4285,7 @@ msgstr "Save a new version"
 #: src/features/workflows/editor-toolbar.tsx
 #: src/features/workflows/run-values-dialog.tsx
 #: src/features/workflows/runs-pane.tsx
+#: src/features/workflows/shortcuts-help.tsx
 msgid "Save and run"
 msgstr "Save and run"
 
@@ -4705,6 +4795,10 @@ msgstr "Swap Base and Compare"
 msgid "System"
 msgstr "System"
 
+#: src/features/workflows/shortcuts-help.tsx
+msgid "Tab"
+msgstr "Tab"
+
 #: src/features/projects/projects-page.tsx
 msgid "Table"
 msgstr "Table"
@@ -5182,6 +5276,10 @@ msgstr "Try again"
 msgid "Try again."
 msgstr "Try again."
 
+#: src/features/workflows/condition-editor.tsx
+msgid "Turn {label} around"
+msgstr "Turn {label} around"
+
 #: src/features/map/map-status.tsx
 msgid "Turn on hardware acceleration in your browser's settings, then reload the page."
 msgstr "Turn on hardware acceleration in your browser's settings, then reload the page."
@@ -5198,6 +5296,10 @@ msgstr "Undo"
 #: src/features/workflows/editor-toolbar.tsx
 msgid "Undo (⌘Z)"
 msgstr "Undo (⌘Z)"
+
+#: src/features/workflows/shortcuts-help.tsx
+msgid "Undo and redo"
+msgstr "Undo and redo"
 
 #: src/features/drafts/draft-header-controls.tsx
 msgid "Undo last edit"
@@ -5434,6 +5536,14 @@ msgstr "Weightings differ from the spacing."
 msgid "Weightings saved"
 msgstr "Weightings saved"
 
+#: src/features/workflows/condition-editor.tsx
+msgid "What {label} compares with"
+msgstr "What {label} compares with"
+
+#: src/features/workflows/condition-editor.tsx
+msgid "What {label} reads"
+msgstr "What {label} reads"
+
 #: src/features/drafts/save-version-dialog.tsx
 msgid "What changed and why"
 msgstr "What changed and why"
@@ -5483,6 +5593,10 @@ msgstr "Workflows"
 #: src/features/shell/workspace-tabs.tsx
 msgid "Workspace"
 msgstr "Workspace"
+
+#: src/features/workflows/node-actions.tsx
+msgid "Wrap in a loop"
+msgstr "Wrap in a loop"
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "yearly"

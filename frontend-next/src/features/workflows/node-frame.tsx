@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import { type KeyboardEvent, useEffect, useRef } from "react";
 import { CanvasBlock } from "@/features/workflows/canvas-block";
+import { ConditionEditor } from "@/features/workflows/condition-editor";
 import { CHIP, FRAME_ICONS } from "@/features/workflows/constants";
 import {
 	readFinishedWhen,
@@ -13,6 +14,7 @@ import { NodeActions } from "@/features/workflows/node-actions";
 import { handleNodeKeys } from "@/features/workflows/node-keys";
 import { PassScrubber } from "@/features/workflows/pass-scrubber";
 import { ReferenceMenu } from "@/features/workflows/reference-menu";
+import { RefusalMessage } from "@/features/workflows/refusal-message";
 import { StatusDot } from "@/features/workflows/status-dot";
 import {
 	buildStepKey,
@@ -94,7 +96,7 @@ export function NodeFrame({
 				runNode?.status === "skipped" && "opacity-50",
 			)}
 		>
-			<div className="group/node relative -ms-2 flex items-center gap-3 py-2">
+			<div className="group/node relative -ms-2 flex items-start gap-3 py-2">
 				<div
 					ref={header}
 					tabIndex={0}
@@ -112,13 +114,15 @@ export function NodeFrame({
 				>
 					<StepGlyph icon={Icon} flow="neutral" />
 					<FrameSentence item={item} isRefused={refusal !== undefined} />
-					<StepId id={node.id} />
-					{runNode !== undefined && runNode.status !== "not_started" && (
-						<span className="inline-flex items-center gap-1.5 text-xs text-foreground-faint">
-							<StatusDot status={runNode.status} />
-							{runNode.status !== "succeeded" && words(runNode.status)}
-						</span>
-					)}
+					<span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+						<StepId id={node.id} />
+						{runNode !== undefined && runNode.status !== "not_started" && (
+							<span className="inline-flex items-center gap-1.5 text-xs text-foreground-faint">
+								<StatusDot status={runNode.status} />
+								{runNode.status !== "succeeded" && words(runNode.status)}
+							</span>
+						)}
+					</span>
 				</div>
 				{node.kind !== "condition" && (
 					<PassScrubber
@@ -150,7 +154,9 @@ export function NodeFrame({
 					className="mb-2 grid max-w-lg gap-0.5 rounded-lg border border-destructive/45 bg-popover px-3 py-2 text-xs"
 				>
 					<span className="text-sm font-semibold">{t`The check refused this loop`}</span>
-					<span className="text-foreground-secondary">{refusal.message}</span>
+					<span className="text-foreground-secondary">
+						<RefusalMessage message={refusal.message} />
+					</span>
 				</div>
 			)}
 			{item.blocks.length === 1 && item.blocks[0] !== undefined ? (
@@ -211,15 +217,14 @@ function FrameSentence({
 		return (
 			<>
 				<b className="text-sm">{t`Loop until`}</b>
-				<Condition
+				<ConditionEditor
 					value={test?.condition ?? null}
 					scope={buildBodyScope(item)}
 					isRefused={isRefused && (test?.condition ?? null) === null}
 					label={t`Finished when`}
+					placeholder={t`needs a test: choose one`}
 					onChange={(value) =>
-						edit((form) =>
-							setFinishedWhen(form, node.id, { condition: value ?? null }),
-						)
+						edit((form) => setFinishedWhen(form, node.id, { condition: value }))
 					}
 				/>
 				{glue(t`· at most`)}
@@ -295,12 +300,13 @@ function FrameSentence({
 	return (
 		<>
 			<b className="text-sm">{t`If`}</b>
-			<Condition
+			<ConditionEditor
 				value={node.condition}
 				scope={item.scope}
 				isRefused={isRefused}
 				label={t`Condition`}
-				onChange={(value) => change({ condition: value ?? null })}
+				placeholder={t`needs a test: choose one`}
+				onChange={(value) => change({ condition: value })}
 			/>
 		</>
 	);
