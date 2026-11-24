@@ -318,8 +318,12 @@ test("one failed Add shows every error, including an untouched required field", 
 	// Assert
 	expect(panel.getByText("Bus is required.")).toBeVisible();
 	expect(panel.getByRole("textbox", { name: /P nom/ })).toBeVisible();
+	expect(
+		panel.getByRole("textbox", { name: /P nom/ }),
+	).toHaveAccessibleDescription(/Enter a number/);
 	expect(panel.getByRole("combobox", { name: /^Bus/ })).toHaveFocus();
 	expect(screen.getByRole("form", { name: "Add generators" })).toBeVisible();
+	expect(await stored()).toBeUndefined();
 });
 
 test("Escape in a closed reference list keeps the value and asks to discard", async () => {
