@@ -12,6 +12,8 @@ from tz_ps_workflow import (
     Not,
     OnLimit,
     Output,
+    PassNumber,
+    Previous,
     StepDescription,
     UnknownArgumentError,
     Var,
@@ -19,12 +21,15 @@ from tz_ps_workflow import (
 )
 from tz_ps_workflow import Any as AnyOf
 from tz_ps_workflow.graph import (
+    Absolute,
     Comparison,
     ConditionStep,
+    Division,
     FinishCheck,
     LoopStep,
     Step,
     StepCall,
+    Subtraction,
     Variable,
     WorkflowGraph,
     bind_arguments,
@@ -257,6 +262,12 @@ def _build_form_value(value: object, place: str) -> JsonValue:
     match value:
         case Var() | Output() | LoopInput():
             return _build_reference(value)
+        case PassNumber():
+            return {"$pass_number": {}}
+        case Previous():
+            return {"$previous": _build_reference(value.reference)}
+        case Subtraction() | Division() | Absolute():
+            return _build_arithmetic(value, place)
         case Set() | Add() | Scale():
             return {_CHANGE_KEYS[type(value)]: _build_form_value(value.value, place)}
         case Comparison() | All() | AnyOf() | Not():
@@ -273,6 +284,20 @@ def _build_reference(reference: Var | Output | LoopInput) -> JsonValue:
             return {"$output": reference.step_id, "attributes": list(reference.attributes)}
         case LoopInput():
             return {"$loop_input": {}}
+
+
+def _build_arithmetic(arithmetic: Subtraction | Division | Absolute, place: str) -> JsonValue:
+    match arithmetic:
+        case Subtraction():
+            return {"$subtract": _build_operands(arithmetic, place)}
+        case Division():
+            return {"$divide": _build_operands(arithmetic, place)}
+        case Absolute():
+            return {"$abs": _build_form_value(arithmetic.value, place)}
+
+
+def _build_operands(arithmetic: Subtraction | Division, place: str) -> JsonValue:
+    return [_build_form_value(side, place) for side in (arithmetic.left, arithmetic.right)]
 
 
 def _build_condition(condition: Comparison | All | AnyOf | Not, place: str) -> JsonValue:

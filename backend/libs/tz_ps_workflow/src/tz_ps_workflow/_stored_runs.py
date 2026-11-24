@@ -8,6 +8,11 @@ from typing import Final, cast
 from tz_ps_models import WorkflowRunRecord
 from tz_ps_ports import ObjectStore
 
+from tz_ps_workflow._condition_names import (
+    ConditionNames,
+    build_condition_names,
+    build_module_filename,
+)
 from tz_ps_workflow._graph import StepCall, WorkflowGraph, iterate_steps
 from tz_ps_workflow._module_parser import parse_stored_text
 from tz_ps_workflow._names import build_python_name
@@ -40,6 +45,9 @@ class StoredRun:
 
     def load_entry_function(self) -> Callable[..., object]:
         return load_entry_function(self.graph, self.text)
+
+    def build_condition_names(self) -> ConditionNames:
+        return build_condition_names(self.graph.name, self.text)
 
 
 def load_stored_run(record: WorkflowRunRecord, object_store: ObjectStore) -> StoredRun:
@@ -91,5 +99,5 @@ def load_entry_function(graph: WorkflowGraph, text: str) -> Callable[..., object
     """Runs ``text``, which ``graph`` generates, as the module of a run."""
     python_name = build_python_name(graph.name)
     module = types.ModuleType(python_name)
-    exec(compile(text, f"<workflow {graph.name}>", "exec"), module.__dict__)
+    exec(compile(text, build_module_filename(graph.name), "exec"), module.__dict__)
     return cast(Callable[..., object], module.__dict__[python_name])
