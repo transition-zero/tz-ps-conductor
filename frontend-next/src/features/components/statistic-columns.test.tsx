@@ -653,6 +653,39 @@ test("a generator named __proto__ shows its statistic", async () => {
 	);
 });
 
+test("a generator named __proto__ shows its outputs", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: FIELDS },
+		rows: {
+			generators: [
+				{ component_type: "Generator", name: "__proto__", bus: "Z1" },
+				...ROWS,
+			] as ComponentBody[],
+		},
+		outputs: {
+			generators: {
+				...SOLVED,
+				values: Object.fromEntries([
+					...Object.entries(SOLVED.values),
+					["__proto__", { p_nom_opt: 321 }],
+				]),
+			},
+		},
+		measures: MEASURES,
+		resultsRunId: "run-1",
+	});
+
+	// Act
+	await open();
+
+	// Assert
+	await waitFor(() =>
+		expect(cell("__proto__", "p_nom_opt")).toHaveTextContent("321"),
+	);
+	expect(cell("Z1 wind", "p_nom_opt")).toHaveTextContent("1,842.6");
+});
+
 test("an earlier version shows its own measures, and says the run's backfill can't be read", async () => {
 	// Arrange
 	choose(["statistic:wind_share"]);

@@ -589,7 +589,8 @@ export function outputValuesBeside(
 	outputs: ComponentOutputs | undefined,
 	skip: ReadonlySet<string>,
 ): OutputValues {
-	const values: Record<string, Record<string, number>> = {};
+	// A component may be named `__proto__`.
+	const values: Record<string, Record<string, number>> = Object.create(null);
 	for (const [name, held] of Object.entries(outputs?.values ?? {})) {
 		if (!skip.has(name)) values[name] = held;
 	}
