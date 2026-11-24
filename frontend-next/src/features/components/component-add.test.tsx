@@ -124,6 +124,25 @@ test("the Add split's main click appends an empty row to the draft, focused on i
 	).toBeInTheDocument();
 });
 
+test("an added row shows after the saved rows, in the order added, and takes focus", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Add generator" }));
+	await waitFor(() => expect(cell("New generator 2", "name")).toHaveFocus());
+	await userEvent.click(screen.getByRole("button", { name: "Add generator" }));
+
+	// Assert
+	await waitFor(() => expect(cell("New generator 3", "name")).toHaveFocus());
+	const index = (name: string) =>
+		Number(cell(name, "name").closest("[role=row]")?.getAttribute("row-index"));
+	expect(index("New generator 2")).toBe(2);
+	expect(index("New generator 3")).toBe(3);
+	expect(index("Z1 gas")).toBe(0);
+	expect(index("New generator 1")).toBe(1);
+});
+
 test("one Undo takes back an added row", async () => {
 	// Arrange
 	await open();
