@@ -778,7 +778,7 @@ msgstr "{taken} is taken in {on}"
 msgid "{to} already had a draft in this browser, so the draft made on {from} was not moved."
 msgstr "{to} already had a draft in this browser, so the draft made on {from} was not moved."
 
-#: src/features/components/components-page.tsx
+#: src/features/components/use-type-edit-scope.ts
 msgid "{to} is already in use, so the rename of {from} was not kept."
 msgstr "{to} is already in use, so the rename of {from} was not kept."
 
@@ -1649,7 +1649,7 @@ msgstr "Could not slice the time axis. Try again."
 msgid "Could not start the solve. Try again."
 msgstr "Could not start the solve. Try again."
 
-#: src/features/components/components-page.tsx
+#: src/features/components/use-type-edit-scope.ts
 msgid "Couldn't put back the name of {component}."
 msgstr "Couldn't put back the name of {component}."
 
@@ -1661,7 +1661,7 @@ msgstr "Couldn't read the clipboard. Use Ctrl/⌘V to paste."
 msgid "Couldn't read what refers to {label}."
 msgstr "Couldn't read what refers to {label}."
 
-#: src/features/components/components-page.tsx
+#: src/features/components/use-type-edit-scope.ts
 msgid "Couldn't rename {from}."
 msgstr "Couldn't rename {from}."
 
@@ -2483,7 +2483,7 @@ msgstr "It is kept in this tab only and will be lost if the page reloads. Save i
 msgid "It stays in this browser under the old name, {from}."
 msgstr "It stays in this browser under the old name, {from}."
 
-#: src/features/components/components-page.tsx
+#: src/features/components/use-type-edit-scope.ts
 msgid "It was renamed again while the components that name it were read."
 msgstr "It was renamed again while the components that name it were read."
 
@@ -4239,7 +4239,7 @@ msgstr "The comparison could not be read."
 msgid "The component types could not be read."
 msgstr "The component types could not be read."
 
-#: src/features/components/components-page.tsx
+#: src/features/components/use-type-edit-scope.ts
 msgid "The components that name it could not be read."
 msgstr "The components that name it could not be read."
 
@@ -4275,11 +4275,11 @@ msgstr "The draft could not be discarded. It is still in this browser."
 msgid "The draft has changed. Check the changes, then discard again."
 msgstr "The draft has changed. Check the changes, then discard again."
 
-#: src/features/components/components-page.tsx
+#: src/features/components/use-type-edit-scope.ts
 msgid "The draft kept changing while the components that name it were read."
 msgstr "The draft kept changing while the components that name it were read."
 
-#: src/features/components/components-page.tsx
+#: src/features/components/use-type-edit-scope.ts
 msgid "The draft moved to another version while the components that name it were read."
 msgstr "The draft moved to another version while the components that name it were read."
 
@@ -4291,7 +4291,7 @@ msgstr "The draft moved to another version while the delete was read. Delete aga
 msgid "The draft was not cleared."
 msgstr "The draft was not cleared."
 
-#: src/features/components/components-page.tsx
+#: src/features/components/use-type-edit-scope.ts
 msgid "The draft was saved, discarded or replaced while the components that name it were read."
 msgstr "The draft was saved, discarded or replaced while the components that name it were read."
 
