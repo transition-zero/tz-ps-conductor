@@ -116,7 +116,7 @@ test("Add series on a component the draft creates opens its series sheet", async
 		screen.getByRole("dialog", { name: "ES1-new · p_max_pu" }),
 	).toBeInTheDocument();
 	expect(sheet.getByText("No series held.")).toBeInTheDocument();
-	expect(sheet.getByRole("button", { name: "Load from CSV" })).toBeEnabled();
+	expect(sheet.getByRole("button", { name: "Load CSV" })).toBeEnabled();
 });
 
 test("Load from CSV on a component the draft creates puts the whole series in the draft and writes nothing", async () => {
@@ -126,7 +126,7 @@ test("Load from CSV on a component the draft creates puts the whole series in th
 	storeCreated();
 	const writes = writesSent();
 	const sheet = await openSheet("Add series for p_max_pu of ES1-new");
-	await userEvent.click(sheet.getByRole("button", { name: "Load from CSV" }));
+	await userEvent.click(sheet.getByRole("button", { name: "Load CSV" }));
 	const load = within(
 		await screen.findByRole("dialog", { name: "Load p_max_pu for ES1-new" }),
 	);
@@ -154,9 +154,7 @@ test("Copy from another series on a component the draft creates puts the copy in
 	storeCreated();
 	const writes = writesSent();
 	const sheet = await openSheet("Add series for p_max_pu of ES1-new");
-	await userEvent.click(
-		sheet.getByRole("button", { name: "Copy from another series" }),
-	);
+	await userEvent.click(sheet.getByRole("button", { name: "Copy another" }));
 	const copy = within(
 		await screen.findByRole("dialog", { name: "Copy from another series" }),
 	);

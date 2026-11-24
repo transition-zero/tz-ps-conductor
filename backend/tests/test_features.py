@@ -40,6 +40,7 @@ from tests.steps.framework_measures import *  # noqa: F401, F403
 from tests.steps.framework_vocabulary import *  # noqa: F401, F403
 from tests.steps.frameworks_methods import *  # noqa: F401, F403
 from tests.steps.last_updated import *  # noqa: F401, F403
+from tests.steps.mcp_server import *  # noqa: F401, F403
 from tests.steps.method_preconditions import *  # noqa: F401, F403
 from tests.steps.multi_port_components import *  # noqa: F401, F403
 from tests.steps.netcdf_file_import import *  # noqa: F401, F403
@@ -91,6 +92,7 @@ from tests.steps.telemetry_setup import *  # noqa: F401, F403
 from tests.steps.typed_component_access import *  # noqa: F401, F403
 from tests.steps.unregistered_frameworks import *  # noqa: F401, F403
 from tests.steps.update_check import *  # noqa: F401, F403
+from tests.steps.workflow_calculate import *  # noqa: F401, F403
 from tests.steps.workflow_constraints import *  # noqa: F401, F403
 from tests.steps.workflow_network_variables import *  # noqa: F401, F403
 from tests.steps.workflow_run_graph import *  # noqa: F401, F403

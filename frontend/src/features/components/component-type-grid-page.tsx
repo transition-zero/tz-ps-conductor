@@ -331,7 +331,8 @@ export function ComponentTypeGridPage({
 	const [importing, setImporting] = useState<{
 		dropped: FileDrop | undefined;
 	}>();
-	const [sourced, setSourced] = useState<Omit<SheetSource, "series">>();
+	const [sourced, setSourced] =
+		useState<Omit<SheetSource, "series" | "draftOnly">>();
 	const [seriesOf, setSeriesOf] = useState<{ field: string; key: string }>();
 	const openSeries = useCallback(
 		(field: FieldDescription, row: DraftRow) =>
@@ -789,11 +790,26 @@ export function ComponentTypeGridPage({
 				source={
 					sourced && {
 						...sourced,
+						// With no index, a duplicate reads every field that takes a series
+						// from the server, which answers 404 where it holds none.
 						series: fields
-							.filter(
-								(field) => series[field.name]?.[sourced.row.key] !== undefined,
+							.filter((field) =>
+								seriesIndex.isError && sourced.mode === "duplicate"
+									? field.series_support !== "none"
+									: series[field.name]?.[sourced.row.key] !== undefined,
 							)
 							.map((field) => field.name),
+						// Unknown until the index is read.
+						draftOnly: seriesIndex.isPending
+							? undefined
+							: fields
+									.filter(
+										(field) =>
+											seriesIndex.isSuccess &&
+											series[field.name]?.[sourced.row.key] !== undefined &&
+											indexed[field.name]?.[sourced.row.key] === undefined,
+									)
+									.map((field) => field.name),
 					}
 				}
 				incoming={incoming}
