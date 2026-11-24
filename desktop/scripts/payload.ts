@@ -60,15 +60,26 @@ loaded, path = connection.execute("SELECT loaded, install_path FROM duckdb_exten
 assert loaded and Path(path).is_relative_to(BUNDLED_EXTENSIONS), path
 `;
 
+export interface PinRequest {
+	readonly headers?: Record<string, string>;
+	/** The cached file's name, when the URL's last segment is not one, as with an API asset id. */
+	readonly file?: string;
+}
+
 /** Downloads into `cache` once; a file already there is checked like a fresh one. */
-export async function fetchPinned(pin: Pin, cache: string): Promise<string> {
+export async function fetchPinned(
+	pin: Pin,
+	cache: string,
+	request: PinRequest = {},
+): Promise<string> {
 	const file = path.join(
 		cache,
-		decodeURIComponent(path.posix.basename(new URL(pin.url).pathname)),
+		request.file ??
+			decodeURIComponent(path.posix.basename(new URL(pin.url).pathname)),
 	);
 	if (!existsSync(file)) {
 		mkdirSync(cache, { recursive: true });
-		const response = await fetch(pin.url);
+		const response = await fetch(pin.url, { headers: request.headers });
 		if (!response.ok || response.body === null) {
 			throw new Error(`${pin.url} answered ${response.status}`);
 		}
@@ -89,6 +100,57 @@ export async function fetchPinned(pin: Pin, cache: string): Promise<string> {
 		);
 	}
 	return file;
+}
+
+export interface ReleaseAsset {
+	readonly repo: string;
+	readonly tag: string;
+	readonly name: string;
+	readonly sha256: string;
+}
+
+export interface ReleaseSource {
+	readonly apiBase: string;
+	readonly token?: string;
+}
+
+/** Through the API rather than the download URL, which a private repository's release
+ * does not serve to a token. */
+export async function fetchReleaseAsset(
+	asset: ReleaseAsset,
+	cache: string,
+	source: ReleaseSource,
+): Promise<string> {
+	const authorization: Record<string, string> =
+		source.token === undefined
+			? {}
+			: { Authorization: `Bearer ${source.token}` };
+	let url = "";
+	if (!existsSync(path.join(cache, asset.name))) {
+		const release = `${source.apiBase}/repos/${asset.repo}/releases/tags/${asset.tag}`;
+		const response = await fetch(release, {
+			headers: { Accept: "application/vnd.github+json", ...authorization },
+		});
+		if (!response.ok) {
+			throw new Error(
+				`${asset.repo} release ${asset.tag} answered ${response.status}; set GH_TOKEN to a token that can read ${asset.repo}`,
+			);
+		}
+		const { assets } = (await response.json()) as {
+			assets: { name: string; url: string }[];
+		};
+		const found = assets.find((candidate) => candidate.name === asset.name);
+		if (found === undefined) {
+			throw new Error(
+				`${asset.repo} release ${asset.tag} has no asset ${asset.name}`,
+			);
+		}
+		url = found.url;
+	}
+	return fetchPinned({ url, sha256: asset.sha256 }, cache, {
+		headers: { Accept: "application/octet-stream", ...authorization },
+		file: asset.name,
+	});
 }
 
 function run(command: string, args: readonly string[], cwd?: string): void {
