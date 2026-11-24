@@ -254,7 +254,7 @@ export function MapTable({
 		enabled: open,
 	});
 	// Read only while the table is open.
-	const { description, typeItems, tokens } = useTypeReferences(
+	const { types, description, typeItems, tokens } = useTypeReferences(
 		open ? "pypsa" : "",
 		type,
 	);
@@ -292,12 +292,37 @@ export function MapTable({
 		held !== undefined && Object.hasOwn(held, type)
 			? (held[type] ?? NO_SERIES)
 			: NO_SERIES;
+	const componentType = description.data?.component_type;
+	const references = useMemo(
+		() =>
+			description.data === undefined || typeItems === undefined
+				? undefined
+				: { fields: referenceFields(description.data), tokens },
+		[description.data, typeItems, tokens],
+	);
+	const overlaid = useMemo(
+		() =>
+			componentType === undefined
+				? []
+				: overlayRows(draft, type, componentType, items ?? NO_ROWS, references),
+		[draft, items, type, componentType, references],
+	);
+	// Each row as saved and as drafted, so a field only the draft sets gets a column.
+	const bodies = useMemo(
+		() =>
+			overlaid.flatMap((row) =>
+				row.saved === undefined || row.saved === row.body
+					? [row.body]
+					: [row.saved, row.body],
+			),
+		[overlaid],
+	);
 	const fields = useMemo(
 		() =>
 			description.data === undefined
 				? []
-				: gridFields(description.data, items ?? NO_ROWS, series),
-		[description.data, items, series],
+				: gridFields(description.data, bodies, series),
+		[description.data, bodies, series],
 	);
 	const chosen = useMemo(
 		() =>
@@ -307,8 +332,8 @@ export function MapTable({
 		[description.data, fields],
 	);
 	const defaults = useMemo(
-		() => defaultColumns(fields, items ?? NO_ROWS, series),
-		[fields, items, series],
+		() => defaultColumns(fields, bodies, series),
+		[fields, bodies, series],
 	);
 	const required = useMemo(
 		() =>
@@ -327,31 +352,17 @@ export function MapTable({
 		NO_OUTPUTS,
 	);
 	const actions = { type, inspected, container, onFly, onInspect };
-	const componentType = description.data?.component_type;
-	const references = useMemo(
-		() =>
-			description.data === undefined || typeItems === undefined
-				? undefined
-				: { fields: referenceFields(description.data), tokens },
-		[description.data, typeItems, tokens],
-	);
 	// The bus filter is on the saved network, so it keeps the saved rows at its bus
 	// and leaves out the rows the draft adds, struck or not.
-	const listed = useMemo(() => {
-		if (componentType === undefined) return [];
-		const overlaid = overlayRows(
-			draft,
-			type,
-			componentType,
+	const listed = useMemo(
+		() =>
 			rowsAt === null
-				? (items ?? [])
-				: (items ?? []).filter((item) => rowsAt.has(item.name)),
-			references,
-		);
-		return rowsAt === null
-			? overlaid
-			: overlaid.filter((each) => each.saved !== undefined);
-	}, [draft, items, rowsAt, type, componentType, references]);
+				? overlaid
+				: overlaid.filter(
+						(each) => each.saved !== undefined && rowsAt.has(each.key),
+					),
+		[overlaid, rowsAt],
+	);
 	if (
 		isApiNotFound(rows.error) &&
 		!(
@@ -360,7 +371,8 @@ export function MapTable({
 		)
 	)
 		throw notFound();
-	const error = rows.error ?? description.error ?? seriesIndex.error;
+	const error =
+		rows.error ?? description.error ?? types.error ?? seriesIndex.error;
 	const loading =
 		rows.data === undefined ||
 		description.data === undefined ||
@@ -470,6 +482,7 @@ export function MapTable({
 							onRetry={() => {
 								if (rows.error) void rows.refetch();
 								if (description.error) void description.refetch();
+								if (types.error) void types.refetch();
 								if (seriesIndex.error) void seriesIndex.refetch();
 							}}
 						/>

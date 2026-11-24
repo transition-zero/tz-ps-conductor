@@ -29,5 +29,5 @@ export function useTypeReferences(framework: string, type: string) {
 			typeItems === undefined ? [] : incomingFields(referencedBy ?? [], tokens),
 		[typeItems, tokens, referencedBy],
 	);
-	return { typeItems, componentType, description, tokens, incoming };
+	return { types, typeItems, componentType, description, tokens, incoming };
 }

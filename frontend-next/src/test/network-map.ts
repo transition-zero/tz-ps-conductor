@@ -151,7 +151,9 @@ export function serveNetwork(components?: {
 		})),
 		getListFrameworkComponentTypesMockHandler({ items: PYPSA }),
 		getGetFrameworkComponentTypeMockHandler(({ params }) => ({
-			component_type: String(params.type),
+			component_type:
+				PYPSA.find((each) => each.url_token === params.type)?.component_type ??
+				String(params.type),
 			url_token: String(params.type),
 			fields: fields[String(params.type)] ?? [],
 			display: {

@@ -2511,6 +2511,14 @@ msgid "It stays in this browser under the old name, {from}."
 msgstr "It stays in this browser under the old name, {from}."
 
 #: src/features/components/use-type-edit-scope.ts
+msgid "It was deleted while the components that name it were read."
+msgstr "It was deleted while the components that name it were read."
+
+#: src/features/components/use-type-edit-scope.ts
+msgid "It was removed while the components that name it were read."
+msgstr "It was removed while the components that name it were read."
+
+#: src/features/components/use-type-edit-scope.ts
 msgid "It was renamed again while the components that name it were read."
 msgstr "It was renamed again while the components that name it were read."
 

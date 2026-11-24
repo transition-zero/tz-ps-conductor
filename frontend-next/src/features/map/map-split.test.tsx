@@ -11,13 +11,17 @@ import {
 	getGetNetworkResponseMock,
 	getGetNetworkSeriesIndexMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
-import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import {
+	getGetFrameworkComponentTypeMockHandler,
+	getListFrameworkComponentTypesMockHandler,
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, test } from "vitest";
 import { gridTestId, watchScroll } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, loadDraft } from "@/features/drafts/store";
 import { useInspector } from "@/features/inspector/use-inspector";
 import { useMapLayout } from "@/features/map/use-map-layout";
+import { PYPSA } from "@/test/components";
 import { storeInIndexedDb } from "@/test/indexed-db";
 import {
 	click,
@@ -1700,5 +1704,101 @@ describe("the draft", () => {
 		const power = await cell("n-c", "s_nom");
 		expect(power).toHaveTextContent("1,490.4");
 		expect(power.querySelector("[data-drafted]")).toBeNull();
+	});
+
+	test("a port the draft alone sets gets a column, under a bus filter too", async () => {
+		// Arrange
+		seed([
+			{
+				op: "update",
+				type: "links",
+				name: "hvdc",
+				patch: { bus3: "Capital" },
+				before: { bus3: null },
+			},
+		]);
+		server.use(
+			getGetNetworkMapMockHandler(
+				networkMap({
+					buses: [
+						{ name: "North", x: 10, y: 54 },
+						{ name: "South", x: 11.5, y: 48 },
+					],
+					links: [{ name: "hvdc", bus0: "North", bus1: "South" }],
+				}),
+			),
+		);
+		await openMap();
+		rightClick("buses", named("buses", "North"));
+		await userEvent.click(
+			within(await screen.findByRole("menu")).getByRole("menuitem", {
+				name: "Show in table",
+			}),
+		);
+
+		// Act
+		await userEvent.click(tab(/^Links/));
+
+		// Assert
+		const port = await cell("hvdc", "bus3");
+		expect(port).toHaveTextContent("Capital");
+		expect(port.querySelector("[data-drafted]")).not.toBeNull();
+	});
+
+	test("a failed read of the framework's types offers Try again, after which a saved reference shows the draft's rename", async () => {
+		// Arrange
+		serveNetwork({
+			fields: {
+				...FIELDS,
+				generators: [
+					field("bus", {
+						value_type: "string",
+						references: {
+							kind: "component",
+							component_types: ["Bus"],
+							type_from_field: null,
+							component_type: null,
+							strength: "required",
+							also_catalogue: false,
+						},
+					}),
+					...(FIELDS.generators ?? []),
+				],
+			},
+			rows: ROWS,
+			ports: PORTS,
+		});
+		let failing = true;
+		server.use(
+			getListFrameworkComponentTypesMockHandler(() => {
+				if (failing)
+					throw HttpResponse.json(
+						{ type: "about:blank", title: "Boom", status: 500 },
+						{ status: 500 },
+					);
+				return { items: PYPSA };
+			}),
+		);
+		seed([
+			{
+				op: "update",
+				type: "buses",
+				name: "North",
+				patch: { name: "North2" },
+				before: { name: "North" },
+			},
+		]);
+		await openSplit();
+		await userEvent.click(tab(/^Generators/));
+		const retry = await screen.findByRole("button", { name: "Try again" });
+		failing = false;
+
+		// Act
+		await userEvent.click(retry);
+
+		// Assert
+		await waitFor(async () =>
+			expect(await cell("wind", "bus")).toHaveTextContent("North2"),
+		);
 	});
 });
