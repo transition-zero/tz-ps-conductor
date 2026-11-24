@@ -33,6 +33,7 @@ import { KBD } from "@/features/palette/constants";
 import {
 	forgetNetworks,
 	readRecentNetworks,
+	same,
 } from "@/features/palette/recent-networks";
 import { useSpinDelay } from "@/features/palette/use-spin-delay";
 import { useNewProject } from "@/features/projects/use-new-project";
@@ -113,7 +114,6 @@ type Group = {
 	placeholders: number;
 	withProject?: boolean;
 	failed?: string;
-	pending?: boolean;
 };
 
 const LIMIT = 8;
@@ -228,7 +228,7 @@ function CommandPaletteBody({
 		),
 	);
 
-	const networkRow = (network: Network | NetworkSummary): Row => ({
+	const networkItem = (network: Network | NetworkSummary): Row => ({
 		value: JSON.stringify(["network", network.project, network.name]),
 		content: <NetworkRow network={network} />,
 		run: () =>
@@ -237,7 +237,7 @@ function CommandPaletteBody({
 				params: { project: network.project, name: network.name },
 			}),
 	});
-	const projectRow = (name: string): Row => ({
+	const projectItem = (name: string): Row => ({
 		value: JSON.stringify(["project", name]),
 		content: (
 			<>
@@ -255,7 +255,6 @@ function CommandPaletteBody({
 		return {
 			rows: pending && found?.length === 0 ? undefined : found,
 			failed: result.isError ? searchFailed : undefined,
-			pending,
 		};
 	};
 
@@ -297,6 +296,13 @@ function CommandPaletteBody({
 			),
 		}));
 
+	const localItems = () => {
+		const found = localMatches(needle);
+		return found?.length === 0 && local.isFetching
+			? undefined
+			: found?.slice(0, LIMIT).map(networkItem);
+	};
+
 	const groups: Group[] = [];
 	if (typing) {
 		if (project === undefined)
@@ -305,7 +311,7 @@ function CommandPaletteBody({
 				placeholders: 4,
 				withProject: true,
 				...served(networks, (data) =>
-					data.items.slice(0, LIMIT).map(networkRow),
+					data.items.slice(0, LIMIT).map(networkItem),
 				),
 			});
 		else
@@ -314,7 +320,7 @@ function CommandPaletteBody({
 					heading: t`In ${project}`,
 					placeholders: 4,
 					withProject: true,
-					rows: localMatches(needle)?.slice(0, LIMIT).map(networkRow),
+					rows: localItems(),
 					failed:
 						local.isError && !local.data?.items.length
 							? t`Couldn't load this project's networks.`
@@ -328,7 +334,7 @@ function CommandPaletteBody({
 						data.items
 							.filter((network) => network.project !== project)
 							.slice(0, LIMIT)
-							.map(networkRow),
+							.map(networkItem),
 					),
 				},
 			);
@@ -336,7 +342,7 @@ function CommandPaletteBody({
 			heading: t`Projects`,
 			placeholders: 2,
 			...served(projects, (data) =>
-				data.items.map(({ name }) => projectRow(name)),
+				data.items.map(({ name }) => projectItem(name)),
 			),
 		});
 	} else {
@@ -344,7 +350,7 @@ function CommandPaletteBody({
 			heading: t`Recent`,
 			placeholders: recent.length,
 			withProject: true,
-			rows: opened.pending ? undefined : opened.networks.map(networkRow),
+			rows: opened.pending ? undefined : opened.networks.map(networkItem),
 		});
 		if (project !== undefined)
 			groups.push({
@@ -353,17 +359,10 @@ function CommandPaletteBody({
 				withProject: true,
 				rows: local.data
 					? local.data.items
-							.filter(
-								(network) =>
-									!recent.some(
-										(each) =>
-											each.project === network.project &&
-											each.name === network.name,
-									),
-							)
+							.filter((network) => !recent.some((each) => same(each, network)))
 							.sort(lastUpdatedFirst)
 							.slice(0, BEFORE_TYPING)
-							.map(networkRow)
+							.map(networkItem)
 					: local.isError
 						? []
 						: undefined,
@@ -374,7 +373,7 @@ function CommandPaletteBody({
 			rows: latestProjects.data
 				? latestProjects.data.items
 						.slice(0, BEFORE_TYPING)
-						.map(({ name }) => projectRow(name))
+						.map(({ name }) => projectItem(name))
 				: latestProjects.isError
 					? []
 					: undefined,
@@ -384,9 +383,10 @@ function CommandPaletteBody({
 	const shown = groups.filter(
 		({ rows, failed }) => failed || rows?.length !== 0,
 	);
+	const drawnKey = (heading: string) => `${typing}${heading}`;
 	const waiting = shown
 		.filter(({ rows, failed }) => rows === undefined && !failed)
-		.map(({ heading }) => heading);
+		.map(({ heading }) => drawnKey(heading));
 	const loading = waiting.length > 0;
 	// The delay counts from when the search is sent, not from the keystroke.
 	const skeletons = useSpinDelay(loading, settled);
@@ -399,15 +399,14 @@ function CommandPaletteBody({
 		? shown.filter(({ rows, failed }) => rows !== undefined || failed)
 		: skeletons
 			? groups.flatMap((group) =>
-					drawn.includes(group.heading) && !group.failed
+					drawn.includes(drawnKey(group.heading)) && !group.failed
 						? [{ ...group, rows: undefined }]
 						: shown.includes(group)
 							? [group]
 							: [],
 				)
 			: shown;
-	const empty =
-		!loading && listed.length === 0 && groups.every(({ pending }) => !pending);
+	const empty = !loading && listed.length === 0;
 	const failures = [
 		...new Set(groups.flatMap(({ failed }) => (failed ? [failed] : []))),
 	];
@@ -439,9 +438,17 @@ function CommandPaletteBody({
 	};
 	const selected =
 		picked?.shape === shape ? picked.value : (first ?? `${NOTHING}${refused}`);
+	const root = useRef<HTMLDivElement>(null);
+	// cmdk scrolls only a selection it makes itself, not one set through `value`.
+	useEffect(() => {
+		root.current
+			?.querySelector(`[cmdk-item][data-value="${CSS.escape(selected)}"]`)
+			?.scrollIntoView({ block: "nearest" });
+	}, [selected]);
 
 	return (
 		<Command
+			ref={root}
 			shouldFilter={false}
 			loop
 			vimBindings={false}
@@ -510,9 +517,11 @@ function CommandPaletteBody({
 				))}
 			</CommandList>
 			<div role="status" className="sr-only">
-				{empty && t`No results found.`}
-				{failures.join(" ")}
-				{(typing ? spinning : skeletons) && t`Loading…`}
+				{[
+					...(empty ? [t`No results found.`] : []),
+					...failures,
+					...((typing ? spinning : skeletons) ? [t`Loading…`] : []),
+				].join(" ")}
 			</div>
 			<footer className="flex h-11 items-center gap-5 border-t px-6 text-sm text-muted-foreground">
 				<span className="flex items-center gap-1.5">

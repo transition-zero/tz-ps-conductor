@@ -3,7 +3,7 @@ const KEPT = 3;
 
 export type RecentNetwork = { project: string; name: string };
 
-const same = (a: RecentNetwork, b: RecentNetwork) =>
+export const same = (a: RecentNetwork, b: RecentNetwork) =>
 	a.project === b.project && a.name === b.name;
 
 function parse(stored: string | null): RecentNetwork[] {

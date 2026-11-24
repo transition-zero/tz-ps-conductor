@@ -1,4 +1,5 @@
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model";
+import { getListNetworksQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
@@ -347,15 +348,16 @@ test("holding Ctrl+K opens the palette once rather than toggling it with each re
 	await renderWithRouter({ initialLocation: "/" });
 	await screen.findByRole("button", { name: "Search" });
 
+	const pill = screen.getByRole("button", { name: "Search" });
 	const hold = { key: "k", code: "KeyK", ctrlKey: true };
 	fireEvent.keyDown(document.body, hold);
 	const box = await screen.findByRole("combobox", { name: "Search" });
 
 	// Act
 	fireEvent.keyDown(box, { ...hold, repeat: true });
-	await act(() => new Promise((settle) => setTimeout(settle, 100)));
 
 	// Assert
+	expect(pill).toHaveAttribute("aria-expanded", "true");
 	expect(queryPalette()).not.toBeNull();
 	expect(box).toHaveFocus();
 	expect(selected()).toEqual(["Home"]);
@@ -1329,8 +1331,9 @@ async function typeOnFakeTimeouts(text: string) {
 	await renderWithRouter({ initialLocation: "/" });
 	await screen.findByRole("button", { name: "Search" });
 	const opened = await openWithKeys();
-	// Timeouts only: faking intervals here leaves later tests' dialogs unable to close.
-	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	// Timeouts and the clock only: faking intervals here leaves later tests' dialogs
+	// unable to close.
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
 	fireEvent.change(opened.getByRole("combobox", { name: "Search" }), {
 		target: { value: text },
 	});
@@ -1488,15 +1491,16 @@ test("a search slower than typing keeps its placeholders through the next keystr
 			return page(PROJECTS);
 		}),
 	);
-	await openAndType("/", "n");
-	await waitFor(() => expect(placeholders("Networks")).toBeGreaterThan(0));
-	await act(() => new Promise((settle) => setTimeout(settle, 400)));
+	await typeOnFakeTimeouts("n");
+	await act(() => vi.advanceTimersByTimeAsync(151));
+	expect(placeholders("Networks")).toBeGreaterThan(0);
+	await act(() => vi.advanceTimersByTimeAsync(400));
 
 	// Act
-	await userEvent.type(
-		palette().getByRole("combobox", { name: "Search" }),
-		"e",
-	);
+	fireEvent.change(palette().getByRole("combobox", { name: "Search" }), {
+		target: { value: "ne" },
+	});
+	await act(() => vi.advanceTimersByTimeAsync(10));
 
 	// Assert
 	expect(rows()).not.toContain("Home");
@@ -1874,4 +1878,162 @@ test("the Search pill says it opens a dialog, and whether that dialog is open", 
 
 	// Assert
 	expect(pill).toHaveAttribute("aria-expanded", "true");
+});
+
+test("inside gb with no networks cached and a refetch that will find wind still out, typing wind does not say No results found.", async () => {
+	// Arrange
+	const refetch = gate();
+	onTestFinished(refetch.release);
+	let reads = 0;
+	server.use(
+		getListNetworksMockHandler(async () => {
+			reads += 1;
+			if (reads === 1) return page([]);
+			await refetch.opened;
+			return page([
+				getGetNetworkResponseMock({
+					project: "gb",
+					name: "wind",
+					status: "not_run",
+				}),
+			]);
+		}),
+	);
+	const { queryClient } = await renderWithRouter({
+		initialLocation: "/projects/gb",
+	});
+	await screen.findByRole("button", { name: "Search" });
+	const opened = await openWithKeys();
+	act(() => {
+		void queryClient.invalidateQueries({
+			queryKey: getListNetworksQueryKey("gb"),
+		});
+	});
+	await waitFor(() => expect(reads).toBe(2));
+	let said = false;
+	const watching = new MutationObserver(() => {
+		said ||= document.querySelector("[data-slot=command-empty]") !== null;
+	});
+	watching.observe(document.body, { childList: true, subtree: true });
+	onTestFinished(() => watching.disconnect());
+
+	// Act
+	await userEvent.type(
+		opened.getByRole("combobox", { name: "Search" }),
+		"wind",
+	);
+
+	// Assert
+	await waitFor(() => expect(placeholders("In gb")).toBeGreaterThan(0));
+	expect(said).toBe(false);
+
+	// Act
+	refetch.release();
+
+	// Assert
+	await waitFor(() => expect(groupRows("In gb")).toEqual(["windNot rungb"]));
+});
+
+test("clearing the box while placeholders are up shows the cached Projects at once", async () => {
+	// Arrange
+	const held = gate();
+	onTestFinished(held.release);
+	server.use(
+		getListAllNetworksMockHandler(async ({ request }) => {
+			if (new URL(request.url).searchParams.has("search")) await held.opened;
+			return page([]);
+		}),
+		getListProjectsMockHandler(async ({ request }) => {
+			if (new URL(request.url).searchParams.has("search")) await held.opened;
+			return page(
+				[...PROJECTS].sort((a, b) =>
+					b.last_updated_at.localeCompare(a.last_updated_at),
+				),
+			);
+		}),
+	);
+	await openAndType("/", "n");
+	await waitFor(() => expect(placeholders("Projects")).toBeGreaterThan(0));
+
+	// Act
+	await userEvent.clear(palette().getByRole("combobox", { name: "Search" }));
+
+	// Assert
+	expect(groupRows("Projects")).toEqual(["vn", "GB zonal"]);
+});
+
+test("when a late answer returns the selection to the first row, that row is scrolled into view", async () => {
+	// Arrange
+	const held = gate();
+	onTestFinished(held.release);
+	server.use(
+		getListAllNetworksMockHandler(async ({ request }) => {
+			if (!new URL(request.url).searchParams.has("search")) return page([]);
+			await held.opened;
+			return page([summary("vn", "vn base")]);
+		}),
+	);
+	await openAndType("/", "n");
+	await waitFor(() =>
+		expect(groupRows("Projects")).toEqual(["vn", "GB zonal"]),
+	);
+	await userEvent.keyboard("{End}");
+	const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+	onTestFinished(() => scrolled.mockRestore());
+
+	// Act
+	held.release();
+
+	// Assert
+	await waitFor(() => expect(selected()).toEqual(["vn baseSucceededvn"]));
+	await waitFor(() =>
+		expect(scrolled.mock.contexts).toContain(
+			palette().getByRole("option", { name: /vn base/ }),
+		),
+	);
+});
+
+test("on a page that does not exist, New project in the palette opens its dialog", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: "/does-not-exist" });
+	await screen.findByRole("button", { name: "Search" });
+	const opened = await openWithKeys();
+
+	// Act
+	await userEvent.click(opened.getByRole("option", { name: "New project" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "New project" }),
+	).toBeVisible();
+});
+
+test("a failed search while another still loads announces both, apart", async () => {
+	// Arrange
+	const held = gate();
+	onTestFinished(held.release);
+	server.use(
+		getListAllNetworksMockHandler(({ request }) => {
+			if (new URL(request.url).searchParams.has("search"))
+				throw HttpResponse.json(
+					{ type: "about:blank", title: "Boom", status: 500 },
+					{ status: 500 },
+				);
+			return page([]);
+		}),
+		getListProjectsMockHandler(async ({ request }) => {
+			if (new URL(request.url).searchParams.has("search")) await held.opened;
+			return page([]);
+		}),
+	);
+
+	// Act
+	await openAndType("/", "n");
+
+	// Assert
+	await waitFor(() =>
+		expect(palette().getByRole("status")).toHaveTextContent(
+			"Search failed. Keep typing to retry. Loading…",
+		),
+	);
 });
