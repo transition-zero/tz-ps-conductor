@@ -592,6 +592,22 @@ def test_only_a_release_gives_the_desktop_app_its_userpilot_token() -> None:
     )
 
 
+def test_every_desktop_build_reads_the_tz_highs_release_with_its_token() -> None:
+    # Arrange
+    declared = _triggers(_load("desktop.yml"))["workflow_call"]["secrets"]
+
+    # Act
+    payload_env = _step_named(_package_job(), "Build the payload")["env"]
+
+    # Assert
+    assert declared["TZ_HIGHS_TOKEN"]["required"] is False
+    assert _compact(payload_env["GH_TOKEN"]) == "${{secrets.TZ_HIGHS_TOKEN}}"
+    for workflow in ("release.yml", "nightly-release.yml"):
+        jobs = _load(workflow)["jobs"]
+        secrets = jobs[_desktop_caller(jobs)]["secrets"]
+        assert _compact(secrets["TZ_HIGHS_TOKEN"]) == "${{secrets.TZ_HIGHS_TOKEN}}"
+
+
 def test_the_macos_app_is_left_out_only_when_a_caller_asks() -> None:
     matrix = _compact(_package_job()["strategy"]["matrix"]["os"])
 

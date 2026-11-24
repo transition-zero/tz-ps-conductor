@@ -25,15 +25,18 @@ export interface TextCellEditorProps<T> {
 	cell: { width: number; height: number };
 	check: (text: string) => { value: T } | { error: string };
 	onCommit: (value: T) => void;
+	// Ctrl/Cmd+Enter: the text set into the range the cell is in, each cell of which
+	// checks it for itself, so text this cell's `check` refuses can still reach others.
+	onCommitRange?: (text: string) => void;
 	// Enter on the text the editor opened with; it must change nothing, but has the
 	// store retry a write that failed.
 	onKeep: () => void;
 	close: () => void;
 }
 
-// Enter, Tab or a click elsewhere keeps a valid edit; Escape leaves the cell as it was.
-// Tab or a click elsewhere with text that does not check is swallowed, so the editor
-// stays open with the reason.
+// Enter, Tab or a click elsewhere keeps a valid edit, and Ctrl/Cmd+Enter sets it into
+// the range; Escape leaves the cell as it was. Tab or a click elsewhere with text that
+// does not check is swallowed, so the editor stays open with the reason.
 export function TextCellEditor<T>({
 	label,
 	initial,
@@ -43,6 +46,7 @@ export function TextCellEditor<T>({
 	cell,
 	check,
 	onCommit,
+	onCommitRange,
 	onKeep,
 	close,
 }: TextCellEditorProps<T>) {
@@ -150,9 +154,18 @@ export function TextCellEditor<T>({
 				onKeyDown={(event) => {
 					if (event.key !== "Enter" || composing(event)) return;
 					event.preventDefault();
-					if (text === initial) {
+					const toRange =
+						event.ctrlKey || event.metaKey ? onCommitRange : undefined;
+					if (text === initial && toRange === undefined) {
 						pending.current.settled = true;
 						onKeep();
+						close();
+						return;
+					}
+					if (toRange !== undefined) {
+						pending.current.settled = true;
+						if (text === initial) onKeep();
+						toRange(text);
 						close();
 						return;
 					}

@@ -32,10 +32,17 @@ import {
 } from "@/features/components/use-edit-scope";
 import { useGroupLabels } from "@/features/components/use-group-labels";
 import {
+	SetCellsContext,
+	type TypeNoun,
+	useRangeWrites,
+} from "@/features/components/use-range-writes";
+import {
 	isSet,
+	isTrueFalse,
 	type OutputValues,
 	stepsOf,
 	type TypeSeries,
+	tickId,
 } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
 import {
@@ -64,6 +71,14 @@ export interface ComponentGridProps
 	// Absent on an earlier version, whose grid edits nothing.
 	editing?: EditScope;
 	refusals?: readonly BatchRefusal[];
+	// The ids of the ticked rows (`tickId`); a grid that edits nothing has no checkboxes.
+	ticked?: readonly string[];
+	onTickedChange?: (keys: string[]) => void;
+	// The ids of the ticked rows the grid shows, which the menu's Delete counts.
+	shownTicked?: readonly string[];
+	onShownTickedChange?: (keys: string[]) => void;
+	// Names a type in the range menu's messages; a grid that edits nothing has none.
+	noun?: TypeNoun;
 	focusCell?: { rowId: string; colId: string };
 	onFocusCellUsed?: () => void;
 	// The Identity group's columns, in place of the locked name.
@@ -72,6 +87,8 @@ export interface ComponentGridProps
 }
 
 const NO_REFUSALS: readonly BatchRefusal[] = [];
+const NO_TICKS: readonly string[] = [];
+const NO_NOUN: TypeNoun = { one: "", other: "" };
 
 const refusalAt = (
 	refusals: readonly BatchRefusal[],
@@ -124,6 +141,9 @@ const isNumeric = (field: FieldDescription) =>
 	field.value_type === "float" || field.value_type === "int";
 
 const rowId = (row: DraftRow) => row.key;
+
+const sameKeys = (a: readonly string[], b: readonly string[]) =>
+	a.length === b.length && a.every((key, at) => key === b[at]);
 
 const NO_SERIES: TypeSeries = {};
 
@@ -296,6 +316,11 @@ export function ComponentGrid({
 	onShownChange,
 	editing,
 	refusals = NO_REFUSALS,
+	ticked = NO_TICKS,
+	onTickedChange,
+	shownTicked = NO_TICKS,
+	onShownTickedChange,
+	noun = NO_NOUN,
 	focusCell,
 	onFocusCellUsed,
 	identity,
@@ -321,8 +346,47 @@ export function ComponentGrid({
 			),
 		[rows, outputs],
 	);
+	const writes = useRangeWrites({
+		editing,
+		rows,
+		fields,
+		series,
+		ticked,
+		shownTicked,
+		noun,
+	});
+	const onSelectionChange = useMemo(
+		() =>
+			editing === undefined || onTickedChange === undefined
+				? undefined
+				: (chosen: DraftRow[]) => onTickedChange(chosen.map(tickId)),
+		[editing, onTickedChange],
+	);
+	// The same array while the keys are, so a row update that leaves them alone does not
+	// have the grid apply them over a tick clicked since.
+	const lastKeys = useRef<readonly string[]>(NO_TICKS);
+	const tickedKeys = useMemo(() => {
+		const wanted = new Set(ticked);
+		const keys = rows.filter((row) => wanted.has(tickId(row))).map(rowId);
+		if (!sameKeys(keys, lastKeys.current)) lastKeys.current = keys;
+		return lastKeys.current;
+	}, [rows, ticked]);
+	// The grid reports on every filter keystroke, mostly with the same ticks.
+	const lastShown = useRef<readonly string[]>(shownTicked);
+	const onShownSelectionChange = useMemo(
+		() =>
+			editing === undefined || onShownTickedChange === undefined
+				? undefined
+				: (shown: DraftRow[]) => {
+						const keys = shown.map(tickId);
+						if (sameKeys(keys, lastShown.current)) return;
+						lastShown.current = keys;
+						onShownTickedChange(keys);
+					},
+		[editing, onShownTickedChange],
+	);
 	// The columns read only whether the grid edits, not the scope; a cell reads the
-	// scope from context, and Space, Delete and Backspace from `scope`. They are still
+	// scope from context, and Space from `scope`. They are still
 	// rebuilt whenever `fields` is a new array, as it is after every edit.
 	const scope = useRef(editing);
 	useLayoutEffect(() => {
@@ -366,7 +430,7 @@ export function ComponentGrid({
 		};
 		const fieldColumn = (field: FieldDescription): DataGridColumn<DraftRow> => {
 			const canEdit = editableIn(field, series);
-			const isBool = field.value_type === "bool" && field.references === null;
+			const isBool = isTrueFalse(field);
 			return {
 				colId: field.name,
 				headerName: field.name,
@@ -450,16 +514,6 @@ export function ComponentGrid({
 					editable: (row: DraftRow) =>
 						scope.current !== undefined && canEdit(row),
 					editor: isBool ? BoolEditor : FieldEditor,
-					// Handled whenever there is a scope: the grid's own clear writes through no
-					// `field` and warns.
-					onClear: (row: DraftRow) => {
-						const edit = scope.current?.edit;
-						if (edit === undefined) return false;
-						if (canEdit(row) && field.required !== true) {
-							edit(row, field.name, null);
-						}
-						return true;
-					},
 				}),
 				...(editable &&
 					isBool && {
@@ -551,9 +605,6 @@ export function ComponentGrid({
 							editable: (row: DraftRow) =>
 								row.status !== "deleted" && scope.current?.rename !== undefined,
 							editor: NameEditor,
-							// Always handled: a name has no default to clear to, and only the
-							// hover Revert and Undo put back a rename.
-							onClear: () => scope.current !== undefined,
 						}),
 					} satisfies DataGridColumn<DraftRow>,
 				],
@@ -574,23 +625,35 @@ export function ComponentGrid({
 
 	return (
 		<EditScopeContext value={editorScope}>
-			<DataGrid<DraftRow>
-				{...grid}
-				ref={ref}
-				aria-label={label}
-				look="sheet"
-				fitContent
-				framed={false}
-				columns={columns}
-				rows={shownRows}
-				rowId={rowId}
-				quickFilter={quickFilter}
-				rowFilter={rowFilter}
-				onShownChange={onShownChange}
-				noRows={noRows}
-				focusCell={focusCell}
-				onFocusCellUsed={onFocusCellUsed}
-			/>
+			<SetCellsContext value={writes?.set}>
+				<DataGrid<DraftRow>
+					{...grid}
+					ref={ref}
+					aria-label={label}
+					look="sheet"
+					fitContent
+					framed={false}
+					columns={columns}
+					rows={shownRows}
+					rowId={rowId}
+					quickFilter={quickFilter}
+					rowFilter={rowFilter}
+					onShownChange={onShownChange}
+					noRows={noRows}
+					focusCell={focusCell}
+					onSelectionChange={onSelectionChange}
+					onShownSelectionChange={onShownSelectionChange}
+					selected={onSelectionChange && tickedKeys}
+					cellRange
+					onCellRangeClear={writes?.clear}
+					onCellRangeFillDown={writes?.fillDown}
+					onCellRangeSpace={writes?.space}
+					onPaste={writes?.paste}
+					menuItems={writes?.menuItems}
+					onFocusCellUsed={onFocusCellUsed}
+				/>
+			</SetCellsContext>
+			{writes?.dialog}
 		</EditScopeContext>
 	);
 }

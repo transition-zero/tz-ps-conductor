@@ -17,7 +17,10 @@ export {
 	editorPopupClass,
 	editorPortalClass,
 } from "@/components/data-grid/editor";
+export type { PastedCell } from "@/components/data-grid/paste";
+export type { DataGridMenuItem } from "@/components/data-grid/range-menu";
 export {
 	gridEdition,
 	registerGridModules,
 } from "@/components/data-grid/register";
+export type { CellRange } from "@/components/data-grid/use-cell-range";

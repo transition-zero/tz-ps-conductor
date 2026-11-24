@@ -20,13 +20,16 @@ import {
 	getGetFrameworkComponentTypeQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import type { CellRange } from "@/components/data-grid";
 import {
 	type Draft,
+	type DraftRow,
 	type EntryKey,
 	fieldsNaming,
 	type IncomingField,
 	type ReferenceField,
 	type RenameScope,
+	sameValue,
 	savedNeeded,
 } from "@/features/drafts/draft";
 import { shownValue } from "@/features/drafts/utils";
@@ -50,8 +53,14 @@ export function referenceRowsQueryOptions(
 	project: string,
 	name: string,
 	type: string,
+	version?: string,
 ) {
-	return getListComponentsQueryOptions(project, name, type);
+	return getListComponentsQueryOptions(
+		project,
+		name,
+		type,
+		version === undefined ? undefined : { version },
+	);
 }
 
 export function componentTypeQueryOptions(framework: string, type: string) {
@@ -634,6 +643,274 @@ export function referenceTargets(
 	});
 }
 
+// `text` is parsed as a person typed it; `value` is written as it is.
+export type GridCell = { rowId: string; colId: string } & (
+	| { text: string }
+	| { value: unknown }
+);
+
+const blank = (value: unknown) =>
+	value === null ||
+	value === undefined ||
+	(typeof value === "string" && value.trim() === "");
+
+export interface CellWrite {
+	row: DraftRow;
+	field: string;
+	value: unknown;
+}
+
+export interface SkippedCells {
+	key: string;
+	// The component's name now, which a draft rename changes and `key` does not.
+	name: string;
+	reason: string;
+	cells: number;
+}
+
+// What a cell holds that no text can replace.
+function heldApart(
+	row: DraftRow,
+	field: FieldDescription,
+	series: TypeSeries,
+): string | undefined {
+	const name = field.name;
+	if (stepsOf(series, name, row.key) !== undefined)
+		return t`${name} is a series`;
+	const value = row.body[name];
+	return typeof value === "object" && value !== null
+		? t`${name} is a curve`
+		: undefined;
+}
+
+const readOnly = (name: string) => t`${name} is read-only`;
+
+/**
+ * Plans the writes for pasted or typed cell text. A Results cell is listed as
+ * read-only. A name is never written, and is listed only with `listUnwritable`. A
+ * deleted row is listed once. A cell the text leaves as it is is neither written nor
+ * listed, but is accepted, as every cell written is.
+ */
+export function planCells(
+	cells: readonly GridCell[],
+	rows: readonly DraftRow[],
+	fields: readonly FieldDescription[],
+	series: TypeSeries,
+	checkboxesOnly = false,
+	listUnwritable = false,
+): {
+	writes: CellWrite[];
+	skipped: SkippedCells[];
+	accepted: { rowId: string; colId: string }[];
+} {
+	const rowsByKey = new Map(rows.map((row) => [row.key, row]));
+	const fieldsByName = new Map(fields.map((each) => [each.name, each]));
+	const writes: CellWrite[] = [];
+	const skipped: SkippedCells[] = [];
+	const accepted: { rowId: string; colId: string }[] = [];
+	const deleted = new Map<string, SkippedCells>();
+	for (const cell of cells) {
+		const row = rowsByKey.get(cell.rowId);
+		const field = fieldsByName.get(cell.colId);
+		if (row === undefined) continue;
+		const skip = (reason: string) =>
+			skipped.push({ key: row.key, name: row.body.name, reason, cells: 1 });
+		const listDeleted = () => {
+			const listed = deleted.get(row.key);
+			if (listed === undefined) {
+				const entry = {
+					key: row.key,
+					name: row.body.name,
+					reason: t`Deleted`,
+					cells: 1,
+				};
+				deleted.set(row.key, entry);
+				skipped.push(entry);
+			} else {
+				listed.cells++;
+			}
+		};
+		if (field === undefined) {
+			if (listUnwritable && cell.colId === "name") {
+				if (row.status === "deleted") listDeleted();
+				else skip(t`name can't be written`);
+			}
+			continue;
+		}
+		const name = field.name;
+		const apart = heldApart(row, field, series);
+		if (field.is_output) {
+			skip(readOnly(name));
+		} else if (row.status === "deleted") {
+			listDeleted();
+		} else if (checkboxesOnly && !isTrueFalse(field)) {
+			skip(t`${name} is not a checkbox`);
+		} else if (apart !== undefined) {
+			skip(apart);
+		} else if (
+			field.required === true &&
+			blank("text" in cell ? cell.text : cell.value)
+		) {
+			skip(t`${name} is required`);
+		} else {
+			const parsed =
+				"text" in cell
+					? parseValue(field, cell.text)
+					: { value: cell.value ?? null };
+			if ("error" in parsed) {
+				const { error } = parsed;
+				skip(t`${name}: ${error}`);
+			} else {
+				accepted.push({ rowId: row.key, colId: name });
+				if (!sameValue(parsed.value, row.body[name] ?? null)) {
+					writes.push({ row, field: name, value: parsed.value });
+				}
+			}
+		}
+	}
+	return { writes, skipped, accepted };
+}
+
+/**
+ * Plans a fill down: each column's top cell, written into the cells below it. A top
+ * cell that cannot be copied, in a deleted row or holding a series or a curve, is
+ * listed instead.
+ */
+export function filledCells(
+	{ rowIds, colIds }: { rowIds: readonly string[]; colIds: readonly string[] },
+	rows: readonly DraftRow[],
+	fields: readonly FieldDescription[],
+	series: TypeSeries,
+): { cells: GridCell[]; skipped: SkippedCells[] } {
+	const [first, ...below] = rowIds;
+	const source = rows.find((row) => row.key === first);
+	const fieldsByName = new Map(fields.map((each) => [each.name, each]));
+	const chosen = colIds.flatMap((colId) => {
+		const field = fieldsByName.get(colId);
+		return field === undefined ? [] : [field];
+	});
+	const filled = chosen.filter((field) => !field.is_output);
+	if (source === undefined || below.length === 0) {
+		return { cells: [], skipped: [] };
+	}
+	const rowsById = new Map(rows.map((row) => [row.key, row]));
+	const readOnlyCells = below.flatMap((rowId) => {
+		const row = rowsById.get(rowId);
+		return row === undefined
+			? []
+			: chosen
+					.filter((field) => field.is_output)
+					.map((field) => ({
+						key: row.key,
+						name: row.body.name,
+						reason: readOnly(field.name),
+						cells: 1,
+					}));
+	});
+	if (source.status === "deleted") {
+		const cells = below.length * filled.length;
+		return {
+			cells: [],
+			skipped: [
+				...readOnlyCells,
+				...(cells === 0
+					? []
+					: [
+							{
+								key: source.key,
+								name: source.body.name,
+								reason: t`Deleted`,
+								cells,
+							},
+						]),
+			],
+		};
+	}
+	const cells: GridCell[] = [];
+	const skipped: SkippedCells[] = [...readOnlyCells];
+	for (const field of filled) {
+		const apart = heldApart(source, field, series);
+		if (apart !== undefined) {
+			skipped.push({
+				key: source.key,
+				name: source.body.name,
+				reason: apart,
+				cells: below.length,
+			});
+			continue;
+		}
+		const value = source.body[field.name];
+		for (const rowId of below) cells.push({ rowId, colId: field.name, value });
+	}
+	return { cells, skipped };
+}
+
+export const isTrueFalse = (field: FieldDescription) =>
+	field.value_type === "bool" && field.references === null;
+
+// Whether Space on the range ticks it: unless every true/false cell it can change is
+// ticked already.
+export function spaceTicks(
+	{ rowIds, colIds }: CellRange,
+	rows: readonly DraftRow[],
+	fields: readonly FieldDescription[],
+	series: TypeSeries,
+): boolean {
+	const rowsByKey = new Map(rows.map((row) => [row.key, row]));
+	const columns = fields.filter(
+		(each) =>
+			isTrueFalse(each) && !each.is_output && colIds.includes(each.name),
+	);
+	const changeable = rowIds.flatMap((rowId) => {
+		const row = rowsByKey.get(rowId);
+		if (row === undefined || row.status === "deleted") return [];
+		return columns
+			.filter((each) => heldApart(row, each, series) === undefined)
+			.map((each) => ({ row, field: each }));
+	});
+	return !changeable.every(
+		({ row, field }) =>
+			(isSet(row.body, field.name) ? row.body[field.name] : field.default) ===
+			true,
+	);
+}
+
+// Every cell of the range, to plan with `checkboxesOnly`: all ticked or all unticked.
+export function tickedCells(
+	range: CellRange,
+	rows: readonly DraftRow[],
+	fields: readonly FieldDescription[],
+	series: TypeSeries,
+	mode: boolean | "toggle",
+): GridCell[] {
+	const ticked =
+		mode === "toggle" ? spaceTicks(range, rows, fields, series) : mode;
+	return range.rowIds.flatMap((rowId) =>
+		range.colIds.map((colId) => ({ rowId, colId, value: ticked })),
+	);
+}
+
+// Each cell of the range the draft changes, but a name: only its own Revert and Undo
+// put a rename back, which takes the references to it back too, and a held typed
+// reference at its saved text, which a Revert would only hold again.
+export function revertedCells(
+	{ rowIds, colIds }: CellRange,
+	rows: readonly DraftRow[],
+	revertible: (row: DraftRow, field: string) => boolean,
+): { row: DraftRow; field: string }[] {
+	const rowsByKey = new Map(rows.map((row) => [row.key, row]));
+	return rowIds.flatMap((rowId) => {
+		const row = rowsByKey.get(rowId);
+		if (row?.status !== "updated") return [];
+		return row.changed
+			.filter(
+				(field) =>
+					field !== "name" && colIds.includes(field) && revertible(row, field),
+			)
+			.map((field) => ({ row, field }));
+	});
+}
+
 export function incomingFields(
 	referencedBy: readonly IncomingReference[],
 	tokens: ReadonlyMap<string, string>,
@@ -754,9 +1031,14 @@ export async function loadRenameScope(
 	const saved = new Map<string, ComponentBody>();
 	await Promise.all(
 		[...read].map(async (type) => {
-			const page = await queryClient.ensureQueryData(
-				componentRowsQueryOptions(project, name, type, readAt),
-			);
+			const page = await queryClient
+				.ensureQueryData(componentRowsQueryOptions(project, name, type, readAt))
+				.catch((error: unknown) => {
+					if (isApiNotFound(error)) throw error;
+					return queryClient.ensureQueryData(
+						referenceRowsQueryOptions(project, name, type, readAt),
+					);
+				});
 			for (const body of page.items)
 				saved.set(JSON.stringify([type, body.name]), body);
 		}),
@@ -803,3 +1085,6 @@ export function defaultOutputs(
 				})
 	).map((each) => each.name);
 }
+
+// A created row keeps its id through a rename, which changes its key.
+export const tickId = (row: DraftRow) => row.id ?? row.key;
