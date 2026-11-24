@@ -590,8 +590,9 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   `SolverDependencies`, and the engine reads only the stores it holds. A run recovered into a runtime with none fails with `WorkflowRunsNotBoundError`.
   `tests/test_workflow_engine_announcement.py` checks the announcement.
 - **The engine reads every run from storage, the first attempt too.** `WorkflowEngine.run`
-  reads the record, reads the module by its hash, and parses it with `parse_generated_text`,
-  so no other Python from storage runs. A module that is missing
+  reads the record, reads the module by its hash, and parses it with `parse_stored_text`,
+  so no other Python from storage runs. **`Workflow.load_module` takes neither shim that
+  `parse_stored_text` takes.** A module that is missing
   (`StoredModuleNotFoundError`), that has another hash (`StoredModuleChangedError`) or that
   is not the exact generated text (`NotGeneratedCodeError`) fails the run with a
   `WorkflowRunRecord.note`, and runs no step. **Any other error before the first step fails

@@ -562,7 +562,13 @@ def raise_loop_pass(loop_input: Network, step_mw: float) -> Finished[Network] | 
     solve_output = solve(loop_input, on_infeasible=OnInfeasible.CONTINUE, id="solve")
     if solve_output.is_feasible:
         return Finished(solve_output.network)
-    raise_output = update_component(loop_input, "Generator", "gas", p_nom=Add(step_mw), id="raise")
+    raise_output = update_component(
+        loop_input,
+        component_type="Generator",
+        name="gas",
+        p_nom=Add(step_mw),
+        id="raise",
+    )
     return NextPass(raise_output)
 """
 
@@ -649,7 +655,7 @@ _HAND_EDITS = (
     (
         '    solve(cheap_gas_output, id="solve")\n',
         "    # count the generators before the solve\n"
-        '    calculate_component_count(cheap_gas_output, "Generator", id="count")\n'
+        '    calculate_component_count(cheap_gas_output, component_type="Generator", id="count")\n'
         '    solve(cheap_gas_output, id="solve")\n',
     ),
 )
@@ -736,7 +742,7 @@ def raise_loop_pass(loop_input: Network,
     if (solve_output.is_feasible):
         return Finished((solve_output.network))
     raise_output = update_component(
-        loop_input, "Gene" "rator", "gas", p_nom=Add(step_mw), id="raise")
+        loop_input, component_type="Gene" "rator", name="gas", p_nom=Add(step_mw), id="raise")
     return NextPass(raise_output)
 """
 
@@ -1073,7 +1079,7 @@ _OTHER_PYTHON: dict[str, _Edit] = {
         _RAISE_GAS, _PASS_DEF, "def raise_loop_pass(net: Network, step_mw: float)", "net:"
     ),
     "a pass that reads a variable it does not take": _Edit(
-        _RAISE_GAS, _PASS_DEF, "def raise_loop_pass(loop_input: Network)", "step_mw), id"
+        _RAISE_GAS, _PASS_DEF, "def raise_loop_pass(loop_input: Network)", "step_mw),"
     ),
     "a pass that does not end with NextPass": _Edit(
         _RAISE_GAS,
@@ -1459,6 +1465,18 @@ def test_the_parser_refuses_the_first_of_two_parts_outside_the_grammar(
         Workflow.load_module(tmp_path / "module.py")
 
     assert (refusal.value.line, refusal.value.column) == _find_position(text, edit.at)
+
+
+def test_a_named_argument_given_by_position_is_refused_at_that_argument(tmp_path: Path) -> None:
+    """The generated call holds fewer positional arguments than this one, and the place of the
+    whole call sorts before every argument in it."""
+    text = _CHEAP_GAS.replace('carrier="gas", cost_per_mwh=35.0', '"gas", 35.0')
+    (tmp_path / "module.py").write_text(text, encoding="utf-8")
+
+    with pytest.raises(NotGeneratedCodeError) as refusal:
+        Workflow.load_module(tmp_path / "module.py")
+
+    assert (refusal.value.line, refusal.value.column) == _find_position(text, '"gas"')
 
 
 @pytest.mark.parametrize(

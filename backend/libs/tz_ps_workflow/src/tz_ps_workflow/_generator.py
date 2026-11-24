@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
+from tz_ps_workflow._arguments import WrittenCall, build_call_as_given, build_written_call
 from tz_ps_workflow._condition_code import build_condition_code
 from tz_ps_workflow._frameworks import OfFramework
 from tz_ps_workflow._graph import (
@@ -39,16 +40,30 @@ from tz_ps_workflow._type_code import build_annotation_code
 from tz_ps_workflow._validation import build_loop_types
 from tz_ps_workflow._value_code import build_string_literal, build_value_code
 
+_WriteCall = Callable[[StepCall], WrittenCall]
+"""Which call form the generated text gives each argument in."""
+
 
 @dataclass(frozen=True)
 class _Module:
     graph: WorkflowGraph
     read_step_ids: frozenset[str]
     loop_types: Mapping[str, object]
+    write_call: _WriteCall
 
 
 def build_module_text(graph: WorkflowGraph, file_name: str) -> str:
-    module = _Module(graph, _list_read_step_ids(graph), build_loop_types(graph))
+    return _build_text(graph, file_name, build_written_call)
+
+
+def build_module_text_with_calls_as_given(graph: WorkflowGraph, file_name: str) -> str:
+    """The text the generator wrote before #1996, which only the reader of a module stored
+    then needs."""
+    return _build_text(graph, file_name, build_call_as_given)
+
+
+def _build_text(graph: WorkflowGraph, file_name: str, write_call: _WriteCall) -> str:
+    module = _Module(graph, _list_read_step_ids(graph), build_loop_types(graph), write_call)
     functions = [
         _build_entry_function_lines(module),
         *(_build_pass_function_lines(loop, module) for loop in iterate_loops(graph.steps)),
@@ -154,9 +169,10 @@ def _build_call_code(step: StepCall | LoopStep, target: str | None, module: _Mod
 def _build_bare_call_code(step: StepCall | LoopStep, module: _Module) -> Bracketed:
     if isinstance(step, LoopStep):
         return Bracketed("loop_until(", _build_loop_items(step, module), ")")
+    written = module.write_call(step)
     items = (
-        *(build_value_code(value) for value in step.arguments),
-        *(build_value_code(value, f"{name}=") for name, value in step.keywords),
+        *(build_value_code(value) for value in written.positional),
+        *(build_value_code(value, f"{name}=") for name, value in written.keywords),
         f"id={build_string_literal(step.step_id)}",
     )
     return Bracketed(f"{step.function.__name__}(", items, ")")
