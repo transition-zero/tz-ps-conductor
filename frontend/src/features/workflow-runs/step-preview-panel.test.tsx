@@ -23,6 +23,7 @@ import {
 import { problemResponse } from "#/test/problem";
 import {
 	act,
+	renderWithQuery,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -30,6 +31,7 @@ import {
 	within,
 } from "#/test/render";
 import { server } from "#/test/server";
+import { StepPreviewPanel } from "./step-preview-panel";
 
 const ID = "3f2a9c0d5e";
 
@@ -368,6 +370,31 @@ test("a name held in one project is free in another, and Save is enabled again",
 	expect(
 		within(dialog).getByRole("button", { name: "Save network" }),
 	).toBeEnabled();
+});
+
+test("a step of another run gets a retry of its own", async () => {
+	// Arrange
+	const reads: string[] = [];
+	server.use(
+		http.get("*/workflow-runs/:id/preview", async ({ params }) => {
+			reads.push(String(params.id));
+			await delay(20);
+			return problemResponse(404, "step-preview-not-found", "absent");
+		}),
+	);
+	const nodes = workflowRunNodes({ nodes: [workflowRunNode("load")] });
+	const { rerender } = renderWithQuery(
+		<StepPreviewPanel runId="run-one" stepKey="load" nodes={nodes} />,
+	);
+	await waitFor(() => expect(reads).toEqual(["run-one", "run-one"]));
+
+	// Act
+	rerender(<StepPreviewPanel runId="run-two" stepKey="load" nodes={nodes} />);
+
+	// Assert
+	await waitFor(() =>
+		expect(reads).toEqual(["run-one", "run-one", "run-two", "run-two"]),
+	);
 });
 
 test("the panel saves the output as a new network", async () => {

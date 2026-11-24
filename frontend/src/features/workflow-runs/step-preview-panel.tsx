@@ -68,24 +68,25 @@ function StepOutput({
 	const status = nodes.nodes.find((each) => each.step_key === stepKey)?.status;
 	const { isError, refetch } = read;
 	const hasNoPreview = read.data === undefined;
-	const retriedStep = useRef<string | undefined>(undefined);
+	const runStep = `${runId}/${stepKey}`;
+	const retriedRunStep = useRef<string | undefined>(undefined);
 	// A step that had not started answers 404, and nothing invalidates this key when the
 	// step ends, so the panel would hold that refusal beside a step that has an output.
-	// One retry for each step: a refetch of a query that holds no data goes back to
-	// pending, which clears `isError`, so an unguarded effect reads the next failure as a
-	// fresh one and asks again without end.
+	// One retry for each run and step: a refetch of a query that holds no data goes back
+	// to pending, which clears `isError`, so an unguarded effect reads the next failure
+	// as a fresh one and asks again without end.
 	useEffect(() => {
 		if (
 			isError &&
 			hasNoPreview &&
 			status !== undefined &&
 			ENDS_WITH_AN_OUTPUT.includes(status) &&
-			retriedStep.current !== stepKey
+			retriedRunStep.current !== runStep
 		) {
-			retriedStep.current = stepKey;
+			retriedRunStep.current = runStep;
 			void refetch();
 		}
-	}, [isError, hasNoPreview, status, refetch, stepKey]);
+	}, [isError, hasNoPreview, status, refetch, runStep]);
 	if (read.isPending) {
 		return <Skeleton className="h-24 w-full" />;
 	}
