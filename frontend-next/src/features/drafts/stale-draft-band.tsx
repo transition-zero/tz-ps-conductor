@@ -4,7 +4,6 @@ import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
 import { useStaleDraft } from "@/features/drafts/use-stale-draft";
 import { useStaleWords } from "@/features/drafts/use-stale-words";
 import { useVersionNumber } from "@/features/drafts/use-version-number";
-import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
 import { Button } from "@/ui/button";
 
 export function StaleDraftBand({
@@ -15,8 +14,7 @@ export function StaleDraftBand({
 	name: string;
 }) {
 	const { t, i18n } = useLingui();
-	const readOnly = useReadOnlyVersion();
-	const stale = useStaleDraft(project, name, readOnly === null);
+	const stale = useStaleDraft(project, name);
 	const target = useVersionNumber(project, name, stale?.target);
 	const { moved, behind } = useStaleWords(
 		project,
@@ -24,7 +22,7 @@ export function StaleDraftBand({
 		stale?.record,
 		stale?.target,
 	);
-	if (stale === undefined || readOnly !== null) return null;
+	if (stale === undefined) return null;
 	const now = target === undefined ? undefined : i18n.number(target);
 	return (
 		<section

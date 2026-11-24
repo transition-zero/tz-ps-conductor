@@ -9,6 +9,8 @@ import { ScrollArea } from "@/ui/scroll-area";
 
 export interface DraftChangeListRow {
 	entry: DraftEntry;
+	// Keeps the row mounted where the entry's name changes; the entry's own otherwise.
+	id?: string;
 	// In place of the entry's own detail, a line each.
 	detail?: readonly string[];
 	muted?: boolean;
@@ -59,12 +61,12 @@ export function DraftChangeList({
 	const detailOf = useEntryDetail();
 	const withSeries = series !== undefined && series.rows.length > 0;
 	return (
-		<ScrollArea className="max-h-80 min-h-0 rounded-xl border">
+		<ScrollArea className="rounded-xl border" viewportClassName="max-h-80">
 			{(rows.length > 0 || !withSeries) && (
 				<ul aria-label={label} className="divide-y">
-					{rows.map(({ entry, detail, muted, action }) => (
+					{rows.map(({ entry, id, detail, muted, action }) => (
 						<DraftChangeListItem
-							key={`${entry.op}/${entry.type}/${entry.name}`}
+							key={id ?? `${entry.op}/${entry.type}/${entry.name}`}
 							type={entry.type}
 							name={entry.name}
 							removed={entry.op === "delete"}
