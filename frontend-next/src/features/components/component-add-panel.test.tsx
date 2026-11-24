@@ -304,6 +304,52 @@ test("a failed Add in a folded Capacity shows its error and focuses the field", 
 	expect(panel.getByRole("textbox", { name: /P nom/ })).toHaveFocus();
 });
 
+test("one failed Add shows every error, including an untouched required field", async () => {
+	// Arrange
+	await open();
+	const panel = await openPanel();
+	await setText(panel, "P nom", "abc");
+	await userEvent.click(panel.getByRole("button", { name: "Required" }));
+	await userEvent.click(panel.getByRole("button", { name: "Capacity" }));
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
+
+	// Assert
+	expect(panel.getByText("Bus is required.")).toBeVisible();
+	expect(panel.getByRole("textbox", { name: /P nom/ })).toBeVisible();
+	expect(panel.getByRole("combobox", { name: /^Bus/ })).toHaveFocus();
+	expect(screen.getByRole("form", { name: "Add generators" })).toBeVisible();
+});
+
+test("Escape in a closed reference list keeps the value and asks to discard", async () => {
+	// Arrange
+	await open();
+	const panel = await openPanel();
+	await pickBus(panel, "Z1");
+	const bus = panel.getByRole("combobox", { name: /^Bus/ });
+	await userEvent.click(bus);
+	await screen.findByRole("listbox");
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+	expect(
+		screen.queryByRole("dialog", { name: "Discard your input?" }),
+	).toBeNull();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Discard your input?" }),
+	).toBeVisible();
+	expect(bus).toHaveValue("Z1");
+});
+
 test("Escape on an expanded section heading asks to discard input, while an open list's Escape only closes the list", async () => {
 	// Arrange
 	await open();
