@@ -144,11 +144,7 @@ const BOOM = { type: "about:blank", title: "Boom", status: 500 };
 
 async function open(path = `${NETWORK}/components/generators`) {
 	const rendered = await renderWithRouter({ initialLocation: path });
-	await screen.findByTestId(
-		gridTestId.cell("Z1 gas", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
 	return rendered;
 }
 
@@ -828,11 +824,7 @@ test("a CO2 limit left at == warns that it holds emissions at the constant", asy
 
 	// Act
 	const panel = within(
-		await screen.findByRole(
-			"form",
-			{ name: "Add global constraints" },
-			{ timeout: 5000 },
-		),
+		await screen.findByRole("form", { name: "Add global constraints" }),
 	);
 
 	// Assert
@@ -855,11 +847,7 @@ test("a CO2 limit warns only for the names whose own sense is left at ==", async
 		initialLocation: `${NETWORK}/components/global_constraints?add=true`,
 	});
 	const panel = within(
-		await screen.findByRole(
-			"form",
-			{ name: "Add global constraints" },
-			{ timeout: 5000 },
-		),
+		await screen.findByRole("form", { name: "Add global constraints" }),
 	);
 	await userEvent.click(
 		panel.getByRole("button", { name: "Add another name" }),
@@ -938,11 +926,7 @@ test("Duplicate keeps a port family's numbered members, and Edit shows them", as
 	// Arrange
 	arrangeLinks();
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/links` });
-	await screen.findByTestId(
-		gridTestId.cell("L1", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("L1", "name"));
 	const menu = await rangeMenu("L1", "bus0");
 
 	// Act
@@ -1243,11 +1227,7 @@ test("closing a ?add panel replaces the address and keeps the rest as typed", as
 		initialLocation: `${NETWORK}/components/generators?only=1e3&add=true`,
 	});
 	const panel = within(
-		await screen.findByRole(
-			"form",
-			{ name: "Add generators" },
-			{ timeout: 5000 },
-		),
+		await screen.findByRole("form", { name: "Add generators" }),
 	);
 	const steps = router.history.length;
 
@@ -1264,7 +1244,7 @@ test("an empty type's Add a row makes the main click add a row", async () => {
 	act(() => useAddWay.setState({ way: "panel" }));
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/stores` });
 	await userEvent.click(
-		await screen.findByRole("button", { name: "Add a row" }, { timeout: 5000 }),
+		await screen.findByRole("button", { name: "Add a row" }),
 	);
 	await screen.findByTestId(gridTestId.cell("New store 1", "name"));
 
@@ -1618,11 +1598,7 @@ test("?add waits for the type's fields before the panel shows", async () => {
 
 	// Assert
 	const panel = within(
-		await screen.findByRole(
-			"form",
-			{ name: "Add generators" },
-			{ timeout: 5000 },
-		),
+		await screen.findByRole("form", { name: "Add generators" }),
 	);
 	expect(panel.getByRole("combobox", { name: /^Bus/ })).toBeVisible();
 });
@@ -1771,11 +1747,7 @@ test("Cancel on an empty type returns focus to the Add button", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/stores` });
 	await userEvent.click(
-		await screen.findByRole(
-			"button",
-			{ name: "More ways to add stores" },
-			{ timeout: 5000 },
-		),
+		await screen.findByRole("button", { name: "More ways to add stores" }),
 	);
 	await userEvent.click(
 		await screen.findByRole("menuitem", { name: "Add in a panel…" }),
@@ -1858,11 +1830,7 @@ test("Apply writes its field changes when a grid rename lands while Apply waits"
 		}),
 	);
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/buses` });
-	await screen.findByTestId(
-		gridTestId.cell("Z1", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("Z1", "name"));
 	await userEvent.click(
 		(await rangeMenu("Z1", "v_nom")).getByRole("menuitem", { name: "Edit…" }),
 	);
@@ -1977,11 +1945,7 @@ test("an Edit keeps its change to a port member that leaves the grid mid-edit", 
 		series: {},
 	});
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/links` });
-	await screen.findByTestId(
-		gridTestId.cell("L9", "bus3"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("L9", "bus3"));
 	await userEvent.click(
 		(await rangeMenu("L1", "bus0")).getByRole("menuitem", { name: "Edit…" }),
 	);
