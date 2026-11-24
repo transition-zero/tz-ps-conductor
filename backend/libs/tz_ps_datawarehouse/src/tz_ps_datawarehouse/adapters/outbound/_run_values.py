@@ -92,13 +92,21 @@ def copy_run_values(source: StoredObject | Path | None, destination: Path) -> bo
 
 
 def read_run_value_names(path: Path | None, limits: DuckdbLimits) -> list[RunValueName]:
-    """A measure the file names as computed is listed even when it holds no rows."""
+    """A measure the file names as computed is listed even when it holds no rows. A
+    directory's names are its partitions' folders, so none of their files need be there."""
     if not _is_held(path):
         return []
     with _open_connection(limits) as connection:
-        rows = connection.execute(
-            f"SELECT DISTINCT kind, name FROM {_build_held_source(connection, path)}"
-        ).fetchall()
+        if path.is_dir():
+            rows = [
+                parse_run_value_partition(folder.relative_to(path).as_posix())
+                for folder in path.glob("*/*")
+                if folder.is_dir()
+            ]
+        else:
+            rows = connection.execute(
+                f"SELECT DISTINCT kind, name FROM {_build_held_source(connection, path)}"
+            ).fetchall()
         computed = _read_computed_measures(connection, path)
     names = {RunValueName(RunValueKind(kind), str(name)) for kind, name in rows}
     names.update(RunValueName(RunValueKind.MEASURE, name) for name in computed)
@@ -405,8 +413,7 @@ def _build_empty_projection() -> str:
 
 
 def write_run_value_partitions(held: Path, directory: Path, limits: DuckdbLimits) -> None:
-    """``held``'s rows as one parquet file for each ``(kind, name)`` under ``directory``,
-    with the measures it computed and failed in ``RUN_VALUE_MEASURES_FILE`` beside them."""
+    """The measures computed and failed go in ``RUN_VALUE_MEASURES_FILE``."""
     directory.mkdir(parents=True, exist_ok=True)
     with _open_connection(limits) as connection:
         measures = {
@@ -414,6 +421,9 @@ def write_run_value_partitions(held: Path, directory: Path, limits: DuckdbLimits
             for key in (COMPUTED_MEASURES_KEY, FAILED_MEASURES_KEY)
             for value in _read_metadata(connection, held, key)
         }
+        # On a disk that ignores case, two names differing only by case share one folder
+        # and one partition is lost: constraint names are distinct ignoring case
+        # (tz_ps_models.constraints) and measure names come from code.
         connection.execute(
             f"COPY (SELECT {', '.join(RUN_VALUES_COLUMNS)} FROM "
             f"{_build_held_source(connection, held)}) "

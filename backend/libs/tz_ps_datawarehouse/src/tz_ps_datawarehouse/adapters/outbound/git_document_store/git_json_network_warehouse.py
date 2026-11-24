@@ -1621,7 +1621,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         commit_sha = self._get_commit_sha(key, version_id)
         with TemporaryDirectory() as scratch:
             names = read_run_value_names(
-                _git.find_run_values(self._root, commit_sha, Path(scratch)), self._limits
+                _git.find_run_values(self._root, commit_sha, Path(scratch), wanted=()),
+                self._limits,
             )
         logger.debug("listed the run values of network %r (project %r)", key.name, key.project)
         return names
@@ -1683,7 +1684,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         commit_sha = self._get_commit_sha(key, version_id)
         with TemporaryDirectory() as scratch:
             return read_measure_failures(
-                _git.find_run_values(self._root, commit_sha, Path(scratch)), self._limits
+                _git.find_run_values(self._root, commit_sha, Path(scratch), wanted=()),
+                self._limits,
             )
 
     def _write_run_values_successor(

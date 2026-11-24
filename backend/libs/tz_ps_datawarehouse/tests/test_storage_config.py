@@ -18,6 +18,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.settings import (
     NonVersionedSettings,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
+from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 
 
 def test_the_object_store_sits_beside_the_state_under_the_root(tmp_path: Path) -> None:
@@ -446,3 +447,7 @@ def test_duckdb_takes_two_threads_unless_the_document_says_otherwise(tmp_path: P
 def test_a_thread_cap_below_one_is_refused() -> None:
     with pytest.raises(ValidationError, match="duckdb_threads"):
         StorageConfig(duckdb_threads=0)
+
+
+def test_limits_built_without_a_document_take_the_default_thread_cap(tmp_path: Path) -> None:
+    assert DuckdbLimits.build_default(tmp_path).threads == 2

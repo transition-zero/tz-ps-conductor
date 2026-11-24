@@ -172,6 +172,27 @@ def test_a_read_of_one_measure_extracts_its_partition_alone(
     } == {("measure", "supply")}
 
 
+def test_the_names_and_failures_are_read_without_extracting_a_partition(
+    warehouse: GitJsonNetworkWarehouse,
+    build_solved_handover: Callable[..., Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    info, _ = _solve(warehouse, build_solved_handover)
+    failure = MeasureFailure(measure="emissions", reason="boom", application_version="1")
+    warehouse.record_measure_failures(KEY, [failure], version_id=info.version_id)
+    extracted = _spy_on_extracted(monkeypatch)
+
+    # Act
+    names = warehouse.list_run_value_names(KEY)
+    failures = warehouse.list_measure_failures(KEY)
+
+    # Assert
+    assert names == sorted([*NAMES, RunValueName(RunValueKind.MEASURE, "cost")])
+    assert failures == [failure]
+    assert [path for path in extracted if path.suffix == ".parquet"] == []
+
+
 def test_run_values_added_later_are_held_by_kind_and_name(
     tmp_path: Path,
     warehouse: GitJsonNetworkWarehouse,

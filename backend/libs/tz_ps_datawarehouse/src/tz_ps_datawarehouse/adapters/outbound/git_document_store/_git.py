@@ -1046,7 +1046,8 @@ def find_run_values(
     """The version's run values, extracted into ``scratch``, or None when the version
     holds none: one file when it was written before they were split by ``(kind, name)``,
     and otherwise a directory holding the ``(kind, name)`` pairs of ``wanted``, or every
-    one."""
+    one. The directory holds the folder of every pair, extracted or not, which is where
+    ``read_run_value_names`` reads the names."""
     held = find_run_values_entry(root, commit_sha)
     if held is None:
         return None
@@ -1057,6 +1058,7 @@ def find_run_values(
     directory = scratch / RUN_VALUES_DIRECTORY
     directory.mkdir(parents=True, exist_ok=True)
     for path, blob_sha in list_blobs(root, held.sha):
+        (directory / path).parent.mkdir(parents=True, exist_ok=True)
         if (
             wanted is None
             or not path.endswith(".parquet")
@@ -1142,7 +1144,6 @@ def write_run_values_ref(
 
 
 def _write_run_value_blobs(root: Path, run_values: Path, limits: DuckdbLimits) -> dict[str, str]:
-    """Each file of ``run_values`` split by ``(kind, name)``, by its path in the split."""
     with tempfile.TemporaryDirectory() as scratch:
         directory = Path(scratch) / RUN_VALUES_DIRECTORY
         write_run_value_partitions(run_values, directory, limits)

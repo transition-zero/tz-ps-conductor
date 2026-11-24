@@ -32,7 +32,9 @@ class DuckdbLimits:
 
     @classmethod
     def build_default(cls, root: Path) -> DuckdbLimits:
-        return cls(DEFAULT_DUCKDB_MEMORY_LIMIT_BYTES, root / DUCKDB_TEMP_DIRECTORY)
+        return cls(
+            DEFAULT_DUCKDB_MEMORY_LIMIT_BYTES, root / DUCKDB_TEMP_DIRECTORY, DEFAULT_DUCKDB_THREADS
+        )
 
     @property
     def settings(self) -> tuple[tuple[str, str], ...]:

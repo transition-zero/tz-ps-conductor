@@ -1,5 +1,3 @@
-"""The table a run values read groups by, built from the stored document."""
-
 from __future__ import annotations
 
 from pathlib import Path
