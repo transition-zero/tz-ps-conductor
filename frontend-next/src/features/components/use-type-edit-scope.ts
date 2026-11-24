@@ -395,7 +395,16 @@ export function useTypeEditScope({
 										typed,
 										tokens,
 									);
-						const next = createComponents(edited, type, creates);
+						// A replay over another tab's draft can meet a name its rename took.
+						const inUse = creates.length === 0 ? undefined : taken(edited, "");
+						const next =
+							inUse === undefined
+								? edited
+								: createComponents(
+										edited,
+										type,
+										creates.filter((each) => !inUse.has(each.name)),
+									);
 						return sameValue(next, record) ? record : next;
 					},
 					(outcome) => {

@@ -64,6 +64,7 @@ import {
 	FileUpIcon,
 	TriangleAlertIcon,
 } from "@/ui/icons";
+import { ScrollArea } from "@/ui/scroll-area";
 import { toast } from "@/ui/toast";
 import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
 
@@ -1086,7 +1087,10 @@ function ImportReasonsLine({
 					/>
 				</summary>
 				{open && (
-					<div className="max-h-40 overflow-auto px-3 pb-2 ps-8.5 text-muted-foreground tabular-nums">
+					<ScrollArea
+						viewportClassName="max-h-40"
+						className="px-3 pb-2 ps-8.5 text-muted-foreground tabular-nums"
+					>
 						<ul>
 							{rows.slice(0, count).map((row) => (
 								<li key={row.row}>{rowLabel(row)}</li>
@@ -1102,7 +1106,7 @@ function ImportReasonsLine({
 								{t`Show ${more} more`}
 							</Button>
 						)}
-					</div>
+					</ScrollArea>
 				)}
 			</details>
 		</li>
