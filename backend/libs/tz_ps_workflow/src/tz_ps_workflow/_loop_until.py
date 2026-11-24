@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import functools
-from collections.abc import Callable, Iterator
+import inspect
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 
@@ -9,11 +9,16 @@ from tz_ps_workflow._engine import (
     PassLimitReachedError,
     RunCancelledError,
     build_step_key,
+    get_active_outputs,
     get_active_report,
+    run_module_function,
     set_pass_key,
 )
+from tz_ps_workflow._loop_pass import LoopPass
 from tz_ps_workflow._loops import Finished, LoopResult, NextPass, OnLimit
+from tz_ps_workflow._names import CURRENT_PASS_NAME
 from tz_ps_workflow._run_report import RunReport
+from tz_ps_workflow._step_outputs import StepOutputs
 from tz_ps_workflow.errors import InvalidPassLimitError
 
 
@@ -27,31 +32,61 @@ def loop_until[T](
     on_limit: OnLimit = OnLimit.STOP,
     **variables: object,
 ) -> T | LoopResult[T]:
-    """Calls ``pass_function`` once for each pass, from pass 1, until it answers ``Finished`` or
-    the loop reaches ``max_passes``. The loop has a row of its own in the run's statuses."""
-    loop = _Loop(
-        build_step_key(id),
-        get_active_report(f"the loop {id!r}"),
-        functools.partial(pass_function, **variables),
-    )
+    """The loop has a row of its own in the run's statuses, and a pass function that takes
+    ``current_pass`` gets the ``LoopPass`` that it runs."""
+    loop: _Loop[T] = _build_loop(pass_function, id, variables)
     loop.record_started()
     with loop.record_end():
         _validate_pass_limit(loop.key, max_passes)
         return _build_loop_output(loop, loop.run_passes(start, max_passes), on_limit)
 
 
+def _build_loop[T](
+    pass_function: Callable[..., Finished[T] | NextPass[T]],
+    loop_id: str,
+    variables: Mapping[str, object],
+) -> _Loop[T]:
+    caller = f"the loop {loop_id!r}"
+    loop_key = build_step_key(loop_id)
+    context = _PassContext(loop_key, get_active_outputs(caller))
+    pass_call = _build_pass_call(pass_function, context, variables)
+    return _Loop(loop_key, get_active_report(caller), pass_call)
+
+
+@dataclass(frozen=True)
+class _PassContext:
+    loop_key: str
+    outputs: StepOutputs
+
+
+def _build_pass_call[T](
+    pass_function: Callable[..., Finished[T] | NextPass[T]],
+    context: _PassContext,
+    variables: Mapping[str, object],
+) -> Callable[[T, int], Finished[T] | NextPass[T]]:
+    if CURRENT_PASS_NAME not in inspect.signature(pass_function).parameters:
+        return lambda value, _: run_module_function(pass_function, value, **variables)
+
+    def run_numbered_pass(value: T, number: int) -> Finished[T] | NextPass[T]:
+        current_pass = LoopPass(context.loop_key, number, context.outputs)
+        keywords = {CURRENT_PASS_NAME: current_pass, **variables}
+        return run_module_function(pass_function, value, **keywords)
+
+    return run_numbered_pass
+
+
 @dataclass(frozen=True)
 class _Loop[T]:
     key: str
     report: RunReport
-    call_pass: Callable[[T], Finished[T] | NextPass[T]]
+    call_pass: Callable[[T, int], Finished[T] | NextPass[T]]
 
     def run_passes(self, start: T, max_passes: int) -> Finished[T] | NextPass[T]:
         """The ``Finished`` of the pass that stopped, or the last pass's ``NextPass``."""
         answer: Finished[T] | NextPass[T] = NextPass(start)
         for pass_number in range(1, max_passes + 1):
             with set_pass_key(self.key, pass_number):
-                answer = self.call_pass(answer.value)
+                answer = self.call_pass(answer.value, pass_number)
             if isinstance(answer, Finished):
                 return answer
         return answer

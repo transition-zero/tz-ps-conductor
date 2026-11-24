@@ -7,13 +7,27 @@ from typing import Final
 from pydantic import JsonValue
 from tz_ps_models import ObjectKey, StepStatus
 from tz_ps_ports import ObjectStore
-from tz_ps_workflow import LoopBody, LoopInput, Output, Var, Workflow, WorkflowRun
+from tz_ps_workflow import (
+    All,
+    Any,
+    LoopBody,
+    LoopInput,
+    Not,
+    NotEqual,
+    Output,
+    PassNumber,
+    Previous,
+    Var,
+    Workflow,
+    WorkflowRun,
+)
 from tz_ps_workflow.steps import (
     Add,
     ComponentId,
     OnInfeasible,
     Scale,
     add_constraint,
+    calculate,
     check_predicate,
     load,
     remove_constraint,
@@ -28,6 +42,9 @@ from tz_ps_conductor import Project
 RUN_SECONDS: Final = 30.0
 
 RUN_PROJECT: Final = "Demo"
+
+WIND_MW: Final = 'sum(Generator[carrier="wind"].p_nom)'
+GAS_SHARE: Final = 'sum(Generator[carrier="gas"].p) / sum(Load.p_set)'
 
 # The JSON form of build_raise_gas_workflow(), the sample of GET /workflow-runs/{id}/graph in
 # docs/specs/2026-11-04-watch-a-workflow-run-design.md.
@@ -130,17 +147,21 @@ def build_raise_gas_workflow() -> Workflow:
 
 
 def build_cut_gas_workflow() -> Workflow:
-    """The constraint steps of the design of milestone 1c, in the form of its sample."""
+    """The constraint and calculate steps and the loop test of the design of milestone 1c, in
+    the form of its sample."""
+    wind_change = abs(Output("wind-mw") - Previous(Output("wind-mw"))) / Previous(Output("wind-mw"))
     body = (
         LoopBody()
         .add_step("solve", solve)
-        .set_finished_when(Output("solve").is_feasible, value=Output("solve").network)
+        .add_step("wind-mw", calculate, Output("solve").network, expression=WIND_MW)
+        .set_finished_when(wind_change < Var("tolerance"), value=Output("solve").network)
         .add_step("lower", update_constraint, LoopInput(), name="gas-cap", bound=Scale(Var("cut")))
     )
     return (
         Workflow("cut-gas")
         .add_network_variable("base", framework="pypsa")
         .add_variable("cut", float, default=0.5)
+        .add_variable("tolerance", float, default=0.01)
         .add_variable("max_passes", int, default=10)
         .add_step("load", load, Var("base"))
         .add_step(
@@ -150,8 +171,53 @@ def build_cut_gas_workflow() -> Workflow:
             expression='sum(Generator[carrier="gas"].p) <= 1800',
         )
         .add_loop_until("cut-loop", max_passes=Var("max_passes"), body=body)
+        .add_step("gas-share", calculate, Output("cut-loop"), expression=GAS_SHARE)
         .add_step("uncap", remove_constraint, Output("cut-loop"), name="gas-cap")
         .add_step("save-uncapped", save, as_new_version_of=Var("base"))
+    )
+
+
+def build_fixed_passes_workflow() -> Workflow:
+    """The design's sample of a loop of a fixed number of passes."""
+    body = (
+        LoopBody()
+        .add_step("solve", solve)
+        .set_finished_when(PassNumber() >= Var("passes"), value=Output("solve").network)
+        .add_step("next", update_constraint, LoopInput(), name="gas-cap", bound=Add(-100.0))
+    )
+    return (
+        Workflow("fixed-passes")
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("passes", int, default=3)
+        .add_step("load", load, Var("base"))
+        .add_loop_until("fixed-loop", body=body, max_passes=10)
+    )
+
+
+def build_three_valued_workflow() -> Workflow:
+    """A loop test that reads the pass before inside Not, All and Any, a field of a step's
+    output in the pass before, and the pass number."""
+    wind = Output("wind-mw")
+    change = (wind - Previous(wind)) / (Previous(wind) - 1.0)
+    is_feasible = Output("solve").is_feasible
+    test = Any(
+        All(Not(change > Var("tolerance")), NotEqual(Previous(is_feasible), is_feasible)),
+        PassNumber() >= Var("passes"),
+    )
+    body = (
+        LoopBody()
+        .add_step("solve", solve)
+        .add_step("wind-mw", calculate, Output("solve").network, expression=WIND_MW)
+        .set_finished_when(test, value=Output("solve").network)
+        .add_step("lower", update_constraint, LoopInput(), name="gas-cap", bound=Scale(0.5))
+    )
+    return (
+        Workflow("three-valued")
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("tolerance", float, default=0.01)
+        .add_variable("passes", int, default=3)
+        .add_step("load", load, Var("base"))
+        .add_loop_until("cut-loop", body=body, max_passes=10)
     )
 
 

@@ -370,6 +370,7 @@ export function useTypeEditScope({
 				});
 			},
 			editCells: (writes) => {
+				let applied: typeof writes = [];
 				const step = useDraftUndo.getState().undoable(project, name, () =>
 					updateDraft(
 						project,
@@ -381,6 +382,7 @@ export function useTypeEditScope({
 									row.status !== "created" ||
 									rowCreate(record, type, row) !== undefined,
 							);
+							applied = kept;
 							if (kept.length === 0) return record;
 							const edited = editFields(
 								record,
@@ -414,7 +416,7 @@ export function useTypeEditScope({
 								useSaveVersion.getState().clearRefusals(
 									draftKey(project, name),
 									type,
-									writes.map(({ row, field }) => ({ name: row.key, field })),
+									applied.map(({ row, field }) => ({ name: row.key, field })),
 								);
 						},
 					),

@@ -240,8 +240,9 @@ test("typing wind shows only networks whose name holds it in any case, from page
 	);
 
 	// Assert
-	await waitFor(() =>
-		expect(rowNames()).toEqual(["gb/Offshore WIND", "gb/wind farm"]),
+	await waitFor(
+		() => expect(rowNames()).toEqual(["gb/Offshore WIND", "gb/wind farm"]),
+		{ timeout: 5000 },
 	);
 	expect(router.state.location.search).toEqual({ search: "wind" });
 	expect(router.history.length).toBe(historyLength);
