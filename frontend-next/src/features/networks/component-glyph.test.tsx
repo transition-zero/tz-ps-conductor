@@ -17,10 +17,8 @@ function drawing(glyph: string) {
 }
 
 test("every glyph key draws its own shape in its own colour", () => {
-	// Act
 	const drawn = Object.values(TypeGlyph).map(drawing);
 
-	// Assert
 	expect(drawn.every(({ path }) => path !== null)).toBe(true);
 	expect(new Set(drawn.map(({ path }) => path)).size).toBe(drawn.length);
 	expect(drawn.map(({ colour }) => colour)).toEqual(
@@ -33,10 +31,8 @@ test("every glyph key draws its own shape in its own colour", () => {
 test.each(["windmill", "constructor", "toString", "__proto__"])(
 	"a glyph key the frontend does not know, %s, draws the generic glyph",
 	(glyph) => {
-		// Act
 		const unknown = drawing(glyph);
 
-		// Assert
 		expect(unknown).toEqual(drawing("generic"));
 	},
 );

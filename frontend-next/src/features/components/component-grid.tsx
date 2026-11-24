@@ -61,12 +61,10 @@ export interface ComponentGridProps
 	rowFilter?: (row: DraftRow) => boolean;
 	noRows: ReactNode;
 	onShownChange?: (count: number, filtered: boolean) => void;
-	// Absent on an earlier version, whose grid edits nothing.
 	editing?: EditScope;
 	refusals?: readonly BatchRefusal[];
 	focusCell?: { rowId: string; colId: string };
 	onFocusCellUsed?: () => void;
-	// The Identity group's columns, in place of the locked name.
 	identity?: DataGridColumn<DraftRow>[];
 	ref?: Ref<DataGridHandle>;
 }
@@ -82,8 +80,6 @@ const refusalAt = (
 		(each) => each.entry.name === row && (each.field ?? "name") === field,
 	);
 
-// The server's text, as received, on the cell it refused. A refusal of no field is
-// shown on the name.
 function Refused({
 	refusals,
 	row,
@@ -131,14 +127,11 @@ type Words = {
 	series: (steps: number) => string;
 };
 
-// What a cell shows: its series, its own value, the field's default, or nothing.
 type Shown =
 	| { kind: "series"; text: string }
 	| { kind: "value" | "default"; text: string; value: unknown }
 	| { kind: "none" };
 
-// A number field's "NaN" is the framework's word for no value; a text field's is text,
-// and its empty string is no value.
 function hasNoValue(field: FieldDescription, value: unknown) {
 	if (value === null || value === undefined) return true;
 	return isNumeric(field)
@@ -166,8 +159,6 @@ function shownOf(
 	};
 }
 
-// What the import reads back as the component holds it: an unset field is empty, not
-// its default, and a series or a curve is the label the import skips.
 function exportValue(
 	field: FieldDescription,
 	row: ComponentBody,
@@ -190,8 +181,6 @@ function exportValue(
 	return null;
 }
 
-// About 7px a character of the header's 12.5px type, plus padding and the filter
-// button; a series label needs 190.
 function columnWidth(field: FieldDescription, series: TypeSeries): number {
 	return Math.max(
 		headerWidth(field),
@@ -199,8 +188,6 @@ function columnWidth(field: FieldDescription, series: TypeSeries): number {
 	);
 }
 
-// The header's name, unit, padding and filter button: fitting a column to its content
-// measures the cells, as the header renders after it.
 function headerWidth(field: FieldDescription): number {
 	return (field.name.length + (field.unit?.length ?? 0)) * 7.5 + 72;
 }
@@ -269,8 +256,6 @@ function DraftedCell({
 	);
 }
 
-// A cell holds a series, a curve or an output, none of which it edits, and a row the
-// draft deletes edits nothing.
 function editableIn(field: FieldDescription, series: TypeSeries) {
 	return (row: DraftRow) => {
 		const value = row.body[field.name];
@@ -304,7 +289,6 @@ export function ComponentGrid({
 }: ComponentGridProps) {
 	const { t, i18n } = useLingui();
 	const labels = useGroupLabels();
-	// An output reads the solve beside the row, and is never its field's default.
 	const shownFields = useMemo(
 		() =>
 			fields.map((each) =>
@@ -321,15 +305,10 @@ export function ComponentGrid({
 			),
 		[rows, outputs],
 	);
-	// The columns read only whether the grid edits, not the scope; a cell reads the
-	// scope from context, and Space, Delete and Backspace from `scope`. They are still
-	// rebuilt whenever `fields` is a new array, as it is after every edit.
 	const scope = useRef(editing);
 	useLayoutEffect(() => {
 		scope.current = editing;
 	}, [editing]);
-	// An editor open when the grid stops editing keeps the last scope, which writes
-	// nothing, until the page closes it.
 	const [lastScope, setLastScope] = useState(editing);
 	if (editing !== undefined && editing !== lastScope) setLastScope(editing);
 	const inertScope = useMemo(
@@ -345,15 +324,12 @@ export function ComponentGrid({
 		[lastScope],
 	);
 	const editorScope = editing ?? inertScope;
-	// Stays true once the grid has edited, so an editor open when it stops keeps its
-	// definition; a cell is editable only while `scope` holds a scope.
 	const editable = editorScope !== undefined;
 	const columns = useMemo(() => {
 		const words: Words = {
 			series: (steps) =>
 				plural(steps, { one: "Series · # step", other: "Series · # steps" }),
 		};
-		// A row the draft changes has no results of its own.
 		const seriesOf = (field: FieldDescription, row: DraftRow) =>
 			field.is_output && row.status !== undefined ? NO_SERIES : series;
 		const shown = (field: FieldDescription, row: DraftRow | undefined) =>
@@ -372,9 +348,6 @@ export function ComponentGrid({
 				headerName: field.name,
 				headerHint: field.display_name,
 				...(field.unit === null ? {} : { headerUnit: field.unit }),
-				// Sort and the column filter take the number a numeric cell shows, and the
-				// text any other shows; a series, a dash or a numeric field's curve is no
-				// value, as a text among the numbers would break the sort.
 				valueGetter: ({ data }) => {
 					const cell = shown(field, data);
 					if (cell.kind === "none" || cell.kind === "series") return null;
@@ -386,7 +359,6 @@ export function ComponentGrid({
 					}
 					return cell.text;
 				},
-				// Matches "1500" as well as the "1,500" the cell shows.
 				getQuickFilterText: ({ data }) => {
 					const cell = shown(field, data);
 					if (cell.kind === "none") return "";
@@ -438,7 +410,6 @@ export function ComponentGrid({
 				},
 				exportValue: (row) =>
 					exportValue(field, row.body, row.key, seriesOf(field, row)),
-				// A cell shows set or default, which its value cannot tell apart.
 				equals: () => false,
 				filter: isNumeric(field) ? "number" : "text",
 				numeric: isNumeric(field),
@@ -450,8 +421,6 @@ export function ComponentGrid({
 					editable: (row: DraftRow) =>
 						scope.current !== undefined && canEdit(row),
 					editor: isBool ? BoolEditor : FieldEditor,
-					// Handled whenever there is a scope: the grid's own clear writes through no
-					// `field` and warns.
 					onClear: (row: DraftRow) => {
 						const edit = scope.current?.edit;
 						if (edit === undefined) return false;
@@ -518,7 +487,6 @@ export function ComponentGrid({
 							) : (
 								<Refused refusals={refusals} row={data.key} field="name">
 									<span
-										// The refusal's own title, outside, would lose to this one.
 										title={
 											refusalAt(refusals, data.key, "name") === undefined
 												? data.body.name
@@ -551,8 +519,6 @@ export function ComponentGrid({
 							editable: (row: DraftRow) =>
 								row.status !== "deleted" && scope.current?.rename !== undefined,
 							editor: NameEditor,
-							// Always handled: a name has no default to clear to, and only the
-							// hover Revert and Undo put back a rename.
 							onClear: () => scope.current !== undefined,
 						}),
 					} satisfies DataGridColumn<DraftRow>,

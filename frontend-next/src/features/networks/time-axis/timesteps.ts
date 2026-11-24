@@ -20,7 +20,6 @@ export const LENGTH_UNITS = [
 
 export type LengthUnit = (typeof LENGTH_UNITS)[number];
 
-/** A length is no shorter than its step's unit: minutes only for a minute step, hours only under a day. */
 export function lengthUnitsFor(unit: Unit): LengthUnit[] {
 	const from = unit === "minutes" ? 0 : unit === "hours" ? 1 : 2;
 	return LENGTH_UNITS.slice(from);
@@ -65,7 +64,6 @@ export function stepChoiceOf(every: string, unit: Unit): StepChoice {
 
 export const MAX_TIMESTEPS = 100_000;
 
-// 100,000 rows at 160 bytes: well above any real label row, so only a wrong file reaches it.
 export const MAX_LABELS_FILE_BYTES = 16 * 1024 * 1024;
 
 const LABEL =
@@ -73,8 +71,6 @@ const LABEL =
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-// A label is a wall-clock time with no zone. Reading and writing it as UTC keeps a
-// daylight-saving change in the browser's zone from moving an hour or a day.
 function parseLabel(value: string): number | undefined {
 	const match = LABEL.exec(value);
 	if (match === null) {
@@ -93,7 +89,6 @@ function parseLabel(value: string): number | undefined {
 	if (hour > 23 || minute > 59 || second > 59) {
 		return undefined;
 	}
-	// Not Date.UTC, which reads a year from 0 to 99 as 1900 to 1999.
 	const at = new Date(0);
 	at.setUTCFullYear(year, month - 1, day);
 	if (at.getUTCMonth() !== month - 1 || at.getUTCDate() !== day) {
@@ -106,8 +101,6 @@ function parseLabel(value: string): number | undefined {
 const INSTANT =
 	/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?)?(Z|[+-]\d{2}(?::?\d{2})?)?$/i;
 
-// Wider than parseLabel, which the axis editor relies on: a date alone is midnight,
-// and a zone offset moves the time to UTC.
 export function labelInstant(value: string): number | undefined {
 	const match = INSTANT.exec(value);
 	if (match === null) return undefined;
@@ -145,7 +138,6 @@ export function labelInstant(value: string): number | undefined {
 	return sign === "-" ? at.getTime() + offset : at.getTime() - offset;
 }
 
-// Past the milliseconds a Date cannot hold, so the digits are compared as text.
 function fractionOf(value: string): string {
 	return LABEL.exec(value)?.[7]?.replace(/0+$/, "") ?? "";
 }
@@ -156,7 +148,6 @@ function label(at: number): string {
 	return `${iso.slice(0, 10)} ${iso.slice(11, 16)}${seconds === "00" ? "" : `:${seconds}`}`;
 }
 
-/** A label in the app's form, `YYYY-MM-DD HH:MM`, with seconds only when not zero; text that is not a plain label is returned as it is. */
 export function timestepLabel(value: string): string {
 	const at = parseLabel(value);
 	if (at === undefined) {
@@ -168,9 +159,6 @@ export function timestepLabel(value: string): string {
 		: `${new Date(at).toISOString().slice(0, 19).replace("T", " ")}.${fraction}`;
 }
 
-// The server's `_build_timestep_key`: its text groups of any decimal digits, as Python's
-// `\d` reads them, with no calendar check, and a zone compared as written (`Z` and
-// `+0000` as `+00:00`), so 10:00+01:00 is not 09:00Z.
 const DATE_TIME =
 	/^(\p{Nd}{4}-\p{Nd}{2}-\p{Nd}{2})[T ](\p{Nd}{2}:\p{Nd}{2})(?::(\p{Nd}{2})(?:\.(\p{Nd}+))?)?(Z|[+-]\p{Nd}{2}:?\p{Nd}{2})?$/u;
 
@@ -334,8 +322,6 @@ function stepper(
 		};
 	}
 	const months = unit === "years" ? 12 * n : n;
-	// From the start, never from the previous label, which would lose the 31st
-	// after February: 31 Jan, 28 Feb, 31 Mar.
 	const at = (index: number) => addMonths(first, index * months);
 	return {
 		at,
@@ -355,11 +341,6 @@ export interface AxisStep {
 export const isUnderADay = (unit: Unit) =>
 	unit === "minutes" || unit === "hours";
 
-/**
- * `start` is `YYYY-MM-DDTHH:MM`, as a `datetime-local` input writes it. `until` is the
- * same when the step is under a day, and its last step is at or before it; otherwise it
- * is a date, and its last step is on or before that day.
- */
 export interface AxisSpan extends AxisStep {
 	start: string;
 	connector: Connector;
@@ -388,7 +369,6 @@ export function lengthProblem(span: AxisSpan): string | undefined {
 		return undefined;
 	}
 	const last = step.at(Math.max(0, step.stepsTo(stopOf(span, first) - 1)));
-	// NaN, from a length no Date can hold, fails the comparison too.
 	return last <= LAST_MOMENT
 		? undefined
 		: t`The axis would pass the year 9999.`;
@@ -416,7 +396,6 @@ function untilMoment(span: AxisSpan): number | undefined {
 	return DATE.test(span.until) ? parseLabel(`${span.until}T00:00`) : undefined;
 }
 
-// The first moment past the axis: a step before it is on the axis, one at it is not.
 function stopOf(span: AxisSpan, first: number): number {
 	return span.connector === "for"
 		? addLength(first, Number(span.length), span.lengthUnit)
@@ -430,7 +409,6 @@ export interface AxisPlan {
 	isOverLimit: boolean;
 }
 
-/** The axis the span makes, or undefined while a field holds a problem. */
 export function planAxis(span: AxisSpan): AxisPlan | undefined {
 	const first = parseLabel(span.start);
 	if (
@@ -459,7 +437,6 @@ export function limitProblem(span: AxisSpan): string | undefined {
 		: undefined;
 }
 
-/** The day of the month a month or year step starts on, when a shorter month lacks it. */
 export function monthEndDay(span: AxisSpan): number | undefined {
 	const first = parseLabel(span.start);
 	if (
@@ -529,7 +506,6 @@ function findStep(labels: readonly string[]): Found | undefined {
 	return undefined;
 }
 
-/** The step between these labels, written in any date and time form, if they keep one. */
 export function axisStep(labels: readonly string[]): AxisStep | undefined {
 	const found = findStep(labels);
 	return found === undefined
@@ -549,10 +525,8 @@ function lengthsFor(first: number, last: number, unit: LengthUnit): number[] {
 	return [Math.max(1, whole), whole + 1];
 }
 
-/** The span that generates exactly these labels, if one does. */
 export function spanOf(labels: readonly string[]): AxisSpan | undefined {
 	const found = findStep(labels);
-	// A span is written in minutes, so a label with seconds has no span.
 	if (
 		found === undefined ||
 		found.first % MINUTE !== 0 ||

@@ -15,13 +15,6 @@ export function validateMapSearch(search: Record<string, unknown>): {
 		: {};
 }
 
-/**
- * Reads `?selected=`, a url token and a component name, or `null` when it names no
- * map type or no component.
- * @example
- * parseSelected("lines/n-c"); // { type: "lines", name: "n-c" }
- * parseSelected("buses/a/b"); // { type: "buses", name: "a/b" }
- */
 export function parseSelected(selected: unknown): Selection | null {
 	if (typeof selected !== "string") return null;
 	const at = selected.indexOf("/");
@@ -57,7 +50,6 @@ export function followSelection(
 	if (inside) target.returnFocus.focus();
 }
 
-/** The network and version a table shows, so a reveal lands only on that version's grid. */
 export const tableAt = ({
 	project,
 	name,
@@ -76,10 +68,6 @@ export function enterSelection(selected: string | undefined, at: string) {
 	});
 }
 
-/**
- * Selects and scrolls to the row when the live grid shows `at` on the selection's tab;
- * otherwise switches the tab and leaves a pending reveal for the grid that shows it.
- */
 export function revealSelection(selected: string | undefined, at: string) {
 	const next = parseSelected(selected);
 	const { type, grid, shows } = useMapTable.getState();

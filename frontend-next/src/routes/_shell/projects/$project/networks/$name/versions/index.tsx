@@ -49,8 +49,6 @@ export const Route = createFileRoute(
 			});
 		}
 		if (cause === "preload") return { checked: false };
-		// The router reuses this match across networks and calls that "stay" too, so only
-		// the page's own writes, which hold ids it read, skip the check.
 		if (cause === "stay" && location.state.historyChecked) {
 			return { checked: true };
 		}
@@ -58,9 +56,6 @@ export const Route = createFileRoute(
 		const { project, name } = params;
 		let pair: Pair;
 		try {
-			// Fresh reads: a cached Current or list from before a run landed would write an
-			// old pair, or drop an id the run added. No retries: a failing read would hold the
-			// whole page blank, and the page's own reads retry behind its loading state.
 			const list = () =>
 				queryClient.query({
 					...getListNetworkVersionsQueryOptions(project, name),
@@ -77,7 +72,6 @@ export const Route = createFileRoute(
 			]);
 			const holdsCurrent = () =>
 				versions.items.some((item) => item.version_id === network.version_id);
-			// A run that landed between the two reads leaves Current out of the list.
 			if (!holdsCurrent()) versions = await list();
 			if (!holdsCurrent()) return { checked: false };
 			pair = resolvePair(search, versions.items, network.version_id);
@@ -101,8 +95,6 @@ export const Route = createFileRoute(
 		});
 	},
 	loaderDeps: ({ search: { from, to } }) => ({ from, to }),
-	// Not awaited: the version panel draws without waiting for the compare. Only a pair
-	// `beforeLoad` checked against the list is read; the page resolves any other.
 	loader: ({
 		context: { queryClient, checked },
 		params,

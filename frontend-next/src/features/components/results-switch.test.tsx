@@ -89,8 +89,6 @@ async function open(outputs?: ComponentOutputs) {
 
 const labelled = (family: string) => `^${family}\\[[^\\[\\]]+\\](?![\\s\\S])`;
 
-// A Calliope TechNode whose flow_cap_max inputs and flow_cap outputs are held per
-// carrier, none of its outputs ranked.
 async function openTechNodes({
 	inputRank = null,
 	row,
@@ -157,10 +155,8 @@ beforeEach(() => {
 });
 
 test("a solved version shows each output beside the input it pairs with, under Results on", async () => {
-	// Act
 	await open(SOLVED);
 
-	// Assert
 	expect(screen.getByRole("switch", { name: "Results" })).toBeChecked();
 	expect(leafColumns()).toEqual([
 		"name",
@@ -176,13 +172,10 @@ test("a solved version shows each output beside the input it pairs with, under R
 });
 
 test("turning Results off hides the outputs", async () => {
-	// Arrange
 	await open(SOLVED);
 
-	// Act
 	await userEvent.click(screen.getByRole("switch", { name: "Results" }));
 
-	// Assert
 	await waitFor(() =>
 		expect(leafColumns()).toEqual([
 			"name",
@@ -195,28 +188,23 @@ test("turning Results off hides the outputs", async () => {
 });
 
 test("a version no solve wrote starts with Results off, and on shows its outputs empty", async () => {
-	// Arrange
 	await open();
 	const results = screen.getByRole("switch", { name: "Results" });
 	expect(results).not.toBeChecked();
 	expect(leafColumns()).not.toContain("p_nom_opt");
 
-	// Act
 	await userEvent.click(results);
 
-	// Assert
 	await waitFor(() => expect(leafColumns()).toContain("p_nom_opt"));
 	expect(cell("Z1 wind", "p_nom_opt")).toHaveTextContent("—");
 });
 
 test("a type with no output fields has no Results switch", async () => {
-	// Arrange
 	arrange({
 		fields: { generators: FIELDS.filter((each) => !each.is_output) },
 		rows: { generators: ROWS },
 	});
 
-	// Act
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
@@ -226,12 +214,10 @@ test("a type with no output fields has no Results switch", async () => {
 		{ timeout: 5000 },
 	);
 
-	// Assert
 	expect(screen.queryByRole("switch", { name: "Results" })).toBeNull();
 });
 
 test("Columns lists the outputs only while Results is on, and a choice made without them keeps them", async () => {
-	// Arrange
 	await open(SOLVED);
 	await userEvent.click(screen.getByRole("switch", { name: "Results" }));
 	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
@@ -242,20 +228,17 @@ test("Columns lists the outputs only while Results is on, and a choice made with
 		columns.queryByRole("checkbox", { name: "Show P nom opt" }),
 	).toBeNull();
 
-	// Act
 	await userEvent.click(
 		columns.getByRole("checkbox", { name: "Show P nom max" }),
 	);
 	await userEvent.keyboard("{Escape}");
 	await userEvent.click(screen.getByRole("switch", { name: "Results" }));
 
-	// Assert
 	await waitFor(() => expect(leafColumns()).toContain("p_nom_opt"));
 	expect(leafColumns()).not.toContain("p_nom_max");
 });
 
 test("a type that ranks none of its outputs shows each one whose input shows", async () => {
-	// Arrange
 	const unranked = FIELDS.map((each) =>
 		each.is_output ? { ...each, default_rank: null } : each,
 	);
@@ -266,7 +249,6 @@ test("a type that ranks none of its outputs shows each one whose input shows", a
 		outputs: { generators: SOLVED },
 	});
 
-	// Act
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
@@ -276,27 +258,22 @@ test("a type that ranks none of its outputs shows each one whose input shows", a
 		{ timeout: 5000 },
 	);
 
-	// Assert
 	expect(leafColumns()).toContain("p_nom_opt");
 	expect(leafColumns()).not.toContain("p");
 });
 
 test("a column choice kept from before the type had outputs still shows its ranked outputs", async () => {
-	// Arrange
 	localStorage.setItem(
 		"conductor.columns.pypsa/generators",
 		JSON.stringify(["bus", "p_nom"]),
 	);
 
-	// Act
 	await open(SOLVED);
 
-	// Assert
 	expect(leafColumns()).toEqual(["name", "bus", "p_nom", "p_nom_opt", "p"]);
 });
 
 test("unticking every output with Results on keeps them hidden when the page opens again", async () => {
-	// Arrange
 	await open(SOLVED);
 	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
 	const columns = within(
@@ -308,10 +285,8 @@ test("unticking every output with Results on keeps them hidden when the page ope
 	await userEvent.click(columns.getByRole("checkbox", { name: "Show P" }));
 	cleanup();
 
-	// Act
 	await open(SOLVED);
 
-	// Assert
 	expect(leafColumns()).toEqual([
 		"name",
 		"bus",
@@ -322,7 +297,6 @@ test("unticking every output with Results on keeps them hidden when the page ope
 });
 
 test("an output held for a label sits beside, and shows with, the input held for the same label", async () => {
-	// Act
 	await openTechNodes({
 		row: {
 			"flow_cap_max[carriers=power]": 100,
@@ -331,7 +305,6 @@ test("an output held for a label sits beside, and shows with, the input held for
 		values: { "flow_cap[carriers=power]": 120 },
 	});
 
-	// Assert
 	expect(leafColumns()).toEqual([
 		"name",
 		"node",
@@ -342,7 +315,6 @@ test("an output held for a label sits beside, and shows with, the input held for
 });
 
 test("an output whose label no input holds shows with its family's base, after the family; one whose input member is held shows with that member", async () => {
-	// Act
 	await openTechNodes({
 		inputRank: 1,
 		row: {
@@ -356,7 +328,6 @@ test("an output whose label no input holds shows with its family's base, after t
 		},
 	});
 
-	// Assert
 	expect(leafColumns()).toEqual([
 		"name",
 		"node",
@@ -368,7 +339,6 @@ test("an output whose label no input holds shows with its family's base, after t
 });
 
 test("an output family's member sits straight after the input family's member of the same number", async () => {
-	// Arrange
 	arrange({
 		types: [type("valves", "Valve", ["branches", 20], 30, "always")],
 		counts: { valves: 1 },
@@ -421,10 +391,8 @@ test("an output family's member sits straight after the input family's member of
 		},
 	});
 
-	// Act
 	await show("valves", "V1");
 
-	// Assert
 	expect(leafColumns()).toEqual([
 		"name",
 		"inlet0",
@@ -438,8 +406,6 @@ test("an output family's member sits straight after the input family's member of
 	]);
 });
 
-// Shaped as the PyPSA registry holds a Link: its outputs pair with no bus, so they
-// follow every bus under Results.
 function arrangeLink({ solved = true } = {}) {
 	arrange({
 		types: [type("links", "Link", ["branches", 20], 30, "always")],
@@ -507,7 +473,6 @@ function arrangeLink({ solved = true } = {}) {
 }
 
 test("a Link's outputs follow its buses under Results, its expanded outputs hidden until chosen", async () => {
-	// Arrange
 	arrangeLink();
 	await show("links", "Z1 to Z2");
 	expect(leafColumns()).toEqual([
@@ -525,10 +490,8 @@ test("a Link's outputs follow its buses under Results, its expanded outputs hidd
 		await screen.findByRole("dialog", { name: "Columns" }),
 	);
 
-	// Act
 	await userEvent.click(columns.getByRole("checkbox", { name: "Show P2" }));
 
-	// Assert
 	await waitFor(() => expect(leafColumns()).toContain("p2"));
 	expect(leafColumns()).toEqual([
 		"name",
@@ -548,7 +511,6 @@ test("a Link's outputs follow its buses under Results, its expanded outputs hidd
 });
 
 test("a column choice made with Results off leaves the outputs to their defaults, so one whose input it shows appears", async () => {
-	// Arrange
 	await openTechNodes({
 		row: {
 			"flow_cap_max[carriers=power]": 100,
@@ -566,7 +528,6 @@ test("a column choice made with Results off leaves the outputs to their defaults
 		await screen.findByRole("dialog", { name: "Columns" }),
 	);
 
-	// Act
 	await userEvent.click(
 		columns.getByRole("checkbox", {
 			name: "Show Flow cap max [carriers=heat]",
@@ -575,7 +536,6 @@ test("a column choice made with Results off leaves the outputs to their defaults
 	await userEvent.keyboard("{Escape}");
 	await userEvent.click(results);
 
-	// Assert
 	await waitFor(() =>
 		expect(leafColumns()).toEqual([
 			"name",
@@ -589,13 +549,11 @@ test("a column choice made with Results off leaves the outputs to their defaults
 });
 
 test("a column choice with no outputs shows the outputs of the inputs it chose, not of the default ones", async () => {
-	// Arrange
 	localStorage.setItem(
 		"conductor.columns.calliope/tech_nodes",
 		JSON.stringify(["node", "flow_cap_max[carriers=heat]"]),
 	);
 
-	// Act
 	await openTechNodes({
 		row: {
 			"flow_cap_max[carriers=power]": 100,
@@ -607,7 +565,6 @@ test("a column choice with no outputs shows the outputs of the inputs it chose, 
 		},
 	});
 
-	// Assert
 	expect(leafColumns()).toEqual([
 		"name",
 		"node",
@@ -617,7 +574,6 @@ test("a column choice with no outputs shows the outputs of the inputs it chose, 
 });
 
 test("while the rows load, the Results switch waits", async () => {
-	// Arrange
 	arrange({ fields: { generators: FIELDS }, rows: { generators: ROWS } });
 	server.use(
 		getListComponentsMockHandler(async () => {
@@ -626,12 +582,10 @@ test("while the rows load, the Results switch waits", async () => {
 		}),
 	);
 
-	// Act
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
 
-	// Assert
 	expect(
 		await screen.findByRole("switch", { name: "Results" }),
 	).toHaveAttribute("aria-disabled", "true");
@@ -640,7 +594,6 @@ test("while the rows load, the Results switch waits", async () => {
 const LINK_CHOICE = "conductor.columns.pypsa/links";
 
 test("frontend/'s old solved-grid choice keeps an expanded output member while the series index is slow", async () => {
-	// Arrange
 	arrangeLink();
 	server.use(
 		getGetNetworkSeriesIndexMockHandler(async () => {
@@ -654,10 +607,8 @@ test("frontend/'s old solved-grid choice keeps an expanded output member while t
 		JSON.stringify(["bus0", "bus1", "p0", "p2"]),
 	);
 
-	// Act
 	await show("links", "Z1 to Z2");
 
-	// Assert
 	await waitFor(() => expect(leafColumns()).toContain("p2"));
 	expect(JSON.parse(localStorage.getItem(LINK_CHOICE) ?? "")).toEqual([
 		"bus0",
@@ -669,7 +620,6 @@ test("frontend/'s old solved-grid choice keeps an expanded output member while t
 });
 
 test("frontend/'s old solved-grid choice stays while the version holds no outputs", async () => {
-	// Arrange
 	arrangeLink({ solved: false });
 	localStorage.setItem(LINK_CHOICE, JSON.stringify(["bus0", "bus1"]));
 	localStorage.setItem(
@@ -677,10 +627,8 @@ test("frontend/'s old solved-grid choice stays while the version holds no output
 		JSON.stringify(["bus0", "bus1", "p0", "p2"]),
 	);
 
-	// Act
 	await show("links", "Z1 to Z2");
 
-	// Assert
 	expect(JSON.parse(localStorage.getItem(LINK_CHOICE) ?? "")).toEqual([
 		"bus0",
 		"bus1",
@@ -689,21 +637,17 @@ test("frontend/'s old solved-grid choice stays while the version holds no output
 });
 
 test("a column choice that names an output was made with them in view, so an output it leaves out stays hidden", async () => {
-	// Arrange
 	localStorage.setItem(
 		"conductor.columns.pypsa/generators",
 		JSON.stringify(["bus", "p_nom", "p_nom_opt"]),
 	);
 
-	// Act
 	await open(SOLVED);
 
-	// Assert
 	expect(leafColumns()).toEqual(["name", "bus", "p_nom", "p_nom_opt"]);
 });
 
 test("frontend/'s old solved-grid choice adds the outputs it names to the type's choice", async () => {
-	// Arrange
 	localStorage.setItem(
 		"conductor.columns.pypsa/generators",
 		JSON.stringify(["bus", "p_nom"]),
@@ -713,10 +657,8 @@ test("frontend/'s old solved-grid choice adds the outputs it names to the type's
 		JSON.stringify(["bus", "p_max_pu", "p"]),
 	);
 
-	// Act
 	await open(SOLVED);
 
-	// Assert
 	expect(screen.getByRole("switch", { name: "Results" })).toBeChecked();
 	await waitFor(() =>
 		expect(leafColumns()).toEqual(["name", "bus", "p_nom", "p"]),
@@ -732,7 +674,6 @@ test("frontend/'s old solved-grid choice adds the outputs it names to the type's
 });
 
 test("frontend/'s old solved-grid choice stays where the merged choice cannot be saved", async () => {
-	// Arrange
 	localStorage.setItem(
 		"conductor.columns.pypsa/generators",
 		JSON.stringify(["bus", "p_nom"]),
@@ -748,10 +689,8 @@ test("frontend/'s old solved-grid choice stays where the merged choice cannot be
 		});
 
 	try {
-		// Act
 		await open(SOLVED);
 
-		// Assert
 		await waitFor(() =>
 			expect(leafColumns()).toEqual(["name", "bus", "p_nom", "p"]),
 		);
@@ -764,7 +703,6 @@ test("frontend/'s old solved-grid choice stays where the merged choice cannot be
 });
 
 test("turning Results off leaves the outputs out of the all-columns CSV", async () => {
-	// Arrange
 	await open(SOLVED);
 	const allColumns = async () => {
 		await userEvent.click(screen.getByRole("button", { name: "Export" }));
@@ -778,10 +716,8 @@ test("turning Results off leaves the outputs out of the all-columns CSV", async 
 	};
 	expect(await allColumns()).toBe("7");
 
-	// Act
 	await userEvent.click(screen.getByRole("switch", { name: "Results" }));
 
-	// Assert
 	await waitFor(() => expect(leafColumns()).not.toContain("p_nom_opt"));
 	expect(await allColumns()).toBe("5");
 	await userEvent.click(screen.getByRole("button", { name: "Export" }));
@@ -795,7 +731,6 @@ test("turning Results off leaves the outputs out of the all-columns CSV", async 
 });
 
 test("an outputs mark left without a column choice does not count, so an input ticked with Results off brings its output", async () => {
-	// Arrange
 	localStorage.setItem("conductor.columns.calliope/tech_nodes#outputs", "true");
 	await openTechNodes({
 		row: {
@@ -814,7 +749,6 @@ test("an outputs mark left without a column choice does not count, so an input t
 		await screen.findByRole("dialog", { name: "Columns" }),
 	);
 
-	// Act
 	await userEvent.click(
 		columns.getByRole("checkbox", {
 			name: "Show Flow cap max [carriers=heat]",
@@ -823,7 +757,6 @@ test("an outputs mark left without a column choice does not count, so an input t
 	await userEvent.keyboard("{Escape}");
 	await userEvent.click(results);
 
-	// Assert
 	await waitFor(() =>
 		expect(leafColumns()).toContain("flow_cap[carriers=heat]"),
 	);

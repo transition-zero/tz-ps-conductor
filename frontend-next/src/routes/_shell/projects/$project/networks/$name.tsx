@@ -20,8 +20,6 @@ export const Route = createFileRoute(
 		}
 	},
 	loader: ({ params, location }) => {
-		// An earlier version, /projects/$project/networks/$name/versions/$version/…, shows
-		// no draft, so it never waits on the draft database.
 		const [, , , , , versions, version] = location.pathname.split("/");
 		if (versions === "versions" && version) return;
 		return loadDraft(params.project, params.name);

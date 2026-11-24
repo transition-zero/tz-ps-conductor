@@ -25,15 +25,11 @@ import {
 } from "@/features/drafts/series-draft";
 import { own } from "@/lib/own";
 
-// One network's draft: the component entries, and the series edits keyed by each
-// component's entry key, so a series follows its component through a rename. The
-// format is `frontend/`'s, so a draft carries over between the two.
 export interface DraftRecord {
 	baseVersion: string;
 	entries: readonly DraftEntry[];
 	series: SeriesChanges;
 	values?: SeriesValues;
-	// Set only while the series part rests on another version than the components.
 	seriesBaseVersion?: string;
 	seriesBaseAxis?: AxisFingerprint;
 	seriesBaseNames?: BaseNames;
@@ -97,8 +93,6 @@ export function isDraftRecord(value: unknown): value is DraftRecord {
 	);
 }
 
-// Each part's draft stays its own base; a series part on another base than the
-// components is kept, flagged by `seriesBaseVersion`.
 export function recordOf(
 	component: Draft | undefined,
 	series: SeriesDraft | undefined,
@@ -134,8 +128,6 @@ export function recordOf(
 	};
 }
 
-// The same object for as long as the part is unchanged, so an Undo history can tell
-// its own write from another.
 const componentViews = new WeakMap<readonly DraftEntry[], Draft>();
 const seriesViews = new WeakMap<SeriesChanges, SeriesDraft>();
 
@@ -188,7 +180,6 @@ export function seriesPart(
 	return fresh;
 }
 
-// Keeps the object a caller wrote as the part read back.
 export function rememberComponentPart(
 	record: DraftRecord | undefined,
 	component: Draft | undefined,
@@ -216,7 +207,6 @@ function rekeyed<T>(
 		if (attributes === undefined) {
 			continue;
 		}
-		// Built by `fromEntries`: assigning a component named `__proto__` sets the prototype.
 		const next = Object.fromEntries(
 			Object.entries(attributes).flatMap(([attribute, components]) => {
 				const moved = Object.entries(components).flatMap(([key, value]) => {
@@ -236,10 +226,8 @@ function rekeyed<T>(
 	return result;
 }
 
-// Each renamed create's old name to its new one, by type.
 export type Renames = ReadonlyMap<string, ReadonlyMap<string, string>>;
 
-// By `id` when both carry one, and otherwise by `fallback`.
 const sameCreate = (a: CreateEntry, b: CreateEntry, fallback: boolean) =>
 	a.type === b.type &&
 	(a.id !== undefined && b.id !== undefined ? a.id === b.id : fallback);
@@ -247,9 +235,6 @@ const sameCreate = (a: CreateEntry, b: CreateEntry, fallback: boolean) =>
 const stillThere = (kept: readonly CreateEntry[], old: CreateEntry) =>
 	kept.some((entry) => sameCreate(entry, old, true) && entry.name === old.name);
 
-// A create without an `id` is told from another by its `body` object, which a rename
-// keeps. Only the record the draft was built from holds that object; a stored copy holds
-// another.
 export function renamesOf(
 	before: { entries: readonly DraftEntry[] } | undefined,
 	after: { entries: readonly DraftEntry[] } | undefined,
@@ -270,7 +255,6 @@ export function renamesOf(
 	return renames;
 }
 
-// A created component's series move with its rename and leave with its create.
 export function followCreates(
 	before: DraftRecord | undefined,
 	after: DraftRecord | undefined,
@@ -321,7 +305,6 @@ export function followCreates(
 
 type ByComponent<T> = Record<string, Record<string, Record<string, T>>>;
 
-// Undefined for a component the draft deletes.
 function savedName(component: Draft, key: EntryKey): string | undefined {
 	if (deletedBy(component, key) !== undefined) {
 		return undefined;
@@ -330,8 +313,6 @@ function savedName(component: Draft, key: EntryKey): string | undefined {
 	return entry === undefined ? key.name : currentName(entry);
 }
 
-// What each series is named once the component draft is saved. A deleted component's
-// series are left out.
 export function afterBatch<T>(
 	byType: ByComponent<T>,
 	component: Draft,
@@ -354,8 +335,6 @@ export function afterBatch<T>(
 	return moves.size === 0 ? byType : rekeyed(byType, moves);
 }
 
-// A series left on its base under the name a save gave its component keeps the name
-// it has at that base, where Re-apply reads it.
 function afterSentRenames(series: SeriesDraft, sent: Draft): SeriesDraft {
 	const names: BaseNames = {};
 	const held: ByComponent<unknown>[] = [series.changes, series.values ?? {}];
@@ -400,13 +379,6 @@ export function sameArray(
 	);
 }
 
-// What the draft holds that the save of `saved` did not send: an entry, a series cell
-// or a whole series another tab changed while the save was in flight. Compared by
-// value, since a record another tab wrote is read back as new objects. A sent cell is
-// kept while the whole series under it is, since without it Re-apply would send the
-// array's value there instead. Kept entries stay under the names they were saved
-// under, on the old base; the series kept for a component the save renamed move to
-// its new name.
 export function withoutSaved(
 	current: DraftRecord | undefined,
 	saved: DraftRecord,
@@ -464,7 +436,6 @@ export function withoutSaved(
 	);
 }
 
-// Whether both parts of the draft rest on `version`.
 export function restsOn(record: DraftRecord, version: string): boolean {
 	return (
 		record.baseVersion === version &&
@@ -486,8 +457,6 @@ function countOf(cells: object): number {
 	return count;
 }
 
-// Text cells and whole-series values alike. Counted per series and remembered, since
-// an edit copies only the series it changes.
 export function valueCount(record: DraftRecord | undefined): number {
 	let count = 0;
 	const held: Record<string, Record<string, Record<string, object>>>[] = [

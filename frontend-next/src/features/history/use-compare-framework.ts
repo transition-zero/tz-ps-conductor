@@ -10,12 +10,6 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { isApiNotFound } from "@/lib/errors";
 
-// The changed types' order, glyphs, field order and labels. Each version is compared
-// through its own framework, and a save may change it, so a type is described by the
-// picked version's framework that declares it; one that none declares, or whose
-// description is gone, reads by its token and field names. A series' type is named
-// from the framework too, but its reads never hold the table back. Nothing is read when
-// no component type or series changed.
 export function useCompareFramework(
 	project: string,
 	name: string,
@@ -75,7 +69,6 @@ export function useCompareFramework(
 	});
 	const reads =
 		tokens.length > 0 ? [...versions, ...lists, ...descriptions] : [];
-	// A failed refresh keeps the data it had, and a 404 leaves the names to stand in.
 	const failed = reads.filter(
 		(read) =>
 			read.isError && read.data === undefined && !isApiNotFound(read.error),

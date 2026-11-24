@@ -178,27 +178,20 @@ function searchOf(router: { state: { location: { search: unknown } } }) {
 	return router.state.location.search;
 }
 
-// Arrival: the pair table
-
 test("with nothing in the URL, Base is Current's parent and Compare is Current, written to the URL", async () => {
-	// Act
 	const { router } = await renderWithRouter({ initialLocation: HISTORY });
 
-	// Assert
 	await expectPair("v6", "v7");
 	expect(searchOf(router)).toEqual({ from: "v6", to: "v7" });
 	expect(panel().getByText("2 picked")).toBeVisible();
 });
 
 test("a network with one version picks nothing and says it has one version", async () => {
-	// Arrange
 	versions = upTo(1);
 	current = { ...current, version_id: "v1" };
 
-	// Act
 	const { router } = await renderWithRouter({ initialLocation: HISTORY });
 
-	// Assert
 	await expectPair(null, null);
 	expect(searchOf(router)).toEqual({ from: "", to: "" });
 	expect(await screen.findByText("This network has one version")).toBeVisible();
@@ -209,23 +202,19 @@ test("a network with one version picks nothing and says it has one version", asy
 });
 
 test("?version= with a parent compares that version with its parent", async () => {
-	// Act
 	const { router } = await renderWithRouter({
 		initialLocation: `${HISTORY}?version=v4`,
 	});
 
-	// Assert
 	await expectPair("v3", "v4");
 	expect(searchOf(router)).toEqual({ from: "v3", to: "v4" });
 });
 
 test("?version= on the first version makes it Compare alone, and asks for one more", async () => {
-	// Act
 	const { router } = await renderWithRouter({
 		initialLocation: `${HISTORY}?version=v1`,
 	});
 
-	// Assert
 	await expectPair(null, "v1");
 	expect(searchOf(router)).toEqual({ from: "", to: "v1" });
 	expect(panel().getByText("Pick one more")).toBeVisible();
@@ -236,68 +225,54 @@ test("?version= on the first version makes it Compare alone, and asks for one mo
 });
 
 test("?version= not in the list falls back to the default pair", async () => {
-	// Act
 	const { router } = await renderWithRouter({
 		initialLocation: `${HISTORY}?version=gone`,
 	});
 
-	// Assert
 	await expectPair("v6", "v7");
 	expect(searchOf(router)).toEqual({ from: "v6", to: "v7" });
 });
 
 test("from and to both in the list are Base and Compare", async () => {
-	// Act
 	const { router } = await renderWithRouter({
 		initialLocation: `${HISTORY}?from=v2&to=v5`,
 	});
 
-	// Assert
 	await expectPair("v2", "v5");
 	expect(searchOf(router)).toEqual({ from: "v2", to: "v5" });
 });
 
 test("only from in the list keeps it as Base and leaves Compare empty", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v2&to=gone` });
 
-	// Assert
 	await expectPair("v2", null);
 	expect(panel().getByText("Pick one more")).toBeVisible();
 });
 
 test("only to in the list keeps it as Compare and leaves Base empty", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=gone&to=v5` });
 
-	// Assert
 	await expectPair(null, "v5");
 });
 
 test("from equal to to is one pick, on Base", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v3&to=v3` });
 
-	// Assert
 	await expectPair("v3", null);
 	expect(panel().getByText("Pick one more")).toBeVisible();
 });
 
 test("from and to neither in the list fall back to the default pair", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=gone&to=lost` });
 
-	// Assert
 	await expectPair("v6", "v7");
 });
 
 test("from and to neither in the list fall back to the default pair, not to version", async () => {
-	// Act
 	const { router } = await renderWithRouter({
 		initialLocation: `${HISTORY}?from=gone&to=lost&version=v4`,
 	});
 
-	// Assert
 	await expectPair("v6", "v7");
 	expect(searchOf(router)).toEqual({ from: "v6", to: "v7" });
 });
@@ -312,37 +287,30 @@ function numbered(count: number) {
 }
 
 test("a plain link with numeric version ids picks those versions", async () => {
-	// Arrange
 	versions = numbered(7);
 	current = { ...current, version_id: "7" };
 
-	// Act
 	const { router } = await renderWithRouter({
 		initialLocation: `${HISTORY}?from=2&to=5`,
 	});
 
-	// Assert
 	await expectPair("v2", "v5");
 	expect(searchOf(router)).toEqual({ from: "2", to: "5" });
 });
 
 test("a plain ?version= with a numeric id compares it with its parent", async () => {
-	// Arrange
 	versions = numbered(7);
 	current = { ...current, version_id: "7" };
 
-	// Act
 	const { router } = await renderWithRouter({
 		initialLocation: `${HISTORY}?version=4`,
 	});
 
-	// Assert
 	await expectPair("v3", "v4");
 	expect(searchOf(router)).toEqual({ from: "3", to: "4" });
 });
 
 test("numeric version ids picked in the app reopen as the same pair", async () => {
-	// Arrange
 	versions = numbered(7);
 	current = { ...current, version_id: "7" };
 	const first = await renderWithRouter({
@@ -353,72 +321,57 @@ test("numeric version ids picked in the app reopen as the same pair", async () =
 	const picked = first.router.state.location.href;
 	cleanup();
 
-	// Act
 	const { router } = await renderWithRouter({ initialLocation: picked });
 
-	// Assert
 	await expectPair("v2", "v5");
 	expect(searchOf(router)).toEqual({ from: "2", to: "5" });
 });
 
 test("a link to a pair against a stale cached list still opens that pair", async () => {
-	// Arrange
 	const { router } = await renderWithRouter({ initialLocation: NETWORK });
 	await screen.findByRole("heading", { name: "Version history" });
 	await screen.findByText("4 more · 7 versions");
 	versions = upTo(8);
 	current = { ...current, version_id: "v8" };
 
-	// Act
 	act(() => {
 		void router.navigate({ href: `${HISTORY}?from=v6&to=v8` });
 	});
 
-	// Assert
 	await expectPair("v6", "v8");
 	expect(searchOf(router)).toEqual({ from: "v6", to: "v8" });
 });
 
 test("from and to win over version", async () => {
-	// Act
 	await renderWithRouter({
 		initialLocation: `${HISTORY}?from=v2&to=v5&version=v4`,
 	});
 
-	// Assert
 	await expectPair("v2", "v5");
 });
 
 test("a server without history redirects History to the Overview", async () => {
-	// Arrange
 	history = {
 		is_available: false,
 		reason: "git-not-installed",
 		detail: "Install git to keep history.",
 	};
 
-	// Act
 	const { router } = await renderWithRouter({ initialLocation: HISTORY });
 
-	// Assert
 	await waitFor(() => expect(router.state.location.pathname).toBe(NETWORK));
 });
 
-// Clicking
-
 test("on a cleared page the first pick fills Base, the next fills Compare", async () => {
-	// Arrange
 	const { router } = await renderWithRouter({
 		initialLocation: `${HISTORY}?from=&to=`,
 	});
 	expect(await row(3)).toHaveAttribute("aria-pressed", "false");
 	expect(panel().getByText("Pick two")).toBeVisible();
 
-	// Act
 	await userEvent.click(await row(3));
 	await userEvent.click(await row(5));
 
-	// Assert
 	expect(searchOf(router)).toEqual({ from: "v3", to: "v5" });
 	await expectPair("v3", "v5");
 	expect(await row(3)).toHaveAttribute("aria-pressed", "true");
@@ -427,7 +380,6 @@ test("on a cleared page the first pick fills Base, the next fills Compare", asyn
 });
 
 test("a page cleared by clicking both picks stays cleared on reload", async () => {
-	// Arrange
 	const first = await renderWithRouter({ initialLocation: HISTORY });
 	await expectPair("v6", "v7");
 	await userEvent.click(await row(6));
@@ -435,22 +387,18 @@ test("a page cleared by clicking both picks stays cleared on reload", async () =
 	const cleared = first.router.state.location.href;
 	cleanup();
 
-	// Act
 	const { router } = await renderWithRouter({ initialLocation: cleared });
 
-	// Assert
 	await expectPair(null, null);
 	expect(searchOf(router)).toEqual({ from: "", to: "" });
 	expect(panel().getByText("Pick two")).toBeVisible();
 });
 
 test("a cleared from with an unknown to falls back to the default pair, written to the URL", async () => {
-	// Act
 	const { router } = await renderWithRouter({
 		initialLocation: `${HISTORY}?from=&to=gone`,
 	});
 
-	// Assert
 	await expectPair("v6", "v7");
 	await waitFor(() =>
 		expect(searchOf(router)).toEqual({ from: "v6", to: "v7" }),
@@ -458,65 +406,50 @@ test("a cleared from with an unknown to falls back to the default pair, written 
 });
 
 test("a third pick replaces the one picked longest ago, whichever side it is on", async () => {
-	// Arrange
 	const { router } = await renderWithRouter({
 		initialLocation: `${HISTORY}?from=&to=`,
 	});
 	await userEvent.click(await row(3));
 	await userEvent.click(await row(5));
 
-	// Act
 	await userEvent.click(await row(2));
 
-	// Assert
 	expect(searchOf(router)).toEqual({ from: "v2", to: "v5" });
 
-	// Act
 	await userEvent.click(await row(6));
 
-	// Assert
 	expect(searchOf(router)).toEqual({ from: "v2", to: "v6" });
 });
 
 test("on arrival, Base counts as picked before Compare", async () => {
-	// Arrange
 	const { router } = await renderWithRouter({
 		initialLocation: `${HISTORY}?from=v2&to=v5`,
 	});
 
-	// Act
 	await userEvent.click(await row(3));
 
-	// Assert
 	expect(searchOf(router)).toEqual({ from: "v3", to: "v5" });
 });
 
 test("clicking a pick removes it and leaves its side empty, and the next pick fills that side", async () => {
-	// Arrange
 	const { router } = await renderWithRouter({
 		initialLocation: `${HISTORY}?from=v2&to=v5`,
 	});
 
-	// Act
 	await userEvent.click(await row(2));
 
-	// Assert
 	expect(searchOf(router)).toEqual({ from: "", to: "v5" });
 	await expectPair(null, "v5");
 	expect(panel().getByText("Pick one more")).toBeVisible();
 
-	// Act
 	await userEvent.click(await row(4));
 
-	// Assert
 	expect(searchOf(router)).toEqual({ from: "v4", to: "v5" });
 });
 
 test("a picked row is pressed and described as Base or Compare, and Current is described as the current version", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v2&to=v5` });
 
-	// Assert
 	expect(await row(2)).toHaveAttribute("aria-pressed", "true");
 	expect(await row(2)).toHaveAccessibleDescription("Not run, Base, 1 Nov");
 	expect(await row(5)).toHaveAccessibleDescription("Not run, Compare, 1 Nov");
@@ -527,20 +460,16 @@ test("a picked row is pressed and described as Base or Compare, and Current is d
 });
 
 test("picking a row keeps its name and changes its description", async () => {
-	// Arrange
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=&to=` });
 	expect(await row(3)).toHaveAccessibleDescription("Not run, 1 Nov");
 
-	// Act
 	await userEvent.click(await row(3));
 
-	// Assert
 	expect(await row(3)).toHaveAccessibleName("v3, Edit 3");
 	expect(await row(3)).toHaveAccessibleDescription("Not run, Base, 1 Nov");
 });
 
 test("the panel lists every version, newest first, whatever their numbers", async () => {
-	// Arrange
 	versions = [1, 3, 2, 5, 4].map((number, index, order) => ({
 		...version(number),
 		parent_version_id: index > 0 ? `v${order[index - 1]}` : null,
@@ -548,10 +477,8 @@ test("the panel lists every version, newest first, whatever their numbers", asyn
 	}));
 	current = { ...current, version_id: "v4" };
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=&to=` });
 
-	// Assert
 	const shown = await rows();
 	expect(shown).toHaveLength(5);
 	const expected = [
@@ -569,7 +496,6 @@ test("the panel lists every version, newest first, whatever their numbers", asyn
 });
 
 test("picking replaces the History entry, so Back leaves History", async () => {
-	// Arrange
 	const { router } = await renderWithRouter({
 		initialLocation: `${NETWORK}/map`,
 	});
@@ -579,27 +505,20 @@ test("picking replaces the History entry, so Back leaves History", async () => {
 	await userEvent.click(await row(6));
 	expect(searchOf(router)).toEqual({ from: "v3", to: "v6" });
 
-	// Act
 	act(() => router.history.back());
 
-	// Assert
 	await waitFor(() =>
 		expect(router.state.location.pathname).toBe(`${NETWORK}/map`),
 	);
 });
 
-// Readouts
-
 test("a readout describes its version's run", async () => {
-	// Arrange
 	versions = versions.map((each) =>
 		each.version_id === "v4" ? { ...each, status: "succeeded" } : each,
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v7` });
 
-	// Assert
 	await expectPair("v4", "v7");
 	expect(
 		readout("Base").getByRole("link", { name: "Open zonal v4" }),
@@ -610,7 +529,6 @@ test("a readout describes its version's run", async () => {
 });
 
 test("a version name beside Base or Compare opens that version, and Current opens the network", async () => {
-	// Arrange
 	const { router } = await renderWithRouter({
 		initialLocation: `${HISTORY}?from=v4&to=v7`,
 	});
@@ -619,31 +537,24 @@ test("a version name beside Base or Compare opens that version, and Current open
 		screen.queryByRole("button", { name: /Restore/ }),
 	).not.toBeInTheDocument();
 
-	// Act
 	await userEvent.click(
 		readout("Base").getByRole("link", { name: "Open zonal v4" }),
 	);
 
-	// Assert
 	await waitFor(() =>
 		expect(router.state.location.pathname).toBe(`${HISTORY}/v4`),
 	);
 
-	// Act
 	act(() => router.history.back());
 	await expectPair("v4", "v7");
 	await userEvent.click(
 		readout("Compare").getByRole("link", { name: "Open zonal v7" }),
 	);
 
-	// Assert
 	await waitFor(() => expect(router.state.location.pathname).toBe(NETWORK));
 });
 
-// States
-
 test("a failed read of the versions shows the problem and Try again in the panel", async () => {
-	// Arrange
 	let failing = true;
 	server.use(
 		getListNetworkVersionsMockHandler(() => {
@@ -653,10 +564,8 @@ test("a failed read of the versions shows the problem and Try again in the panel
 		}),
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v2&to=v5` });
 
-	// Assert
 	expect(await panel().findByText("History is down.")).toBeVisible();
 	expect(
 		screen.getByRole("region", { name: "Compare versions" }),
@@ -667,7 +576,6 @@ test("a failed read of the versions shows the problem and Try again in the panel
 });
 
 test("a pair the arrival could not check is checked once the versions read", async () => {
-	// Arrange
 	let failing = true;
 	server.use(
 		getListNetworkVersionsMockHandler(() => {
@@ -681,34 +589,27 @@ test("a pair the arrival could not check is checked once the versions read", asy
 	});
 	expect(await panel().findByText("History is down.")).toBeVisible();
 
-	// Act
 	failing = false;
 	await userEvent.click(panel().getByRole("button", { name: "Try again" }));
 
-	// Assert
 	await expectPair("v2", null);
 	await waitFor(() => expect(searchOf(router)).toEqual({ from: "v2", to: "" }));
 	expect(panel().getByText("Pick one more")).toBeVisible();
 });
 
 test("a versions list that 404s shows the shell's Not found", async () => {
-	// Arrange
 	server.use(
 		getListNetworkVersionsMockHandler(() => {
 			throw problem(404, "/problems/network-not-found", "No such network.");
 		}),
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v2&to=v5` });
 
-	// Assert
 	expect(
 		await screen.findByRole("heading", { name: "Page not found" }),
 	).toBeVisible();
 });
-
-// Refresh
 
 function solving() {
 	vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -732,17 +633,14 @@ async function settle() {
 }
 
 test("a solve that settles adds its version as a new row and keeps the picks", async () => {
-	// Arrange
 	solving();
 	const { router } = await renderWithRouter({
 		initialLocation: `${HISTORY}?from=v2&to=v5`,
 	});
 	expect(await rows()).toHaveLength(7);
 
-	// Act
 	await settle();
 
-	// Assert
 	expect(await row(8)).toHaveAccessibleDescription(
 		"Not run, current version, 1 Nov",
 	);
@@ -751,23 +649,19 @@ test("a solve that settles adds its version as a new row and keeps the picks", a
 });
 
 test("unknown ids fall back to a default pair that stays put when a solve settles", async () => {
-	// Arrange
 	solving();
 	const { router } = await renderWithRouter({
 		initialLocation: `${HISTORY}?from=gone&to=lost`,
 	});
 	await expectPair("v6", "v7");
 
-	// Act
 	await settle();
 
-	// Assert
 	expect(searchOf(router)).toEqual({ from: "v6", to: "v7" });
 	await expectPair("v6", "v7");
 });
 
 test("after a failed arrival read and Try again, the recovered pair stays put when a solve settles", async () => {
-	// Arrange
 	solving();
 	let failing = true;
 	server.use(
@@ -783,16 +677,13 @@ test("after a failed arrival read and Try again, the recovered pair stays put wh
 	await userEvent.click(panel().getByRole("button", { name: "Try again" }));
 	await expectPair("v6", "v7");
 
-	// Act
 	await settle();
 
-	// Assert
 	expect(searchOf(router)).toEqual({ from: "v6", to: "v7" });
 	await expectPair("v6", "v7");
 });
 
 test("an arrival that reads Current after a solve settled, and the list before it, still pairs Current with its parent", async () => {
-	// Arrange
 	versions = upTo(8);
 	current = { ...current, version_id: "v8" };
 	let listReads = 0;
@@ -803,16 +694,13 @@ test("an arrival that reads Current after a solve settled, and the list before i
 		}),
 	);
 
-	// Act
 	const { router } = await renderWithRouter({ initialLocation: HISTORY });
 
-	// Assert
 	await expectPair("v7", "v8");
 	expect(searchOf(router)).toEqual({ from: "v7", to: "v8" });
 });
 
 test("moving to another network's History checks its picks against that network", async () => {
-	// Arrange
 	const wind = upTo(3).map((each) => ({
 		...each,
 		version_id: `w${each.version_number}`,
@@ -834,38 +722,32 @@ test("moving to another network's History checks its picks against that network"
 	});
 	await expectPair("v2", "v5");
 
-	// Act
 	act(() => {
 		void router.navigate({
 			href: "/projects/gb/networks/wind/versions?from=v2&to=v5",
 		});
 	});
 
-	// Assert
 	await waitFor(() =>
 		expect(searchOf(router)).toEqual({ from: "w2", to: "w3" }),
 	);
 });
 
 test("a picked version that leaves the list keeps its id in the URL", async () => {
-	// Arrange
 	const { router, queryClient } = await renderWithRouter({
 		initialLocation: `${HISTORY}?from=v2&to=v5`,
 	});
 	await expectPair("v2", "v5");
 
-	// Act
 	versions = upTo(7).filter((each) => each.version_id !== "v5");
 	await act(() => queryClient.invalidateQueries());
 	await waitFor(async () => expect(await rows()).toHaveLength(6));
 
-	// Assert
 	expect(searchOf(router)).toEqual({ from: "v2", to: "v5" });
 	expect(panel().getByText("2 picked")).toBeVisible();
 });
 
 test("a solve that lands as the arrival reads the list still pairs the new Current with its parent", async () => {
-	// Arrange
 	let listReads = 0;
 	server.use(
 		getListNetworkVersionsMockHandler(() => {
@@ -878,16 +760,13 @@ test("a solve that lands as the arrival reads the list still pairs the new Curre
 		}),
 	);
 
-	// Act
 	const { router } = await renderWithRouter({ initialLocation: HISTORY });
 
-	// Assert
 	await expectPair("v7", "v8");
 	expect(searchOf(router)).toEqual({ from: "v7", to: "v8" });
 });
 
 test("a failed read of Current shows the problem and Try again in the compare, then pairs once it reads", async () => {
-	// Arrange
 	let networkReads = 0;
 	let failing = true;
 	server.use(
@@ -899,10 +778,8 @@ test("a failed read of Current shows the problem and Try again in the compare, t
 		}),
 	);
 
-	// Act
 	const { router } = await renderWithRouter({ initialLocation: HISTORY });
 
-	// Assert
 	const compare = within(
 		screen.getByRole("region", { name: "Compare versions" }),
 	);
@@ -916,10 +793,7 @@ test("a failed read of Current shows the problem and Try again in the compare, t
 	);
 });
 
-// Loading
-
 test("History opened from its tab shows both regions busy, with no rows or pick state, until the versions load", async () => {
-	// Arrange
 	let release = () => {};
 	const gate = new Promise<void>((resolve) => {
 		release = resolve;
@@ -933,10 +807,8 @@ test("History opened from its tab shows both regions busy, with no rows or pick 
 	await renderWithRouter({ initialLocation: `${NETWORK}/visualisation` });
 	await screen.findByRole("heading", { name: "Visualisation" });
 
-	// Act
 	await userEvent.click(screen.getByRole("link", { name: "History" }));
 
-	// Assert
 	const shown = await screen.findByRole("region", { name: "Version history" });
 	expect(shown).toHaveAttribute("aria-busy", "true");
 	expect(
@@ -1027,40 +899,33 @@ async function recordedRow(name: string) {
 }
 
 test("two versions with one number sit on their own lanes and are picked by id", async () => {
-	// Arrange
 	versions = mockupSeven();
 	current = { ...current, version_id: "v8" };
 	const { router } = await renderWithRouter({
 		initialLocation: `${HISTORY}?from=&to=`,
 	});
 
-	// Act
 	const run = await recordedRow("v6, Solve results");
 	const person = await recordedRow("v6, Tighten Z1_4");
 	await userEvent.click(run);
 	await userEvent.click(person);
 
-	// Assert
 	expect(laneOf(run)).not.toBe(laneOf(person));
 	expect(searchOf(router)).toEqual({ from: "run-v6", to: "person-v6" });
 });
 
 test("a version off the line the rest follow sits on a second lane", async () => {
-	// Arrange
 	versions = mockupSeven();
 	current = { ...current, version_id: "v8" };
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=&to=` });
 
-	// Assert
 	expect(laneOf(await recordedRow("v6, Tighten Z1_4"))).toBe("0");
 	expect(laneOf(await recordedRow("v6, Solve results"))).toBe("1");
 	expect(laneOf(await recordedRow("v7, Solve results"))).toBe("0");
 });
 
 test("a run off the current line reads overtaken even on the first lane, and a run on it does not", async () => {
-	// Arrange
 	const at = (day: number) => `2026-11-0${day}T10:00:00Z`;
 	versions = [
 		{ ...version(1), created_at: at(1) },
@@ -1080,10 +945,8 @@ test("a run off the current line reads overtaken even on the first lane, and a r
 	];
 	current = { ...current, version_id: "v3" };
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=&to=` });
 
-	// Assert
 	const overtaken = (await rows())[0] as HTMLElement;
 	const onTheLine = (await rows())[1] as HTMLElement;
 	expect(laneOf(overtaken)).toBe("0");
@@ -1092,20 +955,16 @@ test("a run off the current line reads overtaken even on the first lane, and a r
 });
 
 test("a run's version shows no run id", async () => {
-	// Arrange
 	versions = mockupSeven();
 	current = { ...current, version_id: "v8" };
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=&to=` });
 
-	// Assert
 	await recordedRow("v6, Solve results");
 	expect(screen.queryByText(/1e0f38df|run 1e/)).not.toBeInTheDocument();
 });
 
 test("a restore reads restored from the vN it copied, or from a short id when that version is not listed", async () => {
-	// Arrange
 	versions = mockupSeven();
 	versions.push({
 		...version(9),
@@ -1115,10 +974,8 @@ test("a restore reads restored from the vN it copied, or from a short id when th
 	});
 	current = { ...current, version_id: "v9" };
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=&to=` });
 
-	// Assert
 	expect(
 		within(await recordedRow("v8, Restore v5")).getByText("restored from v5"),
 	).toBeVisible();
@@ -1128,14 +985,11 @@ test("a restore reads restored from the vN it copied, or from a short id when th
 });
 
 test("the accent line joins two picks on one lane and the rows between them, and nothing else", async () => {
-	// Arrange
 	versions = upTo(6);
 	current = { ...current, version_id: "v6" };
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v2&to=v5` });
 
-	// Assert
 	const accented = (await rows()).map(accentedOf);
 	expect(accented).toEqual([
 		[],
@@ -1148,41 +1002,32 @@ test("the accent line joins two picks on one lane and the rows between them, and
 });
 
 test("the accent line joins adjacent picks on the first lane of a recorded list", async () => {
-	// Arrange
 	versions = mockupSeven();
 	current = { ...current, version_id: "v8" };
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v7&to=v8` });
 
-	// Assert
 	expect(accentedOf(await recordedRow("v8, Restore v5"))).toEqual(["below"]);
 	expect(accentedOf(await recordedRow("v7, Solve results"))).toEqual(["above"]);
 	expect(accentLines()).toHaveLength(2);
 });
 
 test("a join ends in its version's node from the lane that waited for it", async () => {
-	// Arrange
 	versions = mockupSeven();
 	current = { ...current, version_id: "v8" };
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=&to=` });
 
-	// Assert
 	expect(joinsOf(await recordedRow("v5, Solve results"))).toEqual(["1"]);
 	expect(joinsOf(await recordedRow("v6, Solve results"))).toEqual([]);
 });
 
 test("a join stops outside the ring of a current version", async () => {
-	// Arrange
 	versions = mockupSeven();
 	current = { ...current, version_id: "v5" };
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=&to=` });
 
-	// Assert
 	const rail = railOf(await recordedRow("v5, Solve results"));
 	const join = rail.querySelector('line[data-line="join"]') as Element;
 	const ring = rail.querySelector("circle[r='6.5']") as Element;
@@ -1194,14 +1039,11 @@ test("a join stops outside the ring of a current version", async () => {
 });
 
 test("a join stops outside the token of a picked version", async () => {
-	// Arrange
 	versions = mockupSeven();
 	current = { ...current, version_id: "v8" };
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v5&to=v8` });
 
-	// Assert
 	const rail = railOf(await recordedRow("v5, Solve results"));
 	const join = rail.querySelector('line[data-line="join"]') as Element;
 	const token = rail.querySelector("svg") as SVGElement;
@@ -1212,7 +1054,6 @@ test("a join stops outside the token of a picked version", async () => {
 });
 
 test("two overtaken siblings with one number are told apart by their lane", async () => {
-	// Arrange
 	const at = (day: number) => `2026-11-0${day}T10:00:00Z`;
 	const sibling = (id: string, day: number) => ({
 		...version(3),
@@ -1236,10 +1077,8 @@ test("two overtaken siblings with one number are told apart by their lane", asyn
 	];
 	current = { ...current, version_id: "tip" };
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=&to=` });
 
-	// Assert
 	const shown = await rows();
 	const descriptions = shown.map((each) =>
 		each.getAttribute("aria-describedby"),
@@ -1255,44 +1094,35 @@ test("two overtaken siblings with one number are told apart by their lane", asyn
 });
 
 test("the accent line is left out when the picks sit on different lanes", async () => {
-	// Arrange
 	versions = mockupSeven();
 	current = { ...current, version_id: "v8" };
 
-	// Act
 	await renderWithRouter({
 		initialLocation: `${HISTORY}?from=run-v6&to=person-v6`,
 	});
 
-	// Assert
 	await recordedRow("v7, Solve results");
 	expect(accentLines()).toHaveLength(0);
 });
 
 test("the accent line is left out when a row on another lane sits between the picks", async () => {
-	// Arrange
 	versions = mockupSeven();
 	current = { ...current, version_id: "v8" };
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v5&to=v8` });
 
-	// Assert
 	await recordedRow("v7, Solve results");
 	expect(accentLines()).toHaveLength(0);
 });
 
 test("mockup 7's hand-written list draws its lanes, joins, tokens and notes", async () => {
-	// Arrange
 	versions = mockupSeven();
 	current = { ...current, version_id: "v8" };
 
-	// Act
 	await renderWithRouter({
 		initialLocation: `${HISTORY}?from=run-v6&to=person-v6`,
 	});
 
-	// Assert
 	const shown = await rows();
 	expect(shown.map((each) => each.getAttribute("aria-label"))).toEqual([
 		"v8, Restore v5",
@@ -1340,38 +1170,30 @@ test("mockup 7's hand-written list draws its lanes, joins, tokens and notes", as
 	);
 });
 
-// Swap and the stepper
-
 test("Swap puts Base in Compare and Compare in Base, and writes the pair to the URL", async () => {
-	// Arrange
 	const { router } = await renderWithRouter({
 		initialLocation: `${HISTORY}?from=v5&to=v6`,
 	});
 	await expectPair("v5", "v6");
 
-	// Act
 	await userEvent.click(
 		screen.getByRole("button", { name: "Swap Base and Compare" }),
 	);
 
-	// Assert
 	await expectPair("v6", "v5");
 	expect(searchOf(router)).toEqual({ from: "v6", to: "v5" });
 });
 
 test("Swap with one version picked moves it to the other side, and with none picked is off", async () => {
-	// Arrange
 	const { router } = await renderWithRouter({
 		initialLocation: `${HISTORY}?from=v5&to=`,
 	});
 	await expectPair("v5", null);
 
-	// Act
 	await userEvent.click(
 		screen.getByRole("button", { name: "Swap Base and Compare" }),
 	);
 
-	// Assert
 	await expectPair(null, "v5");
 	expect(searchOf(router)).toEqual({ from: "", to: "v5" });
 	await userEvent.click(await row(5));
@@ -1382,7 +1204,6 @@ test("Swap with one version picked moves it to the other side, and with none pic
 });
 
 test("a third pick after a Swap still replaces the pick made longest ago", async () => {
-	// Arrange
 	const { router } = await renderWithRouter({
 		initialLocation: `${HISTORY}?from=v2&to=v5`,
 	});
@@ -1392,76 +1213,59 @@ test("a third pick after a Swap still replaces the pick made longest ago", async
 	);
 	await expectPair("v5", "v2");
 
-	// Act
 	await userEvent.click(await row(4));
 
-	// Assert
 	expect(searchOf(router)).toEqual({ from: "v5", to: "v4" });
 });
 
 test("the stepper moves Compare to the next version in the panel's order, and says which", async () => {
-	// Arrange
 	const { router } = await renderWithRouter({
 		initialLocation: `${HISTORY}?from=v2&to=v5`,
 	});
 	await expectPair("v2", "v5");
 	expect(screen.getByText("Compare · v5")).toBeVisible();
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Newer version" }));
 
-	// Assert
 	await expectPair("v2", "v6");
 	expect(searchOf(router)).toEqual({ from: "v2", to: "v6" });
 	expect(screen.getByText("Compare · v6")).toBeVisible();
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
 	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
 
-	// Assert
 	await expectPair("v2", "v4");
 });
 
 test("the stepper steps over Base's version", async () => {
-	// Arrange
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v5&to=v6` });
 	await expectPair("v5", "v6");
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
 
-	// Assert
 	await expectPair("v5", "v4");
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Newer version" }));
 	await userEvent.click(screen.getByRole("button", { name: "Newer version" }));
 
-	// Assert
 	await expectPair("v5", "v7");
 });
 
 test("Newer is off at the top row and Older at the bottom row", async () => {
-	// Arrange
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v2&to=v7` });
 	await expectPair("v2", "v7");
 
-	// Assert
 	expect(screen.getByRole("button", { name: "Newer version" })).toBeDisabled();
 	expect(screen.getByRole("button", { name: "Older version" })).toBeEnabled();
 
-	// Act
 	await userEvent.click(await row(7));
 	await userEvent.click(await row(1));
 
-	// Assert
 	await expectPair("v2", "v1");
 	expect(screen.getByRole("button", { name: "Older version" })).toBeDisabled();
 });
 
 test("the stepper reaches a run newer than Current, by its id, and the run's own number is shared", async () => {
-	// Arrange
 	versions = [
 		...upTo(7).map((each, index) => ({
 			...each,
@@ -1480,36 +1284,29 @@ test("the stepper reaches a run newer than Current, by its id, and the run's own
 	});
 	await expectPair("v6", "v7");
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Newer version" }));
 
-	// Assert
 	await waitFor(() =>
 		expect(searchOf(router)).toEqual({ from: "v6", to: "later-run" }),
 	);
 	expect(screen.getByRole("button", { name: "Newer version" })).toBeDisabled();
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
 
-	// Assert
 	await waitFor(() =>
 		expect(searchOf(router)).toEqual({ from: "v6", to: "v7" }),
 	);
 });
 
 test("without a Compare there is no stepper", async () => {
-	// Arrange
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v5&to=` });
 	await expectPair("v5", null);
 
-	// Assert
 	expect(screen.queryByRole("button", { name: "Newer version" })).toBeNull();
 	expect(screen.queryByRole("button", { name: "Older version" })).toBeNull();
 });
 
 test("Swap and the stepper do not read the versions again", async () => {
-	// Arrange
 	let reads = 0;
 	server.use(
 		getListNetworkVersionsMockHandler(() => {
@@ -1521,7 +1318,6 @@ test("Swap and the stepper do not read the versions again", async () => {
 	await expectPair("v2", "v5");
 	const before = reads;
 
-	// Act
 	await userEvent.click(
 		screen.getByRole("button", { name: "Swap Base and Compare" }),
 	);
@@ -1529,26 +1325,21 @@ test("Swap and the stepper do not read the versions again", async () => {
 	await userEvent.click(screen.getByRole("button", { name: "Older version" }));
 	await expectPair("v5", "v1");
 
-	// Assert
 	expect(reads).toBe(before);
 });
 
 test("History opened from its tab has no Back or Close", async () => {
-	// Arrange
 	await renderWithRouter({ initialLocation: HISTORY });
 	await expectPair("v6", "v7");
 
-	// Assert
 	expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
 	expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
 });
 
 test("History loaded directly with an explicit from and to has no Back or Close", async () => {
-	// Arrange
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v2&to=v5` });
 	await expectPair("v2", "v5");
 
-	// Assert
 	expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
 	expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
 });

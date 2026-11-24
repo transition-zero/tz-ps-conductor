@@ -68,15 +68,12 @@ function nestedUnder(label: string) {
 }
 
 test("/components lands on the first type the network holds, by section and rank", async () => {
-	// Arrange
 	arrange({ counts: { lines: 0, links: 4, generators: 2 } });
 
-	// Act
 	const { router } = await renderWithRouter({
 		initialLocation: `${NETWORK}/components`,
 	});
 
-	// Assert
 	expect(router.state.location.pathname).toBe(`${NETWORK}/components/links`);
 	expect(
 		await screen.findByRole("heading", { level: 1, name: "Links" }),
@@ -84,38 +81,30 @@ test("/components lands on the first type the network holds, by section and rank
 });
 
 test("/components on a network that holds nothing lands on its first listed type", async () => {
-	// Arrange
 	arrange({ counts: {} });
 
-	// Act
 	const { router } = await renderWithRouter({
 		initialLocation: `${NETWORK}/components`,
 	});
 
-	// Assert
 	expect(router.state.location.pathname).toBe(`${NETWORK}/components/buses`);
 });
 
 test("an earlier version's /components lands on the first type that version holds", async () => {
-	// Arrange
 	arrange({ counts: { buses: 3 }, versionCounts: { generators: 5 } });
 
-	// Act
 	const { router } = await renderWithRouter({
 		initialLocation: `${NETWORK}/versions/v3/components`,
 	});
 
-	// Assert
 	expect(router.state.location.pathname).toBe(
 		`${NETWORK}/versions/v3/components/generators`,
 	);
 });
 
 test("the type list draws the sections in order, each type with its count", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/buses` });
 
-	// Assert
 	await screen.findByRole("heading", { level: 1, name: "Buses" });
 	expect(
 		typeList()
@@ -136,16 +125,13 @@ test("the type list draws the sections in order, each type with its count", asyn
 });
 
 test("Advanced fields lists every type, a standard-type table indented after its parent", async () => {
-	// Arrange
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/buses` });
 	await screen.findByRole("heading", { level: 1, name: "Buses" });
 
-	// Act
 	await userEvent.click(
 		typeList().getByRole("button", { name: "Advanced fields" }),
 	);
 
-	// Assert
 	expect(listed()).toEqual([
 		"Buses20",
 		"Shunt impedances0",
@@ -171,10 +157,8 @@ test("Advanced fields lists every type, a standard-type table indented after its
 	});
 	expect(hide).toHaveAttribute("aria-expanded", "true");
 
-	// Act
 	await userEvent.click(hide);
 
-	// Assert
 	expect(
 		typeList().getByRole("button", { name: "Advanced fields" }),
 	).toHaveAttribute("aria-expanded", "false");
@@ -182,7 +166,6 @@ test("Advanced fields lists every type, a standard-type table indented after its
 });
 
 test("a type nested two levels deep is listed under its parent, and /components lands on it when it is all the network holds", async () => {
-	// Arrange
 	arrange({
 		types: [
 			...PYPSA,
@@ -198,12 +181,10 @@ test("a type nested two levels deep is listed under its parent, and /components 
 		counts: { conductor_types: 3 },
 	});
 
-	// Act
 	const { router } = await renderWithRouter({
 		initialLocation: `${NETWORK}/components`,
 	});
 
-	// Assert
 	await screen.findByRole("heading", { level: 1, name: "Conductor types" });
 	expect(router.state.location.pathname).toBe(
 		`${NETWORK}/components/conductor_types`,
@@ -213,7 +194,6 @@ test("a type nested two levels deep is listed under its parent, and /components 
 });
 
 test("a type two levels deep opened from the URL brings every ancestor into the list", async () => {
-	// Arrange
 	arrange({
 		types: [
 			...PYPSA,
@@ -229,12 +209,10 @@ test("a type two levels deep opened from the URL brings every ancestor into the 
 		counts: { buses: 1 },
 	});
 
-	// Act
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/winding_types`,
 	});
 
-	// Assert
 	await screen.findByRole("heading", { level: 1, name: "Winding types" });
 	expect(nestedUnder("Transformers")).toEqual([
 		"Transformer types0",
@@ -243,15 +221,12 @@ test("a type two levels deep opened from the URL brings every ancestor into the 
 });
 
 test("a standard-type table opened from the URL is listed under its parent, though the network holds none of that parent", async () => {
-	// Arrange
 	arrange({ counts: { buses: 2 } });
 
-	// Act
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/transformer_types`,
 	});
 
-	// Assert
 	await screen.findByRole("heading", { level: 1, name: "Transformer types" });
 	expect(listed()).toEqual([
 		"Buses2",
@@ -268,13 +243,10 @@ test("a standard-type table opened from the URL is listed under its parent, thou
 });
 
 test("Advanced fields is not offered when the only type behind it is the one open", async () => {
-	// Arrange
 	arrange({ framework: "calliope", types: CALLIOPE, counts: { nodes: 2 } });
 
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/globals` });
 
-	// Assert
 	await screen.findByRole("heading", { level: 1, name: "Globals" });
 	expect(listed()).toContain("Globals0");
 	expect(
@@ -283,14 +255,12 @@ test("Advanced fields is not offered when the only type behind it is the one ope
 });
 
 test("Advanced fields stays open across hiding and showing the list", async () => {
-	// Arrange
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/buses` });
 	await screen.findByRole("heading", { level: 1, name: "Buses" });
 	await userEvent.click(
 		typeList().getByRole("button", { name: "Advanced fields" }),
 	);
 
-	// Act
 	await userEvent.click(
 		screen.getByRole("button", { name: "Hide components list" }),
 	);
@@ -298,7 +268,6 @@ test("Advanced fields stays open across hiding and showing the list", async () =
 		screen.getByRole("button", { name: "Show components list" }),
 	);
 
-	// Assert
 	expect(listed()).toContain("Shapes0");
 	expect(
 		typeList().getByRole("button", { name: "Hide advanced fields" }),
@@ -306,74 +275,59 @@ test("Advanced fields stays open across hiding and showing the list", async () =
 });
 
 test("Hide components list folds the list away until Show components list, and it stays hidden on another type", async () => {
-	// Arrange
 	const { router } = await renderWithRouter({
 		initialLocation: `${NETWORK}/components/buses`,
 	});
 	await screen.findByRole("heading", { level: 1, name: "Buses" });
 
-	// Act
 	await userEvent.click(
 		screen.getByRole("button", { name: "Hide components list" }),
 	);
 
-	// Assert
 	expect(
 		screen.queryByRole("navigation", { name: "Component types" }),
 	).toBeNull();
 
-	// Act
 	await act(() => router.navigate({ href: NETWORK }));
 	await act(() =>
 		router.navigate({ href: `${NETWORK}/components/generators` }),
 	);
 
-	// Assert
 	await screen.findByRole("heading", { level: 1, name: "Generators" });
 	expect(
 		screen.queryByRole("navigation", { name: "Component types" }),
 	).toBeNull();
 
-	// Act
 	await userEvent.click(
 		screen.getByRole("button", { name: "Show components list" }),
 	);
 
-	// Assert
 	expect(listed()).toContain("Generators20");
 });
 
 test("a section's header folds its types away and back", async () => {
-	// Arrange
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/buses` });
 	await screen.findByRole("heading", { level: 1, name: "Buses" });
 	const branches = typeList().getByRole("button", { name: "Branches" });
 
-	// Act
 	await userEvent.click(branches);
 
-	// Assert
 	expect(branches).toHaveAttribute("aria-expanded", "false");
 	expect(typeList().queryByRole("link", { name: /^Links/ })).toBeNull();
 
-	// Act
 	await userEvent.click(branches);
 
-	// Assert
 	expect(typeList().getByRole("link", { name: /^Links/ })).toBeVisible();
 });
 
 test("the shown type is the current one in the list, and another opens on a click", async () => {
-	// Arrange
 	const { router } = await renderWithRouter({
 		initialLocation: `${NETWORK}/components/buses`,
 	});
 	await screen.findByRole("heading", { level: 1, name: "Buses" });
 
-	// Act
 	await userEvent.click(typeList().getByRole("link", { name: /^Generators/ }));
 
-	// Assert
 	expect(
 		await screen.findByRole("heading", { level: 1, name: "Generators" }),
 	).toBeVisible();
@@ -390,10 +344,8 @@ test("the shown type is the current one in the list, and another opens on a clic
 });
 
 test("a type behind Advanced fields that the URL opens is listed", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/shapes` });
 
-	// Assert
 	await screen.findByRole("heading", { level: 1, name: "Shapes" });
 	expect(typeList().getByRole("link", { name: /^Shapes/ })).toHaveAttribute(
 		"aria-current",
@@ -411,7 +363,6 @@ test.each([
 ])(
 	"a %s network's %s open with their own rows",
 	async (_, token, framework, types) => {
-		// Arrange
 		arrange({ framework, types });
 		const declared = (type: string) => {
 			if (!types.some(({ url_token }) => url_token === type)) {
@@ -445,12 +396,10 @@ test.each([
 			})),
 		);
 
-		// Act
 		await renderWithRouter({
 			initialLocation: `${NETWORK}/components/${token}`,
 		});
 
-		// Assert
 		await screen.findByRole("heading", { level: 1 });
 		const current = typeList().getByRole("link", { current: "page" });
 		const label = (current.textContent ?? "").replace(/[\d,]+$/, "");
@@ -463,17 +412,14 @@ test.each([
 );
 
 test("a Calliope network's list holds its own sections", async () => {
-	// Arrange
 	arrange({
 		framework: "calliope",
 		types: CALLIOPE,
 		counts: { nodes: 6, techs: 9, tech_nodes: 31 },
 	});
 
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/techs` });
 
-	// Assert
 	await screen.findByRole("heading", { level: 1, name: "Techs" });
 	expect(
 		typeList()
@@ -484,10 +430,8 @@ test("a Calliope network's list holds its own sections", async () => {
 });
 
 test("a type the framework does not have shows Page not found inside the shell", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/widgets` });
 
-	// Assert
 	expect(
 		await screen.findByRole("heading", { name: "Page not found" }),
 	).toBeVisible();
@@ -495,7 +439,6 @@ test("a type the framework does not have shows Page not found inside the shell",
 });
 
 test("while the rows load, the card names the type and its count over skeleton rows", async () => {
-	// Arrange
 	server.use(
 		getListComponentsMockHandler(async () => {
 			await delay("infinite");
@@ -503,12 +446,10 @@ test("while the rows load, the card names the type and its count over skeleton r
 		}),
 	);
 
-	// Act
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
 
-	// Assert
 	const table = await screen.findByRole("region", { name: "Generators" });
 	expect(
 		within(table).getByRole("heading", { level: 1, name: "Generators" }),
@@ -520,7 +461,6 @@ test("while the rows load, the card names the type and its count over skeleton r
 });
 
 test("a read that failed says so in the card, and Try again reads it again", async () => {
-	// Arrange
 	let answer = 503;
 	server.use(
 		getListComponentsMockHandler(() => {
@@ -549,19 +489,16 @@ test("a read that failed says so in the card, and Try again reads it again", asy
 		"Generators could not be read",
 	);
 
-	// Act
 	answer = 200;
 	await userEvent.click(
 		within(table).getByRole("button", { name: "Try again" }),
 	);
 
-	// Assert
 	await waitFor(() => expect(within(table).queryByRole("alert")).toBeNull());
 	expect(await within(table).findByText("G1")).toBeVisible();
 });
 
 test("a rows read that fails after it once answered keeps its rows and says nothing", async () => {
-	// Arrange
 	let answer = 200;
 	server.use(
 		getListComponentsMockHandler(() => {
@@ -580,17 +517,14 @@ test("a rows read that fails after it once answered keeps its rows and says noth
 	const table = await screen.findByRole("region", { name: "Generators" });
 	expect(await within(table).findByText("G1")).toBeVisible();
 
-	// Act
 	answer = 503;
 	await act(async () => {
 		await queryClient.refetchQueries({
 			queryKey: componentRowsQueryOptions("gb", "zonal", "generators").queryKey,
 		});
-		// React Query tells its observers on a zero timeout.
 		await new Promise((resolve) => setTimeout(resolve, 0));
 	});
 
-	// Assert
 	expect(
 		queryClient.getQueryState(
 			componentRowsQueryOptions("gb", "zonal", "generators").queryKey,
@@ -601,7 +535,6 @@ test("a rows read that fails after it once answered keeps its rows and says noth
 });
 
 test("a failed read of the type's fields says so, and Try again reads only the fields again", async () => {
-	// Arrange
 	let fieldsFail = true;
 	let fieldReads = 0;
 	let rowReads = 0;
@@ -644,20 +577,17 @@ test("a failed read of the type's fields says so, and Try again reads only the f
 	);
 	const [fieldsBefore, rowsBefore] = [fieldReads, rowReads];
 
-	// Act
 	fieldsFail = false;
 	await userEvent.click(
 		within(table).getByRole("button", { name: "Try again" }),
 	);
 
-	// Assert
 	expect(await within(table).findByText("G1")).toBeVisible();
 	expect(fieldReads).toBe(fieldsBefore + 1);
 	expect(rowReads).toBe(rowsBefore);
 });
 
 test("when the rows' version has gone before its series are read, Try again reads the rows again too", async () => {
-	// Arrange
 	let rowsAt = "v7";
 	server.use(
 		getListComponentsMockHandler(() => ({
@@ -689,27 +619,22 @@ test("when the rows' version has gone before its series are read, Try again read
 	const table = await screen.findByRole("region", { name: "Generators" });
 	expect(await within(table).findByText("No such version.")).toBeVisible();
 
-	// Act
 	rowsAt = "v8";
 	await userEvent.click(
 		within(table).getByRole("button", { name: "Try again" }),
 	);
 
-	// Assert
 	expect(await within(table).findByText("G at v8")).toBeVisible();
 	expect(within(table).queryByRole("alert")).toBeNull();
 });
 
 test("a framework that declares no types shows Page not found for /components", async () => {
-	// Arrange
 	arrange({ types: [], counts: {} });
 
-	// Act
 	const { router } = await renderWithRouter({
 		initialLocation: `${NETWORK}/components`,
 	});
 
-	// Assert
 	expect(
 		await screen.findByRole("heading", { name: "Page not found" }),
 	).toBeVisible();
@@ -718,15 +643,12 @@ test("a framework that declares no types shows Page not found for /components", 
 });
 
 test("an earlier version's page lists that version's counts", async () => {
-	// Arrange
 	arrange({ counts: { generators: 58 }, versionCounts: { generators: 57 } });
 
-	// Act
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/versions/v3/components/generators`,
 	});
 
-	// Assert
 	await screen.findByRole("heading", { level: 1, name: "Generators" });
 	expect(listed()).toContain("Generators57");
 	expect(typeList().getByRole("link", { name: /^Loads/ })).toHaveAttribute(
@@ -771,14 +693,11 @@ async function openGeneratorsAtV7() {
 }
 
 test("the network moving past the rows reads the rows again, and editing resumes on them", async () => {
-	// Arrange
 	const { queryClient } = await openGeneratorsAtV7();
 	server.use(getListComponentsMockHandler(G2));
 
-	// Act
 	await moveNetworkTo(queryClient, "v8");
 
-	// Assert
 	await screen.findByTestId(gridTestId.cell("G2", "name"));
 	await userEvent.dblClick(
 		screen.getByTestId(gridTestId.cell("G2", "carrier")),
@@ -789,7 +708,6 @@ test("the network moving past the rows reads the rows again, and editing resumes
 });
 
 test("the rows read again after the network moved past them failing says so, and Try again reads them", async () => {
-	// Arrange
 	const { queryClient } = await openGeneratorsAtV7();
 	server.use(
 		getListComponentsMockHandler(() => {
@@ -800,10 +718,8 @@ test("the rows read again after the network moved past them failing says so, and
 		}),
 	);
 
-	// Act
 	await moveNetworkTo(queryClient, "v8");
 
-	// Assert
 	const table = screen.getByRole("region", { name: "Generators" });
 	expect(
 		await within(table).findByText("Gone.", {}, { timeout: 10000 }),
@@ -816,7 +732,6 @@ test("the rows read again after the network moved past them failing says so, and
 }, 20000);
 
 test("the network moving past the rows closes an open editor without an error", async () => {
-	// Arrange
 	const { queryClient } = await openGeneratorsAtV7();
 	await userEvent.dblClick(
 		screen.getByTestId(gridTestId.cell("G1", "carrier")),
@@ -829,10 +744,8 @@ test("the network moving past the rows closes an open editor without an error", 
 		}),
 	);
 
-	// Act
 	await moveNetworkTo(queryClient, "v8");
 
-	// Assert
 	await waitFor(() =>
 		expect(screen.queryByRole("textbox", { name: "Carrier of G1" })).toBeNull(),
 	);
@@ -840,7 +753,6 @@ test("the network moving past the rows closes an open editor without an error", 
 });
 
 test("rows behind the network, read again, say Updating", async () => {
-	// Arrange
 	const { queryClient } = await openGeneratorsAtV7();
 	server.use(
 		getListComponentsMockHandler(async () => {
@@ -849,15 +761,12 @@ test("rows behind the network, read again, say Updating", async () => {
 		}),
 	);
 
-	// Act
 	await moveNetworkTo(queryClient, "v8");
 
-	// Assert
 	expect(await screen.findByText("Updating…")).toBeVisible();
 });
 
 test("Delete on a cell of rows behind the network is left to the browser", async () => {
-	// Arrange
 	const { queryClient } = await openGeneratorsAtV7();
 	server.use(
 		getListComponentsMockHandler(async () => {
@@ -870,15 +779,12 @@ test("Delete on a cell of rows behind the network is left to the browser", async
 	const cell = screen.getByTestId(gridTestId.cell("G1", "carrier"));
 	await userEvent.click(cell);
 
-	// Act
 	const left = fireEvent.keyDown(cell, { key: "Delete", code: "Delete" });
 
-	// Assert
 	expect(left).toBe(true);
 });
 
 test("rows newer than a network read that keeps failing say so, and Try again reads the network", async () => {
-	// Arrange
 	const { queryClient } = await openGeneratorsAtV7();
 	server.use(
 		getGetNetworkMockHandler(() => {
@@ -890,7 +796,6 @@ test("rows newer than a network read that keeps failing say so, and Try again re
 		getListComponentsMockHandler(G2),
 	);
 
-	// Act
 	await act(() =>
 		queryClient.refetchQueries({
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
@@ -902,7 +807,6 @@ test("rows newer than a network read that keeps failing say so, and Try again re
 		}),
 	);
 
-	// Assert
 	const table = screen.getByRole("region", { name: "Generators" });
 	expect(
 		await within(table).findByText("Network gone.", {}, { timeout: 10000 }),
@@ -929,7 +833,6 @@ test("rows newer than a network read that keeps failing say so, and Try again re
 }, 20000);
 
 test("rows read at a version newer than the network read the network again, and editing resumes", async () => {
-	// Arrange
 	const { queryClient } = await openGeneratorsAtV7();
 	server.use(
 		getGetNetworkMockHandler(() =>
@@ -943,14 +846,12 @@ test("rows read at a version newer than the network read the network again, and 
 		getListComponentsMockHandler(G2),
 	);
 
-	// Act
 	await act(() =>
 		queryClient.invalidateQueries({
 			queryKey: componentRowsQueryOptions("gb", "zonal", "generators").queryKey,
 		}),
 	);
 
-	// Assert
 	await userEvent.dblClick(
 		await screen.findByTestId(gridTestId.cell("G2", "carrier")),
 	);

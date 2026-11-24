@@ -5,8 +5,6 @@ import { referenceTargets } from "@/features/components/utils";
 import { ValueEditor } from "@/features/components/value-editor";
 import type { DraftRow } from "@/features/drafts/draft";
 
-// Chosen as it opens, so the grid's columns need not read the scope's types: a
-// reference with no type to list, such as one whose type another field names, is typed.
 export function FieldEditor(props: DataGridEditorProps<DraftRow>) {
 	const { fields, tokens } = useEditScope();
 	const field = fields.find((each) => each.name === props.colId);

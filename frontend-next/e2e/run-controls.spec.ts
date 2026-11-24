@@ -4,7 +4,6 @@ test("a running solve shows its elapsed time and Cancel solve, then Succeeded an
 	page,
 	request,
 }) => {
-	// Arrange
 	const project = `runs-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 	await request.post("/api/projects", { data: { name: project } });
 	const created = await request.post(`/api/projects/${project}/networks`, {
@@ -17,7 +16,6 @@ test("a running solve shows its elapsed time and Cancel solve, then Succeeded an
 		started_at: new Date(Date.now() - 121_000).toISOString(),
 		network: { project, name: "zonal", version_id },
 	};
-	// The backend cannot hold a run running on demand, so the runs list is answered here.
 	let status = "running";
 	await page.route("**/api/runs?*", (route) =>
 		route.fulfill({
@@ -35,10 +33,8 @@ test("a running solve shows its elapsed time and Cancel solve, then Succeeded an
 	await dialog.getByRole("button", { name: "Keep solving" }).click();
 	await expect(dialog).toBeHidden();
 
-	// Act
 	status = "succeeded";
 
-	// Assert
 	await expect(
 		row.getByRole("link", { name: "Succeeded", exact: true }),
 	).toBeVisible({
@@ -52,7 +48,6 @@ test("Solve asks which version it solves, then starts a run that the row shows",
 	page,
 	request,
 }) => {
-	// Arrange
 	const project = `solve-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 	await request.post("/api/projects", { data: { name: project } });
 	await request.post(`/api/projects/${project}/networks`, {
@@ -66,10 +61,8 @@ test("Solve asks which version it solves, then starts a run that the row shows",
 		dialog.getByText("This solves v1, the current version of zonal."),
 	).toBeVisible();
 
-	// Act
 	await dialog.getByRole("button", { name: "Solve", exact: true }).click();
 
-	// Assert
 	await expect(dialog).toBeHidden();
 	await expect(
 		row.getByRole("link", {

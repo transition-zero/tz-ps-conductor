@@ -56,24 +56,17 @@ export interface Post {
 	key: string;
 	versionId?: string;
 	posting?: boolean;
-	// A POST with `key` ended without an answer, so it may have started a run.
 	unconfirmed?: boolean;
-	// The ids of the runs on `versionId` before `key` was first sent; undefined when
-	// they could not be read.
 	known?: string[];
 }
 
-// Saves the draft before the solve, which then solves the version it saved.
 export interface SaveFirst {
 	heading: string;
 	fields: ReactNode;
 	disabled: boolean;
 	busy: boolean;
-	// Resolves to the version to solve (the base when the save changed nothing; `saved`
-	// is whether a version was written), or undefined when the save did not land.
 	save: () => Promise<{ version: string; saved: boolean } | undefined>;
 	onSaveOnly: () => void;
-	// Whether the save or the solve after it is being sent.
 	onSubmittingChange: (submitting: boolean) => void;
 	onSolved: () => void;
 }
@@ -209,7 +202,6 @@ function OptionsForm({
 	const [refused, setRefused] = useState<{ method: string; detail: string }>();
 	const [refusals, setRefusals] = useState<Record<string, string>>({});
 	const [advanced, setAdvanced] = useState(false);
-	// The save landed but the network moved on before the solve: nothing is left to try.
 	const [overtaken, setOvertaken] = useState(false);
 	const [methods] = useState(declared);
 
@@ -244,8 +236,6 @@ function OptionsForm({
 		}
 	};
 
-	// A run on `version` that was not there before the POST was first sent: the one
-	// an unanswered POST may have started.
 	const runOn = async (version: string, known: string[] | undefined) => {
 		if (known === undefined) return undefined;
 		try {
@@ -304,7 +294,6 @@ function OptionsForm({
 				const saved = result.version;
 				solving = saved;
 				nothingSaved = !result.saved;
-				// What the method can run on is judged again on the version just saved.
 				try {
 					const judged = await queryClient.fetchQuery({
 						...getListNetworkMethodsQueryOptions(project, name),

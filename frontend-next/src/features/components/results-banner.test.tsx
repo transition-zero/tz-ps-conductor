@@ -80,7 +80,6 @@ async function open(arranged: Parameters<typeof arrangeBanner>[0]) {
 	return show();
 }
 
-// Every read has answered, so a banner that would show has shown.
 async function settled(queryClient: QueryClient) {
 	await waitFor(() => expect(queryClient.isFetching()).toBe(0));
 }
@@ -90,7 +89,6 @@ beforeEach(() => {
 });
 
 test("a version no solve wrote names the last version with results and links to it", async () => {
-	// Act
 	await open({
 		versions: [
 			version("v4", 4, "succeeded"),
@@ -100,7 +98,6 @@ test("a version no solve wrote names the last version with results and links to 
 		],
 	});
 
-	// Assert
 	const banner = await screen.findByRole("status");
 	expect(banner).toHaveTextContent(
 		"Results are for v5, the last version with results. v7 has not been solved.",
@@ -113,7 +110,6 @@ test("a version no solve wrote names the last version with results and links to 
 });
 
 test("a version that holds a solve shows no banner, whatever the list of versions says", async () => {
-	// Act
 	const { queryClient } = await open({
 		outputs: SOLVED,
 		versions: [version("v5", 5, "succeeded"), version("v7", 7, "not_run")],
@@ -121,25 +117,21 @@ test("a version that holds a solve shows no banner, whatever the list of version
 
 	await settled(queryClient);
 
-	// Assert
 	expect(screen.getByRole("switch", { name: "Results" })).toBeChecked();
 	expect(screen.queryByText(/^Results are for/)).toBeNull();
 });
 
 test("a network never solved shows no banner", async () => {
-	// Act
 	const { queryClient } = await open({
 		versions: [version("v6", 6, "failed"), version("v7", 7, "not_run")],
 	});
 	await settled(queryClient);
 
-	// Assert
 	expect(screen.getByRole("switch", { name: "Results" })).toBeVisible();
 	expect(screen.queryByText(/^Results are for/)).toBeNull();
 });
 
 test("a type with no outputs shows the banner, though it has no Results switch", async () => {
-	// Arrange
 	arrange({
 		fields: { carriers: [field("co2_emissions", { unit: "t/MWh", rank: 1 })] },
 		rows: {
@@ -150,7 +142,6 @@ test("a type with no outputs shows the banner, though it has no Results switch",
 		versions: [version("v5", 5, "succeeded"), version("v7", 7, "not_run")],
 	});
 
-	// Act
 	const { queryClient } = await renderWithRouter({
 		initialLocation: `${NETWORK}/components/carriers`,
 	});
@@ -161,7 +152,6 @@ test("a type with no outputs shows the banner, though it has no Results switch",
 	);
 	await settled(queryClient);
 
-	// Assert
 	expect(screen.queryByRole("switch", { name: "Results" })).toBeNull();
 	expect(await screen.findByRole("status")).toHaveTextContent(
 		"Results are for v5, the last version with results. v7 has not been solved.",
@@ -169,7 +159,6 @@ test("a type with no outputs shows the banner, though it has no Results switch",
 });
 
 test("the banner names the version the rows were read at", async () => {
-	// Arrange
 	arrangeBanner({
 		versions: [
 			version("v5", 5, "succeeded"),
@@ -188,17 +177,14 @@ test("the banner names the version the rows were read at", async () => {
 		}),
 	);
 
-	// Act
 	await show();
 
-	// Assert
 	expect(await screen.findByRole("status")).toHaveTextContent(
 		"v6 has not been solved.",
 	);
 });
 
 test("a server that keeps no history shows no banner", async () => {
-	// Arrange
 	arrangeBanner({
 		versions: [version("v5", 5, "succeeded"), version("v7", 7, "not_run")],
 	});
@@ -219,28 +205,23 @@ test("a server that keeps no history shows no banner", async () => {
 		}),
 	);
 
-	// Act
 	const { queryClient } = await show();
 	await settled(queryClient);
 
-	// Assert
 	expect(screen.queryByText(/^Results are for/)).toBeNull();
 });
 
 test("an earlier version that holds a solve shows its outputs under Results on, and no banner", async () => {
-	// Arrange
 	arrangeBanner({
 		outputs: SOLVED,
 		versions: [version("v5", 5, "succeeded"), version("v7", 7, "not_run")],
 	});
 
-	// Act
 	const { queryClient } = await show(
 		`${NETWORK}/versions/v5/components/generators`,
 	);
 	await settled(queryClient);
 
-	// Assert
 	expect(screen.getByRole("switch", { name: "Results" })).toBeChecked();
 	expect(
 		screen.getByTestId(gridTestId.cell("Z1 wind", "p_nom_opt")),
@@ -249,7 +230,6 @@ test("an earlier version that holds a solve shows its outputs under Results on, 
 });
 
 test("a history read after newer versions landed still names the last version with results before the rows' version", async () => {
-	// Arrange
 	arrangeBanner({
 		versions: [
 			version("v5", 5, "succeeded"),
@@ -258,30 +238,25 @@ test("a history read after newer versions landed still names the last version wi
 		],
 	});
 
-	// Act
 	await show();
 
-	// Assert
 	expect(await screen.findByRole("status")).toHaveTextContent(
 		"Results are for v5, the last version with results. v7 has not been solved.",
 	);
 });
 
 test("a version whose solve found no answer says it holds no results", async () => {
-	// Act
 	await open({
 		outputs: { status: "infeasible", values: {}, series: {} },
 		versions: [version("v5", 5, "succeeded"), version("v7", 7, "infeasible")],
 	});
 
-	// Assert
 	expect(await screen.findByRole("status")).toHaveTextContent(
 		"Results are for v5, the last version with results. v7 holds no results.",
 	);
 });
 
 test("a history read before the rows' version landed is read again", async () => {
-	// Arrange
 	arrangeBanner({ versions: [] });
 	let reads = 0;
 	server.use(
@@ -296,17 +271,14 @@ test("a history read before the rows' version landed is read again", async () =>
 		}),
 	);
 
-	// Act
 	await show();
 
-	// Assert
 	expect(await screen.findByRole("status")).toHaveTextContent(
 		"Results are for v5, the last version with results. v7 has not been solved.",
 	);
 });
 
 test("once the rows' version holds a solve, the history is not read again for it", async () => {
-	// Arrange
 	arrangeBanner({ versions: [] });
 	let reads = 0;
 	server.use(
@@ -330,12 +302,10 @@ test("once the rows' version holds a solve, the history is not read again for it
 		}),
 	);
 
-	// Act
 	await queryClient.invalidateQueries({
 		queryKey: componentRowsQueryOptions("gb", "zonal", "generators").queryKey,
 	});
 
-	// Assert
 	await waitFor(() =>
 		expect(screen.getByRole("switch", { name: "Results" })).toBeChecked(),
 	);

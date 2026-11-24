@@ -15,13 +15,9 @@ import {
 
 const STEPS = 20;
 
-// `revision` is the draft's revision after the last recorded write. Any other write, by
-// another tab or a Discard, moves it on and the history no longer counts: restoring a
-// step would silently take that change back too.
 type History = {
 	project: string;
 	network: string;
-	// Each step's draft before its edit, both parts, and the edit's operation.
 	past: readonly {
 		record: DraftRecord | undefined;
 		edit: number | undefined;
@@ -34,8 +30,6 @@ const pastAt = (history: History | undefined, revision: number) =>
 
 export const useDraftUndo = create<{
 	histories: Readonly<Record<string, History>>;
-	// Records the draft as it was before `change` writes it. `change` returns the edit's
-	// operation from `updateDraft` or `writeDraft`.
 	undoable: (
 		project: string,
 		network: string,
@@ -60,7 +54,6 @@ export const useDraftUndo = create<{
 				[draftKey(project, network)]: {
 					project,
 					network,
-					// An emptied draft has nothing to go back to.
 					past: readDraftRecord(project, network) === undefined ? [] : past,
 					revision: draftRevision(project, network),
 				},

@@ -93,17 +93,14 @@ for (const [route, version] of [
 	test.each([...NAMES, '"quoted"'])(
 		`${route} Components tab reads back the ?only=%s a link writes`,
 		async (name) => {
-			// Arrange
 			const { router } = await renderWithRouter({ initialLocation: base });
 
-			// Act
 			await act(() =>
 				router.navigate(
 					componentTypeLink("gb", "zonal", version, "links", name),
 				),
 			);
 
-			// Assert
 			expect(router.state.location.search).toMatchObject({ only: name });
 		},
 	);

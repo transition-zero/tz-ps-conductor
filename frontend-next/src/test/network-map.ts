@@ -27,7 +27,6 @@ type Rows = { [K in keyof Sections]?: Row<Sections[K]>[] } & {
 	})[];
 };
 
-// A link's ports beyond bus1 travel under `ports`, as the API sends them.
 const EXTRA_PORT = /^bus(?:[2-9]|[1-9]\d+)$/;
 
 const COLUMNS: { [K in keyof Sections]: string[] } = {

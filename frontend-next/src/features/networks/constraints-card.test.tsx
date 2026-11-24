@@ -203,17 +203,14 @@ function hrefOf(element: HTMLElement) {
 }
 
 test("custom constraints show their name and expression, before the global ones with their type and words", async () => {
-	// Arrange
 	current.constraints = [
 		custom("Scottish export limit", "Link.p[Z1_4-Z1_2] <= 6000"),
 		custom("Minimum wind share", "Generator.p >= 0.4 * Load.p"),
 	];
 	globals = [global("CO2 cap")];
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	const customs = await section("Custom");
 	const items = customs.getAllByRole("listitem");
 	expect(items).toHaveLength(2);
@@ -238,7 +235,6 @@ test("custom constraints show their name and expression, before the global ones 
 });
 
 test("a global constraint with no carrier attribute reads a dash in its place", async () => {
-	// Arrange
 	defaults.carrier_attribute = null;
 	globals = [
 		global("Line volume", {
@@ -248,24 +244,19 @@ test("a global constraint with no carrier attribute reads a dash in its place", 
 		}),
 	];
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	const row = within((await section("Global")).getByRole("listitem"));
 	expect(row.getByText("— == 2.5")).toBeVisible();
 });
 
 test("7 custom constraints show the first 5, then 2 more as text", async () => {
-	// Arrange
 	current.constraints = Array.from({ length: 7 }, (_, index) =>
 		custom(`Limit ${index + 1}`, `x${index + 1} <= 1`),
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	const customs = await section("Custom");
 	expect(customs.getAllByRole("listitem")).toHaveLength(5);
 	expect(customs.getByText("Limit 5")).toBeVisible();
@@ -276,13 +267,10 @@ test("7 custom constraints show the first 5, then 2 more as text", async () => {
 });
 
 test("7 global constraints read 5, show them, then All 7 to the table", async () => {
-	// Arrange
 	globals = Array.from({ length: 7 }, (_, index) => global(`Cap ${index + 1}`));
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	const all = await (await card()).findByRole("link", { name: "All 7" });
 	expect(hrefOf(all)).toBe(`${NETWORK}/components/global_constraints`);
 	const globalList = await section("Global");
@@ -297,13 +285,10 @@ test("7 global constraints read 5, show them, then All 7 to the table", async ()
 });
 
 test("5 global constraints show no All link", async () => {
-	// Arrange
 	globals = Array.from({ length: 5 }, (_, index) => global(`Cap ${index + 1}`));
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	expect(
 		await (await section("Global")).findAllByRole("listitem"),
 	).toHaveLength(5);
@@ -313,13 +298,10 @@ test("5 global constraints show no All link", async () => {
 });
 
 test("each global row and Open table go to the global constraints table", async () => {
-	// Arrange
 	globals = [global("CO2 cap")];
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	const row = (await section("Global")).getByRole("link");
 	expect(hrefOf(row)).toBe(`${NETWORK}/components/global_constraints`);
 	const open = (await card()).getByRole("link", { name: "Open table" });
@@ -327,10 +309,8 @@ test("each global row and Open table go to the global constraints table", async 
 });
 
 test("with neither kind the card reads No constraints.", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	const body = await card();
 	expect(await body.findByText("No constraints.")).toBeVisible();
 	expect(body.queryByText("No custom constraints.")).not.toBeInTheDocument();
@@ -339,13 +319,10 @@ test("with neither kind the card reads No constraints.", async () => {
 });
 
 test("with only global constraints the custom section reads No custom constraints.", async () => {
-	// Arrange
 	globals = [global("CO2 cap")];
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	await section("Global");
 	const body = await card();
 	expect(body.getByText("No custom constraints.")).toBeVisible();
@@ -353,13 +330,10 @@ test("with only global constraints the custom section reads No custom constraint
 });
 
 test("with only custom constraints the global section reads No global constraints.", async () => {
-	// Arrange
 	current.constraints = [custom("Limit", "x <= 1")];
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	const body = await card();
 	expect(await body.findByText("No global constraints.")).toBeVisible();
 	expect(body.getByText("Limit")).toBeVisible();
@@ -367,14 +341,11 @@ test("with only custom constraints the global section reads No global constraint
 });
 
 test("a failed global read shows its detail and Try again, and the custom section still shows", async () => {
-	// Arrange
 	current.constraints = [custom("Limit", "x <= 1")];
 	globalFails = true;
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	const body = await card();
 	expect(await body.findByText("The store is down.")).toBeVisible();
 	expect(body.getByRole("button", { name: "Try again" })).toBeVisible();
@@ -385,7 +356,6 @@ test("a failed global read shows its detail and Try again, and the custom sectio
 });
 
 test("Try again reads the global constraints again", async () => {
-	// Arrange
 	globalFails = true;
 	await renderWithRouter({ initialLocation: NETWORK });
 	const body = await card();
@@ -393,23 +363,18 @@ test("Try again reads the global constraints again", async () => {
 	globals = [global("CO2 cap")];
 	globalFails = false;
 
-	// Act
 	await userEvent.click(body.getByRole("button", { name: "Try again" }));
 
-	// Assert
 	expect(await (await section("Global")).findByText("CO2 cap")).toBeVisible();
 });
 
 test("a framework that does not declare global constraints is never asked for them, and has no Global section or Open table", async () => {
-	// Arrange
 	declared = ["nodes", "techs"];
 	current.framework = "calliope";
 	current.constraints = [custom("Limit", "x <= 1")];
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	const body = await card();
 	expect(await body.findByRole("list", { name: "Custom" })).toBeVisible();
 	await waitFor(() =>
@@ -426,26 +391,20 @@ test("a framework that does not declare global constraints is never asked for th
 });
 
 test("a framework without global constraints and no custom ones reads No constraints.", async () => {
-	// Arrange
 	declared = ["nodes", "techs"];
 	current.framework = "calliope";
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	expect(await (await card()).findByText("No constraints.")).toBeVisible();
 	expect(globalReads).toHaveLength(0);
 });
 
 test("an earlier version reads its own global constraints, and its links keep the version", async () => {
-	// Arrange
 	globals = Array.from({ length: 6 }, (_, index) => global(`Cap ${index + 1}`));
 
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v3` });
 
-	// Assert
 	const body = await card();
 	const all = await body.findByRole("link", { name: "All 6" });
 	const table = `${NETWORK}/versions/v3/components/global_constraints`;
@@ -461,10 +420,8 @@ test("an earlier version reads its own global constraints, and its links keep th
 });
 
 test("the Constraints card sits between the Network card and Version history", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	await screen.findByRole("heading", { name: "Constraints" });
 	await screen.findByRole("heading", { name: "Version history" });
 	const titles = (await screen.findAllByRole("heading", { level: 2 })).map(
@@ -478,7 +435,6 @@ test("the Constraints card sits between the Network card and Version history", a
 });
 
 test("when the framework's types fail to load, the card shows its custom constraints, and the failure and Try again under Global", async () => {
-	// Arrange
 	current.constraints = [custom("Limit", "x <= 1")];
 	server.use(
 		getListFrameworkComponentTypesMockHandler(() => {
@@ -486,10 +442,8 @@ test("when the framework's types fail to load, the card shows its custom constra
 		}),
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	const body = await card();
 	expect(await body.findByRole("list", { name: "Custom" })).toBeVisible();
 	expect(await body.findByText("The registry is down.")).toBeVisible();
@@ -500,7 +454,6 @@ test("when the framework's types fail to load, the card shows its custom constra
 });
 
 test("when the framework's types fail to load and there are no custom constraints, the card shows the failure, not No constraints.", async () => {
-	// Arrange
 	let typesFail = true;
 	globals = [global("CO2 cap")];
 	server.use(
@@ -513,36 +466,29 @@ test("when the framework's types fail to load and there are no custom constraint
 	await renderWithRouter({ initialLocation: NETWORK });
 	const body = await card();
 
-	// Assert
 	expect(await body.findByText("The registry is down.")).toBeVisible();
 	expect(body.getByRole("heading", { name: "Global" })).toBeVisible();
 	expect(body.queryByText("No constraints.")).not.toBeInTheDocument();
 
-	// Act
 	typesFail = false;
 	await userEvent.click(body.getByRole("button", { name: "Try again" }));
 
-	// Assert
 	expect(await (await section("Global")).findByText("CO2 cap")).toBeVisible();
 });
 
 test("a sparse global constraint reads its type, carrier attribute and sense from the type's defaults", async () => {
-	// Arrange
 	globals = [
 		{ component_type: "GlobalConstraint", name: "CO2 cap", constant: 5 },
 	];
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	const row = within(await (await section("Global")).findByRole("listitem"));
 	expect(await row.findByText("primary_energy")).toBeVisible();
 	expect(row.getByText("co2_emissions == 5")).toBeVisible();
 });
 
 test("a global constraint with no sense and no default for it prints no double space", async () => {
-	// Arrange
 	defaults.sense = null;
 	globals = [
 		{
@@ -553,49 +499,40 @@ test("a global constraint with no sense and no default for it prints no double s
 		},
 	];
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	const words = await (await section("Global")).findByText("gas 5");
 	expect(words.textContent).toBe("gas 5");
 });
 
 test("a 404 on the global read draws Not found", async () => {
-	// Arrange
 	server.use(
 		getListComponentsMockHandler(() => {
 			throw problem(404, "/problems/network-not-found", "No such network.");
 		}),
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	expect(
 		await screen.findByRole("heading", { name: "Page not found" }),
 	).toBeVisible();
 });
 
 test("a failed refresh over an empty global read shows the error, not No constraints.", async () => {
-	// Arrange
 	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
 	const body = await card();
 	await body.findByText("No constraints.");
 	globalFails = true;
 
-	// Act
 	await queryClient.refetchQueries({ type: "active" });
 
-	// Assert
 	expect(await body.findByText("The store is down.")).toBeVisible();
 	expect(body.getByRole("button", { name: "Try again" })).toBeVisible();
 	expect(body.queryByText("No constraints.")).not.toBeInTheDocument();
 });
 
 test("no Global heading shows while the framework's types load, nor after for a framework without them", async () => {
-	// Arrange
 	let release: () => void = () => undefined;
 	const held = new Promise<void>((resolve) => {
 		release = resolve;
@@ -617,10 +554,8 @@ test("no Global heading shows while the framework's types load, nor after for a 
 	).toBeInTheDocument();
 	expect(body.queryByRole("heading", { name: "Global" })).toBeNull();
 
-	// Act
 	release();
 
-	// Assert
 	await waitFor(() =>
 		expect(
 			body.queryByRole("status", { name: "Loading global constraints" }),
@@ -630,47 +565,37 @@ test("no Global heading shows while the framework's types load, nor after for a 
 });
 
 test("a small constant keeps its significant digits", async () => {
-	// Arrange
 	globals = [global("Tiny cap", { constant: 0.0001 })];
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	expect(
 		await (await section("Global")).findByText("co2_emissions <= 0.0001"),
 	).toBeVisible();
 });
 
 test("an empty constant takes the type's default", async () => {
-	// Arrange
 	defaults.constant = "7";
 	globals = [global("Default cap", { constant: "" })];
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	expect(
 		await (await section("Global")).findByText("co2_emissions <= 7"),
 	).toBeVisible();
 });
 
 test("a constant that is not a finite number shows as received", async () => {
-	// Arrange
 	globals = [global("Open cap", { constant: "Infinity" })];
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	expect(
 		await (await section("Global")).findByText("co2_emissions <= Infinity"),
 	).toBeVisible();
 });
 
 test("a 404 for an unknown component type shows in the card, with custom still showing", async () => {
-	// Arrange
 	current.constraints = [custom("Limit", "x <= 1")];
 	server.use(
 		getListComponentsMockHandler(() => {
@@ -682,10 +607,8 @@ test("a 404 for an unknown component type shows in the card, with custom still s
 		}),
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	const body = await card();
 	expect(await body.findByText("No such component type.")).toBeVisible();
 	expect(body.getByRole("button", { name: "Try again" })).toBeVisible();
@@ -696,15 +619,12 @@ test("a 404 for an unknown component type shows in the card, with custom still s
 });
 
 test("with no custom constraints, the whole body loads as Loading constraints", async () => {
-	// Arrange
 	server.use(
 		getListFrameworkComponentTypesMockHandler(() => new Promise(() => {})),
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	const body = await card();
 	expect(
 		await body.findByRole("status", { name: "Loading constraints" }),

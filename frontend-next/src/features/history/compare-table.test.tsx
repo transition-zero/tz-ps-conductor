@@ -160,7 +160,6 @@ function unchanged(from = "v6", to = "v7"): NetworkVersionComparison {
 	};
 }
 
-// Mockup 1: v4 against v6 of GB zonal.
 function mockupOne(): NetworkVersionComparison {
 	return {
 		...unchanged("v4", "v6"),
@@ -223,7 +222,6 @@ beforeEach(() => {
 	listReads = 0;
 	frameworks = { pypsa: PYPSA };
 	frameworkAt = {};
-	// As PyPSA's registry names them.
 	labels = {
 		links: { p_nom: "P Nom" },
 		generators: {
@@ -338,13 +336,9 @@ function row(rows: ReturnType<typeof within>, name: string | RegExp) {
 	);
 }
 
-// The table body
-
 test("a hand-built response shaped as mockup 1 groups each changed type by attribute then component, and counts every change", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Assert
 	const links = await group("Links");
 	expect(
 		links.getByRole("button", { name: /2 changes to P Nom p_nom/ }),
@@ -373,13 +367,10 @@ test("a hand-built response shaped as mockup 1 groups each changed type by attri
 });
 
 test("an attribute opens to its components with Base, Compare and the Delta", async () => {
-	// Arrange
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Act
 	const rows = await open("2 changes to P Nom p_nom");
 
-	// Assert
 	expect(
 		table().getByRole("table", { name: "Links · P Nom p_nom" }),
 	).toBeVisible();
@@ -406,7 +397,6 @@ test("an attribute opens to its components with Base, Compare and the Delta", as
 });
 
 test("Delta shows ↑ or ↓ for two numbers, and nothing for text or an unset value", async () => {
-	// Arrange
 	comparison = {
 		...unchanged("v4", "v6"),
 		components: {
@@ -431,11 +421,9 @@ test("Delta shows ↑ or ↓ for two numbers, and nothing for text or an unset v
 	};
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Act
 	const costs = await open("2 changes to Marginal Cost marginal_cost");
 	const carriers = await open("1 change to carrier");
 
-	// Assert
 	expect(row(costs, "Wind").getByText("↑ +1.5")).toBeVisible();
 	const gas = row(costs, "Gas");
 	expect(
@@ -457,7 +445,6 @@ test("Delta shows ↑ or ↓ for two numbers, and nothing for text or an unset v
 });
 
 test("added and removed components each get a row that opens to their names", async () => {
-	// Arrange
 	comparison = {
 		...unchanged("v4", "v6"),
 		components: {
@@ -473,11 +460,9 @@ test("added and removed components each get a row that opens to their names", as
 	};
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Act
 	const added = await open("1 component added");
 	const removed = await open("2 components removed");
 
-	// Assert
 	expect(
 		table().getByRole("table", { name: "Buses · Components added" }),
 	).toBeVisible();
@@ -500,16 +485,11 @@ test("added and removed components each get a row that opens to their names", as
 	expect(table().getByText("3 changes")).toBeVisible();
 });
 
-// Links out
-
 test("Open table goes to the type at Compare's version, and a value to its own column's version with ?only=", async () => {
-	// Arrange
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Act
 	const rows = await open("2 changes to P Nom p_nom");
 
-	// Assert
 	expect(
 		(await group("Links")).getByRole("link", { name: "Open table for Links" }),
 	).toHaveAttribute(
@@ -532,13 +512,10 @@ test("Open table goes to the type at Compare's version, and a value to its own c
 });
 
 test("when Compare is Current, its links go to the network's own Components tab", async () => {
-	// Arrange
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v7` });
 
-	// Act
 	const rows = await open("1 change to constant");
 
-	// Assert
 	expect(
 		(await group("Global constraints")).getByRole("link", {
 			name: "Open table for Global constraints",
@@ -557,13 +534,8 @@ test("when Compare is Current, its links go to the network's own Components tab"
 	);
 });
 
-// What counts as a change
-
-// The other sections
-
 const ONE_DAY = { values: [{ value: 1, snapshots: 24 }], other_snapshots: 0 };
 
-// Mockup 6: v7 against v9 of GB zonal.
 function handBuiltMockupSix(): NetworkVersionComparison {
 	const base = unchanged("v4", "v6");
 	return {
@@ -642,14 +614,11 @@ async function expandAll() {
 }
 
 test("the sections the design does not draw each show their changed rows, and the header counts exactly the rows drawn", async () => {
-	// Arrange
 	comparison = { ...handBuiltMockupSix(), components: mockupOne().components };
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 	await expandAll();
 
-	// Assert
 	const heading = await table().findByText(/^\d+ changes$/);
 	const drawn = table()
 		.getAllByRole("row")
@@ -664,14 +633,11 @@ test("the sections the design does not draw each show their changed rows, and th
 });
 
 test("a response shaped as mockup 6 draws the time axis, weightings, description, constraints, derived values and series", async () => {
-	// Arrange
 	comparison = handBuiltMockupSix();
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 	await expandAll();
 
-	// Assert
 	expect(await table().findByText("9 changes")).toBeVisible();
 	const axis = within(
 		(await group("Time axis")).getByRole("table", { name: "Time axis" }),
@@ -738,14 +704,11 @@ test("a response shaped as mockup 6 draws the time axis, weightings, description
 });
 
 test("a time axis that changed with the same count, start and end reads Labels differ and counts one change", async () => {
-	// Arrange
 	const base = unchanged("v4", "v6");
 	comparison = { ...base, timesteps: { ...base.timesteps, changed: true } };
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Assert
 	const axis = await group("Time axis");
 	expect(axis.getByText("Labels differ")).toBeVisible();
 	expect(table().getByText("1 change")).toBeVisible();
@@ -753,7 +716,6 @@ test("a time axis that changed with the same count, start and end reads Labels d
 });
 
 test("a time axis with no snapshots in one version reads None", async () => {
-	// Arrange
 	const base = unchanged("v4", "v6");
 	comparison = {
 		...base,
@@ -764,10 +726,8 @@ test("a time axis with no snapshots in one version reads None", async () => {
 		},
 	};
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Assert
 	const axis = within((await group("Time axis")).getByRole("table"));
 	expect(row(axis, /^Start/).getByText("None")).toBeVisible();
 	expect(row(axis, "End").getByText("None")).toBeVisible();
@@ -775,7 +735,6 @@ test("a time axis with no snapshots in one version reads None", async () => {
 });
 
 test("a weighting that changed with the same summary reads Values differ and counts one change", async () => {
-	// Arrange
 	comparison = {
 		...unchanged("v4", "v6"),
 		snapshot_weightings: {
@@ -786,10 +745,8 @@ test("a weighting that changed with the same summary reads Values differ and cou
 		},
 	};
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Assert
 	const weightings = within(
 		(await group("Snapshot weightings")).getByRole("table"),
 	);
@@ -798,7 +755,6 @@ test("a weighting that changed with the same summary reads Values differ and cou
 });
 
 test("a derived value whose unit alone changed shows and counts as a change", async () => {
-	// Arrange
 	comparison = {
 		...unchanged("v4", "v6"),
 		derived_values: {
@@ -813,10 +769,8 @@ test("a derived value whose unit alone changed shows and counts as a change", as
 		},
 	};
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Assert
 	const rows = await open("1 change to Unit");
 	expect(cells(rows, "Wind share")).toEqual(["%", "fraction"]);
 	expect(table().getByText("1 change")).toBeVisible();
@@ -824,7 +778,6 @@ test("a derived value whose unit alone changed shows and counts as a change", as
 });
 
 test("an added or removed constraint, derived value and series is one row each", async () => {
-	// Arrange
 	comparison = {
 		...unchanged("v4", "v6"),
 		constraints: {
@@ -848,10 +801,8 @@ test("an added or removed constraint, derived value and series is one row each",
 		},
 	};
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Assert
 	const removed = await open("1 constraint removed");
 	expect(cells(removed, "Old cap")).toEqual(["Present", "Removed"]);
 	const added = await open("1 derived value added");
@@ -899,7 +850,6 @@ async function weightings() {
 }
 
 test("each section's presence and length rows read their Base and Compare cells in order", async () => {
-	// Arrange
 	comparison = {
 		...unchanged("v4", "v6"),
 		constraints: {
@@ -918,10 +868,8 @@ test("each section's presence and length rows read their Base and Compare cells 
 		},
 	};
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Assert
 	const added = await open("1 constraint added");
 	expect(cells(added, "New cap")).toEqual(["—", "Added"]);
 	const removed = await open("1 constraint removed");
@@ -933,14 +881,11 @@ test("each section's presence and length rows read their Base and Compare cells 
 });
 
 test("a section table names its rows Field and has no Delta column, while a component table keeps its Delta", async () => {
-	// Arrange
 	comparison = { ...handBuiltMockupSix(), components: mockupOne().components };
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 	await expandAll();
 
-	// Assert
 	const derivedTable = (await group("Derived values")).getByRole("table", {
 		name: "Derived values · Unit",
 	});
@@ -961,7 +906,6 @@ test("a section table names its rows Field and has no Delta column, while a comp
 });
 
 test("a constraint changed in two fields is two rows in two lists, counted twice", async () => {
-	// Arrange
 	comparison = {
 		...unchanged("v4", "v6"),
 		constraints: {
@@ -979,10 +923,8 @@ test("a constraint changed in two fields is two rows in two lists, counted twice
 		},
 	};
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Assert
 	const expression = await open("1 change to Expression");
 	expect(cells(expression, "Cap")).toEqual(["a <= 1", "a <= 2"]);
 	const described = await open("1 change to Description");
@@ -991,23 +933,19 @@ test("a constraint changed in two fields is two rows in two lists, counted twice
 });
 
 test("weightings are labelled as the endpoint names them, lower case", async () => {
-	// Arrange
 	comparison = weighting(
 		[{ value: 1, snapshots: 24 }],
 		[{ value: 3, snapshots: 24 }],
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Assert
 	expect(
 		row(await weightings(), "Objective").getByText("3 at every snapshot"),
 	).toBeVisible();
 });
 
 test("a weighting whose tied values the API listed in another order reads Values differ", async () => {
-	// Arrange
 	comparison = weighting(
 		[
 			{ value: 1, snapshots: 12 },
@@ -1019,33 +957,27 @@ test("a weighting whose tied values the API listed in another order reads Values
 		],
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Assert
 	expect(
 		row(await weightings(), "Objective").getByText("Values differ"),
 	).toBeVisible();
 });
 
 test("weights that differ in the fourth decimal place both show", async () => {
-	// Arrange
 	comparison = weighting(
 		[{ value: 1.0001, snapshots: 24 }],
 		[{ value: 1.0002, snapshots: 24 }],
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Assert
 	const objective = row(await weightings(), "Objective");
 	expect(objective.getByText("1.0001 at every snapshot")).toBeVisible();
 	expect(objective.getByText("1.0002 at every snapshot")).toBeVisible();
 });
 
 test("a weighting with several values lists each with its snapshots, and the others it did not list", async () => {
-	// Arrange
 	comparison = weighting(
 		[
 			{ value: 1, snapshots: 20 },
@@ -1055,34 +987,28 @@ test("a weighting with several values lists each with its snapshots, and the oth
 		[0, 1],
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Assert
 	const objective = row(await weightings(), "Objective");
 	expect(objective.getByText("1 × 20, 3 × 4")).toBeVisible();
 	expect(objective.getByText("1 × 20, +1 other snapshot")).toBeVisible();
 });
 
 test("other snapshots alone make a weighting differ, and several read in the plural", async () => {
-	// Arrange
 	comparison = weighting(
 		[{ value: 1, snapshots: 20 }],
 		[{ value: 1, snapshots: 20 }],
 		[2, 5],
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Assert
 	const objective = row(await weightings(), "Objective");
 	expect(objective.getByText("1 × 20, +2 other snapshots")).toBeVisible();
 	expect(objective.getByText("1 × 20, +5 other snapshots")).toBeVisible();
 });
 
 test("a section's open rows do not open a component type named for the section", async () => {
-	// Arrange
 	frameworks = {
 		pypsa: [...PYPSA, { token: "constraints", glyph: "constraint", rank: 200 }],
 	};
@@ -1113,14 +1039,12 @@ test("a section's open rows do not open a component type named for the section",
 		},
 	};
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 	const section = await table().findByRole("button", {
 		name: "1 change to Expression",
 	});
 	await userEvent.click(section);
 
-	// Assert
 	expect(
 		table()
 			.getAllByRole("button", { name: /^1 change to expression$/i })
@@ -1129,7 +1053,6 @@ test("a section's open rows do not open a component type named for the section",
 });
 
 test("two series of one component name and different types or attributes are two rows", async () => {
-	// Arrange
 	const entry = { component: "Z1", from_length: 24, to_length: 48 };
 	comparison = {
 		...unchanged("v4", "v6"),
@@ -1146,10 +1069,8 @@ test("two series of one component name and different types or attributes are two
 
 	const errors = vi.spyOn(console, "error").mockImplementation(() => {});
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Assert
 	const rows = await open("3 series changed length");
 	expect(errors).not.toHaveBeenCalled();
 	errors.mockRestore();
@@ -1161,7 +1082,6 @@ test("two series of one component name and different types or attributes are two
 });
 
 test("a series-only diff still draws every section while the framework's type list fails", async () => {
-	// Arrange
 	registry = (read) =>
 		read === "types" ? problem(500, "/problems/internal", "Down.") : undefined;
 	comparison = {
@@ -1169,10 +1089,8 @@ test("a series-only diff still draws every section while the framework's type li
 		components: {},
 	};
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Assert
 	const series = await group("Series");
 	await userEvent.click(
 		series.getByRole("button", { name: "2 series changed length" }),
@@ -1189,23 +1107,19 @@ test("a series-only diff still draws every section while the framework's type li
 });
 
 test("snapshot weightings that changed with no weighting flagged count as one change", async () => {
-	// Arrange
 	const base = unchanged("v4", "v6");
 	comparison = {
 		...base,
 		snapshot_weightings: { changed: true, weightings: [] },
 	};
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Assert
 	expect(await group("Snapshot weightings")).toBeTruthy();
 	expect(table().getByText("1 change")).toBeVisible();
 });
 
 test("two fields that share a display label keep distinct names through their keys", async () => {
-	// Arrange
 	labels = { generators: { p_nom: "Power", p_set: "Power" } };
 	comparison = {
 		...unchanged("v4", "v6"),
@@ -1226,10 +1140,8 @@ test("two fields that share a display label keep distinct names through their ke
 		},
 	};
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Assert
 	const nom = await open("1 change to Power p_nom");
 	const set = await open("1 change to Power p_set");
 	expect(
@@ -1247,7 +1159,6 @@ test("two fields that share a display label keep distinct names through their ke
 });
 
 test("a series of a type no framework declares is named by its token", async () => {
-	// Arrange
 	comparison = {
 		...unchanged("v4", "v6"),
 		series: {
@@ -1259,25 +1170,20 @@ test("a series of a type no framework declares is named by its token", async () 
 		},
 	};
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Assert
 	const added = await open("1 series added");
 	expect(cells(added, "widgets.rate W1")).toEqual(["—", "3 values"]);
 });
 
 test("weights one representable step apart both show", async () => {
-	// Arrange
 	comparison = weighting(
 		[{ value: 1, snapshots: 24 }],
 		[{ value: 1.0000000000000002, snapshots: 24 }],
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Assert
 	expect(cells(await weightings(), "Objective")).toEqual([
 		"1 at every snapshot",
 		"1.0000000000000002 at every snapshot",
@@ -1328,26 +1234,20 @@ test.each([
 ])(
 	"a change to %s alone is never No differences",
 	async (_section, change, heading) => {
-		// Arrange
 		comparison = { ...unchanged("v4", "v6"), ...change };
 
-		// Act
 		await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-		// Assert
 		expect(await group(heading)).toBeTruthy();
 		expect(table().queryByText("No differences")).toBeNull();
 	},
 );
 
 test("No differences only when every section is unchanged", async () => {
-	// Arrange
 	comparison = unchanged("v4", "v6");
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Assert
 	expect(await table().findByText("No differences")).toBeVisible();
 	expect(
 		table().getByText("These versions hold the same inputs."),
@@ -1355,10 +1255,7 @@ test("No differences only when every section is unchanged", async () => {
 	expect(table().queryByText(/changes?$/)).toBeNull();
 });
 
-// Calliope
-
 test("a Calliope compare groups by the framework's declared types, with their labels and order", async () => {
-	// Arrange
 	current = { ...current, framework: "calliope" };
 	frameworks = { calliope: CALLIOPE };
 	labels = { techs: { cost_storage_cap: "Storage cap cost" } };
@@ -1392,10 +1289,8 @@ test("a Calliope compare groups by the framework's declared types, with their la
 		},
 	};
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Assert
 	await group("Techs");
 	expect(
 		table()
@@ -1414,16 +1309,11 @@ test("a Calliope compare groups by the framework's declared types, with their la
 	expect(table().getByText("3 changes")).toBeVisible();
 });
 
-// States
-
 test("while the compare reads, the table keeps its header and draws no body", async () => {
-	// Arrange
 	comparison = () => new Promise(() => {});
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Assert
 	await waitFor(() => expect(compared).toHaveLength(1));
 	expect(
 		screen.getByRole("region", { name: "Compare versions" }),
@@ -1433,7 +1323,6 @@ test("while the compare reads, the table keeps its header and draws no body", as
 });
 
 test("a failed compare read shows its detail, and Try again reads it again", async () => {
-	// Arrange
 	let fail = true;
 	comparison = () => {
 		if (fail)
@@ -1448,16 +1337,13 @@ test("a failed compare read shows its detail, and Try again reads it again", asy
 		"The comparison could not be read.The server did not answer.",
 	);
 
-	// Act
 	fail = false;
 	await userEvent.click(table().getByRole("button", { name: "Try again" }));
 
-	// Assert
 	expect(await group("Links")).toBeTruthy();
 });
 
 test("a version gone since the list loaded says so, and Pick again clears both picks and reads the list again", async () => {
-	// Arrange
 	comparison = () => {
 		throw problem(404, "/problems/version-not-found", "No such version.");
 	};
@@ -1469,10 +1355,8 @@ test("a version gone since the list loaded says so, and Pick again clears both p
 	).toBeVisible();
 	const reads = listReads;
 
-	// Act
 	await userEvent.click(table().getByRole("button", { name: "Pick again" }));
 
-	// Assert
 	await waitFor(() =>
 		expect(router.state.location.search).toEqual({ from: "", to: "" }),
 	);
@@ -1483,7 +1367,6 @@ test("a version gone since the list loaded says so, and Pick again clears both p
 });
 
 test("an open attribute stays open while an uncached pair reads", async () => {
-	// Arrange
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 	await open("2 changes to P Nom p_nom");
 	let release = () => {};
@@ -1492,7 +1375,6 @@ test("an open attribute stays open while an uncached pair reads", async () => {
 			release = () => resolve(mockupOne());
 		});
 
-	// Act
 	await userEvent.click(
 		await screen.findByRole("button", { name: "v5, Edit 5" }),
 	);
@@ -1502,14 +1384,12 @@ test("an open attribute stays open while an uncached pair reads", async () => {
 	expect(table().queryByRole("heading", { name: "Links" })).toBeNull();
 	release();
 
-	// Assert
 	expect(
 		await table().findByRole("button", { name: /2 changes to P Nom p_nom/ }),
 	).toHaveAttribute("aria-expanded", "true");
 });
 
 test("one component with several changed fields counts each, in the registry's field order", async () => {
-	// Arrange
 	comparison = {
 		...unchanged("v4", "v6"),
 		components: {
@@ -1534,10 +1414,8 @@ test("one component with several changed fields counts each, in the registry's f
 		summary: { added: 0, removed: 0, changed: 2 },
 	};
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Assert
 	const generators = await group("Generators");
 	expect(
 		generators.getAllByRole("button").map((button) => button.textContent),
@@ -1549,7 +1427,6 @@ test("one component with several changed fields counts each, in the registry's f
 });
 
 test("types of equal rank follow their url token", async () => {
-	// Arrange
 	frameworks = {
 		pypsa: [
 			{ token: "stores", glyph: "store", rank: 30 },
@@ -1566,10 +1443,8 @@ test("types of equal rank follow their url token", async () => {
 		components: { stores: one, links: one },
 	};
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Assert
 	await group("Links");
 	expect(
 		table()
@@ -1579,7 +1454,6 @@ test("types of equal rank follow their url token", async () => {
 });
 
 test("a field named added and the added components open apart", async () => {
-	// Arrange
 	comparison = {
 		...unchanged("v4", "v6"),
 		components: {
@@ -1594,17 +1468,14 @@ test("a field named added and the added components open apart", async () => {
 	};
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Act
 	await open("1 change to added");
 
-	// Assert
 	expect(
 		table().getByRole("button", { name: "1 component added" }),
 	).toHaveAttribute("aria-expanded", "false");
 });
 
 test("values read as the registry describes them: curves, lists, true and false, tiny changes and empty text", async () => {
-	// Arrange
 	curves = ["efficiency"];
 	comparison = {
 		...unchanged("v4", "v6"),
@@ -1634,13 +1505,11 @@ test("values read as the registry describes them: curves, lists, true and false,
 	};
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Act
 	const cells = async (title: string) =>
 		row(await open(title), "Wind")
 			.getAllByRole("cell")
 			.map((cell) => cell.textContent);
 
-	// Assert
 	expect(await cells("1 change to efficiency")).toEqual([
 		"curve · 2 points",
 		"curve · 3 points",
@@ -1658,13 +1527,10 @@ test("values read as the registry describes them: curves, lists, true and false,
 });
 
 test("while the framework's types are read, the card stays busy and draws no body", async () => {
-	// Arrange
 	registry = () => "pending";
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Assert
 	await waitFor(() => expect(registryReads).not.toEqual([]));
 	await waitFor(() => expect(compared).toHaveLength(1));
 	expect(
@@ -1675,7 +1541,6 @@ test("while the framework's types are read, the card stays busy and draws no bod
 });
 
 test("a failed read of the framework's types shows its detail, and Try again reads it again", async () => {
-	// Arrange
 	registry = () =>
 		problem(503, "/problems/unavailable", "The registry did not answer.");
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
@@ -1683,25 +1548,20 @@ test("a failed read of the framework's types shows its detail, and Try again rea
 		await table().findByText("The registry did not answer."),
 	).toBeVisible();
 
-	// Act
 	registry = () => undefined;
 	await userEvent.click(table().getByRole("button", { name: "Try again" }));
 
-	// Assert
 	expect(await group("Links")).toBeTruthy();
 });
 
 test("a compare with no component changes reads nothing from the framework", async () => {
-	// Arrange
 	comparison = {
 		...unchanged("v4", "v6"),
 		description: { changed: true, from: "One day", to: "One week" },
 	};
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Assert
 	expect(await group("Description")).toBeTruthy();
 	expect(registryReads).toEqual([]);
 	expect(
@@ -1710,7 +1570,6 @@ test("a compare with no component changes reads nothing from the framework", asy
 });
 
 test("a curve changed at the same number of points names its points", async () => {
-	// Arrange
 	curves = ["efficiency"];
 	comparison = {
 		...unchanged("v4", "v6"),
@@ -1735,10 +1594,8 @@ test("a curve changed at the same number of points names its points", async () =
 	};
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Act
 	const wind = row(await open("1 change to efficiency"), "Wind");
 
-	// Assert
 	const after = wind.getByRole("link", {
 		name: "Wind, efficiency, Compare: curve · 2 points (0: 0.3; 1,000: 0.5)",
 	});
@@ -1752,10 +1609,8 @@ test("a curve changed at the same number of points names its points", async () =
 });
 
 test("each Open table link names its type", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Assert
 	expect(
 		(await group("Generators")).getByRole("link", {
 			name: "Open table for Generators",
@@ -1767,7 +1622,6 @@ test("each Open table link names its type", async () => {
 });
 
 test("one changed type's description failing shows the failure with its title, and Try again reads it again", async () => {
-	// Arrange
 	registry = (read) =>
 		read === "generators"
 			? problem(503, "/problems/unavailable", "The generators did not load.")
@@ -1784,16 +1638,13 @@ test("one changed type's description failing shows the failure with its title, a
 		screen.getByRole("region", { name: "Compare versions" }),
 	).toHaveAttribute("aria-busy", "false");
 
-	// Act
 	registry = () => undefined;
 	await userEvent.click(table().getByRole("button", { name: "Try again" }));
 
-	// Assert
 	expect(await group("Generators")).toBeTruthy();
 });
 
 test("a failed refresh of the framework's types keeps the table it already drew", async () => {
-	// Arrange
 	const { queryClient } = await renderWithRouter({
 		initialLocation: `${HISTORY}?from=v4&to=v6`,
 	});
@@ -1801,33 +1652,27 @@ test("a failed refresh of the framework's types keeps the table it already drew"
 	registry = () =>
 		problem(503, "/problems/unavailable", "The registry did not answer.");
 
-	// Act
 	await act(() =>
 		queryClient.refetchQueries({
 			queryKey: getListFrameworkComponentTypesQueryKey("pypsa"),
 		}),
 	);
 
-	// Assert
 	expect(registryReads.filter((read) => read === "types")).toHaveLength(2);
 	expect(await group("Links")).toBeTruthy();
 	expect(table().queryByText("The registry did not answer.")).toBeNull();
 });
 
 test("a link the route could not check does not start a compare of its ids", async () => {
-	// Arrange
 	current = { ...current, version_id: "v8" };
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v99` });
 
-	// Assert
 	expect(await screen.findByText("Pick one more")).toBeVisible();
 	expect(compared).toEqual([]);
 });
 
 test("a failed description shows at once, and the card is not busy, while another framework's types still read", async () => {
-	// Arrange
 	frameworks = { pypsa: PYPSA, calliope: CALLIOPE };
 	frameworkAt = { v4: "calliope", v6: "pypsa" };
 	server.use(
@@ -1841,10 +1686,8 @@ test("a failed description shows at once, and the card is not busy, while anothe
 			? problem(503, "/problems/unavailable", "The generators did not load.")
 			: undefined;
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Assert
 	expect(
 		await table().findByText("The generators did not load."),
 	).toBeVisible();
@@ -1854,7 +1697,6 @@ test("a failed description shows at once, and the card is not busy, while anothe
 });
 
 test("each changed type takes its labels from the framework that declares it, and a type none declares reads by its names", async () => {
-	// Arrange
 	frameworks = { pypsa: PYPSA, calliope: CALLIOPE };
 	frameworkAt = { v4: "pypsa", v6: "calliope" };
 	labels = {
@@ -1875,10 +1717,8 @@ test("each changed type takes its labels from the framework that declares it, an
 		},
 	};
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Assert
 	await group("Shapes");
 	expect(
 		table()
@@ -1904,16 +1744,13 @@ test("each changed type takes its labels from the framework that declares it, an
 });
 
 test("a changed type whose description is gone reads by its field names", async () => {
-	// Arrange
 	registry = (read) =>
 		read === "links"
 			? problem(404, "/problems/component-type-not-found", "No type.")
 			: undefined;
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Assert
 	expect(
 		(await group("Links")).getByRole("button", {
 			name: "2 changes to p_nom",
@@ -1923,7 +1760,6 @@ test("a changed type whose description is gone reads by its field names", async 
 });
 
 test("when Current cannot be read, the card shows that and is not busy while the versions' frameworks still read", async () => {
-	// Arrange
 	let networkReads = 0;
 	server.use(
 		getGetNetworkMockHandler(async ({ request }) => {
@@ -1942,10 +1778,8 @@ test("when Current cannot be read, the card shows that and is not busy while the
 		}),
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: `${HISTORY}?from=v4&to=v6` });
 
-	// Assert
 	expect(await table().findByText("The network did not load.")).toBeVisible();
 	await waitFor(() => expect(compared).toHaveLength(1));
 	expect(

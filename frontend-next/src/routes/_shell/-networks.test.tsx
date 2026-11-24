@@ -96,10 +96,8 @@ const clickHeader = (name: string) =>
 	);
 
 test("with 120 networks, the page shows the 50 updated last and 1–50 of 120", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: "/networks" });
 
-	// Assert
 	expect(await screen.findByText("1–50 of 120")).toBeVisible();
 	await screen.findByRole("grid", { name: "Networks" });
 	expect(rowNames()).toEqual(
@@ -118,14 +116,11 @@ test("with 120 networks, the page shows the 50 updated last and 1–50 of 120", 
 });
 
 test("Next opens page 2, showing networks 51 to 100", async () => {
-	// Arrange
 	const { router } = await renderWithRouter({ initialLocation: "/networks" });
 	await screen.findByText("1–50 of 120");
 
-	// Act
 	await userEvent.click(screen.getByRole("link", { name: "Go to next page" }));
 
-	// Assert
 	expect(await screen.findByText("51–100 of 120")).toBeVisible();
 	await waitFor(() =>
 		expect(rowNames()).toEqual(
@@ -137,17 +132,14 @@ test("Next opens page 2, showing networks 51 to 100", async () => {
 });
 
 test("clicking Name orders every network A to Z from page 1, and Buses does not sort", async () => {
-	// Arrange
 	networks = [...networks, network("beta", 500), network("Alpha", 501)];
 	const { router } = await renderWithRouter({
 		initialLocation: "/networks?page=2",
 	});
 	await screen.findByRole("grid", { name: "Networks" });
 
-	// Act
 	await clickHeader("Name");
 
-	// Assert
 	await waitFor(() =>
 		expect(router.state.location.search).toEqual({ sort: "name" }),
 	);
@@ -169,7 +161,6 @@ test("clicking Name orders every network A to Z from page 1, and Buses does not 
 });
 
 test("clicking Project asks the server to sort by project, and the rows keep the server's order", async () => {
-	// Arrange
 	server.use(
 		getListAllNetworksMockHandler((info) => {
 			if (new URL(info.request.url).searchParams.get("sort") !== "project")
@@ -186,17 +177,14 @@ test("clicking Project asks the server to sort by project, and the rows keep the
 	const { router } = await renderWithRouter({ initialLocation: "/networks" });
 	await screen.findByText("1–50 of 120");
 
-	// Act
 	await clickHeader("Project");
 
-	// Assert
 	await waitFor(() => expect(rowNames()).toEqual(["zeta/b", "acme/a"]));
 	expect(router.state.location.search).toEqual({ sort: "project" });
 	expect(requests.at(-1)?.get("sort")).toBe("project");
 });
 
 test("Updated shows newest first with no sort, then oldest, then the default again", async () => {
-	// Arrange
 	networks = [network("new", 1), network("old", 9), network("mid", 5)];
 	const { router } = await renderWithRouter({ initialLocation: "/networks" });
 	await screen.findByRole("grid", { name: "Networks" });
@@ -204,10 +192,8 @@ test("Updated shows newest first with no sort, then oldest, then the default aga
 		screen.getByRole("columnheader", { name: /^Updated/ }),
 	).toHaveAttribute("aria-sort", "descending");
 
-	// Act
 	await clickHeader("Updated");
 
-	// Assert
 	await waitFor(() =>
 		expect(rowNames()).toEqual(["gb/old", "gb/mid", "gb/new"]),
 	);
@@ -220,7 +206,6 @@ test("Updated shows newest first with no sort, then oldest, then the default aga
 });
 
 test("typing wind shows only networks whose name holds it in any case, from page 1", async () => {
-	// Arrange
 	networks = [
 		...networks,
 		network("Offshore WIND", 200),
@@ -233,13 +218,11 @@ test("typing wind shows only networks whose name holds it in any case, from page
 	await screen.findByText("51–100 of 123");
 	const historyLength = router.history.length;
 
-	// Act
 	await userEvent.type(
 		screen.getByRole("searchbox", { name: "Search networks" }),
 		"wind",
 	);
 
-	// Assert
 	await waitFor(() =>
 		expect(rowNames()).toEqual(["gb/Offshore WIND", "gb/wind farm"]),
 	);
@@ -252,7 +235,6 @@ test("typing wind shows only networks whose name holds it in any case, from page
 });
 
 test("a search whose wait ends while another page opens leaves the person going there", async () => {
-	// Arrange
 	let releaseProjects = () => {};
 	const projectsHeld = new Promise<void>((resolve) => {
 		releaseProjects = resolve;
@@ -278,33 +260,27 @@ test("a search whose wait ends while another page opens leaves the person going 
 		target: { value: "wind" },
 	});
 
-	// Act
 	await act(() => vi.advanceTimersByTimeAsync(400));
 	vi.useRealTimers();
 	releaseProjects();
 	await act(() => going);
 
-	// Assert
 	await waitFor(() => expect(router.state.location.pathname).toBe("/projects"));
 	expect(router.state.location.search).toEqual({});
 });
 
 test("a page past the end, with three pages, shows page 3", async () => {
-	// Act
 	const { router } = await renderWithRouter({
 		initialLocation: "/networks?page=9",
 	});
 
-	// Assert
 	expect(await screen.findByText("101–120 of 120")).toBeVisible();
 	expect(router.state.location.search).toEqual({ page: 3 });
 });
 
 test("a search that matches nothing says so under the table's header, and keeps the box", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: "/networks?search=offshore" });
 
-	// Assert
 	expect(await screen.findByText("No networks found")).toBeVisible();
 	expect(screen.getByText("Try a different name.")).toBeVisible();
 	expect(
@@ -317,12 +293,10 @@ test("a search that matches nothing says so under the table's header, and keeps 
 });
 
 test("a link whose search reads as a number searches for it as written, and so does a typed one", async () => {
-	// Act
 	const { router } = await renderWithRouter({
 		initialLocation: "/networks?search=1e2",
 	});
 
-	// Assert
 	await waitFor(() => expect(requests.at(-1)?.get("search")).toBe("1e2"));
 	expect(
 		screen.getByRole("searchbox", { name: "Search networks" }),
@@ -333,13 +307,10 @@ test("a link whose search reads as a number searches for it as written, and so d
 });
 
 test("with no networks, the page says so with no search box and keeps New network", async () => {
-	// Arrange
 	networks = [];
 
-	// Act
 	await renderWithRouter({ initialLocation: "/networks" });
 
-	// Assert
 	expect(await screen.findByText("No networks yet")).toBeVisible();
 	expect(
 		screen.getByText("Networks you create or import appear here."),
@@ -350,7 +321,6 @@ test("with no networks, the page says so with no search box and keeps New networ
 });
 
 test("while the networks load, the table's header is drawn over placeholder rows", async () => {
-	// Arrange
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
 		release = resolve;
@@ -362,14 +332,12 @@ test("while the networks load, the table's header is drawn over placeholder rows
 		}),
 	);
 
-	// Act
 	const rendered = renderWithRouter({ initialLocation: "/networks" });
 	onTestFinished(async () => {
 		release();
 		await rendered;
 	});
 
-	// Assert
 	expect(
 		await screen.findByRole("heading", { level: 1, name: "Networks" }),
 	).toBeVisible();
@@ -390,7 +358,6 @@ test("while the networks load, the table's header is drawn over placeholder rows
 });
 
 test("a failed read shows the server's detail, and Retry shows the networks once it answers", async () => {
-	// Arrange
 	server.use(
 		getListAllNetworksMockHandler(() => {
 			throw problem(500, "The warehouse is locked.");
@@ -409,10 +376,8 @@ test("a failed read shows the server's detail, and Retry shows the networks once
 		}),
 	);
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Retry" }));
 
-	// Assert
 	await waitFor(() => expect(rowNames()).toEqual(["gb/n001", "gb/n002"]));
 	expect(screen.queryByText("Could not load your networks")).toBeNull();
 });
@@ -434,7 +399,6 @@ async function confirmDelete(count: number) {
 }
 
 test("ticking three and deleting them removes all three at once, and the pager's count drops by three", async () => {
-	// Arrange
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
 		release = resolve;
@@ -452,10 +416,8 @@ test("ticking three and deleting them removes all three at once, and the pager's
 	for (const name of ["n001", "n003", "n005"]) await tickRow(name);
 	expect(bar()).toHaveTextContent("3 selected");
 
-	// Act
 	await confirmDelete(3);
 
-	// Assert
 	await waitFor(() => expect(rowNames()).not.toContain("gb/n001"));
 	expect(rowNames()).not.toContain("gb/n003");
 	expect(rowNames()).not.toContain("gb/n005");
@@ -471,7 +433,6 @@ test("ticking three and deleting them removes all three at once, and the pager's
 });
 
 test("a new sort while a delete is in flight does not bring the deleted row back", async () => {
-	// Arrange
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
 		release = resolve;
@@ -489,10 +450,8 @@ test("a new sort while a delete is in flight does not bring the deleted row back
 	await confirmDelete(1);
 	await waitFor(() => expect(rowNames()).not.toContain("gb/n001"));
 
-	// Act
 	await clickHeader("Name");
 
-	// Assert
 	await waitFor(() => expect(requests.at(-1)?.get("sort")).toBe("name"));
 	await waitFor(() => expect(rowNames()).toContain("gb/n002"));
 	expect(rowNames()).not.toContain("gb/n001");
@@ -502,7 +461,6 @@ test("a new sort while a delete is in flight does not bring the deleted row back
 });
 
 test("when one of three answers 409, it comes back with a toast naming it and the problem's detail, and the two deleted are counted", async () => {
-	// Arrange
 	server.use(
 		getDeleteNetworkMockHandler(({ params }) => {
 			if (params.name === "n003")
@@ -514,10 +472,8 @@ test("when one of three answers 409, it comes back with a toast naming it and th
 	await screen.findByText("1–50 of 120");
 	for (const name of ["n001", "n003", "n005"]) await tickRow(name);
 
-	// Act
 	await confirmDelete(3);
 
-	// Assert
 	expect(
 		await screen.findByText(
 			"Could not delete n003: A run of this network is still solving.",
@@ -531,7 +487,6 @@ test("when one of three answers 409, it comes back with a toast naming it and th
 });
 
 test("a refused delete whose page was read again meanwhile does not come back a second time", async () => {
-	// Arrange
 	let refuse = () => {};
 	const deleteHeld = new Promise<void>((resolve) => {
 		refuse = resolve;
@@ -566,10 +521,8 @@ test("a refused delete whose page was read again meanwhile does not come back a 
 	await screen.findByText("1–50 of 121");
 	holdLists = true;
 
-	// Act
 	refuse();
 
-	// Assert
 	expect(
 		await screen.findByText(
 			"Could not delete n050: A run of this network is still solving.",
@@ -581,17 +534,14 @@ test("a refused delete whose page was read again meanwhile does not come back a 
 });
 
 test("ticking two and moving to page 2 leaves none ticked", async () => {
-	// Arrange
 	await renderWithRouter({ initialLocation: "/networks" });
 	await screen.findByText("1–50 of 120");
 	await tickRow("n001");
 	await tickRow("n002");
 	expect(bar()).toHaveTextContent("2 selected");
 
-	// Act
 	await userEvent.click(screen.getByRole("link", { name: "Go to next page" }));
 
-	// Assert
 	expect(await screen.findByText("51–100 of 120")).toBeVisible();
 	await waitFor(() => expect(bar()).toBeNull());
 	await userEvent.click(
@@ -604,7 +554,6 @@ test("ticking two and moving to page 2 leaves none ticked", async () => {
 });
 
 test("while page 2 loads, the ticks left on page 1's rows cannot be deleted", async () => {
-	// Arrange
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
 		release = resolve;
@@ -622,17 +571,14 @@ test("while page 2 loads, the ticks left on page 1's rows cannot be deleted", as
 	await tickRow("n001");
 	expect(bar()).toHaveTextContent("1 selected");
 
-	// Act
 	await userEvent.click(screen.getByRole("link", { name: "Go to next page" }));
 
-	// Assert
 	expect(await screen.findByText("51–100 of 120")).toBeVisible();
 	expect(rowNames()).toContain("gb/n001");
 	expect(bar()).toBeNull();
 });
 
 test("when page 2 fails to load, page 1's ticks do not come back, before or after Retry", async () => {
-	// Arrange
 	let failed = false;
 	server.use(
 		getListAllNetworksMockHandler((info) => {
@@ -649,10 +595,8 @@ test("when page 2 fails to load, page 1's ticks do not come back, before or afte
 	await screen.findByText("1–50 of 120");
 	await tickRow("n001");
 
-	// Act
 	await userEvent.click(screen.getByRole("link", { name: "Go to next page" }));
 
-	// Assert
 	expect(await screen.findByText("The page could not be read.")).toBeVisible();
 	expect(bar()).toBeNull();
 	await userEvent.click(screen.getByRole("button", { name: "Retry" }));
@@ -661,7 +605,6 @@ test("when page 2 fails to load, page 1's ticks do not come back, before or afte
 });
 
 test("going back to page 1 after page 2 fails to load leaves nothing selected", async () => {
-	// Arrange
 	server.use(
 		getListAllNetworksMockHandler((info) => {
 			if (new URL(info.request.url).searchParams.get("offset") === "50")
@@ -675,10 +618,8 @@ test("going back to page 1 after page 2 fails to load leaves nothing selected", 
 	await userEvent.click(screen.getByRole("link", { name: "Go to next page" }));
 	await screen.findByText("The page could not be read.");
 
-	// Act
 	router.history.back();
 
-	// Assert
 	expect(await screen.findByText("1–50 of 120")).toBeVisible();
 	expect(
 		await screen.findByTestId(gridTestId.selectionColumnCheckbox("gb/n001")),
@@ -687,7 +628,6 @@ test("going back to page 1 after page 2 fails to load leaves nothing selected", 
 });
 
 test("deleting the only network keeps the search box and placeholder rows until the server answers", async () => {
-	// Arrange
 	networks = networks.slice(0, 1);
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
@@ -703,10 +643,8 @@ test("deleting the only network keeps the search box and placeholder rows until 
 	await renderWithRouter({ initialLocation: "/networks" });
 	await tickRow("n001");
 
-	// Act
 	await confirmDelete(1);
 
-	// Assert
 	await waitFor(() => expect(rowNames()).toHaveLength(0));
 	expect(screen.queryByText("No networks yet")).toBeNull();
 	expect(screen.queryByText("No networks found")).toBeNull();
@@ -719,7 +657,6 @@ test("deleting the only network keeps the search box and placeholder rows until 
 });
 
 test("leaving during a refused delete of the last page's only network and coming back stays on that page", async () => {
-	// Arrange
 	networks = networks.slice(0, 51);
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
@@ -749,7 +686,6 @@ test("leaving during a refused delete of the last page's only network and coming
 	await confirmDelete(1);
 	await waitFor(() => expect(rowNames()).toHaveLength(0));
 
-	// Act
 	await router.navigate({ to: "/projects" });
 	router.history.back();
 	await waitFor(() => expect(router.state.location.pathname).toBe("/networks"));
@@ -758,7 +694,6 @@ test("leaving during a refused delete of the last page's only network and coming
 	});
 	release();
 
-	// Assert
 	expect(
 		await screen.findByText(
 			"Could not delete n051: A run of this network is still solving.",
@@ -773,7 +708,6 @@ test("leaving during a refused delete of the last page's only network and coming
 });
 
 test("deleting the last match shows placeholder rows, not No networks found, and a refused one comes back", async () => {
-	// Arrange
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
 		release = resolve;
@@ -788,10 +722,8 @@ test("deleting the last match shows placeholder rows, not No networks found, and
 	await renderWithRouter({ initialLocation: "/networks?search=n120" });
 	await tickRow("n120");
 
-	// Act
 	await confirmDelete(1);
 
-	// Assert
 	await waitFor(() => expect(rowNames()).toHaveLength(0));
 	expect(screen.queryByText("No networks found")).toBeNull();
 	expect(
@@ -808,7 +740,6 @@ test("deleting the last match shows placeholder rows, not No networks found, and
 });
 
 test("deleting every row of page 1 shows placeholder rows, not No networks found, until the deletes settle", async () => {
-	// Arrange
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
 		release = resolve;
@@ -828,10 +759,8 @@ test("deleting every row of page 1 shows placeholder rows, not No networks found
 		),
 	);
 
-	// Act
 	await confirmDelete(50);
 
-	// Assert
 	await waitFor(() => expect(rowNames()).toHaveLength(0));
 	expect(screen.queryByText("No networks found")).toBeNull();
 	expect(
@@ -847,7 +776,6 @@ test("deleting every row of page 1 shows placeholder rows, not No networks found
 });
 
 test("a refused delete of the only network on the last page stays on that page", async () => {
-	// Arrange
 	networks = networks.slice(0, 51);
 	server.use(
 		getDeleteNetworkMockHandler(() => {
@@ -860,10 +788,8 @@ test("a refused delete of the only network on the last page stays on that page",
 	await screen.findByText("51–51 of 51");
 	await tickRow("n051");
 
-	// Act
 	await confirmDelete(1);
 
-	// Assert
 	expect(
 		await screen.findByText(
 			"Could not delete n051: A run of this network is still solving.",
@@ -874,18 +800,15 @@ test("a refused delete of the only network on the last page stays on that page",
 });
 
 test("a page too large to make an offset opens page 1", async () => {
-	// Act
 	await renderWithRouter({
 		initialLocation: "/networks?page=200000000000000000",
 	});
 
-	// Assert
 	expect(await screen.findByText("1–50 of 120")).toBeVisible();
 	expect(requests.at(-1)?.get("offset")).toBe("0");
 });
 
 test("Esc on a ticked row clears the ticks", async () => {
-	// Arrange
 	await renderWithRouter({ initialLocation: "/networks" });
 	await screen.findByText("1–50 of 120");
 	await tickRow("n001");
@@ -894,10 +817,8 @@ test("Esc on a ticked row clears the ticks", async () => {
 		screen.getByTestId(gridTestId.selectionColumnCheckbox("gb/n002")),
 	).toHaveFocus();
 
-	// Act
 	await userEvent.keyboard("{Escape}");
 
-	// Assert
 	await waitFor(() => expect(bar()).toBeNull());
 	expect(
 		screen.getByTestId(gridTestId.selectionColumnCheckbox("gb/n001")),
@@ -905,7 +826,6 @@ test("Esc on a ticked row clears the ticks", async () => {
 });
 
 test("Esc in the dialog closes it with the ticks kept, and Esc again clears the ticks", async () => {
-	// Arrange
 	await renderWithRouter({ initialLocation: "/networks" });
 	await screen.findByText("1–50 of 120");
 	await tickRow("n001");
@@ -923,10 +843,8 @@ test("Esc in the dialog closes it with the ticks kept, and Esc again clears the 
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 	expect(bar()).toHaveTextContent("2 selected");
 
-	// Act
 	await userEvent.keyboard("{Escape}");
 
-	// Assert
 	await waitFor(() => expect(bar()).toBeNull());
 	expect(
 		screen.getByTestId(gridTestId.selectionColumnCheckbox("gb/n001")),
@@ -934,7 +852,6 @@ test("Esc in the dialog closes it with the ticks kept, and Esc again clears the 
 });
 
 test("the Copy a network picker still opens after a bulk delete", async () => {
-	// Arrange
 	server.use(
 		getDeleteNetworkMockHandler(({ params }) => {
 			networks = networks.filter((n) => n.name !== params.name);
@@ -958,10 +875,8 @@ test("the Copy a network picker still opens after a bulk delete", async () => {
 	await tickRow("n001");
 	await tickRow("n002");
 
-	// Act
 	await confirmDelete(2);
 
-	// Assert
 	await waitFor(() => expect(rowNames()[0]).toBe("gb/n003"));
 	expect(await screen.findByText("1–50 of 118")).toBeVisible();
 	const reopened = await openPicker();

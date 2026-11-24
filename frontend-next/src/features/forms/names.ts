@@ -1,8 +1,5 @@
 import { t } from "@lingui/core/macro";
 
-// The API enforces these on every addressable name but does not publish them in
-// the contract, so they are restated here for feedback as the name is typed.
-// The rules apply to the trimmed name, which is what the dialogs send.
 export function nameProblem(name: string): string | undefined {
 	const trimmed = name.trim();
 	if (trimmed.length === 0) return t`Enter a name`;
@@ -25,8 +22,6 @@ export function nextNewName(base: string, names: readonly string[]): string {
 	return `${base} ${Math.max(0, ...numbers) + 1}`;
 }
 
-// Names are compared without case, which is stricter than the API, so a name
-// held in another spelling is not created alongside it.
 export function nameInUse(
 	name: string,
 	names: readonly string[],
@@ -35,7 +30,6 @@ export function nameInUse(
 	return names.find((held) => held.toLowerCase() === wanted);
 }
 
-/** `taken` is the message for a name another already holds. A blank name has none. */
 export function nameRefusal(
 	name: string,
 	names: readonly string[],

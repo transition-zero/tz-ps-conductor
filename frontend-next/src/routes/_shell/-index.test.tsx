@@ -162,7 +162,6 @@ afterEach(() => {
 });
 
 test("recent runs show the latest first, and a running one settles without more requests", async () => {
-	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	let answer = [run("r1", "running", 1), run("r2", "succeeded", 10)];
 	let requests = 0;
@@ -181,10 +180,8 @@ test("recent runs show the latest first, and a running one settles without more 
 	expect(cards[0]).toHaveAttribute("href", "/projects/gb/networks/r1");
 	answer = [run("r1", "succeeded", 1), run("r2", "succeeded", 10)];
 
-	// Act
 	await act(() => vi.advanceTimersByTimeAsync(5_000));
 
-	// Assert
 	expect(
 		await (await section("Recent runs")).findByRole("link", {
 			name: /^r1Succeeded/,
@@ -196,7 +193,6 @@ test("recent runs show the latest first, and a running one settles without more 
 });
 
 test("opening Home reads each list once", async () => {
-	// Arrange
 	let runReads = 0;
 	server.use(
 		getListRunsMockHandler(() => {
@@ -205,10 +201,8 @@ test("opening Home reads each list once", async () => {
 		}),
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: "/" });
 
-	// Assert
 	await (await section("Recent runs")).findByRole("link", { name: /^r1/ });
 	await (await section("Projects")).findByRole("link", { name: /^gb/ });
 	expect(runReads).toBe(1);
@@ -216,7 +210,6 @@ test("opening Home reads each list once", async () => {
 });
 
 test("a run that lands reads the projects again", async () => {
-	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	let answer = [run("r1", "running", 1)];
 	server.use(getListRunsMockHandler(() => page(answer)));
@@ -227,10 +220,8 @@ test("a run that lands reads the projects again", async () => {
 	const before = listProjectsUrls.length;
 	answer = [run("r1", "succeeded", 1)];
 
-	// Act
 	await act(() => vi.advanceTimersByTimeAsync(5_000));
 
-	// Assert
 	await (await section("Recent runs")).findByRole("link", {
 		name: /^r1Succeeded/,
 	});
@@ -238,7 +229,6 @@ test("a run that lands reads the projects again", async () => {
 });
 
 test("a run that lands and leaves the latest four reads the projects again", async () => {
-	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	let answer = [run("r1", "running", 1)];
 	server.use(getListRunsMockHandler(() => page(answer)));
@@ -249,10 +239,8 @@ test("a run that lands and leaves the latest four reads the projects again", asy
 	const before = listProjectsUrls.length;
 	answer = ["r2", "r3", "r4", "r5"].map((id) => run(id, "succeeded", 0));
 
-	// Act
 	await act(() => vi.advanceTimersByTimeAsync(5_000));
 
-	// Assert
 	await (await section("Recent runs")).findByRole("link", {
 		name: /^r5Succeeded/,
 	});
@@ -260,7 +248,6 @@ test("a run that lands and leaves the latest four reads the projects again", asy
 });
 
 test("a poll answered 4xx keeps the cards and stops polling", async () => {
-	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	let requests = 0;
 	server.use(
@@ -282,11 +269,9 @@ test("a poll answered 4xx keeps the cards and stops polling", async () => {
 	);
 	const before = requests;
 
-	// Act
 	await act(() => vi.advanceTimersByTimeAsync(5_000));
 	await act(() => vi.advanceTimersByTimeAsync(20_000));
 
-	// Assert
 	expect(requests).toBe(before + 1);
 	expect(
 		(await section("Recent runs")).getByRole("link", { name: /^r1Running/ }),
@@ -295,17 +280,14 @@ test("a poll answered 4xx keeps the cards and stops polling", async () => {
 });
 
 test("a run with no stored network reads Workflow run and does not link", async () => {
-	// Arrange
 	server.use(
 		getListRunsMockHandler(
 			page([getGetRunResponseMock({ status: "succeeded", network: null })]),
 		),
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: "/" });
 
-	// Assert
 	expect(
 		await (await section("Recent runs")).findByText("Workflow run"),
 	).toBeVisible();
@@ -313,7 +295,6 @@ test("a run with no stored network reads Workflow run and does not link", async 
 });
 
 test("projects come newest first with their counts, each with its menu", async () => {
-	// Arrange
 	server.use(
 		getListProjectsMockHandler(({ request }) => {
 			listProjectsUrls.push(new URL(request.url));
@@ -325,10 +306,8 @@ test("projects come newest first with their counts, each with its menu", async (
 		}),
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: "/" });
 
-	// Assert
 	const cards = await (await section("Projects")).findAllByRole("link", {
 		name: /networks? ·/,
 	});
@@ -355,7 +334,6 @@ test("projects come newest first with their counts, each with its menu", async (
 });
 
 test("six projects are asked for at most", async () => {
-	// Arrange
 	let listed: URL | undefined;
 	server.use(
 		getListProjectsMockHandler(({ request }) => {
@@ -364,16 +342,13 @@ test("six projects are asked for at most", async () => {
 		}),
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: "/" });
 
-	// Assert
 	await (await section("Projects")).findByRole("link", { name: /network ·/ });
 	expect(listed?.searchParams.get("limit")).toBe("6");
 });
 
 test("a slow load shows four placeholder runs, three projects and six networks", async () => {
-	// Arrange
 	let answer = () => {};
 	const answered = new Promise<void>((resolve) => {
 		answer = resolve;
@@ -393,11 +368,8 @@ test("a slow load shows four placeholder runs, three projects and six networks",
 		}),
 	);
 
-	// Act
-	// Not awaited yet: the router's load waits on the loader, which waits on `answered`.
 	const rendered = renderWithRouter({ initialLocation: "/" });
 
-	// Assert
 	const placeholders = async (name: string) =>
 		(await screen.findByRole("region", { name })).querySelectorAll(
 			"[data-slot=skeleton]",
@@ -410,7 +382,6 @@ test("a slow load shows four placeholder runs, three projects and six networks",
 });
 
 test("a failed project read shows its detail in Projects alone", async () => {
-	// Arrange
 	server.use(
 		getListRunsMockHandler(page([run("r1", "succeeded", 1)])),
 		http.get("*/projects", () =>
@@ -425,10 +396,8 @@ test("a failed project read shows its detail in Projects alone", async () => {
 		),
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: "/" });
 
-	// Assert
 	expect(
 		await (await section("Projects")).findByText("The warehouse is down."),
 	).toBeVisible();
@@ -438,7 +407,6 @@ test("a failed project read shows its detail in Projects alone", async () => {
 });
 
 test("networks list as the server orders them, even after a header click, each with its project, counts and last solve", async () => {
-	// Arrange
 	let listed: URL | undefined;
 	server.use(
 		getListAllNetworksMockHandler(({ request }) => {
@@ -456,11 +424,9 @@ test("networks list as the server orders them, even after a header click, each w
 		}),
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: "/" });
 	await userEvent.click(await (await section("Networks")).findByText("Name"));
 
-	// Assert
 	expect(await networkRows()).toEqual([
 		["zonal", "gb", "1,200", "0", "4", "8,760", "Infeasible", "1m ago", ""],
 		["draft", "za", "3", "2", "1", "24", "Not run", "5m ago", ""],
@@ -471,18 +437,15 @@ test("networks list as the server orders them, even after a header click, each w
 });
 
 test("the Networks section's View all opens every network with the Networks tab lit", async () => {
-	// Arrange
 	server.use(getListAllNetworksMockHandler(page([network("base")])));
 	const { router } = await renderWithRouter({ initialLocation: "/" });
 	const tab = screen.getByRole("link", { name: "Networks" });
 	expect(tab).not.toHaveAttribute("aria-current");
 
-	// Act
 	await userEvent.click(
 		(await section("Networks")).getByRole("link", { name: "View all" }),
 	);
 
-	// Assert
 	await waitFor(() => expect(router.state.location.pathname).toBe("/networks"));
 	expect(screen.getByRole("link", { name: "Networks" })).toHaveAttribute(
 		"aria-current",
@@ -494,7 +457,6 @@ test("the Networks section's View all opens every network with the Networks tab 
 });
 
 test("a count of a type the network's framework does not declare, and the network holds none of, is plain text", async () => {
-	// Arrange
 	server.use(
 		getListAllNetworksMockHandler(
 			page([network("bare", { framework: "Calliope", component_counts: {} })]),
@@ -502,10 +464,8 @@ test("a count of a type the network's framework does not declare, and the networ
 		declared("nodes", "techs"),
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: "/" });
 
-	// Assert
 	expect((await networkRows()).map((row) => row.slice(2, 5))).toEqual([
 		["0", "0", "0"],
 	]);
@@ -518,7 +478,6 @@ test("a count of a type the network's framework does not declare, and the networ
 });
 
 test("a network's bus count opens its buses, and the rest of its row opens the network", async () => {
-	// Arrange
 	server.use(
 		getListAllNetworksMockHandler(page([network("base")])),
 		getGetNetworkMockHandler(),
@@ -539,17 +498,14 @@ test("a network's bus count opens its buses, and the rest of its row opens the n
 		"/projects/gb/networks/base/components/generators",
 	);
 
-	// Act
 	await userEvent.click(networks.getByText("5m ago"));
 
-	// Assert
 	await waitFor(() =>
 		expect(router.history.location.pathname).toBe("/projects/gb/networks/base"),
 	);
 });
 
 test("a network the list reports queued reads Running from its own run, and its outcome once that run ends", async () => {
-	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	const settledNetwork = network("settled", { status: "succeeded" });
 	const served = serveSolving([
@@ -566,10 +522,8 @@ test("a network the list reports queued reads Running from its own run, and its 
 	served.latest = run("first", "failed", 1);
 	const projectReads = listProjectsUrls.length;
 
-	// Act
 	await act(() => vi.advanceTimersByTimeAsync(5_000));
 
-	// Assert
 	await waitFor(async () =>
 		expect(await lastSolves()).toEqual(["Failed", "Succeeded"]),
 	);
@@ -583,7 +537,6 @@ test("a network the list reports queued reads Running from its own run, and its 
 });
 
 test("a network solved again reads Running, and its earlier run's end does not re-read the list", async () => {
-	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	const served = serveSolving();
 	await renderWithRouter({ initialLocation: "/" });
@@ -600,18 +553,15 @@ test("a network solved again reads Running, and its earlier run's end does not r
 	];
 	served.latest = run("second", "running", 0);
 
-	// Act
 	await act(() => vi.advanceTimersByTimeAsync(60_000));
 	await act(() => window.dispatchEvent(new Event("visibilitychange")));
 
-	// Assert
 	await waitFor(async () => expect(await lastSolves()).toEqual(["Running"]));
 	await act(() => vi.advanceTimersByTimeAsync(4_000));
 	expect(served.networkReads).toBe(3);
 });
 
 test("a run that starts as the last one ends keeps its row polled until it too ends", async () => {
-	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	const served = serveSolving();
 	await renderWithRouter({ initialLocation: "/" });
@@ -623,15 +573,12 @@ test("a run that starts as the last one ends keeps its row polled until it too e
 	served.networks = [network("solving", { status: "failed" })];
 	served.latest = run("second", "failed", 0);
 
-	// Act
 	await act(() => vi.advanceTimersByTimeAsync(5_000));
 
-	// Assert
 	await waitFor(async () => expect(await lastSolves()).toEqual(["Failed"]));
 });
 
 test("a list that still reports a run that ended is read again once, not on every poll", async () => {
-	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	const served = serveSolving();
 	await renderWithRouter({ initialLocation: "/" });
@@ -639,16 +586,13 @@ test("a list that still reports a run that ended is read again once, not on ever
 	served.latest = run("first", "failed", 1);
 	const projectReads = listProjectsUrls.length;
 
-	// Act
 	await act(() => vi.advanceTimersByTimeAsync(30_000));
 
-	// Assert
 	expect(served.networkReads).toBe(2);
 	expect(listProjectsUrls).toHaveLength(projectReads + 1);
 });
 
 test("a list re-read slower than the poll still lands its outcome", async () => {
-	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	const served = serveSolving();
 	let slow = false;
@@ -665,39 +609,31 @@ test("a list re-read slower than the poll still lands its outcome", async () => 
 	slow = true;
 	await act(() => vi.advanceTimersByTimeAsync(5_000));
 
-	// Act
 	await act(() => vi.advanceTimersByTimeAsync(7_000));
 
-	// Assert
 	expect(await lastSolves()).toEqual(["Failed"]);
 });
 
 test("a queued network reads Queued before its run is read", async () => {
-	// Arrange
 	server.use(
 		getListAllNetworksMockHandler(
 			page([network("waiting", { unfinished_run_status: "queued" })]),
 		),
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: "/" });
 
-	// Assert
 	expect(await lastSolves()).toEqual(["Queued"]);
 });
 
 test("an empty network list hides Networks", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: "/" });
 
-	// Assert
 	await (await section("Projects")).findByRole("link", { name: /^gb/ });
 	expect(screen.queryByRole("region", { name: "Networks" })).toBeNull();
 });
 
 test("a failed network read shows its detail in Networks alone", async () => {
-	// Arrange
 	server.use(
 		http.get("*/networks", () =>
 			HttpResponse.json(
@@ -707,10 +643,8 @@ test("a failed network read shows its detail in Networks alone", async () => {
 		),
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: "/" });
 
-	// Assert
 	expect(
 		await (await section("Networks")).findByText("No networks today."),
 	).toBeVisible();
@@ -720,16 +654,13 @@ test("a failed network read shows its detail in Networks alone", async () => {
 });
 
 test("a first visit shows how to build a first network, with the header's buttons and no sections", async () => {
-	// Arrange
 	server.use(
 		getListProjectsMockHandler(page([])),
 		getListRunsMockHandler(page([run("orphan", "succeeded", 1)])),
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: "/" });
 
-	// Assert
 	expect(
 		await screen.findByRole("heading", { name: "Build your first network" }),
 	).toBeVisible();
@@ -744,7 +675,6 @@ test("a first visit shows how to build a first network, with the header's button
 });
 
 test("a failed network read over no projects shows Networks and its detail, not the first visit", async () => {
-	// Arrange
 	server.use(
 		getListProjectsMockHandler(page([])),
 		http.get("*/networks", () =>
@@ -755,10 +685,8 @@ test("a failed network read over no projects shows Networks and its detail, not 
 		),
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: "/" });
 
-	// Assert
 	expect(
 		await (await section("Networks")).findByText("No networks today."),
 	).toBeVisible();
@@ -768,7 +696,6 @@ test("a failed network read over no projects shows Networks and its detail, not 
 });
 
 test("a failed project read over no networks shows Projects and its detail, not the first visit", async () => {
-	// Arrange
 	server.use(
 		http.get("*/projects", () =>
 			HttpResponse.json(
@@ -778,10 +705,8 @@ test("a failed project read over no networks shows Projects and its detail, not 
 		),
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: "/" });
 
-	// Assert
 	expect(
 		await (await section("Projects")).findByText("No projects today."),
 	).toBeVisible();
@@ -791,15 +716,12 @@ test("a failed project read over no networks shows Projects and its detail, not 
 });
 
 test("a project with no networks shows Projects, not the first visit", async () => {
-	// Arrange
 	server.use(
 		getListProjectsMockHandler(page([project("gb", { network_count: 0 })])),
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: "/" });
 
-	// Assert
 	expect(await screen.findByRole("region", { name: "Projects" })).toBeVisible();
 	expect(
 		screen.queryByRole("heading", { name: "Build your first network" }),
@@ -848,14 +770,11 @@ async function quickLookFromInfo() {
 }
 
 test("the ⓘ on a row opens Quick look over Home with the network's name, description, components and facts", async () => {
-	// Arrange
 	serveQuickLook();
 	const { router } = await renderWithRouter({ initialLocation: "/" });
 
-	// Act
 	const drawer = await quickLookFromInfo();
 
-	// Assert
 	expect(drawer.getByText("base")).toBeVisible();
 	expect(await drawer.findByText("Great Britain in 20 zones.")).toBeVisible();
 	expect(await drawer.findByRole("link", { name: /^Buses/ })).toHaveAttribute(
@@ -874,7 +793,6 @@ test("the ⓘ on a row opens Quick look over Home with the network's name, descr
 });
 
 test("Quick look in a row's ⋯ opens the same drawer, and Escape closes it with focus back on the ⋯", async () => {
-	// Arrange
 	serveQuickLook();
 	await renderWithRouter({ initialLocation: "/" });
 	const networks = await section("Networks");
@@ -890,10 +808,8 @@ test("Quick look in a row's ⋯ opens the same drawer, and Escape closes it with
 	);
 	expect(await drawer.findByText("Great Britain in 20 zones.")).toBeVisible();
 
-	// Act
 	await userEvent.keyboard("{Escape}");
 
-	// Assert
 	await waitFor(() =>
 		expect(
 			screen.queryByRole("dialog", { name: "Quick look" }),
@@ -903,32 +819,26 @@ test("Quick look in a row's ⋯ opens the same drawer, and Escape closes it with
 });
 
 test("Snapshots in Quick look opens Edit time axis for that network", async () => {
-	// Arrange
 	serveQuickLook();
 	await renderWithRouter({ initialLocation: "/" });
 	const drawer = await quickLookFromInfo();
 
-	// Act
 	await userEvent.click(
 		await drawer.findByRole("button", { name: /^Snapshots/ }),
 	);
 
-	// Assert
 	expect(
 		await screen.findByRole("dialog", { name: "Edit time axis" }),
 	).toBeVisible();
 });
 
 test("Make a copy in Quick look closes it and opens Make a copy for the network", async () => {
-	// Arrange
 	serveQuickLook();
 	await renderWithRouter({ initialLocation: "/" });
 	const drawer = await quickLookFromInfo();
 
-	// Act
 	await userEvent.click(drawer.getByRole("button", { name: "Make a copy" }));
 
-	// Assert
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Make a copy" }),
 	);
@@ -941,7 +851,6 @@ test("Make a copy in Quick look closes it and opens Make a copy for the network"
 });
 
 test("Open in Quick look goes to the network, and Open map to its map", async () => {
-	// Arrange
 	serveQuickLook();
 	const { router } = await renderWithRouter({ initialLocation: "/" });
 	const drawer = await quickLookFromInfo();
@@ -950,26 +859,21 @@ test("Open in Quick look goes to the network, and Open map to its map", async ()
 		"/projects/gb/networks/base/map",
 	);
 
-	// Act
 	await userEvent.click(drawer.getByRole("link", { name: "Open" }));
 
-	// Assert
 	await waitFor(() =>
 		expect(router.history.location.pathname).toBe("/projects/gb/networks/base"),
 	);
 });
 
 test("Quick look on a network that no longer exists says so, with only Close", async () => {
-	// Arrange
 	serveQuickLook(() => {
 		throw problem(404, "No such network.");
 	});
 	await renderWithRouter({ initialLocation: "/" });
 
-	// Act
 	const drawer = await quickLookFromInfo();
 
-	// Assert
 	expect(
 		await drawer.findByText("This network no longer exists."),
 	).toBeVisible();
@@ -980,7 +884,6 @@ test("Quick look on a network that no longer exists says so, with only Close", a
 });
 
 test("Quick look whose read fails shows the server's detail and tries again", async () => {
-	// Arrange
 	let fail = true;
 	serveQuickLook(() => {
 		if (fail) throw problem(500, "The store is down.");
@@ -996,23 +899,18 @@ test("Quick look whose read fails shows the server's detail and tries again", as
 	expect(await drawer.findByText("The store is down.")).toBeVisible();
 	fail = false;
 
-	// Act
 	await userEvent.click(drawer.getByRole("button", { name: "Try again" }));
 
-	// Assert
 	expect(await drawer.findByText("Great Britain in 20 zones.")).toBeVisible();
 });
 
 test("Clicking Buses in Quick look goes to the network's buses and closes it", async () => {
-	// Arrange
 	serveQuickLook();
 	const { router } = await renderWithRouter({ initialLocation: "/" });
 	const drawer = await quickLookFromInfo();
 
-	// Act
 	await userEvent.click(await drawer.findByRole("link", { name: /^Buses/ }));
 
-	// Assert
 	await waitFor(() =>
 		expect(router.history.location.pathname).toBe(
 			"/projects/gb/networks/base/components/buses",
@@ -1026,26 +924,22 @@ test("Clicking Buses in Quick look goes to the network's buses and closes it", a
 });
 
 test("A Ctrl-click on a link in Quick look leaves it open", async () => {
-	// Arrange
 	serveQuickLook();
 	await renderWithRouter({ initialLocation: "/" });
 	const drawer = await quickLookFromInfo();
 	const buses = await drawer.findByRole("link", { name: /^Buses/ });
 
-	// Act
 	const user = userEvent.setup();
 	await user.keyboard("{Control>}");
 	await user.click(buses);
 	await user.keyboard("{/Control}");
 
-	// Assert
 	expect(screen.getByRole("dialog", { name: "Quick look" })).toHaveAttribute(
 		"data-open",
 	);
 });
 
 test("Quick look whose weightings answer 404 says the network is gone and stays on Home", async () => {
-	// Arrange
 	serveQuickLook();
 	server.use(
 		getGetNetworkSnapshotWeightingsMockHandler(() => {
@@ -1054,10 +948,8 @@ test("Quick look whose weightings answer 404 says the network is gone and stays 
 	);
 	const { router } = await renderWithRouter({ initialLocation: "/" });
 
-	// Act
 	const drawer = await quickLookFromInfo();
 
-	// Assert
 	expect(
 		await drawer.findByText("This network no longer exists."),
 	).toBeVisible();

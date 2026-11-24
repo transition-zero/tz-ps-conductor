@@ -16,8 +16,6 @@ export interface ResultsBannerProps {
 	status: ComponentOutputsStatus | undefined;
 }
 
-// Where this version holds no solve and an earlier one does, so the empty outputs say
-// where the numbers are.
 export function ResultsBanner({
 	project,
 	name,
@@ -38,7 +36,6 @@ export function ResultsBanner({
 	const items = versions.data?.items ?? [];
 	const at = items.findIndex((each) => each.version_id === current);
 	const currentVersion = items[at];
-	// A history read before the rows' version landed is read once more.
 	const missing =
 		looking && versions.data !== undefined && at < 0 ? current : undefined;
 	const [reread, setReread] = useState<string | null>();

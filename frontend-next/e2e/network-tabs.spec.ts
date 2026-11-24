@@ -28,13 +28,10 @@ test("a network's tabs move between placeholders, and versions keep them", async
 	page,
 	request,
 }) => {
-	// Arrange
 	const { base, first, current } = await networkWithTwoVersions(request);
 
-	// Act
 	await page.goto(`${base}/map`);
 
-	// Assert
 	await expect(page.getByText("This network has no buses")).toBeVisible();
 	await expect(tabs(page).getByRole("link", { name: "Map" })).toHaveAttribute(
 		"aria-current",
@@ -66,16 +63,13 @@ for (const [reducedMotion, plays] of [
 		page,
 		request,
 	}) => {
-		// Arrange
 		await page.emulateMedia({ reducedMotion });
 		const { base } = await networkWithTwoVersions(request);
 		await page.goto(`${base}/map`);
 		const overview = tabs(page).getByRole("link", { name: "Overview" });
 
-		// Act
 		await overview.hover();
 
-		// Assert
 		const running = await overview
 			.locator(".icon-needle")
 			.evaluate((needle) => needle.getAnimations().length);

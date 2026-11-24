@@ -6,9 +6,6 @@ export interface Download {
 	text: Promise<string>;
 }
 
-// jsdom has no createObjectURL and cannot follow a download link, and it refuses
-// vitest's window as the view of the click ag-grid sends that link. Call at the top
-// of a file or `describe`; the hooks reset the list after each test.
 export function captureDownloads(): Download[] {
 	const downloads: Download[] = [];
 	const blobs = new Map<string, Blob>();
@@ -49,7 +46,6 @@ export function captureDownloads(): Download[] {
 				}
 			},
 		);
-		// Capture, because the link's click does not bubble.
 		document.addEventListener("click", onClick, true);
 	});
 

@@ -13,13 +13,10 @@ import { invalidateUnder } from "@/lib/query-client";
 
 export type Refusal = { message: string; stale?: boolean };
 
-// A save sends If-Match for the version its editor opened at, or the one Reload read
-// since, so a draft never overwrites a change the person has not seen.
 export function useGuardedEdit(network: Network) {
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
 	const from = useRef<string | null>(null);
-	// Bumped when an edit closes, so a Reload started in it cannot reach the next one.
 	const edit = useRef(0);
 	const [refusal, setRefusal] = useState<Refusal>();
 	const [reloaded, setReloaded] = useState<Network>();
@@ -41,7 +38,6 @@ export function useGuardedEdit(network: Network) {
 		begin: () => {
 			from.current ??= network.version_id ?? null;
 		},
-		// Another field's save made `saved`, which an open edit here has now seen.
 		follow: (saved: Network) => {
 			if (from.current !== null) from.current = saved.version_id ?? null;
 		},
@@ -67,7 +63,6 @@ export function useGuardedEdit(network: Network) {
 				throw error;
 			}
 		},
-		// A 404 needs nothing here: the page's own read of the network draws Not found.
 		reload: async () => {
 			const started = edit.current;
 			let fresh: Network;

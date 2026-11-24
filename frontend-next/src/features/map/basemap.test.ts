@@ -53,7 +53,6 @@ describe("drawGlyph", () => {
 		["dark", "#000000", GLYPH_HALO.light],
 		["dark", "#ffffff", GLYPH_HALO.dark],
 	])("in %s mode a %s carrier takes a halo of %s", (theme, color, halo) => {
-		// Arrange
 		document.documentElement.classList.toggle("dark", theme === "dark");
 
 		expect(haloOf(`generator|${color}|fill`)).toBe(halo);
@@ -124,10 +123,8 @@ describe("quietBasemap", () => {
 	};
 
 	test("keeps only country and city names, in Latin, in the theme's greys", () => {
-		// Act
 		const quiet = quietBasemap(STYLE, BASEMAP_INK.light);
 
-		// Assert
 		const symbols = quiet.layers.filter((layer) => layer.type === "symbol");
 		expect(symbols.map((layer) => layer.id)).toEqual([
 			"label_country_1",
@@ -144,10 +141,8 @@ describe("quietBasemap", () => {
 	});
 
 	test("shows minor cities and roads only from zoom 7", () => {
-		// Act
 		const quiet = quietBasemap(STYLE, BASEMAP_INK.light);
 
-		// Assert
 		const zoom = (id: string) =>
 			quiet.layers.find((layer) => layer.id === id)?.minzoom;
 		expect(zoom("label_city")).toBe(7);
@@ -157,10 +152,8 @@ describe("quietBasemap", () => {
 	});
 
 	test("paints land and water in the theme's colours and drops land cover", () => {
-		// Act
 		const quiet = quietBasemap(STYLE, BASEMAP_INK.dark);
 
-		// Assert
 		const layer = (id: string) => quiet.layers.find((each) => each.id === id);
 		expect(layer("background")?.paint).toEqual({
 			"background-color": BASEMAP_INK.dark.land,
@@ -174,10 +167,8 @@ describe("quietBasemap", () => {
 	});
 
 	test("declares only bold Figtree, the face the map's own text uses", () => {
-		// Act
 		const quiet = quietBasemap(STYLE, BASEMAP_INK.light);
 
-		// Assert
 		expect(quiet["font-faces"]).toEqual({
 			[MAP_FONT_BOLD]: MAP_FONT_BOLD_FACES,
 		});
@@ -192,10 +183,8 @@ describe("quietBasemap", () => {
 	});
 
 	test("leaves the style's sources and glyphs as they are", () => {
-		// Act
 		const quiet = quietBasemap(STYLE, BASEMAP_INK.light);
 
-		// Assert
 		expect(quiet.sources).toBe(STYLE.sources);
 		expect(quiet.glyphs).toBe(STYLE.glyphs);
 	});

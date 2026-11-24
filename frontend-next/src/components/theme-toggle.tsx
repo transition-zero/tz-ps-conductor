@@ -23,7 +23,6 @@ const HOVER: Record<Theme, string> = {
 	system: "motion-safe:group-hover/theme:rotate-180",
 };
 
-// Each tile sets its own theme class, so it shows that theme whatever the app is in.
 function MiniApp({ theme }: { theme: "light" | "dark" }) {
 	return (
 		<g className={theme}>

@@ -229,13 +229,10 @@ const pathOf = (router: { history: { location: { pathname: string } } }) =>
 	decodeURIComponent(router.history.location.pathname);
 
 test("a chosen file is named for its stem, made unique in the project updated last", async () => {
-	// Arrange
 	const { dialog } = await openDialog();
 
-	// Act
 	await chooseFile(dialog);
 
-	// Assert
 	expect(dialog.getByText("scigrid-de.nc")).toBeVisible();
 	expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue(
 		"scigrid-de 2",
@@ -247,15 +244,12 @@ test("a chosen file is named for its stem, made unique in the project updated la
 });
 
 test("a file that is not .nc is refused on the file card", async () => {
-	// Arrange
 	const { dialog } = await openDialog();
 
-	// Act
 	fireEvent.drop(dialog.getByText("Drop a .nc file here"), {
 		dataTransfer: { files: [ncFile("grid.csv")] },
 	});
 
-	// Assert
 	expect(dialog.getByRole("alert")).toHaveTextContent(
 		"grid.csv is not a .nc file.",
 	);
@@ -263,13 +257,10 @@ test("a file that is not .nc is refused on the file card", async () => {
 });
 
 test("a file over 1 GiB is refused on the file card", async () => {
-	// Arrange
 	const { dialog } = await openDialog();
 
-	// Act
 	await chooseFile(dialog, ncFile("big.nc", 2 ** 30 + 1));
 
-	// Assert
 	expect(dialog.getByRole("alert")).toHaveTextContent(
 		"The file is larger than 1 GiB, the most the server takes.",
 	);
@@ -277,15 +268,12 @@ test("a file over 1 GiB is refused on the file card", async () => {
 });
 
 test("several files dropped at once are refused", async () => {
-	// Arrange
 	const { dialog } = await openDialog();
 
-	// Act
 	fireEvent.drop(dialog.getByText("Drop a .nc file here"), {
 		dataTransfer: { files: [ncFile("a.nc"), ncFile("b.nc")] },
 	});
 
-	// Assert
 	expect(await dialog.findByRole("alert")).toHaveTextContent(
 		"Drop one file at a time.",
 	);
@@ -293,7 +281,6 @@ test("several files dropped at once are refused", async () => {
 });
 
 test("the steps follow the import, and success opens the network", async () => {
-	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	let sent: URLSearchParams | undefined;
 	server.use(
@@ -307,7 +294,6 @@ test("the steps follow the import, and success opens the network", async () => {
 	expect(sent?.get("format")).toBe("pypsa-netcdf");
 	expect(currentStep(dialog)).toHaveTextContent("Waiting");
 
-	// Act
 	current = anImport({ status: "running", phase: "reading" });
 	await poll();
 	const reading = currentStep(dialog).textContent;
@@ -317,7 +303,6 @@ test("the steps follow the import, and success opens the network", async () => {
 	current = succeeded();
 	await poll();
 
-	// Assert
 	expect(reading).toContain("Reading the file");
 	expect(saving).toContain("Saving components");
 	await waitFor(() =>
@@ -329,7 +314,6 @@ test("the steps follow the import, and success opens the network", async () => {
 });
 
 test("Cancel import cancels it, and the dialog reads Import cancelled", async () => {
-	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	let cancelled: string | undefined;
 	server.use(
@@ -345,10 +329,8 @@ test("Cancel import cancels it, and the dialog reads Import cancelled", async ()
 	current = anImport({ status: "running", phase: "reading" });
 	await startImport();
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Cancel import" }));
 
-	// Assert
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Import cancelled" }),
 	);
@@ -359,7 +341,6 @@ test("Cancel import cancels it, and the dialog reads Import cancelled", async ()
 });
 
 test("a cancel refused as import-finished shows the reason as received, and the dialog keeps importing", async () => {
-	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	server.use(
 		http.post("*/imports/:id\\:cancel", () =>
@@ -373,10 +354,8 @@ test("a cancel refused as import-finished shows the reason as received, and the 
 	current = anImport({ status: "running", phase: "saving" });
 	await startImport();
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Cancel import" }));
 
-	// Assert
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Importing scigrid-de 2" }),
 	);
@@ -387,12 +366,10 @@ test("a cancel refused as import-finished shows the reason as received, and the 
 });
 
 test("a failed import shows its reason as received, and Choose another file starts over", async () => {
-	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	const { dialog: importing } = await startImport();
 	expect(importing.getByText("Waiting")).toBeVisible();
 
-	// Act
 	current = anImport({
 		status: "failed",
 		started_at: new Date().toISOString(),
@@ -402,7 +379,6 @@ test("a failed import shows its reason as received, and Choose another file star
 	});
 	await poll();
 
-	// Assert
 	const dialog = within(
 		await screen.findByRole("dialog", {
 			name: "Could not import scigrid-de 2",
@@ -420,11 +396,9 @@ test("a failed import shows its reason as received, and Choose another file star
 });
 
 test("a name taken while the import waited returns to the file with the message under Name", async () => {
-	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	await startImport();
 
-	// Act
 	current = anImport({
 		status: "failed",
 		finished_at: new Date().toISOString(),
@@ -433,7 +407,6 @@ test("a name taken while the import waited returns to the file with the message 
 	});
 	await poll();
 
-	// Assert
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Import a network" }),
 	);
@@ -446,7 +419,6 @@ test("a name taken while the import waited returns to the file with the message 
 });
 
 test("a name the upload is refused for shows under Name", async () => {
-	// Arrange
 	server.use(
 		http.post("*/projects/:project/networks\\:import", () =>
 			problem(409, "network-exists", "That name is taken."),
@@ -455,10 +427,8 @@ test("a name the upload is refused for shows under Name", async () => {
 	const { dialog } = await openDialog();
 	await chooseFile(dialog);
 
-	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Import network" }));
 
-	// Assert
 	await waitFor(() =>
 		expect(
 			dialog.getByRole("textbox", { name: "Name" }),
@@ -469,7 +439,6 @@ test("a name the upload is refused for shows under Name", async () => {
 });
 
 test("any other upload refusal shows its detail above the footer", async () => {
-	// Arrange
 	server.use(
 		http.post("*/projects/:project/networks\\:import", () =>
 			problem(413, "file-too-large", "The file is over the server's limit."),
@@ -478,21 +447,17 @@ test("any other upload refusal shows its detail above the footer", async () => {
 	const { dialog } = await openDialog();
 	await chooseFile(dialog);
 
-	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Import network" }));
 
-	// Assert
 	expect(await dialog.findByRole("alert")).toHaveTextContent(
 		"The file is over the server's limit.",
 	);
 });
 
 test("Continue in background closes the dialog, and success then toasts with Open", async () => {
-	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	const { router } = await startImport();
 
-	// Act
 	await userEvent.click(
 		screen.getByRole("button", { name: "Continue in background" }),
 	);
@@ -502,7 +467,6 @@ test("Continue in background closes the dialog, and success then toasts with Ope
 	current = succeeded();
 	await poll();
 
-	// Assert
 	expect(await screen.findByText("Imported scigrid-de 2")).toBeVisible();
 	expect(
 		screen.getByText("585 buses · 852 lines · 24 snapshots"),
@@ -518,27 +482,22 @@ test("Continue in background closes the dialog, and success then toasts with Ope
 });
 
 test("a count of one reads in the singular", async () => {
-	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	await startImport();
 	await userEvent.click(
 		screen.getByRole("button", { name: "Continue in background" }),
 	);
 
-	// Act
 	current = succeeded({ buses: 1, lines: 1, snapshots: 1 });
 	await poll();
 
-	// Assert
 	expect(await screen.findByText("1 bus · 1 line · 1 snapshot")).toBeVisible();
 });
 
 test("a name taken while the import waited stays as submitted when the listing then holds it", async () => {
-	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	await startImport();
 
-	// Act
 	server.use(listNetworksOf({ vn: ["scigrid-de", "scigrid-de 2"] }));
 	current = anImport({
 		status: "failed",
@@ -548,7 +507,6 @@ test("a name taken while the import waited stays as submitted when the listing t
 	});
 	await poll();
 
-	// Assert
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Import a network" }),
 	);
@@ -562,7 +520,6 @@ test("a name taken while the import waited stays as submitted when the listing t
 });
 
 test("a name the upload is refused for is accepted again in another project", async () => {
-	// Arrange
 	server.use(
 		http.post("*/projects/vn/networks\\:import", () =>
 			problem(409, "network-exists", "That name is taken."),
@@ -580,11 +537,9 @@ test("a name the upload is refused for is accepted again in another project", as
 		),
 	);
 
-	// Act
 	await userEvent.click(dialog.getByRole("combobox", { name: "Project" }));
 	await userEvent.click(await screen.findByRole("option", { name: "gb" }));
 
-	// Assert
 	await waitFor(() =>
 		expect(
 			dialog.getByRole("button", { name: "Import network" }),
@@ -596,31 +551,25 @@ test("a name the upload is refused for is accepted again in another project", as
 });
 
 test("the first-visit Import card opens the dialog", async () => {
-	// Arrange
 	server.use(listAllNetworks(0), listProjects([]));
 	await renderWithRouter({ initialLocation: "/" });
 
-	// Act
 	await userEvent.click(
 		await screen.findByRole("button", { name: /^Import a network/ }),
 	);
 
-	// Assert
 	expect(
 		await screen.findByRole("dialog", { name: "Import a network" }),
 	).toBeVisible();
 });
 
 test("Change to a file with the same stem refills Name", async () => {
-	// Arrange
 	const { dialog } = await openDialog();
 	await chooseFile(dialog);
 
-	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Change" }));
 	await userEvent.upload(fileInput(), ncFile());
 
-	// Assert
 	await waitFor(() =>
 		expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue(
 			"scigrid-de 2",
@@ -630,7 +579,6 @@ test("Change to a file with the same stem refills Name", async () => {
 });
 
 test("a refusal is filed against the project the upload went to, not the one chosen since", async () => {
-	// Arrange
 	server.use(
 		http.post("*/projects/vn/networks\\:import", async () => {
 			await delay(300);
@@ -644,11 +592,9 @@ test("a refusal is filed against the project the upload went to, not the one cho
 	await userEvent.type(name, "mine");
 	await userEvent.click(dialog.getByRole("button", { name: "Import network" }));
 
-	// Act
 	await userEvent.click(dialog.getByRole("combobox", { name: "Project" }));
 	await userEvent.click(await screen.findByRole("option", { name: "gb" }));
 
-	// Assert
 	await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
 	expect(name).not.toHaveAccessibleDescription(
 		"A network of that name is already in this project.",
@@ -664,32 +610,27 @@ test("a refusal is filed against the project the upload went to, not the one cho
 });
 
 test("a background import that left values out says how many in its toast", async () => {
-	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	await startImport();
 	await userEvent.click(
 		screen.getByRole("button", { name: "Continue in background" }),
 	);
 
-	// Act
 	current = succeeded(undefined, {
 		warnings: leftOut(2),
 		dropped_warnings: 3,
 	});
 	await poll();
 
-	// Assert
 	expect(
 		await screen.findByText("Imported scigrid-de 2, 5 values left out"),
 	).toBeVisible();
 });
 
 test("a foreground import that left one value out says so in its toast", async () => {
-	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	await startImport();
 
-	// Act
 	current = succeeded(undefined, {
 		warnings: [
 			...leftOut(1),
@@ -698,7 +639,6 @@ test("a foreground import that left one value out says so in its toast", async (
 	});
 	await poll();
 
-	// Assert
 	expect(
 		await screen.findByText("Imported scigrid-de 2, 1 value left out"),
 	).toBeVisible();
@@ -729,15 +669,12 @@ const importedTile = () =>
 	screen.findByRole("status", { name: "Imported scigrid-de.nc" });
 
 test("an import opened from the dialog shows the Imported tile with its summary and every warning", async () => {
-	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	await startImport();
 
-	// Act
 	current = importedWithWarnings();
 	await poll();
 
-	// Assert
 	const tile = within(await importedTile());
 	expect(
 		tile.getByText(
@@ -759,7 +696,6 @@ test("an import opened from the dialog shows the Imported tile with its summary 
 });
 
 test("an import opened from the background toast shows the Imported tile", async () => {
-	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	await startImport();
 	await userEvent.click(
@@ -768,55 +704,44 @@ test("an import opened from the background toast shows the Imported tile", async
 	current = importedWithWarnings();
 	await poll();
 
-	// Act
 	await userEvent.click(await screen.findByRole("button", { name: "Open" }));
 
-	// Assert
 	const tile = within(await importedTile());
 	expect(tile.getByText("Carrier: no name")).toBeVisible();
 });
 
 test("the Imported tile's title wraps a file name too long for its column", async () => {
-	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	await startImport();
 
-	// Act
 	current = importedWithWarnings();
 	await poll();
 
-	// Assert
 	const tile = within(await importedTile());
 	expect(tile.getByText("Imported scigrid-de.nc")).toHaveClass("wrap-anywhere");
 });
 
 test("an import with no warnings shows only the summary line", async () => {
-	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	await startImport();
 
-	// Act
 	current = succeeded({ buses: 1, lines: 0, snapshots: 0 });
 	await poll();
 
-	// Assert
 	const tile = within(await importedTile());
 	expect(tile.getByText("1 component in 1 type · no time axis")).toBeVisible();
 	expect(tile.queryByRole("list")).toBeNull();
 });
 
 test("dismissing the Imported tile clears it from the history entry, so a reload does not bring it back", async () => {
-	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	const { router } = await startImport();
 	current = importedWithWarnings();
 	await poll();
 	await importedTile();
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
 
-	// Assert
 	await waitFor(() =>
 		expect(
 			screen.queryByRole("status", { name: "Imported scigrid-de.nc" }),
@@ -827,14 +752,12 @@ test("dismissing the Imported tile clears it from the history entry, so a reload
 });
 
 test("an Imported tile meant for another network does not show", async () => {
-	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	const { router } = await startImport();
 	current = importedWithWarnings();
 	await poll();
 	await importedTile();
 
-	// Act
 	await act(() =>
 		router.navigate({
 			to: "/projects/$project/networks/$name",
@@ -843,7 +766,6 @@ test("an Imported tile meant for another network does not show", async () => {
 		}),
 	);
 
-	// Assert
 	expect(
 		await screen.findByRole("heading", { level: 1, name: "scigrid-de" }),
 	).toBeVisible();
@@ -854,7 +776,6 @@ test("an Imported tile meant for another network does not show", async () => {
 });
 
 test("the toast's Open is used once, so it cannot bring back a dismissed tile", async () => {
-	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	await startImport();
 	await userEvent.click(
@@ -865,10 +786,8 @@ test("the toast's Open is used once, so it cannot bring back a dismissed tile", 
 	await userEvent.click(await screen.findByRole("button", { name: "Open" }));
 	await importedTile();
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
 
-	// Assert
 	await waitFor(() =>
 		expect(screen.queryByRole("button", { name: "Open" })).toBeNull(),
 	);

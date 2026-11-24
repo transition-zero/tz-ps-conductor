@@ -6,12 +6,6 @@ const { implForWrapper } = createRequire(import.meta.url)(
 	"jsdom/lib/generated/idl/utils.js",
 ) as { implForWrapper: (blob: Blob) => { _bytes: Uint8Array<ArrayBuffer> } };
 
-// Node's fetch cannot send jsdom's FormData, so a multipart upload never reaches MSW.
-// Node's own, taken from a Response since jsdom shadows the global, sends a File from
-// `node:buffer`; jsdom's FormData would turn that into "[object File]". It writes
-// jsdom's Blob as "[object Blob]", and a Node Blob must not be assigned to the global,
-// where Vitest's jsdom layer then misreads it. So a jsdom Blob is converted on append,
-// reading its bytes from jsdom's internals as Vitest does.
 async function multipartFormData(): Promise<typeof FormData> {
 	const NodeFormData = (
 		await new Response("", {

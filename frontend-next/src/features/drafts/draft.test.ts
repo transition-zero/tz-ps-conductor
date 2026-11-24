@@ -11,14 +11,11 @@ import {
 const G1 = { type: "generators", name: "g1" };
 
 test("an object typed over a saved empty list is an edit, and the same list is none", () => {
-	// Arrange
 	const saved = { component_type: "Generator", name: "g1", carriers: [] };
 
-	// Act
 	const object = editField(emptyDraft("v7"), G1, "carriers", {}, saved);
 	const list = editField(emptyDraft("v7"), G1, "carriers", [], saved);
 
-	// Assert
 	expect(object.entries).toEqual([
 		{
 			op: "update",
@@ -31,7 +28,6 @@ test("an object typed over a saved empty list is an edit, and the same list is n
 });
 
 test("a large overlay marks each row by its own type's entries and the cascades that take it", () => {
-	// Arrange
 	const saved: ComponentBody[] = Array.from({ length: 5000 }, (_, index) => ({
 		component_type: "Generator",
 		name: `g${index}`,
@@ -92,10 +88,8 @@ test("a large overlay marks each row by its own type's entries and the cascades 
 	];
 	const draft: Draft = { baseVersion: "v7", entries };
 
-	// Act
 	const rows = overlayRows(draft, "generators", "Generator", saved);
 
-	// Assert
 	expect(rows).toHaveLength(5001);
 	const byKey = new Map(rows.map((row) => [row.key, row]));
 	expect(byKey.get("new")).toMatchObject({
@@ -124,14 +118,12 @@ test("a large overlay marks each row by its own type's entries and the cascades 
 });
 
 test("a value with other keys over saved keys left unset is an edit", () => {
-	// Arrange
 	const saved = {
 		component_type: "Generator",
 		name: "g1",
 		extra: { a: undefined },
 	};
 
-	// Act
 	const moved = editField(
 		emptyDraft("v7"),
 		G1,
@@ -140,7 +132,6 @@ test("a value with other keys over saved keys left unset is an edit", () => {
 		saved,
 	);
 
-	// Assert
 	expect(moved.entries).toStrictEqual([
 		{
 			op: "update",

@@ -77,7 +77,6 @@ type MapTableRow = {
 const RowActions = createContext<MapTableRow | null>(null);
 
 const NO_SERIES: TypeSeries = {};
-// The table shows inputs only.
 const NO_OUTPUTS: OutputColumns = {
 	names: new Set(),
 	known: false,

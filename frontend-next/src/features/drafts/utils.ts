@@ -47,7 +47,6 @@ export function changeCount(record: DraftRecord | undefined): number {
 	);
 }
 
-// `Generator` -> `generator`, `StorageUnit` -> `storage unit`.
 const singular = (componentType: string) =>
 	componentType.replace(/(?<=[a-z])(?=[A-Z])/g, " ").toLowerCase();
 
@@ -85,7 +84,6 @@ function seriesTitle(
 	return t`edit ${count} series`;
 }
 
-// `typeNames` maps each url token to its `component_type`.
 export function suggestTitle(
 	i18n: I18n,
 	draft: Draft | undefined,
@@ -119,13 +117,9 @@ export interface BatchRefusal {
 	entry: EntryKey;
 	field: string | undefined;
 	message: string;
-	// The draft part that sent the cell; undefined for one the save did not send, which
-	// the server can refuse too, such as a reference to a missing component.
 	part: "components" | "series" | undefined;
-	// The value the batch sent for an updated field, which the refusal was for.
 	sentValue?: unknown;
 	sentOp?: "create" | "update" | "delete";
-	// For a series part: the cells and whole series the draft held when it was sent.
 	sentCells?: SeriesCells;
 	sentValues?: Float64Array;
 }
@@ -152,14 +146,10 @@ export interface MappedBatchProblem {
 }
 
 const OPERATION = /^operations\[(\d+)\](?:\.([^.]+))?/;
-// The JSON batch and the multipart batch, whose batch part nests the operations.
 const BODY_OPERATION =
 	/^body\.(?:batch\.)?operations\.(\d+)(?:\.body\.([^.]+))?/;
-// As the JSON batch, the multipart batch and the series route each name the title.
 const TITLE = new Set(["body.title", "body.batch.title", "query.title"]);
 
-// A location by type and name uses the type's singular name and the component's name
-// after the batch, which may itself hold dots: `Bus.ES3.north.carrier`.
 function byTypeAndName(
 	location: string,
 	draft: Draft,
@@ -179,9 +169,6 @@ function byTypeAndName(
 	};
 }
 
-// `sources[n]` is the entry operation n came from, as `toBatch` returns them; `tokens`
-// maps each `component_type` to its url token. `series` is the series sent, keyed by
-// the draft's keys.
 export function mapBatchProblem(
 	problem: Partial<Problem>,
 	sources: readonly EntryKey[],
@@ -211,7 +198,6 @@ export function mapBatchProblem(
 				mapped.form = [...new Set([...(mapped.form ?? []), message])];
 			continue;
 		}
-		// A series is located only by type and name, never by operation.
 		const bySeries =
 			match === null &&
 			found.field !== undefined &&
@@ -255,13 +241,6 @@ export type DraftPatch =
 	| { problems: string[] }
 	| { stale: true };
 
-// Keyed by the draft's keys, as the draft is; only the edited components are read.
-// Each edited series in full, since a series write replaces a series whole: the values
-// held at the draft's base, or the component's fallback where it holds none, with the
-// draft's cells over them. A component the draft creates holds nothing yet, and takes
-// its fallback from the create; one it deletes is left out. A series the edits leave
-// as held is not sent. The held values are read afresh: a cached copy can predate the
-// base, and the If-Match would not catch it.
 export async function draftPatch(
 	queryClient: QueryClient,
 	{
@@ -283,8 +262,6 @@ export async function draftPatch(
 		edited.push(each);
 	}
 	for (const [type, attributes] of grouped) {
-		// The rows and the time axis at the base the series were drafted on, which a
-		// version's read never changes; the latest's cache can hold another version.
 		const [description, rows, network] = await Promise.all([
 			queryClient.ensureQueryData(componentTypeQueryOptions(framework, type)),
 			queryClient.ensureQueryData(
@@ -387,8 +364,6 @@ export function shownValue(i18n: I18n, value: unknown): string {
 	return String(value);
 }
 
-// A value a draft's change shows beside another, where no value and empty text both
-// read "empty".
 export function shownOrEmpty(i18n: I18n, value: unknown): string {
 	return value === null || value === undefined || value === ""
 		? t`empty`

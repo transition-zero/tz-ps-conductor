@@ -33,18 +33,15 @@ test("the top bar switches network and opens a prefilled bug report", async ({
 	page,
 	request,
 }) => {
-	// Arrange
 	const { project, path } = await network(request, "High wind 2030");
 	await page.goto(`${path}/map`);
 
-	// Act
 	await bar(page)
 		.getByRole("button", { name: "Network High wind 2030, switch network" })
 		.click();
 	await page.getByRole("searchbox", { name: "Search networks" }).fill("2019");
 	await page.getByRole("menuitem", { name: "zonal 2019" }).click();
 
-	// Assert
 	await expect(page).toHaveURL(/\/networks\/zonal%202019\/map$/);
 	await expect(bar(page).getByText("V1")).toBeVisible();
 
@@ -72,14 +69,11 @@ for (const [width, folded] of [
 		page,
 		request,
 	}) => {
-		// Arrange
 		await page.setViewportSize({ width, height: 900 });
 		const { project, path } = await network(request, "High wind 2030");
 
-		// Act
 		await page.goto(path);
 
-		// Assert
 		const projectCrumb = bar(page).getByRole("button", {
 			name: `Project ${project}, switch project`,
 		});
@@ -109,7 +103,6 @@ test("widening the window after a fold shows the project's name again", async ({
 	page,
 	request,
 }) => {
-	// Arrange
 	await page.setViewportSize({ width: 720, height: 900 });
 	const { project, path } = await network(request, "High wind 2030");
 	await page.goto(path);
@@ -119,10 +112,8 @@ test("widening the window after a fold shows the project's name again", async ({
 	await expect(projectCrumb).toBeVisible();
 	await expect(projectCrumb.getByText(project)).toBeHidden();
 
-	// Act
 	await page.setViewportSize({ width: 1440, height: 900 });
 
-	// Assert
 	await expect(projectCrumb.getByText(project)).toBeVisible();
 });
 
@@ -130,15 +121,12 @@ test("opening a feedback form keeps one height while the popover widens", async 
 	page,
 	request,
 }) => {
-	// Arrange
 	const { path } = await network(request, "High wind 2030");
 	await page.goto(`${path}/map`);
 	await bar(page).getByRole("button", { name: "Help and feedback" }).click();
 
-	// Act
 	await page.getByRole("button", { name: "Report a bug" }).click();
 
-	// Assert
 	const heights = await page.getByRole("dialog").evaluate(
 		(popup) =>
 			new Promise<number[]>((resolve) => {

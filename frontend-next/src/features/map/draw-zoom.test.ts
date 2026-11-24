@@ -56,17 +56,14 @@ const busCount = (drawn: ReturnType<typeof drawAt>) =>
 
 describe("clustering", () => {
 	test("a network of 60 buses or fewer never clusters, and draws every bus in full", () => {
-		// Arrange
 		const small = drawNetwork(
 			networkMap({ buses: grid("b", 60, 0.001) }),
 			FORMAT,
 		);
 
-		// Act
 		const index = clusterIndex(small, NONE);
 		const drawn = drawZoom(small, 0, index);
 
-		// Assert
 		expect(index).toBeNull();
 		expect(drawn.bubbles.features).toEqual([]);
 		expect(drawn.buses.features).toHaveLength(60);
@@ -77,7 +74,6 @@ describe("clustering", () => {
 	});
 
 	test("counts buses without coordinates towards the 60-bus limit", () => {
-		// Arrange
 		const unplaced = Array.from({ length: 59 }, (_, i) => ({
 			name: `u${i}`,
 			x: null,
@@ -85,19 +81,15 @@ describe("clustering", () => {
 		}));
 		const map = networkMap({ buses: [...grid("b", 2, 0.0001), ...unplaced] });
 
-		// Act
 		const drawn = drawAt(map, 0);
 
-		// Assert
 		expect(drawn.bubbles.features).toHaveLength(1);
 	});
 
 	test("gathers buses by their distance on screen at the current zoom", () => {
-		// Arrange
 		const wide = networkMap({ buses: grid("b", 100, 1) });
 		const tight = networkMap({ buses: grid("b", 100, 0.5) });
 
-		// Act
 		const [wide5, wide6, tight6, tight7] = [
 			drawAt(wide, 5),
 			drawAt(wide, 6),
@@ -105,7 +97,6 @@ describe("clustering", () => {
 			drawAt(tight, 7),
 		];
 
-		// Assert
 		expect(wide5.bubbles.features).not.toEqual([]);
 		expect(wide6.bubbles.features).toEqual([]);
 		expect(busNames(wide6)).toHaveLength(100);
@@ -114,20 +105,16 @@ describe("clustering", () => {
 	});
 
 	test("stops gathering buses past one fixed zoom", () => {
-		// Arrange
 		const map = networkMap({ buses: grid("b", 100, 0.0001) });
 
-		// Act
 		const last = drawAt(map, CLUSTER_MAX_ZOOM);
 		const past = drawAt(map, CLUSTER_MAX_ZOOM + 1);
 
-		// Assert
 		expect(last.bubbles.features).toHaveLength(1);
 		expect(past.bubbles.features).toEqual([]);
 	});
 
 	test("gathers buses on the world's edges too, and accounts for every bus at every zoom", () => {
-		// Arrange
 		const map = networkMap({
 			buses: [
 				...grid("b", 64, 1),
@@ -140,20 +127,17 @@ describe("clustering", () => {
 			],
 		});
 
-		// Act
 		const country = drawAt(map, 3);
 		const byZoom = Array.from({ length: MAX_ZOOM + 1 }, (_, zoom) =>
 			drawAt(map, zoom),
 		);
 
-		// Assert
 		expect(busNames(country)).not.toEqual(expect.arrayContaining(["east"]));
 		expect(busNames(country)).not.toEqual(expect.arrayContaining(["west"]));
 		for (const drawn of byZoom) expect(busCount(drawn)).toBe(70);
 	});
 
 	test("a bubble counts its buses, sized 22 to 64 px by the square root of its share of the largest installed MW", () => {
-		// Arrange
 		const map = networkMap({
 			buses: [
 				...grid("w", 40, 0.001, [6, 50]),
@@ -166,10 +150,8 @@ describe("clustering", () => {
 			storage_units: [{ name: "s1", bus: "w001", p_nom: 100 }],
 		});
 
-		// Act
 		const drawn = drawAt(map, 5);
 
-		// Assert
 		const network = drawNetwork(map, FORMAT);
 		const index = clusterIndex(network, NONE);
 		for (const { properties } of drawn.bubbles.features)
@@ -187,7 +169,6 @@ describe("clustering", () => {
 	});
 
 	test("a bubble without installed MW is sized by its share of the buses", () => {
-		// Arrange
 		const map = networkMap({
 			buses: [
 				...grid("w", 40, 0.001, [6, 50]),
@@ -197,17 +178,14 @@ describe("clustering", () => {
 			],
 		});
 
-		// Act
 		const drawn = drawAt(map, 5);
 
-		// Assert
 		expect(drawn.bubbles.features.map((f) => f.properties.size).sort()).toEqual(
 			[43, 43, 43, 64],
 		);
 	});
 
 	test("a bubble is never smaller than its count", () => {
-		// Arrange
 		const map = networkMap({
 			buses: [
 				...grid("w", 40, 0.001, [6, 50]),
@@ -216,10 +194,8 @@ describe("clustering", () => {
 			generators: [{ name: "g1", bus: "w000", p_nom: 300 }],
 		});
 
-		// Act
 		const drawn = drawAt(map, 5);
 
-		// Assert
 		expect(
 			drawn.bubbles.features.map(({ properties }) => [
 				properties.label,
@@ -229,7 +205,6 @@ describe("clustering", () => {
 	});
 
 	test("buses at identical coordinates show as one bus, labelled with their count, at every zoom", () => {
-		// Arrange
 		const twins = [
 			{ name: "b000-hydrogen", x: 6, y: 47.5 },
 			{ name: "b000-heat", x: 6, y: 47.5 },
@@ -237,14 +212,12 @@ describe("clustering", () => {
 		const small = networkMap({ buses: [...FOUR_BUSES, ...twins] });
 		const large = networkMap({ buses: [...grid("b", 70, 1), ...twins] });
 
-		// Act
 		const drawn = draw(
 			networkMap({
 				buses: [...FOUR_BUSES, { name: "a-twin", x: 1, y: 50 }],
 			}),
 		);
 
-		// Assert
 		expect(drawn.buses.features.map((f) => f.properties)).toEqual([
 			expect.objectContaining({ name: "a", label: "2 buses", buses: 2 }),
 			expect.objectContaining({ name: "b", label: "b", buses: 1 }),
@@ -266,7 +239,6 @@ describe("clustering", () => {
 	});
 
 	test("hides lines inside a bubble and merges the rest between two ends, thickened 1 to 4 px by summed capacity", () => {
-		// Arrange
 		const map = networkMap({
 			buses: [
 				...grid("w", 40, 0.001, [6, 50]),
@@ -282,10 +254,8 @@ describe("clustering", () => {
 			links: [{ name: "dc", bus0: "e002", bus1: "w003", p_nom: 400 }],
 		});
 
-		// Act
 		const drawn = drawAt(map, 5);
 
-		// Assert
 		expect(drawn.branches.features).toEqual([]);
 		expect(drawn.links.features).toEqual([]);
 		const merged = drawn.merged.features.sort(
@@ -296,7 +266,6 @@ describe("clustering", () => {
 	});
 
 	test("a merged line counts its lines, transformers and links apart, each with its own capacity", () => {
-		// Arrange
 		const map = networkMap({
 			buses: [
 				...grid("w", 40, 0.001, [6, 50]),
@@ -313,10 +282,8 @@ describe("clustering", () => {
 			],
 		});
 
-		// Act
 		const drawn = drawAt(map, 5);
 
-		// Assert
 		expect(drawn.merged.features.map((f) => f.properties)).toEqual([
 			expect.objectContaining({
 				lines: 2,
@@ -330,7 +297,6 @@ describe("clustering", () => {
 	});
 
 	test("a merged line keeps the width scale of every branch when a type is hidden, and sizes itself by what is left", () => {
-		// Arrange
 		const network = drawNetwork(
 			networkMap({
 				buses: [
@@ -344,11 +310,9 @@ describe("clustering", () => {
 		);
 		const index = clusterIndex(network, NONE);
 
-		// Act
 		const shown = drawZoom(network, 5, index);
 		const linksOnly = drawZoom(network, 5, index, new Set(["lines"]));
 
-		// Assert
 		expect(shown.merged.features[0]?.properties.width).toBe(4);
 		expect(linksOnly.merged.features.map((f) => f.properties)).toEqual([
 			expect.objectContaining({
@@ -362,16 +326,13 @@ describe("clustering", () => {
 	});
 
 	test("hiding buses keeps their features for their names, marked as not shown", () => {
-		// Arrange
 		const network = drawNetwork(
 			networkMap({ buses: [{ name: "North", x: 10, y: 54 }] }),
 			FORMAT,
 		);
 
-		// Act
 		const drawn = drawZoom(network, MAX_ZOOM, null, new Set(["buses"]));
 
-		// Assert
 		expect(drawn.buses.features.map((f) => f.properties)).toEqual([
 			expect.objectContaining({
 				name: "North",
@@ -387,28 +348,24 @@ describe("clustering", () => {
 	});
 
 	test("joins two bubbles by their only intertie, with or without a lone bus elsewhere", () => {
-		// Arrange
 		const buses = [
 			...grid("w", 40, 0.001, [6, 50]),
 			...grid("e", 40, 0.001, [12, 50]),
 		];
 		const lines = [{ name: "across", bus0: "w000", bus1: "e000", s_nom: 300 }];
 
-		// Act
 		const bubblesOnly = drawAt(networkMap({ buses, lines }), 5);
 		const withLoneBus = drawAt(
 			networkMap({ buses: [...buses, { name: "solo", x: 9, y: 54 }], lines }),
 			5,
 		);
 
-		// Assert
 		expect(bubblesOnly.bubbles.features).toHaveLength(2);
 		expect(bubblesOnly.merged.features).toHaveLength(1);
 		expect(withLoneBus.merged.features).toHaveLength(1);
 	});
 
 	test("counts a fan's capacity once between the same two ends", () => {
-		// Arrange
 		const map = networkMap({
 			buses: [
 				...grid("w", 40, 0.001, [6, 50]),
@@ -421,17 +378,14 @@ describe("clustering", () => {
 			],
 		});
 
-		// Act
 		const drawn = drawAt(map, 5);
 
-		// Assert
 		expect(drawn.merged.features.map((f) => f.properties.width)).toEqual([
 			4, 4,
 		]);
 	});
 
 	test("draws a fan's leg between two lone buses as the link, and merges its leg into a bubble", () => {
-		// Arrange
 		const map = networkMap({
 			buses: [
 				...grid("w", 60, 0.001, [6, 50]),
@@ -443,10 +397,8 @@ describe("clustering", () => {
 			],
 		});
 
-		// Act
 		const drawn = drawAt(map, 5);
 
-		// Assert
 		expect(drawn.links.features).toEqual([
 			expect.objectContaining({
 				geometry: {
@@ -466,7 +418,6 @@ describe("clustering", () => {
 	});
 
 	test("draws a bus in full only when nothing else is within 64 px, and its markers only then", () => {
-		// Arrange
 		const map = networkMap({
 			buses: [
 				...grid("f", 60, 1, [-100, 30]),
@@ -485,10 +436,8 @@ describe("clustering", () => {
 			],
 		});
 
-		// Act
 		const drawn = drawAt(map, CLUSTER_MAX_ZOOM + 1);
 
-		// Assert
 		const full = new Map(
 			drawn.buses.features.map((f) => [f.properties.name, f.properties.full]),
 		);
@@ -508,7 +457,6 @@ describe("clustering", () => {
 	});
 
 	test("draws a lone bus beside a bubble as a dot", () => {
-		// Arrange
 		const map = networkMap({
 			buses: [
 				...grid("w", 70, 0.001, [6, 50]),
@@ -516,10 +464,8 @@ describe("clustering", () => {
 			],
 		});
 
-		// Act
 		const drawn = drawAt(map, 5);
 
-		// Assert
 		expect(drawn.bubbles.features).toHaveLength(1);
 		expect(drawn.buses.features.map((f) => f.properties)).toEqual([
 			expect.objectContaining({ name: "beside", full: false }),
@@ -527,16 +473,13 @@ describe("clustering", () => {
 	});
 
 	test("keeps the given buses out of bubbles, so a selected line's buses are drawn with it", () => {
-		// Arrange
 		const map = networkMap({
 			buses: grid("w", 70, 0.001, [6, 50]),
 			lines: [{ name: "selected", bus0: "w000", bus1: "w001" }],
 		});
 
-		// Act
 		const drawn = drawAt(map, 5, new Set(["w000", "w001"]));
 
-		// Assert
 		expect(busNames(drawn)).toEqual(["w000", "w001"]);
 		expect(drawn.branches.features.map((f) => f.properties.name)).toEqual([
 			"selected",
@@ -554,7 +497,6 @@ describe("fading", () => {
 		);
 
 	test("only buses fade when edges are left alone, and a marker follows its bus", () => {
-		// Arrange
 		const network = drawNetwork(
 			networkMap({
 				buses: [
@@ -567,14 +509,12 @@ describe("fading", () => {
 			FORMAT,
 		);
 
-		// Act
 		const drawn = drawZoom(network, MAX_ZOOM, null, new Set(), null, {
 			lit: new Set(["A"]),
 			fade: 0.35,
 			edges: false,
 		});
 
-		// Assert
 		expect(fadesOf(drawn.buses.features)).toEqual({ A: 1, B: 0.35 });
 		expect(fadesOf(drawn.branches.features)).toEqual({ "a-b": 1 });
 		expect(drawn.markers.features.map((f) => f.properties.fade)).toEqual([
@@ -583,7 +523,6 @@ describe("fading", () => {
 	});
 
 	test("with edges, a branch fades only when none of its ends is lit", () => {
-		// Arrange
 		const network = drawNetwork(
 			networkMap({
 				buses: [
@@ -599,19 +538,16 @@ describe("fading", () => {
 			FORMAT,
 		);
 
-		// Act
 		const drawn = drawZoom(network, MAX_ZOOM, null, new Set(), null, {
 			lit: new Set(["A"]),
 			fade: 0.15,
 			edges: true,
 		});
 
-		// Assert
 		expect(fadesOf(drawn.branches.features)).toEqual({ "a-b": 1, "b-c": 0.15 });
 	});
 
 	test("a bubble stays lit while it holds a lit bus, and a merged line while either end is lit", () => {
-		// Arrange
 		const buses = [
 			...grid("w", 40, 0.001, [6, 50]),
 			...grid("e", 40, 0.001, [12, 50]),
@@ -626,11 +562,9 @@ describe("fading", () => {
 				edges: true,
 			});
 
-		// Act
 		const one = at(["w001"]);
 		const none = at(["elsewhere"]);
 
-		// Assert
 		expect(one.bubbles.features.map((f) => f.properties.fade).sort()).toEqual([
 			0.15, 1,
 		]);
@@ -640,7 +574,6 @@ describe("fading", () => {
 });
 
 test("a marker fades by its own components' buses, not its spot's", () => {
-	// Arrange
 	const network = drawNetwork(
 		networkMap({
 			buses: [
@@ -655,14 +588,12 @@ test("a marker fades by its own components' buses, not its spot's", () => {
 		FORMAT,
 	);
 
-	// Act
 	const drawn = drawZoom(network, MAX_ZOOM, null, new Set(), null, {
 		lit: new Set(["Electricity"]),
 		fade: 0.35,
 		edges: false,
 	});
 
-	// Assert
 	expect(
 		Object.fromEntries(
 			drawn.markers.features.map((f) => [f.properties.type, f.properties.fade]),
@@ -672,7 +603,6 @@ test("a marker fades by its own components' buses, not its spot's", () => {
 
 describe("holds", () => {
 	test("refuses a hit from an earlier drawing, such as a marker just switched off", () => {
-		// Arrange
 		const network = drawNetwork(
 			networkMap({
 				buses: [{ name: "North", x: 10, y: 54 }],
@@ -684,10 +614,8 @@ describe("holds", () => {
 		const [marker] = before.markers.features;
 		const [bus] = before.buses.features;
 
-		// Act
 		const after = drawZoom(network, MAX_ZOOM, null, new Set(["generators"]));
 
-		// Assert
 		expect(holds(before, "markers", { ...marker?.properties })).toBe(true);
 		expect(holds(after, "markers", { ...marker?.properties })).toBe(false);
 		expect(holds(after, "buses", { ...bus?.properties })).toBe(false);

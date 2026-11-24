@@ -43,7 +43,6 @@ export function TypeSwitcher({
 		.flatMap(flat);
 	const common = every.filter((each) => !each.advanced);
 	const advanced = every.filter((each) => each.advanced);
-	// The list's own Advanced fields, so the two always agree.
 	const showAdvanced = useTypeList((state) => state.advanced);
 	const toggleAdvanced = useTypeList((state) => state.toggleAdvanced);
 	const glyph = declared.find((each) => each.url_token === type)?.display.glyph;

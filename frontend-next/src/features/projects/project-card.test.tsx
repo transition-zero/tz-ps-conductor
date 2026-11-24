@@ -53,7 +53,6 @@ async function openItem(item: string) {
 }
 
 test("deleting a project that holds networks needs its exact name typed, and takes them with it", async () => {
-	// Arrange
 	let cascade: string | null | undefined;
 	server.use(
 		getDeleteProjectMockHandler(({ request }) => {
@@ -80,12 +79,10 @@ test("deleting a project that holds networks needs its exact name typed, and tak
 	expect(confirm).toBeDisabled();
 	expect(cascade).toBeUndefined();
 
-	// Act
 	await userEvent.clear(typed);
 	await userEvent.type(typed, NAME);
 	await userEvent.click(confirm);
 
-	// Assert
 	await waitFor(() =>
 		expect(
 			screen.queryByRole("link", { name: new RegExp(`^${NAME}`) }),
@@ -97,7 +94,6 @@ test("deleting a project that holds networks needs its exact name typed, and tak
 });
 
 test("a cascade that fails part-way reads Home again and shows the refusal", async () => {
-	// Arrange
 	let projectReads = 0;
 	server.use(
 		getListProjectsMockHandler(() => {
@@ -121,10 +117,8 @@ test("a cascade that fails part-way reads Home again and shows the refusal", asy
 	await userEvent.type(dialog.getByLabelText(`Type ${NAME} to confirm`), NAME);
 	const readsBefore = projectReads;
 
-	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
 
-	// Assert
 	expect(await dialog.findByRole("alert")).toHaveTextContent(
 		"One network could not be removed.",
 	);
@@ -132,7 +126,6 @@ test("a cascade that fails part-way reads Home again and shows the refusal", asy
 });
 
 test("deleting an empty project asks once, with no name to type and no cascade", async () => {
-	// Arrange
 	holding(0);
 	let cascade: string | null | undefined;
 	server.use(
@@ -152,16 +145,13 @@ test("deleting an empty project asks once, with no name to type and no cascade",
 	).toBeVisible();
 	expect(dialog.queryByRole("textbox")).toBeNull();
 
-	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
 
-	// Assert
 	await waitFor(() => expect(cascade).toBeNull());
 	expect(await screen.findByText(`Deleted ${NAME}`)).toBeVisible();
 });
 
 test("renaming a project updates its card and says so", async () => {
-	// Arrange
 	let sent: { project: string; data: ProjectUpdate } | undefined;
 	server.use(
 		getUpdateProjectMockHandler(async ({ request, params }) => {
@@ -180,12 +170,10 @@ test("renaming a project updates its card and says so", async () => {
 	);
 	const name = dialog.getByLabelText("Name");
 
-	// Act
 	await userEvent.clear(name);
 	await userEvent.type(name, "GB zonal");
 	await userEvent.click(dialog.getByRole("button", { name: "Rename" }));
 
-	// Assert
 	expect(
 		await screen.findByRole("link", { name: /^GB zonal2 networks/ }),
 	).toBeVisible();
@@ -196,7 +184,6 @@ test("renaming a project updates its card and says so", async () => {
 });
 
 test("a refused rename keeps its dialog, with the server's refusal on the field and the name typed", async () => {
-	// Arrange
 	server.use(
 		http.patch("*/projects/:project", () =>
 			HttpResponse.json(
@@ -215,10 +202,8 @@ test("a refused rename keeps its dialog, with the server's refusal on the field 
 	const name = dialog.getByLabelText("Name");
 	await userEvent.clear(name);
 
-	// Act
 	await userEvent.type(name, "other{Enter}");
 
-	// Assert
 	expect(await dialog.findByRole("alert")).toHaveTextContent(
 		"A project named other already exists.",
 	);

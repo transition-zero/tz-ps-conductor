@@ -101,9 +101,6 @@ const NO_SERIES: TypeSeries = {};
 const NO_ROWS: ComponentBody[] = [];
 const NO_REFUSALS: readonly BatchRefusal[] = [];
 
-// Whether the draft part that sent what was refused still holds it: an edit taken back
-// by Undo, or a field set back, leaves nothing to mark. A cell the save did not send
-// stays marked until it is edited.
 function holdsRefused(
 	record: DraftRecord | undefined,
 	{
@@ -195,7 +192,6 @@ export function ComponentsPage({
 	);
 }
 
-// Keyed by the type it shows, so its filter, sort and widths start afresh on another.
 export function ComponentsPageCard({
 	project,
 	name,
@@ -235,30 +231,22 @@ export function ComponentsPageCard({
 		...componentSeriesQueryOptions(project, name, rows.data?.version_id ?? ""),
 		enabled: rows.data !== undefined,
 	});
-	// The rows are those of a version the network has moved past, such as one a save just
-	// wrote, and are read again.
 	const behind =
 		version === undefined &&
 		networkVersion !== undefined &&
 		rows.data !== undefined &&
 		rows.data.version_id !== networkVersion;
-	// The network read gave out on an older version than the rows answered at, so
-	// nothing will move the page onto a version both agree on until it is read again.
 	const networkStuck = behind && network.isError;
 	const router = useRouter();
-	// The history's search, not the router's location: that one is re-written from the
-	// parsed values, which turns a typed `1e3` into `1000`.
 	const typed = useRouterState({
 		select: () => router.history.location.search,
 	});
 	const only = useMemo(() => new Set(readOnlyNames(typed)), [typed]);
-	// `only` names saved names, so a row the draft renames stays shown.
 	const rowFilter = useCallback((row: DraftRow) => only.has(row.key), [only]);
 	const counts = network.data?.component_counts ?? {};
 	const summary = types.data?.items.find((each) => each.url_token === type);
 	const label = typeLabel(type);
 	const lower = typeNoun(type);
-	// A read that failed again after it once answered keeps what it answered.
 	const error =
 		(rows.data === undefined && rows.error) ||
 		(description.data === undefined && description.error) ||
@@ -268,9 +256,6 @@ export function ComponentsPageCard({
 		null;
 	const listHidden = useTypeList((state) => state.hidden);
 	const toggleList = useTypeList((state) => state.toggleHidden);
-	// Rows and the series read at their version, kept while a newer pair is read so the
-	// grid keeps its sort, filters and widths; never one version's rows with another's
-	// series.
 	const fresh =
 		rows.data !== undefined && seriesIndex.data !== undefined
 			? {
@@ -304,7 +289,6 @@ export function ComponentsPageCard({
 		focus.type === type
 			? focus
 			: undefined;
-	// An earlier version shows what it saved, without the draft.
 	const draft = useDraft(project, name, version === undefined);
 	const componentType = summary?.component_type ?? "";
 	const typeItems = types.data?.items;
@@ -425,7 +409,6 @@ export function ComponentsPageCard({
 			defaultsFor,
 		},
 	);
-	// A field the grid has no column for is found, and marked, on the row's name.
 	const columnOf = useCallback(
 		(field: string | undefined) =>
 			field !== undefined && fields.some((each) => each.name === field)
@@ -442,15 +425,12 @@ export function ComponentsPageCard({
 			? NO_REFUSALS
 			: found.map((each) => ({ ...each, field: columnOf(each.field) }));
 	}, [held, version, record, type, columnOf]);
-	// `record` changes on every draft write, but the grid rebuilds its columns for a new
-	// array, so the previous one is kept while the marked refusals read the same.
 	const signature = JSON.stringify(marked);
 	const kept = useRef({ signature, refusals: marked });
 	if (kept.current.signature !== signature) {
 		kept.current = { signature, refusals: marked };
 	}
 	const refusals = kept.current.refusals;
-	// Undefined until the type's fields have answered.
 	const targetColumn =
 		target === undefined || !loaded ? undefined : columnOf(target.field);
 	const seenTarget = useRef<typeof target>(undefined);
@@ -476,8 +456,6 @@ export function ComponentsPageCard({
 	const base = current?.version;
 	const referencedBy = description.data?.referenced_by;
 	const queryClient = useQueryClient();
-	// Whichever answered first is the one read again: rows read after another writer
-	// moved the network are newer than it.
 	const rowsNewer = behind && rows.dataUpdatedAt > network.dataUpdatedAt;
 	useEffect(() => {
 		if (!behind) return;
@@ -487,9 +465,6 @@ export function ComponentsPageCard({
 				: componentRowsQueryOptions(project, name, type).queryKey,
 		});
 	}, [behind, rowsNewer, queryClient, project, name, type]);
-	// How often this tab has renamed each created row with no id, and to what last, so a
-	// second rename begun before the first landed can tell that from another tab taking
-	// the create away.
 	const createRenames = useRef(
 		new Map<string, { count: number; to: string }>(),
 	);
@@ -505,8 +480,6 @@ export function ComponentsPageCard({
 					),
 		[typeItems, referencedBy],
 	);
-	// Held here so a rename finds them in the cache and writes at once. An earlier
-	// version renames nothing.
 	useQueries({
 		queries: [...new Set(incoming.map((each) => each.type))].map((holder) => ({
 			...componentTypeQueryOptions(framework, holder),
@@ -515,8 +488,6 @@ export function ComponentsPageCard({
 	});
 	const editing = useMemo((): EditScope | undefined => {
 		if (version !== undefined || base === undefined) return undefined;
-		// The rows are those of a version the network has moved past, such as one a save
-		// just wrote, until they are read again.
 		if (networkVersion !== undefined && networkVersion !== base)
 			return undefined;
 		const tokens = new Map(
@@ -526,8 +497,6 @@ export function ComponentsPageCard({
 			useSaveVersion
 				.getState()
 				.clearRefusal(draftKey(project, name), type, row.key, field);
-		// Resolves once the edit is stored or taken out of the log. A refused write keeps
-		// it there for the next write, which replays it, and calls `refused`.
 		const write = (
 			change: Parameters<typeof updateDraft>[3],
 			refused?: () => void,
@@ -559,10 +528,6 @@ export function ComponentsPageCard({
 					.filter((each) => each.key !== key)
 					.flatMap((each) => [each.body.name, each.saved?.name ?? each.key]),
 			);
-		// A rename and a name's Revert may wait on a read, and apply only to the draft
-		// they began on, in this tab or a replay of another tab's, while the row keeps the
-		// name it showed.
-		// `to` is the name the row ends with; a draft that already holds it needs nothing.
 		const renaming = (
 			row: DraftRow,
 			to: string,
@@ -577,12 +542,8 @@ export function ComponentsPageCard({
 			const shown = row.body.name;
 			const startBase = readDraftRecord(project, name)?.baseVersion ?? base;
 			const life = draftLife(project, name);
-			// Another tab can rename the create away and give its name to another, which
-			// only the id tells apart; a create `frontend/` wrote has none.
 			const createId = row.status === "created" ? row.id : undefined;
 			const renamedBefore = createRenames.current.get(row.key)?.count ?? 0;
-			// Leaving asks while a read or write is under way, but not once a write is
-			// refused; the store's warning says the rest.
 			let release = () => {};
 			const hold = () => {
 				release();
@@ -611,7 +572,6 @@ export function ComponentsPageCard({
 					});
 					return;
 				}
-				// The edit can run more than once; the last run is the one stored.
 				let refusal: { title: string; description?: string } | undefined;
 				let stale = false;
 				const outcome = await write(
@@ -678,8 +638,6 @@ export function ComponentsPageCard({
 					},
 					() => release(),
 				);
-				// "changed" is an Undo taking the rename out of the log, which a retry would
-				// put back.
 				if (stale && outcome === "stored") {
 					hold();
 					return attempt(true);
@@ -697,8 +655,6 @@ export function ComponentsPageCard({
 			type,
 			tokens,
 			fields: shownFields,
-			// Checked against the draft the change applies to, which the store can replay it
-			// over: a row the draft added takes no edit once another tab drops the create.
 			edit: (row, field, value) =>
 				write((record) => {
 					const key = { type, name: row.key };
@@ -791,7 +747,6 @@ export function ComponentsPageCard({
 	}, [editing]);
 	const shownRows = view?.count ?? draftRows.length;
 	const narrowed = view?.filtered ?? false;
-	// The export writes `name` too, which `fields` never holds.
 	const shownColumnCount =
 		1 + shownFields.filter((each) => visible.has(each.name)).length;
 	const allColumnCount = 1 + shownFields.length;
@@ -936,7 +891,6 @@ export function ComponentsPageCard({
 					error={error}
 					onRetry={() => {
 						if (network.isError) void network.refetch();
-						// The series' version may have gone, and the rows read the current one.
 						if (rows.isError || networkStuck || seriesIndex.isError) {
 							void rows.refetch();
 						}

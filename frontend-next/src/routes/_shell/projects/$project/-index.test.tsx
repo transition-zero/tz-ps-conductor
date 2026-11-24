@@ -155,17 +155,14 @@ async function openPage(location = "/projects/Aurelia") {
 }
 
 test("the project's networks list newest updated first, and Name sorts A to Z, Z to A, then back", async () => {
-	// Arrange
 	const { router } = await openPage();
 	expect(
 		screen.getByRole("heading", { level: 1, name: "Aurelia" }),
 	).toBeVisible();
 	await waitFor(() => expect(rowNames()).toEqual(["B", "A", "C"]));
 
-	// Act
 	await clickHeader("Name");
 
-	// Assert
 	await waitFor(() => expect(rowNames()).toEqual(["A", "B", "C"]));
 	expect(router.state.location.search).toEqual({ sort: "name" });
 
@@ -179,7 +176,6 @@ test("the project's networks list newest updated first, and Name sorts A to Z, Z
 });
 
 test("Last solve sorts by its word, A to Z first", async () => {
-	// Arrange
 	networks = [
 		network("never", 0),
 		network("bad", 1, { status: "infeasible" }),
@@ -188,10 +184,8 @@ test("Last solve sorts by its word, A to Z first", async () => {
 	];
 	const { router } = await openPage();
 
-	// Act
 	await clickHeader("Last solve");
 
-	// Assert
 	await waitFor(() =>
 		expect(rowNames()).toEqual(["broke", "bad", "never", "good"]),
 	);
@@ -203,7 +197,6 @@ test("Last solve sorts by its word, A to Z first", async () => {
 });
 
 test("rows and Updated order by time, whether or not a second has a fraction", async () => {
-	// Arrange
 	networks = [
 		network("whole", 0, { updated_at: "2026-11-18T13:10:00Z" }),
 		network("half", 0, { updated_at: "2026-11-18T13:10:00.500000Z" }),
@@ -211,10 +204,8 @@ test("rows and Updated order by time, whether or not a second has a fraction", a
 	const { router } = await openPage();
 	await waitFor(() => expect(rowNames()).toEqual(["half", "whole"]));
 
-	// Act
 	await clickHeader("Updated");
 
-	// Assert
 	await waitFor(() =>
 		expect(router.state.location.search).toEqual({ sort: "updated_at" }),
 	);
@@ -228,26 +219,21 @@ test("rows and Updated order by time, whether or not a second has a fraction", a
 });
 
 test("a count's first click sorts fewest first", async () => {
-	// Arrange
 	networks = [
 		network("many", 0, { component_counts: { buses: 9 } }),
 		network("few", 1, { component_counts: { buses: 2 } }),
 	];
 	const { router } = await openPage();
 
-	// Act
 	await clickHeader("Buses");
 
-	// Assert
 	await waitFor(() => expect(rowNames()).toEqual(["few", "many"]));
 	expect(router.state.location.search).toEqual({ sort: "buses" });
 });
 
 test("a sort in the address orders the rows when the page opens", async () => {
-	// Act
 	await openPage("/projects/Aurelia?sort=-name");
 
-	// Assert
 	await waitFor(() => expect(rowNames()).toEqual(["C", "B", "A"]));
 	expect(screen.getByRole("columnheader", { name: /^Name/ })).toHaveAttribute(
 		"aria-sort",
@@ -256,10 +242,8 @@ test("a sort in the address orders the rows when the page opens", async () => {
 });
 
 test("Project is not a column, and every column sorts but the tick's and the menu's", async () => {
-	// Act
 	await openPage();
 
-	// Assert
 	const headers = screen
 		.getAllByRole("columnheader")
 		.map((header) => header.textContent?.trim());
@@ -294,17 +278,14 @@ test("Project is not a column, and every column sorts but the tick's and the men
 });
 
 test("a search matches a name in any case, and the address keeps it for a reload", async () => {
-	// Arrange
 	networks = [network("High wind 2030", 1), network("Cheap solar", 0)];
 	const { router } = await openPage();
 
-	// Act
 	await userEvent.type(
 		screen.getByRole("searchbox", { name: "Search networks" }),
 		"WIND",
 	);
 
-	// Assert
 	await waitFor(() => expect(rowNames()).toEqual(["High wind 2030"]));
 	await waitFor(() =>
 		expect(router.state.location.search).toEqual({ search: "WIND" }),
@@ -312,11 +293,9 @@ test("a search matches a name in any case, and the address keeps it for a reload
 });
 
 test("a page opened with a search shows only its matches, with the search in the box", async () => {
-	// Act
 	networks = [network("High wind 2030", 1), network("Cheap solar", 0)];
 	await openPage("/projects/Aurelia?search=WIND");
 
-	// Assert
 	await waitFor(() => expect(rowNames()).toEqual(["High wind 2030"]));
 	expect(
 		screen.getByRole("searchbox", { name: "Search networks" }),
@@ -324,19 +303,15 @@ test("a page opened with a search shows only its matches, with the search in the
 });
 
 test("a link whose search reads as a number searches for it as written", async () => {
-	// Act
 	networks = [network("Part 1e2", 1), network("Part 100", 0)];
 	await openPage("/projects/Aurelia?search=1e2");
 
-	// Assert
 	await waitFor(() => expect(rowNames()).toEqual(["Part 1e2"]));
 });
 
 test("a search that matches nothing says so under the table's header", async () => {
-	// Act
 	await openPage("/projects/Aurelia?search=offshore");
 
-	// Assert
 	expect(await screen.findByText("No networks found")).toBeVisible();
 	expect(screen.getByText("Try a different name.")).toBeVisible();
 	expect(
@@ -348,30 +323,25 @@ test("a search that matches nothing says so under the table's header", async () 
 });
 
 test("Last solve reads the current version's outcome without asking for runs", async () => {
-	// Act
 	await openPage();
 
-	// Assert
 	expect(await screen.findByText("Infeasible")).toBeVisible();
 	expect(screen.getAllByText("Not run")).toHaveLength(2);
 	expect(runRequests).toBe(0);
 });
 
 test("a count reads the network's time axis as its snapshots", async () => {
-	// Act
 	networks = [
 		network("A", 0, { timesteps: ["a", "b", "c", "d", "e", "f", "g"] }),
 	];
 	await openPage();
 
-	// Assert
 	expect(
 		await screen.findByTestId(gridTestId.cell("Aurelia/A", "snapshot_count")),
 	).toHaveTextContent(/^7$/);
 });
 
 test("a count opens its type whenever the network's framework declares it, and is a plain number where it does not", async () => {
-	// Arrange
 	const declared = (tokens: string[]) =>
 		tokens.map(
 			(url_token): ComponentTypeSummary => ({
@@ -408,10 +378,8 @@ test("a count opens its type whenever the network's framework declares it, and i
 		}),
 	];
 
-	// Act
 	await openPage();
 
-	// Assert
 	const buses = await screen.findByTestId(
 		gridTestId.cell("Aurelia/pypsa", "buses"),
 	);
@@ -432,7 +400,6 @@ test("a count opens its type whenever the network's framework declares it, and i
 });
 
 test("the ⓘ on a row opens Quick look over the project's page, and its Project link closes it", async () => {
-	// Arrange
 	networks = [
 		network("A", 0, { framework: "pypsa", description: "Five buses." }),
 	];
@@ -454,10 +421,8 @@ test("the ⓘ on a row opens Quick look over the project's page, and its Project
 	);
 	expect(await drawer.findByText("Five buses.")).toBeVisible();
 
-	// Act
 	await userEvent.click(await drawer.findByRole("link", { name: /^Project/ }));
 
-	// Assert
 	await waitFor(() =>
 		expect(
 			screen.queryByRole("dialog", { name: "Quick look" }),
@@ -484,7 +449,6 @@ async function renameTo(name: string) {
 }
 
 test("Rename… in the ⋯ opens the title's editor with the name selected, and keeps focus there once the menu closes", async () => {
-	// Arrange
 	let saves = 0;
 	server.use(
 		getUpdateProjectMockHandler(() => {
@@ -494,10 +458,8 @@ test("Rename… in the ⋯ opens the title's editor with the name selected, and 
 	);
 	await openPage();
 
-	// Act
 	const input = (await openRenameFromMenu()) as HTMLInputElement;
 
-	// Assert
 	await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
 	expect(input).toBeInTheDocument();
@@ -524,7 +486,6 @@ const acceptRenames = (answer?: Promise<unknown>) =>
 	);
 
 test("renaming from the ⋯ moves the page to the new name, keeping its search and sort, and asks nothing more of the old", async () => {
-	// Arrange
 	acceptRenames();
 	const { router } = await openPage("/projects/Aurelia?search=a&sort=name");
 	const afterRename: string[] = [];
@@ -539,10 +500,8 @@ test("renaming from the ⋯ moves the page to the new name, keeping its search a
 	server.events.on("request:start", onStart);
 	onTestFinished(() => server.events.removeAllListeners());
 
-	// Act
 	await renameTo("Aurelia v2");
 
-	// Assert
 	await waitFor(() =>
 		expect(router.history.location.pathname).toBe("/projects/Aurelia%20v2"),
 	);
@@ -558,7 +517,6 @@ test("renaming from the ⋯ moves the page to the new name, keeping its search a
 });
 
 test("renaming a project takes the drafts of its networks to the new name", async () => {
-	// Arrange
 	const drafted = (name: string) => ({
 		baseVersion: "v1",
 		entries: [
@@ -612,10 +570,8 @@ test("renaming a project takes the drafts of its networks to the new name", asyn
 	);
 	const { router } = await openPage();
 
-	// Act
 	await renameTo("Aurelia v2");
 
-	// Assert
 	await waitFor(() =>
 		expect(router.history.location.pathname).toBe("/projects/Aurelia%20v2"),
 	);
@@ -640,7 +596,6 @@ test("renaming a project takes the drafts of its networks to the new name", asyn
 });
 
 test("a name already taken from the ⋯ keeps the title's editor open with the server's word", async () => {
-	// Arrange
 	server.use(
 		getUpdateProjectMockHandler(() => {
 			throw problem(409, "A project of that name already exists.");
@@ -648,10 +603,8 @@ test("a name already taken from the ⋯ keeps the title's editor open with the s
 	);
 	const { router } = await openPage();
 
-	// Act
 	await renameTo("Taken");
 
-	// Assert
 	const input = await screen.findByRole("textbox", { name: "Project name" });
 	await waitFor(() =>
 		expect(input).toHaveAccessibleDescription(
@@ -676,14 +629,11 @@ async function retitle(name: string) {
 }
 
 test("clicking the title, typing a new name and pressing Enter moves the page to it", async () => {
-	// Arrange
 	acceptRenames();
 	const { router } = await openPage();
 
-	// Act
 	await retitle("Aurelia v2");
 
-	// Assert
 	await waitFor(() =>
 		expect(router.history.location.pathname).toBe("/projects/Aurelia%20v2"),
 	);
@@ -695,26 +645,22 @@ test("clicking the title, typing a new name and pressing Enter moves the page to
 });
 
 test("a rename follows from an address that leaves a + unescaped", async () => {
-	// Arrange
 	projects = [getGetProjectResponseMock({ name: "A+B", network_count: 3 })];
 	networks = networks.map((n) => ({ ...n, project: "A+B" }));
 	acceptRenames();
 	const { router } = await openPage("/projects/A+B");
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "A+B" }));
 	const input = screen.getByRole("textbox", { name: "Project name" });
 	await userEvent.clear(input);
 	await userEvent.type(input, "C{Enter}");
 
-	// Assert
 	await waitFor(() =>
 		expect(router.history.location.pathname).toBe("/projects/C"),
 	);
 });
 
 test("a rename refused after leaving and coming back leaves the new edit's editor without its word", async () => {
-	// Arrange
 	let refuse = () => {};
 	const held = new Promise<void>((resolve) => {
 		refuse = resolve;
@@ -746,11 +692,9 @@ test("a rename refused after leaving and coming back leaves the new edit's edito
 	);
 	await screen.findByRole("textbox", { name: "Project name" });
 
-	// Act
 	refuse();
 	await waitFor(() => expect(queryClient.isMutating()).toBe(0));
 
-	// Assert
 	const input = screen.getByRole("textbox", { name: "Project name" });
 	expect(input).not.toHaveAccessibleDescription(
 		"A project of that name already exists.",
@@ -759,7 +703,6 @@ test("a rename refused after leaving and coming back leaves the new edit's edito
 });
 
 test("a refusal on a renamed project is gone from a newer project that took the freed name", async () => {
-	// Arrange
 	acceptRenames();
 	const { router } = await openPage();
 	await retitle("Aurelia v2");
@@ -785,7 +728,6 @@ test("a refusal on a renamed project is gone from a newer project that took the 
 		getGetProjectResponseMock({ name: "Aurelia", network_count: 0 }),
 	];
 
-	// Act
 	await act(() =>
 		router.navigate({
 			to: "/projects/$project",
@@ -793,7 +735,6 @@ test("a refusal on a renamed project is gone from a newer project that took the 
 		}),
 	);
 
-	// Assert
 	expect(
 		await screen.findByRole("heading", { level: 1, name: "Aurelia" }),
 	).toBeVisible();
@@ -803,7 +744,6 @@ test("a refusal on a renamed project is gone from a newer project that took the 
 });
 
 test("a name already taken leaves the title's editor open with the typed name and the server's word, until a retry saves", async () => {
-	// Arrange
 	server.use(
 		getUpdateProjectMockHandler(() => {
 			throw problem(409, "A project of that name already exists.");
@@ -811,10 +751,8 @@ test("a name already taken leaves the title's editor open with the typed name an
 	);
 	const { router } = await openPage();
 
-	// Act
 	await retitle("Aurelia v2");
 
-	// Assert
 	const input = await screen.findByRole("textbox", { name: "Project name" });
 	await waitFor(() =>
 		expect(input).toHaveAccessibleDescription(
@@ -824,7 +762,6 @@ test("a name already taken leaves the title's editor open with the typed name an
 	expect(input).toHaveValue("Aurelia v2");
 	expect(router.state.location.pathname).toBe("/projects/Aurelia");
 
-	// Arrange
 	let answer = () => {};
 	acceptRenames(
 		new Promise<void>((resolve) => {
@@ -832,10 +769,8 @@ test("a name already taken leaves the title's editor open with the typed name an
 		}),
 	);
 
-	// Act
 	await userEvent.type(input, "{Enter}");
 
-	// Assert
 	await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
 	answer();
 	await waitFor(() =>
@@ -848,7 +783,6 @@ test("a name already taken leaves the title's editor open with the typed name an
 });
 
 test("an edit left open on one project's title, refused or not, goes no further when another project opens", async () => {
-	// Arrange
 	let saves = 0;
 	server.use(
 		getUpdateProjectMockHandler(() => {
@@ -860,12 +794,10 @@ test("an edit left open on one project's title, refused or not, goes no further 
 	await retitle("Aurelia v2");
 	await screen.findByRole("alert");
 
-	// Act
 	await act(() =>
 		router.navigate({ to: "/projects/$project", params: { project: "Taken" } }),
 	);
 
-	// Assert
 	expect(
 		await screen.findByRole("heading", { level: 1, name: "Taken" }),
 	).toBeVisible();
@@ -876,7 +808,6 @@ test("an edit left open on one project's title, refused or not, goes no further 
 });
 
 test("a refusal that answers after another project opened leaves that project's title alone", async () => {
-	// Arrange
 	let saves = 0;
 	let answer = () => {};
 	const answered = new Promise<void>((resolve) => {
@@ -896,11 +827,9 @@ test("a refusal that answers after another project opened leaves that project's 
 	);
 	await screen.findByRole("button", { name: "Import a network" });
 
-	// Act
 	answer();
 	await waitFor(() => expect(queryClient.isMutating()).toBe(0));
 
-	// Assert
 	expect(
 		await screen.findByRole("heading", { level: 1, name: "Taken" }),
 	).toBeVisible();
@@ -911,18 +840,15 @@ test("a refusal that answers after another project opened leaves that project's 
 });
 
 test("a rename still saving when another project opens leaves that project's title its own", async () => {
-	// Arrange
 	server.use(getUpdateProjectMockHandler(() => new Promise(() => {})));
 	const { router } = await openPage();
 	await retitle("Aurelia v2");
 
-	// Act
 	await act(() =>
 		router.navigate({ to: "/projects/$project", params: { project: "Taken" } }),
 	);
 	await screen.findByRole("button", { name: "Import a network" });
 
-	// Assert
 	expect(
 		screen.getByRole("heading", { level: 1, name: "Taken" }),
 	).toBeVisible();
@@ -933,7 +859,6 @@ test("a rename still saving when another project opens leaves that project's tit
 });
 
 test("Escape restores the title and sends nothing, and the title opens from the keyboard", async () => {
-	// Arrange
 	let saves = 0;
 	server.use(
 		getUpdateProjectMockHandler(() => {
@@ -946,13 +871,11 @@ test("Escape restores the title and sends nothing, and the title opens from the 
 		await userEvent.tab();
 	expect(title()).toHaveFocus();
 
-	// Act
 	await userEvent.keyboard("{Enter}");
 	const input = screen.getByRole("textbox", { name: "Project name" });
 	await userEvent.clear(input);
 	await userEvent.type(input, "Aurelia v2{Escape}");
 
-	// Assert
 	expect(screen.queryByRole("textbox", { name: "Project name" })).toBeNull();
 	expect(title()).toHaveFocus();
 	expect(
@@ -979,7 +902,6 @@ async function confirmDelete() {
 }
 
 test("Delete project… goes to the Projects overview and says so", async () => {
-	// Arrange
 	server.use(
 		getDeleteProjectMockHandler(({ params }) => {
 			projects = projects.filter((p) => p.name !== params.project);
@@ -988,17 +910,14 @@ test("Delete project… goes to the Projects overview and says so", async () => 
 	const { router } = await openPage();
 	const remove = await confirmDelete();
 
-	// Act
 	await userEvent.click(remove);
 
-	// Assert
 	await waitFor(() => expect(router.state.location.pathname).toBe("/projects"));
 	expect(await screen.findByText("Deleted Aurelia")).toBeVisible();
 	expect(screen.queryByText("Page not found")).toBeNull();
 });
 
 test("a delete that lands after the person has left leaves them where they went", async () => {
-	// Arrange
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
 		release = resolve;
@@ -1008,16 +927,13 @@ test("a delete that lands after the person has left leaves them where they went"
 	await userEvent.click(await confirmDelete());
 	await act(() => router.navigate({ to: "/" }));
 
-	// Act
 	release();
 
-	// Assert
 	expect(await screen.findByText("Deleted Aurelia")).toBeVisible();
 	expect(router.state.location.pathname).toBe("/");
 });
 
 test("a delete that lands while another project opens leaves the person going there", async () => {
-	// Arrange
 	let releaseDelete = () => {};
 	const deleteHeld = new Promise<void>((resolve) => {
 		releaseDelete = resolve;
@@ -1043,13 +959,11 @@ test("a delete that lands while another project opens leaves the person going th
 	});
 	await waitFor(() => expect(router.state.status).toBe("pending"));
 
-	// Act
 	releaseDelete();
 	await screen.findByText("Deleted Aurelia");
 	releaseTaken();
 	await act(() => going);
 
-	// Assert
 	await waitFor(() =>
 		expect(router.state.location.pathname).toBe("/projects/Taken"),
 	);
@@ -1058,7 +972,6 @@ test("a delete that lands while another project opens leaves the person going th
 });
 
 test("a project whose own read answers 404 shows Not found", async () => {
-	// Arrange
 	const { queryClient } = await openPage();
 	server.use(
 		getGetProjectMockHandler(() => {
@@ -1066,17 +979,14 @@ test("a project whose own read answers 404 shows Not found", async () => {
 		}),
 	);
 
-	// Act
 	await act(() =>
 		queryClient.refetchQueries({ queryKey: getGetProjectQueryKey("Aurelia") }),
 	);
 
-	// Assert
 	expect(await screen.findByText("Page not found")).toBeVisible();
 });
 
 test("while the project is read, nothing offers to make a network in it", async () => {
-	// Arrange
 	const { router, queryClient } = await renderWithRouter({
 		initialLocation: "/projects/Taken",
 	});
@@ -1093,13 +1003,11 @@ test("while the project is read, nothing offers to make a network in it", async 
 		}),
 	);
 
-	// Act
 	const navigated = router.navigate({
 		to: "/projects/$project",
 		params: { project: "Aurelia" },
 	});
 
-	// Assert
 	expect(
 		await screen.findByRole("heading", { level: 1, name: "Aurelia" }),
 	).toBeVisible();
@@ -1124,7 +1032,6 @@ test("while the project is read, nothing offers to make a network in it", async 
 });
 
 test("under a base path, renaming moves the page to the new name under it", async () => {
-	// Arrange
 	vi.stubEnv("BASE_URL", "/projects/");
 	onTestFinished(() => {
 		vi.unstubAllEnvs();
@@ -1140,10 +1047,8 @@ test("under a base path, renaming moves the page to the new name under it", asyn
 	);
 	const { router } = await openPage("/projects/projects/Aurelia");
 
-	// Act
 	await renameTo("Aurelia v2");
 
-	// Assert
 	await waitFor(() =>
 		expect(router.history.location.pathname).toBe(
 			"/projects/projects/Aurelia%20v2",
@@ -1155,16 +1060,13 @@ test("under a base path, renaming moves the page to the new name under it", asyn
 });
 
 test("a search that matches nothing is announced without leaving the box", async () => {
-	// Arrange
 	await openPage();
 
-	// Act
 	await userEvent.type(
 		screen.getByRole("searchbox", { name: "Search networks" }),
 		"offshore",
 	);
 
-	// Assert
 	await waitFor(() =>
 		expect(screen.getByRole("status")).toHaveTextContent("No networks found"),
 	);
@@ -1174,25 +1076,20 @@ test("a search that matches nothing is announced without leaving the box", async
 });
 
 test("an unknown project shows Not found", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: "/projects/nope" });
 
-	// Assert
 	expect(await screen.findByText("Page not found")).toBeVisible();
 });
 
 test("a failed read of the networks shows the server's detail alone in place of the table, and keeps the search", async () => {
-	// Arrange
 	server.use(
 		getListNetworksMockHandler(() => {
 			throw problem(500, "The warehouse is locked.");
 		}),
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: "/projects/Aurelia" });
 
-	// Assert
 	expect(await screen.findByText("The warehouse is locked.")).toBeVisible();
 	expect(screen.queryByRole("grid", { name: "Networks" })).toBeNull();
 	expect(screen.queryByText("Could not load networks")).toBeNull();
@@ -1203,13 +1100,10 @@ test("a failed read of the networks shows the server's detail alone in place of 
 });
 
 test("an empty project offers Import and Blank bare, with no search", async () => {
-	// Arrange
 	networks = [];
 
-	// Act
 	await renderWithRouter({ initialLocation: "/projects/Aurelia" });
 
-	// Assert
 	expect(
 		await screen.findByRole("button", { name: "Import a network" }),
 	).toBeVisible();
@@ -1222,16 +1116,13 @@ test("an empty project offers Import and Blank bare, with no search", async () =
 });
 
 test("Import from an empty project opens with this project chosen", async () => {
-	// Arrange
 	networks = [];
 	await renderWithRouter({ initialLocation: "/projects/Aurelia" });
 
-	// Act
 	await userEvent.click(
 		await screen.findByRole("button", { name: "Import a network" }),
 	);
 
-	// Assert
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Import a network" }),
 	);
@@ -1246,13 +1137,10 @@ test("Import from an empty project opens with this project chosen", async () => 
 });
 
 test("New network opens a blank network with this project chosen", async () => {
-	// Arrange
 	await openPage();
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "New network" }));
 
-	// Assert
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "New blank network" }),
 	);
@@ -1299,7 +1187,6 @@ async function chooseFile(dialog: ReturnType<typeof within>) {
 }
 
 test("a network imported into an empty project goes with it when the project is deleted", async () => {
-	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	onTestFinished(() => {
 		vi.useRealTimers();
@@ -1349,26 +1236,21 @@ test("a network imported into an empty project goes with it when the project is 
 	await act(() => vi.advanceTimersByTimeAsync(1_000));
 	expect(await screen.findByText("Imported scigrid-de")).toBeVisible();
 
-	// Act
 	await userEvent.click(await confirmDelete());
 
-	// Assert
 	await waitFor(() => expect(deleted).toBe("/projects/Aurelia?cascade=true"));
 });
 
 test("Import from New network's menu opens with this project chosen", async () => {
-	// Arrange
 	await openPage();
 	await userEvent.click(
 		screen.getByRole("button", { name: "More ways to make a network" }),
 	);
 
-	// Act
 	await userEvent.click(
 		await screen.findByRole("menuitem", { name: "Import a network…" }),
 	);
 
-	// Assert
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Import a network" }),
 	);
@@ -1379,7 +1261,6 @@ test("Import from New network's menu opens with this project chosen", async () =
 });
 
 test("a search still being typed stays with its project when another opens", async () => {
-	// Arrange
 	networks = [...networks, network("Other", 0, { project: "Taken" })];
 	const { router } = await openPage();
 	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -1391,7 +1272,6 @@ test("a search still being typed stays with its project when another opens", asy
 	});
 	expect(router.state.location.search).toEqual({});
 
-	// Act
 	const going = router.navigate({
 		to: "/projects/$project",
 		params: { project: "Taken" },
@@ -1400,7 +1280,6 @@ test("a search still being typed stays with its project when another opens", asy
 	await act(() => going);
 	await act(() => vi.advanceTimersByTimeAsync(400));
 
-	// Assert
 	expect(router.state.location.pathname).toBe("/projects/Taken");
 	expect(router.state.location.search).toEqual({});
 	expect(
@@ -1409,7 +1288,6 @@ test("a search still being typed stays with its project when another opens", asy
 });
 
 test("a search whose wait ends while another project opens stays with its own project", async () => {
-	// Arrange
 	let releaseTaken = () => {};
 	const takenHeld = new Promise<void>((resolve) => {
 		releaseTaken = resolve;
@@ -1437,13 +1315,11 @@ test("a search whose wait ends while another project opens stays with its own pr
 	await act(() => vi.advanceTimersByTimeAsync(100));
 	expect(router.state.status).toBe("pending");
 
-	// Act
 	await act(() => vi.advanceTimersByTimeAsync(400));
 	vi.useRealTimers();
 	releaseTaken();
 	await act(() => going);
 
-	// Assert
 	await waitFor(() =>
 		expect(router.state.location.pathname).toBe("/projects/Taken"),
 	);
@@ -1451,7 +1327,6 @@ test("a search whose wait ends while another project opens stays with its own pr
 });
 
 test("a header click while another project opens leaves that project's order alone", async () => {
-	// Arrange
 	let releaseTaken = () => {};
 	const takenHeld = new Promise<void>((resolve) => {
 		releaseTaken = resolve;
@@ -1472,12 +1347,10 @@ test("a header click while another project opens leaves that project's order alo
 	});
 	await waitFor(() => expect(router.state.status).toBe("pending"));
 
-	// Act
 	await clickHeader("Name");
 	releaseTaken();
 	await act(() => going);
 
-	// Assert
 	await waitFor(() =>
 		expect(router.state.location.pathname).toBe("/projects/Taken"),
 	);
@@ -1485,7 +1358,6 @@ test("a header click while another project opens leaves that project's order alo
 });
 
 test("a search whose wait ends while one of its networks opens leaves the person going there", async () => {
-	// Arrange
 	let releaseNetwork = () => {};
 	const networkHeld = new Promise<void>((resolve) => {
 		releaseNetwork = resolve;
@@ -1511,13 +1383,11 @@ test("a search whose wait ends while one of its networks opens leaves the person
 	await act(() => vi.advanceTimersByTimeAsync(100));
 	expect(router.state.status).toBe("pending");
 
-	// Act
 	await act(() => vi.advanceTimersByTimeAsync(400));
 	vi.useRealTimers();
 	releaseNetwork();
 	await act(() => going);
 
-	// Assert
 	await waitFor(() =>
 		expect(router.state.location.pathname).toMatch(
 			/^\/projects\/Aurelia\/networks\/A/,
@@ -1535,7 +1405,6 @@ async function tickRow(name: string) {
 const bar = () => screen.queryByRole("toolbar", { name: "Selected" });
 
 test("ticking two shows 2 selected, Clear selection clears both, and a search clears the ticks", async () => {
-	// Arrange
 	await openPage();
 	await tickRow("A");
 	await tickRow("B");
@@ -1546,12 +1415,10 @@ test("ticking two shows 2 selected, Clear selection clears both, and a search cl
 			.map((b) => b.title || b.textContent),
 	).toEqual(["Delete…", "Clear selection"]);
 
-	// Act
 	await userEvent.click(
 		screen.getByRole("button", { name: "Clear selection" }),
 	);
 
-	// Assert
 	expect(bar()).toBeNull();
 	expect(
 		screen.getByTestId(gridTestId.selectionColumnCheckbox("Aurelia/A")),
@@ -1568,20 +1435,17 @@ test("ticking two shows 2 selected, Clear selection clears both, and a search cl
 });
 
 test("a search that leaves the same rows showing still clears the ticks", async () => {
-	// Arrange
 	networks = [network("Wind A", 0), network("Wind B", 1)];
 	const { router } = await openPage();
 	await tickRow("Wind A");
 	await tickRow("Wind B");
 	expect(bar()).toHaveTextContent("2 selected");
 
-	// Act
 	await userEvent.type(
 		screen.getByRole("searchbox", { name: "Search networks" }),
 		"wind",
 	);
 
-	// Assert
 	await waitFor(() =>
 		expect(router.state.location.search).toEqual({ search: "wind" }),
 	);
@@ -1590,7 +1454,6 @@ test("a search that leaves the same rows showing still clears the ticks", async 
 });
 
 test("typing in the search clears the ticks before the search lands", async () => {
-	// Arrange
 	const { router } = await openPage();
 	await tickRow("A");
 	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -1598,13 +1461,11 @@ test("typing in the search clears the ticks before the search lands", async () =
 		vi.useRealTimers();
 	});
 
-	// Act
 	fireEvent.change(screen.getByRole("searchbox", { name: "Search networks" }), {
 		target: { value: "A" },
 	});
 	await act(() => vi.advanceTimersByTimeAsync(100));
 
-	// Assert
 	expect(bar()).toBeNull();
 	expect(router.state.location.search).toEqual({});
 	await act(() => vi.advanceTimersByTimeAsync(50));
@@ -1615,27 +1476,21 @@ test("typing in the search clears the ticks before the search lands", async () =
 });
 
 test("a header click clears the ticks", async () => {
-	// Arrange
 	await openPage();
 	await tickRow("A");
 
-	// Act
 	await clickHeader("Name");
 
-	// Assert
 	await waitFor(() => expect(bar()).toBeNull());
 });
 
 test("Delete… names the networks, focuses Cancel, and Escape closes it with the ticks kept", async () => {
-	// Arrange
 	await openPage();
 	await tickRow("B");
 	await tickRow("A");
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
 
-	// Assert
 	const dialog = await screen.findByRole("dialog", {
 		name: "Delete 2 networks",
 	});
@@ -1658,7 +1513,6 @@ test("Delete… names the networks, focuses Cancel, and Escape closes it with th
 });
 
 test("deleting 5 where the 2nd and 4th answer 500 removes all 5 at once, then brings back the 2nd and 4th with a toast", async () => {
-	// Arrange
 	networks = ["n1", "n2", "n3", "n4", "n5", "keep"].map((name, i) =>
 		network(name, i),
 	);
@@ -1687,10 +1541,8 @@ test("deleting 5 where the 2nd and 4th answer 500 removes all 5 at once, then br
 	});
 	const reads = projectReads;
 
-	// Act
 	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 
-	// Assert
 	await waitFor(() => expect(rowNames()).toEqual(["keep"]));
 	expect(bar()).toBeNull();
 	await waitFor(() =>
@@ -1711,7 +1563,6 @@ test("deleting 5 where the 2nd and 4th answer 500 removes all 5 at once, then br
 });
 
 test("a network deleted with others opens as Not found, not from what was cached", async () => {
-	// Arrange
 	server.use(
 		getDeleteNetworkMockHandler(({ params }) => {
 			if (params.name === "B") throw problem(409, "B is busy.");
@@ -1733,7 +1584,6 @@ test("a network deleted with others opens as Not found, not from what was cached
 		name: "Delete 2 networks",
 	});
 
-	// Act
 	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 	await screen.findByText("Could not delete B: B is busy.");
 	await waitFor(() => expect(rowNames()).toEqual(["B", "C"]));
@@ -1745,7 +1595,6 @@ test("a network deleted with others opens as Not found, not from what was cached
 		params: { project: "Aurelia", name: "A" },
 	});
 
-	// Assert
 	expect(await screen.findByText("Page not found")).toBeVisible();
 	expect(
 		queryClient.getQueryData(getGetNetworkQueryKey("Aurelia", "B")),
@@ -1753,7 +1602,6 @@ test("a network deleted with others opens as Not found, not from what was cached
 });
 
 test("a double click on Delete deletes each network once", async () => {
-	// Arrange
 	const deletes: string[] = [];
 	server.use(
 		getDeleteNetworkMockHandler(({ params }) => {
@@ -1769,19 +1617,16 @@ test("a double click on Delete deletes each network once", async () => {
 		name: "Delete 2 networks",
 	});
 
-	// Act
 	await userEvent.dblClick(
 		within(dialog).getByRole("button", { name: "Delete" }),
 	);
 
-	// Assert
 	expect(await screen.findByText("Deleted 2 networks")).toBeVisible();
 	await waitFor(() => expect(rowNames()).toEqual(["C"]));
 	expect(deletes.sort()).toEqual(["A", "B"]);
 });
 
 test("Delete… waits until the delete before it has finished", async () => {
-	// Arrange
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
 		release = resolve;
@@ -1801,10 +1646,8 @@ test("Delete… waits until the delete before it has finished", async () => {
 	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 	await waitFor(() => expect(rowNames()).toEqual(["B", "C"]));
 
-	// Act
 	await tickRow("B");
 
-	// Assert
 	expect(screen.getByRole("button", { name: "Delete…" })).toBeDisabled();
 	release();
 	expect(await screen.findByText("Deleted 1 network")).toBeVisible();
@@ -1814,14 +1657,11 @@ test("Delete… waits until the delete before it has finished", async () => {
 });
 
 test("the dialog for one network is titled for one, with the same sentence", async () => {
-	// Arrange
 	await openPage();
 	await tickRow("A");
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
 
-	// Assert
 	expect(
 		await screen.findByRole("dialog", { name: "Delete 1 network" }),
 	).toHaveAccessibleDescription(
@@ -1830,7 +1670,6 @@ test("the dialog for one network is titled for one, with the same sentence", asy
 });
 
 test("a delete still running when another project opens leaves that project alone", async () => {
-	// Arrange
 	networks = [...networks, network("A", 3, { project: "Taken" })];
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
@@ -1858,7 +1697,6 @@ test("a delete still running when another project opens leaves that project alon
 	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 	await waitFor(() => expect(rowNames()).toEqual(["B", "C"]));
 
-	// Act
 	await router.navigate({
 		to: "/projects/$project",
 		params: { project: "Taken" },
@@ -1868,7 +1706,6 @@ test("a delete still running when another project opens leaves that project alon
 	await waitFor(() => expect(screen.getAllByTestId(box)).toHaveLength(1));
 	await userEvent.click(screen.getByTestId(box));
 
-	// Assert
 	expect(screen.getByRole("button", { name: "Delete…" })).toBeEnabled();
 	release();
 	expect(await screen.findByText("Deleted 1 network")).toBeVisible();
@@ -1878,23 +1715,19 @@ test("a delete still running when another project opens leaves that project alon
 });
 
 test("Escape that cancels a title edit keeps the ticks", async () => {
-	// Arrange
 	await openPage();
 	await tickRow("A");
 	await tickRow("B");
 	await userEvent.click(title());
 	const input = screen.getByRole("textbox", { name: "Project name" });
 
-	// Act
 	await userEvent.type(input, "x{Escape}");
 
-	// Assert
 	expect(screen.queryByRole("textbox", { name: "Project name" })).toBeNull();
 	expect(bar()).toHaveTextContent("2 selected");
 });
 
 test("a sort undone by Back clears the ticks", async () => {
-	// Arrange
 	const { router } = await openPage();
 	await clickHeader("Name");
 	await waitFor(() =>
@@ -1902,16 +1735,13 @@ test("a sort undone by Back clears the ticks", async () => {
 	);
 	await tickRow("A");
 
-	// Act
 	router.history.back();
 
-	// Assert
 	await waitFor(() => expect(router.state.location.search).toEqual({}));
 	await waitFor(() => expect(bar()).toBeNull());
 });
 
 test("deleting every match of a search leaves focus in the search box", async () => {
-	// Arrange
 	networks = [
 		network("High wind 2030", 0),
 		network("Cheap solar", 1),
@@ -1934,10 +1764,8 @@ test("deleting every match of a search leaves focus in the search box", async ()
 		name: "Delete 2 networks",
 	});
 
-	// Act
 	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 
-	// Assert
 	await waitFor(() =>
 		expect(
 			screen.queryByRole("dialog", { name: "Delete 2 networks" }),
@@ -1952,7 +1780,6 @@ test("deleting every match of a search leaves focus in the search box", async ()
 });
 
 test("deleting every network where one is refused shows the toast and brings that one back", async () => {
-	// Arrange
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
 		release = resolve;
@@ -1973,10 +1800,8 @@ test("deleting every network where one is refused shows the toast and brings tha
 		name: "Delete 3 networks",
 	});
 
-	// Act
 	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 
-	// Assert
 	expect(
 		await screen.findByRole("button", { name: "Import a network" }),
 	).toBeVisible();
@@ -1991,7 +1816,6 @@ test("deleting every network where one is refused shows the toast and brings tha
 });
 
 test("a read that lands while every network is being deleted does not bring them back", async () => {
-	// Arrange
 	server.use(getDeleteNetworkMockHandler(() => new Promise(() => {})));
 	const { queryClient } = await openPage();
 	await userEvent.click(
@@ -2004,10 +1828,8 @@ test("a read that lands while every network is being deleted does not bring them
 	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 	await screen.findByRole("button", { name: "Import a network" });
 
-	// Act
 	await act(() => queryClient.refetchQueries());
 
-	// Assert
 	await expect(
 		screen.findByRole("grid", { name: "Networks" }, { timeout: 300 }),
 	).rejects.toThrow();
@@ -2017,7 +1839,6 @@ test("a read that lands while every network is being deleted does not bring them
 });
 
 test("a refused network comes back even when the read after the delete fails", async () => {
-	// Arrange
 	let listFails = false;
 	server.use(
 		getDeleteNetworkMockHandler(({ params }) => {
@@ -2038,10 +1859,8 @@ test("a refused network comes back even when the read after the delete fails", a
 		name: "Delete 2 networks",
 	});
 
-	// Act
 	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 
-	// Assert
 	expect(
 		await screen.findByText("Could not delete B: B is busy."),
 	).toBeVisible();
@@ -2049,7 +1868,6 @@ test("a refused network comes back even when the read after the delete fails", a
 });
 
 test("a refused network comes back without dropping a network that arrived during the delete", async () => {
-	// Arrange
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
 		release = resolve;
@@ -2082,10 +1900,8 @@ test("a refused network comes back without dropping a network that arrived durin
 	await waitFor(() => expect(rowNames()).toContain("New"));
 	expect(rowNames()).not.toContain("A");
 
-	// Act
 	release();
 
-	// Assert
 	expect(
 		await screen.findByText("Could not delete A: A is busy."),
 	).toBeVisible();
@@ -2094,7 +1910,6 @@ test("a refused network comes back without dropping a network that arrived durin
 });
 
 test("a network a read returns during its delete stays hidden, and gone when the refresh after fails", async () => {
-	// Arrange
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
 		release = resolve;
@@ -2126,10 +1941,8 @@ test("a network a read returns during its delete stays hidden, and gone when the
 	);
 	expect(rowNames()).toEqual(["C"]);
 
-	// Act
 	release();
 
-	// Assert
 	expect(
 		await screen.findByText("Could not delete B: B is busy."),
 	).toBeVisible();
@@ -2138,7 +1951,6 @@ test("a network a read returns during its delete stays hidden, and gone when the
 });
 
 test("while the networks load, placeholder rows stand in for the table", async () => {
-	// Arrange
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
 		release = resolve;
@@ -2150,14 +1962,12 @@ test("while the networks load, placeholder rows stand in for the table", async (
 		}),
 	);
 
-	// Act
 	const rendered = renderWithRouter({ initialLocation: "/projects/Aurelia" });
 	onTestFinished(async () => {
 		release();
 		await rendered;
 	});
 
-	// Assert
 	expect(
 		await screen.findByRole("heading", { level: 1, name: "Aurelia" }),
 	).toBeVisible();

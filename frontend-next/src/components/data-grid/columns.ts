@@ -9,8 +9,6 @@ import {
 import { ColumnHeader } from "@/components/data-grid/header";
 import { cn } from "@/lib/utils";
 
-// An allow-list, not an Omit: most ColDef keys need an enterprise module, and a new
-// ag-grid release adds more. Add a key here only if a community module serves it.
 type EditionNeutralKeys =
 	| "colId"
 	| "field"
@@ -50,24 +48,16 @@ export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	groupBy?: boolean;
 	numeric?: boolean;
 	cellClass?: string | ((row: TRow | undefined) => string | undefined);
-	// Shown after the name in the header, in smaller, fainter type.
 	headerUnit?: string;
-	// The header's tooltip.
 	headerHint?: string;
-	// Shown beside the name in the header.
 	headerEnd?: ReactNode;
-	// The column's CSV cell, in place of its value. Text is guarded against formulas.
 	exportValue?: (row: TRow) => string | number | boolean | null;
 	editable?: boolean | ((row: TRow) => boolean);
 	editor?: ComponentType<DataGridEditorProps<TRow>>;
-	// Space on the cell, not editing; true when it handled the key.
 	onSpace?: (row: TRow) => boolean;
-	// Delete or Backspace on the cell, not editing; true when it handled the key.
 	onClear?: (row: TRow) => boolean;
 };
 
-// A band of the CSS colour `band` along the foot of the group's header; `muted` draws
-// its label in the muted colour.
 export interface DataGridColumnGroup<TRow> {
 	groupId: string;
 	headerName: string;
@@ -87,8 +77,6 @@ export const isColumnGroup = <TRow>(
 export const columnId = <TRow>(column: DataGridColumn<TRow>) =>
 	column.colId ?? String(column.field);
 
-// Gives a column with neither `colId` nor `field` an id of its own, so the grid and
-// the wrapper's lookups by id name it alike; the grid would otherwise number it.
 export function withColumnIds<TRow>(
 	columns: readonly DataGridColumnOrGroup<TRow>[],
 ): DataGridColumnOrGroup<TRow>[] {
@@ -131,7 +119,6 @@ export function toColDefs<TRow>(
 	return columns.map((column) =>
 		isColumnGroup(column)
 			? {
-					// A group shares its ids with the columns, so a column may take the same name.
 					groupId: `group:${column.groupId}`,
 					headerName: column.headerName,
 					...(column.muted ? { headerClass: "ag-header-group-muted" } : {}),
@@ -199,9 +186,7 @@ export function toColDef<TRow>(
 			? {}
 			: {
 					suppressKeyboardEvent: ({ editing, event, data }) => {
-						// The editor commits on Enter itself; the grid would only close it.
 						if (editing) return editor !== undefined && event.key === "Enter";
-						// A control inside the cell takes its own keys.
 						const onCell =
 							event.target instanceof HTMLElement &&
 							event.target.classList.contains("ag-cell");
@@ -245,7 +230,6 @@ export function toColDef<TRow>(
 		...(numeric
 			? {
 					type: "rightAligned",
-					// A column's cellClass replaces its type's rather than merging with it.
 					cellClass: (params: CellClassParams<TRow>) =>
 						cn("ag-right-aligned-cell tabular-nums", rowClass(params)),
 				}

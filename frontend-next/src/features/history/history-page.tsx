@@ -31,7 +31,6 @@ declare module "@tanstack/react-router" {
 	}
 }
 
-// `checked`: the route has checked this URL's picks against the network's versions.
 export function HistoryPage({
 	project,
 	name,
@@ -55,8 +54,6 @@ export function HistoryPage({
 	const pair = pinned
 		? pinnedPair(search)
 		: resolvePair(search, items ?? [], current);
-	// Oldest first, kept in this history entry's state so a way in starts afresh. A pick
-	// the URL brought counts as older than any made here, Base first.
 	const order = useRouterState({
 		select: ({ location }) => location.state.pickOrder ?? [],
 	});
@@ -79,7 +76,6 @@ export function HistoryPage({
 				...(pickOrder === undefined ? {} : { pickOrder }),
 			}),
 		});
-	// The route checks and pins a pair it could not read on arrival.
 	const retry = (refetch: () => Promise<unknown>) => {
 		void refetch();
 		if (!checked) void router.invalidate();
@@ -152,7 +148,6 @@ export function HistoryPage({
 	);
 }
 
-// From `lg` the page is the viewport below the shell, so the panel scrolls its rows.
 function HistoryPageFrame({ children }: { children: ReactNode }) {
 	return (
 		<div

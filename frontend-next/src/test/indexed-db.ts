@@ -1,12 +1,4 @@
-// jsdom has no IndexedDB. This answers the calls the app makes (open with an upgrade
-// to a higher version, which asks every open connection to close and is blocked while one
-// stays open, and fails with a VersionError below the stored version; get, getKey, put,
-// delete, getAll, getAllKeys and clear in a transaction over one or more stores; and an
-// index's getKey)
-// asynchronously, as a browser does, and keeps values structured-cloned. Clearing
-// empties every store, as a fresh profile would, while an open database stays usable.
 type Stores = Map<string, Map<IDBValidKey, unknown>>;
-// Each store's indexes, by name, to the key path each reads.
 type Indexes = Map<string, Map<string, string>>;
 interface Connection {
 	onversionchange: (() => void) | null;
@@ -19,19 +11,13 @@ interface Named {
 	stores: Stores;
 	indexes: Indexes;
 	connections: Set<Connection>;
-	// Upgrades waiting for an open connection to close; each checks again on every close.
 	closing: (() => void)[];
-	// The upgrades waiting for another tab to close its connection.
 	held: (() => void)[] | undefined;
-	// Settles when the latest open has finished, so a later open waits behind it.
 	turn: Promise<void>;
 }
-// A test may switch to fake timers; a request queued under them would never answer once
-// real timers are back, and draftsSettled would wait for ever.
 const realTimeout = globalThis.setTimeout.bind(globalThis);
 
 const databases = new Map<string, Named>();
-// `abort` names the database whose commits abort, or `true` for every database.
 const writes: {
 	refuse: boolean;
 	abort: boolean | string;
@@ -47,17 +33,11 @@ const writes: {
 	refused: 0,
 	reads: 0,
 };
-// A write begun before a clear lands in the profile the clear replaced.
 let epoch = 0;
-// While set, a read answers only after it resolves.
 let readGate: Promise<void> | undefined;
-// While set, a put or delete answers only after it resolves.
 let writeGate: Promise<void> | undefined;
-// Requests waiting on a gate.
 const gated = new Set<object>();
 
-// A transaction commits once its last request has answered, as a browser's does once
-// no request is left to make another. An abort puts back each store it wrote to.
 interface FakeTransaction {
 	pending: number;
 	abortAtCommit: boolean;
@@ -135,7 +115,6 @@ function request<T>(
 	return pending;
 }
 
-// As a browser over its quota, or in a private window that keeps no storage, does.
 function refusal<T>(
 	transaction: FakeTransaction,
 	error = new DOMException("Quota exceeded", "QuotaExceededError"),
@@ -340,7 +319,6 @@ function databaseNamed(name: string): Named {
 	return held;
 }
 
-// As a page that was open before would have left it.
 export function storeInIndexedDb(
 	name: string,
 	store: string,
@@ -369,8 +347,6 @@ export function storedInIndexedDb(
 	return structuredClone(databases.get(name)?.stores.get(store)?.get(key));
 }
 
-// As a tab from an earlier build does, which never closes its connection for an
-// upgrade. Returns that tab's close.
 export function openInAnotherTab(name: string, version: number): () => void {
 	const named = databaseNamed(name);
 	named.version = version;
@@ -463,7 +439,6 @@ export function installIndexedDb(): void {
 	} as unknown as IDBFactory;
 }
 
-// As a browser does after an I/O failure: every connection closes, and says so.
 export function closeIndexedDbConnections(name: string): void {
 	for (const connection of databaseNamed(name).connections) {
 		connection.close();
@@ -473,8 +448,6 @@ export function closeIndexedDbConnections(name: string): void {
 
 let releaseReads = () => {};
 
-// Holds every read back until the returned release is called, or the reset after the
-// test calls `releaseIndexedDbReads`.
 export function holdIndexedDbReads(): () => void {
 	readGate = new Promise<void>((resolve) => {
 		releaseReads = () => {
@@ -496,8 +469,6 @@ export function heldIndexedDbRequests(): number {
 
 let releaseWrites = () => {};
 
-// Holds every put and delete back until the returned release is called, or the reset
-// after the test calls `releaseIndexedDbWrites`.
 export function holdIndexedDbWrites(): () => void {
 	writeGate = new Promise<void>((resolve) => {
 		releaseWrites = () => {
@@ -517,9 +488,6 @@ export function refuseIndexedDbWrites(): void {
 	writes.refuse = true;
 }
 
-// As a browser over its quota usually does: the request succeeds and the
-// transaction aborts at commit.
-// Returns the stop.
 export function abortIndexedDbCommits(name?: string): () => void {
 	writes.abort = name ?? true;
 	return () => {
@@ -527,7 +495,6 @@ export function abortIndexedDbCommits(name?: string): () => void {
 	};
 }
 
-// Returns the stop.
 export function failIndexedDbOpens(): () => void {
 	writes.failOpens = true;
 	return () => {
@@ -535,7 +502,6 @@ export function failIndexedDbOpens(): () => void {
 	};
 }
 
-// Returns the stop.
 export function failIndexedDbReads(): () => void {
 	writes.failReads = true;
 	return () => {
@@ -547,7 +513,6 @@ export function refusedIndexedDbWrites(): number {
 	return writes.refused;
 }
 
-// The records read whole, which an index lookup does not count.
 export function indexedDbReads(): number {
 	return writes.reads;
 }

@@ -89,8 +89,6 @@ import { ScrollArea } from "@/ui/scroll-area";
 import { Textarea } from "@/ui/textarea";
 import { toast } from "@/ui/toast";
 
-// `draft` and `series` are the parts the refused save was given, compared by identity
-// to tell whether either has changed since.
 type Outcome =
 	| {
 			kind: "refused";
@@ -101,8 +99,6 @@ type Outcome =
 	  }
 	| { kind: "failed"; messages: string[] };
 
-// A batch holds at least one operation, so a draft of series alone is written by the
-// series route, with the batch's title and description.
 type Write =
 	| { route: "batch"; batch: ComponentBatch; series: SeriesPatch | undefined }
 	| { route: "series"; batch: ComponentBatch; series: SeriesPatch };
@@ -132,8 +128,6 @@ export function SaveVersionDialog() {
 		setSolving(false);
 	}
 	const locked = busy || solving;
-	// Each acts only while the dialog that sent is open, so a late answer cannot unlock
-	// or close another.
 	const onBusyChange = useCallback(
 		(next: boolean) => {
 			if (isOpen(network)) setBusy(next);
@@ -150,8 +144,6 @@ export function SaveVersionDialog() {
 		if (network !== null) useSaveVersion.getState().close(network);
 	}, [network]);
 	const page = useParams({ strict: false });
-	// The shell stays mounted, so Back can leave the network the draft belongs to; Save
-	// would then write to a network no longer shown.
 	const elsewhere =
 		network !== null &&
 		(network.project !== page.project ||
@@ -225,8 +217,6 @@ function SaveVersionDialogBody({
 		enabled: framework !== "",
 	});
 	const liveId = network.data?.version_id ?? "";
-	// What the network was at when the save was sent: the version it writes is read once,
-	// for the toast, and a second reader unmounting would cancel that read.
 	const [currentId, setCurrentId] = useState(liveId);
 	const current = useQuery({
 		...getGetNetworkVersionQueryOptions(project, name, currentId),
@@ -248,7 +238,6 @@ function SaveVersionDialogBody({
 		defaultValues: { title: undefined as string | undefined, description: "" },
 	});
 	const typed = useStore(form.store, (state) => state.values.title);
-	// What the save sent, kept once it landed: the draft it cleared no longer says.
 	const [landed, setLanded] = useState<{ title: string; count: number }>();
 	const title =
 		landed?.title ?? typed ?? suggestTitle(i18n, draft, series, names);
@@ -257,11 +246,7 @@ function SaveVersionDialogBody({
 	const [outcome, setOutcome] = useState<Outcome>();
 	const post = useRef<Post>({ key: crypto.randomUUID() });
 	const sending = useRef(false);
-	// Set once the save landed, so a solve that failed after it solves that version
-	// when tried again rather than saving a second time.
 	const saved = useRef<SavedVersion>(undefined);
-	// Moved on by each save and by closing, so a type list that answers late links the
-	// refusals only of the save still shown.
 	const attempt = useRef(0);
 	useEffect(
 		() => () => {
@@ -273,7 +258,6 @@ function SaveVersionDialogBody({
 	const count = landed?.count ?? changeCount(record);
 	const failed = t`Could not save the version. Try again.`;
 
-	// A draft another tab discards while the save is sent waits for its answer.
 	useEffect(() => {
 		if (record === undefined && saved.current === undefined && !sending.current)
 			onDone();
@@ -293,8 +277,6 @@ function SaveVersionDialogBody({
 		}
 		const show = (typeList: ComponentTypeSummaryPage | undefined) =>
 			showRefusal(problem, typeList, sources, sent, sentSeries, parts);
-		// A location by type and name is read through the type list. Until it answers,
-		// the server's messages are shown, so the dialog is not held on it.
 		const listed = getListFrameworkComponentTypesQueryOptions(framework);
 		const typeList =
 			framework === "" ? undefined : queryClient.getQueryData(listed.queryKey);
@@ -331,7 +313,6 @@ function SaveVersionDialogBody({
 			sentSeries,
 			parts.series,
 		);
-		// Go to cell opens the Components route, which cannot load without the type list.
 		if (typeList === undefined) {
 			const messages = problem.errors?.length
 				? problem.errors.map((each) => each.message)
@@ -375,23 +356,18 @@ function SaveVersionDialogBody({
 		});
 	};
 
-	// Kept so a solve that fails next can be tried again on the base version.
 	const nothingToSave = (version: string): SavedVersion => {
 		saved.current = { version, saved: false };
 		setLanded({ title, count: 0 });
 		return saved.current;
 	};
 
-	// With `toSolve`, a draft with no component edits left resolves to its base version
-	// to solve instead of closing the dialog. `saved` is whether a batch landed.
 	const save = async (toSolve = false): Promise<SavedVersion | undefined> => {
 		if (saved.current !== undefined) return saved.current;
 		if (record === undefined || sending.current) return undefined;
 		sending.current = true;
 		attempt.current += 1;
 		onBusyChange(true);
-		// A rename still reading what names it lands in the draft first, so the batch
-		// carries it.
 		await draftsSettled();
 		const settled = readDraftRecord(project, name);
 		if (settled === undefined) {
@@ -441,8 +417,6 @@ function SaveVersionDialogBody({
 		const unchecked = () =>
 			fail([t`Could not check the latest version. Your draft is kept.`]);
 		if (!restsOn(settled, settled.baseVersion)) return stale();
-		// Keyed as the draft is, to mark what the save sent; `patch` is keyed as the
-		// batch leaves the components.
 		let sentSeries: SeriesPatch | undefined;
 		let patch: SeriesPatch | undefined;
 		if (parts.series !== undefined) {
@@ -455,7 +429,6 @@ function SaveVersionDialogBody({
 					parts.draft,
 				);
 			} catch (error) {
-				// A read at a base version that is gone fails as not found.
 				if (isApiNotFound(error) && (await movedOn())) return stale();
 				return fail([
 					problemOf(error)?.detail || t`Could not read the series to save.`,
@@ -495,8 +468,6 @@ function SaveVersionDialogBody({
 				return await nothingChanged();
 			}
 			const written = await send(write, settled.baseVersion);
-			// The current version back means the save changed nothing; a newer one without
-			// a new version means another writer already made this change.
 			if (written.version_id === settled.baseVersion)
 				return await nothingChanged();
 			if (!written.created) return stale();
@@ -504,11 +475,8 @@ function SaveVersionDialogBody({
 			setLanded({ title: batch.title ?? title, count: changeCount(settled) });
 			setOutcome(undefined);
 			setTitleProblem(undefined);
-			// What is left of the draft stays on its base, to be re-applied.
 			await clearDraft(settled, true);
 			useSaveVersion.getState().refuse(draftKey(project, name), []);
-			// Not awaited: it waits on every active query under the network, and the
-			// draft is already cleared.
 			void invalidatePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
 			void invalidatePath(queryClient, getListAllNetworksQueryKey()[0]);
 			void queryClient.invalidateQueries({
@@ -520,8 +488,6 @@ function SaveVersionDialogBody({
 			);
 			const warned = all.slice(0, SHOWN_WARNINGS);
 			const more = all.length - warned.length;
-			// Not awaited: a solve after the save must not wait on a read made only for the
-			// toast's number.
 			void queryClient
 				.fetchQuery(
 					getGetNetworkVersionQueryOptions(project, name, written.version_id),
@@ -560,9 +526,6 @@ function SaveVersionDialogBody({
 						type: warned.length === 0 ? "success" : "warning",
 					}),
 				);
-			// After the number's read has begun, which a read of the network's current
-			// version would otherwise cancel. Components stays read-only until its rows are
-			// read at this version.
 			queryClient.setQueryData<Network>(
 				getGetNetworkQueryKey(project, name),
 				(was) => was && { ...was, version_id: written.version_id },
@@ -570,8 +533,6 @@ function SaveVersionDialogBody({
 			return saved.current;
 		} catch (error) {
 			if (isStale(error)) return stale();
-			// The series route can refuse a series for a component that a newer version no
-			// longer holds, rather than answer the If-Match as stale.
 			if (
 				write?.route === "series" &&
 				problemOf(error)?.type === "/problems/invalid-uploaded-series"

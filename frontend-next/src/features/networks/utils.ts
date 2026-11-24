@@ -47,7 +47,6 @@ export function componentRows(
 		}));
 }
 
-// A url token is already the plural: `tech_nodes` -> `Tech nodes`.
 function tokenLabel(token: string): string {
 	const words = token.replaceAll("_", " ");
 	return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
@@ -78,7 +77,6 @@ export function typeLabel(token: string): string {
 	return known[token] ?? tokenLabel(token);
 }
 
-// One of a type, for a count of one; undefined for a type it does not know.
 export function typeSingularLabel(token: string): string | undefined {
 	const known: Record<string, string> = {
 		buses: t`Bus`,
@@ -104,8 +102,6 @@ export function typeSingularLabel(token: string): string | undefined {
 	return known[token];
 }
 
-// A type's name as it reads inside a sentence, "Only 2 generators", which each language
-// cases for itself; a url token is already the plural.
 export function typeNoun(token: string): string {
 	const known: Record<string, string> = {
 		buses: t({
@@ -202,7 +198,6 @@ function shownNumber(value: number): string {
 	return shown === "-0" ? "0" : shown;
 }
 
-// Compared as they read, so values that differ past the shown digits are one value.
 export function describeWeighting(values: readonly number[]): string {
 	const distinct = new Set(values.map(shownNumber));
 	const [only] = distinct;
@@ -240,8 +235,6 @@ export function weightingProblem(text: string): string | undefined {
 		: t`Enter a number of 0 or more.`;
 }
 
-// PyPSA's set_snapshots(weightings_from_timedelta=True): the hours to the next
-// snapshot, and the last repeats the one before it.
 export function weightingsFromSpacing(
 	labels: readonly string[],
 ): { hours: number[] } | { problem: string } {
@@ -314,7 +307,6 @@ export function refusalOf(error: unknown, fallback: string): DialogRefusal {
 		: { stale: false, detail: problemOf(error)?.detail ?? fallback };
 }
 
-// A stale notice keeps Reload until Reload succeeds: a later refusal shows beside it.
 export function refusalAfter(
 	shown: DialogRefusal | undefined,
 	next: DialogRefusal | undefined,
@@ -323,8 +315,6 @@ export function refusalAfter(
 	return { stale: true, detail: next?.detail };
 }
 
-// The file-backed warehouse keeps only the latest version, so a read pinned to a
-// version retired since the dialog opened answers 404 version-not-found.
 export function isRetired(error: unknown): boolean {
 	return problemOf(error)?.type === "/problems/version-not-found";
 }
@@ -352,7 +342,6 @@ export function fieldValue(
 	return own === "" || own == null ? defaults[name] : own;
 }
 
-// The design's display colour (D216): 85% saturation, and a light colour 4% darker.
 export function calmColour(colour: string): string {
 	const match = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(colour.trim());
 	if (match?.[1] === undefined) return colour;

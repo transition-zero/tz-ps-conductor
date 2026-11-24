@@ -11,29 +11,22 @@ import { Input } from "@/ui/input";
 
 const GESTURE = ["pointerdown", "mousedown", "click"] as const;
 
-// Safari reports a composing IME's key by keyCode 229 alone.
 const composing = (event: KeyboardEvent<HTMLInputElement>) =>
 	event.nativeEvent.isComposing || event.keyCode === 229;
 
 export interface TextCellEditorProps<T> {
 	label: string;
 	initial: string;
-	// The character typed over the cell to open it, which replaces its value.
 	typed?: string;
 	placeholder?: string;
 	numeric?: boolean;
 	cell: { width: number; height: number };
 	check: (text: string) => { value: T } | { error: string };
 	onCommit: (value: T) => void;
-	// Enter on the text the editor opened with; it must change nothing, but has the
-	// store retry a write that failed.
 	onKeep: () => void;
 	close: () => void;
 }
 
-// Enter, Tab or a click elsewhere keeps a valid edit; Escape leaves the cell as it was.
-// Tab or a click elsewhere with text that does not check is swallowed, so the editor
-// stays open with the reason.
 export function TextCellEditor<T>({
 	label,
 	initial,
@@ -50,7 +43,6 @@ export function TextCellEditor<T>({
 	const [error, setError] = useState<string>();
 	const input = useRef<HTMLInputElement>(null);
 	const wrapper = useRef<HTMLDivElement>(null);
-	// Read on unmount, which a click elsewhere causes without a blur.
 	const pending = useRef({ text: typed ?? initial, settled: false });
 	const latest = useRef({ check, onCommit });
 	useLayoutEffect(() => {
@@ -76,8 +68,6 @@ export function TextCellEditor<T>({
 		else element.setSelectionRange(typed.length, typed.length);
 	}, [typed]);
 
-	// Capture on the window, ahead of the grid, which ends a popup edit on a press or
-	// click outside it and offers no way to refuse.
 	useEffect(() => {
 		const refuse = (event: Event) => {
 			const { text, settled } = pending.current;
@@ -133,7 +123,6 @@ export function TextCellEditor<T>({
 				}}
 				onKeyDownCapture={(event) => {
 					if (event.key === "Tab") {
-						// Capture, ahead of the grid, which would end the edit and move on.
 						if (composing(event) || text === initial) return;
 						const checked = check(text);
 						if (!("error" in checked)) return;
@@ -143,7 +132,6 @@ export function TextCellEditor<T>({
 						return;
 					}
 					if (event.key !== "Escape") return;
-					// The grid's popup closes on an Escape that reaches the document.
 					if (composing(event)) event.stopPropagation();
 					else pending.current.settled = true;
 				}}

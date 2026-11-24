@@ -7,7 +7,6 @@ type ThemeProviderState = {
 	setTheme: (theme: Theme) => void;
 };
 
-// index.html repeats this key and the "system" default to set the class before paint.
 const STORAGE_KEY = "vite-ui-theme";
 
 const ThemeProviderContext = createContext<ThemeProviderState | undefined>(

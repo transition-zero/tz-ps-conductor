@@ -70,7 +70,6 @@ async function openItem(item: string) {
 }
 
 test("renaming a network updates its row and says so", async () => {
-	// Arrange
 	let sent: { project: string; name: string; data: NetworkUpdate } | undefined;
 	server.use(
 		getUpdateNetworkMockHandler(async ({ request, params }) => {
@@ -91,11 +90,9 @@ test("renaming a network updates its row and says so", async () => {
 	expect(name).toHaveValue("base");
 	expect(dialog.getByRole("button", { name: "Rename" })).toBeDisabled();
 
-	// Act
 	await userEvent.clear(name);
 	await userEvent.type(name, "base 2030{Enter}");
 
-	// Assert
 	expect(await section.findByRole("link", { name: "base 2030" })).toBeVisible();
 	expect(sent).toEqual({
 		project: "gb",
@@ -107,7 +104,6 @@ test("renaming a network updates its row and says so", async () => {
 });
 
 test("renaming a network from its menu takes its draft to the new name", async () => {
-	// Arrange
 	const drafted = {
 		baseVersion: "v1",
 		entries: [
@@ -137,11 +133,9 @@ test("renaming a network from its menu takes its draft to the new name", async (
 		await screen.findByRole("dialog", { name: "Rename network" }),
 	);
 
-	// Act
 	await userEvent.clear(dialog.getByLabelText("Name"));
 	await userEvent.type(dialog.getByLabelText("Name"), "base 2030{Enter}");
 
-	// Assert
 	expect(await section.findByRole("link", { name: "base 2030" })).toBeVisible();
 	await act(() => draftsSettled());
 	expect(
@@ -153,7 +147,6 @@ test("renaming a network from its menu takes its draft to the new name", async (
 });
 
 test("a rename holds its dialog open until the server accepts it, then renames the row", async () => {
-	// Arrange
 	let answer = () => {};
 	const answered = new Promise<void>((resolve) => {
 		answer = resolve;
@@ -174,11 +167,9 @@ test("a rename holds its dialog open until the server accepts it, then renames t
 	const name = dialog.getByLabelText("Name");
 	await userEvent.clear(name);
 
-	// Act
 	await userEvent.type(name, "base 2030{Enter}");
 	await userEvent.type(name, "{Enter}");
 
-	// Assert
 	await waitFor(() =>
 		expect(dialog.getByRole("button", { name: "Rename" })).toBeDisabled(),
 	);
@@ -194,7 +185,6 @@ test("a rename holds its dialog open until the server accepts it, then renames t
 });
 
 test("a refused rename keeps its dialog, with the server's refusal on the field and the name typed", async () => {
-	// Arrange
 	server.use(
 		http.patch("*/projects/gb/networks/base", () =>
 			HttpResponse.json(
@@ -213,10 +203,8 @@ test("a refused rename keeps its dialog, with the server's refusal on the field 
 	const name = dialog.getByLabelText("Name");
 	await userEvent.clear(name);
 
-	// Act
 	await userEvent.type(name, "solved{Enter}");
 
-	// Assert
 	expect(await dialog.findByRole("alert")).toHaveTextContent(
 		"gb already has a network named solved.",
 	);
@@ -231,7 +219,6 @@ test("a refused rename keeps its dialog, with the server's refusal on the field 
 });
 
 test("deleting a network asks once, removes its row and says so", async () => {
-	// Arrange
 	let deleted: unknown;
 	server.use(
 		getDeleteNetworkMockHandler(({ params }) => {
@@ -249,10 +236,8 @@ test("deleting a network asks once, removes its row and says so", async () => {
 		),
 	).toBeVisible();
 
-	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
 
-	// Assert
 	await waitFor(() =>
 		expect(screen.queryByRole("region", { name: "Networks" })).toBeNull(),
 	);
@@ -261,7 +246,6 @@ test("deleting a network asks once, removes its row and says so", async () => {
 });
 
 test("a refused delete shows the server's detail and keeps the dialog", async () => {
-	// Arrange
 	server.use(
 		http.delete("*/projects/gb/networks/base", () =>
 			HttpResponse.json(
@@ -278,17 +262,14 @@ test("a refused delete shows the server's detail and keeps the dialog", async ()
 		await screen.findByRole("dialog", { name: "Delete base?" }),
 	);
 
-	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
 
-	// Assert
 	expect(await dialog.findByRole("alert")).toHaveTextContent(
 		"A run is solving base.",
 	);
 });
 
 test("a delete refused because the network is gone reads Home again", async () => {
-	// Arrange
 	server.use(
 		http.delete("*/projects/gb/networks/base", () => {
 			networks = [];
@@ -306,10 +287,8 @@ test("a delete refused because the network is gone reads Home again", async () =
 		await screen.findByRole("dialog", { name: "Delete base?" }),
 	);
 
-	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
 
-	// Assert
 	expect(await dialog.findByRole("alert")).toHaveTextContent(
 		"gb has no network named base.",
 	);
@@ -319,7 +298,6 @@ test("a delete refused because the network is gone reads Home again", async () =
 });
 
 test("a delete in flight holds its dialog open and is sent once", async () => {
-	// Arrange
 	let deletes = 0;
 	server.use(
 		getDeleteNetworkMockHandler(async () => {
@@ -334,24 +312,19 @@ test("a delete in flight holds its dialog open and is sent once", async () => {
 	const confirm = dialog.getByRole("button", { name: "Delete" });
 	confirm.focus();
 
-	// Act
 	await userEvent.keyboard("{Enter}{Enter}{Escape}");
 
-	// Assert
 	await waitFor(() => expect(deletes).toBe(1));
 	expect(screen.getByRole("dialog", { name: "Delete base?" })).toBeVisible();
 	expect(dialog.queryByRole("button", { name: "Close" })).toBeNull();
 });
 
 test("Enter on a row's menu button opens the menu, not the network", async () => {
-	// Arrange
 	const { router } = await renderWithRouter({ initialLocation: "/" });
 	(await screen.findByRole("button", { name: "Actions for base" })).focus();
 
-	// Act
 	await userEvent.keyboard("{Enter}");
 
-	// Assert
 	expect(
 		await screen.findByRole("menuitem", { name: "Rename…" }),
 	).toBeVisible();

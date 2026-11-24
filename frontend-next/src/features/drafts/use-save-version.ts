@@ -11,17 +11,13 @@ export interface CellTarget extends Network {
 
 export type OpenedSave = Network & { solve: boolean };
 
-// `refused` holds the last save's refusals by draft key, until an edit clears them or a
-// later save replaces them.
 export const useSaveVersion = create<{
 	network: OpenedSave | null;
 	refused: Readonly<Record<string, readonly BatchRefusal[]>>;
 	focus: CellTarget | null;
 	open: (network: Network, solve: boolean) => void;
-	// Closes only the dialog given, so a save that settles late leaves a later one open.
 	close: (opened: OpenedSave) => void;
 	refuse: (key: string, refusals: readonly BatchRefusal[]) => void;
-	// Without a field, clears every refusal of the entry.
 	clearRefusal: (
 		key: string,
 		type: string,
@@ -29,7 +25,6 @@ export const useSaveVersion = create<{
 		field?: string,
 	) => void;
 	goTo: (target: CellTarget) => void;
-	// Once the grid has focused the cell, so a later visit does not.
 	consumeFocus: () => void;
 }>((set) => ({
 	network: null,

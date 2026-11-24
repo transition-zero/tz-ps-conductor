@@ -18,7 +18,6 @@ export interface Pair {
 	to: string | null;
 }
 
-// The router parses `?from=2` as a number, and a warehouse may number its version ids.
 export function readHistorySearch(
 	search: Record<string, unknown>,
 ): HistorySearch {
@@ -86,9 +85,6 @@ export function changesPair(
 		: { from: parent, to: id };
 }
 
-// `from`/`to` win over `version`, and `version` over Current; an empty `from` or `to`
-// is a cleared pick, while an id not in the list is ignored. When `from` or `to` is
-// given and names nothing, the default pair applies, not `version`.
 export function resolvePair(
 	search: HistorySearch,
 	items: readonly NetworkVersion[],
@@ -154,7 +150,6 @@ function activeLanes(lanes: (string | null)[]) {
 	return lanes.flatMap((id, lane) => (id === null ? [] : [lane]));
 }
 
-// Each lane waits for the version its line leads to, as `git log --graph` does.
 export function buildHistory(
 	versions: readonly NetworkVersion[],
 	currentId: string | null | undefined,
@@ -217,8 +212,6 @@ export function buildHistory(
 	return { rows, laneCount };
 }
 
-// The accent line joins A and B only along one lane: both on it, and every row
-// between them on it too.
 export function accentSpan(
 	rows: readonly HistoryRow[],
 	pair: Pair,
@@ -256,9 +249,6 @@ export interface CompareGroup {
 	removed: string[];
 }
 
-// The API groups a type by component, then field; the table by field, then component.
-// Types follow the framework's rank, then url token, as its contract orders a list;
-// fields follow `fieldOrder` where it names them, then first seen.
 export function compareGroups(
 	components: NetworkVersionComparison["components"],
 	declared: readonly ComponentTypeSummary[] | undefined,
@@ -495,11 +485,6 @@ function weightingRows({
 			];
 }
 
-// The groups for each section other than the component types, in drawing order; one
-// that did not change is absent. The header's count equals the changed rows drawn: a
-// time axis that changed draws its unchanged rows as context, and one whose count,
-// start and end agree is a single "Labels differ" row, as a weighting with equal
-// summaries is "Values differ".
 export function sectionGroups(
 	comparison: NetworkVersionComparison,
 ): SectionGroup[] {

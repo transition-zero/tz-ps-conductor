@@ -31,7 +31,6 @@ import {
 	useFilteredItems,
 } from "@/ui/combobox";
 
-// `name` null resets the field to its default.
 interface Choice {
 	name: string | null;
 	label: string;
@@ -50,18 +49,12 @@ export function ReferenceEditor({
 	const targets = referenceTargets(field?.references ?? null, tokens);
 	const catalogue = field?.references?.also_catalogue === true;
 	const draft = useDraft(project, name);
-	// Controlled, as Base UI rewrites an uncontrolled search to the pick, which resolves
-	// only once the names arrive. Undefined until typed in, so the search shows the pick.
 	const [query, setQuery] = useState(typed);
 	const input = useRef<HTMLInputElement>(null);
 	const retry = useRef<HTMLButtonElement>(null);
 	const highlighted = useRef<Choice | undefined>(undefined);
 	const firstMatch = useRef<Choice | undefined>(undefined);
-	// Base UI queues no highlight for a search changed while it does not highlight.
 	const searchedUnhighlighted = useRef(false);
-	// Emptying the search clears the pick without closing; the clear is written when
-	// the editor closes with the search still empty, unless a pick or Escape has already
-	// settled it.
 	const clearing = useRef({ pending: false, settled: false });
 	const latest = useRef({ field, edit, row });
 	useLayoutEffect(() => {
@@ -133,15 +126,7 @@ export function ReferenceEditor({
 	return (
 		<div
 			style={{ width: Math.max(cell.width, 224) }}
-			// Capture, ahead of the grid, which would move to the next cell on Tab; while
-			// the names cannot be read, Tab and Shift+Tab move between the search and
-			// Try again. The grid never sees a key pressed in the portal, so Escape
-			// there would close only the popup. Enter or Escape that ends a composition
-			// is the IME's: Base UI already ignores keyCode 229, but the first-match pick
-			// below would take its Enter. Base UI highlights a match only once the search
-			// changes, so Enter on the character the grid handed in would pick nothing.
 			onKeyDownCapture={(event) => {
-				// Safari reports a composing IME's Enter by keyCode 229 alone.
 				if (event.nativeEvent.isComposing || event.keyCode === 229) {
 					if (event.key === "Enter" || event.key === "Escape")
 						event.stopPropagation();
@@ -180,13 +165,10 @@ export function ReferenceEditor({
 			<Combobox<Choice>
 				items={choices}
 				defaultOpen
-				// While names load or fail, a later character could highlight Reset alone.
 				autoHighlight={highlighting}
 				onItemHighlighted={(each) => {
 					highlighted.current = each;
 				}}
-				// Base UI lists every name while the search matches the pick, so a
-				// character typed over the cell would not filter.
 				value={typed === undefined ? picked : null}
 				inputValue={query ?? picked?.label ?? ""}
 				onInputValueChange={(text) => {

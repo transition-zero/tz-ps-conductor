@@ -144,52 +144,41 @@ function markOf(item: HTMLElement) {
 }
 
 test("7 versions show v7, v6 and v5, then 4 more of 7 versions", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	await expectRows(["v7", "Edit 7"], ["v6", "Edit 6"], ["v5", "Edit 5"]);
 	expect((await card()).getByText("4 more · 7 versions")).toBeVisible();
 });
 
 test("1 version shows its one row and 1 version", async () => {
-	// Arrange
 	versions = upTo(1);
 	current = { ...current, version_id: "v1" };
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	await expectRows(["v1", "Edit 1"]);
 	expect((await card()).getByText("1 version")).toBeVisible();
 });
 
 test("3 versions show all three and the count alone", async () => {
-	// Arrange
 	versions = upTo(3);
 	current = { ...current, version_id: "v3" };
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	expect(await rows()).toHaveLength(3);
 	expect((await card()).getByText("3 versions")).toBeVisible();
 });
 
 test("a server without history has no Version history card", async () => {
-	// Arrange
 	history = {
 		is_available: false,
 		reason: "git-not-installed",
 		detail: "Install git to keep history.",
 	};
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	await screen.findByRole("heading", { name: "Network" });
 	await waitFor(() =>
 		expect(
@@ -199,7 +188,6 @@ test("a server without history has no Version history card", async () => {
 });
 
 test("each row is marked by its version's status, and on the Overview the current one is ringed as shown", async () => {
-	// Arrange
 	versions = [
 		...upTo(4),
 		version(5, "failed"),
@@ -207,10 +195,8 @@ test("each row is marked by its version's status, and on the Overview the curren
 		version(7, "not_run"),
 	];
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	expect((await rows()).map(markOf)).toEqual([
 		"Not run, version shown",
 		"Succeeded",
@@ -219,10 +205,8 @@ test("each row is marked by its version's status, and on the Overview the curren
 });
 
 test("a row opens that version read-only, and the current one opens the network", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	const [newest, previous] = await rows();
 	expect(linkOf(newest)).toBe(NETWORK);
 	expect(linkOf(previous)).toBe(`${NETWORK}/versions/v6`);
@@ -232,10 +216,8 @@ test("a row opens that version read-only, and the current one opens the network"
 });
 
 test("an earlier version shows two newer and two older around it, then 2 more of 7 versions", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v4` });
 
-	// Assert
 	await expectRows(
 		["v6", "Edit 6"],
 		["v5", "Edit 5"],
@@ -247,10 +229,8 @@ test("an earlier version shows two newer and two older around it, then 2 more of
 });
 
 test("an earlier version's list is named Versions, not Newest versions", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v4` });
 
-	// Assert
 	const body = await card();
 	expect(
 		await body.findByRole("list", { name: "Versions" }),
@@ -261,20 +241,16 @@ test("an earlier version's list is named Versions, not Newest versions", async (
 });
 
 test("the current version's list is named Newest versions", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	expect(
 		await (await card()).findByRole("list", { name: "Newest versions" }),
 	).toBeInTheDocument();
 });
 
 test("an early version shows the two newer and the one older there are, then 3 more of 7 versions", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v2` });
 
-	// Assert
 	await expectRows(
 		["v4", "Edit 4"],
 		["v3", "Edit 3"],
@@ -287,10 +263,8 @@ test("an early version shows the two newer and the one older there are, then 3 m
 });
 
 test("a recent version shows the one newer and two older there are, then 3 more of 7 versions", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v6` });
 
-	// Assert
 	await expectRows(
 		["v7", "Edit 7"],
 		["v6", "Edit 6"],
@@ -303,24 +277,19 @@ test("a recent version shows the one newer and two older there are, then 3 more 
 });
 
 test("on an earlier version, Open history goes to History marking the version being viewed", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v6` });
 
-	// Assert
 	expect(
 		(await card()).getByRole("link", { name: "Open history" }),
 	).toHaveAttribute("href", `${NETWORK}/versions?version=v6`);
 });
 
 test("on the Overview, the network's current version is ringed and opens the network, even when a newer one exists", async () => {
-	// Arrange
 	versions = [...upTo(5), version(6, "not_run"), version(7, "succeeded")];
 	current = { ...current, version_id: "v6" };
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	const [newest, edited] = await rows();
 	expect(markOf(newest as HTMLElement)).toBe("Succeeded");
 	expect(markOf(edited as HTMLElement)).toBe("Not run, version shown");
@@ -333,10 +302,8 @@ for (const [shown, newest] of [
 	["v5", NETWORK],
 ] as const)
 	test(`on ${shown}, the ring and "version shown" are on ${shown}'s row, and not on v7, the current version`, async () => {
-		// Act
 		await renderWithRouter({ initialLocation: `${NETWORK}/versions/${shown}` });
 
-		// Assert
 		const items = await rows();
 		expect(items.map(markOf)).toEqual([
 			"Not run",
@@ -354,10 +321,8 @@ for (const [shown, newest] of [
 	});
 
 test("on an earlier version only its own row is the current page", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v6` });
 
-	// Assert
 	const marked = (await rows()).map((row) =>
 		row.querySelector("a")?.getAttribute("aria-current"),
 	);
@@ -365,35 +330,28 @@ test("on an earlier version only its own row is the current page", async () => {
 });
 
 test("a version from an earlier day shows its day and month", async () => {
-	// Arrange
 	versions = [
 		{ ...version(1), created_at: new Date(2026, 10, 1, 12).toISOString() },
 	];
 	current = { ...current, version_id: "v1" };
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	const [row] = await rows();
 	expect(within(row as HTMLElement).getByText("1 Nov")).toBeVisible();
 });
 
 test("a version from today shows its time", async () => {
-	// Arrange
 	versions = [{ ...version(1), created_at: new Date().toISOString() }];
 	current = { ...current, version_id: "v1" };
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	const [row] = await rows();
 	expect(within(row as HTMLElement).getByText(/^\d{2}:\d{2}$/)).toBeVisible();
 });
 
 test("a copy names the network and version it was copied from, on top, linked to that version", async () => {
-	// Arrange
 	versions = [
 		{
 			...version(1),
@@ -407,10 +365,8 @@ test("a copy names the network and version it was copied from, on top, linked to
 	];
 	current = { ...current, version_id: "v2" };
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	const box = await card();
 	expect(await box.findByText("v3")).toBeVisible();
 	const source = box.getByRole("link", { name: "High wind 2030" });
@@ -424,7 +380,6 @@ test("a copy names the network and version it was copied from, on top, linked to
 });
 
 test("a copy whose source version cannot be read still names the network", async () => {
-	// Arrange
 	sourceVersionFails = true;
 	versions = [
 		{
@@ -434,10 +389,8 @@ test("a copy whose source version cannot be read still names the network", async
 	];
 	current = { ...current, version_id: "v1" };
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	await waitFor(() => expect(sourceVersionReads).toBe(1));
 	const box = await card();
 	const source = await box.findByRole("link", { name: "Gone" });
@@ -445,7 +398,6 @@ test("a copy whose source version cannot be read still names the network", async
 });
 
 test("a failed read of the versions shows the problem and Try again inside the card", async () => {
-	// Arrange
 	let failing = true;
 	server.use(
 		getListNetworkVersionsMockHandler(() => {
@@ -455,10 +407,8 @@ test("a failed read of the versions shows the problem and Try again inside the c
 		}),
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	const box = await card();
 	expect(await box.findByText("History is down.")).toBeVisible();
 	failing = false;

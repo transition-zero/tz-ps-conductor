@@ -175,10 +175,8 @@ const row = async (grid: string, name: string) => {
 };
 
 test("the closed table is a strip of type tabs, each with its count", async () => {
-	// Act
 	await openMap();
 
-	// Assert
 	const tabs = within(types()).getAllByRole("button");
 	expect(tabs.map((each) => each.textContent)).toEqual([
 		"Buses3",
@@ -195,14 +193,11 @@ test("the closed table is a strip of type tabs, each with its count", async () =
 });
 
 test("the table's icon buttons name themselves in a tooltip instead of a title", async () => {
-	// Arrange
 	await openSplit();
 	const close = await screen.findByRole("button", { name: "Close table" });
 
-	// Act
 	await userEvent.hover(close);
 
-	// Assert
 	await waitFor(() =>
 		expect(
 			document.querySelector("[data-slot='tooltip-content']"),
@@ -217,11 +212,9 @@ test("the table's icon buttons name themselves in a tooltip instead of a title",
 });
 
 test("switching to Split refits the map to the network once the pane has shrunk", async () => {
-	// Arrange
 	await openMap();
 	mapDouble.ref.fitBounds.mockClear();
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Split" }));
 	const beforeResize = mapDouble.ref.fitBounds.mock.calls.length;
 	act(() => {
@@ -231,7 +224,6 @@ test("switching to Split refits the map to the network once the pane has shrunk"
 		fireMapEvent("onResize", {});
 	});
 
-	// Assert
 	expect(beforeResize).toBe(0);
 	expect(mapDouble.ref.fitBounds).toHaveBeenCalledTimes(1);
 	expect(mapDouble.ref.fitBounds.mock.calls[0]?.[0]).toEqual([
@@ -241,12 +233,10 @@ test("switching to Split refits the map to the network once the pane has shrunk"
 });
 
 test("Show in table opens Split without moving the camera", async () => {
-	// Arrange
 	await openMap();
 	mapDouble.ref.fitBounds.mockClear();
 	rightClick("buses", named("buses", "North"));
 
-	// Act
 	await userEvent.click(
 		within(await screen.findByRole("menu")).getByRole("menuitem", {
 			name: "Show in table",
@@ -256,15 +246,12 @@ test("Show in table opens Split without moving the camera", async () => {
 		fireMapEvent("onResize", {});
 	});
 
-	// Assert
 	expect(mapDouble.ref.fitBounds).not.toHaveBeenCalled();
 });
 
 test("Split docks the table under the map, reading the drawn version's rows", async () => {
-	// Act
 	await openSplit();
 
-	// Assert
 	expect(screen.getByRole("button", { name: "Split" })).toHaveAttribute(
 		"aria-pressed",
 		"true",
@@ -284,13 +271,10 @@ test("Split docks the table under the map, reading the drawn version's rows", as
 });
 
 test("a tab in Map view opens Split on that type", async () => {
-	// Arrange
 	await openMap();
 
-	// Act
 	await userEvent.click(tab(/^Lines/));
 
-	// Assert
 	expect(screen.getByRole("button", { name: "Split" })).toHaveAttribute(
 		"aria-pressed",
 		"true",
@@ -299,14 +283,11 @@ test("a tab in Map view opens Split on that type", async () => {
 });
 
 test("Close table returns to Map", async () => {
-	// Arrange
 	await openSplit();
 	await screen.findByRole("grid", { name: "Buses" });
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Close table" }));
 
-	// Assert
 	expect(screen.queryByRole("grid")).not.toBeInTheDocument();
 	expect(screen.getByRole("button", { name: "Map" })).toHaveAttribute(
 		"aria-pressed",
@@ -316,7 +297,6 @@ test("Close table returns to Map", async () => {
 });
 
 test("a table that fails to read offers Try again and leaves the map usable", async () => {
-	// Arrange
 	let failing = true;
 	server.use(
 		http.get("*/projects/:project/networks/:name/components/:type", () =>
@@ -339,23 +319,18 @@ test("a table that fails to read offers Try again and leaves the map usable", as
 	expect(screen.getByRole("button", { name: "Zoom in" })).toBeEnabled();
 	failing = false;
 
-	// Act
 	await userEvent.click(retry);
 
-	// Assert
 	expect(await row("Buses", "North")).toBeInTheDocument();
 });
 
 test("a map click in Split switches the tab, highlights and scrolls to the row, and opens no inspector", async () => {
-	// Arrange
 	const { router } = await openSplit();
 	await row("Buses", "North");
 	const scrolled = watchScroll();
 
-	// Act
 	click("branch-lines", named("branches", "n-c"));
 
-	// Assert
 	expect(tab(/^Lines/)).toHaveAttribute("aria-pressed", "true");
 	expect(await row("Lines", "n-c")).toHaveAttribute("aria-selected", "true");
 	expect(await row("Lines", "l00")).toHaveAttribute("aria-selected", "false");
@@ -365,22 +340,17 @@ test("a map click in Split switches the tab, highlights and scrolls to the row, 
 });
 
 test("only the name cell flies the map, fitting a line's ends", async () => {
-	// Arrange
 	const { router } = await openSplit();
 	await userEvent.click(tab(/^Lines/));
 	const line = await row("Lines", "n-c");
 
-	// Act
 	await userEvent.click(within(line).getByText("1,490.4"));
 
-	// Assert
 	expect(mapDouble.ref.fitBounds).not.toHaveBeenCalled();
 	expect(router.state.location.search).toEqual({});
 
-	// Act
 	await userEvent.click(within(line).getByRole("button", { name: "n-c" }));
 
-	// Assert
 	expect(mapDouble.ref.fitBounds).toHaveBeenCalledExactlyOnceWith(
 		[
 			[10, 51],
@@ -394,18 +364,15 @@ test("only the name cell flies the map, fitting a line's ends", async () => {
 });
 
 test("a generator's name flies the map to its bus", async () => {
-	// Arrange
 	await openSplit();
 	await userEvent.click(tab(/^Generators/));
 
-	// Act
 	await userEvent.click(
 		within(await row("Generators", "wind")).getByRole("button", {
 			name: "wind",
 		}),
 	);
 
-	// Assert
 	expect(mapDouble.ref.fitBounds).toHaveBeenCalledExactlyOnceWith(
 		[
 			[10, 54],
@@ -416,7 +383,6 @@ test("a generator's name flies the map to its bus", async () => {
 });
 
 test("the row menu opens that row's inspector, and reads Close inspector only for that row", async () => {
-	// Arrange
 	const { router } = await openSplit();
 	const menuOf = async (name: string) => {
 		within(await row("Buses", name))
@@ -426,14 +392,12 @@ test("the row menu opens that row's inspector, and reads Close inspector only fo
 		return screen.findByRole("menu");
 	};
 
-	// Act
 	await userEvent.click(
 		within(await menuOf("North")).getByRole("menuitem", {
 			name: "Open in inspector",
 		}),
 	);
 
-	// Assert
 	expect(
 		await screen.findByRole("complementary", { name: "North" }),
 	).toBeInTheDocument();
@@ -445,49 +409,39 @@ test("the row menu opens that row's inspector, and reads Close inspector only fo
 	).toBeInTheDocument();
 	await userEvent.keyboard("{Escape}");
 
-	// Act
 	await userEvent.click(
 		within(await menuOf("North")).getByRole("menuitem", {
 			name: "Close inspector",
 		}),
 	);
 
-	// Assert
 	await waitFor(() =>
 		expect(screen.queryByRole("complementary")).not.toBeInTheDocument(),
 	);
 });
 
 test("Open in Components links to the shown type's tab", async () => {
-	// Arrange
 	await openSplit();
 
-	// Act
 	await userEvent.click(tab(/^Lines/));
 
-	// Assert
 	expect(
 		screen.getByRole("link", { name: "Open in Components" }),
 	).toHaveAttribute("href", `${NETWORK}/components/lines`);
 });
 
 test("Map | Split carries across networks and versions", async () => {
-	// Arrange
 	const { router } = await openSplit();
 	await screen.findByRole("grid", { name: "Buses" });
 
-	// Act
 	await act(() => router.navigate({ href: "/projects/gb/networks/other/map" }));
 
-	// Assert
 	expect(
 		await screen.findByRole("grid", { name: "Buses" }),
 	).toBeInTheDocument();
 
-	// Act
 	await act(() => router.navigate({ href: `${NETWORK}/versions/v1/map` }));
 
-	// Assert
 	expect(
 		await screen.findByRole("grid", { name: "Buses" }),
 	).toBeInTheDocument();
@@ -495,95 +449,77 @@ test("Map | Split carries across networks and versions", async () => {
 });
 
 test("a selection carried between the current map and a version's scrolls the new table to its row", async () => {
-	// Arrange
 	const { router } = await openSplit();
 	click("buses", named("buses", "South"));
 	expect(await row("Buses", "South")).toHaveAttribute("aria-selected", "true");
 	let scrolled = watchScroll();
 
-	// Act
 	await act(() =>
 		router.navigate({
 			href: `${NETWORK}/versions/v1/map?selected=buses/South`,
 		}),
 	);
 
-	// Assert
 	await waitFor(() =>
 		expect(listed.map((url) => url.search)).toContain("?version=v1"),
 	);
 	expect(await row("Buses", "South")).toHaveAttribute("aria-selected", "true");
 	await waitFor(() => expect(scrolled.at(-1)).toBeGreaterThan(0));
 
-	// Act
 	scrolled = watchScroll();
 	await act(() =>
 		router.navigate({ href: `${NETWORK}/map?selected=buses/South` }),
 	);
 
-	// Assert
 	expect(await row("Buses", "South")).toHaveAttribute("aria-selected", "true");
 	await waitFor(() => expect(scrolled.at(-1)).toBeGreaterThan(0));
 });
 
 test("Split chosen in an earlier visit opens as Split", async () => {
-	// Arrange
 	localStorage.setItem(
 		"conductor:map-layout",
 		JSON.stringify({ state: { split: true, height: 400 }, version: 0 }),
 	);
 	await act(() => useMapLayout.persist.rehydrate());
 
-	// Act
 	await openMap();
 
-	// Assert
 	expect(
 		await screen.findByRole("grid", { name: "Buses" }),
 	).toBeInTheDocument();
 });
 
 test("choosing a tab dims buses with none of that type", async () => {
-	// Arrange
 	await openSplit();
 	expect(fadeOf("buses", "South")).toBe(1);
 
-	// Act
 	await userEvent.click(tab(/^Generators/));
 
-	// Assert
 	expect(fadeOf("buses", "North")).toBe(1);
 	expect(fadeOf("buses", "South")).toBeLessThan(1);
 	expect(fadeOf("buses", "Capital")).toBeLessThan(1);
 	expect(fadeOf("branches", "n-c")).toBe(1);
 
-	// Act
 	await userEvent.click(tab(/^Lines/));
 
-	// Assert
 	expect(fadeOf("buses", "Capital")).toBe(1);
 	expect(fadeOf("buses", "South")).toBeLessThan(1);
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Close table" }));
 
-	// Assert
 	expect(fadeOf("buses", "South")).toBe(1);
 });
 
 test("Show in table opens Split filtered to the bus, narrowing every tab and dimming the rest of the map", async () => {
-	// Arrange
 	await openMap();
 	rightClick("buses", named("buses", "North"));
 
-	// Act
 	await userEvent.click(
 		within(await screen.findByRole("menu")).getByRole("menuitem", {
 			name: "Show in table",
 		}),
 	);
 
-	// Assert
 	expect(
 		within(types())
 			.getAllByRole("button")
@@ -606,10 +542,8 @@ test("Show in table opens Split filtered to the bus, narrowing every tab and dim
 	expect(fadeOf("buses", "Capital")).toBeLessThan(1);
 	expect(fadeOf("branches", "n-c")).toBe(1);
 
-	// Act
 	await userEvent.click(tab(/^Lines/));
 
-	// Assert
 	expect(await row("Lines", "n-c")).toBeInTheDocument();
 	expect(
 		within(screen.getByRole("grid", { name: "Lines" })).queryByText("l00"),
@@ -617,7 +551,6 @@ test("Show in table opens Split filtered to the bus, narrowing every tab and dim
 });
 
 test("Clear removes the filter from every tab and the map", async () => {
-	// Arrange
 	await openMap();
 	rightClick("buses", named("buses", "North"));
 	await userEvent.click(
@@ -627,7 +560,6 @@ test("Clear removes the filter from every tab and the map", async () => {
 	);
 	await screen.findByRole("grid", { name: "Buses" });
 
-	// Act
 	await userEvent.click(
 		within(screen.getByRole("region", { name: "Component table" })).getByRole(
 			"button",
@@ -635,7 +567,6 @@ test("Clear removes the filter from every tab and the map", async () => {
 		),
 	);
 
-	// Assert
 	expect(screen.queryByText("North bus")).not.toBeInTheDocument();
 	expect(tab(/^Buses/)).toHaveTextContent("Buses3");
 	expect(fadeOf("buses", "Capital")).toBe(1);
@@ -647,13 +578,10 @@ test("Clear removes the filter from every tab and the map", async () => {
 });
 
 test("a line's menu has no Show in table", async () => {
-	// Arrange
 	await openMap();
 
-	// Act
 	rightClick("branch-lines", named("branches", "n-c"));
 
-	// Assert
 	const menu = await screen.findByRole("menu");
 	expect(
 		within(menu).queryByRole("menuitem", { name: "Show in table" }),
@@ -661,7 +589,6 @@ test("a line's menu has no Show in table", async () => {
 });
 
 test("a map click on a load named after a bus scrolls the Loads tab to the load", async () => {
-	// Arrange
 	const { router } = await openSplit();
 	await row("Buses", "Capital");
 	const scrolled = watchScroll();
@@ -673,10 +600,8 @@ test("a map click on a load named after a bus scrolls the Loads tab to the load"
 		(f) => f.properties.bus === "Capital" && f.properties.type === "load",
 	);
 
-	// Act
 	click("markers", marker);
 
-	// Assert
 	expect(tab(/^Loads/)).toHaveAttribute("aria-pressed", "true");
 	const load = await row("Loads", "Capital");
 	expect(load).toHaveAttribute("aria-selected", "true");
@@ -687,7 +612,6 @@ test("a map click on a load named after a bus scrolls the Loads tab to the load"
 });
 
 test("Back moves the table to the earlier selection's tab", async () => {
-	// Arrange
 	const { router } = await openSplit();
 	await row("Buses", "North");
 	click("buses", named("buses", "North"));
@@ -697,10 +621,8 @@ test("Back moves the table to the earlier selection's tab", async () => {
 	click("branch-lines", named("branches", "n-c"));
 	expect(await row("Lines", "n-c")).toHaveAttribute("aria-selected", "true");
 
-	// Act
 	await act(() => router.history.back());
 
-	// Assert
 	await waitFor(() =>
 		expect(tab(/^Buses/)).toHaveAttribute("aria-pressed", "true"),
 	);
@@ -708,7 +630,6 @@ test("Back moves the table to the earlier selection's tab", async () => {
 });
 
 test("a shared link opens Split on its selection's tab, highlights and scrolls to the row, and opens its inspector", async () => {
-	// Arrange
 	localStorage.setItem(
 		"conductor:map-layout",
 		JSON.stringify({ state: { split: true, height: 260 }, version: 0 }),
@@ -716,11 +637,9 @@ test("a shared link opens Split on its selection's tab, highlights and scrolls t
 	await act(() => useMapLayout.persist.rehydrate());
 	const scrolled = watchScroll();
 
-	// Act
 	await openMap(`${NETWORK}/map?selected=lines%2Fn-c`);
 	act(() => fireMapEvent("onLoad", {}));
 
-	// Assert
 	expect(tab(/^Lines/)).toHaveAttribute("aria-pressed", "true");
 	const line = await row("Lines", "n-c");
 	expect(line).toHaveAttribute("aria-selected", "true");
@@ -732,21 +651,17 @@ test("a shared link opens Split on its selection's tab, highlights and scrolls t
 });
 
 test("a tab chosen after a selection stays until the selection changes", async () => {
-	// Arrange
 	await openSplit();
 	click("branch-lines", named("branches", "n-c"));
 	await row("Lines", "n-c");
 
-	// Act
 	await userEvent.click(tab(/^Generators/));
 
-	// Assert
 	expect(await row("Generators", "wind")).toBeInTheDocument();
 	expect(tab(/^Generators/)).toHaveAttribute("aria-pressed", "true");
 });
 
 test("Select bus on one of the buses at a spot in Split selects it in the table, not the inspector", async () => {
-	// Arrange
 	server.use(getGetNetworkMapMockHandler(TWINS));
 	const { router } = await openSplit();
 	await screen.findByRole("grid", { name: "Buses" });
@@ -757,12 +672,10 @@ test("Select bus on one of the buses at a spot in Split selects it in the table,
 		}),
 	);
 
-	// Act
 	await userEvent.click(
 		await screen.findByRole("menuitem", { name: "Select bus" }),
 	);
 
-	// Assert
 	await waitFor(() =>
 		expect(router.state.location.search).toEqual({ selected: "buses/Twin B" }),
 	);
@@ -770,17 +683,14 @@ test("Select bus on one of the buses at a spot in Split selects it in the table,
 });
 
 test("the name of a line between buses at one spot flies the map to that spot", async () => {
-	// Arrange
 	server.use(getGetNetworkMapMockHandler(TWINS));
 	await openSplit();
 	await userEvent.click(tab(/^Lines/));
 
-	// Act
 	await userEvent.click(
 		within(await row("Lines", "twins")).getByRole("button", { name: "twins" }),
 	);
 
-	// Assert
 	expect(mapDouble.ref.fitBounds).toHaveBeenCalledExactlyOnceWith(
 		[
 			[12, 50],
@@ -791,7 +701,6 @@ test("the name of a line between buses at one spot flies the map to that spot", 
 });
 
 test("a field held as a series reads its step count, as on the Components page", async () => {
-	// Arrange
 	server.use(
 		getGetNetworkSeriesIndexMockHandler(() => ({
 			version_id: "v2",
@@ -800,47 +709,37 @@ test("a field held as a series reads its step count, as on the Components page",
 	);
 	await openSplit();
 
-	// Act
 	await userEvent.click(tab(/^Generators/));
 
-	// Assert
 	expect(
 		within(await row("Generators", "wind")).getByText("Series · 8,760 steps"),
 	).toBeInTheDocument();
 });
 
 test("a link's extra ports get columns of their own, and a tiny value keeps a digit", async () => {
-	// Arrange
 	await openSplit();
 
-	// Act
 	await userEvent.click(tab(/^Links/));
 
-	// Assert
 	const links = await screen.findByRole("grid", { name: "Links" });
 	expect(await within(links).findByText("bus2")).toBeInTheDocument();
 	expect(within(links).getByText("Capital")).toBeInTheDocument();
 
-	// Act
 	await userEvent.click(tab(/^Lines/));
 
-	// Assert
 	expect(
 		within(await row("Lines", "twins")).getByText("0.000012"),
 	).toBeInTheDocument();
 });
 
 test("the row menu opens from the keyboard, from the name cell", async () => {
-	// Arrange
 	await openSplit();
 	const north = await row("Buses", "North");
 	const name = within(north).getAllByRole("gridcell")[0] as HTMLElement;
 	name.focus();
 
-	// Act
 	await userEvent.keyboard("{Shift>}{F10}{/Shift}");
 
-	// Assert
 	expect(
 		within(await screen.findByRole("menu")).getByRole("menuitem", {
 			name: "Open in inspector",
@@ -849,31 +748,25 @@ test("the row menu opens from the keyboard, from the name cell", async () => {
 });
 
 test("Columns hides and shows a column", async () => {
-	// Arrange
 	await openSplit();
 	const grid = await screen.findByRole("grid", { name: "Buses" });
 	const vNom = () =>
 		within(grid).queryByRole("columnheader", { name: /^v_nom/ });
 	await waitFor(() => expect(vNom()).toBeInTheDocument());
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
 	await userEvent.click(
 		await screen.findByRole("checkbox", { name: "Show v_nom" }),
 	);
 
-	// Assert
 	await waitFor(() => expect(vNom()).not.toBeInTheDocument());
 
-	// Act
 	await userEvent.click(screen.getByRole("checkbox", { name: "Show v_nom" }));
 
-	// Assert
 	await waitFor(() => expect(vNom()).toBeInTheDocument());
 });
 
 test("a load clicked again after switching tabs by hand scrolls the Loads tab, not the one shown", async () => {
-	// Arrange
 	await openSplit();
 	await row("Buses", "Capital");
 	const marker = () =>
@@ -890,10 +783,8 @@ test("a load clicked again after switching tabs by hand scrolls the Loads tab, n
 	await row("Buses", "Capital");
 	const scrolled = watchScroll();
 
-	// Act
 	click("markers", marker());
 
-	// Assert
 	expect(tab(/^Loads/)).toHaveAttribute("aria-pressed", "true");
 	const load = await row("Loads", "Capital");
 	const top = Number(/translateY\((\d+)/.exec(load.style.transform)?.[1]);
@@ -902,7 +793,6 @@ test("a load clicked again after switching tabs by hand scrolls the Loads tab, n
 });
 
 test("a reveal waiting for its tab's rows is dropped when Back clears the selection", async () => {
-	// Arrange
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
 		release = resolve;
@@ -928,12 +818,10 @@ test("a reveal waiting for its tab's rows is dropped when Back clears the select
 	);
 	const scrolled = watchScroll();
 
-	// Act
 	await act(() => router.history.back());
 	await waitFor(() => expect(router.state.location.search).toEqual({}));
 	release();
 
-	// Assert
 	const line = await row("Lines", "n-c");
 	expect(line).toHaveAttribute("aria-selected", "false");
 	const top = Number(/translateY\((\d+)/.exec(line.style.transform)?.[1]);
@@ -955,21 +843,16 @@ const chipOf = () =>
 	within(screen.getByRole("region", { name: "Component table" }));
 
 test("a map click on a component outside the filter clears it and selects the row; one inside keeps it", async () => {
-	// Arrange
 	const { router } = await openMap();
 	await showNorthInTable();
 
-	// Act
 	click("buses", named("buses", "North"));
 
-	// Assert
 	expect(await row("Buses", "North")).toHaveAttribute("aria-selected", "true");
 	expect(chipOf().getByText("North bus")).toBeInTheDocument();
 
-	// Act
 	click("buses", named("buses", "Capital"));
 
-	// Assert
 	await waitFor(() =>
 		expect(router.state.location.search).toEqual({ selected: "buses/Capital" }),
 	);
@@ -981,7 +864,6 @@ test("a map click on a component outside the filter clears it and selects the ro
 });
 
 test("a type's rows wait for its columns", async () => {
-	// Arrange
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
 		release = resolve;
@@ -1008,26 +890,21 @@ test("a type's rows wait for its columns", async () => {
 	await openSplit();
 	await screen.findByRole("grid", { name: "Buses" });
 
-	// Act
 	await userEvent.click(tab(/^Lines/));
 	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
 
-	// Assert
 	expect(screen.queryByText("n-c")).not.toBeInTheDocument();
 	release();
 	expect(await row("Lines", "n-c")).toBeInTheDocument();
 });
 
 test("Clear from the keyboard leaves focus on the map", async () => {
-	// Arrange
 	await openMap();
 	await showNorthInTable();
 	chipOf().getByRole("button", { name: "Clear filter" }).focus();
 
-	// Act
 	await userEvent.keyboard("{Enter}");
 
-	// Assert
 	expect(screen.queryByText("North bus")).not.toBeInTheDocument();
 	expect(document.activeElement).toBe(
 		screen.getByRole("region", { name: "Network map" }),
@@ -1062,10 +939,8 @@ const HIGHLIGHTS = new Set([
 ]);
 
 test("every layer that draws takes its feature's fade, but a selection's highlight stays bright", async () => {
-	// Act
 	await openMap();
 
-	// Assert
 	for (const [id, layer] of mapDouble.layers) {
 		if (id.endsWith("-hits")) continue;
 		const paint = ((layer as { paint?: Record<string, unknown> }).paint ??
@@ -1114,14 +989,11 @@ function drawsOf(source: string, feature: DrawnFeature | undefined) {
 }
 
 test("a selected line under the filter draws lit, once, and its kept bus once", async () => {
-	// Arrange
 	await openMap();
 	await showNorthInTable();
 
-	// Act
 	click("branch-hits", named("branches", "n-c"));
 
-	// Assert
 	expect(await row("Lines", "n-c")).toHaveAttribute("aria-selected", "true");
 	const line = named("branches", "n-c");
 	const capital = named("buses", "Capital");
@@ -1137,13 +1009,10 @@ test("a selected line under the filter draws lit, once, and its kept bus once", 
 });
 
 test("a faded selected marker keeps its ring bright, and it and its kept bus are each drawn once", async () => {
-	// Arrange
 	await openSplit(`${NETWORK}/map?selected=generators/wind`);
 
-	// Act
 	await userEvent.click(tab(/^Loads/));
 
-	// Assert
 	const north = named("buses", "North");
 	const marker = (
 		mapDouble.sources.get("markers") as unknown as {
@@ -1171,7 +1040,6 @@ function opacityOf(id: string, feature: DrawnFeature | undefined) {
 }
 
 test("a filter on a bus the next version drops is gone", async () => {
-	// Arrange
 	let current = "v2";
 	server.use(
 		getGetNetworkMockHandler(({ params }) =>
@@ -1199,7 +1067,6 @@ test("a filter on a bus the next version drops is gone", async () => {
 	const { queryClient } = await openMap();
 	await showNorthInTable();
 
-	// Act
 	current = "v3";
 	await act(() =>
 		queryClient.invalidateQueries({
@@ -1207,7 +1074,6 @@ test("a filter on a bus the next version drops is gone", async () => {
 		}),
 	);
 
-	// Assert
 	await waitFor(() =>
 		expect(screen.queryByText("North bus")).not.toBeInTheDocument(),
 	);
@@ -1216,42 +1082,33 @@ test("a filter on a bus the next version drops is gone", async () => {
 });
 
 test("the chip holds a long bus name in full for assistive technology", async () => {
-	// Arrange
 	await openMap();
 
-	// Act
 	await showNorthInTable();
 
-	// Assert
 	expect(chipOf().getByTitle("North bus")).toBeInTheDocument();
 });
 
 test("an empty tab under the filter names the bus", async () => {
-	// Arrange
 	await openMap();
 	await showNorthInTable();
 
-	// Act
 	await userEvent.click(tab(/^Loads/));
 
-	// Assert
 	expect(await screen.findByText("No loads at North bus.")).toBeInTheDocument();
 });
 
 test("Select bus outside the filter clears it", async () => {
-	// Arrange
 	await openMap();
 	await showNorthInTable();
 	rightClick("buses", named("buses", "Capital"));
 
-	// Act
 	await userEvent.click(
 		within(await screen.findByRole("menu")).getByRole("menuitem", {
 			name: "Select bus",
 		}),
 	);
 
-	// Assert
 	await waitFor(() =>
 		expect(screen.queryByText("North bus")).not.toBeInTheDocument(),
 	);
@@ -1259,7 +1116,6 @@ test("Select bus outside the filter clears it", async () => {
 });
 
 test("Back to a selection outside the filter clears it", async () => {
-	// Arrange
 	const { router } = await openMap();
 	click("buses", named("buses", "Capital"));
 	await waitFor(() =>
@@ -1273,10 +1129,8 @@ test("Back to a selection outside the filter clears it", async () => {
 	);
 	expect(chipOf().getByText("North bus")).toBeInTheDocument();
 
-	// Act
 	await act(() => router.history.back());
 
-	// Assert
 	await waitFor(() =>
 		expect(router.state.location.search).toEqual({ selected: "buses/Capital" }),
 	);
@@ -1284,7 +1138,6 @@ test("Back to a selection outside the filter clears it", async () => {
 });
 
 test("a filter dropped with its bus does not come back with it", async () => {
-	// Arrange
 	let current = "v2";
 	server.use(
 		getGetNetworkMockHandler(({ params }) =>
@@ -1320,48 +1173,39 @@ test("a filter dropped with its bus does not come back with it", async () => {
 		);
 	};
 
-	// Act
 	await moveTo("v3");
 	await waitFor(() => expect(tab(/^Buses/)).toHaveTextContent("Buses2"));
 	await moveTo("v4");
 
-	// Assert
 	await waitFor(() => expect(tab(/^Buses/)).toHaveTextContent("Buses3"));
 	expect(screen.queryByText("North bus")).not.toBeInTheDocument();
 	expect(fadeOf("buses", "Capital")).toBe(1);
 });
 
 test("under a filter, changing tabs leaves the drawn map as it is", async () => {
-	// Arrange
 	await openMap();
 	await showNorthInTable();
 	const busesSource = () =>
 		(mapDouble.sources.get("buses") as unknown as { data: unknown }).data;
 	const before = busesSource();
 
-	// Act
 	await userEvent.click(tab(/^Generators/));
 
-	// Assert
 	expect(busesSource()).toBe(before);
 });
 
 test("closing the table keeps the filter's chip in the strip", async () => {
-	// Arrange
 	await openMap();
 	await showNorthInTable();
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Close table" }));
 
-	// Assert
 	expect(
 		chipOf().getByRole("button", { name: "Clear filter" }),
 	).toBeInTheDocument();
 });
 
 test("Back from one version to another in Split lands the scroll on the earlier version's table", async () => {
-	// Arrange
 	const { router } = await openSplit(
 		`${NETWORK}/versions/v1/map?selected=buses/South`,
 	);
@@ -1378,10 +1222,8 @@ test("Back from one version to another in Split lands the scroll on the earlier 
 	const outgoing = screen.getByRole("region", { name: "Component table" });
 	watchScroll();
 
-	// Act
 	await act(() => router.history.back());
 
-	// Assert
 	const scrolled = (table: HTMLElement) =>
 		[...table.querySelectorAll("*")].some((each) => each.scrollTop > 0);
 	await waitFor(() => {
@@ -1393,21 +1235,18 @@ test("Back from one version to another in Split lands the scroll on the earlier 
 });
 
 test("Show in table from Map view opens the Buses tab with the bus's row highlighted", async () => {
-	// Arrange
 	const { router } = await openMap();
 	await userEvent.click(tab(/^Loads/));
 	await screen.findByRole("grid", { name: "Loads" });
 	await userEvent.click(screen.getByRole("button", { name: "Map" }));
 	rightClick("buses", named("buses", "South"));
 
-	// Act
 	await userEvent.click(
 		within(await screen.findByRole("menu")).getByRole("menuitem", {
 			name: "Show in table",
 		}),
 	);
 
-	// Assert
 	await waitFor(() =>
 		expect(tab(/^Buses/)).toHaveAttribute("aria-pressed", "true"),
 	);

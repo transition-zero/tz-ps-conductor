@@ -84,13 +84,10 @@ function sourceNames(id: string) {
 }
 
 test("the map draws every plausible bus with its lines, links, transformers and markers", async () => {
-	// Arrange
 	const requested = serveMap(AURELIA);
 
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 
-	// Assert
 	expect(await screen.findByTestId("map")).toBeVisible();
 	expect(sourceNames("buses")).toEqual(["North", "Capital", "South"]);
 	expect(sourceNames("branches")).toEqual(["n-c", "t"]);
@@ -107,14 +104,11 @@ test("the map draws every plausible bus with its lines, links, transformers and 
 });
 
 test("from zoom 7 to 12 a bus and its markers grow up to 1.6 times and the markers fan out to 2.2 times as far, the selection ring growing with the bus", async () => {
-	// Arrange
 	serveMap(AURELIA);
 
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 
-	// Assert
 	const layer = (id: string) =>
 		mapDouble.layers.get(id) as {
 			layout: Record<string, unknown>;
@@ -172,13 +166,10 @@ test("from zoom 7 to 12 a bus and its markers grow up to 1.6 times and the marke
 });
 
 test("an earlier version's map is read at that version", async () => {
-	// Arrange
 	const requested = serveMap(AURELIA);
 
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v1/map` });
 
-	// Assert
 	expect(await screen.findByTestId("map")).toBeVisible();
 	expect(requested.map((url) => url.searchParams.get("version"))).toEqual([
 		"v1",
@@ -186,14 +177,11 @@ test("an earlier version's map is read at that version", async () => {
 });
 
 test("the map opens on the light basemap fitted to the network, no closer than zoom 8, and zooms no closer than 14", async () => {
-	// Arrange
 	serveMap(AURELIA);
 
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 
-	// Assert
 	expect(mapDouble.props?.mapStyle).toBe(BASEMAP_STYLE.light);
 	expect(mapDouble.props?.maxZoom).toBe(MAX_ZOOM);
 	expect(MAX_ZOOM).toBe(14);
@@ -208,20 +196,16 @@ test("the map opens on the light basemap fitted to the network, no closer than z
 });
 
 test("in dark mode the map opens on the dark basemap", async () => {
-	// Arrange
 	localStorage.setItem("vite-ui-theme", "dark");
 	serveMap(AURELIA);
 
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 
-	// Assert
 	expect(mapDouble.props?.mapStyle).toBe(BASEMAP_STYLE.dark);
 });
 
 test("the basemap is quietened in the current theme's colours as it loads", async () => {
-	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
@@ -232,12 +216,10 @@ test("the basemap is quietened in the current theme's colours as it loads", asyn
 	};
 	const transform = mapDouble.props?.transformStyle;
 
-	// Act
 	const light = transform?.(undefined, style);
 	act(() => document.documentElement.classList.add("dark"));
 	const dark = transform?.(undefined, style);
 
-	// Assert
 	expect(light?.layers[0]?.paint).toEqual({
 		"background-color": BASEMAP_INK.light.land,
 	});
@@ -247,16 +229,13 @@ test("the basemap is quietened in the current theme's colours as it loads", asyn
 });
 
 test("Zoom in, Zoom out and Fit to network move the map, Fit stopping at zoom 8", async () => {
-	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 
-	// Act
 	await userEvent.click(await screen.findByRole("button", { name: "Zoom in" }));
 	await userEvent.click(screen.getByRole("button", { name: "Zoom out" }));
 	await userEvent.click(screen.getByRole("button", { name: "Fit to network" }));
 
-	// Assert
 	expect(mapDouble.ref.zoomIn).toHaveBeenCalledOnce();
 	expect(mapDouble.ref.zoomOut).toHaveBeenCalledOnce();
 	expect(mapDouble.ref.fitBounds).toHaveBeenCalledWith(
@@ -269,18 +248,14 @@ test("Zoom in, Zoom out and Fit to network move the map, Fit stopping at zoom 8"
 });
 
 test("buses without coordinates are counted over the map", async () => {
-	// Arrange
 	serveMap(AURELIA);
 
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 
-	// Assert
 	expect(await screen.findByText("1 bus not shown")).toBeVisible();
 });
 
 test("several buses without coordinates are counted in the plural", async () => {
-	// Arrange
 	serveMap(
 		networkMap({
 			buses: [
@@ -291,33 +266,25 @@ test("several buses without coordinates are counted in the plural", async () => 
 		}),
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 
-	// Assert
 	expect(await screen.findByText("2 buses not shown")).toBeVisible();
 });
 
 test("a network without buses says so instead of drawing a map", async () => {
-	// Arrange
 	serveMap(networkMap({}));
 
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 
-	// Assert
 	expect(await screen.findByText("This network has no buses")).toBeVisible();
 	expect(screen.queryByTestId("map")).toBeNull();
 });
 
 test("a network whose buses all lack coordinates says so instead of drawing a map", async () => {
-	// Arrange
 	serveMap(networkMap({ buses: [{ name: "a" }, { name: "b", x: 0, y: 0 }] }));
 
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 
-	// Assert
 	expect(
 		await screen.findByText("This network's buses have no coordinates"),
 	).toBeVisible();
@@ -325,7 +292,6 @@ test("a network whose buses all lack coordinates says so instead of drawing a ma
 });
 
 test("a framework without a map says maps are for PyPSA networks, with the server's detail", async () => {
-	// Arrange
 	server.use(
 		http.get("*/projects/:project/networks/:name/map", () =>
 			HttpResponse.json(
@@ -340,10 +306,8 @@ test("a framework without a map says maps are for PyPSA networks, with the serve
 		),
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 
-	// Assert
 	expect(
 		await screen.findByText("Maps are available for PyPSA networks"),
 	).toBeVisible();
@@ -351,7 +315,6 @@ test("a framework without a map says maps are for PyPSA networks, with the serve
 });
 
 test("a failed read offers Try again, which reads the map again", async () => {
-	// Arrange
 	let failing = true;
 	let reads = 0;
 	server.use(
@@ -369,24 +332,19 @@ test("a failed read offers Try again, which reads the map again", async () => {
 	const retry = await screen.findByRole("button", { name: "Try again" });
 	failing = false;
 
-	// Act
 	await userEvent.click(retry);
 
-	// Assert
 	expect(await screen.findByTestId("map")).toBeVisible();
 	expect(reads).toBe(2);
 });
 
 test("a basemap that fails to load leaves the network on a plain background with Retry", async () => {
-	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 
-	// Act
 	act(() => fireMapEvent("onError", { error: new Error("style failed") }));
 
-	// Assert
 	expect(screen.getByRole("status")).toHaveTextContent("Map tiles didn't load");
 	expect(mapDouble.props?.mapStyle).not.toHaveProperty("glyphs");
 	expect(typeof mapDouble.props?.mapStyle).toBe("object");
@@ -394,7 +352,6 @@ test("a basemap that fails to load leaves the network on a plain background with
 });
 
 test("a device without WebGL2 says it can't draw the map, with no Retry", async () => {
-	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
@@ -402,10 +359,8 @@ test("a device without WebGL2 says it can't draw the map, with no Retry", async 
 		name: "GPUInitializationError",
 	});
 
-	// Act
 	act(() => fireMapEvent("onError", { error }));
 
-	// Assert
 	expect(screen.getByText("This device can't draw the map")).toBeVisible();
 	expect(screen.getByText(/hardware acceleration/)).toBeVisible();
 	expect(screen.queryByTestId("map")).toBeNull();
@@ -414,24 +369,20 @@ test("a device without WebGL2 says it can't draw the map, with no Retry", async 
 });
 
 test("Retry mounts the basemap again", async () => {
-	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 	act(() => fireMapEvent("onError", { error: new Error("style failed") }));
 	const mounts = mapDouble.mounts;
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Retry" }));
 
-	// Assert
 	expect(screen.getByRole("status")).toBeEmptyDOMElement();
 	expect(mapDouble.props?.mapStyle).toBe(BASEMAP_STYLE.light);
 	expect(mapDouble.mounts).toBeGreaterThan(mounts);
 });
 
 test("a map read slower than the pending delay builds the map once", async () => {
-	// Arrange
 	server.use(
 		getGetNetworkMapMockHandler(async () => {
 			await delay(450);
@@ -439,17 +390,14 @@ test("a map read slower than the pending delay builds the map once", async () =>
 		}),
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 	await act(() => delay(400));
 
-	// Assert
 	expect(mapDouble.mounts).toBe(1);
 });
 
 test("a basemap that fails to load on a change of theme falls back with Retry", async () => {
-	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
@@ -460,16 +408,13 @@ test("a basemap that fails to load on a change of theme falls back with Retry", 
 		url: BASEMAP_STYLE.dark,
 	});
 
-	// Act
 	act(() => fireMapEvent("onError", { error }));
 
-	// Assert
 	expect(screen.getByRole("status")).toHaveTextContent("Map tiles didn't load");
 	expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
 });
 
 test("a basemap tile that fails after load shows Retry and keeps the basemap", async () => {
-	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
@@ -479,10 +424,8 @@ test("a basemap tile that fails after load shows Retry and keeps the basemap", a
 		url: "https://tiles.openfreemap.org/planet/20251119/10/544/335.pbf",
 	});
 
-	// Act
 	act(() => fireMapEvent("onError", { error }));
 
-	// Assert
 	expect(screen.getByRole("status")).toHaveTextContent("Map tiles didn't load");
 	expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
 	expect(mapDouble.props?.mapStyle).toBe(BASEMAP_STYLE.light);
@@ -490,22 +433,18 @@ test("a basemap tile that fails after load shows Retry and keeps the basemap", a
 });
 
 test("an error from elsewhere after the basemap has loaded shows nothing", async () => {
-	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 	act(() => fireMapEvent("onLoad", {}));
 
-	// Act
 	act(() => fireMapEvent("onError", { error: new Error("layer failed") }));
 
-	// Assert
 	expect(screen.getByRole("status")).toBeEmptyDOMElement();
 	expect(mapDouble.props?.mapStyle).toBe(BASEMAP_STYLE.light);
 });
 
 test("Retry after a tile failure clears the pill and mounts the basemap again", async () => {
-	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
@@ -516,23 +455,18 @@ test("Retry after a tile failure clears the pill and mounts the basemap again", 
 	act(() => fireMapEvent("onError", { error }));
 	const mounts = mapDouble.mounts;
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Retry" }));
 
-	// Assert
 	expect(screen.getByRole("status")).toBeEmptyDOMElement();
 	expect(mapDouble.mounts).toBeGreaterThan(mounts);
 });
 
 test("links dash 5 px on and 4 px off at any width", async () => {
-	// Arrange
 	serveMap(AURELIA);
 
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 
-	// Assert
 	const links = mapDouble.layers.get("link-lines") as {
 		paint: Record<string, unknown>;
 	};
@@ -546,32 +480,26 @@ test("links dash 5 px on and 4 px off at any width", async () => {
 });
 
 test("Full view fills the window under a bar naming the map, and Esc closes it", async () => {
-	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	const mounts = mapDouble.mounts;
 
-	// Act
 	await userEvent.click(
 		await screen.findByRole("button", { name: "Full view" }),
 	);
 
-	// Assert
 	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
 	expect(screen.getByRole("button", { name: "Exit full view" })).toBeVisible();
 	expect(screen.queryByRole("button", { name: "Full view" })).toBeNull();
 
-	// Act
 	await userEvent.keyboard("{Escape}");
 
-	// Assert
 	expect(screen.queryByRole("dialog", { name: "Map, full view" })).toBeNull();
 	expect(screen.getByRole("button", { name: "Full view" })).toBeVisible();
 	expect(mapDouble.mounts).toBe(mounts);
 });
 
 test("the map's icon buttons name themselves in a tooltip, inside Full view too", async () => {
-	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await userEvent.click(
@@ -579,12 +507,10 @@ test("the map's icon buttons name themselves in a tooltip, inside Full view too"
 	);
 	const dialog = screen.getByRole("dialog", { name: "Map, full view" });
 
-	// Act
 	await userEvent.hover(
 		within(dialog).getByRole("button", { name: "Zoom in" }),
 	);
 
-	// Assert
 	expect(await within(dialog).findByText("Zoom in")).toBeVisible();
 	expect(
 		within(dialog).getByRole("button", { name: "Zoom in" }),
@@ -592,14 +518,11 @@ test("the map's icon buttons name themselves in a tooltip, inside Full view too"
 });
 
 test("the map names its own controls through the app's translations", async () => {
-	// Arrange
 	serveMap(AURELIA);
 
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 
-	// Assert
 	expect(mapDouble.props?.locale).toEqual({
 		"Map.Title": "Map",
 		"AttributionControl.ToggleAttribution": "Toggle attribution",
@@ -608,27 +531,22 @@ test("the map names its own controls through the app's translations", async () =
 });
 
 test("the plain background drawn after a basemap failure stays the same style across renders", async () => {
-	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 	act(() => fireMapEvent("onError", { error: new Error("style failed") }));
 	const fallback = mapDouble.props?.mapStyle;
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
 
-	// Assert
 	expect(mapDouble.props?.mapStyle).toBe(fallback);
 });
 
 test("the map's own text is set in bold Figtree, falling back to the style's glyphs", async () => {
-	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 
-	// Act
 	const texts = [...mapDouble.layers.values()].flatMap((layer) => {
 		const layout = (layer as { layout?: Record<string, unknown> }).layout;
 		return layout?.["text-field"] === undefined ? [] : [layout["text-font"]];
@@ -638,7 +556,6 @@ test("the map's own text is set in bold Figtree, falling back to the style's gly
 		"Glyphs" as ResourceType,
 	);
 
-	// Assert
 	expect(texts.length).toBeGreaterThan(0);
 	for (const font of texts)
 		expect(font).toEqual([MAP_FONT_BOLD, "Noto Sans Bold"]);
@@ -648,7 +565,6 @@ test("the map's own text is set in bold Figtree, falling back to the style's gly
 });
 
 test("a change of theme draws the map in the stylesheet's dark type colours", async () => {
-	// Arrange
 	const root = document.documentElement;
 	const style = document.createElement("style");
 	style.textContent = readFileSync(
@@ -673,12 +589,10 @@ test("a change of theme draws the map in the stylesheet's dark type colours", as
 		link: paint("link-lines")["line-color"],
 	};
 
-	// Act
 	await act(async () => {
 		root.classList.add("dark");
 	});
 
-	// Assert
 	expect(light).toEqual({
 		bus: "node|#475569|fill",
 		transformer: "transformer|#b06a3e|fill",
@@ -692,7 +606,6 @@ test("a change of theme draws the map in the stylesheet's dark type colours", as
 });
 
 test("the map draws a layer's image when it first asks for it, and nothing for an unknown id", async () => {
-	// Arrange
 	const image = { width: 1, height: 1, data: new Uint8ClampedArray(4) };
 	const context = {
 		scale: vi.fn(),
@@ -720,11 +633,9 @@ test("the map draws a layer's image when it first asks for it, and nothing for a
 			.layout["icon-image"],
 	);
 
-	// Act
 	resolve(busImage);
 	resolve("no-such-glyph|#000|fill");
 
-	// Assert
 	expect(mapDouble.instance.addImage).toHaveBeenCalledTimes(1);
 	expect(mapDouble.instance.addImage).toHaveBeenCalledWith(busImage, image, {
 		pixelRatio: 2,
@@ -732,7 +643,6 @@ test("the map draws a layer's image when it first asks for it, and nothing for a
 });
 
 test("a network read that fails offers Try again instead of a blank page", async () => {
-	// Arrange
 	let failing = true;
 	server.use(
 		http.get("*/projects/:project/networks/:name", () =>
@@ -751,15 +661,12 @@ test("a network read that fails offers Try again instead of a blank page", async
 	const retry = await screen.findByRole("button", { name: "Try again" });
 	failing = false;
 
-	// Act
 	await userEvent.click(retry);
 
-	// Assert
 	expect(await screen.findByTestId("map")).toBeVisible();
 });
 
 test("a network without a version id has its current map read", async () => {
-	// Arrange
 	server.use(
 		getGetNetworkMockHandler(
 			getGetNetworkResponseMock({ name: "zonal", version_id: null }),
@@ -767,10 +674,8 @@ test("a network without a version id has its current map read", async () => {
 	);
 	const requested = serveMap(AURELIA);
 
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 
-	// Assert
 	expect(await screen.findByTestId("map")).toBeVisible();
 	expect(requested.map((url) => url.searchParams.has("version"))).toContain(
 		false,
@@ -778,16 +683,13 @@ test("a network without a version id has its current map read", async () => {
 });
 
 test("Full view takes focus, so Esc closes it when its trigger never took focus", async () => {
-	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	const trigger = await screen.findByRole("button", { name: "Full view" });
 
-	// Act
 	fireEvent.click(trigger);
 	await userEvent.keyboard("{Escape}");
 
-	// Assert
 	expect(screen.queryByRole("dialog", { name: "Map, full view" })).toBeNull();
 	expect(trigger).toHaveFocus();
 });
@@ -799,7 +701,6 @@ test.each([
 ])(
 	"the %s menu opens inside Full view, and Esc closes only the menu",
 	async (crumb) => {
-		// Arrange
 		serveMap(AURELIA);
 		await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 		await userEvent.click(
@@ -807,14 +708,12 @@ test.each([
 		);
 		const view = screen.getByRole("dialog", { name: "Map, full view" });
 
-		// Act
 		await userEvent.click(
 			await within(view).findByRole("button", { name: crumb }),
 		);
 		await within(view).findByRole("menu");
 		await userEvent.keyboard("{Escape}");
 
-		// Assert
 		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 		expect(
 			screen.getByRole("dialog", { name: "Map, full view" }),
@@ -823,7 +722,6 @@ test.each([
 );
 
 test("Esc closes Full view after a click on its bar's text", async () => {
-	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await userEvent.click(
@@ -831,16 +729,13 @@ test("Esc closes Full view after a click on its bar's text", async () => {
 	);
 	const view = screen.getByRole("dialog", { name: "Map, full view" });
 
-	// Act
 	await userEvent.click(within(view).getByText("Map", { selector: "span" }));
 	await userEvent.keyboard("{Escape}");
 
-	// Assert
 	expect(screen.queryByRole("dialog", { name: "Map, full view" })).toBeNull();
 });
 
 test("Tab stays inside Full view, and Esc then returns focus to its trigger", async () => {
-	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	const trigger = await screen.findByRole("button", { name: "Full view" });
@@ -848,7 +743,6 @@ test("Tab stays inside Full view, and Esc then returns focus to its trigger", as
 	const view = screen.getByRole("dialog", { name: "Map, full view" });
 	const outside: (Element | null)[] = [];
 
-	// Act
 	for (let press = 0; press < 20; press += 1) {
 		await userEvent.tab({ shift: press >= 10 });
 		if (!view.contains(document.activeElement))
@@ -856,14 +750,12 @@ test("Tab stays inside Full view, and Esc then returns focus to its trigger", as
 	}
 	await userEvent.keyboard("{Escape}");
 
-	// Assert
 	expect(outside).toEqual([]);
 	expect(screen.queryByRole("dialog", { name: "Map, full view" })).toBeNull();
 	expect(screen.getByRole("button", { name: "Full view" })).toHaveFocus();
 });
 
 test("Esc closes Full view after Retry, which leaves with the pill", async () => {
-	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await userEvent.click(
@@ -872,17 +764,14 @@ test("Esc closes Full view after Retry, which leaves with the pill", async () =>
 	act(() => fireMapEvent("onError", { error: new Error("style failed") }));
 	screen.getByRole("button", { name: "Retry" }).focus();
 
-	// Act
 	await userEvent.keyboard("{Enter}");
 	await userEvent.keyboard("{Escape}");
 
-	// Assert
 	expect(screen.getByRole("status")).toBeEmptyDOMElement();
 	expect(screen.queryByRole("dialog", { name: "Map, full view" })).toBeNull();
 });
 
 test("a new version mid-visit swaps in its map without closing Full view or refitting", async () => {
-	// Arrange
 	let version = "v2";
 	server.use(
 		getGetNetworkMockHandler(() =>
@@ -908,7 +797,6 @@ test("a new version mid-visit swaps in its map without closing Full view or refi
 	);
 	const mounts = mapDouble.mounts;
 
-	// Act
 	version = "v3";
 	await act(() =>
 		queryClient.refetchQueries({
@@ -916,7 +804,6 @@ test("a new version mid-visit swaps in its map without closing Full view or refi
 		}),
 	);
 
-	// Assert
 	await vi.waitFor(() =>
 		expect(sourceNames("buses")).toEqual(["North", "East"]),
 	);
@@ -925,7 +812,6 @@ test("a new version mid-visit swaps in its map without closing Full view or refi
 });
 
 test("in a small pane the map fits with padding that leaves it room", async () => {
-	// Arrange
 	onTestFinished(() => {
 		vi.restoreAllMocks();
 	});
@@ -935,10 +821,8 @@ test("in a small pane the map fits with padding that leaves it room", async () =
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Fit to network" }));
 
-	// Assert
 	const opening = mapDouble.props?.initialViewState?.fitBoundsOptions
 		?.padding as { top: number; bottom: number; left: number; right: number };
 	const fit = mapDouble.ref.fitBounds.mock.calls[0]?.[1].padding;
@@ -949,7 +833,6 @@ test("in a small pane the map fits with padding that leaves it room", async () =
 });
 
 test("in a large pane the map fits with the design's padding", async () => {
-	// Arrange
 	onTestFinished(() => {
 		vi.restoreAllMocks();
 	});
@@ -957,11 +840,9 @@ test("in a large pane the map fits with the design's padding", async () => {
 	vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
 	serveMap(AURELIA);
 
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 
-	// Assert
 	expect(mapDouble.props?.initialViewState?.fitBoundsOptions?.padding).toEqual({
 		top: 90,
 		bottom: 60,
@@ -971,7 +852,6 @@ test("in a large pane the map fits with the design's padding", async () => {
 });
 
 test("an earlier version's map is read once, however long the visit", async () => {
-	// Arrange
 	onTestFinished(() => {
 		vi.useRealTimers();
 	});
@@ -983,19 +863,16 @@ test("an earlier version's map is read once, however long the visit", async () =
 	await screen.findByTestId("map");
 	vi.setSystemTime(Date.now() + 3_600_000);
 
-	// Act
 	await act(() => router.navigate({ href: `${NETWORK}/versions/v0/map` }));
 	await act(() => router.navigate({ href: `${NETWORK}/versions/v1/map` }));
 	await screen.findByTestId("map");
 
-	// Assert
 	expect(
 		requested.filter((url) => url.searchParams.get("version") === "v1"),
 	).toHaveLength(1);
 });
 
 test("the current map of a network without a version id is read again once stale", async () => {
-	// Arrange
 	onTestFinished(() => {
 		vi.useRealTimers();
 	});
@@ -1012,11 +889,9 @@ test("the current map of a network without a version id is read again once stale
 	await screen.findByTestId("map");
 	vi.setSystemTime(Date.now() + 3_600_000);
 
-	// Act
 	await act(() => router.navigate({ href: `${NETWORK}/versions/v1/map` }));
 	await act(() => router.navigate({ href: `${NETWORK}/map` }));
 
-	// Assert
 	await vi.waitFor(() =>
 		expect(
 			requested.filter((url) => !url.searchParams.has("version")),
@@ -1025,7 +900,6 @@ test("the current map of a network without a version id is read again once stale
 });
 
 test("another network opens fitted to its own buses, not the last one's", async () => {
-	// Arrange
 	server.use(
 		getGetNetworkMapMockHandler(({ params }) =>
 			params.name === "other"
@@ -1043,10 +917,8 @@ test("another network opens fitted to its own buses, not the last one's", async 
 	});
 	await screen.findByTestId("map");
 
-	// Act
 	await act(() => router.navigate({ href: "/projects/gb/networks/other/map" }));
 
-	// Assert
 	await vi.waitFor(() => expect(sourceNames("buses")).toEqual(["West", "Far"]));
 	expect(mapDouble.built?.initialViewState?.bounds).toEqual([
 		[-3, 40],
@@ -1055,16 +927,13 @@ test("another network opens fitted to its own buses, not the last one's", async 
 });
 
 test("the tile failure is announced in a status that is there before it fails", async () => {
-	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 	const status = screen.getByRole("status");
 
-	// Act
 	act(() => fireMapEvent("onError", { error: new Error("style failed") }));
 
-	// Assert
 	expect(status).toHaveTextContent("Map tiles didn't load");
 	expect(
 		screen.getByRole("button", { name: "Retry" }).closest("[role=status]"),
@@ -1072,20 +941,16 @@ test("the tile failure is announced in a status that is there before it fails", 
 });
 
 test("the map cannot be rotated by keyboard or a two-finger twist", async () => {
-	// Arrange
 	serveMap(AURELIA);
 
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 
-	// Assert
 	expect(mapDouble.instance.keyboard.disableRotation).toHaveBeenCalled();
 	expect(mapDouble.instance.touchZoomRotate.disableRotation).toHaveBeenCalled();
 });
 
 test("each earlier version opens fitted to its own buses, cached or not", async () => {
-	// Arrange
 	server.use(
 		getGetNetworkMapMockHandler(({ request }) =>
 			new URL(request.url).searchParams.get("version") === "v0"
@@ -1103,20 +968,16 @@ test("each earlier version opens fitted to its own buses, cached or not", async 
 	});
 	await screen.findByTestId("map");
 
-	// Act
 	await act(() => router.navigate({ href: `${NETWORK}/versions/v0/map` }));
 
-	// Assert
 	await vi.waitFor(() => expect(sourceNames("buses")).toEqual(["West", "Far"]));
 	expect(mapDouble.built?.initialViewState?.bounds).toEqual([
 		[-3, 40],
 		[-1, 42],
 	]);
 
-	// Act
 	await act(() => router.navigate({ href: `${NETWORK}/versions/v1/map` }));
 
-	// Assert
 	await vi.waitFor(() =>
 		expect(sourceNames("buses")).toEqual(["North", "Capital", "South"]),
 	);
@@ -1127,7 +988,6 @@ test("each earlier version opens fitted to its own buses, cached or not", async 
 });
 
 test("a marker's count badge reads the count in the app's number format", async () => {
-	// Arrange
 	serveMap(
 		networkMap({
 			buses: [{ name: "North", x: 10, y: 54 }],
@@ -1139,11 +999,9 @@ test("a marker's count badge reads the count in the app's number format", async 
 		}),
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 
-	// Assert
 	const { data } = mapDouble.sources.get("markers") as unknown as {
 		data: { features: { properties: { label: string } }[] };
 	};
@@ -1182,22 +1040,18 @@ const GERMANY = networkMap({
 });
 
 test("a five-bus UK network draws every bus and no bubble at country zoom", async () => {
-	// Arrange
 	mapDouble.camera.zoom = 5.4;
 	serveMap(UK);
 
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 
-	// Assert
 	expect(features("bubbles")).toEqual([]);
 	expect(sourceNames("buses")).toHaveLength(5);
 	expect(sourceNames("branches")).toEqual(["l1"]);
 });
 
 test("a network as dense as SciGRID-DE opens zoomed in with its buses apart, and gathers them into bubbles at country zoom", async () => {
-	// Arrange
 	mapDouble.camera.zoom = 6.2;
 	serveMap({
 		...GERMANY,
@@ -1238,12 +1092,10 @@ test("a network as dense as SciGRID-DE opens zoomed in with its buses apart, and
 		paint: { "line-width": ["get", "width"] },
 	});
 
-	// Act
 	act(() => {
 		fireMapEvent("onZoom", { viewState: { zoom: 5.4 } });
 	});
 
-	// Assert
 	expect(features("bubbles")).not.toEqual([]);
 	expect(sourceNames("buses").length).toBeLessThan(101);
 	const widths = features("merged").map((f) => Number(f.properties.width));
@@ -1255,7 +1107,6 @@ test("a network as dense as SciGRID-DE opens zoomed in with its buses apart, and
 });
 
 test("a camera past the middle of a zoom level draws the next whole zoom", async () => {
-	// Arrange
 	mapDouble.camera.zoom = 5.6;
 	serveMap({
 		...GERMANY,
@@ -1264,11 +1115,9 @@ test("a camera past the middle of a zoom level draws the next whole zoom", async
 		}).buses,
 	});
 
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 
-	// Assert
 	expect(features("bubbles")).toEqual([]);
 	expect(sourceNames("buses")).toHaveLength(101);
 });
@@ -1303,17 +1152,14 @@ async function clickBubble(map: NetworkMap) {
 }
 
 test("clicking a bubble zooms in at most three levels, centred on it, even in a short pane", async () => {
-	// Arrange
 	onTestFinished(() => {
 		vi.restoreAllMocks();
 	});
 	vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1440);
 	vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(120);
 
-	// Act
 	const bubble = await clickBubble(PACKED);
 
-	// Assert
 	expect(mapDouble.props?.interactiveLayerIds).toContain("bubbles");
 	expect(mapDouble.ref.queryRenderedFeatures).toHaveBeenCalledWith(
 		{ x: 10, y: 10 },
@@ -1326,10 +1172,8 @@ test("clicking a bubble zooms in at most three levels, centred on it, even in a 
 });
 
 test("clicking a bubble that splits sooner zooms just far enough to split it", async () => {
-	// Act
 	const bubble = await clickBubble(GERMANY);
 
-	// Assert
 	const network = drawNetwork(GERMANY, { count: String, buses: String });
 	const expansion = clusterIndex(network, new Set())?.getClusterExpansionZoom(
 		Number(bubble?.properties.id),
@@ -1343,14 +1187,12 @@ test("clicking a bubble that splits sooner zooms just far enough to split it", a
 });
 
 test("a click acts on the bubble drawn under the pointer now, not the last one hovered", async () => {
-	// Arrange
 	mapDouble.camera.zoom = 1.5;
 	serveMap(GERMANY);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 	const [bubble] = features("bubbles");
 
-	// Act
 	act(() => {
 		fireMapEvent("onClick", {
 			point: { x: 10, y: 10 },
@@ -1358,12 +1200,10 @@ test("a click acts on the bubble drawn under the pointer now, not the last one h
 		});
 	});
 
-	// Assert
 	expect(mapDouble.ref.easeTo).not.toHaveBeenCalled();
 });
 
 test("a merged spot drawn as a dot still reads its count", async () => {
-	// Arrange
 	mapDouble.camera.zoom = 10.5;
 	serveMap(
 		networkMap({
@@ -1375,11 +1215,9 @@ test("a merged spot drawn as a dot still reads its count", async () => {
 		}),
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 
-	// Assert
 	expect(features("buses").map((f) => f.properties)).toContainEqual(
 		expect.objectContaining({
 			name: "twin",
@@ -1413,7 +1251,6 @@ test("a merged spot drawn as a dot still reads its count", async () => {
 });
 
 test("a click on a bubble still drawn after the camera reached its split zoom is ignored", async () => {
-	// Arrange
 	mapDouble.camera.zoom = 1.5;
 	serveMap(GERMANY);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
@@ -1426,17 +1263,14 @@ test("a click on a bubble still drawn after the camera reached its split zoom is
 		},
 	]);
 
-	// Act
 	act(() => {
 		fireMapEvent("onClick", { point: { x: 10, y: 10 }, features: [] });
 	});
 
-	// Assert
 	expect(mapDouble.ref.easeTo).not.toHaveBeenCalled();
 });
 
 test("a click on a rendered bubble that carries no split zoom is ignored", async () => {
-	// Arrange
 	mapDouble.camera.zoom = 1.5;
 	serveMap(GERMANY);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
@@ -1445,34 +1279,28 @@ test("a click on a rendered bubble that carries no split zoom is ignored", async
 		{ geometry: { type: "Point", coordinates: [9, 50] }, properties: {} },
 	]);
 
-	// Act
 	act(() => {
 		fireMapEvent("onClick", { point: { x: 10, y: 10 }, features: [] });
 	});
 
-	// Assert
 	expect(mapDouble.ref.easeTo).not.toHaveBeenCalled();
 });
 
 test("a bubble takes the pointer cursor while hovered", async () => {
-	// Arrange
 	mapDouble.camera.zoom = 1.5;
 	serveMap(GERMANY);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 
-	// Act
 	await hover("bubbles", features("bubbles")[0]);
 	const hovered = mapDouble.props?.cursor;
 	await hover("bubbles", undefined);
 
-	// Assert
 	expect(hovered).toBe("pointer");
 	expect(mapDouble.props?.cursor).toBeUndefined();
 });
 
 test("the cursor follows the bubbles redrawn under a pointer that has not moved", async () => {
-	// Arrange
 	mapDouble.camera.zoom = 1.5;
 	serveMap(GERMANY);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
@@ -1480,7 +1308,6 @@ test("the cursor follows the bubbles redrawn under a pointer that has not moved"
 	const bubble = { ...features("bubbles")[0], layer: { id: "bubbles" } };
 	await hover("bubbles", undefined, { x: 10, y: 10 });
 
-	// Act
 	mapDouble.ref.queryRenderedFeatures.mockReturnValue([]);
 	act(() => {
 		fireMapEvent("onIdle", {});
@@ -1491,7 +1318,6 @@ test("the cursor follows the bubbles redrawn under a pointer that has not moved"
 		fireMapEvent("onIdle", {});
 	});
 
-	// Assert
 	expect(gone).toBeUndefined();
 	expect(mapDouble.props?.cursor).toBe("pointer");
 	expect(mapDouble.ref.queryRenderedFeatures).toHaveBeenCalledWith(
@@ -1501,7 +1327,6 @@ test("the cursor follows the bubbles redrawn under a pointer that has not moved"
 });
 
 test("a bubble redrawn under a still pointer gives up the cursor on the next move off it", async () => {
-	// Arrange
 	mapDouble.camera.zoom = 1.5;
 	serveMap(GERMANY);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
@@ -1514,16 +1339,13 @@ test("a bubble redrawn under a still pointer gives up the cursor on the next mov
 	});
 	const redrawn = mapDouble.props?.cursor;
 
-	// Act
 	await hover("bubbles", undefined, { x: 90, y: 90 });
 
-	// Assert
 	expect(redrawn).toBe("pointer");
 	expect(mapDouble.props?.cursor).toBeUndefined();
 });
 
 test("a pointer that has left the map takes no cursor from a later redraw", async () => {
-	// Arrange
 	mapDouble.camera.zoom = 1.5;
 	serveMap(GERMANY);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
@@ -1535,17 +1357,14 @@ test("a pointer that has left the map takes no cursor from a later redraw", asyn
 	});
 	mapDouble.ref.queryRenderedFeatures.mockReturnValue([bubble]);
 
-	// Act
 	act(() => {
 		fireMapEvent("onIdle", {});
 	});
 
-	// Assert
 	expect(mapDouble.props?.cursor).toBeUndefined();
 });
 
 test("buses at identical coordinates show as one bus named for their count", async () => {
-	// Arrange
 	serveMap(
 		networkMap({
 			buses: [
@@ -1556,11 +1375,9 @@ test("buses at identical coordinates show as one bus named for their count", asy
 		}),
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 
-	// Assert
 	expect(features("buses").map((f) => f.properties.label)).toEqual([
 		"2 buses",
 		"London",
@@ -1572,7 +1389,6 @@ test("buses at identical coordinates show as one bus named for their count", asy
 });
 
 test("a marker's count sits on a foreground disc that widens with its digits", async () => {
-	// Arrange
 	const image = { width: 26, height: 22, data: new Uint8ClampedArray(4) };
 	const context = {
 		fillStyle: "",
@@ -1598,10 +1414,8 @@ test("a marker's count sits on a foreground disc that widens with its digits", a
 		.getPropertyValue("--foreground")
 		.trim();
 
-	// Act
 	resolve(String(counts.layout["icon-image"]));
 
-	// Assert
 	expect(counts.layout["icon-image"]).toBe(`badge|${foreground}`);
 	expect(counts.layout["icon-text-fit"]).toBe("both");
 	expect(counts.paint).not.toHaveProperty("text-halo-width");
@@ -1704,13 +1518,10 @@ const marker = (bus: string, glyph: string) =>
 	);
 
 test("hovering a bus shows its carrier, voltage, average load and installed mix", async () => {
-	// Arrange
 	await openTips();
 
-	// Act
 	await hover("buses", named("buses", "North"));
 
-	// Assert
 	const tip = tooltip();
 	expect(tip.getByText("North")).toBeVisible();
 	expect(tip.getByText("Carrier").nextSibling).toHaveTextContent("AC");
@@ -1728,15 +1539,12 @@ test("hovering a bus shows its carrier, voltage, average load and installed mix"
 });
 
 test("a bus without a carrier reads AC, and one without load hides it and reads 0 MW installed", async () => {
-	// Arrange
 	await openTips();
 
-	// Act
 	await hover("bus-dots", named("buses", "Isle"));
 	const isle = screen.getByRole("tooltip").textContent;
 	await hover("buses", named("buses", "Capital"));
 
-	// Assert
 	expect(isle).toBe("IsleCarrierACVoltage0 kV0MW installed");
 	expect(tooltip().getByText("Carrier").nextSibling).toHaveTextContent("AC");
 	expect(tooltip().getByText("Avg load").nextSibling).toHaveTextContent(
@@ -1745,17 +1553,14 @@ test("a bus without a carrier reads AC, and one without load hides it and reads 
 });
 
 test("hovering a line shows its rating and length, and a transformer its rating", async () => {
-	// Arrange
 	await openTips();
 
-	// Act
 	await hover("branch-hits", named("branches", "n-c"));
 	const line = tooltip();
 	const rating = line.getByText("Rating").nextSibling?.textContent;
 	const length = line.getByText("Length").nextSibling?.textContent;
 	await hover("branch-hits", named("branches", "t"));
 
-	// Assert
 	expect([rating, length]).toEqual(["1,490 MVA", "312 km"]);
 	expect(tooltip().getByText("t")).toBeVisible();
 	expect(tooltip().getByText("Rating").nextSibling).toHaveTextContent(
@@ -1765,15 +1570,12 @@ test("hovering a line shows its rating and length, and a transformer its rating"
 });
 
 test("hovering a link shows its carrier, DC when unset, and its capacity", async () => {
-	// Arrange
 	await openTips();
 
-	// Act
 	await hover("link-hits", named("links", "hvdc"));
 	const unset = tooltip().getByText("Carrier").nextSibling?.textContent;
 	await hover("link-hits", named("links", "h2"));
 
-	// Assert
 	expect(unset).toBe("DC");
 	expect(tooltip().getByText("Carrier").nextSibling).toHaveTextContent("H2");
 	expect(tooltip().getByText("Capacity").nextSibling).toHaveTextContent(
@@ -1782,10 +1584,8 @@ test("hovering a link shows its carrier, DC when unset, and its capacity", async
 });
 
 test("hovering a marker for one component shows its fields: a load's mean demand, a store's energy", async () => {
-	// Arrange
 	await openTips();
 
-	// Act
 	await hover("markers", marker("Capital", "load"));
 	const load = screen.getByRole("tooltip").textContent;
 	await hover("markers", marker("North", "generator"));
@@ -1803,7 +1603,6 @@ test("hovering a marker for one component shows its fields: a load's mean demand
 		),
 	);
 
-	// Assert
 	expect(load).toBe("cityBusCapitalDemand42 MW avg");
 	expect(generator).toBe("windCarrierOnshore windCapacity1.2 GW");
 	expect(store).toBe("tankCarrierH2Energy40 MWh");
@@ -1813,13 +1612,10 @@ test("hovering a marker for one component shows its fields: a load's mean demand
 });
 
 test("hovering a marker for several components lists the largest six and counts the rest", async () => {
-	// Arrange
 	await openTips();
 
-	// Act
 	await hover("markers", marker("Capital", "generator"));
 
-	// Assert
 	const tip = tooltip();
 	expect(tip.getByText("Onshore wind · 8")).toBeVisible();
 	expect(tip.getByText("farm7").nextSibling).toHaveTextContent("80 MW");
@@ -1829,7 +1625,6 @@ test("hovering a marker for several components lists the largest six and counts 
 });
 
 test("hovering a bubble counts its buses and installed capacity, with its top three carriers", async () => {
-	// Arrange
 	mapDouble.camera.zoom = 5;
 	serveMap(
 		networkMap({
@@ -1849,13 +1644,11 @@ test("hovering a bubble counts its buses and installed capacity, with its top th
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 
-	// Act
 	await hover(
 		"bubbles",
 		features("bubbles").find((f) => Number(f.geometry.coordinates[0]) < 9),
 	);
 
-	// Assert
 	const tip = tooltip();
 	expect(tip.getByText("40 buses · 9.7 GW installed")).toBeVisible();
 	expect(tip.getByText("Onshore wind").closest("div")).toHaveTextContent(
@@ -1866,7 +1659,6 @@ test("hovering a bubble counts its buses and installed capacity, with its top th
 });
 
 test("hovering a merged line splits its counts and capacity by type, and keeps the default cursor", async () => {
-	// Arrange
 	mapDouble.camera.zoom = 5;
 	const west = grid("w", 40, 0.001, [6, 50]);
 	const east = grid("e", 40, 0.001, [12, 50]);
@@ -1893,10 +1685,8 @@ test("hovering a merged line splits its counts and capacity by type, and keeps t
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 
-	// Act
 	await hover("merged-hits", features("merged")[0]);
 
-	// Assert
 	expect(
 		tooltip().getByText(
 			"12 lines · 4.2 GVA, 1 transformer · 100 MVA, 3 links · 1.4 GW",
@@ -1910,7 +1700,6 @@ test("hovering a merged line splits its counts and capacity by type, and keeps t
 });
 
 test("buses at identical coordinates list their buses on hover", async () => {
-	// Arrange
 	serveMap(
 		networkMap({
 			buses: [
@@ -1923,10 +1712,8 @@ test("buses at identical coordinates list their buses on hover", async () => {
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 
-	// Act
 	await hover("buses", features("buses")[0]);
 
-	// Assert
 	const tip = tooltip();
 	expect(tip.getByText("2 buses")).toBeVisible();
 	expect(tip.getByText("Frankfurt").nextSibling).toHaveTextContent(
@@ -1938,7 +1725,6 @@ test("buses at identical coordinates list their buses on hover", async () => {
 });
 
 test("the tooltip sits below the pointer in the map's top half and above it in the bottom half", async () => {
-	// Arrange
 	onTestFinished(() => {
 		vi.restoreAllMocks();
 	});
@@ -1946,18 +1732,15 @@ test("the tooltip sits below the pointer in the map's top half and above it in t
 	vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
 	await openTips();
 
-	// Act
 	await hover("buses", named("buses", "North"), { x: 100, y: 100 });
 	const below = placed();
 	await hover("buses", named("buses", "North"), { x: 990, y: 700 });
 
-	// Assert
 	expect(below).toEqual(["bottom", "translate(114px, 114px)"]);
 	expect(placed()).toEqual(["top", "translate(1004px, 686px)"]);
 });
 
 test("in a pane narrower than the tooltip, the tooltip is no wider than the pane", async () => {
-	// Arrange
 	onTestFinished(() => {
 		vi.restoreAllMocks();
 	});
@@ -1965,19 +1748,15 @@ test("in a pane narrower than the tooltip, the tooltip is no wider than the pane
 	vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
 	await openTips();
 
-	// Act
 	await hover("buses", named("buses", "North"), { x: 100, y: 100 });
 
-	// Assert
 	expect(screen.getByRole("tooltip").style.maxWidth).toBe("200px");
 });
 
 test("the tooltip goes when the pointer moves off, presses to drag, or the map moves", async () => {
-	// Arrange
 	await openTips();
 	const north = named("buses", "North");
 
-	// Act
 	await hover("buses", north);
 	await hover("buses", undefined);
 	const afterLeave = screen.queryByRole("tooltip");
@@ -1995,17 +1774,14 @@ test("the tooltip goes when the pointer moves off, presses to drag, or the map m
 		fireMapEvent("onMoveStart", {});
 	});
 
-	// Assert
 	expect(afterLeave).toBeNull();
 	expect(whileDragging).toBeNull();
 	expect(screen.queryByRole("tooltip")).toBeNull();
 });
 
 test("every hoverable layer is interactive", async () => {
-	// Act
 	await openTips();
 
-	// Assert
 	expect(mapDouble.props?.interactiveLayerIds).toEqual(
 		expect.arrayContaining([
 			"bubbles",
@@ -2033,14 +1809,12 @@ function grid(
 }
 
 test("on a line beside a link, the stroke under the pointer wins over the link's wider band", async () => {
-	// Arrange
 	await openTips();
 	const band = (id: string, feature: DrawnFeature | undefined) => ({
 		...feature,
 		layer: { id },
 	});
 
-	// Act
 	await act(async () => {
 		fireMapEvent("onMouseMove", {
 			point: { x: 100, y: 100 },
@@ -2053,7 +1827,6 @@ test("on a line beside a link, the stroke under the pointer wins over the link's
 		});
 	});
 
-	// Assert
 	expect(tooltip().getByText("n-c")).toBeVisible();
 	expect(mapDouble.props?.interactiveLayerIds).toEqual(
 		expect.arrayContaining(["branch-lines", "link-lines", "merged-lines"]),
@@ -2061,7 +1834,6 @@ test("on a line beside a link, the stroke under the pointer wins over the link's
 });
 
 test("a new version drawn under a still pointer takes the tooltip away", async () => {
-	// Arrange
 	let version = "v2";
 	server.use(
 		getGetNetworkMockHandler(() =>
@@ -2080,7 +1852,6 @@ test("a new version drawn under a still pointer takes the tooltip away", async (
 	await hover("buses", named("buses", "Capital"));
 	expect(screen.getByRole("tooltip")).toBeVisible();
 
-	// Act
 	version = "v3";
 	await act(() =>
 		queryClient.refetchQueries({
@@ -2088,13 +1859,11 @@ test("a new version drawn under a still pointer takes the tooltip away", async (
 		}),
 	);
 
-	// Assert
 	await vi.waitFor(() => expect(sourceNames("buses")).toEqual(["North"]));
 	expect(screen.queryByRole("tooltip")).toBeNull();
 });
 
 test("a bubble or merged line still drawn from the last version shows no tooltip until the new one is drawn", async () => {
-	// Arrange
 	mapDouble.camera.zoom = 5;
 	const west = grid("w", 40, 0.001, [6, 50]);
 	const east = grid("e", 40, 0.001, [12, 50]);
@@ -2141,30 +1910,25 @@ test("a bubble or merged line still drawn from the last version shows no tooltip
 	);
 	await vi.waitFor(() => expect(features("merged")).toEqual([]));
 
-	// Act
 	await hover("bubbles", oldBubble);
 	const bubble = screen.queryByRole("tooltip");
 	await hover("merged-hits", oldMerged);
 	const merged = screen.queryByRole("tooltip");
 	await hover("bubbles", westOf("bubbles"));
 
-	// Assert
 	expect(bubble).toBeNull();
 	expect(merged).toBeNull();
 	expect(tooltip().getByText("40 buses · 200 MW installed")).toBeVisible();
 });
 
 test("the tooltip goes when the pointer leaves the map for a control over it", async () => {
-	// Arrange
 	await openTips();
 	await hover("buses", named("buses", "North"));
 
-	// Act
 	act(() => {
 		fireMapEvent("onMouseOut", {});
 	});
 
-	// Assert
 	expect(screen.queryByRole("tooltip")).toBeNull();
 });
 
@@ -2202,42 +1966,33 @@ async function openUnset() {
 }
 
 test("an empty carrier reads as unset: DC on a link, AC on a bus, a dash on a generator", async () => {
-	// Arrange
 	await openUnset();
 
-	// Act
 	await hover("link-hits", named("links", "dc"));
 	const link = tooltip().getByText("Carrier").nextSibling?.textContent;
 	await hover("buses", named("buses", "North"));
 	const bus = tooltip().getByText("Carrier").nextSibling?.textContent;
 	await hover("markers", marker("North", "generator"));
 
-	// Assert
 	expect([link, bus]).toEqual(["DC", "AC"]);
 	expect(tooltip().getByText("Carrier").nextSibling).toHaveTextContent("—");
 });
 
 test("a bus with a negative average load shows it", async () => {
-	// Arrange
 	await openUnset();
 
-	// Act
 	await hover("buses", named("buses", "South"));
 
-	// Assert
 	expect(tooltip().getByText("Avg load").nextSibling).toHaveTextContent(
 		"-20 MW",
 	);
 });
 
 test("loads grouped at buses sharing one spot each keep their bus", async () => {
-	// Arrange
 	await openUnset();
 
-	// Act
 	await hover("markers", marker("Twin", "load"));
 
-	// Assert
 	const tip = tooltip();
 	expect(tip.getByText("Load · 2")).toBeVisible();
 	expect(tip.getByText("power").nextSibling).toHaveTextContent(
@@ -2249,28 +2004,22 @@ test("loads grouped at buses sharing one spot each keep their bus", async () => 
 });
 
 test("a count past a thousand reads in the app's number format", async () => {
-	// Arrange
 	await openUnset();
 
-	// Act
 	await hover("markers", marker("Twin", "generator"));
 
-	// Assert
 	expect(tooltip().getByText("wind · 1,006")).toBeVisible();
 	expect(tooltip().getByText("1,000 more")).toBeVisible();
 });
 
 test("a value that rounds to a thousand reads in the larger unit", async () => {
-	// Arrange
 	await openUnset();
 
-	// Act
 	await hover("markers", marker("South", "generator"));
 	const big = tooltip().getByText("big").nextSibling?.textContent;
 	const small = tooltip().getByText("small").nextSibling?.textContent;
 	await hover("buses", named("buses", "North"));
 
-	// Assert
 	expect([big, small]).toEqual(["1 GW", "1 MW"]);
 	expect(tooltip().getByText("Avg load").nextSibling).toHaveTextContent(
 		"1.5 GW",
@@ -2278,7 +2027,6 @@ test("a value that rounds to a thousand reads in the larger unit", async () => {
 });
 
 test("the tooltip is no wider than the room its placement keeps", async () => {
-	// Arrange
 	onTestFinished(() => {
 		vi.restoreAllMocks();
 	});
@@ -2296,12 +2044,10 @@ test("the tooltip is no wider than the room its placement keeps", async () => {
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 
-	// Act
 	await hover("bubbles", features("bubbles")[0]);
 	const bubble = screen.getByRole("tooltip").style.maxWidth;
 	await hover("merged-hits", features("merged")[0]);
 
-	// Assert
 	expect(bubble).toBe(`${TOOLTIP_ROOM_PX.bubble}px`);
 	expect(screen.getByRole("tooltip").style.maxWidth).toBe(
 		`${TOOLTIP_ROOM_PX.component}px`,
@@ -2329,10 +2075,8 @@ async function openSmall() {
 }
 
 test("values under one keep their leading digits, and a zero average load hides", async () => {
-	// Arrange
 	await openSmall();
 
-	// Act
 	await hover("buses", named("buses", "Low"));
 	const bus = screen.getByRole("tooltip").textContent;
 	await hover("branch-hits", named("branches", "short"));
@@ -2341,27 +2085,22 @@ test("values under one keep their leading digits, and a zero average load hides"
 	const load = tooltip().getByText("Demand").nextSibling?.textContent;
 	await hover("buses", named("buses", "Idle"));
 
-	// Assert
 	expect(bus).toBe("LowCarrierACVoltage0.4 kVAvg load0.004 MW0MW installed");
 	expect([line, load]).toEqual(["0.3 km", "0.004 MW avg"]);
 	expect(tooltip().queryByText("Avg load")).toBeNull();
 });
 
 test("a lone component's capacity reads in the same unit as in a group", async () => {
-	// Arrange
 	await openSmall();
 
-	// Act
 	await hover("markers", marker("Far", "generator"));
 
-	// Assert
 	expect(tooltip().getByText("Capacity").nextSibling).toHaveTextContent(
 		"1.5 GW",
 	);
 });
 
 test("a hit the current drawing does not hold opens no tooltip, and the next one under the pointer is read instead", async () => {
-	// Arrange
 	await openTips();
 	const stale = {
 		...marker("North", "generator"),
@@ -2369,7 +2108,6 @@ test("a hit the current drawing does not hold opens no tooltip, and the next one
 		layer: { id: "markers" },
 	};
 
-	// Act
 	act(() => {
 		fireMapEvent("onMouseMove", {
 			point: { x: 100, y: 100 },
@@ -2386,17 +2124,14 @@ test("a hit the current drawing does not hold opens no tooltip, and the next one
 		});
 	});
 
-	// Assert
 	expect(alone).toBeNull();
 	expect(tooltip().getByText("North")).toBeVisible();
 });
 
 test("a drag takes the tooltip away, and the next idle reads what lies under the release point", async () => {
-	// Arrange
 	await openTips();
 	await hover("buses", named("buses", "North"), { x: 100, y: 100 });
 
-	// Act
 	act(() => {
 		fireMapEvent("onMouseDown", { point: { x: 100, y: 100 } });
 	});
@@ -2409,7 +2144,6 @@ test("a drag takes the tooltip away, and the next idle reads what lies under the
 		fireMapEvent("onIdle", {});
 	});
 
-	// Assert
 	expect(pressed).toBeNull();
 	expect(mapDouble.ref.queryRenderedFeatures).toHaveBeenLastCalledWith(
 		{ x: 300, y: 200 },
@@ -2426,14 +2160,12 @@ function release(buttons = 0) {
 }
 
 test("a click without a drag shows the tooltip again for what the map draws under the pointer now", async () => {
-	// Arrange
 	await openTips();
 	await hover("buses", named("buses", "North"));
 	mapDouble.ref.queryRenderedFeatures.mockReturnValue([
 		{ ...named("buses", "South"), layer: { id: "buses" } },
 	]);
 
-	// Act
 	act(() => {
 		fireMapEvent("onMouseDown", { point: { x: 100, y: 100 } });
 	});
@@ -2442,7 +2174,6 @@ test("a click without a drag shows the tooltip again for what the map draws unde
 		release();
 	});
 
-	// Assert
 	expect(pressed).toBeNull();
 	expect(mapDouble.ref.queryRenderedFeatures).toHaveBeenLastCalledWith(
 		{ x: 100, y: 100 },
@@ -2452,14 +2183,12 @@ test("a click without a drag shows the tooltip again for what the map draws unde
 });
 
 test("a release while the map still glides, or with another button held, opens no tooltip", async () => {
-	// Arrange
 	await openTips();
 	await hover("buses", named("buses", "North"));
 	mapDouble.ref.queryRenderedFeatures.mockReturnValue([
 		{ ...named("buses", "North"), layer: { id: "buses" } },
 	]);
 
-	// Act
 	vi.mocked(mapDouble.ref.isMoving).mockReturnValue(true);
 	await act(async () => {
 		fireMapEvent("onMouseDown", { point: { x: 100, y: 100 } });
@@ -2473,19 +2202,16 @@ test("a release while the map still glides, or with another button held, opens n
 		fireMapEvent("onIdle", {});
 	});
 
-	// Assert
 	expect(gliding).toBeNull();
 	expect(screen.queryByRole("tooltip")).toBeNull();
 });
 
 test("a move while the map still glides opens no tooltip, and the next idle reads under the pointer", async () => {
-	// Arrange
 	await openTips();
 	mapDouble.ref.queryRenderedFeatures.mockReturnValue([
 		{ ...named("buses", "South"), layer: { id: "buses" } },
 	]);
 
-	// Act
 	vi.mocked(mapDouble.ref.isMoving).mockReturnValue(true);
 	await hover("buses", named("buses", "North"), { x: 300, y: 200 });
 	const gliding = screen.queryByRole("tooltip");
@@ -2494,7 +2220,6 @@ test("a move while the map still glides opens no tooltip, and the next idle read
 		fireMapEvent("onIdle", {});
 	});
 
-	// Assert
 	expect(gliding).toBeNull();
 	expect(mapDouble.ref.queryRenderedFeatures).toHaveBeenLastCalledWith(
 		{ x: 300, y: 200 },
@@ -2504,26 +2229,22 @@ test("a move while the map still glides opens no tooltip, and the next idle read
 });
 
 test("an idle while the button is held opens no tooltip", async () => {
-	// Arrange
 	await openTips();
 	await hover("buses", named("buses", "North"));
 	mapDouble.ref.queryRenderedFeatures.mockReturnValue([
 		{ ...named("buses", "North"), layer: { id: "buses" } },
 	]);
 
-	// Act
 	act(() => {
 		fireMapEvent("onMouseDown", { point: { x: 100, y: 100 } });
 		fireMapEvent("onIdle", {});
 	});
 
-	// Assert
 	expect(screen.queryByRole("tooltip")).toBeNull();
 	expect(mapDouble.ref.queryRenderedFeatures).not.toHaveBeenCalled();
 });
 
 test("a click released while the map glides shows, at the next idle, the tooltip of what lies under the release point", async () => {
-	// Arrange
 	await openTips();
 	await hover("buses", named("buses", "North"), { x: 100, y: 100 });
 	const south = named("buses", "South");
@@ -2533,7 +2254,6 @@ test("a click released while the map glides shows, at the next idle, the tooltip
 			: [],
 	);
 
-	// Act
 	vi.mocked(mapDouble.ref.isMoving).mockReturnValue(true);
 	act(() => {
 		fireMapEvent("onMouseDown", { point: { x: 100, y: 100 } });
@@ -2549,19 +2269,16 @@ test("a click released while the map glides shows, at the next idle, the tooltip
 		fireMapEvent("onIdle", {});
 	});
 
-	// Assert
 	expect(gliding).toBeNull();
 	expect(tooltip().getByText("South")).toBeVisible();
 });
 
 test("a dot's count and a transformer's symbol are hovered as their bus and their transformer", async () => {
-	// Arrange
 	await openTips();
 	const symbol = features("branch-symbols").find(
 		(f) => f.properties.glyph === "transformer",
 	);
 
-	// Act
 	act(() => {
 		fireMapEvent("onMouseMove", {
 			point: { x: 100, y: 100 },
@@ -2576,7 +2293,6 @@ test("a dot's count and a transformer's symbol are hovered as their bus and thei
 	const title = screen.getByRole("tooltip").firstChild?.textContent;
 	await hover("bus-dot-labels", named("buses", "South"));
 
-	// Assert
 	expect([title, transformer]).toEqual(["t", "300 MVA"]);
 	expect(tooltip().getByText("South")).toBeVisible();
 	expect(mapDouble.props?.interactiveLayerIds).toEqual(
@@ -2585,7 +2301,6 @@ test("a dot's count and a transformer's symbol are hovered as their bus and thei
 });
 
 test("in a short pane the tooltip is kept to the room on its side of the pointer", async () => {
-	// Arrange
 	onTestFinished(() => {
 		vi.restoreAllMocks();
 	});
@@ -2593,18 +2308,15 @@ test("in a short pane the tooltip is kept to the room on its side of the pointer
 	vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(320);
 	await openTips();
 
-	// Act
 	await hover("markers", marker("Capital", "generator"), { x: 100, y: 100 });
 	const below = room();
 	await hover("markers", marker("Capital", "generator"), { x: 100, y: 250 });
 
-	// Assert
 	expect(below).toBe("201px");
 	expect(room()).toBe("231px");
 });
 
 test("a tall tooltip opens on the side with more room in the window, kept to it", async () => {
-	// Arrange
 	onTestFinished(() => {
 		vi.restoreAllMocks();
 	});
@@ -2628,27 +2340,22 @@ test("a tall tooltip opens on the side with more room in the window, kept to it"
 	);
 	await openTips();
 
-	// Act
 	await hover("markers", marker("Capital", "generator"), { x: 100, y: 250 });
 
-	// Assert
 	expect(placed()[0]).toBe("bottom");
 	expect(room()).toBe("531px");
 });
 
 test("a marker's count badge and a link's arrow are hovered as their marker and their link", async () => {
-	// Arrange
 	await openTips();
 	const arrow = features("branch-symbols").find(
 		(f) => f.properties.glyph === "arrow" && f.properties.name === "hvdc",
 	);
 
-	// Act
 	await hover("marker-counts", marker("Capital", "generator"));
 	const badge = screen.getByRole("tooltip").firstChild?.textContent;
 	await hover("link-arrows", arrow);
 
-	// Assert
 	expect(badge).toBe("Onshore wind · 8");
 	expect(tooltip().getByText("hvdc")).toBeVisible();
 	expect(tooltip().getByText("Carrier").nextSibling).toHaveTextContent("DC");
@@ -2671,17 +2378,14 @@ const NOMINAL = networkMap({
 });
 
 test("a fractional voltage keeps its fraction, alone and at a shared spot, and an unset one reads 0 kV", async () => {
-	// Arrange
 	serveMap(NOMINAL);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 
-	// Act
 	await hover("buses", named("buses", "Feeder"));
 	const alone = tooltip().getByText("Voltage").nextSibling?.textContent;
 	await hover("buses", named("buses", "Twin"));
 
-	// Assert
 	expect(alone).toBe("1.5 kV");
 	expect(tooltip().getByText("Twin").nextSibling).toHaveTextContent(
 		"AC · 1.5 kV",
@@ -2692,15 +2396,12 @@ test("a fractional voltage keeps its fraction, alone and at a shared spot, and a
 });
 
 test("loads that sum to float noise hide the average load", async () => {
-	// Arrange
 	serveMap(NOMINAL);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 
-	// Act
 	await hover("buses", named("buses", "Feeder"));
 
-	// Assert
 	expect(tooltip().queryByText("Avg load")).toBeNull();
 });
 
@@ -2719,14 +2420,11 @@ const markerTypes = () =>
 	);
 
 test("Show on map holds one toggle per type in the table's order, then Bus names, every one on", async () => {
-	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 
-	// Act
 	const popover = await openShowOnMap();
 
-	// Assert
 	const toggles = popover.getAllByRole("checkbox");
 	expect(toggles.map((toggle) => toggle.closest("label")?.textContent)).toEqual(
 		[
@@ -2764,21 +2462,17 @@ test.each([
 		["", "", ""],
 	],
 ])("unticking %s hides it from the map", async (label, drawn, expected) => {
-	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	const popover = await openShowOnMap();
 
-	// Act
 	await userEvent.click(popover.getByRole("checkbox", { name: label }));
 
-	// Assert
 	expect(popover.getByRole("checkbox", { name: label })).not.toBeChecked();
 	expect(drawn()).toEqual(expected);
 });
 
 test("unticking Buses hides the bubbles, and unticking every branch type hides the merged lines", async () => {
-	// Arrange
 	mapDouble.camera.zoom = 5.4;
 	serveMap(GERMANY);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
@@ -2787,28 +2481,23 @@ test("unticking Buses hides the bubbles, and unticking every branch type hides t
 	expect(features("merged")).not.toEqual([]);
 	const popover = await openShowOnMap();
 
-	// Act
 	await userEvent.click(popover.getByRole("checkbox", { name: "Buses" }));
 	await userEvent.click(popover.getByRole("checkbox", { name: "Lines" }));
 
-	// Assert
 	expect(features("bubbles")).toEqual([]);
 	expect(features("buses").some((f) => f.properties.shown)).toBe(false);
 	expect(features("merged")).toEqual([]);
 });
 
 test("Reset appears once a type is hidden and shows every type again", async () => {
-	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	const popover = await openShowOnMap();
 	await userEvent.click(popover.getByRole("checkbox", { name: "Lines" }));
 	await userEvent.click(popover.getByRole("checkbox", { name: "Loads" }));
 
-	// Act
 	await userEvent.click(popover.getByRole("button", { name: "Reset" }));
 
-	// Assert
 	for (const toggle of popover.getAllByRole("checkbox"))
 		expect(toggle).toBeChecked();
 	expect(popover.queryByRole("button", { name: "Reset" })).toBeNull();
@@ -2817,15 +2506,12 @@ test("Reset appears once a type is hidden and shows every type again", async () 
 });
 
 test("Only shows just that type", async () => {
-	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	const popover = await openShowOnMap();
 
-	// Act
 	await userEvent.click(popover.getByRole("button", { name: "Only Links" }));
 
-	// Assert
 	const ticked = popover
 		.getAllByRole("checkbox")
 		.filter((toggle) => toggle.getAttribute("aria-checked") === "true")
@@ -2842,7 +2528,6 @@ test("Only shows just that type", async () => {
 });
 
 test("the toggles are not remembered: the map shows every type on the next visit", async () => {
-	// Arrange
 	serveMap(AURELIA);
 	const { router } = await renderWithRouter({
 		initialLocation: `${NETWORK}/map`,
@@ -2851,12 +2536,10 @@ test("the toggles are not remembered: the map shows every type on the next visit
 	await userEvent.click(popover.getByRole("checkbox", { name: "Lines" }));
 	await userEvent.keyboard("{Escape}");
 
-	// Act
 	await act(() => router.navigate({ href: NETWORK }));
 	await act(() => router.navigate({ href: `${NETWORK}/map` }));
 	await screen.findByTestId("map");
 
-	// Assert
 	expect(sourceNames("branches")).toEqual(["n-c", "t"]);
 	for (const toggle of (await openShowOnMap()).getAllByRole("checkbox"))
 		expect(toggle).toBeChecked();
@@ -2868,14 +2551,12 @@ test.each([
 ])(
 	"in Full view %s opens inside the full view, and Esc closes only it",
 	async (button, dialog) => {
-		// Arrange
 		serveMap(AURELIA);
 		await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 		await userEvent.click(
 			await screen.findByRole("button", { name: "Full view" }),
 		);
 
-		// Act
 		await userEvent.click(screen.getByRole("button", { name: button }));
 		const popover = await screen.findByRole("dialog", { name: dialog });
 		const inside = screen
@@ -2883,7 +2564,6 @@ test.each([
 			.contains(popover);
 		await userEvent.keyboard("{Escape}");
 
-		// Assert
 		expect(inside).toBe(true);
 		await waitFor(() =>
 			expect(screen.queryByRole("dialog", { name: dialog })).toBeNull(),
@@ -2914,10 +2594,8 @@ const legendRows = (
 		.map((item) => item.textContent);
 
 test("the Legend lists the types this network has, with their counts, on the map and at each bus", async () => {
-	// Act
 	const legend = await openLegend(AURELIA);
 
-	// Assert
 	expect(legendRows(legend, "On the map")).toEqual([
 		"Bus4",
 		"Line1",
@@ -2937,10 +2615,8 @@ test("the Legend lists the types this network has, with their counts, on the map
 });
 
 test("the Legend leaves out the types a network lacks, and explains bubbles even on a network too small to cluster", async () => {
-	// Act
 	const legend = await openLegend(UK);
 
-	// Assert
 	expect(legendRows(legend, "On the map")).toEqual(["Bus5", "Line1"]);
 	expect(legend.queryByRole("heading", { name: "At each bus" })).toBeNull();
 	expect(legend.queryByRole("heading", { name: "Carriers" })).toBeNull();
@@ -2981,10 +2657,8 @@ const CARRIERS = networkMap({
 });
 
 test("the Legend ranks the carriers in use by capacity, shows six, and Show all adds a search", async () => {
-	// Arrange
 	const legend = await openLegend(CARRIERS);
 
-	// Assert
 	expect(legendRows(legend, "Carriers")).toEqual([
 		"hydro",
 		"Onshore wind",
@@ -2994,39 +2668,30 @@ test("the Legend ranks the carriers in use by capacity, shows six, and Show all 
 		"gas",
 	]);
 
-	// Act
 	await userEvent.click(legend.getByRole("button", { name: "Show all 9" }));
 
-	// Assert
 	expect(legendRows(legend, "Carriers")).toHaveLength(9);
 	expect(legend.queryByText("unused")).toBeNull();
 	const search = legend.getByRole("searchbox", { name: "Search carriers" });
 	expect(search).toHaveAttribute("placeholder", "Search 9 carriers");
 	expect(search).toHaveFocus();
 
-	// Act
 	await userEvent.type(search, "wind");
 
-	// Assert
 	expect(legendRows(legend, "Carriers")).toEqual(["Onshore wind"]);
 
-	// Act
 	await userEvent.clear(search);
 	await userEvent.type(search, "zzz");
 
-	// Assert
 	expect(legend.getByText("No carrier matches")).toBeVisible();
 
-	// Act
 	await userEvent.click(legend.getByRole("button", { name: "Show fewer" }));
 
-	// Assert
 	expect(legendRows(legend, "Carriers")).toHaveLength(6);
 	expect(legend.queryByRole("searchbox")).toBeNull();
 });
 
 test("the Legend paints no carrier colour that refers to a variable", async () => {
-	// Act
 	const legend = await openLegend(
 		networkMap({
 			buses: [{ name: "North", x: 10, y: 54 }],
@@ -3037,7 +2702,6 @@ test("the Legend paints no carrier colour that refers to a variable", async () =
 		}),
 	);
 
-	// Assert
 	const swatch = legend
 		.getByText("gas")
 		.closest("li")
@@ -3046,17 +2710,14 @@ test("the Legend paints no carrier colour that refers to a variable", async () =
 });
 
 test("Only Bus names keeps every name on the map and draws no bus glyph or dot", async () => {
-	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	const popover = await openShowOnMap();
 
-	// Act
 	await userEvent.click(
 		popover.getByRole("button", { name: "Only Bus names" }),
 	);
 
-	// Assert
 	expect(features("buses").map((f) => f.properties)).toEqual(
 		["North", "Capital", "South"].map((label) =>
 			expect.objectContaining({ label, shown: false }),
@@ -3082,22 +2743,18 @@ test("Only Bus names keeps every name on the map and draws no bus glyph or dot",
 });
 
 test("a hidden bus's name opens no tooltip", async () => {
-	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	const popover = await openShowOnMap();
 	await userEvent.click(popover.getByRole("checkbox", { name: "Buses" }));
 	await userEvent.keyboard("{Escape}");
 
-	// Act
 	await hover("buses", named("buses", "North"));
 
-	// Assert
 	expect(screen.queryByRole("tooltip")).toBeNull();
 });
 
 test("the Legend's carrier counts read in the app's number format", async () => {
-	// Arrange
 	const many = Array.from({ length: 1200 }, (_, i) => `c${i}`);
 	const legend = await openLegend(
 		networkMap({
@@ -3112,11 +2769,9 @@ test("the Legend's carrier counts read in the app's number format", async () => 
 		}),
 	);
 
-	// Act
 	const showAll = legend.getByRole("button", { name: "Show all 1,200" });
 	await userEvent.click(showAll);
 
-	// Assert
 	expect(legend.getByRole("searchbox")).toHaveAttribute(
 		"placeholder",
 		"Search 1,200 carriers",
@@ -3124,14 +2779,11 @@ test("the Legend's carrier counts read in the app's number format", async () => 
 });
 
 test("Show on map draws Stores as the outlined storage pill the map uses", async () => {
-	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 
-	// Act
 	const popover = await openShowOnMap();
 
-	// Assert
 	const path = popover
 		.getByRole("checkbox", { name: "Stores" })
 		.closest("label")
@@ -3141,7 +2793,6 @@ test("Show on map draws Stores as the outlined storage pill the map uses", async
 });
 
 test("Esc closes Full view after a basemap failure replaces a map that had focus", async () => {
-	// Arrange
 	serveMap(AURELIA);
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await userEvent.click(
@@ -3151,16 +2802,13 @@ test("Esc closes Full view after a basemap failure replaces a map that had focus
 	canvas.tabIndex = 0;
 	canvas.focus();
 
-	// Act
 	act(() => fireMapEvent("onError", { error: new Error("style failed") }));
 	await userEvent.keyboard("{Escape}");
 
-	// Assert
 	expect(screen.queryByRole("dialog", { name: "Map, full view" })).toBeNull();
 });
 
 test("an earlier version's map is kept after it has gone unused past the cache's timer", async () => {
-	// Arrange
 	onTestFinished(() => {
 		vi.useRealTimers();
 	});
@@ -3173,27 +2821,22 @@ test("an earlier version's map is kept after it has gone unused past the cache's
 	await act(() => router.navigate({ href: `${NETWORK}/versions/v0/map` }));
 	await screen.findByTestId("map");
 
-	// Act
 	await act(() => vi.advanceTimersByTimeAsync(10 * 60_000));
 	vi.useRealTimers();
 	await act(() => router.navigate({ href: `${NETWORK}/versions/v1/map` }));
 	await screen.findByTestId("map");
 
-	// Assert
 	expect(
 		requested.filter((url) => url.searchParams.get("version") === "v1"),
 	).toHaveLength(1);
 });
 
 test("a branch's and a link's hover band sit on their offset strokes", async () => {
-	// Arrange
 	serveMap(AURELIA);
 
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 	await screen.findByTestId("map");
 
-	// Assert
 	const offset = (id: string) =>
 		(mapDouble.layers.get(id) as { paint: Record<string, unknown> }).paint[
 			"line-offset"

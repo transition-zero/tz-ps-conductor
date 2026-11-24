@@ -33,9 +33,6 @@ const PLUGIN = {
 
 const roots: string[] = [];
 
-// A plugin's diagnostic is returned as its message, so a case pins which rule fired.
-// The fixture tree carries the project's biome.json, stylesheet and plugins, so a rule
-// reads the same theme as it does in `make lint`.
 function lint(file: string, content: string): string[] {
 	const root = mkdtempSync(join(tmpdir(), "biome-"));
 	roots.push(root);
@@ -74,13 +71,10 @@ afterEach(() => {
 test.each(["src/features/projects", "src/components"])(
 	"a raw colour in %s fails",
 	(dir) => {
-		// Arrange
 		const file = `${dir}/fixture.tsx`;
 
-		// Act
 		const categories = lint(file, RAW);
 
-		// Assert
 		expect(categories).toEqual([
 			"lint/nursery/noTailwindArbitraryValue",
 			"lint/nursery/noTailwindRawColors",
@@ -89,27 +83,21 @@ test.each(["src/features/projects", "src/components"])(
 );
 
 test("the same file in src/ui passes", () => {
-	// Arrange
 	const file = "src/ui/fixture.tsx";
 
-	// Act
 	const categories = lint(file, RAW);
 
-	// Assert
 	expect(categories).toEqual([]);
 });
 
 test("src/ui importing a route fails", () => {
-	// Arrange
 	const file = "src/ui/fixture.tsx";
 
-	// Act
 	const categories = lint(
 		file,
 		`import { Route } from "@/routes/__root";\nexport const Fixture = Route;`,
 	);
 
-	// Assert
 	expect(categories).toEqual(["lint/style/noRestrictedImports"]);
 });
 
@@ -118,58 +106,46 @@ test.each([
 	["src/components", "@tz-ps-conductor/sdk/client"],
 	["src/hooks", "@/ui/button"],
 ])("%s importing %s fails", (dir, path) => {
-	// Arrange
 	const file = `${dir}/fixture.tsx`;
 
-	// Act
 	const categories = lint(
 		file,
 		`import { x } from "${path}";\nexport const Fixture = x;`,
 	);
 
-	// Assert
 	expect(categories).toEqual(["lint/style/noRestrictedImports"]);
 });
 
 test("src/ui importing @/lib/utils passes", () => {
-	// Arrange
 	const file = "src/ui/fixture.tsx";
 
-	// Act
 	const categories = lint(
 		file,
 		`import { cn } from "@/lib/utils";\nexport const Fixture = cn;`,
 	);
 
-	// Assert
 	expect(categories).toEqual([]);
 });
 
 test("src/ui importing the rest of src/lib fails", () => {
-	// Arrange
 	const file = "src/ui/fixture.tsx";
 
-	// Act
 	const categories = lint(
 		file,
 		`import { format } from "@/lib/format";\nexport const Fixture = format;`,
 	);
 
-	// Assert
 	expect(categories).toEqual(["lint/style/noRestrictedImports"]);
 });
 
 test("importing cn from the package fails", () => {
-	// Arrange
 	const file = "src/features/projects/fixture.tsx";
 
-	// Act
 	const categories = lint(
 		file,
 		`import { cn } from "cn";\nexport const Fixture = cn;`,
 	);
 
-	// Assert
 	expect(categories).toEqual([PLUGIN.cn]);
 });
 
@@ -187,43 +163,35 @@ test.each([
 	"e2e/x.spec.ts",
 	"scripts/x.ts",
 ])("importing lucide-react in %s fails", (file) => {
-	// Act
 	const categories = lint(file, LUCIDE);
 
-	// Assert
 	expect(categories).toEqual([PLUGIN.lucide]);
 });
 
 test("importing lucide-react in src/ui/icons.tsx passes", () => {
-	// Act
 	const categories = lint("src/ui/icons.tsx", LUCIDE);
 
-	// Assert
 	expect(categories).toEqual([]);
 });
 
 test.each(["msw", "@faker-js/faker", "@/test/render"])(
 	"importing %s outside a test fails",
 	(path) => {
-		// Act
 		const categories = lint(
 			"src/features/x.tsx",
 			`import { x } from "${path}";\nexport const Fixture = x;`,
 		);
 
-		// Assert
 		expect(categories).toEqual(["lint/style/noRestrictedImports"]);
 	},
 );
 
 test("src/test importing msw passes", () => {
-	// Act
 	const categories = lint(
 		"src/test/server.ts",
 		`import { setupServer } from "msw/node";\nexport const server = setupServer();`,
 	);
 
-	// Assert
 	expect(categories).toEqual([]);
 });
 
@@ -421,10 +389,8 @@ test.each([
 		PLUGIN.lucide,
 	],
 ])("%s fails", (_, file, content, message) => {
-	// Act
 	const categories = lint(file, content);
 
-	// Assert
 	expect(categories).toEqual([message]);
 });
 
@@ -545,58 +511,46 @@ test.each([
 		`const paths: Record<string, string> = {};\nexport const x = () => import(paths["../a"]);`,
 	],
 ])("%s passes", (_, file, content) => {
-	// Act
 	const categories = lint(file, content);
 
-	// Assert
 	expect(categories).toEqual([]);
 });
 
 test("fetch fails", () => {
-	// Act
 	const categories = lint(
 		"src/features/x.ts",
 		`export const x = () => fetch("/api/networks");`,
 	);
 
-	// Assert
 	expect(categories).toEqual(["lint/style/noRestrictedGlobals"]);
 });
 
 test("JSX text outside Lingui fails", () => {
-	// Act
 	const categories = lint(
 		"src/features/x.tsx",
 		`export const X = () => <p>Hello</p>;`,
 	);
 
-	// Assert
 	expect(categories).toEqual(["lint/style/noJsxLiterals"]);
 });
 
 test("JSX text in a test passes", () => {
-	// Act
 	const categories = lint(
 		"src/features/x.test.tsx",
 		`export const X = () => <p>Hello</p>;`,
 	);
 
-	// Assert
 	expect(categories).toEqual([]);
 });
 
 test("a camelCase file name fails", () => {
-	// Act
 	const categories = lint("src/features/projectCard.ts", `export const x = 1;`);
 
-	// Assert
 	expect(categories).toEqual(["lint/style/useFilenamingConvention"]);
 });
 
 test("a route file name passes", () => {
-	// Act
 	const categories = lint("src/routes/_shell/$type.tsx", `export const x = 1;`);
 
-	// Assert
 	expect(categories).toEqual([]);
 });

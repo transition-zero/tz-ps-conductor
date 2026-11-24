@@ -4,22 +4,17 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { own } from "@/lib/own";
 
-// url token -> attribute -> component -> timestep index -> the text typed into it.
 export type SeriesCells = Record<string, string>;
 export type SeriesChanges = Record<
 	string,
 	Record<string, Record<string, SeriesCells>>
 >;
 
-// url token -> attribute -> component -> a whole series, under the text cells. Never
-// cloned: an edit to the cells leaves it shared with every Undo snapshot.
 export type SeriesValues = Record<
 	string,
 	Record<string, Record<string, Float64Array>>
 >;
 
-// url token -> the draft's key -> the component's name at the draft's base, for a
-// component a save renamed while the series stayed on that base.
 export type BaseNames = Record<string, Record<string, string>>;
 
 export interface AxisFingerprint {
@@ -88,8 +83,6 @@ export function seriesAt<T>(
 	return own(own(own(byType, type), attribute), component);
 }
 
-// Built once, by `fromEntries`: a spread per item is quadratic, and an assignment to a
-// component named `__proto__` sets the prototype instead.
 export function byComponent<T>(
 	items: Iterable<readonly [SeriesAddress, T]>,
 ): Record<string, Record<string, Record<string, T>>> {
@@ -144,7 +137,6 @@ export const isSeriesValues = (value: unknown): value is SeriesValues =>
 	nested(
 		value,
 		3,
-		// A Float64Array read back from IndexedDB can come from another realm.
 		(series) =>
 			Object.prototype.toString.call(series) === "[object Float64Array]",
 	);
@@ -153,7 +145,6 @@ const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
 const INFINITY = /^\+?inf(inity)?$/i;
 const NEGATIVE_INFINITY = /^-inf(inity)?$/i;
 
-// A typed cell's value; undefined for text that is no number.
 export function readValue(cell: string): ExtendedFloat | undefined {
 	const text = cell.trim();
 	if (NUMBER.test(text)) {
@@ -183,7 +174,6 @@ function isExtendedFloat(value: unknown): value is ExtendedFloat {
 	);
 }
 
-// What a component's attribute holds at every timestep while it has no series.
 export function fallbackOf(
 	field: FieldDescription,
 	value: unknown,
@@ -194,7 +184,6 @@ export function fallbackOf(
 	return isExtendedFloat(field.default) ? field.default : undefined;
 }
 
-// The series as it will be saved; undefined where a timestep has no value.
 export function editedSeries(
 	held: readonly ExtendedFloat[] | undefined,
 	length: number,
@@ -207,7 +196,6 @@ export function editedSeries(
 	);
 	for (const [key, text] of Object.entries(cells)) {
 		const index = Number(key);
-		// A cell kept from a longer time axis has no timestep now.
 		if (Number.isInteger(index) && index >= 0 && index < length) {
 			values[index] = readValue(text);
 		}

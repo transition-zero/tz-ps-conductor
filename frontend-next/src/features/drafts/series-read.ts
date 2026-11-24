@@ -13,19 +13,12 @@ export interface AttributeAddress {
 export interface AttributeSeries {
 	version_id: string;
 	timesteps: string[];
-	// component -> values; only the components holding a series.
 	series: Record<string, ExtendedFloat[]>;
 }
 
-// A set read is cut into parts, one request each for whole series. A part's names stay
-// within READ_BUDGET characters of the query, under common proxy limits, and its values
-// within PART_VALUES. The server's DuckDB memory grows with a read's values, and its
-// default limit is 1 GiB: 2,000,000 values read within 192 MiB, 4.4 million failed at
-// 256 MiB, and 17 million in one read ran out at 1 GiB.
 const READ_BUDGET = 6000;
 const PART_VALUES = 2_000_000;
 
-// A spread into `push` puts every element on the stack, which a window overflows.
 function append<T>(into: T[], from: readonly T[]) {
 	for (const item of from) into.push(item);
 }
@@ -54,9 +47,6 @@ function seriesParts(names: readonly string[], steps: number): string[][] {
 	return parts;
 }
 
-// One attribute's series across a type at the latest version, every part at the
-// first's version. `steps` is the length of the network's time axis. A part that holds
-// one series longer than PART_VALUES is read in windows of PART_VALUES steps.
 export async function readAttributeSeries(
 	{ project, network, type, attribute, components: named }: AttributeAddress,
 	steps: number,
@@ -85,8 +75,6 @@ export async function readAttributeSeries(
 	): Promise<AttributeSeries> => {
 		const [only = ""] = names;
 		if (names.length > 1 || steps <= PART_VALUES) {
-			// Windowed to the axis the part was sized from: the latest version's axis can be
-			// longer, and an unwindowed read would take all of it.
 			return read(names, version, { offset: 0, limit: Math.max(steps, 1) });
 		}
 		const first = await read(names, version, { offset: 0, limit: PART_VALUES });
@@ -109,7 +97,6 @@ export async function readAttributeSeries(
 	};
 	const [firstPart = [], ...rest] = seriesParts(named, steps);
 	const first = await readPart(firstPart);
-	// Joined by `fromEntries`: `Object.assign` sets the prototype for `__proto__`.
 	const joined = Object.entries(first.series);
 	for (const names of rest) {
 		append(

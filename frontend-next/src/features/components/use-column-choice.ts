@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
 
-// The same key as frontend/'s, so a choice carries over when this app replaces it.
 const storageKey = (framework: string, type: string) =>
 	`conductor.columns.${framework}/${type}`;
 
@@ -26,13 +25,10 @@ function writeChoice(
 		else localStorage.setItem(key, JSON.stringify([...visible]));
 		return true;
 	} catch {
-		// Full or blocked storage keeps the choice only while this type shows.
 		return false;
 	}
 }
 
-// Set beside the choice once it is made with the outputs in view; the choice itself
-// stays the plain list frontend/ reads.
 const OUTPUTS_SUFFIX = "#outputs";
 
 function readAware(key: string): boolean {
@@ -47,14 +43,9 @@ function writeAware(key: string, aware: boolean) {
 	try {
 		if (aware) localStorage.setItem(key + OUTPUTS_SUFFIX, "true");
 		else localStorage.removeItem(key + OUTPUTS_SUFFIX);
-	} catch {
-		// As for the choice itself.
-	}
+	} catch {}
 }
 
-// frontend/'s solved grid once kept its own choice under this suffix. Its outputs join
-// the type's one choice, and its inputs only where the type had no choice of its own,
-// as frontend/ merges it.
 const LEGACY_SUFFIX = "#solved";
 
 const NONE: ReadonlySet<string> = new Set();
@@ -62,9 +53,6 @@ const NONE: ReadonlySet<string> = new Set();
 function read(key: string, outputs: ReadonlySet<string>, known: boolean) {
 	let visible = readChoice(key);
 	const solved = readChoice(key + LEGACY_SUFFIX);
-	// `outputs` holds an expanded member only once the version's output values are in,
-	// so merging earlier would drop one and delete the key. A version no solve wrote
-	// never brings them, and keeps the key.
 	const waiting = solved !== undefined && visible !== undefined && !known;
 	if (solved !== undefined && !waiting) {
 		visible =
@@ -77,12 +65,9 @@ function read(key: string, outputs: ReadonlySet<string>, known: boolean) {
 		if (writeChoice(key, visible)) {
 			try {
 				localStorage.removeItem(key + LEGACY_SUFFIX);
-			} catch {
-				// The old key is merged again on the next read.
-			}
+			} catch {}
 		}
 	}
-	// frontend/ removes a choice and leaves its mark, so a mark alone counts for nothing.
 	return {
 		key,
 		visible,
@@ -99,11 +84,6 @@ export interface OutputColumns {
 	defaultsFor: (inputs: ReadonlySet<string>) => readonly string[];
 }
 
-// The columns a person chose for a type in this browser, else `defaults`; `pinned`
-// always shows. A choice never made with the outputs in view leaves them to their
-// defaults beside the inputs it shows. Choosing undefined goes back to the defaults. A
-// revealed column shows beside the defaults without storing them as a choice the person
-// never made.
 export function useColumnChoice(
 	framework: string,
 	type: string,
@@ -120,16 +100,12 @@ export function useColumnChoice(
 		setChosen(current);
 	}
 	const { visible, revealed } = current;
-	// frontend/ writes the same key and always lists outputs, so a choice naming one
-	// was made with them in view.
 	const aware =
 		current.aware ||
 		(visible !== undefined && [...visible].some((name) => names.has(name)));
 	const choose = (next: ReadonlySet<string> | undefined) => {
 		const nextAware =
 			next !== undefined && (aware || (inView && names.size > 0));
-		// The outputs in `next` were only added as defaults, and writing them would make
-		// the choice look made with them in view.
 		const kept =
 			next !== undefined && !inView && !aware
 				? new Set([...next].filter((name) => !names.has(name)))

@@ -1,8 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useMemo } from "react";
 
-// The AG Grid text the community modules in edition.ts show; a module added there
-// brings its keys here.
 export function useGridLocaleText(): Record<string, string> {
 	const { t } = useLingui();
 	return useMemo(

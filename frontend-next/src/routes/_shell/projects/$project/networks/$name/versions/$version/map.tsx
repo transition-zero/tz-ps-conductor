@@ -32,7 +32,6 @@ function VersionMap() {
 			version={version}
 			selected={selected}
 			onSelect={(next) =>
-				// Restoring scroll on each selection would move the table off the row it just revealed.
 				navigate({ search: { selected: next }, resetScroll: false })
 			}
 		/>

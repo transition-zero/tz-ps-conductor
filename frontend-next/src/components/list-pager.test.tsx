@@ -28,13 +28,11 @@ const pages = () =>
 		.map((link) => [link.textContent, link.getAttribute("href")]);
 
 test("a middle page shows the first and last pages, one either side, and an ellipsis for each gap", async () => {
-	// Act
 	await renderPager(
 		{ page: 5, total: 130, pageSize: 10 },
 		"/?search=wind&page=5",
 	);
 
-	// Assert
 	expect(screen.getByText("41–50 of 130")).toBeVisible();
 	expect(pages()).toEqual([
 		["Previous", "/?search=wind&page=4"],
@@ -62,10 +60,8 @@ test("a middle page shows the first and last pages, one either side, and an elli
 });
 
 test("the first page has no gap to show and no previous page to open", async () => {
-	// Act
 	await renderPager({ page: 1, total: 130, pageSize: 48 });
 
-	// Assert
 	expect(screen.getByText("1–48 of 130")).toBeVisible();
 	expect(pages().map(([text]) => text)).toEqual([
 		"Previous",
@@ -81,10 +77,8 @@ test("the first page has no gap to show and no previous page to open", async () 
 });
 
 test("the last page counts to the total and has no next page", async () => {
-	// Act
 	await renderPager({ page: 3, total: 130, pageSize: 48 });
 
-	// Assert
 	expect(screen.getByText("97–130 of 130")).toBeVisible();
 	expect(screen.getByRole("link", { name: "Go to next page" })).toHaveAttribute(
 		"aria-disabled",
@@ -93,24 +87,19 @@ test("the last page counts to the total and has no next page", async () => {
 });
 
 test("one page holds everything, so there is no pager", async () => {
-	// Act
 	await renderPager({ page: 1, total: 48, pageSize: 48 });
 
-	// Assert
 	expect(screen.queryByRole("navigation")).toBeNull();
 	expect(screen.queryByText(/of 48/)).toBeNull();
 });
 
 test("passes an axe check", async () => {
-	// Arrange
 	const { container } = await renderPager(
 		{ page: 5, total: 480, pageSize: 48 },
 		"/?page=5",
 	);
 
-	// Act
 	const { violations } = await axe.run(container);
 
-	// Assert
 	expect(violations).toEqual([]);
 });

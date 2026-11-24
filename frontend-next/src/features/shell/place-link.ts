@@ -3,7 +3,6 @@ import { tabLinks } from "@/features/shell/tab-links";
 
 export type Tab = keyof ReturnType<typeof tabLinks> | "solve";
 
-// A read-only version has no History or Solve, so those land on its Overview.
 export function placeLink(
 	project: string,
 	name: string,

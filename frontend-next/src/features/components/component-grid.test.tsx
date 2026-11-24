@@ -97,7 +97,6 @@ function bands() {
 		.map((header) => header.textContent?.trim());
 }
 
-// In the order the grid shows them, which a sort changes without moving the rows' DOM.
 function shownNames() {
 	const at = (cell: HTMLElement) =>
 		Number(cell.closest("[role=row]")?.getAttribute("aria-rowindex"));
@@ -113,10 +112,8 @@ function cell(row: string, column: string) {
 }
 
 test("columns follow the type's ranks under a band for each group, each headed by its attribute and unit", async () => {
-	// Act
 	await open();
 
-	// Assert
 	expect(leafColumns()).toEqual([
 		"name",
 		"bus",
@@ -140,10 +137,8 @@ test("columns follow the type's ranks under a band for each group, each headed b
 });
 
 test("a column fitted to its content is never narrower than its header", async () => {
-	// Act
 	await open();
 
-	// Assert
 	const header = await screen.findByRole("columnheader", {
 		name: /^p_nom_extendable/,
 	});
@@ -153,10 +148,8 @@ test("a column fitted to its content is never narrower than its header", async (
 });
 
 test("a cell shows its value and an unset field its default, a true/false one as text", async () => {
-	// Act
 	await open();
 
-	// Assert
 	expect(cell("Z1 gas", "p_nom")).toHaveTextContent("1,600");
 	expect(cell("Z1 gas", "efficiency")).toHaveTextContent("0.5");
 	expect(cell("Z2 gas", "efficiency")).toHaveTextContent("1");
@@ -169,7 +162,6 @@ test("a cell shows its value and an unset field its default, a true/false one as
 });
 
 test("when a newer version's series fail to read, the card says so and Columns and Export wait", async () => {
-	// Arrange
 	server.use(
 		getGetNetworkSeriesIndexMockHandler(({ request }) => {
 			const version = new URL(request.url).searchParams.get("version");
@@ -193,17 +185,14 @@ test("when a newer version's series fail to read, the card says so and Columns a
 		}),
 	);
 
-	// Act
 	await act(() => queryClient.invalidateQueries());
 
-	// Assert
 	expect(await screen.findByText("No series.")).toBeVisible();
 	expect(screen.getByRole("button", { name: "Columns" })).toBeDisabled();
 	expect(screen.getByRole("button", { name: "Export" })).toBeDisabled();
 });
 
 test("a series of one step and a curve of one point read in the singular", async () => {
-	// Arrange
 	arrange({
 		fields: { generators: GENERATOR_FIELDS },
 		rows: {
@@ -212,12 +201,10 @@ test("a series of one step and a curve of one point read in the singular", async
 		series: { generators: { p_max_pu: { "Z3 wind": 1 } } },
 	});
 
-	// Act
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
 
-	// Assert
 	await screen.findByTestId(
 		gridTestId.cell("Z3 wind", "name"),
 		{},
@@ -230,7 +217,6 @@ test("a series of one step and a curve of one point read in the singular", async
 });
 
 test("a text field holding NaN shows NaN, while a number's NaN default is a dash", async () => {
-	// Arrange
 	arrange({
 		fields: {
 			generators: [
@@ -241,12 +227,10 @@ test("a text field holding NaN shows NaN, while a number's NaN default is a dash
 		rows: { generators: [generator("A", { carrier: "NaN" })] },
 	});
 
-	// Act
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
 
-	// Assert
 	await screen.findByTestId(
 		gridTestId.cell("A", "name"),
 		{},
@@ -260,7 +244,6 @@ test("a text field holding NaN shows NaN, while a number's NaN default is a dash
 });
 
 test("while a new version's rows and series are read, the grid keeps the last pair and its sort", async () => {
-	// Arrange
 	let release = () => {};
 	let asked = false;
 	const held = new Promise<void>((resolve) => {
@@ -295,11 +278,9 @@ test("while a new version's rows and series are read, the grid keeps the last pa
 		}),
 	);
 
-	// Act
 	await act(() => queryClient.invalidateQueries());
 	await waitFor(() => expect(asked).toBe(true));
 
-	// Assert
 	expect(screen.getByRole("region", { name: "Generators" })).toHaveAttribute(
 		"aria-busy",
 		"false",
@@ -307,10 +288,8 @@ test("while a new version's rows and series are read, the grid keeps the last pa
 	expect(shownNames()).toHaveLength(5);
 	expect(cell("Z3 wind", "p_max_pu")).toHaveTextContent("Series · 24 steps");
 
-	// Act
 	release();
 
-	// Assert
 	await waitFor(() => expect(shownNames()).toEqual(["Z1 gas", "Z2 gas"]), {
 		timeout: 5000,
 	});
@@ -318,7 +297,6 @@ test("while a new version's rows and series are read, the grid keeps the last pa
 }, 15_000);
 
 test("a field with no default reads as a dash, and sorts as no value", async () => {
-	// Arrange
 	arrange({
 		fields: {
 			generators: [
@@ -343,18 +321,15 @@ test("a field with no default reads as a dash, and sorts as no value", async () 
 	);
 	expect(cell("B", "p_nom_max")).toHaveTextContent("—");
 
-	// Act
 	const header = await screen.findByRole("columnheader", {
 		name: /^p_nom_max/,
 	});
 	await userEvent.click(within(header).getByText("p_nom_max"));
 
-	// Assert
 	await waitFor(() => expect(shownNames()).toEqual(["B", "C", "A"]));
 });
 
 test("an unbounded value sorts above every number, not as no value", async () => {
-	// Arrange
 	arrange({
 		fields: {
 			generators: [
@@ -379,18 +354,15 @@ test("an unbounded value sorts above every number, not as no value", async () =>
 		{ timeout: 5000 },
 	);
 
-	// Act
 	const header = await screen.findByRole("columnheader", {
 		name: /^p_nom_max/,
 	});
 	await userEvent.click(within(header).getByText("p_nom_max"));
 
-	// Assert
 	await waitFor(() => expect(shownNames()).toEqual(["D", "C", "A", "B"]));
 });
 
 test("a curve sorts as no value, leaving the numbers around it in order", async () => {
-	// Arrange
 	arrange({
 		fields: {
 			generators: [
@@ -414,19 +386,16 @@ test("a curve sorts as no value, leaving the numbers around it in order", async 
 		{ timeout: 5000 },
 	);
 
-	// Act
 	const header = await screen.findByRole("columnheader", {
 		name: /^marginal_cost/,
 	});
 	await userEvent.click(within(header).getByText("marginal_cost"));
 
-	// Assert
 	await waitFor(() => expect(shownNames()).toEqual(["B", "C", "A"]));
 	expect(cell("B", "marginal_cost")).toHaveTextContent(/^Curve · 1 point$/);
 });
 
 test("a text field set to an empty string reads as a dash", async () => {
-	// Arrange
 	arrange({
 		fields: {
 			generators: [field("carrier", { value_type: "string", rank: 1 })],
@@ -434,12 +403,10 @@ test("a text field set to an empty string reads as a dash", async () => {
 		rows: { generators: [generator("A", { carrier: "" })] },
 	});
 
-	// Act
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
 
-	// Assert
 	await screen.findByTestId(
 		gridTestId.cell("A", "name"),
 		{},
@@ -449,7 +416,6 @@ test("a text field set to an empty string reads as a dash", async () => {
 });
 
 test("a committable row shows the type's unit-commitment inputs by default", async () => {
-	// Arrange
 	arrange({
 		fields: {
 			generators: [
@@ -464,12 +430,10 @@ test("a committable row shows the type's unit-commitment inputs by default", asy
 		rows: { generators: [generator("A", { committable: true })] },
 	});
 
-	// Act
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
 
-	// Assert
 	await screen.findByTestId(
 		gridTestId.cell("A", "name"),
 		{},
@@ -479,7 +443,6 @@ test("a committable row shows the type's unit-commitment inputs by default", asy
 });
 
 test("a small number keeps its digits, and minus zero reads as zero", async () => {
-	// Arrange
 	arrange({
 		fields: {
 			generators: [field("efficiency", { group: "operation", rank: 1 })],
@@ -493,12 +456,10 @@ test("a small number keeps its digits, and minus zero reads as zero", async () =
 		},
 	});
 
-	// Act
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
 
-	// Assert
 	await screen.findByTestId(
 		gridTestId.cell("A", "name"),
 		{},
@@ -510,19 +471,16 @@ test("a small number keeps its digits, and minus zero reads as zero", async () =
 });
 
 test("a component named for an Object property reads its own value, not a series", async () => {
-	// Arrange
 	arrange({
 		fields: { generators: GENERATOR_FIELDS },
 		rows: { generators: [...GENERATORS, generator("constructor")] },
 		series: SERIES,
 	});
 
-	// Act
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
 
-	// Assert
 	await screen.findByTestId(
 		gridTestId.cell("constructor", "name"),
 		{},
@@ -533,7 +491,6 @@ test("a component named for an Object property reads its own value, not a series
 });
 
 test("the series shown are those of the version the rows were read at", async () => {
-	// Arrange
 	server.use(
 		getListComponentsMockHandler({
 			version_id: "v8",
@@ -551,20 +508,16 @@ test("the series shown are those of the version the rows were read at", async ()
 		}),
 	);
 
-	// Act
 	await open();
 
-	// Assert
 	await waitFor(() =>
 		expect(cell("Z3 wind", "p_max_pu")).toHaveTextContent("Series · 24 steps"),
 	);
 });
 
 test("a header names its field in a tooltip, and name's header says it cannot be hidden", async () => {
-	// Act
 	await open();
 
-	// Assert
 	const header = await screen.findByRole("columnheader", {
 		name: /^marginal_cost/,
 	});
@@ -578,7 +531,6 @@ test("a header names its field in a tooltip, and name's header says it cannot be
 });
 
 test("groups follow the design's order whatever their fields' ranks", async () => {
-	// Arrange
 	arrange({
 		fields: {
 			generators: [
@@ -589,23 +541,18 @@ test("groups follow the design's order whatever their fields' ranks", async () =
 		rows: { generators: GENERATORS },
 	});
 
-	// Act
 	await open();
 
-	// Assert
 	expect(bands()).toEqual(["Identity", "Basics", "Operation"]);
 	expect(leafColumns()).toEqual(["name", "bus", "efficiency"]);
 });
 
 test("a cell that holds a series reads its steps and does nothing when opened", async () => {
-	// Arrange
 	await open();
 	const held = cell("Z3 wind", "p_max_pu");
 
-	// Act
 	await userEvent.dblClick(held);
 
-	// Assert
 	expect(held).toHaveTextContent("Series · 24 steps");
 	expect(within(held).queryByRole("link")).toBeNull();
 	expect(within(held).queryByRole("button")).toBeNull();
@@ -613,36 +560,29 @@ test("a cell that holds a series reads its steps and does nothing when opened", 
 });
 
 test("Filter rows keeps the rows whose text holds it", async () => {
-	// Arrange
 	await open();
 
-	// Act
 	await userEvent.type(
 		screen.getByRole("searchbox", { name: "Filter rows" }),
 		"wind",
 	);
 
-	// Assert
 	await waitFor(() => expect(shownNames()).toEqual(["Z3 wind"]));
 });
 
 test("Filter rows matches a number as typed, without the grouping it shows", async () => {
-	// Arrange
 	await open();
 	expect(cell("Z1 gas", "p_nom")).toHaveTextContent("1,600");
 
-	// Act
 	await userEvent.type(
 		screen.getByRole("searchbox", { name: "Filter rows" }),
 		"1600",
 	);
 
-	// Assert
 	await waitFor(() => expect(shownNames()).toEqual(["Z1 gas", "Z2 gas"]));
 });
 
 test("Filter rows matches a default as it reads, and not a series' hidden value", async () => {
-	// Arrange
 	arrange({
 		fields: { generators: GENERATOR_FIELDS },
 		rows: {
@@ -655,31 +595,24 @@ test("Filter rows matches a default as it reads, and not a series' hidden value"
 	await open();
 	const box = screen.getByRole("searchbox", { name: "Filter rows" });
 
-	// Act
 	await userEvent.type(box, "False");
 
-	// Assert
 	await waitFor(() => expect(shownNames()).toHaveLength(5));
 
-	// Act
 	await userEvent.clear(box);
 	await userEvent.type(box, "0.123");
 
-	// Assert
 	await waitFor(() => expect(shownNames()).toEqual([]));
 });
 
 test("a click on a column's header sorts the rows by it", async () => {
-	// Arrange
 	await open();
 
-	// Act
 	const header = await screen.findByRole("columnheader", {
 		name: /^p_nom\s*MW/,
 	});
 	await userEvent.click(within(header).getByText("p_nom"));
 
-	// Assert
 	await waitFor(() =>
 		expect(shownNames()).toEqual([
 			"1e3",
@@ -698,16 +631,13 @@ describe("Columns", () => {
 	}
 
 	test("lists the type's fields by group, and a tick shows a column that was hidden", async () => {
-		// Arrange
 		await open();
 		const columns = await openColumns();
 
-		// Act
 		await userEvent.click(
 			columns.getByRole("checkbox", { name: "Show P nom max" }),
 		);
 
-		// Assert
 		expect(
 			columns
 				.getAllByRole("group")
@@ -718,13 +648,10 @@ describe("Columns", () => {
 	});
 
 	test("Name sits under Basics, ticked and required, outside the totals", async () => {
-		// Arrange
 		await open();
 
-		// Act
 		const columns = await openColumns();
 
-		// Assert
 		const basics = within(columns.getByRole("group", { name: "Basics" }));
 		const name = basics.getByRole("checkbox", { name: "Show Name (required)" });
 		expect(name).toHaveAttribute("aria-checked", "true");
@@ -734,7 +661,6 @@ describe("Columns", () => {
 	});
 
 	test("a type with no Basics fields still lists Name under Basics, with no box for the group", async () => {
-		// Arrange
 		arrange({
 			fields: {
 				global_constraints: [
@@ -756,10 +682,8 @@ describe("Columns", () => {
 			{ timeout: 5000 },
 		);
 
-		// Act
 		const columns = await openColumns();
 
-		// Assert
 		const basics = within(columns.getByRole("group", { name: "Basics" }));
 		expect(
 			basics.getByRole("checkbox", { name: "Show Name (required)" }),
@@ -770,7 +694,6 @@ describe("Columns", () => {
 	});
 
 	test("Default columns goes back to the type's defaults", async () => {
-		// Arrange
 		await open();
 		const columns = await openColumns();
 		await userEvent.click(
@@ -778,27 +701,22 @@ describe("Columns", () => {
 		);
 		await waitFor(() => expect(leafColumns()).not.toContain("carrier"));
 
-		// Act
 		await userEvent.click(
 			columns.getByRole("button", { name: "Default columns" }),
 		);
 
-		// Assert
 		await waitFor(() => expect(leafColumns()).toContain("carrier"));
 		expect(localStorage.length).toBe(0);
 	});
 
 	test("a required field cannot be hidden, and an untick hides another", async () => {
-		// Arrange
 		await open();
 		const columns = await openColumns();
 
-		// Act
 		await userEvent.click(
 			columns.getByRole("checkbox", { name: "Show Carrier" }),
 		);
 
-		// Assert
 		expect(
 			columns.getByRole("checkbox", { name: "Show Bus (required)" }),
 		).toHaveAttribute("aria-disabled", "true");
@@ -806,22 +724,18 @@ describe("Columns", () => {
 	});
 
 	test("a group's box shows or hides the whole group", async () => {
-		// Arrange
 		await open();
 		const columns = await openColumns();
 
-		// Act
 		await userEvent.click(
 			columns.getByRole("checkbox", { name: "Show all Operation columns" }),
 		);
 
-		// Assert
 		await waitFor(() => expect(leafColumns()).not.toContain("efficiency"));
 		expect(leafColumns()).not.toContain("p_max_pu");
 	});
 
 	test("Reset column widths fits a column that was hidden when it is shown again", async () => {
-		// Arrange
 		await open();
 		await screen.findByRole("columnheader", { name: /^carrier/ });
 		const header = () => screen.getByRole("columnheader", { name: /^carrier/ });
@@ -839,7 +753,6 @@ describe("Columns", () => {
 		);
 		await waitFor(() => expect(leafColumns()).not.toContain("carrier"));
 
-		// Act
 		await userEvent.click(
 			columns.getByRole("button", { name: "Reset column widths" }),
 		);
@@ -847,12 +760,10 @@ describe("Columns", () => {
 			columns.getByRole("checkbox", { name: "Show Carrier" }),
 		);
 
-		// Assert
 		await waitFor(() => expect(header().style.width).toBe(fitted));
 	});
 
 	test("the choice is kept for the type when the page opens again", async () => {
-		// Arrange
 		await open();
 		const columns = await openColumns();
 		await userEvent.click(
@@ -860,25 +771,20 @@ describe("Columns", () => {
 		);
 		cleanup();
 
-		// Act
 		await open();
 
-		// Assert
 		expect(leafColumns()).not.toContain("carrier");
 	});
 
 	test("search narrows the list to the fields whose name or label holds it", async () => {
-		// Arrange
 		await open();
 		const columns = await openColumns();
 
-		// Act
 		await userEvent.type(
 			columns.getByRole("searchbox", { name: "Search columns" }),
 			"nom",
 		);
 
-		// Assert
 		expect(
 			columns
 				.getAllByRole("checkbox")
@@ -894,16 +800,13 @@ describe("Columns", () => {
 
 describe("?only=", () => {
 	test("two names show those two rows under a chip that names how many", async () => {
-		// Act
 		await open(`${NETWORK}/components/generators?only=Z1%20gas&only=Z3%20wind`);
 
-		// Assert
 		await waitFor(() => expect(shownNames()).toEqual(["Z1 gas", "Z3 wind"]));
 		expect(screen.getByText("Only 2 generators")).toBeVisible();
 	});
 
 	test("a JSON array among several names is one literal name", async () => {
-		// Arrange
 		arrange({
 			fields: { generators: GENERATOR_FIELDS },
 			rows: {
@@ -915,12 +818,10 @@ describe("?only=", () => {
 			},
 		});
 
-		// Act
 		await renderWithRouter({
 			initialLocation: `${NETWORK}/components/generators?only=%5B%22wind%22%5D&only=solar`,
 		});
 
-		// Assert
 		await screen.findByTestId(
 			gridTestId.cell("solar", "name"),
 			{},
@@ -930,20 +831,16 @@ describe("?only=", () => {
 	});
 
 	test("a name given twice counts once", async () => {
-		// Act
 		await open(`${NETWORK}/components/generators?only=Z1%20gas&only=Z1%20gas`);
 
-		// Assert
 		expect(screen.getByText("Only 1 generators")).toBeVisible();
 	});
 
 	test("names that match no row show the grid's no-match note, not an empty type", async () => {
-		// Act
 		await renderWithRouter({
 			initialLocation: `${NETWORK}/components/generators?only=Z9`,
 		});
 
-		// Assert
 		expect(
 			await screen.findByText("No matching rows", {}, { timeout: 5000 }),
 		).toBeVisible();
@@ -955,12 +852,10 @@ describe("?only=", () => {
 		["true", "true"],
 		["%221e3%22", "1e3"],
 	])("a hand-typed ?only=%s keeps %s as written", async (written, name) => {
-		// Act
 		await renderWithRouter({
 			initialLocation: `${NETWORK}/components/generators?only=${written}`,
 		});
 
-		// Assert
 		await screen.findByTestId(
 			gridTestId.cell(name, "name"),
 			{},
@@ -971,17 +866,14 @@ describe("?only=", () => {
 	});
 
 	test("✕ drops the names from the URL and shows every row", async () => {
-		// Arrange
 		const { router } = await open(
 			`${NETWORK}/components/generators?only=Z1%20gas&x=1`,
 		);
 
-		// Act
 		await userEvent.click(
 			screen.getByRole("button", { name: "Show every row" }),
 		);
 
-		// Assert
 		await waitFor(() => expect(shownNames()).toHaveLength(5));
 		expect(router.state.location.search).toEqual({ x: 1 });
 		expect(screen.queryByText(/^Only/)).toBeNull();
@@ -994,15 +886,12 @@ describe("under a base path", () => {
 	});
 
 	test("two names still show those two rows", async () => {
-		// Arrange
 		vi.stubEnv("BASE_URL", "/tz-ps-composer/");
 
-		// Act
 		await renderWithRouter({
 			initialLocation: `/tz-ps-composer${NETWORK}/components/generators?only=Z1%20gas&only=Z3%20wind`,
 		});
 
-		// Assert
 		await screen.findByTestId(
 			gridTestId.cell("Z3 wind", "name"),
 			{},
@@ -1013,15 +902,12 @@ describe("under a base path", () => {
 	});
 
 	test("a typed 1e3 is read back as the router rewrote it, 1000", async () => {
-		// Arrange
 		vi.stubEnv("BASE_URL", "/tz-ps-composer/");
 
-		// Act
 		const { router } = await renderWithRouter({
 			initialLocation: `/tz-ps-composer${NETWORK}/components/generators?only=1e3`,
 		});
 
-		// Assert
 		expect(
 			await screen.findByText("No matching rows", {}, { timeout: 5000 }),
 		).toBeVisible();
@@ -1030,7 +916,6 @@ describe("under a base path", () => {
 });
 
 test("a new type opens with an empty filter and every row", async () => {
-	// Arrange
 	arrange({
 		fields: {
 			generators: GENERATOR_FIELDS,
@@ -1051,14 +936,12 @@ test("a new type opens with an empty filter and every row", async () => {
 	);
 	await waitFor(() => expect(shownNames()).toEqual(["Z3 wind"]));
 
-	// Act
 	await userEvent.click(
 		within(
 			screen.getByRole("navigation", { name: "Component types" }),
 		).getByRole("link", { name: /^Loads/ }),
 	);
 
-	// Assert
 	await screen.findByTestId(
 		gridTestId.cell("L1", "name"),
 		{},
@@ -1072,10 +955,8 @@ test("a new type opens with an empty filter and every row", async () => {
 
 describe("the type switcher", () => {
 	test("lists the types with their counts and opens the one picked", async () => {
-		// Arrange
 		const { router } = await open();
 
-		// Act
 		await userEvent.click(screen.getByRole("button", { name: /^Generators/ }));
 		const menu = within(await screen.findByRole("menu"));
 		expect(menu.getByRole("menuitem", { name: /^Generators/ })).toHaveAttribute(
@@ -1084,7 +965,6 @@ describe("the type switcher", () => {
 		);
 		await userEvent.click(menu.getByRole("menuitem", { name: /^Loads\s*20/ }));
 
-		// Assert
 		await waitFor(() =>
 			expect(router.state.location.pathname).toBe(
 				`${NETWORK}/components/loads`,
@@ -1093,18 +973,15 @@ describe("the type switcher", () => {
 	});
 
 	test("Show advanced types reveals the types behind Advanced fields", async () => {
-		// Arrange
 		await open();
 		await userEvent.click(screen.getByRole("button", { name: /^Generators/ }));
 		const menu = within(await screen.findByRole("menu"));
 		expect(menu.queryByRole("menuitem", { name: /^Line types/ })).toBeNull();
 
-		// Act
 		await userEvent.click(
 			menu.getByRole("menuitem", { name: "Show advanced types" }),
 		);
 
-		// Assert
 		expect(
 			await menu.findByRole("menuitem", { name: /^Line types/ }),
 		).toBeVisible();
@@ -1114,7 +991,6 @@ describe("the type switcher", () => {
 	});
 
 	test("on an earlier version, its items open that version's types", async () => {
-		// Arrange
 		await renderWithRouter({
 			initialLocation: `${NETWORK}/versions/v3/components/generators`,
 		});
@@ -1124,10 +1000,8 @@ describe("the type switcher", () => {
 			{ timeout: 5000 },
 		);
 
-		// Act
 		await userEvent.click(screen.getByRole("button", { name: /^Generators/ }));
 
-		// Assert
 		const menu = within(await screen.findByRole("menu"));
 		expect(menu.getByRole("menuitem", { name: /^Loads/ })).toHaveAttribute(
 			"href",
@@ -1145,7 +1019,6 @@ describe("Export", () => {
 	}
 
 	test("CSV of the shown columns holds the filtered rows, unset fields empty and a series as its label", async () => {
-		// Arrange
 		await open();
 		await userEvent.type(
 			screen.getByRole("searchbox", { name: "Filter rows" }),
@@ -1153,14 +1026,12 @@ describe("Export", () => {
 		);
 		await waitFor(() => expect(shownNames()).toHaveLength(3));
 
-		// Act
 		await userEvent.click(screen.getByRole("button", { name: "Export" }));
 		expect(await screen.findByText("Filtered: 3 of 5 rows")).toBeVisible();
 		await userEvent.click(
 			screen.getByRole("menuitem", { name: /^CSV \(shown columns\)\s*8$/ }),
 		);
 
-		// Assert
 		await waitFor(() => expect(downloads).toHaveLength(1));
 		expect(await screen.findByText("Exported 3 rows as CSV")).toBeVisible();
 		expect(screen.getByText("Filtered view: 3 of 5 generators")).toBeVisible();
@@ -1174,17 +1045,14 @@ describe("Export", () => {
 	});
 
 	test("a filter that hides no row still counts the view as filtered", async () => {
-		// Arrange
 		await open();
 		await userEvent.type(
 			screen.getByRole("searchbox", { name: "Filter rows" }),
 			"False",
 		);
 
-		// Act
 		await userEvent.click(screen.getByRole("button", { name: "Export" }));
 
-		// Assert
 		expect(await screen.findByText("Filtered: 5 of 5 rows")).toBeVisible();
 		await userEvent.click(
 			screen.getByRole("menuitem", { name: /^CSV \(shown columns\)\s*8$/ }),
@@ -1194,22 +1062,18 @@ describe("Export", () => {
 	});
 
 	test("Export counts one row in the singular", async () => {
-		// Arrange
 		arrange({
 			fields: { generators: GENERATOR_FIELDS },
 			rows: { generators: [generator("Z1 gas")] },
 		});
 		await open();
 
-		// Act
 		await userEvent.click(screen.getByRole("button", { name: "Export" }));
 
-		// Assert
 		expect(await screen.findByText("All 1 row")).toBeVisible();
 	});
 
 	test("a filter counts the rows it keeps of the type's one row in the singular", async () => {
-		// Arrange
 		arrange({
 			fields: { generators: GENERATOR_FIELDS },
 			rows: { generators: [generator("Z1 gas")] },
@@ -1220,15 +1084,12 @@ describe("Export", () => {
 			"gas",
 		);
 
-		// Act
 		await userEvent.click(screen.getByRole("button", { name: "Export" }));
 
-		// Assert
 		expect(await screen.findByText("Filtered: 1 of 1 row")).toBeVisible();
 	});
 
 	test("a curve exports as the label the import skips", async () => {
-		// Arrange
 		arrange({
 			fields: { generators: GENERATOR_FIELDS },
 			rows: {
@@ -1239,10 +1100,8 @@ describe("Export", () => {
 		});
 		await open();
 
-		// Act
 		await exportAs(/^CSV \(shown columns\)/);
 
-		// Assert
 		await waitFor(() => expect(downloads).toHaveLength(1));
 		expect((await downloads[0]?.text)?.split(/\r?\n/)[1]).toContain(
 			'"curve · 2 points"',
@@ -1250,13 +1109,10 @@ describe("Export", () => {
 	});
 
 	test("CSV of all columns adds the hidden ones", async () => {
-		// Arrange
 		await open();
 
-		// Act
 		await exportAs(/^CSV \(all columns\)\s*9$/);
 
-		// Assert
 		await waitFor(() => expect(downloads).toHaveLength(1));
 		expect(downloads[0]?.fileName).toBe("generators.csv");
 		expect((await downloads[0]?.text)?.split(/\r?\n/)[0]).toBe(
@@ -1266,16 +1122,13 @@ describe("Export", () => {
 });
 
 test("an empty type draws its columns, says it holds none, and gives its description", async () => {
-	// Arrange
 	arrange({
 		fields: { stores: [field("e_nom", { group: "capacity", rank: 1 })] },
 		rows: {},
 	});
 
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/stores` });
 
-	// Assert
 	expect(await screen.findByText("No stores in this network")).toBeVisible();
 	expect(screen.getByText("About Store.")).toBeVisible();
 	expect(
@@ -1284,7 +1137,6 @@ test("an empty type draws its columns, says it holds none, and gives its descrip
 });
 
 test("while the rows load, Columns and Export wait", async () => {
-	// Arrange
 	server.use(
 		getListComponentsMockHandler(async () => {
 			await delay("infinite");
@@ -1292,12 +1144,10 @@ test("while the rows load, Columns and Export wait", async () => {
 		}),
 	);
 
-	// Act
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
 
-	// Assert
 	expect(await screen.findByRole("button", { name: "Columns" })).toBeDisabled();
 	expect(screen.getByRole("button", { name: "Export" })).toBeDisabled();
 });
@@ -1306,7 +1156,6 @@ describe("an earlier version", () => {
 	const downloads = captureDownloads();
 
 	test("shows that version's rows read-only, and Export still works", async () => {
-		// Arrange
 		arrange({
 			fields: { generators: GENERATOR_FIELDS },
 			rows: { generators: GENERATORS },
@@ -1317,13 +1166,11 @@ describe("an earlier version", () => {
 		});
 		await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
 
-		// Act
 		await userEvent.click(screen.getByRole("button", { name: "Export" }));
 		await userEvent.click(
 			await screen.findByRole("menuitem", { name: /^CSV \(shown columns\)/ }),
 		);
 
-		// Assert
 		expect(shownNames()).toEqual(["Z1 gas"]);
 		expect(cell("Z1 gas", "p_nom")).toHaveTextContent("10");
 		expect(screen.queryByRole("button", { name: /^Add/ })).toBeNull();

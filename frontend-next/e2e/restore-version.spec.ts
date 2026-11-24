@@ -4,7 +4,6 @@ test("an earlier version opens read-only from the badge and restores as a new ve
 	page,
 	request,
 }) => {
-	// Arrange
 	const project = `restore-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 	await request.post("/api/projects", { data: { name: project } });
 	await request.post(`/api/projects/${project}/networks`, {
@@ -17,7 +16,6 @@ test("an earlier version opens read-only from the badge and restores as a new ve
 	const bar = page.getByRole("banner");
 	await page.goto(base);
 
-	// Act
 	await bar.getByRole("button", { name: "Version 2, open versions" }).click();
 	await page.getByRole("menuitem", { name: /^v1/ }).click();
 	await expect(
@@ -29,7 +27,6 @@ test("an earlier version opens read-only from the badge and restores as a new ve
 		.getByRole("button", { name: "Restore", exact: true })
 		.click();
 
-	// Assert
 	await expect(page.getByText("Saved v3")).toBeVisible();
 	await expect(
 		page.getByText("zonal is back to how v1 was. v2 stays in History."),

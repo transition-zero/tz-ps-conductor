@@ -262,10 +262,8 @@ async function networkCard() {
 }
 
 test("a PyPSA network lists the design's types in its order, Links, Transformers and Stores only above 0, then All components", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	expect(await components()).toEqual([
 		"Buses 5",
 		"Lines 0",
@@ -289,18 +287,14 @@ test("a PyPSA network lists the design's types in its order, Links, Transformers
 });
 
 test("a PyPSA network leaves out a type its framework does not declare", async () => {
-	// Arrange
 	types = PYPSA_TYPES.filter((token) => token !== "lines");
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	expect(await components()).not.toContain("Lines 0");
 });
 
 test("a Calliope network lists Nodes, Techs and Tech nodes by rank, keeps Globals for Show all types, and has no Network card", async () => {
-	// Arrange
 	current = {
 		...current,
 		framework: "Calliope",
@@ -308,10 +302,8 @@ test("a Calliope network lists Nodes, Techs and Tech nodes by rank, keeps Global
 	};
 	types = ["globals", "nodes", "tech_nodes", "techs"];
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	expect(await components()).toEqual([
 		"Nodes 5",
 		"Techs 9",
@@ -322,7 +314,6 @@ test("a Calliope network lists Nodes, Techs and Tech nodes by rank, keeps Global
 });
 
 test("each row draws the glyph its framework gives the type", async () => {
-	// Arrange
 	current = {
 		...current,
 		framework: "Calliope",
@@ -330,25 +321,20 @@ test("each row draws the glyph its framework gives the type", async () => {
 	};
 	types = ["nodes", "techs"];
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	const list = await (await panel()).findByRole("list", { name: "Components" });
 	const row = await within(list).findByRole("link", { name: "Techs 9" });
 	expect(row.querySelector("svg")).toHaveClass("fill-type-technology");
 });
 
 test("Show all types adds every other declared type, in the framework's order, with its count and link, and Show fewer hides them", async () => {
-	// Arrange
 	await renderWithRouter({ initialLocation: NETWORK });
 	const collapsed = await components();
 	const box = await panel();
 
-	// Act
 	await userEvent.click(box.getByRole("button", { name: "Show all types" }));
 
-	// Assert
 	expect(await components()).toEqual([
 		"Buses 5",
 		"Lines 0",
@@ -372,7 +358,6 @@ test("Show all types adds every other declared type, in the framework's order, w
 });
 
 test("Show all types on a Calliope network adds Globals after its other types", async () => {
-	// Arrange
 	current = {
 		...current,
 		framework: "Calliope",
@@ -383,10 +368,8 @@ test("Show all types on a Calliope network adds Globals after its other types", 
 	await components();
 	const box = await panel();
 
-	// Act
 	await userEvent.click(box.getByRole("button", { name: "Show all types" }));
 
-	// Assert
 	expect(await components()).toEqual([
 		"Nodes 5",
 		"Techs 9",
@@ -397,7 +380,6 @@ test("Show all types on a Calliope network adds Globals after its other types", 
 });
 
 test("a type its framework gives no display is listed in the framework's order, even at 0", async () => {
-	// Arrange
 	current = {
 		...current,
 		framework: "other",
@@ -405,10 +387,8 @@ test("a type its framework gives no display is listed in the framework's order, 
 	};
 	types = ["areas", "zones"];
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	expect(await components()).toEqual([
 		"Areas 0",
 		"Zones 2",
@@ -417,7 +397,6 @@ test("a type its framework gives no display is listed in the framework's order, 
 });
 
 test("a framework whose declared types are all shown has no Show all types", async () => {
-	// Arrange
 	current = {
 		...current,
 		framework: "Calliope",
@@ -425,10 +404,8 @@ test("a framework whose declared types are all shown has no Show all types", asy
 	};
 	types = ["nodes", "techs", "tech_nodes"];
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	await components();
 	expect(
 		(await panel()).queryByRole("button", { name: "Show all types" }),
@@ -436,16 +413,13 @@ test("a framework whose declared types are all shown has no Show all types", asy
 });
 
 test("an earlier version's expanded rows keep its version in their links", async () => {
-	// Arrange
 	const at = `${NETWORK}/versions/v1`;
 	await renderWithRouter({ initialLocation: at });
 	await components();
 	const box = await panel();
 
-	// Act
 	await userEvent.click(box.getByRole("button", { name: "Show all types" }));
 
-	// Assert
 	expect(box.getByRole("link", { name: "Stores 0" })).toHaveAttribute(
 		"href",
 		`${at}/components/stores`,
@@ -453,16 +427,13 @@ test("an earlier version's expanded rows keep its version in their links", async
 });
 
 test("the Network card counts buses and branches, and opens the map", async () => {
-	// Arrange
 	current = {
 		...current,
 		component_counts: { buses: 5, lines: 6, links: 1, transformers: 2 },
 	};
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	const card = await networkCard();
 	expect(await card.findByText("5 buses · 9 branches")).toBeVisible();
 	expect(card.getByRole("link", { name: "Open map" })).toHaveAttribute(
@@ -472,23 +443,18 @@ test("the Network card counts buses and branches, and opens the map", async () =
 });
 
 test("the Network card of a network without buses says how to add one", async () => {
-	// Arrange
 	current = { ...current, component_counts: {} };
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	const card = await networkCard();
 	expect(await card.findByText("No buses yet.")).toBeVisible();
 	expect(card.getByText("Add one in Components.")).toBeVisible();
 });
 
 test("the facts name the project, the version, the time axis and when the network was updated", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	const project = await fact("Project");
 	expect(project).toHaveTextContent("Project gb");
 	expect(linkOf(project)).toBe("/projects/gb");
@@ -508,22 +474,18 @@ test("the facts name the project, the version, the time axis and when the networ
 });
 
 test("a network in the unassigned project names it as received, linked", async () => {
-	// Arrange
 	current = { ...current, project: "_unassigned" };
 
-	// Act
 	await renderWithRouter({
 		initialLocation: "/projects/_unassigned/networks/zonal",
 	});
 
-	// Assert
 	const project = await fact("Project");
 	expect(project).toHaveTextContent(/^Project _unassigned$/);
 	expect(linkOf(project)).toBe("/projects/_unassigned");
 });
 
 test("a copy names the network it was copied from, from its first version, linked to the source version", async () => {
-	// Arrange
 	versions = [
 		{
 			...version("v1", 1),
@@ -536,10 +498,8 @@ test("a copy names the network it was copied from, from its first version, linke
 		version("v2", 2),
 	];
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	await waitFor(async () =>
 		expect(await fact("Copied from")).toHaveTextContent(
 			"Copied from High wind 2030",
@@ -551,13 +511,10 @@ test("a copy names the network it was copied from, from its first version, linke
 });
 
 test("a blank network reads Snapshots Not set, and has no First, Last or Weightings rows", async () => {
-	// Arrange
 	current = { ...current, timesteps: [] };
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	expect(await fact("Snapshots")).toHaveTextContent("Snapshots Not set");
 	expect(await fact("First snapshot")).toBeUndefined();
 	expect(await fact("Last snapshot")).toBeUndefined();
@@ -566,17 +523,14 @@ test("a blank network reads Snapshots Not set, and has no First, Last or Weighti
 });
 
 test("Weightings reads as describeWeighting does when every kind agrees", async () => {
-	// Arrange
 	weightings = {
 		objective: hourly(24).map(() => 3),
 		stores: hourly(24).map(() => 3),
 		generators: hourly(24).map(() => 3),
 	};
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	await waitFor(async () =>
 		expect(await fact("Weightings")).toHaveTextContent(
 			"Weightings 3 at every snapshot",
@@ -585,16 +539,13 @@ test("Weightings reads as describeWeighting does when every kind agrees", async 
 });
 
 test("Weightings that differ by kind read so, with a line for each", async () => {
-	// Arrange
 	weightings = {
 		objective: hourly(24).map(() => 3),
 		generators: hourly(24).map((_, at) => (at % 2 === 0 ? 1 : 168)),
 	};
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	await waitFor(async () =>
 		expect(await fact("Weightings")).toHaveTextContent(
 			"Weightings Differ by kind",
@@ -610,7 +561,6 @@ test("Weightings that differ by kind read so, with a line for each", async () =>
 });
 
 test("Weightings that differ by kind are listed Objective, Stores, Generators, then any other as read", async () => {
-	// Arrange
 	weightings = {
 		line_loss: hourly(24).map(() => 2),
 		objective: hourly(24).map(() => 3),
@@ -618,10 +568,8 @@ test("Weightings that differ by kind are listed Objective, Stores, Generators, t
 		stores: hourly(24).map(() => 4),
 	};
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	await waitFor(async () =>
 		expect(await fact("Weightings")).toHaveTextContent("Differ by kind"),
 	);
@@ -637,39 +585,30 @@ test("Weightings that differ by kind are listed Objective, Stores, Generators, t
 });
 
 test("a framework that declares no weighting has no Weightings row", async () => {
-	// Arrange
 	weightings = {};
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	await waitFor(() => expect(weightingsAsked).toHaveLength(1));
 	await waitFor(async () => expect(await fact("Weightings")).toBeUndefined());
 	expect(await fact("Last solve")).toBeDefined();
 });
 
 test("a weightings read with no values at any snapshot has no Weightings row", async () => {
-	// Arrange
 	weightings = { objective: [], generators: [], stores: [] };
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	await waitFor(() => expect(weightingsAsked).toHaveLength(1));
 	await waitFor(async () => expect(await fact("Weightings")).toBeUndefined());
 	expect(await fact("Last solve")).toBeDefined();
 });
 
 test("Last solve reads Running on the run's version while a run is in flight, and links to Solve", async () => {
-	// Arrange
 	runs = [run("running", "v2")];
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	await waitFor(async () =>
 		expect(await fact("Last solve")).toHaveTextContent(
 			"Last solve Running on v2",
@@ -679,14 +618,11 @@ test("Last solve reads Running on the run's version while a run is in flight, an
 });
 
 test("Last solve keeps naming the run's version after a later edit", async () => {
-	// Arrange
 	versions = [version("v1", 1), version("v2", 2)];
 	runs = [run("succeeded", "v1")];
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	await waitFor(async () =>
 		expect(await fact("Last solve")).toHaveTextContent(
 			"Last solve Succeeded on v1",
@@ -695,24 +631,19 @@ test("Last solve keeps naming the run's version after a later edit", async () =>
 });
 
 test("Last solve of a network never solved reads Not run", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	await waitFor(async () =>
 		expect(await fact("Last solve")).toHaveTextContent("Last solve Not run"),
 	);
 });
 
 test("an earlier version's side panel reads that version, its own outcome, and links that keep its version", async () => {
-	// Arrange
 	runs = [run("running", "v2")];
 	const at = `${NETWORK}/versions/v1`;
 
-	// Act
 	await renderWithRouter({ initialLocation: at });
 
-	// Assert
 	await waitFor(async () =>
 		expect(await fact("Version")).toHaveTextContent("Version v1 · Edit 1"),
 	);
@@ -734,7 +665,6 @@ test("an earlier version's side panel reads that version, its own outcome, and l
 });
 
 test("a failed read shows the problem's detail and Try again in its own place, and the rest still renders", async () => {
-	// Arrange
 	let failing = true;
 	server.use(
 		getListFrameworkComponentTypesMockHandler(() => {
@@ -744,10 +674,8 @@ test("a failed read shows the problem's detail and Try again in its own place, a
 		}),
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	const box = await panel();
 	expect(await box.findByText("The registry is down.")).toBeVisible();
 	expect(box.getByRole("link", { name: "All components 22" })).toHaveAttribute(
@@ -761,15 +689,12 @@ test("a failed read shows the problem's detail and Try again in its own place, a
 });
 
 test("All components shows its count and link while the type rows load", async () => {
-	// Arrange
 	server.use(
 		getListFrameworkComponentTypesMockHandler(() => new Promise(() => {})),
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	const box = await panel();
 	expect(
 		await box.findByRole("link", { name: "All components 22" }),
@@ -778,16 +703,13 @@ test("All components shows its count and link while the type rows load", async (
 });
 
 test("a snapshot label that is not a date and time reads in full", async () => {
-	// Arrange
 	current = {
 		...current,
 		timesteps: ["Winter peak 2030", "Summer peak 2030"],
 	};
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	expect(await fact("First snapshot")).toHaveTextContent(
 		"First snapshot Winter peak 2030",
 	);
@@ -797,17 +719,14 @@ test("a snapshot label that is not a date and time reads in full", async () => {
 });
 
 test("a type the frontend knows reads its own name, and one it does not reads from its token", async () => {
-	// Arrange
 	weightings = {
 		objective: hourly(24).map(() => 3),
 		generators: hourly(24).map(() => 1),
 		line_loss: hourly(24).map(() => 2),
 	};
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	expect(await components()).toContain("Storage units 2");
 	await waitFor(async () =>
 		expect(await fact("Weightings")).toHaveTextContent("Differ by kind"),
@@ -823,27 +742,21 @@ test("a type the frontend knows reads its own name, and one it does not reads fr
 });
 
 test("a version with no title reads its number alone", async () => {
-	// Arrange
 	versions = [version("v1", 1), { ...version("v2", 2), title: "" }];
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	await waitFor(async () =>
 		expect(await fact("Version")).toHaveTextContent(/^Version v2$/),
 	);
 });
 
 test("version numbers read as numbers in the Version and Last solve rows", async () => {
-	// Arrange
 	versions = [version("v1", 1233), version("v2", 1234)];
 	runs = [run("succeeded", "v2")];
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	await waitFor(async () =>
 		expect(await fact("Version")).toHaveTextContent("Version v1,234 · Edit"),
 	);
@@ -855,7 +768,6 @@ test("version numbers read as numbers in the Version and Last solve rows", async
 });
 
 test("a failed refresh of Weightings or Last solve shows the problem, not the facts it read before", async () => {
-	// Arrange
 	runs = [run("succeeded", "v2")];
 	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
 	await waitFor(async () =>
@@ -877,7 +789,6 @@ test("a failed refresh of Weightings or Last solve shows the problem, not the fa
 		}),
 	);
 
-	// Act
 	await act(() =>
 		Promise.all([
 			queryClient.refetchQueries({
@@ -887,7 +798,6 @@ test("a failed refresh of Weightings or Last solve shows the problem, not the fa
 		]),
 	);
 
-	// Assert
 	const weightingsRow = (await fact("Weightings")) as HTMLElement;
 	expect(within(weightingsRow).getByText("Weightings are down.")).toBeVisible();
 	expect(weightingsRow).not.toHaveTextContent("1 at every snapshot");
@@ -903,7 +813,6 @@ test("a failed refresh of Weightings or Last solve shows the problem, not the fa
 });
 
 test("a failed refresh of the framework's types shows the problem and Try again in place of its rows", async () => {
-	// Arrange
 	let failing = false;
 	server.use(
 		getListFrameworkComponentTypesMockHandler(() => {
@@ -916,14 +825,12 @@ test("a failed refresh of the framework's types shows the problem and Try again 
 	expect(await components()).toContain("Buses 5");
 	failing = true;
 
-	// Act
 	await act(() =>
 		queryClient.refetchQueries({
 			queryKey: getListFrameworkComponentTypesQueryKey("pypsa"),
 		}),
 	);
 
-	// Assert
 	const box = await panel();
 	expect(await box.findByText("The registry is down.")).toBeVisible();
 	expect(box.queryByRole("link", { name: "Buses 5" })).toBeNull();
@@ -935,37 +842,30 @@ test("a failed refresh of the framework's types shows the problem and Try again 
 });
 
 test("the Network card draws its counts while the framework's types load", async () => {
-	// Arrange
 	server.use(
 		getListFrameworkComponentTypesMockHandler(() => new Promise(() => {})),
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	const card = await networkCard();
 	expect(card.getByText("5 buses · 1 branch")).toBeVisible();
 	expect(card.getByRole("link", { name: "Open map" })).toBeVisible();
 });
 
 test("a network without buses draws no Network card until its framework's types answer", async () => {
-	// Arrange
 	current = { ...current, component_counts: {} };
 	server.use(
 		getListFrameworkComponentTypesMockHandler(() => new Promise(() => {})),
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	await panel();
 	expect(screen.queryByRole("link", { name: "Open map" })).toBeNull();
 });
 
 test("a network without buses whose framework's types fail to load has no Network card, and the error only in the side panel and the Constraints card", async () => {
-	// Arrange
 	current = { ...current, component_counts: {} };
 	server.use(
 		getListFrameworkComponentTypesMockHandler(() => {
@@ -973,10 +873,8 @@ test("a network without buses whose framework's types fail to load has no Networ
 		}),
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	expect(
 		await (await panel()).findByText("The registry is down."),
 	).toBeVisible();
@@ -992,7 +890,6 @@ test("a network without buses whose framework's types fail to load has no Networ
 });
 
 test("a framework known to declare no buses keeps no Network card after a failed refresh of its types", async () => {
-	// Arrange
 	current = {
 		...current,
 		framework: "Calliope",
@@ -1007,14 +904,12 @@ test("a framework known to declare no buses keeps no Network card after a failed
 		}),
 	);
 
-	// Act
 	await act(() =>
 		queryClient.refetchQueries({
 			queryKey: getListFrameworkComponentTypesQueryKey("Calliope"),
 		}),
 	);
 
-	// Assert
 	expect(
 		queryClient.getQueryState(
 			getListFrameworkComponentTypesQueryKey("Calliope"),
@@ -1026,14 +921,11 @@ test("a framework known to declare no buses keeps no Network card after a failed
 });
 
 test("Last solve reads the run's state alone when its version is no longer listed", async () => {
-	// Arrange
 	versions = [version("v2", 2)];
 	runs = [run("succeeded", "v1")];
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	await waitFor(async () =>
 		expect(await fact("Last solve")).toHaveTextContent(
 			/^Last solve Succeeded$/,

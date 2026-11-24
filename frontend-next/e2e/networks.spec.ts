@@ -4,7 +4,6 @@ test("View all opens every network, 50 a page, a search, a sort and page 2 narro
 	page,
 	request,
 }) => {
-	// Arrange
 	const prefix = `listed-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 	await request.post("/api/projects", { data: { name: prefix } });
 	for (let i = 1; i <= 51; i++) {
@@ -19,13 +18,11 @@ test("View all opens every network, 50 a page, a search, a sort and page 2 narro
 	}
 	await page.goto("/");
 
-	// Act
 	await page
 		.getByRole("region", { name: "Networks" })
 		.getByRole("link", { name: "View all" })
 		.click();
 
-	// Assert
 	await expect(page).toHaveURL("/networks");
 	const table = page.getByRole("grid", { name: "Networks" });
 	const first = table.locator('[role="row"][aria-rowindex="2"]');

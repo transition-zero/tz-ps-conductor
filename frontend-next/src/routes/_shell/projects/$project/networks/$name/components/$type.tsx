@@ -23,13 +23,10 @@ export const Route = createFileRoute(
 		}
 		return { framework: network.framework };
 	},
-	// Not awaited: the page draws its list and card while the rows load.
 	loader: ({ context: { queryClient, framework }, params }) => {
 		void queryClient.prefetchQuery(
 			componentTypeQueryOptions(framework, params.type),
 		);
-		// The series are read at the version the rows answer with; a failed read
-		// shows in the page, which reads both again.
 		void queryClient
 			.fetchQuery(
 				componentRowsQueryOptions(params.project, params.name, params.type),

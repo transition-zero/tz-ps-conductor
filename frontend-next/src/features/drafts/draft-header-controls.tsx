@@ -45,12 +45,10 @@ export function DraftHeaderControls({
 function UndoButton({ onUndo }: { onUndo: () => void }) {
 	const { t } = useLingui();
 	const ref = useRef<HTMLButtonElement>(null);
-	// A layout cleanup runs before the button leaves the page, while it still holds focus.
 	useLayoutEffect(() => {
 		const button = ref.current;
 		return () => {
 			if (button === null || button !== document.activeElement) return;
-			// The chip is absent while the version cannot be read.
 			const next =
 				document.getElementById(VERSION_CHIP_ID) ??
 				[...(button.parentElement?.querySelectorAll("button") ?? [])].find(

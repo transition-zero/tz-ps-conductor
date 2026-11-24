@@ -252,7 +252,6 @@ async function settled() {
 }
 
 test("capacity sums p_nom by carrier across generators and storage units, with each carrier's nice name, total and share", async () => {
-	// Arrange
 	components.generators = [
 		generator("Z1 wind", "wind", 600),
 		generator("Z2 wind", "wind", 300),
@@ -272,10 +271,8 @@ test("capacity sums p_nom by carrier across generators and storage units, with e
 		carrier("battery"),
 	];
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	expect(await total()).toBe("3.1 GW");
 	expect(await rows()).toEqual([
 		"Gas1.2 GW39%",
@@ -285,16 +282,13 @@ test("capacity sums p_nom by carrier across generators and storage units, with e
 });
 
 test("more than 200 generators are read in one whole-type request and all summed", async () => {
-	// Arrange
 	components.generators = Array.from({ length: 250 }, (_, index) =>
 		generator(`G${index}`, "solar", 10),
 	);
 	components.carriers = [carrier("solar", { nice_name: "Solar" })];
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	expect(await total()).toBe("2.5 GW");
 	expect(await rows()).toEqual(["Solar2.5 GW100%"]);
 	const generatorReads = reads.filter((url) =>
@@ -305,7 +299,6 @@ test("more than 200 generators are read in one whole-type request and all summed
 });
 
 test("a sixth carrier folds into 1 more, holding its capacity and share", async () => {
-	// Arrange
 	components.generators = [
 		generator("a", "coal", 400),
 		generator("b", "gas", 300),
@@ -316,10 +309,8 @@ test("a sixth carrier folds into 1 more, holding its capacity and share", async 
 	];
 	const errors = vi.spyOn(console, "error");
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	expect(await total()).toBe("1 GW");
 	expect(await rows()).toEqual([
 		"coal400 MW40%",
@@ -339,7 +330,6 @@ test("a sixth carrier folds into 1 more, holding its capacity and share", async 
 });
 
 test("an omitted p_nom or carrier takes its type's default, and a non-finite p_nom is left out", async () => {
-	// Arrange
 	defaults.generators = { p_nom: 250, carrier: "gas" };
 	components.generators = [
 		{ component_type: "Generator", name: "sparse" },
@@ -348,26 +338,21 @@ test("an omitted p_nom or carrier takes its type's default, and a non-finite p_n
 		generator("set", "wind", 750),
 	];
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	expect(await total()).toBe("1 GW");
 	expect(await rows()).toEqual(["wind750 MW75%", "gas250 MW25%"]);
 });
 
 test("each carrier takes its colour from carriers, and one without a colour is drawn in grey", async () => {
-	// Arrange
 	components.generators = [
 		generator("a", "coal", 600),
 		generator("b", "gas", 400),
 	];
 	components.carriers = [carrier("coal", { color: "#ff0000" })];
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	const body = await capacity();
 	const list = await body.findByRole("list", {
 		name: "Installed capacity by carrier",
@@ -382,14 +367,11 @@ test("each carrier takes its colour from carriers, and one without a colour is d
 });
 
 test("while the reads load the card shows its title and a skeleton, and no total", async () => {
-	// Arrange
 	held = "carriers";
 	components.generators = [generator("a", "coal", 600)];
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	const body = await capacity();
 	expect(
 		await body.findByRole("status", { name: "Loading installed capacity" }),
@@ -398,14 +380,11 @@ test("while the reads load the card shows its title and a skeleton, and no total
 });
 
 test("one failed read shows its detail and Try again, never a partial total", async () => {
-	// Arrange
 	failing = "storage_units";
 	components.generators = [generator("a", "coal", 600)];
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	const body = await capacity();
 	expect(await body.findByText("The store is down.")).toBeVisible();
 	expect(body.getByRole("button", { name: "Try again" })).toBeVisible();
@@ -416,7 +395,6 @@ test("one failed read shows its detail and Try again, never a partial total", as
 });
 
 test("Try again reads the failed type again and shows the total", async () => {
-	// Arrange
 	failing = "carriers";
 	components.generators = [generator("a", "coal", 600)];
 	await renderWithRouter({ initialLocation: NETWORK });
@@ -424,21 +402,16 @@ test("Try again reads the failed type again and shows the total", async () => {
 	await body.findByText("The store is down.");
 	failing = null;
 
-	// Act
 	await userEvent.click(body.getByRole("button", { name: "Try again" }));
 
-	// Assert
 	expect(await rows()).toEqual(["coal600 MW100%"]);
 });
 
 test("a network with no capacity has no Installed capacity section", async () => {
-	// Arrange
 	components.generators = [generator("a", "coal", 0)];
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	await settled();
 	expect(
 		screen.queryByRole("heading", { name: "Installed capacity" }),
@@ -446,13 +419,10 @@ test("a network with no capacity has no Installed capacity section", async () =>
 });
 
 test("a Calliope network has no Installed capacity section and reads none of its types", async () => {
-	// Arrange
 	current.framework = "calliope";
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	await screen.findByRole("list", { name: "Facts" });
 	expect(
 		screen.queryByRole("heading", { name: "Installed capacity" }),
@@ -465,13 +435,10 @@ test("a Calliope network has no Installed capacity section and reads none of its
 });
 
 test("Visualisation goes to the network's Visualisation tab", async () => {
-	// Arrange
 	components.generators = [generator("a", "coal", 600)];
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	const body = await capacity();
 	expect(
 		body.getByRole("link", { name: "Visualisation" }).getAttribute("href"),
@@ -479,13 +446,10 @@ test("Visualisation goes to the network's Visualisation tab", async () => {
 });
 
 test("an earlier version reads its own components, and Visualisation keeps the version", async () => {
-	// Arrange
 	components.generators = [generator("a", "coal", 600)];
 
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v3` });
 
-	// Assert
 	expect(await total()).toBe("600 MW");
 	const body = await capacity();
 	expect(
@@ -501,7 +465,6 @@ test("an earlier version reads its own components, and Visualisation keeps the v
 });
 
 test("leaving the page cancels a read still in flight", async () => {
-	// Arrange
 	held = "generators";
 	components.generators = [generator("a", "coal", 600)];
 	const { router } = await renderWithRouter({ initialLocation: NETWORK });
@@ -511,21 +474,16 @@ test("leaving the page cancels a read still in flight", async () => {
 		).toBe(true),
 	);
 
-	// Act
 	await act(() => router.navigate({ to: "/" }));
 
-	// Assert
 	await waitFor(() => expect(aborted).toEqual(["generators"]));
 });
 
 test("Installed capacity sits below the facts in the side panel", async () => {
-	// Arrange
 	components.generators = [generator("a", "coal", 600)];
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	const heading = await screen.findByRole("heading", {
 		name: "Installed capacity",
 	});
@@ -540,16 +498,13 @@ test("Installed capacity sits below the facts in the side panel", async () => {
 });
 
 test("every read takes the shown network's version, so the total comes from one version even when a newer one lands", async () => {
-	// Arrange
 	components.generators = [generator("a", "coal", 600)];
 	ahead = {
 		generators: [generator("a", "coal", 600), generator("b", "gas", 5000)],
 	};
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	expect(await total()).toBe("600 MW");
 	expect(await rows()).toEqual(["coal600 MW100%"]);
 	const own = reads.filter((url) =>
@@ -562,16 +517,13 @@ test("every read takes the shown network's version, so the total comes from one 
 });
 
 test("a carrier colour that is not a colour, such as an image, is drawn in grey and never fetched", async () => {
-	// Arrange
 	components.generators = [generator("a", "coal", 600)];
 	components.carriers = [
 		carrier("coal", { color: "url(https://example.com/track.png)" }),
 	];
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	const body = await capacity();
 	const list = await body.findByRole("list", {
 		name: "Installed capacity by carrier",
@@ -586,13 +538,10 @@ test("a carrier colour that is not a colour, such as an image, is drawn in grey 
 });
 
 test("the bar fills its width when the total is under 1 MW", async () => {
-	// Arrange
 	components.generators = [generator("a", "coal", 0.8)];
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	const body = await capacity();
 	const list = await body.findByRole("list", {
 		name: "Installed capacity by carrier",
@@ -608,14 +557,11 @@ test("the bar fills its width when the total is under 1 MW", async () => {
 });
 
 test("when the shown version has been retired, the network is read again and the total comes from its new version", async () => {
-	// Arrange
 	retired = "v7";
 	components.generators = [generator("a", "coal", 600)];
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	expect(await total()).toBe("600 MW");
 	expect(reads.some((url) => url.searchParams.get("version") === "v8")).toBe(
 		true,
@@ -624,7 +570,6 @@ test("when the shown version has been retired, the network is read again and the
 });
 
 test("on an earlier version a retired version stays the section's error", async () => {
-	// Arrange
 	retired = "v3";
 	components.generators = [generator("a", "coal", 600)];
 	let release = () => {};
@@ -640,10 +585,8 @@ test("on an earlier version a retired version stays the section's error", async 
 	await new Promise((resolve) => setTimeout(resolve, 50));
 	const before = latestReads;
 
-	// Act
 	release();
 
-	// Assert
 	expect(await (await capacity()).findByText("No such version.")).toBeVisible();
 	await new Promise((resolve) => setTimeout(resolve, 100));
 	expect(latestReads).toBe(before);
@@ -655,14 +598,11 @@ test.each([
 	["currentcolor", "rgb(129, 129, 138)"],
 	["oklch(60% 0.1 120)", "oklch(60% 0.1 120)"],
 ])("a carrier colour of %s draws %s", async (colour, drawn) => {
-	// Arrange
 	components.generators = [generator("a", "coal", 600)];
 	components.carriers = [carrier("coal", { color: colour })];
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	const list = await (await capacity()).findByRole("list", {
 		name: "Installed capacity by carrier",
 	});
@@ -671,13 +611,10 @@ test.each([
 });
 
 test("a blank PyPSA network reads no components and never shows the capacity skeleton", async () => {
-	// Arrange
 	held = "generators";
 
-	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
-	// Assert
 	await screen.findByRole("list", { name: "Facts" });
 	expect(
 		screen.queryByRole("status", { name: "Loading installed capacity" }),

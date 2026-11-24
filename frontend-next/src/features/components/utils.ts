@@ -45,7 +45,6 @@ export function componentRowsQueryOptions(
 	});
 }
 
-// Without the outputs, so a reference lists its names when the results cannot be read.
 export function referenceRowsQueryOptions(
 	project: string,
 	name: string,
@@ -60,8 +59,6 @@ export function componentTypeQueryOptions(framework: string, type: string) {
 	});
 }
 
-// Read at the version the rows came from, so a version landing between the two reads
-// cannot pair one version's rows with another's series.
 export function componentSeriesQueryOptions(
 	project: string,
 	name: string,
@@ -83,8 +80,6 @@ export interface TypeListSection {
 	types: ListedType[];
 }
 
-// `added` holds the types the draft creates a row of, which a when_present type counts
-// as presence though `counts` holds only the saved rows.
 interface TypeSectionsOptions {
 	all: boolean;
 	shown?: string;
@@ -153,8 +148,6 @@ function listedTokens(
 	return listed;
 }
 
-// `shown` is listed whatever its visibility, so the open type is always in the list,
-// and a listed standard-type table brings its parent.
 export function typeSections(
 	declared: readonly ComponentTypeSummary[],
 	counts: Readonly<Record<string, number>>,
@@ -223,15 +216,12 @@ export async function loadComponentTypes(
 	}
 }
 
-// attribute -> component name -> how many steps its series holds
 export type TypeSeries = Readonly<
 	Record<string, Readonly<Record<string, number>>>
 >;
 
 const isPortNumber = (suffix: string) => /^\d+$/.test(suffix);
 
-// A member's suffix is what follows the family name: PyPSA's port number (`2` in
-// `bus2`) or Calliope's dimensions (`[costs=monetary]`).
 function memberSuffix(familyName: string, key: string): string {
 	return key.startsWith(familyName) ? key.slice(familyName.length) : key;
 }
@@ -248,15 +238,12 @@ function memberField(
 			isPortNumber(suffix) && /\d+$/.test(base.display_name)
 				? base.display_name.replace(/\d+$/, suffix)
 				: `${base.display_name} ${suffix}`,
-		// The base's text names the base's port, as `bus1`'s calls it the first bus.
 		description: undefined,
 		required: false,
 		default_rank: null,
 	};
 }
 
-// Port numbers in number order, so `bus10` follows `bus3`; anything else in
-// code-point order, as the API lists components.
 function compareSuffixes(a: string, b: string): number {
 	if (isPortNumber(a) && isPortNumber(b)) return Number(a) - Number(b);
 	return a < b ? -1 : a > b ? 1 : 0;
@@ -267,9 +254,6 @@ const GROUP_ORDER: readonly (ParameterGroup | null)[] = [
 	null,
 ];
 
-// The type's input fields, each port-family member a row or `series` holds after its
-// family's base: the groups in the design's order, and within a group ranked fields by
-// rank, then the rest as declared.
 export function gridFields(
 	description: ComponentTypeDescription,
 	rows: readonly ComponentBody[],
@@ -310,9 +294,6 @@ export function gridFields(
 export const isSet = (row: ComponentBody, key: string) =>
 	row[key] !== undefined && row[key] !== null;
 
-// Ranked and required fields, a field a row sets, one a series holds, and the
-// unit-commitment inputs where a row is committable. `frontend/` reads the same stored
-// choice, so its defaults must match these.
 export function defaultColumns(
 	fields: readonly FieldDescription[],
 	rows: readonly ComponentBody[],
@@ -333,11 +314,6 @@ export function defaultColumns(
 	);
 }
 
-// The `only` values of a search as typed: a link writes a value the router would read
-// as a number or a boolean in quotes, and a hand-typed one has none, so `1e3` stays
-// `1e3` rather than becoming 1000. Under a base path the router rewrites the URL as it
-// mounts, writing several values as one JSON array, so a lone array is expanded; one
-// among several is a literal name.
 export function readOnlyNames(searchStr: string): string[] {
 	const given = new URLSearchParams(searchStr).getAll("only");
 	return given.flatMap((raw) => {
@@ -356,7 +332,6 @@ export function readOnlyNames(searchStr: string): string[] {
 	});
 }
 
-// Own properties only, so a component named `constructor` holds no series.
 export function stepsOf(
 	series: TypeSeries,
 	field: string,
@@ -368,7 +343,6 @@ export function stepsOf(
 		: undefined;
 }
 
-// `fields` as the contract lists the type's attributes, a family member after its base.
 export function inDeclaredOrder(
 	description: ComponentTypeDescription,
 	fields: readonly FieldDescription[],
@@ -388,12 +362,10 @@ export function inDeclaredOrder(
 	return [...fields].sort((a, b) => place(a) - place(b));
 }
 
-// component name -> attribute -> value
 export type OutputValues = Readonly<
 	Record<string, Readonly<Record<string, number>>>
 >;
 
-// The outputs by component then attribute, leaving out the components in `skip`.
 export function outputValuesBeside(
 	outputs: ComponentOutputs | undefined,
 	skip: ReadonlySet<string>,
@@ -405,7 +377,6 @@ export function outputValuesBeside(
 	return values;
 }
 
-// The lengths of the longer outputs by attribute then component.
 export function outputSeriesOf(
 	outputs: ComponentOutputs | undefined,
 ): TypeSeries {
@@ -434,9 +405,6 @@ export function outputKeysOf(outputs: ComponentOutputs | undefined): string[] {
 	return [...keys];
 }
 
-// The input an output sits beside: for a member of an output family, the member of
-// its paired input's family held for the same label when `inputs` has it, else the
-// paired input itself, which `fallback` marks.
 function pairOf(
 	description: ComponentTypeDescription,
 	output: FieldDescription,
@@ -461,10 +429,6 @@ function pairOf(
 		: { input: paired, fallback: true };
 }
 
-// `inputs` from `gridFields` with the type's outputs among them: each output, then the
-// members of its port family that `keys` names, straight after the input it pairs
-// with, or after that input's whole family where a member found no input member of its
-// label; an output with no such input last in its group.
 export function withOutputs(
 	description: ComponentTypeDescription,
 	inputs: readonly FieldDescription[],
@@ -532,10 +496,8 @@ export function withOutputs(
 
 const NON_FINITE = ["Infinity", "-Infinity", "NaN"];
 
-// Commas are read as thousands separators only where they group digits in threes.
 const GROUPED = /^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d*)?(?:[eE][+-]?\d+)?$/;
 
-// `Number` alone would also read hex, binary and octal.
 const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 
 function withoutGrouping(text: string): string | undefined {
@@ -543,8 +505,6 @@ function withoutGrouping(text: string): string | undefined {
 	return GROUPED.test(text) ? text.replaceAll(",", "") : undefined;
 }
 
-// A float takes "Infinity", "-Infinity" and "NaN" when its default is one of them,
-// which is how the contract marks an ExtendedFloat.
 function takesNonFinite(field: FieldDescription): boolean {
 	return (
 		field.value_type === "float" &&
@@ -553,7 +513,6 @@ function takesNonFinite(field: FieldDescription): boolean {
 	);
 }
 
-// A default of NaN reads as no default, as `frontend/` shows it.
 export function shownDefault(
 	i18n: I18n,
 	field: FieldDescription,
@@ -571,7 +530,6 @@ export function resetLabel(i18n: I18n, field: FieldDescription): string {
 		: t`Reset to default (${shown})`;
 }
 
-// Text left empty resets the field to its default, which a required field refuses.
 export function parseValue(
 	field: FieldDescription,
 	text: string,
@@ -621,8 +579,6 @@ export function parseValue(
 	}
 }
 
-// The types a component reference may name, each with its url token; none for a
-// reference of another kind or to a type the framework does not list.
 export function referenceTargets(
 	reference: FieldReference | null,
 	tokens: ReadonlyMap<string, string>,
@@ -653,7 +609,6 @@ export function incomingFields(
 	});
 }
 
-// The type's own references whose type a sibling field holds, as a Shape's `idx`.
 export function typedFields(
 	description: ComponentTypeDescription,
 	type: string,
@@ -677,7 +632,6 @@ export function typedFields(
 	});
 }
 
-// Fields before port families, as the backend finds an attribute's reference.
 export function referenceFields(
 	description: ComponentTypeDescription,
 ): ReferenceField[] {
@@ -708,14 +662,9 @@ export function referenceFields(
 
 export interface LoadedRenameScope {
 	scope: RenameScope;
-	// Whether `scope` still holds every saved component a rename of `key` in `draft`
-	// needs: they were read at the draft's base, which another tab may have moved.
 	covers: (draft: Draft, key: EntryKey) => boolean;
 }
 
-// Descriptions are read only for the fields `fieldsNaming` finds, from the cache the page
-// fills, so most renames read nothing. Saved components are read only for the types
-// `savedNeeded` names, at the draft's base.
 export async function loadRenameScope(
 	queryClient: QueryClient,
 	{
@@ -782,8 +731,6 @@ export async function loadRenameScope(
 	};
 }
 
-// The ranked outputs; where the type ranks none, each one whose input among `fields`
-// it pairs with is in `inputs`.
 export function defaultOutputs(
 	description: ComponentTypeDescription,
 	fields: readonly FieldDescription[],

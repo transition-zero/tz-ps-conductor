@@ -99,9 +99,6 @@ function EditWeightings({
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
 	const { project, name } = network;
-	// The form works on the axis and weightings the If-Match version holds, taken when
-	// the dialog opens and replaced only by Reload: a background refetch must not swap
-	// the form under a draft.
 	const [opened, setOpened] = useState(() => ({
 		version: network.version_id ?? undefined,
 		timesteps: network.timesteps ?? [],
@@ -120,8 +117,6 @@ function EditWeightings({
 		network,
 		(at) => queryClient.fetchQuery({ ...weightingsOptions(at), staleTime: 0 }),
 	);
-	// A write and a Reload never overlap: a write's late 412 would mark stale the
-	// version Reload installed.
 	const [writing, setWriting] = useState(false);
 
 	const reloadWeightings = async () => {
@@ -235,7 +230,6 @@ function WeightingsForm({
 			];
 			for (const queryKey of refreshed)
 				void queryClient.invalidateQueries({ queryKey });
-			// A reopen takes its If-Match from this read, so it must land first.
 			await queryClient.invalidateQueries({
 				queryKey: getGetNetworkQueryKey(project, name),
 			});

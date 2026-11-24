@@ -64,14 +64,12 @@ const FOUR_BUSES = [
 
 describe("drawNetwork", () => {
 	test("draws only plausible buses, counts the rest and fits to the drawn ones", () => {
-		// Act
 		const network = drawNetwork(
 			networkMap({ buses: [...FOUR_BUSES, { name: "far", x: 200, y: 10 }] }),
 			FORMAT,
 		);
 		const drawn = drawZoom(network, MAX_ZOOM, null);
 
-		// Assert
 		expect(drawn.buses.features.map((f) => f.properties.name)).toEqual([
 			"a",
 			"b",
@@ -86,19 +84,16 @@ describe("drawNetwork", () => {
 	});
 
 	test("has no bounds when no bus is plausible", () => {
-		// Act
 		const drawn = drawNetwork(
 			networkMap({ buses: [{ name: "unset" }] }),
 			FORMAT,
 		);
 
-		// Assert
 		expect(drawn.bounds).toBeNull();
 		expect(drawn.hidden).toBe(1);
 	});
 
 	test("draws a line or transformer only when both its buses are drawn", () => {
-		// Act
 		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
@@ -111,7 +106,6 @@ describe("drawNetwork", () => {
 			}),
 		);
 
-		// Assert
 		expect(
 			drawn.branches.features.map((f) => [
 				f.properties.name,
@@ -128,7 +122,6 @@ describe("drawNetwork", () => {
 	});
 
 	test("fans a link with three ports from bus0 as one feature holding a leg to each drawn port", () => {
-		// Act
 		const drawn = draw(
 			networkMap({
 				buses: [...FOUR_BUSES, { name: "a-twin", x: 1, y: 50 }],
@@ -154,7 +147,6 @@ describe("drawNetwork", () => {
 			}),
 		);
 
-		// Assert
 		expect(
 			drawn.links.features.map((f) => [
 				f.properties.name,
@@ -191,7 +183,6 @@ describe("drawNetwork", () => {
 	});
 
 	test("offsets parallel branches between the same two buses to distinct sides, whichever way they run", () => {
-		// Act
 		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
@@ -207,7 +198,6 @@ describe("drawNetwork", () => {
 			}),
 		);
 
-		// Assert
 		const sides = screenSides([
 			...drawn.branches.features,
 			...drawn.links.features.flatMap((f) =>
@@ -225,7 +215,6 @@ describe("drawNetwork", () => {
 	});
 
 	test("offsets a link with one drawn leg against the branch beside it, but not a fan's legs", () => {
-		// Act
 		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
@@ -240,7 +229,6 @@ describe("drawNetwork", () => {
 			}),
 		);
 
-		// Assert
 		const offsets = new Map(
 			[...drawn.branches.features, ...drawn.links.features].map((f) => [
 				f.properties.name,
@@ -254,7 +242,6 @@ describe("drawNetwork", () => {
 	});
 
 	test("scales branch widths to the largest branch it draws, not one it cannot", () => {
-		// Act
 		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
@@ -265,14 +252,12 @@ describe("drawNetwork", () => {
 			}),
 		);
 
-		// Assert
 		expect(drawn.branches.features.map((f) => f.properties.width)).toEqual([
 			2.5,
 		]);
 	});
 
 	test("leaves a branch it does not draw for zero length out of the width scale", () => {
-		// Act
 		const drawn = draw(
 			networkMap({
 				buses: [...FOUR_BUSES, { name: "a-twin", x: 1, y: 50 }],
@@ -283,14 +268,12 @@ describe("drawNetwork", () => {
 			}),
 		);
 
-		// Assert
 		expect(drawn.branches.features.map((f) => f.properties.width)).toEqual([
 			2.5,
 		]);
 	});
 
 	test("thickens a branch with its rating, from 1 px to 2.5 px for the largest", () => {
-		// Act
 		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
@@ -302,14 +285,12 @@ describe("drawNetwork", () => {
 			}),
 		);
 
-		// Assert
 		expect(drawn.branches.features.map((f) => f.properties.width)).toEqual([
 			2.5, 1.75, 1,
 		]);
 	});
 
 	test("groups a bus's markers by type and carrier, coloured by the carrier", () => {
-		// Act
 		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
@@ -333,7 +314,6 @@ describe("drawNetwork", () => {
 			}),
 		);
 
-		// Assert
 		expect(
 			drawn.markers.features.map(({ properties: p }) => [
 				p.glyph,
@@ -354,7 +334,6 @@ describe("drawNetwork", () => {
 	});
 
 	test("sizes markers 9 to 20 px by the square root of their share of the largest", () => {
-		// Act
 		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
@@ -367,14 +346,12 @@ describe("drawNetwork", () => {
 			}),
 		);
 
-		// Assert
 		expect(drawn.markers.features.map((f) => f.properties.size)).toEqual([
 			20, 20, 14.5, 9,
 		]);
 	});
 
 	test("spreads a bus's markers on an arc above it, centred over the bus", () => {
-		// Act
 		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
@@ -386,7 +363,6 @@ describe("drawNetwork", () => {
 			}),
 		);
 
-		// Assert
 		const [left = [0, 0], right = [0, 0], alone = [0, 0]] =
 			drawn.markers.features.map((f): [number, number] => [
 				f.properties.offsetXInIconUnits,
@@ -415,7 +391,6 @@ describe("drawNetwork branch symbols", () => {
 		);
 
 	test("puts one upright transformer symbol at each transformer's midpoint", () => {
-		// Act
 		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
@@ -423,14 +398,12 @@ describe("drawNetwork branch symbols", () => {
 			}),
 		);
 
-		// Assert
 		expect(symbols(drawn)).toMatchObject([
 			{ glyph: "transformer", rotate: 0, offset: [0, 0] },
 		]);
 	});
 
 	test("puts a symbol on its leg as MapLibre draws it, straight on the Mercator map", () => {
-		// Act
 		const drawn = draw(
 			networkMap({
 				buses: [
@@ -441,7 +414,6 @@ describe("drawNetwork branch symbols", () => {
 			}),
 		);
 
-		// Assert
 		const mercatorY = (lat: number) =>
 			-Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
 		const [at] = symbols(drawn).map((symbol) => symbol.at);
@@ -453,7 +425,6 @@ describe("drawNetwork branch symbols", () => {
 	});
 
 	test("draws neither a transformer between buses at one spot nor its symbol", () => {
-		// Act
 		const drawn = draw(
 			networkMap({
 				buses: [...FOUR_BUSES, { name: "a-twin", x: 1, y: 50 }],
@@ -461,13 +432,11 @@ describe("drawNetwork branch symbols", () => {
 			}),
 		);
 
-		// Assert
 		expect(drawn.branches.features).toEqual([]);
 		expect(drawn.symbols.features).toEqual([]);
 	});
 
 	test("draws no link or arrow between buses MapLibre puts at one spot near the pole", () => {
-		// Act
 		const drawn = draw(
 			networkMap({
 				buses: [
@@ -478,13 +447,11 @@ describe("drawNetwork branch symbols", () => {
 			}),
 		);
 
-		// Assert
 		expect(drawn.links.features).toEqual([]);
 		expect(drawn.symbols.features).toEqual([]);
 	});
 
 	test("moves the symbols of parallel transformers apart, as their lines are", () => {
-		// Act
 		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
@@ -495,7 +462,6 @@ describe("drawNetwork branch symbols", () => {
 			}),
 		);
 
-		// Assert
 		const [first, second] = symbols(drawn).map(({ offset }) => offset);
 		expect(first).not.toEqual([0, 0]);
 		expect(second?.[0]).toBeCloseTo(-(first?.[0] ?? 0));
@@ -503,7 +469,6 @@ describe("drawNetwork branch symbols", () => {
 	});
 
 	test("points a link's arrow from bus0 to bus1, beside its line when offset", () => {
-		// Act
 		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
@@ -514,7 +479,6 @@ describe("drawNetwork branch symbols", () => {
 			}),
 		);
 
-		// Assert
 		const [east, west] = symbols(drawn);
 		expect(east?.glyph).toBe("arrow");
 		expect(east?.rotate).toBeLessThan(0);
@@ -525,7 +489,6 @@ describe("drawNetwork branch symbols", () => {
 	});
 
 	test("points an arrow along a link between buses at the pole", () => {
-		// Act
 		const drawn = draw(
 			networkMap({
 				buses: [
@@ -536,14 +499,12 @@ describe("drawNetwork branch symbols", () => {
 			}),
 		);
 
-		// Assert
 		const [arrow] = symbols(drawn);
 		expect(arrow?.rotate).toBeCloseTo(0);
 		expect(arrow?.at.every(Number.isFinite)).toBe(true);
 	});
 
 	test("gives each leg of a fan its own arrow at the leg's midpoint", () => {
-		// Act
 		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
@@ -551,7 +512,6 @@ describe("drawNetwork branch symbols", () => {
 			}),
 		);
 
-		// Assert
 		expect(symbols(drawn).map(({ offset }) => offset)).toEqual([
 			[0, 0],
 			[0, 0],
@@ -576,7 +536,6 @@ describe("selectionOf", () => {
 	const id = network.markers[0]?.properties.id;
 
 	test("picks a marker's largest member", () => {
-		// Act / Assert
 		expect(selectionOf(network, "markers", { id })).toEqual({
 			type: "generators",
 			name: "heat wind",
@@ -584,7 +543,6 @@ describe("selectionOf", () => {
 	});
 
 	test("picks a marker's largest member at the lit buses when it has one", () => {
-		// Act / Assert
 		expect(selectionOf(network, "markers", { id }, new Set(["North"]))).toEqual(
 			{ type: "generators", name: "north wind" },
 		);
@@ -600,7 +558,6 @@ describe("drawNetwork markers", () => {
 	])(
 		"drops a carrier colour that refers to a variable, which could resolve to an image: %s",
 		(color) => {
-			// Act
 			const network = drawNetwork(
 				networkMap({
 					buses: FOUR_BUSES,
@@ -610,14 +567,12 @@ describe("drawNetwork markers", () => {
 				FORMAT,
 			);
 
-			// Assert
 			expect(network.carriers.get("gas")?.color).toBeNull();
 			expect(network.markers[0]?.properties.color).toBeNull();
 		},
 	);
 
 	test("labels a marker's count with the formatter it is given", () => {
-		// Act
 		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
@@ -629,7 +584,6 @@ describe("drawNetwork markers", () => {
 			{ ...FORMAT, count: (count) => `n=${count}` },
 		);
 
-		// Assert
 		expect(drawn.markers.features[0]?.properties).toMatchObject({
 			count: 2,
 			label: "n=2",
@@ -637,7 +591,6 @@ describe("drawNetwork markers", () => {
 	});
 
 	test("sizes a bus's loads by their summed demand, a negative load included", () => {
-		// Act
 		const drawn = draw(
 			networkMap({
 				buses: FOUR_BUSES,
@@ -649,7 +602,6 @@ describe("drawNetwork markers", () => {
 			}),
 		);
 
-		// Assert
 		expect(drawn.markers.features.map((f) => f.properties.size)).toEqual([
 			20, 20,
 		]);
@@ -657,7 +609,6 @@ describe("drawNetwork markers", () => {
 });
 
 test("draws more buses and lines than a function call takes arguments", () => {
-	// Arrange
 	const count = 200_000;
 	const map = networkMap({});
 	map.buses = {
@@ -676,12 +627,10 @@ test("draws more buses and lines than a function call takes arguments", () => {
 		length: Array.from({ length: count - 1 }, () => null),
 	};
 
-	// Act
 	const network = drawNetwork(map, FORMAT);
 	const drawn = drawZoom(network, MAX_ZOOM, null);
 	const clustered = drawZoom(network, 5, clusterIndex(network, new Set()));
 
-	// Assert
 	expect(network.bounds?.[0]).toEqual([-10, 50]);
 	expect(drawn.branches.features).toHaveLength(count - 1);
 	expect(clustered.bubbles.features).not.toEqual([]);
@@ -726,7 +675,6 @@ describe("atBuses", () => {
 
 describe("drawNetwork legend", () => {
 	test("lists a carrier in use that no Carrier row declares, under its own name", () => {
-		// Act
 		const { legend } = drawNetwork(
 			networkMap({
 				buses: [{ name: "North", x: 10, y: 54, carrier: "" }],
@@ -735,7 +683,6 @@ describe("drawNetwork legend", () => {
 			FORMAT,
 		);
 
-		// Assert
 		expect(legend).toEqual([{ name: "wind", label: "wind", color: null }]);
 	});
 });

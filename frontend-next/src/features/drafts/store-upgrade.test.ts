@@ -6,7 +6,6 @@ import { openInAnotherTab, storeInIndexedDb } from "@/test/indexed-db";
 import { toast } from "@/ui/toast";
 
 test("a tab from an earlier build that holds the drafts open is named until it closes, and the drafts then load", async () => {
-	// Arrange
 	const add = vi.spyOn(toast, "add");
 	const close = vi.spyOn(toast, "close");
 	const entries = [
@@ -30,18 +29,15 @@ test("a tab from an earlier build that holds the drafts open is named until it c
 		});
 		expect(close).not.toHaveBeenCalledWith(warning);
 	} finally {
-		// Act
 		closeOther();
 	}
 	await loading;
 
-	// Assert
 	expect(close).toHaveBeenCalledWith(warning);
 	expect(readDraft("p", "n")).toEqual({ baseVersion: "v7", entries });
 });
 
 test("the drafts load when the earlier build's tab closes just as this one opens", async () => {
-	// Arrange
 	const entries = [
 		{ op: "create", type: "buses", name: "b9", body: { v_nom: 1 } },
 	];
@@ -59,15 +55,12 @@ test("the drafts load when the earlier build's tab closes just as this one opens
 	});
 	onTestFinished(() => spy.mockRestore());
 
-	// Act
 	await loadDraft("p", "n");
 
-	// Assert
 	expect(readDraft("p", "n")).toEqual({ baseVersion: "v7", entries });
 });
 
 test("a later build's upgrade is not held up by this tab", async () => {
-	// Arrange
 	const entries = [
 		{ op: "create", type: "buses", name: "b9", body: { v_nom: 1 } },
 	];
@@ -79,7 +72,6 @@ test("a later build's upgrade is not held up by this tab", async () => {
 	await loadDraft("p", "m");
 	expect(readDraft("p", "m")).toEqual({ baseVersion: "v7", entries });
 
-	// Act
 	const upgraded = await new Promise((resolve) => {
 		const request = indexedDB.open("conductor", 99);
 		request.onblocked = () => resolve("blocked");
@@ -89,6 +81,5 @@ test("a later build's upgrade is not held up by this tab", async () => {
 		};
 	});
 
-	// Assert
 	expect(upgraded).toBe("upgraded");
 });

@@ -92,10 +92,8 @@ function selectedTabs() {
 }
 
 test("a network's map shows with Map selected among five tabs", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 
-	// Assert
 	expect(
 		await screen.findByRole("region", { name: "Network map" }),
 	).toBeVisible();
@@ -108,15 +106,12 @@ test("a network's map shows with Map selected among five tabs", async () => {
 });
 
 test("clicking History opens the network's versions", async () => {
-	// Arrange
 	const { router } = await renderWithRouter({
 		initialLocation: `${NETWORK}/map`,
 	});
 
-	// Act
 	await userEvent.click(await screen.findByRole("link", { name: "History" }));
 
-	// Assert
 	expect(
 		await screen.findByRole("heading", { name: "Version history" }),
 	).toBeVisible();
@@ -124,19 +119,15 @@ test("clicking History opens the network's versions", async () => {
 });
 
 test("a component type opens under Components", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/buses` });
 
-	// Assert
 	expect(await screen.findByRole("heading", { name: "Buses" })).toBeVisible();
 	expect(selectedTabs()).toEqual(["Components"]);
 });
 
 test("an earlier version's map shows the same tabs under the version", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v1/map` });
 
-	// Assert
 	expect(
 		await screen.findByRole("region", { name: "Network map" }),
 	).toBeVisible();
@@ -152,12 +143,10 @@ test("an earlier version's map shows the same tabs under the version", async () 
 });
 
 test("the current version's id redirects to the same tab without the version", async () => {
-	// Act
 	const { router } = await renderWithRouter({
 		initialLocation: `${NETWORK}/versions/v2/map?x=1`,
 	});
 
-	// Assert
 	expect(
 		await screen.findByRole("region", { name: "Network map" }),
 	).toBeVisible();
@@ -173,15 +162,12 @@ afterEach(() => {
 });
 
 test("under a base path, the current version's id redirects to the tab under the base path", async () => {
-	// Arrange
 	vi.stubEnv("BASE_URL", "/tz-ps-composer/");
 
-	// Act
 	const { router } = await renderWithRouter({
 		initialLocation: `/tz-ps-composer${NETWORK}/versions/v2/components/buses?x=1#rows`,
 	});
 
-	// Assert
 	expect(await screen.findByRole("heading", { name: "Buses" })).toBeVisible();
 	expect(router.history.location.href).toBe(
 		`/tz-ps-composer${NETWORK}/components/buses?x=1#rows`,
@@ -193,7 +179,6 @@ test("under a base path, the current version's id redirects to the tab under the
 });
 
 test("a version that answers 404 shows Page not found inside the shell", async () => {
-	// Arrange
 	server.use(
 		http.get(
 			"*/projects/:project/networks/:name/versions/:versionId",
@@ -201,10 +186,8 @@ test("a version that answers 404 shows Page not found inside the shell", async (
 		),
 	);
 
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v9/map` });
 
-	// Assert
 	expect(
 		await screen.findByRole("heading", { name: "Page not found" }),
 	).toBeVisible();
@@ -213,13 +196,10 @@ test("a version that answers 404 shows Page not found inside the shell", async (
 });
 
 test("a network that answers 404 shows Page not found inside the shell", async () => {
-	// Arrange
 	server.use(http.get("*/projects/:project/networks/:name", notFound));
 
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 
-	// Assert
 	expect(
 		await screen.findByRole("heading", { name: "Page not found" }),
 	).toBeVisible();
@@ -227,10 +207,8 @@ test("a network that answers 404 shows Page not found inside the shell", async (
 });
 
 test("a URL that is no page shows Page not found inside the shell", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: "/nowhere" });
 
-	// Assert
 	expect(
 		await screen.findByRole("heading", { name: "Page not found" }),
 	).toBeVisible();
@@ -244,10 +222,8 @@ test.each([
 ])(
 	"%s shows the %s placeholder under the network's tabs",
 	async (path, title) => {
-		// Act
 		await renderWithRouter({ initialLocation: `${NETWORK}${path}` });
 
-		// Assert
 		expect(await screen.findByRole("heading", { name: title })).toBeVisible();
 		expect(screen.getByText("Coming soon")).toBeVisible();
 		expect(tabs().getAllByRole("link")).toHaveLength(5);
@@ -255,7 +231,6 @@ test.each([
 );
 
 test("the redirect reads the network afresh, not a current version cached earlier", async () => {
-	// Arrange
 	const { router } = await renderWithRouter({
 		initialLocation: `${NETWORK}/map`,
 	});
@@ -269,10 +244,8 @@ test("the redirect reads the network afresh, not a current version cached earlie
 		),
 	);
 
-	// Act
 	await act(() => router.navigate({ href: `${NETWORK}/versions/v2/map` }));
 
-	// Assert
 	expect(router.state.location.pathname).toBe(`${NETWORK}/versions/v2/map`);
 	expect(tabs().getByRole("link", { name: "Overview" })).toHaveAttribute(
 		"href",
@@ -281,10 +254,8 @@ test("the redirect reads the network afresh, not a current version cached earlie
 });
 
 test("an earlier version's Overview selects Overview alone", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v1` });
 
-	// Assert
 	expect(
 		await screen.findByRole("heading", { level: 1, name: "zonal" }),
 	).toBeVisible();
@@ -292,10 +263,8 @@ test("an earlier version's Overview selects Overview alone", async () => {
 });
 
 test("History on its own page is the one tab selected", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/versions` });
 
-	// Assert
 	expect(
 		await screen.findByRole("heading", { name: "Version history" }),
 	).toBeVisible();
@@ -303,10 +272,8 @@ test("History on its own page is the one tab selected", async () => {
 });
 
 test("the not-found's Go to Home leads home", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: "/nowhere" });
 
-	// Assert
 	expect(
 		await screen.findByRole("link", { name: "Go to Home" }),
 	).toHaveAttribute("href", "/");

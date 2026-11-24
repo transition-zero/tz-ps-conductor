@@ -32,14 +32,11 @@ function useEditable() {
 
 type EditableProps = Omit<React.ComponentProps<"div">, "onSubmit" | "ref"> & {
 	value: string;
-	/** May return a Promise, which the preview waits on showing `next`. A rejection
-	 * reopens the editor with the draft; the caller reports why. */
 	onSubmit: (next: string) => unknown;
 	placeholder?: string;
 	readOnly?: boolean;
 	editing?: boolean;
 	onEditingChange?: (editing: boolean) => void;
-	/** Escape, or a submit that changes nothing. */
 	onCancel?: () => void;
 	"aria-label": string;
 };
@@ -57,15 +54,12 @@ function Editable({
 	...props
 }: EditableProps) {
 	const [ownEditing, setOwnEditing] = React.useState(false);
-	// Null follows `value`, so the editor opens on what the page shows now.
 	const [draft, setDraft] = React.useState<string | null>(null);
 	const [pending, setPending] = React.useState<string>();
 	const pressedInside = React.useRef(false);
 	const rootRef = React.useRef<HTMLDivElement>(null);
 	const editorRef = React.useRef<HTMLInputElement | HTMLTextAreaElement>(null);
 	const reopened = React.useRef(false);
-	// Set before onSubmit or onCancel runs: either may move focus, and the blur that
-	// follows must not save again.
 	const finished = React.useRef(false);
 	const refocusPreview = React.useRef(false);
 	const previewRef = React.useRef<HTMLElement>(null);
@@ -109,8 +103,6 @@ function Editable({
 			await onSubmit(trimmed);
 			setDraft(null);
 		} catch {
-			// A synchronous throw batches the close with the reopen, so `editing`
-			// never changes and the effect that clears this never runs.
 			finished.current = false;
 			reopened.current = true;
 			setDraft(next);
@@ -120,7 +112,6 @@ function Editable({
 		}
 	};
 
-	// A press holds its release across renders, and must compare with the value then.
 	const latestSubmit = React.useRef(submit);
 	React.useLayoutEffect(() => {
 		latestSubmit.current = submit;
@@ -173,16 +164,12 @@ function Editable({
 				className={cn("group/editable min-w-0", className)}
 				{...mergeProps<"div">(
 					{
-						// Safari and Firefox on macOS give a pressed button no focus, so the
-						// editor's blur names no target; the press says it stayed inside.
 						onPointerDown: () => {
 							pressedInside.current = true;
 							const release = () => {
 								window.removeEventListener("pointerup", release, true);
 								window.removeEventListener("pointercancel", release, true);
 								pressedInside.current = false;
-								// A press on text takes focus to the body, and nothing would
-								// then save the open editor.
 								const focus = document.activeElement;
 								const editor = editorRef.current;
 								if (focus === null || focus === document.body) editor?.focus();
@@ -198,7 +185,6 @@ function Editable({
 						},
 						onKeyDown: (event) => {
 							if (!editing || event.key !== "Escape") return;
-							// Safari reports a composing IME's keys by keyCode 229 alone.
 							if (event.nativeEvent.isComposing || event.keyCode === 229)
 								return;
 							event.preventDefault();
@@ -313,8 +299,6 @@ function useEditorProps<E extends HTMLInputElement | HTMLTextAreaElement>(
 		const wasReopened = reopened.current;
 		reopened.current = false;
 		const focus = document.activeElement;
-		// A refused save reopens the editor; it must not take focus from wherever the
-		// person has gone since.
 		if (
 			!wasReopened ||
 			focus === document.body ||
@@ -335,7 +319,6 @@ function useEditorProps<E extends HTMLInputElement | HTMLTextAreaElement>(
 			"aria-label": label,
 			onChange: (event: React.ChangeEvent<E>) => setDraft(event.target.value),
 			onKeyDown: (event: React.KeyboardEvent<E>) => {
-				// Safari reports a composing IME's Enter by keyCode 229 alone.
 				if (event.nativeEvent.isComposing || event.keyCode === 229) return;
 				if (event.key === "Enter" && !event.shiftKey) {
 					event.preventDefault();

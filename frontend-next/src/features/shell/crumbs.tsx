@@ -80,11 +80,8 @@ function Switcher({
 	className?: string;
 	search?: string;
 	query: { value: string; onValueChange: (value: string) => void };
-	// Starts the reads the menu will show, before it opens.
 	onIntent?: () => void;
-	// At the top of the list, kept while the search filters it.
 	lead?: ReactNode;
-	// Mounted only while the menu is open, so its reads wait for the menu.
 	children?: ReactNode;
 	footer: FooterItem[];
 	container?: RefObject<HTMLElement | null>;
@@ -240,7 +237,6 @@ export function ProjectCrumb({
 				container={container}
 				className="ms-1"
 				trigger={
-					// A narrow bar keeps only the folder icon.
 					<span title={project} className="flex min-w-0 items-center gap-1.5">
 						<FolderOpenIcon
 							className="hidden size-4 shrink-0 @max-2xl:block"
@@ -544,7 +540,6 @@ export function VersionBadge({
 	const count = changeCount(draft);
 	const changes = t`${plural(count, { one: "# change", other: "# changes" })}`;
 	const compact = i18n.number(count, { notation: "compact" });
-	// From 1,000 the badge reads "5.2k changes"; its tooltip holds the count.
 	const short =
 		count >= 1000
 			? t`${plural(count, { one: `${compact} change`, other: `${compact} changes` })}`

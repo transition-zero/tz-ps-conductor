@@ -22,8 +22,6 @@ export function NetworkOverview({
 	version?: string;
 }) {
 	const { t } = useLingui();
-	// The header keeps its open edits through its own rename, and drops them for
-	// another network.
 	const [identity, setIdentity] = useState<{
 		name: string;
 		key: string;

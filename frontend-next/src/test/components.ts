@@ -65,7 +65,6 @@ export const SUPPLY: [TypeSection, number] = ["supply_and_demand", 30];
 export const STORAGE: [TypeSection, number] = ["storage", 40];
 export const GRID: [TypeSection, number] = ["network", 50];
 
-// Listed out of order, as nothing promises the API's order.
 export const PYPSA = [
 	type(
 		"transformer_types",
@@ -128,15 +127,12 @@ export function arrange({
 	types?: ComponentTypeSummary[];
 	counts?: Record<string, number>;
 	versionCounts?: Record<string, number>;
-	// By url token.
 	fields?: Record<string, FieldDescription[]>;
 	families?: Record<string, PortFamily[]>;
-	// By url token: the fields of other types that name one of its components.
 	referencedBy?: Record<string, IncomingReference[]>;
 	rows?: Record<string, ComponentBody[]>;
 	versionRows?: Record<string, ComponentBody[]>;
 	series?: NetworkSeriesIndexSeries;
-	// By url token, answered only to a read that asks for them.
 	outputs?: Record<string, ComponentOutputs>;
 	versions?: NetworkVersion[];
 } = {}) {
@@ -244,7 +240,6 @@ export function field(
 		required?: boolean;
 		rank?: number | null;
 		series?: FieldDescription["series_support"];
-		// Makes it an output; null for one paired with no input.
 		pairedInput?: string | null;
 	} = {},
 ): FieldDescription {

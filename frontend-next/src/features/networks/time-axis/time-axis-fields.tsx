@@ -113,7 +113,6 @@ function Choice<T extends string>({
 	);
 }
 
-// A date end covers its whole day, so it gains 23:59, not 00:00, to keep that day.
 function fitTimesOfDay(value: TimeAxisValue, next: Unit): TimeAxisValue {
 	if (isUnderADay(value.unit) === isUnderADay(next)) return value;
 	if (isUnderADay(next)) {
@@ -174,7 +173,6 @@ export function TimeAxisFields({
 	const set = (patch: Partial<TimeAxisValue>) =>
 		onChange({ ...value, ...patch });
 	const underADay = isUnderADay(value.unit);
-	// Once timed, Starts stays timed, so clearing it does not drop the time of day.
 	const [keepsTime, setKeepsTime] = useState(false);
 	const startTimed =
 		underADay ||

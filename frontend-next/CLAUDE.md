@@ -1,7 +1,7 @@
 # Frontend next
 
-Conductor's React SPA. The root `CLAUDE.md` covers pre-commit, secrets, specs and
-comments; `frontend-sdk/CLAUDE.md` the SDK; `.github/CLAUDE.md` CI.
+Conductor's React SPA. The root `CLAUDE.md` covers pre-commit, secrets and specs;
+`frontend-sdk/CLAUDE.md` the SDK; `.github/CLAUDE.md` CI.
 
 **Done = `make -C frontend-next check` is green** (lint, typecheck, test, build).
 
@@ -57,8 +57,9 @@ person's approval first,** and states its reason.
   a helper in its `utils.ts`, or in modules named by concern (`network.ts`,
   `selection.ts`) once one file no longer holds them well; those hold many exports. A
   hook keeps its own `use-*.ts`.
-- **An exported helper gets TSDoc:** first line a concise summary, then an @example
-  where useful, only when the name and signature don't already say it.
+- **Write no comment, TSDoc included; the root's Comments section does not apply
+  here.** Why a choice was made goes in the ADR for its topic in `docs/adr/`, in the
+  same pull request. A known shortcut is an issue.
 - A form's state is TanStack Form's (`@tanstack/react-form`).
 - **An overlay opened from more than one place is mounted once in `_shell.tsx` and
   opened through a Zustand store in its feature** (`use-make-copy.ts`). One opened from

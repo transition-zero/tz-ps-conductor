@@ -74,7 +74,6 @@ import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
 
 const LISTED = 3;
-// A year of hourly labels is 8,760 options; the picker renders the first matches only.
 const PICKER_LIMIT = 50;
 
 interface HeldSeries {
@@ -98,7 +97,6 @@ function heldSeries(
 	);
 }
 
-// Located as `Type.component.attribute`; a component name may itself hold dots.
 function seriesInTheWay(problem: Partial<ApiProblem> | null): HeldSeries[] {
 	return (problem?.errors ?? []).map(({ location }) => {
 		const parts = location.split(".");
@@ -110,8 +108,6 @@ function seriesInTheWay(problem: Partial<ApiProblem> | null): HeldSeries[] {
 	});
 }
 
-// Resolves once the network itself is read again, so a dialog reopened at once
-// opens on the new axis and version.
 function refreshAxis(queryClient: QueryClient, project: string, name: string) {
 	for (const queryKey of [
 		getListNetworkVersionsQueryKey(project, name),
@@ -196,9 +192,6 @@ function EditTimeAxis({
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
 	const { project, name } = network;
-	// The forms work on the axis and series the If-Match version holds, taken when the
-	// dialog opens and replaced only by Reload: a background refetch must not swap the
-	// form under a draft.
 	const [opened, setOpened] = useState(() => ({
 		version: network.version_id ?? undefined,
 		timesteps: network.timesteps ?? [],
@@ -233,8 +226,6 @@ function EditTimeAxis({
 		network,
 		readSeries,
 	);
-	// A write and a Reload never overlap: a write's late 412 would mark stale the
-	// version Reload installed.
 	const [writing, setWriting] = useState(false);
 
 	const reloadAxis = async () => {
@@ -473,8 +464,6 @@ function ReplaceForm({
 	);
 }
 
-// A typed label matches a stored one exactly first, then any spelling of the
-// same time that names one snapshot only.
 function axisLookup(labels: readonly string[]) {
 	const exact = new Map(labels.map((label, index) => [label, index]));
 	const byTime = new Map<string, number[]>();
@@ -574,7 +563,6 @@ function SliceForm({
 		from !== undefined && to !== undefined && to >= from
 			? to - from + 1
 			: undefined;
-	// The slice API refuses a kept label that is empty or has spaces at either end.
 	const unkeepable =
 		kept === undefined
 			? undefined
@@ -597,8 +585,6 @@ function SliceForm({
 						value={at(state.state.value) ?? null}
 						inputValue={state.state.value}
 						onInputValueChange={(text, { reason }) => {
-							// Base UI clears the input to the empty selection's label as the picker
-							// closes; a person's own clear arrives as input-change.
 							if (reason !== "input-clear") state.handleChange(text);
 						}}
 						onValueChange={(index) => {

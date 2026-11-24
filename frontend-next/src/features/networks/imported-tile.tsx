@@ -31,7 +31,6 @@ function useSummaryLine() {
 	};
 }
 
-// Two warnings can read the same.
 function keyed(warnings: readonly WriteWarning[]) {
 	const seen = new Map<string, number>();
 	return warnings.map((warning) => {

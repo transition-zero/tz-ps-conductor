@@ -57,13 +57,10 @@ async function send(kind: string, text: string) {
 }
 
 test("Report a bug opens a labelled issue naming the route pattern, not the project or network", async () => {
-	// Arrange
 	await openForm(MAP, "Report a bug");
 
-	// Act
 	const url = await send("Report a bug", "The map is blank");
 
-	// Assert
 	expect(url.pathname).toBe("/transition-zero/tz-ps-composer/issues/new");
 	expect(url.searchParams.get("title")).toBe("The map is blank");
 	expect(url.searchParams.get("labels")).toBe("type:bug");
@@ -78,51 +75,39 @@ test("Report a bug opens a labelled issue naming the route pattern, not the proj
 });
 
 test("Report a bug without mentioning the page sends no page details", async () => {
-	// Arrange
 	await openForm(MAP, "Report a bug");
 	await userEvent.click(screen.getByRole("checkbox"));
 
-	// Act
 	const url = await send("Report a bug", "The map is blank");
 
-	// Assert
 	expect(url.searchParams.get("body")).toBe("The map is blank");
 });
 
 test("Suggest an idea opens a discussion in the ideas category", async () => {
-	// Arrange
 	await openForm("/", "Suggest an idea");
 
-	// Act
 	const url = await send("Suggest an idea", "Compare two runs");
 
-	// Assert
 	expect(url.pathname).toBe("/transition-zero/tz-ps-composer/discussions/new");
 	expect(url.searchParams.get("category")).toBe("ideas");
 	expect(url.searchParams.get("title")).toBe("Compare two runs");
 });
 
 test("Send feedback with a thumbs up opens a feedback discussion titled with it", async () => {
-	// Arrange
 	await openForm("/", "Send feedback");
 	await userEvent.click(screen.getByRole("button", { name: "Like" }));
 
-	// Act
 	const url = await send("Send feedback", "The tabs are quick");
 
-	// Assert
 	expect(url.searchParams.get("category")).toBe("feedback");
 	expect(url.searchParams.get("title")).toBe("👍 The tabs are quick");
 });
 
 test("Back returns from a form to the menu", async () => {
-	// Arrange
 	await openForm("/", "Report a bug");
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Back" }));
 
-	// Assert
 	expect(
 		await screen.findByRole("button", { name: "Suggest an idea" }),
 	).toBeVisible();
@@ -130,15 +115,12 @@ test("Back returns from a form to the menu", async () => {
 });
 
 test("Documentation is disabled", async () => {
-	// Arrange
 	await renderWithRouter({ initialLocation: "/" });
 
-	// Act
 	await userEvent.click(
 		await screen.findByRole("button", { name: "Help and feedback" }),
 	);
 
-	// Assert
 	expect(
 		await screen.findByRole("button", { name: "Documentation" }),
 	).toBeDisabled();

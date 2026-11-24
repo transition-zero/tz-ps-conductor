@@ -4,8 +4,6 @@ import type {
 	ComponentOperation,
 } from "@tz-ps-conductor/sdk/generated/model";
 
-// `type` is the url token; `name` is the component's name in the saved version, or a
-// create's own name, whatever the draft renames it to.
 export interface EntryKey {
 	type: string;
 	name: string;
@@ -16,15 +14,11 @@ export type Attributes = Record<string, unknown>;
 export interface UpdateEntry extends EntryKey {
 	op: "update";
 	patch: Attributes;
-	// Each patched field's saved value, null where the component left it unset.
 	before: Attributes;
 }
 
 export interface CreateEntry extends EntryKey {
 	op: "create";
-	// Kept through every rename, so a create is told from another renamed onto its old
-	// name. Absent from a record `frontend/` wrote; such a create is matched by its name,
-	// or through a rename by its `body` object.
 	id?: string;
 	body: Attributes;
 }
@@ -60,8 +54,6 @@ interface DraftIndex {
 	deletes: ByKey<DeleteEntry>;
 }
 
-// Built once per entries array, which an edit replaces rather than changes, so a save
-// looking up thousands of keys does not scan the entries for each.
 const indexes = new WeakMap<readonly DraftEntry[], DraftIndex>();
 
 function addFirst<T>(into: ByKey<T>, { type, name }: EntryKey, value: T) {
@@ -78,7 +70,6 @@ function indexOf(draft: Draft): DraftIndex {
 		addFirst(index.entries, entry, entry);
 		if (entry.op === "delete") addFirst(index.deletes, entry, entry);
 	}
-	// Cascades second: a component's own delete wins over a cascade that also takes it.
 	for (const entry of draft.entries) {
 		if (entry.op === "delete" && entry.cascade) {
 			for (const referrer of entry.referrers) {
@@ -100,7 +91,6 @@ export function currentName(entry: DraftEntry): string {
 		: entry.name;
 }
 
-// Given its `id`, the create wherever a rename has moved it; otherwise the one at `key`.
 export function findCreate(
 	draft: Draft,
 	key: EntryKey,
@@ -151,7 +141,6 @@ function replaceEntry(
 ): Draft {
 	const index = draft.entries.findIndex((entry) => sameKey(entry, key));
 	const held = draft.entries[index];
-	// The same draft back, so a change that changes nothing records no Undo step.
 	if (held === undefined ? next === undefined : sameValue(held, next)) {
 		return draft;
 	}
@@ -193,8 +182,6 @@ function withField(
 		: { op: "update", ...key, patch, before: befores };
 }
 
-// `value` null resets the field to its default. `saved` is the component as the base
-// version holds it, undefined for one the draft creates.
 export function editField(
 	draft: Draft,
 	key: EntryKey,
@@ -218,8 +205,6 @@ export function editField(
 	return replaceEntry(draft, key, withField(entry, key, field, value, saved));
 }
 
-// `key` is the entry key's name; `saved` is the component as the base version holds
-// it, absent for one the draft creates.
 export interface DraftRow {
 	key: string;
 	id?: string;
@@ -227,14 +212,9 @@ export interface DraftRow {
 	saved?: ComponentBody;
 	status?: "created" | "updated" | "deleted";
 	changed: readonly string[];
-	// The fields of `changed` that a rename elsewhere in the draft reaches: the save's
-	// cascade rewrites them, so no entry holds them and they have no Revert of their own.
 	followed?: readonly string[];
 }
 
-// A field of the shown type whose value names a component of one of `componentTypes`,
-// or, where `typeFromField` is set, of the type that sibling field holds. `pattern` is
-// as an `IncomingField`'s.
 export interface ReferenceField {
 	field: string;
 	pattern: string | null;
@@ -242,16 +222,11 @@ export interface ReferenceField {
 	typeFromField: string | null;
 }
 
-// The shown type's references, and each `component_type`'s url token.
 export interface References {
 	fields: readonly ReferenceField[];
 	tokens: ReadonlyMap<string, string>;
 }
 
-// A field, of any type, whose value names a component of the renamed type. A port
-// family's `pattern` is the family's own, which each member's whole name matches;
-// a plain field's is null. `typeFromField` names the sibling field that holds the
-// type the value names, as a Shape's `component` does for its `idx`.
 export interface IncomingField {
 	type: string;
 	field: string;
@@ -259,22 +234,17 @@ export interface IncomingField {
 	typeFromField: string | null;
 }
 
-// What a rename needs to know of the network beyond the draft: the fields that can
-// name a component of the renamed type, that type's `component_type`, and each saved
-// component, which tells a `typeFromField` an update does not patch.
 export interface RenameScope {
 	incoming: readonly IncomingField[];
 	componentType: string;
 	savedOf: (type: string, name: string) => ComponentBody | undefined;
 }
 
-// The name the draft gives the component `key`.
 export function nameIn(draft: Draft, key: EntryKey): string {
 	const entry = findEntry(draft, key);
 	return entry === undefined ? key.name : currentName(entry);
 }
 
-// As the backend matches them, so a `type_from_field` written ` bus ` names `Bus`.
 const typeKey = (name: string) => name.trim().toLowerCase();
 
 const sameTypeName = (a: string, b: string) => typeKey(a) === typeKey(b);
@@ -299,7 +269,6 @@ function rewrite(
 	from: string,
 	to: string,
 	scope: RenameScope,
-	// The component's attributes as the draft leaves them, which hold each field's type.
 	held: Attributes,
 ): Attributes {
 	const fields = scope.incoming.filter((field) => field.type === type);
@@ -325,13 +294,10 @@ function rewrite(
 	return rewritten ?? attributes;
 }
 
-// A change only of case or spaces is not a retype.
 const retyped = (entry: UpdateEntry, typeFromField: string) =>
 	typeFromField in entry.patch &&
 	!sameType(entry.patch[typeFromField], entry.before[typeFromField]);
 
-// Whether `attribute` is a typed reference of a row the patch retypes. The server's
-// cascade follows the saved type, so the draft holds it, even at its saved text.
 const isHeld = (
 	entry: UpdateEntry,
 	attribute: string,
@@ -345,8 +311,6 @@ const isHeld = (
 			retyped(entry, field.typeFromField),
 	);
 
-// Whether a Revert of `attribute` would only hold it again: a typed reference a retype
-// holds, at its saved text.
 export function isHeldAsSaved(
 	draft: Draft | undefined,
 	key: EntryKey,
@@ -362,12 +326,6 @@ export function isHeldAsSaved(
 	);
 }
 
-// `key`'s entry after an edit or a field's Revert of `previous`: each typed reference of
-// `fields` that `saved` sets is held while the row is retyped, and one held at its saved
-// text is let go once the row returns to its saved type, unless the draft renames a
-// component of that type to that text. Another reference at its saved text stays: a
-// rename put it there for its Revert to take back. `tokens` maps a `component_type` to
-// the type of its entries.
 export function holdTypedFields(
 	draft: Draft,
 	previous: Draft,
@@ -413,8 +371,6 @@ export function holdTypedFields(
 	);
 }
 
-// Whether the draft renames a component of the type `body` gives `attribute` to the name
-// it holds there.
 function renamedOnto(
 	draft: Draft,
 	body: Attributes,
@@ -469,8 +425,6 @@ function rewriteReferences(
 	if (from === to) {
 		return draft;
 	}
-	// A reference the rename brings back to its saved value leaves the patch, but for a
-	// typed reference a retyped row holds.
 	const restoring = to === renamed.name;
 	const namesAsSaved = (entry: UpdateEntry) => (attribute: string) =>
 		restoring && !isHeld(entry, attribute, scope.incoming);
@@ -506,8 +460,6 @@ function rewriteReferences(
 	};
 }
 
-// A reference to the old name inside another draft entry follows the rename. The
-// server rewrites saved components itself.
 export function renameComponent(
 	draft: Draft,
 	key: EntryKey,
@@ -530,8 +482,6 @@ export function renameComponent(
 			);
 }
 
-// The fields of `incoming` in which another entry of the draft names the component `key`
-// is renamed from: the only ones a rename of it can rewrite.
 export function fieldsNaming(
 	draft: Draft,
 	key: EntryKey,
@@ -556,9 +506,6 @@ export function fieldsNaming(
 	);
 }
 
-// The types whose saved components a rename of `key` must read: those of a drafted
-// update whose patch names the renamed component in a `typeFromField` field, but not
-// the type that field names.
 export function savedNeeded(
 	draft: Draft,
 	key: EntryKey,
@@ -596,8 +543,6 @@ export function revertName(
 	return renameComponent(draft, key, key.name, undefined, scope);
 }
 
-// The create a row the draft adds was drawn from, still under the row's name: the ids
-// must match, so neither a create given that name with an id nor one without is it.
 export function rowCreate(
 	draft: Draft,
 	type: string,
@@ -607,7 +552,6 @@ export function rowCreate(
 	return entry?.op === "create" && entry.id === row.id ? entry : undefined;
 }
 
-// A rename is taken back with `revertName`, which takes its references back too.
 export function revertField(draft: Draft, key: EntryKey, field: string): Draft {
 	const entry = findEntry(draft, key);
 	if (entry?.op !== "update" || !(field in entry.patch)) {
@@ -620,7 +564,6 @@ export function revertField(draft: Draft, key: EntryKey, field: string): Draft {
 	);
 }
 
-// The component's own delete, or the cascade that takes it.
 export function deletedBy(
 	draft: Draft,
 	key: EntryKey,
@@ -635,10 +578,6 @@ const unchanged = (body: ComponentBody): DraftRow => ({
 	saved: body,
 });
 
-// The new name of each saved reference of a row of `type` that a rename in the draft
-// reaches, as the save's cascade finds them (`list_referrers`): only a field `patch` does
-// not set, and a typed reference by the type its saved row holds. The draft's renames
-// run in its order, and the name rules keep one from taking a name another gives up.
 function followRenames(
 	draft: Draft,
 	type: string,
@@ -673,7 +612,6 @@ function followRenames(
 				field.typeFromField === null
 					? field.componentTypes.map(tokenOf)
 					: [tokenOf(body[field.typeFromField])];
-			// The cascade passes over the renamed component itself.
 			const rename = renames.find(
 				(each) =>
 					targets.includes(each.type) &&
@@ -687,9 +625,6 @@ function followRenames(
 	};
 }
 
-// Indexed once per call, so a type of thousands of rows does not scan the draft for
-// each. Given `references`, a saved reference to a component the draft renames shows
-// the new name, as the save leaves it.
 export function overlayRows(
 	draft: Draft | undefined,
 	type: string,
@@ -789,9 +724,6 @@ function toOperation(entry: DraftEntry): ComponentOperation {
 	}
 }
 
-// Name-only operations go first, so the server's rename cascade runs over the saved
-// rows and every other patch lands under the new names; deletes go last, when the
-// server checks referrers. `sources[n]` is the entry operation n came from.
 export function toBatch(
 	draft: Draft,
 	title: string,

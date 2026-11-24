@@ -24,7 +24,6 @@ export const Route = createFileRoute(
 		}
 		return { framework: network.framework };
 	},
-	// Not awaited: the page draws its list and card while the rows load.
 	loader: ({ context: { queryClient, framework }, params }) => {
 		void queryClient.prefetchQuery(
 			componentTypeQueryOptions(framework, params.type),

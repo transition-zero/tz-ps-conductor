@@ -8,8 +8,6 @@ import { useDraft } from "@/features/drafts/use-draft";
 import { EraserIcon } from "@/ui/icons";
 import { Switch } from "@/ui/switch";
 
-// Each flip is an edit of its own; Enter on the switch closes the editor rather than
-// flipping. The value is the draft's, not the row's, which the grid hands over once.
 export function BoolEditor({
 	row,
 	colId,
@@ -38,7 +36,6 @@ export function BoolEditor({
 
 	if (field === undefined) return null;
 	const set = (next: boolean | null) => edit(row, field.name, next);
-	// The button leaves once the value is the default, and focus would leave the editor.
 	const resetToDefault = () => {
 		control.current?.focus();
 		set(null);
@@ -51,8 +48,6 @@ export function BoolEditor({
 		<div
 			style={{ width: cell.width, height: Math.max(cell.height, 32) }}
 			className="flex items-center gap-1.5 bg-background px-2"
-			// Capture, ahead of the grid, which would end the edit on Enter and move to
-			// the next cell on Tab.
 			onKeyDownCapture={(event) => {
 				const onReset = event.target === reset.current;
 				const inside =

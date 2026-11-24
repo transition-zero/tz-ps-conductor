@@ -73,7 +73,6 @@ const grow = (
 		...GROW_BY_ZOOM.flatMap((stop) => [stop.zoom, at(stop)]),
 	] as ExpressionSpecification;
 
-// An icon offset is in icon units, which icon-size already scales; this scales it on to spread.
 const spreadOffset = (x: string, y: string) =>
 	grow(({ size, spread }) => [
 		"semiliteral",

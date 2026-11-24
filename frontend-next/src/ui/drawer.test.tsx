@@ -38,12 +38,10 @@ const viewport = () => {
 };
 
 test("a press that starts inside and ends on the scrim leaves the drawer open", async () => {
-	// Arrange
 	const onOpenChange = vi.fn();
 	renderWithQuery(<Sheet onOpenChange={onOpenChange} />);
 	const inside = await screen.findByText("Inside");
 
-	// Act
 	await userEvent.pointer([
 		{ keys: "[MouseLeft>]", target: inside },
 		{ target: viewport() },
@@ -51,18 +49,15 @@ test("a press that starts inside and ends on the scrim leaves the drawer open", 
 	]);
 	await new Promise((resolve) => setTimeout(resolve, 50));
 
-	// Assert
 	expect(screen.getByRole("dialog", { name: "Details" })).toBeInTheDocument();
 	expect(onOpenChange).not.toHaveBeenCalled();
 });
 
 test("a press that starts on the scrim and ends inside leaves the drawer open", async () => {
-	// Arrange
 	const onOpenChange = vi.fn();
 	renderWithQuery(<Sheet onOpenChange={onOpenChange} />);
 	const inside = await screen.findByText("Inside");
 
-	// Act
 	await userEvent.pointer([
 		{ keys: "[MouseLeft>]", target: viewport() },
 		{ target: inside },
@@ -70,49 +65,40 @@ test("a press that starts on the scrim and ends inside leaves the drawer open", 
 	]);
 	await new Promise((resolve) => setTimeout(resolve, 50));
 
-	// Assert
 	expect(screen.getByRole("dialog", { name: "Details" })).toBeInTheDocument();
 	expect(onOpenChange).not.toHaveBeenCalled();
 });
 
 test("a press on the scrim leaves the drawer open when pointer dismissal is off", async () => {
-	// Arrange
 	const onOpenChange = vi.fn();
 	renderWithQuery(
 		<Sheet disablePointerDismissal onOpenChange={onOpenChange} />,
 	);
 	await screen.findByRole("dialog", { name: "Details" });
 
-	// Act
 	await userEvent.click(viewport());
 	await new Promise((resolve) => setTimeout(resolve, 50));
 
-	// Assert
 	expect(screen.getByRole("dialog", { name: "Details" })).toBeInTheDocument();
 	expect(onOpenChange).not.toHaveBeenCalled();
 });
 
 test("a press on the scrim closes the drawer", async () => {
-	// Arrange
 	renderWithQuery(<Sheet />);
 	await screen.findByRole("dialog", { name: "Details" });
 
-	// Act
 	await userEvent.click(viewport());
 
-	// Assert
 	await waitFor(() =>
 		expect(screen.queryByRole("dialog", { name: "Details" })).toBeNull(),
 	);
 });
 
 test("a drawer given a container opens inside it, with no scrim", async () => {
-	// Arrange
 	const container = document.createElement("div");
 	document.body.append(container);
 	onTestFinished(() => container.remove());
 
-	// Act
 	renderWithQuery(
 		<Drawer open modal={false} swipeDirection="right">
 			<DrawerContent container={container}>
@@ -121,7 +107,6 @@ test("a drawer given a container opens inside it, with no scrim", async () => {
 		</Drawer>,
 	);
 
-	// Assert
 	expect(container).toContainElement(
 		await screen.findByRole("dialog", { name: "Details" }),
 	);

@@ -26,7 +26,6 @@ test("any other error is retried three times", () => {
 });
 
 test("a path invalidates itself and what is under it, not a sibling that shares its start", async () => {
-	// Arrange
 	const queryClient = createQueryClient();
 	for (const key of [
 		"/projects/gb",
@@ -35,10 +34,8 @@ test("a path invalidates itself and what is under it, not a sibling that shares 
 	])
 		queryClient.setQueryData([key], 1);
 
-	// Act
 	await invalidatePath(queryClient, "/projects/gb");
 
-	// Assert
 	expect(
 		queryClient
 			.getQueryCache()
@@ -49,7 +46,6 @@ test("a path invalidates itself and what is under it, not a sibling that shares 
 });
 
 test("an item leaves every cached page of its list, and only those pages lose one from their total", () => {
-	// Arrange
 	const queryClient = new QueryClient();
 	const page = (names: string[], total: number) => ({
 		items: names.map((name) => ({ name })),
@@ -63,14 +59,12 @@ test("an item leaves every cached page of its list, and only those pages lose on
 	queryClient.setQueryData(["/projects", "all"], { items: [{ name: "p1" }] });
 	queryClient.setQueryData(["/projects/p1"], { name: "p1" });
 
-	// Act
 	removeListItems<{ name: string }>(
 		queryClient,
 		"/projects",
 		(item) => item.name === "p1",
 	);
 
-	// Assert
 	expect(queryClient.getQueryData(["/projects", { search: "p" }])).toEqual(
 		page(["p2"], 8),
 	);

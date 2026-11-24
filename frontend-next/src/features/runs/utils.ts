@@ -298,9 +298,6 @@ export function networkRunsQueryOptions(project: string, network: string) {
 	};
 }
 
-// A run authors a new version holding its input and its results, so the version it
-// solved, and each run back along that chain, solved the same inputs. A run whose
-// method writes inputs ends the chain, since its version's inputs are its own.
 function solvedInputs(
 	methods: readonly RunMethod[],
 	runs: readonly Run[],
@@ -351,7 +348,6 @@ function canonical(value: unknown): string {
 	return JSON.stringify(value);
 }
 
-// An option left out is solved at its default, so `{}` and `{solver: "highs"}` match.
 function effectiveParams(
 	options: readonly SolveOption[],
 	params: RunCreateSolveParams | undefined,
@@ -366,8 +362,6 @@ function effectiveParams(
 	return canonical(effective);
 }
 
-// A run read the results of the run that wrote its input version. A version no listed
-// run wrote, such as a saved one that kept its results, tells nothing, so it is no match.
 function readSameResults(
 	runs: readonly Run[],
 	earlier: Run,

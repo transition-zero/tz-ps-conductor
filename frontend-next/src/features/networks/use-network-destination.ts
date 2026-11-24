@@ -14,8 +14,6 @@ import { problemOf } from "@/lib/errors";
 
 export type NetworkDestination = ReturnType<typeof useNetworkDestination>;
 
-/** The project, its name when new, and the framework a new network goes into; each
- * follows its default until the user changes it. */
 export function useNetworkDestination(initialProject?: string) {
 	const { t } = useLingui();
 	const refreshLists = useRefreshLists();
@@ -96,9 +94,6 @@ export function useNetworkDestination(initialProject?: string) {
 		(!isNewProject ||
 			(values.projectName.trim() !== "" && projectNameError === undefined));
 
-	/** Creates a chosen New project and keeps it chosen, so a retry after the network
-	 * fails adds to it. Undefined when it could not, after `onProblem` or the field's
-	 * own message says why. */
 	const ensureProject = async (
 		onProblem: (detail: string) => void,
 	): Promise<string | undefined> => {

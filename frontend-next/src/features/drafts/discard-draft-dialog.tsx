@@ -33,7 +33,6 @@ export function DiscardDraftDialog() {
 	const close = useDiscardDraft((state) => state.close);
 	const [discarding, setDiscarding] = useState(false);
 	const page = useParams({ strict: false });
-	// The shell stays mounted, so Back can leave the network the draft belongs to.
 	const elsewhere =
 		network !== null &&
 		(network.project !== page.project ||

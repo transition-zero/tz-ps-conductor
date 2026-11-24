@@ -4,7 +4,6 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 import { CheckIcon, ChevronRightIcon } from "@/ui/icons";
 
-// The content's variant reaches its items and separators through this context.
 type Variant = "default" | "elevated";
 const VariantContext = React.createContext<Variant>("default");
 

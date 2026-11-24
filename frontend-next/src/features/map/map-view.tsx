@@ -72,7 +72,6 @@ export function MapView({
 		trigger.current?.focus();
 	};
 	const map = useRef<MapRef | null>(null);
-	// Set by the Split toggle; the pane has its new height only at the map's next resize.
 	const refit = useRef(false);
 	const [zoom, setZoom] = useState(0);
 	const [kindsOff, setKindsOff] = useState<ReadonlySet<MapKind>>(new Set());

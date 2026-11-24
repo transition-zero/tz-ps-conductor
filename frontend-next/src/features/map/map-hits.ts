@@ -133,7 +133,6 @@ export function pickAt(
 	| null {
 	if (ref === null) return null;
 	const present = INTERACTIVE.filter((id) => ref.getLayer(id));
-	// Not event.features: it can still hold the last feature hovered.
 	const features =
 		present.length === 0
 			? []

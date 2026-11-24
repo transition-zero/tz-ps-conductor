@@ -119,7 +119,6 @@ async function openFromRow() {
 }
 
 test("a copy from a row proposes its project and name, and is made at the chosen version and opened", async () => {
-	// Arrange
 	const { dialog, router } = await openFromRow();
 	expect(dialog.getByLabelText("Project")).toHaveTextContent("gb");
 	expect(dialog.getByLabelText("Name")).toHaveValue("base · copy");
@@ -133,10 +132,8 @@ test("a copy from a row proposes its project and name, and is made at the chosen
 		await screen.findByRole("option", { name: "v1 · Initial version" }),
 	);
 
-	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Make a copy" }));
 
-	// Assert
 	await waitFor(() =>
 		expect(router.history.location.pathname).toBe(
 			"/projects/gb/networks/base%20%C2%B7%20copy",
@@ -151,7 +148,6 @@ test("a copy from a row proposes its project and name, and is made at the chosen
 });
 
 test("every project is a target, and another can be chosen", async () => {
-	// Arrange
 	const { dialog } = await openFromRow();
 	await userEvent.click(dialog.getByLabelText("Project"));
 	const options = await screen.findAllByRole("option");
@@ -161,22 +157,17 @@ test("every project is a target, and another can be chosen", async () => {
 		"za",
 	]);
 
-	// Act
 	await userEvent.click(screen.getByRole("option", { name: "vn" }));
 	await userEvent.click(dialog.getByRole("button", { name: "Make a copy" }));
 
-	// Assert
 	await waitFor(() => expect(sent?.data.project).toBe("vn"));
 });
 
 test("the store opens the same dialog from outside a row", async () => {
-	// Arrange
 	await renderWithRouter({ initialLocation: "/projects" });
 
-	// Act
 	act(() => useMakeCopy.getState().open({ project: "gb", name: "base" }));
 
-	// Assert
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Make a copy" }),
 	);
@@ -184,7 +175,6 @@ test("the store opens the same dialog from outside a row", async () => {
 });
 
 test("opening another network over the first shows the second one's form", async () => {
-	// Arrange
 	await renderWithRouter({ initialLocation: "/projects" });
 	act(() => useMakeCopy.getState().open({ project: "vn", name: "peak" }));
 	const dialog = within(
@@ -194,10 +184,8 @@ test("opening another network over the first shows the second one's form", async
 	act(() => useMakeCopy.getState().open({ project: "gb", name: "base" }));
 	await userEvent.type(await dialog.findByLabelText("Name"), " edited");
 
-	// Act
 	act(() => useMakeCopy.getState().open({ project: "vn", name: "peak" }));
 
-	// Assert
 	await waitFor(() =>
 		expect(dialog.getByLabelText("Name")).toHaveValue("peak · copy"),
 	);
@@ -205,7 +193,6 @@ test("opening another network over the first shows the second one's form", async
 });
 
 test("a project past the first page of 200 can still be chosen", async () => {
-	// Arrange
 	server.use(
 		getListProjectsMockHandler(({ request }) => {
 			const offset = Number(new URL(request.url).searchParams.get("offset"));
@@ -223,15 +210,12 @@ test("a project past the first page of 200 can still be chosen", async () => {
 	);
 	const { dialog } = await openFromRow();
 
-	// Act
 	await userEvent.click(dialog.getByLabelText("Project"));
 
-	// Assert
 	expect(await screen.findByRole("option", { name: "zeta" })).toBeVisible();
 });
 
 test("a project can still be renamed after the copy dialog has been opened", async () => {
-	// Arrange
 	server.use(
 		getUpdateProjectMockHandler(getGetProjectResponseMock({ name: "gb 2" })),
 	);
@@ -248,15 +232,12 @@ test("a project can still be renamed after the copy dialog has been opened", asy
 	).getByLabelText("Name");
 	await userEvent.clear(name);
 
-	// Act
 	await userEvent.type(name, "gb 2{Enter}");
 
-	// Assert
 	expect(await screen.findByText("Renamed to gb 2")).toBeVisible();
 });
 
 test("a taken name shows the server's refusal on the name field and keeps the dialog", async () => {
-	// Arrange
 	server.use(
 		http.post("*/projects/gb/networks/base\\:copy", () =>
 			HttpResponse.json(
@@ -270,10 +251,8 @@ test("a taken name shows the server's refusal on the name field and keeps the di
 	);
 	const { dialog } = await openFromRow();
 
-	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Make a copy" }));
 
-	// Assert
 	expect(await dialog.findByRole("alert")).toHaveTextContent(
 		"gb already has a network named base · copy.",
 	);
@@ -281,7 +260,6 @@ test("a taken name shows the server's refusal on the name field and keeps the di
 });
 
 test("a failed refetch of the projects keeps the form and what was typed", async () => {
-	// Arrange
 	const { dialog, queryClient } = await openFromRow();
 	await userEvent.clear(dialog.getByLabelText("Name"));
 	await userEvent.type(dialog.getByLabelText("Name"), "kept");
@@ -291,7 +269,6 @@ test("a failed refetch of the projects keeps the form and what was typed", async
 		),
 	);
 
-	// Act
 	await act(() =>
 		queryClient.invalidateQueries({
 			queryKey: allProjectsQueryOptions().queryKey,
@@ -299,7 +276,6 @@ test("a failed refetch of the projects keeps the form and what was typed", async
 	);
 	await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
-	// Assert
 	expect(
 		queryClient.getQueryState(allProjectsQueryOptions().queryKey)?.status,
 	).toBe("error");
@@ -308,7 +284,6 @@ test("a failed refetch of the projects keeps the form and what was typed", async
 });
 
 test("opening the same network at another version over a touched form proposes that version", async () => {
-	// Arrange
 	await renderWithRouter({ initialLocation: "/projects" });
 	act(() =>
 		useMakeCopy
@@ -320,14 +295,12 @@ test("opening the same network at another version over a touched form proposes t
 	);
 	await userEvent.type(await dialog.findByLabelText("Name"), " edited");
 
-	// Act
 	act(() =>
 		useMakeCopy
 			.getState()
 			.open({ project: "gb", name: "base", versionId: "id1" }),
 	);
 
-	// Assert
 	await waitFor(() =>
 		expect(dialog.getByLabelText("From version")).toHaveTextContent(
 			"v1 · Initial version",
@@ -336,7 +309,6 @@ test("opening the same network at another version over a touched form proposes t
 });
 
 test("a taken name answered after the name changed shows the refusal, not on the new name", async () => {
-	// Arrange
 	let answer = () => {};
 	const answered = new Promise<void>((resolve) => {
 		answer = resolve;
@@ -359,10 +331,8 @@ test("a taken name answered after the name changed shows the refusal, not on the
 	await userEvent.clear(name);
 	await userEvent.type(name, "renamed");
 
-	// Act
 	answer();
 
-	// Assert
 	expect(await dialog.findByRole("alert")).toHaveTextContent(
 		"gb already has a network named base · copy.",
 	);
@@ -371,7 +341,6 @@ test("a taken name answered after the name changed shows the refusal, not on the
 });
 
 test("a version a run saved after the current one is listed above it, and the copy still proposes the current one", async () => {
-	// Arrange
 	server.use(
 		getListNetworkVersionsMockHandler({
 			items: [
@@ -393,9 +362,7 @@ test("a version a run saved after the current one is listed above it, and the co
 		"v2 · Current · Cheaper gas",
 	);
 
-	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Make a copy" }));
 
-	// Assert
 	await waitFor(() => expect(sent?.data.version_id).toBe("id2"));
 });

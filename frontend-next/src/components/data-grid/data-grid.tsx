@@ -38,15 +38,11 @@ import { cn } from "@/lib/utils";
 
 export interface DataGridHandle {
 	deselectAll: () => void;
-	// Closes an open cell editor, which keeps what it held out of the row.
 	cancelEdit: () => void;
 	focus: () => void;
 	scrollToRow: (id: string) => boolean;
 	selectRow: (id: string | null) => void;
-	// The rows the grid shows, in its order; every column, hidden or not, with
-	// `allColumns`.
 	exportCsv: (options: { fileName: string; allColumns: boolean }) => void;
-	// Each column back to its definition's width, as before a person dragged it.
 	resetColumnWidths: () => void;
 }
 
@@ -92,31 +88,19 @@ export interface DataGridProps<TRow> {
 	rowId: (row: TRow) => string;
 	empty?: ReactNode;
 	fitRows?: boolean;
-	// False draws no border of its own, for a grid that fills a card.
 	framed?: boolean;
-	// `sheet` is the dense look of a spreadsheet, with column borders and group bands.
 	look?: "list" | "sheet";
-	// Shows only the rows whose cells' text holds it, ignoring case.
 	quickFilter?: string;
-	// How many rows the grid shows, and whether any filter is set, after each filter or
-	// change of rows.
 	onShownChange?: (count: number, filtered: boolean) => void;
-	// Opens each column at its content's width, and Reset column widths fits them again.
 	fitContent?: boolean;
-	// Shows only the rows it keeps, as a filter does, so none kept reads as no match.
 	rowFilter?: (row: TRow) => boolean;
-	// Class name -> whether a row has it, checked again whenever the row changes.
 	rowClasses?: Record<string, (row: TRow) => boolean>;
-	// A click on a row, or Enter on one of its cells, other than on a control inside
-	// it, opens the row.
 	onRowOpen?: (row: TRow) => void;
 	sort?: DataGridSort | null;
 	sortOnClient?: boolean;
 	onSortChange?: (sort: DataGridSort | null) => void;
 	noRows?: ReactNode;
 	onSelectionChange?: (rows: TRow[]) => void;
-	// Scrolled to and focused when it is set or changes. A row a column filter hides
-	// is shown first; until its row and column show, it waits.
 	focusCell?: { rowId: string; colId: string };
 	onFocusCellUsed?: () => void;
 	selectOnArrival?: string | null;
@@ -139,7 +123,6 @@ function choose<TRow>(api: GridApi<TRow>, id: string | null) {
 	else api.deselectAll();
 }
 
-// AG Grid's own width for a column that sets none, which Reset column widths restores.
 const DEFAULT_WIDTH = 200;
 
 type FocusTarget = { rowId: string; colId: string };
@@ -163,13 +146,9 @@ function focusOn<TRow>(
 
 const DEFAULT_COLUMN = { sortable: true, resizable: true, minWidth: 100 };
 
-// A click on one of these does its own thing, and does not open the row.
 const OWN_CLICK =
 	"a, button, input, select, textarea, label, [role=button], [role=checkbox], [role=switch], [role=menuitem], [col-id=ag-Grid-SelectionColumn]";
 
-// Pass `columns` as a module constant or a memoised array: a new array on every
-// render re-applies the column definitions and resets sort and width.
-// `fitRows` renders every row with no scroll of its own, so keep it to short lists.
 export function DataGrid<TRow>({
 	"aria-label": label,
 	className,
@@ -209,8 +188,6 @@ export function DataGrid<TRow>({
 			if (!api.isDestroyed() && show(api, scrollTo)) onScrolledTo?.();
 		});
 	};
-	// Fitting measures only the columns shown, so one hidden at the time is fitted
-	// when it is next shown.
 	const unfitted = useRef(new Set<string>());
 	const fitColumns = (api: GridApi<TRow>) => {
 		api.autoSizeAllColumns();
@@ -269,8 +246,6 @@ export function DataGrid<TRow>({
 		},
 	}));
 
-	// The grid's api does not exist yet at the first effect, so onGridReady names it
-	// at mount and this follows a later label.
 	useEffect(() => {
 		grid.current?.api?.setGridAriaProperty("label", label);
 	}, [label]);
@@ -278,8 +253,6 @@ export function DataGrid<TRow>({
 	const pendingFocus = useRef<FocusTarget>(undefined);
 	const focusUsed = useRef(onFocusCellUsed);
 	focusUsed.current = onFocusCellUsed;
-	// A row the grid does not hold, once it has its rows, is not waited for: a later row
-	// of that name would otherwise take the focus.
 	const rowsRead = useRef(false);
 	const tryFocus = useCallback((api: GridApi<TRow> | undefined) => {
 		const target = pendingFocus.current;
@@ -295,7 +268,6 @@ export function DataGrid<TRow>({
 		tryFocus(grid.current?.api);
 	}, [focusCell, tryFocus]);
 
-	// New callbacks on every render would have the grid read the filter afresh each time.
 	const externalFilter = useMemo(
 		() =>
 			rowFilter && {
@@ -305,7 +277,6 @@ export function DataGrid<TRow>({
 			},
 		[rowFilter],
 	);
-	// The grid asks for the row filter again only when told the filters changed.
 	const appliedFilter = useRef(rowFilter);
 	useEffect(() => {
 		if (appliedFilter.current === rowFilter) return;
@@ -338,7 +309,6 @@ export function DataGrid<TRow>({
 		({ data }: GetRowIdParams<TRow>) => rowId(data),
 		[rowId],
 	);
-	// Not getRowClass: the grid never removes a class that callback stops returning.
 	const rowClassRules = useMemo(
 		() =>
 			rowClasses === undefined
@@ -378,10 +348,7 @@ export function DataGrid<TRow>({
 				}
 				groupHeaderHeight={look === "sheet" ? 40 : undefined}
 				suppressMovableColumns={look === "sheet"}
-				// Only a rendered header can be measured to fit its column.
 				suppressColumnVirtualisation={fitContent ? true : undefined}
-				// Not autoSizeStrategy: it hides the body until it has sized the columns, and a
-				// grid that renders no header in time is left hidden.
 				onFirstDataRendered={({ api }) => {
 					if (fitContent) fitColumns(api);
 					rowsRead.current = true;
@@ -463,9 +430,6 @@ export function DataGrid<TRow>({
 						}
 					})
 				}
-				// The keyboard's row click: Enter on a cell follows its link or button,
-				// or moves focus into its other control, before it opens the row. A
-				// control taken out of the tab order is not the cell's to press.
 				onCellKeyDown={({ api, data, event }: CellKeyDownEvent<TRow>) => {
 					const target = event?.target;
 					if (
@@ -476,7 +440,6 @@ export function DataGrid<TRow>({
 						api.deselectAll();
 						return;
 					}
-					// The keyboard's right-click opens a menu a cell holds.
 					if (
 						event instanceof KeyboardEvent &&
 						target instanceof HTMLElement &&
@@ -520,8 +483,6 @@ function NoRows({ children }: { children: ReactNode }) {
 	return children;
 }
 
-// A spreadsheet runs a cell that opens with one of these as a formula, so such text
-// gets a leading `'`, as `unguardFormula` in src/lib reads back.
 const FORMULA_START = /^'*[=+\-@\t\r\n]/;
 
 const guardFormula = (text: string) =>

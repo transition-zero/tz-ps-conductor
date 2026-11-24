@@ -109,7 +109,6 @@ function Readout({
 	);
 }
 
-// Two versions' ids name the same comparison for good.
 export function compareVersionsQueryOptions(
 	project: string,
 	name: string,
@@ -223,7 +222,6 @@ export function CompareVersions({
 		() => (shown === undefined ? [] : sectionGroups(shown)),
 		[shown],
 	);
-	// Kept across pairs, so an open attribute stays open while the next pair reads.
 	const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
 	const toggle = (key: string) =>
 		setOpen((before) => {

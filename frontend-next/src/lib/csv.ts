@@ -4,7 +4,6 @@ import { i18n } from "@/i18n";
 import { unguardFormula } from "@/lib/formula-guard";
 
 export interface CsvRow {
-	/** The row's 1-based number in the file, blank rows counted. */
 	row: number;
 	cells: string[];
 }
@@ -12,7 +11,6 @@ export interface CsvRow {
 export interface CsvTable {
 	rows: CsvRow[];
 	delimiter: string;
-	/** The widest row's count, blank cells at its end not counted. */
 	columns: number;
 }
 
@@ -40,12 +38,6 @@ function holdsValue(rows: readonly string[][], delimiter: string): boolean {
 	);
 }
 
-// Papaparse guesses `,` for a file whose every cell holds a decimal comma, such as
-// `2030-01-01T00:00;1,5`, or whose labels hold commas, such as `Jan, week 1;5`, so a
-// file whose every row splits into the same number of cells, two or more, on `;` is
-// read as `;` only when one of them reads as a value there. A text-only file stays
-// on `,`, since a semicolon inside a label is as likely as a comma. A detected tab
-// or pipe is kept.
 function isEvenOnSemicolon(text: string): boolean {
 	const { data, errors } = Papa.parse<string[]>(text, {
 		delimiter: ";",
@@ -60,11 +52,6 @@ function isEvenOnSemicolon(text: string): boolean {
 	);
 }
 
-/**
- * Detects `,`, `;`, tab or `|` from the rows that are not blank, since blank rows
- * defeat papaparse's guess. Blank rows at the end are dropped; blank rows between
- * others are kept, so a caller can refuse them by number.
- */
 export function parseCsv(text: string): CsvRead {
 	const guess = Papa.parse<string[]>(text, {
 		skipEmptyLines: "greedy",
@@ -157,9 +144,6 @@ const INFINITY = /^\+?inf(inity)?$/i;
 
 const NEGATIVE_INFINITY = /^-inf(inity)?$/i;
 
-// NaN and the infinities in any case, `inf` as pandas writes it; a number past a
-// double's range is refused rather than sent as an infinity nobody wrote. A decimal
-// comma is read only from a file delimited by `;`, where it cannot split a cell.
 export function readValue(
 	cell: string,
 	delimiter = ",",

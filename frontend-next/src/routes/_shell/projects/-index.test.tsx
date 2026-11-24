@@ -83,7 +83,6 @@ const cardNames = () =>
 		.map((card) => card.firstChild?.textContent);
 
 test("48 cards a page, newest updated first, with a pager to the rest", async () => {
-	// Arrange
 	const { router } = await renderWithRouter({ initialLocation: "/projects" });
 	expect(await screen.findByText("1–48 of 50")).toBeVisible();
 	expect(cardNames()).toEqual(projects.slice(0, 48).map((p) => p.name));
@@ -93,10 +92,8 @@ test("48 cards a page, newest updated first, with a pager to the rest", async ()
 		offset: "0",
 	});
 
-	// Act
 	await userEvent.click(screen.getByRole("link", { name: "Go to next page" }));
 
-	// Assert
 	expect(await screen.findByText("49–50 of 50")).toBeVisible();
 	expect(cardNames()).toEqual(["p49", "p50"]);
 	expect(router.state.location.search).toEqual({ page: 2 });
@@ -104,12 +101,10 @@ test("48 cards a page, newest updated first, with a pager to the rest", async ()
 });
 
 test("a page past the end opens the last page", async () => {
-	// Act
 	const { router } = await renderWithRouter({
 		initialLocation: "/projects?page=9",
 	});
 
-	// Assert
 	expect(await screen.findByText("49–50 of 50")).toBeVisible();
 	expect(router.state.location.search).toEqual({ page: 2 });
 });
@@ -117,19 +112,16 @@ test("a page past the end opens the last page", async () => {
 test.each(["-2", "200000000000000000"])(
 	"a page of %s, not a whole number that makes an offset, opens the first page",
 	async (page) => {
-		// Act
 		const { router } = await renderWithRouter({
 			initialLocation: `/projects?page=${page}`,
 		});
 
-		// Assert
 		expect(await screen.findByText("1–48 of 50")).toBeVisible();
 		expect(router.state.location.search).toEqual({});
 	},
 );
 
 test("a failed read shows the server's detail, and Retry shows the cards once it answers", async () => {
-	// Arrange
 	const answered = projects;
 	projects = [];
 	server.use(
@@ -149,10 +141,8 @@ test("a failed read shows the server's detail, and Retry shows the cards once it
 		})),
 	);
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Retry" }));
 
-	// Assert
 	await waitFor(() => expect(cardNames()).toEqual(["p1", "p2"]));
 	expect(screen.queryByText("Could not load projects")).toBeNull();
 	expect(
@@ -161,7 +151,6 @@ test("a failed read shows the server's detail, and Retry shows the cards once it
 });
 
 test("typing a search waits, then shows the first page of matches and drops the page", async () => {
-	// Arrange
 	projects = [
 		...projects,
 		project("Wind farms", 1),
@@ -174,13 +163,11 @@ test("typing a search waits, then shows the first page of matches and drops the 
 	await screen.findByText("49–53 of 53");
 	const historyLength = router.history.length;
 
-	// Act
 	await userEvent.type(
 		screen.getByRole("searchbox", { name: "Search projects" }),
 		"wind",
 	);
 
-	// Assert
 	await waitFor(() =>
 		expect(cardNames()).toEqual(["Wind farms", "offshore WIND"]),
 	);
@@ -193,7 +180,6 @@ test("typing a search waits, then shows the first page of matches and drops the 
 });
 
 test("with no projects, the page says so and New project opens the dialog", async () => {
-	// Arrange
 	projects = [];
 	await renderWithRouter({ initialLocation: "/projects" });
 	const empty = await screen.findByText("No projects yet");
@@ -204,7 +190,6 @@ test("with no projects, the page says so and New project opens the dialog", asyn
 		screen.getByRole("searchbox", { name: "Search projects" }),
 	).toBeVisible();
 
-	// Act
 	await userEvent.click(
 		within(empty.closest("[data-slot=empty]") as HTMLElement).getByRole(
 			"button",
@@ -212,14 +197,12 @@ test("with no projects, the page says so and New project opens the dialog", asyn
 		),
 	);
 
-	// Assert
 	expect(
 		await screen.findByRole("dialog", { name: "New project" }),
 	).toBeVisible();
 });
 
 test("a search that matches nothing says so, and Clear search shows every project", async () => {
-	// Arrange
 	const { router } = await renderWithRouter({
 		initialLocation: "/projects?search=zzz",
 	});
@@ -230,10 +213,8 @@ test("a search that matches nothing says so, and Clear search shows every projec
 	const box = screen.getByRole("searchbox", { name: "Search projects" });
 	expect(box).toHaveValue("zzz");
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
 
-	// Assert
 	expect(await screen.findByText("1–48 of 50")).toBeVisible();
 	expect(router.state.location.search).toEqual({});
 	expect(box).toHaveValue("");
@@ -241,7 +222,6 @@ test("a search that matches nothing says so, and Clear search shows every projec
 });
 
 test("a further key in a search that matches nothing keeps saying so while it loads", async () => {
-	// Arrange
 	await renderWithRouter({ initialLocation: "/projects?search=zzz" });
 	expect(await screen.findByText("No projects found")).toBeVisible();
 	let answer = () => {};
@@ -257,13 +237,11 @@ test("a further key in a search that matches nothing keeps saying so while it lo
 		}),
 	);
 
-	// Act
 	await userEvent.type(
 		screen.getByRole("searchbox", { name: "Search projects" }),
 		"z",
 	);
 
-	// Assert
 	await waitFor(() => expect(asked).toBe(true));
 	expect(document.querySelector("[data-slot=skeleton]")).toBeNull();
 	expect(screen.getByText("No projects found")).toBeVisible();
@@ -271,7 +249,6 @@ test("a further key in a search that matches nothing keeps saying so while it lo
 });
 
 test("the _unassigned card reads _unassigned, and the server's refusal to delete it shows in the dialog with the card kept", async () => {
-	// Arrange
 	projects = [
 		getGetProjectResponseMock({ name: "_unassigned", network_count: 0 }),
 	];
@@ -295,10 +272,8 @@ test("the _unassigned card reads _unassigned, and the server's refusal to delete
 		await screen.findByRole("dialog", { name: "Delete _unassigned?" }),
 	);
 
-	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
 
-	// Assert
 	expect(await dialog.findByRole("alert")).toHaveTextContent(
 		"project '_unassigned' is the unassigned project and cannot be changed",
 	);
@@ -307,16 +282,13 @@ test("the _unassigned card reads _unassigned, and the server's refusal to delete
 });
 
 test("leaving a search by the Projects tab empties the box and keeps every project", async () => {
-	// Arrange
 	const { router } = await renderWithRouter({
 		initialLocation: "/projects?search=zzz",
 	});
 	await screen.findByText("No projects found");
 
-	// Act
 	await userEvent.click(screen.getByRole("link", { name: "Projects" }));
 
-	// Assert
 	expect(await screen.findByText("1–48 of 50")).toBeVisible();
 	expect(
 		screen.getByRole("searchbox", { name: "Search projects" }),
@@ -325,7 +297,6 @@ test("leaving a search by the Projects tab empties the box and keeps every proje
 });
 
 test("New project opened while the first page loads keeps its draft when the page arrives", async () => {
-	// Arrange
 	let answer = () => {};
 	const held = new Promise<void>((resolve) => {
 		answer = resolve;
@@ -345,11 +316,9 @@ test("New project opened while the first page loads keeps its draft when the pag
 		"keep this draft",
 	);
 
-	// Act
 	answer();
 	await rendered;
 
-	// Assert
 	expect(await screen.findByText("1–48 of 50")).toBeVisible();
 	expect(screen.getByRole("dialog", { name: "New project" })).toBeVisible();
 	expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue(
@@ -358,15 +327,12 @@ test("New project opened while the first page loads keeps its draft when the pag
 });
 
 test("a search with spaces round it, or a number, is read as typed and keeps its page", async () => {
-	// Arrange
 	projects = Array.from({ length: 50 }, (_, i) => project(`wind 2030 ${i}`, i));
 
-	// Act
 	const { router } = await renderWithRouter({
 		initialLocation: "/projects?search=%20wind%20&page=2",
 	});
 
-	// Assert
 	expect(await screen.findByText("49–50 of 50")).toBeVisible();
 	expect(router.state.location.search).toEqual({ search: "wind", page: 2 });
 	expect(
@@ -382,7 +348,6 @@ test("a search with spaces round it, or a number, is read as typed and keeps its
 });
 
 test("while the next page loads, the old cards stay and one page is current", async () => {
-	// Arrange
 	let answer = () => {};
 	const held = new Promise<void>((resolve) => {
 		answer = resolve;
@@ -402,10 +367,8 @@ test("while the next page loads, the old cards stay and one page is current", as
 	await renderWithRouter({ initialLocation: "/projects" });
 	await screen.findByText("1–48 of 50");
 
-	// Act
 	await userEvent.click(screen.getByRole("link", { name: "Go to next page" }));
 
-	// Assert
 	expect(cardNames()).toHaveLength(48);
 	expect(
 		within(screen.getByRole("navigation", { name: "Pagination" }))
@@ -418,7 +381,6 @@ test("while the next page loads, the old cards stay and one page is current", as
 });
 
 test("a key typed while the search is being written to the address is kept", async () => {
-	// Arrange
 	projects = [project("wind"), project("wine"), project("x")];
 	const { router } = await renderWithRouter({ initialLocation: "/projects" });
 	await waitFor(() => expect(cardNames()).toHaveLength(3));
@@ -428,10 +390,8 @@ test("a key typed while the search is being written to the address is kept", asy
 		fireEvent.change(box, { target: { value: "win" } });
 	});
 
-	// Act
 	fireEvent.change(box, { target: { value: "wi" } });
 
-	// Assert
 	await waitFor(() =>
 		expect(router.state.location.search).toEqual({ search: "win" }),
 	);
@@ -451,14 +411,11 @@ const clickHeader = (name: string) =>
 	);
 
 test("choosing Table shows Name, Description, Networks and Updated, with a ⋯ per row", async () => {
-	// Arrange
 	await renderWithRouter({ initialLocation: "/projects" });
 	await screen.findByText("1–48 of 50");
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Table" }));
 
-	// Assert
 	await screen.findByRole("grid", { name: "Projects" });
 	expect(columnHeaders()).toEqual([
 		"",
@@ -474,24 +431,20 @@ test("choosing Table shows Name, Description, Networks and Updated, with a ⋯ p
 });
 
 test("a table chosen in an earlier visit opens as a table", async () => {
-	// Arrange
 	localStorage.setItem(
 		"conductor:projects-view",
 		JSON.stringify({ state: { view: "table" }, version: 0 }),
 	);
 	await act(() => useProjectsView.persist.rehydrate());
 
-	// Act
 	await renderWithRouter({ initialLocation: "/projects" });
 
-	// Assert
 	expect(
 		await screen.findByRole("grid", { name: "Projects" }),
 	).toBeInTheDocument();
 });
 
 test("Networks sorts most first, then fewest, then back to newest updated", async () => {
-	// Arrange
 	projects = [
 		{ ...project("small", 5), network_count: 1 },
 		{ ...project("big", 9), network_count: 8 },
@@ -511,10 +464,8 @@ test("Networks sorts most first, then fewest, then back to newest updated", asyn
 			)
 			.map((row) => row.getAttribute("row-id"));
 
-	// Act
 	await clickHeader("Networks");
 
-	// Assert
 	await waitFor(() => expect(order()).toEqual(["big", "mid", "small"]));
 	expect(router.state.location.search).toEqual({ sort: "-network_count" });
 	expect(
@@ -534,37 +485,31 @@ test("Networks sorts most first, then fewest, then back to newest updated", asyn
 });
 
 test("Name sorts A to Z, and the cards keep that order", async () => {
-	// Arrange
 	projects = [project("Zeta"), project("alpha", 9), project("Mid", 5)];
 	useProjectsView.setState({ view: "table" });
 	const { router } = await renderWithRouter({ initialLocation: "/projects" });
 	await screen.findByRole("grid", { name: "Projects" });
 
-	// Act
 	await clickHeader("Name");
 	await waitFor(() =>
 		expect(router.state.location.search).toEqual({ sort: "name" }),
 	);
 	await userEvent.click(screen.getByRole("button", { name: "Cards" }));
 
-	// Assert
 	await waitFor(() => expect(cardNames()).toEqual(["alpha", "Mid", "Zeta"]));
 	expect(router.state.location.search).toEqual({ sort: "name" });
 	expect(requests.at(-1)?.get("sort")).toBe("name");
 });
 
 test("a project without a description has a blank Description cell", async () => {
-	// Arrange
 	projects = [
 		{ ...project("bare"), description: "" },
 		{ ...project("told"), description: "Least-cost pathway to 2040" },
 	];
 	useProjectsView.setState({ view: "table" });
 
-	// Act
 	await renderWithRouter({ initialLocation: "/projects" });
 
-	// Assert
 	expect(
 		await screen.findByTestId(gridTestId.cell("told", "description")),
 	).toHaveTextContent("Least-cost pathway to 2040");
@@ -574,17 +519,14 @@ test("a project without a description has a blank Description cell", async () =>
 });
 
 test("a row opens its project, and a new order starts at the first page", async () => {
-	// Arrange
 	useProjectsView.setState({ view: "table" });
 	const { router } = await renderWithRouter({
 		initialLocation: "/projects?page=2",
 	});
 	await screen.findByRole("grid", { name: "Projects" });
 
-	// Act
 	await clickHeader("Name");
 
-	// Assert
 	await waitFor(() =>
 		expect(router.state.location.search).toEqual({ sort: "name" }),
 	);
@@ -598,17 +540,14 @@ test("a row opens its project, and a new order starts at the first page", async 
 });
 
 test("a stored view this page does not know shows the cards, with Cards pressed", async () => {
-	// Arrange
 	localStorage.setItem(
 		"conductor:projects-view",
 		JSON.stringify({ state: { view: "list" }, version: 0 }),
 	);
 	await act(() => useProjectsView.persist.rehydrate());
 
-	// Act
 	await renderWithRouter({ initialLocation: "/projects" });
 
-	// Assert
 	expect(await screen.findByText("1–48 of 50")).toBeVisible();
 	expect(screen.getByRole("button", { name: "Cards" })).toHaveAttribute(
 		"aria-pressed",
@@ -662,7 +601,6 @@ async function openTable(location = "/projects") {
 }
 
 test("ticking two rows shows the bar with Delete…, and Esc clears them", async () => {
-	// Arrange
 	await openTable();
 	await tickRow("p1");
 	await tickRow("p2");
@@ -675,10 +613,8 @@ test("ticking two rows shows the bar with Delete…, and Esc clears them", async
 		).toHaveFocus(),
 	);
 
-	// Act
 	await userEvent.keyboard("{Escape}");
 
-	// Assert
 	await waitFor(() =>
 		expect(screen.queryByRole("toolbar", { name: "Selected" })).toBeNull(),
 	);
@@ -688,15 +624,12 @@ test("ticking two rows shows the bar with Delete…, and Esc clears them", async
 });
 
 test("ticks are dropped by a new page, a new search and a switch to cards", async () => {
-	// Arrange
 	await openTable();
 	await tickRow("p1");
 	await tickRow("p2");
 
-	// Act
 	await userEvent.click(screen.getByRole("link", { name: "Go to next page" }));
 
-	// Assert
 	await screen.findByText("49–50 of 50");
 	await waitFor(() =>
 		expect(screen.queryByRole("toolbar", { name: "Selected" })).toBeNull(),
@@ -716,7 +649,6 @@ test("ticks are dropped by a new page, a new search and a switch to cards", asyn
 });
 
 test("a new search clears the ticks before its rows arrive", async () => {
-	// Arrange
 	await openTable();
 	await tickRow("p1");
 	let release = () => {};
@@ -729,13 +661,11 @@ test("a new search clears the ticks before its rows arrive", async () => {
 		}),
 	);
 
-	// Act
 	await userEvent.type(
 		screen.getByRole("searchbox", { name: "Search projects" }),
 		"p4",
 	);
 
-	// Assert
 	await waitFor(() =>
 		expect(screen.queryByRole("toolbar", { name: "Selected" })).toBeNull(),
 	);
@@ -745,7 +675,6 @@ test("a new search clears the ticks before its rows arrive", async () => {
 });
 
 test("the dialog lists the projects with their networks and counts them", async () => {
-	// Arrange
 	projects = [
 		{ ...project("gb"), network_count: 4 },
 		{ ...project("vn", 6), network_count: 8 },
@@ -754,10 +683,8 @@ test("the dialog lists the projects with their networks and counts them", async 
 	await tickRow("gb");
 	await tickRow("vn");
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
 
-	// Assert
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Delete 2 projects" }),
 	);
@@ -780,15 +707,12 @@ test("the dialog lists the projects with their networks and counts them", async 
 });
 
 test("the dialog for one project says its networks go with it", async () => {
-	// Arrange
 	projects = [{ ...project("gb"), network_count: 4 }];
 	await openTable();
 	await tickRow("gb");
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
 
-	// Assert
 	expect(
 		await screen.findByRole("dialog", { name: "Delete 1 project" }),
 	).toHaveAccessibleDescription(
@@ -797,7 +721,6 @@ test("the dialog for one project says its networks go with it", async () => {
 });
 
 test("deleting three takes them off at once, and the one the server refuses comes back with a toast", async () => {
-	// Arrange
 	projects = [
 		{ ...project("a", 1), network_count: 2 },
 		{ ...project("b", 2), network_count: 0 },
@@ -812,10 +735,8 @@ test("deleting three takes them off at once, and the one the server refuses come
 		name: "Delete 3 projects",
 	});
 
-	// Act
 	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 
-	// Assert
 	await waitFor(() => expect(rowNames()).toEqual(["d"]));
 	expect(screen.queryByRole("toolbar", { name: "Selected" })).toBeNull();
 	await waitFor(() =>
@@ -829,7 +750,6 @@ test("deleting three takes them off at once, and the one the server refuses come
 });
 
 test("deleting every project on the last page moves to the new last page", async () => {
-	// Arrange
 	projects = Array.from({ length: 98 }, (_, i) => project(`p${i + 1}`, i));
 	const { release } = holdDeletes();
 	const { router } = await openTable("/projects?page=3");
@@ -842,10 +762,8 @@ test("deleting every project on the last page moves to the new last page", async
 		name: "Delete 2 projects",
 	});
 
-	// Act
 	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 
-	// Assert
 	await waitFor(() =>
 		expect(screen.queryByRole("grid", { name: "Projects" })).toBeNull(),
 	);
@@ -859,7 +777,6 @@ test("deleting every project on the last page moves to the new last page", async
 });
 
 test("a refusal that settles first does not bring back a project still being deleted", async () => {
-	// Arrange
 	projects = [project("a", 1), project("b", 2), project("c", 3)];
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
@@ -881,10 +798,8 @@ test("a refusal that settles first does not bring back a project still being del
 		name: "Delete 2 projects",
 	});
 
-	// Act
 	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 
-	// Assert
 	expect(
 		await screen.findByText("Could not delete b: b is in use."),
 	).toBeVisible();
@@ -896,30 +811,24 @@ test("a refusal that settles first does not bring back a project still being del
 });
 
 test("a first click on Updated, the order already shown, still clears the ticks", async () => {
-	// Arrange
 	await openTable();
 	await tickRow("p1");
 
-	// Act
 	await clickHeader("Updated");
 
-	// Assert
 	await waitFor(() =>
 		expect(screen.queryByRole("toolbar", { name: "Selected" })).toBeNull(),
 	);
 });
 
 test("Clear selection clears the ticks and keeps keyboard focus on the row it was on", async () => {
-	// Arrange
 	await openTable();
 	await tickRow("p40");
 
-	// Act
 	await userEvent.click(
 		screen.getByRole("button", { name: "Clear selection" }),
 	);
 
-	// Assert
 	expect(screen.queryByRole("toolbar", { name: "Selected" })).toBeNull();
 	expect(
 		document.activeElement?.closest("[role=row]")?.getAttribute("row-id"),
@@ -927,15 +836,12 @@ test("Clear selection clears the ticks and keeps keyboard focus on the row it wa
 });
 
 test("new rows that clear the ticks move keyboard focus from the bar to the table", async () => {
-	// Arrange
 	const { router } = await openTable();
 	await tickRow("p1");
 	act(() => screen.getByRole("button", { name: "Delete…" }).focus());
 
-	// Act
 	await router.navigate({ to: "/projects", search: { page: 2 } });
 
-	// Assert
 	await waitFor(() =>
 		expect(screen.queryByRole("toolbar", { name: "Selected" })).toBeNull(),
 	);
@@ -943,7 +849,6 @@ test("new rows that clear the ticks move keyboard focus from the bar to the tabl
 });
 
 test("Back to a search the box wrote shows it again and keeps it", async () => {
-	// Arrange
 	const { router } = await renderWithRouter({ initialLocation: "/projects" });
 	const box = await screen.findByRole("searchbox", { name: "Search projects" });
 	await userEvent.type(box, "p4");
@@ -953,17 +858,14 @@ test("Back to a search the box wrote shows it again and keeps it", async () => {
 	await userEvent.click(screen.getByRole("link", { name: "Projects" }));
 	await waitFor(() => expect(box).toHaveValue(""));
 
-	// Act
 	router.history.back();
 
-	// Assert
 	await waitFor(() => expect(box).toHaveValue("p4"));
 	await new Promise((resolve) => setTimeout(resolve, 200));
 	expect(router.state.location.search).toEqual({ search: "p4" });
 });
 
 test("deleting a whole first page stays on the first page", async () => {
-	// Arrange
 	projects = Array.from({ length: 110 }, (_, i) => project(`p${i + 1}`, i));
 	const { release } = holdDeletes();
 	const { router } = await openTable();
@@ -976,26 +878,21 @@ test("deleting a whole first page stays on the first page", async () => {
 		name: "Delete 48 projects",
 	});
 
-	// Act
 	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 	release();
 
-	// Assert
 	expect(await screen.findByText("1–48 of 62")).toBeVisible();
 	expect(router.state.location.search).toEqual({});
 });
 
 test("new rows close a delete dialog whose ticks they cleared", async () => {
-	// Arrange
 	const { router } = await openTable();
 	await tickRow("p1");
 	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
 	await screen.findByRole("dialog", { name: "Delete 1 project" });
 
-	// Act
 	await router.navigate({ to: "/projects", search: { page: 2 } });
 
-	// Assert
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 	expect(screen.queryByRole("toolbar", { name: "Selected" })).toBeNull();
 	await waitFor(() =>
@@ -1004,7 +901,6 @@ test("new rows close a delete dialog whose ticks they cleared", async () => {
 });
 
 test("Back to a search the page opened with shows it again and keeps it", async () => {
-	// Arrange
 	const { router } = await renderWithRouter({
 		initialLocation: "/projects?search=p4",
 	});
@@ -1013,17 +909,14 @@ test("Back to a search the page opened with shows it again and keeps it", async 
 	await userEvent.click(screen.getByRole("link", { name: "Projects" }));
 	await waitFor(() => expect(box).toHaveValue(""));
 
-	// Act
 	router.history.back();
 
-	// Assert
 	await waitFor(() => expect(box).toHaveValue("p4"));
 	await new Promise((resolve) => setTimeout(resolve, 200));
 	expect(router.state.location.search).toEqual({ search: "p4" });
 });
 
 test("a refused delete on the last page keeps the page it is on", async () => {
-	// Arrange
 	const { release } = holdDeletes({ p49: 409 });
 	const { router } = await openTable("/projects?page=2");
 	await screen.findByText("49–50 of 50");
@@ -1035,17 +928,14 @@ test("a refused delete on the last page keeps the page it is on", async () => {
 		name: "Delete 2 projects",
 	});
 
-	// Act
 	await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 	release();
 
-	// Assert
 	expect(await screen.findByText("49–49 of 49")).toBeVisible();
 	expect(router.state.location.search).toEqual({ page: 2 });
 });
 
 test("a refresh paused offline keeps a refused delete's page until it lands", async () => {
-	// Arrange
 	const { release } = holdDeletes({ p49: 409 });
 	const { router } = await openTable("/projects?page=2");
 	await screen.findByText("49–50 of 50");
@@ -1060,28 +950,23 @@ test("a refresh paused offline keeps a refused delete's page until it lands", as
 	onTestFinished(() => onlineManager.setOnline(true));
 	onlineManager.setOnline(false);
 
-	// Act
 	release();
 	await new Promise((resolve) => setTimeout(resolve, 100));
 	expect(screen.queryByRole("grid", { name: "Projects" })).toBeNull();
 	onlineManager.setOnline(true);
 
-	// Assert
 	expect(await screen.findByText("49–49 of 49")).toBeVisible();
 	expect(router.state.location.search).toEqual({ page: 2 });
 });
 
 test("new rows that keep the ticked project close the dialog with focus in the table", async () => {
-	// Arrange
 	const { router } = await openTable();
 	await tickRow("p48");
 	await userEvent.click(screen.getByRole("button", { name: "Delete…" }));
 	await screen.findByRole("dialog", { name: "Delete 1 project" });
 
-	// Act
 	await router.navigate({ to: "/projects", search: { search: "p48" } });
 
-	// Assert
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 	await waitFor(() =>
 		expect(document.activeElement?.closest("[role=grid]")).not.toBeNull(),

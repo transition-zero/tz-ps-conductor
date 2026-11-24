@@ -22,7 +22,6 @@ export interface ColumnChooserProps {
 	fields: readonly FieldDescription[];
 	visible: ReadonlySet<string>;
 	disabled: boolean;
-	// Undefined goes back to the type's default columns.
 	onChange: (visible: ReadonlySet<string> | undefined) => void;
 	onResetWidths: () => void;
 	container?: ComponentProps<typeof PopoverContent>["container"];
@@ -55,7 +54,6 @@ export function ColumnChooser({
 					field.name.toLowerCase().includes(needle) ||
 					field.display_name.toLowerCase().includes(needle)),
 		);
-		// Basics always holds Name while the list is unfiltered.
 		const keep = members.length > 0 || (group === "basics" && needle === "");
 		return keep
 			? [{ group, label: labels[group ?? "other"], fields: members }]
@@ -115,7 +113,6 @@ export function ColumnChooser({
 					/>
 				</InputGroup>
 				<ScrollArea className="min-h-0 flex-1" viewportClassName="max-h-105">
-					{/* The popover's width, so a long label truncates rather than widening the list. */}
 					<div className="w-76">
 						{groups.length === 0 && (
 							<p className="px-3 py-4 text-muted-foreground">

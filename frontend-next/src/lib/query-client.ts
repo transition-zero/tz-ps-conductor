@@ -13,7 +13,6 @@ export function createQueryClient() {
 	});
 }
 
-// Orval keys start with the request path, so a path prefix covers a resource and everything under it.
 const underPath =
 	(path: string) =>
 	({ queryKey: [key] }: { queryKey: readonly unknown[] }) =>
@@ -61,8 +60,6 @@ export function removeListItems<T>(
 	);
 }
 
-// An active read is left for a refresh to refetch, so a page still showing it learns
-// what changed.
 export function removePath(queryClient: QueryClient, path: string) {
 	queryClient.removeQueries({ predicate: underPath(path), type: "inactive" });
 }

@@ -90,8 +90,6 @@ export function NetworkMenu() {
 	const queryClient = useQueryClient();
 	const deleteNetwork = useDeleteNetwork();
 	const [deleting, setDeleting] = useState(false);
-	// The run the confirmation names, kept though another run takes the latest's place,
-	// and the network it ran on, kept though the route moves to another.
 	const [cancelling, setCancelling] = useState<{
 		run: Run;
 		project: string;
@@ -226,8 +224,6 @@ export function NetworkMenu() {
 									{t`Discard draft`}
 								</DropdownMenuItem>
 							)}
-							{/* The delete names the network as it is now: a rename landing first
-							    would make it a 404, which reads as already deleted. */}
 							<DropdownMenuItem
 								variant="destructive"
 								disabled={renaming}

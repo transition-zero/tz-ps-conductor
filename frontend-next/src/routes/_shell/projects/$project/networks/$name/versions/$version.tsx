@@ -14,8 +14,6 @@ export const Route = createFileRoute(
 		let network: Network;
 		try {
 			[network] = await Promise.all([
-				// A fresh network: a landed run moves the current version, and a cached one
-				// would redirect away from the version asked for.
 				context.queryClient.query({
 					...getGetNetworkQueryOptions(project, name),
 					staleTime: 0,
@@ -33,7 +31,6 @@ export const Route = createFileRoute(
 
 		if (network.version_id === version) {
 			const segments = location.pathname.split("/");
-			// Drops `versions/$version` from /projects/$project/networks/$name/versions/$version/…
 			segments.splice(5, 2);
 			throw redirect({
 				href: `${segments.join("/")}${location.searchStr}${location.hash && `#${location.hash}`}`,

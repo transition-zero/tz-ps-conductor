@@ -107,7 +107,6 @@ export const CustomNetwork = createLucideIcon("custom-network", [
 	],
 ]);
 
-// Drawn on a 64 grid, too fine for Lucide's 24, so it is a plain SVG.
 export function CustomBrokenBulb() {
 	return (
 		<svg
@@ -150,7 +149,6 @@ export function CustomBrokenBulb() {
 	);
 }
 
-// Lucide's Save, open at the lower right for a solid play mark.
 export const CustomSavePlay = createLucideIcon("custom-save-play", [
 	[
 		"path",

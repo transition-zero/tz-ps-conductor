@@ -34,10 +34,6 @@ import { ScrollArea } from "@/ui/scroll-area";
 const VALUE_LINK =
 	"block truncate tabular-nums underline-offset-4 hover:underline";
 
-// The rows line up with COMPARE_GRID's tracks: across a width W, with 20px at each side
-// and 16px between tracks, Base starts at 35%W + 11.6px and Compare at 60%W + 5.6px.
-// Chromium ignores a calc() column width, so the columns are 35/25/25/15% and the
-// cells' start padding makes up the pixels. Below lg the rows show their own headers.
 const ROW_NAME =
 	"truncate py-1.5 ps-5 pe-4 text-start font-normal text-foreground-secondary lg:ps-15.5";
 
@@ -49,18 +45,15 @@ const ROW_DELTA = "py-1.5 pe-5 text-end whitespace-nowrap";
 
 function useNumber() {
 	const { i18n } = useLingui();
-	// A change smaller than the sixth decimal place still shows as a change.
 	return (value: number) => shownNumber(i18n, value);
 }
 
-// `detail` spells out what `text` sums up, such as a curve's points.
 function useShown() {
 	const { t, i18n } = useLingui();
 	const number = (value: unknown) =>
 		typeof value === "number"
 			? i18n.number(value, { maximumSignificantDigits: 15 })
 			: String(value);
-	// A curve's breakpoints are JSON keys, so a number arrives as text.
 	const point = (x: string) =>
 		x.trim() !== "" && Number.isFinite(Number(x)) ? number(Number(x)) : x;
 	return (
@@ -91,7 +84,6 @@ function useShown() {
 	};
 }
 
-// A label that only repeats the field name, whatever its case, shows as the key with no chip.
 function fieldTitle(field: string, display: string | undefined) {
 	const label = (display ?? "").replace(/\s*\([^)]*\)\s*$/, "").trim();
 	return label && label.toLowerCase() !== field.toLowerCase()

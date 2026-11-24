@@ -105,16 +105,13 @@ const fact = (drawer: HTMLElement, label: string) =>
 	within(drawer).getByText(label).closest("div");
 
 test("the details count every network and give the last-updated one's solve", async () => {
-	// Arrange
 	networks = [
 		...Array.from({ length: 7 }, (_, i) => network(`N${i}`, i + 2)),
 		network("Latest", 1, { status: "failed" }),
 	];
 
-	// Act
 	const { drawer, details } = await openDetails();
 
-	// Assert
 	expect(info()).toHaveAttribute("aria-expanded", "true");
 	expect(details.getByText("Aurelia")).not.toHaveRole("button");
 	expect(fact(drawer, "Networks")).toHaveTextContent(/^Networks8$/);
@@ -130,30 +127,24 @@ test("the details count every network and give the last-updated one's solve", as
 });
 
 test("a project whose networks never solved reads Not run", async () => {
-	// Arrange
 	networks = [network("A", 1, { status: "not_run" })];
 
-	// Act
 	const { drawer } = await openDetails();
 
-	// Assert
 	await waitFor(() =>
 		expect(fact(drawer, "Last solve")).toHaveTextContent(/^Last solveNot run$/),
 	);
 });
 
 test("Add a description takes two lines with Shift+Enter, and Enter saves both", async () => {
-	// Arrange
 	const { details } = await openDetails();
 
-	// Act
 	await userEvent.click(
 		details.getByRole("button", { name: "Add a description" }),
 	);
 	await userEvent.keyboard("First line{Shift>}{Enter}{/Shift}Second line");
 	await userEvent.keyboard("{Enter}");
 
-	// Assert
 	await waitFor(() =>
 		expect(saved).toEqual([{ description: "First line\nSecond line" }]),
 	);
@@ -166,7 +157,6 @@ test("Add a description takes two lines with Shift+Enter, and Enter saves both",
 });
 
 test("a refused description keeps the draft open with the problem's detail", async () => {
-	// Arrange
 	server.use(
 		getUpdateProjectMockHandler(() => {
 			throw problem(422, "The description is too long.");
@@ -177,41 +167,33 @@ test("a refused description keeps the draft open with the problem's detail", asy
 		details.getByRole("button", { name: "Add a description" }),
 	);
 
-	// Act
 	await userEvent.keyboard("Too much{Enter}");
 
-	// Assert
 	const editor = await details.findByRole("textbox", { name: "Description" });
 	expect(editor).toHaveValue("Too much");
 	expect(editor).toHaveAccessibleDescription("The description is too long.");
 });
 
 test("Escape while describing restores the description and keeps the details open", async () => {
-	// Arrange
 	const { details } = await openDetails();
 	await userEvent.click(
 		details.getByRole("button", { name: "Add a description" }),
 	);
 
-	// Act
 	await userEvent.keyboard("Draft{Escape}");
 
-	// Assert
 	expect(details.queryByRole("textbox", { name: "Description" })).toBeNull();
 	expect(screen.getByRole("dialog", { name: "Project details" })).toBeVisible();
 	expect(saved).toEqual([]);
 });
 
 test("Escape closes the details and gives focus back to the ⓘ, and axe finds nothing", async () => {
-	// Arrange
 	const { drawer } = await openDetails();
 	const { violations } = await axe.run(drawer);
 	expect(violations).toEqual([]);
 
-	// Act
 	await userEvent.keyboard("{Escape}");
 
-	// Assert
 	await waitFor(() =>
 		expect(
 			screen.queryByRole("dialog", { name: "Project details" }),
@@ -222,18 +204,15 @@ test("Escape closes the details and gives focus back to the ⓘ, and axe finds n
 });
 
 test("Rename… in the details closes them and opens the title's editor", async () => {
-	// Arrange
 	const { details } = await openDetails();
 	await userEvent.click(
 		details.getByRole("button", { name: "Actions for Aurelia" }),
 	);
 
-	// Act
 	await userEvent.click(
 		await screen.findByRole("menuitem", { name: "Rename…" }),
 	);
 
-	// Assert
 	await waitFor(() =>
 		expect(
 			screen.queryByRole("dialog", { name: "Project details" }),
@@ -245,7 +224,6 @@ test("Rename… in the details closes them and opens the title's editor", async 
 });
 
 test("Delete project… in the details goes to the Projects overview", async () => {
-	// Arrange
 	server.use(getDeleteProjectMockHandler());
 	const { router, details } = await openDetails();
 	await userEvent.click(
@@ -262,15 +240,12 @@ test("Delete project… in the details goes to the Projects overview", async () 
 		"Aurelia",
 	);
 
-	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
 
-	// Assert
 	await waitFor(() => expect(router.state.location.pathname).toBe("/projects"));
 });
 
 test("while the networks load, Last solve says nothing rather than Not run", async () => {
-	// Arrange
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
 		release = resolve;
@@ -287,12 +262,10 @@ test("while the networks load, Last solve says nothing rather than Not run", asy
 		await rendered;
 	});
 
-	// Act
 	await userEvent.click(
 		await screen.findByRole("button", { name: "Project details" }),
 	);
 
-	// Assert
 	const drawer = await screen.findByRole("dialog", { name: "Project details" });
 	expect(fact(drawer, "Last solve")).toHaveTextContent(/^Last solve$/);
 	release();
@@ -303,33 +276,26 @@ test("while the networks load, Last solve says nothing rather than Not run", asy
 });
 
 test("a failed read of the networks leaves Last solve empty rather than Not run", async () => {
-	// Arrange
 	server.use(
 		getListNetworksMockHandler(() => {
 			throw problem(503, "The warehouse is locked.");
 		}),
 	);
 
-	// Act
 	const { drawer } = await openDetails();
 
-	// Assert
 	expect(fact(drawer, "Last solve")).toHaveTextContent(/^Last solve$/);
 });
 
 test("a project with no networks reads Not run", async () => {
-	// Arrange
 	networks = [];
 
-	// Act
 	const { drawer } = await openDetails();
 
-	// Assert
 	expect(fact(drawer, "Last solve")).toHaveTextContent(/^Last solveNot run$/);
 });
 
 test("a description draft stays with its project when the page moves to another", async () => {
-	// Arrange
 	const borealis = { ...project, name: "Borealis", description: "Cold." };
 	server.use(
 		getGetProjectMockHandler(({ params }) =>
@@ -344,7 +310,6 @@ test("a description draft stays with its project when the page moves to another"
 	);
 	await userEvent.keyboard("For Aurelia");
 
-	// Act
 	await act(() =>
 		router.navigate({
 			to: "/projects/$project",
@@ -359,14 +324,12 @@ test("a description draft stays with its project when the page moves to another"
 		await screen.findByRole("dialog", { name: "Project details" }),
 	);
 
-	// Assert
 	expect(drawer.queryByRole("textbox", { name: "Description" })).toBeNull();
 	expect(await drawer.findByRole("button", { name: /Cold\./ })).toBeVisible();
 	expect(saved).toEqual([]);
 });
 
 test("a read of the project still under way when a description saves cannot bring the old one back", async () => {
-	// Arrange
 	const { queryClient, details } = await openDetails();
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
@@ -390,7 +353,6 @@ test("a read of the project still under way when a description saves cannot brin
 		details.getByRole("button", { name: "Add a description" }),
 	);
 
-	// Act
 	await userEvent.keyboard("Kept{Enter}");
 	await waitFor(() => expect(saved).toEqual([{ description: "Kept" }]));
 	release();
@@ -399,12 +361,10 @@ test("a read of the project still under way when a description saves cannot brin
 		expect(queryClient.isFetching()).toBe(0);
 	});
 
-	// Assert
 	expect(details.getByRole("button", { name: /Kept/ })).toBeVisible();
 });
 
 test("a description save that interrupts a newer read of the project reads it again", async () => {
-	// Arrange
 	const { queryClient, drawer, details } = await openDetails();
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
@@ -428,18 +388,15 @@ test("a description save that interrupts a newer read of the project reads it ag
 		details.getByRole("button", { name: "Add a description" }),
 	);
 
-	// Act
 	await userEvent.keyboard("Kept{Enter}");
 	await waitFor(() => expect(reads).toBe(2));
 	release();
 
-	// Assert
 	await waitFor(() => expect(fact(drawer, "Networks")).toHaveTextContent("2"));
 	expect(details.getByRole("button", { name: /Kept/ })).toBeVisible();
 });
 
 test("a description saved while the project changes keeps the newer network count", async () => {
-	// Arrange
 	const { queryClient, drawer, details } = await openDetails();
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
@@ -465,17 +422,14 @@ test("a description saved while the project changes keeps the newer network coun
 	);
 	await waitFor(() => expect(fact(drawer, "Networks")).toHaveTextContent("2"));
 
-	// Act
 	release();
 	await waitFor(() => expect(queryClient.isMutating()).toBe(0));
 
-	// Assert
 	expect(details.getByRole("button", { name: /Kept/ })).toBeVisible();
 	expect(fact(drawer, "Networks")).toHaveTextContent("2");
 });
 
 test("saving a description moves Last updated to just now", async () => {
-	// Arrange
 	const { drawer, details } = await openDetails();
 	server.use(
 		getUpdateProjectMockHandler(async ({ request }) => {
@@ -488,10 +442,8 @@ test("saving a description moves Last updated to just now", async () => {
 		details.getByRole("button", { name: "Add a description" }),
 	);
 
-	// Act
 	await userEvent.keyboard("Fresh{Enter}");
 
-	// Assert
 	await waitFor(() =>
 		expect(fact(drawer, "Last updated")).toHaveTextContent(
 			/^Last updatedjust now$/,
@@ -500,21 +452,18 @@ test("saving a description moves Last updated to just now", async () => {
 });
 
 test("one press on the scrim saves the description draft and closes the details", async () => {
-	// Arrange
 	const { details } = await openDetails();
 	await userEvent.click(
 		details.getByRole("button", { name: "Add a description" }),
 	);
 	await userEvent.keyboard("Saved by leaving");
 
-	// Act
 	const scrim = document.querySelector<HTMLElement>(
 		"[data-slot=drawer-viewport]",
 	);
 	if (!scrim) throw new Error("No scrim");
 	await userEvent.click(scrim);
 
-	// Assert
 	await waitFor(() =>
 		expect(saved).toEqual([{ description: "Saved by leaving" }]),
 	);
@@ -526,7 +475,6 @@ test("one press on the scrim saves the description draft and closes the details"
 });
 
 test("a press on the scrim while the description saves keeps the details open if it is refused", async () => {
-	// Arrange
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
 		release = resolve;
@@ -547,12 +495,10 @@ test("a press on the scrim while the description saves keeps the details open if
 	);
 	if (!scrim) throw new Error("No scrim");
 
-	// Act
 	await userEvent.click(scrim);
 	await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
 	release();
 
-	// Assert
 	const editor = await details.findByRole("textbox", { name: "Description" });
 	expect(editor).toHaveValue("Too much");
 	expect(editor).toHaveAccessibleDescription("The description is too long.");
@@ -560,7 +506,6 @@ test("a press on the scrim while the description saves keeps the details open if
 });
 
 test("a description save that answers after a newer read of the project keeps the newer description", async () => {
-	// Arrange
 	const { queryClient, details } = await openDetails();
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
@@ -589,26 +534,21 @@ test("a description save that answers after a newer read of the project keeps th
 		queryClient.refetchQueries({ queryKey: getGetProjectQueryKey("Aurelia") }),
 	);
 
-	// Act
 	release();
 	await waitFor(() => expect(queryClient.isMutating()).toBe(0));
 
-	// Assert
 	expect(details.getByRole("button", { name: /Newer/ })).toBeVisible();
 });
 
 test("leaving the description with Tab saves it", async () => {
-	// Arrange
 	const { details } = await openDetails();
 	await userEvent.click(
 		details.getByRole("button", { name: "Add a description" }),
 	);
 	await userEvent.keyboard("Tabbed away");
 
-	// Act
 	await userEvent.tab();
 
-	// Assert
 	await waitFor(() => expect(saved).toEqual([{ description: "Tabbed away" }]));
 	expect(
 		await details.findByRole("button", { name: /Tabbed away/ }),
@@ -616,16 +556,13 @@ test("leaving the description with Tab saves it", async () => {
 });
 
 test("clearing the description saves it empty, and the placeholder returns", async () => {
-	// Arrange
 	project = { ...project, description: "Old words." };
 	const { details } = await openDetails();
 	await userEvent.click(details.getByRole("button", { name: /Old words\./ }));
 
-	// Act
 	await userEvent.clear(details.getByRole("textbox", { name: "Description" }));
 	await userEvent.keyboard("{Enter}");
 
-	// Assert
 	await waitFor(() => expect(saved).toEqual([{ description: "" }]));
 	expect(
 		await details.findByRole("button", { name: "Add a description" }),
@@ -633,7 +570,6 @@ test("clearing the description saves it empty, and the placeholder returns", asy
 });
 
 test("a press on the scrim with no draft open closes the details and gives focus back to the ⓘ", async () => {
-	// Arrange
 	const focus = HTMLElement.prototype.focus;
 	vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (
 		this: HTMLElement,
@@ -651,10 +587,8 @@ test("a press on the scrim with no draft open closes the details and gives focus
 	);
 	if (!scrim) throw new Error("No scrim");
 
-	// Act
 	await userEvent.click(scrim);
 
-	// Assert
 	await waitFor(() =>
 		expect(
 			screen.queryByRole("dialog", { name: "Project details" }),
@@ -664,23 +598,19 @@ test("a press on the scrim with no draft open closes the details and gives focus
 });
 
 test("a long unbroken description wraps inside the details", async () => {
-	// Arrange
 	project = {
 		...project,
 		description: `https://example.com/${"a".repeat(200)}`,
 	};
 
-	// Act
 	const { details } = await openDetails();
 
-	// Assert
 	expect(details.getByRole("button", { name: /example\.com/ })).toHaveClass(
 		"wrap-anywhere",
 	);
 });
 
 test("Escape while a description saves keeps the details open until the save lands", async () => {
-	// Arrange
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
 		release = resolve;
@@ -703,11 +633,9 @@ test("Escape while a description saves keeps the details open until the save lan
 	await userEvent.keyboard("Late{Enter}");
 	await waitFor(() => expect(started).toBe(true));
 
-	// Act
 	await userEvent.keyboard("{Escape}");
 	await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
 
-	// Assert
 	expect(screen.getByRole("dialog", { name: "Project details" })).toBeVisible();
 	release();
 	await waitFor(() =>

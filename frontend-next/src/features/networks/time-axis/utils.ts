@@ -49,7 +49,6 @@ export function axisProblem(span: AxisSpan): string | undefined {
 	);
 }
 
-/** The labels to send as `timesteps`, or undefined for no time axis. */
 export function timeAxisTimesteps(value: TimeAxisValue): string[] | undefined {
 	if (value.mode === "define") return generateTimesteps(value);
 	if (value.mode === "csv" && value.labels && "labels" in value.labels)

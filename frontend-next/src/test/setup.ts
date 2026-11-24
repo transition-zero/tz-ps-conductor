@@ -14,8 +14,6 @@ import { resetMapDouble } from "@/test/maplibre";
 import { server } from "@/test/server";
 import "@/test/zustand";
 
-// AG Grid injects no theme CSS where `document.fonts` is missing, as in jsdom, taking
-// it for server rendering. It reads this when its module is first imported.
 vi.hoisted(() => {
 	Object.defineProperty(document, "fonts", { value: { forEach() {} } });
 });
@@ -35,8 +33,6 @@ afterAll(() => {
 	server.close();
 });
 
-// jsdom lacks these. The theme provider reads matchMedia, and Base UI popups observe
-// sizes, scroll their active item into view and poll running animations.
 window.matchMedia ??= (query: string) =>
 	({
 		matches: false,
@@ -55,8 +51,6 @@ globalThis.ResizeObserver ??= class {
 };
 Element.prototype.scrollIntoView ??= () => {};
 Element.prototype.getAnimations ??= () => [];
-// jsdom defines scrollTo but only to report it is not implemented; the router
-// calls it on every navigation.
 window.scrollTo = () => {};
 
 configureGridForTests();

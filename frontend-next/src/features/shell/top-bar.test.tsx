@@ -52,7 +52,6 @@ function menuItems() {
 }
 
 test("typing 2030 in the network switcher leaves the two 2030 networks", async () => {
-	// Arrange
 	await renderWithRouter({
 		initialLocation: "/projects/gb/networks/zonal%202030",
 	});
@@ -63,13 +62,11 @@ test("typing 2030 in the network switcher leaves the two 2030 networks", async (
 	);
 	await screen.findByRole("menuitem", { name: "zonal 2019" });
 
-	// Act
 	await userEvent.type(
 		screen.getByRole("searchbox", { name: "Search networks" }),
 		"2030",
 	);
 
-	// Assert
 	expect(menuItems()).toEqual([
 		"zonal 2030",
 		"zonal 2030 storage",
@@ -91,26 +88,22 @@ test.each([
 ])(
 	"%s says so when nothing matches the search",
 	async (button, search, empty) => {
-		// Arrange
 		await renderWithRouter({
 			initialLocation: "/projects/gb/networks/zonal%202030",
 		});
 		await userEvent.click(await screen.findByRole("button", { name: button }));
 		await screen.findAllByRole("menuitem");
 
-		// Act
 		await userEvent.type(
 			screen.getByRole("searchbox", { name: search }),
 			"hydro",
 		);
 
-		// Assert
 		expect(await screen.findByText(empty)).toBeVisible();
 	},
 );
 
 test("picking another network from its map opens that network's map", async () => {
-	// Arrange
 	const { router } = await renderWithRouter({
 		initialLocation: "/projects/gb/networks/zonal%202030/map",
 	});
@@ -120,19 +113,16 @@ test("picking another network from its map opens that network's map", async () =
 		}),
 	);
 
-	// Act
 	await userEvent.click(
 		await screen.findByRole("menuitem", { name: "zonal 2019" }),
 	);
 
-	// Assert
 	expect(router.state.location.pathname).toBe(
 		"/projects/gb/networks/zonal 2019/map",
 	);
 });
 
 test("the project switcher lists the projects and opens the one chosen", async () => {
-	// Arrange
 	const { router } = await renderWithRouter({
 		initialLocation: "/projects/gb/networks/zonal",
 	});
@@ -140,32 +130,26 @@ test("the project switcher lists the projects and opens the one chosen", async (
 		await screen.findByRole("button", { name: "Project gb, switch project" }),
 	);
 
-	// Act
 	await userEvent.click(
 		await screen.findByRole("menuitem", {
 			name: "Aurelia · small demo networks",
 		}),
 	);
 
-	// Assert
 	expect(router.state.location.pathname).toBe(
 		"/projects/Aurelia · small demo networks",
 	);
 });
 
 test("the version badge reads the current version's number", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: "/projects/gb/networks/zonal" });
 
-	// Assert
 	expect(await screen.findByText("V1")).toBeVisible();
 });
 
 test("outside a network the bar names Conductor over the Home, Projects and Networks tabs", async () => {
-	// Act
 	await renderWithRouter({ initialLocation: "/" });
 
-	// Assert
 	const tabs = within(screen.getByRole("navigation", { name: "Workspace" }));
 	expect(screen.getByRole("link", { name: "Conductor" })).toHaveAttribute(
 		"href",

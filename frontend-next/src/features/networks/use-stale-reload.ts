@@ -16,9 +16,6 @@ import {
 import { problemOf } from "@/lib/errors";
 import { invalidateUnder } from "@/lib/query-client";
 
-// Reload reads the network, then what the dialog shows at the version it now holds,
-// so the next write's If-Match names a version the person has seen. A network gone
-// throws Not found from the next render, since a click handler cannot reach the router.
 export function useStaleReload<T>(
 	network: Network,
 	readAt: (version: string | undefined) => Promise<T>,

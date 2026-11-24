@@ -215,7 +215,6 @@ function BackgroundImport({
 	return null;
 }
 
-// The import names a format, and only the server knows which ones it reads.
 function findImportFormat(
 	capabilities: Capabilities | undefined,
 	framework: string,

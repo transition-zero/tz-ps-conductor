@@ -4,7 +4,6 @@ test("View all opens every project, 48 a page, and a search narrows them to the 
 	page,
 	request,
 }) => {
-	// Arrange
 	const prefix = `paged-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 	for (let i = 1; i <= 50; i++) {
 		const created = await request.post("/api/projects", {
@@ -14,13 +13,11 @@ test("View all opens every project, 48 a page, and a search narrows them to the 
 	}
 	await page.goto("/");
 
-	// Act
 	await page
 		.getByRole("region", { name: "Projects" })
 		.getByRole("link", { name: "View all" })
 		.click();
 
-	// Assert
 	await expect(page).toHaveURL("/projects");
 	const cards = page.getByRole("link", { name: /networks? · Updated/ });
 	await expect(cards).toHaveCount(48);
@@ -61,7 +58,6 @@ test("the table sorts by Networks on the server, and the order stays in the addr
 	page,
 	request,
 }) => {
-	// Arrange
 	const prefix = `sorted-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 	for (const [suffix, networks] of [
 		["two", 2],
@@ -82,10 +78,8 @@ test("the table sorts by Networks on the server, and the order stays in the addr
 	const first = table.locator('[role="row"][aria-rowindex="2"]');
 	await expect(first).toContainText(`${prefix}-none`);
 
-	// Act
 	await table.getByRole("columnheader", { name: /^Networks/ }).click();
 
-	// Assert
 	await expect(page).toHaveURL(
 		`/projects?search=${prefix}&sort=-network_count`,
 	);
@@ -99,7 +93,6 @@ test("ticking two projects in the table and deleting them takes them away", asyn
 	page,
 	request,
 }) => {
-	// Arrange
 	const prefix = `ticked-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 	for (const suffix of ["a", "b", "kept"]) {
 		await request.post("/api/projects", {
@@ -122,7 +115,6 @@ test("ticking two projects in the table and deleting them takes them away", asyn
 		"2 selected",
 	);
 
-	// Act
 	await page.getByRole("button", { name: "Delete…" }).click();
 	const dialog = page.getByRole("dialog", { name: "Delete 2 projects" });
 	await expect(dialog).toContainText(
@@ -139,7 +131,6 @@ test("ticking two projects in the table and deleting them takes them away", asyn
 	);
 	await dialog.getByRole("button", { name: "Delete" }).click();
 
-	// Assert
 	await expect(table.getByRole("row", { name: /-a\b|-b\b/ })).toHaveCount(0);
 	await expect(
 		table.getByRole("row", { name: new RegExp(`${prefix}-kept`) }),

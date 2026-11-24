@@ -45,8 +45,6 @@ export function renderWithQuery(ui: ReactElement) {
 	};
 }
 
-// The app's own router, so a screen test runs its route's loader and layout under the
-// app's options. A feature test may not import src/router.tsx itself.
 export async function renderWithRouter({
 	initialLocation,
 }: {

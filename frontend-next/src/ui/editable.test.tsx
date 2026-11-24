@@ -55,11 +55,9 @@ function Title({
 }
 
 test("clicking the preview opens the editor on the value, and Enter saves the trimmed draft", async () => {
-	// Arrange
 	const sent: string[] = [];
 	renderWithQuery(<Title sent={sent} />);
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
 	const input = screen.getByRole("textbox", { name: "Name" });
 	expect(input).toHaveValue("Aurelia");
@@ -67,7 +65,6 @@ test("clicking the preview opens the editor on the value, and Enter saves the tr
 	await userEvent.clear(input);
 	await userEvent.type(input, "  Aurelia v2 {Enter}");
 
-	// Assert
 	expect(
 		await screen.findByRole("heading", { name: "Aurelia v2" }),
 	).toBeVisible();
@@ -75,19 +72,15 @@ test("clicking the preview opens the editor on the value, and Enter saves the tr
 });
 
 test("Enter on the focused preview opens the editor", async () => {
-	// Arrange
 	renderWithQuery(<Title />);
 	await userEvent.tab();
 
-	// Act
 	await userEvent.keyboard("{Enter}");
 
-	// Assert
 	expect(screen.getByRole("textbox", { name: "Name" })).toHaveFocus();
 });
 
 test("blurring the editor saves it", async () => {
-	// Arrange
 	const sent: string[] = [];
 	renderWithQuery(
 		<>
@@ -98,15 +91,12 @@ test("blurring the editor saves it", async () => {
 	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
 	await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "!");
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Outside" }));
 
-	// Assert
 	expect(sent).toEqual(["Aurelia!"]);
 });
 
 test("tabbing to a control inside the Editable saves nothing, and moving on out of it saves the draft", async () => {
-	// Arrange
 	const sent: string[] = [];
 	renderWithQuery(
 		<>
@@ -117,39 +107,33 @@ test("tabbing to a control inside the Editable saves nothing, and moving on out 
 	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
 	await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "!");
 
-	// Act
 	await userEvent.tab();
 	expect(screen.getByRole("button", { name: "Elsewhere" })).toHaveFocus();
 	const inside = [...sent];
 	const open = screen.queryByRole("textbox", { name: "Name" });
 	await userEvent.click(screen.getByRole("button", { name: "Outside" }));
 
-	// Assert
 	expect(inside).toEqual([]);
 	expect(open).toHaveValue("Aurelia!");
 	expect(sent).toEqual(["Aurelia!"]);
 });
 
 test("a press inside the Editable that takes no focus does not save the draft", async () => {
-	// Arrange
 	const sent: string[] = [];
 	renderWithQuery(<Title sent={sent} />);
 	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
 	const input = screen.getByRole("textbox", { name: "Name" });
 	await userEvent.type(input, "!");
 
-	// Act
 	fireEvent.pointerDown(screen.getByRole("button", { name: "Elsewhere" }));
 	act(() => input.blur());
 	fireEvent.pointerUp(window);
 
-	// Assert
 	expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Aurelia!");
 	expect(sent).toEqual([]);
 });
 
 test("a press on text inside the Editable hands focus back to the editor, so leaving later saves once", async () => {
-	// Arrange
 	const sent: string[] = [];
 	renderWithQuery(
 		<>
@@ -161,53 +145,43 @@ test("a press on text inside the Editable hands focus back to the editor, so lea
 	const input = screen.getByRole("textbox", { name: "Name" });
 	await userEvent.type(input, "!");
 
-	// Act
 	fireEvent.pointerDown(screen.getByText("Names are unique within a project."));
 	act(() => input.blur());
 	fireEvent.pointerUp(window);
 
-	// Assert
 	expect(input).toHaveFocus();
 	await userEvent.click(screen.getByRole("button", { name: "Outside" }));
 	expect(sent).toEqual(["Aurelia!"]);
 });
 
 test("a cancelled press inside the Editable also hands focus back to the editor", async () => {
-	// Arrange
 	renderWithQuery(<Title />);
 	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
 	const input = screen.getByRole("textbox", { name: "Name" });
 
-	// Act
 	fireEvent.pointerDown(screen.getByText("Names are unique within a project."));
 	act(() => input.blur());
 	fireEvent.pointerCancel(window);
 
-	// Assert
 	expect(input).toHaveFocus();
 });
 
 test("Enter while an IME composes, as Safari reports it, saves nothing", async () => {
-	// Arrange
 	const sent: string[] = [];
 	renderWithQuery(<Title sent={sent} />);
 	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
 	const input = screen.getByRole("textbox", { name: "Name" });
 	await userEvent.type(input, "!");
 
-	// Act
 	fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
 
-	// Assert
 	expect(input).toBeInTheDocument();
 	expect(sent).toEqual([]);
 });
 
 test("the preview is named by its value and described by its action", () => {
-	// Act
 	renderWithQuery(<Title />);
 
-	// Assert
 	expect(
 		screen.getByRole("button", { name: "Aurelia" }),
 	).toHaveAccessibleDescription("Edit Name");
@@ -230,7 +204,6 @@ function Twin({
 }
 
 test("a refused save reopens with its draft but does not take focus from where the person went", async () => {
-	// Arrange
 	const first = deferred();
 	const second = deferred();
 	renderWithQuery(
@@ -248,10 +221,8 @@ test("a refused save reopens with its draft but does not take focus from where t
 	const other = screen.getByRole("textbox", { name: "Borealis" });
 	await userEvent.type(other, " v3");
 
-	// Act
 	await act(async () => first.settle(false));
 
-	// Assert
 	expect(screen.getByRole("textbox", { name: "Aurelia" })).toHaveValue(
 		"Aurelia v2",
 	);
@@ -260,18 +231,15 @@ test("a refused save reopens with its draft but does not take focus from where t
 });
 
 test("Escape restores the value and saves nothing", async () => {
-	// Arrange
 	const sent: string[] = [];
 	renderWithQuery(<Title sent={sent} />);
 	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
 
-	// Act
 	await userEvent.type(
 		screen.getByRole("textbox", { name: "Name" }),
 		" v2{Escape}",
 	);
 
-	// Assert
 	expect(screen.queryByRole("textbox")).toBeNull();
 	expect(screen.getByRole("heading", { name: "Aurelia" })).toBeVisible();
 	expect(sent).toEqual([]);
@@ -281,32 +249,26 @@ test.each([
 	["an unchanged", "{Enter}"],
 	["a blank", "{Control>}a{/Control}{Backspace}   {Enter}"],
 ])("%s name saves nothing", async (_, keys) => {
-	// Arrange
 	const sent: string[] = [];
 	renderWithQuery(<Title sent={sent} />);
 	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
 
-	// Act
 	await userEvent.type(screen.getByRole("textbox", { name: "Name" }), keys);
 
-	// Assert
 	expect(screen.queryByRole("textbox")).toBeNull();
 	expect(screen.getByRole("heading", { name: "Aurelia" })).toBeVisible();
 	expect(sent).toEqual([]);
 });
 
 test("a refused save reopens the editor with the draft", async () => {
-	// Arrange
 	renderWithQuery(<Title answer="refuse" />);
 	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
 
-	// Act
 	await userEvent.type(
 		screen.getByRole("textbox", { name: "Name" }),
 		" v2{Enter}",
 	);
 
-	// Assert
 	await waitFor(() =>
 		expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue(
 			"Aurelia v2",
@@ -315,49 +277,39 @@ test("a refused save reopens the editor with the draft", async () => {
 });
 
 test("in the textarea Shift+Enter starts a line and Enter saves, and a blank clears the value", async () => {
-	// Arrange
 	const sent: string[] = [];
 	renderWithQuery(<Title multiline sent={sent} />);
 	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
 	const input = screen.getByRole("textbox", { name: "Name" });
 
-	// Act
 	await userEvent.type(input, "{Shift>}{Enter}{/Shift}Second");
 	expect(input).toHaveValue("Aurelia\nSecond");
 	await userEvent.clear(input);
 	await userEvent.type(input, "{Enter}");
 
-	// Assert
 	expect(sent).toEqual([""]);
 	expect(await screen.findByText("No description.")).toBeVisible();
 });
 
 test("a read-only Editable shows its value and never opens", async () => {
-	// Arrange
 	renderWithQuery(<Title readOnly />);
 
-	// Act
 	await userEvent.click(screen.getByText("Aurelia"));
 
-	// Assert
 	expect(screen.queryByRole("button", { name: "Aurelia" })).toBeNull();
 	expect(screen.queryByRole("textbox")).toBeNull();
 });
 
 test("passes an axe check, closed and open", async () => {
-	// Arrange
 	const { container } = renderWithQuery(<Title />);
 	expect((await axe.run(container)).violations).toEqual([]);
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
 
-	// Assert
 	expect((await axe.run(container)).violations).toEqual([]);
 });
 
 test("a read-only Editable stays closed when asked to edit", () => {
-	// Act
 	renderWithQuery(
 		<Editable
 			value="Aurelia"
@@ -371,7 +323,6 @@ test("a read-only Editable stays closed when asked to edit", () => {
 		</Editable>,
 	);
 
-	// Assert
 	expect(screen.queryByRole("textbox")).toBeNull();
 	expect(screen.getByText("Aurelia")).toBeVisible();
 });
@@ -471,21 +422,17 @@ function Controlled({
 }
 
 test("closing a controlled editor from outside drops its draft", async () => {
-	// Arrange
 	renderWithQuery(<Controlled />);
 	fireEvent.click(screen.getByRole("button", { name: "Rename" }));
 	await userEvent.type(screen.getByRole("textbox", { name: "Name" }), " v2");
 
-	// Act
 	fireEvent.click(screen.getByRole("button", { name: "Close" }));
 	fireEvent.click(screen.getByRole("button", { name: "Rename" }));
 
-	// Assert
 	expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Aurelia");
 });
 
 test("a save refused by a synchronous throw, closed and reopened from outside, takes focus again", async () => {
-	// Arrange
 	renderWithQuery(
 		<Controlled
 			onSubmit={() => {
@@ -502,10 +449,8 @@ test("a save refused by a synchronous throw, closed and reopened from outside, t
 	const rename = screen.getByRole("button", { name: "Rename" });
 	act(() => rename.focus());
 
-	// Act
 	fireEvent.click(rename);
 
-	// Assert
 	expect(screen.getByRole("textbox", { name: "Name" })).toHaveFocus();
 });
 
@@ -545,7 +490,6 @@ test.each([
 ])(
 	"when %s moves focus away nothing more is saved",
 	async (which, keys, expected) => {
-		// Arrange
 		const sent: string[] = [];
 		const away = () => screen.getByRole("button", { name: "Outside" }).focus();
 		renderWithQuery(
@@ -557,16 +501,13 @@ test.each([
 		);
 		await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
 
-		// Act
 		await userEvent.type(screen.getByRole("textbox", { name: "Name" }), keys);
 
-		// Assert
 		expect(sent).toEqual(expected);
 	},
 );
 
 test("leaving the window saves nothing", async () => {
-	// Arrange
 	const sent: string[] = [];
 	renderWithQuery(<Title sent={sent} />);
 	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
@@ -574,17 +515,14 @@ test("leaving the window saves nothing", async () => {
 	await userEvent.type(input, "!");
 	const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
 
-	// Act
 	act(() => input.blur());
 
-	// Assert
 	hasFocus.mockRestore();
 	expect(sent).toEqual([]);
 	expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Aurelia!");
 });
 
 test("a press inside that ends with focus on something outside leaves focus there", async () => {
-	// Arrange
 	renderWithQuery(
 		<>
 			<Title />
@@ -594,17 +532,14 @@ test("a press inside that ends with focus on something outside leaves focus ther
 	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
 	const outside = screen.getByRole("button", { name: "Outside" });
 
-	// Act
 	fireEvent.pointerDown(screen.getByText("Names are unique within a project."));
 	act(() => outside.focus());
 	fireEvent.pointerUp(window);
 
-	// Assert
 	expect(outside).toHaveFocus();
 });
 
 test("a press inside that ends with focus on something outside saves the draft once", async () => {
-	// Arrange
 	const sent: string[] = [];
 	renderWithQuery(
 		<>
@@ -616,12 +551,10 @@ test("a press inside that ends with focus on something outside saves the draft o
 	await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "!");
 	const outside = screen.getByRole("button", { name: "Outside" });
 
-	// Act
 	fireEvent.pointerDown(screen.getByText("Names are unique within a project."));
 	act(() => outside.focus());
 	fireEvent.pointerUp(window);
 
-	// Assert
 	expect(sent).toEqual(["Aurelia!"]);
 	await waitFor(() =>
 		expect(screen.getByRole("button", { name: "Aurelia!" })).toBeVisible(),
@@ -630,7 +563,6 @@ test("a press inside that ends with focus on something outside saves the draft o
 });
 
 test("after a save refused by a synchronous throw, leaving the editor saves the corrected draft", async () => {
-	// Arrange
 	const sent: string[] = [];
 	renderWithQuery(
 		<>
@@ -653,25 +585,20 @@ test("after a save refused by a synchronous throw, leaving the editor saves the 
 	await userEvent.type(input, " v2{Enter}");
 	await userEvent.type(input, "!");
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Outside" }));
 
-	// Assert
 	expect(sent).toEqual(["Aurelia v2", "Aurelia v2!"]);
 });
 
 test("a multi-line preview keeps its line breaks", async () => {
-	// Arrange
 	renderWithQuery(<Title multiline />);
 	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
 
-	// Act
 	await userEvent.type(
 		screen.getByRole("textbox", { name: "Name" }),
 		"{Shift>}{Enter}{/Shift}Second{Enter}",
 	);
 
-	// Assert
 	const preview = await screen.findByRole("button", {
 		name: /Aurelia\s+Second/,
 	});
@@ -679,7 +606,6 @@ test("a multi-line preview keeps its line breaks", async () => {
 });
 
 test("an empty preview with no placeholder is named by its action", async () => {
-	// Arrange
 	const { container } = renderWithQuery(
 		<Editable value="" aria-label="Name" onSubmit={() => {}}>
 			<EditablePreview />
@@ -687,13 +613,11 @@ test("an empty preview with no placeholder is named by its action", async () => 
 		</Editable>,
 	);
 
-	// Assert
 	expect(screen.getByRole("button", { name: "Edit Name" })).toBeVisible();
 	expect((await axe.run(container)).violations).toEqual([]);
 });
 
 test("while a save is pending the preview shows the new value, and a click does not reopen it", async () => {
-	// Arrange
 	const answer = deferred();
 	const sent: string[] = [];
 	renderWithQuery(<Pending answers={[answer]} sent={sent} />);
@@ -703,10 +627,8 @@ test("while a save is pending the preview shows the new value, and a click does 
 		" v2{Enter}",
 	);
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Aurelia v2" }));
 
-	// Assert
 	expect(screen.queryByRole("textbox")).toBeNull();
 	await act(async () => answer.settle(true));
 	expect(screen.queryByRole("textbox")).toBeNull();
@@ -714,7 +636,6 @@ test("while a save is pending the preview shows the new value, and a click does 
 });
 
 test("a controlled editor asked to open while a save is pending waits, and sends no second save", async () => {
-	// Arrange
 	const answer = deferred();
 	const sent: string[] = [];
 	renderWithQuery(<ControlledPending answer={answer} sent={sent} />);
@@ -724,12 +645,10 @@ test("a controlled editor asked to open while a save is pending waits, and sends
 		" v2{Enter}",
 	);
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Rename" }));
 	const whilePending = screen.queryByRole("textbox");
 	await act(async () => answer.settle(true));
 
-	// Assert
 	expect(whilePending).toBeNull();
 	expect(sent).toEqual(["Aurelia v2"]);
 	expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue(
@@ -738,17 +657,14 @@ test("a controlled editor asked to open while a save is pending waits, and sends
 });
 
 test("a controlled Editable opens and closes with its editing prop, and reports each change", async () => {
-	// Arrange
 	const changes: boolean[] = [];
 	renderWithQuery(<Controlled changes={changes} />);
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Rename" }));
 	const opened = screen.getByRole("textbox", { name: "Name" });
 	await userEvent.type(opened, "{Escape}");
 	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
 
-	// Assert
 	expect(opened).not.toBeInTheDocument();
 	expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Aurelia");
 	expect(changes).toEqual([false, true]);
@@ -758,7 +674,6 @@ test.each([
 	["Escape", "{Escape}"],
 	["an unchanged save", "{Enter}"],
 ])("%s calls onCancel", async (_, keys) => {
-	// Arrange
 	let cancels = 0;
 	renderWithQuery(
 		<Editable
@@ -775,10 +690,8 @@ test.each([
 	);
 	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
 
-	// Act
 	await userEvent.type(screen.getByRole("textbox", { name: "Name" }), keys);
 
-	// Assert
 	expect(cancels).toBe(1);
 });
 
@@ -786,21 +699,17 @@ test.each([
 	["Escape", "{Escape}"],
 	["a save", " v2{Enter}"],
 ])("after %s the preview has focus", async (_, keys) => {
-	// Arrange
 	renderWithQuery(<Title />);
 	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
 
-	// Act
 	await userEvent.type(screen.getByRole("textbox", { name: "Name" }), keys);
 
-	// Assert
 	await waitFor(() =>
 		expect(screen.getByRole("button", { name: /Aurelia/ })).toHaveFocus(),
 	);
 });
 
 test("a caller's onClick on the preview runs and the preview still opens", async () => {
-	// Arrange
 	let clicks = 0;
 	renderWithQuery(
 		<Editable value="Aurelia" aria-label="Name" onSubmit={async () => {}}>
@@ -813,20 +722,16 @@ test("a caller's onClick on the preview runs and the preview still opens", async
 		</Editable>,
 	);
 
-	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
 
-	// Assert
 	expect(clicks).toBe(1);
 	expect(screen.getByRole("textbox", { name: "Name" })).toBeVisible();
 });
 
 test("a read-only preview forwards its ref and props", () => {
-	// Arrange
 	let element: HTMLElement | null = null;
 	const ignore = (_: string): void => {};
 
-	// Act
 	renderWithQuery(
 		<Editable value="Aurelia" aria-label="Name" readOnly onSubmit={ignore}>
 			<EditablePreview
@@ -838,13 +743,11 @@ test("a read-only preview forwards its ref and props", () => {
 		</Editable>,
 	);
 
-	// Assert
 	expect(element).toHaveTextContent("Aurelia");
 	expect(element).toHaveAttribute("title", "The name");
 });
 
 test("Escape on a control inside the editor after a refusal drops the draft, so leaving saves nothing more", async () => {
-	// Arrange
 	const sent: string[] = [];
 	renderWithQuery(
 		<>
@@ -865,11 +768,9 @@ test("Escape on a control inside the editor after a refusal drops the draft, so 
 	await userEvent.tab();
 	expect(screen.getByRole("button", { name: "Elsewhere" })).toHaveFocus();
 
-	// Act
 	await userEvent.keyboard("{Escape}");
 	await userEvent.click(screen.getByRole("button", { name: "Outside" }));
 
-	// Assert
 	expect(screen.queryByRole("textbox")).toBeNull();
 	expect(screen.getByRole("heading", { name: "Aurelia" })).toBeVisible();
 	expect(sent).toEqual(["Aurelia v2"]);
@@ -899,26 +800,22 @@ function Synced({ sent }: { sent: string[] }) {
 }
 
 test("a value that changes during a press is what the release compares the draft with", async () => {
-	// Arrange
 	const sent: string[] = [];
 	renderWithQuery(<Synced sent={sent} />);
 	await userEvent.click(screen.getByRole("button", { name: "Aurelia" }));
 	await userEvent.type(screen.getByRole("textbox", { name: "Name" }), "!");
 	const sync = screen.getByRole("button", { name: "Sync" });
 
-	// Act
 	fireEvent.pointerDown(screen.getByText("Names are unique within a project."));
 	fireEvent.click(sync);
 	act(() => sync.focus());
 	fireEvent.pointerUp(window);
 
-	// Assert
 	expect(sent).toEqual([]);
 	expect(screen.getByRole("button", { name: "Aurelia!" })).toBeVisible();
 });
 
 test("a caller's aria-describedby joins the preview's own description", () => {
-	// Act
 	renderWithQuery(
 		<Editable value="Aurelia" aria-label="Name" onSubmit={() => {}}>
 			<EditablePreview aria-describedby="hint" />
@@ -927,7 +824,6 @@ test("a caller's aria-describedby joins the preview's own description", () => {
 		</Editable>,
 	);
 
-	// Assert
 	expect(
 		screen.getByRole("button", { name: "Aurelia" }),
 	).toHaveAccessibleDescription("Edit Name Names are unique within a project.");

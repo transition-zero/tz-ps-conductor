@@ -79,46 +79,35 @@ const settle = (share: number) =>
 	);
 
 test("a resize keeps the new height from the layout, not the pane's last measured size", async () => {
-	// Arrange
 	await openSplit();
 
-	// Act
 	settle(40);
 
-	// Assert
 	expect(useMapLayout.getState()).toMatchObject({ split: true, height: 240 });
 });
 
 test("a keyboard step saves the new height, though the pane has not yet been measured at it", async () => {
-	// Arrange
 	await openSplit();
 	panels.size = { asPercentage: 230 / 6, inPixels: 260 };
 
-	// Act
 	settle(230 / 6);
 
-	// Assert
 	expect(useMapLayout.getState()).toMatchObject({ split: true, height: 230 });
 });
 
 test("releasing below 180 px closes to Map, resets the height and keeps focus on the map", async () => {
-	// Arrange
 	await openSplit();
 
-	// Act
 	settle(20);
 
-	// Assert
 	expect(useMapLayout.getState()).toMatchObject({ split: false, height: 260 });
 	expect(panels.resize).toHaveBeenCalledWith(260);
 	expect(screen.getByRole("region", { name: "Network map" })).toHaveFocus();
 });
 
 test("a layout change the user did not make is not saved", async () => {
-	// Arrange
 	await openSplit();
 
-	// Act
 	act(() =>
 		panels.onLayoutChanged?.(
 			{ "map-pane": 60, "table-pane": 40 },
@@ -126,40 +115,31 @@ test("a layout change the user did not make is not saved", async () => {
 		),
 	);
 
-	// Assert
 	expect(useMapLayout.getState().height).toBe(260);
 });
 
 test("a double-click on the handle resets the height", async () => {
-	// Arrange
 	await openSplit();
 	settle(40);
 
-	// Act
 	await userEvent.dblClick(
 		screen.getByRole("separator", { name: "Resize table" }),
 	);
 
-	// Assert
 	expect(useMapLayout.getState().height).toBe(260);
 	expect(panels.resize).toHaveBeenCalledWith(260);
 });
 
 test("the saved height opens the table", async () => {
-	// Arrange
 	useMapLayout.setState({ height: 400 });
 
-	// Act
 	await openSplit();
 
-	// Assert
 	expect(panels.defaultSize).toBe(400);
 });
 
 test("the map keeps at least 160 px in Split", async () => {
-	// Act
 	await openSplit();
 
-	// Assert
 	expect(panels.mapMin).toBe(160);
 });

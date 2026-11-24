@@ -1,8 +1,5 @@
 import { createPart, themeQuartz } from "ag-grid-community";
 
-// No literal colours and no second theme for dark: the tokens switch on `.dark`.
-// AG Grid mirrors a right-aligned header, which puts its filter button at the left
-// edge, beside the previous column's; keep it at the right edge like every other.
 const overrides = createPart({
 	feature: "overrides",
 	css: `.ag-right-aligned-header .ag-cell-label-container { flex-direction: row-reverse; }
@@ -54,8 +51,6 @@ export const noRowsGridTheme = gridTheme.withParams({
 	autoHeightMinBodyHeight: 240,
 });
 
-// The dense look of a spreadsheet: column lines, the header on the page's own colour,
-// and a filter button that shows on hover, focus or while it filters.
 const sheetOverrides = createPart({
 	feature: "sheet",
 	css: `.ag-header-cell:not(:hover):not(:focus-within) .ag-header-cell-filter-button:not(.ag-filter-active) { opacity: 0; }

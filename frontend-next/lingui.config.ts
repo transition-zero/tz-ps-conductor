@@ -10,6 +10,5 @@ export default defineConfig({
 			include: ["src"],
 		},
 	],
-	// Line numbers would make the catalogue stale whenever code above a string moves.
 	format: formatter({ lineNumbers: false }),
 });

@@ -41,13 +41,10 @@ test("a solve shows on Home and settles without a reload, and its project has a 
 	page,
 	request,
 }) => {
-	// Arrange
 	const { project, network } = await solvedNetwork(request);
 
-	// Act
 	await page.goto("/");
 
-	// Assert
 	const runs = page.getByRole("region", { name: "Recent runs" });
 	const card = runs.getByRole("link").first();
 	await expect(card).toContainText(network);
@@ -65,17 +62,14 @@ test("scrolling past the header keeps it at the top, smaller, with New project i
 	page,
 	request,
 }) => {
-	// Arrange
 	await solvedNetwork(request);
 	await page.setViewportSize({ width: 1440, height: 400 });
 	await page.goto("/");
 	const heading = page.getByRole("heading", { name: "Home", level: 1 });
 	await expect(heading).toHaveCSS("font-size", "24px");
 
-	// Act
 	await page.mouse.wheel(0, 600);
 
-	// Assert
 	await expect(heading).toHaveCSS("font-size", "20px");
 	await expect(
 		page.getByRole("button", { name: "New project" }),
@@ -86,13 +80,10 @@ test("a solved network lists under Networks with its project and last solve, and
 	page,
 	request,
 }) => {
-	// Arrange
 	const { project, network } = await solvedNetwork(request);
 
-	// Act
 	await page.goto("/");
 
-	// Assert
 	const row = page
 		.getByRole("region", { name: "Networks" })
 		.getByRole("row")
@@ -113,18 +104,15 @@ test("a solved network lists under Networks with its project and last solve, and
 test("New project creates a project and opens it, and Home then lists it", async ({
 	page,
 }) => {
-	// Arrange
 	const project = `made-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 	await page.goto("/");
 
-	// Act
 	await page.getByRole("button", { name: "New project" }).click();
 	const dialog = page.getByRole("dialog", { name: "New project" });
 	await dialog.getByLabel("Name").fill(project);
 	await dialog.getByLabel("Description").fill("Made from Home");
 	await dialog.getByRole("button", { name: "Create project" }).click();
 
-	// Assert
 	await expect(page).toHaveURL(`/projects/${project}`);
 	await expect(page.getByText(`${project} created`)).toBeVisible();
 	await page.goto("/");
@@ -139,13 +127,11 @@ test("a network is renamed and deleted from its row, and its project deleted fro
 	page,
 	request,
 }) => {
-	// Arrange
 	const { project, network } = await solvedNetwork(request);
 	const renamed = `${network}-2030`;
 	await page.goto("/");
 	const networks = page.getByRole("region", { name: "Networks" });
 
-	// Act
 	await networks
 		.getByRole("button", { name: `Actions for ${network}` })
 		.click();
@@ -154,10 +140,8 @@ test("a network is renamed and deleted from its row, and its project deleted fro
 	await rename.getByLabel("Name").fill(renamed);
 	await rename.getByRole("button", { name: "Rename" }).click();
 
-	// Assert
 	await expect(networks.getByRole("link", { name: renamed })).toBeVisible();
 
-	// Act
 	await networks
 		.getByRole("button", { name: `Actions for ${renamed}` })
 		.click();
@@ -167,10 +151,8 @@ test("a network is renamed and deleted from its row, and its project deleted fro
 		.getByRole("button", { name: "Delete" })
 		.click();
 
-	// Assert
 	await expect(networks.getByRole("link", { name: renamed })).toBeHidden();
 
-	// Act
 	const card = page
 		.getByRole("region", { name: "Projects" })
 		.getByRole("link", { name: new RegExp(`^${project}`) });
@@ -182,7 +164,6 @@ test("a network is renamed and deleted from its row, and its project deleted fro
 		.getByRole("button", { name: "Delete" })
 		.click();
 
-	// Assert
 	await expect(card).toBeHidden();
 	await expect(page).toHaveURL("/");
 });
@@ -191,13 +172,11 @@ test("a copy made from a network's row opens, and Home lists it beside the origi
 	page,
 	request,
 }) => {
-	// Arrange
 	const { project, network } = await solvedNetwork(request);
 	const copy = `${network}-variant`;
 	await page.goto("/");
 	const networks = page.getByRole("region", { name: "Networks" });
 
-	// Act
 	await networks
 		.getByRole("button", { name: `Actions for ${network}` })
 		.click();
@@ -208,7 +187,6 @@ test("a copy made from a network's row opens, and Home lists it beside the origi
 	await dialog.getByLabel("Name").fill(copy);
 	await dialog.getByRole("button", { name: "Make a copy" }).click();
 
-	// Assert
 	await expect(page).toHaveURL(`/projects/${project}/networks/${copy}`);
 	await page.goto("/");
 	await expect(networks.getByRole("link", { name: copy })).toBeVisible();
