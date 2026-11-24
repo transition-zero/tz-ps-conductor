@@ -961,3 +961,18 @@ test("inside gb, a failed refetch of its empty networks list says Couldn't load 
 		"Couldn't load this project's networks.",
 	);
 });
+
+test("the palette has a Close button a screen reader can reach, which closes it", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: "/" });
+	await screen.findByRole("button", { name: "Search" });
+	await openWithKeys();
+
+	// Act
+	await userEvent.click(
+		palette().getByRole("button", { name: "Close", hidden: true }),
+	);
+
+	// Assert
+	await waitFor(() => expect(queryPalette()).toBeNull());
+});
