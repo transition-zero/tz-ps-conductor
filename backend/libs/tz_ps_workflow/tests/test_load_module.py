@@ -10,7 +10,12 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 from tz_ps_models import NetworkRef, VersionId
-from tz_ps_testing.workflow_runs import build_cut_gas_workflow
+from tz_ps_testing.workflow_runs import (
+    WIND_MW,
+    build_cut_gas_workflow,
+    build_fixed_passes_workflow,
+    build_three_valued_workflow,
+)
 from tz_ps_testing.workflow_steps import (
     Fuel,
     Retirement,
@@ -37,6 +42,7 @@ from tz_ps_workflow import (
     NotGeneratedCodeError,
     OnLimit,
     Output,
+    Previous,
     StepPackageBrokenError,
     TypeMismatchError,
     UnknownArgumentError,
@@ -46,6 +52,7 @@ from tz_ps_workflow import (
     Workflow,
 )
 from tz_ps_workflow._comparisons import Condition
+from tz_ps_workflow._generator import build_module_text
 from tz_ps_workflow._module_parser import parse_module_text
 from tz_ps_workflow._references import Reference
 from tz_ps_workflow.steps import (
@@ -54,11 +61,13 @@ from tz_ps_workflow.steps import (
     OnInfeasible,
     Scale,
     Set,
+    calculate,
     check_predicate,
     load,
     save,
     solve,
     update_component,
+    update_constraint,
 )
 
 _InstallStepPackage = Callable[..., None]
@@ -416,6 +425,50 @@ def _build_retire_coal() -> Workflow:
     )
 
 
+def _build_right_brackets() -> Workflow:
+    """A subtraction right of a subtraction and a division right of a division, each of which
+    keeps its brackets."""
+    wind = Output("wind-mw")
+    tolerance = Var("tolerance")
+    test = All(
+        tolerance - (wind - Previous(wind)) < tolerance,
+        wind / (tolerance / Previous(wind)) > 1.0,
+    )
+    body = (
+        LoopBody()
+        .add_step("solve", solve)
+        .add_step("wind-mw", calculate, Output("solve").network, expression=WIND_MW)
+        .set_finished_when(test, value=Output("solve").network)
+        .add_step("lower", update_constraint, LoopInput(), name="gas-cap", bound=Scale(0.5))
+    )
+    return (
+        Workflow("right-brackets")
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("tolerance", float, default=0.01)
+        .add_step("load", load, Var("base"))
+        .add_loop_until("cut-loop", body=body, max_passes=3)
+    )
+
+
+def _build_output_suffix() -> Workflow:
+    """A step id that ends in -output: its read of the pass before generates the local
+    ``previous_wind_mw_output``, which the ``_output`` suffix would read as another step."""
+    wind = Output("wind-mw-output")
+    body = (
+        LoopBody()
+        .add_step("solve", solve)
+        .add_step("wind-mw-output", calculate, Output("solve").network, expression=WIND_MW)
+        .set_finished_when(wind - Previous(wind) < 1.0, value=Output("solve").network)
+        .add_step("lower", update_constraint, LoopInput(), name="gas-cap", bound=Scale(0.5))
+    )
+    return (
+        Workflow("output-suffix")
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_loop_until("cut-loop", body=body, max_passes=3)
+    )
+
+
 _LONG_NAME = (
     "a-workflow-with-a-name-so-long-that-its-entry-function-cannot-fit-on-one-line-of-the-module"
 )
@@ -434,7 +487,11 @@ _SAMPLES: dict[str, Callable[[], Workflow]] = {
     "plain_values.py": _build_plain_values,
     "retire_coal.py": _build_retire_coal,
     "cut_gas.py": build_cut_gas_workflow,
+    "fixed_passes.py": build_fixed_passes_workflow,
+    "three_valued.py": build_three_valued_workflow,
+    "right_brackets.py": _build_right_brackets,
     "network_variables.py": _build_network_variables,
+    "output_suffix.py": _build_output_suffix,
     "empty.py": lambda: Workflow("empty"),
     "long_name.py": lambda: Workflow(_LONG_NAME).add_network_variable("base", framework="pypsa"),
 }
@@ -465,6 +522,19 @@ def test_every_construct_of_the_grammar_reads_back_to_an_equal_file(
     first, second = _write_twice(tmp_path, _SAMPLES[file_name](), file_name)
 
     assert second == first
+
+
+@pytest.mark.parametrize("file_name", sorted(_SAMPLES))
+def test_every_construct_of_the_grammar_reads_back_to_the_graph_that_it_was_written_from(
+    file_name: str,
+) -> None:
+    """Two graphs can generate the same file, such as ``a - (b - c)`` and ``a - b - c`` when
+    the brackets are lost."""
+    graph = _SAMPLES[file_name]()._graph
+
+    parsed = parse_module_text(build_module_text(graph, file_name))
+
+    assert parsed.graph == graph
 
 
 _FLAGS = (Var("is_strict"), Var("is_late"), Output("estimate").is_feasible)
@@ -562,7 +632,13 @@ def raise_loop_pass(loop_input: Network, step_mw: float) -> Finished[Network] | 
     solve_output = solve(loop_input, on_infeasible=OnInfeasible.CONTINUE, id="solve")
     if solve_output.is_feasible:
         return Finished(solve_output.network)
-    raise_output = update_component(loop_input, "Generator", "gas", p_nom=Add(step_mw), id="raise")
+    raise_output = update_component(
+        loop_input,
+        component_type="Generator",
+        name="gas",
+        p_nom=Add(step_mw),
+        id="raise",
+    )
     return NextPass(raise_output)
 """
 
@@ -607,12 +683,136 @@ def price_check(base: Annotated[NetworkRef, OfFramework("pypsa")], gas_price: fl
 """
 
 
+_CUT_GAS = """\
+# cut_gas.py, generated by tz_ps_workflow
+from typing import Annotated
+
+from tz_ps_conductor import Network
+from tz_ps_models import NetworkRef
+from tz_ps_workflow import Finished, LoopPass, NextPass, OfFramework, loop_until
+from tz_ps_workflow.steps import (
+    Scale,
+    add_constraint,
+    calculate,
+    load,
+    remove_constraint,
+    save,
+    solve,
+    update_constraint,
+)
+
+
+def cut_gas(
+    base: Annotated[NetworkRef, OfFramework("pypsa")],
+    cut: float = 0.5,
+    tolerance: float = 0.01,
+    max_passes: int = 10,
+) -> None:
+    load_output = load(base, id="load")
+    add_cap_output = add_constraint(
+        load_output,
+        name="gas-cap",
+        expression='sum(Generator[carrier="gas"].p) <= 1800',
+        id="add-cap",
+    )
+    cut_loop_output = loop_until(
+        cut_loop_pass,
+        start=add_cap_output,
+        max_passes=max_passes,
+        id="cut-loop",
+        cut=cut,
+        tolerance=tolerance,
+    )
+    calculate(
+        cut_loop_output,
+        expression='sum(Generator[carrier="gas"].p) / sum(Load.p_set)',
+        id="gas-share",
+    )
+    uncap_output = remove_constraint(cut_loop_output, name="gas-cap", id="uncap")
+    save(uncap_output, as_new_version_of=base, id="save-uncapped")
+
+
+def cut_loop_pass(
+    loop_input: Network,
+    current_pass: LoopPass,
+    cut: float,
+    tolerance: float,
+) -> Finished[Network] | NextPass[Network]:
+    solve_output = solve(loop_input, id="solve")
+    wind_mw_output = calculate(
+        solve_output.network,
+        expression='sum(Generator[carrier="wind"].p_nom)',
+        id="wind-mw",
+    )
+    previous_wind_mw = current_pass.previous("wind-mw")
+    if abs(wind_mw_output - previous_wind_mw) / previous_wind_mw < tolerance:
+        return Finished(solve_output.network)
+    lower_output = update_constraint(loop_input, name="gas-cap", bound=Scale(cut), id="lower")
+    return NextPass(lower_output)
+"""
+
+_THREE_VALUED = """\
+# three_valued.py, generated by tz_ps_workflow
+from typing import Annotated
+
+from tz_ps_conductor import Network
+from tz_ps_models import NetworkRef
+from tz_ps_workflow import Finished, LoopPass, NextPass, OfFramework, loop_until
+from tz_ps_workflow.steps import Scale, calculate, load, solve, update_constraint
+from tz_ps_workflow.three_valued import All, Any, Not
+
+
+def three_valued(
+    base: Annotated[NetworkRef, OfFramework("pypsa")],
+    tolerance: float = 0.01,
+    passes: int = 3,
+) -> None:
+    load_output = load(base, id="load")
+    loop_until(
+        cut_loop_pass,
+        start=load_output,
+        max_passes=10,
+        id="cut-loop",
+        tolerance=tolerance,
+        passes=passes,
+    )
+
+
+def cut_loop_pass(
+    loop_input: Network,
+    current_pass: LoopPass,
+    tolerance: float,
+    passes: int,
+) -> Finished[Network] | NextPass[Network]:
+    solve_output = solve(loop_input, id="solve")
+    wind_mw_output = calculate(
+        solve_output.network,
+        expression='sum(Generator[carrier="wind"].p_nom)',
+        id="wind-mw",
+    )
+    previous_wind_mw = current_pass.previous("wind-mw")
+    previous_solve_is_feasible = current_pass.previous("solve", "is_feasible")
+    if Any(
+        lambda: All(
+            lambda: Not((wind_mw_output - previous_wind_mw) / (previous_wind_mw - 1.0) > tolerance),
+            lambda: previous_solve_is_feasible != solve_output.is_feasible,
+        ),
+        lambda: current_pass.number >= passes,
+    ):
+        return Finished(solve_output.network)
+    lower_output = update_constraint(loop_input, name="gas-cap", bound=Scale(0.5), id="lower")
+    return NextPass(lower_output)
+"""
+
+
 @pytest.mark.parametrize(
     ("build", "file_name", "expected"),
     [
         (_build_raise_gas, "raise_gas.py", _RAISE_GAS),
         (_build_cheap_gas, "cheap_gas.py", _CHEAP_GAS),
         (_build_price_check, "price_check.py", _PRICE_CHECK),
+        (build_cut_gas_workflow, "cut_gas.py", _CUT_GAS),
+        (build_three_valued_workflow, "three_valued.py", _THREE_VALUED),
     ],
 )
 def test_the_samples_that_these_tests_edit_are_the_generated_modules(
@@ -649,7 +849,7 @@ _HAND_EDITS = (
     (
         '    solve(cheap_gas_output, id="solve")\n',
         "    # count the generators before the solve\n"
-        '    calculate_component_count(cheap_gas_output, "Generator", id="count")\n'
+        '    calculate_component_count(cheap_gas_output, component_type="Generator", id="count")\n'
         '    solve(cheap_gas_output, id="solve")\n',
     ),
 )
@@ -736,7 +936,7 @@ def raise_loop_pass(loop_input: Network,
     if (solve_output.is_feasible):
         return Finished((solve_output.network))
     raise_output = update_component(
-        loop_input, "Gene" "rator", "gas", p_nom=Add(step_mw), id="raise")
+        loop_input, component_type="Gene" "rator", name="gas", p_nom=Add(step_mw), id="raise")
     return NextPass(raise_output)
 """
 
@@ -762,13 +962,16 @@ def test_load_module_takes_any_layout_of_the_generated_code(tmp_path: Path, file
 
 @dataclass(frozen=True)
 class _Edit:
-    """``at`` starts where the refusal points, and is found once in the edited text."""
+    """``at`` starts where the refusal points, and is found once in the edited text. ``says`` is
+    a part of the refusal's message, for a part that the comparison with the generated module
+    also refuses at the same place."""
 
     sample: str
     old: str
     new: str
     at: str
     more: tuple[tuple[str, str], ...] = ()
+    says: str = ""
 
     def build_text(self) -> str:
         return _apply_edits(self.sample, ((self.old, self.new), *self.more))
@@ -1073,7 +1276,7 @@ _OTHER_PYTHON: dict[str, _Edit] = {
         _RAISE_GAS, _PASS_DEF, "def raise_loop_pass(net: Network, step_mw: float)", "net:"
     ),
     "a pass that reads a variable it does not take": _Edit(
-        _RAISE_GAS, _PASS_DEF, "def raise_loop_pass(loop_input: Network)", "step_mw), id"
+        _RAISE_GAS, _PASS_DEF, "def raise_loop_pass(loop_input: Network)", "step_mw),"
     ),
     "a pass that does not end with NextPass": _Edit(
         _RAISE_GAS,
@@ -1200,6 +1403,80 @@ _OTHER_PYTHON: dict[str, _Edit] = {
     "a loop that does not pass a variable that its pass reads": _Edit(
         _RAISE_GAS, "        step_mw=step_mw,\n", "", "loop_until("
     ),
+    "an addition in a test": _Edit(
+        _CUT_GAS,
+        "abs(wind_mw_output - previous_wind_mw)",
+        "abs(wind_mw_output + previous_wind_mw)",
+        "wind_mw_output + previous_wind_mw",
+    ),
+    "a floor division in a test": _Edit(
+        _CUT_GAS, "/ previous_wind_mw < tolerance", "// previous_wind_mw < tolerance", "abs("
+    ),
+    "abs of two values": _Edit(
+        _CUT_GAS,
+        "abs(wind_mw_output - previous_wind_mw)",
+        "abs(wind_mw_output, previous_wind_mw)",
+        "abs(",
+    ),
+    "arithmetic on plain values alone": _Edit(
+        _CUT_GAS, "/ previous_wind_mw < tolerance", "/ (1.0 - 2.0) < tolerance", "1.0 - 2.0"
+    ),
+    "a read of the pass before of a number": _Edit(
+        _CUT_GAS,
+        'current_pass.previous("wind-mw")',
+        "current_pass.previous(1)",
+        "current_pass.previous(1)",
+    ),
+    "a statement outside the grammar before a malformed read of the pass before": _Edit(
+        _CUT_GAS,
+        '    solve_output = solve(loop_input, id="solve")\n',
+        '    while True:\n        pass\n    solve_output = solve(loop_input, id="solve")\n',
+        "while True:",
+        more=(('current_pass.previous("wind-mw")', "current_pass.previous(1)"),),
+    ),
+    "a read of the pass before of no step": _Edit(
+        _CUT_GAS,
+        'current_pass.previous("wind-mw")',
+        "current_pass.previous()",
+        "current_pass.previous()",
+    ),
+    "a read of the pass before with a keyword": _Edit(
+        _CUT_GAS,
+        'current_pass.previous("wind-mw")',
+        'current_pass.previous("wind-mw", field="p_nom")',
+        'current_pass.previous("wind-mw", field',
+    ),
+    "a field of the pass other than its number": _Edit(
+        _THREE_VALUED,
+        "current_pass.number >= passes",
+        "current_pass.loop_key >= passes",
+        "current_pass.loop_key",
+        says="a test reads current_pass.number alone of the pass",
+    ),
+    "Not of two conditions": _Edit(
+        _THREE_VALUED, "> tolerance),", "> tolerance, passes > 1),", "Not((wind"
+    ),
+    "a join of one condition": _Edit(
+        _THREE_VALUED, "        lambda: current_pass.number >= passes,\n", "", "Any("
+    ),
+    "a join with a keyword": _Edit(
+        _THREE_VALUED,
+        "        lambda: current_pass.number >= passes,\n",
+        "        lambda: current_pass.number >= passes,\n        also=lambda: passes > 1,\n",
+        "Any(",
+    ),
+    "a condition of a join that is not a lambda": _Edit(
+        _THREE_VALUED,
+        "lambda: previous_solve_is_feasible",
+        "previous_solve_is_feasible",
+        "previous_solve_is_feasible != ",
+    ),
+    "a lambda with a parameter": _Edit(
+        _THREE_VALUED,
+        "lambda: current_pass.number",
+        "lambda passed: current_pass.number",
+        "lambda passed",
+    ),
 }
 
 
@@ -1223,6 +1500,7 @@ def test_the_parser_refuses_a_module_that_holds_any_other_python_at_its_first_su
     position = (refusal.value.line, refusal.value.column)
     assert position == _find_position(text, edit.at), str(refusal.value)
     assert str(refusal.value).startswith(f"line {position[0]}, column {position[1]}: ")
+    assert edit.says in str(refusal.value)
 
 
 @pytest.mark.parametrize("limit", _RECURSION_LIMITS)
@@ -1459,6 +1737,18 @@ def test_the_parser_refuses_the_first_of_two_parts_outside_the_grammar(
         Workflow.load_module(tmp_path / "module.py")
 
     assert (refusal.value.line, refusal.value.column) == _find_position(text, edit.at)
+
+
+def test_a_named_argument_given_by_position_is_refused_at_that_argument(tmp_path: Path) -> None:
+    """The generated call holds fewer positional arguments than this one, and the place of the
+    whole call sorts before every argument in it."""
+    text = _CHEAP_GAS.replace('carrier="gas", cost_per_mwh=35.0', '"gas", 35.0')
+    (tmp_path / "module.py").write_text(text, encoding="utf-8")
+
+    with pytest.raises(NotGeneratedCodeError) as refusal:
+        Workflow.load_module(tmp_path / "module.py")
+
+    assert (refusal.value.line, refusal.value.column) == _find_position(text, '"gas"')
 
 
 @pytest.mark.parametrize(

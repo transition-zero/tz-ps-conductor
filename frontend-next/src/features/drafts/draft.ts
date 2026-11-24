@@ -1100,7 +1100,7 @@ export function overlayRows(
 		(row): DraftRow =>
 			deleted.has(row.key) ? { ...row, status: "deleted" } : row,
 	);
-	return [...struck, ...overlaid];
+	return [...overlaid, ...struck];
 }
 
 export function typeCounts(draft: Draft | undefined): Map<string, number> {
