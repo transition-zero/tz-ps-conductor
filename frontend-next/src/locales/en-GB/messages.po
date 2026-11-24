@@ -272,11 +272,6 @@ msgstr "{0} MWh"
 msgid "{0} removed"
 msgstr "{0} removed"
 
-#. placeholder {0}: data.name
-#: src/features/map/map-table.tsx
-msgid "{0} row actions"
-msgstr "{0} row actions"
-
 #. placeholder {0}: plan.first
 #. placeholder {1}: plan.last
 #: src/features/networks/time-axis/time-axis-fields.tsx
@@ -705,6 +700,7 @@ msgid "{name} now has a newer version, so nothing was solved."
 msgstr "{name} now has a newer version, so nothing was solved."
 
 #: src/features/components/row-menu.tsx
+#: src/features/map/map-table.tsx
 msgid "{name} row actions"
 msgstr "{name} row actions"
 
@@ -993,6 +989,7 @@ msgstr "Added in the draft; edit it in Components"
 
 #: src/features/components/component-grid.tsx
 #: src/features/components/delete-dialog.tsx
+#: src/features/map/map-table.tsx
 msgid "Added in your draft"
 msgstr "Added in your draft"
 
@@ -2020,6 +2017,7 @@ msgstr "Edit…"
 
 #: src/features/component-panel/component-panel.tsx
 #: src/features/components/component-grid.tsx
+#: src/features/map/map-table.tsx
 msgid "Edited in your draft"
 msgstr "Edited in your draft"
 

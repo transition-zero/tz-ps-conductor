@@ -439,6 +439,7 @@ export function ComponentGrid({
 	focusCell,
 	onFocusCellUsed,
 	identity,
+	rowClasses,
 	ref,
 	...grid
 }: ComponentGridProps) {
@@ -460,6 +461,13 @@ export function ComponentGrid({
 					: { ...row, body: { ...row.body, ...outputs[row.key] } },
 			),
 		[rows, outputs],
+	);
+	const shownClasses = useMemo(
+		() =>
+			rowClasses === undefined
+				? ROW_CLASSES
+				: { ...rowClasses, ...ROW_CLASSES },
+		[rowClasses],
 	);
 	const writes = useRangeWrites({
 		editing,
@@ -770,7 +778,7 @@ export function ComponentGrid({
 						columns={columns}
 						rows={shownRows}
 						rowId={rowId}
-						rowClasses={ROW_CLASSES}
+						rowClasses={shownClasses}
 						uncounted={isDeleted}
 						quickFilter={quickFilter}
 						rowFilter={rowFilter}

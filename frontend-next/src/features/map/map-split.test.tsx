@@ -13,10 +13,12 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
-import { beforeEach, expect, test } from "vitest";
-import { watchScroll } from "@/components/data-grid/testing";
+import { beforeEach, describe, expect, test } from "vitest";
+import { gridTestId, watchScroll } from "@/components/data-grid/testing";
+import { DRAFT_STORE, draftKey, loadDraft } from "@/features/drafts/store";
 import { useInspector } from "@/features/inspector/use-inspector";
 import { useMapLayout } from "@/features/map/use-map-layout";
+import { storeInIndexedDb } from "@/test/indexed-db";
 import {
 	click,
 	type DrawnFeature,
@@ -167,7 +169,7 @@ async function openSplit(path?: string) {
 
 const types = () => screen.getByRole("group", { name: "Component types" });
 const tab = (name: RegExp) => within(types()).getByRole("button", { name });
-const row = async (grid: string, name: string) => {
+const row = async (grid: string, name: string | RegExp) => {
 	const cell = await within(
 		await screen.findByRole("grid", { name: grid }),
 	).findByRole("gridcell", { name });
@@ -1414,4 +1416,178 @@ test("Show in table from Map view opens the Buses tab with the bus's row highlig
 	expect(await row("Buses", "South")).toHaveAttribute("aria-selected", "true");
 	expect(router.state.location.search).toEqual({ selected: "buses/South" });
 	expect(screen.getAllByText("South bus")).toHaveLength(2);
+});
+
+describe("the draft", () => {
+	const seed = (entries: unknown[]) =>
+		storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+			baseVersion: "v2",
+			entries,
+			series: {},
+		});
+
+	const cell = (name: string, column: string) =>
+		screen.findByTestId(gridTestId.cell(name, column));
+
+	test("the Split table shows a drafted value, marked as changed, and its cells stay read-only", async () => {
+		// Arrange
+		seed([
+			{
+				op: "update",
+				type: "lines",
+				name: "n-c",
+				patch: { s_nom: 700 },
+				before: { s_nom: 1490.4 },
+			},
+		]);
+		await openSplit();
+		await userEvent.click(tab(/^Lines/));
+
+		// Act
+		const power = await cell("n-c", "s_nom");
+		await userEvent.dblClick(power);
+
+		// Assert
+		await waitFor(() => expect(power).toHaveTextContent("700"));
+		expect(power.querySelector("[data-drafted]")).not.toBeNull();
+		expect(
+			(await cell("l00", "s_nom")).querySelector("[data-drafted]"),
+		).toBeNull();
+		expect(screen.queryByRole("textbox")).toBeNull();
+	});
+
+	test("an unfiltered table shows a row added in the draft, whose name does not fly and whose ⋯ opens it view only", async () => {
+		// Arrange
+		seed([
+			{
+				op: "create",
+				type: "generators",
+				name: "G9",
+				body: { bus: "North", p_nom: 50 },
+			},
+		]);
+		const { router } = await openSplit();
+		await userEvent.click(tab(/^Generators/));
+		const added = await row("Generators", /^G9/);
+
+		// Act
+		await userEvent.click(within(added).getByText("G9"));
+
+		// Assert
+		expect(within(added).queryByRole("button", { name: "G9" })).toBeNull();
+		expect(added.querySelector("[data-drafted]")).not.toBeNull();
+		expect(mapDouble.ref.fitBounds).not.toHaveBeenCalled();
+		expect(tab(/^Generators/)).toHaveTextContent("Generators1");
+
+		// Act
+		within(added).getByRole("button", { name: "G9 row actions" }).focus();
+		await userEvent.keyboard("{Enter}");
+		await userEvent.click(
+			within(await screen.findByRole("menu")).getByRole("menuitem", {
+				name: "Open in inspector",
+			}),
+		);
+
+		// Assert
+		const panel = within(
+			await screen.findByRole("complementary", { name: "G9" }),
+		);
+		expect(router.state.location.search).toEqual({
+			selected: "generators/G9",
+		});
+		expect(
+			await panel.findByText("Added in the draft; edit it in Components"),
+		).toBeVisible();
+		expect(panel.queryByRole("button", { name: "Edit" })).toBeNull();
+	});
+
+	test("a bus filter shows the saved rows at that bus with their draft values, and leaves out added rows", async () => {
+		// Arrange
+		seed([
+			{
+				op: "update",
+				type: "generators",
+				name: "wind",
+				patch: { p_nom: 120 },
+				before: { p_nom: 100 },
+			},
+			{
+				op: "create",
+				type: "generators",
+				name: "G9",
+				body: { bus: "North", p_nom: 50 },
+			},
+		]);
+		await openMap();
+		rightClick("buses", named("buses", "North"));
+		await userEvent.click(
+			within(await screen.findByRole("menu")).getByRole("menuitem", {
+				name: "Show in table",
+			}),
+		);
+
+		// Act
+		await userEvent.click(tab(/^Generators/));
+
+		// Assert
+		await waitFor(async () =>
+			expect(await cell("wind", "p_nom")).toHaveTextContent("120"),
+		);
+		expect(tab(/^Generators/)).toHaveTextContent("Generators1");
+		expect(
+			within(screen.getByRole("grid", { name: "Generators" })).queryByText(
+				"G9",
+			),
+		).toBeNull();
+	});
+
+	test("a row deleted in the draft shows the deleted marker", async () => {
+		// Arrange
+		seed([
+			{
+				op: "delete",
+				type: "lines",
+				name: "n-c",
+				cascade: false,
+				referrers: [],
+			},
+		]);
+		await openSplit();
+
+		// Act
+		await userEvent.click(tab(/^Lines/));
+
+		// Assert
+		const deleted = await row("Lines", "n-c");
+		await waitFor(() =>
+			expect(within(deleted).getByText("n-c")).toHaveClass("line-through"),
+		);
+		expect(within(await row("Lines", "l00")).getByText("l00")).not.toHaveClass(
+			"line-through",
+		);
+	});
+
+	test("an earlier version's table shows no draft", async () => {
+		// Arrange
+		seed([
+			{
+				op: "update",
+				type: "lines",
+				name: "n-c",
+				patch: { s_nom: 700 },
+				before: { s_nom: 1490.4 },
+			},
+		]);
+		// Read already, as after a visit to the latest version.
+		await loadDraft("gb", "zonal");
+		await openSplit(`${NETWORK}/versions/v1/map`);
+
+		// Act
+		await userEvent.click(tab(/^Lines/));
+
+		// Assert
+		const power = await cell("n-c", "s_nom");
+		expect(power).toHaveTextContent("1,490.4");
+		expect(power.querySelector("[data-drafted]")).toBeNull();
+	});
 });
