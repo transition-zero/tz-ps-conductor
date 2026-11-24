@@ -197,8 +197,9 @@ function ReferenceControl({
 			onInputValueChange={(typed, { reason }) => {
 				if (TYPED.has(reason)) onText?.(typed);
 			}}
-			onValueChange={(picked) => {
-				if (picked !== null) onText?.(picked);
+			onValueChange={(picked, { reason, allowPropagation }) => {
+				if (reason === "escape-key") allowPropagation();
+				else if (picked !== null) onText?.(picked);
 			}}
 		>
 			<ComboboxInput
