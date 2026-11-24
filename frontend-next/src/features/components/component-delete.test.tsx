@@ -4351,3 +4351,54 @@ test("a listed line an edit points at the bus through another field while the co
 		),
 	).toEqual([]);
 });
+
+test("a Save refusal of a field that points at a deleted component is the cell's hover text", async () => {
+	// Arrange
+	storeDraft([
+		{
+			op: "update",
+			type: "generators",
+			name: "G1",
+			patch: { bus: "Z1_3" },
+			before: { bus: "Z2_1" },
+		},
+		{
+			op: "delete",
+			type: "buses",
+			name: "Z1_3",
+			cascade: false,
+			referrers: [],
+		},
+	]);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await waitFor(() =>
+		expect(
+			within(cell("G1", "bus")).getByText("Z1_3 is deleted in your draft."),
+		).toBeInTheDocument(),
+	);
+
+	// Act
+	act(() =>
+		useSaveVersion.getState().refuse(KEY, [
+			{
+				entry: { type: "generators", name: "G1" },
+				field: "bus",
+				message: "Bus Z1_3 does not exist.",
+				part: "components",
+				sentOp: "update",
+			},
+		]),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			within(cell("G1", "bus")).getByText("Z1_3").closest("[title]"),
+		).toHaveAttribute("title", "Bus Z1_3 does not exist."),
+	);
+	expect(
+		within(cell("G1", "bus")).getByText("Z1_3 is deleted in your draft."),
+	).toBeInTheDocument();
+});
