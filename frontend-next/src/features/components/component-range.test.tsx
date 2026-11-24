@@ -3370,23 +3370,49 @@ test("Select All answers a Cyrillic layout", async () => {
 	expect(inRange("Z1 gas", "name")).toBe(true);
 });
 
-test("a paste of a guarded cell stores the text a copy began from", async () => {
+test("a copy of text a spreadsheet would run as a formula pastes back as it was", async () => {
 	// Arrange
+	arrange({
+		fields: {
+			generators: [
+				...FIELDS,
+				field("p_nom_max", {
+					group: "capacity",
+					default: "Infinity",
+					rank: 3.5,
+				}),
+			],
+		},
+		rows: {
+			generators: [
+				Z1_GAS,
+				{ ...Z2_WIND, carrier: "=x", p_nom_max: "-Infinity" } as ComponentBody,
+			],
+		},
+		series: {},
+	});
 	const user = userEvent.setup();
-	withRows([
-		{ ...Z1_GAS, carrier: "gas" },
-		{ ...Z2_WIND, carrier: "-H2" },
-	]);
 	await open();
-	await user.click(cell("Z1 gas", "carrier"));
+	await user.click(cell("Z2 wind", "carrier"));
+	const carrier = copyFromGrid().text ?? "";
+	await user.click(cell("Z2 wind", "p_nom_max"));
+	const limit = copyFromGrid().text ?? "";
 
 	// Act
-	await user.paste("'-H2");
+	await user.click(cell("Z1 gas", "carrier"));
+	await user.paste(carrier);
+	await user.click(cell("Z1 gas", "p_nom_max"));
+	await user.paste(limit);
 
 	// Assert
-	expect(await stored()).toMatchObject({
-		entries: [update("Z1 gas", { carrier: "-H2" }, { carrier: "gas" })],
-	});
+	expect(carrier).toBe("'=x");
+	expect((await stored())?.entries).toMatchObject([
+		update(
+			"Z1 gas",
+			{ carrier: "=x", p_nom_max: "-Infinity" },
+			{ carrier: null, p_nom_max: null },
+		),
+	]);
 });
 
 test("Set on cells that refuse the value lists the skipped cells", async () => {
@@ -3464,4 +3490,27 @@ test("Copy with headers guards a column name a spreadsheet would run as a formul
 			"'-rate",
 		),
 	);
+});
+
+test("Delete on a large type lists the first eight cells it left out, and counts the rest", async () => {
+	// Arrange
+	const many = Array.from({ length: 12 }, (_, index) => ({
+		component_type: "Generator",
+		name: `G${index}`,
+		bus: "Z1",
+		p_nom: index + 1,
+	})) as ComponentBody[];
+	withRows(many);
+	const user = userEvent.setup();
+	await openAt("G0");
+	await user.click(cell("G0", "p_nom"));
+	await user.keyboard("{Control>}a{/Control}");
+
+	// Act
+	await user.keyboard("{Delete}");
+
+	// Assert
+	const shown = await screen.findByRole("list", { name: "Not written" });
+	expect(within(shown).getAllByRole("listitem")).toHaveLength(9);
+	expect(within(shown).getByText("and 4 more")).toBeVisible();
 });

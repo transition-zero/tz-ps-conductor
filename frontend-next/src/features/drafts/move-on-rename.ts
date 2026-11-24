@@ -25,7 +25,6 @@ export async function moveDraftOnRename(
 	}
 }
 
-// As `moveDraftOnRename`, for each network's draft after a project rename.
 export async function moveProjectDraftsOnRename(
 	from: string,
 	to: string,

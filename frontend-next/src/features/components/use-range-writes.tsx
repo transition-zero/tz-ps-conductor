@@ -224,7 +224,11 @@ export function useRangeWrites({
 			skipped: [...fromSource, ...skipped],
 		};
 	};
-	const warn = (skipped: readonly SkippedCells[], note?: string) => {
+	const warn = (
+		skipped: readonly SkippedCells[],
+		note?: string,
+		limited = false,
+	) => {
 		if (skipped.length === 0) {
 			if (note !== undefined) toast.add({ title: note, type: "warning" });
 			return;
@@ -233,7 +237,7 @@ export function useRangeWrites({
 			title: notWritten(skipped),
 			description: (
 				<>
-					<SkippedList skipped={skipped} />
+					<SkippedList skipped={skipped} limited={limited} />
 					{note !== undefined && <p>{note}</p>}
 				</>
 			),
@@ -299,7 +303,8 @@ export function useRangeWrites({
 		);
 	const tick = (range: CellRange, mode: boolean | "toggle") => {
 		const cells = tickedCells(range, rows, fields, series, mode);
-		warn(write(cells, [], true, true).skipped);
+		const written = write(cells, [], true, true);
+		warn(written.skipped, undefined, written.count > 0);
 	};
 
 	const set: SetCells = (range, text) => {
@@ -309,7 +314,8 @@ export function useRangeWrites({
 
 	return {
 		clear: (range) => {
-			warn(write(allCells(range, "")).skipped);
+			const written = write(allCells(range, ""));
+			warn(written.skipped, undefined, written.count > 0);
 		},
 		set,
 		fillDown: (range) => {
