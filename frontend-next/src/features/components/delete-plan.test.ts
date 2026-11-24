@@ -196,3 +196,77 @@ test("deleting a create a struck row's typed reference names reverts the row's t
 	// Assert
 	expect(next.entries).toEqual([held]);
 });
+
+test("deleting a bus with a line renamed in the draft also deletes the row naming the line's new name", () => {
+	// Arrange
+	const graph: ReferenceGraph = {
+		componentTypeOf: (token) =>
+			({ buses: "Bus", lines: "Line" })[token] ?? "Shape",
+		incoming: new Map([
+			["buses", [required("bus0")]],
+			[
+				"lines",
+				[
+					{
+						type: "shapes",
+						field: "line",
+						pattern: null,
+						typeFromField: null,
+						required: true,
+					},
+				],
+			],
+		]),
+		rows: new Map([
+			[
+				"lines",
+				[{ component_type: "Line", name: "T0", bus0: "N" } as ComponentBody],
+			],
+			[
+				"shapes",
+				[{ component_type: "Shape", name: "S", line: "T0" } as ComponentBody],
+			],
+		]),
+	};
+	const draft: Draft = {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "update",
+				type: "lines",
+				name: "T0",
+				patch: { name: "T1" },
+				before: { name: "T0" },
+			},
+			{
+				op: "update",
+				type: "shapes",
+				name: "S",
+				patch: { line: "T1" },
+				before: { line: "T0" },
+			},
+		],
+	};
+	const roots = [
+		{ key: { type: "buses", name: "N" }, created: false },
+		{ key: { type: "lines", name: "T0" }, created: false },
+	];
+
+	// Act
+	const plans = [roots, [...roots].reverse()].map((each) =>
+		planDeletes(draft, each, graph),
+	);
+
+	// Assert
+	for (const plan of plans) {
+		expect(plan.rows.map(({ type, name }) => [type, name])).toEqual(
+			expect.arrayContaining([
+				["lines", "T0"],
+				["shapes", "S"],
+			]),
+		);
+		expect(
+			plan.deletes.flatMap(({ key, referrers }) => [key, ...referrers]),
+		).toContainEqual({ type: "shapes", name: "S" });
+	}
+});

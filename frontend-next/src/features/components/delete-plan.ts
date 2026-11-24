@@ -360,22 +360,48 @@ export function planDeletes(
 			(each) => !removed.has(id(each.key)),
 		),
 	});
-	// A closure absorbs any kept root its cascade takes, other than one in `own`; that
-	// root's own cascade is inside the absorbing one, so `taken` never needs to shrink.
+	// A closure absorbs any root its cascade takes, other than one in `own`, with that
+	// root's cascade: a root's draft name can reach rows that its saved name, which the
+	// absorbing cascade follows, does not.
 	const keep = (closures: Closure[], own?: ReadonlySet<string>) => {
-		const kept = new Map<string, Closure>();
-		const taken = new Set<string>();
+		const kept = new Map<string, Closure & { ids: Set<string> }>();
+		const takenBy = new Map<string, string>();
+		const absorbedInto = new Map<string, string>();
+		const holder = (root: string) => {
+			let at = root;
+			for (let next = absorbedInto.get(at); next !== undefined; ) {
+				at = next;
+				next = absorbedInto.get(at);
+			}
+			return at;
+		};
 		for (const closure of closures) {
 			const root = id(closure.node.key);
-			if (taken.has(root) && !own?.has(root)) continue;
-			for (const each of closure.cascade) {
-				const at = id(each.key);
-				if (!own?.has(at)) kept.delete(at);
-				taken.add(at);
+			const by = own?.has(root) ? undefined : takenBy.get(root);
+			const into = (by === undefined ? undefined : kept.get(holder(by))) ?? {
+				node: closure.node,
+				cascade: [],
+				ids: new Set<string>(),
+			};
+			const intoRoot = id(into.node.key);
+			const queue = [...closure.cascade];
+			for (let at = 0; at < queue.length; at += 1) {
+				const each = queue[at];
+				if (each === undefined) continue;
+				const row = id(each.key);
+				if (row === intoRoot || into.ids.has(row)) continue;
+				into.ids.add(row);
+				into.cascade.push(each);
+				takenBy.set(row, intoRoot);
+				const absorbed = own?.has(row) ? undefined : kept.get(row);
+				if (absorbed === undefined) continue;
+				kept.delete(row);
+				absorbedInto.set(row, intoRoot);
+				queue.push(...absorbed.cascade);
 			}
-			kept.set(root, closure);
+			kept.set(intoRoot, into);
 		}
-		return [...kept.values()];
+		return [...kept.values()].map(({ node, cascade }) => ({ node, cascade }));
 	};
 	const chosenSaved = chosen
 		.filter((each) => !each.created)
