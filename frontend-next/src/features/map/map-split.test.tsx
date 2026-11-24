@@ -1541,6 +1541,39 @@ describe("the draft", () => {
 		).toBeNull();
 	});
 
+	test("a row the draft renames shows its draft name, marked, and flies and selects by its saved name", async () => {
+		// Arrange
+		seed([
+			{
+				op: "update",
+				type: "lines",
+				name: "n-c",
+				patch: { name: "n-c2" },
+				before: { name: "n-c" },
+			},
+		]);
+		const { router } = await openSplit();
+		await userEvent.click(tab(/^Lines/));
+		const renamed = await row("Lines", /^n-c2/);
+
+		// Act
+		await userEvent.click(
+			within(renamed).getByRole("button", { name: "n-c2" }),
+		);
+
+		// Assert
+		expect(renamed.querySelector("[data-drafted]")).not.toBeNull();
+		expect(mapDouble.ref.fitBounds).toHaveBeenCalledExactlyOnceWith(
+			[
+				[10, 51],
+				[11, 54],
+			],
+			expect.anything(),
+		);
+		expect(router.state.location.search).toEqual({ selected: "lines/n-c" });
+		expect(renamed).toHaveAttribute("aria-selected", "true");
+	});
+
 	test("a row deleted in the draft shows the deleted marker", async () => {
 		// Arrange
 		seed([
