@@ -209,6 +209,16 @@ export function FormPanel({
 					: undefined),
 		);
 	};
+	// A blank or shared name is numbered, so each cell stays distinct.
+	const cellName = (names: readonly NameEntry[], index: number) => {
+		const name = names[index]?.text.trim() ?? "";
+		const number = i18n.number(index + 1);
+		const numbered = t`Name ${number}`;
+		if (name === "") return numbered;
+		return names.filter((entry) => entry.text.trim() === name).length > 1
+			? `${name} (${numbered})`
+			: name;
+	};
 	const firstNameError = (names: readonly NameEntry[]) =>
 		nameErrors(names).find((error) => error !== undefined);
 	// A name the targets lack refuses a required reference, which waits for the names,
@@ -306,18 +316,30 @@ export function FormPanel({
 			setProblem(t`The change to ${shown} was not applied.`);
 	};
 
-	const submitAdd = async (value: FormValues) => {
-		for (const field of inputs) {
+	const refusedCells = (value: FormValues) =>
+		inputs.flatMap((field) => {
 			const cells = value.separate[keyOf(field.name)];
-			if (cells === undefined) continue;
-			for (const entry of value.names) {
+			if (cells === undefined) return [];
+			return value.names.flatMap((entry, index) => {
 				const refused = valueError(field, cells[entry.id] ?? "");
-				if (refused === undefined) continue;
-				const display = field.display_name;
-				const name = entry.text.trim();
-				setProblem(t`${display} for ${name}: ${refused}`);
-				return;
-			}
+				return refused === undefined
+					? []
+					: [{ field, name: cellName(value.names, index), refused }];
+			});
+		});
+
+	const submitAdd = async (value: FormValues) => {
+		const [first, ...rest] = refusedCells(value);
+		if (first !== undefined) {
+			const display = first.field.display_name;
+			const { name, refused } = first;
+			setProblem(t`${display} for ${name}: ${refused}`);
+			setReveal((last) => ({
+				round: last.round + 1,
+				lead: false,
+				fields: new Set([first, ...rest].map((cell) => cell.field.name)),
+			}));
+			return;
 		}
 		const bodyOf = (texts: (field: FieldDescription) => string | undefined) =>
 			Object.fromEntries(
@@ -370,19 +392,21 @@ export function FormPanel({
 			else await submitAdd(value);
 		},
 		onSubmitInvalid: ({ value, formApi }) => {
+			setProblem(undefined);
 			const metas = formApi.state.fieldMeta;
 			setReveal((last) => ({
 				round: last.round + 1,
 				lead: firstNameError(value.names) !== undefined,
-				fields: new Set(
-					listed
+				fields: new Set([
+					...listed
 						.filter(
 							(each) =>
 								(metas[`values.${keyOf(each.field.name)}`]?.errors.length ??
 									0) > 0,
 						)
 						.map((each) => each.field.name),
-				),
+					...refusedCells(value).map((cell) => cell.field.name),
+				]),
 			}));
 		},
 	});
@@ -548,12 +572,12 @@ export function FormPanel({
 							warning={field.name === "sense" ? sense : undefined}
 							group
 						>
-							{values.names.map((entry) => (
+							{values.names.map((entry, index) => (
 								<SeparateCell
 									key={entry.id}
 									id={`${id}-${entry.id}`}
 									field={field}
-									name={entry.text.trim()}
+									name={cellName(values.names, index)}
 									text={cells[entry.id] ?? ""}
 									error={
 										attempted
@@ -673,7 +697,16 @@ export function FormPanel({
 					<NamesField
 						names={entries}
 						errors={entries.map((entry, index) =>
-							attempted || touched.has(entry.id) ? errors[index] : undefined,
+							attempted ||
+							touched.has(entry.id) ||
+							entries.some(
+								(other, earlier) =>
+									earlier < index &&
+									other.text.trim() === entry.text.trim() &&
+									touched.has(other.id),
+							)
+								? errors[index]
+								: undefined,
 						)}
 						focus={focusName}
 						onFocused={() => setFocusName(undefined)}
@@ -864,6 +897,12 @@ function SeparateCell({
 	const { t } = useLingui();
 	const display = field.display_name;
 	const typed = text.trim();
+	const kinds = listed?.kinds;
+	const unread =
+		error === undefined && listed?.failed === true
+			? t`The ${kinds} names could not be read.`
+			: undefined;
+	const note = warning ?? unread;
 	return (
 		<div className="flex flex-col gap-1">
 			<div className="flex items-center gap-2">
@@ -874,7 +913,7 @@ function SeparateCell({
 					<PanelControl
 						id={id}
 						label={t`${display} for ${name}`}
-						describedBy={describedBy(id, error, warning)}
+						describedBy={describedBy(id, error, note)}
 						field={field}
 						listed={listed}
 						text={text}
@@ -904,9 +943,20 @@ function SeparateCell({
 					)}
 				</FieldError>
 			)}
-			{warning !== undefined && (
+			{note !== undefined && (
 				<FieldNote id={`${id}-warning`} className="text-warning-text text-xs">
-					{warning}
+					{note}
+					{unread !== undefined && (
+						<Button
+							type="button"
+							variant="link"
+							size="xs"
+							className="h-auto p-0"
+							onClick={listed?.retry}
+						>
+							{t`Try again`}
+						</Button>
+					)}
 				</FieldNote>
 			)}
 		</div>

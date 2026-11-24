@@ -2846,6 +2846,7 @@ msgstr "MW installed"
 msgid "Name"
 msgstr "Name"
 
+#: src/features/component-panel/form-panel.tsx
 #: src/features/component-panel/names-field.tsx
 msgid "Name {number}"
 msgstr "Name {number}"

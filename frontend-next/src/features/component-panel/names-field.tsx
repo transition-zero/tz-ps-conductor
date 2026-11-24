@@ -27,11 +27,13 @@ export interface NameEntry {
 function pastedLines(event: ClipboardEvent<HTMLInputElement>) {
 	const text = event.clipboardData.getData("text");
 	if (!/[\r\n\t]/.test(text)) return undefined;
-	event.preventDefault();
-	return text
+	const lines = text
 		.split(/[\r\n\t]+/)
 		.map((line) => line.trim())
 		.filter((line) => line !== "");
+	if (lines.length === 0) return undefined;
+	event.preventDefault();
+	return lines;
 }
 
 export function NamesField({
@@ -84,7 +86,7 @@ export function NamesField({
 		},
 		onPaste: (event: ClipboardEvent<HTMLInputElement>) => {
 			const lines = pastedLines(event);
-			if (lines !== undefined && lines.length > 0) onPaste(index, lines);
+			if (lines !== undefined) onPaste(index, lines);
 		},
 	});
 
@@ -130,7 +132,7 @@ export function NamesField({
 	}
 	return (
 		<div className="flex flex-col gap-1.5">
-			<PanelRow id={inputId(first)} label={t`Names`} required>
+			<PanelRow id={inputId(first)} label={t`Names`} required group>
 				{names.map((entry, index) => {
 					const error = errors[index];
 					const number = i18n.number(index + 1);
