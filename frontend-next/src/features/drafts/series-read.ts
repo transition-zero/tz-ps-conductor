@@ -1,0 +1,125 @@
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model";
+import { getNetworkSeries } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { own } from "@/lib/own";
+
+export interface AttributeAddress {
+	project: string;
+	network: string;
+	type: string;
+	attribute: string;
+	components: readonly string[];
+}
+
+export interface AttributeSeries {
+	version_id: string;
+	timesteps: string[];
+	// component -> values; only the components holding a series.
+	series: Record<string, ExtendedFloat[]>;
+}
+
+// A set read is cut into parts, one request each for whole series. A part's names stay
+// within READ_BUDGET characters of the query, under common proxy limits, and its values
+// within PART_VALUES. The server's DuckDB memory grows with a read's values, and its
+// default limit is 1 GiB: 2,000,000 values read within 192 MiB, 4.4 million failed at
+// 256 MiB, and 17 million in one read ran out at 1 GiB.
+const READ_BUDGET = 6000;
+const PART_VALUES = 2_000_000;
+
+// A spread into `push` puts every element on the stack, which a window overflows.
+function append<T>(into: T[], from: readonly T[]) {
+	for (const item of from) into.push(item);
+}
+
+function seriesParts(names: readonly string[], steps: number): string[][] {
+	const parts: string[][] = [];
+	let characters = 0;
+	let values = 0;
+	for (const name of names) {
+		const cost = new URLSearchParams({ component: name }).toString().length + 1;
+		const part = parts.at(-1);
+		if (
+			part === undefined ||
+			characters + cost > READ_BUDGET ||
+			values + steps > PART_VALUES
+		) {
+			parts.push([name]);
+			characters = cost;
+			values = steps;
+		} else {
+			part.push(name);
+			characters += cost;
+			values += steps;
+		}
+	}
+	return parts;
+}
+
+// One attribute's series across a type at the latest version, every part at the
+// first's version. `steps` is the length of the network's time axis. A part that holds
+// one series longer than PART_VALUES is read in windows of PART_VALUES steps.
+export async function readAttributeSeries(
+	{ project, network, type, attribute, components: named }: AttributeAddress,
+	steps: number,
+): Promise<AttributeSeries> {
+	const read = async (
+		names: readonly string[],
+		version?: string,
+		window?: { offset: number; limit: number },
+	): Promise<AttributeSeries> => {
+		const answer = await getNetworkSeries(project, network, {
+			type: [type],
+			attribute: [attribute],
+			component: [...names],
+			...window,
+			...(version === undefined ? {} : { version }),
+		});
+		return {
+			version_id: answer.version_id,
+			timesteps: answer.timesteps,
+			series: { ...own(own(answer.series, type), attribute) },
+		};
+	};
+	const readPart = async (
+		names: readonly string[],
+		version?: string,
+	): Promise<AttributeSeries> => {
+		const [only = ""] = names;
+		if (names.length > 1 || steps <= PART_VALUES) {
+			// Windowed to the axis the part was sized from: the latest version's axis can be
+			// longer, and an unwindowed read would take all of it.
+			return read(names, version, { offset: 0, limit: Math.max(steps, 1) });
+		}
+		const first = await read(names, version, { offset: 0, limit: PART_VALUES });
+		const timesteps = [...first.timesteps];
+		const values = [...(own(first.series, only) ?? [])];
+		let last = first;
+		while (last.timesteps.length === PART_VALUES) {
+			last = await read(names, first.version_id, {
+				offset: timesteps.length,
+				limit: PART_VALUES,
+			});
+			append(timesteps, last.timesteps);
+			append(values, own(last.series, only) ?? []);
+		}
+		return {
+			version_id: first.version_id,
+			timesteps,
+			series: values.length > 0 ? { [only]: values } : {},
+		};
+	};
+	const [firstPart = [], ...rest] = seriesParts(named, steps);
+	const first = await readPart(firstPart);
+	// Joined by `fromEntries`: `Object.assign` sets the prototype for `__proto__`.
+	const joined = Object.entries(first.series);
+	for (const names of rest) {
+		append(
+			joined,
+			Object.entries((await readPart(names, first.version_id)).series),
+		);
+	}
+	return {
+		version_id: first.version_id,
+		timesteps: first.timesteps,
+		series: Object.fromEntries(joined),
+	};
+}

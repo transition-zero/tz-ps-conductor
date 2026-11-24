@@ -18,6 +18,7 @@ import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getGetNetworkSnapshotWeightingsMockHandler,
+	getGetNetworkVersionMockHandler,
 	getListAllNetworksMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
@@ -39,7 +40,9 @@ import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs
 import { HttpResponse } from "msw";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
+import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { NETWORKS_SORTS } from "@/features/networks/constants";
+import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
 	fireEvent,
@@ -552,6 +555,88 @@ test("renaming from the ⋯ moves the page to the new name, keeping its search a
 	expect(
 		afterRename.filter((path) => /\/projects\/Aurelia(\/|$)/.test(path)),
 	).toEqual([]);
+});
+
+test("renaming a project takes the drafts of its networks to the new name", async () => {
+	// Arrange
+	const drafted = (name: string) => ({
+		baseVersion: "v1",
+		entries: [
+			{
+				op: "update",
+				type: "buses",
+				name,
+				patch: { v_nom: 400 },
+				before: { v_nom: 220 },
+			},
+		],
+		series: {},
+	});
+	const stored = (project: string, name: string) =>
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey(project, name));
+	storeInIndexedDb(
+		"conductor",
+		DRAFT_STORE,
+		draftKey("Aurelia", "A"),
+		drafted("a1"),
+	);
+	storeInIndexedDb(
+		"conductor",
+		DRAFT_STORE,
+		draftKey("Aurelia", "B"),
+		drafted("b1"),
+	);
+	storeInIndexedDb(
+		"conductor",
+		DRAFT_STORE,
+		draftKey("Taken", "C"),
+		drafted("t1"),
+	);
+	acceptRenames();
+	server.use(
+		getGetNetworkMockHandler(({ params }) =>
+			network(String(params.name), 1, {
+				project: String(params.project),
+				version_id: "v1",
+			}),
+		),
+		getGetNetworkVersionMockHandler(({ params }) => ({
+			version_id: String(params.versionId),
+			version_number: 1,
+			title: "Edit 1",
+			created_at: "2026-11-01T09:30:00Z",
+			copied_from: null,
+			parent_version_id: null,
+			status: "not_run",
+		})),
+	);
+	const { router } = await openPage();
+
+	// Act
+	await renameTo("Aurelia v2");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.history.location.pathname).toBe("/projects/Aurelia%20v2"),
+	);
+	await act(() => draftsSettled());
+	expect(stored("Aurelia v2", "A")).toMatchObject(drafted("a1"));
+	expect(stored("Aurelia v2", "B")).toMatchObject(drafted("b1"));
+	expect(stored("Aurelia", "A")).toBeUndefined();
+	expect(stored("Aurelia", "B")).toBeUndefined();
+	expect(stored("Taken", "C")).toEqual(drafted("t1"));
+	expect(stored("Aurelia v2", "C")).toBeUndefined();
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name",
+			params: { project: "Aurelia v2", name: "A" },
+		}),
+	);
+	expect(
+		await screen.findByRole("button", {
+			name: "Version 1, draft with 1 change, open versions",
+		}),
+	).toBeVisible();
 });
 
 test("a name already taken from the ⋯ keeps the title's editor open with the server's word", async () => {
