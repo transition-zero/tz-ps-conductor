@@ -37,7 +37,6 @@ tz_ps_conductor.network:Network.slice_timesteps
 tz_ps_conductor.network_imports:NetworkImports._dispatch
 tz_ps_conductor.project:Project.check_constraints
 tz_ps_conductor.project:Project.compare_versions
-tz_ps_conductor.project:Project.restore_version
 tz_ps_conductor.project:Project.slice_timesteps
 tz_ps_conductor.release:_channel_of
 tz_ps_conductor.root_lock:_lock
@@ -175,7 +174,6 @@ tz_ps_models.network:NetworkModel._drop_every_output
 tz_ps_models.network:NetworkModel._drop_outputs_of
 tz_ps_models.network:NetworkModel._install_components
 tz_ps_models.network:NetworkModel._model_validator
-tz_ps_models.network:NetworkModel._restore_parameters
 tz_ps_models.network:_check_objective
 tz_ps_models.network:_component_without_outputs
 tz_ps_models.network:_components_without_outputs
