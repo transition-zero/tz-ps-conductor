@@ -226,6 +226,7 @@ function ReapplyDraftDialogBody({
 			now === undefined && item.outcome !== "dropped" && !needsChoice(item);
 		return {
 			entry: now ?? item.entry,
+			id: `${item.entry.op}/${id}`,
 			detail: emptied ? [t`already so in ${on}`] : detail(item),
 			muted: item.outcome === "dropped" || choice === "drop" || emptied,
 			action: needsChoice(item) && (
@@ -309,44 +310,46 @@ function ReapplyDraftDialogBody({
 		]);
 		// Null where a read found the target retired: the network read below plans
 		// afresh on what replaced it.
-		const landed = await Promise.all([
-			queryClient.fetchQuery(
-				componentSeriesQueryOptions(project, name, rebase.target),
+		const [series, rowReads] = await Promise.all([
+			Promise.allSettled([
+				queryClient.fetchQuery(
+					componentSeriesQueryOptions(project, name, rebase.target),
+				),
+			]),
+			Promise.allSettled(
+				[...types].map(async (type) => ({
+					type,
+					...(await rowsAt(
+						queryClient,
+						{ project, name },
+						type,
+						rebase.target,
+					)),
+				})),
 			),
-			...[...types].map(async (type) => ({
-				type,
-				...(await rowsAt(queryClient, { project, name }, type, rebase.target)),
-			})),
-		]).then(
-			([, ...pages]) => pages,
-			(error: unknown) => {
-				if (isApiNotFound(error)) return null;
-				onApplyingChange(false);
-				setUnchecked(
-					problemOf(error)?.detail ?? t`Could not read the current version.`,
-				);
-				return undefined;
-			},
+		]);
+		// Every read is inspected: a retirement must not hide another read's failure.
+		const failures = [...series, ...rowReads].flatMap((each) =>
+			each.status === "rejected" ? [each.reason as unknown] : [],
 		);
-		if (landed === undefined) return;
-		// A fetch of the same key would join a read begun before the rows, which can
-		// answer with a version older than one saved since.
-		await queryClient.cancelQueries({
-			queryKey: getGetNetworkQueryKey(project, name),
-			exact: true,
-		});
-		const current = await queryClient
-			.fetchQuery({ ...getGetNetworkQueryOptions(project, name), staleTime: 0 })
-			.then(
-				(network) => ({ version: network.version_id }),
-				(error: unknown) => ({
-					error:
-						problemOf(error)?.detail ?? t`Could not read the current version.`,
-				}),
+		const failure = failures.find((error) => !isApiNotFound(error));
+		if (failure !== undefined) {
+			onApplyingChange(false);
+			setUnchecked(
+				problemOf(failure)?.detail ?? t`Could not read the current version.`,
 			);
+			return;
+		}
+		const landed =
+			failures.length > 0
+				? null
+				: rowReads.flatMap((each) =>
+						each.status === "fulfilled" ? [each.value] : [],
+					);
+		const current = await readCurrent(queryClient, project, name);
 		if ("error" in current) {
 			onApplyingChange(false);
-			setUnchecked(current.error);
+			setUnchecked(current.error ?? t`Could not read the current version.`);
 			return;
 		}
 		if (current.version != null && current.version !== rebase.target) {
@@ -382,11 +385,17 @@ function ReapplyDraftDialogBody({
 		if (outcome !== "stored") return;
 		// The refusals answered the draft on the version it left.
 		useSaveVersion.getState().refuse(draftKey(project, name), []);
+		const after = await readCurrent(queryClient, project, name);
+		const onTarget =
+			!("error" in after) &&
+			(after.version == null || after.version === rebase.target);
+		// Rows are written only where the network is still on the target: the
+		// invalidation below reads them again otherwise.
 		// Rows read without their results go under the key without them, so the grid
 		// never shows them as a version that holds none. Rows read with them also
 		// replace a held list of names, so a reference picker offers none the target
 		// removed.
-		for (const { type, page, results } of landed) {
+		for (const { type, page, results } of onTarget ? landed : []) {
 			queryClient.setQueryData(
 				(results ? componentRowsQueryOptions : referenceRowsQueryOptions)(
 					project,
@@ -469,6 +478,27 @@ function ReapplyDraftDialogBody({
 			</DialogFooter>
 		</>
 	);
+}
+
+// A fetch of the same key would join a read begun before the rows, which can answer
+// with a version older than one saved since.
+async function readCurrent(
+	queryClient: QueryClient,
+	project: string,
+	name: string,
+): Promise<
+	{ version: string | null | undefined } | { error: string | undefined }
+> {
+	await queryClient.cancelQueries({
+		queryKey: getGetNetworkQueryKey(project, name),
+		exact: true,
+	});
+	return queryClient
+		.fetchQuery({ ...getGetNetworkQueryOptions(project, name), staleTime: 0 })
+		.then(
+			(network) => ({ version: network.version_id }),
+			(error: unknown) => ({ error: problemOf(error)?.detail }),
+		);
 }
 
 // The types whose current rows, or names alone, the cache holds at a version other

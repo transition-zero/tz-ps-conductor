@@ -14,7 +14,7 @@ import {
 	getGetNetworkVersionMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { delay, HttpResponse, http } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import {
 	DRAFT_STORE,
@@ -3461,4 +3461,137 @@ test("a plan whose read of one name's references finds it gone waits for the oth
 	expect(log.indexOf("links answered")).toBeLessThan(
 		log.indexOf("stores", log.indexOf("stores") + 1),
 	);
+});
+
+test("the change list scrolls inside its viewport, which carries the height cap", async () => {
+	// Arrange
+	current = "v8";
+	storeDraft([RAISE_Z1]);
+	await open();
+
+	// Act
+	const dialog = await openReapply();
+
+	// Assert
+	const changes = await dialog.findByRole("list", {
+		name: "Changes to re-apply",
+	});
+	expect(changes.closest('[data-slot="scroll-area-viewport"]')).toHaveClass(
+		"max-h-80",
+	);
+});
+
+test("choosing a free name for a created row keeps the focus on its toggle", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		rows: {
+			generators: [{ ...AT_V8[0], bus: "west" }, AT_V8[1]] as ComponentBody[],
+			buses: [bus("south"), bus("west")],
+		},
+		referencedBy: BUS_REFERENCES,
+	});
+	storeDraft([
+		{ op: "create", type: "buses", name: "south", id: "c1", body: {} },
+		update("Z1 gas", { bus: "south" }, { bus: "west" }),
+	]);
+	await open();
+	const dialog = await openReapply();
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	const toggle = changes.getByRole("button", { name: "Use south 2 for south" });
+
+	// Act
+	await userEvent.click(toggle);
+
+	// Assert
+	await waitFor(() => expect(toggle).toHaveAttribute("aria-pressed", "true"));
+	expect(toggle).toHaveFocus();
+});
+
+test("a retired version's 404 does not hide another read's failure on Apply", async () => {
+	// Arrange
+	current = "v8";
+	storeDraft([RAISE_Z1]);
+	let down = false;
+	server.use(
+		http.get(
+			"*/projects/:project/networks/:name/components/:type",
+			({ request }) =>
+				down && new URL(request.url).searchParams.get("version") === "v8"
+					? NOT_FOUND()
+					: undefined,
+		),
+		http.get(
+			"*/projects/:project/networks/:name/series\\:index",
+			async ({ request }) => {
+				if (!down || new URL(request.url).searchParams.get("version") !== "v8")
+					return;
+				await delay(50);
+				return STORAGE_DOWN();
+			},
+		),
+	);
+	const { queryClient } = await open();
+	const dialog = await openReapply();
+	await dialog.findByRole("list", { name: "Changes to re-apply" });
+	await act(() =>
+		queryClient.invalidateQueries({
+			predicate: ({ queryKey }) =>
+				JSON.stringify(queryKey).includes('"version":"v8"'),
+		}),
+	);
+	down = true;
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	const alert = within(await dialog.findByRole("alert"));
+	expect(alert.getByText("The results cannot be read.")).toBeVisible();
+	expect(await stored()).toMatchObject({ baseVersion: "v7" });
+});
+
+test("a version saved while the draft is stored leaves the rows it read out of the cache", async () => {
+	// Arrange
+	current = "v8";
+	storeDraft([RAISE_Z1]);
+	server.use(
+		http.get("*/projects/:project/networks/:name", async () => {
+			const draft = (await storedInIndexedDb("conductor", DRAFT_STORE, KEY)) as
+				| { baseVersion: string }
+				| undefined;
+			return HttpResponse.json(
+				getGetNetworkResponseMock({
+					project: "gb",
+					name: "zonal",
+					framework: "pypsa",
+					version_id: draft?.baseVersion === "v8" ? "v9" : "v8",
+					status: "not_run",
+					timesteps: [],
+					component_counts: { generators: 2 },
+				}),
+			);
+		}),
+	);
+	const { queryClient } = await open();
+	const dialog = await openReapply();
+	await dialog.findByRole("list", { name: "Changes to re-apply" });
+	const written = vi.spyOn(queryClient, "setQueryData");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(
+		written.mock.calls.filter(
+			([, data]) =>
+				typeof data === "object" &&
+				data !== null &&
+				"version_id" in data &&
+				data.version_id === "v8",
+		),
+	).toEqual([]);
 });
