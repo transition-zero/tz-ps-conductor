@@ -27,6 +27,9 @@ vi.mock("zustand", async () => ({
 
 vi.mock("@vis.gl/react-maplibre", () => import("@/test/maplibre"));
 
+// Taken before any test can fake timers, or a fake one would hold this hook.
+const { setImmediate: nextTurn } = globalThis;
+
 const unhandled: { test: string | undefined; request: string }[] = [];
 
 function failOnUnhandled(running: string | undefined) {
@@ -94,7 +97,7 @@ beforeAll(async () => {
 afterEach(async () => {
 	// MSW looks for a handler a turn after a request starts, and reports it unhandled
 	// against whichever test is running then.
-	await new Promise((resolve) => setImmediate(resolve));
+	await new Promise((resolve) => nextTurn(resolve));
 	cleanup();
 	resetMapDouble();
 	server.resetHandlers();
