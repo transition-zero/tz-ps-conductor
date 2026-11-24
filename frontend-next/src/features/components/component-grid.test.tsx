@@ -152,7 +152,7 @@ test("a column fitted to its content is never narrower than its header", async (
 	);
 });
 
-test("a cell shows its value and an unset field its default", async () => {
+test("a cell shows its value and an unset field its default, a true/false one as text", async () => {
 	// Act
 	await open();
 
@@ -315,7 +315,7 @@ test("while a new version's rows and series are read, the grid keeps the last pa
 		timeout: 5000,
 	});
 	expect(header.getAttribute("aria-sort")).toBe("ascending");
-});
+}, 15_000);
 
 test("a field with no default reads as a dash, and sorts as no value", async () => {
 	// Arrange

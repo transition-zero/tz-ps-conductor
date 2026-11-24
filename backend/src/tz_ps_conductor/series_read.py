@@ -4,11 +4,12 @@ parquet the warehouse staged, so no number becomes a Python float on the way out
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from tz_ps_models import NetworkRecord, SeriesSelection, VersionId
+from tz_ps_models import NetworkRecord, SeriesIdentity, SeriesSelection, VersionId
 
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.series_patch import SeriesChangeStaging, _apply_limits
@@ -48,8 +49,8 @@ def build_selection(
 
 @dataclass(frozen=True)
 class NetworkSeriesRead:
-    """The staged parquet lives until ``iterate_json`` finishes or ``discard`` runs, and
-    the caller makes sure one of them does."""
+    """Each read discards the staged parquet when it ends; a caller that reads nothing
+    calls ``discard``."""
 
     record: NetworkRecord
     staging: SeriesChangeStaging
@@ -122,17 +123,46 @@ class NetworkSeriesRead:
         finally:
             self.discard()
 
+    def read_means(self) -> dict[SeriesIdentity, float | None]:
+        """The mean of each series over its whole length, whatever the window, and None
+        for one whose mean is not a finite number."""
+        import duckdb
+        from tz_ps_duckdb_filesystem import SERIES_URL
+
+        try:
+            with duckdb.connect() as connection:
+                _open_staged_series(connection, self)
+                rows = connection.execute(
+                    f"""
+                    SELECT component_type, component_name, attribute, avg(value)
+                    FROM read_parquet('{SERIES_URL}')
+                    GROUP BY ALL
+                    """
+                ).fetchall()
+        finally:
+            self.discard()
+        return {
+            SeriesIdentity(component_type, name, attribute): (
+                mean if mean is not None and math.isfinite(mean) else None
+            )
+            for component_type, name, attribute, mean in rows
+        }
+
     def discard(self) -> None:
         self.staging.discard()
 
 
 def _query_series(connection: DuckDBPyConnection, read: NetworkSeriesRead) -> DuckDBPyConnection:
+    _open_staged_series(connection, read)
+    _create_type_lookup_table(connection, read.staging.spellings)
+    return connection.execute(_build_series_query(), [read.start, read.stop])
+
+
+def _open_staged_series(connection: DuckDBPyConnection, read: NetworkSeriesRead) -> None:
     from tz_ps_duckdb_filesystem import StoredObjectFileSystem
 
     _apply_limits(connection, read.staging.limits)
-    _create_type_lookup_table(connection, read.staging.spellings)
     connection.register_filesystem(StoredObjectFileSystem(series=read.staging.staged_parquet))
-    return connection.execute(_build_series_query(), [read.start, read.stop])
 
 
 def _read_first_values_json(connection: DuckDBPyConnection, read: NetworkSeriesRead) -> str:
@@ -173,32 +203,50 @@ def _encode(text: str) -> bytes:
 def _create_type_lookup_table(
     connection: DuckDBPyConnection, spellings: ComponentTypeSpellings
 ) -> None:
+    """Each stored spelling of a declared type, matched in Python so the join normalises a
+    type as ``SeriesSelection`` does."""
+    from tz_ps_duckdb_filesystem import SERIES_URL
+
     connection.execute(
-        f"CREATE TABLE {_TYPE_LOOKUP_TABLE} (url_token VARCHAR, component_type VARCHAR)"
+        f"CREATE TABLE {_TYPE_LOOKUP_TABLE} "
+        "(url_token VARCHAR, component_type VARCHAR, is_declared_spelling BOOLEAN)"
     )
+    stored = connection.execute(
+        f"SELECT DISTINCT component_type FROM read_parquet('{SERIES_URL}')"
+    ).fetchall()
     rows = [
-        (component_type.url_token, component_type.name.lower())
-        for component_type in spellings.declared_types
+        (declared.url_token, name, name == declared.name)
+        for (name,) in stored
+        if name.strip() and (declared := spellings.find_declared_type(name)) is not None
     ]
     if rows:
-        connection.executemany(f"INSERT INTO {_TYPE_LOOKUP_TABLE} VALUES (?, ?)", rows)
+        connection.executemany(f"INSERT INTO {_TYPE_LOOKUP_TABLE} VALUES (?, ?, ?)", rows)
 
 
 def _build_series_query() -> str:
     """One row per series, its values already JSON text. A series in the window's range
     holding no value there answers ``[]``. A component type the framework does not
-    declare has no url token to be keyed by, so it is left out."""
+    declare has no url token to be keyed by, so it is left out. Where two stored spellings
+    of a type hold one series, the declared spelling wins, then the first in code-point
+    order, so their values are never merged."""
     from tz_ps_duckdb_filesystem import SERIES_URL
 
     return f"""
-    SELECT lookup.url_token, series.attribute, series.component_name,
+    SELECT series.url_token, series.attribute, series.component_name,
            '[' || coalesce(
                string_agg({_JSON_OF_VALUE}, ', ' ORDER BY series.timestep_index)
                    FILTER (WHERE series.timestep_index >= $1 AND series.timestep_index < $2),
                ''
            ) || ']'
-    FROM read_parquet('{SERIES_URL}') AS series
-    JOIN {_TYPE_LOOKUP_TABLE} AS lookup ON lookup.component_type = lower(series.component_type)
-    GROUP BY lookup.url_token, series.attribute, series.component_name
-    ORDER BY lookup.url_token, series.attribute, series.component_name
+    FROM (
+        SELECT lookup.url_token, held.*
+        FROM read_parquet('{SERIES_URL}') AS held
+        JOIN {_TYPE_LOOKUP_TABLE} AS lookup ON lookup.component_type = held.component_type
+        QUALIFY dense_rank() OVER (
+            PARTITION BY lookup.url_token, held.attribute, held.component_name
+            ORDER BY lookup.is_declared_spelling DESC, held.component_type
+        ) = 1
+    ) AS series
+    GROUP BY series.url_token, series.attribute, series.component_name
+    ORDER BY series.url_token, series.attribute, series.component_name
     """

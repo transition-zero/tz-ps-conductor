@@ -42,6 +42,58 @@ Read it for behaviour; nothing is ported from it. `frontend/src/features/compone
 - **Review changes** (the draft against Current in History) and History's draft row: a follow-on (decision 8).
 - **Paging** the component list.
 
+## Renaming from the name cell
+
+The owner put renaming from the name cell into #2400 part 3 ([#2396, comment](https://github.com/transition-zero/tz-ps-composer/issues/2396#issuecomment-7049175006)). Enter or a double-click on a name opens a text editor, and the new name is a drafted change to `name`:
+
+- **A reference follows it.** A reference to the old name in another draft entry takes the new name, and a Revert of the name takes it back. The server rewrites saved components when the draft is saved.
+- **The grid shows a saved reference under the new name** (the owner's decision, 23 Nov). Before the save, a saved component's reference to a component the draft renames shows the new name with the changed-cell mark, so the user sees what the rename reaches. It shows what the server's cascade (`list_referrers`) will write at the save: only a field the draft does not set, as a field of an update's patch is the draft's own value; only a field whose reference can name the renamed component's type; and a typed reference only where its saved row's type field names that type, as the cascade follows the saved row. A row the draft deletes stays as saved. It is display only: no draft entry holds it, the draft's count leaves it out, and the cell has no Revert of its own. A Revert or Undo of the rename puts the old name back.
+- **A typed reference on a retyped row is held in the draft.** A typed reference is a field whose target type a sibling field holds, as a Shape's `idx` names a component of the type its `component` holds. The server's rename cascade follows one only where the saved row names the renamed component under its saved type (`list_referrers`), so on a row the draft gives another type the draft states the reference itself. The owner chose this rule over per-reference pins on 21 Nov:
+  1. **Explicit carry.** While the row's type field differs from its saved value, compared as the backend matches types (case and surrounding spaces alone are no change), each typed reference the saved row sets is in the patch, even where its text is the saved text: on a retyped row the same text names another component. It is never a no-op there, and never left to the cascade.
+  2. **Draft renames.** The draft's own rename rewrites a held typed reference only where it names the renamed component of the row's current type, as it rewrites any reference. A reference held after the rename names what its text says.
+  3. **Type back to saved.** When the type field returns to its saved type, by Revert, Undo or an edit, a held typed reference equal to its saved text leaves the patch, and the cascade governs it again, unless the draft renames a component of that type to that text: the text then names that component, and the reference stays so that a Revert of the name takes it along. One that differs stays, as the user's value.
+  4. **Edits and Revert** of a typed reference work as for any field, and rule 1 applies after, as it does after an edit or Revert of any other field of the row, its name included. A held reference at its saved text shows as changed but offers no Revert, which would only hold it again.
+
+  #2401 must order the batch so that the cascade runs over the saved rows and the update's held value lands after it: name-only operations first, then every other patch under the new names (part 3's Needs decision 5). The cases, for saved Shapes S-line `{component: Line, idx: L1}` and S-bus `{component: Bus, idx: Z1}`:
+
+  | Case | The draft | The saved batch ends with |
+  | --- | --- | --- |
+  | Retype S-line to Bus | S-line `{component: Bus, idx: L1}` | S-line on Bus L1 |
+  | Then rename saved Line L1 to L7 | S-line unchanged: it names a Bus | the cascade moves S-line's saved row to L7, then the update sets Bus L1 |
+  | Retype S-line to Bus with a created Bus L1, then rename the create to Z9, then to Z10 | `idx: Z9`, then `idx: Z10` | S-line on the created Bus Z10; the server never cascades a create |
+  | Row 3's first rename, with a created Link Z9 too, then rename Link Z9 to Z5 | S-line unchanged: it names a Bus | S-line on Bus Z9 |
+  | Row 3's first rename, with a created Link Z9 too, then retype S-line to Link | `{component: Link, idx: Z9}`: the held text stays | S-line on Link Z9 |
+  | Revert of the type | `idx: L1` leaves with the type | S-line as saved |
+  | Revert of the type, then rename Line L1 to L7 | nothing for S-line | the cascade moves S-line to L7, as the grid shows, marked |
+  | Rename the created Bus L1 to Z9, then Revert of the type | `{idx: Z9}`, the user's value | S-line on Line Z9 |
+  | A Shape saved on Bus Z9, which no saved bus holds, drafts `idx: Z3`, Bus Z3 is renamed to Z9, the Shape is retyped to Line, then Revert of the type | `{idx: Z9}`, which the rename put there | the Shape on the renamed Bus Z9; a Revert of the name gives it `idx: Z3` again |
+  | Edit of the idx to L2, on the retyped row | `idx: L2` | S-line on Bus L2 |
+  | Edit of the idx back to L1, on the retyped row | `idx: L1`, held | S-line on Bus L1 |
+  | Edit of the idx on a row of its saved type, then back to L1 | `idx` leaves, as any field's saved value | S-line as saved |
+  | Revert of the idx, on the retyped row | `idx: L1`, held | S-line on Bus L1 |
+  | Rename saved Bus Z3 to Z9, then retype a Shape `{Line, Z3}` to Bus | `{component: Bus, idx: Z3}`: the earlier rename does not reach back | that Shape on Bus Z3, which the rename gave up, as the grid shows: its saved row names a Line, so the rename does not reach it |
+  | Case-only change of S-bus's type, `Bus` to `bus` | `{component: bus}`, no idx: not a retype | the cascade governs S-bus's idx |
+  | Then rename an unrelated Bus Z3 | the rename writes at once, reading no saved row | Z3 renamed; S-bus untouched |
+  | Edits and Reverts while the framework's types are read | the carry needs no types, so it applies at once; a rename still waits for the types | as the rows above |
+  | A draft whose base is older than the version shown | the held value and its `before` come from the saved row the grid shows, as every edit's `before` does; Re-apply (#2402) checks a moved base | as the rows above |
+  | A record `frontend/` wrote, retyped with no idx held | nothing to rewrite: the cascade governs it, and the next edit or Revert of the row, of its name too, holds it | the cascade's result, which the grid shows |
+
+  The rename reads a referrer's saved row, at the draft's base version, only for a drafted update that holds a typed reference without its type field, as S-bus `{idx: Z3}` does: the saved row then gives the type.
+- **A rename waits only on what the draft makes it need.** The page reads each referring type's description when it opens on the current version, never on an earlier one, which renames nothing. A rename waits on that read only where a draft entry holds the old name in that type's referring field, so a rename no entry refers to writes at once, even while the read is slow.
+- **A rename that waits on that read applies only to the draft it began on:** the same base, not discarded or replaced since, in any tab, and the component still under the name its cell showed, so a waiting rename or name Revert never overwrites another tab's rename. An edit that empties the draft, an Undo among them, does not replace it in the tab that made it; a Discard, here or in another tab, or another tab's new draft does. One whose component already holds the name it aimed for, as another tab's same rename or Revert leaves it, settles quietly. Otherwise it is refused with its reason; when only the rows or descriptions it needs changed, it reads them again once, but not after an Undo has taken it out. Closing or reloading the page asks first while it waits; moving elsewhere in the app does not, and the rename goes on there, applying or refused as above. An emptied draft stays the same draft only in the tab that emptied it: the stored record keeps `frontend/`'s format (the epic's decision 5), where an empty draft is no record at all, so another tab reads it as discarded and refuses a rename waiting there, safely, with its toast.
+  - **Its toast mentions saving** (the owner's decision, 23 Nov): "The draft was saved, discarded or replaced while the components that name it were read.", since a Save that clears the draft refuses a rename still waiting with it.
+- **Renaming waits for the framework's types;** other edits and a field's Revert do not.
+- **A row the draft creates carries an optional `id`** (the owner's decision, [#2396, comment](https://github.com/transition-zero/tz-ps-composer/issues/2396#issuecomment-7063792626)): a random UUID that `createEntry` gives it and every rename keeps. `frontend/` ignores the field, and a create it wrote has none.
+  - **The draft store matches a create by its `id`** wherever both sides carry one, and otherwise by its name, as before. So a created component's series follow it through renames across writes and reloads, and a whole-draft write replayed over another tab's rename of the same create keeps one create, under this tab's name.
+  - **A rename that waits on a read applies only to the create of that `id`.** Another tab's rename of it, even one that gives its old name to another create, refuses the rename with its toast, and one that takes the create away drops it quietly. A create with no `id` keeps the earlier rule: a count of this tab's own renames of the row, and the name the last one gave it, so a second rename to that name settles quietly.
+
+**Design change** (the owner's decision, 21 Nov, [#2396, comment](https://github.com/transition-zero/tz-ps-composer/issues/2396#issuecomment-7063792626)): the design has no inline rename: double-clicking its name cell opens the inspector, which is the full-grid epic's. Renaming from the name cell is accepted, and a renamed name takes the changed-cell pattern.
+
+**Decided** (the owner, 23 Nov, [#2426, Decisions, Part 3](https://github.com/transition-zero/tz-ps-conductor/pull/2426), items 2 and 3, raised in [#2429](https://github.com/transition-zero/tz-ps-conductor/pull/2429)):
+
+1. The name rules are `frontend/`'s component rules: not empty, not `.` or `..`, and not a name in use, which includes a saved name another rename gave up, until the save.
+2. A reference whose target types the framework does not list opens the text editor, as `frontend/` does.
+
 ## Screenshots
 
 From the design prototype, 1440×900, settings applied (network `gb-zonal-2019`).
@@ -85,6 +137,8 @@ Composer's mockups, with this epic's decisions drawn. They show what each state 
 - **`DataGrid` is a thin port.** It lacks the quick filter, CSV export, editors, the cell API, paste and the cell range (`components/data-grid/edition.ts:23-46` against `frontend/src/lib/data-grid/edition.ts:37-53`; `frontend/src/lib/data-grid/data-grid.tsx` is 761 lines, `use-cell-range.ts` 503).
 - **No shadcn sheet, checkbox, command or context menu** in `src/ui` yet; the first rung to need each adds it.
 
+**Two tabs.** The desktop app has one window, so one tab edits a draft at a time. The store still keeps another tab's write in ordinary use: one tab writes, then another. Simultaneous conflicting edits in two tabs, such as two renames onto one name or a failed write in between, are handled only so far as each name holds one entry; anything further waits for the web build to need it.
+
 ## Changes by package
 
 - `backend/libs/tz_ps_models`: `ComponentTypeDisplay.section` (a slug and its order) and `ComponentTypeDisplay.parent` (the `url_token` of the type it is listed under, or null), carried through `tz_ps_http` schemas; both registries fill them (decision 3), and carriers and global constraints become `always` (decision 4). A framework that gives no display, or no section, lists the type under section `other` at rank 0. PyPSA's SubNetwork has no type to list under Network: it has only output fields, and the model generator skips a type with no inputs, so decision 3's "sub-networks" is absent.
@@ -92,6 +146,7 @@ Composer's mockups, with this epic's decisions drawn. They show what each state 
 - `frontend-next/src/routes/_shell/projects/$project/networks/$name/components/` and `versions/$version/components/`: the index redirect, the `$type` routes, loaders.
 - `frontend-next/src/features/components/` (new): the page, type list, toolbar, columns, editors, results, statistics, add, delete, import, export.
 - `frontend-next/src/features/drafts/` (new): the draft store, record, rebase, undo, the header controls, the Save, Discard and Re-apply dialogs, the Stale band.
+  - **Renaming a network or project moves its draft** (the owner's decision, 23 Nov), as `frontend/`'s `moveDraft` does (`features/networks/move-drafts.ts`): the Overview rename, the networks menu's Rename… and a project rename, which moves the draft of each of its networks. A draft the new name already holds is kept, and the old name's then stays where it is; the old name's is deleted only as this tab read it, so another tab's later edit there stays too. Unlike `frontend/`, the moved draft keeps its base version and is not moved onto the rename's version, so the rename, which writes a version, leaves it stale, as the epic's decision 10 says. Undo's history stays behind: its steps are edits of the old name's draft.
 - `frontend-next/src/features/shell/`: the version chip's draft state (`crumbs.tsx`), `tab-links.ts` (`only` as a list, kept as typed).
 - `frontend-next/src/features/runs/run-controls.tsx`: Save and solve while a draft is open.
 - `frontend-next/src/components/data-grid/`: the props, modules and locale text the grid needs (quick filter, export, editors, cell API, paste, the cell range).
@@ -117,3 +172,10 @@ Composer's mockups, with this epic's decisions drawn. They show what each state 
 | Import plans adds, changes and refusals and skips series | upload a CSV; assert the Review step and the draft |
 | An earlier version offers no write | render `versions/$version/components/$type`; no Add, no editor, Export works |
 | Outputs and statistics show only with Results on | toggle Results; assert the columns |
+
+## What this leaves to a later part
+
+- **"Show N changes" is not "Review changes".** In the design, "Show N changes" filters the grid to the rows the draft edits; "Review changes" opens the comparison of the draft against Current that this epic defers (decision 8). The part that draws "Show N changes" builds the filter on its own, without waiting for that comparison.
+- **The rung that lets a create be removed handles the references to it,** a typed reference a retyped row holds among them: once a create can go, a reference that names it names a component that is gone.
+- **Any write that changes a row's type field passes through `holdTypedFields`,** as an edit and a Revert do: paste, fill, Set and import, in the rungs that add them. Otherwise a retyped row's typed reference is left to the cascade.
+- **The rung that deletes rows stops counting and exporting them.** A row the draft deletes is still in the grid's row count and in its CSV export (#2428); no part of this rung can delete one yet.

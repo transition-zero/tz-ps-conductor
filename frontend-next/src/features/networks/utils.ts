@@ -8,11 +8,24 @@ import type {
 import { ListAllNetworksSort } from "@tz-ps-conductor/sdk/generated/model/listAllNetworksSort";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
+import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { NETWORKS_PAGE_SIZE } from "@/features/networks/constants";
 import { HOUR, labelInstant } from "@/features/networks/time-axis/timesteps";
 import { pageNumber, searchText } from "@/features/projects/utils";
 import { i18n } from "@/i18n";
 import { isApiNotFound, problemOf } from "@/lib/errors";
+
+export function networkOverviewQueryOptions(
+	project: string,
+	name: string,
+	version?: string,
+) {
+	return getGetNetworkQueryOptions(
+		project,
+		name,
+		version === undefined ? undefined : { version },
+	);
+}
 
 export function componentRows(
 	declared: readonly ComponentTypeSummary[],
@@ -63,6 +76,32 @@ export function typeLabel(token: string): string {
 		globals: t`Globals`,
 	};
 	return known[token] ?? tokenLabel(token);
+}
+
+// One of a type, for a count of one; undefined for a type it does not know.
+export function typeSingularLabel(token: string): string | undefined {
+	const known: Record<string, string> = {
+		buses: t`Bus`,
+		lines: t`Line`,
+		links: t`Link`,
+		transformers: t`Transformer`,
+		generators: t`Generator`,
+		loads: t`Load`,
+		storage_units: t`Storage unit`,
+		stores: t`Store`,
+		nodes: t`Node`,
+		techs: t`Tech`,
+		tech_nodes: t`Tech node`,
+		shunt_impedances: t`Shunt impedance`,
+		line_types: t`Line type`,
+		processes: t`Process`,
+		transformer_types: t`Transformer type`,
+		carriers: t`Carrier`,
+		global_constraints: t`Global constraint`,
+		shapes: t`Shape`,
+		globals: t`Global`,
+	};
+	return known[token];
 }
 
 // A type's name as it reads inside a sentence, "Only 2 generators", which each language
@@ -260,7 +299,7 @@ export type DialogRefusal =
 	| { stale: true; detail?: string }
 	| { stale: false; detail: string };
 
-function isStale(error: unknown): boolean {
+export function isStale(error: unknown): boolean {
 	const type = problemOf(error)?.type;
 	return (
 		(error instanceof ApiError && error.status === 412) ||

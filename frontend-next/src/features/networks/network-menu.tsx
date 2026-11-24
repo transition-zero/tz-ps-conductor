@@ -7,6 +7,7 @@ import {
 import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { RenameDialog } from "@/components/rename-dialog";
+import { moveDraft } from "@/features/drafts/store";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { problemOf } from "@/lib/errors";
@@ -42,14 +43,20 @@ export function NetworkMenu({
 	const { project, name } = network;
 
 	const rename = async (to: string) => {
+		let renamed: Awaited<ReturnType<typeof updateNetwork.mutateAsync>>;
 		try {
-			await updateNetwork.mutateAsync({ project, name, data: { name: to } });
+			renamed = await updateNetwork.mutateAsync({
+				project,
+				name,
+				data: { name: to },
+			});
 		} catch (error) {
 			void refresh();
 			return (
 				problemOf(error)?.detail ?? t`Could not rename the network. Try again.`
 			);
 		}
+		await moveDraft({ project, name }, { project, name: renamed.name });
 		toast.add({ title: t`Renamed to ${to}`, type: "success" });
 		void refresh();
 	};
