@@ -3,6 +3,7 @@ import {
 	getGetProjectQueryKey,
 	useUpdateProject,
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
+import { moveProjectDrafts } from "@/features/drafts/store";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { useFollowRename } from "@/lib/follow-rename";
 import { removePath } from "@/lib/query-client";
@@ -29,6 +30,7 @@ export function useRenameProject() {
 			throw error;
 		}
 		queryClient.setQueryData(getGetProjectQueryKey(renamed.name), renamed);
+		await moveProjectDrafts(from, renamed.name);
 		const page = "/projects/$project" as const;
 		await followRename(
 			{ to: page, params: { project: from } },

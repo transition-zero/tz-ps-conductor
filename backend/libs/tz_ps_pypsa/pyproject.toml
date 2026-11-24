@@ -2,6 +2,7 @@
 name = "tz-ps-pypsa"
 version = "0.1.0"
 requires-python = ">=3.13,<3.15"
+license = "Apache-2.0"
 dependencies = [
     "numpy>=2",
     "pandas>=3.0.5",

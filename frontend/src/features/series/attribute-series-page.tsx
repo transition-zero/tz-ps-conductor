@@ -25,7 +25,15 @@ import {
 	getListFrameworkComponentTypesSuspenseQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { cn } from "cn";
-import { type ReactNode, Suspense, useEffect, useMemo, useState } from "react";
+import {
+	type ReactNode,
+	Suspense,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
+import { toast } from "sonner";
 import { overlayRows } from "#/features/components/draft/draft";
 import {
 	editSeriesDraft,
@@ -52,6 +60,7 @@ import {
 	cellsOf,
 	DataGrid,
 	type DataGridColumn,
+	type DataGridHandle,
 	type DataGridMenuItem,
 	type GridCell,
 } from "#/lib/data-grid";
@@ -76,7 +85,15 @@ import {
 	SelectValue,
 } from "#/ui/components/select";
 import { Skeleton } from "#/ui/components/skeleton";
+import { readSeriesHeader } from "./csv";
+import { exactFit, readAxis, readSeriesTable } from "./fit";
 import { LoadSeriesDialog } from "./load-series-dialog";
+import {
+	isTimedPaste,
+	pastedEdits,
+	pastedFile,
+	usePastedText,
+} from "./pasted-file";
 import {
 	CELL_CLASSES,
 	type Column,
@@ -91,10 +108,12 @@ import {
 import {
 	axisFingerprint,
 	badCells,
+	editedSeries,
 	extendedFloat,
 	fallbackOf,
 	invalidCells,
 	type SeriesCells,
+	withEdits,
 	withValues,
 } from "./series-draft";
 import { CellProblems, RangeTools } from "./series-grid-tools";
@@ -545,8 +564,8 @@ function SeriesSetRows({
 	);
 	const matchedDrafted = useMemo(
 		() =>
-			matched.map((row) => row.name).filter((name) => draftHeld.includes(name)),
-		[matched, draftHeld],
+			matched.map((row) => row.name).filter((name) => createdNames.has(name)),
+		[matched, createdNames],
 	);
 	const noun = typeLabel(type);
 	return (
@@ -867,6 +886,103 @@ function SeriesSetBoard({
 			),
 		);
 	};
+	const axis = useMemo(
+		() => readAxis(network.timesteps ?? []),
+		[network.timesteps],
+	);
+	// Every column must name a different component on the page, so nothing is matched
+	// by hand.
+	const pasteIntoDraft = (text: string) => {
+		const at = draft?.baseVersion ?? network.version_id;
+		const table = readSeriesTable(text);
+		const exact =
+			"rows" in table && !waiting && loaded !== undefined
+				? exactFit(table, axis)
+				: undefined;
+		// A component may be named `gas [MW]` beside `gas`, on this page or another, saved
+		// or made in the draft, so a heading that could name either is left to the dialog.
+		const names = new Set([
+			...everyRow.map((body) => body.name),
+			...created,
+			...sources.map(({ component }) => component),
+		]);
+		const sourceOf = (header: string | undefined) => {
+			if (header === undefined) {
+				return undefined;
+			}
+			const unitless = readSeriesHeader(header).name;
+			const name =
+				names.has(header) && names.has(unitless) && header !== unitless
+					? undefined
+					: names.has(header)
+						? header
+						: unitless;
+			return sources.find(({ component }) => component === name);
+		};
+		const named = exact?.map((column) => ({
+			source: sourceOf(column.header),
+			values: column.values,
+		}));
+		if (
+			at == null ||
+			named === undefined ||
+			named.some(({ source }) => source === undefined) ||
+			new Set(named.map(({ source }) => source?.component)).size !==
+				named.length
+		) {
+			return false;
+		}
+		const changed = named.flatMap(({ source, values }) =>
+			source === undefined
+				? []
+				: pastedEdits(
+						source.component,
+						values,
+						editedSeries(
+							source.held,
+							labels.length,
+							source.fallback,
+							edits[source.component] ?? {},
+						),
+					),
+		);
+		if (changed.length > 0) {
+			const base = {
+				version: at,
+				axis: axisFingerprint(network.timesteps ?? []),
+			};
+			history.undoable(() =>
+				editSeriesDraft(project, name, (current) =>
+					withEdits(current, base, type, attribute, changed),
+				),
+			);
+		}
+		toast(
+			changed.length === 0
+				? "The pasted values match the series."
+				: `Pasted ${plural(changed.length, "changed value")} into the draft.`,
+		);
+		return true;
+	};
+	const [pastedSheet, setPastedSheet] = useState<File>();
+	const takeSeries = (text: string) => {
+		if (!pasteIntoDraft(text)) {
+			setPastedSheet(pastedFile(text));
+		}
+	};
+	const board = useRef<HTMLDivElement>(null);
+	usePastedText(
+		board,
+		readOnly || labels.length === 0 ? undefined : takeSeries,
+		true,
+	);
+	const takePaste = (text: string) => {
+		if (!isTimedPaste(text, axis)) {
+			return false;
+		}
+		takeSeries(text);
+		return true;
+	};
 	const [adding, setAdding] = useState<ComponentBody>();
 	const columns = useMemo<DataGridColumn<TimestepRow>[]>(
 		() => [
@@ -936,6 +1052,7 @@ function SeriesSetBoard({
 	);
 
 	const [range, setRange] = useState<CellRange>();
+	const grid = useRef<DataGridHandle>(null);
 	const [goTo, setGoTo] = useState<GridCell>();
 	const [setting, setSetting] = useState<CellRange>();
 	const menuItems = (selected: CellRange): DataGridMenuItem[] =>
@@ -960,7 +1077,7 @@ function SeriesSetBoard({
 
 	return (
 		<>
-			<PageBody>
+			<PageBody ref={board}>
 				{header}
 				{filters}
 				{failed.isError ? (
@@ -990,17 +1107,22 @@ function SeriesSetBoard({
 									labels={labels}
 									lines={lines}
 									label={`${attribute} of the ${plural(lines.length, "component")} on this page that hold a series`}
+									onStepClick={(step) =>
+										setGoTo({
+											rowId: String(step),
+											colId: range?.colIds[0] ?? "timestep",
+										})
+									}
 								/>
 							</figure>
 						)}
-						{!readOnly && (
-							<RangeTools
-								range={range}
-								history={history}
-								onSet={setSetting}
-								onFillDown={fillDown}
-							/>
-						)}
+						<RangeTools
+							range={range}
+							grid={grid}
+							{...(!readOnly && {
+								editing: { history, onSet: setSetting, onFillDown: fillDown },
+							})}
+						/>
 						{!readOnly && (
 							<CellProblems
 								cells={problems}
@@ -1013,6 +1135,7 @@ function SeriesSetBoard({
 						)}
 						<div className="flex min-h-72 flex-1 flex-col">
 							<DataGrid
+								handle={grid}
 								aria-label="Series"
 								key={`${project}/${name}/${type}/${attribute}`}
 								columns={columns}
@@ -1024,6 +1147,7 @@ function SeriesSetBoard({
 								menuItems={menuItems}
 								{...(!readOnly && {
 									onPaste: write,
+									takePaste,
 									onCellRangeClear: clear,
 									onCellRangeFillDown: fillDown,
 									onUndo: history.undo,
@@ -1050,6 +1174,8 @@ function SeriesSetBoard({
 												unsaved={[...created]}
 												held={held}
 												version={indexVersion}
+												pasted={pastedSheet}
+												onPastedClose={() => setPastedSheet(undefined)}
 											/>
 										)}
 									</>
