@@ -285,7 +285,8 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 	} else {
 		state = `${target.component}@${rows.data.version_id}/${series.data.version_id}`;
 		const notes =
-			row.status === undefined && row.changed.length === 0
+			row.status === "created" ||
+			(row.status === undefined && row.changed.length === 0)
 				? []
 				: [t`The map shows the saved version until you save.`];
 		if (row.status === "deleted") notes.push(t`Deleted in the draft`);

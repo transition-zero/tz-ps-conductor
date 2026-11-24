@@ -766,14 +766,11 @@ export function ComponentsPageCard({
 	const way = useAddWay((state) => state.way);
 	const [importing, setImporting] = useState(false);
 	const [dropped, setDropped] = useState<DroppedFiles>();
-	const canImport =
-		showsGrid &&
-		editing !== undefined &&
-		description.data !== undefined &&
-		base !== undefined;
+	const canImport = showsGrid && description.data !== undefined;
+	const canDrop = canImport && editing !== undefined && base !== undefined;
 	useWindowFileDrop((files) => {
 		if (version !== undefined) return;
-		if (!canImport) {
+		if (!canDrop) {
 			if (error) return;
 			toast.add({
 				title: t`Wait for the table to load, then drop the file again.`,
