@@ -3,6 +3,7 @@ name = "tz-ps-conductor-backend"
 version = "0.1.0"
 description = "Backend for Conductor."
 requires-python = ">=3.13,<3.15"
+license = "Apache-2.0"
 # Core only; the framework/solver and web packages are opt-in extras below.
 dependencies = [
     "pydantic>=2.12",
@@ -90,7 +91,12 @@ dev = [
 ]
 
 [build-system]
-requires = ["hatchling"]
+# 1.27 is the first hatchling that writes `project.license` into the built metadata as
+# `License-Expression`, under `Metadata-Version: 2.4`. Do not lower this floor because
+# 1.26 builds: it drops the licence expression, or writes it as the old free-text
+# `License` field, and the release manifest this build-system is copied into declares
+# the licence precisely so the wheel carries it.
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
