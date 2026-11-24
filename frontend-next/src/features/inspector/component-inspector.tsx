@@ -4,7 +4,10 @@ import { notFound } from "@tanstack/react-router";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { getGetFrameworkComponentTypeQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import {
+	getGetFrameworkComponentTypeQueryOptions,
+	getListFrameworkComponentTypesQueryOptions,
+} from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { type ReactNode, useId, useMemo } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -13,7 +16,11 @@ import {
 } from "@/features/component-panel/component-panel";
 import { namesCarrier } from "@/features/component-panel/panel-fields";
 import { useTypeName } from "@/features/component-panel/use-type-name";
-import { gridFields, type TypeSeries } from "@/features/components/utils";
+import {
+	gridFields,
+	referenceFields,
+	type TypeSeries,
+} from "@/features/components/utils";
 import { overlayRows } from "@/features/drafts/draft";
 import { useDraft } from "@/features/drafts/use-draft";
 import {
@@ -119,11 +126,35 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		target.name,
 		target.pinned === undefined,
 	);
+	// The type list maps a reference's component types to url tokens, so a rename
+	// elsewhere in the draft reaches the fields that name it, as on the Components tab.
+	const types = useQuery(
+		getListFrameworkComponentTypesQueryOptions(target.framework),
+	);
+	const typeItems = types.data?.items;
 	const componentType = description.data?.component_type;
+	const references = useMemo(
+		() =>
+			description.data === undefined || typeItems === undefined
+				? undefined
+				: {
+						fields: referenceFields(description.data),
+						tokens: new Map(
+							typeItems.map((each) => [each.component_type, each.url_token]),
+						),
+					},
+		[description.data, typeItems],
+	);
 	const items = rows.data?.items;
 	const row = useMemo(() => {
 		if (items === undefined || componentType === undefined) return undefined;
-		const overlaid = overlayRows(draft, target.type, componentType, items);
+		const overlaid = overlayRows(
+			draft,
+			target.type,
+			componentType,
+			items,
+			references,
+		);
 		return (
 			overlaid.find((each) => each.key === target.component) ??
 			overlaid.find(
@@ -131,7 +162,7 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 					each.status === "created" && each.body.name === target.component,
 			)
 		);
-	}, [draft, target.type, target.component, componentType, items]);
+	}, [draft, target.type, target.component, componentType, items, references]);
 
 	if (
 		isApiNotFound(rows.error) &&
@@ -193,7 +224,7 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 	} else {
 		state = `${target.component}@${rows.data.version_id}/${series.data.version_id}`;
 		const notes =
-			row.status === undefined
+			row.status === undefined && row.changed.length === 0
 				? []
 				: [t`The map shows the saved version until you save.`];
 		if (row.status === "deleted") notes.push(t`Deleted in the draft`);

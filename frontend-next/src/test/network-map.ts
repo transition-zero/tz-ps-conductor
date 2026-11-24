@@ -14,7 +14,11 @@ import {
 	getGetNetworkVersionResponseMock,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetFrameworkComponentTypeResponseMock } from "@tz-ps-conductor/sdk/generated/registry/registry.faker";
-import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import {
+	getGetFrameworkComponentTypeMockHandler,
+	getListFrameworkComponentTypesMockHandler,
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { PYPSA } from "@/test/components";
 import { renderWithRouter, screen } from "@/test/render";
 import { server } from "@/test/server";
 
@@ -145,6 +149,7 @@ export function serveNetwork(components?: {
 			version_id: new URL(request.url).searchParams.get("version") ?? "v2",
 			series: {},
 		})),
+		getListFrameworkComponentTypesMockHandler({ items: PYPSA }),
 		getGetFrameworkComponentTypeMockHandler(({ params }) => ({
 			component_type: String(params.type),
 			url_token: String(params.type),

@@ -2749,6 +2749,56 @@ describe("the draft", () => {
 		).toBeVisible();
 	});
 
+	test("a rename elsewhere in the draft shows in the fields that name it, marked, with the note", async () => {
+		// Arrange
+		serveNetwork({
+			fields: {
+				...FIELDS,
+				lines: (FIELDS.lines ?? []).map((each) =>
+					each.name === "bus0"
+						? {
+								...each,
+								references: {
+									kind: "component",
+									component_types: ["Bus"],
+									type_from_field: null,
+									component_type: null,
+									strength: null,
+									also_catalogue: false,
+								},
+							}
+						: each,
+				),
+			},
+			rows: {
+				...ROWS,
+				lines: [{ component_type: "Line", name: "n-c", bus0: "North" }],
+			},
+		});
+		seed([
+			{
+				op: "update",
+				type: "buses",
+				name: "North",
+				patch: { name: "North2" },
+				before: { name: "North" },
+			},
+		]);
+		await openMap();
+
+		// Act
+		click("branch-lines", named("branches", "n-c"));
+
+		// Assert
+		const panel = within(await inspector("n-c"));
+		const bus = await panel.findByRole("textbox", { name: /Bus 0/ });
+		await waitFor(() => expect(bus).toHaveValue("North2"));
+		expect(fieldOf(bus).querySelector("[data-drafted]")).not.toBeNull();
+		expect(
+			panel.getByText("The map shows the saved version until you save."),
+		).toBeVisible();
+	});
+
 	test("a component the draft renames shows its draft name, with Saved as", async () => {
 		// Arrange
 		seed([
