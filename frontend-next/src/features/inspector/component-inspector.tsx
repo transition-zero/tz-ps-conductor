@@ -20,6 +20,7 @@ import {
 	gridFields,
 	referenceFields,
 	type TypeSeries,
+	typeTokens,
 } from "@/features/components/utils";
 import { overlayRows } from "@/features/drafts/draft";
 import { useDraft } from "@/features/drafts/use-draft";
@@ -128,9 +129,10 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 	);
 	// The type list maps a reference's component types to url tokens, so a rename
 	// elsewhere in the draft reaches the fields that name it, as on the Components tab.
-	const types = useQuery(
-		getListFrameworkComponentTypesQueryOptions(target.framework),
-	);
+	const types = useQuery({
+		...getListFrameworkComponentTypesQueryOptions(target.framework),
+		enabled: target.framework !== "",
+	});
 	const typeItems = types.data?.items;
 	const componentType = description.data?.component_type;
 	const references = useMemo(
@@ -139,9 +141,7 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 				? undefined
 				: {
 						fields: referenceFields(description.data),
-						tokens: new Map(
-							typeItems.map((each) => [each.component_type, each.url_token]),
-						),
+						tokens: typeTokens(typeItems),
 					},
 		[description.data, typeItems],
 	);

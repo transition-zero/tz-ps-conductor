@@ -41,6 +41,7 @@ import {
 	gridFields,
 	requiredEmpty,
 	requiredMessage,
+	typeTokens,
 } from "@/features/components/utils";
 import {
 	type CreateEntry,
@@ -552,12 +553,7 @@ function SaveVersionDialogBody({
 		sentSeries: SeriesPatch | undefined,
 		parts: { draft: Draft | undefined; series: SeriesDraft | undefined },
 	) => {
-		const tokens = new Map(
-			(typeList?.items ?? []).map((each) => [
-				each.component_type,
-				each.url_token,
-			]),
-		);
+		const tokens = typeTokens(typeList?.items ?? []);
 		const mapped = mapBatchProblem(
 			problem,
 			sources,

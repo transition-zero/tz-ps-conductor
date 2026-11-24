@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import {
 	componentTypeQueryOptions,
 	incomingFields,
+	typeTokens,
 } from "@/features/components/utils";
 
 // The framework's types and one type's description, with what names a component of
@@ -21,13 +22,7 @@ export function useTypeReferences(framework: string, type: string) {
 	const typeItems = types.data?.items;
 	const componentType =
 		typeItems?.find((each) => each.url_token === type)?.component_type ?? "";
-	const tokens = useMemo(
-		() =>
-			new Map(
-				(typeItems ?? []).map((each) => [each.component_type, each.url_token]),
-			),
-		[typeItems],
-	);
+	const tokens = useMemo(() => typeTokens(typeItems ?? []), [typeItems]);
 	const referencedBy = description.data?.referenced_by;
 	const incoming = useMemo(
 		() =>

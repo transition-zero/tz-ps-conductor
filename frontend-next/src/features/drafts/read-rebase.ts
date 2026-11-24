@@ -23,6 +23,7 @@ import {
 	loadRenameScope,
 	referenceRowsQueryOptions,
 	typedFields,
+	typeTokens,
 } from "@/features/components/utils";
 import {
 	currentName,
@@ -554,9 +555,7 @@ async function readCascades(
 	const listed = await queryClient.ensureQueryData(
 		getListFrameworkComponentTypesQueryOptions(framework),
 	);
-	const tokens = new Map(
-		listed.items.map((each) => [each.component_type, each.url_token]),
-	);
+	const tokens = typeTokens(listed.items);
 	const readDescription = (type: string) =>
 		queryClient.ensureQueryData(componentTypeQueryOptions(framework, type));
 	const eitherWay = choosableOntoHeld(record.entries, components);
@@ -749,9 +748,7 @@ async function renameScopes(
 	const types = await queryClient.ensureQueryData(
 		getListFrameworkComponentTypesQueryOptions(framework),
 	);
-	const tokens = new Map(
-		types.items.map((each) => [each.component_type, each.url_token]),
-	);
+	const tokens = typeTokens(types.items);
 	return new Map(
 		await settledAll(
 			scoped.map(async (entry): Promise<[string, RenameScope]> => {
