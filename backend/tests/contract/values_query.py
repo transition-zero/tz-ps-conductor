@@ -24,7 +24,16 @@ def client(
 def version_id(client: TestClient) -> str:
     network = Network("baseline", "pypsa")
     network.add_component("Bus", "north")
-    network.add_component("Generator", "gas", bus="north", carrier="gas", p_nom=10.0)
+    network.add_component(
+        "Generator",
+        "gas",
+        bus="north",
+        carrier="gas",
+        p_nom=10.0,
+        committable=True,
+        p_nom_max=float("inf"),
+        p_nom_set=5.0,
+    )
     network.add_component("Generator", "wind", bus="north", carrier="wind")
     return str(Project.create("acme").save_network(network, title="v1").version_id)
 
@@ -159,3 +168,47 @@ def test_a_version_the_network_does_not_hold_is_not_found(
 
     assert response.status_code == 404, response.text
     assert response.json()["type"] == "/problems/version-not-found"
+
+
+def test_an_infinite_value_answers_its_extended_float_spelling_stated_or_by_default(
+    client: TestClient, version_id: str
+) -> None:
+    response = _query(client, value={"kind": "attribute", "name": "p_nom_max"})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["series"][0]["values"] == ["Infinity", "Infinity"]
+
+
+def test_a_component_that_states_no_value_where_the_registry_has_no_number_holds_none(
+    client: TestClient, version_id: str
+) -> None:
+    response = _query(client, value={"kind": "attribute", "name": "p_nom_set"})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["series"][0]["values"] == [5.0, None]
+
+
+def test_a_component_that_states_no_key_groups_under_the_registry_default(
+    client: TestClient, version_id: str
+) -> None:
+    response = _query(client, group_by=["committable"])
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["keys"][0]["values"] == ["true", "false"]
+    assert body["series"][0]["values"] == [10.0, 0.0]
+
+
+def test_a_measure_is_not_kept_on_postgresql_and_not_grouped_yet_elsewhere(
+    client: TestClient, version_id: str, default_storage: dict[str, object]
+) -> None:
+    expected = (
+        "measures-not-kept"
+        if default_storage.get("warehouse_kind") == "POSTGRESQL"
+        else "values-query-not-supported"
+    )
+
+    response = _query(client, value={"kind": "measure", "name": "supply"})
+
+    assert response.status_code == 501, response.text
+    assert response.json()["type"] == f"/problems/{expected}"

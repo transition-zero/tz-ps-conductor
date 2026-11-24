@@ -1552,8 +1552,8 @@ class GroupedTime(BaseModel):
 
 class GroupedSeries(BaseModel):
     groups: list[int]
-    values: list[float | None]
-    negative: list[float | None] | None
+    values: list[ExtendedFloat | None]
+    negative: list[ExtendedFloat | None] | None
     at: list[int] | None
 
 

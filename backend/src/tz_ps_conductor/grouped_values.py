@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import math
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
 
 from tz_ps_expressions import find_measure
 from tz_ps_models import (
@@ -14,6 +16,7 @@ from tz_ps_models import (
     ValueQuery,
     ValueType,
 )
+from tz_ps_models.float_array import NON_FINITE_BY_SPELLING
 
 from tz_ps_conductor.errors import (
     QueriedValueNotNumericError,
@@ -35,6 +38,7 @@ class QueriedValueFacts:
     default: float | None
     """The number a component that states none holds, or None where the registry gives no
     number (decision 47)."""
+    key_defaults: Mapping[str, str] = field(default_factory=dict)
 
 
 def build_queried_value_facts(
@@ -43,9 +47,12 @@ def build_queried_value_facts(
     """Raises UnknownQueriedValueError, QueriedValueNotNumericError, UnknownGroupKeyError
     and QueryTimeNotAvailableError."""
     facts = _build_facts(component_type, query, framework_name)
-    for key in dict.fromkeys([*query.group_by, *query.filters]):
-        _validate_key(component_type, key, facts)
-    return facts
+    key_defaults = {
+        key: default
+        for key in dict.fromkeys([*query.group_by, *query.filters])
+        if (default := _find_key_default(component_type, key, facts)) is not None
+    }
+    return replace(facts, key_defaults=key_defaults)
 
 
 def _build_facts(
@@ -71,26 +78,43 @@ def _build_facts(
         raise QueriedValueNotNumericError(
             f"{component_type.name}'s {name!r} holds {parameter.value_type.value}, not a number"
         )
-    default = parameter.default
     return QueriedValueFacts(
         parameter.unit,
         parameter.series_support is not SeriesSupport.NONE,
         parameter.is_output_field,
-        float(default)
-        if isinstance(default, (int, float)) and not isinstance(default, bool)
-        else None,
+        _find_number(parameter.default),
     )
 
 
-def _validate_key(component_type: ComponentType, key: str, facts: QueriedValueFacts) -> None:
+def _find_number(default: object) -> float | None:
+    """PyPSA's ``NaN`` default means unset, so it holds no value; an infinite default is a
+    number."""
+    if isinstance(default, str):
+        number = NON_FINITE_BY_SPELLING.get(default)
+        return None if number is None or math.isnan(number) else number
+    if isinstance(default, bool) or not isinstance(default, (int, float)):
+        return None
+    return float(default)
+
+
+def _find_key_default(
+    component_type: ComponentType, key: str, facts: QueriedValueFacts
+) -> str | None:
+    """The text a component that states no ``key`` groups under, as its default reads.
+    Raises UnknownGroupKeyError or QueryTimeNotAvailableError for a key the value cannot
+    be grouped by."""
     if key == TIME_KEY:
         if not facts.varies_over_time:
             raise QueryTimeNotAvailableError("the value does not vary over time")
-        return
+        return None
     if key == COMPONENT_KEY:
-        return
+        return None
     parameter = component_type.find_parameter_type(key)
     if parameter is None or parameter.value_type not in _GROUPABLE:
         raise UnknownGroupKeyError(
             f"{component_type.name} holds no text or yes/no field {key!r} to group by"
         )
+    default = parameter.default
+    if isinstance(default, bool):
+        return "true" if default else "false"
+    return default if isinstance(default, str) else None

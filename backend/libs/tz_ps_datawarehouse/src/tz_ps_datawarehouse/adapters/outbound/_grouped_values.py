@@ -79,7 +79,10 @@ def _create_component_table(
         for component in document.get("components") or ()
         if component.get("component_type") == query.component_type
     ]
-    texts = [[_read_key_text(component, key) for component in held] for key in keys]
+    texts = [
+        [_read_key_text(component, key, query.key_defaults.get(key)) for component in held]
+        for key in keys
+    ]
     values = [_read_number(component, query.value.name, query.default) for component in held]
     selected = ", ".join(
         [
@@ -90,8 +93,11 @@ def _create_component_table(
     connection.execute(f"CREATE TABLE {_COMPONENTS} AS SELECT {selected}", [*texts, values])
 
 
-def _read_key_text(component: Mapping[str, Any], key: str) -> str | None:
-    held = component.get("name" if key == COMPONENT_KEY else key)
+def _read_key_text(component: Mapping[str, Any], key: str, default: str | None) -> str | None:
+    field = "name" if key == COMPONENT_KEY else key
+    if field not in component:
+        return default
+    held = component[field]
     if isinstance(held, bool):
         return "true" if held else "false"
     return held if isinstance(held, str) else None

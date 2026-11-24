@@ -2,7 +2,8 @@
 #
 # Five generators: g1 gas at north, 10 MW and committable; g2 gas at south, -4 MW; g3
 # wind at north, 6 MW; g4 wind at north, stating no p_nom, so it holds PyPSA's default of
-# 0; and g5 at south, 1 MW, with no carrier. The groups of a key rank by the sum of their
+# 0; and g5 at south, 1 MW, with no carrier. Only g1 states committable, so the others
+# hold its default of false. The groups of a key rank by the sum of their
 # components' absolute values.
 
 Feature: Read one value of the components, grouped by up to three keys
@@ -36,7 +37,7 @@ Feature: Read one value of the components, grouped by up to three keys
     And the series "1" holds "-4, none, 1"
     When their "p_nom" is grouped by "bus, carrier, committable"
     Then the API answers 200
-    And the "committable" groups are "none, true"
+    And the "committable" groups are "false, true"
     And the series "0, 0" holds "none, -4"
     And the series "0, 1" holds "10, none"
     And the series "1, 0" holds "6, none"

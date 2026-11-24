@@ -881,10 +881,9 @@ class NetworkWarehouse(Protocol):
     ) -> GroupedValues:
         """One value of the version's components of one type, grouped as ``query`` says.
 
-        An implementer combines the numbers in SQL and builds no ``NetworkModel``: no
-        stored number becomes a Python object before it is aggregated. It reads the
-        components off the version's stored document, and the query has been checked
-        against the framework already. Raises NetworkNotFoundError, VersionNotFoundError,
+        An implementer combines the numbers in SQL and builds no ``NetworkModel``. It
+        reads the components off the version's stored document, and the query has been
+        checked against the framework already. Raises NetworkNotFoundError, VersionNotFoundError,
         and ValuesQueryNotSupportedError where the backend cannot answer the value yet.
         """
         ...

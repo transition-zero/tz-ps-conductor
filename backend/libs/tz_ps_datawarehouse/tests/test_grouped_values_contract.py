@@ -120,13 +120,16 @@ class TestABackendThatAnswersThem:
     def test_three_keys_answer_each_combination_a_component_holds(
         self, stored: NetworkWarehouse
     ) -> None:
-        grouped = stored.read_grouped_values(KEY, _query("bus", "carrier", "committable"))
+        """A component that states no key takes its default; carrier has none."""
+        grouped = stored.read_grouped_values(
+            KEY, _query("bus", "carrier", "committable", key_defaults={"committable": "false"})
+        )
 
         assert grouped == GroupedValues(
             (
                 GroupKeyValues("bus", ("north", "south"), 2, False),
                 CARRIERS,
-                GroupKeyValues("committable", (None, "true"), 2, False),
+                GroupKeyValues("committable", ("false", "true"), 2, False),
             ),
             (
                 GroupedSeries((0, 0), (None, -4.0)),

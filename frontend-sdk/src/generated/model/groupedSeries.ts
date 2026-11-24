@@ -52,6 +52,7 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { ExtendedFloat } from './extendedFloat.ts';
 
 export interface GroupedSeries {
   /**
@@ -60,12 +61,9 @@ export interface GroupedSeries {
      */
   groups: number[];
   /** One per position along the first key; null where no component holds a value; positive parts only with `split_by_sign`. */
-  values: (number | null)[];
-  /**
-     * The negative contributions, aligned to `values`; null without `split_by_sign`.
-     * @nullable
-     */
-  negative: (number | null)[] | null;
+  values: (ExtendedFloat | null)[];
+  /** The negative contributions, aligned to `values`; null without `split_by_sign`. */
+  negative: (ExtendedFloat | null)[] | null;
   /**
      * With `m4`, each value's snapshot index.
      * @nullable

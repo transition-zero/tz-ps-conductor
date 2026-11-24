@@ -4148,13 +4148,21 @@ components:
             the length of `values` is Other.
         values:
           type: array
-          items: {type: [number, 'null']}
+          items:
+            oneOf:
+              - $ref: '#/components/schemas/ExtendedFloat'
+              - type: 'null'
           description: >-
             One per position along the first key; null where no component holds
             a value; positive parts only with `split_by_sign`.
         negative:
-          type: [array, 'null']
-          items: {type: [number, 'null']}
+          oneOf:
+            - type: array
+              items:
+                oneOf:
+                  - $ref: '#/components/schemas/ExtendedFloat'
+                  - type: 'null'
+            - type: 'null'
           description: The negative contributions, aligned to `values`; null without `split_by_sign`.
         at:
           type: [array, 'null']

@@ -64,7 +64,9 @@ class ValueQuery:
     holds as one text or yes/no value; a component without it groups under None.
 
     ``default`` is the number a component that states no value holds: the registry's
-    default, or None where it gives no number, and the component then holds no value."""
+    default, or None where it gives no number, and the component then holds no value.
+    ``key_defaults`` is, by key, the text a component that states no key groups under;
+    a key it leaves out groups such a component under None."""
 
     component_type: str
     value: QueriedValue
@@ -75,6 +77,7 @@ class ValueQuery:
     limits: Mapping[str, GroupLimit] = field(default_factory=dict)
     split_by_sign: bool = False
     default: float | None = None
+    key_defaults: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

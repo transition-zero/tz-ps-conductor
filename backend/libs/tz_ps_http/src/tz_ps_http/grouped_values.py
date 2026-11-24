@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from tz_ps_models import GroupedValuesRead
+from collections.abc import Sequence
+
+from tz_ps_models import ExtendedFloat, GroupedValuesRead
 from tz_ps_models import GroupLimit as ModelGroupLimit
 from tz_ps_models import QueriedValue as ModelQueriedValue
 from tz_ps_models import ValueQuery as ModelValueQuery
 from tz_ps_models import ValueTimeQuery as ModelValueTimeQuery
+from tz_ps_models.values import normalise_extended_float
 
 from tz_ps_http.schemas import (
     GroupedSeries,
@@ -70,10 +73,16 @@ def build_grouped_values(body: ValueQuery, read: GroupedValuesRead) -> GroupedVa
         series=[
             GroupedSeries(
                 groups=list(series.groups),
-                values=list(series.values),
-                negative=None if series.negative is None else list(series.negative),
+                values=_list_extended_floats(series.values),
+                negative=None
+                if series.negative is None
+                else _list_extended_floats(series.negative),
                 at=None if series.at is None else list(series.at),
             )
             for series in grouped.series
         ],
     )
+
+
+def _list_extended_floats(values: Sequence[float | None]) -> list[ExtendedFloat | None]:
+    return [None if value is None else normalise_extended_float(value) for value in values]

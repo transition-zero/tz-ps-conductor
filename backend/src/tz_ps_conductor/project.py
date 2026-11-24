@@ -542,7 +542,9 @@ class Project:
                 key, "a value that varies over time or that a solve writes is not read yet"
             )
         grouped = networks.read_grouped_values(
-            key, replace(query, default=facts.default), version_id=record.version.version_id
+            key,
+            replace(query, default=facts.default, key_defaults=facts.key_defaults),
+            version_id=record.version.version_id,
         )
         return GroupedValuesRead(
             record.version.version_id, None, facts.unit, facts.varies_over_time, grouped
