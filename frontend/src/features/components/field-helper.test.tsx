@@ -3,9 +3,9 @@ import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
-import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
-import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
 import { expect, test, vi } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";

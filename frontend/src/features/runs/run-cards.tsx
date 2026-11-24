@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { Capability } from "@tz-ps-composer/sdk/generated/model/capability";
-import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model/networkVersion";
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
-import type { RunMethod } from "@tz-ps-composer/sdk/generated/model/runMethod";
-import { getListNetworkVersionsQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
+import type { Capability } from "@tz-ps-conductor/sdk/generated/model/capability";
+import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model/networkVersion";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
+import type { RunMethod } from "@tz-ps-conductor/sdk/generated/model/runMethod";
+import { getListNetworkVersionsQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { cn } from "cn";
 import type { ReactNode } from "react";
 import { HistoryNote } from "#/features/capabilities/history-note";

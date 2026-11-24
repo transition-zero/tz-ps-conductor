@@ -29,10 +29,10 @@ from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run
 from tz_ps_workflow import Output, Var, Workflow, WorkflowRun
 from tz_ps_workflow.steps import load, save, solve
 
-from tz_ps_composer import get_object_store, get_runner
-from tz_ps_composer.dependencies import get_workflow_run_store, get_workflow_runs
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor import get_object_store, get_runner
+from tz_ps_conductor.dependencies import get_workflow_run_store, get_workflow_runs
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _HOURS = 24
 
@@ -55,7 +55,7 @@ def _save_one_bus(gas_mw: float) -> None:
 def _build_solve_and_save() -> Workflow:
     return (
         Workflow("raise-gas")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("solve", solve)
         .add_step("store", save, Output("solve").network, as_new_version_of=Var("base"))

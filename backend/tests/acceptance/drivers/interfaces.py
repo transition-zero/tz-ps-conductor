@@ -17,6 +17,10 @@ SeriesKey = tuple[str, str, str]
 """A component type, a component name and an attribute."""
 
 
+class ProjectDriver(Protocol):
+    def has_project(self, project: str) -> None: ...
+
+
 class NetworkDriver(Protocol):
     """Every check raises AssertionError naming what it expected and what it found.
 
@@ -140,8 +144,6 @@ class ImportDriver(Protocol):
 
     A driver holds one scenario's PyPSA file or network until it imports it, then the
     network it imported into and what the import warned of."""
-
-    def has_project(self, project: str) -> None: ...
 
     def has_pypsa_file(self, snapshots: Sequence[str], weightings: Mapping[str, Weighting]) -> None:
         """Writes the file with PyPSA, outside the system under test. A weighting left out

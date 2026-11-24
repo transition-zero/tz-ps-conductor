@@ -18,10 +18,17 @@ export interface DataGridEditorProps<TRow> {
 	// The character typed over the selected cell to start the edit, which replaces its
 	// value; absent when Enter, F2 or a double-click opened it.
 	typed?: string;
+	// Present when a double-click opened the editor: the offset in `text` of the
+	// character it landed on.
+	caretIn?: (text: string) => number;
 }
 
 export interface EditorContext {
 	shownRange: () => CellRange | undefined;
+	caretIn: (
+		rowIndex: number | null,
+		colId: string,
+	) => ((text: string) => number) | undefined;
 }
 
 // The grid ends a popup edit on a mousedown outside it unless an ancestor of the target
@@ -56,6 +63,7 @@ export function PopupEditor<TRow>({
 			colId={colId}
 			range={holds ? shown : undefined}
 			typed={eventKey?.length === 1 ? eventKey : undefined}
+			caretIn={context?.caretIn(node.rowIndex, colId)}
 			close={() => stopEditing()}
 			cell={{ width: column.getActualWidth(), height: eGridCell.offsetHeight }}
 		/>

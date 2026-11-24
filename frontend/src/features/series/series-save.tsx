@@ -1,13 +1,13 @@
 import { useQueryClient } from "@tanstack/react-query";
-import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { NetworkSeriesItem } from "@tz-ps-composer/sdk/generated/model/networkSeriesItem";
-import type { NetworkSeriesWrite } from "@tz-ps-composer/sdk/generated/model/networkSeriesWrite";
-import type { SeriesPatch } from "@tz-ps-composer/sdk/generated/model/seriesPatch";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NetworkSeriesItem } from "@tz-ps-conductor/sdk/generated/model/networkSeriesItem";
+import type { NetworkSeriesWrite } from "@tz-ps-conductor/sdk/generated/model/networkSeriesWrite";
+import type { SeriesPatch } from "@tz-ps-conductor/sdk/generated/model/seriesPatch";
 import {
 	useUpdateNetworkSeries,
 	useWriteNetworkSeriesItem,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	type ComponentProps,
 	type ReactNode,
@@ -16,6 +16,7 @@ import {
 	useState,
 } from "react";
 import { withFieldGroup } from "#/features/forms/app-form";
+import { DescriptionTextarea } from "#/features/forms/description-textarea";
 import { FieldControl, FieldMessage } from "#/features/forms/field-message";
 import type { ProblemMapping } from "#/features/forms/problem";
 import { problemSlug, readProblem } from "#/features/forms/problem";
@@ -30,7 +31,6 @@ import { Button } from "#/ui/components/button";
 import { Dialog, DialogContent, DialogFooter } from "#/ui/components/dialog";
 import { Field, FieldLabel } from "#/ui/components/field";
 import { Input } from "#/ui/components/input";
-import { Textarea } from "#/ui/components/textarea";
 import type { SeriesAddress } from "./series-read";
 import { ifMatch, settle } from "./series-write";
 
@@ -384,7 +384,7 @@ export const VersionTextFields = withFieldGroup({
 								</span>
 							</FieldLabel>
 							<FieldControl error={refusal.fields.description} place="top-end">
-								<Textarea
+								<DescriptionTextarea
 									id={`${idPrefix}-description`}
 									value={field.state.value}
 									placeholder="What changed and why"

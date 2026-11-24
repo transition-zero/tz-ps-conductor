@@ -1,4 +1,4 @@
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
 import { formatObjective, isInFlight } from "#/features/runs/run-format";
 import { RunPill } from "#/features/runs/run-status";
 import { PageSection } from "#/ui/components/page-header";

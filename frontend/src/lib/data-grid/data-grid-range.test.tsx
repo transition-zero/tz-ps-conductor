@@ -1,3 +1,4 @@
+import { fireEvent } from "@testing-library/react";
 import { describe, expect, onTestFinished, test, vi } from "vitest";
 import {
 	renderWithQuery,
@@ -67,6 +68,22 @@ function renderRangeGrid(
 	);
 }
 
+// jsdom has no layout: a viewport from 0 to 300 pixels down with a 40-pixel header.
+function placeViewport() {
+	const measure = Element.prototype.getBoundingClientRect;
+	Element.prototype.getBoundingClientRect = function () {
+		if (this.classList.contains("ag-grid-viewport")) {
+			return new DOMRect(0, 0, 400, 300);
+		}
+		return this.classList.contains("ag-header")
+			? new DOMRect(0, 0, 400, 40)
+			: measure.call(this);
+	};
+	onTestFinished(() => {
+		Element.prototype.getBoundingClientRect = measure;
+	});
+}
+
 // The range as its highlight shows it, in the order the grid shows its rows and
 // columns. A single cell is never highlighted.
 async function highlighted(): Promise<CellRange | undefined> {
@@ -96,6 +113,77 @@ async function highlighted(): Promise<CellRange | undefined> {
 }
 
 describe("selecting", () => {
+	test("a drag held just below the rows goes on down them, frame after frame", async () => {
+		// Arrange
+		placeViewport();
+		renderRangeGrid();
+		await screen.findByTestId(gridTestId.cell("p3", "name"));
+		fireEvent.mouseDown(cell("p1", "name"), { button: 0, clientY: 50 });
+
+		// Act
+		fireEvent.mouseMove(window, { buttons: 1, clientY: 310 });
+
+		// Assert
+		await waitFor(async () =>
+			expect(await highlighted()).toEqual({
+				rowIds: ["p1", "p2", "p3"],
+				colIds: ["name"],
+			}),
+		);
+		fireEvent.mouseUp(window);
+	});
+
+	test("a drag held over the sticky header goes on up the rows", async () => {
+		// Arrange
+		placeViewport();
+		renderRangeGrid();
+		await screen.findByTestId(gridTestId.cell("p3", "name"));
+		fireEvent.mouseDown(cell("p3", "name"), { button: 0, clientY: 200 });
+
+		// Act
+		fireEvent.mouseMove(window, { buttons: 1, clientY: 30 });
+
+		// Assert
+		await waitFor(async () =>
+			expect(await highlighted()).toEqual({
+				rowIds: ["p1", "p2", "p3"],
+				colIds: ["name"],
+			}),
+		);
+		fireEvent.mouseUp(window);
+	});
+
+	test("a drag whose button was let go outside the window does not scroll on", async () => {
+		// Arrange
+		placeViewport();
+		renderRangeGrid();
+		await screen.findByTestId(gridTestId.cell("p3", "name"));
+		fireEvent.mouseDown(cell("p1", "name"), { button: 0, clientY: 50 });
+
+		// Act
+		fireEvent.mouseMove(window, { buttons: 0, clientY: 400 });
+
+		// Assert
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(await highlighted()).toBeUndefined();
+	});
+
+	test("a drag held inside the rows shown does not scroll on", async () => {
+		// Arrange
+		placeViewport();
+		renderRangeGrid();
+		await screen.findByTestId(gridTestId.cell("p3", "name"));
+		fireEvent.mouseDown(cell("p1", "name"), { button: 0, clientY: 50 });
+
+		// Act
+		fireEvent.mouseMove(window, { buttons: 1, clientY: 290 });
+
+		// Assert
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		expect(await highlighted()).toBeUndefined();
+		fireEvent.mouseUp(window);
+	});
+
 	test("Shift+click selects the rectangle between two cells, in the order the grid shows them", async () => {
 		// Arrange
 		const user = userEvent.setup();
@@ -119,6 +207,37 @@ describe("selecting", () => {
 		expect(cell("p2", "technology")).toHaveClass(CELL_RANGE_CLASS);
 		expect(cell("p3", "name")).not.toHaveClass(CELL_RANGE_CLASS);
 		expect(cell("p1", "capacity")).not.toHaveClass(CELL_RANGE_CLASS);
+	});
+
+	test("Shift+click selects down a column whose id holds an apostrophe", async () => {
+		// Arrange
+		const user = userEvent.setup();
+		const changes: (CellRange | undefined)[] = [];
+		renderRangeGrid({
+			columns: [
+				{
+					colId: "A'Chruach",
+					headerName: "A'Chruach",
+					valueGetter: ({ data }) => data?.name,
+				},
+			],
+			onCellRangeChange: (range) => changes.push(range),
+		});
+		await screen.findByText("Tarifa");
+
+		// Act
+		await user.click(screen.getByText("Alqueva"));
+		await user.keyboard("{Shift>}");
+		await user.click(screen.getByText("Tarifa"));
+		await user.keyboard("{/Shift}");
+
+		// Assert
+		await waitFor(() =>
+			expect(changes.at(-1)).toEqual({
+				rowIds: ["p1", "p2", "p3"],
+				colIds: ["A'Chruach"],
+			}),
+		);
 	});
 
 	test("onCellRangeChange gives the page the rectangle after each change, and undefined once it ends", async () => {

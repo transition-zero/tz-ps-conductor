@@ -46,7 +46,7 @@ class _KeptLog:
             (
                 line.text
                 for line in self.lines
-                if line.source is LogSource.COMPOSER and fragment in line.text
+                if line.source is LogSource.CONDUCTOR and fragment in line.text
             ),
             None,
         )

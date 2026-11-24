@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from tz_ps_expressions import AttributeKind
 from tz_ps_models.component import ComponentModel, ComponentType
+from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.parameter import (
     FieldReference,
     ParameterType,

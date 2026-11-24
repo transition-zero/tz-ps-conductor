@@ -1,7 +1,7 @@
 name: Build wheel
 
 # Called by the release workflows rather than run on its own. The artifact it uploads is
-# named `tz-ps-composer-<version>`, which is how a caller's later job downloads it.
+# named `tz-ps-conductor-<version>`, which is how a caller's later job downloads it.
 on:
   workflow_call:
     inputs:
@@ -74,6 +74,6 @@ jobs:
       - name: Keep the wheel and sdist
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: tz-ps-composer-${{ inputs.version }}
+          name: tz-ps-conductor-${{ inputs.version }}
           path: backend/build/release/dist/
           if-no-files-found: error
