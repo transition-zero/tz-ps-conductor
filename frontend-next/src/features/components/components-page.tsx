@@ -396,9 +396,10 @@ export function ComponentsPageCard({
 		[draftRows],
 	);
 	// A tick on a row a refresh removed would linger and hold the menu's Delete off the
-	// range. A row a filter hides is loaded. A saved draft's created row comes back keyed
-	// by name, so its tick follows from the draft id to that name. The draft can clear
-	// before the refetch lands, so the name is held until it appears or the rows refresh.
+	// range. A row a filter hides is loaded. A saved draft's created or renamed row comes
+	// back keyed by its name, so its tick follows from the draft id or old key to that
+	// name. The draft can clear before the refetch lands, so the name is held until it
+	// appears or the rows refresh.
 	const createdKeys = useRef(new Map<string, string>());
 	const awaited = useRef(
 		new Map<string, { name: string; rows: typeof items }>(),
@@ -434,9 +435,11 @@ export function ComponentsPageCard({
 		setShownTicked(prune);
 		createdKeys.current = new Map(
 			loadedRows.flatMap((row) =>
-				row.id === undefined && row.status !== "created"
+				row.id === undefined &&
+				row.status !== "created" &&
+				row.body.name === row.key
 					? []
-					: [[tickId(row), row.key] as const],
+					: [[tickId(row), row.body.name] as const],
 			),
 		);
 	}, [loadedRows, items]);
@@ -868,44 +871,54 @@ export function ComponentsPageCard({
 			writes: readonly CellWrite[],
 			creates: readonly (Attributes & { name: string })[],
 		) => {
-			useSaveVersion.getState().clearRefusals(
-				draftKey(project, name),
-				type,
-				writes.map(({ row, field }) => ({ name: row.key, field })),
-			);
 			let edit: number | undefined;
 			const step = useDraftUndo.getState().undoable(project, name, () => {
-				edit = updateDraft(project, name, base, (record) => {
-					const kept = writes.filter(
-						({ row }) =>
-							row.status !== "created" ||
-							rowCreate(record, type, row) !== undefined,
-					);
-					const edited =
-						kept.length === 0
-							? record
-							: holdTypedFieldsOf(
-									editFields(
+				edit = updateDraft(
+					project,
+					name,
+					base,
+					(record) => {
+						const kept = writes.filter(
+							({ row }) =>
+								row.status !== "created" ||
+								rowCreate(record, type, row) !== undefined,
+						);
+						const edited =
+							kept.length === 0
+								? record
+								: holdTypedFieldsOf(
+										editFields(
+											record,
+											type,
+											kept.map(({ row, field, value }) => ({
+												name: row.key,
+												field,
+												value,
+												saved: row.saved,
+											})),
+										),
 										record,
 										type,
-										kept.map(({ row, field, value }) => ({
-											name: row.key,
-											field,
-											value,
-											saved: row.saved,
-										})),
-									),
-									record,
-									type,
-									[
-										...new Map(kept.map(({ row }) => [row.key, row])).values(),
-									].map((row) => ({ name: row.key, saved: row.saved })),
-									typed,
-									tokens,
-								);
-					const next = createComponents(edited, type, creates);
-					return sameValue(next, record) ? record : next;
-				});
+										[
+											...new Map(
+												kept.map(({ row }) => [row.key, row]),
+											).values(),
+										].map((row) => ({ name: row.key, saved: row.saved })),
+										typed,
+										tokens,
+									);
+						const next = createComponents(edited, type, creates);
+						return sameValue(next, record) ? record : next;
+					},
+					(outcome) => {
+						if (outcome === "stored")
+							useSaveVersion.getState().clearRefusals(
+								draftKey(project, name),
+								type,
+								writes.map(({ row, field }) => ({ name: row.key, field })),
+							);
+					},
+				);
 				return edit;
 			});
 			return { step, edit };
@@ -970,11 +983,8 @@ export function ComponentsPageCard({
 					name: row.key,
 					field,
 				}));
-				useSaveVersion
-					.getState()
-					.clearRefusals(draftKey(project, name), type, reverts);
 				const rows = new Map(cells.map(({ row }) => [row.key, row]));
-				write((current) => {
+				void write((current) => {
 					const held = holdTypedFieldsOf(
 						revertFields(current, type, reverts),
 						current,
@@ -987,6 +997,11 @@ export function ComponentsPageCard({
 						tokens,
 					);
 					return sameValue(held, current) ? current : held;
+				}).then((outcome) => {
+					if (outcome === "stored")
+						useSaveVersion
+							.getState()
+							.clearRefusals(draftKey(project, name), type, reverts);
 				});
 			},
 			editCells: (writes) => stepUndo(writeCells(writes, []).step),

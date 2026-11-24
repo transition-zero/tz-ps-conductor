@@ -5,7 +5,7 @@ import {
 	getListComponentsQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/components/components";
 import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
 	applyDeletePlan,
 	type DeletePlan,
@@ -19,6 +19,7 @@ import {
 import {
 	componentTypeQueryOptions,
 	incomingFields,
+	type LoadedRenameScope,
 	loadRenameScope,
 } from "@/features/components/utils";
 import {
@@ -29,7 +30,6 @@ import {
 	emptyDraft,
 	findEntry,
 	type IncomingField,
-	type RenameScope,
 	restoreComponent,
 	revertName,
 } from "@/features/drafts/draft";
@@ -48,7 +48,7 @@ interface Graph extends ReferenceGraph {
 
 // By `keyId`, for each saved root the draft renames: the name it was renamed to when
 // the scope was read, and what taking the rename back must rewrite.
-type Scopes = ReadonlyMap<string, { to: string; scope: RenameScope }>;
+type Scopes = ReadonlyMap<string, { to: string } & LoadedRenameScope>;
 
 interface Pending {
 	roots: DeleteRoot[];
@@ -220,15 +220,21 @@ export function useDeleteComponents({
 	const [reading, setReading] = useState(false);
 	// The read a later one, or leaving the page, makes stale.
 	const ticket = useRef(0);
+	// The progress toast of the current read, which leaving the page closes.
+	const progressToast = useRef<string>(undefined);
 	// Where the delete started: a slow read disables the bar's Delete, which drops its
 	// focus before the dialog opens, so the dialog cannot know it.
 	const opener = useRef<HTMLElement>(undefined);
 	// Read when a confirm's reads finish, by then a later render's.
 	const versions = useRef({ base, current });
-	versions.current = { base, current };
+	useLayoutEffect(() => {
+		versions.current = { base, current };
+	}, [base, current]);
 	useEffect(
 		() => () => {
 			ticket.current += 1;
+			if (progressToast.current !== undefined)
+				toast.close(progressToast.current);
 		},
 		[],
 	);
@@ -247,15 +253,23 @@ export function useDeleteComponents({
 
 	if (plan?.rows.every((row) => !row.target)) setPending(undefined);
 
-	const write = (change: (current: Draft) => Draft) => {
+	// A delete keeps Undo even when it empties the draft: a create it removed has no
+	// other way back.
+	const write = (change: (current: Draft) => Draft, keepEmptied = false) => {
 		if (base === undefined) return;
 		useDraftUndo
 			.getState()
-			.undoable(project, name, () => updateDraft(project, name, base, change));
+			.undoable(
+				project,
+				name,
+				() => updateDraft(project, name, base, change),
+				keepEmptied,
+			);
 	};
 
 	// Each delete of the plan whose root the draft renames, with a scope read for the
-	// name it now has; one read for an earlier name is read again.
+	// name it now has; one read for an earlier name, or that misses a reference the
+	// draft has gained since, is read again.
 	const readScopes = async (
 		current: Draft,
 		planned: DeletePlan,
@@ -272,7 +286,8 @@ export function useDeleteComponents({
 			await Promise.all(
 				renamed.map(async ({ key, to }) => {
 					const known = held.get(keyId(key));
-					if (known?.to === to) return [keyId(key), known] as const;
+					if (known?.to === to && known.covers(current, key))
+						return [keyId(key), known] as const;
 					const loaded = await loadRenameScope(
 						queryClient,
 						{ project, name, framework },
@@ -282,7 +297,7 @@ export function useDeleteComponents({
 						key,
 						false,
 					);
-					return [keyId(key), { to, scope: loaded.scope }] as const;
+					return [keyId(key), { to, ...loaded }] as const;
 				}),
 			),
 		);
@@ -300,11 +315,13 @@ export function useDeleteComponents({
 		setReading(true);
 		let progress: string | undefined;
 		const announce = () => {
+			if (mine !== ticket.current) return;
 			progress ??= toast.add({
 				title: t`Reading what refers to ${label}…`,
 				type: "loading",
 				timeout: 0,
 			});
+			progressToast.current = progress;
 		};
 		if (!quietly) announce();
 		let finish: () => void;
@@ -321,7 +338,10 @@ export function useDeleteComponents({
 			return;
 		} finally {
 			if (progress !== undefined) toast.close(progress);
-			if (mine === ticket.current) setReading(false);
+			if (mine === ticket.current) {
+				progressToast.current = undefined;
+				setReading(false);
+			}
 		}
 		if (mine === ticket.current) finish();
 	};
@@ -335,7 +355,7 @@ export function useDeleteComponents({
 				const held = scopes.get(keyId(key));
 				return held === undefined ? draft : revertName(draft, key, held.scope);
 			});
-		});
+		}, true);
 		onDeleted(deleted);
 	};
 
@@ -428,20 +448,39 @@ export function useDeleteComponents({
 		if (tokens === undefined) return;
 		const moved = () => {
 			const shown = versions.current;
+			const drafted = readDraft(project, name)?.baseVersion;
 			if (
-				(readDraft(project, name)?.baseVersion ?? shown.base) ===
-					held.version &&
+				(drafted ?? shown.base) === held.version &&
 				(shown.current === undefined || shown.current === shown.base)
 			)
 				return false;
 			toast.add({
-				title: t`The draft moved to another version while the delete was read. Delete again.`,
+				title:
+					drafted !== undefined && drafted !== held.version
+						? t`The draft moved to another version while the delete was read. Delete again.`
+						: t`The network moved to another version while the delete was read. Delete again.`,
 				type: "error",
 			});
 			onConfirmFailed();
 			return true;
 		};
 		if (moved()) return;
+		// What the dialog listed: the rows it removes and the fields left naming nothing.
+		const listedIds = (planned: DeletePlan) => [
+			...planned.rows.map((row) => keyId(row)),
+			...planned.advisory.map(({ type, name, attribute }) =>
+				JSON.stringify([type, name, attribute]),
+			),
+		];
+		const shown = new Set(
+			listedIds(
+				planDeletes(
+					readDraft(project, name) ?? emptyDraft(held.version),
+					held.roots,
+					held.graph,
+				),
+			),
+		);
 		void run(
 			held.label,
 			async () => {
@@ -461,7 +500,17 @@ export function useDeleteComponents({
 					held.scopes,
 				);
 				return () => {
-					if (!moved()) apply(held, scopes);
+					if (moved()) return;
+					const latest = planDeletes(
+						readDraft(project, name) ?? emptyDraft(held.version),
+						held.roots,
+						held.graph,
+					);
+					// The reads, or an edit made while they ran, found more than the
+					// dialog listed: it lists it and asks again.
+					if (listedIds(latest).some((each) => !shown.has(each)))
+						setPending({ ...held, scopes });
+					else apply(held, scopes);
 				};
 			},
 			onConfirmFailed,

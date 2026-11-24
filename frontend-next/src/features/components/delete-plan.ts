@@ -14,7 +14,6 @@ import {
 	findEntry,
 	type IncomingField,
 	revertFields,
-	sameKey,
 } from "@/features/drafts/draft";
 
 // A field of another type that can name a component of the type it is listed under.
@@ -42,8 +41,9 @@ export interface DeleteRoot {
 // target; one the cascade reaches through another has none.
 export interface PlannedRow extends EntryKey {
 	shown: string;
-	// The component it refers to, when that is not a target: a held delete's.
-	refersTo?: string;
+	// Each held delete's component it refers to, with the fields that name it, when a
+	// held delete rather than a target takes it.
+	refersTo?: { name: string; attributes: string[] }[];
 	target: boolean;
 	attributes: string[];
 	unsaved: boolean;
@@ -134,6 +134,8 @@ function candidatesOf(draft: Draft, graph: ReferenceGraph): Candidate[] {
 interface Reference {
 	candidate: Candidate;
 	attribute: string;
+	// The field that says which type `attribute` names, if any.
+	typeFrom: string | null;
 	required: boolean;
 }
 
@@ -193,7 +195,12 @@ function rowsOf(draft: Draft, graph: ReferenceGraph): Rows {
 				seen.add(once);
 				const named = id({ type: target, name: value });
 				const list = naming.get(named);
-				const reference = { candidate, attribute, required: field.required };
+				const reference = {
+					candidate,
+					attribute,
+					typeFrom: field.typeFromField,
+					required: field.required,
+				};
 				if (list === undefined) naming.set(named, [reference]);
 				else list.push(reference);
 			}
@@ -219,13 +226,6 @@ const without = (rows: Rows, left: ReadonlySet<string>): Rows =>
 
 const referencesTo = (rows: Rows, { key, names }: Node): Reference[] =>
 	names.flatMap((name) => rows.naming.get(id({ type: key.type, name })) ?? []);
-
-// Each attribute of `candidate` that names `node`, and whether it requires it. A typed
-// reference is read through the row's own type field.
-const naming = (rows: Rows, candidate: Candidate, node: Node) =>
-	referencesTo(rows, node).filter((each) =>
-		sameKey(each.candidate.key, candidate.key),
-	);
 
 interface Node {
 	key: EntryKey;
@@ -279,9 +279,11 @@ function rootNode(
 			root.id === undefined
 				? findCreate(draft, root.key, undefined)
 				: creates.get(JSON.stringify([root.key.type, root.id]));
-		return entry === undefined
-			? undefined
-			: { key: { type: entry.type, name: entry.name }, names: [entry.name] };
+		if (entry === undefined) return undefined;
+		const key = { type: entry.type, name: entry.name };
+		return deletedBy(draft, key) === undefined
+			? { key, names: [entry.name] }
+			: undefined;
 	}
 	const entry = findEntry(draft, root.key);
 	if (entry?.op === "create" || deletedBy(draft, root.key) !== undefined)
@@ -386,16 +388,31 @@ export function planDeletes(
 	);
 	const covered = (key: EntryKey) =>
 		deletedBy(draft, key) !== undefined || firstTaken.has(id(key));
+	// By `id` of each row, its required fields naming a removed create, each with the
+	// field that types it, so the pair goes back together; gathered in one pass over
+	// those creates' references.
+	const requiring = new Map<string, string[]>();
+	for (const create of removed.values()) {
+		for (const { candidate, attribute, typeFrom, required } of referencesTo(
+			rows,
+			{ key: create, names: [create.name] },
+		)) {
+			if (!required) continue;
+			const at = id(candidate.key);
+			const list = requiring.get(at) ?? [];
+			requiring.set(at, list);
+			for (const each of typeFrom === null
+				? [attribute]
+				: [attribute, typeFrom])
+				if (!list.includes(each)) list.push(each);
+		}
+	}
 	const reverts = promoted.flatMap((candidate) =>
 		covered(candidate.key)
 			? [
 					{
 						key: candidate.key,
-						attributes: [...removed.values()].flatMap((create) =>
-							naming(rows, candidate, { key: create, names: [create.name] })
-								.filter((each) => each.required)
-								.map((each) => each.attribute),
-						),
+						attributes: requiring.get(id(candidate.key)) ?? [],
 					},
 				]
 			: [],
@@ -464,10 +481,13 @@ export function planDeletes(
 	};
 
 	// `extra` are saved rows that become roots of their own; one in `ahead` keeps its own
-	// delete, which goes first, though another cascade takes it.
+	// delete, which goes first, though another cascade takes it. One in `own` was reached
+	// only through a struck create and is never folded: a held delete that takes it sends
+	// it first instead, so a Restore of that delete leaves it deleted.
 	const settle = (
 		extra: readonly Candidate[],
 		ahead: ReadonlySet<string> = new Set(),
+		own: ReadonlySet<string> = new Set(),
 	) => {
 		const savedRoots: Node[] = [
 			...chosenSaved,
@@ -489,16 +509,21 @@ export function planDeletes(
 			graph,
 		);
 		const widened = widen(savedRoots, final);
-		const folded = new Set(
+		const taken = new Set(
 			widened.flatMap((each) => each.added.map((added) => id(added.key))),
 		);
+		const folded = new Set([...taken].filter((at) => !own.has(at)));
+		const first = new Set([
+			...ahead,
+			...[...taken].filter((at) => own.has(at)),
+		]);
 		const kept = keep(
 			savedRoots
 				.filter((node) => !folded.has(id(node.key)))
 				.map(closureIn(final)),
-			ahead,
+			first,
 		);
-		return { savedRoots, final, widened, folded, kept, ahead };
+		return { savedRoots, final, widened, folded, kept, ahead: first };
 	};
 
 	// The batch as the server runs it: the struck creates left out, then each delete in
@@ -644,23 +669,26 @@ export function planDeletes(
 								candidate: each,
 								by: listedBy.get(at) ?? [],
 								ahead: removedBy.has(at),
+								struck: through.has(at),
 							},
 						];
 			}),
 		};
 	};
 
-	let stranded: { candidate: Candidate; by: EntryKey[]; ahead: boolean }[] = [];
+	let stranded: {
+		candidate: Candidate;
+		by: EntryKey[];
+		ahead: boolean;
+		struck: boolean;
+	}[] = [];
 	const strandedRoots = () => stranded.map((each) => each.candidate);
-	const resettle = () =>
-		settle(
-			strandedRoots(),
-			new Set(
-				stranded.flatMap((each) =>
-					each.ahead ? [id(each.candidate.key)] : [],
-				),
-			),
+	const strandedIds = (which: "ahead" | "struck") =>
+		new Set(
+			stranded.flatMap((each) => (each[which] ? [id(each.candidate.key)] : [])),
 		);
+	const resettle = () =>
+		settle(strandedRoots(), strandedIds("ahead"), strandedIds("struck"));
 	let settled = resettle();
 	let batch = simulate(settled);
 	for (;;) {
@@ -704,8 +732,9 @@ export function planDeletes(
 			else if (!list.includes(attribute)) list.push(attribute);
 		}
 	}
-	// A row a held delete takes refers to that delete's component, not to a target.
-	const held = new Map<string, { attributes: string[]; refersTo: string }>();
+	// A row a held delete takes refers to that delete's component through the fields
+	// Save leaves naming it; a field a revert moves there no longer names a target.
+	const held = new Map<string, Map<string, string[]>>();
 	for (const { node, added } of widened) {
 		const addedIds = new Set(added.map((each) => id(each.key)));
 		for (const { candidate, attribute, required } of referencesTo(
@@ -713,18 +742,14 @@ export function planDeletes(
 			node,
 		)) {
 			const at = id(candidate.key);
-			if (!required || !addedIds.has(at) || binding.has(at)) continue;
-			const known = held.get(at);
-			if (known === undefined)
-				held.set(at, { attributes: [attribute], refersTo: node.key.name });
-			else if (!known.attributes.includes(attribute))
-				known.attributes.push(attribute);
+			if (!required || !addedIds.has(at)) continue;
+			const targets = held.get(at) ?? new Map<string, string[]>();
+			held.set(at, targets);
+			const attributes = targets.get(node.key.name) ?? [];
+			targets.set(node.key.name, attributes);
+			if (!attributes.includes(attribute)) attributes.push(attribute);
 		}
 	}
-	const attributesOf = (candidate: Candidate) =>
-		binding.get(id(candidate.key)) ??
-		held.get(id(candidate.key))?.attributes ??
-		[];
 	const taken = [
 		...rows.candidates.filter((each) => removed.has(id(each.key))),
 		...uncovered,
@@ -739,15 +764,21 @@ export function planDeletes(
 		) {
 			continue;
 		}
-		listed.add(id(candidate.key));
+		const at = id(candidate.key);
+		listed.add(at);
+		const refersTo = [...(held.get(at) ?? [])].map(([name, attributes]) => ({
+			name,
+			attributes,
+		}));
+		const heldFields = new Set(refersTo.flatMap((each) => each.attributes));
 		planned.push({
 			...candidate.key,
 			shown: shown(candidate.key),
 			target: false,
-			attributes: attributesOf(candidate),
-			...(held.has(id(candidate.key)) && {
-				refersTo: held.get(id(candidate.key))?.refersTo,
-			}),
+			attributes: (binding.get(at) ?? []).filter(
+				(attribute) => !heldFields.has(attribute),
+			),
+			...(refersTo.length > 0 && { refersTo }),
 			unsaved: candidate.created,
 		});
 	}
@@ -820,13 +851,16 @@ function applyChanges(
 	reverts: DeletePlan["reverts"],
 	created: readonly EntryKey[],
 ): Draft {
-	let next = draft;
+	// One pass over the entries for each type, however many rows it reverts.
+	const byType = new Map<string, { name: string; field: string }[]>();
 	for (const { key, attributes } of reverts) {
-		next = revertFields(
-			next,
-			key.type,
-			attributes.map((field) => ({ name: key.name, field })),
-		);
+		const list = byType.get(key.type) ?? [];
+		byType.set(key.type, list);
+		for (const field of attributes) list.push({ name: key.name, field });
+	}
+	let next = draft;
+	for (const [type, fields] of byType) {
+		if (fields.length > 0) next = revertFields(next, type, fields);
 	}
 	if (created.length === 0) return next;
 	const gone = new Set(created.map(id));
@@ -847,7 +881,8 @@ export const isQuiet = (plan: DeletePlan) =>
 	plan.advisory.length === 0;
 
 // `revertName` takes back a rename of a saved root, with its references, before the
-// delete replaces its entry; the delete is sent under the saved name.
+// delete replaces its entry; the delete is sent under the saved name. A plan that
+// changes no entry answers `draft` itself, so writing it records no Undo step.
 export function applyDeletePlan(
 	draft: Draft,
 	plan: DeletePlan,
@@ -889,13 +924,14 @@ export function applyDeletePlan(
 	// The batch sends the deletes in the draft's order.
 	const first = kept.findIndex((entry) => entry.op === "delete");
 	const at = first === -1 ? kept.length : first;
-	return {
-		...next,
-		entries: [
-			...kept.slice(0, at),
-			...made(true),
-			...kept.slice(at),
-			...made(false),
-		],
-	};
+	const entries = [
+		...kept.slice(0, at),
+		...made(true),
+		...kept.slice(at),
+		...made(false),
+	];
+	return entries.length === draft.entries.length &&
+		entries.every((entry, index) => entry === draft.entries[index])
+		? draft
+		: { ...next, entries };
 }
