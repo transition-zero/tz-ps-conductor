@@ -411,7 +411,8 @@ GitHub-hosted Linux, macOS and Windows runners are measured with the drafted wor
 the rungs are pushed for review (finding 8).
 
 **Changed for the runtime image:** there is no sysimage. The start-up allowance's default
-is 300 s, and the cold-start bound is that allowance: 300 s to `solving` and 360 s to exit
+is 300 s. The cold-start bound is 300 s from launch to `solving`, that allowance, and 360 s
+from launch to exit, which leaves 60 s for the first `solve!`'s compilation and the writing
 (decision 42).
 
 **Changed for #901:** this decision said that the launcher starts the runtime in its own
@@ -1003,9 +1004,11 @@ contract (decision 24), so these replace the bullets above where they differ:
 ### PostgreSQL
 
 Attachments on the PostgreSQL warehouse are out of scope for this release. That warehouse
-stores components but no attachments, and a save there drops them, so a Sienna network
-loses its carried data. The how-to and the reference say that a Sienna network cannot be
-saved on a PostgreSQL warehouse. #1190 stores the carried data and the resolution there.
+stores components but not a version's attachments, `resolution` or `id_counters`, and a save
+there drops them. A Sienna network loses its carried data and its id counter, so a freed
+Sienna id can be given again. A PyPSA or Calliope network loses a resolution a client gave
+it. The how-to and the reference say that a Sienna network cannot be saved on a PostgreSQL
+warehouse. #1190 stores all three there.
 
 ### Other decisions
 
@@ -1117,8 +1120,9 @@ each where it changes a decision.
 - **The attachment cap.** 256 MB, 256,000,000 bytes (decision 23).
 - **The cold-start bound.** Without a sysimage, in a container on this Mac, c_sys5 reaches
   `::phase solving` 145 s after launch on a cold file cache and 66 s on a warm one, and
-  exits after 170 s and 89 s. The cold-start bound is the start-up allowance's default:
-  300 s to `solving` and 360 s to exit (decision 42).
+  exits after 170 s and 89 s. The cold-start bound is 300 s from launch to `solving`, the
+  start-up allowance's default, and 360 s from launch to exit, which leaves 60 s for the
+  first `solve!`'s compilation and the writing (decision 42).
 - **The corrections to decisions 3, 8, 14 and 37**, and to the other places the findings
   contradict, are applied in part 1 and in the PRD.
 
@@ -1451,9 +1455,11 @@ memory; not checked.
 - **Every solve pays this,** because each solve starts a new process.
 - **Memory stays within decision 41's limit.** c_sys5 solved in a container limited to
   3 GiB and to 4 GiB, with a peak of about 2.2 GiB, sampled every 2 s.
-- **The cold-start bound is 300 s from launch to `::phase solving` and 360 s to exit,** the
-  start-up allowance's default, in place of the 30 s to `solving` that decision 18 names.
-  The figures above are its evidence. The nightly `Sienna runtime` workflow checks the
+- **The cold-start bound is 300 s from launch to `::phase solving`, the start-up
+  allowance's default, and 360 s from launch to exit,** in place of the 30 s to `solving`
+  that decision 18 names. The 60 s after `solving` covers the first `solve!`'s compilation
+  and the writing: c_sys5 took 25 s from `solving` to exit on a cold file cache. The figures
+  above are its evidence. The nightly `Sienna runtime` workflow checks the
   bound in the `-sienna` image on a GitHub-hosted Linux runner.
 
 **Follow-up:** a PrecompileTools `@compile_workload` in the runtime project that solves
