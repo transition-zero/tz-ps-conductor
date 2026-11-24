@@ -544,8 +544,10 @@ test("inside gb, with 9 of its networks matching wind and 2 elsewhere, In gb lis
 	await openAndType("/projects/gb", "WIND");
 
 	// Assert
-	expect(groupRows("In gb")).toEqual(
-		Array.from({ length: 8 }, (_, at) => `wind ${at + 1}Not rungb`),
+	await waitFor(() =>
+		expect(groupRows("In gb")).toEqual(
+			Array.from({ length: 8 }, (_, at) => `wind ${at + 1}Not rungb`),
+		),
 	);
 	await waitFor(() =>
 		expect(groupRows("Other projects")).toEqual([
@@ -832,9 +834,11 @@ test("a failed search after an empty answer still says Search failed. Keep typin
 	);
 
 	// Assert
-	expect(
-		await group("Networks").findByText("Search failed. Keep typing to retry."),
-	).toBeVisible();
+	await waitFor(() =>
+		expect(
+			group("Networks").getByText("Search failed. Keep typing to retry."),
+		).toBeVisible(),
+	);
 	expect(palette().queryByText("No results found.")).toBeNull();
 });
 
@@ -865,9 +869,11 @@ test("a failed refetch of a search that answered empty says Search failed. Keep 
 	await act(() => queryClient.refetchQueries({ type: "active" }));
 
 	// Assert
-	expect(
-		await group("Networks").findByText("Search failed. Keep typing to retry."),
-	).toBeVisible();
+	await waitFor(() =>
+		expect(
+			group("Networks").getByText("Search failed. Keep typing to retry."),
+		).toBeVisible(),
+	);
 	expect(palette().queryByText("No results found.")).toBeNull();
 });
 
@@ -1142,8 +1148,8 @@ test("a cached Recent network deleted since cannot be opened while its re-check 
 	await userEvent.keyboard("{Enter}");
 
 	// Assert
+	await waitFor(() => expect(placeholders("Recent")).toBeGreaterThan(0));
 	expect(groupRows("Recent")).toEqual([]);
-	expect(placeholders("Recent")).toBeGreaterThan(0);
 	expect(selected()).toEqual([]);
 	expect(router.state.location.pathname).toBe("/");
 
@@ -1305,7 +1311,63 @@ test("Projects before typing draws 4 placeholders while it loads", async () => {
 	await openWithKeys();
 
 	// Assert
-	expect(placeholders("Projects")).toBe(4);
+	await waitFor(() => expect(placeholders("Projects")).toBe(4));
+});
+
+test("answers that arrive within 150ms never draw a placeholder", async () => {
+	// Arrange
+	remember("b");
+	server.use(networksThatExist());
+	await renderWithRouter({ initialLocation: "/projects/gb" });
+	await screen.findByRole("button", { name: "Search" });
+	let drawn = false;
+	const watching = new MutationObserver(() => {
+		drawn ||= document.querySelector("[data-slot=skeleton]") !== null;
+	});
+	watching.observe(document.body, { childList: true, subtree: true });
+	onTestFinished(() => watching.disconnect());
+
+	// Act
+	await openWithKeys();
+
+	// Assert
+	await waitFor(() => expect(groupRows("Recent")).toEqual(["bSucceededgb"]));
+	expect(drawn).toBe(false);
+});
+
+test("typing keeps the last list up until answers within 150ms replace it, with no placeholder between", async () => {
+	// Arrange
+	remember("b");
+	server.use(
+		networksThatExist(),
+		getListAllNetworksMockHandler(page([summary("de", "de wind")])),
+	);
+	await renderWithRouter({ initialLocation: "/projects/gb" });
+	await screen.findByRole("button", { name: "Search" });
+	await openWithKeys();
+	await waitFor(() => expect(groupRows("Recent")).toEqual(["bSucceededgb"]));
+	let drawn = false;
+	let emptied = false;
+	const watching = new MutationObserver(() => {
+		drawn ||= document.querySelector("[data-slot=skeleton]") !== null;
+		const dialog = queryPalette();
+		emptied ||= dialog?.querySelector("[role=group]") === null;
+	});
+	watching.observe(document.body, { childList: true, subtree: true });
+	onTestFinished(() => watching.disconnect());
+
+	// Act
+	await userEvent.type(
+		palette().getByRole("combobox", { name: "Search" }),
+		"wind",
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(groupRows("Other projects")).toEqual(["de windSucceededde"]),
+	);
+	expect(drawn).toBe(false);
+	expect(emptied).toBe(false);
 });
 
 test("a 404 cached from an earlier open neither hides nor forgets a network that this open finds", async () => {
@@ -1340,7 +1402,7 @@ test("a 404 cached from an earlier open neither hides nor forgets a network that
 	// Act
 	await openWithKeys();
 	await waitFor(() => expect(asked).toBe(true));
-	expect(placeholders("Recent")).toBeGreaterThan(0);
+	await waitFor(() => expect(placeholders("Recent")).toBeGreaterThan(0));
 
 	// Assert
 	expect(stored()).toEqual([
@@ -1441,9 +1503,11 @@ test("inside gb, with its networks failing to load, In gb says Couldn't load thi
 	await openAndType("/projects/gb/networks/wind%20base/map", "wind");
 
 	// Assert
-	expect(
-		await group("In gb").findByText("Couldn't load this project's networks."),
-	).toBeVisible();
+	await waitFor(() =>
+		expect(
+			group("In gb").getByText("Couldn't load this project's networks."),
+		).toBeVisible(),
+	);
 	expect(
 		group("In gb").queryByText("Search failed. Keep typing to retry."),
 	).toBeNull();
@@ -1483,9 +1547,11 @@ test("inside gb, a failed refetch of its empty networks list says Couldn't load 
 	await act(() => queryClient.refetchQueries({ type: "active" }));
 
 	// Assert
-	expect(
-		await group("In gb").findByText("Couldn't load this project's networks."),
-	).toBeVisible();
+	await waitFor(() =>
+		expect(
+			group("In gb").getByText("Couldn't load this project's networks."),
+		).toBeVisible(),
+	);
 	expect(palette().queryByText("No results found.")).toBeNull();
 	expect(palette().getByRole("status")).toHaveTextContent(
 		"Couldn't load this project's networks.",

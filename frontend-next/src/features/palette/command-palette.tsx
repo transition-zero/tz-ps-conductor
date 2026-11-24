@@ -34,6 +34,7 @@ import {
 	forgetNetworks,
 	readRecentNetworks,
 } from "@/features/palette/recent-networks";
+import { useSpinDelay } from "@/features/palette/use-spin-delay";
 import { useNewProject } from "@/features/projects/use-new-project";
 import { isApiNotFound } from "@/lib/errors";
 import { cn } from "@/lib/utils";
@@ -138,6 +139,13 @@ function NetworkRow({ network }: { network: Network | NetworkSummary }) {
 			</span>
 		</>
 	);
+}
+
+function listedOrEmpty(listed: Group[], groups: Group[]) {
+	return {
+		listed,
+		empty: listed.length === 0 && groups.every(({ pending }) => !pending),
+	};
 }
 
 function CommandPaletteBody({
@@ -378,29 +386,41 @@ function CommandPaletteBody({
 	const shown = groups.filter(
 		({ rows, failed }) => failed || rows?.length !== 0,
 	);
-	const empty = shown.length === 0 && groups.every(({ pending }) => !pending);
+	const loading = shown.some(
+		({ rows, failed }) => rows === undefined && !failed,
+	);
+	// The delay counts from when the search is sent, not from the keystroke.
+	const skeletons = useSpinDelay(loading && settled);
+	const holding = loading && !skeletons;
+	// A short load keeps the last answered list up; once skeletons show, the last
+	// loading list stays up for their minimum time.
+	const lastLoading = useRef(shown);
+	if (loading) lastLoading.current = shown;
+	const answered = listedOrEmpty(shown, groups);
+	const lastAnswered = useRef<typeof answered>({ listed: [], empty: false });
+	if (!loading && !skeletons) lastAnswered.current = answered;
+	const { listed, empty } = holding
+		? lastAnswered.current
+		: skeletons
+			? listedOrEmpty(loading ? shown : lastLoading.current, groups)
+			: answered;
 	const failures = [
 		...new Set(groups.flatMap(({ failed }) => (failed ? [failed] : []))),
 	];
 
-	const searching =
-		typing && (local.isFetching || networks.isFetching || projects.isFetching);
-	const [spinning, setSpinning] = useState(false);
-	useEffect(() => {
-		if (!searching) return setSpinning(false);
-		const timer = setTimeout(() => setSpinning(true), 150);
-		return () => clearTimeout(timer);
-	}, [searching]);
+	const spinning = useSpinDelay(
+		typing && (local.isFetching || networks.isFetching || projects.isFetching),
+	);
 
 	// cmdk selects its first item on every search and mount, even under a group still
 	// loading above it. While one is, nothing is selected unless the user moved there:
 	// a value no item has, renewed to undo cmdk's own pick, keeps Enter from opening a
 	// row the user has not seen.
-	const firstGroup = shown.find(({ failed }) => !failed);
-	const first = firstGroup?.rows?.[0]?.value;
+	const firstGroup = listed.find(({ failed }) => !failed);
+	const first = holding ? undefined : firstGroup?.rows?.[0]?.value;
 	const shape = [
 		needle,
-		...shown.map(({ rows, failed }) =>
+		...listed.map(({ rows, failed }) =>
 			failed ? "!" : (rows?.map(({ value }) => value).join() ?? "…"),
 		),
 	].join("\n");
@@ -444,7 +464,7 @@ function CommandPaletteBody({
 				{empty && (
 					<CommandEmpty aria-hidden>{t`No results found.`}</CommandEmpty>
 				)}
-				{shown.map(({ heading, rows, placeholders, withProject, failed }) => (
+				{listed.map(({ heading, rows, placeholders, withProject, failed }) => (
 					<CommandGroup
 						key={heading}
 						heading={
@@ -489,7 +509,7 @@ function CommandPaletteBody({
 				{empty && t`No results found.`}
 				{failures.join(" ")}
 				{!typing &&
-					shown.some(({ rows, failed }) => rows === undefined && !failed) &&
+					listed.some(({ rows, failed }) => rows === undefined && !failed) &&
 					t`Loading…`}
 			</div>
 			<footer className="flex h-11 items-center gap-5 border-t px-6 text-sm text-muted-foreground">
