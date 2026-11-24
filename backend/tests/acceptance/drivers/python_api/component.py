@@ -25,6 +25,7 @@ class PythonComponentDriver:
         self._renamed_in: tuple[str, str] | None = None
         self._versions_before = 0
         self._refusal: Exception | None = None
+        self._refused_network: Network | None = None
 
     def has_component(
         self,
@@ -44,11 +45,13 @@ class PythonComponentDriver:
         self._renamed_in = (project, network)
         self._versions_before = _count_versions(project, network)
         self._refusal = None
+        self._refused_network = None
         held = _get_network(project, network)
         try:
             held.update_component_name(component_type, name, new_name)
         except DuplicateComponentError as refusal:
             self._refusal = refusal
+            self._refused_network = held
             return
         held.save(title=_TITLE)
 
@@ -82,6 +85,11 @@ class PythonComponentDriver:
         found = _count_versions(*self._renamed_in)
         if found != self._versions_before:
             raise AssertionError(f"expected {self._versions_before} versions still, found {found}")
+        # The driver never saves a refused rename, so the version count alone cannot fail;
+        # the network the modeller holds must be unchanged too.
+        refused = self._refused_network
+        if refused is not None and refused != _get_network(*self._renamed_in):
+            raise AssertionError("expected the refused rename to leave the network unchanged")
 
     def confirm_refused(self, reason: RenameRefusal) -> None:
         expected = _ERROR_BY_REFUSAL[reason]
