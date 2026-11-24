@@ -95,6 +95,7 @@ import type {
   GetNetworkSeriesItemParams,
   GetNetworkSeriesParams,
   GetNetworkSnapshotWeightingsParams,
+  GroupedValues,
   ListAllNetworksParams,
   ListNetworkVersionsParams,
   Network,
@@ -116,6 +117,7 @@ import type {
   NetworkVersion,
   NetworkVersionComparison,
   NetworkVersionPage,
+  QueryNetworkValuesParams,
   SeriesCsvSelection,
   SeriesPatch,
   SeriesValues,
@@ -123,6 +125,7 @@ import type {
   TimestepsSlice,
   TimestepsSliceWrite,
   UpdateNetworkSeriesParams,
+  ValueQuery,
   VersionRestore,
   WriteNetworkSeriesItemParams
 } from '../model';
@@ -4732,7 +4735,102 @@ export function useGetNetworkDerivedValueResultsSuspense<TData = Awaited<ReturnT
 
 
 
-export const getGetNetworkOutputSeriesUrl = (project: string,
+export const getQueryNetworkValuesUrl = (project: string,
+    name: string,
+    params?: QueryNetworkValuesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/values:query?${stringifiedParams}` : `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/values:query`
+}
+
+/**
+ * One attribute or measure of one component type, grouped by up to three keys,
+ * combined across the components of each group with `aggregate`, and reduced
+ * over time. An input attribute is read from the version; an output attribute
+ * or a measure from the results it holds (`results_run_id`). With no `version`
+ * this reads the current version. Writes nothing.
+ * @summary Read one value of one component type, grouped, combined and reduced on the server.
+ */
+export const queryNetworkValues = async (project: string,
+    name: string,
+    valueQuery: ValueQuery,
+    params?: QueryNetworkValuesParams, options?: Parameters<typeof customFetch>[1]): Promise<GroupedValues> => {
+
+  return customFetch<GroupedValues>(getQueryNetworkValuesUrl(project,name,params),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(valueQuery)
+  }
+);}
+
+
+
+
+
+export const getQueryNetworkValuesMutationKey = () => ['queryNetworkValues'] as const;
+
+export const getQueryNetworkValuesMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof queryNetworkValues>>, TError,QueryNetworkValuesMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof queryNetworkValues>>, TError,QueryNetworkValuesMutationVariables, TContext> => {
+
+const mutationKey = getQueryNetworkValuesMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof queryNetworkValues>>, QueryNetworkValuesMutationVariables> = (props) => {
+          const {project,name,data,params} = props ?? {};
+
+          return  queryNetworkValues(project,name,data,params,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type QueryNetworkValuesMutationResult = NonNullable<Awaited<ReturnType<typeof queryNetworkValues>>>
+    export type QueryNetworkValuesMutationBody = ValueQuery
+    export type QueryNetworkValuesMutationError = ErrorType<Error>
+    export type QueryNetworkValuesMutationVariables = {project: string;name: string;data: ValueQuery;params?: QueryNetworkValuesParams}
+
+    /**
+ * One attribute or measure of one component type, grouped by up to three keys,
+ * combined across the components of each group with `aggregate`, and reduced
+ * over time. An input attribute is read from the version; an output attribute
+ * or a measure from the results it holds (`results_run_id`). With no `version`
+ * this reads the current version. Writes nothing.
+ * @summary Read one value of one component type, grouped, combined and reduced on the server.
+ */
+export const useQueryNetworkValues = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof queryNetworkValues>>, TError,QueryNetworkValuesMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof queryNetworkValues>>,
+        TError,
+        QueryNetworkValuesMutationVariables,
+        TContext
+      > => {
+      return useMutation(getQueryNetworkValuesMutationOptions(options), queryClient);
+    }
+    export const getGetNetworkOutputSeriesUrl = (project: string,
     name: string,
     params?: GetNetworkOutputSeriesParams,) => {
   const normalizedParams = new URLSearchParams();

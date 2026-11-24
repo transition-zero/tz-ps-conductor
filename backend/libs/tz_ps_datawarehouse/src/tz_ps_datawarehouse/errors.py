@@ -29,6 +29,15 @@ class NetworkRenameNotSupportedError(RuntimeError):
         self.key = key
 
 
+class ValuesQueryNotSupportedError(RuntimeError):
+    def __init__(self, key: NetworkKey, reason: str) -> None:
+        super().__init__(
+            f"this server cannot read grouped values of network {key.name!r} in project "
+            f"{key.project!r}: {reason}"
+        )
+        self.key = key
+
+
 class RunValuesNotKeptError(RuntimeError):
     """The warehouse keeps no run values, so a solve's measures and per-cell duals cannot
     be read from it."""

@@ -201,6 +201,7 @@ from tz_ps_http.errors import (
     UnsupportedMediaTypeError,
     WorkflowRunUnreadableError,
 )
+from tz_ps_http.grouped_values import build_grouped_values, build_value_query
 from tz_ps_http.measures import (
     build_run_measures,
     build_run_values_query,
@@ -2774,6 +2775,36 @@ def get_network_results(
         constraints=build_constraint_results(result),
         global_constraints=build_global_constraint_results(result),
     )
+
+
+@router.post(
+    "/projects/{project}/networks/{name}/values:query",
+    operation_id="query_network_values",
+    response_model=schemas.GroupedValues,
+    responses=schemas.build_problem_responses(404, 409, 422, 501),
+    tags=["networks"],
+    description=(
+        "One value of one component type, grouped by up to three keys, combined across "
+        "the components of each group and reduced over time, read from the version asked "
+        "for or the current one. Writes nothing."
+    ),
+)
+def query_network_values(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: schemas.ValueQuery,
+    projects: ProjectsDep,
+    version: VersionQuery = None,
+) -> schemas.GroupedValues:
+    holder = projects.get(project)
+    record = holder.get_network_record(name, version_id=version)
+    declared = ComponentTypeSpellings.build_for_framework(
+        record.framework_name
+    ).get_component_type_by_url_token(body.component_type)
+    read = holder.read_grouped_values(
+        name, build_value_query(body, declared.name), version_id=record.version.version_id
+    )
+    return build_grouped_values(body, read)
 
 
 OUTPUT_SERIES_PATH = "/projects/{project}/networks/{name}/results/series"

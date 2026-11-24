@@ -20,10 +20,12 @@ from tz_ps_datawarehouse import (
     NetworkNotFoundError,
     ProjectAlreadyExistsError,
     ProjectNotFoundError,
+    RunValuesNotKeptError,
     SeriesChangeRefusedError,
     SnapshotWeightingsChange,
     StepSave,
     TimestepsChange,
+    ValuesQueryNotSupportedError,
     VersionConflictError,
     Warehouse,
 )
@@ -39,6 +41,8 @@ from tz_ps_models import (
     DerivedValueResults,
     ExpressionMode,
     FloatArray,
+    Framework,
+    GroupedValuesRead,
     MapDescription,
     NetworkDocument,
     NetworkExport,
@@ -54,12 +58,14 @@ from tz_ps_models import (
     PartYearInvestmentWarning,
     ProjectModel,
     ProjectRecord,
+    QueriedValueKind,
     ReferencePreview,
     RunValuesQuery,
     RunValueTable,
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
+    ValueQuery,
     VersionId,
     VersionInfo,
     parse_network_no_series,
@@ -99,6 +105,7 @@ from tz_ps_conductor.expression_checks import (
     validate_constraints,
     validate_derived_values,
 )
+from tz_ps_conductor.grouped_values import build_queried_value_facts
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.network_map import NetworkMap, build_network_map
 from tz_ps_conductor.network_without_series_values import NetworkWithoutSeriesValues
@@ -511,6 +518,34 @@ class Project:
         RunValuesNotKeptError where the warehouse keeps none."""
         return self._warehouse.networks.read_run_values(
             NetworkKey(project=self.name, name=name), query, version_id=version_id
+        )
+
+    def read_grouped_values(
+        self, name: str, query: ValueQuery, *, version_id: VersionId | None = None
+    ) -> GroupedValuesRead:
+        """One value of one component type, grouped as ``query`` says, at ``version_id``
+        or the current version. Raises what ``get_network_record`` raises, what
+        ``build_queried_value_facts`` raises, RunValuesNotKeptError for a measure where the
+        warehouse keeps none, and ValuesQueryNotSupportedError for a value this server
+        cannot group yet."""
+        key = NetworkKey(project=self.name, name=name)
+        networks = self._warehouse.networks
+        record = networks.get_record(key, version_id=version_id)
+        component_type = Framework.get(record.framework_name).get_component_type(
+            query.component_type
+        )
+        facts = build_queried_value_facts(component_type, query, record.framework_name)
+        if query.value.kind is QueriedValueKind.MEASURE and not networks.keeps_run_values:
+            raise RunValuesNotKeptError(key)
+        if facts.is_result or facts.varies_over_time:
+            raise ValuesQueryNotSupportedError(
+                key, "a value that varies over time or that a solve writes is not read yet"
+            )
+        grouped = networks.read_grouped_values(
+            key, replace(query, default=facts.default), version_id=record.version.version_id
+        )
+        return GroupedValuesRead(
+            record.version.version_id, None, facts.unit, facts.varies_over_time, grouped
         )
 
     def calculate_derived_values(

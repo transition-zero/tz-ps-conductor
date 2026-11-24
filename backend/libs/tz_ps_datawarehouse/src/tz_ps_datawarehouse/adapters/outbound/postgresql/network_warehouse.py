@@ -20,6 +20,7 @@ from tz_ps_models import (
     ComponentKey,
     ComponentSelection,
     CopiedFrom,
+    GroupedValues,
     HeldSeries,
     MeasureFailure,
     NetworkAlias,
@@ -34,12 +35,14 @@ from tz_ps_models import (
     NetworkSummaryPage,
     NetworkVersion,
     ProjectModel,
+    QueriedValueKind,
     RunValueName,
     RunValuesQuery,
     RunValueTable,
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
+    ValueQuery,
     VersionId,
     VersionInfo,
     build_column_document,
@@ -159,6 +162,7 @@ from tz_ps_datawarehouse.errors import (
     ProjectNotFoundError,
     RunNotFoundError,
     RunValuesNotKeptError,
+    ValuesQueryNotSupportedError,
     VersionConflictError,
     VersionNotFoundError,
 )
@@ -730,6 +734,16 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> list[RunValueName]:
         raise_logged(logger, RunValuesNotKeptError(key))
+
+    async def read_grouped_values(
+        self, key: NetworkKey, query: ValueQuery, *, version_id: VersionId | None = None
+    ) -> GroupedValues:
+        if query.value.kind is QueriedValueKind.MEASURE:
+            raise_logged(logger, RunValuesNotKeptError(key))
+        raise_logged(
+            logger,
+            ValuesQueryNotSupportedError(key, "PostgreSQL storage reads no attribute this way yet"),
+        )
 
     async def read_run_values(
         self, key: NetworkKey, query: RunValuesQuery, *, version_id: VersionId | None = None

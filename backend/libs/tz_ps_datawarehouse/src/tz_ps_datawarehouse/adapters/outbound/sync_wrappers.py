@@ -11,6 +11,7 @@ from tz_ps_models import (
     ExportOutcome,
     ExportRequest,
     ExportStatus,
+    GroupedValues,
     ImportOutcome,
     ImportRequest,
     ImportStatus,
@@ -46,6 +47,7 @@ from tz_ps_models import (
     SeriesIndex,
     SeriesSelection,
     StepRecord,
+    ValueQuery,
     VersionId,
     VersionInfo,
     WorkflowRunRecord,
@@ -283,6 +285,13 @@ class SyncNetworkWarehouse:
     ) -> list[RunValueName]:
         return self._loop_thread.run_until_complete(
             self._networks.list_run_value_names(key, version_id=version_id)
+        )
+
+    def read_grouped_values(
+        self, key: NetworkKey, query: ValueQuery, *, version_id: VersionId | None = None
+    ) -> GroupedValues:
+        return self._loop_thread.run_until_complete(
+            self._networks.read_grouped_values(key, query, version_id=version_id)
         )
 
     def read_run_values(

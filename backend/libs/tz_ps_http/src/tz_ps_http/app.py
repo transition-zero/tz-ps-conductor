@@ -30,6 +30,7 @@ from tz_ps_datawarehouse import (
     SeriesChangeRefusedError,
     StorageUnwritableError,
     UnknownResultError,
+    ValuesQueryNotSupportedError,
     VersionConflictError,
     WorkflowRunNotFoundError,
 )
@@ -95,6 +96,10 @@ from tz_ps_conductor.errors import (
     ExportFinishedError,
     ExportNotSucceededError,
     NetworkNotSolvedError,
+    QueriedValueNotNumericError,
+    QueryTimeNotAvailableError,
+    UnknownGroupKeyError,
+    UnknownQueriedValueError,
 )
 from tz_ps_conductor.release import get_release
 from tz_ps_conductor.telemetry import (
@@ -641,6 +646,15 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         501, "network-rename-not-supported", "This server cannot rename a network"
     ),
     RunValuesNotKeptError: Problem(501, "measures-not-kept", "This server keeps no measures"),
+    ValuesQueryNotSupportedError: Problem(
+        501, "values-query-not-supported", "This server cannot group this value yet"
+    ),
+    UnknownQueriedValueError: Problem(422, "query-value-unknown", "Unknown value"),
+    QueriedValueNotNumericError: Problem(422, "query-value-not-numeric", "Value is not a number"),
+    UnknownGroupKeyError: Problem(422, "query-key-unknown", "Unknown key"),
+    QueryTimeNotAvailableError: Problem(
+        422, "query-time-not-available", "Value does not vary over time"
+    ),
 }
 
 VALIDATION_FAILED = Problem(422, "validation-failed", "Validation failed")

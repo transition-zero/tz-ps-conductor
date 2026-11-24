@@ -12,6 +12,7 @@ from tz_ps_models import (
     ExportOutcome,
     ExportRequest,
     ExportStatus,
+    GroupedValues,
     ImportOutcome,
     ImportRequest,
     ImportStatus,
@@ -46,6 +47,7 @@ from tz_ps_models import (
     RunView,
     SeriesIndex,
     SeriesSelection,
+    ValueQuery,
     VersionId,
     VersionInfo,
 )
@@ -258,6 +260,13 @@ class ThreadedNetworkWarehouse:
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> list[RunValueName]:
         return await to_thread(self._networks.list_run_value_names, key, version_id=version_id)
+
+    async def read_grouped_values(
+        self, key: NetworkKey, query: ValueQuery, *, version_id: VersionId | None = None
+    ) -> GroupedValues:
+        return await to_thread(
+            self._networks.read_grouped_values, key, query, version_id=version_id
+        )
 
     async def read_run_values(
         self, key: NetworkKey, query: RunValuesQuery, *, version_id: VersionId | None = None

@@ -233,3 +233,20 @@ class DerivedValuesNotSupportedError(ConductorError):
 
 
 class RunValuesNotHeldError(ConductorError): ...
+
+
+class UnknownQueriedValueError(ConductorError):
+    """The component type declares no attribute, or the framework no measure, of the name
+    a grouped read asks for."""
+
+
+class QueriedValueNotNumericError(ConductorError): ...
+
+
+class UnknownGroupKeyError(ConductorError):
+    """A key to group or filter by is neither ``time``, ``component`` nor a field the
+    component type holds as one text or yes/no value."""
+
+
+class QueryTimeNotAvailableError(ConductorError):
+    """``time`` was asked of a value that does not vary over time."""

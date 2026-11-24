@@ -1,0 +1,161 @@
+from __future__ import annotations
+
+from collections.abc import Iterator
+from contextlib import ExitStack
+from typing import Any
+
+import pytest
+import tz_ps_pypsa  # noqa: F401
+from fastapi.testclient import TestClient
+
+from tests.steps.api_client import build_client_on, network_url, post
+from tz_ps_conductor import Network, Project
+
+
+@pytest.fixture
+def client(
+    monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object]
+) -> Iterator[TestClient]:
+    with ExitStack() as stack:
+        yield build_client_on(stack, monkeypatch, default_storage)
+
+
+@pytest.fixture
+def version_id(client: TestClient) -> str:
+    network = Network("baseline", "pypsa")
+    network.add_component("Bus", "north")
+    network.add_component("Generator", "gas", bus="north", carrier="gas", p_nom=10.0)
+    network.add_component("Generator", "wind", bus="north", carrier="wind")
+    return str(Project.create("acme").save_network(network, title="v1").version_id)
+
+
+def _query(client: TestClient, **body: Any) -> Any:
+    return post(
+        client,
+        f"{network_url()}/values:query",
+        {
+            "component_type": "generators",
+            "value": {"kind": "attribute", "name": "p_nom"},
+            "group_by": ["carrier"],
+            **body,
+        },
+    )
+
+
+def test_a_value_read_answers_the_version_the_value_and_its_groups(
+    client: TestClient, version_id: str
+) -> None:
+    response = _query(client)
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "version_id": version_id,
+        "results_run_id": None,
+        "value": {"kind": "attribute", "name": "p_nom", "unit": "MW", "varies_over_time": False},
+        "aggregate": "sum",
+        "time": None,
+        "keys": [{"by": "carrier", "values": ["gas", "wind"], "total": 2, "has_other": False}],
+        "series": [{"groups": [], "values": [10.0, 0.0], "negative": None, "at": None}],
+    }
+
+
+@pytest.mark.parametrize(
+    ("body", "slug"),
+    [
+        ({"value": {"kind": "attribute", "name": "p_nom_max_x"}}, "query-value-unknown"),
+        ({"value": {"kind": "measure", "name": "no_such_measure"}}, "query-value-unknown"),
+        ({"value": {"kind": "attribute", "name": "carrier"}}, "query-value-not-numeric"),
+        ({"group_by": ["marginal_cost"]}, "query-key-unknown"),
+        ({"group_by": ["carrier"], "filters": {"no_such_key": ["a"]}}, "query-key-unknown"),
+        ({"group_by": ["time", "carrier"]}, "query-time-not-available"),
+        ({"component_type": "no_such_type"}, "unknown-component-type"),
+    ],
+    ids=[
+        "unknown-attribute",
+        "unknown-measure",
+        "text-value",
+        "number-key",
+        "unknown-filter-key",
+        "time-of-a-constant",
+        "unknown-type",
+    ],
+)
+def test_a_query_the_framework_refuses_answers_its_problem(
+    client: TestClient, version_id: str, body: dict[str, Any], slug: str
+) -> None:
+    response = _query(client, **body)
+
+    assert response.status_code == 422, response.text
+    assert response.json()["type"] == f"/problems/{slug}"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"group_by": ["carrier", "carrier"]},
+        {"group_by": ["carrier", "time"]},
+        {"group_by": []},
+        {"group_by": ["carrier", "bus", "type", "component"]},
+        {"filters": {"time": ["0"]}},
+        {"limits": {"bus": {"count": 1}}},
+        {"limits": {"carrier": {"count": 0}}},
+        {"group_by": ["time"], "time": {"reduce": "m4"}},
+        {"time": {"reduce": "m4", "max_points": 10}},
+        {"group_by": ["time"], "time": {"reduce": "m4", "max_points": 10}, "split_by_sign": True},
+        {"aggregate": "mean", "split_by_sign": True},
+        {"time": {"offset": 2, "bucket_starts": [0, 4]}},
+        {"time": {"bucket_starts": [0, 4, 4]}},
+        {"time": {"limit": 4, "bucket_starts": [0, 4]}},
+        {"colour_by": "carrier"},
+    ],
+    ids=[
+        "a-key-twice",
+        "time-not-first",
+        "no-key",
+        "four-keys",
+        "a-filter-on-time",
+        "a-limit-on-a-key-not-grouped",
+        "a-limit-of-none",
+        "m4-without-max-points",
+        "m4-without-time-first",
+        "m4-split-by-sign",
+        "split-by-sign-of-a-mean",
+        "buckets-not-from-offset",
+        "buckets-not-ascending",
+        "a-bucket-outside-the-window",
+        "an-unknown-field",
+    ],
+)
+def test_a_body_that_breaks_a_rule_of_its_own_is_refused_as_validation_failed(
+    client: TestClient, version_id: str, body: dict[str, Any]
+) -> None:
+    response = _query(client, **body)
+
+    assert response.status_code == 422, response.text
+    assert response.json()["type"] == "/problems/validation-failed"
+
+
+def test_a_value_that_varies_over_time_is_not_grouped_yet(
+    client: TestClient, version_id: str
+) -> None:
+    response = _query(client, value={"kind": "attribute", "name": "p_max_pu"})
+
+    assert response.status_code == 501, response.text
+    assert response.json()["type"] == "/problems/values-query-not-supported"
+
+
+def test_a_version_the_network_does_not_hold_is_not_found(
+    client: TestClient, version_id: str
+) -> None:
+    response = post(
+        client,
+        f"{network_url()}/values:query?version=no-such-version",
+        {
+            "component_type": "generators",
+            "value": {"kind": "attribute", "name": "p_nom"},
+            "group_by": ["carrier"],
+        },
+    )
+
+    assert response.status_code == 404, response.text
+    assert response.json()["type"] == "/problems/version-not-found"

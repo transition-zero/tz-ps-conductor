@@ -4,6 +4,7 @@ import math
 from collections import Counter
 from datetime import datetime
 from enum import StrEnum
+from itertools import pairwise
 from typing import Annotated, Any
 
 from pydantic import (
@@ -24,6 +25,7 @@ from tz_ps_expressions import find_measure
 from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
+    TIME_KEY,
     Dimension,
     ExportFailureReason,
     ExportStatus,
@@ -39,6 +41,7 @@ from tz_ps_models import (
     NetworkStatus,
     ParameterGroup,
     ProblemSeverity,
+    QueriedValueKind,
     ReferenceKind,
     ReferenceStrength,
     RunLogLine,
@@ -46,9 +49,12 @@ from tz_ps_models import (
     SeriesSupport,
     StepStatus,
     StorableText,
+    TimeReducedBy,
+    TimeReduction,
     TypeGlyph,
     TypeSection,
     TypeVisibility,
+    ValueAggregate,
     ValueType,
     WorkflowRunStatus,
     validate_addressable_name,
@@ -1446,6 +1452,119 @@ class MeasureQuery(BaseModel):
         if unknown:
             raise ValueError(f"no measure is called {', '.join(map(repr, unknown))}")
         return measures
+
+
+class QueriedValue(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: QueriedValueKind
+    name: str
+
+
+class GroupLimit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    count: int = Field(ge=1)
+    other: bool = False
+
+
+class ValueTimeQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    offset: int = Field(default=0, ge=0)
+    limit: int | None = Field(default=None, ge=1)
+    reduce: TimeReduction = TimeReduction.BUCKETS
+    bucket_starts: list[Annotated[int, Field(ge=0)]] | None = None
+    max_points: int | None = Field(default=None, ge=1)
+
+
+class ValueQuery(BaseModel):
+    """The rules the body alone can check fail as ``validation-failed``; those that need
+    the framework fail as one of the ``query-…`` problems."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    component_type: str
+    value: QueriedValue
+    group_by: list[str] = Field(min_length=1, max_length=3)
+    aggregate: ValueAggregate = ValueAggregate.SUM
+    filters: dict[str, list[str]] = {}
+    time: ValueTimeQuery = ValueTimeQuery()
+    limits: dict[str, GroupLimit] = {}
+    split_by_sign: bool = False
+
+    @model_validator(mode="after")
+    def _validate_keys(self) -> ValueQuery:
+        if len(set(self.group_by)) != len(self.group_by):
+            raise ValueError("group_by names a key twice")
+        if TIME_KEY in self.group_by[1:]:
+            raise ValueError("time may only be the first key of group_by")
+        if TIME_KEY in self.filters:
+            raise ValueError("filters cannot name time")
+        for key in self.limits:
+            if key == TIME_KEY or key not in self.group_by:
+                raise ValueError(f"limits names {key!r}, which is not a key of group_by")
+        return self
+
+    @model_validator(mode="after")
+    def _validate_reduction(self) -> ValueQuery:
+        time = self.time
+        if time.reduce is TimeReduction.M4:
+            if self.group_by[0] != TIME_KEY or time.max_points is None:
+                raise ValueError("m4 needs time as the first key of group_by and max_points")
+            if self.split_by_sign:
+                raise ValueError("m4 cannot combine with split_by_sign")
+        if self.split_by_sign and self.aggregate is not ValueAggregate.SUM:
+            raise ValueError("split_by_sign needs aggregate sum")
+        starts = time.bucket_starts
+        if starts is not None:
+            end = None if time.limit is None else time.offset + time.limit
+            if (
+                not starts
+                or starts[0] != time.offset
+                or any(later <= earlier for earlier, later in pairwise(starts))
+                or (end is not None and starts[-1] >= end)
+            ):
+                raise ValueError("bucket_starts must ascend from offset and stay inside the window")
+        return self
+
+
+class QueriedValueAnswer(BaseModel):
+    kind: QueriedValueKind
+    name: str
+    unit: str | None
+    varies_over_time: bool
+
+
+class GroupKeyValues(BaseModel):
+    by: str
+    values: list[str | None]
+    total: int
+    has_other: bool
+
+
+class GroupedTime(BaseModel):
+    offset: int
+    limit: int
+    reduced_by: TimeReducedBy
+    starts: list[int] | None
+
+
+class GroupedSeries(BaseModel):
+    groups: list[int]
+    values: list[float | None]
+    negative: list[float | None] | None
+    at: list[int] | None
+
+
+class GroupedValues(BaseModel):
+    version_id: str
+    results_run_id: str | None
+    value: QueriedValueAnswer
+    aggregate: ValueAggregate
+    time: GroupedTime | None
+    keys: list[GroupKeyValues]
+    series: list[GroupedSeries]
 
 
 class MeasureRow(BaseModel):

@@ -36,6 +36,7 @@ from tz_ps_models import (
     CopiedFrom,
     CustomConstraint,
     DerivedValue,
+    GroupedValues,
     MeasureFailure,
     NamedModel,
     NetworkAlias,
@@ -58,6 +59,7 @@ from tz_ps_models import (
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
+    ValueQuery,
     VersionId,
     VersionInfo,
     validate_addressable_name,
@@ -874,6 +876,19 @@ class NetworkWarehouse(Protocol):
         ``list_run_value_names`` does."""
         ...
 
+    def read_grouped_values(
+        self, key: NetworkKey, query: ValueQuery, *, version_id: VersionId | None = None
+    ) -> GroupedValues:
+        """One value of the version's components of one type, grouped as ``query`` says.
+
+        An implementer combines the numbers in SQL and builds no ``NetworkModel``: no
+        stored number becomes a Python object before it is aggregated. It reads the
+        components off the version's stored document, and the query has been checked
+        against the framework already. Raises NetworkNotFoundError, VersionNotFoundError,
+        and ValuesQueryNotSupportedError where the backend cannot answer the value yet.
+        """
+        ...
+
     def list_versions(
         self,
         key: NetworkKey,
@@ -1143,6 +1158,10 @@ class AsyncNetworkWarehouse(Protocol):
     async def list_measure_failures(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> list[MeasureFailure]: ...
+
+    async def read_grouped_values(
+        self, key: NetworkKey, query: ValueQuery, *, version_id: VersionId | None = None
+    ) -> GroupedValues: ...
 
     async def list_versions(
         self,

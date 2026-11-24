@@ -3946,6 +3946,221 @@ components:
         pass of a loop. A condition is `succeeded` when the run went through it.
       enum: [not_started, running, succeeded, infeasible, not_converged, failed, cancelled, skipped]
 
+    ValueQuery:
+      type: object
+      additionalProperties: false
+      required: [component_type, value, group_by]
+      properties:
+        component_type:
+          type: string
+          description: The component type's `url_token`, e.g. `generators`.
+        value: {$ref: '#/components/schemas/QueriedValue'}
+        group_by:
+          type: array
+          items: {$ref: '#/components/schemas/GroupKey'}
+          minItems: 1
+          maxItems: 3
+          description: >-
+            The keys to group by, in order, each once. `values` in the answer runs
+            along the first. `time` may only be first, and only for a value that
+            varies over time.
+        aggregate:
+          type: string
+          enum: [sum, mean, max, min]
+          default: sum
+          description: How the components inside one group combine into one number.
+        filters:
+          type: object
+          additionalProperties:
+            type: array
+            items: {type: string}
+          default: {}
+          description: >-
+            By key, the groups to keep before grouping, as `MeasureQuery.filters`;
+            never `time`.
+        time:
+          $ref: '#/components/schemas/ValueTimeQuery'
+          description: Ignored for a value that does not vary over time.
+        limits:
+          type: object
+          additionalProperties: {$ref: '#/components/schemas/GroupLimit'}
+          default: {}
+          description: >-
+            By key name; keys in `group_by` only, never `time`. A key left out
+            keeps every group.
+        split_by_sign:
+          type: boolean
+          default: false
+          description: Only with an `aggregate` of `sum`, and not with `m4`.
+
+    QueriedValue:
+      type: object
+      additionalProperties: false
+      required: [kind, name]
+      properties:
+        kind:
+          type: string
+          enum: [attribute, measure]
+        name: {type: string}
+
+    GroupKey:
+      type: string
+      description: >-
+        `time`, `component`, or a field each component holds as one text or
+        yes/no value; a component without it groups under null.
+      examples: [time, component, carrier, bus]
+
+    GroupLimit:
+      type: object
+      additionalProperties: false
+      required: [count]
+      properties:
+        count:
+          type: integer
+          minimum: 1
+          description: The largest groups to keep.
+        other:
+          type: boolean
+          default: false
+          description: Combine the groups left out into one more; false drops them.
+
+    ValueTimeQuery:
+      type: object
+      additionalProperties: false
+      properties:
+        offset:
+          type: integer
+          minimum: 0
+          default: 0
+          description: The first snapshot of the time window, by index.
+        limit:
+          type: [integer, 'null']
+          minimum: 1
+          default: null
+          description: How many snapshots the window holds; null runs to the end.
+        reduce:
+          type: string
+          enum: [buckets, m4]
+          default: buckets
+          description: >-
+            `buckets`: a sum for a measure, a weighted mean for an attribute.
+            `m4`: first, last, lowest and highest of each of `max_points` columns.
+        bucket_starts:
+          type: [array, 'null']
+          items: {type: integer, minimum: 0}
+          default: null
+          description: >-
+            Each bucket's first snapshot, ascending from `offset` and inside the
+            window; null is one bucket per snapshot.
+        max_points:
+          type: [integer, 'null']
+          minimum: 1
+          default: null
+          description: With `m4`, the number of columns to keep.
+
+    GroupedValues:
+      type: object
+      required: [version_id, results_run_id, value, aggregate, time, keys, series]
+      properties:
+        version_id:
+          type: string
+          description: The version that was read.
+        results_run_id:
+          type: [string, 'null']
+          description: The run whose results were read; null for an input attribute.
+        value: {$ref: '#/components/schemas/QueriedValueAnswer'}
+        aggregate:
+          type: string
+          enum: [sum, mean, max, min]
+        time:
+          oneOf:
+            - {$ref: '#/components/schemas/GroupedTime'}
+            - {type: 'null'}
+          description: Null for a value that does not vary over time.
+        keys:
+          type: array
+          items: {$ref: '#/components/schemas/GroupKeyValues'}
+          description: One per key of `group_by` other than `time`, in its order.
+        series:
+          type: array
+          items: {$ref: '#/components/schemas/GroupedSeries'}
+          description: Ordered by `groups`, the earlier key varying slowest.
+
+    QueriedValueAnswer:
+      type: object
+      required: [kind, name, unit, varies_over_time]
+      properties:
+        kind:
+          type: string
+          enum: [attribute, measure]
+        name: {type: string}
+        unit:
+          type: [string, 'null']
+          description: The framework's unit. The server never converts values.
+        varies_over_time: {type: boolean}
+
+    GroupKeyValues:
+      type: object
+      required: [by, values, total, has_other]
+      properties:
+        by: {$ref: '#/components/schemas/GroupKey'}
+        values:
+          type: array
+          items: {type: [string, 'null']}
+          description: >-
+            The groups kept, largest first by the sum of their absolute values.
+            Null is the group of components that do not hold the key.
+        total:
+          type: integer
+          minimum: 0
+          description: How many groups there are before the limit.
+        has_other:
+          type: boolean
+          description: Other follows `values`, at the index equal to its length.
+
+    GroupedTime:
+      type: object
+      required: [offset, limit, reduced_by, starts]
+      properties:
+        offset: {type: integer, minimum: 0}
+        limit:
+          type: integer
+          minimum: 1
+          description: The window's length after it was cut to the time axis.
+        reduced_by:
+          type: string
+          enum: [sum, mean, m4]
+          description: What the server did to the snapshots of each bucket.
+        starts:
+          type: [array, 'null']
+          items: {type: integer, minimum: 0}
+          description: With `buckets` and `time` first; null otherwise.
+
+    GroupedSeries:
+      type: object
+      required: [groups, values, negative, at]
+      properties:
+        groups:
+          type: array
+          items: {type: integer, minimum: 0}
+          description: >-
+            An index into each key's `values` that `values` does not run along;
+            the length of `values` is Other.
+        values:
+          type: array
+          items: {type: [number, 'null']}
+          description: >-
+            One per position along the first key; null where no component holds
+            a value; positive parts only with `split_by_sign`.
+        negative:
+          type: [array, 'null']
+          items: {type: [number, 'null']}
+          description: The negative contributions, aligned to `values`; null without `split_by_sign`.
+        at:
+          type: [array, 'null']
+          items: {type: integer, minimum: 0}
+          description: With `m4`, each value's snapshot index.
+
     MeasureQuery:
       type: object
       additionalProperties: false
@@ -6878,6 +7093,68 @@ paths:
           description: |
             The version carries no results (`/problems/network-not-solved`), as
             `GET …/results` answers.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/values:query:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    post:
+      tags: [networks]
+      operationId: query_network_values
+      summary: Read one value of one component type, grouped, combined and reduced on the server.
+      description: |
+        One attribute or measure of one component type, grouped by up to three keys,
+        combined across the components of each group with `aggregate`, and reduced
+        over time. An input attribute is read from the version; an output attribute
+        or a measure from the results it holds (`results_run_id`). With no `version`
+        this reads the current version. Writes nothing.
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema: {type: string}
+          description: Read this version rather than the current one.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ValueQuery'}
+      responses:
+        '200':
+          description: The grouped values.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GroupedValues'}
+        '404':
+          description: |
+            Project, network or version not found (`project-not-found`,
+            `network-not-found`, `version-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The value needs results and the version holds no successful solve's
+            results (`/problems/network-not-solved`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            The body is not valid (`validation-failed`), or `component_type` names no
+            type the framework declares (`unknown-component-type`), or
+            `/problems/query-value-unknown`, `query-value-not-numeric`,
+            `query-key-unknown`, `query-time-not-available` or `query-too-large`.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            The server's storage keeps no measures (`/problems/measures-not-kept`),
+            or cannot group this value yet (`/problems/values-query-not-supported`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

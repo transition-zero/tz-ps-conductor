@@ -42,6 +42,7 @@ from tz_ps_models import (
     ComponentSelection,
     CopiedFrom,
     FloatArray,
+    GroupedValues,
     MeasureFailure,
     NetworkAlias,
     NetworkDiff,
@@ -60,6 +61,7 @@ from tz_ps_models import (
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
+    ValueQuery,
     VersionId,
     VersionInfo,
     build_document_with_constraints,
@@ -79,6 +81,7 @@ from tz_ps_datawarehouse.adapters.outbound._components_change import (
     validate_components_change,
 )
 from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
+from tz_ps_datawarehouse.adapters.outbound._grouped_values import read_grouped_values
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     read_topology,
     write_both_objects,
@@ -1004,6 +1007,17 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             names = read_run_value_names(held, self._limits)
         logger.debug("listed the run values of network %r (project %r)", key.name, key.project)
         return names
+
+    def read_grouped_values(
+        self, key: NetworkKey, query: ValueQuery, *, version_id: VersionId | None = None
+    ) -> GroupedValues:
+        with self._hold_existing_record(key) as path:
+            if version_id is not None:
+                self._validate_version(path, key, version_id)
+            payload = StoredNetwork.payload_in(path)
+            grouped = read_grouped_values(self._build_document(payload, path), query, self._limits)
+        logger.debug("read grouped values of network %r (project %r)", key.name, key.project)
+        return grouped
 
     def read_run_values(
         self, key: NetworkKey, query: RunValuesQuery, *, version_id: VersionId | None = None
