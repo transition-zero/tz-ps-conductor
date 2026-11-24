@@ -33,7 +33,6 @@ const config = defineConfig(({ mode }) => {
 		test: {
 			environment: "jsdom",
 			setupFiles: ["./src/test/setup.ts"],
-			testTimeout: 20000,
 			exclude: ["node_modules/**", "dist/**", "e2e/**"],
 			// Vitest's default leaves one core idle, which on a two-core CI runner runs
 			// every file in turn. The screen tests are CPU-bound and take a few seconds

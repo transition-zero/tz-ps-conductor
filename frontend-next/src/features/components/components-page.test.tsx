@@ -765,11 +765,7 @@ async function openGeneratorsAtV7() {
 	const rendered = await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell("G1", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("G1", "name"));
 	return rendered;
 }
 
@@ -782,11 +778,7 @@ test("the network moving past the rows reads the rows again, and editing resumes
 	await moveNetworkTo(queryClient, "v8");
 
 	// Assert
-	await screen.findByTestId(
-		gridTestId.cell("G2", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("G2", "name"));
 	await userEvent.dblClick(
 		screen.getByTestId(gridTestId.cell("G2", "carrier")),
 	);
