@@ -108,7 +108,7 @@ Where Conductor departs from the prototype's palette (`src/features/palette/Comm
 **Loading and failure**
 
 - A non-blank query replaces the groups shown before typing at once.
-- A group with no rows yet is hidden until its load has lasted 150 ms (for a server group, counted from when its request is sent); answered groups, local groups and Navigate show meanwhile. Then it shows its heading in the faint colour over placeholder rows (4 for Networks, Other projects and In <project>, 2 for Projects while typing; before typing, one per Recent entry and 4 for In <project> and Projects). Once placeholders show they stay while any group still loads, and those of the last groups to answer stay at least 300 ms.
+- A group with no rows yet is hidden until its load has lasted 150 ms (for a server group, counted from when its request is sent); answered groups, local groups and Navigate show meanwhile. Then it shows its heading in the faint colour over placeholder rows (4 for Networks, Other projects and In <project>, 2 for Projects while typing; before typing, one per Recent entry and 4 for In <project> and Projects). Once placeholders show, a group that answers while another still loads swaps its placeholders for its rows at once; only the last groups to answer keep theirs at least 300 ms.
 - A group with earlier rows keeps them until the new answer swaps them all at once. Inside a project, "In <project>" with no matches waits like a server group while the project's networks are being refetched.
 - A spinner replaces the search icon while any request is pending, after 150 ms.
 - The status region says "Loading…" while placeholders show before typing, or while the spinner shows.

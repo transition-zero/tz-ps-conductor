@@ -250,7 +250,7 @@ function CommandPaletteBody({
 	});
 	const searchFailed = t`Search failed. Keep typing to retry.`;
 	const served = <T,>(result: UseQueryResult<T>, rows: (data: T) => Row[]) => {
-		const pending = !settled || result.isFetching;
+		const pending = !settled || result.isFetching || result.isPlaceholderData;
 		const found = result.data === undefined ? undefined : rows(result.data);
 		return {
 			rows: pending && found?.length === 0 ? undefined : found,
@@ -428,6 +428,7 @@ function CommandPaletteBody({
 		),
 	].join("\n");
 	const [picked, setPicked] = useState<{ shape: string; value: string }>();
+	if (picked && picked.shape !== shape) setPicked(undefined);
 	const [refused, setRefused] = useState(0);
 	const moving = useRef(false);
 	const userMoves = () => {

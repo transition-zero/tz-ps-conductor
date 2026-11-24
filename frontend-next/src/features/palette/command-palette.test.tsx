@@ -1,3 +1,4 @@
+import { onlineManager } from "@tanstack/react-query";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model";
 import { getListNetworksQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
@@ -16,7 +17,7 @@ import {
 	getListFrameworksMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
-import { HttpResponse, http } from "msw";
+import { HttpResponse } from "msw";
 import {
 	afterEach,
 	beforeEach,
@@ -707,15 +708,13 @@ test("typing a further character keeps the earlier rows until the new answer, an
 test("a 500 on networks says Search failed. Keep typing to retry. in its group while Projects and Navigate still match, and the next keystroke retries", async () => {
 	// Arrange
 	server.use(
-		http.get("*/networks", ({ request }) => {
-			const url = new URL(request.url);
-			if (url.pathname.includes("/projects/")) return;
-			return url.searchParams.get("search") === "ne"
-				? HttpResponse.json(
-						{ type: "about:blank", title: "Boom", status: 500 },
-						{ status: 500 },
-					)
-				: HttpResponse.json(page([summary("vn", "new vn")]));
+		getListAllNetworksMockHandler(({ request }) => {
+			if (new URL(request.url).searchParams.get("search") === "ne")
+				throw HttpResponse.json(
+					{ type: "about:blank", title: "Boom", status: 500 },
+					{ status: 500 },
+				);
+			return page([summary("vn", "new vn")]);
 		}),
 		getListProjectsMockHandler(
 			page([getGetProjectResponseMock({ name: "New England" })]),
@@ -824,15 +823,13 @@ test("after an empty answer, a further character says No results found. only onc
 test("a failed search after an empty answer still says Search failed. Keep typing to retry., not No results found.", async () => {
 	// Arrange
 	server.use(
-		http.get("*/networks", ({ request }) => {
-			const url = new URL(request.url);
-			if (url.pathname.includes("/projects/")) return;
-			return url.searchParams.get("search") === "zzzz"
-				? HttpResponse.json(
-						{ type: "about:blank", title: "Boom", status: 500 },
-						{ status: 500 },
-					)
-				: HttpResponse.json(page([]));
+		getListAllNetworksMockHandler(({ request }) => {
+			if (new URL(request.url).searchParams.get("search") === "zzzz")
+				throw HttpResponse.json(
+					{ type: "about:blank", title: "Boom", status: 500 },
+					{ status: 500 },
+				);
+			return page([]);
 		}),
 	);
 	await openAndType("/", "zzz");
@@ -859,18 +856,16 @@ test("a failed refetch of a search that answered empty says Search failed. Keep 
 	// Arrange
 	let reads = 0;
 	server.use(
-		http.get("*/networks", ({ request }) => {
-			const url = new URL(request.url);
-			if (url.pathname.includes("/projects/")) return;
-			if (url.searchParams.get("search") !== "zzz")
-				return HttpResponse.json(page([]));
+		getListAllNetworksMockHandler(({ request }) => {
+			if (new URL(request.url).searchParams.get("search") !== "zzz")
+				return page([]);
 			reads += 1;
-			return reads === 1
-				? HttpResponse.json(page([]))
-				: HttpResponse.json(
-						{ type: "about:blank", title: "Boom", status: 500 },
-						{ status: 500 },
-					);
+			if (reads > 1)
+				throw HttpResponse.json(
+					{ type: "about:blank", title: "Boom", status: 500 },
+					{ status: 500 },
+				);
+			return page([]);
 		}),
 	);
 	const { queryClient } = await openAndType("/", "zzz");
@@ -894,16 +889,14 @@ test("inside gb, a failed refetch of its networks keeps In gb's rows", async () 
 	// Arrange
 	let reads = 0;
 	server.use(
-		http.get("*/projects/:project/networks", () => {
+		getListNetworksMockHandler(() => {
 			reads += 1;
-			return reads === 1
-				? HttpResponse.json(
-						page([getGetNetworkResponseMock({ project: "gb", name: "wind" })]),
-					)
-				: HttpResponse.json(
-						{ type: "about:blank", title: "Boom", status: 500 },
-						{ status: 500 },
-					);
+			if (reads > 1)
+				throw HttpResponse.json(
+					{ type: "about:blank", title: "Boom", status: 500 },
+					{ status: 500 },
+				);
+			return page([getGetNetworkResponseMock({ project: "gb", name: "wind" })]);
 		}),
 	);
 	const { queryClient } = await openAndType("/projects/gb", "wind");
@@ -1858,9 +1851,7 @@ test("the palette has a Close button a screen reader can reach, which closes it"
 	await openWithKeys();
 
 	// Act
-	await userEvent.click(
-		palette().getByRole("button", { name: "Close", hidden: true }),
-	);
+	await userEvent.click(palette().getByRole("button", { name: "Close" }));
 
 	// Assert
 	await waitFor(() => expect(queryPalette()).toBeNull());
@@ -2036,4 +2027,59 @@ test("a failed search while another still loads announces both, apart", async ()
 			"Search failed. Keep typing to retry. Loading…",
 		),
 	);
+});
+
+test("offline, a further character after an empty answer does not say No results found.", async () => {
+	// Arrange
+	withNoProjects();
+	await openAndType("/", "zzz");
+	await palette().findByText("No results found.", {
+		selector: "[data-slot=command-empty]",
+	});
+	onTestFinished(() => onlineManager.setOnline(true));
+	onlineManager.setOnline(false);
+
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+
+	// Act
+	fireEvent.change(palette().getByRole("combobox", { name: "Search" }), {
+		target: { value: "zzzz" },
+	});
+	await act(() => vi.advanceTimersByTimeAsync(200));
+
+	// Assert
+	expect(palette().queryByText("No results found.")).toBeNull();
+	expect(palette().getByRole("status")).not.toHaveTextContent(
+		"No results found.",
+	);
+});
+
+test("after a pick, the selection returns to the first row when the rows change", async () => {
+	// Arrange
+	withNoProjects();
+	server.use(
+		getListAllNetworksMockHandler(({ request }) =>
+			page(
+				new URL(request.url).searchParams.get("search") === "ne"
+					? [summary("vn", "new a"), summary("vn", "new b")]
+					: [summary("vn", "new a")],
+			),
+		),
+	);
+	await renderWithRouter({ initialLocation: "/" });
+	await screen.findByRole("button", { name: "Search" });
+	await openWithKeys();
+	await userEvent.keyboard("ne");
+	await waitFor(() => expect(groupRows("Networks")).toHaveLength(2));
+	await userEvent.keyboard("{ArrowDown}");
+	expect(selected()).toEqual(["new bSucceededvn"]);
+
+	// Act
+	await userEvent.keyboard("w");
+	await waitFor(() => expect(groupRows("Networks")).toHaveLength(1));
+	await userEvent.keyboard("{Backspace}");
+
+	// Assert
+	await waitFor(() => expect(groupRows("Networks")).toHaveLength(2));
+	expect(selected()).toEqual(["new aSucceededvn"]);
 });
