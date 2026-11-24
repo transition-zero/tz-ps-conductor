@@ -1,9 +1,26 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import type { MapRef } from "@vis.gl/react-maplibre";
+import {
+	lazy,
+	type ReactNode,
+	Suspense,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
+import { FIT_MAX_ZOOM, type MapKind } from "@/features/map/constants";
+import {
+	type Network as DrawnNetwork,
+	drawNetwork,
+	networkMapQueryOptions,
+} from "@/features/map/network";
+import { useMapDrawing } from "@/features/map/use-map-drawing";
+import { fitPadding } from "@/features/map/utils";
 import { tabLinks } from "@/features/shell/tab-links";
 import {
 	Card,
@@ -13,6 +30,15 @@ import {
 	CardTitle,
 } from "@/ui/card";
 import { ArrowRight } from "@/ui/icons";
+import { Skeleton } from "@/ui/skeleton";
+
+const MapCanvas = lazy(() =>
+	import("@/features/map/map-canvas").then(({ MapCanvas }) => ({
+		default: MapCanvas,
+	})),
+);
+
+const NO_KINDS_HIDDEN = new Set<MapKind>();
 
 export function NetworkCard({
 	network,
@@ -21,12 +47,37 @@ export function NetworkCard({
 	network: Network;
 	version?: string;
 }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const types = useQuery(
 		getListFrameworkComponentTypesQueryOptions(network.framework),
 	);
 	const counts = network.component_counts ?? {};
 	const buses = counts.buses ?? 0;
+	const options = networkMapQueryOptions(
+		network.project,
+		network.name,
+		version ?? network.version_id ?? undefined,
+	);
+	const map = useQuery({
+		...options,
+		enabled: buses > 0,
+		placeholderData: (previous, query) =>
+			version === undefined && query?.queryKey[0] === options.queryKey[0]
+				? keepPreviousData(previous)
+				: undefined,
+	});
+	const drawn = useMemo(
+		() =>
+			map.data === undefined
+				? null
+				: drawNetwork(map.data, {
+						count: (count) => i18n.number(count),
+						buses: (count) =>
+							t`${plural(count, { one: "# bus", other: "# buses" })}`,
+					}),
+		[map.data, i18n, t],
+	);
+	const [noWebGL, setNoWebGL] = useState(false);
 	if (
 		buses === 0 &&
 		!types.data?.items.some((type) => type.url_token === "buses")
@@ -34,7 +85,56 @@ export function NetworkCard({
 		return null;
 	const branches =
 		(counts.lines ?? 0) + (counts.links ?? 0) + (counts.transformers ?? 0);
-	const { map } = tabLinks(network.project, network.name, version ?? null);
+	const tabs = tabLinks(network.project, network.name, version ?? null);
+	const countsText = t`${plural(buses, { one: "# bus", other: "# buses" })} · ${plural(branches, { one: "# branch", other: "# branches" })}`;
+	const countsLine = (
+		<p className="text-sm text-foreground-secondary tabular-nums">
+			{countsText}
+		</p>
+	);
+	const text = (children: ReactNode) => (
+		<CardContent className="flex min-h-32 flex-col items-center justify-center gap-1 text-center">
+			{children}
+		</CardContent>
+	);
+	const skeleton = (
+		<div role="status" aria-label={t`Loading the map`} className="h-95 p-3.5">
+			<Skeleton className="size-full bg-foreground/8" />
+		</div>
+	);
+
+	let body: ReactNode;
+	if (buses === 0)
+		body = text(
+			<>
+				<p className="text-sm text-foreground">{t`No buses yet.`}</p>
+				<p className="text-sm text-muted-foreground">
+					{t`Add one in Components.`}
+				</p>
+			</>,
+		);
+	else if (map.error !== null || noWebGL) body = text(countsLine);
+	else if (drawn === null) body = skeleton;
+	else if (drawn.bounds === null)
+		body = text(
+			<>
+				<p className="text-sm text-foreground">
+					{t`This network's buses have no coordinates`}
+				</p>
+				{countsLine}
+			</>,
+		);
+	else
+		body = (
+			<Suspense fallback={skeleton}>
+				<NetworkCardMap
+					network={drawn}
+					link={tabs.map}
+					counts={countsText}
+					onNoWebGL={() => setNoWebGL(true)}
+				/>
+			</Suspense>
+		);
 
 	return (
 		<Card>
@@ -42,7 +142,7 @@ export function NetworkCard({
 				<CardTitle>{t`Network`}</CardTitle>
 				<CardAction>
 					<Link
-						{...map}
+						{...tabs.map}
 						className="inline-flex items-center gap-1 text-sm font-medium whitespace-nowrap text-brand underline-offset-4 hover:underline"
 					>
 						{t`Open map`}
@@ -50,20 +150,70 @@ export function NetworkCard({
 					</Link>
 				</CardAction>
 			</CardHeader>
-			<CardContent className="flex min-h-32 flex-col items-center justify-center gap-1 text-center">
-				{buses === 0 ? (
-					<>
-						<p className="text-sm text-foreground">{t`No buses yet.`}</p>
-						<p className="text-sm text-muted-foreground">
-							{t`Add one in Components.`}
-						</p>
-					</>
-				) : (
-					<p className="text-sm text-foreground-secondary tabular-nums">
-						{t`${plural(buses, { one: "# bus", other: "# buses" })} · ${plural(branches, { one: "# branch", other: "# branches" })}`}
-					</p>
-				)}
-			</CardContent>
+			{body}
 		</Card>
+	);
+}
+
+function NetworkCardMap({
+	network,
+	link,
+	counts,
+	onNoWebGL,
+}: {
+	network: DrawnNetwork;
+	link: ReturnType<typeof tabLinks>["map"];
+	counts: string;
+	onNoWebGL: () => void;
+}) {
+	const { t } = useLingui();
+	const map = useRef<MapRef | null>(null);
+	const pane = useRef<HTMLDivElement | null>(null);
+	const loaded = useRef(false);
+	const [zoom, setZoom] = useState(0);
+	const [basemapFailed, setBasemapFailed] = useState(false);
+	const { drawn } = useMapDrawing({
+		network,
+		zoom,
+		hidden: NO_KINDS_HIDDEN,
+		selection: null,
+		filterFade: null,
+		tabType: null,
+	});
+	return (
+		<div ref={pane} className="relative isolate h-95">
+			<MapCanvas
+				map={map}
+				basemap={{ attempt: 0, failed: basemapFailed }}
+				bounds={network.bounds ?? undefined}
+				fitOptions={() => ({
+					padding: fitPadding(
+						pane.current?.clientWidth ?? 0,
+						pane.current?.clientHeight ?? 0,
+					),
+					maxZoom: FIT_MAX_ZOOM,
+				})}
+				drawn={drawn}
+				live={null}
+				onZoom={setZoom}
+				onLoad={() => {
+					loaded.current = true;
+				}}
+				onError={(event) => {
+					if (event.error?.name === "GPUInitializationError") onNoWebGL();
+					else if (!loaded.current) setBasemapFailed(true);
+				}}
+				interactive={false}
+				attribution="bottom-right"
+			/>
+			<Link
+				{...link}
+				aria-label={t`Open the map`}
+				className="absolute inset-0 z-1 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+			/>
+			<span className="pointer-events-none absolute start-3 bottom-2.5 z-2 rounded-md bg-card/85 px-2 py-0.5 text-xs text-foreground-secondary tabular-nums backdrop-blur">
+				{counts}
+			</span>
+		</div>
 	);
 }
