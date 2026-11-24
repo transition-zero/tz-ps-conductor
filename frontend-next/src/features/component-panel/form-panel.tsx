@@ -363,12 +363,14 @@ export function FormPanel({
 
 	const form = useForm({
 		defaultValues: defaults,
+		canSubmitWhenInvalid: true,
 		onSubmit: async ({ value }) => {
 			setProblem(undefined);
 			if (editRow !== undefined) await submitEdit(editRow, value);
 			else await submitAdd(value);
 		},
-		onSubmitInvalid: ({ value }) => {
+		onSubmitInvalid: ({ value, formApi }) => {
+			const metas = formApi.state.fieldMeta;
 			setReveal((last) => ({
 				round: last.round + 1,
 				lead: firstNameError(value.names) !== undefined,
@@ -376,10 +378,8 @@ export function FormPanel({
 					listed
 						.filter(
 							(each) =>
-								sharedError(
-									each.field,
-									value.values[keyOf(each.field.name)] ?? "",
-								) !== undefined,
+								(metas[`values.${keyOf(each.field.name)}`]?.errors.length ??
+									0) > 0,
 						)
 						.map((each) => each.field.name),
 				),
