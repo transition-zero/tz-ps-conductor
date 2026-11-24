@@ -1,4 +1,4 @@
-import type { Framework } from "@tz-ps-composer/sdk/generated/model/framework";
+import type { Framework } from "@tz-ps-conductor/sdk/generated/model/framework";
 
 export function frameworkName(
 	frameworks: readonly Framework[] | undefined,

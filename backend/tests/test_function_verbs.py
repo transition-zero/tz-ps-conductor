@@ -12,7 +12,7 @@ VOCABULARY = BACKEND / "CLAUDE.md"
 ALLOW_LIST = Path(__file__).resolve().parent / "function_verbs_allow_list.txt"
 # A name can be added to the list together with a function that passes the other checks,
 # so only this count refuses it. Lower it as the list shrinks; never raise it.
-ALLOW_LIST_LENGTH = 277
+ALLOW_LIST_LENGTH = 262
 
 # A property, a fixture, a route and an override take their names from elsewhere: a noun
 # by the naming rules, the route's `operation_id` in the contract, and the overridden
@@ -33,6 +33,10 @@ _EXCEPTIONS = frozenset(
         "tz_ps_workflow._step:step",
         "tz_ps_workflow._loop_until:loop_until",
         "tz_ps_workflow._arguments:bind_arguments",
+        "tz_ps_workflow._loop_pass:LoopPass.previous",
+        "tz_ps_workflow.three_valued:All",
+        "tz_ps_workflow.three_valued:Any",
+        "tz_ps_workflow.three_valued:Not",
     }
 )
 # `make grammar` writes the expression parser here, named by the grammar's rules.
@@ -131,9 +135,12 @@ def _iterate_named_functions(
         if isinstance(node, ast.ClassDef):
             yield from _iterate_named_functions(node, step_names, f"{prefix}{node.name}.")
         elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-            is_dunder = node.name.startswith("__") and node.name.endswith("__")
+            # A dunder, or an enum hook such as `_missing_`: Python names it, not us.
+            is_python_hook = (
+                len(node.name) > 2 and node.name.startswith("_") and node.name.endswith("_")
+            )
             if not (
-                is_dunder
+                is_python_hook
                 or node.name.startswith(_FOREIGN_PREFIXES)
                 or _takes_its_name_elsewhere(node)
             ):

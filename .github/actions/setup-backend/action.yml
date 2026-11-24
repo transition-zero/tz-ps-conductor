@@ -1,7 +1,7 @@
 name: Set up the backend to serve the app
 description: >-
   Installs uv, the floor Python that `ci_scripts/python_versions.py` resolves, and what
-  `tz-ps-composer serve` needs. The caller has checked out the repository.
+  `tz-ps-conductor serve` needs. The caller has checked out the repository.
 
 runs:
   using: composite
@@ -23,7 +23,7 @@ runs:
       working-directory: backend
       run: uv python install ${{ steps.resolve.outputs.version }}
 
-    # tz-ps-app owns `tz-ps-composer serve` and depends on the backend's pypsa extra.
+    # tz-ps-app owns `tz-ps-conductor serve` and depends on the backend's pypsa extra.
     - name: Sync what serve needs
       shell: bash
       working-directory: backend

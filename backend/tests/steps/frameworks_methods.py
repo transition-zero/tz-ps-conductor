@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 import tz_ps_calliope  # noqa: F401  (registers the framework, as discovery would)
-from httpx import Response
+from httpx2 import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import ComponentModel, ComponentType, Framework, NetworkModel, RunMethod
 

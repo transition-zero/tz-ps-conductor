@@ -357,7 +357,7 @@ test("an old pair of drafts on different bases shows the one draft stale", async
 		`composer.draft.${PROJECT}/${NETWORK}`,
 		JSON.stringify({ baseVersion: "v-7", entries: [EDIT_P_NOM] }),
 	);
-	storeInIndexedDb("composer", "series-drafts", `${PROJECT}/${NETWORK}`, {
+	storeInIndexedDb("conductor", "series-drafts", `${PROJECT}/${NETWORK}`, {
 		baseVersion: "v-6",
 		changes: { generators: { p_max_pu: { "ES1-solar": { 1: "0.5" } } } },
 	});
@@ -481,7 +481,7 @@ test("the series grid's Undo takes back a component edit made before it", async 
 test("Undo of a reverted create brings back the series it dropped", async () => {
 	// Arrange
 	arrangeSeries();
-	storeInIndexedDb("composer", "drafts", `${PROJECT}/${NETWORK}`, {
+	storeInIndexedDb("conductor", "drafts", `${PROJECT}/${NETWORK}`, {
 		baseVersion: "v-7",
 		entries: [
 			EDIT_P_NOM,

@@ -18,8 +18,8 @@ from tz_ps_models import (
     VersionId,
 )
 
-from tz_ps_composer import Network, Project, TimestepsHaveSeriesError
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies, get_warehouse
+from tz_ps_conductor import Network, Project, TimestepsHaveSeriesError
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies, get_warehouse
 
 _TIMESTEP_COUNTS = (3, 600)
 """600 is past the 512 values a stored version keeps in its document, so those series sit

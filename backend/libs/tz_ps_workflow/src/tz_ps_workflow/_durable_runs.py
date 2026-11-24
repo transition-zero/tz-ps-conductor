@@ -7,7 +7,7 @@ from tz_ps_datawarehouse import WorkflowRunStore
 from tz_ps_models import WorkflowRunRecord, WorkflowRunStatus
 from tz_ps_ports import ObjectStore, StepNotRecordedError, StepRecorder
 
-from tz_ps_workflow._engine import EngineRun, run_to_end
+from tz_ps_workflow._engine import EngineModule, EngineRun, run_to_end
 from tz_ps_workflow._registry import discover_steps
 from tz_ps_workflow._run_ends import set_run_end
 from tz_ps_workflow._run_report import RunReport
@@ -28,7 +28,7 @@ _START_FAULT: Final = "the run could not start"
 
 
 class WorkflowEngine:
-    """The engine that the ``tz_ps_composer.workflow_runs`` entry point announces. It reads
+    """The engine that the ``tz_ps_conductor.workflow_runs`` entry point announces. It reads
     each run from storage, so a run continues in any process after a restart."""
 
     def __init__(self, workflow_run_store: WorkflowRunStore, object_store: ObjectStore) -> None:
@@ -70,9 +70,9 @@ def _run_stored(
     run_id = stored.record.run_id
     report = RunReport(run_id, stored.record.executor_id, store)
     outputs = stored.build_outputs(object_store)
-    entry = stored.load_entry_function()
+    module = EngineModule(stored.load_entry_function(), stored.build_condition_names())
     run_to_end(
-        EngineRun(run_id, recorder, report, outputs, entry, stored.values, stored.solve_params)
+        EngineRun(run_id, recorder, report, outputs, module, stored.values, stored.solve_params)
     )
     set_run_end(run_id, report.ended.exception())
 

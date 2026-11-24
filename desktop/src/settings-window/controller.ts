@@ -424,7 +424,7 @@ export class SettingsController {
 }
 
 const POLL_MS = 10_000;
-const ROLLED_BACK = "so Composer went back to the previous settings.";
+const ROLLED_BACK = "so Conductor went back to the previous settings.";
 
 function keysOf(changes: Partial<OwnedSettings>): OwnedKey[] {
 	return Object.keys(changes) as OwnedKey[];
@@ -442,12 +442,12 @@ function describeResult(
 		case "not written":
 			return {
 				outcome: result.outcome,
-				message: `Composer could not write ${file}, so it kept the previous settings.`,
+				message: `Conductor could not write ${file}, so it kept the previous settings.`,
 			};
 		case "not restored":
 			return {
 				outcome: result.outcome,
-				message: `Composer could not put back the previous settings in ${file}.`,
+				message: `Conductor could not put back the previous settings in ${file}.`,
 			};
 		case "rolled back":
 			return {
@@ -459,7 +459,7 @@ function describeResult(
 
 function describeRollback(error: Error, keys: readonly OwnedKey[]): string {
 	if (error instanceof RootInUseError) {
-		return `Another Composer is using that folder, ${ROLLED_BACK}`;
+		return `Another Conductor is using that folder, ${ROLLED_BACK}`;
 	}
 	const names = joinNames([...new Set(keys.map((key) => SETTING_NAMES[key]))]);
 	return error instanceof BackendStartError && isRefusalExit(error.exit)

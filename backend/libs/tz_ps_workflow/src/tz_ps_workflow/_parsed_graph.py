@@ -70,8 +70,12 @@ def _build_workflow(build: _Build, workflow: ParsedWorkflow) -> WorkflowGraph:
 
 
 def _add_built_variable(source: Source, variable: ParsedVariable, built: WorkflowBuilder) -> None:
+    name, default = variable.node.arg, variable.default
     with raise_builder_errors_as_refusals(source, variable.node):
-        built.add_variable(variable.node.arg, variable.value_type, default=variable.default)
+        if variable.framework is None:
+            built.add_variable(name, variable.value_type, default=default)
+        else:
+            built.add_network_variable(name, framework=variable.framework, default=default)
 
 
 def _add_built_statements(

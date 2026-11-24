@@ -11,13 +11,13 @@ import re
 from collections.abc import Iterable, Mapping
 from typing import Final
 
-from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     ComponentType,
     ParameterGroup,
     PortFamily,
     build_group_order,
 )
+from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.parameter import (
     FieldReference,
     ParameterType,
@@ -35,6 +35,7 @@ from tz_ps_calliope.registry.attribute_groups import (
     PAIRED_INPUTS,
     POSITION_BY_NAME,
 )
+from tz_ps_calliope.registry.type_display import DISPLAY_BY_URL_TOKEN
 
 logger = logging.getLogger(__name__)
 
@@ -122,6 +123,7 @@ def _build_component_type(
         framework_name=FRAMEWORK_NAME,
         url_token=url_token,
         description=description,
+        display=DISPLAY_BY_URL_TOKEN[url_token],
         parameter_types=tuple(
             build_group_order(
                 parameter_types,

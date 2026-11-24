@@ -6,7 +6,7 @@ install:
 build:
 	pnpm build
 
-# The standalone Python with Composer installed, without Calliope, in payload/, for this
+# The standalone Python with Conductor installed, without Calliope, in payload/, for this
 # machine's OS and architecture. Needs uv, and the frontend bundled into the backend by
 # the root `make bundle`. VERSION stamps the wheel.
 VERSION ?= 0.0.0+dev
@@ -18,7 +18,7 @@ payload:
 package: payload
 	pnpm package
 
-# Runs the app against the tz-ps-composer that TZ_PS_COMPOSER_DESKTOP_BACKEND names,
+# Runs the app against the tz-ps-conductor that TZ_PS_CONDUCTOR_DESKTOP_BACKEND names,
 # or the one on PATH.
 start:
 	pnpm start

@@ -4,7 +4,7 @@ import json
 from typing import Any
 
 import pytest
-from httpx import Response
+from httpx2 import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import ComponentModel, ComponentType, Framework
 
@@ -78,6 +78,7 @@ def _(
 @when(
     parsers.re(
         r"the constraints of the network are replaced with (?P<constraints>\[.*\])"
+        r'(?: titled "(?P<title>[^"]+)")?'
         r'(?: if it is still at version "(?P<label>[^"]+)")?$'
     )
 )
@@ -85,11 +86,13 @@ def _(
     lifecycle_context: LifecycleContext,
     versions_context: VersionsContext,
     constraints: str,
+    title: str | None,
     label: str | None,
 ) -> None:
     headers = {} if label is None else {"If-Match": f'"{versions_context.by_label[label]}"'}
+    body = {"constraints": json.loads(constraints)} | ({} if title is None else {"title": title})
     response: Response = _client(lifecycle_context).put(
-        _constraints_url(), json={"constraints": json.loads(constraints)}, headers=headers
+        _constraints_url(), json=body, headers=headers
     )
     lifecycle_context.response = response
 

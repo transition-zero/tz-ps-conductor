@@ -4,9 +4,8 @@ import json
 from typing import Any
 
 import pytest
-from httpx import Response
+from httpx2 import Response
 from pytest_bdd import given, parsers, then, when
-from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
@@ -15,6 +14,7 @@ from tz_ps_models import (
     SeriesSupport,
     ValueType,
 )
+from tz_ps_models.expressions import AttributeKind
 
 from tests.steps.api_client import (
     JSON_MEDIA_TYPE,
