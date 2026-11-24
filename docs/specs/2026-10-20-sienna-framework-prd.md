@@ -130,7 +130,7 @@ would let these be named.
 | --- | --- |
 | Modeller who maintains a Sienna system | Bring my system into Composer, change a cost or a capacity, solve dispatch and compare versions, then take the system back to Sienna, so that I get Composer's history, checks and sharing without rewriting my model or losing anything from my document. |
 | Benchmark engineer | Hold one test system in Composer and solve its dispatch in PyPSA and in Sienna, so that the parity benchmark has a second reference and a documented difference per result. |
-| Platform engineer | Run a Julia solver runtime from Composer on a laptop and in the image with one launcher and one configuration, so that managed compute offers Sienna without a bespoke deployment. |
+| Platform engineer | Run a Julia solver runtime from Composer on a laptop and in the image from one pinned runtime image, so that managed compute offers Sienna without a bespoke deployment. |
 | Framework contributor (GenX next) | Follow one worked example of a non-Python solver runtime, so that the next Julia framework reuses the runtime protocol and the licence boundary instead of re-deciding them. |
 
 ## Functional requirements
@@ -397,8 +397,8 @@ Feature: Solving a Sienna network
     When the modeller submits a run
     Then the solver log shows the runtime's start-up and HiGHS's iterations while the run is in progress
 
-  Scenario: A run without a provisioned runtime is refused with the remedy
-    Given a Sienna network and no Sienna solver runtime provisioned
+  Scenario: A run without the runtime image is refused with the remedy
+    Given a Sienna network, a container runtime that answers, and the pinned runtime image not pulled
     When the modeller submits a run
     Then the run fails with failure reason "solver_not_provisioned"
     And the failure detail names the command that provisions the runtime
@@ -727,9 +727,10 @@ Feature: Writing a Sienna network file
   forecasts). It documents decisions already made in this PRD; it is not where they are
   made.
 - **How-to.** Import a Sienna document, edit it, solve it and write it, from Python and
-  from the frontend. The clean-machine path is a checkout, `make serve SIENNA=1` and
-  `tz-ps-composer provision sienna`, because the Sienna packages are not in the release
-  wheel.
+  from the frontend. The clean-machine path is a checkout, a container runtime (Docker
+  Desktop or Podman), `make serve SIENNA=1`, a `docker login ghcr.io` while the runtime
+  image is private, and `tz-ps-composer provision sienna`, because the Sienna packages are
+  not in the release wheel.
 - **Tutorial notebook.** `c_sys5` run end to end under `docs/examples/sienna/`, tested in
   CI as the other example notebooks are. RTS-GMLC as a round-trip example (import, edit,
   write; it does not solve in this release), run nightly.
@@ -760,10 +761,11 @@ Composer can follow the how-to on a clean machine and reach a solved network.
   for each, starting from the known-differences page.
 - **Documentation** (docs). The default set exists and the documentation gate passes.
 - **Runtime** (platform). The solver runtime runs on macOS (ARM), Linux and Windows from
-  `tz-ps-composer provision sienna`, and in the `-sienna` image, with one launcher and
-  one configuration. The cold-start bound is the design's decision 42: without a
-  sysimage, in a container on a Mac, c_sys5 reaches the solving phase 145 s after launch
-  on a cold file cache and 66 s on a warm one, and exits after 170 s and 89 s. The
+  `tz-ps-composer provision sienna`, as a container on a laptop and as a subprocess in the
+  `-sienna` image (the design's decisions 39 and 40). The cold-start bound is the design's
+  decision 42: without a sysimage, in a container on a Mac, c_sys5 reaches the solving
+  phase 145 s after launch on a cold file cache and 66 s on a warm one, and exits after
+  170 s and 89 s. The
   nightly `Sienna runtime` workflow checks the bound in the `-sienna` image on a
   GitHub-hosted Linux runner. No job measures it on macOS or Windows.
 - **Reuse** (engineering). The epic for the next Julia framework records which runtime

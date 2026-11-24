@@ -1238,10 +1238,10 @@ the remedy:
 | The pinned image is not present (`docker image inspect <name>@<digest>` fails) | Run `tz-ps-composer provision sienna`. |
 
 The checks start a process and can take a second when the daemon is slow, so the answer is
-cached for a short time. The capability that the run page reads (`GET /api/capabilities`)
-can use the three cases as three `reason` slugs. A new slug is a contract change. The
-desktop app has no Sienna code today; it shows the capability's `detail` as it shows any
-other.
+cached for a short time. There is no capability for Sienna solves ("Decisions settled
+after #901"): the three cases are details of `solver_not_provisioned`, not capability
+`reason` slugs. A capability that reports them would be a contract change. The desktop app
+has no Sienna code today; it shows the failed run's detail as it shows any other.
 
 **README wording.** "Run fully locally with no dependency" becomes: "Run fully locally. A
 developer can install, run and complete a full workflow on their own machine without cloud
@@ -1262,9 +1262,10 @@ private while `tz-ps-composer` is a private repository, so the image pull needs 
 Before `tz-ps-composer provision sienna`, a modeller runs `docker login ghcr.io` or
 `podman login ghcr.io` once, with a GitHub token that has the `read:packages` scope. A
 refused pull names that remedy. The `sienna-runtime` workflow logs in with `GITHUB_TOKEN`
-and `packages: read` before it builds the `-sienna` image. Whether to make the package
-public is decided at Composer's release. GitHub does not let a public package be made
-private again.
+and `packages: read` before it builds the `-sienna` image. While the package is private, an
+organisation owner gives each external user of decision 21 read access to the package
+before the check after rung 9. Whether to make the package public is decided at Composer's
+release. GitHub does not let a public package be made private again.
 
 ### 40. The hosted mode - **Decided**
 
@@ -1347,8 +1348,9 @@ through the container's cgroup. The daemon then reports an out-of-memory kill as
 not to `solver_error` with a guess, as now.
 
 - **Option M1:** the container's limit is `compute.solve_memory_limit_bytes`, as now.
-- **Option M2:** a new key, `sienna.runtime_memory_limit_bytes`, default 4 GiB, with the
-  3 GiB minimum moved to it. The solve process then needs only what a PyPSA solve needs.
+- **Option M2:** a new key, `sienna.runtime_memory_limit_bytes`, default 4 GiB. A value
+  below 3 GiB is refused when the config loads, because c_sys5 peaks at about 2.2 GiB (the
+  spike's container runs). The solve process then needs only what a PyPSA solve needs.
 
 The sizing rule in `backend/README.md` changes. On Linux, the container's memory still
 comes from the same machine, so a Sienna solve still counts as two parts: the solve process
@@ -1363,7 +1365,8 @@ follow-up issue's accepted risk today. M2 keeps a Julia-specific minimum off eve
 Option B with the sweep, and M2. `LocalProcessSolver` stops a solve's container after it
 ends the solve process, through a role interface it forwards. Containers carry the owner
 labels, and Composer sweeps them at start-up. The container's limit is
-`sienna.runtime_memory_limit_bytes`, default 4 GiB, with the 3 GiB minimum.
+`sienna.runtime_memory_limit_bytes`, default 4 GiB. A value below 3 GiB is refused when the
+config loads.
 
 **Decided:** by @jed72, 2026-10-29.
 
@@ -1547,6 +1550,11 @@ InfrastructureOptimizationModels.jl, and neither is registered.
   Upstream can change the format before a release. Composer then refuses a document at a
   schema version its pinned `power-openapi-models` does not read, with
   `unsupported-schema-version` (decision 9), until a reviewed bump moves both pins.
+
+**Changed for the runtime image:** `provision` no longer resolves packages. It pulls the
+pinned image ("Decisions settled for the runtime image"), so it needs access to GHCR, not to
+GitHub or the package server. The `sienna-runtime` workflow resolves the packages when it
+builds the image.
 
 ### 2. Reading c_sys5 as a `SystemDocument`
 
@@ -1838,6 +1846,9 @@ Without the sysimage, the first `solve!` also compiles: `solving` to `writing` t
 - The image needs no fixture packages. Not checked: whether a depot holding only the
   sysimage's packages, with no compiled caches, starts under `--compiled-modules=existing`.
 
+**Changed for the runtime image:** the sysimage is not required. Decision 42 removes it and
+sets the cold-start bound without it, with a start-up allowance of 300 s.
+
 **The cold-start bound.** With the sysimage, c_sys5 reaches `::phase solving` within 30 s
 of launch, and the run exits within 45 s. That is about twice this Mac's cold-cache figure.
 The owner approved the bound on this Mac's figure. The start-up allowance's default of
@@ -1885,6 +1896,9 @@ julia_version 1.13.2 present 0 missing 170
 executable, the committed `Manifest.toml`, and every package directory it names. Not
 checked: the binary artefacts that `_jll` packages download, which live under
 `<depot>/artifacts/<tree hash>` and are named in each package's `Artifacts.toml`.
+
+**Changed for the runtime image:** on a laptop, `is_provisioned()` checks the container CLI,
+its daemon and the pinned image instead (decision 39). The depot is inside the image.
 
 ### 11. Where the SiennaSchemas bundled JSON lives
 
@@ -2098,13 +2112,13 @@ cannot run at all.
 |---|---|---|
 | 1 | With the new build running, stop new imports and runs reaching it, then let in-flight imports and runs finish. Cancel any that cannot finish through their routes. If the new build cannot run at all, an unfinished import cannot be drained: its staged series file is lost at step 3, and the modeller imports the files again. | No import holds a staged series file. |
 | 2 | Stop the new build: `docker stop <container>`, or end `tz-ps-composer serve`. | No process holds the storage root. |
-| 3 | Downgrade the jobs database with the new build's code to `<parent>`, the `down_revision` of the Sienna revision, which `alembic history` shows. Never downgrade further: an earlier revision drops tables that other features use. `uv run --project backend python -c "from alembic import command; from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_migration_config as c; cfg = c(); cfg.set_main_option('sqlalchemy.url', 'sqlite:///<root>/state/jobs.sqlite'); command.downgrade(cfg, '<parent>')"` | `alembic_version` is `<parent>`; the two series-file columns are gone. |
+| 3 | Downgrade the jobs database with the new build's code to `<parent>`, the `down_revision` of the Sienna revision, which `alembic history` shows. Never downgrade further: an earlier revision drops tables that other features use. `uv run --project backend python -c "from alembic import command; from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_migration_config as c; cfg = c(); cfg.set_main_option('sqlalchemy.url', 'sqlite:///<root>/state/jobs.sqlite'); command.downgrade(cfg, '<parent>')"` from a checkout at the new build's commit. The image has no `uv` and no `backend` project, so in an image deployment run the same `python -c` in a container of the new image, with its storage mounted: `docker run --rm --entrypoint python -v <volume>:/data <new image> -c "..."`, with `sqlite:////data/state/jobs.sqlite` as the URL. | `alembic_version` is `<parent>`; the two series-file columns are gone. |
 | 4 | Deploy the previous image tag, or install the previous wheel, on the same storage root. | The previous build starts and lists every network. |
 | 5 | Do not save a Sienna network on the previous build. | Its attachments stay only in versions written by this build. |
 
 Not checked: step 3 relies on the migrations' `env.py` building its engine from the
-`sqlalchemy.url` main option when no connection is passed. The rehearsal confirms the
-command.
+`sqlalchemy.url` main option when no connection is passed. The rehearsal confirms both
+forms of the command.
 
 **Data:**
 
