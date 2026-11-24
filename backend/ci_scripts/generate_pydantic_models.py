@@ -801,11 +801,14 @@ def _display_literal(stem: str, list_name: str) -> str:
         raise ValueError(
             f"{stem}: no display for {list_name!r}; add it to tz_ps_pypsa/registry/type_display.py."
         )
+    parent = "" if display.parent is None else f", parent={display.parent!r}"
     return (
         "ComponentTypeDisplay("
         f"glyph=TypeGlyph.{display.glyph.name}, "
         f"rank={display.rank}, "
-        f"visibility=TypeVisibility.{display.visibility.name})"
+        f"visibility=TypeVisibility.{display.visibility.name}, "
+        f"section=ComponentTypeSection(slug=TypeSection.{display.section.slug.name}, "
+        f"rank={display.section.rank}){parent})"
     )
 
 
@@ -882,8 +885,9 @@ def _init_module(
         "",
         "from pydantic import Field, TypeAdapter",
         "from tz_ps_models import ComponentModel, ComponentType, ComponentTypeDisplay"
+        + ", ComponentTypeSection"
         + (", PortFamily" if "PortFamily(" in emitted else "")
-        + ", TypeGlyph, TypeVisibility",
+        + ", TypeGlyph, TypeSection, TypeVisibility",
         "from tz_ps_models.expressions import AttributeKind",
         _parameter_import_line(emitted),
         "",

@@ -14,6 +14,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_warehouse import (
     JsonWorkflowWarehouse,
+    StoredWorkflowDocument,
 )
 from tz_ps_models import VersionId, WorkflowKey, WorkflowSave, hash_workflow_code
 
@@ -138,3 +139,52 @@ def test_an_unfiltered_listing_holds_a_workflow_whose_project_has_no_record(
     workflows.add(_build_save())
 
     assert [record.key for record in workflows.list()] == [_STORED]
+
+
+def test_a_read_answers_a_module_with_windows_line_endings_unchanged(
+    workflows: JsonWorkflowWarehouse,
+) -> None:
+    """A read that translated CRLF to LF would hash to another value and raise
+    CorruptRecordError for a version the save took."""
+    code = "# raise-gas\r\nTARGET = 1\r\n"
+
+    workflows.add(_build_save(code=code))
+
+    assert workflows.read_code(_STORED) == code
+
+
+def _raise_instead_of_writing(
+    self: JsonWorkflowWarehouse, document: StoredWorkflowDocument
+) -> None:
+    raise _DocumentWriteFailed
+
+
+class _DocumentWriteFailed(RuntimeError):
+    pass
+
+
+def test_a_save_whose_document_write_fails_leaves_the_current_module_beside_it(
+    tmp_path: Path, workflows: JsonWorkflowWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = workflows.add(_build_save())
+    monkeypatch.setattr(JsonWorkflowWarehouse, "_write_document", _raise_instead_of_writing)
+
+    with pytest.raises(_DocumentWriteFailed):
+        workflows.save(
+            _build_save(code=_SECOND_CODE, title="Second"),
+            expected_version_id=first.version.version_id,
+        )
+
+    code_path = build_workflow_code_path(tmp_path, *_STORED)
+    assert code_path.read_text(encoding="utf-8") == _FIRST_CODE
+
+
+def test_an_add_whose_document_write_fails_leaves_no_module_beside_the_absent_document(
+    tmp_path: Path, workflows: JsonWorkflowWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(JsonWorkflowWarehouse, "_write_document", _raise_instead_of_writing)
+
+    with pytest.raises(_DocumentWriteFailed):
+        workflows.add(_build_save())
+
+    assert not build_workflow_code_path(tmp_path, *_STORED).exists()

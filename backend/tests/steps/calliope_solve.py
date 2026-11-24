@@ -13,7 +13,7 @@ from typing import Any
 
 import numpy as np
 import pytest
-from httpx import Response
+from httpx2 import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_calliope.attribute_names import build_attribute_name, parse_attribute_name
 from tz_ps_models import InvalidSolveParamsError

@@ -25,6 +25,7 @@ import {
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { typeLabel, weightingLabel } from "@/features/networks/utils";
 import { componentTypeLink } from "@/features/shell/tab-links";
+import { shownNumber } from "@/lib/format-number";
 import { cn } from "@/lib/utils";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/ui/empty";
 import { ArrowRightIcon, ChevronRightIcon } from "@/ui/icons";
@@ -49,12 +50,7 @@ const ROW_DELTA = "py-1.5 pe-5 text-end whitespace-nowrap";
 function useNumber() {
 	const { i18n } = useLingui();
 	// A change smaller than the sixth decimal place still shows as a change.
-	return (value: number) => {
-		const shown = i18n.number(value, { maximumFractionDigits: 6 });
-		return value !== 0 && /^[-−]?0$/.test(shown)
-			? i18n.number(value, { maximumSignificantDigits: 3 })
-			: shown;
-	};
+	return (value: number) => shownNumber(i18n, value);
 }
 
 // `detail` spells out what `text` sums up, such as a curve's points.
