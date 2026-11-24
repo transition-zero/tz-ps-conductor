@@ -36,6 +36,9 @@ const ARROWS: Record<string, Step> = {
 	ArrowRight: { rows: 0, cols: 1 },
 };
 
+// Each this many pixels the pointer is past the rows adds a row a frame to a held drag.
+const SCROLL_STEP = 16;
+
 const NAVIGATION_KEYS = new Set(["Tab", "Home", "End", "PageUp", "PageDown"]);
 
 // A column with no value, such as the checkbox column or one of buttons, holds
@@ -236,6 +239,9 @@ export function useCellRange<TRow>({
 		// rectangle worked out once per change of range, rows or columns.
 		let cached: Shown | undefined | null = null;
 		let litHeads = "";
+		let attached: HTMLElement | undefined;
+		let pointerY: number | undefined;
+		let frame: number | undefined;
 
 		function shown(): Shown | undefined {
 			if (cached === null) {
@@ -547,6 +553,9 @@ export function useCellRange<TRow>({
 			dragging.current = false;
 			afterDrag.current = dragged.current;
 			dragged.current = false;
+			pointerY = undefined;
+			if (frame !== undefined) cancelAnimationFrame(frame);
+			frame = undefined;
 			if (end !== undefined) api()?.setFocusedCell(end.rowIndex, end.colId);
 		}
 
@@ -573,6 +582,53 @@ export function useCellRange<TRow>({
 		// never opens.
 		function onContextMenu(event: MouseEvent) {
 			if (!pressCell(event)) event.stopPropagation();
+		}
+
+		// A drag held above or below the rows shown goes on along the rows, faster the
+		// further out the pointer is, so it reaches rows not yet shown.
+		function onWindowMouseMove(event: MouseEvent) {
+			// A button let go outside the window sends no mouseup.
+			if (dragging.current && (event.buttons & 1) === 0) {
+				onMouseUp();
+			}
+			if (!dragging.current) return;
+			pointerY = event.clientY;
+			if (frame === undefined) frame = requestAnimationFrame(scrollWhileHeld);
+		}
+
+		function scrollWhileHeld() {
+			frame = undefined;
+			const grid = api();
+			const viewport = attached?.querySelector(".ag-grid-viewport");
+			if (
+				!dragging.current ||
+				pointerY === undefined ||
+				grid === undefined ||
+				!(viewport instanceof HTMLElement)
+			) {
+				return;
+			}
+			// The header sticks inside the viewport, so the rows start below it.
+			const { top, bottom } = viewport.getBoundingClientRect();
+			const rowsTop = Math.max(
+				top,
+				attached?.querySelector(".ag-header")?.getBoundingClientRect().bottom ??
+					top,
+			);
+			const past =
+				pointerY > bottom
+					? pointerY - bottom
+					: pointerY < rowsTop
+						? pointerY - rowsTop
+						: 0;
+			if (past === 0) return;
+			const before = store.current()?.focus;
+			const rows =
+				Math.sign(past) * (1 + Math.floor(Math.abs(past) / SCROLL_STEP));
+			extendBy(grid, { rows, cols: 0 });
+			const after = store.current()?.focus;
+			if (after?.rowIndex !== before?.rowIndex) dragged.current = true;
+			frame = requestAnimationFrame(scrollWhileHeld);
 		}
 
 		function onKeyDown(event: KeyboardEvent) {
@@ -790,6 +846,8 @@ export function useCellRange<TRow>({
 				element.addEventListener("contextmenu", onContextMenu);
 				element.addEventListener("click", onClick, true);
 				window.addEventListener("mouseup", onMouseUp);
+				window.addEventListener("mousemove", onWindowMouseMove);
+				attached = element;
 				const copy = (event: ClipboardEvent) => onCopy(event, element);
 				document.addEventListener("copy", copy);
 				return () => {
@@ -801,6 +859,10 @@ export function useCellRange<TRow>({
 					element.removeEventListener("contextmenu", onContextMenu);
 					element.removeEventListener("click", onClick, true);
 					window.removeEventListener("mouseup", onMouseUp);
+					window.removeEventListener("mousemove", onWindowMouseMove);
+					if (frame !== undefined) cancelAnimationFrame(frame);
+					frame = undefined;
+					attached = undefined;
 				};
 			},
 		};
