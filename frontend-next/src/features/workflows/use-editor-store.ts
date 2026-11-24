@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { Place } from "@/features/workflows/form";
+import type { IdNode, Place } from "@/features/workflows/form";
 
 export type DockTab = "output" | "step" | "code" | "runs";
 
@@ -27,6 +27,10 @@ interface EditorState {
 	runRequest: RunRequest | undefined;
 	// Whether a save met a newer version than the draft was built on.
 	conflict: boolean;
+	// The step ⌘C or ⌘X took, which ⌘V puts after the selected step.
+	clipboard: IdNode | undefined;
+	// The node being dragged to a new place.
+	dragId: string | undefined;
 	enter: (key: string) => void;
 	select: (id: string | undefined, tab?: DockTab) => void;
 	choosePass: (loopKey: string, pass: number) => void;
@@ -44,6 +48,8 @@ export const useEditorStore = create<EditorState>()((set) => ({
 	browser: undefined,
 	runRequest: undefined,
 	conflict: false,
+	clipboard: undefined,
+	dragId: undefined,
 	enter: (key) =>
 		set((state) =>
 			state.key === key

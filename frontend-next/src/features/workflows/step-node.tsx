@@ -109,6 +109,13 @@ export function StepNode({
 							useEditorStore.getState().select(node.id);
 					}}
 					onKeyDown={onKeyDown}
+					draggable
+					onDragStart={(event) => {
+						event.dataTransfer.effectAllowed = "move";
+						event.dataTransfer.setData("text/plain", node.id);
+						useEditorStore.setState({ dragId: node.id });
+					}}
+					onDragEnd={() => useEditorStore.setState({ dragId: undefined })}
 					className={cn(
 						"relative flex min-h-8.5 max-w-4xl flex-wrap items-center gap-x-1.5 gap-y-1 rounded-2xl border border-border-strong bg-card py-1 ps-1 pe-2.5 shadow-xs outline-none transition duration-200 motion-reduce:transition-none",
 						"focus-visible:border-brand hover:border-foreground-faint/60",

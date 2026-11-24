@@ -285,6 +285,15 @@ export function duplicateNode(
 	const node = findNode(form, id);
 	const place = findPlace(form, id);
 	if (node === undefined || place === undefined) return { form, id: undefined };
+	return insertCopy(form, node, { ...place, index: place.index + 1 });
+}
+
+/** Inserts a copy of a node, and every node it holds, under ids the form has free. */
+export function insertCopy(
+	form: WorkflowForm,
+	node: IdNode,
+	place: Place,
+): { form: WorkflowForm; id: string | undefined } {
 	const taken = new Set(listIds(form));
 	const names = new Map<string, string>();
 	walk([node], ROOT, (held) => {
@@ -299,10 +308,7 @@ export function duplicateNode(
 		hasId(held) ? { ...held, id: names.get(held.id) ?? held.id } : held,
 	);
 	if (renamed === undefined || !hasId(renamed)) return { form, id: undefined };
-	return {
-		form: insertNode(form, { ...place, index: place.index + 1 }, renamed),
-		id: renamed.id,
-	};
+	return { form: insertNode(form, place, renamed), id: renamed.id };
 }
 
 /** Sets a node's `input` or one of its keywords; `undefined` removes it. */
@@ -385,18 +391,46 @@ export function buildFrameNode(form: WorkflowForm, kind: FrameKind): IdNode {
 	}
 }
 
-/** Puts a node in the body of a new loop that stands where it stood. */
-export function wrapInLoop(
+/** Puts a node inside a new loop, or in the Then of a new If, that stands where it stood. */
+export function wrapIn(
 	form: WorkflowForm,
 	id: string,
+	kind: FrameKind,
 ): { form: WorkflowForm; id: string | undefined } {
 	const node = findNode(form, id);
 	const place = findPlace(form, id);
 	if (node === undefined || place === undefined) return { form, id: undefined };
-	const loop = buildFrameNode(form, "loop_until");
-	if (loop.kind !== "loop_until") return { form, id: undefined };
+	const frame = buildFrameNode(form, kind);
+	const wrapped: IdNode =
+		frame.kind === "condition"
+			? { ...frame, [THEN]: [node] }
+			: frame.kind === "loop_until" || frame.kind === "for_each"
+				? { ...frame, body: [node] }
+				: frame;
 	return {
-		form: insertNode(removeNode(form, id), place, { ...loop, body: [node] }),
-		id: loop.id,
+		form: insertNode(removeNode(form, id), place, wrapped),
+		id: frame.id,
 	};
+}
+
+/** Moves a node to a place in any block, other than one inside itself. */
+export function moveTo(
+	form: WorkflowForm,
+	id: string,
+	place: Place,
+): WorkflowForm {
+	const node = findNode(form, id);
+	const from = findPlace(form, id);
+	if (node === undefined || from === undefined) return form;
+	const inside = new Set<string>();
+	walk([node], ROOT, (held) => {
+		if (hasId(held)) inside.add(held.id);
+	});
+	if (place.block.owner !== null && inside.has(place.block.owner)) return form;
+	const isSameBlock =
+		from.block.owner === place.block.owner &&
+		from.block.branch === place.block.branch;
+	const index =
+		isSameBlock && from.index < place.index ? place.index - 1 : place.index;
+	return insertNode(removeNode(form, id), { ...place, index }, node);
 }

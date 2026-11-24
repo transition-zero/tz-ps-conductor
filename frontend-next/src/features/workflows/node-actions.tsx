@@ -1,10 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
 import {
 	duplicateNode,
+	type FrameKind,
 	listIds,
 	moveNode,
 	removeNode,
-	wrapInLoop,
+	wrapIn,
 } from "@/features/workflows/form";
 import { useEditor } from "@/features/workflows/use-editor";
 import { useEditorStore } from "@/features/workflows/use-editor-store";
@@ -24,6 +25,7 @@ import {
 	CopyIcon,
 	EllipsisIcon,
 	FlagTriangleRightIcon,
+	GitBranchIcon,
 	PanelBottomOpenIcon,
 	Repeat2Icon,
 	SkipForwardIcon,
@@ -47,6 +49,11 @@ export function NodeActions({
 	const selected = useEditorStore((state) => state.selectedId === id);
 	const open = useEditorStore((state) => state.outputs[id]);
 	const run = shown.run;
+	const wrap = (kind: FrameKind) => {
+		const result = wrapIn(form, id, kind);
+		edit(() => result.form);
+		useEditorStore.setState({ focusId: result.id, selectedId: result.id });
+	};
 	const remove = () => {
 		const ids = listIds(form);
 		const next = ids[ids.indexOf(id) + 1] ?? ids[ids.indexOf(id) - 1];
@@ -145,18 +152,13 @@ export function NodeActions({
 						{t`Move down`}
 						<DropdownMenuShortcut>{"⌥↓"}</DropdownMenuShortcut>
 					</DropdownMenuItem>
-					<DropdownMenuItem
-						onClick={() => {
-							const result = wrapInLoop(form, id);
-							edit(() => result.form);
-							useEditorStore.setState({
-								focusId: result.id,
-								selectedId: result.id,
-							});
-						}}
-					>
+					<DropdownMenuItem onClick={() => wrap("loop_until")}>
 						<Repeat2Icon />
 						{t`Wrap in a loop`}
+					</DropdownMenuItem>
+					<DropdownMenuItem onClick={() => wrap("condition")}>
+						<GitBranchIcon />
+						{t`Wrap in an If`}
 					</DropdownMenuItem>
 					<DropdownMenuSeparator />
 					<DropdownMenuItem variant="destructive" onClick={remove}>

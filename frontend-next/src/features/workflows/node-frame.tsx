@@ -43,6 +43,8 @@ import {
 import { cn } from "@/lib/utils";
 
 const INTEGER = { kind: "integer", is_optional: false } as const;
+// What a loop gives is the network its last pass gave.
+const NETWORK = { kind: "network", is_optional: false } as const;
 
 /** A loop or a condition: a frame whose header is its sentence, its steps inside. */
 export function NodeFrame({
@@ -115,6 +117,13 @@ export function NodeFrame({
 							useEditorStore.getState().select(node.id);
 					}}
 					onKeyDown={onKeyDown}
+					draggable
+					onDragStart={(event) => {
+						event.dataTransfer.effectAllowed = "move";
+						event.dataTransfer.setData("text/plain", node.id);
+						useEditorStore.setState({ dragId: node.id });
+					}}
+					onDragEnd={() => useEditorStore.setState({ dragId: undefined })}
 					className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 rounded-xl py-0.5 ps-0.5 pe-1.5 outline-none focus-visible:ring-2 focus-visible:ring-brand"
 				>
 					<StepGlyph icon={Icon} flow="neutral" />
@@ -260,7 +269,7 @@ function FrameSentence({
 					]}
 				/>
 				{glue(t`· gives`)}
-				<Condition
+				<GivesPicker
 					value={test?.value ?? null}
 					scope={buildBodyScope(item)}
 					label={t`What the loop gives`}
@@ -329,7 +338,7 @@ function buildBodyScope(item: ColumnFrame): Scope {
 	};
 }
 
-function Condition({
+function GivesPicker({
 	value,
 	scope,
 	label,
@@ -351,6 +360,7 @@ function Condition({
 			<ReferenceChip
 				reference={reference}
 				scope={scope}
+				wants={NETWORK}
 				label={label}
 				isRefused={isRefused}
 				onPick={(next) => onChange(buildReferenceValue(next))}
@@ -360,6 +370,7 @@ function Condition({
 		return (
 			<ReferenceMenu
 				scope={scope}
+				wants={NETWORK}
 				label={label}
 				onPick={(next) => onChange(buildReferenceValue(next))}
 				className={cn(
@@ -374,6 +385,7 @@ function Condition({
 	return (
 		<ReferenceMenu
 			scope={scope}
+			wants={NETWORK}
 			label={label}
 			onPick={(next) => onChange(buildReferenceValue(next))}
 			className={cn(CHIP, "bg-accent font-mono hover:bg-secondary")}

@@ -15,6 +15,7 @@ export function ShortcutsHelp() {
 		["⌫", t`Delete the step`],
 		["⌥ ↑ ↓", t`Move the step up or down`],
 		["⌘ D", t`Duplicate the step`],
+		["⌘ C  ⌘ X  ⌘ V", t`Copy, cut, and paste after the selected step`],
 		["⌘ Z  ⇧⌘ Z", t`Undo and redo`],
 		["⌘ S", t`Save`],
 		["⌘ ↵", t`Save and run`],

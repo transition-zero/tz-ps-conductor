@@ -14,6 +14,7 @@ import { PlusIcon, XIcon } from "@/ui/icons";
 
 const OPERATORS = ["<", "<=", ">", ">=", "==", "!="] as const;
 const NUMBER = { kind: "number", is_optional: false } as const;
+const BOOLEAN = { kind: "boolean", is_optional: false } as const;
 
 type Join = "$all" | "$any";
 
@@ -193,6 +194,7 @@ function Test({
 		return (
 			<ReferenceMenu
 				scope={scope}
+				wants={BOOLEAN}
 				label={label}
 				onPick={(next) => wrap(buildReferenceValue(next))}
 				className={cn(
@@ -242,7 +244,7 @@ function Test({
 			{notToggle}
 			{readReference(left) !== undefined || compare !== undefined ? (
 				<ValueControl
-					type={NUMBER}
+					type={compare === undefined ? BOOLEAN : NUMBER}
 					value={left ?? undefined}
 					scope={scope}
 					label={t`What ${label} reads`}

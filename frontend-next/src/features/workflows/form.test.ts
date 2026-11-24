@@ -5,10 +5,12 @@ import {
 	insertNode,
 	listIds,
 	moveNode,
+	moveTo,
 	ROOT,
 	removeNode,
 	renameNode,
 	setArgument,
+	wrapIn,
 } from "@/features/workflows/form";
 import { RAISE_GAS } from "@/test/demo/workflows";
 
@@ -93,5 +95,38 @@ describe("form edits", () => {
 				{ kind: "step", id: "a", step: "s" },
 			).steps[0],
 		).toMatchObject({ id: "a" });
+	});
+
+	it("moves a node into another block, but never into itself", () => {
+		const moved = moveTo(RAISE_GAS, "save", {
+			block: { owner: "raise-loop", branch: "body" },
+			index: 0,
+		});
+		expect(listIds(moved)).toEqual([
+			"load",
+			"raise-loop",
+			"save",
+			"solve",
+			"raise",
+		]);
+		expect(
+			moveTo(RAISE_GAS, "raise-loop", {
+				block: { owner: "raise-loop", branch: "body" },
+				index: 0,
+			}),
+		).toEqual(RAISE_GAS);
+	});
+
+	it("wraps a step in a new loop where it stood", () => {
+		const { form, id } = wrapIn(RAISE_GAS, "load", "loop_until");
+		expect(id).toBe("loop");
+		expect(listIds(form)).toEqual([
+			"loop",
+			"load",
+			"raise-loop",
+			"solve",
+			"raise",
+			"save",
+		]);
 	});
 });

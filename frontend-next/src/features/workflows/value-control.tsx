@@ -56,6 +56,7 @@ export function ValueControl(props: ValueControlProps) {
 		return (
 			<ReferenceChip
 				reference={reference}
+				wants={type}
 				scope={scope}
 				label={label}
 				isRefused={props.isRefused}
@@ -72,6 +73,7 @@ export function ValueControl(props: ValueControlProps) {
 			{control}
 			<ReferenceMenu
 				scope={scope}
+				wants={type}
 				label={t`Read ${label} from…`}
 				onPick={(next) => onChange(buildReferenceValue(next))}
 				className="grid h-4 w-0 place-items-center overflow-hidden rounded-sm text-foreground-faint opacity-0 transition-all duration-150 group-focus-within/value:ms-0.5 group-focus-within/value:w-4 group-focus-within/value:opacity-100 group-hover/value:ms-0.5 group-hover/value:w-4 group-hover/value:opacity-100 hover:text-foreground focus-visible:w-4 focus-visible:opacity-100 aria-expanded:w-4 aria-expanded:opacity-100 motion-reduce:transition-none"
@@ -94,6 +96,7 @@ function readReferenceFlow(reference: Reference, scope: Scope) {
 
 export function ReferenceChip({
 	reference,
+	wants,
 	scope,
 	label,
 	isRefused,
@@ -101,6 +104,7 @@ export function ReferenceChip({
 	onClear,
 }: {
 	reference: Reference;
+	wants?: WorkflowStepValueType;
 	scope: Scope;
 	label: string;
 	isRefused?: boolean;
@@ -112,6 +116,7 @@ export function ReferenceChip({
 	return (
 		<ReferenceMenu
 			scope={scope}
+			wants={wants}
 			label={t`${label}: ${formatReference(reference)}`}
 			onPick={onPick}
 			onClear={onClear}
@@ -258,6 +263,7 @@ function FixedControl({
 			return (
 				<ReferenceMenu
 					scope={scope}
+					wants={type}
 					label={t`Choose what ${label} reads`}
 					onPick={(next) => onChange(buildReferenceValue(next))}
 					className={cn(
@@ -269,22 +275,84 @@ function FixedControl({
 					{t`choose a network`}
 				</ReferenceMenu>
 			);
+		case "model":
+			if (
+				(type.fields ?? []).every((field) => FLAT_KINDS.has(field.type.kind))
+			) {
+				const held = isValueObject(value) ? value : {};
+				return (
+					<span className="inline-flex items-center gap-1.5">
+						{(type.fields ?? []).map((field) => (
+							<span key={field.name} className="inline-flex items-center gap-1">
+								<span className="text-xs text-foreground-faint">
+									{field.name.replaceAll("_", " ")}
+								</span>
+								<ValueControl
+									type={field.type}
+									value={(held[field.name] as WorkflowValue) ?? undefined}
+									scope={scope}
+									label={t`${label}, ${field.name}`}
+									isFixed
+									isRefused={isRefused}
+									onChange={(next) => {
+										const { [field.name]: _, ...rest } = held;
+										onChange(
+											next === undefined
+												? rest
+												: { ...rest, [field.name]: next },
+										);
+									}}
+								/>
+							</span>
+						))}
+					</span>
+				);
+			}
+			return (
+				<JsonChip
+					label={label}
+					value={value}
+					isRefused={isRefused}
+					onOpenDetail={onOpenDetail}
+				/>
+			);
 		default:
 			return (
-				<button
-					type="button"
-					aria-label={t`Edit ${label}`}
-					onClick={onOpenDetail}
-					className={cn(
-						PICK,
-						"font-mono",
-						isRefused && "ring-1 ring-destructive",
-					)}
-				>
-					{value === undefined || value === null ? "{ }" : "{…}"}
-				</button>
+				<JsonChip
+					label={label}
+					value={value}
+					isRefused={isRefused}
+					onOpenDetail={onOpenDetail}
+				/>
 			);
 	}
+}
+
+// A model of plain fields is a row of its own controls; anything else opens as JSON.
+const FLAT_KINDS = new Set(["string", "number", "integer", "boolean", "enum"]);
+
+function JsonChip({
+	label,
+	value,
+	isRefused,
+	onOpenDetail,
+}: {
+	label: string;
+	value: WorkflowValue | undefined;
+	isRefused?: boolean;
+	onOpenDetail?: () => void;
+}) {
+	const { t } = useLingui();
+	return (
+		<button
+			type="button"
+			aria-label={t`Edit ${label}`}
+			onClick={onOpenDetail}
+			className={cn(PICK, "font-mono", isRefused && "ring-1 ring-destructive")}
+		>
+			{value === undefined || value === null ? "{ }" : "{…}"}
+		</button>
+	);
 }
 
 export function InlineInput({

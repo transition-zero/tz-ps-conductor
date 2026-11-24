@@ -2,7 +2,9 @@ import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflow
 import type { KeyboardEvent } from "react";
 import {
 	duplicateNode,
+	findNode,
 	findPlace,
+	insertCopy,
 	listIds,
 	moveNode,
 	removeNode,
@@ -47,6 +49,37 @@ export function handleNodeKeys(
 		const next = ids[ids.indexOf(id) + 1] ?? ids[ids.indexOf(id) - 1];
 		edit((form) => removeNode(form, id));
 		useEditorStore.setState({ focusId: next, selectedId: next });
+		return;
+	}
+	if (mod && event.key.toLowerCase() === "c") {
+		event.preventDefault();
+		const node = findNode(readForm(), id);
+		if (node !== undefined)
+			useEditorStore.setState({ clipboard: structuredClone(node) });
+		return;
+	}
+	if (mod && event.key.toLowerCase() === "x") {
+		event.preventDefault();
+		const node = findNode(readForm(), id);
+		if (node === undefined) return;
+		useEditorStore.setState({ clipboard: structuredClone(node) });
+		const ids = listIds(readForm());
+		const next = ids[ids.indexOf(id) + 1] ?? ids[ids.indexOf(id) - 1];
+		edit((form) => removeNode(form, id));
+		useEditorStore.setState({ focusId: next, selectedId: next });
+		return;
+	}
+	if (mod && event.key.toLowerCase() === "v") {
+		event.preventDefault();
+		const copied = useEditorStore.getState().clipboard;
+		const place = findPlace(readForm(), id);
+		if (copied === undefined || place === undefined) return;
+		const result = insertCopy(readForm(), copied, {
+			...place,
+			index: place.index + 1,
+		});
+		edit(() => result.form);
+		useEditorStore.setState({ focusId: result.id, selectedId: result.id });
 		return;
 	}
 	if (mod && event.key.toLowerCase() === "d") {

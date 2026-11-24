@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
-import type { ReactNode } from "react";
+import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
+import { type ReactNode, useState } from "react";
 import { FLOW_CLASSES } from "@/features/workflows/constants";
 import type { Scope } from "@/features/workflows/layout";
 import { readFlowType } from "@/features/workflows/steps";
@@ -16,6 +17,32 @@ import {
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu";
 
+const VARIABLE_KINDS: Record<string, WorkflowStepValueType["kind"]> = {
+	NetworkRef: "network_ref",
+	float: "number",
+	int: "integer",
+	bool: "boolean",
+	str: "string",
+};
+
+const NUMBERS = new Set(["number", "integer"]);
+
+// A whole number fits a number; a value with no closed type fits anywhere.
+function isFitting(
+	type: WorkflowStepValueType | undefined,
+	wants: WorkflowStepValueType,
+) {
+	if (type === undefined) return false;
+	if (
+		wants.kind === "unknown" ||
+		wants.kind === "mapping" ||
+		type.kind === "unknown"
+	)
+		return true;
+	if (NUMBERS.has(wants.kind) && NUMBERS.has(type.kind)) return true;
+	return type.kind === wants.kind;
+}
+
 /** What a value may read where it sits: the inputs, each step above, and its loops. */
 export function ReferenceMenu({
 	scope,
@@ -24,8 +51,11 @@ export function ReferenceMenu({
 	children,
 	onPick,
 	onClear,
+	wants,
 }: {
 	scope: Scope;
+	// The type the value takes; only what fits is offered, until the person asks for all.
+	wants?: WorkflowStepValueType;
 	label: string;
 	className?: string;
 	children: ReactNode;
@@ -34,7 +64,10 @@ export function ReferenceMenu({
 }) {
 	const { t } = useLingui();
 	const { form } = useEditor();
-	const outputs = scope.outputs.flatMap((output) => [
+	const [showsAll, setShowsAll] = useState(false);
+	const fits = (type: WorkflowStepValueType | undefined) =>
+		showsAll || wants === undefined || isFitting(type, wants);
+	const allOutputs = scope.outputs.flatMap((output) => [
 		{
 			reference: {
 				kind: "output",
@@ -42,6 +75,7 @@ export function ReferenceMenu({
 				attributes: [],
 			} as Reference,
 			flow: readFlowType(output.type),
+			type: output.type,
 		},
 		...(output.type.fields ?? []).map((field) => ({
 			reference: {
@@ -50,8 +84,21 @@ export function ReferenceMenu({
 				attributes: [field.name],
 			} as Reference,
 			flow: readFlowType(field.type),
+			type: field.type,
 		})),
 	]);
+	const outputs = allOutputs.filter(({ type }) => fits(type));
+	const variables = form.variables.filter((variable) =>
+		fits({
+			kind: VARIABLE_KINDS[variable.type] ?? "unknown",
+			is_optional: false,
+		}),
+	);
+	const hidden =
+		allOutputs.length -
+		outputs.length +
+		form.variables.length -
+		variables.length;
 	const innermost = scope.loops.at(-1);
 	return (
 		<DropdownMenu>
@@ -59,10 +106,10 @@ export function ReferenceMenu({
 				{children}
 			</DropdownMenuTrigger>
 			<DropdownMenuContent className="max-h-96 w-64 overflow-y-auto">
-				{form.variables.length > 0 && (
+				{variables.length > 0 && (
 					<DropdownMenuGroup>
 						<DropdownMenuLabel className="text-xs text-foreground-faint">{t`Inputs`}</DropdownMenuLabel>
-						{form.variables.map((variable) => (
+						{variables.map((variable) => (
 							<DropdownMenuItem
 								key={variable.name}
 								onClick={() => onPick({ kind: "var", name: variable.name })}
@@ -107,6 +154,18 @@ export function ReferenceMenu({
 							{t`The pass number`}
 						</DropdownMenuItem>
 					</DropdownMenuGroup>
+				)}
+				{hidden > 0 && !showsAll && (
+					<>
+						<DropdownMenuSeparator />
+						<DropdownMenuItem
+							closeOnClick={false}
+							onClick={() => setShowsAll(true)}
+							className="text-xs text-foreground-faint"
+						>
+							{t`Show ${hidden} more that do not fit`}
+						</DropdownMenuItem>
+					</>
 				)}
 				{onClear !== undefined && (
 					<>

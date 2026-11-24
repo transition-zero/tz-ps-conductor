@@ -1,10 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
 import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
-import { useRef } from "react";
+import { type DragEvent, useRef, useState } from "react";
 import { FLOW_CLASSES } from "@/features/workflows/constants";
-import type { Place } from "@/features/workflows/form";
+import { moveTo, type Place } from "@/features/workflows/form";
 import { StepBrowser } from "@/features/workflows/step-browser";
 import type { FlowType } from "@/features/workflows/steps";
+import { useEditor } from "@/features/workflows/use-editor";
 import { useEditorStore } from "@/features/workflows/use-editor-store";
 import { cn } from "@/lib/utils";
 import { PlusIcon } from "@/ui/icons";
@@ -30,6 +31,9 @@ export function AddGap({
 }) {
 	const { t } = useLingui();
 	const open = useEditorStore((state) => state.browser?.at === at);
+	const dragId = useEditorStore((state) => state.dragId);
+	const { edit } = useEditor();
+	const [over, setOver] = useState(false);
 	const input = useRef<HTMLInputElement>(null);
 	const setOpen = (next: boolean) =>
 		useEditorStore.setState({ browser: next ? { at, place } : undefined });
@@ -54,13 +58,37 @@ export function AddGap({
 			<PlusIcon className="size-3.5" />
 		</PopoverTrigger>
 	);
+	const dropProps = {
+		onDragOver: (event: DragEvent) => {
+			if (dragId === undefined) return;
+			event.preventDefault();
+			event.dataTransfer.dropEffect = "move";
+			setOver(true);
+		},
+		onDragLeave: () => setOver(false),
+		onDrop: (event: DragEvent) => {
+			event.preventDefault();
+			setOver(false);
+			if (dragId === undefined) return;
+			edit((form) => moveTo(form, dragId, place));
+			useEditorStore.setState({
+				dragId: undefined,
+				focusId: dragId,
+				selectedId: dragId,
+			});
+		},
+	};
+	const dropMark = over && (
+		<div className="ms-1.5 h-1.5 w-40 rounded-full bg-brand animate-in fade-in-0" />
+	);
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
 			{isEnd ? (
-				<div className="flex flex-col items-start">
+				<div className="flex flex-col items-start" {...dropProps}>
 					{wire !== undefined && (
 						<div className="ms-4 h-3 w-0.5 bg-border-strong" />
 					)}
+					{dropMark}
 					<div className="flex items-center gap-2">
 						{trigger}
 						{emptyLabel !== undefined && (
@@ -71,7 +99,10 @@ export function AddGap({
 					</div>
 				</div>
 			) : (
-				<div className="group/gap relative h-5 w-24">
+				<div className="group/gap relative h-5 w-40" {...dropProps}>
+					{over && (
+						<div className="absolute start-1.5 top-1/2 h-1.5 w-40 -translate-y-1/2 rounded-full bg-brand" />
+					)}
 					<div
 						className={cn(
 							"ms-4 h-full w-0.5 transition-colors",

@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { findStepLines } from "@/features/workflows/code-lines";
+import { listIds } from "@/features/workflows/form";
 import { useEditor } from "@/features/workflows/use-editor";
 import { useEditorStore } from "@/features/workflows/use-editor-store";
 import { cn } from "@/lib/utils";
@@ -8,13 +9,23 @@ import { cn } from "@/lib/utils";
 /** The Python module the draft generates, read only, with the selected step's lines marked. */
 export function CodePane() {
 	const { t } = useLingui();
-	const { check, stored, name } = useEditor();
+	const { check, stored, name, form } = useEditor();
 	const selectedId = useEditorStore((state) => state.selectedId);
-	const marked = useRef<HTMLDivElement>(null);
+	const marked = useRef<HTMLButtonElement>(null);
 	const code = check.code ?? stored?.code ?? "";
 	const lines = code.split("\n");
 	const span =
 		selectedId === undefined ? undefined : findStepLines(code, selectedId);
+	// Each line a step's call covers, so a click on it selects the step.
+	const owners = useMemo(() => {
+		const held = new Map<number, string>();
+		for (const id of listIds(form)) {
+			const lines = findStepLines(code, id);
+			if (lines === undefined) continue;
+			for (let at = lines[0]; at <= lines[1]; at += 1) held.set(at, id);
+		}
+		return held;
+	}, [code, form]);
 	const file = `${name.replaceAll("-", "_")}.py`;
 	const version = stored?.version.version_number;
 	useEffect(() => {
@@ -39,17 +50,29 @@ export function CodePane() {
 				{keyLines(lines).map(({ line, key, index }) => {
 					const isMarked =
 						span !== undefined && index >= span[0] && index <= span[1];
-					return (
-						<div
-							key={key}
-							ref={isMarked && index === span?.[0] ? marked : undefined}
-							className={cn(
-								"min-h-5 border-s-2 border-transparent ps-3 pe-3.5 whitespace-pre",
-								isMarked && "border-brand bg-brand-soft text-foreground",
-							)}
-						>
+					const owner = owners.get(index);
+					const className = cn(
+						"block min-h-5 w-full border-s-2 border-transparent ps-3 pe-3.5 text-start whitespace-pre",
+						owner !== undefined && "cursor-pointer hover:bg-accent",
+						isMarked &&
+							"border-brand bg-brand-soft text-foreground hover:bg-brand-soft",
+					);
+					return owner === undefined ? (
+						<div key={key} className={className}>
 							{line}
 						</div>
+					) : (
+						<button
+							key={key}
+							type="button"
+							ref={isMarked && index === span?.[0] ? marked : undefined}
+							className={className}
+							onClick={() =>
+								useEditorStore.setState({ selectedId: owner, focusId: owner })
+							}
+						>
+							{line}
+						</button>
 					);
 				})}
 			</pre>

@@ -571,6 +571,11 @@ msgstr "{label} of {component}"
 msgid "{label} step {0}"
 msgstr "{label} step {0}"
 
+#. placeholder {0}: field.name
+#: src/features/workflows/value-control.tsx
+msgid "{label}, {0}"
+msgstr "{label}, {0}"
+
 #: src/features/workflows/value-control.tsx
 msgid "{label}, by"
 msgstr "{label}, by"
@@ -1635,6 +1640,10 @@ msgstr "Copy a network…"
 #: src/features/networks/make-copy-dialog.tsx
 msgid "Copy saved"
 msgstr "Copy saved"
+
+#: src/features/workflows/shortcuts-help.tsx
+msgid "Copy, cut, and paste after the selected step"
+msgstr "Copy, cut, and paste after the selected step"
 
 #: src/features/components/use-group-labels.ts
 #: src/features/inspector/use-group-names.ts
@@ -4490,6 +4499,10 @@ msgstr "shapes"
 msgid "Shapes"
 msgstr "Shapes"
 
+#: src/features/workflows/reference-menu.tsx
+msgid "Show {hidden} more that do not fit"
+msgstr "Show {hidden} more that do not fit"
+
 #: src/features/components/column-chooser.tsx
 msgid "Show {name}"
 msgstr "Show {name}"
@@ -5597,6 +5610,10 @@ msgstr "Workspace"
 #: src/features/workflows/node-actions.tsx
 msgid "Wrap in a loop"
 msgstr "Wrap in a loop"
+
+#: src/features/workflows/node-actions.tsx
+msgid "Wrap in an If"
+msgstr "Wrap in an If"
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "yearly"
