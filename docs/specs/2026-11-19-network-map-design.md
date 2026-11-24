@@ -1,10 +1,10 @@
-# Network map: see a PyPSA network on a geographic map, read-only
+# Network map: see a PyPSA network on a geographic map
 
 Epic: #2344. Its `## Decisions` section holds the settled decisions this design cites by number.
 
 ## Goal and scope
 
-In `frontend-next/`, a PyPSA network's **Map** tab stops being a "Coming soon" placeholder. It lives at `/projects/$project/networks/$name/map`, and at `versions/$version/map` for an earlier version. A modeller sees their network on a geographic map, read-only:
+In `frontend-next/`, a PyPSA network's **Map** tab stops being a "Coming soon" placeholder. It lives at `/projects/$project/networks/$name/map`, and at `versions/$version/map` for an earlier version. A modeller sees their network on a geographic map. An earlier version is read-only. On the latest version, the modeller edits the selected component in the inspector:
 
 - an OpenFreeMap basemap;
 - the network drawn on it:
@@ -13,7 +13,7 @@ In `frontend-next/`, a PyPSA network's **Map** tab stops being a "Coming soon" p
   - generator, load, storage-unit and store markers at each bus;
 - nearby buses gathered into bubbles when zoomed out;
 - a tooltip on hover for every feature;
-- a read-only inspector on click;
+- an inspector on click, read-only for an earlier version and editable for the latest;
 - a Split view that docks a component table under the map, synced with it;
 - right-click menus, Show on map, Legend, Full view and the zoom controls.
 
@@ -21,7 +21,7 @@ The design is the design prototype's Map tab. It is read for look and behaviour 
 
 **Out of scope:**
 
-- **Editing.** No editing, Duplicate or Delete. A follow-up epic makes the inspector and the table editable.
+- **Editing on an earlier version.** An earlier version has no editing, Duplicate or Delete. On the latest version, the inspector edits a component (see "Editing in the inspector"). Duplicate, Delete and editing in the table stay out.
 - **Building on the map.** No Add tools, bus dragging or lasso.
 - **Results.** No results, timeline strip or weather panel.
 - **The schematic view.**
@@ -110,8 +110,27 @@ The selected component lives in the URL search as `?selected=<url token>/<name>`
   - a **Required** section first, with every required field;
   - the attributes grouped (Basics, Electrical and so on), each group showing its usual fields, each field labelled with its PyPSA name;
   - a "Show all N fields" link. It opens by itself when a hidden field holds a value.
-- Every field is read-only, and there is no Delete. A true/false field shows as a switch that cannot be changed.
+- In view mode, every field is read-only, and there is no Delete. A true/false field shows as a switch that cannot be changed.
 - Clicking the selection again, or pressing Esc, closes it.
+
+### Editing in the inspector
+
+The canvas still draws the saved version. The inspector and the Split table show the draft.
+
+**View mode shows the draft** (latest version only):
+- A changed cell carries the draft's changed-cell mark.
+- When the row has draft changes, the panel says "The map shows the saved version until you save." This includes changes that follow a rename.
+- A renamed component shows "Saved as" with its saved name.
+- A component deleted in the draft shows "Deleted in the draft".
+- A component added in the draft shows "Added in the draft; edit it in Components". It opens view-only.
+- An earlier version reads no draft. It says "An earlier version is read-only."
+
+**Edit mode:**
+- Edit shows only for a saved component that the draft does not delete, on the latest version.
+- Apply to draft makes one change and one Undo step, then returns to view mode.
+- Cancel or Escape returns to view mode. When the panel holds input, it first asks "Discard your input?".
+- These actions also ask first when the panel holds input: changing the selection, flying to a component, the map menu's Select, Back or Forward, and changing the version.
+- The edit keeps its input through a refresh of the data. Apply waits until the refresh ends.
 
 **In Split view,** a map click does not open the inspector. It switches the table to that type and highlights and scrolls to the row.
 
@@ -122,7 +141,7 @@ The selected component lives in the URL search as `?selected=<url token>/<name>`
 Split docks the component table under the map. Its tabs, in order, are Buses, Lines, Links, Transformers, Generators, Loads, Storage units and Stores, each with its count.
 
 - **Resizing:** drag the handle between 56 px and 75% of the window. The map keeps at least 160 px, and the 75% cap gives way on a window too short for both. Releasing below 180 px closes it back to Map, and a double-click resets the height.
-- **Rows:** the grid is the Components page's, read-only, with the map's name cell and ⋯ in front. It opens on the type's default columns, and Columns shows or hides any; the choice is the one the Components page keeps for that type. A field held as a series reads its step count.
+- **Rows:** the grid is the Components page's, with the map's name cell and ⋯ in front. It shows the draft, with the Components tab's marks. The bus filter and the counts use the saved network, and added rows show only when the table is unfiltered. A row is keyed by its saved name. An added row does not fly the map and opens view-only. It opens on the type's default columns, and Columns shows or hides any; the choice is the one the Components page keeps for that type. A field held as a series reads its step count.
 - **Switching to Split** with the Map | Split toggle refits the map to the network once the pane has shrunk. Show in table keeps the camera on its bus.
 - **The name cell:** clicking it flies the map to the bus, or fits a line's or link's ends. No other cell does anything until the editing epic.
 - **The ⋯ menu:** each row has one, holding **Open in inspector**. It reads **Close inspector** while that row's inspector is the one open.
@@ -171,7 +190,7 @@ These are the states and behaviours the design does not draw, or draws different
 - **Only the name cell flies the map;** the other cells are read-only. In the design, the other cells start editing.
 - **The row ⋯ menu's label follows that row's inspector.** The design's label can stick on "Close inspector".
 - **The bubble right-click menu opens,** with Zoom here. The design's falls through to the empty-map menu.
-- **The inspector is read-only:** no edit controls and no Delete.
+- **The inspector is read-only on an earlier version:** no edit controls and no Delete. On the latest version, it edits through Edit and Apply to draft.
 - **Empty and failure states** use frontend-next's `Empty` component (`frontend-next/src/ui/empty.tsx`), in the design's spacing:
   - **No buses:** "This network has no buses". Read-only wording; no Add bus.
   - **No plausible coordinates:** "This network's buses have no coordinates".
@@ -291,7 +310,7 @@ Benchmarks for `supercluster` 9.1.0: indexing 10k points takes about 30 ms, and 
 
 ## Left to later
 
-- **Editing** in the inspector and the table, with Duplicate and Delete.
+- **Editing in the table,** with Duplicate and Delete.
 - **Server-side paging** for a type with tens of thousands of rows, in the Components tab epic.
 - **A single-component GET**, if the first inspector open on a large type proves slow.
 - **Line colour by voltage,** with a legend, as its own issue if wanted.
