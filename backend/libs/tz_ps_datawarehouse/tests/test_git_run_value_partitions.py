@@ -28,16 +28,21 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_wareh
     JsonNetworkWarehouse,
 )
 from tz_ps_models import (
+    ComponentModel,
+    GroupedSeries,
     MeasureFailure,
     NetworkKey,
     NetworkModel,
     NetworkStatus,
     ProjectModel,
+    QueriedValue,
+    QueriedValueKind,
     RunAttempt,
     RunValueGroup,
     RunValueKind,
     RunValueName,
     RunValuesQuery,
+    ValueQuery,
     VersionId,
 )
 
@@ -61,6 +66,23 @@ SUPPLY = RunValuesQuery(names=frozenset({"supply"}), group_by=())
 
 SUPPLY_TOTAL = (RunValueGroup("supply", (), 900.0, None),)
 
+READS: dict[str, Callable[[GitJsonNetworkWarehouse], object]] = {
+    "measures-query": lambda warehouse: warehouse.read_run_values(KEY, SUPPLY).groups,
+    "values-query": lambda warehouse: (
+        warehouse.read_grouped_values(
+            KEY,
+            ValueQuery(
+                "Generator", QueriedValue(QueriedValueKind.MEASURE, "supply"), ("component",)
+            ),
+        ).series
+    ),
+}
+
+ANSWERS: dict[str, object] = {
+    "measures-query": SUPPLY_TOTAL,
+    "values-query": (GroupedSeries((), (900.0,)),),
+}
+
 
 @pytest.fixture(autouse=True)
 def clear_registry(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -71,9 +93,9 @@ def clear_registry(monkeypatch: pytest.MonkeyPatch) -> None:
 def warehouse(tmp_path: Path) -> GitJsonNetworkWarehouse:
     warehouse = GitJsonNetworkWarehouse(tmp_path)
     GitJsonProjectWarehouse(tmp_path, warehouse).create(ProjectModel(name=KEY.project))
-    warehouse.add(
-        NetworkModel(project_name=KEY.project, name=KEY.name, framework_name="pypsa"), "v1"
-    )
+    network = NetworkModel(project_name=KEY.project, name=KEY.name, framework_name="pypsa")
+    network.add_or_replace(ComponentModel(name="gas", component_type="Generator"))
+    warehouse.add(network, "v1")
     return warehouse
 
 
@@ -151,20 +173,22 @@ def _spy_on_extracted(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
     return extracted
 
 
+@pytest.mark.parametrize("read", READS)
 def test_a_read_of_one_measure_extracts_its_partition_alone(
     warehouse: GitJsonNetworkWarehouse,
     build_solved_handover: Callable[..., Any],
     monkeypatch: pytest.MonkeyPatch,
+    read: str,
 ) -> None:
     # Arrange
     _solve(warehouse, build_solved_handover)
     extracted = _spy_on_extracted(monkeypatch)
 
     # Act
-    table = warehouse.read_run_values(KEY, SUPPLY)
+    answered = READS[read](warehouse)
 
     # Assert
-    assert table.groups == SUPPLY_TOTAL
+    assert answered == ANSWERS[read]
     assert {
         parse_run_value_partition(path.as_posix())
         for path in extracted
@@ -291,8 +315,11 @@ class TestAVersionWrittenAsOneFile:
             [*NAMES, RunValueName(RunValueKind.MEASURE, "cost")]
         )
 
-    def test_a_read_of_one_measure_answers(self, one_file: GitJsonNetworkWarehouse) -> None:
-        assert one_file.read_run_values(KEY, SUPPLY).groups == SUPPLY_TOTAL
+    @pytest.mark.parametrize("read", READS)
+    def test_a_read_of_one_measure_answers(
+        self, one_file: GitJsonNetworkWarehouse, read: str
+    ) -> None:
+        assert READS[read](one_file) == ANSWERS[read]
 
     def test_a_failure_recorded_on_it_keeps_its_values(
         self, one_file: GitJsonNetworkWarehouse

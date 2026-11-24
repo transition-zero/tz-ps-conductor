@@ -7,12 +7,17 @@ from typing import Any
 import pytest
 import tz_ps_pypsa  # noqa: F401
 from fastapi.testclient import TestClient
+from tz_ps_datawarehouse import SolveResult
 from tz_ps_datawarehouse.adapters.outbound import _grouped_values
-from tz_ps_models import DerivedValue, NetworkKey
+from tz_ps_models import DerivedValue, NetworkKey, NetworkStatus, ObjectKey, RunAttempt
+from tz_ps_ports import NetworkHandover
+from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
+from tz_ps_testing.solved_handover import write_solved_handover
 
 from tests.steps.api_client import build_client_on, network_url, post
 from tests.support.solved_versions import write_solved_version
 from tz_ps_conductor import Network, Project
+from tz_ps_conductor.dependencies import get_warehouse
 
 
 @pytest.fixture
@@ -324,3 +329,58 @@ def test_an_answer_over_the_size_limit_is_refused_as_query_too_large(
 
     assert response.status_code == 422, response.text
     assert response.json()["type"] == "/problems/query-too-large"
+
+
+def test_a_window_past_the_last_snapshot_answers_an_empty_window(
+    client: TestClient, version_id: str
+) -> None:
+    response = _query(
+        client,
+        value={"kind": "attribute", "name": "p_max_pu"},
+        group_by=["time", "carrier"],
+        time={"offset": 10},
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["time"] == {"offset": 10, "limit": 0, "reduced_by": "mean", "starts": []}
+    assert body["series"] == []
+
+
+def test_a_later_failed_run_changes_nothing_the_solved_version_answers(
+    client: TestClient, version_id: str
+) -> None:
+    # Arrange
+    key = NetworkKey(project="acme", name="baseline")
+    solved = write_solved_version(key, ["gas", "wind"], ["t0", "t1", "t2", "t3"], 3.0)
+    handover = NetworkHandover(
+        InMemoryObjectStore(),
+        topology=ObjectKey("handover/job-failed/0/output/topology.json"),
+        series=ObjectKey("handover/job-failed/0/output/series.parquet"),
+    )
+    write_solved_handover(handover, status=NetworkStatus.FAILED)
+    failed = get_warehouse().networks.update(
+        key,
+        SolveResult(RunAttempt(run_id="run-failed", attempt_id="job-failed"), handover),
+        "a failed run",
+        parent_version_id=solved.version_id,
+    )
+    body = {
+        "component_type": "generators",
+        "value": {"kind": "attribute", "name": "p"},
+        "group_by": ["carrier"],
+    }
+
+    # Act
+    asked_for = post(client, f"{network_url()}/values:query?version={solved.version_id}", body)
+    current = post(client, f"{network_url()}/values:query", body)
+
+    # Assert
+    assert asked_for.status_code == 200, asked_for.text
+    answered = asked_for.json()
+    assert (answered["results_run_id"], answered["series"][0]["values"]) == (
+        "run-baseline",
+        [3.0, 3.0],
+    )
+    assert failed.version_id != solved.version_id
+    assert current.status_code == 409, current.text

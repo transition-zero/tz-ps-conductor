@@ -80,3 +80,13 @@ def test_a_year_by_component_at_each_snapshot_is_refused_before_the_main_stateme
 
     with pytest.raises(QueryTooLargeError):
         _read(network, tmp_path, "time", "component")
+
+
+def test_the_limit_counts_the_groups_components_fall_in_not_every_combination(
+    network: tuple[dict[str, Any], Path], tmp_path: Path
+) -> None:
+    """12 carriers by 2,643 components by 24 snapshots is 761,184 combinations, but each
+    component holds one carrier, so the answer is 63,432 numbers."""
+    grouped = _read(network, tmp_path, "time", "carrier", "component", offset=4008, limit=24)
+
+    assert len(grouped.series) == GENERATORS

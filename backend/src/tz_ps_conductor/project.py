@@ -28,7 +28,7 @@ from tz_ps_datawarehouse import (
     VersionConflictError,
     Warehouse,
 )
-from tz_ps_expressions import build_time_weighting
+from tz_ps_expressions import build_measure_weighting, build_time_weighting
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
@@ -537,6 +537,13 @@ class Project:
         facts = build_queried_value_facts(component_type, query, record.framework_name)
         if query.value.kind is QueriedValueKind.MEASURE and not networks.keeps_run_values:
             raise RunValuesNotKeptError(key)
+        weighting = (
+            build_measure_weighting(framework.energy_weighting_name, is_money=facts.is_money)
+            if query.value.kind is QueriedValueKind.MEASURE
+            else build_time_weighting(
+                component_type.name, query.value.name, framework.energy_weighting_name
+            )
+        )
         results_run_id = None
         if facts.is_result:
             self._validate_solved(record)
@@ -548,9 +555,8 @@ class Project:
                 default=facts.default,
                 key_defaults=facts.key_defaults,
                 varies_over_time=facts.varies_over_time,
-                time_weighting=build_time_weighting(
-                    component_type.name, query.value.name, framework.energy_weighting_name
-                ).name,
+                time_weighting=weighting.name,
+                is_weighted=weighting.is_weighted,
             ),
             version_id=record.version.version_id,
         )

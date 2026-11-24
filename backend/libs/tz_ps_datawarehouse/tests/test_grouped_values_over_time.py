@@ -201,6 +201,7 @@ def test_buckets_sum_a_measure_summing_each_component_s_rows_first(
         "carrier",
         value=SUPPLY,
         run_values=run_values,
+        is_weighted=True,
         time=ValueTimeQuery(bucket_starts=(0, 2)),
     )
 
@@ -255,3 +256,19 @@ def test_m4_keeps_a_column_s_lowest_and_highest_where_they_fall_inside_it(
     )
 
     assert grouped.series[0].at == at
+
+
+def test_a_value_stored_weighted_sums_over_time_whatever_its_kind(
+    tmp_path: Path, series_file: Path
+) -> None:
+    grouped = _read(
+        tmp_path,
+        series_file,
+        "time",
+        "carrier",
+        is_weighted=True,
+        time=ValueTimeQuery(bucket_starts=(0, 2)),
+    )
+
+    assert grouped.time == GroupedTime(0, 4, TimeReducedBy.SUM, (0, 2))
+    assert grouped.series[1].values == _approx(1.3, 1.7)

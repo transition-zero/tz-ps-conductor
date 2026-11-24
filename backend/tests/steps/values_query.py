@@ -1,13 +1,23 @@
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from typing import Any
 
 import pytest
 from pytest_bdd import given, parsers, then, when
 
-from tests.steps.api_client import add_components, create_network, create_project, network_url, post
+from tests.steps.api_client import (
+    add_components,
+    build_client_on,
+    create_network,
+    create_project,
+    network_url,
+    patch_bytes,
+    post,
+)
 from tests.steps.api_lifecycle import LifecycleContext
+from tests.steps.api_lifecycle import _start as start_lifecycle
 
 
 @dataclass
@@ -20,6 +30,32 @@ class ValuesQueryContext:
 def values_query_context() -> ValuesQueryContext:
     return ValuesQueryContext()
 
+
+_OVER_TIME = (
+    {"name": "north", "component_type": "Bus"},
+    {"name": "south", "component_type": "Bus"},
+    {"name": "g1", "component_type": "Generator", "carrier": "gas", "bus": "north"},
+    {
+        "name": "g2",
+        "component_type": "Generator",
+        "carrier": "gas",
+        "bus": "south",
+        "p_max_pu": 0.5,
+    },
+    {"name": "g3", "component_type": "Generator", "carrier": "wind", "bus": "north"},
+    {"name": "g4", "component_type": "Generator", "carrier": "wind", "bus": "north"},
+    {"name": "g5", "component_type": "Generator", "carrier": "solar", "bus": "south"},
+)
+
+_OVER_TIME_SERIES = {
+    "generators": {
+        "p_max_pu": {
+            "g1": [0.1, 0.2, 0.3, 0.4],
+            "g3": [1.0, 0.0, 1.0, 0.0],
+            "g5": [-0.2, 0.2, -0.2, 0.2],
+        }
+    }
+}
 
 _GENERATORS = (
     {"name": "north", "component_type": "Bus"},
@@ -45,6 +81,14 @@ def _parse_list(listed: str) -> list[str]:
 
 def _parse_number(held: str) -> float | None:
     return None if held == "none" else float(held)
+
+
+def _assert_numbers(answered: list[float | None], expected: str) -> None:
+    wanted = [_parse_number(value) for value in _parse_list(expected)]
+    assert [value is None for value in answered] == [value is None for value in wanted]
+    assert [value for value in answered if value is not None] == pytest.approx(
+        [value for value in wanted if value is not None]
+    )
 
 
 def _query(
@@ -198,8 +242,7 @@ def _(lifecycle_context: LifecycleContext, key: str, values: str, total: int) ->
 
 @then(parsers.parse('the series "{groups}" holds "{values}"'))
 def _(lifecycle_context: LifecycleContext, groups: str, values: str) -> None:
-    held = _find_series(lifecycle_context, groups)
-    assert held["values"] == [_parse_number(value) for value in _parse_list(values)]
+    _assert_numbers(_find_series(lifecycle_context, groups)["values"], values)
 
 
 @then(parsers.parse('the only series holds "{values}"'))
@@ -234,3 +277,108 @@ def _(
         keys,
         value={"kind": "measure", "name": measure},
     )
+
+
+@given(
+    parsers.parse(
+        "a running API against an empty {backend} warehouse that holds a series of more "
+        "than {limit:d} values apart"
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    monkeypatch: pytest.MonkeyPatch,
+    storage_by_backend: dict[str, dict[str, object]],
+    backend: str,
+    limit: int,
+) -> None:
+    storage = {**storage_by_backend[backend], "max_inline_series_length": limit}
+    start_lifecycle(
+        lifecycle_context, build_client_on(lifecycle_context.stack, monkeypatch, storage)
+    )
+
+
+@given(parsers.parse('the five generators over four snapshots in "{project}"/"{network}"'))
+def _(
+    lifecycle_context: LifecycleContext,
+    values_query_context: ValuesQueryContext,
+    project: str,
+    network: str,
+) -> None:
+    client = lifecycle_context.client
+    assert client is not None
+    create_project(client, project)
+    create_network(client, project, network, timesteps=("t0", "t1", "t2", "t3"))
+    added = add_components(client, _OVER_TIME, project, network)
+    assert all(response.status_code == 201 for response in added), [
+        response.json() for response in added
+    ]
+    patched = patch_bytes(
+        client,
+        f"{network_url(project, network)}/series",
+        json.dumps(_OVER_TIME_SERIES).encode("utf-8"),
+        "application/json",
+    )
+    assert patched.is_success, patched.json()
+    values_query_context.project, values_query_context.network = project, network
+
+
+@when(parsers.parse('their "{attribute}" is grouped by "{keys}" in buckets starting "{starts}"'))
+def _(
+    lifecycle_context: LifecycleContext,
+    values_query_context: ValuesQueryContext,
+    attribute: str,
+    keys: str,
+    starts: str,
+) -> None:
+    bucket_starts = [int(start) for start in _parse_list(starts)]
+    _query(
+        lifecycle_context,
+        values_query_context,
+        attribute,
+        keys,
+        time={"bucket_starts": bucket_starts},
+    )
+
+
+@when(
+    parsers.parse(
+        'their "{attribute}" is grouped by "{keys}" as m4 of {points:d} column where '
+        '"{key}" is "{value}"'
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    values_query_context: ValuesQueryContext,
+    attribute: str,
+    keys: str,
+    points: int,
+    key: str,
+    value: str,
+) -> None:
+    _query(
+        lifecycle_context,
+        values_query_context,
+        attribute,
+        keys,
+        filters={key: [value]},
+        time={"reduce": "m4", "max_points": points},
+    )
+
+
+@then(parsers.parse('the series "{groups}" holds "{values}" at "{at}"'))
+def _(lifecycle_context: LifecycleContext, groups: str, values: str, at: str) -> None:
+    held = _find_series(lifecycle_context, groups)
+    _assert_numbers(held["values"], values)
+    assert held["at"] == [int(index) for index in _parse_list(at)]
+
+
+@then(
+    parsers.parse(
+        'the series "{groups}" has positive parts "{values}" and negative parts "{negative}"'
+    )
+)
+def _(lifecycle_context: LifecycleContext, groups: str, values: str, negative: str) -> None:
+    held = _find_series(lifecycle_context, groups)
+    _assert_numbers(held["values"], values)
+    _assert_numbers(held["negative"], negative)

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from bisect import bisect_right
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -107,8 +106,11 @@ def read_grouped_values(
             for key in query.group_by
             if key != TIME_KEY
         ]
+        _create_rank_tables(connection, described)
         positions = _calculate_position_count(query, described, starts, is_time_first)
-        _validate_answer_size(query, described, positions, is_time_first)
+        _validate_answer_size(
+            connection, query, described, positions, is_time_first, columns, parameters
+        )
         if query.varies_over_time:
             _create_time_tables(connection, document, query, window, starts)
         combined = _read_combined_rows(
@@ -294,9 +296,13 @@ def _build_series_source(
     return " UNION ALL ".join(sources)
 
 
-def _build_rows_source(query: ValueQuery, columns: Mapping[str, str]) -> tuple[str, list[Any]]:
+def _build_filters(query: ValueQuery, columns: Mapping[str, str]) -> str:
     conditions = [f"list_contains(?, {columns[key]})" for key in query.filters]
-    where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
+    return f" WHERE {' AND '.join(conditions)}" if conditions else ""
+
+
+def _build_rows_source(query: ValueQuery, columns: Mapping[str, str]) -> tuple[str, list[Any]]:
+    where = _build_filters(query, columns)
     return (
         f"(SELECT {_COMPONENTS}.* EXCLUDE (value), {_HELD_VALUES}.timestep_index, "
         f"{_HELD_VALUES}.value FROM {_COMPONENTS} "
@@ -347,14 +353,29 @@ def _calculate_position_count(
 
 
 def _validate_answer_size(
+    connection: duckdb.DuckDBPyConnection,
     query: ValueQuery,
     described: Sequence[_DescribedKey],
     positions: int,
     is_time_first: bool,
+    columns: Mapping[str, str],
+    parameters: list[Any],
 ) -> None:
-    """Checked once the ranking is known and before the main statement runs. ``negative``
-    and ``at`` count toward it."""
-    series = math.prod(key.length for key in (described if is_time_first else described[1:]))
+    """Checked once the ranking is known and before the main statement runs. A series is a
+    combination of the other keys' groups that a component falls in, so its count is read
+    off the components; ``negative`` and ``at`` count toward the size."""
+    listed = ", ".join(
+        f"group_{position}" for position in range(0 if is_time_first else 1, len(described))
+    )
+    series = 1
+    if listed:
+        labels, joins, kept = _build_labelling(described)
+        (series,) = connection.execute(
+            f"SELECT count(*) FROM (SELECT DISTINCT {listed} FROM (SELECT held.*{labels} "
+            f"FROM (SELECT * FROM {_COMPONENTS}{_build_filters(query, columns)}) AS held "
+            f"{joins}{f' WHERE {kept}' if kept else ''}))",
+            parameters,
+        ).fetchone() or (0,)
     doubled = query.split_by_sign or query.time.reduce is TimeReduction.M4 and is_time_first
     numbers = series * positions * (2 if doubled else 1)
     if numbers > MAX_ANSWER_NUMBERS:
@@ -395,29 +416,10 @@ def _read_combined_rows(
 ) -> list[tuple[Any, ...]]:
     """Each row is a position along the answer's first key, then an index into each other
     key, then the value and its negative part. The components are combined in each
-    snapshot first and over time second (decision 33). Each key's kept groups become their
-    positions, and a group left out the position after the last, Other, or is dropped;
-    the components are relabelled before they combine, because a mean, maximum or minimum
-    of Other cannot be worked out from the groups' own numbers."""
-    for position, key in enumerate(described):
-        connection.execute(
-            f"CREATE TABLE rank_{position} AS SELECT unnest(?::VARCHAR[]) AS label, "
-            "unnest(?::INTEGER[]) AS position",
-            [list(key.values.values), list(range(len(key.values.values)))],
-        )
-    labels = "".join(
-        f", coalesce(rank_{position}.position, {len(key.values.values)}) AS group_{position}"
-        for position, key in enumerate(described)
-    )
-    joins = " ".join(
-        f"LEFT JOIN rank_{position} ON rank_{position}.label IS NOT DISTINCT FROM held.{key.column}"
-        for position, key in enumerate(described)
-    )
-    kept = " AND ".join(
-        f"rank_{position}.position IS NOT NULL"
-        for position, key in enumerate(described)
-        if not key.keeps_other
-    )
+    snapshot first and over time second (decision 33). The components are relabelled
+    before they combine, because a mean, maximum or minimum of Other cannot be worked out
+    from the groups' own numbers."""
+    labels, joins, kept = _build_labelling(described)
     groups = [f"group_{position}" for position in range(len(described))]
     combined = (
         _SPLIT_BY_SIGN
@@ -432,6 +434,36 @@ def _read_combined_rows(
         + _build_over_time(query, groups, window, is_time_first)
     )
     return connection.execute(statement, parameters).fetchall()
+
+
+def _create_rank_tables(
+    connection: duckdb.DuckDBPyConnection, described: Sequence[_DescribedKey]
+) -> None:
+    for position, key in enumerate(described):
+        connection.execute(
+            f"CREATE TABLE rank_{position} AS SELECT unnest(?::VARCHAR[]) AS label, "
+            "unnest(?::INTEGER[]) AS position",
+            [list(key.values.values), list(range(len(key.values.values)))],
+        )
+
+
+def _build_labelling(described: Sequence[_DescribedKey]) -> tuple[str, str, str]:
+    """Each key's kept groups become their positions, and a group left out the position
+    after the last, Other, or is dropped."""
+    labels = "".join(
+        f", coalesce(rank_{position}.position, {len(key.values.values)}) AS group_{position}"
+        for position, key in enumerate(described)
+    )
+    joins = " ".join(
+        f"LEFT JOIN rank_{position} ON rank_{position}.label IS NOT DISTINCT FROM held.{key.column}"
+        for position, key in enumerate(described)
+    )
+    kept = " AND ".join(
+        f"rank_{position}.position IS NOT NULL"
+        for position, key in enumerate(described)
+        if not key.keeps_other
+    )
+    return labels, joins, kept
 
 
 def _build_over_time(
@@ -457,7 +489,7 @@ def _build_over_time(
         )
     reduce = (
         "sum({part})"
-        if query.value.kind is QueriedValueKind.MEASURE
+        if query.is_weighted
         else "sum({part} * weight) FILTER (WHERE {part} IS NOT NULL) / "
         "sum(weight) FILTER (WHERE {part} IS NOT NULL)"
     )
@@ -508,7 +540,7 @@ def _build_time(
         return None
     if query.time.reduce is TimeReduction.M4 and is_time_first:
         reduced_by = TimeReducedBy.M4
-    elif query.value.kind is QueriedValueKind.MEASURE:
+    elif query.is_weighted:
         reduced_by = TimeReducedBy.SUM
     else:
         reduced_by = TimeReducedBy.MEAN

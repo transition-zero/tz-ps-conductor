@@ -5,9 +5,7 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
-from tz_ps_expressions.measures import CURRENCY
-
-OBJECTIVE_WEIGHTING = "objective"
+from tz_ps_models.snapshot_weightings import OBJECTIVE_WEIGHTING
 
 _PRICE = ("Bus", "marginal_price")
 
@@ -21,18 +19,16 @@ class TimeWeighting(NamedTuple):
 
 
 def build_time_weighting(
-    component_type: str,
-    name: str,
-    energy_weighting_name: str | None,
-    measure_unit: str | None = None,
+    component_type: str, attribute: str, energy_weighting_name: str | None
 ) -> TimeWeighting:
-    """``measure_unit`` is the unit of a measure, and None for an attribute. PyPSA weights
-    a bus's price and money by the objective weighting, and every other value by the
-    weighting that counts energy; a measure is stored already weighted."""
-    if measure_unit is not None:
-        return TimeWeighting(
-            OBJECTIVE_WEIGHTING if measure_unit == CURRENCY else energy_weighting_name, True
-        )
-    if (component_type, name) == _PRICE:
+    """PyPSA weights a bus's price by the objective weighting, and every other attribute by
+    the weighting that counts energy."""
+    if (component_type, attribute) == _PRICE:
         return TimeWeighting(OBJECTIVE_WEIGHTING, False)
     return TimeWeighting(energy_weighting_name, False)
+
+
+def build_measure_weighting(energy_weighting_name: str | None, *, is_money: bool) -> TimeWeighting:
+    """A measure is stored already weighted: money by the objective weighting, every other
+    measure by the weighting that counts energy."""
+    return TimeWeighting(OBJECTIVE_WEIGHTING if is_money else energy_weighting_name, True)

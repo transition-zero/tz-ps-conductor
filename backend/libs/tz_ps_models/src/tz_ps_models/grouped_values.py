@@ -65,7 +65,8 @@ class ValueQuery:
     default, or None where it gives no number, and the component then holds no value.
     ``key_defaults`` is, by key, the text a component that states no key groups under;
     a key it leaves out groups such a component under None. The caller fills these from
-    the framework's registry, with ``varies_over_time`` and ``time_weighting``."""
+    the framework's registry, with ``varies_over_time``, ``time_weighting`` and
+    ``is_weighted``."""
 
     component_type: str
     value: QueriedValue
@@ -79,8 +80,11 @@ class ValueQuery:
     key_defaults: Mapping[str, str] = field(default_factory=dict)
     varies_over_time: bool = False
     time_weighting: str | None = None
-    """The snapshot weighting an attribute's weighted mean over time takes, or None to
-    count each snapshot 1. A measure sums over time instead."""
+    """The snapshot weighting a weighted mean over time takes, or None to count each
+    snapshot 1."""
+    is_weighted: bool = False
+    """Whether the stored numbers carry the weighting already, so they sum over time
+    rather than take their weighted mean."""
 
 
 @dataclass(frozen=True)

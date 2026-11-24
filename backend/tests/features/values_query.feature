@@ -96,3 +96,39 @@ Feature: Read one value of the components, grouped by up to three keys
       | backend     |
       | versioned   |
       | unversioned |
+
+  # Over four snapshots, each weighted 1: g1 gas at north holds 0.1, 0.2, 0.3 and 0.4; g2
+  # gas at south a constant 0.5; g3 wind at north 1, 0, 1 and 0; g4 wind at north states
+  # nothing, so holds PyPSA's default of 1; g5 solar at south -0.2, 0.2, -0.2 and 0.2. A
+  # series of more than two values is held apart, in parquet.
+  Scenario Outline: A value over time is combined in each snapshot, then reduced, on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse that holds a series of more than 2 values apart
+    And the five generators over four snapshots in "acme"/"baseline"
+    When their "p_max_pu" is grouped by "time, carrier"
+    Then the API answers 200
+    And the "carrier" groups are "wind, gas, solar"
+    And the series "0" holds "2, 1, 2, 1"
+    And the series "1" holds "0.6, 0.7, 0.8, 0.9"
+    And the series "2" holds "-0.2, 0.2, -0.2, 0.2"
+    When their "p_max_pu" is grouped by "time, carrier" in buckets starting "0, 2"
+    Then the series "0" holds "1.5, 1.5"
+    And the series "1" holds "0.65, 0.85"
+    And the series "2" holds "0, 0"
+    When their "p_max_pu" is grouped by "time, carrier" as m4 of 1 column where "carrier" is "gas"
+    Then the series "0" holds "0.6, 0.9" at "0, 3"
+    When their "p_max_pu" is grouped by "time, carrier" keeping the largest 1 "carrier" and Other
+    Then the "carrier" groups are "wind" and Other, of 3
+    And the series "1" holds "0.4, 0.9, 0.6, 1.1"
+    When their "p_max_pu" is grouped by "time, carrier" split by sign
+    Then the series "2" has positive parts "0, 0.2, 0, 0.2" and negative parts "-0.2, 0, -0.2, 0"
+    When their "p_max_pu" is grouped by "time, carrier, bus"
+    Then the "bus" groups are "north, south"
+    And the series "0, 0" holds "2, 1, 2, 1"
+    And the series "1, 0" holds "0.1, 0.2, 0.3, 0.4"
+    And the series "1, 1" holds "0.5, 0.5, 0.5, 0.5"
+    And the series "2, 1" holds "-0.2, 0.2, -0.2, 0.2"
+
+    Examples:
+      | backend     |
+      | versioned   |
+      | unversioned |

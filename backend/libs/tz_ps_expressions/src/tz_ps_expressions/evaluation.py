@@ -20,6 +20,7 @@ from tz_ps_models.expressions import (
     Selection,
     Weighting,
 )
+from tz_ps_models.snapshot_weightings import OBJECTIVE_WEIGHTING
 
 from tz_ps_expressions._checks import (
     build_derived_shape,
@@ -44,7 +45,7 @@ from tz_ps_expressions._tree import (
 )
 from tz_ps_expressions.errors import DivisionByZeroError
 from tz_ps_expressions.measures import CURRENCY, Measure, find_measure
-from tz_ps_expressions.weighting import OBJECTIVE_WEIGHTING, build_time_weighting
+from tz_ps_expressions.weighting import build_measure_weighting, build_time_weighting
 
 _SOLVED_SUFFIX = "_opt"
 
@@ -436,9 +437,7 @@ class _Calculation:
     def _build_energy(self, cells: Cells, *, is_money: bool = False) -> Cells:
         """A measure over time is stored already multiplied by its snapshot weighting, so
         it is an energy, or money, in each timestep."""
-        weighting = build_time_weighting(
-            "", "", self._source.energy_weighting_name, CURRENCY if is_money else ""
-        )
+        weighting = build_measure_weighting(self._source.energy_weighting_name, is_money=is_money)
         return replace(cells, hours=1, weighting=self._build_weighting(weighting.name))
 
     def _read_once_costs(self, cells: Cells) -> FloatGrid | None:

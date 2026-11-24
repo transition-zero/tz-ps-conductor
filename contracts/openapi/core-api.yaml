@@ -4126,8 +4126,10 @@ components:
         offset: {type: integer, minimum: 0}
         limit:
           type: integer
-          minimum: 1
-          description: The window's length after it was cut to the time axis.
+          minimum: 0
+          description: >-
+            The window's length after it was cut to the time axis; 0 when `offset` is
+            at or past the last snapshot.
         reduced_by:
           type: string
           enum: [sum, mean, m4]
