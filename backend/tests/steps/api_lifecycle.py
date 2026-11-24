@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from httpx import Response
+from httpx2 import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import DurableRunStore, StorageConfig, build_solved_network_writer
 from tz_ps_http.routes import get_runner_dependency

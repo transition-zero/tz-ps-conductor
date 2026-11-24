@@ -624,7 +624,7 @@ components:
 
     Capabilities:
       type: object
-      required: [network_history, run_measures, network_files]
+      required: [network_history, run_measures, network_files, mcp_server]
       description: >-
         What a user can do on this server. Each capability is named for what
         the user can do, not for the storage or service behind it, so a new
@@ -650,6 +650,13 @@ components:
             Which network file formats the server can import or export. A format
             comes from an installed file package, so a server without that
             package does not list it.
+        mcp_server:
+          $ref: '#/components/schemas/Capability'
+          description: >-
+            Whether this server mounts an MCP endpoint at `/api/mcp`. It does
+            so only when `mcp.enabled` is true and the server listens on a
+            loopback host. When it does not, `is_available` is false and
+            `reason` is `configured`.
 
     NetworkFilesCapability:
       description: >-
