@@ -70,9 +70,19 @@ def _run_stored(
     run_id = stored.record.run_id
     report = RunReport(run_id, stored.record.executor_id, store)
     outputs = stored.build_outputs(object_store)
+    previews = stored.build_previews(object_store)
     module = EngineModule(stored.load_entry_function(), stored.build_condition_names())
     run_to_end(
-        EngineRun(run_id, recorder, report, outputs, module, stored.values, stored.solve_params)
+        EngineRun(
+            run_id,
+            recorder,
+            report,
+            outputs,
+            previews,
+            module,
+            stored.values,
+            stored.solve_params,
+        )
     )
     set_run_end(run_id, report.ended.exception())
 

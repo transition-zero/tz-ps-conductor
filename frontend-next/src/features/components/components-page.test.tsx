@@ -22,6 +22,7 @@ import {
 	PYPSA,
 	type,
 } from "@/test/components";
+import { queryObserversNotified } from "@/test/query";
 import {
 	act,
 	fireEvent,
@@ -586,8 +587,7 @@ test("a rows read that fails after it once answered keeps its rows and says noth
 		await queryClient.refetchQueries({
 			queryKey: componentRowsQueryOptions("gb", "zonal", "generators").queryKey,
 		});
-		// React Query tells its observers on a zero timeout.
-		await new Promise((resolve) => setTimeout(resolve, 0));
+		await queryObserversNotified();
 	});
 
 	// Assert
@@ -766,11 +766,7 @@ async function openGeneratorsAtV7() {
 	const rendered = await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell("G1", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("G1", "name"));
 	return rendered;
 }
 
@@ -783,11 +779,7 @@ test("the network moving past the rows reads the rows again, and editing resumes
 	await moveNetworkTo(queryClient, "v8");
 
 	// Assert
-	await screen.findByTestId(
-		gridTestId.cell("G2", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("G2", "name"));
 	await userEvent.dblClick(
 		screen.getByTestId(gridTestId.cell("G2", "carrier")),
 	);
@@ -813,9 +805,7 @@ test("the rows read again after the network moved past them failing says so, and
 
 	// Assert
 	const table = screen.getByRole("region", { name: "Generators" });
-	expect(
-		await within(table).findByText("Gone.", {}, { timeout: 10000 }),
-	).toBeVisible();
+	expect(await within(table).findByText("Gone.")).toBeVisible();
 	server.use(getListComponentsMockHandler(G2));
 	await userEvent.click(
 		within(table).getByRole("button", { name: "Try again" }),
@@ -912,9 +902,7 @@ test("rows newer than a network read that keeps failing say so, and Try again re
 
 	// Assert
 	const table = screen.getByRole("region", { name: "Generators" });
-	expect(
-		await within(table).findByText("Network gone.", {}, { timeout: 10000 }),
-	).toBeVisible();
+	expect(await within(table).findByText("Network gone.")).toBeVisible();
 	server.use(
 		getGetNetworkMockHandler(() =>
 			getGetNetworkResponseMock({

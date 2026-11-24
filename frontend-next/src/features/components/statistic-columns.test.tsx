@@ -183,11 +183,7 @@ function setUp() {
 
 async function open(location = `${NETWORK}/components/generators`) {
 	const rendered = await renderWithRouter({ initialLocation: location });
-	await screen.findByTestId(
-		gridTestId.cell("Z1 wind", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("Z1 wind", "name"));
 	return rendered;
 }
 

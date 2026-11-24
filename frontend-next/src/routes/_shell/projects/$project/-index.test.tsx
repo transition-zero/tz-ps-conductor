@@ -44,6 +44,7 @@ import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { NETWORKS_SORTS } from "@/features/networks/constants";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
+import { queryObserversNotified } from "@/test/query";
 import {
 	act,
 	fireEvent,
@@ -2073,12 +2074,13 @@ test("a read that lands while every network is being deleted does not bring them
 	await screen.findByRole("button", { name: "Import a network" });
 
 	// Act
-	await act(() => queryClient.refetchQueries());
+	await act(async () => {
+		await queryClient.refetchQueries();
+		await queryObserversNotified();
+	});
 
 	// Assert
-	await expect(
-		screen.findByRole("grid", { name: "Networks" }, { timeout: 300 }),
-	).rejects.toThrow();
+	expect(screen.queryByRole("grid", { name: "Networks" })).toBeNull();
 	expect(
 		screen.getByRole("button", { name: "Import a network" }),
 	).toBeVisible();

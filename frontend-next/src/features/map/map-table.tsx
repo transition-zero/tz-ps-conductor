@@ -124,9 +124,7 @@ function MapTableName({ data }: DataGridCellProps<DraftRow>) {
 					{label}
 				</Button>
 			)}
-			{data.status === "created" && (
-				<DraftMark label={t`Added in your draft`} />
-			)}
+			{added && <DraftMark label={t`Added in your draft`} />}
 			{data.status !== "deleted" && data.changed.includes("name") && (
 				<DraftMark label={t`Edited in your draft`} />
 			)}
