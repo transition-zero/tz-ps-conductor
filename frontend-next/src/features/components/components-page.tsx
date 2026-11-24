@@ -885,6 +885,7 @@ export function ComponentsPageCard({
 				});
 			},
 			editCells: (writes) => {
+				let applied: typeof writes = [];
 				const step = useDraftUndo.getState().undoable(project, name, () =>
 					updateDraft(
 						project,
@@ -896,6 +897,7 @@ export function ComponentsPageCard({
 									row.status !== "created" ||
 									rowCreate(record, type, row) !== undefined,
 							);
+							applied = kept;
 							if (kept.length === 0) return record;
 							const edited = editFields(
 								record,
@@ -929,7 +931,7 @@ export function ComponentsPageCard({
 								useSaveVersion.getState().clearRefusals(
 									draftKey(project, name),
 									type,
-									writes.map(({ row, field }) => ({ name: row.key, field })),
+									applied.map(({ row, field }) => ({ name: row.key, field })),
 								);
 						},
 					),
