@@ -97,7 +97,7 @@ export function EditorToolbar({
 				title={t`Undo (⌘Z)`}
 			>
 				<Undo2Icon />
-				{t`Undo`}
+				<span className="max-xl:sr-only">{t`Undo`}</span>
 			</Button>
 			<Button
 				variant="ghost"
@@ -107,7 +107,7 @@ export function EditorToolbar({
 				title={t`Redo (⇧⌘Z)`}
 			>
 				<Redo2Icon />
-				{t`Redo`}
+				<span className="max-xl:sr-only">{t`Redo`}</span>
 			</Button>
 			<ShortcutsHelp />
 			<ProblemsBadge />

@@ -3827,6 +3827,12 @@ msgstr "Pagination"
 msgid "Pass"
 msgstr "Pass"
 
+#. placeholder {0}: pass.loop_key
+#. placeholder {1}: words(pass.status)
+#: src/features/workflows/run-announcer.tsx
+msgid "Pass {number} of {0} {1}"
+msgstr "Pass {number} of {0} {1}"
+
 #. placeholder {0}: pass.detail ?? words(pass.status)
 #. placeholder {0}: words(pass.status)
 #: src/features/workflows/pass-scrubber.tsx
@@ -4261,6 +4267,12 @@ msgstr "Row actions"
 #: src/features/workflows/run-values-dialog.tsx
 msgid "Run"
 msgstr "Run"
+
+#. placeholder {0}: runId.slice(0, 6)
+#. placeholder {1}: words(nodes.status)
+#: src/features/workflows/run-announcer.tsx
+msgid "Run {0} {1}"
+msgstr "Run {0} {1}"
 
 #. placeholder {0}: shortId(repeated.id)
 #: src/features/runs/solve-form.tsx
@@ -4991,6 +5003,10 @@ msgstr "The draft has a problem, so this is the code of the last draft that pass
 msgid "The draft has changed. Check the changes, then discard again."
 msgstr "The draft has changed. Check the changes, then discard again."
 
+#: src/features/workflows/runs-pane.tsx
+msgid "The draft has moved on from this run"
+msgstr "The draft has moved on from this run"
+
 #: src/features/components/components-page.tsx
 msgid "The draft kept changing while the components that name it were read."
 msgstr "The draft kept changing while the components that name it were read."
@@ -5006,6 +5022,10 @@ msgstr "The draft was not cleared."
 #: src/features/components/components-page.tsx
 msgid "The draft was saved, discarded or replaced while the components that name it were read."
 msgstr "The draft was saved, discarded or replaced while the components that name it were read."
+
+#: src/features/workflows/workflow-editor.tsx
+msgid "The editor cannot open this workflow"
+msgstr "The editor cannot open this workflow"
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "The end date is before the start."
@@ -5069,6 +5089,11 @@ msgstr "The pass's input"
 msgid "The project already has a workflow of that name."
 msgstr "The project already has a workflow of that name."
 
+#. placeholder {0}: words(nodes.status)
+#: src/features/workflows/run-announcer.tsx
+msgid "The run {0}"
+msgstr "The run {0}"
+
 #: src/features/workflows/output-pane.tsx
 msgid "The run kept no output of this step."
 msgstr "The run kept no output of this step."
@@ -5076,6 +5101,10 @@ msgstr "The run kept no output of this step."
 #: src/features/drafts/discard-draft-dialog.tsx
 msgid "The saved version stays as it is."
 msgstr "The saved version stays as it is."
+
+#: src/features/workflows/workflow-editor.tsx
+msgid "The server did not answer. Check that it is running, then try again."
+msgstr "The server did not answer. Check that it is running, then try again."
 
 #: src/features/networks/import-network-dialog.tsx
 msgid "The server did not take the file. Try again."
@@ -5357,6 +5386,7 @@ msgstr "Try a different name."
 #: src/features/drafts/discard-draft-dialog.tsx
 #: src/features/drafts/reapply-draft-dialog.tsx
 #: src/features/networks/read-failed.tsx
+#: src/features/workflows/workflow-editor.tsx
 msgid "Try again"
 msgstr "Try again"
 
@@ -5727,6 +5757,10 @@ msgstr "Your draft changed in another tab, so check it again."
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Your draft is as it was. Try again."
 msgstr "Your draft is as it was. Try again."
+
+#: src/features/workflows/runs-pane.tsx
+msgid "Your edits to these steps make what follows them out of date:"
+msgstr "Your edits to these steps make what follows them out of date:"
 
 #: src/features/drafts/use-stale-words.ts
 msgid "Your series edits sit on {seriesWere}."

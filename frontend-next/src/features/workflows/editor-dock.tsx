@@ -22,7 +22,7 @@ export function EditorDock() {
 	];
 	return (
 		<aside
-			className="flex min-h-0 w-100 shrink-0 flex-col border-s bg-card"
+			className="flex min-h-0 w-100 shrink-0 flex-col border-s bg-card max-xl:w-80"
 			aria-label={t`Dock`}
 		>
 			<div

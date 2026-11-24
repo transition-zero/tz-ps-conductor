@@ -7,6 +7,7 @@ import { EditorDock } from "@/features/workflows/editor-dock";
 import { EditorToolbar } from "@/features/workflows/editor-toolbar";
 import { buildColumn } from "@/features/workflows/layout";
 import { findPassPlace } from "@/features/workflows/place";
+import { RunAnnouncer } from "@/features/workflows/run-announcer";
 import { RunValuesDialog } from "@/features/workflows/run-values-dialog";
 import { storedWorkflowQueryOptions } from "@/features/workflows/runs";
 import { stepListQueryOptions } from "@/features/workflows/steps";
@@ -28,7 +29,7 @@ import {
 	useWorkflowDraft,
 } from "@/features/workflows/use-workflow-draft";
 import { WorkflowCanvas } from "@/features/workflows/workflow-canvas";
-import { isApiNotFound } from "@/lib/errors";
+import { isApiNotFound, problemOf } from "@/lib/errors";
 import { Button } from "@/ui/button";
 import { ScrollArea } from "@/ui/scroll-area";
 import { Skeleton } from "@/ui/skeleton";
@@ -43,7 +44,8 @@ export function WorkflowEditor() {
 	const { project, workflow: name } = routeApi.useParams();
 	const draftKey = buildDraftKey(project, name);
 	const stored = useQuery(storedWorkflowQueryOptions(project, name));
-	const steps = useQuery(stepListQueryOptions()).data?.items;
+	const stepList = useQuery(stepListQueryOptions());
+	const steps = stepList.data?.items;
 	const draft = useWorkflowDraft((state) => state.drafts[draftKey]);
 
 	useEffect(() => {
@@ -66,6 +68,24 @@ export function WorkflowEditor() {
 	// A workflow that was never saved has a draft and no stored version.
 	const isNew = draft !== undefined && draft.baseVersionId === undefined;
 	if (isApiNotFound(stored.error) && !isNew) throw notFound();
+	const failed =
+		(stored.error !== null && !isApiNotFound(stored.error)) ||
+		(stored.data !== undefined && stored.data.workflow === null) ||
+		stepList.error !== null;
+	if (failed)
+		return (
+			<WorkflowEditorFailed
+				detail={
+					stored.data?.unreadable_reason ??
+					problemOf(stored.error ?? stepList.error)?.detail ??
+					undefined
+				}
+				onRetry={() => {
+					void stored.refetch();
+					void stepList.refetch();
+				}}
+			/>
+		);
 	if (draft === undefined || steps === undefined)
 		return <WorkflowEditorSkeleton />;
 	return (
@@ -75,6 +95,33 @@ export function WorkflowEditor() {
 			draftKey={draftKey}
 			steps={steps}
 		/>
+	);
+}
+
+export function WorkflowEditorFailed({
+	detail,
+	onRetry,
+}: {
+	detail: string | undefined;
+	onRetry: () => void;
+}) {
+	const { t } = useLingui();
+	return (
+		<div className="canvas-dots grid place-items-center" style={FILL}>
+			<div
+				role="alert"
+				className="grid max-w-md gap-2 rounded-2xl border border-destructive/40 bg-card p-6 shadow-xs"
+			>
+				<b className="text-base">{t`The editor cannot open this workflow`}</b>
+				<p className="text-sm text-foreground-secondary">
+					{detail ??
+						t`The server did not answer. Check that it is running, then try again.`}
+				</p>
+				<Button variant="outline" className="w-fit" onClick={onRetry}>
+					{t`Try again`}
+				</Button>
+			</div>
+		</div>
 	);
 }
 
@@ -198,6 +245,7 @@ function LoadedEditor({
 				</div>
 			</div>
 			<RunValuesDialog />
+			<RunAnnouncer />
 		</EditorContext>
 	);
 }

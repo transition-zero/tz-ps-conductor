@@ -99,6 +99,28 @@ export function RunsPane() {
 					</button>
 				))}
 			</div>
+			{shown.run !== undefined && shown.stale.size > 0 && (
+				<div className="grid gap-1.5 rounded-lg border border-warning/45 bg-popover px-3 py-2.5 text-xs">
+					<b className="text-sm">{t`The draft has moved on from this run`}</b>
+					<span className="text-foreground-secondary">
+						{t`Your edits to these steps make what follows them out of date:`}
+					</span>
+					<span className="flex flex-wrap gap-1">
+						{[...new Set(shown.stale.values())].map((id) => (
+							<button
+								key={id}
+								type="button"
+								onClick={() =>
+									useEditorStore.setState({ selectedId: id, focusId: id })
+								}
+								className="rounded-md border border-border-strong px-1.5 py-0.5 font-mono hover:bg-accent"
+							>
+								{id}
+							</button>
+						))}
+					</span>
+				</div>
+			)}
 			<div className="grid gap-1.5">
 				<div className="flex items-center">
 					<h3 className="text-xs font-semibold tracking-wider text-foreground-faint uppercase">
