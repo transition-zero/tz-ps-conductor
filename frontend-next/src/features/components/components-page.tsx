@@ -1284,12 +1284,23 @@ export function ComponentsPageCard({
 	const colours = useMemo(
 		() =>
 			new Map(
-				carriers.data?.items.map((item) => [
-					item.name,
-					typeof item.color === "string" ? item.color : null,
-				]),
+				overlayRows(
+					draft,
+					"carriers",
+					"Carrier",
+					carriers.data?.items ?? [],
+				).flatMap((row) =>
+					row.status === "deleted"
+						? []
+						: [
+								[
+									row.body.name,
+									typeof row.body.color === "string" ? row.body.color : null,
+								] as const,
+							],
+				),
 			),
-		[carriers.data],
+		[carriers.data, draft],
 	);
 	const [askSeen, setAskSeen] = useState(false);
 	if (askedToAdd !== askSeen) {

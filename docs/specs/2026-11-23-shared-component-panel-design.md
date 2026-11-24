@@ -120,7 +120,7 @@ Add, Duplicate and Edit open the shared panel, with all of #2442's behaviour:
 - the `beforeunload` guard
 - Escape to close, and focus returning to the grid afterwards
 
-These page parts move out of the panel and into the host. `useAddWay.begin("panel")` leaves `submitAdd` and goes into the host's `onAdded`.
+These page parts move out of the panel and into the host. `useAddWay.begin("panel")` leaves `submitAdd` and goes into the host's `add` wrapper, before the write, because `onAdded` returns early once the panel was replaced.
 
 The Components tab has no view mode in this work. Its grid already shows the row.
 

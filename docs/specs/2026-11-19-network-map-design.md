@@ -109,7 +109,7 @@ The selected component lives in the URL search as `?selected=<url token>/<name>`
   - the type icon, name and type;
   - a **Required** section first, with every required field;
   - the attributes grouped (Basics, Electrical and so on), each group showing its usual fields, each field labelled with its PyPSA name;
-  - a "Show all N fields" link. It opens by itself when a hidden field holds a value.
+  - a "Show all N fields" link.
 - Every field is read-only, and there is no Delete. A true/false field shows as a switch that cannot be changed.
 - Clicking the selection again, or pressing Esc, closes it.
 
