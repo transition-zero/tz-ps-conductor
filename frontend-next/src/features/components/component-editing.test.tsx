@@ -179,11 +179,7 @@ async function open(
 	first = "Z1 gas",
 ) {
 	const rendered = await renderWithRouter({ initialLocation: path });
-	await screen.findByTestId(
-		gridTestId.cell(first, "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell(first, "name"));
 	return rendered;
 }
 
@@ -583,7 +579,7 @@ test("a reference cell picks from the names its target type holds", async () => 
 	await open();
 	await userEvent.dblClick(cell("Z1 gas", "bus"));
 	const picker = await screen.findByRole("combobox", { name: "Bus of Z1 gas" });
-	await screen.findByRole("option", { name: "Z3" }, { timeout: 5000 });
+	await screen.findByRole("option", { name: "Z3" });
 
 	// Act
 	await userEvent.clear(picker);
@@ -604,7 +600,7 @@ test("Enter picks the name typed into a reference cell", async () => {
 	await open();
 	await userEvent.dblClick(cell("Z1 gas", "bus"));
 	const picker = await screen.findByRole("combobox", { name: "Bus of Z1 gas" });
-	await screen.findByRole("option", { name: "Z3" }, { timeout: 5000 });
+	await screen.findByRole("option", { name: "Z3" });
 	await userEvent.clear(picker);
 
 	// Act
@@ -942,7 +938,7 @@ test("Enter straight after typing over a selected reference cell picks the first
 	await userEvent.click(cell("Z1 gas", "bus"));
 	await userEvent.keyboard("3");
 	const picker = await screen.findByRole("combobox", { name: "Bus of Z1 gas" });
-	await screen.findByRole("option", { name: "Z3" }, { timeout: 5000 });
+	await screen.findByRole("option", { name: "Z3" });
 
 	// Act
 	await userEvent.type(picker, "{Enter}");
@@ -963,7 +959,7 @@ test.each(COMPOSING)(
 		const picker = await screen.findByRole("combobox", {
 			name: "Bus of Z1 gas",
 		});
-		await screen.findByRole("option", { name: "Z3" }, { timeout: 5000 });
+		await screen.findByRole("option", { name: "Z3" });
 
 		// Act
 		fireEvent.keyDown(picker, { key: "Enter", ...composing });
@@ -985,7 +981,7 @@ test.each(COMPOSING)(
 		const picker = await screen.findByRole("combobox", {
 			name: "Bus of Z1 gas",
 		});
-		await screen.findByRole("option", { name: "Z3" }, { timeout: 5000 });
+		await screen.findByRole("option", { name: "Z3" });
 
 		// Act
 		fireEvent.keyDown(picker, { key: "Escape", ...composing });
@@ -1098,10 +1094,13 @@ test("a reference emptied, then a click elsewhere, resets the field to its defau
 test("an editor left open a moment still takes what is typed", async () => {
 	// Arrange
 	await open();
-	await userEvent.dblClick(cell("Z1 gas", "p_nom"));
+	const anchor = cell("Z1 gas", "p_nom");
+	await userEvent.dblClick(anchor);
 	await screen.findByRole("textbox", { name: "P nom of Z1 gas" });
-	// AG Grid checks the cell under a popup editor every 200ms.
-	await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+	// AG Grid measures a popup editor's cell every 200 ms; wait for one check.
+	const measured = vi.spyOn(Element.prototype, "getBoundingClientRect");
+	onTestFinished(() => measured.mockRestore());
+	await waitFor(() => expect(measured.mock.contexts).toContain(anchor));
 
 	// Act
 	const input = screen.getByRole("textbox", { name: "P nom of Z1 gas" });
@@ -1300,7 +1299,7 @@ test("a reference whose names cannot be read says so, and tries again", async ()
 	await userEvent.dblClick(cell("Z1 gas", "bus"));
 
 	// Act
-	const failed = await screen.findByRole("alert", {}, { timeout: 5000 });
+	const failed = await screen.findByRole("alert");
 	fail = false;
 	await userEvent.click(
 		within(failed).getByRole("button", { name: "Try again" }),
@@ -1466,10 +1465,8 @@ test("an editor on a row the draft adds writes nothing once another tab discards
 
 test("an editor on a row another tab's draft no longer adds leaves that draft as stored and tells no tab", async () => {
 	// Arrange
-	const heard: unknown[] = [];
-	const otherTab = new BroadcastChannel("conductor.drafts");
-	onTestFinished(() => otherTab.close());
-	otherTab.onmessage = (event) => heard.push(event.data);
+	const told = vi.spyOn(BroadcastChannel.prototype, "postMessage");
+	onTestFinished(() => told.mockRestore());
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
 		baseVersion: "v7",
 		entries: [
@@ -1507,8 +1504,7 @@ test("an editor on a row another tab's draft no longer adds leaves that draft as
 			screen.queryByTestId(gridTestId.cell("Z3 solar", "name")),
 		).toBeNull(),
 	);
-	await new Promise((resolve) => setTimeout(resolve, 50));
-	expect(heard).toEqual([]);
+	expect(told).not.toHaveBeenCalled();
 });
 
 test("an editor on a row the draft adds writes nothing once another tab renames that create and gives its name to another", async () => {
@@ -1620,7 +1616,7 @@ test("Enter on Try again, after typing over a type cell whose catalogue cannot b
 	await userEvent.click(cell("L1", "type"));
 	await userEvent.keyboard("O");
 	const picker = await screen.findByRole("combobox", { name: "Type of L1" });
-	const failed = await screen.findByRole("alert", {}, { timeout: 5000 });
+	const failed = await screen.findByRole("alert");
 	await screen.findByRole("option", { name: "Own type" });
 	await waitFor(() => expect(picker).toHaveFocus());
 	await userEvent.keyboard("{Tab}");
@@ -1673,9 +1669,7 @@ test("a reference picker lists names when the results cannot be read", async () 
 	await userEvent.dblClick(cell("Z1 gas", "bus"));
 
 	// Assert
-	expect(
-		await screen.findByRole("option", { name: "Z3" }, { timeout: 5000 }),
-	).toBeVisible();
+	expect(await screen.findByRole("option", { name: "Z3" })).toBeVisible();
 	expect(screen.queryByRole("alert")).toBeNull();
 });
 
@@ -1786,9 +1780,9 @@ test("a catalogue that cannot be read still offers the network's own types and t
 	);
 	await open(LINE_PATH, "L1");
 	await userEvent.dblClick(cell("L1", "type"));
-	expect(
-		await screen.findByRole("alert", {}, { timeout: 5000 }),
-	).toHaveTextContent("The catalogue is unavailable.");
+	expect(await screen.findByRole("alert")).toHaveTextContent(
+		"The catalogue is unavailable.",
+	);
 
 	// Act
 	await userEvent.click(
@@ -1966,7 +1960,7 @@ test("Tab reaches Try again when a reference's names cannot be read, and back", 
 	await userEvent.click(cell("Z1 gas", "bus"));
 	await userEvent.keyboard("{Enter}");
 	const picker = await screen.findByRole("combobox", { name: "Bus of Z1 gas" });
-	const failed = await screen.findByRole("alert", {}, { timeout: 5000 });
+	const failed = await screen.findByRole("alert");
 	const retry = within(failed).getByRole("button", { name: "Try again" });
 	await waitFor(() => expect(picker).toHaveFocus());
 
@@ -2013,7 +2007,7 @@ test("Escape on Try again closes the editor, writes nothing and returns to the c
 	await userEvent.click(cell("Z1 gas", "bus"));
 	await userEvent.keyboard("{Enter}");
 	const picker = await screen.findByRole("combobox", { name: "Bus of Z1 gas" });
-	const failed = await screen.findByRole("alert", {}, { timeout: 5000 });
+	const failed = await screen.findByRole("alert");
 	await waitFor(() => expect(picker).toHaveFocus());
 	await userEvent.keyboard("{Tab}");
 	expect(
@@ -2087,7 +2081,7 @@ test("typing a reference cell's own value over it and Enter keeps that value", a
 	await userEvent.click(cell("G1", "bus"));
 	await userEvent.keyboard("B");
 	const picker = await screen.findByRole("combobox", { name: "Bus of G1" });
-	await screen.findByRole("option", { name: "B" }, { timeout: 5000 });
+	await screen.findByRole("option", { name: "B" });
 
 	// Act
 	await userEvent.type(picker, "{Enter}");
@@ -2194,7 +2188,7 @@ test("Enter straight after typing over an optional reference while its names loa
 	await userEvent.click(cell("L1", "type"));
 	await userEvent.keyboard("e");
 	const picker = await screen.findByRole("combobox", { name: "Type of L1" });
-	await screen.findByRole("option", { name: STANDARD }, { timeout: 5000 });
+	await screen.findByRole("option", { name: STANDARD });
 	await screen.findByText("Loading…");
 
 	// Act
@@ -2240,7 +2234,7 @@ test("Enter after the names arrive picks the match for what was typed while they
 	await screen.findByText("Loading…");
 	await userEvent.type(picker, "Z3");
 	arrive();
-	await screen.findByRole("option", { name: "Z3" }, { timeout: 5000 });
+	await screen.findByRole("option", { name: "Z3" });
 
 	// Act
 	await userEvent.type(picker, "{Enter}");
@@ -2263,7 +2257,7 @@ test("Enter after the names arrive picks the first match for two characters type
 	await screen.findByText("Loading…");
 	await userEvent.type(picker, "e");
 	arrive();
-	await screen.findByRole("option", { name: "Rebuilt" }, { timeout: 5000 });
+	await screen.findByRole("option", { name: "Rebuilt" });
 
 	// Act
 	await userEvent.type(picker, "{Enter}");

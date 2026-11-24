@@ -64,11 +64,7 @@ beforeEach(() => {
 
 async function open(at = `${NETWORK}/components/generators`) {
 	const rendered = await renderWithRouter({ initialLocation: at });
-	await screen.findByTestId(
-		gridTestId.cell("Z1 gas", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
 	return rendered;
 }
 
@@ -292,11 +288,9 @@ test("an edit keeps the ticks", async () => {
 
 	// Act
 	await user.dblClick(cell("Z3 solar", "p_nom"));
-	const input = await screen.findByRole(
-		"textbox",
-		{ name: "P nom of Z3 solar" },
-		{ timeout: 5000 },
-	);
+	const input = await screen.findByRole("textbox", {
+		name: "P nom of Z3 solar",
+	});
 	await user.clear(input);
 	await user.type(input, "500{Enter}");
 	await waitFor(() =>
@@ -403,9 +397,8 @@ test("a refresh keeps a ticked row a filter hides", async () => {
 		generator("Z2 wind", 900),
 		generator("Z3 solar", 301),
 	]);
-	await waitFor(
-		() => expect(cell("Z3 solar", "p_nom")).toHaveTextContent("301"),
-		{ timeout: 5000 },
+	await waitFor(() =>
+		expect(cell("Z3 solar", "p_nom")).toHaveTextContent("301"),
 	);
 	await filter("");
 
@@ -612,15 +605,12 @@ describe("the menu's Delete", () => {
 			queryClient,
 			GENERATORS.filter((each) => each.name !== "Z1 gas"),
 		);
-		await waitFor(
-			() => {
-				expect(
-					screen.queryByTestId(gridTestId.cell("Z1 gas", "name")),
-				).toBeNull();
-				expect(cell("Z2 wind", "name")).toBeVisible();
-			},
-			{ timeout: 5000 },
-		);
+		await waitFor(() => {
+			expect(
+				screen.queryByTestId(gridTestId.cell("Z1 gas", "name")),
+			).toBeNull();
+			expect(cell("Z2 wind", "name")).toBeVisible();
+		});
 		await user.click(cell("Z2 wind", "p_nom"));
 		await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
 
@@ -667,11 +657,7 @@ describe("the menu's Delete", () => {
 			const rendered = await renderWithRouter({
 				initialLocation: `${NETWORK}/components/widgets`,
 			});
-			await screen.findByTestId(
-				gridTestId.cell("W1", "name"),
-				{},
-				{ timeout: 5000 },
-			);
+			await screen.findByTestId(gridTestId.cell("W1", "name"));
 			return rendered;
 		}
 
@@ -734,11 +720,7 @@ describe("the menu's Delete", () => {
 		const rendered = await renderWithRouter({
 			initialLocation: `${NETWORK}/components/widgets`,
 		});
-		await screen.findByTestId(
-			gridTestId.cell("W1", "name"),
-			{},
-			{ timeout: 5000 },
-		);
+		await screen.findByTestId(gridTestId.cell("W1", "name"));
 		server.use(
 			getListFrameworkComponentTypesMockHandler(async () => {
 				await delay("infinite");
@@ -968,10 +950,7 @@ test("a tick on a row the draft created stays on it once the save lands", async 
 		if (saved !== undefined) await clearSaved("gb", "zonal", saved);
 	});
 
-	await waitFor(
-		() => expect(cell("Z4 hydro", "p_nom")).toHaveTextContent("5"),
-		{ timeout: 5000 },
-	);
+	await waitFor(() => expect(cell("Z4 hydro", "p_nom")).toHaveTextContent("5"));
 	await act(() => delay(300));
 
 	// Assert
@@ -1008,10 +987,7 @@ test("a tick on a row the draft created waits for the refetch when the draft cle
 	});
 	await act(() => delay(300));
 	await refreshTo(queryClient, [...GENERATORS, generator("Z4 hydro", 5)]);
-	await waitFor(
-		() => expect(cell("Z4 hydro", "p_nom")).toHaveTextContent("5"),
-		{ timeout: 5000 },
-	);
+	await waitFor(() => expect(cell("Z4 hydro", "p_nom")).toHaveTextContent("5"));
 	await act(() => delay(300));
 
 	// Assert
@@ -1050,9 +1026,8 @@ test("a tick on a saved row stays on it once the save of its rename lands", asyn
 		const saved = readDraftRecord("gb", "zonal");
 		if (saved !== undefined) await clearSaved("gb", "zonal", saved);
 	});
-	await waitFor(
-		() => expect(cell("Z1 hydro", "p_nom")).toHaveTextContent("1,600"),
-		{ timeout: 5000 },
+	await waitFor(() =>
+		expect(cell("Z1 hydro", "p_nom")).toHaveTextContent("1,600"),
 	);
 	await act(() => delay(300));
 
@@ -1128,9 +1103,7 @@ test("a tick on a created row with no id waits for the refetch when the draft cl
 	await refreshTo(queryClient, [...GENERATORS, generator("Z4 hydro", 5)]);
 
 	// Assert
-	await waitFor(() => expect(bar().getByText("1 selected")).toBeVisible(), {
-		timeout: 5000,
-	});
+	await waitFor(() => expect(bar().getByText("1 selected")).toBeVisible());
 });
 
 describe("Space", () => {

@@ -83,22 +83,14 @@ async function open() {
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell("Z1 gas", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
 }
 
 async function openAt(first: string) {
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell(first, "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell(first, "name"));
 }
 
 function cell(row: string, column: string) {
@@ -384,11 +376,7 @@ test("an earlier version clears nothing", async () => {
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/versions/v3/components/generators`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell("Z1 gas", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
 	await user.click(cell("Z1 gas", "p_nom"));
 	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
 
@@ -485,11 +473,7 @@ test("Select All copies every row of a long table", async () => {
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell("G0", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("G0", "name"));
 	await user.click(cell("G0", "p_nom"));
 
 	// Act
@@ -775,11 +759,7 @@ test("opening an earlier version closes the fill's toast, and leaves the draft a
 	const { router } = await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell("Z1 gas", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
 	await user.click(cell("Z1 gas", "p_nom"));
 	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
 	await user.keyboard("{Control>}d{/Control}");
@@ -1017,11 +997,7 @@ test("Undo clicked while the fill's toast closes on an earlier version changes n
 	const { router } = await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell("Z1 gas", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
 	await user.click(cell("Z1 gas", "p_nom"));
 	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
 	await user.keyboard("{Control>}d{/Control}");
@@ -1230,11 +1206,7 @@ test("a paste scrolls its moving corner into view", async () => {
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell("G0", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("G0", "name"));
 	await user.click(cell("G0", "p_nom"));
 	const scrolled = vi.spyOn(Element.prototype, "scrollTop", "set");
 
@@ -1612,11 +1584,7 @@ test("an earlier version's menu only copies", async () => {
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/versions/v3/components/generators`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell("Z1 gas", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
 
 	// Act
 	const menu = await rightClick("Z1 gas", "p_nom");
@@ -1727,11 +1695,7 @@ test("a menu Paste whose read ends after the page moved to an earlier version wr
 	const { router } = await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell("Z1 gas", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
 	let read: (text: string) => void = () => {};
 	vi.spyOn(navigator.clipboard, "readText").mockImplementation(
 		() =>
@@ -1818,7 +1782,7 @@ test.each([
 	fireEvent.touchStart(cell(pressed, "p_nom"), {
 		touches: [{ clientX: 10, clientY: 10 }],
 	});
-	const menu = within(await screen.findByRole("menu", {}, { timeout: 3000 }));
+	const menu = within(await screen.findByRole("menu"));
 	await user.click(menu.getByRole("menuitem", { name: /^Clear/ }));
 
 	// Assert
@@ -1958,11 +1922,7 @@ test("a menu Paste whose read ends after the page left its scope and came back w
 	const { router } = await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell("Z1 gas", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
 	const resolve = heldRead();
 	const menu = await rightClick("Z1 gas", "p_nom");
 	await user.click(menu.getByRole("menuitem", { name: /^Paste/ }));
@@ -1987,11 +1947,7 @@ test("a Set selected cells dialog left open as the network moves to a new versio
 	const { queryClient } = await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell("Z1 gas", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
 	await user.click(cell("Z1 gas", "p_nom"));
 	const menu = await rightClick("Z1 gas", "p_nom");
 	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
@@ -2712,11 +2668,7 @@ test("a fill that re-sorts the rows ends the range rather than pull in rows neve
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell("A", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("A", "name"));
 	await user.click(await within(header("p_nom")).findByText("p_nom"));
 	await waitFor(() => expect(order()).toEqual(["B", "C", "D", "A"]));
 	await user.click(cell("B", "p_nom"));
@@ -2882,11 +2834,7 @@ test("a fill down across rows holds a typed reference as one edit does", async (
 	});
 	const user = userEvent.setup();
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/shapes` });
-	await screen.findByTestId(
-		gridTestId.cell("S1", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("S1", "name"));
 	await user.click(cell("S1", "component"));
 	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
 
@@ -2959,11 +2907,7 @@ test("a paste that moves its rows apart ends the range rather than select rows i
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell("A", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("A", "name"));
 	await user.click(await within(header("p_nom")).findByText("p_nom"));
 	await waitFor(() => expect(order()).toEqual(["B", "C", "D", "A"]));
 	await user.click(cell("B", "p_nom"));
@@ -3027,11 +2971,7 @@ test("Space before the grid has settled after a fill ticks no row outside the ra
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell("R", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("R", "name"));
 	await user.click(await within(header("p_nom")).findByText("p_nom"));
 	await waitFor(() => expect(order()).toEqual(["O", "T", "R"]));
 	await user.click(cell("T", "p_nom"));
@@ -3168,11 +3108,7 @@ test("the menu offers no Revert for a held typed reference at its saved text", a
 	});
 	const user = userEvent.setup();
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/shapes` });
-	await screen.findByTestId(
-		gridTestId.cell("S1", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("S1", "name"));
 	await user.click(cell("S1", "component"));
 	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
 	await user.keyboard("{Control>}d{/Control}");
@@ -3229,11 +3165,7 @@ test("a second shortcut before the grid has settled does not write a row outside
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell("R", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("R", "name"));
 	await user.click(await within(header("p_nom")).findByText("p_nom"));
 	await waitFor(() => expect(order()).toEqual(["O", "T", "R"]));
 	await user.click(cell("T", "p_nom"));
@@ -3268,11 +3200,7 @@ test("a menu opened before the grid has settled after a fill clears no row outsi
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell("R", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("R", "name"));
 	await user.click(await within(header("p_nom")).findByText("p_nom"));
 	await waitFor(() => expect(order()).toEqual(["O", "T", "R"]));
 	await user.click(cell("T", "p_nom"));

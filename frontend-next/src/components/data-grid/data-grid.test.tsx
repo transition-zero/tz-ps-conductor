@@ -460,20 +460,13 @@ test("a set filter and grouping map to the edition the grid has", async () => {
 				: gridTestId.autoGroupCell("row-group-technology-wind"),
 		),
 	).toHaveTextContent("wind");
-	// The filter popup can re-render after it opens, so the input is queried again until
-	// the one in the page is found, not held from a first render. On a loaded CI runner
-	// the popup outlasts waitFor's 1s default.
-	await waitFor(
-		() =>
-			expect(
-				screen.getByTestId(
-					community
-						? gridTestId.textFilterInstanceInput(technologyFilter)
-						: gridTestId.setFilterInstanceMiniFilterInput(technologyFilter),
-				),
-			).toBeInTheDocument(),
-		{ timeout: 5000 },
-	);
+	expect(
+		await screen.findByTestId(
+			community
+				? gridTestId.textFilterInstanceInput(technologyFilter)
+				: gridTestId.setFilterInstanceMiniFilterInput(technologyFilter),
+		),
+	).toBeInTheDocument();
 });
 
 test("a numeric column with a class of its own stays right-aligned", async () => {
@@ -631,12 +624,8 @@ test("a column filter speaks the active locale, not AG Grid's English", async ()
 	);
 
 	// Assert
-	// AG Grid builds the filter popup asynchronously; on a loaded CI runner it outlasts
-	// findBy's 1s default.
 	const popup = await screen.findByTestId(
 		gridTestId.textFilterInstanceInput({ source: "column-filter" }),
-		{},
-		{ timeout: 5000 },
 	);
 	expect(popup).toHaveAttribute("placeholder", "Traduit");
 	expect(document.body).not.toHaveTextContent("Contains");
@@ -2011,14 +2000,10 @@ test("scrollToRow finds no row a filter has hidden", async () => {
 	await userEvent.type(
 		await screen.findByTestId(
 			gridTestId.textFilterInstanceInput({ source: "column-filter" }),
-			{},
-			{ timeout: 5000 },
 		),
 		"Tarifa",
 	);
-	await waitFor(() => expect(screen.queryByText("Alqueva")).toBeNull(), {
-		timeout: 5000,
-	});
+	await waitFor(() => expect(screen.queryByText("Alqueva")).toBeNull());
 
 	// Act
 	let hidden: boolean | undefined;
