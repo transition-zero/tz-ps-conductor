@@ -27,20 +27,22 @@ export function OutputViewValue({
 	if (isValueObject(value)) {
 		return (
 			<dl className={cn("grid gap-y-1 text-xs tabular-nums", className)}>
-				{Object.entries(value).map(([name, field]) => (
-					<div key={name} className="flex gap-3.5">
-						<dt className="w-24 shrink-0 text-foreground-faint">
-							{name.replaceAll("_", " ")}
-						</dt>
-						<dd className="min-w-0 break-words">
-							{typeof field === "boolean"
-								? field
-									? t`Yes`
-									: t`No`
-								: text(field)}
-						</dd>
-					</div>
-				))}
+				{Object.entries(value)
+					.filter(([, field]) => field !== null && field !== undefined)
+					.map(([name, field]) => (
+						<div key={name} className="flex gap-3.5">
+							<dt className="w-24 shrink-0 text-foreground-faint">
+								{name.replaceAll("_", " ")}
+							</dt>
+							<dd className="min-w-0 break-words">
+								{typeof field === "boolean"
+									? field
+										? t`Yes`
+										: t`No`
+									: text(field)}
+							</dd>
+						</div>
+					))}
 			</dl>
 		);
 	}

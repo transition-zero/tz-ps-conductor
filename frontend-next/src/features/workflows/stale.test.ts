@@ -17,7 +17,7 @@ describe("findStaleSteps", () => {
 			false,
 		);
 		const stale = findStaleSteps(draft, RAISE_GAS);
-		expect([...stale.keys()]).toEqual(["raise", "solve", "save"]);
+		expect([...stale.keys()]).toEqual(["raise", "save"]);
 		expect(stale.get("save")).toBe("raise");
 		expect(stale.has("load")).toBe(false);
 	});
@@ -29,12 +29,12 @@ describe("findStaleSteps", () => {
 				node.kind === "loop_until" ? { ...node, max_passes: 3 } : node,
 			),
 		};
-		expect(findStaleSteps(draft, RAISE_GAS).get("raise")).toBe("raise-loop");
+		expect(findStaleSteps(draft, RAISE_GAS).get("solve")).toBe("raise-loop");
 	});
 
 	it("marks what follows a removed step", () => {
-		const stale = findStaleSteps(removeNode(RAISE_GAS, "raise"), RAISE_GAS);
-		expect(stale.get("solve")).toBe("raise");
+		const stale = findStaleSteps(removeNode(RAISE_GAS, "solve"), RAISE_GAS);
+		expect(stale.get("raise")).toBe("solve");
 		expect(stale.has("load")).toBe(false);
 	});
 });

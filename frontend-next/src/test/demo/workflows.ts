@@ -4,12 +4,15 @@ import { THEN } from "@/features/workflows/form";
 export const DEMO_PROJECT = "Demo";
 
 export const DEMO_NETWORKS = [
+	"short-of-supply",
 	"north-sea-2030",
 	"data-centre",
 	"iberia-2040",
 	"with-enough-gas",
 ];
 
+// As the engine is proved against in docs/examples/workflow: the test sits between the
+// solve and the raise, so the pass that solves raises nothing, and its raise is skipped.
 export const RAISE_GAS: WorkflowForm = {
 	name: "raise-gas",
 	variables: [
@@ -17,7 +20,7 @@ export const RAISE_GAS: WorkflowForm = {
 			name: "base",
 			type: "NetworkRef",
 			framework: "pypsa",
-			default: { project: DEMO_PROJECT, name: "north-sea-2030" },
+			default: { project: DEMO_PROJECT, name: "short-of-supply" },
 		},
 	],
 	steps: [
@@ -30,19 +33,9 @@ export const RAISE_GAS: WorkflowForm = {
 		{
 			kind: "loop_until",
 			id: "raise-loop",
-			max_passes: 8,
+			max_passes: 10,
 			on_limit: "stop",
 			body: [
-				{
-					kind: "step",
-					id: "raise",
-					step: "workflow.change",
-					keywords: {
-						component_type: "Generator",
-						name: "gas",
-						p_nom: { $add: 100 },
-					},
-				},
 				{
 					kind: "step",
 					id: "solve",
@@ -54,15 +47,24 @@ export const RAISE_GAS: WorkflowForm = {
 					condition: { $output: "solve", attributes: ["is_feasible"] },
 					value: { $output: "solve", attributes: ["network"] },
 				},
+				{
+					kind: "step",
+					id: "raise",
+					step: "workflow.change",
+					input: { $loop_input: {} },
+					keywords: {
+						component_type: "Generator",
+						name: "gas",
+						p_nom: { $add: 20 },
+					},
+				},
 			],
 		},
 		{
 			kind: "step",
 			id: "save",
 			step: "workflow.save",
-			keywords: {
-				as_new_network: { project: DEMO_PROJECT, name: "with-enough-gas" },
-			},
+			keywords: { as_new_version_of: { $var: "base" } },
 		},
 	],
 };
@@ -167,7 +169,7 @@ export const DEMO_WORKFLOWS: {
 		form: RAISE_GAS,
 		title: "Raise gas until feasible",
 		description:
-			"Adds 100 MW of gas a pass until the network solves, then saves it.",
+			"Adds 20 MW of gas a pass until the network solves, then saves it.",
 	},
 	{
 		form: YEARLY_BUILD,

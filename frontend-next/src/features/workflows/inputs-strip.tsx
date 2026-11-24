@@ -84,6 +84,7 @@ export function InputsStrip() {
 						value={variable.default ?? undefined}
 						scope={{ outputs: [], loops: [] }}
 						label={t`Default of ${variable.name}`}
+						isFixed
 						placeholder={t`no default`}
 						onChange={(value) => {
 							const { default: _, ...rest } = variable;

@@ -37,6 +37,8 @@ export interface ValueControlProps {
 	placeholder?: string;
 	// Opens the long tail of a value the sentence cannot hold.
 	onOpenDetail?: () => void;
+	// A value that may not read anything, as an input's default.
+	isFixed?: boolean;
 }
 
 /** One value on the node: the control its type calls for, or a chip for what it reads. */
@@ -58,7 +60,7 @@ export function ValueControl(props: ValueControlProps) {
 			/>
 		);
 	const control = <FixedControl {...props} />;
-	if (type.kind === "network") return control;
+	if (type.kind === "network" || props.isFixed) return control;
 	return (
 		<span className="group/value inline-flex items-center">
 			{control}

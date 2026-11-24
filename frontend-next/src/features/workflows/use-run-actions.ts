@@ -12,6 +12,7 @@ import {
 	createWorkflow,
 	getGetWorkflowQueryKey,
 	getListStoredWorkflowsQueryKey,
+	getListWorkflowVersionsQueryKey,
 	saveWorkflow,
 } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import {
@@ -23,6 +24,13 @@ import { problemOf } from "@/lib/errors";
 import { toast } from "@/ui/toast";
 
 export class SaveConflictError extends Error {}
+
+// A refused body lists each problem under `errors`, which says more than `detail`.
+function readProblemText(error: unknown): string | undefined {
+	const problem = problemOf(error);
+	const first = problem?.errors?.[0]?.message;
+	return first ?? problem?.detail ?? undefined;
+}
 
 interface RunActionsInput {
 	project: string;
@@ -76,6 +84,9 @@ export function useRunActions({
 			void queryClient.invalidateQueries({
 				queryKey: getListStoredWorkflowsQueryKey(project),
 			});
+			void queryClient.invalidateQueries({
+				queryKey: getListWorkflowVersionsQueryKey(project, saved.name),
+			});
 			const held = useWorkflowDraft.getState();
 			const draft = held.drafts[draftKey];
 			// An edit made while the save was in flight stays a draft on the new version.
@@ -99,7 +110,7 @@ export function useRunActions({
 			}
 			toast.add({
 				title: t`Could not save the workflow`,
-				description: problemOf(error)?.detail ?? undefined,
+				description: readProblemText(error),
 				type: "error",
 			});
 		},
@@ -159,7 +170,7 @@ export function useRunActions({
 			if (save.isError) return;
 			toast.add({
 				title: t`Could not start the run`,
-				description: problemOf(error)?.detail ?? undefined,
+				description: readProblemText(error),
 				type: "error",
 			});
 		},
@@ -177,7 +188,7 @@ export function useRunActions({
 		onError: (error) =>
 			toast.add({
 				title: t`Could not cancel the run`,
-				description: problemOf(error)?.detail ?? undefined,
+				description: readProblemText(error),
 				type: "error",
 			}),
 	});

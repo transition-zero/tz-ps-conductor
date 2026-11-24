@@ -2,7 +2,10 @@ import type { WorkflowFinishedWhenNode } from "@tz-ps-conductor/sdk/generated/mo
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
-import { renameOutputReads } from "@/features/workflows/values";
+import {
+	listOutputReads,
+	renameOutputReads,
+} from "@/features/workflows/values";
 
 export type Branch = "steps" | "body" | "then" | "otherwise";
 
@@ -175,11 +178,37 @@ function getBlockOf(node: WorkflowNode, branch: Branch): WorkflowNode[] {
 }
 
 // A loop's finished-when test stays last in its body, whatever moves around it.
+// A loop's finished-when test runs where it sits in the body, so it keeps its place
+// after the node it followed, whatever moves around it.
 function rebuild(
 	shown: IdNode[],
 	nodes: readonly WorkflowNode[],
 ): WorkflowNode[] {
-	return [...shown, ...nodes.filter((node) => !hasId(node))];
+	const test = nodes.find((node) => !hasId(node));
+	if (test === undefined) return shown;
+	const at = nodes.indexOf(test);
+	const before = nodes.slice(0, at).filter(hasId).at(-1);
+	const anchor =
+		before === undefined
+			? -1
+			: shown.findIndex((node) => node.id === before.id);
+	const index =
+		anchor === -1 && before !== undefined ? shown.length : anchor + 1;
+	return [...shown.slice(0, index), test, ...shown.slice(index)];
+}
+
+/** Puts a loop's test right after the last node of the body that it reads. */
+function placeTest(
+	shown: IdNode[],
+	test: WorkflowFinishedWhenNode,
+): WorkflowNode[] {
+	const reads = new Set([
+		...listOutputReads(test.condition),
+		...listOutputReads(test.value),
+	]);
+	const read = shown.map((node, index) => (reads.has(node.id) ? index + 1 : 0));
+	const index = Math.max(0, ...read) || shown.length;
+	return [...shown.slice(0, index), test, ...shown.slice(index)];
 }
 
 export function insertNode(
@@ -323,7 +352,7 @@ export function setFinishedWhen(
 		};
 		return {
 			...node,
-			body: [...listShown(node.body), { ...held, ...patch }],
+			body: placeTest(listShown(node.body), { ...held, ...patch }),
 		};
 	});
 }

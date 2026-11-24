@@ -3,6 +3,9 @@ import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflow
 import type { WorkflowRefusal } from "@tz-ps-conductor/sdk/generated/model/workflowRefusal";
 import { DEMO_STEPS } from "@/test/demo/steps";
 
+// The refusals mirror what `workflows:check` answers on a real server, word for word
+// where it was read: an expression's position counts from 0.
+
 const COMPONENT_TYPES = [
 	"Bus",
 	"Carrier",
@@ -29,19 +32,16 @@ function checkExpression(text: string): string | undefined {
 		else if (PAIRS[character] !== undefined) stack.push(PAIRS[character]);
 		else if (character === ")" || character === "]") {
 			if (stack.pop() !== character)
-				return `'${text}' does not parse: '${character}' at column ${index + 1} closes nothing`;
+				return `which has a syntax error at position ${index}: Expected an operand, but found \`${character}\`.`;
 		}
 	}
-	if (quote !== undefined)
-		return `'${text}' does not parse: a text is not closed`;
-	if (stack.length > 0)
-		return `'${text}' does not parse: expected '${stack.at(-1)}' at column ${text.length + 1}`;
+	if (quote !== undefined || stack.length > 0)
+		return `which has a syntax error at position ${text.length}: Expected \`,\` or \`${stack.at(-1) ?? quote}\`, but found the end.`;
 	for (const match of text.matchAll(/\b([A-Z][A-Za-z]*)\b/g)) {
 		const word = match[1] ?? "";
 		if (!COMPONENT_TYPES.includes(word))
-			return `'${word}' is not a component type on pypsa`;
+			return `which is refused on PyPSA at position ${match.index}: PyPSA has no component type \`${word}\`.`;
 	}
-	if (text.trim() === "") return "an expression cannot be empty";
 	return undefined;
 }
 
@@ -83,7 +83,7 @@ function checkReads(
 	const variable = found.vars.find((name) => !walk.variables.has(name));
 	if (variable !== undefined)
 		return refuse(
-			`the workflow has no variable '${variable}'`,
+			`step '${stepId}', argument '${parameter}', reads the variable '${variable}', which the workflow does not declare`,
 			stepId,
 			parameter,
 			location,
@@ -91,7 +91,7 @@ function checkReads(
 	const output = found.outputs.find((id) => !walk.seen.has(id));
 	if (output !== undefined)
 		return refuse(
-			`no step '${output}' runs before '${stepId}'`,
+			`step '${stepId}', argument '${parameter}', reads the output of '${output}', but no step before it has that id at its level or a level that holds it`,
 			stepId,
 			parameter,
 			location,
@@ -133,55 +133,52 @@ function checkNodes(
 				first.type.kind !== "network"
 			)
 				return refuse(
-					`${step.label ?? step.name} needs a value for '${first.name}'`,
+					`step '${node.id}': missing a required argument: '${first.name}'`,
 					node.id,
-					first.name,
-					`${location}.input`,
+					null,
+					location,
 				);
 			if (node.input !== undefined) {
 				const refused = checkReads(
 					node.input,
 					walk,
 					node.id,
-					step.parameters[0]?.name ?? null,
-					`${location}.input`,
+					first?.name ?? null,
+					location,
 				);
 				if (refused) return refused;
 			}
 			for (const parameter of step.parameters.slice(1)) {
 				const value = node.keywords?.[parameter.name];
-				const at = `${location}.keywords.${parameter.name}`;
 				if (
 					parameter.is_required &&
 					parameter.type.kind !== "attribute_changes" &&
-					(value === undefined || value === null || value === "")
+					(value === undefined || value === null)
 				)
 					return refuse(
-						`${step.label ?? step.name} needs a value for '${parameter.name}'`,
+						`step '${node.id}': missing a required argument: '${parameter.name}'`,
 						node.id,
-						parameter.name,
-						at,
+						null,
+						location,
 					);
 				if (parameter.type.kind === "expression" && typeof value === "string") {
-					const message = checkExpression(value);
-					if (message !== undefined)
-						return refuse(message, node.id, parameter.name, at);
+					const reason = checkExpression(value);
+					if (reason !== undefined)
+						return refuse(
+							`step '${node.id}', argument '${parameter.name}', holds '${value}', ${reason}`,
+							node.id,
+							parameter.name,
+							location,
+						);
 				}
-				const refused = checkReads(value, walk, node.id, parameter.name, at);
-				if (refused) return refused;
-			}
-			if (step.name === "workflow.change") {
-				const declared = new Set(step.parameters.map((held) => held.name));
-				const changes = Object.keys(node.keywords ?? {}).filter(
-					(name) => !declared.has(name),
+				const refused = checkReads(
+					value,
+					walk,
+					node.id,
+					parameter.name,
+					location,
 				);
-				if (changes.length === 0)
-					return refuse(
-						`the change of ${String(node.keywords?.component_type ?? "?")} names no attribute`,
-						node.id,
-						"attributes",
-						`${location}.keywords`,
-					);
+				if (refused) return refused;
 			}
 			walk.seen.add(node.id);
 			continue;
@@ -189,13 +186,7 @@ function checkNodes(
 		walk.seen.add(node.id);
 		if (node.kind === "condition") {
 			const refused =
-				checkReads(
-					node.condition,
-					walk,
-					node.id,
-					"condition",
-					`${location}.condition`,
-				) ??
+				checkReads(node.condition, walk, node.id, "condition", location) ??
 				checkNodes(node.then, walk, `${location}.then`) ??
 				checkNodes(node.otherwise, walk, `${location}.otherwise`);
 			if (refused) return refused;
@@ -207,17 +198,17 @@ function checkNodes(
 			const test = node.body.find((held) => held.kind === "finished_when");
 			if (test === undefined || test.condition === null)
 				return refuse(
-					`the loop '${node.id}' has no finished-when test`,
+					`the body of the loop '${node.id}' calls no set_finished_when, so it cannot stop`,
 					node.id,
-					"condition",
-					`${location}.body`,
+					null,
+					location,
 				);
 			const read = checkReads(
 				test.condition,
 				walk,
 				node.id,
 				"condition",
-				`${location}.body`,
+				location,
 			);
 			if (read) return read;
 		}
@@ -227,12 +218,15 @@ function checkNodes(
 
 /** The first refusal the fluent API would give the form, or undefined for none. */
 export function checkForm(form: WorkflowForm): WorkflowRefusal | undefined {
-	if (!/^[a-z][a-z0-9-]*$/.test(form.name))
+	const badVariable = form.variables.findIndex(
+		(variable) => !/^[a-z][a-z0-9]*(_[a-z0-9]+)*$/.test(variable.name),
+	);
+	if (badVariable !== -1)
 		return refuse(
-			`'${form.name}' cannot name a workflow: use lower-case letters, digits and hyphens`,
+			`the variable name '${form.variables[badVariable]?.name}' must match [a-z][a-z0-9]*(_[a-z0-9]+)*, for example 'step_mw'`,
 			null,
 			null,
-			"name",
+			`variables.${badVariable}`,
 		);
 	return checkNodes(
 		form.steps,

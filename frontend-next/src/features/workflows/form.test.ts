@@ -13,7 +13,7 @@ import {
 import { RAISE_GAS } from "@/test/demo/workflows";
 
 describe("form edits", () => {
-	it("inserts a step into a loop body ahead of its finished-when test", () => {
+	it("keeps a loop's finished-when test after the step it followed", () => {
 		const form = insertNode(
 			RAISE_GAS,
 			{ block: { owner: "raise-loop", branch: "body" }, index: 2 },
@@ -21,16 +21,19 @@ describe("form edits", () => {
 		);
 		const loop = form.steps[1];
 		expect(
-			loop?.kind === "loop_until" && loop.body.map((node) => node.kind),
-		).toEqual(["step", "step", "step", "finished_when"]);
-		expect(listIds(form)).toEqual([
-			"load",
-			"raise-loop",
-			"raise",
-			"solve",
-			"calc",
-			"save",
-		]);
+			loop?.kind === "loop_until" &&
+				loop.body.map((node) =>
+					node.kind === "finished_when" ? "test" : node.id,
+				),
+		).toEqual(["solve", "test", "raise", "calc"]);
+		const moved = moveNode(RAISE_GAS, "raise", -1);
+		const body = moved.steps[1];
+		expect(
+			body?.kind === "loop_until" &&
+				body.body.map((node) =>
+					node.kind === "finished_when" ? "test" : node.id,
+				),
+		).toEqual(["raise", "solve", "test"]);
 	});
 
 	it("moves, removes and finds a node in its own block", () => {
@@ -57,7 +60,7 @@ describe("form edits", () => {
 		const form = renameNode(RAISE_GAS, "solve", "solve-gas");
 		const loop = form.steps[1];
 		expect(listIds(form)).toContain("solve-gas");
-		expect(loop?.kind === "loop_until" && loop.body.at(-1)).toMatchObject({
+		expect(loop?.kind === "loop_until" && loop.body[1]).toMatchObject({
 			condition: { $output: "solve-gas", attributes: ["is_feasible"] },
 		});
 	});
@@ -68,11 +71,11 @@ describe("form edits", () => {
 		expect(listIds(form)).toEqual([
 			"load",
 			"raise-loop",
-			"raise",
 			"solve",
+			"raise",
 			"raise-loop-2",
-			"raise-2",
 			"solve-2",
+			"raise-2",
 			"save",
 		]);
 		expect(JSON.stringify(form.steps[2])).toContain('"$output":"solve-2"');

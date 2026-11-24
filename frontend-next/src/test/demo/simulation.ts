@@ -13,7 +13,7 @@ import type { WorkflowRunStep } from "@tz-ps-conductor/sdk/generated/model/workf
 // the read, so a run moves on its own with no timer.
 
 const FEASIBLE_PASS = 5;
-const INFEASIBLE = "Infeasible: load at node north cannot be met";
+const INFEASIBLE = "pypsa solve warning: infeasible";
 
 export interface PlannedEvent {
 	key: string;
@@ -339,6 +339,10 @@ export function readNodes(
 				const decided = byKey.get(condition);
 				if (decided !== undefined && decided.start <= now) held = "skipped";
 			}
+			// A step after a loop's test, in the pass whose test held, never runs.
+			const pass = prefix === "" ? undefined : byKey.get(prefix.slice(0, -1));
+			if (event === undefined && pass !== undefined && pass.end <= now)
+				held = "skipped";
 			nodes.push({
 				step_key: key,
 				step_id: node.id,
@@ -421,72 +425,48 @@ function seeded(key: string, salt: number): number {
 	return hash / 100_003;
 }
 
-function networkTables(key: string, gasMw: number, solved: boolean) {
-	const round = (value: number) => Math.round(value * 10) / 10;
-	const generators: [string, string, string, number, number, number?][] = [
-		["gas", "gas", "north", gasMw, 92],
-		["wind", "wind", "north", round(400 + seeded(key, 3) * 80), 0],
-		["solar", "solar", "south", round(380 + seeded(key, 5) * 60), 0],
-		["coal", "coal", "south", 250, 41],
-		["grid", "grid", "south", 180, 160],
-		["nuclear", "nuclear", "east", 600, 12],
-	];
-	const tables = [
-		{
-			name: "Generator",
-			columns: solved
-				? ["name", "carrier", "bus", "p_nom", "p_nom_opt", "marginal_cost"]
-				: ["name", "carrier", "bus", "p_nom", "marginal_cost"],
-			rows: generators.map(([name, carrier, bus, pNom, cost]) =>
-				solved
-					? [
-							name,
-							carrier,
-							bus,
-							pNom,
-							round(pNom * (0.6 + seeded(`${key}${name}`, 7) * 0.4)),
-							cost,
-						]
-					: [name, carrier, bus, pNom, cost],
-			),
-			row_count: 14,
-		},
-		{
-			name: "Bus",
-			columns: ["name", "v_nom", "carrier", "x", "y"],
-			rows: [
-				["north", 380, "AC", 2.1, 57.4],
-				["south", 380, "AC", -1.2, 51.5],
-				["east", 220, "AC", 4.9, 52.4],
-			],
-			row_count: 3,
-		},
+function hourly(label: string, value: (hour: number) => number) {
+	return {
+		name: label,
+		columns: [
+			"timestep",
+			label.startsWith("Load")
+				? "demand"
+				: label.startsWith("Bus")
+					? "bus"
+					: "gas",
+		],
+		rows: Array.from({ length: 10 }, (_, hour) => [
+			`2030-01-01T${String(hour).padStart(2, "0")}:00`,
+			value(hour),
+		]),
+		row_count: 24,
+	};
+}
+
+// The tables a preview of the short-of-supply network holds on a real server: each
+// component type, then each series attribute, the solved ones after a solve.
+function networkTables(gasMw: number, solved: boolean) {
+	return [
+		{ name: "Bus", columns: ["name"], rows: [["bus"]], row_count: 1 },
+		...(solved
+			? [hourly("Bus.marginal_price", () => 50), hourly("Bus.p", () => 0)]
+			: []),
 		{
 			name: "Load",
-			columns: ["name", "bus", "p_set"],
-			rows: [
-				["north-load", "north", 1820],
-				["south-load", "south", 2410],
-				["east-load", "east", 960],
-			],
-			row_count: 3,
+			columns: ["name", "bus"],
+			rows: [["demand", "bus"]],
+			row_count: 1,
 		},
+		hourly("Load.p_set", () => 60),
+		{
+			name: "Generator",
+			columns: ["name", "bus", "marginal_cost", "p_nom"],
+			rows: [["gas", "bus", 50, gasMw]],
+			row_count: 1,
+		},
+		...(solved ? [hourly("Generator.p", () => 60)] : []),
 	];
-	if (solved) {
-		tables.push({
-			name: "Generator.p",
-			columns: ["snapshot", "gas", "wind", "solar", "nuclear"],
-			rows: Array.from({ length: 10 }, (_, hour) => [
-				`2030-01-01 ${String(hour).padStart(2, "0")}:00`,
-				round(gasMw * (0.3 + seeded(`${key}${hour}`, 11) * 0.6)),
-				round(320 * seeded(`${key}${hour}`, 13)),
-				hour < 7 ? 0 : round(210 * seeded(`${key}${hour}`, 17)),
-				600,
-			]),
-			row_count: 8760,
-		});
-	}
-	return tables;
 }
 
 /** `GET /workflow-runs/{id}/preview` for one key of a plan, or undefined for a 404. */
@@ -498,35 +478,28 @@ export function readPreview(
 	cancelledAt?: number,
 ): StepPreview | undefined {
 	const event = plan.events.find((held) => held.key === key);
-	if (event === undefined) return undefined;
+	// A loop, a pass and a condition keep no preview of their own.
+	if (event === undefined || event.kind !== "step") return undefined;
 	const held = statusAt(event, now, cancelledAt);
-	if (
-		held !== "succeeded" &&
-		held !== "infeasible" &&
-		held !== "reused" &&
-		held !== "not_converged"
-	)
+	if (held !== "succeeded" && held !== "infeasible" && held !== "reused")
 		return undefined;
-	const pass = key.match(/raise-loop\/(\d+)/)?.[1];
+	const pass = Number(key.match(/raise-loop\/(\d+)/)?.[1] ?? 0);
+	const raised = event.stepName === "workflow.change" ? 1 : 0;
 	const gasMw =
-		pass === undefined
-			? key.startsWith("save") || key === "raise-loop"
-				? 1000
-				: 500
-			: 500 + 100 * Number(pass);
+		pass > 0 ? 30 + 20 * (pass - 1 + raised) : key === "save" ? 110 : 30;
 	const base = { step_key: key, is_cut: false };
-	switch (event.kind === "step" ? event.stepName : "network") {
+	switch (event.stepName) {
 		case "workflow.solve": {
-			const feasible = event.status !== "infeasible";
+			const feasible = event.detail !== INFEASIBLE;
 			return {
 				...base,
 				value: {
 					is_feasible: feasible,
-					detail: feasible ? "Optimal" : INFEASIBLE,
-					objective: feasible ? Math.round(180_000_000 + gasMw * 32_640) : null,
-					run_id: `${runId.slice(0, 4)}${key.length.toString(16)}a0`,
+					detail: feasible ? null : INFEASIBLE,
+					objective: feasible ? 74000 : null,
+					run_id: `${runId.slice(0, 8)}${key.length.toString(16)}a0`,
 				},
-				tables: networkTables(key, gasMw, feasible),
+				tables: networkTables(gasMw, feasible),
 			};
 		}
 		case "workflow.calculate":
@@ -542,12 +515,12 @@ export function readPreview(
 				...base,
 				value: {
 					project: "Demo",
-					name: "with-enough-gas",
-					version_id: "v-7c21e0",
+					name: "short-of-supply",
+					version_id: "5e42533c67a5",
 				},
 				tables: [],
 			};
 		default:
-			return { ...base, value: null, tables: networkTables(key, gasMw, false) };
+			return { ...base, value: null, tables: networkTables(gasMw, false) };
 	}
 }

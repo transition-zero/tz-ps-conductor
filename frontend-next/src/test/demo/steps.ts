@@ -132,7 +132,7 @@ export const DEMO_STEPS: WorkflowStepDescription[] = [
 		[
 			parameter("net", NETWORK),
 			parameter("name", type("string")),
-			parameter("expression", type("expression")),
+			parameter("expression", type("string")),
 			parameter("description", type("string"), {
 				is_required: false,
 				default: "",
@@ -166,7 +166,7 @@ export const DEMO_STEPS: WorkflowStepDescription[] = [
 		"Model",
 		"Gives each calendar year of the network's time axis, in the order of the axis.",
 		[parameter("net", NETWORK)],
-		type("tuple", { items: [type("integer")] }),
+		type("unknown"),
 	),
 	step(
 		"workflow.slice_year",

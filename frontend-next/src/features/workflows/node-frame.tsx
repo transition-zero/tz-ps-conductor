@@ -249,21 +249,18 @@ function FrameSentence({
 						},
 					]}
 				/>
-				{test?.value !== undefined && test.value !== null && (
-					<>
-						{glue(t`· gives`)}
-						<Condition
-							value={test.value}
-							scope={buildBodyScope(item)}
-							label={t`What the loop gives`}
-							onChange={(value) =>
-								edit((form) =>
-									setFinishedWhen(form, node.id, { value: value ?? null }),
-								)
-							}
-						/>
-					</>
-				)}
+				{glue(t`· gives`)}
+				<Condition
+					value={test?.value ?? null}
+					scope={buildBodyScope(item)}
+					label={t`What the loop gives`}
+					placeholder={t`choose what it gives`}
+					onChange={(value) =>
+						edit((form) =>
+							setFinishedWhen(form, node.id, { value: value ?? null }),
+						)
+					}
+				/>
 			</>
 		);
 	}
@@ -326,12 +323,14 @@ function Condition({
 	scope,
 	label,
 	isRefused,
+	placeholder,
 	onChange,
 }: {
 	value: WorkflowValue | null;
 	scope: Scope;
 	label: string;
 	isRefused?: boolean;
+	placeholder?: string;
 	onChange: (value: WorkflowValue | undefined) => void;
 }) {
 	const { t } = useLingui();
@@ -358,7 +357,7 @@ function Condition({
 					isRefused && "border-destructive text-destructive",
 				)}
 			>
-				{t`choose a test`}
+				{placeholder ?? t`choose a test`}
 			</ReferenceMenu>
 		);
 	return (

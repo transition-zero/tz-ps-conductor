@@ -194,7 +194,8 @@ function StepSentence({
 			: value !== undefined ||
 				parameter.is_required ||
 				parameter.type.kind === "enum" ||
-				parameter.type.kind === "boolean";
+				parameter.type.kind === "boolean" ||
+				parameter.type.kind === "network_ref";
 		if (!isShown) continue;
 		const words = parameter.name.replaceAll("_", " ");
 		parts.push(

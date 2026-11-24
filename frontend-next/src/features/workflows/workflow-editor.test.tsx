@@ -39,7 +39,7 @@ describe("the workflow editor", () => {
 		});
 
 		const step = await screen.findByRole("treeitem", {
-			name: "Add constraint step cap-gas",
+			name: "Calculate step total",
 		});
 		const field = within(step).getByRole("textbox", { name: "expression" });
 		await user.clear(field);
@@ -47,7 +47,7 @@ describe("the workflow editor", () => {
 
 		expect(
 			await screen.findByRole("alert", {}, { timeout: 4000 }),
-		).toHaveTextContent("does not parse");
+		).toHaveTextContent("has a syntax error at position 19");
 		await waitFor(() => expect(field).toHaveAttribute("aria-invalid", "true"));
 		expect(screen.getByRole("button", { name: /1 problem/ })).toBeVisible();
 	});

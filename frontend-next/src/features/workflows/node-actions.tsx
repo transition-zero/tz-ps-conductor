@@ -55,8 +55,8 @@ export function NodeActions({
 		<div
 			className={cn(
 				"absolute z-10 flex items-center gap-0.5 rounded-lg bg-popover p-0.5 whitespace-nowrap shadow-menu transition-opacity duration-150 motion-reduce:transition-none",
-				"pointer-events-none opacity-0 group-hover/node:pointer-events-auto group-hover/node:opacity-100 group-focus-within/node:pointer-events-auto group-focus-within/node:opacity-100 has-aria-expanded:pointer-events-auto has-aria-expanded:opacity-100",
-				selected && "pointer-events-auto opacity-100",
+				"invisible opacity-0 group-hover/node:visible group-hover/node:opacity-100 group-focus-within/node:visible group-focus-within/node:opacity-100 has-aria-expanded:visible has-aria-expanded:opacity-100",
+				selected && "visible opacity-100",
 				className,
 			)}
 		>

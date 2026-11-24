@@ -17,7 +17,7 @@ describe("buildColumn", () => {
 		]);
 		const loop = column[1];
 		if (loop?.kind !== "loop_until") throw new Error("no loop");
-		const [raise, solve] = loop.blocks[0]?.items ?? [];
+		const [solve, raise] = loop.blocks[0]?.items ?? [];
 		expect(raise && readWireType(raise)).toBe("network");
 		expect(solve && readWireType(solve)).toBe("network");
 		expect(solve?.gives.kind).toBe("model");

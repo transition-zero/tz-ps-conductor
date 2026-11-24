@@ -1393,6 +1393,10 @@ msgstr "Choose one"
 msgid "Choose what {label} reads"
 msgstr "Choose what {label} reads"
 
+#: src/features/workflows/node-frame.tsx
+msgid "choose what it gives"
+msgstr "choose what it gives"
+
 #: src/components/data-grid/range-menu.tsx
 #: src/features/map/map-filter-chip.tsx
 msgid "Clear"
