@@ -11,6 +11,7 @@ import logging
 from collections.abc import Sequence
 
 import tz_ps_expressions
+from tz_ps_expressions import ValueSource
 from tz_ps_models import (
     ConstraintCheck,
     ConstraintProblem,
@@ -25,11 +26,20 @@ from tz_ps_models import (
     ProblemSeverity,
     QuantityMatchCount,
 )
-from tz_ps_models.expressions import ConstraintLookup
+from tz_ps_models.expressions import (
+    AttributeFacts,
+    AttributeKind,
+    ConstraintLookup,
+    Quantity,
+    Reference,
+)
 
 logger = logging.getLogger(__name__)
 
 _IMPORT_LOCATION = "constraints"
+
+# The one run-level function a solve gives; total_timestep_weight() reads the time axis.
+_OBJECTIVE = "objective"
 
 
 def validate_constraints(model: NetworkModel) -> None:
@@ -90,6 +100,69 @@ def list_derived_value_problems(
     if lookup is None:
         return tz_ps_expressions.list_derived_syntax_problems(derived_values, framework.name)
     return tz_ps_expressions.list_derived_value_problems(derived_values, lookup, framework.name)
+
+
+def validate_expression_names(
+    expression: tz_ps_expressions.Expression, model: NetworkModel
+) -> None:
+    """Raise ConstraintCheckError for the first error the framework's check finds in
+    ``expression`` on ``model``, warnings left out, so that a calculation refuses what
+    ``list_derived_value_problems`` refuses in the editor.
+
+    Only the network decides some of these, such as a Calliope input held for each label,
+    which the evaluator would otherwise read as its registry default.
+    """
+    if not Framework.is_registered(model.framework_name):
+        return
+    framework = model.framework
+    lookup = framework.find_value_lookup(model)
+    if lookup is None:
+        return
+    problems = tz_ps_expressions.list_derived_form_problems(expression, lookup, framework.name)
+    errors = [problem for problem in problems if problem.severity is ProblemSeverity.ERROR]
+    if errors:
+        raise tz_ps_expressions.ConstraintCheckError(
+            errors[0].message, errors[0].position, errors[0].end
+        )
+
+
+def has_result_reference(expression: tz_ps_expressions.Expression, source: ValueSource) -> bool:
+    """Whether the expression reads something only a successful solve gives: a measure, the
+    objective, or an attribute the solve sets. A capacity such as ``Generator.p_nom`` is a
+    variable, and after a solve it reads the capacity the solve chose."""
+    calls = tz_ps_expressions.iterate_calls(expression)
+    if any(_is_result_function(call.function) for call in calls):
+        return True
+    references = tz_ps_expressions.iterate_references(expression)
+    return any(_is_result_attribute(reference, source) for reference in references)
+
+
+def _is_result_function(function: str) -> bool:
+    if function == _OBJECTIVE:
+        return True
+    return (
+        tz_ps_expressions.find_measure(function) is not None
+        or tz_ps_expressions.find_built_in(function) is not None
+    )
+
+
+def _is_result_attribute(reference: Reference, source: ValueSource) -> bool:
+    """A selection with no attribute is a measure's argument, which the call check catches.
+    An attribute the framework does not hold is not a result either, so that a misspelt name
+    is refused as a name and not reported as needing a solve."""
+    if not isinstance(reference, Quantity):
+        return False
+    facts = _find_attribute_facts(reference, source)
+    return facts is not None and facts.kind is not AttributeKind.INPUT
+
+
+def _find_attribute_facts(reference: Quantity, source: ValueSource) -> AttributeFacts | None:
+    if reference.step is None:
+        return source.find_attribute(reference.component_type, reference.attribute)
+    stepped = source.find_attribute(reference.component_type, reference.step)
+    if stepped is None or stepped.references is None:
+        return None
+    return source.find_attribute(stepped.references, reference.attribute)
 
 
 def remove_refused_constraints(model: NetworkModel) -> None:
