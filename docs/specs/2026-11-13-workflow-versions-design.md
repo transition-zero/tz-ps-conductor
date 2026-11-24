@@ -119,7 +119,6 @@ This sample shows the decisions 3, 4, 5 and 8. The workflow is the proving workf
 milestone 1, `docs/examples/workflow/raise_the_gas_until_the_solve_is_feasible.ipynb`.
 
 ```python
-from tz_ps_models import NetworkRef
 from tz_ps_workflow import LoopBody, LoopInput, Output, ProjectWorkflows, Var, Workflow
 from tz_ps_workflow.steps import (
     Add, ComponentId, OnInfeasible, check_predicate, load, save, solve, update_component,
@@ -127,7 +126,7 @@ from tz_ps_workflow.steps import (
 
 wf = (
     Workflow("raise-gas")
-    .add_variable("base", NetworkRef)
+    .add_network_variable("base", framework="pypsa")
     .add_variable("step_mw", float, default=20.0)
     .add_variable("max_passes", int, default=10)
     .add_step("load", load, Var("base"))
@@ -632,11 +631,12 @@ before the first version is stored.
 
 - **Option A: the generator writes one form.** It binds each call to the step's signature:
   the input parameter and every positional-only parameter by position when the call gives
-  them, the members of a `*` parameter by position after it, every other named parameter by
-  keyword in the order of the signature, the entries of a `**` parameter by keyword sorted by
-  name, then `id=`. A notebook, the JSON form and a module read back with `load_module` then
-  give one text for one workflow. A workflow a modeller opens and saves with no change keeps
-  its hash. The proving notebook of milestone 1 prints the new text.
+  them, the members of a `*` parameter by position after it with every parameter before it
+  by position, every other named parameter by keyword in the order of the signature, the
+  entries of a `**` parameter by keyword sorted by name, then `id=`. A notebook, the JSON
+  form and a module read back with `load_module` then give one text for one workflow. A
+  workflow a modeller opens and saves with no change keeps its hash. The proving notebook of
+  milestone 1 prints the new text.
 - **Option B: the HTTP translation uses one fixed form, and the generator stays as it is.**
   A workflow built in a notebook in another form changes its text at its first save through
   the HTTP API, with no change of meaning, and that save makes a version with a new hash.

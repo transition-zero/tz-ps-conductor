@@ -591,11 +591,8 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   `tests/test_workflow_engine_announcement.py` checks the announcement.
 - **The engine reads every run from storage, the first attempt too.** `WorkflowEngine.run`
   reads the record, reads the module by its hash, and parses it with `parse_stored_text`,
-  so no other Python from storage runs. **That parse accepts two call forms:** the one the
-  generator writes, and the one it wrote before #1996, where an argument kept the form the
-  call gave it. Without the second, every run stored before #1996 would answer 409 on
-  `/graph` and `/nodes` for the life of the run, as a run stored before the package rename
-  would without `_OLD_NETWORK_IMPORT`. `Workflow.load_module` takes neither shim. A module that is missing
+  so no other Python from storage runs. **`Workflow.load_module` takes neither shim that
+  `parse_stored_text` takes.** A module that is missing
   (`StoredModuleNotFoundError`), that has another hash (`StoredModuleChangedError`) or that
   is not the exact generated text (`NotGeneratedCodeError`) fails the run with a
   `WorkflowRunRecord.note`, and runs no step. **Any other error before the first step fails
@@ -755,8 +752,7 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   function at its loop call, so a builder refusal there comes before one later in the
   workflow function. One `UserWarning` lists each comment but the
   header, because the next `write` removes them. `parse_generated_text` is the strict check
-  of recovery: the text must equal the generated text, byte for byte. A stored run reads
-  through `parse_stored_text`, which also accepts the pre-#1996 call form.
+  of recovery: the text must equal the generated text, byte for byte.
 - **The parser imports only the modules that a `tz_ps_workflow.steps` entry point
   announces.** `discover_step_modules` reads the entry points once per process and imports
   nothing, and `discover_steps` imports those modules and no other. Before it imports any
