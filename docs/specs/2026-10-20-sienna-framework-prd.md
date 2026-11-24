@@ -130,7 +130,7 @@ would let these be named.
 | --- | --- |
 | Modeller who maintains a Sienna system | Bring my system into Composer, change a cost or a capacity, solve dispatch and compare versions, then take the system back to Sienna, so that I get Composer's history, checks and sharing without rewriting my model or losing anything from my document. |
 | Benchmark engineer | Hold one test system in Composer and solve its dispatch in PyPSA and in Sienna, so that the parity benchmark has a second reference and a documented difference per result. |
-| Platform engineer | Run a Julia solver runtime from Composer on a laptop and in the image with one launcher and one configuration, so that managed compute offers Sienna without a bespoke deployment. |
+| Platform engineer | Run a Julia solver runtime from Composer on a laptop and in the image from one pinned runtime image, so that managed compute offers Sienna without a bespoke deployment. |
 | Framework contributor (GenX next) | Follow one worked example of a non-Python solver runtime, so that the next Julia framework reuses the runtime protocol and the licence boundary instead of re-deciding them. |
 
 ## Functional requirements
@@ -397,8 +397,8 @@ Feature: Solving a Sienna network
     When the modeller submits a run
     Then the solver log shows the runtime's start-up and HiGHS's iterations while the run is in progress
 
-  Scenario: A run without a provisioned runtime is refused with the remedy
-    Given a Sienna network and no Sienna solver runtime provisioned
+  Scenario: A run without the runtime image is refused with the remedy
+    Given a Sienna network, a container runtime that answers, and the pinned runtime image not pulled
     When the modeller submits a run
     Then the run fails with failure reason "solver_not_provisioned"
     And the failure detail names the command that provisions the runtime
@@ -727,9 +727,10 @@ Feature: Writing a Sienna network file
   forecasts). It documents decisions already made in this PRD; it is not where they are
   made.
 - **How-to.** Import a Sienna document, edit it, solve it and write it, from Python and
-  from the frontend. The clean-machine path is a checkout, `make serve SIENNA=1` and
-  `tz-ps-composer provision sienna`, because the Sienna packages are not in the release
-  wheel.
+  from the frontend. The clean-machine path is a checkout, a container runtime (Docker
+  Desktop or Podman), `make serve SIENNA=1`, a `docker login ghcr.io` while the runtime
+  image is private, and `tz-ps-composer provision sienna`, because the Sienna packages are
+  not in the release wheel.
 - **Tutorial notebook.** `c_sys5` run end to end under `docs/examples/sienna/`, tested in
   CI as the other example notebooks are. RTS-GMLC as a round-trip example (import, edit,
   write; it does not solve in this release), run nightly.
@@ -760,10 +761,13 @@ Composer can follow the how-to on a clean machine and reach a solved network.
   for each, starting from the known-differences page.
 - **Documentation** (docs). The default set exists and the documentation gate passes.
 - **Runtime** (platform). The solver runtime runs on macOS (ARM), Linux and Windows from
-  `tz-ps-composer provision sienna`, and in the `-sienna` image, with one launcher and
-  one configuration. With the sysimage, c_sys5 reaches the solving phase within 30 s of
-  launch and exits within 45 s, the bound the owner approved at the rung 1 review on the
-  spike's figure from a Mac. The nightly `Sienna runtime` workflow checks the bound in the
+  `tz-ps-composer provision sienna`, as a container on a laptop and as a subprocess in the
+  `-sienna` image (the design's decisions 39 and 40). The cold-start bound is the design's
+  decision 42: 300 s from launch to the solving phase, the start-up allowance's default,
+  and 360 s from launch to exit, which leaves 60 s for the first solve's compilation and
+  the writing. Without a sysimage, in a container on a Mac, c_sys5 reaches the
+  solving phase 145 s after launch on a cold file cache and 66 s on a warm one, and exits
+  after 170 s and 89 s. The nightly `Sienna runtime` workflow checks the bound in the
   `-sienna` image on a GitHub-hosted Linux runner. No job measures it on macOS or Windows.
 - **Reuse** (engineering). The epic for the next Julia framework records which runtime
   and licence decisions it reused unchanged.
@@ -811,12 +815,33 @@ corrections the spike findings require.
 and the owner settled the changes it requires on 20 October 2026. The notes below carry
 those changes too.
 
+**The runtime image** (the design's "Decisions settled for the runtime image" and its
+decisions 39 to 42, settled on 29 and 30 October 2026) replaces these notes where they
+describe the runtime. These notes do not carry those changes except where marked:
+
+- On a laptop the runtime is a container of a pinned image, through `docker` or `podman`,
+  so a laptop needs a container runtime to solve a Sienna network (decision 39). In the
+  `-sienna` image it is a subprocess of the solve process (decision 40). There are two
+  launch paths, not one launcher.
+- A laptop container belongs to the container daemon, not to the solve process's group or
+  job. `LocalProcessSolver` ends it through `DetachedRuntimeSolver`, and its memory limit is
+  `sienna.runtime_memory_limit_bytes`, not the solve process's inherited limit
+  (decision 41). On a laptop, this replaces "The runtime protocol", "Solve flow", decision
+  18, the `tz_ps_solver_sienna` package bullet and sub-issue 10 below where they say that
+  the runtime starts in the solve process's group or job or inherits its memory limit. In
+  the `-sienna` image the runtime still inherits that limit, which must be at least 3 GiB
+  (decision 40), so those notes and the risks "Two processes for a Sienna solve" and "The
+  inherited memory limit" still hold there.
+- There is no sysimage and no Julia build stage: the image copies the runtime image's files
+  (decisions 40 and 42). This replaces sub-issues 8 and 9 below where they name the Julia
+  build stages, the sysimage or the process-group launcher.
+
 ## What exists
 
 A framework is three packages found by entry point (checked:
-`backend/libs/tz_ps_models/src/tz_ps_models/framework.py:44`,
+`Framework` in `backend/libs/tz_ps_models/src/tz_ps_models/framework.py`,
 `backend/libs/tz_ps_ports/src/tz_ps_ports/solver.py`,
-`backend/src/tz_ps_composer/dependencies.py:75,117`,
+`backend/src/tz_ps_composer/dependencies.py`,
 `backend/libs/tz_ps_runner/src/tz_ps_runner/registry.py`):
 
 | Role | Entry point group | Contract | Imports the framework's runtime? |
@@ -845,7 +870,7 @@ so stopping the server and stopping the worker are one event today. `MetadataVal
 keep structured data or bytes. No framework writes a network file (checked:
 `backend/src/tz_ps_composer/network.py` has `import_network` and `load_network_file`
 only). `FailureReason`
-(`tz_ps_models/job.py:12`) already has `INVALID`: "the network cannot be solved as it
+(`FailureReason` in `tz_ps_models/job.py`) already has `INVALID`: "the network cannot be solved as it
 stands"; `JobStatus` and the HTTP run status already have `CANCELLED`. Composer deploys
 to Cloud Run (`docs/specs/2026-09-28-install-and-deploy-design.md`), which gives a
 container no Docker socket.
@@ -967,7 +992,12 @@ flowchart TB
 
 ## Decisions
 
-### 1. Where the solver runtime runs - **Decided**
+### 1. Where the solver runtime runs - **Reversed**
+
+**Reversed for the runtime image:** the runtime is an OCI image that Composer runs as a
+container on a laptop, and as a subprocess of the solve process in the `-sienna` image.
+The design's "Decisions settled for the runtime image" and its decisions 39 to 42 hold the
+decision. The text below is the decision as it was.
 
 A `julia` subprocess, everywhere. On a laptop, `tz-ps-composer provision sienna`
 installs Julia with `juliaup` into `~/tz-ps-composer/runtimes/sienna/`, instantiates the
@@ -996,8 +1026,9 @@ whose licence allows it may live in this repository (`backend/runtimes/<framewor
 a runtime whose licence is incompatible with Apache-2.0 lives in its own repository
 under its own licence and reaches the image as a built artefact. The GPL permits
 distributing separate programs together ("aggregation"); whether a baked-in GPL runtime
-is aggregation is the question for counsel, to be answered before rung 8 and recorded
-under Decisions in root `CLAUDE.md`.
+is aggregation is the question for counsel, to be answered before GenX starts and
+recorded under Decisions in root `CLAUDE.md`. The Sienna runtime raises no GPL question:
+@jed72 reviews its licence boundary before rung 8 (decision 13).
 
 ### 3. Component types - **Decided**
 
@@ -1024,7 +1055,7 @@ unchanged. A `DeterministicSingleTimeSeries` row is a view of a modelled
 `SingleTimeSeries` and shares its array, so its array is not carried: on write, the row is
 pointed at the series' new array. A carried series takes no part in the common-axis check. The three source
 properties are not metadata, because an edit clears metadata
-(`tz_ps_models/network.py:556`); a network created in Composer writes its own name and
+(`tz_ps_models/network.py`); a network created in Composer writes its own name and
 no frequency. The import log names each carried component type with its count, each
 carried association table and the number of carried forecasts; carried data is not an
 import warning, because nothing is lost. `network.list_carried()` lists each carried
@@ -1183,12 +1214,15 @@ wheel and the runtime in the one image (reverses Calliope's decision 8 and adds 
 2 GB to every deployment, the spike's estimate); no image support (leaves Cloud Run previews unable to
 show Sienna).
 
+**Changed for the runtime image:** the `-sienna` image copies the Julia install and the
+depot from the runtime image and has no sysimage (the design's decisions 40 and 42).
+
 ### 18. Limits, phases and time - **Decided**
 
 The launcher passes `SolveLimits.memory_limit_bytes` to Julia as `--heap-size-hint` and
 keeps the run directory under `spill_directory`; with `limits=None` it passes neither.
-In a solve process `SolveLimits.memory_limit_bytes` is `compute.memory_limit_bytes`, 1 GiB
-by default, and the spill directory is the solve's own directory. The launcher starts the
+In a solve process `SolveLimits.memory_limit_bytes` is `compute.memory_limit_bytes`, at
+most 1 GiB by default, and the spill directory is the solve's own directory. The launcher starts the
 runtime in the process group that the solve process leads on POSIX, and in the solve
 process's job object on Windows, and the solve process ends that group or job (decision
 24). The runtime inherits the solve process's memory limit, so a Sienna solve holds two
@@ -1198,14 +1232,18 @@ processes, each under `compute.solve_memory_limit_bytes`. The runtime prints a p
 
 | Stretch | Allowance | On overrun |
 | --- | --- | --- |
-| Start to `solving` | start-up allowance (config, default 120 s) | `solver_error`: did not reach "solving" within N s |
+| Start to `solving` | start-up allowance (config, default 300 s) | `solver_error`: did not reach "solving" within N s |
 | `solving` to `writing` | `time_limit` plus grace (`compute.solve_grace_seconds`, default 30 s); with `time_limit` omitted, HiGHS has no limit and the launcher applies the configured maximum solve wall-clock, default none | kill, then `timed_out` |
 | `writing` to exit | writing allowance (config, default 60 s) | `solver_error`: did not finish "writing" within N s |
 
 `timed_out` therefore means the solving stretch exceeded its limit, whether HiGHS ended
-the solve itself (exit status 3) or the launcher killed it. The cold-start bound, approved
-by the owner at the rung 1 review on the spike's figure from a Mac: with the sysimage,
-c_sys5 reaches `solving` within 30 s of launch and exits within 45 s. The nightly
+the solve itself (exit status 3) or the launcher killed it. The cold-start bound is the
+design's decision 42, which replaced the sysimage bound of 30 s to `solving` that the owner
+approved at the rung 1 review: 300 s from launch to `solving`, the start-up allowance, and
+360 s from launch to exit, which leaves 60 s for the first solve's compilation and the
+writing. Without a
+sysimage, c_sys5 reaches `solving` 145 s after launch on a cold file cache and exits after
+170 s, on a Mac. The nightly
 `Sienna runtime` workflow checks the bound in the `-sienna` image on a GitHub-hosted Linux
 runner. Cancellation is decision 24.
 
@@ -1245,7 +1283,7 @@ not carry attachments, so a solver never sees them. A version the warehouse publ
 from a solve, whatever its status (solved, infeasible or failed), carries the
 attachments of the exact version the run was submitted from, unchanged; a solve never
 adds, changes or removes an attachment. `build_solved_document` builds from the parent
-already (`_solved_document.py:30`); the attachment copy sits beside it. A per-network
+already (`build_solved_document` in `_solved_document.py`); the attachment copy sits beside it. A per-network
 cap on total
 attachment size is config (`storage.attachment_cap_bytes`, default 256 MB, 256,000,000
 bytes), and an import over it is refused with `carried-data-too-large`. Sienna uses two
@@ -1458,11 +1496,15 @@ Added to `GLOSSARY.md` with this document:
 - **Attachment**: A named byte blob that belongs to one version of a network and is
   saved and versioned with it. _Avoid_: Blob, sidecar, extra file.
 - **Solve preflight problem**: A reason a network cannot be solved as it stands, reported
-  when a run is submitted; it does not stop a save or a write. _Avoid_: Validation
-  error, invalid network.
+  when a run is submitted, for example a network with no time axis. It does not stop a
+  save or a write, except that an irregular time axis also refuses a write. _Avoid_:
+  Validation error, invalid network.
 - *Network file* widens to "one or more files".
 
 ## The runtime protocol
+
+The design's "The runtime protocol, as the spike found it" replaces this sketch, and its
+"Changed for the runtime image" block gives the command in each launch path.
 
 ```text
 run directory (under SolveLimits.spill_directory when there is one)
@@ -1497,7 +1539,8 @@ input handover (JSON document + parquet series)
   -> julia launcher: start in the solve process's group or job, stream stdout to the solver log,
      read phase markers, enforce the allowances
      (LocalProcessSolver, in the API process, asks SolveRequest.cancellation)
-  -> runtime: System(document) -> DecisionModel(EconomicDispatchProblem, template) -> solve with HiGHS
+  -> runtime: PowerSystems.from_file(system.json) -> transform_single_time_series!
+     -> DecisionModel(PowerOperationsProblemTemplate, sys; optimizer, horizon) -> solve with HiGHS
   -> runtime writes result.json and results.parquet
   -> exit status
        0                 -> outputs placed on components; objective, solve time and versions to metadata
@@ -1523,10 +1566,14 @@ rewrites it, as for PyPSA.
 - **Schema churn.** Pre-1.0 schemas change incompatibly. Mitigation: exact pins, the
   drift check, and `unsupported-schema-version` refusal at import rather than a partial
   read.
-- **Cold start.** Julia without a sysimage took 52 s to reach `solving` on c_sys5 in the
-  spike. Mitigation: the sysimage (3.6 s warm, 14.2 s cold on a Mac), the start-up
-  allowance separate from `time_limit`, and the approved bound of 30 s to `solving`.
-- **Image size.** The `-sienna` image adds about 2 GB, the spike's estimate.
+- **Cold start.** There is no sysimage, because a sysimage build does not fit a hosted
+  runner (the design's decision 42). Without one, c_sys5 took 145 s to reach `solving` on
+  a cold file cache and 66 s on a warm one, in a container on a Mac. Mitigation: the
+  start-up allowance of 300 s, separate from `time_limit`, and a follow-up PrecompileTools
+  workload that compiles the solve path into the package images.
+- **Image size.** The spike estimated that the `-sienna` image adds about 2 GB, of which
+  the sysimage was 1.14 GB. Without the sysimage (decision 42) it adds about 1 GB. Not
+  checked: the size of a built Linux image.
 - **Unreleased upstream.** The runtime pins Sienna development branches by tree hash.
   Upstream can change the format before a release; a document at a schema version the
   pinned `power-openapi-models` does not read is refused with `unsupported-schema-version`.
