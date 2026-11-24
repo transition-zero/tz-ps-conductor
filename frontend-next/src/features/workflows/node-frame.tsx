@@ -96,14 +96,14 @@ export function NodeFrame({
 	return (
 		<div
 			className={cn(
-				"group/frame min-w-130 animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none rounded-2xl border border-border-strong bg-card/55 px-3.5 pb-3 transition-shadow duration-200 motion-reduce:transition-none",
+				"group/frame w-full max-w-4xl min-w-0 animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none rounded-2xl border border-border-strong bg-card/55 px-3.5 pb-3 transition-shadow duration-200 motion-reduce:transition-none",
 				selected && "border-brand ring-3 ring-brand-soft",
 				isStale && "border-dashed",
 				refusal !== undefined && "border-destructive",
 				runNode?.status === "skipped" && "opacity-50",
 			)}
 		>
-			<div className="group/node relative -ms-2 flex items-start gap-3 py-2">
+			<div className="group/node relative -ms-2 flex items-center gap-3 py-2">
 				<div
 					ref={header}
 					tabIndex={0}
@@ -124,10 +124,13 @@ export function NodeFrame({
 						useEditorStore.setState({ dragId: node.id });
 					}}
 					onDragEnd={() => useEditorStore.setState({ dragId: undefined })}
-					className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 rounded-xl py-0.5 ps-0.5 pe-1.5 outline-none focus-visible:ring-2 focus-visible:ring-brand"
+					className="flex min-w-0 flex-1 items-center gap-1.5 rounded-xl py-0.5 ps-0.5 pe-1.5 outline-none focus-visible:ring-2 focus-visible:ring-brand"
 				>
 					<StepGlyph icon={Icon} flow="neutral" />
-					<FrameSentence item={item} isRefused={refusal !== undefined} />
+					{/* A long sentence scrolls; the id, status and pass dots never move. */}
+					<span className="no-scrollbar flex min-w-0 scroll-fade-x items-center gap-1.5 overflow-x-auto whitespace-nowrap">
+						<FrameSentence item={item} isRefused={refusal !== undefined} />
+					</span>
 					<span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
 						<StepId id={node.id} />
 						{runNode !== undefined && runNode.status !== "not_started" && (

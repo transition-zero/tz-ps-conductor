@@ -28,11 +28,11 @@ export function CanvasBlock({
 }) {
 	const last = items.at(-1);
 	return (
-		<div className="flex flex-col items-start">
+		<div className="flex w-full flex-col items-start">
 			{items.map((item, index) => {
 				const previous = items[index - 1];
 				return (
-					<div key={item.id} className="flex flex-col items-start">
+					<div key={item.id} className="flex w-full flex-col items-start">
 						<AddGap
 							at={
 								previous === undefined

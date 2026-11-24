@@ -1635,6 +1635,10 @@ msgstr "Copies that version's inputs. Drafts, results and History stay with the 
 msgid "Copy"
 msgstr "Copy"
 
+#: src/features/workflows/output-view.tsx
+msgid "Copy {id}"
+msgstr "Copy {id}"
+
 #: src/features/workflows/workflow-menu.tsx
 msgid "Copy {name}"
 msgstr "Copy {name}"
@@ -4416,6 +4420,10 @@ msgstr "Save version…"
 msgid "Save, then run the workflow as far as this step"
 msgstr "Save, then run the workflow as far as this step"
 
+#: src/features/workflows/output-view.tsx
+msgid "Saved"
+msgstr "Saved"
+
 #. placeholder {0}: relative(item.version.created_at)
 #: src/features/workflows/workflows-page.tsx
 msgid "Saved {0}"
@@ -4527,6 +4535,10 @@ msgstr "Series are compared by length, not by value."
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Series in the way"
 msgstr "Series in the way"
+
+#: src/features/workflows/output-view.tsx
+msgid "Series of {groupName}"
+msgstr "Series of {groupName}"
 
 #: src/features/history/compare-table.tsx
 msgid "Series removed"
@@ -5558,6 +5570,10 @@ msgstr "V{staleOn} · Stale"
 msgid "Value"
 msgstr "Value"
 
+#: src/features/workflows/output-view.tsx
+msgid "values"
+msgstr "values"
+
 #: src/features/history/compare-table.tsx
 msgid "Values differ"
 msgstr "Values differ"
@@ -5695,6 +5711,10 @@ msgstr "What's working, or what isn't?"
 #: src/features/runs/solve-form.tsx
 msgid "Whether the solve started could not be confirmed."
 msgstr "Whether the solve started could not be confirmed."
+
+#: src/features/workflows/step-node.tsx
+msgid "Which target"
+msgstr "Which target"
 
 #: src/features/home/recent-runs.tsx
 msgid "Workflow run"

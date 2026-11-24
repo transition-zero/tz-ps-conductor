@@ -2,7 +2,13 @@ import { useLingui } from "@lingui/react/macro";
 import type { NodeStatus } from "@tz-ps-conductor/sdk/generated/model/nodeStatus";
 import type { WorkflowStepParameter } from "@tz-ps-conductor/sdk/generated/model/workflowStepParameter";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
-import { type KeyboardEvent, type ReactNode, useEffect, useRef } from "react";
+import {
+	type KeyboardEvent,
+	type ReactNode,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import { CHIP, FLOW_ICONS, STEP_ICONS } from "@/features/workflows/constants";
 import { setArgument } from "@/features/workflows/form";
 import type { ColumnStep } from "@/features/workflows/layout";
@@ -206,7 +212,34 @@ function StepSentence({
 				{t`reads ${kindWords(item.takes)}`}
 			</span>,
 		);
+	// Optional network targets of which a call gives one, as Save's two: a mode, then its value.
+	const oneOf = step.parameters.filter(
+		(parameter) =>
+			parameter.is_keyword_only &&
+			!parameter.is_required &&
+			parameter.type.kind === "network_ref" &&
+			parameter.type.is_optional,
+	);
+	const isOneOf = oneOf.length > 1;
 	for (const [index, parameter] of step.parameters.entries()) {
+		if (isOneOf && oneOf.includes(parameter)) {
+			if (parameter === oneOf[0])
+				parts.push(
+					<OneOf
+						key=":one-of"
+						item={item}
+						parameters={oneOf}
+						refusedParameter={refusedParameter}
+						onSet={(name, value) =>
+							set(
+								oneOf.find((held) => held.name === name) ?? parameter,
+								false,
+							)(value)
+						}
+					/>,
+				);
+			continue;
+		}
 		const isInput = index === 0 && input !== undefined;
 		const value = isInput ? node.input : node.keywords?.[parameter.name];
 		if (parameter.type.kind === "attribute_changes") {
@@ -264,6 +297,60 @@ function StepSentence({
 		);
 	}
 	return <>{parts}</>;
+}
+
+/** One of several targets: which one, as a picker, then that one's value alone. */
+function OneOf({
+	item,
+	parameters,
+	refusedParameter,
+	onSet,
+}: {
+	item: ColumnStep;
+	parameters: WorkflowStepParameter[];
+	refusedParameter: string | undefined;
+	onSet: (name: string, value: WorkflowValue | undefined) => void;
+}) {
+	const { t } = useLingui();
+	const keywords = item.node.keywords ?? {};
+	const given = parameters.find(
+		(parameter) => keywords[parameter.name] != null,
+	);
+	const [picked, setPicked] = useState(parameters[0]?.name ?? "");
+	const chosen =
+		given ??
+		parameters.find((parameter) => parameter.name === picked) ??
+		parameters[0];
+	if (chosen === undefined) return null;
+	const words = (name: string) => name.replaceAll("_", " ");
+	return (
+		<span className="inline-flex items-center gap-1">
+			<Choice
+				label={t`Which target`}
+				shown={words(chosen.name)}
+				className="bg-transparent px-0.5 text-foreground-faint"
+				choices={parameters.map((parameter) => ({
+					key: parameter.name,
+					label: words(parameter.name),
+					onSelect: () => {
+						setPicked(parameter.name);
+						// The call gives one target: the others go.
+						for (const other of parameters)
+							if (other.name !== parameter.name && keywords[other.name] != null)
+								onSet(other.name, undefined);
+					},
+				}))}
+			/>
+			<ValueControl
+				type={chosen.type}
+				value={keywords[chosen.name] ?? undefined}
+				onChange={(value) => onSet(chosen.name, value)}
+				scope={item.scope}
+				label={words(chosen.name)}
+				isRefused={refusedParameter === chosen.name}
+			/>
+		</span>
+	);
 }
 
 /** The `**` changes of a Change step, each read as "add 100 to p_nom". */

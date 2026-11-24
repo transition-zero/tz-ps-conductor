@@ -48,7 +48,7 @@ export function PassScrubber({
 		return (
 			<fieldset
 				aria-label={t`Pass shown`}
-				className="mt-0.5 inline-flex shrink-0 overflow-hidden rounded-md border border-border-strong bg-card"
+				className="inline-flex shrink-0 overflow-hidden rounded-md border border-border-strong bg-card"
 			>
 				{passes.map((pass) => {
 					const number = readPassNumber(pass);
@@ -73,7 +73,7 @@ export function PassScrubber({
 			</fieldset>
 		);
 	return (
-		<div className="mt-1 flex shrink-0 items-center gap-1.5">
+		<div className="flex shrink-0 items-center gap-1.5">
 			<span className="text-xs text-foreground-faint">{t`Pass`}</span>
 			<fieldset
 				aria-label={t`Pass shown`}
