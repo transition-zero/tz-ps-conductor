@@ -29,6 +29,8 @@ export interface PanelControlProps {
 	disabled?: boolean;
 	invalid?: boolean;
 	describedBy?: string;
+	// Names the control itself, in place of its row's label.
+	label?: string;
 	onText?: (text: string) => void;
 	listed?: ReferenceNames;
 	// A carrier's colour, null for a carrier with none; undefined for any other field.
@@ -59,6 +61,7 @@ export function PanelControl({
 	disabled,
 	invalid,
 	describedBy,
+	label,
 	onText,
 	listed,
 	colour,
@@ -82,6 +85,7 @@ export function PanelControl({
 				text={text}
 				invalid={invalid}
 				describedBy={describedBy}
+				label={label}
 				onText={onText}
 				listed={listed}
 				colour={colour}
@@ -95,7 +99,8 @@ export function PanelControl({
 			<div className="flex items-center gap-3">
 				<Switch
 					id={id}
-					aria-labelledby={`${id}-label`}
+					aria-labelledby={label === undefined ? `${id}-label` : undefined}
+					aria-label={label}
 					aria-describedby={
 						[describedBy, unset ? `${id}-unset` : undefined]
 							.filter(Boolean)
@@ -143,6 +148,7 @@ export function PanelControl({
 				readOnly={readOnly}
 				value={curve === undefined ? text : shown(curve, measure)}
 				placeholder={fallback}
+				aria-label={label}
 				aria-invalid={invalid}
 				aria-required={field.required === true || undefined}
 				aria-describedby={describedBy}
@@ -159,7 +165,7 @@ export function PanelControl({
 
 type EditableProps = Pick<
 	PanelControlProps,
-	"id" | "field" | "text" | "invalid" | "describedBy" | "onText"
+	"id" | "field" | "text" | "invalid" | "describedBy" | "label" | "onText"
 >;
 
 const TYPED = new Set<string>([
@@ -175,6 +181,7 @@ function ReferenceControl({
 	text,
 	invalid,
 	describedBy,
+	label,
 	onText,
 	listed,
 	colour,
@@ -199,6 +206,7 @@ function ReferenceControl({
 				aria-invalid={invalid}
 				aria-required={field.required === true || undefined}
 				aria-describedby={describedBy}
+				aria-label={label}
 				placeholder={t`Choose a ${kinds}`}
 				className="w-full"
 			>

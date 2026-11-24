@@ -474,6 +474,10 @@ msgstr "{counted} of {of}"
 msgid "{days}d ago"
 msgstr "{days}d ago"
 
+#: src/features/component-panel/form-panel.tsx
+msgid "{display} for {name}"
+msgstr "{display} for {name}"
+
 #: src/features/networks/imported-tile.tsx
 msgid "{dropped, plural, one {# more warning was not kept; the server log holds it.} other {# more warnings were not kept; the server log holds them all.}}"
 msgstr "{dropped, plural, one {# more warning was not kept; the server log holds it.} other {# more warnings were not kept; the server log holds them all.}}"
@@ -3815,6 +3819,14 @@ msgstr "Selected"
 msgid "Send feedback"
 msgstr "Send feedback"
 
+#: src/features/component-panel/form-panel.tsx
+msgid "Separate values"
+msgstr "Separate values"
+
+#: src/features/component-panel/form-panel.tsx
+msgid "Separate values for {display}"
+msgstr "Separate values for {display}"
+
 #: src/features/history/compare-table.tsx
 msgid "Series"
 msgstr "Series"
@@ -3966,6 +3978,14 @@ msgstr "Shunt impedances"
 #: src/features/runs/use-option-value-label.ts
 msgid "Simplex"
 msgstr "Simplex"
+
+#: src/features/component-panel/form-panel.tsx
+msgid "Single value"
+msgstr "Single value"
+
+#: src/features/component-panel/form-panel.tsx
+msgid "Single value for {display}"
+msgstr "Single value for {display}"
 
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Slice to a range"

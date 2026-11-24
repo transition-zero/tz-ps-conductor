@@ -25,7 +25,10 @@ import {
 } from "@/features/component-panel/panel-fields";
 import { PanelHeader } from "@/features/component-panel/panel-header";
 import { PanelRow } from "@/features/component-panel/panel-row";
-import { useReferenceNames } from "@/features/component-panel/use-reference-names";
+import {
+	type ReferenceNames,
+	useReferenceNames,
+} from "@/features/component-panel/use-reference-names";
 import type { EditScope } from "@/features/components/use-edit-scope";
 import type { TypeNoun } from "@/features/components/use-range-writes";
 import {
@@ -37,11 +40,14 @@ import {
 } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
 import { Button } from "@/ui/button";
+import { FieldError, FieldDescription as FieldNote } from "@/ui/field";
 import { InputGroup, InputGroupInput } from "@/ui/input-group";
 import { ScrollArea } from "@/ui/scroll-area";
 import { toast } from "@/ui/toast";
 
 type Texts = Record<string, string>;
+// A separate field's texts, by `keyOf` its name and then by `NameEntry.id`.
+type Separate = Record<string, Record<number, string>>;
 
 const MOST_LISTED = 5;
 
@@ -55,6 +61,7 @@ const spliced = <T,>(
 interface FormValues {
 	names: NameEntry[];
 	values: Texts;
+	separate: Separate;
 }
 
 // TanStack Form reads `.` and `[` in a field's name as a path, as a Calliope
@@ -157,6 +164,7 @@ export function FormPanel({
 			},
 		],
 		values: textsOf(inputs, row),
+		separate: {},
 	}));
 	const nextId = useRef(1);
 	const [touched, setTouched] = useState<ReadonlySet<number>>(new Set());
@@ -234,6 +242,11 @@ export function FormPanel({
 		const { kinds, name } = missing;
 		return t`No ${kinds} named ${name}; saving will warn, not refuse.`;
 	};
+	// A separate field is checked cell by cell instead.
+	const sharedError = (field: FieldDescription, text: string) =>
+		form.state.values.separate[keyOf(field.name)] === undefined
+			? valueError(field, text)
+			: undefined;
 	const parsedValue = (field: FieldDescription, text: string) => {
 		const parsed = parseValue(field, text);
 		return "value" in parsed ? parsed.value : null;
@@ -284,18 +297,38 @@ export function FormPanel({
 	};
 
 	const submitAdd = async (value: FormValues) => {
-		const shared = Object.fromEntries(
-			inputs.flatMap((field) => {
-				const parsed = parsedValue(
-					field,
-					value.values[keyOf(field.name)] ?? "",
-				);
-				return parsed === null ? [] : [[field.name, parsed] as const];
-			}),
+		const cellRefused = inputs.some((field) => {
+			const cells = value.separate[keyOf(field.name)];
+			return (
+				cells !== undefined &&
+				value.names.some(
+					(entry) => valueError(field, cells[entry.id] ?? "") !== undefined,
+				)
+			);
+		});
+		if (cellRefused) return;
+		const bodyOf = (texts: (field: FieldDescription) => string | undefined) =>
+			Object.fromEntries(
+				inputs.flatMap((field) => {
+					const text = texts(field);
+					const parsed = text === undefined ? null : parsedValue(field, text);
+					return parsed === null ? [] : [[field.name, parsed] as const];
+				}),
+			);
+		const shared = bodyOf((field) =>
+			value.separate[keyOf(field.name)] === undefined
+				? (value.values[keyOf(field.name)] ?? "")
+				: undefined,
 		);
 		const names = value.names.map((entry) => entry.text.trim());
 		if (add === undefined) return;
-		const outcome = await add(names.map((name) => ({ ...shared, name })));
+		const outcome = await add(
+			value.names.map((entry, index) => ({
+				...shared,
+				...bodyOf((field) => value.separate[keyOf(field.name)]?.[entry.id]),
+				name: names[index] ?? "",
+			})),
+		);
 		if (outcome === "changed") {
 			if (mounted.current)
 				setProblem(
@@ -330,6 +363,43 @@ export function FormPanel({
 		(state) => state.submissionAttempts > 0,
 	);
 	const submitting = useStore(form.store, (state) => state.isSubmitting);
+	// A separate field's shared input is not checked, so its error clears on a switch.
+	const recheck = (keys: readonly string[]) => {
+		for (const key of keys) void form.validateField(`values.${key}`, "change");
+	};
+	const toggleSeparate = (field: FieldDescription) => {
+		const key = keyOf(field.name);
+		const { separate, names } = form.state.values;
+		const cells = separate[key];
+		if (cells === undefined) {
+			const text = form.getFieldValue(`values.${key}`) ?? "";
+			form.setFieldValue("separate", {
+				...separate,
+				[key]: Object.fromEntries(names.map((entry) => [entry.id, text])),
+			});
+		} else {
+			const { [key]: _, ...rest } = separate;
+			form.setFieldValue("separate", rest);
+			form.setFieldValue(`values.${key}`, cells[names[0]?.id ?? -1] ?? "");
+		}
+		recheck([key]);
+	};
+	const reshapeSeparate = (
+		update: (cells: Record<number, string>) => Record<number, string>,
+	) =>
+		form.setFieldValue("separate", (current) =>
+			Object.fromEntries(
+				Object.entries(current).map(([key, cells]) => [key, update(cells)]),
+			),
+		);
+	// Down to one name, each separate field takes that name's text as its single value.
+	const singleFrom = (entry: NameEntry) => {
+		const { separate } = form.state.values;
+		form.setFieldValue("separate", {});
+		for (const [key, cells] of Object.entries(separate))
+			form.setFieldValue(`values.${key}`, cells[entry.id] ?? "");
+		recheck(Object.keys(separate));
+	};
 	// A reference's check waits on its names, so it runs again once they are read.
 	useEffect(() => {
 		for (const [field] of references) {
@@ -340,6 +410,7 @@ export function FormPanel({
 	}, [references, form]);
 	const unsaved =
 		values.names.length !== 1 ||
+		Object.keys(values.separate).length > 0 ||
 		values.names[0]?.text !== defaults.names[0]?.text ||
 		inputs.some(
 			(field) =>
@@ -360,6 +431,11 @@ export function FormPanel({
 		),
 	);
 	const count = values.names.length;
+	// A field the source holds as a series is not copied, so it takes no values per name.
+	const splittable = (field: FieldDescription) =>
+		editRow === undefined &&
+		count > 1 &&
+		!heldSeries.some((held) => held.name === field.name);
 
 	const title =
 		row === undefined
@@ -373,12 +449,68 @@ export function FormPanel({
 			key={field.name}
 			name={`values.${keyOf(field.name)}`}
 			validators={{
-				onChange: ({ value }) => valueError(field, value ?? ""),
-				onSubmit: ({ value }) => valueError(field, value ?? ""),
+				onChange: ({ value }) => sharedError(field, value ?? ""),
+				onSubmit: ({ value }) => sharedError(field, value ?? ""),
 			}}
 		>
 			{(input) => {
 				const id = `add-panel-${field.name}`;
+				const display = field.display_name;
+				const cells = values.separate[keyOf(field.name)];
+				const action = splittable(field) ? (
+					<Button
+						type="button"
+						variant="link"
+						size="xs"
+						className="h-auto p-0"
+						aria-label={
+							cells === undefined
+								? t`Separate values for ${display}`
+								: t`Single value for ${display}`
+						}
+						onClick={() => toggleSeparate(field)}
+					>
+						{cells === undefined ? t`Separate values` : t`Single value`}
+					</Button>
+				) : undefined;
+				if (cells !== undefined)
+					return (
+						<PanelRow
+							id={id}
+							label={display}
+							attribute={field.name}
+							required={field.required === true}
+							action={action}
+						>
+							{values.names.map((entry) => (
+								<SeparateCell
+									key={entry.id}
+									id={`${id}-${entry.id}`}
+									field={field}
+									name={entry.text.trim()}
+									text={cells[entry.id] ?? ""}
+									error={
+										attempted
+											? valueError(field, cells[entry.id] ?? "")
+											: undefined
+									}
+									warning={referenceWarning(field, cells[entry.id] ?? "")}
+									listed={references.get(field.name)}
+									disabled={submitting}
+									colours={namesCarrier(field) ? colours : undefined}
+									onText={(text) =>
+										form.setFieldValue("separate", (current) => ({
+											...current,
+											[keyOf(field.name)]: {
+												...current[keyOf(field.name)],
+												[entry.id]: text,
+											},
+										}))
+									}
+								/>
+							))}
+						</PanelRow>
+					);
 				const error = attempted ? input.state.meta.errors[0] : undefined;
 				const text = input.state.value ?? "";
 				const warning =
@@ -389,9 +521,10 @@ export function FormPanel({
 				return (
 					<PanelRow
 						id={id}
-						label={field.display_name}
+						label={display}
 						attribute={field.name}
 						required={field.required === true}
+						action={action}
 						error={typeof error === "string" ? error : undefined}
 						warning={warning}
 						retry={
@@ -486,11 +619,20 @@ export function FormPanel({
 							const added = fresh([
 								nameAfter(trimmed[after] ?? "", taken, base),
 							]);
+							const above = entries[after]?.id ?? -1;
+							reshapeSeparate((cells) => ({
+								...cells,
+								...Object.fromEntries(
+									added.map((entry) => [entry.id, cells[above] ?? ""]),
+								),
+							}));
 							input.handleChange(spliced(entries, after + 1, 0, added));
 							setFocusName(added[0]?.id);
 						}}
 						onRemove={(index) => {
 							const kept = spliced(entries, index, 1);
+							const [only] = kept;
+							if (kept.length === 1 && only !== undefined) singleFrom(only);
 							input.handleChange(kept);
 							setFocusName(kept[Math.max(0, index - 1)]?.id);
 						}}
@@ -498,6 +640,13 @@ export function FormPanel({
 							const added = fresh(
 								lines.slice(0, MOST_NAMES - entries.length + 1),
 							);
+							const pasted = entries[index]?.id ?? -1;
+							reshapeSeparate((cells) => ({
+								...cells,
+								...Object.fromEntries(
+									added.map((entry) => [entry.id, cells[pasted] ?? ""]),
+								),
+							}));
 							input.handleChange(spliced(entries, index, 1, added));
 							touch(added);
 						}}
@@ -607,6 +756,70 @@ export function FormPanel({
 				</Button>
 			</div>
 		</form>
+	);
+}
+
+function SeparateCell({
+	id,
+	field,
+	name,
+	text,
+	error,
+	warning,
+	listed,
+	disabled,
+	colours,
+	onText,
+}: {
+	id: string;
+	field: FieldDescription;
+	name: string;
+	text: string;
+	error: string | undefined;
+	warning: string | undefined;
+	listed: ReferenceNames | undefined;
+	disabled: boolean;
+	colours: ComponentPanelProps["colours"];
+	onText: (text: string) => void;
+}) {
+	const { t } = useLingui();
+	const display = field.display_name;
+	const typed = text.trim();
+	return (
+		<div className="flex flex-col gap-1">
+			<div className="flex items-center gap-2">
+				<span className="w-24 shrink-0 truncate text-muted-foreground text-xs">
+					{name}
+				</span>
+				<div className="min-w-0 flex-1">
+					<PanelControl
+						id={id}
+						label={t`${display} for ${name}`}
+						describedBy={describedBy(id, error, warning)}
+						field={field}
+						listed={listed}
+						text={text}
+						readOnly={false}
+						disabled={disabled}
+						invalid={error !== undefined}
+						onText={onText}
+						colour={
+							colours?.has(typed) ? (colours.get(typed) ?? null) : undefined
+						}
+					/>
+				</div>
+			</div>
+			{error !== undefined && (
+				<FieldError id={`${id}-error`} className="text-xs">
+					{error}
+				</FieldError>
+			)}
+			{warning !== undefined && (
+				<FieldNote id={`${id}-warning`} className="text-warning-text text-xs">
+					{warning}
+				</FieldNote>
+			)}
+		</div>
 	);
 }
 
