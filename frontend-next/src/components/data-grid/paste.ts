@@ -17,9 +17,11 @@ export interface PasteTarget {
 	range: CellRange | undefined;
 }
 
-// A block smaller than the range repeats across it, cut at the range's edge; a larger
-// one runs on past it. Cells past the grid's edge, which never add a row, are counted
-// in `dropped`.
+/**
+ * Lays pasted text out over the grid. A block smaller than the range repeats across
+ * it, cut at the range's edge; a larger one runs on past it. Cells past the grid's
+ * edge, which never add a row, are counted in `dropped`.
+ */
 export function pastedCells(
 	text: string,
 	{ rows, columns, range }: PasteTarget,
@@ -35,7 +37,12 @@ export function pastedCells(
 			const rowId = rows[row];
 			const colId = columns[column];
 			if (rowId === undefined || colId === undefined) dropped++;
-			else cells.push({ rowId, colId, text: line[column % line.length] ?? "" });
+			else
+				cells.push({
+					rowId,
+					colId,
+					text: line[column % line.length] ?? "",
+				});
 		}
 	}
 	return { cells, dropped };
