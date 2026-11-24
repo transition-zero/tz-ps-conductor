@@ -1,6 +1,6 @@
 import type { useRender } from "@base-ui/react/use-render";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import type { Run } from "@tz-ps-composer/sdk/generated/model/run";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model/run";
 import { type ReactElement, useLayoutEffect, useRef } from "react";
 import {
 	HoverCard,

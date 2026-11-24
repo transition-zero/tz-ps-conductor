@@ -10,6 +10,8 @@ _TOPOLOGY: Final = "topology.json"
 
 _SERIES: Final = "series.parquet"
 
+_RUN_VALUES: Final = "run_values.parquet"
+
 
 def build_run_prefix(run_id: str) -> str:
     """Every object that one run owns is under this, and no object of another run is."""
@@ -24,4 +26,10 @@ def build_step_prefix(run_id: str, step_key: str) -> str:
 def build_handover_keys(prefix: str) -> HandoverKeys:
     return HandoverKeys(
         topology=ObjectKey(f"{prefix}/{_TOPOLOGY}"), series=ObjectKey(f"{prefix}/{_SERIES}")
+    )
+
+
+def build_handover_keys_with_run_values(prefix: str) -> HandoverKeys:
+    return build_handover_keys(prefix).model_copy(
+        update={"run_values": ObjectKey(f"{prefix}/{_RUN_VALUES}")}
     )

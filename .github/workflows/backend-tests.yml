@@ -104,7 +104,7 @@ jobs:
 
   # The acceptance scenarios, with git as the default and the versioned warehouse, and
   # SQLite holding the runs. tests/acceptance runs each scenario against a
-  # `tz-ps-composer serve` of its worker's own, whose coverage --cov combines.
+  # `tz-ps-conductor serve` of its worker's own, whose coverage --cov combines.
   bdd-git-sqlite:
     runs-on: ${{ inputs.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || inputs.os }}
     timeout-minutes: ${{ inputs.os == 'ubuntu-latest' && 45 || 60 }}

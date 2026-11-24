@@ -1,5 +1,5 @@
 import { WarningIcon } from "@phosphor-icons/react";
-import type { ConstraintCheckProblem } from "@tz-ps-composer/sdk/generated/model/constraintCheckProblem";
+import type { ConstraintCheckProblem } from "@tz-ps-conductor/sdk/generated/model/constraintCheckProblem";
 
 export function CheckWarnings({
 	warnings,

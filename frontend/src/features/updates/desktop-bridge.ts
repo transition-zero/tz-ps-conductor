@@ -1,4 +1,4 @@
-export type DesktopUpdateChannel = "stable" | "nightly";
+export type DesktopUpdateChannel = "stable" | "rc" | "beta" | "nightly";
 
 export type DesktopUpdateStatus =
 	| "idle"

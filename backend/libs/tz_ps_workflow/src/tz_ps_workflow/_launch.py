@@ -4,11 +4,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from uuid import uuid4
 
-from tz_ps_datawarehouse import ReservedProjectError, WorkflowRunStore
+from tz_ps_datawarehouse import WorkflowRunStore
 from tz_ps_models import RequiredStep, WorkflowRunRequest, WorkflowRunStatus
 
-from tz_ps_composer import Project
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor import Project
+from tz_ps_conductor.dependencies import (
     get_object_store,
     get_runner,
     get_workflow_run_executor,
@@ -90,8 +90,7 @@ def _load_contents(store: WorkflowRunStore, run_id: str) -> RunContents:
 def _validate_project(project: object) -> str:
     if not isinstance(project, str):
         raise TypeMismatchError(f"the run names the project {project!r}, which is not a str")
-    if Project.get(project).is_reserved:
-        raise ReservedProjectError(project)
+    Project.get(project)
     return project
 
 

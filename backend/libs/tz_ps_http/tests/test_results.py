@@ -6,7 +6,6 @@ import math
 from typing import Any
 
 import pytest
-from tz_ps_expressions import AttributeKind
 from tz_ps_http.errors import UnreportableObjectiveError
 from tz_ps_http.results import build_outputs, find_objective
 from tz_ps_models import (
@@ -21,6 +20,7 @@ from tz_ps_models import (
     RunResult,
     ValueType,
 )
+from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.parameter import ValueKind
 from tz_ps_models.run_result import RunAttribute
 

@@ -1,5 +1,6 @@
 import { createFileRoute, notFound, Outlet } from "@tanstack/react-router";
-import { getGetNetworkQueryOptions } from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { loadDraft } from "@/features/drafts/store";
 import { NetworkTabs } from "@/features/shell/network-tabs";
 import { isApiNotFound } from "@/lib/errors";
 
@@ -17,6 +18,13 @@ export const Route = createFileRoute(
 
 			throw error;
 		}
+	},
+	loader: ({ params, location }) => {
+		// An earlier version, /projects/$project/networks/$name/versions/$version/…, shows
+		// no draft, so it never waits on the draft database.
+		const [, , , , , versions, version] = location.pathname.split("/");
+		if (versions === "versions" && version) return;
+		return loadDraft(params.project, params.name);
 	},
 	component: NetworkLayout,
 });

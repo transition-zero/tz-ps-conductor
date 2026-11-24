@@ -16,8 +16,8 @@ from tz_ps_models.parameter import ValueKind
 from tz_ps_models.values import is_curve_value
 
 from tests.support.held_values import normalise_held_value
-from tz_ps_composer.errors import InvalidComponentAttributesError
-from tz_ps_composer.network import Network
+from tz_ps_conductor.errors import InvalidComponentAttributesError
+from tz_ps_conductor.network import Network
 
 # A curve's x axis is a second registry-declared attribute, not a fixed name, so it is
 # looked up rather than assumed.

@@ -1,17 +1,18 @@
-import { getListNetworksQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
+import { getListNetworksQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getCreateNetworkMockHandler,
 	getGetNetworkMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
-} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
-import { getListFrameworksMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+} from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
+import { getListFrameworksMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
+import { countText, tree } from "#/test/explorer";
 import {
 	framework,
 	frameworkPage,
@@ -154,6 +155,40 @@ test("several installed frameworks without PyPSA are offered, and one must be ch
 	]);
 	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
 	expect(sent).toEqual({ name: "scratch", framework: "Calliope" });
+});
+
+test("creating a network raises its project's count in the rail", async () => {
+	// Arrange
+	let created = false;
+	server.use(
+		getListNetworksMockHandler(networkPage([])),
+		getCreateNetworkMockHandler(() => {
+			created = true;
+			return network("Sandbox", "scratch");
+		}),
+		getGetNetworkMockHandler(network("Sandbox", "scratch")),
+	);
+	const dialog = await openDialog();
+	server.use(
+		getListProjectsMockHandler(() =>
+			projectPage([
+				project("_unassigned"),
+				project("Sandbox", { network_count: created ? 1 : 0 }),
+			]),
+		),
+	);
+
+	// Act
+	await typeName(dialog, "scratch{Enter}");
+
+	// Assert
+	expect(await screen.findByText("Created scratch.")).toBeInTheDocument();
+	const sandbox = within(
+		(await tree().findByRole("link", { name: "Sandbox" })).closest(
+			"li",
+		) as HTMLElement,
+	);
+	expect(await sandbox.findByText(countText("1 network"))).toBeInTheDocument();
 });
 
 test("a taken network name is shown on the name field", async () => {

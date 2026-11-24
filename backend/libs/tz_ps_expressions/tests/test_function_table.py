@@ -6,8 +6,6 @@ from typing import Any
 import pytest
 from tz_ps_expressions import (
     ConstraintCheckError,
-    Quantity,
-    Selection,
     build_derived_shape,
     parse_derived_value,
 )
@@ -16,6 +14,10 @@ from tz_ps_expressions.measures import (
     BUILT_INS,
     MEASURES,
     RUN_LEVEL_BUILT_INS,
+)
+from tz_ps_models.expressions import (
+    Quantity,
+    Selection,
 )
 from tz_ps_testing.paths import REPOSITORY
 

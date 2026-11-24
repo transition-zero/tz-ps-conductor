@@ -1,4 +1,4 @@
-import type { ComponentReferrers } from "@tz-ps-composer/sdk/generated/model/componentReferrers";
+import type { ComponentReferrers } from "@tz-ps-conductor/sdk/generated/model/componentReferrers";
 import { describe, expect, test } from "vitest";
 import {
 	component,

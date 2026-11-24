@@ -21,7 +21,7 @@ from tests.steps.api_lifecycle import LifecycleContext, _body
 from tests.steps.framework_description import FrameworkReadContext, _first_etag, _send
 from tests.support import notebook_run_child
 from tests.support.waits import TIMEOUT_SECONDS
-from tz_ps_composer.dependencies import get_persistence, get_workflow_run_store
+from tz_ps_conductor.dependencies import get_persistence, get_workflow_run_store
 
 _EXECUTOR: Final = "notebook"
 _CODE_HASH: Final = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"

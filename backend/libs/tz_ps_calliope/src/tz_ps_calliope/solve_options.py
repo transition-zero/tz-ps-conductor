@@ -49,6 +49,7 @@ CALLIOPE_SOLVE_OPTIONS: Final = SolveOptions(
     options=(
         SolveOption(
             name=BACKEND,
+            label="Backend",
             value_type=SolveOptionType.STRING,
             default=DEFAULT_BACKEND,
             description="The backend Calliope builds the optimisation problem on. Only HiGHS "
@@ -57,6 +58,7 @@ CALLIOPE_SOLVE_OPTIONS: Final = SolveOptions(
         ),
         SolveOption(
             name=SOLVER_OPTIONS,
+            label="Solver options",
             value_type=SolveOptionType.MAPPING,
             description="Further solver options, under the solver's own names, passed on as "
             "given. Only the options listed in allowed_keys are accepted.",
@@ -64,6 +66,7 @@ CALLIOPE_SOLVE_OPTIONS: Final = SolveOptions(
         ),
         SolveOption(
             name="zero_threshold",
+            label="Zero threshold",
             value_type=SolveOptionType.NUMBER,
             minimum=0,
             description="Result values smaller than this are set to zero, as optimisation "
@@ -71,6 +74,7 @@ CALLIOPE_SOLVE_OPTIONS: Final = SolveOptions(
         ),
         SolveOption(
             name="postprocessing_active",
+            label="Postprocessing",
             value_type=SolveOptionType.BOOLEAN,
             description="Whether Calliope runs its postprocessing after the solve.",
         ),
@@ -82,6 +86,7 @@ OPERATE_SOLVE_OPTIONS: Final = SolveOptions(
         *CALLIOPE_SOLVE_OPTIONS.options,
         SolveOption(
             name=WINDOW,
+            label="Window",
             value_type=SolveOptionType.STRING,
             default="24h",
             description="How far each window moves on from the last, as a pandas frequency "
@@ -89,6 +94,7 @@ OPERATE_SOLVE_OPTIONS: Final = SolveOptions(
         ),
         SolveOption(
             name=HORIZON,
+            label="Horizon",
             value_type=SolveOptionType.STRING,
             default="48h",
             description="How far ahead each window looks, as a pandas frequency such as 48h. "

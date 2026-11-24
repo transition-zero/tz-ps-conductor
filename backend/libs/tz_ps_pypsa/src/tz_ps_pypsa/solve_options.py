@@ -42,29 +42,40 @@ HIGHS_SOLVER_OPTIONS = (
 the log, the clock or the process, and none repeats an option declared below. A raw option
 reaches HiGHS unchecked, so an addition must meet the same bar."""
 
+HIPO = "hipo"
+
 HIGHS_ALGORITHMS = {
     "simplex": "simplex",
-    "ipm": "interior point (ipm)",
-    "hipo": "the HiPO interior point (hipo)",
+    "ipm": "interior point, HiPO where it is installed (ipm)",
+    "ipx": "the IPX interior point (ipx)",
+    HIPO: "the HiPO interior point (hipo)",
     "pdlp": "first-order PDLP (pdlp)",
 }
 
 
 def build_algorithm_description(offered: Iterable[str]) -> str:
-    named = [HIGHS_ALGORITHMS[algorithm] for algorithm in offered]
+    algorithms = tuple(offered)
+    named = [HIGHS_ALGORITHMS[algorithm] for algorithm in algorithms]
     listed = " or ".join([", ".join(named[:-1]), named[-1]] if len(named) > 1 else named)
-    return f"The HiGHS algorithm: {listed}. Left unchosen, HiGHS chooses."
+    ending = (
+        "The default is the HiPO interior point (hipo), except with a quadratic cost, where "
+        "HiGHS chooses."
+        if HIPO in algorithms
+        else "Left unchosen, HiGHS chooses."
+    )
+    return f"The HiGHS algorithm: {listed}. {ending}"
 
 
 _WITH_HIGHS = (SolveOptionCondition(option=SOLVER, values=(HIGHS,)),)
 
 
 def _build_highs_option(
-    name: str, value_type: SolveOptionType, description: str, **declared: object
+    name: str, label: str, value_type: SolveOptionType, description: str, **declared: object
 ) -> SolveOption:
     return SolveOption.model_validate(
         {
             "name": name,
+            "label": label,
             "value_type": value_type,
             "description": description,
             "applies_when": _WITH_HIGHS,
@@ -73,9 +84,13 @@ def _build_highs_option(
     )
 
 
-def _build_flag(name: str, description: str, *, default: bool = False) -> SolveOption:
+def _build_flag(name: str, label: str, description: str, *, default: bool = False) -> SolveOption:
     return SolveOption(
-        name=name, value_type=SolveOptionType.BOOLEAN, default=default, description=description
+        name=name,
+        label=label,
+        value_type=SolveOptionType.BOOLEAN,
+        default=default,
+        description=description,
     )
 
 
@@ -86,45 +101,52 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
     options=(
         SolveOption(
             name=SOLVER,
+            label="Solver",
             value_type=SolveOptionType.STRING,
             default=HIGHS,
             description=(
-                "HiGHS comes with Composer. Another solver is offered only when it is "
+                "HiGHS comes with Conductor. Another solver is offered only when it is "
                 "installed and licensed."
             ),
         ),
         _build_highs_option(
             ALGORITHM,
+            "Algorithm",
             SolveOptionType.STRING,
             build_algorithm_description(HIGHS_ALGORITHMS),
             allowed_values=tuple(HIGHS_ALGORITHMS),
         ),
         _build_highs_option(
             THREADS,
+            "Threads",
             SolveOptionType.INTEGER,
             "How many threads HiGHS may use. Left unchosen, HiGHS chooses.",
             minimum=1,
         ),
         _build_highs_option(
             CROSSOVER,
+            "Crossover",
             SolveOptionType.BOOLEAN,
             "Whether HiGHS runs crossover after an interior point solve, to reach a basic "
             "solution. Left unchosen, HiGHS chooses.",
         ),
         _build_highs_option(
             TIME_LIMIT,
+            "Time limit",
             SolveOptionType.NUMBER,
             "The most seconds HiGHS may run before it stops.",
             minimum=0,
         ),
         _build_highs_option(
             MIP_GAP,
+            "MIP gap",
             SolveOptionType.NUMBER,
             "The relative MIP gap at which HiGHS stops (mip_rel_gap).",
             minimum=0,
         ),
         _build_highs_option(
             SOLVER_OPTIONS,
+            "Solver options",
             SolveOptionType.MAPPING,
             "Further HiGHS options, under HiGHS's own names, passed on as given. Only "
             "the options listed in allowed_keys are accepted.",
@@ -132,6 +154,7 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
         ),
         _build_highs_option(
             PASS_NAMES_TO_SOLVER,
+            "Pass names to solver",
             SolveOptionType.BOOLEAN,
             "Whether HiGHS is given the name of every row and column, so that its log and "
             "messages show names, not indices. Names cost memory.",
@@ -139,6 +162,7 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
         ),
         _build_highs_option(
             LIMITS_AS_BOUNDS,
+            "Limits as bounds",
             SolveOptionType.BOOLEAN,
             "Whether the dispatch limits of fixed-capacity components reach HiGHS as "
             "variable bounds, not as constraint rows, which takes much less memory. The "
@@ -150,6 +174,7 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
         ),
         _build_highs_option(
             SPARSE_KIRCHHOFF,
+            "Sparse Kirchhoff",
             SolveOptionType.BOOLEAN,
             "Whether each Kirchhoff voltage law row is built from the branches of its own "
             "cycle only. The rows are the same, and a meshed AC network takes much less "
@@ -159,14 +184,17 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
         ),
         _build_flag(
             INCLUDE_OBJECTIVE_CONSTANT,
+            "Include objective constant",
             "Whether the objective includes the constant term from existing capacity.",
         ),
         _build_flag(
             "linearized_unit_commitment",
+            "Linearised unit commitment",
             "Whether unit commitment is relaxed to a linear problem.",
         ),
         SolveOption(
             name="transmission_losses",
+            label="Transmission losses",
             value_type=SolveOptionType.INTEGER,
             default=0,
             minimum=0,
@@ -177,6 +205,7 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
         ),
         _build_flag(
             ASSIGN_ALL_DUALS,
+            "Assign all duals",
             "Whether every constraint's dual is kept. A linear model fills the mu_lower and "
             "mu_upper of its components; limits_as_bounds and a model with integer "
             "variables leave them empty.",
@@ -184,6 +213,7 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
         ),
         _build_flag(
             "compute_infeasibilities",
+            "Compute infeasibilities",
             "Whether an infeasible model's irreducible infeasible set is computed, for a "
             "solver that can.",
         ),
@@ -204,6 +234,7 @@ PF_SOLVE_OPTIONS = SolveOptions(
     options=(
         SolveOption(
             name=X_TOL,
+            label="Tolerance",
             value_type=SolveOptionType.NUMBER,
             default=1e-6,
             minimum=0,
@@ -213,16 +244,19 @@ PF_SOLVE_OPTIONS = SolveOptions(
         ),
         _build_flag(
             USE_SEED,
+            "Use seed",
             "Whether each timestep starts from the voltages the version holds, such as an "
             "earlier power flow's, rather than from 1 per unit and 0 degrees.",
         ),
         _build_flag(
             DISTRIBUTE_SLACK,
+            "Distribute slack",
             "Whether the slack is shared among the generators, rather than taken by the "
             "slack generator alone.",
         ),
         SolveOption(
             name=SLACK_WEIGHTS,
+            label="Slack weights",
             value_type=SolveOptionType.STRING,
             default="p_set",
             allowed_values=PF_SLACK_WEIGHTS,

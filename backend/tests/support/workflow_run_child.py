@@ -19,9 +19,9 @@ from pathlib import Path
 import tz_ps_pypsa
 from tz_ps_datawarehouse.errors import ProjectNotFoundError
 
-from tz_ps_composer.dependencies import ENV_VAR
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.dependencies import ENV_VAR
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _PROJECT = "Demo"
 _NETWORK = "one-bus"
@@ -56,7 +56,7 @@ def run_once() -> str:
 
     workflow = (
         Workflow(_WORKFLOW)
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         .add_step("load", load, Var("base"))
         .add_step("store", save, Output("load"), as_new_version_of=Var("base"))
     )

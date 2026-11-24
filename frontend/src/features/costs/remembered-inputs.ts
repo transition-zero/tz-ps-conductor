@@ -20,7 +20,7 @@ export interface RememberedInputs {
 }
 
 const storageKey = (framework: string, type: string) =>
-	`composer.costs.rate-per-unit.${framework}/${type}`;
+	`conductor.costs.rate-per-unit.${framework}/${type}`;
 
 function isRemembered(value: unknown): value is RememberedInputs {
 	if (typeof value !== "object" || value === null) {

@@ -7,21 +7,20 @@ import {
 	useQuery,
 } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { ComparedDerivedValue } from "@tz-ps-composer/sdk/generated/model/comparedDerivedValue";
-import type { ComparedRun } from "@tz-ps-composer/sdk/generated/model/comparedRun";
-import type { DerivedValueCellRow } from "@tz-ps-composer/sdk/generated/model/derivedValueCellRow";
-import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
-import type { RunComparison } from "@tz-ps-composer/sdk/generated/model/runComparison";
-import type { RunComparisonQuery } from "@tz-ps-composer/sdk/generated/model/runComparisonQuery";
-import { getGetFrameworkConstraintVocabularyQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+import type { ComparedDerivedValue } from "@tz-ps-conductor/sdk/generated/model/comparedDerivedValue";
+import type { ComparedRun } from "@tz-ps-conductor/sdk/generated/model/comparedRun";
+import type { DerivedValueCellRow } from "@tz-ps-conductor/sdk/generated/model/derivedValueCellRow";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
+import type { RunComparison } from "@tz-ps-conductor/sdk/generated/model/runComparison";
+import type { RunComparisonQuery } from "@tz-ps-conductor/sdk/generated/model/runComparisonQuery";
+import { getGetFrameworkConstraintVocabularyQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
 	compareRuns,
 	getCompareRunsMutationKey,
-} from "@tz-ps-composer/sdk/generated/runs/runs";
+} from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { useMemo, useState } from "react";
 import { readProblem } from "#/features/forms/problem";
 import { runFacts } from "#/features/networks/latest-run";
-import { projectLabel } from "#/features/projects/reserved-project";
 import {
 	BY_COMPONENT,
 	groupKeys,
@@ -234,7 +233,7 @@ function runLabel({ run }: ComparedRun): string {
 }
 
 function runSubtitle({ run }: ComparedRun): string {
-	return `${run.network == null ? shortId(run.id) : projectLabel(run.network.project)} · ${runFacts(run)}`;
+	return `${run.network == null ? shortId(run.id) : run.network.project} · ${runFacts(run)}`;
 }
 
 function RunLink({ compared }: { compared: ComparedRun }) {

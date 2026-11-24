@@ -14,8 +14,9 @@ import { type FileDrop, holdsFiles, readDrop } from "#/ui/hooks/use-file-drop";
 export interface WindowDropHandler {
 	label: ReactNode;
 	// Extensions, ignoring case. A drop of one file of another kind is refused before
-	// `onDrop`; a drop of several files or a folder reaches `onDrop` whole.
-	accept: readonly string[];
+	// `onDrop`; a drop of several files or a folder, or any drop without `accept`,
+	// reaches `onDrop` whole.
+	accept: readonly string[] | undefined;
 	onDrop: (drop: FileDrop) => void;
 }
 
@@ -68,10 +69,11 @@ function deliver(handler: WindowDropHandler | undefined, dropped: FileDrop) {
 	if (handler === undefined) {
 		return;
 	}
-	const refused = refusal(dropped, handler.accept);
-	if (refused !== undefined) {
+	const { accept } = handler;
+	const refused = accept === undefined ? undefined : refusal(dropped, accept);
+	if (refused !== undefined && accept !== undefined) {
 		toast.error(`Could not import ${refused.name}.`, {
-			description: `It is not a ${handler.accept.join(" or ")} file.`,
+			description: `It is not a ${accept.join(" or ")} file.`,
 		});
 		return;
 	}
