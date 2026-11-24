@@ -19,7 +19,13 @@ import {
 	workflowRunNodes,
 } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
-import { renderWithRouter, screen, userEvent, within } from "#/test/render";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "#/test/render";
 import { server } from "#/test/server";
 
 const ID = "3f2a9c0d5e";
@@ -150,6 +156,48 @@ test("a step that answered nothing says why", async () => {
 	// Assert
 	await screen.findByText(/This step answered nothing/);
 	expect(panel()).toHaveTextContent("This step answered nothing");
+});
+
+test("a preview that failed before its step ended is read again once the step succeeds", async () => {
+	// Arrange
+	answerRun();
+	let reads = 0;
+	server.use(
+		http.get("*/workflow-runs/:id/preview", () => {
+			reads += 1;
+			return reads === 1
+				? problemResponse(404, "step-preview-not-found", "absent")
+				: Response.json(PREVIEW);
+		}),
+	);
+
+	// Act
+	await openStep("Load");
+
+	// Assert
+	await within(panel()).findByRole("region", { name: "Generator" });
+	expect(reads).toBe(2);
+});
+
+test("a second failed read of the preview stops the reads", async () => {
+	// Arrange
+	answerRun();
+	let reads = 0;
+	server.use(
+		http.get("*/workflow-runs/:id/preview", () => {
+			reads += 1;
+			return problemResponse(404, "step-preview-not-found", "absent");
+		}),
+	);
+
+	// Act
+	await openStep("Load");
+
+	// Assert
+	await screen.findByText(/This step answered nothing/);
+	await waitFor(() => expect(reads).toBe(2));
+	await new Promise((settle) => setTimeout(settle, 200));
+	expect(reads).toBe(2);
 });
 
 test("the panel saves the output as a new network", async () => {
