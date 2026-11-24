@@ -169,9 +169,11 @@ function rangeText<TRow>(
 	const byId = new Map(columns.map((column) => [columnId(column), column]));
 	const header = range.colIds.map((colId) => {
 		const column = api.getColumn(colId);
-		return column === null
-			? colId
-			: (api.getDisplayNameForColumn(column, "header") ?? colId);
+		return guardFormula(
+			column === null
+				? colId
+				: (api.getDisplayNameForColumn(column, "header") ?? colId),
+		);
 	});
 	const body = range.rowIds.map((rowId) =>
 		range.colIds.map((colId) => cellText(api, rowId, colId, byId.get(colId))),
@@ -670,12 +672,9 @@ export function useCellRange<TRow>({
 			} else if (command && key === "c") {
 				handled = event.shiftKey && copyRange(grid, true);
 			} else if (command && key === "d") {
-				const range = rangeOf(grid, live());
-				handled =
-					fillDown !== undefined &&
-					range !== undefined &&
-					range.rowIds.length > 1;
-				if (handled && range !== undefined) fillDown?.(range);
+				const range = reported(grid, live());
+				handled = fillDown !== undefined && range !== undefined;
+				if (range !== undefined && range.rowIds.length > 1) fillDown?.(range);
 			} else if (
 				!command &&
 				(event.key === "Delete" || event.key === "Backspace")

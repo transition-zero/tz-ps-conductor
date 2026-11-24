@@ -624,7 +624,7 @@ components:
 
     Capabilities:
       type: object
-      required: [network_history, run_measures, network_files]
+      required: [network_history, run_measures, network_files, mcp_server]
       description: >-
         What a user can do on this server. Each capability is named for what
         the user can do, not for the storage or service behind it, so a new
@@ -650,6 +650,13 @@ components:
             Which network file formats the server can import or export. A format
             comes from an installed file package, so a server without that
             package does not list it.
+        mcp_server:
+          $ref: '#/components/schemas/Capability'
+          description: >-
+            Whether this server mounts an MCP endpoint at `/api/mcp`. It does
+            so only when `mcp.enabled` is true and the server listens on a
+            loopback host. When it does not, `is_available` is false and
+            `reason` is `configured`.
 
     NetworkFilesCapability:
       description: >-
@@ -3836,8 +3843,13 @@ components:
           * `{"$output": <step id>, "attributes": [<name>, ...]}`: the output of a
             step, or a field of it.
           * `{"$loop_input": {}}`: the input of the current pass of a loop.
+          * `{"$pass_number": {}}`: the number of the current pass of a loop, from 1.
+          * `{"$previous": <output>}`: what an `$output` gave in the pass before. In
+            pass 1 it gives no value, and a comparison with it does not hold.
           * `{"$set": <value>}`, `{"$add": <value>}`, `{"$scale": <value>}`: a change
             of one value of a component.
+          * `{"$subtract": [<value>, <value>]}`, `{"$divide": [<value>, <value>]}` and
+            `{"$abs": <value>}`: arithmetic in a comparison.
           * `{"$compare": {"left": <value>, "operator": <one of <, <=, >, >=, ==, !=>,
             "right": <value>}}`: a comparison.
           * `{"$all": [<condition>, ...]}`, `{"$any": [<condition>, ...]}` and
