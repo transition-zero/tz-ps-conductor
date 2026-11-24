@@ -443,12 +443,12 @@ def test_list_orders_by_the_stored_name_not_by_its_encoded_path(
     assert listed == ["Z-workflow", "a-workflow"]
 
 
-def test_an_unfiltered_listing_holds_a_workflow_of_the_reserved_project(
-    workflows: WorkflowWarehouse,
+def test_an_unfiltered_listing_holds_a_workflow_of_the_empty_name_project(
+    workflows: WorkflowWarehouse, add_project: Callable[[str], None]
 ) -> None:
-    """The reserved unassigned project is the empty name, and a file backend writes no
-    project record for it until something else does, so a listing that read the project
-    records would miss its workflows."""
+    """The unassigned project is the empty name, which a file backend stores under a segment
+    of its own, so a listing that read only the named project folders would miss it."""
+    add_project("")
     key = WorkflowKey("", "unassigned-workflow")
     workflows.add(_build_save(key=key, title="Unassigned"))
 
