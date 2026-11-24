@@ -1325,40 +1325,153 @@ test("Projects before typing draws 4 placeholders while it loads", async () => {
 	await waitFor(() => expect(placeholders("Projects")).toBe(4));
 });
 
-test("an answer within 150ms of the search draws no placeholder, and one still held past 150ms does", async () => {
-	// Arrange
+async function typeOnFakeTimeouts(text: string) {
+	await renderWithRouter({ initialLocation: "/" });
+	await screen.findByRole("button", { name: "Search" });
+	const opened = await openWithKeys();
 	// Timeouts only: faking intervals here leaves later tests' dialogs unable to close.
-	vi.useFakeTimers({
-		shouldAdvanceTime: true,
-		toFake: ["setTimeout", "clearTimeout"],
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	fireEvent.change(opened.getByRole("combobox", { name: "Search" }), {
+		target: { value: text },
 	});
+	await act(() => vi.advanceTimersByTimeAsync(150));
+}
+
+function heldSearch() {
 	const held = gate();
 	onTestFinished(held.release);
 	server.use(
 		getListAllNetworksMockHandler(async ({ request }) => {
-			if (new URL(request.url).searchParams.has("search")) await held.opened;
-			return page([]);
+			if (!new URL(request.url).searchParams.has("search")) return page([]);
+			await held.opened;
+			return page([summary("vn", "new vn")]);
 		}),
 	);
-	await renderWithRouter({ initialLocation: "/" });
-	await screen.findByRole("button", { name: "Search" });
-	const opened = await openWithKeys();
-	fireEvent.change(opened.getByRole("combobox", { name: "Search" }), {
-		target: { value: "n" },
-	});
-	await act(() => vi.advanceTimersByTimeAsync(150));
+	return held;
+}
+
+test("a search still held 150ms after it is sent draws placeholders, and not a moment before", async () => {
+	// Arrange
+	heldSearch();
+	await typeOnFakeTimeouts("n");
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(100));
+	await act(() => vi.advanceTimersByTimeAsync(149));
 
 	// Assert
 	expect(palette().queryAllByRole("group", { name: "Networks" })).toEqual([]);
 
 	// Act
-	await act(() => vi.advanceTimersByTimeAsync(100));
+	await act(() => vi.advanceTimersByTimeAsync(2));
 
 	// Assert
 	expect(placeholders("Networks")).toBeGreaterThan(0);
+});
+
+test("a search answered within 150ms of being sent shows its rows and never a placeholder", async () => {
+	// Arrange
+	const held = heldSearch();
+	await typeOnFakeTimeouts("n");
+	let drawn = false;
+	const watching = new MutationObserver(() => {
+		drawn ||= document.querySelector("[data-slot=skeleton]") !== null;
+	});
+	watching.observe(document.body, { childList: true, subtree: true });
+	onTestFinished(() => watching.disconnect());
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(100));
+	held.release();
+	await act(() => vi.advanceTimersByTimeAsync(200));
+
+	// Assert
+	expect(groupRows("Networks")).toEqual(["new vnSucceededvn"]);
+	expect(drawn).toBe(false);
+});
+
+test("inside gb with the server held, typing wind and Enter at once opens the local network", async () => {
+	// Arrange
+	const held = gate();
+	onTestFinished(held.release);
+	server.use(
+		getListNetworksMockHandler(
+			page([
+				getGetNetworkResponseMock({
+					project: "gb",
+					name: "wind",
+					status: "not_run",
+				}),
+			]),
+		),
+		getListAllNetworksMockHandler(async ({ request }) => {
+			if (new URL(request.url).searchParams.has("search")) await held.opened;
+			return page([]);
+		}),
+		getListProjectsMockHandler(async ({ request }) => {
+			if (new URL(request.url).searchParams.has("search")) await held.opened;
+			return page([]);
+		}),
+	);
+	const { router } = await renderWithRouter({
+		initialLocation: "/projects/gb",
+	});
+	await screen.findByRole("button", { name: "Search" });
+	const opened = await openWithKeys();
+	await waitFor(() => expect(groupRows("In gb")).toHaveLength(1));
+
+	// Act
+	await userEvent.type(
+		opened.getByRole("combobox", { name: "Search" }),
+		"wind",
+	);
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe("/projects/gb/networks/wind"),
+	);
+});
+
+test("inside gb with its networks still loading, an empty server answer does not say No results found.", async () => {
+	// Arrange
+	const local = gate();
+	onTestFinished(local.release);
+	server.use(
+		getListNetworksMockHandler(async () => {
+			await local.opened;
+			return page([]);
+		}),
+	);
+	let said = false;
+	const watching = new MutationObserver(() => {
+		said ||=
+			document.querySelector("[data-slot=command-empty]") !== null ||
+			(document
+				.querySelector("[role=dialog] [role=status]")
+				?.textContent?.includes("No results found.") ??
+				false);
+	});
+	watching.observe(document.body, {
+		childList: true,
+		subtree: true,
+		characterData: true,
+	});
+	onTestFinished(() => watching.disconnect());
+	await openAndType("/projects/gb/networks/b", "zzz");
+	await waitFor(() => expect(placeholders("In gb")).toBeGreaterThan(0));
+
+	// Assert
+	expect(said).toBe(false);
+
+	// Act
+	local.release();
+
+	// Assert
+	expect(
+		await palette().findByText("No results found.", {
+			selector: "[data-slot=command-empty]",
+		}),
+	).toBeVisible();
 });
 
 test("a search slower than typing keeps its placeholders through the next keystroke and never shows the groups from before typing", async () => {
@@ -1396,7 +1509,7 @@ test("a search slower than typing keeps its placeholders through the next keystr
 	]);
 });
 
-test("opening with a Recent lookup still out shows Projects and Navigate at once", async () => {
+test("opening with a Recent lookup still out shows Projects and Navigate at once, with nothing selected below it", async () => {
 	// Arrange
 	remember("b");
 	const held = gate();
@@ -1411,7 +1524,7 @@ test("opening with a Recent lookup still out shows Projects and Navigate at once
 			});
 		}),
 	);
-	await renderWithRouter({ initialLocation: "/" });
+	const { router } = await renderWithRouter({ initialLocation: "/" });
 	await screen.findByRole("button", { name: "Search" });
 
 	// Act
@@ -1420,6 +1533,14 @@ test("opening with a Recent lookup still out shows Projects and Navigate at once
 	// Assert
 	expect(groups()).toEqual(expect.arrayContaining(["Projects", "Navigate"]));
 	expect(groupRows("Navigate")).toHaveLength(5);
+	expect(selected()).toEqual([]);
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(router.state.location.pathname).toBe("/");
+	expect(queryPalette()).not.toBeNull();
 });
 
 test("Backspace after an empty answer drops No results found. at once", async () => {

@@ -391,7 +391,8 @@ function CommandPaletteBody({
 	// The delay counts from when the search is sent, not from the keystroke.
 	const skeletons = useSpinDelay(loading, settled);
 	const holding = loading && !skeletons;
-	// Once drawn, a group's placeholders stay for their minimum time even if it answers.
+	// Placeholders drawn for the last groups to answer stay for the minimum time; a
+	// group that answers while another still loads drops its placeholders at once.
 	const [drawn, setDrawn] = useState<string[]>([]);
 	if (loading && waiting.join("\n") !== drawn.join("\n")) setDrawn(waiting);
 	const listed = holding
@@ -405,7 +406,8 @@ function CommandPaletteBody({
 							: [],
 				)
 			: shown;
-	const empty = listed.length === 0 && groups.every(({ pending }) => !pending);
+	const empty =
+		!loading && listed.length === 0 && groups.every(({ pending }) => !pending);
 	const failures = [
 		...new Set(groups.flatMap(({ failed }) => (failed ? [failed] : []))),
 	];
@@ -418,8 +420,8 @@ function CommandPaletteBody({
 	// loading above it. While one is, nothing is selected unless the user moved there:
 	// a value no item has, renewed to undo cmdk's own pick, keeps Enter from opening a
 	// row the user has not seen.
-	const firstGroup = listed.find(({ failed }) => !failed);
-	const first = holding ? undefined : firstGroup?.rows?.[0]?.value;
+	const first = (holding ? shown : listed).find(({ failed }) => !failed)
+		?.rows?.[0]?.value;
 	const shape = [
 		needle,
 		...listed.map(({ rows, failed }) =>
