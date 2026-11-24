@@ -346,6 +346,25 @@ export function useDeleteComponents({
 		if (mine === ticket.current) finish();
 	};
 
+	// Says so when the draft or the network left `version` while the delete was read.
+	const movedFrom = (version: string) => {
+		const shown = versions.current;
+		const drafted = readDraft(project, name)?.baseVersion;
+		if (
+			(drafted ?? shown.base) === version &&
+			(shown.current === undefined || shown.current === shown.base)
+		)
+			return false;
+		toast.add({
+			title:
+				drafted !== undefined && drafted !== version
+					? t`The draft moved to another version while the delete was read. Delete again.`
+					: t`The network moved to another version while the delete was read. Delete again.`,
+			type: "error",
+		});
+		return true;
+	};
+
 	const apply = (planned: Pending, scopes: Scopes) => {
 		let deleted: readonly EntryKey[] = [];
 		write((current) => {
@@ -435,8 +454,8 @@ export function useDeleteComponents({
 				const next: Pending = { roots, graph, scopes, version, label };
 				return () => {
 					const latest = readDraft(project, name) ?? emptyDraft(version);
-					if (isQuiet(planDeletes(latest, roots, graph))) apply(next, scopes);
-					else setPending(next);
+					if (!isQuiet(planDeletes(latest, roots, graph))) setPending(next);
+					else if (!movedFrom(version)) apply(next, scopes);
 				};
 			},
 			undefined,
@@ -447,20 +466,7 @@ export function useDeleteComponents({
 	const confirm = (held: Pending) => {
 		if (tokens === undefined) return;
 		const moved = () => {
-			const shown = versions.current;
-			const drafted = readDraft(project, name)?.baseVersion;
-			if (
-				(drafted ?? shown.base) === held.version &&
-				(shown.current === undefined || shown.current === shown.base)
-			)
-				return false;
-			toast.add({
-				title:
-					drafted !== undefined && drafted !== held.version
-						? t`The draft moved to another version while the delete was read. Delete again.`
-						: t`The network moved to another version while the delete was read. Delete again.`,
-				type: "error",
-			});
+			if (!movedFrom(held.version)) return false;
 			onConfirmFailed();
 			return true;
 		};
@@ -484,33 +490,48 @@ export function useDeleteComponents({
 		void run(
 			held.label,
 			async () => {
+				const place = { project, name, framework, version: held.version };
 				await extendGraph(
 					queryClient,
-					{ project, name, framework, version: held.version },
+					place,
 					tokens,
 					held.roots,
 					[],
 					held.graph,
 				);
 				const now = readDraft(project, name) ?? emptyDraft(held.version);
-				const scopes = await readScopes(
-					now,
-					planDeletes(now, held.roots, held.graph),
-					held.graph,
-					held.scopes,
-				);
+				let graph = held.graph;
+				let planned = planDeletes(now, held.roots, graph);
+				// As at the start: a draft change made since can need the saved rows.
+				if (
+					!graph.savedRead &&
+					(touchesSaved(planned) || patchesTypedReference(now, graph))
+				) {
+					graph = newGraph(tokens, true);
+					await extendGraph(
+						queryClient,
+						place,
+						tokens,
+						held.roots,
+						[type],
+						graph,
+					);
+					planned = planDeletes(now, held.roots, graph);
+				}
+				const scopes = await readScopes(now, planned, graph, held.scopes);
+				const next: Pending = { ...held, graph, scopes };
 				return () => {
 					if (moved()) return;
 					const latest = planDeletes(
 						readDraft(project, name) ?? emptyDraft(held.version),
 						held.roots,
-						held.graph,
+						graph,
 					);
 					// The reads, or an edit made while they ran, found more than the
 					// dialog listed: it lists it and asks again.
 					if (listedIds(latest).some((each) => !shown.has(each)))
-						setPending({ ...held, scopes });
-					else apply(held, scopes);
+						setPending(next);
+					else apply(next, scopes);
 				};
 			},
 			onConfirmFailed,

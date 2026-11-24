@@ -406,6 +406,12 @@ function SaveVersionDialogBody({
 	const undescribed = writtenTypes.filter(
 		(type, at) => waited.has(type) && described.failed[at] === true,
 	);
+	// A type the draft only changes is told with the rows it changes.
+	const createdTypes = new Set(creates.map((entry) => entry.type));
+	const changedUndescribed = undescribed.filter(
+		(type) => !createdTypes.has(type),
+	);
+	const addedUndescribed = undescribed.filter((type) => createdTypes.has(type));
 	const networkUnread = network.data === undefined && network.isError;
 	const empty: BatchRefusal[] = creates.flatMap((entry) =>
 		(descriptionOf.get(entry.type)?.fields ?? [])
@@ -966,50 +972,65 @@ function SaveVersionDialogBody({
 					{plural(count, { one: "# change", other: "# changes" })}
 				</span>
 			</div>
-			{landed === undefined && (undescribed.length > 0 || networkUnread) && (
-				<div className="flex items-center gap-3">
-					<p role="alert" className="flex-1 text-destructive text-sm">
-						{t`The fields of the components the draft adds could not be read.`}
-					</p>
-					<Button
-						type="button"
-						variant="outline"
-						size="sm"
-						onClick={() => {
-							if (networkUnread) void network.refetch();
-							for (const type of undescribed)
-								void queryClient.refetchQueries({
-									queryKey: componentTypeQueryOptions(framework, type).queryKey,
-								});
-						}}
-					>
-						{t`Try again`}
-					</Button>
-				</div>
-			)}
-			{landed === undefined && (unread.length > 0 || typeListUnread) && (
-				<div className="flex items-center gap-3">
-					<p role="alert" className="flex-1 text-destructive text-sm">
-						{t`The components the draft changes could not be read.`}
-					</p>
-					<Button
-						type="button"
-						variant="outline"
-						size="sm"
-						onClick={() => {
-							if (typeListUnread) void types.refetch();
-							for (const type of unread)
-								void queryClient.refetchQueries({
-									queryKey: getListComponentsQueryOptions(project, name, type, {
-										version: draft?.baseVersion ?? "",
-									}).queryKey,
-								});
-						}}
-					>
-						{t`Try again`}
-					</Button>
-				</div>
-			)}
+			{landed === undefined &&
+				(addedUndescribed.length > 0 || networkUnread) && (
+					<div className="flex items-center gap-3">
+						<p role="alert" className="flex-1 text-destructive text-sm">
+							{t`The fields of the components the draft adds could not be read.`}
+						</p>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							onClick={() => {
+								if (networkUnread) void network.refetch();
+								for (const type of addedUndescribed)
+									void queryClient.refetchQueries({
+										queryKey: componentTypeQueryOptions(framework, type)
+											.queryKey,
+									});
+							}}
+						>
+							{t`Try again`}
+						</Button>
+					</div>
+				)}
+			{landed === undefined &&
+				(unread.length > 0 ||
+					typeListUnread ||
+					changedUndescribed.length > 0) && (
+					<div className="flex items-center gap-3">
+						<p role="alert" className="flex-1 text-destructive text-sm">
+							{t`The components the draft changes could not be read.`}
+						</p>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							onClick={() => {
+								if (typeListUnread) void types.refetch();
+								for (const type of changedUndescribed)
+									void queryClient.refetchQueries({
+										queryKey: componentTypeQueryOptions(framework, type)
+											.queryKey,
+									});
+								for (const type of unread)
+									void queryClient.refetchQueries({
+										queryKey: getListComponentsQueryOptions(
+											project,
+											name,
+											type,
+											{
+												version: draft?.baseVersion ?? "",
+											},
+										).queryKey,
+									});
+							}}
+						>
+							{t`Try again`}
+						</Button>
+					</div>
+				)}
 			{landed === undefined && empty.length > 0 && (
 				<div className="flex flex-col gap-2">
 					<p className="text-destructive text-sm">

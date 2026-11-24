@@ -4126,3 +4126,217 @@ test("leaving the page while a delete is read closes its reading toast", async (
 		expect(screen.queryByText("Reading what refers to Z1_3…")).toBeNull(),
 	);
 });
+
+test("a saved row's typed reference another tab points at the create while the dialog is open is listed, and the delete waits for another confirm", async () => {
+	// Arrange
+	const SHAPE = {
+		component_type: "Shape",
+		name: "S1",
+		component: "Bus",
+		idx: "Z2_1",
+	} as ComponentBody;
+	setUp({ shapes: [SHAPE] });
+	storeDraft([
+		{ op: "create", type: "buses", name: "B9", id: "b9", body: {} },
+		{
+			op: "create",
+			type: "generators",
+			name: "G9",
+			id: "g9",
+			body: { bus: "Z2_1", bus_hint: "B9" },
+		},
+	]);
+	await open();
+	await screen.findByTestId(gridTestId.cell("B9", "name"));
+	await deleteTicked("B9");
+	await screen.findByRole("dialog", { name: "Delete bus B9?" });
+	act(() => {
+		updateDraft("gb", "zonal", "v7", (current) =>
+			editField(current, { type: "shapes", name: "S1" }, "idx", "B9", SHAPE),
+		);
+	});
+
+	// Act
+	await confirm(/^Delete/);
+
+	// Assert
+	expect(
+		await within(
+			await screen.findByRole("dialog", { name: "Delete bus B9?" }),
+		).findByText("Shape S1's idx will name nothing."),
+	).toBeVisible();
+	expect((await stored())?.entries).toContainEqual(
+		expect.objectContaining({ op: "create", name: "B9" }),
+	);
+});
+
+test("a delete of creates whose draft moved to another version while it was read writes nothing", async () => {
+	// Arrange
+	setUp({ storesNameGenerators: true });
+	const B9 = {
+		op: "create",
+		type: "buses",
+		name: "B9",
+		id: "b9",
+		body: {},
+	} as const;
+	storeDraft([
+		B9,
+		{
+			op: "create",
+			type: "generators",
+			name: "G9",
+			id: "g9",
+			body: { bus: "B9" },
+		},
+	]);
+	await open();
+	await screen.findByTestId(gridTestId.cell("B9", "name"));
+	const release = holdDescription("stores");
+	onTestFinished(release);
+	await deleteTicked("B9");
+	act(() => {
+		writeDraft("gb", "zonal", { baseVersion: "v8", entries: [B9] });
+	});
+
+	// Act
+	release();
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"The draft moved to another version while the delete was read. Delete again.",
+		),
+	).toBeVisible();
+	expect(await stored()).toMatchObject({ baseVersion: "v8", entries: [B9] });
+});
+
+test("Save says the components the draft changes could not be read when only an updated row's type fails", async () => {
+	// Arrange
+	setUp({
+		shapes: [
+			{ component_type: "Shape", name: "S1", component: "Bus", idx: "Z2_1" },
+		] as ComponentBody[],
+	});
+	storeDraft([
+		{
+			op: "update",
+			type: "shapes",
+			name: "S1",
+			patch: { idx: "Z1_1" },
+			before: { idx: "Z2_1" },
+		},
+		{
+			op: "delete",
+			type: "buses",
+			name: "Z1_3",
+			cascade: false,
+			referrers: [],
+		},
+	]);
+	server.use(
+		http.get("*/frameworks/:framework/component-types/:type", ({ params }) =>
+			params.type === "shapes"
+				? HttpResponse.json(
+						{ type: "about:blank", title: "Boom", status: 500 },
+						{ status: 500 },
+					)
+				: undefined,
+		),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "More ways to save" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: /Save version…/ }),
+	);
+
+	// Assert
+	const dialog = await screen.findByRole("dialog", {
+		name: "Save a new version",
+	});
+	expect(
+		await within(dialog).findByText(
+			"The components the draft changes could not be read.",
+			{},
+			{ timeout: 5000 },
+		),
+	).toBeVisible();
+	expect(
+		within(dialog).queryByText(
+			"The fields of the components the draft adds could not be read.",
+		),
+	).toBeNull();
+});
+
+test("a struck referrer shows the name a rename in the draft gives what it points at", async () => {
+	// Arrange
+	setUp({ lines: [LINE_OFF] });
+	storeDraft([
+		{
+			op: "update",
+			type: "buses",
+			name: "Z2_1",
+			patch: { name: "Z8" },
+			before: { name: "Z2_1" },
+		},
+		{
+			op: "delete",
+			type: "buses",
+			name: "Z1_3",
+			cascade: true,
+			referrers: [{ type: "lines", name: "L" }],
+		},
+	]);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/lines` });
+	await screen.findByTestId(
+		gridTestId.cell("L", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+
+	// Assert
+	await waitFor(() => expect(cell("L", "bus1")).toHaveTextContent("Z8"));
+	expect(isDeleted("L")).toBe(true);
+});
+
+test("a create a cascade strikes is still marked as added in the draft", async () => {
+	// Arrange
+	storeDraft([
+		{
+			op: "create",
+			type: "generators",
+			name: "G9",
+			id: "g9",
+			body: { bus: "Z1_1" },
+		},
+		{
+			op: "delete",
+			type: "buses",
+			name: "Z1_1",
+			cascade: true,
+			referrers: [{ type: "generators", name: "G9" }],
+		},
+	]);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(
+		gridTestId.cell("G9", "name"),
+		{},
+		{ timeout: 5000 },
+	);
+
+	// Assert
+	expect(isDeleted("G9")).toBe(true);
+	expect(
+		within(cell("G9", "name")).getByText("Added in your draft"),
+	).toBeInTheDocument();
+});

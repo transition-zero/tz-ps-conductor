@@ -1041,20 +1041,17 @@ export function overlayRows(
 	}
 	const overlaid = saved.map((body): DraftRow => {
 		const entry = updates.get(body.name);
+		const followed = follow(body, entry?.patch ?? {});
 		// A referrer a cascade takes keeps its edits, a rename among them, and shows them.
 		if (deleted.has(body.name)) {
 			return {
 				key: body.name,
 				status: "deleted",
 				changed: entry === undefined ? [] : Object.keys(entry.patch),
-				body:
-					entry === undefined
-						? body
-						: ({ ...body, ...entry.patch } as ComponentBody),
+				body: { ...body, ...followed, ...entry?.patch } as ComponentBody,
 				saved: body,
 			};
 		}
-		const followed = follow(body, entry?.patch ?? {});
 		const fields = followed === undefined ? [] : Object.keys(followed);
 		if (entry !== undefined) {
 			return {
