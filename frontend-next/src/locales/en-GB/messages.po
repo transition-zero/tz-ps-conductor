@@ -1180,6 +1180,10 @@ msgstr "Could not slice the time axis. Try again."
 msgid "Could not start the solve. Try again."
 msgstr "Could not start the solve. Try again."
 
+#: src/features/palette/command-palette.tsx
+msgid "Couldn't load this project's networks."
+msgstr "Couldn't load this project's networks."
+
 #: src/features/networks/new-blank-network-dialog.tsx
 msgid "Create network"
 msgstr "Create network"

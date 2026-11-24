@@ -107,7 +107,7 @@ type Group = {
 	rows: Row[] | undefined;
 	placeholders: number;
 	withProject?: boolean;
-	failed?: boolean;
+	failed?: string;
 	pending?: boolean;
 };
 
@@ -194,12 +194,13 @@ function CommandPaletteBody({
 				params: { project: network.project, name: network.name },
 			}),
 	});
+	const searchFailed = t`Search failed. Keep typing to retry.`;
 	const served = <T,>(result: UseQueryResult<T>, rows: (data: T) => Row[]) => {
 		const pending = !settled || result.isFetching;
 		const found = result.data === undefined ? undefined : rows(result.data);
 		return {
 			rows: pending && found?.length === 0 ? undefined : found,
-			failed: result.isError,
+			failed: result.isError ? searchFailed : undefined,
 			pending,
 		};
 	};
@@ -260,7 +261,10 @@ function CommandPaletteBody({
 					placeholders: 4,
 					withProject: true,
 					rows: localMatches(needle)?.slice(0, LIMIT).map(networkRow),
-					failed: local.isError && !local.data,
+					failed:
+						local.isError && !local.data
+							? t`Couldn't load this project's networks.`
+							: undefined,
 				},
 				{
 					heading: t`Other projects`,
@@ -300,7 +304,9 @@ function CommandPaletteBody({
 		({ rows, failed }) => failed || rows?.length !== 0,
 	);
 	const empty = shown.length === 0 && groups.every(({ pending }) => !pending);
-	const failed = groups.some(({ failed }) => failed);
+	const failures = [
+		...new Set(groups.flatMap(({ failed }) => (failed ? [failed] : []))),
+	];
 
 	const searching =
 		typing && (local.isFetching || networks.isFetching || projects.isFetching);
@@ -377,7 +383,7 @@ function CommandPaletteBody({
 						{failed ? (
 							<div className="flex h-10 items-center gap-3 px-3 text-sm">
 								<CircleAlertIcon className="size-4.25 shrink-0 text-destructive" />
-								{t`Search failed. Keep typing to retry.`}
+								{failed}
 							</div>
 						) : rows === undefined ? (
 							PLACEHOLDER_WIDTHS.slice(0, placeholders).map((width) => (
@@ -406,7 +412,7 @@ function CommandPaletteBody({
 			</CommandList>
 			<div role="status" className="sr-only">
 				{empty && t`No results found.`}
-				{failed && t`Search failed. Keep typing to retry.`}
+				{failures.join(" ")}
 			</div>
 			<footer className="flex h-11 items-center gap-5 border-t px-6 text-sm text-muted-foreground">
 				<span className="flex items-center gap-1.5">
