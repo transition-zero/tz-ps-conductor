@@ -43,10 +43,12 @@ if TYPE_CHECKING:
 
 _NEXT_RUN = "next.json"
 _CANCEL_POLL_SECONDS = 0.1
-# The limit of tests/support/waits.TIMEOUT_SECONDS: no scenario waits longer for a cancel,
-# so a run still solving after it belongs to a scenario that failed before its cancel, and
-# would otherwise hold one of the shared server's run slots for the rest of the session.
-_GIVE_UP_SECONDS = 180.0
+# Three times tests/support/waits.TIMEOUT_SECONDS. It must be longer than any scenario takes
+# to send its cancel, which can be more than one wait: one scenario waits for a second run
+# to end before it cancels the first. A run still solving after it belongs to a scenario
+# that failed before its cancel, and would otherwise hold one of the shared server's run
+# slots for the rest of the session.
+_GIVE_UP_SECONDS = 540.0
 
 
 class SolverHarnessConfig(Config):

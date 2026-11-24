@@ -734,15 +734,17 @@ class PythonNetworkDriver:
 
     def confirm_not_solved(self, project: str, network: str) -> None:
         holder = get_project(project)
+        record = holder.get_network_record(network)
         found = (
-            holder.get_network_record(network).version.status,
+            record.version.status,
+            record.metadata,
             holder.list_versions(network, solved=True),
             holder.has_results(network),
         )
-        if found != (NetworkStatus.NOT_RUN, [], False):
+        if found != (NetworkStatus.NOT_RUN, {}, [], False):
             raise AssertionError(
-                f"expected {network!r} not run, with no solved version and no results to read, "
-                f"found {found}"
+                f"expected {network!r} not run, with no result metadata, no solved version and "
+                f"no results to read, found {found}"
             )
 
     def confirm_first_version(
