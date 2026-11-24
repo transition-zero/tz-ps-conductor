@@ -418,6 +418,16 @@ def _(lifecycle_context: LifecycleContext) -> None:
     assert "ETag" not in lifecycle_context.response.headers
 
 
+@then("the ETag names the version the body reports")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert lifecycle_context.response is not None
+    body: Any = _body(lifecycle_context)
+    assert lifecycle_context.response.headers.get("ETag") == f'"{body["version_id"]}"', (
+        lifecycle_context.response.headers,
+        body,
+    )
+
+
 @when(parsers.parse('project "{name}" is changed with an empty body'))
 def _(lifecycle_context: LifecycleContext, name: str) -> None:
     lifecycle_context.response = patch(_client(lifecycle_context), f"/api/projects/{name}", {})
@@ -1227,3 +1237,23 @@ def _(
     assert [_as_numbers(item["capital_cost"]) for item in listed if item["name"] == name] == [
         expected
     ]
+
+
+@when(
+    parsers.parse('network "{network}" of "{project}" is copied as "{name}" into "{destination}"')
+)
+def _(
+    lifecycle_context: LifecycleContext, network: str, project: str, name: str, destination: str
+) -> None:
+    lifecycle_context.response = post(
+        _client(lifecycle_context),
+        f"{network_url(project, network)}:copy",
+        {"name": name, "project": destination},
+    )
+
+
+@then(parsers.re(r'listed project "(?P<project>[^"]+)" counts (?P<count>\d+) networks?$'))
+def _(lifecycle_context: LifecycleContext, project: str, count: str) -> None:
+    listed = [item for item in _body(lifecycle_context)["items"] if item["name"] == project]
+    assert listed, f"no listed project is named {project}: {_body(lifecycle_context)}"
+    assert listed[0]["network_count"] == int(count), listed[0]

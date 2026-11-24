@@ -29,30 +29,3 @@ def _(count: int, project: str, network: str) -> None:
 @then(parsers.parse("the component listing holds {count:d} components"))
 def _(lifecycle_context: LifecycleContext, count: int) -> None:
     assert len(_body(lifecycle_context)["items"]) == count
-
-
-@then(parsers.parse("the component listing reads {names}"))
-def _(lifecycle_context: LifecycleContext, names: str) -> None:
-    listed = [item["name"] for item in _body(lifecycle_context)["items"]]
-    assert listed == [name.strip() for name in names.split(",")], listed
-
-
-@then(
-    parsers.parse(
-        "the component listing reports a total of {total:d}, a limit of {limit:d} "
-        "and an offset of {offset:d}"
-    )
-)
-def _(lifecycle_context: LifecycleContext, total: int, limit: int, offset: int) -> None:
-    body = _body(lifecycle_context)
-    assert (body["total"], body["limit"], body["offset"]) == (total, limit, offset), body
-
-
-@then(
-    parsers.parse(
-        "the component listing reports a total of {total:d}, no limit and an offset of {offset:d}"
-    )
-)
-def _(lifecycle_context: LifecycleContext, total: int, offset: int) -> None:
-    body = _body(lifecycle_context)
-    assert (body["total"], body["limit"], body["offset"]) == (total, None, offset), body

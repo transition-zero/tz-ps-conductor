@@ -1,4 +1,4 @@
-.PHONY: install lint lint-imports test test-bdd test-bdd-postgresql coverage pypsa-coverage maintainability mutation-check registry registry-check registry-narrowing-check calliope-registry calliope-registry-check calliope-registry-narrowing-check models models-check grammar grammar-check release-manifest release-manifest-check release release-smoke serve template-references template-references-check
+.PHONY: install lint lint-imports test test-bdd test-bdd-postgresql test-bdd-repeat test-contract test-component coverage pypsa-coverage maintainability mutation-check registry registry-check registry-narrowing-check calliope-registry calliope-registry-check calliope-registry-narrowing-check models models-check grammar grammar-check release-manifest release-manifest-check release release-smoke serve template-references template-references-check
 
 # The pre-commit config lives at the repo root (one git hook per repo), so
 # point pre-commit at it explicitly since we run from backend/.
@@ -37,6 +37,21 @@ test-bdd:
 # The acceptance scenarios on PostgreSQL, as the `bdd-postgresql` CI job runs them.
 test-bdd-postgresql:
 	uv run pytest tests/test_features.py tests/acceptance --versioned-warehouse=postgresql -n auto
+
+# tests/acceptance twice in one session, so both passes share one server and one
+# warehouse: a scenario that meets its own data from the first pass fails the second.
+# pytest drops a path named twice unless --keep-duplicates is given, and the run is
+# serial so that one server serves both passes.
+test-bdd-repeat:
+	ACCEPTANCE_PROTOCOL=http uv run pytest tests/acceptance tests/acceptance --keep-duplicates -p no:xdist
+
+# The HTTP contract: routes, status codes, media types and problem slugs.
+test-contract:
+	uv run pytest tests/contract -n auto
+
+# pytest fails on a path that does not exist, and tests/component/ has no tests yet.
+test-component:
+	$(if $(wildcard tests/component),uv run pytest tests/component -n auto,@echo "tests/component/ does not exist yet: no component tests to run.")
 
 coverage:
 	uv run pytest --cov -n auto

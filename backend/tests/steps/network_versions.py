@@ -8,13 +8,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import pytest
-from pytest_bdd import given, parsers, then, when
-from tz_ps_models import NetworkKey, VersionId
+from pytest_bdd import parsers, then, when
 
 from tests.steps.api_client import get, network_url
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
-from tz_ps_conductor import Project
-from tz_ps_conductor.dependencies import get_series_staging_space, get_warehouse
 
 
 @dataclass
@@ -29,10 +26,6 @@ def versions_context() -> VersionsContext:
 
 def _versions_url(project: str, network: str) -> str:
     return f"{network_url(project, network)}/versions"
-
-
-def _listed_ids(context: LifecycleContext) -> list[str]:
-    return [version["version_id"] for version in _body(context)["items"]]
 
 
 def _remember(context: VersionsContext, label: str, version_id: str) -> None:
@@ -56,40 +49,6 @@ def _(
     _remember(versions_context, label, _body(lifecycle_context)["version_id"])
 
 
-@when(
-    parsers.parse(
-        'the first version of network "{network}" of "{project}" is remembered as "{label}"'
-    )
-)
-def _(
-    lifecycle_context: LifecycleContext,
-    versions_context: VersionsContext,
-    network: str,
-    project: str,
-    label: str,
-) -> None:
-    lifecycle_context.response = get(_client(lifecycle_context), _versions_url(project, network))
-    _remember(versions_context, label, _listed_ids(lifecycle_context)[0])
-
-
-@given(
-    parsers.parse(
-        'the current version of network "{network}" of "{project}" is set aside as "{label}"'
-        " by a save from its parent"
-    )
-)
-def _(versions_context: VersionsContext, network: str, project: str, label: str) -> None:
-    """No route saves from an earlier version, so the branch is written below HTTP. Git
-    makes the save current, which leaves the version it displaced with no child."""
-    networks = get_warehouse().networks
-    key = NetworkKey(project=project, name=network)
-    current = networks.get_record(key).version
-    assert current.parent_version_id is not None, current
-    parent = networks.get_version(key, version_id=current.parent_version_id)
-    networks.update(key, parent.network, "branch", parent_version_id=parent.version.version_id)
-    _remember(versions_context, label, current.version_id)
-
-
 @when(parsers.parse('version "{label}" of network "{network}" of "{project}" is read'))
 def _(
     lifecycle_context: LifecycleContext,
@@ -102,69 +61,6 @@ def _(
     lifecycle_context.response = get(
         _client(lifecycle_context), f"{_versions_url(project, network)}/{version_id}"
     )
-
-
-@when(parsers.parse('version id "{version_id}" of network "{network}" of "{project}" is read'))
-def _(lifecycle_context: LifecycleContext, version_id: str, network: str, project: str) -> None:
-    lifecycle_context.response = get(
-        _client(lifecycle_context), f"{_versions_url(project, network)}/{version_id}"
-    )
-
-
-@given(
-    parsers.parse('version "{label}" of network "{network}" of "{project}" is deleted below HTTP')
-)
-def _(versions_context: VersionsContext, label: str, network: str, project: str) -> None:
-    """No route deletes a version."""
-    holder = Project.build_factory(get_warehouse(), get_series_staging_space()).get(project)
-    holder.delete_network_version(network, VersionId(versions_context.by_label[label]))
-
-
-@when(parsers.parse('every version of network "{network}" of "{project}" is listed'))
-def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
-    lifecycle_context.response = get(_client(lifecycle_context), _versions_url(project, network))
-
-
-@when(parsers.parse('the versions of network "{network}" of "{project}" are listed with "{query}"'))
-def _(lifecycle_context: LifecycleContext, network: str, project: str, query: str) -> None:
-    lifecycle_context.response = get(
-        _client(lifecycle_context), f"{_versions_url(project, network)}?{query}"
-    )
-
-
-@when(
-    parsers.parse('the versions of network "{network}" of "{project}" are listed by the run\'s id')
-)
-def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
-    lifecycle_context.response = get(
-        _client(lifecycle_context),
-        f"{_versions_url(project, network)}?run_id={lifecycle_context.run_id}",
-    )
-
-
-@when(
-    parsers.parse(
-        'the versions of network "{network}" of "{project}" are listed by parent version "{label}"'
-    )
-)
-def _(
-    lifecycle_context: LifecycleContext,
-    versions_context: VersionsContext,
-    network: str,
-    project: str,
-    label: str,
-) -> None:
-    parent = VersionId(versions_context.by_label[label])
-    lifecycle_context.response = get(
-        _client(lifecycle_context),
-        f"{_versions_url(project, network)}?parent_version_id={parent}",
-    )
-
-
-@then(parsers.parse('the version body is version "{label}"'))
-def _(lifecycle_context: LifecycleContext, versions_context: VersionsContext, label: str) -> None:
-    body: Any = _body(lifecycle_context)
-    assert body["version_id"] == versions_context.by_label[label], body
 
 
 @then(parsers.parse('the version body is titled "{title}"'))
@@ -183,16 +79,3 @@ def _(lifecycle_context: LifecycleContext, description: str) -> None:
 def _(lifecycle_context: LifecycleContext) -> None:
     body: Any = _body(lifecycle_context)
     assert re.fullmatch(r"request urn:uuid:[0-9a-f-]{36}", body["description"]), body
-
-
-@then(parsers.parse("the version listing holds {count:d} versions"))
-def _(lifecycle_context: LifecycleContext, count: int) -> None:
-    assert len(_listed_ids(lifecycle_context)) == count, _body(lifecycle_context)
-
-
-@then("the version listing names only the version the run authored")
-def _(lifecycle_context: LifecycleContext) -> None:
-    listed = _listed_ids(lifecycle_context)
-    run = get(_client(lifecycle_context), f"/api/runs/{lifecycle_context.run_id}").json()
-    assert run["output_version_id"], run
-    assert listed == [run["output_version_id"]], (listed, run)

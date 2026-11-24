@@ -58,7 +58,7 @@ def _has_weighting(dsl: Dsl, name: str, values: str) -> None:
 
 @given("the modeller has read the network")
 def _has_read(dsl: Dsl) -> None:
-    dsl.network.read()
+    dsl.network.has_read()
 
 
 @given("another modeller has since changed the network's description")

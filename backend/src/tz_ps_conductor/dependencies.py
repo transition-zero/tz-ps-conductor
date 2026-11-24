@@ -46,6 +46,7 @@ from tz_ps_ports import (
     NetworkFileFormat,
     ObjectStore,
     ScheduledJobs,
+    Solver,
     SolverDependencies,
     WorkflowRunExecutor,
     WorkflowRuns,
@@ -55,6 +56,7 @@ from tz_ps_runner import (
     LocalProcessSolver,
     Runner,
     SolveProcessSettings,
+    SolverAdapter,
     SolverRegistry,
     discard_left_solve_directories,
 )
@@ -119,6 +121,7 @@ _network_file_formats: tuple[NetworkFileFormat, ...] | None = None
 
 FRAMEWORK_ENTRY_POINT_GROUP = "tz_ps_conductor.frameworks"
 WORKFLOW_RUNS_ENTRY_POINT_GROUP = "tz_ps_conductor.workflow_runs"
+SOLVER_ADAPTERS_ENTRY_POINT_GROUP = "tz_ps_conductor.solver_adapters"
 _frameworks_discovered = False
 _frameworks_discovering = False
 
@@ -423,12 +426,32 @@ def build_solvers(storage: StorageConfig, object_store: ObjectStore) -> SolverRe
     whether it is provisioned and which options it offers."""
     settings = build_solve_process_settings(storage)
     discard_left_solve_directories(settings.work_directory)
-    solvers = SolverRegistry(
-        build_solver_dependencies(storage, object_store),
-        lambda solver: LocalProcessSolver(solver, settings),
-    )
+    adapters = _load_solver_adapters()
+
+    def build_adapted_solver(solver: Solver) -> Solver:
+        adapted: Solver = LocalProcessSolver(solver, settings)
+        for adapter in adapters:
+            adapted = adapter(adapted)
+        return adapted
+
+    solvers = SolverRegistry(build_solver_dependencies(storage, object_store), build_adapted_solver)
     solvers.discover()
     return solvers
+
+
+def _load_solver_adapters() -> list[SolverAdapter]:
+    """Each entry point names a callable that takes a solver and answers the solver to
+    register in its place. One that fails to load is logged and skipped."""
+    adapters: list[SolverAdapter] = []
+    for entry_point in sorted(
+        importlib.metadata.entry_points(group=SOLVER_ADAPTERS_ENTRY_POINT_GROUP),
+        key=lambda entry_point: entry_point.name,
+    ):
+        try:
+            adapters.append(cast(SolverAdapter, entry_point.load()))
+        except Exception:
+            logger.exception("skipping the solver adapter %r", entry_point.value)
+    return adapters
 
 
 def build_solve_process_settings(storage: StorageConfig) -> SolveProcessSettings:

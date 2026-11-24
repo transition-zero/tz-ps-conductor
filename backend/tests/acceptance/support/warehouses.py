@@ -51,6 +51,11 @@ def write_warehouse_from_before(
     return {"root_path": str(root), "warehouse_kind": warehouse_kind.value}
 
 
+def write_empty_warehouse(kind: WarehouseKind, root: Path) -> dict[str, str]:
+    root.mkdir(parents=True)
+    return {"root_path": str(root), "warehouse_kind": kind.value}
+
+
 def _write_dump_into_database(url: str) -> None:
     subprocess.run(
         [get_server_program("psql"), "--quiet", "--set=ON_ERROR_STOP=1"]

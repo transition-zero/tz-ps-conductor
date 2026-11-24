@@ -2,10 +2,13 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 
+from tz_ps_datawarehouse import WarehouseKind
+
 from tests.acceptance.drivers.factory import Drivers
 from tests.acceptance.dsl.component import ComponentDsl
 from tests.acceptance.dsl.import_ import ImportDsl
 from tests.acceptance.dsl.network import NetworkDsl
+from tests.acceptance.dsl.network_object import NetworkObjectDsl
 from tests.acceptance.dsl.project import ProjectDsl
 from tests.acceptance.dsl.run import RunDsl
 from tests.acceptance.support.alias import Aliases
@@ -13,6 +16,7 @@ from tests.acceptance.support.warehouses import WarehouseFromBefore
 
 StartOwnServer = Callable[[Mapping[str, str]], Drivers]
 RestoreWarehouse = Callable[[WarehouseFromBefore], Mapping[str, str]]
+WriteEmptyWarehouse = Callable[[WarehouseKind], Mapping[str, str]]
 
 
 class Dsl:
@@ -25,14 +29,17 @@ class Dsl:
         drivers: Drivers | None,
         start_own_server: StartOwnServer | None = None,
         restore_warehouse: RestoreWarehouse | None = None,
+        write_empty_warehouse: WriteEmptyWarehouse | None = None,
     ) -> None:
         self._aliases = aliases
         self._drivers = drivers
         self._start_own_server = start_own_server
         self._restore_warehouse = restore_warehouse
+        self._write_empty_warehouse = write_empty_warehouse
         self.project = ProjectDsl(self)
         self.network = NetworkDsl(self)
         self.component = ComponentDsl(self)
+        self.network_object = NetworkObjectDsl(self)
         self.import_ = ImportDsl(self)
         self.run = RunDsl(self)
 
@@ -54,3 +61,8 @@ class Dsl:
         if self._restore_warehouse is None:
             raise RuntimeError("only a scenario tagged @own_server restores a warehouse")
         return self._restore_warehouse(kind)
+
+    def write_empty_warehouse(self, kind: WarehouseKind) -> Mapping[str, str]:
+        if self._write_empty_warehouse is None:
+            raise RuntimeError("only a scenario tagged @own_server writes its own warehouse")
+        return self._write_empty_warehouse(kind)

@@ -51,7 +51,7 @@ def _has_shape(dsl: Dsl, name: str, component_type: str, component: str) -> None
     dsl.component.has_shape(name, component_type, component)
 
 
-@given(parsers.re(r'the network\'s load "(?P<load>[^"]+)" demands (?P<values>[\d., ]+)'))
+@given(parsers.re(r'the network\'s load "(?P<load>[^"]+)" demands (?P<values>[\w., ]+)'))
 def _has_demand(dsl: Dsl, load: str, values: str) -> None:
     dsl.network.has_demand(load, _parse_values(values))
 
