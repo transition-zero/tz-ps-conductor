@@ -667,7 +667,7 @@ test("ticking two rows shows the bar with Delete…, and Esc clears them", async
 	await tickRow("p1");
 	await tickRow("p2");
 	const bar = screen.getByRole("toolbar", { name: "Selected" });
-	await waitFor(() => expect(bar).toHaveTextContent("2 selected"));
+	expect(bar).toHaveTextContent("2 selected");
 	expect(within(bar).getByRole("button", { name: "Delete…" })).toBeVisible();
 	await waitFor(() =>
 		expect(
