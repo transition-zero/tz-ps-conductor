@@ -1188,7 +1188,11 @@ async function moveDraftBetween(
 	const source = draftKey(fromProject, from);
 	const target = draftKey(toProject, to);
 	await Promise.all([load(source), load(target)]);
-	if (loaded.get(target)?.record !== undefined) return "kept";
+	if (
+		loaded.get(source)?.record !== undefined &&
+		loaded.get(target)?.record !== undefined
+	)
+		return "kept";
 	const begun = generation;
 	stamped += 1;
 	const stamp = `${freshToken()}.${stamped}`;
@@ -1201,25 +1205,25 @@ async function moveDraftBetween(
 	} = { captured: [] };
 	let unreadable = false;
 	const write = run<unknown>("readwrite", (store) => {
-		const held = store.get(target);
-		held.onsuccess = () => {
-			if (held.result !== undefined) {
-				found.held = storedOf(held.result);
+		const read = store.get(source);
+		read.onsuccess = () => {
+			found.source = storedOf(read.result);
+			if (found.source.present && found.source.record === undefined) {
+				unreadable = true;
 				return;
 			}
-			const read = store.get(source);
-			read.onsuccess = () => {
-				found.source = storedOf(read.result);
-				if (found.source.present && found.source.record === undefined) {
-					unreadable = true;
-					return;
-				}
-				found.captured = [...(logs.get(source) ?? [])];
-				const { record, life } = replayed(source, found.captured, found.source);
-				if (record === undefined) {
-					if (!found.source.present) return;
-					found.emptied = true;
-					store.delete(source);
+			found.captured = [...(logs.get(source) ?? [])];
+			const { record, life } = replayed(source, found.captured, found.source);
+			if (record === undefined) {
+				if (!found.source.present) return;
+				found.emptied = true;
+				store.delete(source);
+				return;
+			}
+			const held = store.get(target);
+			held.onsuccess = () => {
+				if (held.result !== undefined) {
+					found.held = storedOf(held.result);
 					return;
 				}
 				found.moved = { record, stamp, present: true, life };
@@ -1227,7 +1231,7 @@ async function moveDraftBetween(
 				store.delete(source);
 			};
 		};
-		return held;
+		return read;
 	}).then(
 		() => true,
 		() => false,

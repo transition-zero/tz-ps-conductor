@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import functools
 import json
 import math
+import numbers
 import pkgutil
 import types
 from collections.abc import Iterator, Mapping
@@ -13,7 +15,11 @@ from tz_ps_models import HandoverKeys, ObjectKey
 from tz_ps_ports import ObjectNotFoundError, ObjectStore
 
 from tz_ps_conductor import Network
-from tz_ps_workflow._step_objects import build_handover_keys, build_step_prefix
+from tz_ps_workflow._step_objects import (
+    build_handover_keys,
+    build_handover_keys_with_run_values,
+    build_step_prefix,
+)
 from tz_ps_workflow.errors import (
     StepOutputNotRecordedError,
     UnreadableOutputError,
@@ -75,6 +81,17 @@ class StepOutputs:
         node = json.loads(record)[_VALUE]
         return _load_value(node, self._get_output_type(step_key))
 
+    def read_output_field(self, step_key: str, attributes: tuple[str, ...]) -> object:
+        """Loads the field alone, so a field of an output that holds a network reads no
+        handover. Raises StepOutputNotRecordedError when the step kept no output."""
+        node = json.loads(self._read_record(step_key))[_VALUE]
+        return _load_field(node, self._get_output_type(step_key), attributes)
+
+    def normalise_output(self, step_key: str, output: object) -> object:
+        """A numpy number becomes the ``float`` or ``int`` that the step declares, as a replay
+        reads it, so a division by zero in a condition raises."""
+        return _normalise_number(output, self._get_output_type(step_key))
+
     def _get_output_type(self, step_key: str) -> Any:
         # Only a step of this run's workflow keeps an output, and its last key part is its id.
         return self._output_types[step_key.rsplit("/", 1)[-1]]
@@ -90,6 +107,16 @@ class StepOutputs:
 
     def _build_prefix(self, step_key: str) -> str:
         return f"{build_step_prefix(self._run_id, step_key)}/{_RECORDED}"
+
+
+def _normalise_number(value: object, output_type: object) -> object:
+    if isinstance(value, bool) or not isinstance(value, numbers.Real):
+        return value
+    if output_type is float:
+        return float(value)
+    if output_type is int and isinstance(value, numbers.Integral):
+        return int(value)
+    return value
 
 
 def _build_adapter(output_type: Any) -> TypeAdapter[tuple[Any]]:
@@ -114,7 +141,10 @@ def _write_value(value: object, declared_type: Any, prefix: str) -> JsonValue:
 
 
 def _write_network(network: Network, prefix: str) -> JsonValue:
-    keys = build_handover_keys(prefix)
+    if network.has_run_values:
+        keys = build_handover_keys_with_run_values(prefix)
+    else:
+        keys = build_handover_keys(prefix)
     network.write_handover(keys)
     dumped: JsonValue = keys.model_dump(mode="json")
     return dumped
@@ -196,6 +226,27 @@ def _load_value(node: JsonValue, output_type: Any) -> object:
         return _load_model(held, output_type)
     (plain,) = _build_adapter(output_type).validate_python((held,))
     return plain
+
+
+def _load_field(node: JsonValue, output_type: Any, attributes: tuple[str, ...]) -> object:
+    """Walks the model nodes to the field, and reads the rest of the path from the first node
+    that is not a model."""
+    for index, name in enumerate(attributes):
+        assert isinstance(node, Mapping)
+        ((kind, held),) = node.items()
+        if kind != _MODEL:
+            return functools.reduce(getattr, attributes[index:], _load_value(node, output_type))
+        node, output_type = _get_model_field(held, output_type, name)
+    return _load_value(node, output_type)
+
+
+def _get_model_field(held: JsonValue, output_type: Any, name: str) -> tuple[JsonValue, Any]:
+    """The stored node of the field ``name`` of a model node, and the type that it declares."""
+    assert isinstance(held, Mapping) and isinstance(held[_CLASS], str)
+    model_class = _get_model_class(held[_CLASS], output_type)
+    fields = held[_FIELDS]
+    assert isinstance(fields, Mapping)
+    return fields[name], model_class.model_fields[name].annotation
 
 
 def _load_model(node: Mapping[str, JsonValue], output_type: Any) -> BaseModel:

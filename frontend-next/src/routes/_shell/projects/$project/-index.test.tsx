@@ -1378,6 +1378,7 @@ test("a network imported into an empty project goes with it when the project is 
 		getGetCapabilitiesMockHandler({
 			network_history: available,
 			run_measures: available,
+			mcp_server: available,
 			network_files: {
 				...available,
 				formats: [

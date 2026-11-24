@@ -352,6 +352,15 @@ def test_a_mean_of_no_value_is_a_gap() -> None:
     assert found == (("gas", "wind"), [[50.0], [None]])
 
 
+@pytest.mark.parametrize("function", ["min", "max"])
+def test_an_extreme_over_a_selection_that_matches_nothing_is_a_gap(function: str) -> None:
+    # Act
+    found = _calculate(f'{function}(Generator[carrier="coal"].p_nom)')
+
+    # Assert
+    assert found == (None, [[None]])
+
+
 def test_a_step_reads_the_referenced_component_s_value() -> None:
     # Act
     found = _calculate("Generator.bus.marginal_price")
