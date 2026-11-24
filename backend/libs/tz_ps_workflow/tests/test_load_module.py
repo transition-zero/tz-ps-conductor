@@ -107,8 +107,8 @@ def _build_raise_gas_loop(max_passes: int = 10) -> Workflow:
                     "raise",
                     update_component,
                     LoopInput(),
-                    "Generator",
-                    "gas",
+                    component_type="Generator",
+                    name="gas",
                     p_nom=Add(Var("step_mw")),
                 )
             ),
@@ -228,7 +228,9 @@ def _build_nested_conditions() -> Workflow:
         .add_condition(
             "if-many",
             Output("if-loose").objective < 3.0,
-            then=Branch().add_step("first", calculate_component_count, Output("load"), "Generator"),
+            then=Branch().add_step(
+                "first", calculate_component_count, Output("load"), component_type="Generator"
+            ),
             otherwise=two_steps,
         )
     )
@@ -406,20 +408,20 @@ def _build_retire_coal() -> Workflow:
             set_component_values,
             component_type="Generator",
             name="gas-plant-1",
-            marginal_cost=Var("gas_cost_per_mwh"),
             carrier=Var("fuel"),
+            marginal_cost=Var("gas_cost_per_mwh"),
         )
-        .add_step("count", calculate_component_count, Output("load"), "Generator")
+        .add_step("count", calculate_component_count, Output("load"), component_type="Generator")
         .add_step(
             "change",
             update_component,
             Output("raise-gas"),
-            "Generator",
-            "gas-plant-2",
-            p_nom=Set(None),
+            component_type="Generator",
+            name="gas-plant-2",
             carrier=Set(Var("title")),
-            p_max_pu=Scale(0.5),
             marginal_cost=Add(-5.0),
+            p_max_pu=Scale(0.5),
+            p_nom=Set(None),
         )
         .add_step("save", save, as_new_version_of=Var("base"), title=Var("title"))
     )
