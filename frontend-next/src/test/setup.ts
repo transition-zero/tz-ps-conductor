@@ -3,13 +3,29 @@ import { cleanup } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, vi } from "vitest";
 import { registerGridModules } from "@/components/data-grid";
 import { configureGridForTests } from "@/components/data-grid/testing";
+import { draftsSettled, forgetLoadedDrafts } from "@/features/drafts/store";
+import {
+	clearIndexedDb,
+	installIndexedDb,
+	releaseIndexedDbReads,
+	releaseIndexedDbWrites,
+} from "@/test/indexed-db";
+import { resetMapDouble } from "@/test/maplibre";
 import { server } from "@/test/server";
+import "@/test/zustand";
 
 // AG Grid injects no theme CSS where `document.fonts` is missing, as in jsdom, taking
 // it for server rendering. It reads this when its module is first imported.
 vi.hoisted(() => {
 	Object.defineProperty(document, "fonts", { value: { forEach() {} } });
 });
+
+vi.mock("zustand", async () => ({
+	...(await vi.importActual("zustand")),
+	...(await import("@/test/zustand")),
+}));
+
+vi.mock("@vis.gl/react-maplibre", () => import("@/test/maplibre"));
 
 beforeAll(() => {
 	server.listen({ onUnhandledFrame: "error" });
@@ -44,14 +60,21 @@ Element.prototype.getAnimations ??= () => [];
 window.scrollTo = () => {};
 
 configureGridForTests();
+installIndexedDb();
 
 beforeAll(async () => {
 	await registerGridModules();
 });
 
-afterEach(() => {
+afterEach(async () => {
 	cleanup();
+	resetMapDouble();
 	server.resetHandlers();
 	localStorage.clear();
+	releaseIndexedDbReads();
+	releaseIndexedDbWrites();
+	await draftsSettled();
+	clearIndexedDb();
+	forgetLoadedDrafts();
 	document.documentElement.className = "";
 });

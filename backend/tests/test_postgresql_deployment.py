@@ -7,7 +7,7 @@ import pytest
 from dbos import DBOS
 from tz_ps_datawarehouse.adapters.outbound.postgresql.scheduled_jobs import DELETED_NETWORKS_JOB
 
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.dependencies import (
     ENV_VAR,
     clear_dependencies,
     get_runner,

@@ -10,7 +10,7 @@ from typing import TypeAlias
 
 from tz_ps_workflow._changes import AttributeChange
 from tz_ps_workflow._comparisons import Condition
-from tz_ps_workflow._conditions import iterate_condition_sides
+from tz_ps_workflow._conditions import has_pass_read, iterate_condition_sides
 from tz_ps_workflow._loops import OnLimit
 from tz_ps_workflow._references import Reference, Var
 from tz_ps_workflow.errors import VariableNotFoundError
@@ -18,9 +18,13 @@ from tz_ps_workflow.errors import VariableNotFoundError
 
 @dataclass(frozen=True)
 class Variable:
+    """``framework`` names the framework of a network variable, and is None for every other
+    variable."""
+
     name: str
     value_type: type
     default: object = Parameter.empty
+    framework: str | None = None
 
     @property
     def has_default(self) -> bool:
@@ -117,6 +121,10 @@ class WorkflowGraph:
         )
         names = {value.name for value in values if isinstance(value, Var)}
         return [variable for variable in self.variables if variable.name in names]
+
+
+def has_loop_pass_read(loop: LoopStep) -> bool:
+    return any(has_pass_read(check.condition) for check in loop.finish_checks)
 
 
 def iterate_steps(steps: Iterable[Step]) -> Iterator[Step]:

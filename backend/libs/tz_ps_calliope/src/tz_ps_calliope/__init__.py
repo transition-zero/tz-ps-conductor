@@ -1,19 +1,14 @@
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from functools import cache
 from typing import Any
 
-from tz_ps_expressions import ValueLookup
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
-    ConstraintProblem,
     ConstraintVocabulary,
-    CustomConstraint,
-    DerivedValue,
     MethodPrecondition,
     NetworkModel,
-    QuantityMatchCount,
     RunMethod,
     SolveOptions,
 )
@@ -26,12 +21,10 @@ from tz_ps_calliope.component_classes import CalliopeComponent, build_component_
 from tz_ps_calliope.component_types import build_component_types
 from tz_ps_calliope.constraints import (
     MEASURE_KEYS,
+    ConstraintLookup,
     build_constraint_vocabulary,
-    count_quantity_matches,
-    list_constraint_problems,
 )
-from tz_ps_calliope.derived_values import ValueLookup as CalliopeValueLookup
-from tz_ps_calliope.derived_values import list_derived_problems
+from tz_ps_calliope.derived_values import ValueLookup
 from tz_ps_calliope.import_network import import_read_model
 from tz_ps_calliope.methods import CALLIOPE_METHODS
 from tz_ps_calliope.read_model import ReadModel
@@ -73,23 +66,11 @@ class CalliopeFramework(Framework):
     def measure_keys(self) -> Mapping[str, tuple[str, ...]]:
         return MEASURE_KEYS
 
-    def check_constraints(
-        self, network: NetworkModel, constraints: Sequence[CustomConstraint]
-    ) -> list[ConstraintProblem]:
-        return list_constraint_problems(network, constraints)
+    def find_value_lookup(self, network: NetworkModel | None) -> ValueLookup:
+        return ValueLookup(network)
 
-    def list_derived_value_problems(
-        self, network: NetworkModel, derived_values: Sequence[DerivedValue]
-    ) -> list[ConstraintProblem]:
-        return list_derived_problems(network, derived_values)
-
-    def find_value_lookup(self, network: NetworkModel) -> ValueLookup:
-        return CalliopeValueLookup(network)
-
-    def count_constraint_matches(
-        self, network: NetworkModel, constraints: Sequence[CustomConstraint]
-    ) -> list[QuantityMatchCount]:
-        return count_quantity_matches(network, constraints)
+    def find_constraint_lookup(self, network: NetworkModel | None) -> ConstraintLookup:
+        return ConstraintLookup(network)
 
     def build_component(self, data: dict[str, Any]) -> ComponentModel:
         component_type = data.get("component_type")

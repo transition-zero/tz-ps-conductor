@@ -1,8 +1,8 @@
-import { getListNetworksMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+import { getListNetworksMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
-} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+} from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import { HttpResponse, http } from "msw";
 import { expect, test, vi } from "vitest";
 import { drop, fakeFile, textDrag } from "#/test/drop";
@@ -77,7 +77,7 @@ test("a drag of files shows the overlay until it leaves the window", async () =>
 
 	// Assert
 	expect(overlay()).toHaveTextContent(
-		"Drop .nc files or a folder to import them as new networks in Sandbox",
+		"Drop network files or a folder to import them as new networks in Sandbox",
 	);
 
 	// Act

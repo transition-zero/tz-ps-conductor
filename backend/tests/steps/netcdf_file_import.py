@@ -10,10 +10,10 @@ import pytest
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import ComponentModel
 from tz_ps_models.parameter import ValueKind
-from tz_ps_ports import FILE_LOADER_ENTRY_POINT_GROUP, NetworkLoadError
+from tz_ps_ports import NETWORK_FILE_FORMAT_ENTRY_POINT_GROUP, NetworkLoadError
 
-from tz_ps_composer.dependencies import get_warehouse
-from tz_ps_composer.network import Network
+from tz_ps_conductor.dependencies import get_warehouse
+from tz_ps_conductor.network import Network
 
 
 @dataclass
@@ -111,7 +111,7 @@ def _() -> None:
     assert get_warehouse().networks.list() == []
 
 
-@given("the composer Network produced by loading that file and calling import_network")
+@given("the conductor Network produced by loading that file and calling import_network")
 def _(netcdf_import_context: NetcdfImportContext) -> None:
     assert netcdf_import_context.path is not None
     loaded = pypsa.Network(str(netcdf_import_context.path))
@@ -125,12 +125,12 @@ def _(monkeypatch: pytest.MonkeyPatch) -> None:
     # that group: other callers read their own during this scenario.
     real = importlib.metadata.entry_points
 
-    def without_any_file_loader(*, group: str) -> object:
-        if group == FILE_LOADER_ENTRY_POINT_GROUP:
+    def without_any_file_format(*, group: str) -> object:
+        if group == NETWORK_FILE_FORMAT_ENTRY_POINT_GROUP:
             return importlib.metadata.EntryPoints()
         return real(group=group)
 
-    monkeypatch.setattr(importlib.metadata, "entry_points", without_any_file_loader)
+    monkeypatch.setattr(importlib.metadata, "entry_points", without_any_file_format)
 
 
 def _import(context: NetcdfImportContext) -> None:
@@ -162,14 +162,14 @@ def _(netcdf_import_context: NetcdfImportContext, tmp_path: Path) -> None:
     _import(netcdf_import_context)
 
 
-@then('a composer Network named "small-net" is returned')
+@then('a conductor Network named "small-net" is returned')
 def _(netcdf_import_context: NetcdfImportContext) -> None:
     assert netcdf_import_context.error is None
     assert netcdf_import_context.network is not None
     assert netcdf_import_context.network.name == "small-net"
 
 
-@then(parsers.parse('a composer Network called "{name}" is returned'))
+@then(parsers.parse('a conductor Network called "{name}" is returned'))
 def _(netcdf_import_context: NetcdfImportContext, name: str) -> None:
     assert netcdf_import_context.network is not None
     assert netcdf_import_context.network.name == name
@@ -201,7 +201,7 @@ def _(netcdf_import_context: NetcdfImportContext) -> None:
     assert netcdf_import_context.network == netcdf_import_context.separately_produced
 
 
-@then("a composer Network is returned")
+@then("a conductor Network is returned")
 def _(netcdf_import_context: NetcdfImportContext) -> None:
     assert netcdf_import_context.network is not None
 
@@ -264,7 +264,7 @@ def _(netcdf_import_context: NetcdfImportContext) -> None:
     assert not isinstance(netcdf_import_context.error, NetworkLoadError)
 
 
-@then("no composer Network is returned")
+@then("no conductor Network is returned")
 def _(netcdf_import_context: NetcdfImportContext) -> None:
     assert netcdf_import_context.network is None
 

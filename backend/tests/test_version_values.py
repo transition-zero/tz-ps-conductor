@@ -3,7 +3,7 @@ from unittest.mock import MagicMock
 import numpy as np
 from tz_ps_models import SeriesIdentity
 
-from tz_ps_composer.derived_value_results import VersionValues
+from tz_ps_conductor.derived_value_results import VersionValues
 
 
 def test_read_values_finds_a_series_stored_under_another_casing() -> None:

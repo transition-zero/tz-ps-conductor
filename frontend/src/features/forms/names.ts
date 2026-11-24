@@ -1,5 +1,3 @@
-import { isReservedProject } from "#/features/projects/reserved-project";
-
 // The API enforces these on every addressable name but does not publish them in
 // the contract, so they are restated here for feedback as the name is typed.
 // The rules apply to the trimmed name, which is what the dialogs send.
@@ -22,10 +20,15 @@ export function nameProblem(name: string): string | undefined {
 	return undefined;
 }
 
+// The server still refuses this name for a project it creates.
+const RESERVED_PROJECT_NAME = "_unassigned";
+
 export function projectNameProblem(name: string): string | undefined {
 	return (
 		nameProblem(name) ??
-		(isReservedProject(name.trim()) ? "This name is reserved" : undefined)
+		(name.trim() === RESERVED_PROJECT_NAME
+			? "This name is reserved"
+			: undefined)
 	);
 }
 

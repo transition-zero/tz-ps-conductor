@@ -18,13 +18,13 @@ from starlette.types import ExceptionHandler
 from tz_ps_datawarehouse import (
     ComponentsChangeRefusedError,
     CorruptRecordError,
+    ExportNotFoundError,
     IdempotencyConflictError,
     ImportNotFoundError,
     NetworkAlreadyExistsError,
     NetworkRenameNotSupportedError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
-    ReservedProjectError,
     RunNotFoundError,
     RunValuesNotKeptError,
     SeriesChangeRefusedError,
@@ -34,7 +34,6 @@ from tz_ps_datawarehouse import (
     WorkflowRunNotFoundError,
 )
 from tz_ps_models import (
-    UNASSIGNED_PROJECT_TOKEN,
     ConstraintProblem,
     ConstraintsNotSupportedError,
     InvalidConstraintsError,
@@ -59,21 +58,25 @@ from tz_ps_runner import (
     RunWroteNoResultsError,
 )
 
-from tz_ps_composer import (
+from tz_ps_conductor import (
     ComponentHasReferrersError,
     ComponentNotFoundError,
     CurrentVersionCannotBeDeletedError,
     DuplicateComponentError,
     FileTooLargeError,
+    ImportFinishedError,
     InvalidComponentAttributesError,
     LastVersionError,
     MalformedSeriesChangeError,
+    MapNotSupportedError,
     NetworkNotFoundError,
     ProjectMismatchError,
     ProjectNotFoundError,
     SeriesNotFoundError,
     TimestepsHaveSeriesError,
     TimestepsSliceRefusedError,
+    UnknownExportFormatError,
+    UnknownFileFormatError,
     UnsupportedImportFileError,
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
@@ -86,15 +89,22 @@ from tz_ps_composer import (
     stop_persistence,
     stop_root_lock,
     stop_runner,
+    write_demo_project_at_first_start,
 )
-from tz_ps_composer.errors import NetworkNotSolvedError
-from tz_ps_composer.release import get_release
-from tz_ps_composer.telemetry import (
+from tz_ps_conductor.errors import (
+    ExportFileGoneError,
+    ExportFinishedError,
+    ExportNotSucceededError,
+    NetworkNotSolvedError,
+)
+from tz_ps_conductor.release import get_release
+from tz_ps_conductor.telemetry import (
     TelemetryConfig,
     log_telemetry_state,
     start_telemetry,
     stop_telemetry,
 )
+from tz_ps_http.config import HttpServerConfig
 from tz_ps_http.correlation import CorrelationIdMiddleware, get_correlation_id
 from tz_ps_http.errors import (
     BatchRefusedError,
@@ -107,6 +117,7 @@ from tz_ps_http.errors import (
     UnsupportedMediaTypeError,
     WorkflowRunUnreadableError,
 )
+from tz_ps_http.mcp import McpEncodingMiddleware, build_mcp_app, log_unserved_mcp
 from tz_ps_http.routes import API_PREFIX, router
 from tz_ps_http.schemas import (
     PROBLEM_JSON,
@@ -215,10 +226,6 @@ def _current_version(exc: Exception) -> str:
         f"version {refused.version_id!r} is the current version of network "
         f"{refused.key.name!r} and cannot be deleted"
     )
-
-
-def _reserved_project(_exc: Exception) -> str:
-    return f"project {UNASSIGNED_PROJECT_TOKEN!r} is the unassigned project and cannot be changed"
 
 
 def _storage_is_not_writable(_exc: Exception) -> str:
@@ -444,6 +451,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     SeriesNotFoundError: Problem(404, "series-not-found", "Series not found"),
     RunNotFoundError: Problem(404, "run-not-found", "Run not found", _no_such_run),
     ImportNotFoundError: Problem(404, "import-not-found", "Import not found"),
+    ExportNotFoundError: Problem(404, "export-not-found", "Export not found"),
     WorkflowRunNotFoundError: Problem(404, "workflow-run-not-found", "Workflow run not found"),
     FrameworkNotFoundError: Problem(404, "framework-not-found", "Framework not found"),
     ComponentTypeNotFoundError: Problem(
@@ -475,9 +483,6 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     NetworkAlreadyExistsError: Problem(409, "network-exists", "Network already exists"),
     ProjectAlreadyExistsError: Problem(409, "project-exists", "Project already exists"),
     ProjectHasNetworksError: Problem(409, "project-has-networks", "Project still has networks"),
-    ReservedProjectError: Problem(
-        409, "reserved-project", "Project is reserved", _reserved_project
-    ),
     ProjectMismatchError: Problem(409, "project-mismatch", "Network belongs to another project"),
     LastVersionError: Problem(409, "last-version", "Version is the network's only version"),
     CurrentVersionCannotBeDeletedError: Problem(
@@ -553,6 +558,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ),
     MalformedSeriesChangeError: Problem(422, "malformed-series-change", "Malformed series change"),
     UnknownComponentTypeError: Problem(422, "unknown-component-type", "Unknown component type"),
+    MapNotSupportedError: Problem(422, "map-not-supported", "Network has no map"),
     # The body was well formed and the network it would make is not: a value whose
     # kind or length the framework refuses, a curve it cannot build a model from, or a
     # required reference naming nothing. Reported per value, so all share one type.
@@ -604,6 +610,11 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         log_detail=str,
     ),
     UnknownFrameworkError: Problem(422, "unknown-framework", "Unknown framework"),
+    UnknownFileFormatError: Problem(422, "unknown-file-format", "Unknown file format"),
+    UnknownExportFormatError: Problem(422, "unknown-file-format", "Unknown file format"),
+    ExportNotSucceededError: Problem(409, "export-not-succeeded", "Export has no file"),
+    ExportFinishedError: Problem(409, "export-finished", "Export has finished"),
+    ExportFileGoneError: Problem(410, "export-file-gone", "Export file is gone"),
     UnknownMethodError: Problem(422, "unknown-method", "Unknown method"),
     CorruptRecordError: Problem(
         500,
@@ -620,6 +631,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     UnsupportedMediaTypeError: Problem(415, "unsupported-media-type", "Unsupported media type"),
     UnsupportedImportFileError: Problem(415, "unsupported-media-type", "Unsupported media type"),
     FileTooLargeError: Problem(413, "file-too-large", "File too large"),
+    ImportFinishedError: Problem(409, "import-finished", "Import has finished"),
     PreconditionFailedError: Problem(
         412, "precondition-failed", "Network changed since the version the If-Match names"
     ),
@@ -760,8 +772,10 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
         # startup before the runner recovers jobs against it.
         get_warehouse()
         get_import_store()
+        _write_the_demo_project()
         # Logged here and not at start: get_warehouse() is what configures logging.
         log_telemetry_state(get_config(TelemetryConfig))
+        log_unserved_mcp(get_config(HttpServerConfig).host)
         # Also what registers the frameworks: discovering a solver imports its
         # framework package, so a create-component request cannot arrive before the
         # vocabulary exists.
@@ -772,6 +786,16 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
         raise
     # Outside the try, so a failed stop here does not run the stops a second time.
     await _stop_dependencies()
+
+
+def _write_the_demo_project() -> None:
+    """A failed seed must not stop the server: demo data is a convenience, and a root that
+    refuses it still holds every project a person made."""
+    try:
+        if write_demo_project_at_first_start():
+            logger.info("wrote the demo project into an empty storage root")
+    except Exception:
+        logger.exception("the demo project was not written, so the app starts empty")
 
 
 async def _stop_dependencies() -> None:
@@ -804,9 +828,9 @@ _GZIP_LEVEL = 1
 level 9."""
 
 
-def build_app(*, allowed_origins: Sequence[str] = ()) -> FastAPI:
+def build_app(*, allowed_origins: Sequence[str] = (), serves_mcp: bool = False) -> FastAPI:
     """Takes ``allowed_origins`` rather than reading config: the module-level ``app``
-    is built at import, before ``tz-ps-composer serve`` has put its flags in place."""
+    is built at import, before ``tz-ps-conductor serve`` has put its flags in place."""
     app = FastAPI(
         title="TransitionZero Open Core API",
         version=get_release().version,
@@ -836,7 +860,25 @@ def build_app(*, allowed_origins: Sequence[str] = ()) -> FastAPI:
     app.add_exception_handler(StarletteHTTPException, _handle_http_exception)
     app.add_exception_handler(Exception, _handle_unexpected)
     _set_openapi_description(app)
+    app.state.serves_mcp = serves_mcp
+    if serves_mcp:
+        _add_mcp(app)
     return app
+
+
+def _add_mcp(app: FastAPI) -> None:
+    mcp = build_mcp_app()
+    app.router.routes.extend(mcp.routes)
+    # Added last so it runs first, before GZip sees the request's Accept-Encoding.
+    app.add_middleware(McpEncodingMiddleware)
+    inner = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def run_lifespan(app: FastAPI) -> AsyncIterator[Any]:
+        async with inner(app) as state, mcp.run():
+            yield state
+
+    app.router.lifespan_context = run_lifespan
 
 
 def _set_openapi_description(app: FastAPI) -> None:

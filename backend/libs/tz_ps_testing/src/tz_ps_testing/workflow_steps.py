@@ -12,7 +12,7 @@ from tz_ps_models import OBJECTIVE, NetworkModel, NetworkRef
 from tz_ps_workflow import LoopResult, Recovery, step
 from tz_ps_workflow.steps import ComponentId, SolveResult
 
-from tz_ps_composer import Network, Project
+from tz_ps_conductor import Network, Project
 
 
 class Fuel(StrEnum):
@@ -125,6 +125,11 @@ def save_another_version(net: Network, title: str) -> Network:
     held.description = title
     held.save(title=title)
     return net
+
+
+@step(name="testing.build_network_ref", version=1, recovery=Recovery.RECOMPUTE)
+def build_network_ref(net: Network) -> NetworkRef:
+    return NetworkRef(project=net.project_name, name=net.name)
 
 
 @step(name="testing.estimate", version=1, recovery=Recovery.RECOMPUTE)

@@ -1,7 +1,7 @@
 import {
 	getGetRunQueryKey,
 	getListRunsQueryKey,
-} from "@tz-ps-composer/sdk/generated/runs/runs";
+} from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { expect, test } from "vitest";
 import { run } from "#/test/fixtures";
 import { act, renderWithRouter } from "#/test/render";

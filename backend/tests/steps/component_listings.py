@@ -4,7 +4,7 @@ from pytest_bdd import parsers, then, when
 
 from tests.steps.api_client import components_url, post
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
-from tz_ps_composer import Project
+from tz_ps_conductor import Project
 
 
 @when(parsers.parse('the buses {names} are posted to "{project}"/"{network}"'))

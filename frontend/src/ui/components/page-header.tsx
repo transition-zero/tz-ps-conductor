@@ -38,7 +38,7 @@ function PageBody({ className, ...props }: ComponentProps<"div">) {
 		<div
 			data-slot="page-body"
 			className={cn(
-				"flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-4",
+				"flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-1.5",
 				className,
 			)}
 			{...props}

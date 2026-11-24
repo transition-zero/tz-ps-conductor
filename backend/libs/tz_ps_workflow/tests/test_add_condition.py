@@ -3,7 +3,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from tz_ps_models import NetworkRef
 from tz_ps_testing.workflow_steps import (
     Fuel,
     build_estimate,
@@ -39,7 +38,7 @@ from tz_ps_workflow.steps import load, solve
 def _start_workflow() -> Workflow:
     return (
         Workflow("price-check")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("gas_price", float, default=60.0)
         .add_variable("year", int, default=2030)
         .add_variable("label", str, default="high")
@@ -68,7 +67,7 @@ def test_add_condition_refuses_two_branches_that_give_different_types() -> None:
 def test_a_step_after_a_condition_with_an_empty_branch_reads_the_type_of_its_input() -> None:
     workflow = (
         Workflow("counted")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_step("load", load, Var("base"))
         .add_step("count", calculate_component_count, component_type="Generator")
         .add_variable("is_strict", bool, default=False)
@@ -361,7 +360,11 @@ def test_a_branch_checks_its_references_when_its_condition_joins_the_workflow(
 def test_a_condition_with_no_step_before_it_refuses_a_branch_that_needs_its_input(
     then: Branch,
 ) -> None:
-    workflow = Workflow("first").add_variable("base", NetworkRef).add_variable("is_strict", bool)
+    workflow = (
+        Workflow("first")
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("is_strict", bool)
+    )
 
     with pytest.raises(MissingArgumentError, match="'if-strict'"):
         workflow.add_condition(
@@ -375,8 +378,8 @@ def test_a_condition_with_no_step_before_it_refuses_a_branch_that_needs_its_inpu
 def test_a_condition_with_no_step_before_it_accepts_branches_that_name_their_inputs() -> None:
     (
         Workflow("first")
-        .add_variable("base", NetworkRef)
-        .add_variable("other", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
+        .add_network_variable("other", framework="pypsa")
         .add_variable("is_strict", bool)
         .add_condition(
             "if-strict",
@@ -391,8 +394,8 @@ def test_a_condition_with_no_step_before_it_accepts_branches_that_name_their_inp
 def _start_with_no_step() -> Workflow:
     return (
         Workflow("first")
-        .add_variable("base", NetworkRef)
-        .add_variable("other", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
+        .add_network_variable("other", framework="pypsa")
         .add_variable("is_strict", bool)
         .add_variable("is_late", bool)
     )

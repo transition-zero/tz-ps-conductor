@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent } from "@testing-library/react";
-import type { ExtendedFloat } from "@tz-ps-composer/sdk/generated/model/extendedFloat";
-import { afterEach, expect, test } from "vitest";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
+import { afterEach, expect, test, vi } from "vitest";
 import {
 	CHAR_WIDTH,
 	drawnLabels,
@@ -113,6 +113,87 @@ test('"NaN" and the infinities are left out of the line', async () => {
 	for (const { x, y } of line) {
 		expect(Number.isFinite(x) && Number.isFinite(y)).toBe(true);
 	}
+});
+
+test("a click on the plot names the step under the pointer, and a drag names none", async () => {
+	// Arrange
+	restoreBox = stubChartBox(WIDTH, 160);
+	const onStepClick = vi.fn();
+	const { container } = renderWithQuery(
+		<LineChart
+			labels={["low", "mid", "high", "top"]}
+			values={[1, 2, 3, 4]}
+			label="p_max_pu"
+			onStepClick={onStepClick}
+		/>,
+	);
+	await settle();
+	const over = container.querySelector<HTMLElement>(".u-over") as HTMLElement;
+
+	// Act
+	fireEvent.mouseMove(over, { clientX: 300, clientY: 40 });
+	fireEvent.mouseDown(over, { clientX: 300, clientY: 40 });
+	fireEvent.mouseUp(document, { clientX: 300, clientY: 40 });
+	fireEvent.click(over, { clientX: 300, clientY: 40 });
+	fireEvent.mouseDown(over, { clientX: 100, clientY: 50 });
+	fireEvent.mouseMove(over, { clientX: 160, clientY: 50, movementX: 60 });
+	fireEvent.mouseUp(document, { clientX: 160, clientY: 50 });
+	fireEvent.click(over, { clientX: 160, clientY: 50 });
+	await settle();
+
+	// Assert
+	expect(onStepClick.mock.calls).toEqual([[2]]);
+});
+
+test("a click with no pointer move before it names the step it lands on", async () => {
+	// Arrange
+	restoreBox = stubChartBox(WIDTH, 160);
+	const onStepClick = vi.fn();
+	const { container } = renderWithQuery(
+		<LineChart
+			labels={["low", "mid", "high", "top"]}
+			values={[1, 2, 3, 4]}
+			label="p_max_pu"
+			onStepClick={onStepClick}
+		/>,
+	);
+	await settle();
+	const over = container.querySelector<HTMLElement>(".u-over") as HTMLElement;
+
+	// Act
+	fireEvent.mouseDown(over, { clientX: 300, clientY: 40 });
+	fireEvent.mouseUp(document, { clientX: 300, clientY: 40 });
+	fireEvent.click(over, { clientX: 300, clientY: 40 });
+	await settle();
+
+	// Assert
+	expect(onStepClick.mock.calls).toEqual([[2]]);
+});
+
+test("a click whose pointer moved a pixel still names its step", async () => {
+	// Arrange
+	restoreBox = stubChartBox(WIDTH, 160);
+	const onStepClick = vi.fn();
+	const { container } = renderWithQuery(
+		<LineChart
+			labels={["low", "mid", "high", "top"]}
+			values={[1, 2, 3, 4]}
+			label="p_max_pu"
+			onStepClick={onStepClick}
+		/>,
+	);
+	await settle();
+	const over = container.querySelector<HTMLElement>(".u-over") as HTMLElement;
+
+	// Act
+	fireEvent.mouseDown(over, { clientX: 300, clientY: 40 });
+	fireEvent.mouseMove(over, { clientX: 301, clientY: 40, movementX: 1 });
+	fireEvent.mouseUp(document, { clientX: 301, clientY: 40 });
+	fireEvent.click(over, { clientX: 301, clientY: 40 });
+	await settle();
+
+	// Assert
+	expect(onStepClick.mock.calls).toEqual([[2]]);
 });
 
 test("dragging across the plot zooms to that range and Reset zoom restores the whole series", async () => {
@@ -274,7 +355,7 @@ test("hovering several lines lists each line's value at the timestep", async () 
 	expect(tip).toHaveTextContent("ES1-wind0.8");
 });
 
-test("the span shown names the zoomed steps, not the padding either side of them", async () => {
+test("opens on the whole series, its span naming the steps and not the padding past them", async () => {
 	// Arrange
 	restoreBox = stubChartBox(WIDTH, 160);
 	const labels = hourly(48);
@@ -285,14 +366,13 @@ test("the span shown names the zoomed steps, not the padding either side of them
 			labels={labels}
 			lines={[{ name: "ES1-solar", values: labels.map(() => 0.2) }]}
 			label="p_max_pu of the page"
-			initialSteps={24}
 		/>,
 	);
 	await settle();
 
 	// Assert
 	expect(
-		screen.getByText("Showing 1 Jan 2030 to 1 Jan 2030 · drag to zoom"),
+		screen.getByText("Showing 1 Jan 2030 to 2 Jan 2030 · drag to zoom"),
 	).toBeInTheDocument();
 });
 
@@ -659,4 +739,25 @@ test("a reduced series that ends between its extremes still reads its last value
 
 	// Assert
 	expect(screen.getByText("7")).toBeInTheDocument();
+});
+
+test("a date axis leaves room right of the plot for half its last label, so a label on the end is not cut", async () => {
+	// Arrange
+	const labels = Array.from({ length: 2920 }, (_, index) =>
+		new Date(Date.UTC(2011, 0, 1, index * 3)).toISOString().slice(0, 16),
+	);
+
+	// Act
+	const over = await chart(
+		labels,
+		labels.map((_, index) => index % 7),
+	);
+
+	// Assert
+	const right =
+		WIDTH -
+		Number.parseFloat(over.style.left) -
+		Number.parseFloat(over.style.width);
+	expect(drawnLabels()).toContain("2012-01-01");
+	expect(right).toBeGreaterThanOrEqual(("2012-01-01".length * CHAR_WIDTH) / 2);
 });
