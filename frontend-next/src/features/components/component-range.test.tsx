@@ -2819,7 +2819,7 @@ test("a warning names a renamed row as it is now", async () => {
 	expect(within(list).queryByText("Z1 gas")).toBeNull();
 });
 
-test("Ctrl+D on one row is left to the browser", async () => {
+test("Ctrl+D on one row is kept from the browser, and fills nothing", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	await open();
@@ -2832,7 +2832,7 @@ test("Ctrl+D on one row is left to the browser", async () => {
 	});
 
 	// Assert
-	expect(unprevented).toBe(true);
+	expect(unprevented).toBe(false);
 	expect(await stored()).toBeUndefined();
 });
 
@@ -3368,4 +3368,100 @@ test("Select All answers a Cyrillic layout", async () => {
 	// Assert
 	await waitFor(() => expect(inRange("Z3 solar", "p_nom")).toBe(true));
 	expect(inRange("Z1 gas", "name")).toBe(true);
+});
+
+test("a paste of a guarded cell stores the text a copy began from", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	withRows([
+		{ ...Z1_GAS, carrier: "gas" },
+		{ ...Z2_WIND, carrier: "-H2" },
+	]);
+	await open();
+	await user.click(cell("Z1 gas", "carrier"));
+
+	// Act
+	await user.paste("'-H2");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { carrier: "-H2" }, { carrier: "gas" })],
+	});
+});
+
+test("Set on cells that refuse the value lists the skipped cells", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{ArrowDown}{/Shift}");
+	const menu = await rightClick("Z2 wind", "p_nom");
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Set selected cells" }),
+	);
+
+	// Act
+	await user.type(dialog.getByRole("textbox", { name: "Value" }), "abc");
+	await user.click(dialog.getByRole("button", { name: "Set" }));
+
+	// Assert
+	const shown = await screen.findByRole("dialog", {
+		name: "3 cells not written",
+	});
+	expect(within(shown).getAllByRole("listitem")).toHaveLength(3);
+	expect(await stored()).toBeUndefined();
+});
+
+test("Ctrl+Enter with text no cell of the range takes lists the skipped cells", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}{Enter}");
+	const input = await screen.findByRole("textbox", {
+		name: "P nom of Z2 wind",
+	});
+	await user.clear(input);
+	await user.type(input, "abc");
+
+	// Act
+	await user.keyboard("{Control>}{Enter}{/Control}");
+
+	// Assert
+	const shown = await screen.findByRole("dialog", {
+		name: "2 cells not written",
+	});
+	expect(within(shown).getAllByRole("listitem")).toHaveLength(2);
+	expect(await stored()).toBeUndefined();
+});
+
+test("Copy with headers guards a column name a spreadsheet would run as a formula", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			generators: [
+				...FIELDS,
+				field("-rate", { value_type: "string", group: "capacity", rank: 3.5 }),
+			],
+		},
+		rows: {
+			generators: [Z1_GAS, { ...Z2_WIND, "-rate": "x" } as ComponentBody],
+		},
+		series: {},
+	});
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z2 wind", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+
+	// Act
+	await user.keyboard("{Control>}{Shift>}c{/Shift}{/Control}");
+
+	// Assert
+	await waitFor(async () =>
+		expect((await navigator.clipboard.readText()).split("\n")[0]).toContain(
+			"'-rate",
+		),
+	);
 });

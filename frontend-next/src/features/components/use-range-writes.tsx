@@ -32,6 +32,7 @@ import {
 	tickId,
 } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
+import { unguardFormula } from "@/lib/formula-guard";
 import { ScrollArea } from "@/ui/scroll-area";
 import { toast } from "@/ui/toast";
 
@@ -302,7 +303,8 @@ export function useRangeWrites({
 	};
 
 	const set: SetCells = (range, text) => {
-		write(allCells(range, text));
+		const written = write(allCells(range, text));
+		if (written.count === 0) warn(written.skipped);
 	};
 
 	return {
@@ -329,7 +331,12 @@ export function useRangeWrites({
 			) {
 				return undefined;
 			}
-			const written = write(cells, [], false, true);
+			const written = write(
+				cells.map((cell) => ({ ...cell, text: unguardFormula(cell.text) })),
+				[],
+				false,
+				true,
+			);
 			const { count } = written;
 			announce(
 				plural(count, {
