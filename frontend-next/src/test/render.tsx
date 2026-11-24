@@ -1,8 +1,12 @@
 import { I18nProvider } from "@lingui/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
+import {
+	createMemoryHistory,
+	isNotFound,
+	RouterProvider,
+} from "@tanstack/react-router";
 import { act, render as rtlRender } from "@testing-library/react";
-import type { ReactElement, ReactNode } from "react";
+import type { ErrorInfo, ReactElement, ReactNode } from "react";
 import { i18n } from "@/i18n";
 import { createQueryClient } from "@/lib/query-client";
 import { getRouter } from "@/router";
@@ -32,12 +36,19 @@ const createTestQueryClient = () =>
 		},
 	});
 
+// React logs every error a boundary catches, and the router throws its not-found to
+// draw the not-found page.
+function onCaughtError(error: unknown, { componentStack }: ErrorInfo) {
+	if (isNotFound(error)) return;
+	console.error(error, componentStack);
+}
+
 export function renderWithQuery(ui: ReactElement) {
 	const queryClient = createTestQueryClient();
 	const wrap = (element: ReactElement) => (
 		<Providers client={queryClient}>{element}</Providers>
 	);
-	const result = rtlRender(wrap(ui));
+	const result = rtlRender(wrap(ui), { onCaughtError });
 	return {
 		queryClient,
 		...result,
@@ -64,6 +75,7 @@ export async function renderWithRouter({
 				<RouterProvider router={router} />
 			</Toaster>
 		</Providers>,
+		{ onCaughtError },
 	);
 	await act(() => router.load());
 

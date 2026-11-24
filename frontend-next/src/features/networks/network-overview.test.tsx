@@ -31,7 +31,7 @@ import {
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import {
 	DRAFT_STORE,
 	draftKey,
@@ -536,6 +536,9 @@ test("a failed read of the network with nothing to show raises the error", async
 		),
 	);
 
+	const reported = vi.spyOn(console, "error").mockImplementation(() => {});
+	onTestFinished(() => reported.mockRestore());
+
 	// Act
 	await act(() =>
 		queryClient.resetQueries({
@@ -550,6 +553,10 @@ test("a failed read of the network with nothing to show raises the error", async
 		).toBeNull(),
 	);
 	expect(screen.getByText(/Something went wrong/i)).toBeVisible();
+	expect(reported).toHaveBeenCalledWith(
+		expect.objectContaining({ message: "Request failed with status 500" }),
+		expect.anything(),
+	);
 });
 
 test("an edit refused on one network does not follow the person to another", async () => {
