@@ -21,6 +21,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { RUN_POLL_MS } from "@/features/runs/constants";
 import {
 	act,
 	renderWithRouter,
@@ -193,6 +194,52 @@ test("recent runs show the latest first, and a running one settles without more 
 	const settled = requests;
 	await act(() => vi.advanceTimersByTimeAsync(20_000));
 	expect(requests).toBe(settled);
+});
+
+test("the project list picks up a project saved while Home is open, and a refusal stops the poll", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	let projects = [project("gb")];
+	let reads = 0;
+	let refused = false;
+	server.use(
+		http.get("*/projects", () => {
+			reads += 1;
+			if (refused) {
+				return HttpResponse.json(
+					{
+						type: "/problems/invalid",
+						title: "invalid",
+						status: 422,
+						detail: "no",
+					},
+					{
+						status: 422,
+						headers: { "content-type": "application/problem+json" },
+					},
+				);
+			}
+			return HttpResponse.json(page(projects));
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/" });
+	await (await section("Projects")).findByRole("link", { name: /^gb/ });
+	const first = reads;
+	projects = [project("gb"), project("fr")];
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+
+	// Assert
+	expect(
+		await (await section("Projects")).findByRole("link", { name: /^fr/ }),
+	).toBeVisible();
+	expect(reads).toBeGreaterThan(first);
+	refused = true;
+	await act(() => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+	const stopped = reads;
+	await act(() => vi.advanceTimersByTimeAsync(RUN_POLL_MS * 3));
+	expect(reads).toBe(stopped);
 });
 
 test("opening Home reads each list once", async () => {
@@ -579,10 +626,10 @@ test("a network the list reports queued reads Running from its own run, and its 
 	await act(() => vi.advanceTimersByTimeAsync(20_000));
 	expect(served.runReads).toHaveLength(settled);
 	expect(new Set(served.runReads)).toEqual(new Set(["gb/solving"]));
-	expect(served.networkReads).toBe(2);
+	expect(served.networkReads).toBe(6);
 });
 
-test("a network solved again reads Running, and its earlier run's end does not re-read the list", async () => {
+test("a network solved again reads Running", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	const served = serveSolving();
@@ -607,7 +654,7 @@ test("a network solved again reads Running, and its earlier run's end does not r
 	// Assert
 	await waitFor(async () => expect(await lastSolves()).toEqual(["Running"]));
 	await act(() => vi.advanceTimersByTimeAsync(4_000));
-	expect(served.networkReads).toBe(3);
+	expect(served.networkReads).toBe(15);
 });
 
 test("a run that starts as the last one ends keeps its row polled until it too ends", async () => {
@@ -630,21 +677,22 @@ test("a run that starts as the last one ends keeps its row polled until it too e
 	await waitFor(async () => expect(await lastSolves()).toEqual(["Failed"]));
 });
 
-test("a list that still reports a run that ended is read again once, not on every poll", async () => {
+test("the network and project lists keep polling after a run ends", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	const served = serveSolving();
 	await renderWithRouter({ initialLocation: "/" });
 	await networkRows();
 	served.latest = run("first", "failed", 1);
-	const projectReads = listProjectsUrls.length;
+	const networks = served.networkReads;
+	const projects = listProjectsUrls.length;
 
 	// Act
 	await act(() => vi.advanceTimersByTimeAsync(30_000));
 
 	// Assert
-	expect(served.networkReads).toBe(2);
-	expect(listProjectsUrls).toHaveLength(projectReads + 1);
+	expect(served.networkReads).toBe(networks + 7);
+	expect(listProjectsUrls).toHaveLength(projects + 7);
 });
 
 test("a list re-read slower than the poll still lands its outcome", async () => {

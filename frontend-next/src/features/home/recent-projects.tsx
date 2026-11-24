@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { getListProjectsQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
+import { refetchLists } from "@/features/projects/list-poll";
 import { ProjectCard } from "@/features/projects/project-card";
 import { buttonVariants } from "@/ui/button";
 import { ArrowRightIcon } from "@/ui/icons";
@@ -19,7 +20,7 @@ const PLACEHOLDERS = Array.from({ length: 3 }, (_, i) => `project-${i}`);
 export const recentProjectsQueryOptions = () =>
 	getListProjectsQueryOptions(
 		{ sort: "-last_updated_at", limit: 6 },
-		{ query: { retryOnMount: false } },
+		{ query: { retryOnMount: false, refetchInterval: refetchLists } },
 	);
 
 export function RecentProjects() {

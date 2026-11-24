@@ -27,6 +27,7 @@ import { changeCount } from "@/features/drafts/utils";
 import { CHANGES_REVEAL, CHANGES_SLOT } from "@/features/history/constants";
 import { changesLink, changesPair } from "@/features/history/utils";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
+import { refetchLists } from "@/features/projects/list-poll";
 import { VERSION_CHIP_ID } from "@/features/shell/constants";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
 import { placeLink } from "@/features/shell/place-link";
@@ -204,7 +205,12 @@ function Slash() {
 
 function ProjectList({ project, query }: { project: string; query: string }) {
 	const { t } = useLingui();
-	const { data } = useQuery(getListProjectsQueryOptions({ limit: 200 }));
+	const { data } = useQuery(
+		getListProjectsQueryOptions(
+			{ limit: 200 },
+			{ query: { refetchInterval: refetchLists } },
+		),
+	);
 	if (data === undefined) return null;
 	const listed = data.items.filter(({ name }) => matches(name, query));
 	if (listed.length === 0) {
@@ -290,7 +296,11 @@ function NetworkList({
 }) {
 	const { t } = useLingui();
 	const place = useCurrentPlace();
-	const { data } = useQuery(getListNetworksQueryOptions(project));
+	const { data } = useQuery(
+		getListNetworksQueryOptions(project, {
+			query: { refetchInterval: refetchLists },
+		}),
+	);
 	if (data === undefined) return null;
 	const listed = data.items.filter((network) => matches(network.name, query));
 	if (listed.length === 0) {

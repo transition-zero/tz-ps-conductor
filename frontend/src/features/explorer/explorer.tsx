@@ -24,6 +24,7 @@ import {
 	type NewNetworkMode,
 } from "#/features/networks/new-network-dialog";
 import { DeleteProjectDialog } from "#/features/projects/delete-project-dialog";
+import { refetchLists } from "#/features/projects/list-poll";
 import { NewProjectDialog } from "#/features/projects/new-project-dialog";
 import { DeleteProjectItem } from "#/features/projects/project-actions";
 import {
@@ -74,9 +75,18 @@ function ExplorerSkeleton() {
 
 function ExplorerTree() {
 	const { data: first } = useSuspenseQuery(
-		getListProjectsSuspenseQueryOptions(FIRST_PROJECTS_PAGE),
+		getListProjectsSuspenseQueryOptions(FIRST_PROJECTS_PAGE, {
+			query: { refetchInterval: refetchLists },
+		}),
 	);
-	const projects = useSuspenseQueries(laterProjectPages(first));
+	const pages = laterProjectPages(first);
+	const projects = useSuspenseQueries({
+		...pages,
+		queries: pages.queries.map((query) => ({
+			...query,
+			refetchInterval: refetchLists,
+		})),
+	});
 	const {
 		project: current,
 		name: currentNetwork,
@@ -140,7 +150,9 @@ function ProjectNode({
 	const [creatingMode, setCreatingMode] = useState<NewNetworkMode>("empty");
 	const [deleting, setDeleting] = useState(false);
 	const networks = useQuery({
-		...getListNetworksQueryOptions(name),
+		...getListNetworksQueryOptions(name, {
+			query: { refetchInterval: refetchLists },
+		}),
 		enabled: open || menuOpen,
 	});
 

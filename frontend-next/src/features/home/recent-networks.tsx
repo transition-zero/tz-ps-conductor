@@ -6,6 +6,7 @@ import {
 	NetworksTable,
 	NetworksTableSkeleton,
 } from "@/features/networks/networks-table";
+import { refetchLists } from "@/features/projects/list-poll";
 import { buttonVariants } from "@/ui/button";
 import { ArrowRightIcon } from "@/ui/icons";
 import {
@@ -18,7 +19,7 @@ import {
 export const recentNetworksQueryOptions = () =>
 	getListAllNetworksQueryOptions(
 		{ sort: "-updated_at", limit: 6 },
-		{ query: { retryOnMount: false } },
+		{ query: { retryOnMount: false, refetchInterval: refetchLists } },
 	);
 
 export function RecentNetworks() {

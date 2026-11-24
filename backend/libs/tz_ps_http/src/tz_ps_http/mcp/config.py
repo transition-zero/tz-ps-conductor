@@ -10,6 +10,7 @@ from tz_ps_conductor import get_config
 logger = logging.getLogger(__name__)
 
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+IMPORT_FOLDER_NAME = "imports"
 
 
 class McpConfig(Config):
@@ -17,6 +18,10 @@ class McpConfig(Config):
 
     enabled: bool = False
     """True mounts ``/api/mcp``, and only while the server listens on a loopback host."""
+
+    import_folder: str | None = None
+    """The one folder the tools read a file from. None is the storage root's
+    ``imports`` folder."""
 
 
 def is_loopback_host(host: str) -> bool:

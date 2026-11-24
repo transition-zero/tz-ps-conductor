@@ -1,7 +1,16 @@
 from __future__ import annotations
 
+import importlib
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
 from fastapi.testclient import TestClient
 from tz_ps_http.app import build_app
+from tz_ps_http.mcp import IMPORT_FOLDER_NAME, McpSettings
+
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
 
 _INITIALIZE = {
     "jsonrpc": "2.0",
@@ -15,11 +24,14 @@ _INITIALIZE = {
 }
 _ACCEPT = "application/json, text/event-stream"
 _LOOPBACK = "http://127.0.0.1:8080"
+_SETTINGS = McpSettings(import_folder=Path("imports"), max_import_bytes=1 << 20)
+# By import, because the package's own ``app`` attribute is the FastAPI app, not this module.
+_APP_MODULE = importlib.import_module("tz_ps_http.app")
 
 
 def test_mcp_answers_on_its_path_and_leaves_the_api_in_place() -> None:
     # Arrange
-    with TestClient(build_app(serves_mcp=True), base_url=_LOOPBACK) as client:
+    with TestClient(build_app(mcp=_SETTINGS), base_url=_LOOPBACK) as client:
         # Act
         opened = client.post("/api/mcp", json=_INITIALIZE, headers={"accept": _ACCEPT})
         projects = client.get("/api/projects")
@@ -27,11 +39,22 @@ def test_mcp_answers_on_its_path_and_leaves_the_api_in_place() -> None:
 
     # Assert
     assert opened.status_code == 200, opened.text
-    assert opened.headers["content-type"].startswith("application/json")
+    assert opened.headers["content-type"].startswith("text/event-stream")
     assert "content-encoding" not in opened.headers
-    assert opened.json()["result"]["serverInfo"]["name"] == "TZ Power System Conductor"
+    assert _read_event_data(opened.text)["result"]["serverInfo"]["name"] == (
+        "TZ Power System Conductor"
+    )
     assert projects.status_code == 200
     assert refused_method.status_code == 405
+
+
+def _read_event_data(stream: str) -> Any:
+    [data] = [
+        line.removeprefix("data:").strip()
+        for line in stream.splitlines()
+        if line.startswith("data:")
+    ]
+    return json.loads(data)
 
 
 def test_mcp_is_absent_from_an_app_that_does_not_serve_it() -> None:
@@ -46,21 +69,62 @@ def test_mcp_is_absent_from_an_app_that_does_not_serve_it() -> None:
 
 
 def test_mcp_is_available_when_the_app_serves_it() -> None:
-    with TestClient(build_app(serves_mcp=True), base_url=_LOOPBACK) as client:
+    with TestClient(build_app(mcp=_SETTINGS), base_url=_LOOPBACK) as client:
         capabilities = client.get("/api/capabilities")
 
     assert capabilities.json()["mcp_server"]["is_available"] is True
 
 
+def test_serving_mcp_reads_its_folder_and_byte_limit_from_the_config(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    root = tmp_path / "root"
+    named = tmp_path / "inbox"
+    seen: list[McpSettings] = []
+
+    def capture(settings: McpSettings) -> None:
+        seen.append(settings)
+        raise RuntimeError("stop")
+
+    monkeypatch.setattr(_APP_MODULE, "build_mcp_app", capture)
+
+    def use(document: dict[str, object]) -> None:
+        monkeypatch.setenv(ENV_VAR, json.dumps(document))
+        clear_dependencies()
+
+    # Act
+    use(
+        {
+            "storage": {"root_path": str(root)},
+            "http_server": {"max_import_bytes": 4096},
+            "mcp": {"import_folder": str(named)},
+        }
+    )
+    with pytest.raises(RuntimeError, match="stop"):
+        build_app(serves_mcp=True)
+
+    # Assert
+    assert seen[-1] == McpSettings(import_folder=named, max_import_bytes=4096)
+
+    # Act
+    use({"storage": {"root_path": str(root)}, "http_server": {"max_import_bytes": 8192}})
+    with pytest.raises(RuntimeError, match="stop"):
+        build_app(serves_mcp=True)
+
+    # Assert
+    assert seen[-1] == McpSettings(import_folder=root / IMPORT_FOLDER_NAME, max_import_bytes=8192)
+
+
 def test_a_loopback_request_without_a_port_is_accepted() -> None:
-    with TestClient(build_app(serves_mcp=True), base_url="http://localhost") as client:
+    with TestClient(build_app(mcp=_SETTINGS), base_url="http://localhost") as client:
         response = client.post("/api/mcp", json=_INITIALIZE, headers={"accept": _ACCEPT})
 
     assert response.status_code == 200, response.text
 
 
 def test_a_request_from_a_foreign_origin_is_refused() -> None:
-    with TestClient(build_app(serves_mcp=True), base_url=_LOOPBACK) as client:
+    with TestClient(build_app(mcp=_SETTINGS), base_url=_LOOPBACK) as client:
         response = client.post(
             "/api/mcp",
             json=_INITIALIZE,

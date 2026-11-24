@@ -5,10 +5,9 @@
 
 Feature: Reading projects and networks through the MCP server
 
-  Scenario: An AI client finds only read tools
+  Scenario: An AI client finds the read tools
     When an MCP client lists the tools
-    Then the MCP tools are "get_network, list_networks, list_projects"
-    And every MCP tool is read-only and publishes its output shape
+    Then the MCP tools "get_network, list_networks, list_projects" are read-only and publish their output shape
 
   Scenario: An AI client lists the projects a modeller keeps
     Given the MCP storage holds project "gb" with network "zonal"

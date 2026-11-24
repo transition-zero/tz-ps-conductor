@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import anyio
@@ -8,9 +9,12 @@ import pytest
 import tz_ps_pypsa
 from mcp import Client
 from pytest_bdd import given, parsers, then, when
-from tz_ps_http.mcp import build_mcp_server
+from tz_ps_http.mcp import McpSettings, build_mcp_server
 
 from tz_ps_conductor import Network, Project
+
+# The read tools these scenarios call never open the import folder.
+_MCP_SETTINGS = McpSettings(import_folder=Path("imports"), max_import_bytes=1 << 20)
 
 
 @dataclass
@@ -40,7 +44,7 @@ def _(project: str) -> None:
 @when("an MCP client lists the tools")
 def _(mcp_context: McpContext) -> None:
     async def read() -> dict[str, Any]:
-        async with Client(build_mcp_server()) as client:
+        async with Client(build_mcp_server(_MCP_SETTINGS)) as client:
             return {tool.name: tool for tool in (await client.list_tools()).tools}
 
     mcp_context.tools = anyio.run(read)
@@ -56,16 +60,12 @@ def _(mcp_context: McpContext, tool: str, network: str, project: str) -> None:
     mcp_context.answer = _call(tool, {"project": project, "network": network})
 
 
-@then(parsers.parse('the MCP tools are "{names}"'))
+@then(parsers.parse('the MCP tools "{names}" are read-only and publish their output shape'))
 def _(mcp_context: McpContext, names: str) -> None:
-    assert sorted(mcp_context.tools) == names.split(", ")
-
-
-@then("every MCP tool is read-only and publishes its output shape")
-def _(mcp_context: McpContext) -> None:
-    for tool in mcp_context.tools.values():
-        assert tool.annotations.read_only_hint is True, tool.name
-        assert tool.output_schema is not None, tool.name
+    for name in names.split(", "):
+        tool = mcp_context.tools[name]
+        assert tool.annotations.read_only_hint is True, name
+        assert tool.output_schema is not None, name
 
 
 @then(parsers.parse('the MCP answer lists projects "{names}"'))
@@ -86,7 +86,7 @@ def _(mcp_context: McpContext, network: str, project: str) -> None:
 
 def _call(tool: str, arguments: dict[str, str]) -> dict[str, Any]:
     async def call() -> dict[str, Any]:
-        async with Client(build_mcp_server()) as client:
+        async with Client(build_mcp_server(_MCP_SETTINGS)) as client:
             result = await client.call_tool(tool, arguments)
             assert not result.is_error, result.content
             answer: dict[str, Any] = result.structured_content
