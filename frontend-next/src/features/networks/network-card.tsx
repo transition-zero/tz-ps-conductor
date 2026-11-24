@@ -98,8 +98,8 @@ export function NetworkCard({
 		</CardContent>
 	);
 	const skeleton = (
-		<div role="status" aria-label={t`Loading the map`} className="h-95 p-3.5">
-			<Skeleton className="size-full bg-foreground/8" />
+		<div role="status" aria-label={t`Loading the map`} className="h-95">
+			<Skeleton className="size-full rounded-none bg-foreground/8" />
 		</div>
 	);
 
