@@ -11,6 +11,7 @@ import {
 import { http } from "msw";
 import { expect, test } from "vitest";
 import {
+	network,
 	networkPage,
 	project,
 	projectPage,
@@ -182,6 +183,33 @@ test("a preview that failed before its step ended is read again once the step su
 	expect(reads).toBe(2);
 });
 
+test("a preview that failed before an infeasible step ended is read again", async () => {
+	// Arrange
+	let reads = 0;
+	server.use(
+		getGetWorkflowRunMockHandler(workflowRun(ID)),
+		getGetWorkflowRunGraphMockHandler(workflowRunGraph(ID)),
+		getListWorkflowRunNodesMockHandler(
+			workflowRunNodes({
+				nodes: [workflowRunNode("load", { status: "infeasible" })],
+			}),
+		),
+		http.get("*/workflow-runs/:id/preview", () => {
+			reads += 1;
+			return reads === 1
+				? problemResponse(404, "step-preview-not-found", "absent")
+				: Response.json(PREVIEW);
+		}),
+	);
+
+	// Act
+	await openStep("Load");
+
+	// Assert
+	await within(panel()).findByRole("region", { name: "Generator" });
+	expect(reads).toBe(2);
+});
+
 test("a second failed read of the preview stops the reads", async () => {
 	// Arrange
 	answerRun();
@@ -241,6 +269,72 @@ test("a failed refresh of the preview keeps the output and the save dialog it ho
 	).toBeInTheDocument();
 });
 
+test("the save dialog suggests the next free name of the chosen project", async () => {
+	// Arrange
+	answerRun();
+	server.use(
+		getGetWorkflowRunStepPreviewMockHandler(PREVIEW),
+		getListProjectsMockHandler(projectPage([project("Demo")])),
+		getListNetworksMockHandler(networkPage([network("Demo", "New network 1")])),
+	);
+	await openStep("Load");
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Save output…" }),
+	);
+	const dialog = await screen.findByRole("dialog");
+
+	// Act
+	await userEvent.click(within(dialog).getByLabelText("Project"));
+	await userEvent.click(await screen.findByRole("option", { name: "Demo" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(within(dialog).getByLabelText("Name")).toHaveValue("New network 2"),
+	);
+});
+
+test("a name held in one project is free in another, and Save is enabled again", async () => {
+	// Arrange
+	answerRun();
+	server.use(
+		getGetWorkflowRunStepPreviewMockHandler(PREVIEW),
+		getListProjectsMockHandler(
+			projectPage([project("Demo"), project("Spare")]),
+		),
+		http.get("*/projects/:project/networks", ({ params }) =>
+			Response.json(
+				params.project === "Demo"
+					? networkPage([network("Demo", "taken")])
+					: networkPage([]),
+			),
+		),
+	);
+	await openStep("Load");
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Save output…" }),
+	);
+	const dialog = await screen.findByRole("dialog");
+	await userEvent.click(within(dialog).getByLabelText("Project"));
+	await userEvent.click(await screen.findByRole("option", { name: "Demo" }));
+	await userEvent.clear(within(dialog).getByLabelText("Name"));
+	await userEvent.type(within(dialog).getByLabelText("Name"), "taken");
+	await screen.findByText("A network named taken already exists.");
+
+	// Act
+	await userEvent.click(within(dialog).getByLabelText("Project"));
+	await userEvent.click(await screen.findByRole("option", { name: "Spare" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByText("A network named taken already exists."),
+		).not.toBeInTheDocument(),
+	);
+	expect(
+		within(dialog).getByRole("button", { name: "Save network" }),
+	).toBeEnabled();
+});
+
 test("the panel saves the output as a new network", async () => {
 	// Arrange
 	answerRun();
@@ -263,6 +357,7 @@ test("the panel saves the output as a new network", async () => {
 	const dialog = await screen.findByRole("dialog");
 	await userEvent.click(within(dialog).getByLabelText("Project"));
 	await userEvent.click(await screen.findByRole("option", { name: "Demo" }));
+	await userEvent.clear(within(dialog).getByLabelText("Name"));
 	await userEvent.type(
 		within(dialog).getByLabelText("Name"),
 		"data-centre-160",
@@ -303,6 +398,7 @@ test("a save refreshes the projects listing, which carries the network count", a
 	const dialog = await screen.findByRole("dialog");
 	await userEvent.click(within(dialog).getByLabelText("Project"));
 	await userEvent.click(await screen.findByRole("option", { name: "Demo" }));
+	await userEvent.clear(within(dialog).getByLabelText("Name"));
 	await userEvent.type(
 		within(dialog).getByLabelText("Name"),
 		"data-centre-160",
@@ -341,6 +437,7 @@ test("a name typed with spaces at either end is saved trimmed", async () => {
 	const dialog = await screen.findByRole("dialog");
 	await userEvent.click(within(dialog).getByLabelText("Project"));
 	await userEvent.click(await screen.findByRole("option", { name: "Demo" }));
+	await userEvent.clear(within(dialog).getByLabelText("Name"));
 	await userEvent.type(
 		within(dialog).getByLabelText("Name"),
 		"  data-centre-160  ",
@@ -380,6 +477,7 @@ test("the save dialog stays open while it submits, and Escape does not close it"
 	const dialog = await screen.findByRole("dialog");
 	await userEvent.click(within(dialog).getByLabelText("Project"));
 	await userEvent.click(await screen.findByRole("option", { name: "Demo" }));
+	await userEvent.clear(within(dialog).getByLabelText("Name"));
 	await userEvent.type(
 		within(dialog).getByLabelText("Name"),
 		"data-centre-160",
@@ -438,6 +536,7 @@ test("the save dialog opens empty after a save, not on the name it just wrote", 
 	const first = await screen.findByRole("dialog");
 	await userEvent.click(within(first).getByLabelText("Project"));
 	await userEvent.click(await screen.findByRole("option", { name: "Demo" }));
+	await userEvent.clear(within(first).getByLabelText("Name"));
 	await userEvent.type(within(first).getByLabelText("Name"), "data-centre-160");
 	await userEvent.click(
 		within(first).getByRole("button", { name: "Save network" }),

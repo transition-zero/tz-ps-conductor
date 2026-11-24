@@ -18,6 +18,9 @@ const NOT_FOUND = "step-preview-not-found";
 
 const NOT_KEPT = "step-output-not-kept";
 
+// A solve that ends infeasible writes an output, as a step that succeeds does.
+const ENDS_WITH_AN_OUTPUT = ["succeeded", "infeasible"];
+
 // Why a step has no preview, by the problem the read answers.
 const NO_PREVIEW: Record<string, string> = {
 	[EXPIRED]:
@@ -65,9 +68,13 @@ function StepOutput({
 	const status = nodes.nodes.find((each) => each.step_key === stepKey)?.status;
 	const { isError, refetch } = read;
 	// A step that had not started answers 404, and nothing invalidates this key when the
-	// step ends, so the panel would hold that refusal beside a step that has succeeded.
+	// step ends, so the panel would hold that refusal beside a step that has an output.
 	useEffect(() => {
-		if (isError && status === "succeeded") {
+		if (
+			isError &&
+			status !== undefined &&
+			ENDS_WITH_AN_OUTPUT.includes(status)
+		) {
 			void refetch();
 		}
 	}, [isError, status, refetch]);
