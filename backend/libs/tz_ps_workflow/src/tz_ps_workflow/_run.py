@@ -30,7 +30,6 @@ class RunContents:
     values: Mapping[str, object]
     solve_params: SolveParamsByFramework
     outputs: StepOutputs
-    previews: StepPreviews
 
 
 class WorkflowRun:
@@ -41,15 +40,17 @@ class WorkflowRun:
         self,
         run_id: str,
         store: WorkflowRunStore,
+        previews: StepPreviews,
         load_contents: Callable[[], RunContents],
         ended: Future[None] | None,
     ) -> None:
         """``load_contents`` runs on the first read of the values, an output or the node or
-        pass statuses, so the status reads also where the stored code cannot be parsed.
-        ``ended`` ends when this process ends the run, and is ``None`` for a run that this
-        process did not start."""
+        pass statuses, so the status and a preview read also where the stored code cannot be
+        parsed. ``ended`` ends when this process ends the run, and is ``None`` for a run that
+        this process did not start."""
         self._run_id = run_id
         self._store = store
+        self._previews = previews
         self._load_contents = load_contents
         self._contents: RunContents | None = None
         self._ended = ended
@@ -98,8 +99,9 @@ class WorkflowRun:
 
     def get_step_preview(self, step_key: str) -> StepPreview:
         """The first rows of the step's output, which every step that answered has, a
-        RECOMPUTE step included. Raises StepPreviewNotFoundError."""
-        return self._get_contents().previews.read_preview(step_key)
+        RECOMPUTE step included. Raises StepPreviewNotFoundError. It needs no stored code, so
+        it reads where the stored code cannot be parsed."""
+        return self._previews.read_preview(step_key)
 
     def _read_status_inputs(
         self,

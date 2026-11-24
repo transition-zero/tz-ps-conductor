@@ -4,13 +4,14 @@ from typing import Final
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_models import NetworkRef, PreviewTable, StepPreview
+from tz_ps_models import NetworkRef, PreviewTable, StepPreview, WorkflowRunStatus
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run
 from tz_ps_testing.workflow_steps import (
     add_unmapped_name,
     build_estimate,
     list_component_names,
     list_limits,
+    remove_absent_component,
 )
 from tz_ps_workflow import Output, Var, Workflow, WorkflowRun
 from tz_ps_workflow.errors import StepPreviewNotFoundError
@@ -28,8 +29,10 @@ _PREVIEW_ROWS: Final = 10
 
 def _save_wide_network() -> NetworkRef:
     """One bus, one load and 25 generators over 48 timesteps, so every preview of it has
-    more rows than a preview keeps. Only the last generator holds a ``p_min_pu`` series, so a
-    preview that reads the first ten components alone misses that attribute."""
+    more rows than a preview keeps. Each ``p_max_pu`` value differs by generator and by
+    timestep, so a preview that repeats one timestep or one component shows it. Only the last
+    generator holds a ``p_min_pu`` series, so a preview that reads the first ten components
+    alone misses that attribute."""
     Project.create(RUN_PROJECT)
     network = Network(name="wide", framework=tz_ps_pypsa.FRAMEWORK_NAME)
     network.project_name = RUN_PROJECT
@@ -43,7 +46,7 @@ def _save_wide_network() -> NetworkRef:
             f"gas-{number:02d}",
             bus="bus",
             p_nom=float(number),
-            p_max_pu=[number / 100.0] * _TIMESTEP_COUNT,
+            p_max_pu=[number / 100.0 + hour / 1000.0 for hour in range(_TIMESTEP_COUNT)],
             **late,
         )
     network.save(title="v1")
@@ -97,7 +100,12 @@ def test_a_network_previews_the_first_ten_timesteps_of_each_series_with_their_co
     assert series.row_count == _TIMESTEP_COUNT
     assert len(series.rows) == _PREVIEW_ROWS
     assert series.columns[0] == "timestep"
+    assert [row[0] for row in series.rows] == [f"t{hour:02d}" for hour in range(_PREVIEW_ROWS)]
     assert series.rows[0] == ("t00", *(number / 100.0 for number in range(_GENERATOR_COUNT)))
+    first_generator = series.columns.index("gas-00")
+    assert [row[first_generator] for row in series.rows] == [
+        hour / 1000.0 for hour in range(_PREVIEW_ROWS)
+    ]
 
 
 def test_a_series_table_holds_a_column_for_every_component_of_its_type() -> None:
@@ -152,6 +160,23 @@ def test_a_step_that_did_not_run_has_no_preview() -> None:
 
     with pytest.raises(StepPreviewNotFoundError, match="absent"):
         run.get_step_preview("never-ran")
+
+
+def test_a_step_that_failed_has_no_preview() -> None:
+    # Arrange
+    base = _save_wide_network()
+    workflow = (
+        Workflow("previews")
+        .add_network_variable("base", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        .add_step("load", load, Var("base"))
+        .add_step("remove", remove_absent_component, Output("load"), "Generator")
+    )
+    run = get_finished_run(workflow.run(project=RUN_PROJECT, base=base))
+
+    # Act and assert
+    assert run.get_status().status is WorkflowRunStatus.FAILED
+    with pytest.raises(StepPreviewNotFoundError, match="absent"):
+        run.get_step_preview("remove")
 
 
 def test_a_component_row_is_named_for_the_component_not_for_an_unmapped_column() -> None:

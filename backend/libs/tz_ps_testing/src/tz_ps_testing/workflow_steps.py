@@ -123,6 +123,13 @@ def list_limits(net: Network) -> list[float]:
     return [float("nan"), float("inf"), float("-inf"), 1.0]
 
 
+@step(name="testing.remove_absent_component", version=1, recovery=Recovery.RECOMPUTE)
+def remove_absent_component(net: Network, component_type: str) -> Network:
+    """Fails, so a test can read what a failed step left behind."""
+    net.remove_component(component_type, "no-such-component")
+    return net
+
+
 @step(name="testing.count_components", version=1, recovery=Recovery.RECOMPUTE)
 def calculate_component_count(net: Network, component_type: str) -> int:
     return len(net.list_components(component_type))

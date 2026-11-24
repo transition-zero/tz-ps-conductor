@@ -71,17 +71,31 @@ def build_step_preview(step_key: str, output: object) -> StepPreview:
 def _build_not_found_error(step_key: str) -> StepPreviewNotFoundError:
     return StepPreviewNotFoundError(
         f"the preview of the step {step_key!r} is absent: the step did not run, it failed, or "
-        "it answered nothing"
+        "its preview could not be written; the run's log says why"
     )
 
 
 def _iterate_networks(value: object, path: str) -> Iterator[tuple[str, Network]]:
-    """Each ``Network`` in the output, with the field path that holds it."""
+    """Each ``Network`` in the output, with the path of the field, the key or the index that
+    holds it."""
     if isinstance(value, Network):
         yield path, value
     elif isinstance(value, BaseModel):
-        for name in type(value).model_fields:
-            yield from _iterate_networks(getattr(value, name), f"{path}.{name}".lstrip("."))
+        held = {name: getattr(value, name) for name in type(value).model_fields}
+        yield from _iterate_held_networks(held, path)
+    elif isinstance(value, Mapping):
+        yield from _iterate_held_networks({str(key): item for key, item in value.items()}, path)
+    elif isinstance(value, tuple | list):
+        yield from _iterate_held_networks(_build_entries_by_index(value), path)
+
+
+def _build_entries_by_index(held: Sequence[object]) -> dict[str, object]:
+    return {str(index): item for index, item in enumerate(held)}
+
+
+def _iterate_held_networks(held: Mapping[str, object], path: str) -> Iterator[tuple[str, Network]]:
+    for name, value in held.items():
+        yield from _iterate_networks(value, f"{path}.{name}".lstrip("."))
 
 
 @dataclass(frozen=True)
@@ -118,14 +132,15 @@ def _build_cut_plain(value: object) -> _Cut:
 
 
 def _build_cut_entries(entries: Mapping[str, object]) -> _Cut:
-    kept = {key: _build_cut_plain(held) for key, held in list(entries.items())[:PREVIEW_ROW_LIMIT]}
+    """``_build_cut_value``, so a model inside a container is cut as one at the top is."""
+    kept = {key: _build_cut_value(held) for key, held in list(entries.items())[:PREVIEW_ROW_LIMIT]}
     values: JsonValue = {key: cut.value for key, cut in kept.items()}
     is_cut = len(entries) > PREVIEW_ROW_LIMIT or any(cut.is_cut for cut in kept.values())
     return _Cut(values, is_cut)
 
 
 def _build_cut_sequence(held: Sequence[object]) -> _Cut:
-    kept = [_build_cut_plain(item) for item in held[:PREVIEW_ROW_LIMIT]]
+    kept = [_build_cut_value(item) for item in held[:PREVIEW_ROW_LIMIT]]
     values: JsonValue = [cut.value for cut in kept]
     is_cut = len(held) > PREVIEW_ROW_LIMIT or any(cut.is_cut for cut in kept)
     return _Cut(values, is_cut)
@@ -146,10 +161,11 @@ def _serialize_cell(value: object) -> JsonValue:
 def _build_network_tables(network: Network, prefix: str) -> Iterator[PreviewTable]:
     timesteps = network.model.timesteps
     for component_type, held in _build_components_by_type(network).items():
-        kept = held[:PREVIEW_ROW_LIMIT]
-        yield _build_component_table(f"{prefix}{component_type}", kept, len(held))
-        for attribute in _list_series_attributes(held):
-            yield _build_series_table(f"{prefix}{component_type}", attribute, held, timesteps)
+        indexed = [_build_indexed_component(component) for component in held]
+        name = f"{prefix}{component_type}"
+        yield _build_component_table(name, indexed[:PREVIEW_ROW_LIMIT], len(indexed))
+        for attribute in _list_series_attributes(indexed):
+            yield _build_series_table(name, attribute, indexed, timesteps)
 
 
 def _build_components_by_type(network: Network) -> dict[str, list[ComponentModel]]:
@@ -164,15 +180,53 @@ def _build_components_by_type(network: Network) -> dict[str, list[ComponentModel
     }
 
 
-def _build_component_table(
-    name: str, components: Sequence[ComponentModel], row_count: int
-) -> PreviewTable:
-    cells = [_build_static_cells(component) for component in components]
-    columns = (_NAME_COLUMN, *_list_column_names(cells))
-    rows = tuple(
-        tuple(row.get(column) for column in columns)
-        for component, row in zip(components, cells, strict=True)
+@dataclass(frozen=True)
+class _Series:
+    """``length`` counts the whole series, and ``kept`` holds only the values a preview
+    shows."""
+
+    length: int
+    kept: list[float | str]
+
+
+@dataclass(frozen=True)
+class _IndexedComponent:
+    """``ComponentModel.parameters`` builds and sorts a tuple on every read, so a preview
+    reads it once for each component and keeps what both of its tables need."""
+
+    component: ComponentModel
+    static: tuple[Parameter, ...]
+    series_by_attribute: Mapping[str, _Series]
+
+
+def _build_indexed_component(component: ComponentModel) -> _IndexedComponent:
+    parameters = component.parameters
+    return _IndexedComponent(
+        component=component,
+        static=tuple(
+            parameter for parameter in parameters if parameter.value_kind is not ValueKind.SERIES
+        ),
+        series_by_attribute={
+            parameter.attribute: _build_series(parameter)
+            for parameter in parameters
+            if parameter.value_kind is ValueKind.SERIES
+        },
     )
+
+
+def _build_series(parameter: Parameter) -> _Series:
+    return _Series(
+        length=len(parameter.values),
+        kept=serialize_json_numbers(parameter.values[:PREVIEW_ROW_LIMIT]),
+    )
+
+
+def _build_component_table(
+    name: str, components: Sequence[_IndexedComponent], row_count: int
+) -> PreviewTable:
+    cells = [_build_static_cells(indexed) for indexed in components]
+    columns = (_NAME_COLUMN, *_list_column_names(cells))
+    rows = tuple(tuple(row.get(column) for column in columns) for row in cells)
     return PreviewTable(name=name, columns=columns, rows=rows, row_count=row_count)
 
 
@@ -185,16 +239,16 @@ def _list_column_names(cells: Sequence[Mapping[str, JsonValue]]) -> list[str]:
     return list(names)
 
 
-def _build_static_cells(component: ComponentModel) -> dict[str, JsonValue]:
+def _build_static_cells(indexed: _IndexedComponent) -> dict[str, JsonValue]:
     """A series is in a table of its own, so it is not a cell here. The name goes in last,
     because a file may carry an unmapped column called ``name`` and the row is named for
     the component, not for that column."""
+    component = indexed.component
     held: dict[str, JsonValue] = {}
     for name, value in {**component.unmapped, **component.metadata}.items():
         held[name] = _serialize_cell(value)
-    for parameter in component.parameters:
-        if parameter.value_kind is not ValueKind.SERIES:
-            held[parameter.attribute] = _build_static_cell(parameter)
+    for parameter in indexed.static:
+        held[parameter.attribute] = _build_static_cell(parameter)
     return {**held, _NAME_COLUMN: component.name}
 
 
@@ -206,52 +260,31 @@ def _build_static_cell(parameter: Parameter) -> JsonValue:
     return serialize_json_numbers(parameter.values)[0]
 
 
-def _list_series_attributes(components: Sequence[ComponentModel]) -> list[str]:
+def _list_series_attributes(components: Sequence[_IndexedComponent]) -> list[str]:
     names: dict[str, None] = {}
-    for component in components:
-        for parameter in component.parameters:
-            if parameter.value_kind is ValueKind.SERIES:
-                names[parameter.attribute] = None
+    for indexed in components:
+        names.update(dict.fromkeys(indexed.series_by_attribute))
     return list(names)
 
 
 def _build_series_table(
     component_type: str,
     attribute: str,
-    components: Sequence[ComponentModel],
+    components: Sequence[_IndexedComponent],
     timesteps: Sequence[str],
 ) -> PreviewTable:
     """Its columns are every component of the type, and its rows are the first
     ``PREVIEW_ROW_LIMIT`` timesteps; decision 2 of
     ``docs/specs/2026-11-03-workflow-step-previews-design.md``."""
-    held = [_find_series(component, attribute) for component in components]
+    held = [indexed.series_by_attribute.get(attribute) for indexed in components]
     row_count = max((series.length for series in held if series is not None), default=0)
     rows = tuple(
         (_build_timestep_label(timesteps, index), *(_find_cell(series, index) for series in held))
         for index in range(min(row_count, PREVIEW_ROW_LIMIT))
     )
-    columns = (_TIMESTEP_COLUMN, *(component.name for component in components))
+    columns = (_TIMESTEP_COLUMN, *(indexed.component.name for indexed in components))
     name = f"{component_type}.{attribute}"
     return PreviewTable(name=name, columns=columns, rows=rows, row_count=row_count)
-
-
-@dataclass(frozen=True)
-class _Series:
-    """``length`` counts the whole series, and ``kept`` holds only the values a preview
-    shows."""
-
-    length: int
-    kept: list[float | str]
-
-
-def _find_series(component: ComponentModel, attribute: str) -> _Series | None:
-    for parameter in component.parameters:
-        if parameter.attribute == attribute and parameter.value_kind is ValueKind.SERIES:
-            return _Series(
-                length=len(parameter.values),
-                kept=serialize_json_numbers(parameter.values[:PREVIEW_ROW_LIMIT]),
-            )
-    return None
 
 
 def _find_cell(series: _Series | None, index: int) -> JsonValue:
