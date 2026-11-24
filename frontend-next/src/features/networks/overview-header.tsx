@@ -18,7 +18,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { moveDraft } from "@/features/drafts/store";
+import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
 import { nameRefusal } from "@/features/forms/names";
 import {
 	type Refusal,
@@ -104,7 +104,7 @@ export function OverviewHeader({
 			renamed,
 		);
 		setTyped(undefined);
-		await moveDraft({ project, name }, { project, name: renamed.name });
+		await moveDraftOnRename(project, name, renamed.name);
 		const overview = "/projects/$project/networks/$name" as const;
 		await followRename(
 			{ to: overview, params: { project, name } },

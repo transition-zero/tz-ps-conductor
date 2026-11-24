@@ -27,6 +27,7 @@ function ToastViewport({ className, ...props }: ToastPrimitive.Viewport.Props) {
 			data-slot="toast-viewport"
 			className={cn(
 				"pointer-events-none fixed inset-x-4 bottom-4 z-50 mx-auto max-w-sm outline-none",
+				"[body:has([data-slot=selection-bar])_&]:bottom-24",
 				className,
 			)}
 			{...props}
@@ -171,7 +172,12 @@ function ToastList() {
 				<ToastIcon type={toastItem.type} />
 				<div className="flex min-w-0 flex-1 flex-col gap-0.5">
 					<ToastTitle />
-					<ToastDescription />
+					{/* A paragraph cannot hold markup such as a list. */}
+					<ToastDescription
+						render={
+							typeof toastItem.description === "string" ? undefined : <div />
+						}
+					/>
 				</div>
 				<ToastAction />
 				<ToastClose />
