@@ -863,6 +863,10 @@ msgstr "2 picked"
 msgid "A component cannot be named {name}."
 msgstr "A component cannot be named {name}."
 
+#: src/features/workflows/expression-value.tsx
+msgid "A constraint: two sides and a sense, such as <="
+msgstr "A constraint: two sides and a sense, such as <="
+
 #: src/features/networks/make-copy-dialog.tsx
 msgid "A copy you can change without touching the original."
 msgstr "A copy you can change without touching the original."
@@ -871,7 +875,7 @@ msgstr "A copy you can change without touching the original."
 msgid "A larger draft can slow this tab. Save it soon."
 msgstr "A larger draft can slow this tab. Save it soon."
 
-#: src/features/workflows/step-browser.tsx
+#: src/features/workflows/use-kind-words.ts
 msgid "a list"
 msgstr "a list"
 
@@ -891,7 +895,7 @@ msgstr "A name cannot contain control characters"
 msgid "A name is required."
 msgstr "A name is required."
 
-#: src/features/workflows/step-browser.tsx
+#: src/features/workflows/use-kind-words.ts
 msgid "a network"
 msgstr "a network"
 
@@ -908,9 +912,13 @@ msgstr "A network of that name is already in this project."
 msgid "A newer version was saved, so check your changes again."
 msgstr "A newer version was saved, so check your changes again."
 
-#: src/features/workflows/step-browser.tsx
+#: src/features/workflows/use-kind-words.ts
 msgid "a number"
 msgstr "a number"
+
+#: src/features/workflows/expression-value.tsx
+msgid "A number worked out over the solved network"
+msgstr "A number worked out over the solved network"
 
 #: src/features/projects/projects-page.tsx
 msgid "A project holds your networks and their versions."
@@ -921,7 +929,7 @@ msgstr "A project holds your networks and their versions."
 msgid "A project of that name already exists."
 msgstr "A project of that name already exists."
 
-#: src/features/workflows/step-browser.tsx
+#: src/features/workflows/use-kind-words.ts
 msgid "a record"
 msgstr "a record"
 
@@ -929,11 +937,11 @@ msgstr "a record"
 msgid "A run of this workflow is in progress"
 msgstr "A run of this workflow is in progress"
 
-#: src/features/workflows/step-browser.tsx
+#: src/features/workflows/use-kind-words.ts
 msgid "a saved network"
 msgstr "a saved network"
 
-#: src/features/workflows/step-browser.tsx
+#: src/features/workflows/use-kind-words.ts
 msgid "a solve result"
 msgstr "a solve result"
 
@@ -1500,6 +1508,14 @@ msgstr "Compare versions"
 #: src/features/networks/import-network-dialog.tsx
 msgid "Complete"
 msgstr "Complete"
+
+#: src/features/expressions/expression-editor.tsx
+msgid "Completions"
+msgstr "Completions"
+
+#: src/features/expressions/expression-editor.tsx
+msgid "Completions: Ctrl+Space or Alt+Space"
+msgstr "Completions: Ctrl+Space or Alt+Space"
 
 #: src/features/components/components-page.tsx
 msgctxt "a single component of an unknown type, inside a sentence"
@@ -2082,6 +2098,10 @@ msgstr "Drop one file at a time."
 msgid "Duplicate"
 msgstr "Duplicate"
 
+#: src/features/expressions/expression-editor.tsx
+msgid "e.g. {example}"
+msgstr "e.g. {example}"
+
 #: src/features/workflows/step-pane.tsx
 msgid "Each change is on the node: what to change, how, and by what."
 msgstr "Each change is on the node: what to change, how, and by what."
@@ -2281,7 +2301,7 @@ msgstr "Export netCDF"
 msgid "Export selected"
 msgstr "Export selected"
 
-#: src/features/workflows/value-control.tsx
+#: src/features/expressions/expression-editor.tsx
 msgid "expression"
 msgstr "expression"
 
@@ -2426,6 +2446,10 @@ msgstr "From version"
 #: src/features/map/map-controls.tsx
 msgid "Full view"
 msgstr "Full view"
+
+#: src/features/expressions/expression-editor.tsx
+msgid "function"
+msgstr "function"
 
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
@@ -2779,6 +2803,10 @@ msgstr "Labels differ"
 #: src/features/networks/version-history.tsx
 msgid "lane {place}"
 msgstr "lane {place}"
+
+#: src/features/workflows/expression-value.tsx
+msgid "Larger editor (Alt+Enter)"
+msgstr "Larger editor (Alt+Enter)"
 
 #. placeholder {0}: words(last.status)
 #. placeholder {1}: relative(last.submitted_at)
@@ -3441,7 +3469,7 @@ msgstr "not ticked"
 msgid "Not written"
 msgstr "Not written"
 
-#: src/features/workflows/step-browser.tsx
+#: src/features/workflows/use-kind-words.ts
 msgid "nothing"
 msgstr "nothing"
 
@@ -3522,6 +3550,10 @@ msgstr "Only {onlyCount} {lower}"
 #: src/features/networks/quick-look.tsx
 msgid "Open"
 msgstr "Open"
+
+#: src/features/workflows/expression-value.tsx
+msgid "Open {label} in a larger editor"
+msgstr "Open {label} in a larger editor"
 
 #: src/features/history/compare-versions.tsx
 msgid "Open {name} {number}"
@@ -3859,6 +3891,11 @@ msgstr "Reading the file"
 #: src/features/networks/time-axis/utils.ts
 msgid "Reading the file."
 msgstr "Reading the file."
+
+#. placeholder {0}: kindWords(item.takes)
+#: src/features/workflows/step-node.tsx
+msgid "reads {0}"
+msgstr "reads {0}"
 
 #: src/features/workflows/step-pane.tsx
 msgid "reads the step above"
@@ -4999,6 +5036,11 @@ msgstr "This step has not run in run {runShort}."
 msgid "This step takes {0}, so it is wired to the {via} of the step above."
 msgstr "This step takes {0}, so it is wired to the {via} of the step above."
 
+#. placeholder {0}: kindWords(item.takes)
+#: src/features/workflows/step-node.tsx
+msgid "This step takes a network, and the step above gives {0}. Choose what it reads."
+msgstr "This step takes a network, and the step above gives {0}. Choose what it reads."
+
 #: src/features/workflows/workflow-editor.tsx
 msgid "This workflow changed since you opened it."
 msgstr "This workflow changed since you opened it."
@@ -5458,7 +5500,7 @@ msgstr "yes"
 msgid "Yes"
 msgstr "Yes"
 
-#: src/features/workflows/step-browser.tsx
+#: src/features/workflows/use-kind-words.ts
 msgid "yes or no"
 msgstr "yes or no"
 

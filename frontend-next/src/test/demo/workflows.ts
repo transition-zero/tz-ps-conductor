@@ -104,7 +104,7 @@ export const YEARLY_BUILD: WorkflowForm = {
 					step: "workflow.add_constraint",
 					keywords: {
 						name: "gas-cap",
-						expression: 'sum(Generator[carrier="gas"].p_nom) <= 1800',
+						expression: 'sum(Generator[carrier="gas"].p) <= 1800',
 					},
 				},
 				{
@@ -149,12 +149,16 @@ export const YEARLY_BUILD: WorkflowForm = {
 			kind: "step",
 			id: "total",
 			step: "workflow.calculate",
-			keywords: { expression: "sum(Generator.p_nom_opt)" },
+			keywords: {
+				expression:
+					'sum(Generator[carrier="wind"].p_nom_opt) / sum(Generator.p_nom_opt)',
+			},
 		},
 		{
 			kind: "step",
 			id: "save",
 			step: "workflow.save",
+			input: { $output: "years" },
 			keywords: { as_new_version_of: { $var: "base" } },
 		},
 	],

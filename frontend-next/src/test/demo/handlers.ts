@@ -21,6 +21,7 @@ import { getWorkflowsMock } from "@tz-ps-conductor/sdk/generated/workflows/workf
 import { delay, HttpResponse, http } from "msw";
 import { checkForm } from "@/test/demo/check";
 import { generateCode } from "@/test/demo/codegen";
+import { buildRegistryHandlers } from "@/test/demo/registry";
 import {
 	type Plan,
 	planRun,
@@ -592,6 +593,7 @@ export function buildDemoHandlers(server = new DemoServer()) {
 	];
 	return [
 		...demo,
+		...buildRegistryHandlers(),
 		...getCapabilitiesMock(),
 		...getProjectsMock(),
 		...getNetworksMock(),

@@ -12,8 +12,25 @@ import type { WorkflowRunStep } from "@tz-ps-conductor/sdk/generated/model/workf
 // starts and ends, and how. Every read answers the plan as it stands at the moment of
 // the read, so a run moves on its own with no timer.
 
-const FEASIBLE_PASS = 5;
 const INFEASIBLE = "pypsa solve warning: infeasible";
+const START_GAS_MW = 30;
+const PEAK_LOAD_MW = 100;
+
+// What a Change of the gas generator's p_nom does to it, read off the draft: a reference
+// counts as the example's 20 MW.
+function changeGas(node: WorkflowNode, gasMw: number): number {
+	if (node.kind !== "step" || node.step !== "workflow.change") return gasMw;
+	if (node.keywords?.name !== "gas") return gasMw;
+	const change = node.keywords?.p_nom;
+	if (typeof change !== "object" || change === null) return gasMw;
+	const held = change as Record<string, unknown>;
+	const operand = (key: string) =>
+		typeof held[key] === "number" ? (held[key] as number) : 20;
+	if ("$add" in held) return gasMw + operand("$add");
+	if ("$scale" in held) return gasMw * operand("$scale");
+	if ("$set" in held) return operand("$set");
+	return gasMw;
+}
 
 export interface PlannedEvent {
 	key: string;
@@ -27,6 +44,8 @@ export interface PlannedEvent {
 	detail: string | null;
 	item: unknown;
 	loopKey?: string;
+	// The gas generator's capacity in the network the step gave.
+	gasMw?: number;
 }
 
 export interface Plan {
@@ -46,6 +65,8 @@ interface Clock {
 	stopped: boolean;
 	stoppedAfter?: string;
 	notConverged: boolean;
+	// The short-of-supply network: its gas is 30 MW and its peak load 100 MW.
+	gasMw: number;
 	events: PlannedEvent[];
 	skipped: Map<string, string[]>;
 }
@@ -57,10 +78,9 @@ function durationOf(stepName: string): number {
 	return 500;
 }
 
-function isFeasible(passes: number[], inForEach: boolean): boolean {
-	const pass = passes.at(-1);
-	if (pass === undefined) return true;
-	return inForEach ? pass !== 2 : pass >= FEASIBLE_PASS;
+// The yearly build's second year is short of capacity, so it takes the other branch.
+function isYearFeasible(passes: number[]): boolean {
+	return passes.at(-1) !== 2;
 }
 
 function matches(key: string, target: string | undefined): boolean {
@@ -141,10 +161,10 @@ function runBlock(
 		const key = `${prefix}${node.id}`;
 		if (matches(key, clock.from)) clock.reusing = false;
 		if (node.kind === "step") {
+			clock.gasMw = changeGas(node, clock.gasMw);
 			const feasible =
 				node.step !== "workflow.solve" ||
-				passes.length === 0 ||
-				isFeasible(passes, inForEach);
+				(inForEach ? isYearFeasible(passes) : clock.gasMw >= PEAK_LOAD_MW);
 			record(
 				clock,
 				{
@@ -156,6 +176,7 @@ function runBlock(
 					status: feasible ? "succeeded" : "infeasible",
 					detail: feasible ? null : INFEASIBLE,
 					item: null,
+					gasMw: clock.gasMw,
 				},
 				durationOf(node.step) + ((key.length * 37) % 300),
 			);
@@ -279,6 +300,7 @@ export function planRun(
 		reusing: true,
 		stopped: false,
 		notConverged: false,
+		gasMw: START_GAS_MW,
 		events: [],
 		skipped: new Map(),
 	};
@@ -483,10 +505,7 @@ export function readPreview(
 	const held = statusAt(event, now, cancelledAt);
 	if (held !== "succeeded" && held !== "infeasible" && held !== "reused")
 		return undefined;
-	const pass = Number(key.match(/raise-loop\/(\d+)/)?.[1] ?? 0);
-	const raised = event.stepName === "workflow.change" ? 1 : 0;
-	const gasMw =
-		pass > 0 ? 30 + 20 * (pass - 1 + raised) : key === "save" ? 110 : 30;
+	const gasMw = event.gasMw ?? START_GAS_MW;
 	const base = { step_key: key, is_cut: false };
 	switch (event.stepName) {
 		case "workflow.solve": {
@@ -496,8 +515,10 @@ export function readPreview(
 				value: {
 					is_feasible: feasible,
 					detail: feasible ? null : INFEASIBLE,
-					objective: feasible ? 74000 : null,
-					run_id: `${runId.slice(0, 8)}${key.length.toString(16)}a0`,
+					objective: feasible
+						? Math.round(1480 * 50 + (gasMw - 100) * 25)
+						: null,
+					run_id: `${runId.slice(-8)}${Math.floor(seeded(key, 23) * 0xffffff).toString(16)}`,
 				},
 				tables: networkTables(gasMw, feasible),
 			};

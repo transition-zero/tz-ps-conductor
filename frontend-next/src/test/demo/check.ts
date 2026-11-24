@@ -1,6 +1,7 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 import type { WorkflowRefusal } from "@tz-ps-conductor/sdk/generated/model/workflowRefusal";
+import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import { DEMO_STEPS } from "@/test/demo/steps";
 
 // The refusals mirror what `workflows:check` answers on a real server, word for word
@@ -48,6 +49,23 @@ function checkExpression(text: string): string | undefined {
 interface Walk {
 	seen: Set<string>;
 	variables: Set<string>;
+	// The type the node before gives, as the server names it; none at the top.
+	flowing: string | undefined;
+}
+
+function typeName(type: WorkflowStepValueType): string {
+	if (type.fields?.some((field) => field.name === "network"))
+		return "SolveResult";
+	return (
+		{
+			network: "Network",
+			network_ref: "NetworkRef",
+			number: "float",
+			integer: "int",
+			boolean: "bool",
+			string: "str",
+		}[type.kind as string] ?? "object"
+	);
 }
 
 function readsOf(value: unknown, found: { vars: string[]; outputs: string[] }) {
@@ -138,6 +156,18 @@ function checkNodes(
 					null,
 					location,
 				);
+			if (
+				node.input === undefined &&
+				first?.type.kind === "network" &&
+				walk.flowing !== undefined &&
+				walk.flowing !== "Network"
+			)
+				return refuse(
+					`step '${node.id}', argument '${first.name}', reads ${walk.flowing}, which is not Network`,
+					node.id,
+					first.name,
+					location,
+				);
 			if (node.input !== undefined) {
 				const refused = checkReads(
 					node.input,
@@ -181,18 +211,31 @@ function checkNodes(
 				if (refused) return refused;
 			}
 			walk.seen.add(node.id);
+			walk.flowing = typeName(step.output);
 			continue;
 		}
 		walk.seen.add(node.id);
+		const before = walk.flowing;
 		if (node.kind === "condition") {
 			const refused =
 				checkReads(node.condition, walk, node.id, "condition", location) ??
-				checkNodes(node.then, walk, `${location}.then`) ??
-				checkNodes(node.otherwise, walk, `${location}.otherwise`);
+				checkNodes(
+					node.then,
+					{ ...walk, flowing: before },
+					`${location}.then`,
+				) ??
+				checkNodes(
+					node.otherwise,
+					{ ...walk, flowing: before },
+					`${location}.otherwise`,
+				);
 			if (refused) return refused;
+			walk.flowing = "Network";
 			continue;
 		}
-		const refused = checkNodes(node.body, walk, `${location}.body`);
+		const body = { ...walk, flowing: "Network" };
+		const refused = checkNodes(node.body, body, `${location}.body`);
+		walk.flowing = "Network";
 		if (refused) return refused;
 		if (node.kind === "loop_until") {
 			const test = node.body.find((held) => held.kind === "finished_when");
@@ -232,6 +275,7 @@ export function checkForm(form: WorkflowForm): WorkflowRefusal | undefined {
 		form.steps,
 		{
 			seen: new Set(),
+			flowing: undefined,
 			variables: new Set(form.variables.map((held) => held.name)),
 		},
 		"steps",

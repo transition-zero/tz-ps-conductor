@@ -54,6 +54,8 @@ export interface ColumnStep extends ItemBase {
 	kind: "step";
 	node: WorkflowStepNode;
 	step: WorkflowStepDescription | undefined;
+	// What the step reads is not what its first parameter takes, as a number into Save.
+	isMismatched: boolean;
 }
 
 export interface ColumnFrame extends ItemBase {
@@ -116,7 +118,22 @@ function buildBlock(
 			const step = findStep(steps, node.step);
 			const gives = step?.output ?? NEUTRAL;
 			const reads = readInputType(node, step, flowing, scope);
-			item = { ...base, takes: reads, kind: "step", node, step, gives };
+			const wants = findInputParameter(step)?.type;
+			const isMismatched =
+				wants !== undefined &&
+				reads !== undefined &&
+				wants.kind === "network" &&
+				reads.kind !== "network" &&
+				reads.kind !== "unknown";
+			item = {
+				...base,
+				takes: reads,
+				kind: "step",
+				node,
+				step,
+				gives,
+				isMismatched,
+			};
 		} else {
 			const gives = flowing ?? NETWORK;
 			const inner: Scope = {

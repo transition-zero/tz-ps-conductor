@@ -1,0 +1,150 @@
+{
+	"measures": [
+		{
+			"name": "optimal_capacity",
+			"arguments": ["components?"],
+			"description": "The capacity the solve chose for each component.",
+			"unit": "MW",
+			"dimensions": ["components"],
+			"component_types": null
+		},
+		{
+			"name": "installed_capacity",
+			"arguments": ["components?"],
+			"description": "The capacity each component had before the solve.",
+			"unit": "MW",
+			"dimensions": ["components"],
+			"component_types": null
+		},
+		{
+			"name": "optimal_energy_capacity",
+			"arguments": ["components?"],
+			"description": "The energy capacity the solve chose for each store and storage unit.",
+			"unit": "MWh",
+			"dimensions": ["components"],
+			"component_types": ["StorageUnit", "Store"]
+		},
+		{
+			"name": "installed_energy_capacity",
+			"arguments": ["components?"],
+			"description": "The energy capacity each store and storage unit had before the solve.",
+			"unit": "MWh",
+			"dimensions": ["components"],
+			"component_types": ["StorageUnit", "Store"]
+		},
+		{
+			"name": "supply",
+			"arguments": ["components?"],
+			"description": "The energy each component put into the system in each timestep.",
+			"unit": "MWh",
+			"dimensions": ["components", "time"],
+			"component_types": null
+		},
+		{
+			"name": "withdrawal",
+			"arguments": ["components?"],
+			"description": "The energy each component took out of the system in each timestep.",
+			"unit": "MWh",
+			"dimensions": ["components", "time"],
+			"component_types": null
+		},
+		{
+			"name": "capex",
+			"arguments": ["components?"],
+			"description": "The capital cost of each component's capacity.",
+			"unit": "currency",
+			"dimensions": ["components"],
+			"component_types": null
+		},
+		{
+			"name": "opex",
+			"arguments": ["components?"],
+			"description": "The operating cost of each component in each timestep.",
+			"unit": "currency",
+			"dimensions": ["components", "time"],
+			"component_types": null
+		},
+		{
+			"name": "start_up_opex",
+			"arguments": ["components?"],
+			"description": "The start-up cost each component paid in each timestep, which opex includes.",
+			"unit": "currency",
+			"dimensions": ["components", "time"],
+			"component_types": null
+		},
+		{
+			"name": "shut_down_opex",
+			"arguments": ["components?"],
+			"description": "The shut-down cost each component paid in each timestep, which opex includes.",
+			"unit": "currency",
+			"dimensions": ["components", "time"],
+			"component_types": null
+		},
+		{
+			"name": "revenue",
+			"arguments": ["components?"],
+			"description": "What each component earned at the market price in each timestep.",
+			"unit": "currency",
+			"dimensions": ["components", "time"],
+			"component_types": null
+		},
+		{
+			"name": "congestion_rent",
+			"arguments": ["components?"],
+			"description": "What each line earned from the price difference between its buses, in each timestep.",
+			"unit": "currency",
+			"dimensions": ["components", "time"],
+			"component_types": ["Line"]
+		},
+		{
+			"name": "load_weighted_price",
+			"arguments": ["components?"],
+			"description": "Each bus's price over the horizon, weighted at each timestep by the objective weighting and by all that the bus withdraws.",
+			"unit": "currency/MWh",
+			"dimensions": ["components"],
+			"component_types": ["Bus"]
+		}
+	],
+	"built_ins": [
+		{
+			"name": "capacity_factor",
+			"arguments": ["components?"],
+			"description": "The supply over the horizon as a share of what the optimal capacity could supply.",
+			"unit": "p.u.",
+			"dimensions": ["components"],
+			"component_types": null
+		},
+		{
+			"name": "curtailment",
+			"arguments": ["components?"],
+			"description": "The energy each component could have supplied but did not, in each timestep.",
+			"unit": "MWh",
+			"dimensions": ["components", "time"],
+			"component_types": null
+		},
+		{
+			"name": "market_value",
+			"arguments": ["components?"],
+			"description": "The average price each component's supply earned, which is revenue over supply.",
+			"unit": "currency/MWh",
+			"dimensions": ["components"],
+			"component_types": null
+		},
+		{
+			"name": "total_timestep_weight",
+			"arguments": [],
+			"description": "The sum of the snapshot weighting that counts energy: generators for PyPSA, or 1 at each timestep for a framework that names none.",
+			"unit": "unitless",
+			"dimensions": [],
+			"component_types": null
+		},
+		{
+			"name": "objective",
+			"arguments": [],
+			"description": "The objective value of the solve.",
+			"unit": "currency",
+			"dimensions": [],
+			"component_types": null
+		}
+	]
+}

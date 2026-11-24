@@ -75,7 +75,7 @@ export function OutputPane() {
 					</div>
 				)}
 			</div>
-			{staleFrom !== undefined && run !== undefined && (
+			{staleFrom !== undefined && preview.data !== undefined && (
 				<div className="grid gap-1.5 rounded-lg border border-warning/45 bg-popover px-3 py-2.5 text-xs">
 					<b className="text-sm">{t`Out of date`}</b>
 					<span className="text-foreground-secondary">

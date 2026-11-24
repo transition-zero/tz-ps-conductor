@@ -41,13 +41,13 @@ describe("the workflow editor", () => {
 		const step = await screen.findByRole("treeitem", {
 			name: "Calculate step total",
 		});
-		const field = within(step).getByRole("textbox", { name: "expression" });
+		const field = within(step).getByRole("combobox", { name: "expression" });
 		await user.clear(field);
-		await user.type(field, "sum(Generator.p_nom");
+		await user.type(field, "sum(Generatr.p_nom");
 
 		expect(
 			await screen.findByRole("alert", {}, { timeout: 4000 }),
-		).toHaveTextContent("has a syntax error at position 19");
+		).toHaveTextContent("PyPSA has no component type `Generatr`");
 		await waitFor(() => expect(field).toHaveAttribute("aria-invalid", "true"));
 		expect(screen.getByRole("button", { name: /1 problem/ })).toBeVisible();
 	});

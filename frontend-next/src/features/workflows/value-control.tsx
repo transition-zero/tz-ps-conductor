@@ -1,8 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
+import type { ExpressionMode } from "@tz-ps-conductor/sdk/expressions/syntax";
 import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import { type ReactNode, useEffect, useState } from "react";
 import { CHIP, FLOW_CLASSES, PICK } from "@/features/workflows/constants";
+import { ExpressionValue } from "@/features/workflows/expression-value";
 import type { Scope } from "@/features/workflows/layout";
 import { ReferenceMenu } from "@/features/workflows/reference-menu";
 import { findField, readFlowType } from "@/features/workflows/steps";
@@ -39,6 +41,10 @@ export interface ValueControlProps {
 	onOpenDetail?: () => void;
 	// A value that may not read anything, as an input's default.
 	isFixed?: boolean;
+	// A text that is an expression in this mode, though its type says string.
+	expressionMode?: ExpressionMode;
+	// The server's refusal of the value, which an expression marks where it points.
+	refusal?: string;
 }
 
 /** One value on the node: the control its type calls for, or a chip for what it reads. */
@@ -133,9 +139,21 @@ function FixedControl({
 	placeholder,
 	scope,
 	onOpenDetail,
+	expressionMode,
+	refusal,
 }: ValueControlProps) {
 	const { t, i18n } = useLingui();
 	const { form, networks, project } = useEditor();
+	if (type.kind === "expression" || (type.kind === "string" && expressionMode))
+		return (
+			<ExpressionValue
+				text={typeof value === "string" ? value : ""}
+				mode={expressionMode ?? "derived"}
+				label={label}
+				refusal={isRefused ? refusal : undefined}
+				onText={(text) => onChange(text === "" ? undefined : text)}
+			/>
+		);
 	switch (type.kind) {
 		case "boolean":
 			return (
@@ -173,17 +191,6 @@ function FixedControl({
 					text={typeof value === "string" ? value : ""}
 					placeholder={placeholder ?? t`text`}
 					isRefused={isRefused}
-					onText={(text) => onChange(text === "" ? undefined : text)}
-				/>
-			);
-		case "expression":
-			return (
-				<InlineInput
-					label={label}
-					text={typeof value === "string" ? value : ""}
-					placeholder={placeholder ?? t`expression`}
-					isRefused={isRefused}
-					isCode
 					onText={(text) => onChange(text === "" ? undefined : text)}
 				/>
 			);

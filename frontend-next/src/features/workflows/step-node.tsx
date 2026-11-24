@@ -9,6 +9,7 @@ import type { ColumnStep } from "@/features/workflows/layout";
 import { NodeActions } from "@/features/workflows/node-actions";
 import { handleNodeKeys } from "@/features/workflows/node-keys";
 import { NodeOutput } from "@/features/workflows/node-output";
+import { readRefusedParameter } from "@/features/workflows/refusals";
 import { StatusDot } from "@/features/workflows/status-dot";
 import {
 	buildStepKey,
@@ -27,6 +28,7 @@ import { useChangeWords } from "@/features/workflows/use-change-words";
 import { useEditor } from "@/features/workflows/use-editor";
 import { useEditorStore } from "@/features/workflows/use-editor-store";
 import { useElapsedWords } from "@/features/workflows/use-elapsed-words";
+import { useKindWords } from "@/features/workflows/use-kind-words";
 import { useNow } from "@/features/workflows/use-now";
 import { useStatusWords } from "@/features/workflows/use-status-words";
 import {
@@ -116,7 +118,8 @@ export function StepNode({
 					<span className="text-sm font-semibold">{label}</span>
 					<StepSentence
 						item={item}
-						refusedParameter={refusal?.parameter ?? undefined}
+						refusedParameter={readRefusedParameter(refusal)}
+						refusal={refusal?.message}
 					/>
 					<StepId id={node.id} />
 					<StepStatus
@@ -155,12 +158,15 @@ export function StepNode({
 function StepSentence({
 	item,
 	refusedParameter,
+	refusal: refusalText,
 }: {
 	item: ColumnStep;
 	refusedParameter: string | undefined;
+	refusal: string | undefined;
 }) {
 	const { t } = useLingui();
 	const { edit } = useEditor();
+	const kindWords = useKindWords();
 	const { node, step } = item;
 	if (step === undefined) return null;
 	const input = findInputParameter(step);
@@ -175,6 +181,16 @@ function StepSentence({
 			);
 	const openStep = () => useEditorStore.getState().select(node.id, "step");
 
+	if (item.isMismatched && node.input === undefined)
+		parts.push(
+			<span
+				key=":mismatch"
+				title={t`This step takes a network, and the step above gives ${kindWords(item.takes)}. Choose what it reads.`}
+				className="inline-flex h-5.5 items-center rounded-md border border-destructive/60 px-1.5 text-xs text-destructive"
+			>
+				{t`reads ${kindWords(item.takes)}`}
+			</span>,
+		);
 	for (const [index, parameter] of step.parameters.entries()) {
 		const isInput = index === 0 && input !== undefined;
 		const value = isInput ? node.input : node.keywords?.[parameter.name];
@@ -215,6 +231,13 @@ function StepSentence({
 					scope={item.scope}
 					label={words}
 					isRefused={refusedParameter === parameter.name}
+					refusal={refusalText}
+					expressionMode={
+						node.step === "workflow.add_constraint" &&
+						parameter.name === "expression"
+							? "constraint"
+							: undefined
+					}
 					placeholder={
 						parameter.default !== undefined && parameter.default !== null
 							? String(parameter.default)

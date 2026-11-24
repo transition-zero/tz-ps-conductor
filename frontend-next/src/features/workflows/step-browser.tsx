@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
 import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import { type ReactNode, type RefObject, useMemo, useState } from "react";
@@ -12,19 +13,25 @@ import {
 	buildFrameNode,
 	buildNodeId,
 	type FrameKind,
+	getBlock,
 	type IdNode,
 	insertNode,
+	listShown,
 	type Place,
+	setArgument,
 } from "@/features/workflows/form";
 import { StepGlyph } from "@/features/workflows/step-glyph";
 import {
 	filterSteps,
+	findInputParameter,
+	findStep,
 	readFlowType,
 	type StepMatch,
 	stepLabel,
 } from "@/features/workflows/steps";
 import { useEditor } from "@/features/workflows/use-editor";
 import { useEditorStore } from "@/features/workflows/use-editor-store";
+import { useKindWords } from "@/features/workflows/use-kind-words";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
 import { SearchIcon } from "@/ui/icons";
@@ -71,6 +78,7 @@ export function StepBrowser({
 	const { t } = useLingui();
 	const { steps, edit, form } = useEditor();
 	const frameWords = useFrameWords();
+	const keepLowerInput = useKeepLowerInput();
 	const kindWords = useKindWords();
 	const [query, setQuery] = useState("");
 	const [showsAll, setShowsAll] = useState(false);
@@ -115,7 +123,9 @@ export function StepBrowser({
 					}),
 			};
 		}
-		edit((held) => insertNode(held, place, node));
+		edit((held) =>
+			keepLowerInput(insertNode(held, place, node), held, place, node, after),
+		);
 		useEditorStore.setState({
 			selectedId: node.id,
 			focusId: node.id,
@@ -256,6 +266,39 @@ export function StepBrowser({
 	);
 }
 
+/**
+ * The step below an inserted one, where it read the step before it by default and the new
+ * one gives something else, goes on reading what it read: the insert pins it there.
+ */
+function useKeepLowerInput() {
+	const { steps } = useEditor();
+	return (
+		inserted: WorkflowForm,
+		before: WorkflowForm,
+		place: Place,
+		node: IdNode,
+		after: string | undefined,
+	): WorkflowForm => {
+		const lower = listShown(getBlock(before, place.block))[place.index];
+		if (lower?.kind !== "step" || lower.input !== undefined) return inserted;
+		const wants = findInputParameter(findStep(steps, lower.step))?.type.kind;
+		const gives =
+			node.kind === "step"
+				? findStep(steps, node.step)?.output.kind
+				: "network";
+		if (wants === undefined || wants === gives) return inserted;
+		const read =
+			after !== undefined
+				? { $output: after }
+				: place.block.owner !== null
+					? { $loop_input: {} }
+					: undefined;
+		return read === undefined
+			? inserted
+			: setArgument(inserted, lower.id, "", read, true);
+	};
+}
+
 function EntryGlyph({ entry }: { entry: Entry }) {
 	if (entry.kind === "frame")
 		return (
@@ -269,32 +312,6 @@ function EntryGlyph({ entry }: { entry: Entry }) {
 			size="sm"
 		/>
 	);
-}
-
-function useKindWords() {
-	const { t } = useLingui();
-	return (type: WorkflowStepValueType | undefined): string => {
-		switch (type?.kind) {
-			case "network":
-				return t`a network`;
-			case "network_ref":
-				return t`a saved network`;
-			case "number":
-			case "integer":
-				return t`a number`;
-			case "boolean":
-				return t`yes or no`;
-			case "model":
-				return type.fields?.some((field) => field.name === "network")
-					? t`a solve result`
-					: t`a record`;
-			case "list":
-			case "tuple":
-				return t`a list`;
-			default:
-				return type === undefined ? t`nothing` : type.kind;
-		}
-	};
 }
 
 function StepDescription({

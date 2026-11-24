@@ -31,7 +31,8 @@ export function NodeOutput({
 	const hasValue = preview.value !== null && preview.value !== undefined;
 	const isSmall =
 		hasValue && JSON.stringify(preview.value).length <= SMALL_VALUE_CHARS;
-	const showsValue = chosen ?? isSmall;
+	// Hiding the tables leaves a small value; the Output action opens a large one too.
+	const showsValue = isSmall || chosen === true;
 	const showsTables = chosen === true;
 	const tableCount = preview.tables.length;
 	if (!(showsValue && hasValue) && !showsTables) return null;
