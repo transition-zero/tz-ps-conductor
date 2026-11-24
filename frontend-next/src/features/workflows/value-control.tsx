@@ -324,7 +324,6 @@ export function InlineInput({
 				if (!isDeferred) onText(event.target.value);
 			}}
 			onKeyDown={(event) => {
-				event.stopPropagation();
 				if (event.key === "Enter" || event.key === "Escape")
 					event.currentTarget.blur();
 			}}
@@ -493,7 +492,6 @@ export function ListChips({
 					onChange={(event) => setAdding(event.target.value)}
 					onBlur={commit}
 					onKeyDown={(event) => {
-						event.stopPropagation();
 						if (event.key === "Enter" || event.key === ",") {
 							event.preventDefault();
 							commit();

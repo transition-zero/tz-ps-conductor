@@ -94,7 +94,7 @@ export function NodeFrame({
 				runNode?.status === "skipped" && "opacity-50",
 			)}
 		>
-			<div className="group/node relative -ms-2 flex flex-wrap items-center gap-2 py-2">
+			<div className="group/node relative -ms-2 flex items-center gap-3 py-2">
 				<div
 					ref={header}
 					tabIndex={0}
@@ -108,7 +108,7 @@ export function NodeFrame({
 							useEditorStore.getState().select(node.id);
 					}}
 					onKeyDown={onKeyDown}
-					className="flex flex-wrap items-center gap-1.5 rounded-xl py-0.5 ps-0.5 pe-1.5 outline-none focus-visible:ring-2 focus-visible:ring-brand"
+					className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 rounded-xl py-0.5 ps-0.5 pe-1.5 outline-none focus-visible:ring-2 focus-visible:ring-brand"
 				>
 					<StepGlyph icon={Icon} flow="neutral" />
 					<FrameSentence item={item} isRefused={refusal !== undefined} />
@@ -120,7 +120,6 @@ export function NodeFrame({
 						</span>
 					)}
 				</div>
-				<span className="grow" />
 				{node.kind !== "condition" && (
 					<PassScrubber
 						loopKey={key}

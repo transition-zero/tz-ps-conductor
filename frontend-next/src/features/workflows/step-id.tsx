@@ -30,7 +30,6 @@ export function StepId({ id }: { id: string }) {
 				onChange={(event) => setText(event.target.value)}
 				onBlur={commit}
 				onKeyDown={(event) => {
-					event.stopPropagation();
 					if (event.key === "Enter") commit();
 					if (event.key === "Escape") {
 						setText(id);

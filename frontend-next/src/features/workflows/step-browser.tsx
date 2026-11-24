@@ -71,6 +71,7 @@ export function StepBrowser({
 	const { t } = useLingui();
 	const { steps, edit, form } = useEditor();
 	const frameWords = useFrameWords();
+	const kindWords = useKindWords();
 	const [query, setQuery] = useState("");
 	const [showsAll, setShowsAll] = useState(false);
 	const [active, setActive] = useState(0);

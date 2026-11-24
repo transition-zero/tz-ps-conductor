@@ -19,7 +19,6 @@ export function WorkflowCrumbs({
 	const { t } = useLingui();
 	return (
 		<>
-			<ChevronRightIcon className="size-3.5 shrink-0 text-border-strong" />
 			<Link
 				to="/projects/$project/workflows"
 				params={{ project }}
