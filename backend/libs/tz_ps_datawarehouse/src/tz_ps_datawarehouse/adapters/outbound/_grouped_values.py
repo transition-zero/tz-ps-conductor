@@ -107,7 +107,7 @@ def read_grouped_values(
             if key != TIME_KEY
         ]
         _create_rank_tables(connection, described)
-        positions = _calculate_position_count(query, described, starts, is_time_first)
+        positions = _calculate_position_count(query, described, starts, window, is_time_first)
         _validate_answer_size(
             connection, query, described, positions, is_time_first, columns, parameters
         )
@@ -343,12 +343,13 @@ def _calculate_position_count(
     query: ValueQuery,
     described: Sequence[_DescribedKey],
     starts: tuple[int, ...] | None,
+    window: _Window,
     is_time_first: bool,
 ) -> int:
     if not is_time_first:
         return described[0].length if described else 1
     if query.time.reduce is TimeReduction.M4:
-        return 4 * (query.time.max_points or 0)
+        return min(4 * (query.time.max_points or 0), window.length)
     return len(starts or ())
 
 

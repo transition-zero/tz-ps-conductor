@@ -384,3 +384,35 @@ def test_a_later_failed_run_changes_nothing_the_solved_version_answers(
     )
     assert failed.version_id != solved.version_id
     assert current.status_code == 409, current.text
+
+
+def test_components_combine_in_each_snapshot_before_time_reduces(client: TestClient) -> None:
+    """Decision 33: the larger of two winds in each snapshot is 1 throughout, so their
+    mean over time is 1; reduced over time first, each would be 0.5."""
+    # Arrange
+    network = Network("order", "pypsa")
+    network.set_timesteps(["t0", "t1", "t2", "t3"])
+    network.add_component("Bus", "north")
+    network.add_component(
+        "Generator", "w1", bus="north", carrier="wind", p_max_pu=[1.0, 0.0, 1.0, 0.0]
+    )
+    network.add_component(
+        "Generator", "w2", bus="north", carrier="wind", p_max_pu=[0.0, 1.0, 0.0, 1.0]
+    )
+    Project.create("acme").save_network(network, title="v1")
+
+    # Act
+    response = post(
+        client,
+        f"{network_url(network='order')}/values:query",
+        {
+            "component_type": "generators",
+            "value": {"kind": "attribute", "name": "p_max_pu"},
+            "group_by": ["carrier"],
+            "aggregate": "max",
+        },
+    )
+
+    # Assert
+    assert response.status_code == 200, response.text
+    assert response.json()["series"][0]["values"] == [1.0]

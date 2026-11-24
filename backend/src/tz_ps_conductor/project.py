@@ -538,7 +538,7 @@ class Project:
         if query.value.kind is QueriedValueKind.MEASURE and not networks.keeps_run_values:
             raise RunValuesNotKeptError(key)
         weighting = (
-            build_measure_weighting(framework.energy_weighting_name, is_money=facts.is_money)
+            build_measure_weighting(framework.energy_weighting_name, facts.measure_unit)
             if query.value.kind is QueriedValueKind.MEASURE
             else build_time_weighting(
                 component_type.name, query.value.name, framework.energy_weighting_name

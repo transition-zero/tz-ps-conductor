@@ -7,7 +7,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 
 from tz_ps_expressions import find_measure
-from tz_ps_expressions.measures import CURRENCY
 from tz_ps_models import (
     COMPONENT_KEY,
     TIME_KEY,
@@ -40,7 +39,7 @@ class QueriedValueFacts:
     """The number a component that states none holds, or None where the registry gives no
     number (decision 47)."""
     key_defaults: Mapping[str, str] = field(default_factory=dict)
-    is_money: bool = False
+    measure_unit: str | None = None
 
 
 def build_queried_value_facts(
@@ -77,7 +76,7 @@ def _build_facts(
             measure.is_over_time,
             True,
             None,
-            is_money=measure.unit == CURRENCY,
+            measure_unit=measure.unit,
         )
     parameter = component_type.find_parameter_type(name)
     if parameter is None:

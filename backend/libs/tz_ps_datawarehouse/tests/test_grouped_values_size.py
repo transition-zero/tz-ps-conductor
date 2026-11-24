@@ -14,8 +14,6 @@ from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import QueryTooLargeError
 from tz_ps_models import QueriedValue, QueriedValueKind, ValueQuery, ValueTimeQuery
 
-pytestmark = pytest.mark.slow
-
 GENERATORS, SNAPSHOTS = 2643, 8760
 
 P = QueriedValue(QueriedValueKind.ATTRIBUTE, "p")

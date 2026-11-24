@@ -272,3 +272,21 @@ def test_a_value_stored_weighted_sums_over_time_whatever_its_kind(
 
     assert grouped.time == GroupedTime(0, 4, TimeReducedBy.SUM, (0, 2))
     assert grouped.series[1].values == _approx(1.3, 1.7)
+
+
+def test_m4_counts_no_more_points_than_the_window_holds_toward_the_limit(
+    tmp_path: Path, series_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two series of four snapshots with their ``at`` are 16 numbers, however many
+    columns are asked for."""
+    monkeypatch.setattr(_grouped_values, "MAX_ANSWER_NUMBERS", 16)
+
+    grouped = _read(
+        tmp_path,
+        series_file,
+        "time",
+        "carrier",
+        time=ValueTimeQuery(reduce=TimeReduction.M4, max_points=1000),
+    )
+
+    assert len(grouped.series) == 2

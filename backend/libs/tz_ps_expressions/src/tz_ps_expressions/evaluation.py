@@ -44,7 +44,7 @@ from tz_ps_expressions._tree import (
     Operator,
 )
 from tz_ps_expressions.errors import DivisionByZeroError
-from tz_ps_expressions.measures import CURRENCY, Measure, find_measure
+from tz_ps_expressions.measures import Measure, find_measure
 from tz_ps_expressions.weighting import build_measure_weighting, build_time_weighting
 
 _SOLVED_SUFFIX = "_opt"
@@ -429,15 +429,15 @@ class _Calculation:
         cells = self._source.read_measure(measure, selection)
         if not cells.has_time:
             return cells
-        energy = self._build_energy(cells, is_money=measure.unit == CURRENCY)
+        energy = self._build_energy(cells, measure.unit)
         if name != _OPEX or not self._is_in_mean:
             return energy
         return replace(energy, once=self._read_once_costs(cells))
 
-    def _build_energy(self, cells: Cells, *, is_money: bool = False) -> Cells:
+    def _build_energy(self, cells: Cells, measure_unit: str | None = None) -> Cells:
         """A measure over time is stored already multiplied by its snapshot weighting, so
         it is an energy, or money, in each timestep."""
-        weighting = build_measure_weighting(self._source.energy_weighting_name, is_money=is_money)
+        weighting = build_measure_weighting(self._source.energy_weighting_name, measure_unit)
         return replace(cells, hours=1, weighting=self._build_weighting(weighting.name))
 
     def _read_once_costs(self, cells: Cells) -> FloatGrid | None:

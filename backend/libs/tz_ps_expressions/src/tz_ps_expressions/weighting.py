@@ -7,6 +7,8 @@ from typing import NamedTuple
 
 from tz_ps_models.snapshot_weightings import OBJECTIVE_WEIGHTING
 
+from tz_ps_expressions.measures import CURRENCY
+
 _PRICE = ("Bus", "marginal_price")
 
 
@@ -28,7 +30,11 @@ def build_time_weighting(
     return TimeWeighting(energy_weighting_name, False)
 
 
-def build_measure_weighting(energy_weighting_name: str | None, *, is_money: bool) -> TimeWeighting:
+def build_measure_weighting(
+    energy_weighting_name: str | None, measure_unit: str | None
+) -> TimeWeighting:
     """A measure is stored already weighted: money by the objective weighting, every other
     measure by the weighting that counts energy."""
-    return TimeWeighting(OBJECTIVE_WEIGHTING if is_money else energy_weighting_name, True)
+    if measure_unit == CURRENCY:
+        return TimeWeighting(OBJECTIVE_WEIGHTING, True)
+    return TimeWeighting(energy_weighting_name, True)
