@@ -3119,6 +3119,48 @@ describe("editing", () => {
 		).toEqual([]);
 	});
 
+	test("an Apply that empties the draft is one Undo step, which puts the drafted value back", async () => {
+		// Arrange
+		storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+			baseVersion: "v2",
+			entries: [
+				{
+					op: "update",
+					type: "lines",
+					name: "n-c",
+					patch: { s_nom: 700 },
+					before: { s_nom: 1490.4 },
+				},
+			],
+			series: {},
+		});
+		await openMap();
+		const aside = await editLine();
+		await typePower(aside, "1490.4");
+		await userEvent.click(
+			within(aside).getByRole("button", { name: "Apply to draft" }),
+		);
+		await within(aside).findByRole("heading", { name: "n-c" });
+		expect(
+			((await stored()) as { entries?: unknown[] } | undefined)?.entries ?? [],
+		).toEqual([]);
+
+		// Act
+		await userEvent.click(
+			screen.getByRole("button", { name: "Undo last edit" }),
+		);
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				within(aside).getByRole("textbox", { name: /Nominal power/ }),
+			).toHaveValue("700"),
+		);
+		expect(await stored()).toMatchObject({
+			entries: [{ name: "n-c", patch: { s_nom: 700 } }],
+		});
+	});
+
 	test("Escape with input asks Discard your input? and Keep editing keeps it", async () => {
 		// Arrange
 		await openMap();

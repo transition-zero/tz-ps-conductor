@@ -105,29 +105,40 @@ export function useTypeEditScope({
 				.getState()
 				.clearRefusal(draftKey(project, name), type, row.key, field);
 		// Resolves once the edit is stored or taken out of the log. A refused write keeps
-		// it there for the next write, which replays it, and calls `refused`.
+		// it there for the next write, which replays it, and calls `refused`. A panel's
+		// Apply passes `keepEmptied`, so one that empties the draft keeps its Undo step.
 		const write = (
 			change: Parameters<typeof updateDraft>[3],
 			refused?: () => void,
+			keepEmptied = false,
 		) =>
 			new Promise<WriteOutcome>((settled) => {
-				useDraftUndo.getState().undoable(project, name, () =>
-					updateDraft(project, name, base, change, (outcome) => {
-						if (outcome === "refused") refused?.();
-						else settled(outcome);
-					}),
+				useDraftUndo.getState().undoable(
+					project,
+					name,
+					() =>
+						updateDraft(project, name, base, change, (outcome) => {
+							if (outcome === "refused") refused?.();
+							else settled(outcome);
+						}),
+					keepEmptied,
 				);
 			});
 		// As `write`, but settles a refused write too, for a caller that must answer.
 		const settledWrite = (
 			change: Parameters<typeof updateDraft>[3],
 			refused?: () => void,
+			keepEmptied = false,
 		) =>
 			new Promise<WriteOutcome>((done) => {
-				void write(change, () => {
-					refused?.();
-					done("refused");
-				}).then((outcome) => done(outcome as WriteOutcome));
+				void write(
+					change,
+					() => {
+						refused?.();
+						done("refused");
+					},
+					keepEmptied,
+				).then((outcome) => done(outcome as WriteOutcome));
 			});
 		const typed =
 			description.data === undefined ? [] : typedFields(description.data, type);
@@ -173,6 +184,7 @@ export function useTypeEditScope({
 			// What still applies once the component already holds `to`, as when another
 			// rename of it landed first.
 			renamedAlready: (current: Draft) => Draft = (current) => current,
+			keepEmptied = false,
 		) => {
 			const key = { type, name: row.key };
 			const shown = row.body.name;
@@ -298,6 +310,7 @@ export function useTypeEditScope({
 						release();
 						if (answerRefused) refusedWrite();
 					},
+					keepEmptied,
 				);
 				const outcome = await Promise.race([landed, refusedOnce]);
 				if (outcome === "refused" && refusal === undefined) {
@@ -529,11 +542,14 @@ export function useTypeEditScope({
 					);
 				// A rename the grid already made leaves only the fields to write.
 				if (to === undefined || to === row.body.name) {
-					const outcome = await settledWrite((record) =>
-						row.status === "created" &&
-						rowCreate(record, type, row) === undefined
-							? record
-							: holding(record, fields(record, row.key), row),
+					const outcome = await settledWrite(
+						(record) =>
+							row.status === "created" &&
+							rowCreate(record, type, row) === undefined
+								? record
+								: holding(record, fields(record, row.key), row),
+						undefined,
+						true,
 					);
 					if (outcome === "changed") return "dropped";
 					clearWritten();
@@ -565,6 +581,7 @@ export function useTypeEditScope({
 							fields(current, row.status === "created" ? to : row.key),
 							row,
 						),
+					true,
 				);
 				if (outcome === "applied") clearWritten();
 				return outcome;

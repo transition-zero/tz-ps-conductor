@@ -142,6 +142,7 @@ A field is **usual** when it has a default rank, holds a value or a series, is a
 - The button reads "Add N {other} to draft", for example "Add 3 generators to draft".
 - Above it, a line lists the names: "Adds G1, G2 and G3." With more than five names, it lists the first four and "N more".
 - The panel sends one body per name in one add. The add is one write and one Undo step.
+- An Apply that empties the draft keeps its Undo step and the earlier ones, so its Undo puts back what the draft held. Any other edit that empties the draft clears the history.
 
 This part builds view mode, add and edit, with separate values for each name. Editing from the map comes in a later part.
 
