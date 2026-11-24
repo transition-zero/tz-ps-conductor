@@ -7,11 +7,13 @@ The product requirements, with the Gherkin for F1 to F6, are in the PRD beside i
 It has five parts:
 
 1. The epic's design, as the owner approved it, with the corrections the owner settled
-   after the spike and after #901 applied in place. Each correction is marked **Changed
-   after the spike** or **Changed for #901**, says what the epic said, and names the
-   finding or the change behind it.
+   after the spike, after #901, after #902 and for the runtime image applied in place. Each
+   correction is marked **Changed after the spike**, **Changed for #901**, **Changed for
+   #902**, **Changed for the runtime image** or **Changed by decision 42**, says what the
+   epic said, and names the finding or the change behind it.
 2. The decisions settled at review after the epic body was written, those settled after
-   the spike, and those settled after #901.
+   the spike, those settled after #901, and those settled for the runtime image (decisions
+   39 to 42).
 3. The spike's findings, with the evidence and the pinned upstream versions.
 4. The runtime protocol, as the spike found it. It replaces the sketch in part 1.
 5. The rollback plan.
@@ -59,10 +61,10 @@ Left out:
 ## Why this is not trivial
 
 - **A framework is three packages found by entry point**
-  (`backend/libs/tz_ps_models/src/tz_ps_models/framework.py:44`,
+  (`Framework` in `backend/libs/tz_ps_models/src/tz_ps_models/framework.py`,
   `backend/libs/tz_ps_ports/src/tz_ps_ports/solver.py`,
-  `backend/src/tz_ps_composer/dependencies.py:70,96,145`,
-  `backend/libs/tz_ps_runner/src/tz_ps_runner/registry.py:19,58`). Each new framework costs about
+  `backend/src/tz_ps_composer/dependencies.py`,
+  `backend/libs/tz_ps_runner/src/tz_ps_runner/registry.py`). Each new framework costs about
   eight shared-file edits: an import-linter layer, `root_packages`, coverage, `mypy_path`, a
   uv source, the framework-blind contracts, the release manifest and `scripts/serve.sh`.
 - **No solve runs outside the worker process.** Every solve runs on a thread in the worker;
@@ -82,8 +84,8 @@ Left out:
   answers true, kills the solve process at once. It does not end the processes that the
   solve process started.
 - **A version has nowhere to keep bytes.** `MetadataValue` is `bool | int | float | str`
-  (`tz_ps_models/values.py:14`), and every edit clears metadata through
-  `clear_results` (`tz_ps_models/network.py:541`).
+  (`MetadataValue` in `tz_ps_models/values.py`), and every edit clears metadata through
+  `clear_results` (`tz_ps_models/network.py`).
 - **No framework writes a network file.** `backend/src/tz_ps_composer/network.py` has
   `import_network` and `load_network_file` only.
 - **Sienna's format is pre-1.0.** SiennaSchemas holds OpenAPI specs for 183 types in six
@@ -101,7 +103,7 @@ Left out:
 - **The Calliope epic is the worked example.** Its decision 19 says to overturn its
   shared-code choice if "a third framework arrives; then the generator plumbing and the
   multi-port class behaviour are worth a shared design"
-  (`docs/specs/2026-10-01-calliope-framework-design.md:1355-1356`).
+  (the "Overturn if" of `docs/specs/2026-10-01-calliope-framework-design.md`).
 
 ## Decisions
 
@@ -139,8 +141,9 @@ subprocess, talking to Composer only through files and an exit status. Composer 
 imports or links runtime code; the import-linter contracts enforce that. A runtime whose
 licence allows it may live in `backend/runtimes/<framework>/`; one incompatible with
 Apache-2.0 lives in its own repository and reaches the image as a built artefact. Whether a
-baked-in GPL runtime is aggregation is the question for counsel, answered before rung 8 and
-recorded under Decisions in root `CLAUDE.md`.
+baked-in GPL runtime is aggregation is the question for counsel, answered before GenX starts
+and recorded under Decisions in root `CLAUDE.md`. The Sienna runtime raises no GPL question:
+the named reviewer reviews its licence boundary before rung 8 merges (decision 13).
 
 **Decided:** by @jed72, 2026-10-20, pending counsel.
 
@@ -408,7 +411,9 @@ GitHub-hosted Linux, macOS and Windows runners are measured with the drafted wor
 the rungs are pushed for review (finding 8).
 
 **Changed for the runtime image:** there is no sysimage. The start-up allowance's default
-is 300 s, and the cold-start bound is decision 42's figures.
+is 300 s. The cold-start bound is 300 s from launch to `solving`, that allowance, and 360 s
+from launch to exit, which leaves 60 s for the first `solve!`'s compilation and the writing
+(decision 42).
 
 **Changed for #901:** this decision said that the launcher starts the runtime in its own
 process group. The launcher now starts the runtime in the process group that the solve
@@ -416,7 +421,7 @@ process leads, and the solve process ends that group (decision 24). The grace pe
 `compute.solve_grace_seconds`, default 30 s, which the composition root gives to the solve
 process and to the launcher, so both use one value. `--heap-size-hint` stays
 `SolveLimits.memory_limit_bytes`, which in a solve process is `compute.memory_limit_bytes`,
-1 GiB by default. The runtime inherits the solve process's memory limit (see "Decisions
+at most 1 GiB by default. The runtime inherits the solve process's memory limit (see "Decisions
 settled after #901"). The start-up allowance counts from the runtime's launch, so the time
 the solve process takes to start is not part of it.
 
@@ -541,7 +546,7 @@ event, the `CANCELLED` failure reason and `SolveError(CANCELLED)` above. So:
 A **validation problem** blocks a save and a write. A **solve preflight problem** blocks
 only a run, refused with `FailureReason.INVALID` before anything starts: no time axis, a
 time axis without a resolution, an irregular time axis, and carried data of an injection,
-branch or service type. The framework declares its preflight checks through a new
+branch or service type. An irregular time axis also refuses a write (decision 7). The framework declares its preflight checks through a new
 `Framework.list_solve_problems(network)`, and the runner calls it before it submits.
 
 **Decided:** by @jed72, 2026-10-20.
@@ -708,6 +713,8 @@ lines; a cancel ends the run `cancelled`; `is_provisioned()` false before the ru
 - **Unreachable objects after a refused save (accepted):** the git warehouse writes a
   version's attachment blobs before it compares them with the cap, so a save refused over
   the cap can leave unreachable objects in the repository. `git gc` removes them.
+- **Shared changes:** attachments, the ending of a solve's processes and preflight each
+  land in their own rung, so a Sienna PR never carries a core change.
 
 **Changed after the spike:** the image adds about 2 GB (finding 8); the HDF5 layout and
 the formulation names are settled (findings 3 and 4); the unreleased-upstream risk is new
@@ -717,8 +724,11 @@ the formulation names are settled (findings 3 and 4); the unreleased-upstream ri
 scratch directory and the ending of every process a solve starts. The launcher owns the
 runtime's phases and allowances. A Sienna solve holds two processes, the solve process and
 the runtime, each under the solve memory limit.
-- **Shared changes:** attachments, the ending of a solve's processes and preflight each
-  land in their own rung, so a Sienna PR never carries a core change.
+
+**Changed for the runtime image:** without the sysimage (decision 42), the image adds
+about 1 GB, not 2 GB; not checked on a built Linux image. On a laptop the runtime is a
+container under its own memory limit, not a second process under the solve memory limit
+(decision 41).
 
 ## Changes by package
 
@@ -995,17 +1005,19 @@ contract (decision 24), so these replace the bullets above where they differ:
   anything is staged. The route decides by the loader's capability, a `SeriesFileLoader`,
   not by the framework's name. PyPSA and Calliope imports keep skipping extra parts.
 - The carried data cap applies after the upload, when the reader knows the carried bytes.
-- SQLite revision `0010` adds two nullable columns to `imports`, `staged_series_file` and
-  `series_file_name`, with a `downgrade` that drops them. `ImportRequest` gains both as
+- A new revision in each run store, SQLite and PostgreSQL (the Sienna revisions), adds two
+  nullable columns to `imports`, `staged_series_file` and `series_file_name`, with a
+  `downgrade` that drops them. `ImportRequest` gains both as
   optional fields, so an import the previous build recorded still parses and runs.
 
 ### PostgreSQL
 
 Attachments on the PostgreSQL warehouse are out of scope for this release. That warehouse
-stores no components for any framework yet, and every read of a version's content raises
-`NotImplementedError`. The how-to and the reference say that a Sienna network cannot be
-saved on a PostgreSQL warehouse. Attachments join the work that makes that warehouse store
-content, as a follow-up issue.
+stores components but not a version's attachments, `resolution` or `id_counters`, and a save
+there drops them. A Sienna network loses its carried data and its id counter, so a freed
+Sienna id can be given again. A PyPSA or Calliope network loses a resolution a client gave
+it. The how-to and the reference say that a Sienna network cannot be saved on a PostgreSQL
+warehouse. #1190 stores all three there.
 
 ### Other decisions
 
@@ -1117,8 +1129,9 @@ each where it changes a decision.
 - **The attachment cap.** 256 MB, 256,000,000 bytes (decision 23).
 - **The cold-start bound.** Without a sysimage, in a container on this Mac, c_sys5 reaches
   `::phase solving` 145 s after launch on a cold file cache and 66 s on a warm one, and
-  exits after 170 s and 89 s. The start-up allowance's default is 300 s. The figures on
-  GitHub-hosted runners are measured when rungs 8 and 9 are pushed for review (decision 42).
+  exits after 170 s and 89 s. The cold-start bound is 300 s from launch to `solving`, the
+  start-up allowance's default, and 360 s from launch to exit, which leaves 60 s for the
+  first `solve!`'s compilation and the writing (decision 42).
 - **The corrections to decisions 3, 8, 14 and 37**, and to the other places the findings
   contradict, are applied in part 1 and in the PRD.
 
@@ -1205,9 +1218,10 @@ hosted service (decision 40), not for a laptop. The rebuild of rungs 8 and 9 cha
 these parts of the design:
 
 - decision 17, the image, and the Dockerfile stages it names;
-- decision 18 and "Decisions settled after #901": the runtime no longer inherits the solve
-  process's memory limit, because the container is a child of the container daemon, not of
-  the solve process (decision 41);
+- decision 18 and "Decisions settled after #901": on a laptop, the runtime no longer
+  inherits the solve process's memory limit, because the container is a child of the
+  container daemon, not of the solve process (decision 41); in the `-sienna` image it still
+  does (decision 40);
 - decision 24: a cancel ends the solve process's group or job, which ends the `docker`
   client but not the container (decision 41);
 - decision 33: process records come back as container labels (decision 41);
@@ -1242,10 +1256,10 @@ the remedy:
 | The pinned image is not present (`docker image inspect <name>@<digest>` fails) | Run `tz-ps-composer provision sienna`. |
 
 The checks start a process and can take a second when the daemon is slow, so the answer is
-cached for a short time. The capability that the run page reads (`GET /api/capabilities`)
-can use the three cases as three `reason` slugs. A new slug is a contract change. The
-desktop app has no Sienna code today; it shows the capability's `detail` as it shows any
-other.
+cached for a short time. There is no capability for Sienna solves ("Other decisions"):
+the three cases are details of `solver_not_provisioned`, not capability `reason` slugs. A
+capability that reports them would be a contract change. The desktop app has no Sienna
+code today; it shows the failed run's detail as it shows any other.
 
 **README wording.** "Run fully locally with no dependency" becomes: "Run fully locally. A
 developer can install, run and complete a full workflow on their own machine without cloud
@@ -1266,9 +1280,10 @@ private while `tz-ps-composer` is a private repository, so the image pull needs 
 Before `tz-ps-composer provision sienna`, a modeller runs `docker login ghcr.io` or
 `podman login ghcr.io` once, with a GitHub token that has the `read:packages` scope. A
 refused pull names that remedy. The `sienna-runtime` workflow logs in with `GITHUB_TOKEN`
-and `packages: read` before it builds the `-sienna` image. Whether to make the package
-public is decided at Composer's release. GitHub does not let a public package be made
-private again.
+and `packages: read` before it builds the `-sienna` image. While the package is private, an
+organisation owner gives each external user of decision 21 read access to the package
+before the check after rung 9. Whether to make the package public is decided at Composer's
+release. GitHub does not let a public package be made private again.
 
 ### 40. The hosted mode - **Decided**
 
@@ -1282,7 +1297,8 @@ on Linux or on Cloud Run).
   Start time does not change. There are two launch paths: a container on a laptop and a
   subprocess in the image. Both build the same `julia` arguments; only the prefix and the
   way the runtime is ended differ. Each path needs its own tests, and the hosted path keeps
-  today's inherited memory limit.
+  today's inherited memory limit. There, `compute.solve_memory_limit_bytes` must be at least
+  3 GiB: a Sienna run below it is refused before Julia starts.
 - **Option B: a Kubernetes Job per solve.** Hosting moves from Cloud Run to GKE. Start time
   is pod scheduling, plus the image pull on a node that does not have it, plus the sysimage
   load. The pull is the largest part: the runtime image is about 2 GB before compression
@@ -1310,6 +1326,12 @@ subprocess of the solve process. A laptop starts the runtime as a container.
 
 **Decided:** by @jed72, 2026-10-29.
 
+**Changed by decision 42:** the start times above are with the sysimage, and the options
+were compared on them. Decision 42 removes the sysimage from the hosted image too, so a
+hosted c_sys5 solve starts as decision 42 measures it in a container: 145 s to `solving`
+on a cold file cache and 66 s on a warm one, on a Mac. Option A still keeps the hosted
+service as it is and adds no start time of its own.
+
 ### 41. Ending a runtime, and its memory - **Decided**
 
 A container belongs to the container daemon, not to the solve process's group or job.
@@ -1319,7 +1341,7 @@ Decision 33 removed process records because the solve process's group ended the 
 That is no longer true on a laptop.
 
 **Ending one runtime.** Each container gets a name derived from the solve, such as
-`tz-ps-sienna-<solve id>-<attempt>`, and `--init`, so that Julia does not run as PID 1 and
+`tz-ps-sienna-<solve id>-<run directory name>`, and `--init`, so that Julia does not run as PID 1 and
 ignore SIGTERM. A cancel then needs an explicit stop:
 
 - **Option A: the solve process stops it.** The solve process handles SIGTERM, runs
@@ -1344,9 +1366,13 @@ through the container's cgroup. The daemon then reports an out-of-memory kill as
 `State.OOMKilled` in `docker inspect`, so a kill maps to `out_of_memory` with certainty,
 not to `solver_error` with a guess, as now.
 
-- **Option M1:** the container's limit is `compute.solve_memory_limit_bytes`, as now.
-- **Option M2:** a new key, `sienna.runtime_memory_limit_bytes`, default 4 GiB, with the
-  3 GiB minimum moved to it. The solve process then needs only what a PyPSA solve needs.
+- **Option M1:** the container's limit is `compute.solve_memory_limit_bytes`, as now. The
+  runtime's 3 GiB minimum then stays on a key that also sizes every framework's solve
+  process.
+- **Option M2:** a new key, `sienna.runtime_memory_limit_bytes`, default 4 GiB. A value
+  below 3 GiB is refused when the Sienna solver is built at start-up, so the solver is not
+  loaded and the log says why. The minimum is there because c_sys5 peaks at about 2.2 GiB
+  (the spike's container runs). The solve process then needs only what a PyPSA solve needs.
 
 The sizing rule in `backend/README.md` changes. On Linux, the container's memory still
 comes from the same machine, so a Sienna solve still counts as two parts: the solve process
@@ -1361,7 +1387,8 @@ follow-up issue's accepted risk today. M2 keeps a Julia-specific minimum off eve
 Option B with the sweep, and M2. `LocalProcessSolver` stops a solve's container after it
 ends the solve process, through a role interface it forwards. Containers carry the owner
 labels, and Composer sweeps them at start-up. The container's limit is
-`sienna.runtime_memory_limit_bytes`, default 4 GiB, with the 3 GiB minimum.
+`sienna.runtime_memory_limit_bytes`, default 4 GiB. A value below 3 GiB is refused when the
+Sienna solver is built at start-up, so the solver is not loaded and the log says why.
 
 **Decided:** by @jed72, 2026-10-29.
 
@@ -1437,9 +1464,12 @@ memory; not checked.
 - **Every solve pays this,** because each solve starts a new process.
 - **Memory stays within decision 41's limit.** c_sys5 solved in a container limited to
   3 GiB and to 4 GiB, with a peak of about 2.2 GiB, sampled every 2 s.
-- **The cold-start bound is these figures,** in place of the 30 s to `solving` that decision
-  18 names. The figures on hosted runners are measured when rungs 8 and 9 are pushed for
-  review.
+- **The cold-start bound is 300 s from launch to `::phase solving`, the start-up
+  allowance's default, and 360 s from launch to exit,** in place of the 30 s to `solving`
+  that decision 18 names. The 60 s after `solving` covers the first `solve!`'s compilation
+  and the writing: c_sys5 took 25 s from `solving` to exit on a cold file cache. The figures
+  above are its evidence. The nightly `Sienna runtime` workflow checks the
+  bound in the `-sienna` image on a GitHub-hosted Linux runner.
 
 **Follow-up:** a PrecompileTools `@compile_workload` in the runtime project that solves
 c_sys5, so the package images hold the compiled code of the solve path. Sienna has
@@ -1546,6 +1576,11 @@ InfrastructureOptimizationModels.jl, and neither is registered.
   schema version its pinned `power-openapi-models` does not read, with
   `unsupported-schema-version` (decision 9), until a reviewed bump moves both pins.
 
+**Changed for the runtime image:** `provision` no longer resolves packages. It pulls the
+pinned image ("Decisions settled for the runtime image"), so it needs access to GHCR, not to
+GitHub or the package server. The `sienna-runtime` workflow resolves the packages when it
+builds the image.
+
 ### 2. Reading c_sys5 as a `SystemDocument`
 
 **Answer.** Yes. `power-openapi-models` 0.2.0 reads the c_sys5 document that PowerSystems.jl
@@ -1577,7 +1612,7 @@ document's `frequency` is 60.0, and it has no `name` or `description`.
   does (`_versioning.py`, `READER_VERSION`).
 - `read_document` accepts the reader's version or an older one on the same compatibility
   line, and for a 0.x version the line is the major and minor pair
-  (`_versioning.py`, `_line`). So 0.2.x documents read, and any 0.3 document is refused.
+  (`_versioning.py`, `_line`). So a 0.2 document no newer than the reader reads, and any 0.3 document is refused.
 
 ### 3. The HDF5 layout, and forecasts copied byte for byte
 
@@ -1586,7 +1621,7 @@ and documented. A forecast dataset copies byte for byte beside rewritten
 `SingleTimeSeries` datasets, and PowerSystems.jl reads the result: the forecast values are
 unchanged and the rewritten series have their new values.
 
-**Evidence: the layout.** The c_sys5 sidecar with one `Deterministic` forecast added:
+**Evidence: the layout.** The c_sys5 series file with one `Deterministic` forecast added:
 
 ```text
 root attrs {'catalog_generation': '095a6891915a5262877a6da3136219ea', 'compression': 'none',
@@ -1618,10 +1653,10 @@ link kinds Counter({'HardLink': 6})
 - The InfraStore reference is `docs/src/reference/file-format.md` at commit
   `4567d0e92299dea1b063cf9ddece2d9c3922c525` of `NatLabRockies/infrastore`.
 
-**Evidence: the byte copy.** A Python script with `h5py` alone wrote a new sidecar: every
-`SingleTimeSeries` scaled by 1.05 into a new packed dataset with its hash companion, the
-forecast dataset copied unchanged, the root attributes copied, and the document's rows given
-the new hashes. PowerSystems.jl then read both documents:
+**Evidence: the byte copy.** A Python script with `h5py` alone wrote a new series file:
+every `SingleTimeSeries` scaled by 1.05 into a new packed dataset with its hash companion,
+the forecast dataset copied unchanged, the root attributes copied, and the document's rows
+given the new hashes. PowerSystems.jl then read both documents:
 
 ```text
 COPY arr_fffad3e0…c764690 float64 (12, 2) bytes equal True
@@ -1766,8 +1801,8 @@ and `results.parquet`, and exited 0.
 
 The corrections the spike found:
 
-- PowerSystems.jl copies the sidecar to a working file and writes an SQLite catalog beside
-  it. By default it does this in the system temp directory
+- PowerSystems.jl copies the series file to a working file and writes an SQLite
+  catalogue beside it. By default it does this in the system temp directory
   (`InfrastructureSystems.jl` `src/infrastore.jl`, `open_deserialized_infrastore_store`).
   The runtime passes `time_series_directory = <run directory>`, so the copies stay in the run
   directory and go when it is removed.
@@ -1849,6 +1884,11 @@ and the Windows child-process check, are measured when the rungs are pushed for 
 environment, builds the sysimage, and runs the cold-start timer three times without and
 five times with the sysimage, recording child processes.
 
+**Changed for the runtime image:** the sysimage is not required, and the cold-start bound
+and the runner measurement above are replaced. Decision 42 removes the sysimage and sets
+the bound without it, with a start-up allowance of 300 s. The nightly `Sienna runtime`
+workflow measures it in the `-sienna` image on a GitHub-hosted Linux runner only.
+
 ### 9. Child processes of the runtime
 
 **Answer.** On macOS, the runtime started no child process in eight runs, with or without
@@ -1883,6 +1923,9 @@ julia_version 1.13.2 present 0 missing 170
 executable, the committed `Manifest.toml`, and every package directory it names. Not
 checked: the binary artefacts that `_jll` packages download, which live under
 `<depot>/artifacts/<tree hash>` and are named in each package's `Artifacts.toml`.
+
+**Changed for the runtime image:** on a laptop, `is_provisioned()` checks the container CLI,
+its daemon and the pinned image instead (decision 39). The depot is inside the image.
 
 ### 11. Where the SiennaSchemas bundled JSON lives
 
@@ -1919,7 +1962,7 @@ series' array is not carried as bytes (finding 3), `carried.h5` holds 9 arrays, 
 bytes of values, and the total is about 1.1 MB.
 
 **Evidence.** RTS-GMLC from PowerSystemCaseBuilder.jl `psy6`, written with `to_file`: a
-710,354-byte document and a 5,232,620-byte sidecar. Its carried types are
+710,354-byte document and a 5,232,620-byte series file. Its carried types are
 `FixedAdmittance` 3, `HydroReservoir` 19, `HydroTurbine` 19, `OnlineReserve` 7,
 `SynchronousCondenser` 3, `TransformerCircuit` 15 and `TwoTerminalGenericHVDCLine` 1. Of
 its 366 series rows, 250 are carried: the 183 `DeterministicSingleTimeSeries` and 67
@@ -1967,7 +2010,7 @@ run directory  <spill directory>/sienna-runs/<solve id>-<attempt>/, mode 0700,
   <name>.h5          the InfraStore HDF5 file that the document's time_series_storage_file
                      names; absent when the document has no series
   params.json        time_limit, use_slacks, solver_options
-  working files      the runtime's copy of the series file and its SQLite catalog, and the
+  working files      the runtime's copy of the series file and its SQLite catalogue, and the
                      model's output directory; all inside the run directory
 results
   result.json        status, HiGHS model status and message, objective, solve time, and the
@@ -2042,12 +2085,34 @@ Exit 4 is `OUT_OF_MEMORY`. On a cancel, `LocalProcessSolver`, not the launcher, 
 checked: that the runtime starts and solves under the inherited memory limit on each
 platform; rung 8 checks it.
 
+**Changed for the runtime image:** the run directory, the input and result files, the
+phase markers and the exit statuses stay as above. The `process` block changes
+(decisions 40 to 42):
+
+```text
+process
+  julia --startup-file=no --project=<runtime project>
+        --compiled-modules=existing --pkgimages=existing
+        --heap-size-hint=<hint> <entry point> <run directory>
+  no --sysimage (decision 42)
+  <hint> is sienna.runtime_memory_limit_bytes in a container, and
+    SolveLimits.memory_limit_bytes in a subprocess
+  on a laptop: a container of the pinned image, through the container CLI, named
+    tz-ps-sienna-<solve id>-<run directory name>, with --init, the owner labels,
+    --memory and --memory-swap of sienna.runtime_memory_limit_bytes, and no --rm;
+    the run directory is bind-mounted. The container daemon owns it, so ending the
+    solve process's group does not end it: LocalProcessSolver ends it through
+    DetachedRuntimeSolver after the solve process ends, and Composer ends left
+    containers at start-up. State.OOMKilled maps to out_of_memory.
+  in the hosted image: a subprocess of the solve process, as above (decision 40)
+```
+
 ## Rollback plan
 
 This plan says how a deployment goes back from the build that adds Sienna to the build
 before it, and what that costs. It covers the changes that are hard to undo: attachments in
-a version's tree, the stored `resolution` and `id_counters` keys, SQLite revision `0010`
-and the `-sienna` image. **It has not been rehearsed.**
+a version's tree, the stored `resolution` and `id_counters` keys, the Sienna revision of the
+jobs database or of the PostgreSQL warehouse, and the `-sienna` image. **It has not been rehearsed.**
 
 ### What breaks
 
@@ -2055,9 +2120,10 @@ On the previous build, after this build has written data:
 
 | Change | What the previous build does | How you would know |
 |---|---|---|
-| A version document with a `resolution` key or an `id_counters` key | `NetworkModel` is `extra="forbid"` (`backend/libs/tz_ps_models/src/tz_ps_models/types.py:67`), so loading that version raises `CorruptRecordError`. That covers every imported Sienna network with series, and any PyPSA or Calliope network a client gave a resolution. | Opening the network fails, and the server logs the corrupt record. |
+| A version document with a `resolution` key or an `id_counters` key | `NetworkModel` inherits `extra="forbid"` from `NamedModel` (`backend/libs/tz_ps_models/src/tz_ps_models/types.py`), so loading that version raises `CorruptRecordError`. That covers every imported Sienna network with series, and any PyPSA or Calliope network a client gave a resolution. | Opening the network fails, and the server logs the corrupt record. |
 | Attachments at `attachments/<name>` in a version's tree, or in an `attachments-<hex>` directory beside the JSON network file | Not read. A save by the previous build writes a version without them, so the carried data is missing from that new version. Older versions keep it. | The next Sienna write after a roll-forward lacks carried data, unless the modeller restores an older version. |
-| SQLite revision `0010` on `<root>/state/jobs.sqlite` | The previous build's revisions end at `0009`. Not checked: Alembic refuses to upgrade from a revision it cannot find, so the store would fail at construction. | The process does not start, and the log names the unknown revision. |
+| The Sienna revision on `<root>/state/jobs.sqlite` (git and JSON warehouses) | The previous build's revisions end at the Sienna revision's parent. Not checked: Alembic refuses to upgrade from a revision it cannot find, so the store would fail at construction. | The process does not start, and the log names the unknown revision. |
+| The Sienna revision on the PostgreSQL warehouse (`storage.warehouse_url`), which holds that deployment's runs and imports | The same as for the jobs database, in the PostgreSQL store's own revision chain. Not checked. | The process does not start, and the log names the unknown revision. |
 | The `tz-ps-composer:<version>-sienna` image | Separate from the main image, which this build does not change. | none |
 | Contract additions (`resolution`, the `series_file` part) | A client generated from the new contract gets 422 for a `resolution` in a body. The bundled frontend matches its own server. | The client reports the error. |
 
@@ -2072,15 +2138,15 @@ cannot run at all.
 
 | Step | Command | Expected |
 |---|---|---|
-| 1 | Stop the new build: `docker stop <container>`, or end `tz-ps-composer serve`. | No process holds the storage root. |
-| 2 | With the new build installed, let in-flight imports and runs finish. Fail any that cannot finish through their routes. | No import holds a staged series file. |
-| 3 | Downgrade the jobs database with the new build's code: `uv run --project backend python -c "from alembic import command; from tz_ps_datawarehouse.adapters.outbound._sqlite_engine import build_migration_config as c; cfg = c(); cfg.set_main_option('sqlalchemy.url', 'sqlite:///<root>/state/jobs.sqlite'); command.downgrade(cfg, '0009')"` | `alembic_version` is `0009`; the two series-file columns are gone. |
+| 1 | With the new build running, stop new imports and runs reaching it, then let in-flight imports and runs finish. Cancel any that cannot finish through their routes. If the new build cannot run at all, an unfinished import cannot be drained: its staged series file is lost at step 3, and the modeller imports the files again. | No import holds a staged series file. |
+| 2 | Stop the new build: `docker stop <container>`, or end `tz-ps-composer serve`. | No process holds the storage root. |
+| 3 | On a git or JSON warehouse, downgrade the jobs database with the new build's code to `<parent>`, the `down_revision` of the Sienna revision, which `alembic history` shows. Never downgrade further: an earlier revision drops tables that other features use. `uv run --project backend python -c "from alembic import command; from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_migration_config as c; cfg = c(); cfg.set_main_option('sqlalchemy.url', 'sqlite:///<root>/state/jobs.sqlite'); command.downgrade(cfg, '<parent>')"` from a checkout at the new build's commit. The image has no `uv` and no `backend` project, so in an image deployment run the same `python -c` in a container of the new image, with its storage mounted: `docker run --rm --entrypoint python -v <volume>:/data <new image> -c "..."`, with `sqlite:////data/state/jobs.sqlite` as the URL. On a PostgreSQL warehouse, the runs and imports are in that database, not in `jobs.sqlite`: downgrade only that store, to the `down_revision` of its own Sienna revision: `cd backend && uv run alembic -n postgresql -x url=<storage.warehouse_url> downgrade <parent>` from a checkout at the new build's commit, with `PGPASSWORD` set. | `alembic_version` is `<parent>` in the store that was downgraded; the two series-file columns are gone. |
 | 4 | Deploy the previous image tag, or install the previous wheel, on the same storage root. | The previous build starts and lists every network. |
 | 5 | Do not save a Sienna network on the previous build. | Its attachments stay only in versions written by this build. |
 
-Not checked: step 3 relies on the migrations' `env.py` building its engine from the
-`sqlalchemy.url` main option when no connection is passed. The rehearsal confirms the
-command.
+Not checked: step 3 relies on the SQLite migrations' `env.py` building its engine from the
+`sqlalchemy.url` main option, and the PostgreSQL migrations' `env.py` from the `url` x
+argument, when no connection is passed. The rehearsal confirms every form of the command.
 
 **Data:**
 
@@ -2090,11 +2156,11 @@ command.
 - A PyPSA or Calliope network whose current version has a resolution stays unopenable on the
   previous build. The design has no call that clears a resolution, so the step that would
   make it readable is a forward fix, not a rollback.
-- The jobs database loses the series-file columns of finished imports. Their networks are
-  already saved.
+- The store that holds the imports loses the series-file columns of finished imports. Their
+  networks are already saved.
 
 **Point of no return:** step 3, for imports that have not finished. Their staged series file
-can no longer be named. Step 2 exists so that no import is in that state.
+can no longer be named. Step 1 exists so that no import is in that state.
 
 ### Rehearsal
 
@@ -2108,6 +2174,8 @@ the image, on a copy of a local storage root that holds:
 - an imported c_sys5 Sienna network;
 - a PyPSA network given a resolution;
 - an import of two parts left in flight.
+
+Rehearse step 3's PostgreSQL form on a storage root whose warehouse is PostgreSQL.
 
 Record the date, the target, the duration, the row counts before and after, and which
 networks the previous build opens. Rehearse once more after rung 8, for the `-sienna`
