@@ -74,11 +74,13 @@ export function MapPage({
 			last.version !== drawable.version)
 	)
 		setLast(drawable);
-	// While the inspector holds input, a refresh that leaves nothing to draw keeps the
-	// last map, so the input stays; Apply waits, the rows being of a version passed.
+	// While the inspector holds input, a refresh that leaves nothing to draw, or whose
+	// version is not found, keeps the last map, so the input stays; Apply waits, the rows
+	// being of a version passed.
 	const unsaved = useInspector((state) => state.unsaved);
-	const shown = drawable ?? (unsaved && last?.view === view ? last : undefined);
-	if (isApiNotFound(map.error)) throw notFound();
+	const kept = drawable === null && unsaved && last?.view === view;
+	const shown = drawable ?? (kept ? last : undefined);
+	if (!kept && isApiNotFound(map.error)) throw notFound();
 	if (shown !== undefined)
 		return (
 			<MapView

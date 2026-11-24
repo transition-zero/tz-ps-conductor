@@ -131,6 +131,7 @@ The canvas still draws the saved version. The inspector and the Split table show
 - Cancel or Escape returns to view mode. When the panel holds input, it first asks "Discard your input?".
 - These actions also ask first when the panel holds input: changing the selection, flying to a component, the map menu's Select, Back or Forward, and changing the version.
 - The edit keeps its input through a refresh of the data. Apply waits until the refresh ends.
+- While the panel holds input, a refresh that leaves nothing to draw, or whose version is not found, keeps the last map. Apply stays disabled until the input is discarded.
 
 **In Split view,** a map click does not open the inspector. It switches the table to that type and highlights and scrolls to the row.
 

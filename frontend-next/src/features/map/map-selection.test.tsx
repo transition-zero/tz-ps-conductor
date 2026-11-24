@@ -3533,6 +3533,74 @@ describe("editing", () => {
 		expect(useInspector.getState().target).toBeNull();
 	});
 
+	test("a refresh whose map is not found keeps the map and the input until it is discarded, with Apply waiting", async () => {
+		// Arrange
+		let current = "v2";
+		server.use(
+			getGetNetworkMockHandler(({ params }) =>
+				getGetNetworkResponseMock({
+					name: String(params.name),
+					version_id: current,
+					framework: "pypsa",
+				}),
+			),
+			http.get("*/projects/:project/networks/:name/map", ({ request }) => {
+				const version = new URL(request.url).searchParams.get("version");
+				return version === "v3"
+					? HttpResponse.json(
+							{
+								type: "/problems/version-not-found",
+								title: "Version not found",
+								status: 404,
+							},
+							{
+								status: 404,
+								headers: { "content-type": "application/problem+json" },
+							},
+						)
+					: HttpResponse.json({ ...SMALL, version_id: version ?? "v2" });
+			}),
+		);
+		const { queryClient } = await openMap();
+		const aside = await editLine();
+		const power = await typePower(aside, "700");
+
+		// Act
+		current = "v3";
+		await act(() =>
+			queryClient.invalidateQueries({
+				queryKey: getGetNetworkQueryKey("gb", "zonal"),
+			}),
+		);
+		await settle();
+
+		// Assert
+		expect(power).toBeVisible();
+		expect(power).toHaveValue("700");
+		await waitFor(() =>
+			expect(
+				within(aside).getByRole("button", { name: "Apply to draft" }),
+			).toBeDisabled(),
+		);
+		expect(
+			screen.queryByRole("heading", { name: "Page not found" }),
+		).not.toBeInTheDocument();
+
+		// Act
+		await userEvent.click(
+			within(aside).getByRole("button", { name: "Cancel" }),
+		);
+		await userEvent.click(
+			within(await discardPrompt()).getByRole("button", { name: "Discard" }),
+		);
+
+		// Assert
+		expect(
+			await screen.findByRole("heading", { name: "Page not found" }),
+		).toBeVisible();
+		expect(useInspector.getState().target).toBeNull();
+	});
+
 	test("Apply waits for the new version's series as well as its rows", async () => {
 		// Arrange
 		let release = () => {};
@@ -3600,6 +3668,154 @@ describe("editing", () => {
 				"These now hold a series, which the panel does not edit: Nominal power. Put back their values to apply the rest.",
 			),
 		).toBeVisible();
+	});
+
+	test("Edit waits for the new version's series, so a field that is no longer a series opens editable", async () => {
+		// Arrange
+		let release = () => {};
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		server.use(
+			getGetNetworkMapMockHandler(({ request }) => ({
+				...SMALL,
+				version_id: new URL(request.url).searchParams.get("version") ?? "v2",
+			})),
+			getGetNetworkSeriesIndexMockHandler(async ({ request }) => {
+				const version = new URL(request.url).searchParams.get("version");
+				if (version === "v3") {
+					await held;
+					return { version_id: "v3", series: {} };
+				}
+				const series = { lines: { s_nom: { "n-c": 8760 } } };
+				return { version_id: version ?? "v2", series };
+			}),
+		);
+		const read: string[] = [];
+		server.use(
+			getListComponentsMockHandler(({ request, params }) => {
+				const version =
+					new URL(request.url).searchParams.get("version") ?? "v2";
+				read.push(`${String(params.type)}@${version}`);
+				const items = ROWS[String(params.type)] ?? [];
+				return {
+					version_id: version,
+					items,
+					total: items.length,
+					limit: null,
+					offset: 0,
+				};
+			}),
+		);
+		const { queryClient } = await openMap();
+		click("branch-lines", named("branches", "n-c"));
+		const aside = await inspector("n-c");
+		await within(aside).findByRole("button", { name: "Edit" });
+
+		// Act
+		act(() => {
+			queryClient.setQueryData(
+				getGetNetworkQueryKey("gb", "zonal"),
+				(was: { version_id: string } | undefined) =>
+					was && { ...was, version_id: "v3" },
+			);
+		});
+		await settle();
+		await waitFor(() => expect(read).toContain("lines@v3"));
+		await settle();
+
+		// Assert
+		expect(within(aside).queryByRole("button", { name: "Edit" })).toBeNull();
+
+		// Act
+		release();
+		await userEvent.click(
+			await within(aside).findByRole("button", { name: "Edit" }),
+		);
+
+		// Assert
+		await within(aside).findByRole("heading", { name: "Edit n-c" });
+		expect(
+			within(aside).getByRole("textbox", { name: /Nominal power/ }),
+		).not.toHaveAttribute("readonly");
+	});
+
+	test("a component clicked while a rename's Apply waits opens once the Apply lands, with no prompt left", async () => {
+		// Arrange
+		let release = () => {};
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		server.use(
+			getGetFrameworkComponentTypeMockHandler(async ({ params }) => {
+				if (params.type === "generators") await held;
+				return {
+					component_type: String(params.type),
+					url_token: String(params.type),
+					fields:
+						params.type === "generators"
+							? [field("bus", { value_type: "string" })]
+							: (FIELDS[String(params.type)] ?? []),
+					display: {
+						glyph: "node",
+						rank: 0,
+						visibility: "always",
+						section: { slug: "other", rank: 0 },
+						parent: null,
+					},
+					port_families: [],
+					referenced_by:
+						params.type === "buses"
+							? [{ component_type: "Generator", field: "bus", pattern: null }]
+							: [],
+				};
+			}),
+		);
+		storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+			baseVersion: "v2",
+			entries: [
+				{
+					op: "create",
+					type: "generators",
+					name: "solar",
+					body: { bus: "North" },
+				},
+			],
+			series: {},
+		});
+		const { router } = await openMap();
+		click("buses", named("buses", "North"));
+		const aside = await inspector("North");
+		await userEvent.click(
+			await within(aside).findByRole("button", { name: "Edit" }),
+		);
+		const name = await within(aside).findByRole("textbox", { name: "Name" });
+		await waitFor(() => expect(name).toBeEnabled());
+		await userEvent.clear(name);
+		await userEvent.type(name, "North2");
+		await userEvent.click(
+			within(aside).getByRole("button", { name: "Apply to draft" }),
+		);
+		click("buses", named("buses", "Capital"));
+		await discardPrompt();
+
+		// Act
+		release();
+
+		// Assert
+		expect(await inspector("Capital")).toBeVisible();
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("dialog", { name: "Discard your input?" }),
+			).toBeNull(),
+		);
+		expect(router.state.location.search).toEqual({ selected: "buses/Capital" });
+		expect(await stored()).toMatchObject({
+			entries: [
+				{ op: "create", name: "solar", body: { bus: "North2" } },
+				{ op: "update", name: "North", patch: { name: "North2" } },
+			],
+		});
 	});
 
 	test("Escape in view mode closes the drawer", async () => {

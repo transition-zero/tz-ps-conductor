@@ -184,6 +184,8 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		fields,
 		rows: scopeRows,
 	});
+	// Edit and Apply wait for the series of the version the rows are of.
+	const upToDate = scope !== undefined && series.data?.version_id === versionId;
 	// The row as Edit opened it; undefined in view mode.
 	const [editRow, setEditRow] = useState<DraftRow>();
 	// The scope Edit last had, kept while a refresh takes `scope` away, so the form
@@ -203,6 +205,16 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		withResolver: true,
 		enableBeforeUnload: false,
 	});
+	// Ends the edit and runs what waits on Discard your input?, as Discard does and as an
+	// Apply that lands does, leaving nothing to discard. One runs one navigation, and the
+	// blocked one wins.
+	const leave = () => {
+		setEditRow(undefined);
+		if (blocker.status === "blocked") {
+			useInspector.setState({ unsaved: false, asking: null });
+			blocker.proceed?.();
+		} else useInspector.getState().discard();
+	};
 
 	if (
 		isApiNotFound(rows.error) &&
@@ -277,7 +289,7 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 			notes.push(t`Added in the draft; edit it in Components`);
 		const editable =
 			target.pinned === undefined &&
-			scope !== undefined &&
+			upToDate &&
 			row.status !== "created" &&
 			row.status !== "deleted";
 		mode = {
@@ -326,10 +338,7 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 					)
 				}
 				editing={panelScope}
-				writable={
-					scope !== undefined &&
-					series.data?.version_id === rows.data?.version_id
-				}
+				writable={upToDate}
 				noun={{
 					one: typeNounOne(target.type) ?? singular(componentType ?? ""),
 					other: typeNoun(target.type),
@@ -344,7 +353,7 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 					).find((each) => each.key === edited.key)
 				}
 				onUnsavedChange={setUnsaved}
-				onDone={() => setEditRow(undefined)}
+				onDone={leave}
 				onCancel={() =>
 					useInspector.getState().guard(() => setEditRow(undefined))
 				}
@@ -355,14 +364,7 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 					useInspector.getState().keep();
 					blocker.reset?.();
 				}}
-				onDiscard={() => {
-					setEditRow(undefined);
-					// One Discard runs one navigation, and the blocked one wins.
-					if (blocker.status === "blocked") {
-						useInspector.setState({ unsaved: false, asking: null });
-						blocker.proceed?.();
-					} else useInspector.getState().discard();
-				}}
+				onDiscard={leave}
 			/>
 		</aside>
 	);
