@@ -27,8 +27,16 @@ vi.mock("zustand", async () => ({
 
 vi.mock("@vis.gl/react-maplibre", () => import("@/test/maplibre"));
 
+const unhandled: string[] = [];
+
 beforeAll(() => {
-	server.listen({ onUnhandledFrame: "error" });
+	server.listen({
+		onUnhandledFrame: async ({ frame, defaults }) => {
+			const message = await frame.getUnhandledMessage();
+			unhandled.push(message.match(/• (.+)/)?.[1] ?? message);
+			defaults.error();
+		},
+	});
 });
 
 afterAll(() => {
@@ -70,6 +78,12 @@ beforeAll(async () => {
 
 afterEach(async () => {
 	cleanup();
+	const requests = unhandled.splice(0);
+	if (requests.length > 0) {
+		throw new Error(
+			`No handler answered: ${[...new Set(requests)].join(", ")}`,
+		);
+	}
 	resetMapDouble();
 	server.resetHandlers();
 	localStorage.clear();
