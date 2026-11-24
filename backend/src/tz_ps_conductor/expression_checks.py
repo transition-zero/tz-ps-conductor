@@ -102,6 +102,30 @@ def list_derived_value_problems(
     return tz_ps_expressions.list_derived_value_problems(derived_values, lookup, framework.name)
 
 
+def validate_expression_names(
+    expression: tz_ps_expressions.Expression, model: NetworkModel
+) -> None:
+    """Raise ConstraintCheckError for the first error the framework's check finds in
+    ``expression`` on ``model``, warnings left out, so that a calculation refuses what
+    ``list_derived_value_problems`` refuses in the editor.
+
+    Only the network decides some of these, such as a Calliope input held for each label,
+    which the evaluator would otherwise read as its registry default.
+    """
+    if not Framework.is_registered(model.framework_name):
+        return
+    framework = model.framework
+    lookup = framework.find_value_lookup(model)
+    if lookup is None:
+        return
+    problems = tz_ps_expressions.list_derived_form_problems(expression, lookup, framework.name)
+    errors = [problem for problem in problems if problem.severity is ProblemSeverity.ERROR]
+    if errors:
+        raise tz_ps_expressions.ConstraintCheckError(
+            errors[0].message, errors[0].position, errors[0].end
+        )
+
+
 def has_result_reference(expression: tz_ps_expressions.Expression, source: ValueSource) -> bool:
     """Whether the expression reads something only a successful solve gives: a measure, the
     objective, or an attribute the solve sets. A capacity such as ``Generator.p_nom`` is a
@@ -123,11 +147,13 @@ def _is_result_function(function: str) -> bool:
 
 
 def _is_result_attribute(reference: Reference, source: ValueSource) -> bool:
-    """A selection with no attribute is a measure's argument, which the call check catches."""
+    """A selection with no attribute is a measure's argument, which the call check catches.
+    An attribute the framework does not hold is not a result either, so that a misspelt name
+    is refused as a name and not reported as needing a solve."""
     if not isinstance(reference, Quantity):
         return False
     facts = _find_attribute_facts(reference, source)
-    return facts is None or facts.kind is not AttributeKind.INPUT
+    return facts is not None and facts.kind is not AttributeKind.INPUT
 
 
 def _find_attribute_facts(reference: Quantity, source: ValueSource) -> AttributeFacts | None:

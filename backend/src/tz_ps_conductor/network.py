@@ -109,6 +109,7 @@ from tz_ps_conductor.expression_checks import (
     remove_refused_constraints,
     validate_constraints,
     validate_derived_values,
+    validate_expression_names,
 )
 from tz_ps_conductor.logging_config import NetworkFileWarningHandler, add_log_handler
 from tz_ps_conductor.network_file_formats import (
@@ -498,13 +499,18 @@ class Network:
         return float(self._model.metadata.get(OBJECTIVE, math.nan))
 
     def calculate_derived_value(self, expression: str) -> Cells:
-        """The cells that ``Project.calculate_derived_values`` gives for ``expression`` on this
-        network saved, read from this object and no warehouse. A measure raises
-        RunValuesNotHeldError, as the object holds no run values.
+        """The cells of ``expression`` on this network, read from this object and no warehouse.
+        A measure raises RunValuesNotHeldError, as the object holds no run values.
 
         An expression of inputs alone is calculated whatever the status, so a step that edits
         the network can still read one. An expression that reads a result needs the status
         SUCCEEDED.
+
+        The framework checks each name against this network, as the derived value editor's
+        ``list_derived_value_problems`` does. So an expression the editor refuses is refused
+        here, where ``Project.calculate_derived_values`` would give cells for it: an input the
+        network holds for each label, an input with no default that a matched component leaves
+        unset, and a filter on an attribute that holds a value per timestep.
 
         Raises NetworkNotSolvedError for a result on a network that holds none,
         DerivedValuesNotSupportedError for a framework that cannot calculate one, and
@@ -515,6 +521,8 @@ class Network:
         values = build_network_values(self._model)
         if values is None:
             raise DerivedValuesNotSupportedError(self.framework_name)
+        # Before the result check, so that a misspelt attribute is refused as a name.
+        validate_expression_names(parsed, self._model)
         self._validate_results_are_held(parsed, values, expression)
         return calculate_derived_value(parsed, values, self.framework_name)
 

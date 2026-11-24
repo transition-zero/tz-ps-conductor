@@ -89,7 +89,7 @@ def test_add_step_refuses_an_expression_that_gives_more_than_one_number(
     expression: str, dimensions: str
 ) -> None:
     # Act and assert
-    with pytest.raises(NotOneNumberError, match=f"one value for {dimensions} on pypsa"):
+    with pytest.raises(NotOneNumberError, match=f"one value for {dimensions} on PyPSA"):
         _build_calculation(expression)
 
 
@@ -114,7 +114,7 @@ def test_add_step_refuses_a_filter_that_the_framework_refuses(
 ) -> None:
     # Act and assert
     with pytest.raises(
-        InvalidExpressionError, match=re.escape(f"is refused on pypsa at position 14: {message}")
+        InvalidExpressionError, match=re.escape(f"is refused on PyPSA at position 14: {message}")
     ):
         _build_calculation(expression)
 
@@ -324,3 +324,26 @@ def test_calculate_refuses_a_result_on_a_network_that_a_step_changed_after_the_s
     # Act and assert
     with pytest.raises(NetworkNotSolvedError, match="reads a result"):
         calculate(network, 'sum(Generator[carrier="wind"].p_nom)')
+
+
+def test_calculate_refuses_an_unset_input_that_has_no_default() -> None:
+    """The editor's check refuses this, so the step refuses it too (decision 4c)."""
+    # Arrange
+    network = _build_solved_network()
+    network.update_component("Generator", "gas", set={"ramp_limit_up": 0.4})
+
+    # Act and assert
+    with pytest.raises(InvalidExpressionError, match="`wind` has no ramp_limit_up"):
+        calculate(network, "mean(Generator.ramp_limit_up)")
+
+
+@pytest.mark.calliope
+def test_calculate_names_the_framework_as_it_registers_itself() -> None:
+    # Arrange
+    import tz_ps_calliope  # noqa: F401, PLC0415
+
+    network = _build_calliope_network_with_a_labelled_input()
+
+    # Act and assert
+    with pytest.raises(InvalidExpressionError, match="is refused on Calliope at position 4"):
+        calculate(network, "sum(curtailment)")
