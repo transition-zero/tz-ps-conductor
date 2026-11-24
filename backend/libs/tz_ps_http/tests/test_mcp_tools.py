@@ -155,6 +155,30 @@ def test_get_network_reports_a_network_that_does_not_exist() -> None:
     assert "absent" in result.content[0].text
 
 
+def test_get_network_reports_a_project_that_does_not_exist() -> None:
+    # Act
+    result = _call_tool_result("get_network", project="absent", network="zonal")
+
+    # Assert
+    assert result.is_error
+    assert "absent" in result.content[0].text
+
+
+def test_get_network_reports_a_version_that_does_not_exist() -> None:
+    # Arrange
+    britain = Project.create("gb")
+    _save_network(britain, "zonal", ["t1"])
+
+    # Act
+    result = _call_tool_result(
+        "get_network", project="gb", network="zonal", version_id="no-such-version"
+    )
+
+    # Assert
+    assert result.is_error
+    assert "no-such-version" in result.content[0].text
+
+
 def test_get_network_is_read_only_and_publishes_its_output_shape() -> None:
     tool = _list_tools()["get_network"]
 

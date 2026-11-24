@@ -59,3 +59,60 @@ def test_the_proxy_says_how_to_switch_mcp_on_when_the_port_does_not_serve_it(
     error = capsys.readouterr().err
     assert f"http://127.0.0.1:{port}/api/mcp does not serve MCP" in error
     assert "mcp.enabled" in error
+
+
+def _serve_status(status: int) -> ThreadingHTTPServer:
+    class _Answer(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(status)
+            self.end_headers()
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _Answer)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def test_the_proxy_does_not_probe_through_the_environment_proxy(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    with socket.socket() as unused:
+        unused.bind(("127.0.0.1", 0))
+        port = unused.getsockname()[1]
+    environment_proxy = _serve_status(502)
+    monkeypatch.setenv("HTTP_PROXY", f"http://127.0.0.1:{environment_proxy.server_address[1]}")
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    monkeypatch.delenv("no_proxy", raising=False)
+
+    # Act
+    try:
+        with pytest.raises(SystemExit) as exited:
+            main(["mcp", "--url", f"http://127.0.0.1:{port}"])
+    finally:
+        environment_proxy.shutdown()
+
+    # Assert
+    assert exited.value.code == MCP_PROXY_FAILED_EXIT_CODE
+    assert f"no Conductor answers at http://127.0.0.1:{port}/api/mcp" in capsys.readouterr().err
+
+
+def test_the_proxy_names_the_loopback_hosts_when_the_host_is_refused(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Arrange
+    server = _serve_status(421)
+    port = server.server_address[1]
+
+    # Act
+    try:
+        with pytest.raises(SystemExit) as exited:
+            main(["mcp", "--url", f"http://127.0.0.1:{port}"])
+    finally:
+        server.shutdown()
+
+    # Assert
+    assert exited.value.code == MCP_PROXY_FAILED_EXIT_CODE
+    assert "use 127.0.0.1, localhost or [::1]" in capsys.readouterr().err

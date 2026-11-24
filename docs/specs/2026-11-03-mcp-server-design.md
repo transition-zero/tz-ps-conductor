@@ -127,9 +127,8 @@ other exception as a crash, with a generic message.
   `list_networks` plus the project name, and no values. `project` and `network` are
   exact names. `version_id` omitted reads the current version.
 
-Tools that create or change a network also call `Project` in this process. A file they
-read has to be inside the import folder, which is the storage root's `imports` folder
-unless `mcp.import_folder` names another.
+Tools that create or change a network also call `Project` in this process. The part
+that builds them decides which folder a file they read must sit in, and its config key.
 
 ## Tests
 

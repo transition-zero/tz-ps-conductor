@@ -62,7 +62,7 @@ from tz_ps_runner import (
 from tz_ps_conductor.capabilities import (
     Capabilities,
     CapabilityReason,
-    build_mcp_server,
+    build_mcp_server_capability,
     build_network_files,
     build_network_history,
     build_run_measures,
@@ -569,7 +569,7 @@ def build_capabilities(*, serves_mcp: bool = False) -> Capabilities:
         network_history=build_network_history(networks.keeps_history, reason),
         run_measures=build_run_measures(networks.keeps_run_values),
         network_files=build_network_files(get_network_file_formats()),
-        mcp_server=build_mcp_server(serves_mcp),
+        mcp_server=build_mcp_server_capability(serves_mcp),
     )
 
 

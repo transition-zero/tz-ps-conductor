@@ -23,6 +23,7 @@ from uvicorn.config import STARTUP_FAILURE
 from tz_ps_app.app import build_app
 from tz_ps_app.mcp_proxy import (
     BackendUnreachableError,
+    HostNotAllowedError,
     McpNotServedError,
     build_mcp_url,
     run_proxy,
@@ -112,7 +113,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     mcp_parser.add_argument(
         "--url",
-        help="where Conductor serves, by default http://127.0.0.1 on the config's port",
+        help="where Conductor serves, by default the config's host and port",
     )
     mcp_parser.set_defaults(run=run_mcp_proxy)
 
@@ -162,10 +163,8 @@ def serve(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
                 f"{parser.prog}: error: cannot use the storage root: {exc}\n",
             )
         http_server = get_config(HttpServerConfig)
-        app = build_app(
-            allowed_origins=http_server.allowed_origins,
-            serves_mcp=is_mcp_served(http_server.host),
-        )
+        serves_mcp = is_mcp_served(http_server.host)
+        app = build_app(allowed_origins=http_server.allowed_origins, serves_mcp=serves_mcp)
         _set_lifespan_startup_reporting(app)
         server = _ReportingServer(
             uvicorn.Config(
@@ -173,7 +172,7 @@ def serve(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
                 host=http_server.host,
                 port=http_server.port,
                 log_config=None,
-                timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS,
+                timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS if serves_mcp else None,
             ),
             open_browser=not args.no_open,
         )
@@ -336,7 +335,7 @@ def run_mcp_proxy(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         base_url = build_url(http_server.host, http_server.port)
     try:
         run_proxy(build_mcp_url(base_url))
-    except (BackendUnreachableError, McpNotServedError) as exc:
+    except (BackendUnreachableError, HostNotAllowedError, McpNotServedError) as exc:
         parser.exit(MCP_PROXY_FAILED_EXIT_CODE, f"{parser.prog}: error: {exc}\n")
 
 

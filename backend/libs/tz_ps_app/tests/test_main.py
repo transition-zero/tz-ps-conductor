@@ -392,12 +392,19 @@ def served(tmp_path: Path) -> Iterator[_Served]:
             process.wait()
 
 
-def test_an_open_request_does_not_hold_shutdown(
+def test_an_open_request_does_not_hold_shutdown_while_mcp_is_served(
     start_serve: Callable[..., _Process], tmp_path: Path
 ) -> None:
     # Arrange
     root = tmp_path / "root"
-    served = start_serve(root, "--port", "0")
+    served = start_serve(
+        None,
+        config={
+            "storage": {"root_path": str(root)},
+            "http_server": {"port": 0},
+            "mcp": {"enabled": True},
+        },
+    )
     url = _read_listening_url(served)
     port = urllib.parse.urlsplit(url).port
     assert port is not None
@@ -432,6 +439,30 @@ def test_serve_answers_and_stops_cleanly(served: _Served) -> None:
 
 def _read_log_file(root: Path) -> str:
     return (root / "logs" / "tz-ps-conductor.log").read_text(encoding="utf-8")
+
+
+@pytest.mark.usefixtures("_unset_config_variable")
+@pytest.mark.parametrize(
+    ("enabled", "expected"), [(False, None), (True, GRACEFUL_SHUTDOWN_SECONDS)]
+)
+def test_serve_bounds_shutdown_only_while_it_serves_mcp(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch, enabled: bool, expected: int | None
+) -> None:
+    # Arrange
+    _write_default_config(json.dumps({"mcp": {"enabled": enabled}}))
+    served: list[uvicorn.Server] = []
+
+    def _capture(server: uvicorn.Server) -> None:
+        served.append(server)
+        server.started = True
+
+    monkeypatch.setattr(uvicorn.Server, "run", _capture)
+
+    # Act
+    main(["serve", "--no-open"])
+
+    # Assert
+    assert served[0].config.timeout_graceful_shutdown == expected
 
 
 @pytest.mark.usefixtures("_unset_config_variable")

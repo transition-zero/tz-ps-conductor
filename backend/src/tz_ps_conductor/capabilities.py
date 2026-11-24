@@ -84,7 +84,7 @@ def build_run_measures(keeps_run_values: bool) -> Capability:
     )
 
 
-def build_mcp_server(serves_mcp: bool) -> Capability:
+def build_mcp_server_capability(serves_mcp: bool) -> Capability:
     if serves_mcp:
         return Capability(
             True,

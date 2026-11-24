@@ -11,15 +11,11 @@ dependencies = [
     "tz-ps-models",
     "tz-ps-pypsa",
     "fastapi>=0.142.2",
+    "httpx2>=2.16",
     "uvicorn>=0.30",
 ]
 
 [project.optional-dependencies]
-# scripts/serve.sh syncs this package alone and names each extra it installs, so these
-# pass tz-ps-http's through; pypsa and git repeat what the dependencies above install.
-calliope = ["tz-ps-http[calliope]"]
-git = ["tz-ps-http[git]"]
-pypsa = ["tz-ps-http[pypsa]"]
 # Here, because `uv export --package tz-ps-app` does not reach the extras of
 # tz-ps-conductor-backend.
 postgresql = ["tz-ps-conductor-backend[postgresql]"]

@@ -10,15 +10,13 @@ from tz_ps_http.mcp import is_mcp_served
 
 def main() -> None:
     server = get_config(HttpServerConfig)
+    serves_mcp = is_mcp_served(server.host)
     uvicorn.run(
-        build_app(
-            allowed_origins=server.allowed_origins,
-            serves_mcp=is_mcp_served(server.host),
-        ),
+        build_app(allowed_origins=server.allowed_origins, serves_mcp=serves_mcp),
         host=server.host,
         port=server.port,
         log_config=None,
-        timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS,
+        timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS if serves_mcp else None,
     )
 
 
