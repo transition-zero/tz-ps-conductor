@@ -52,6 +52,10 @@
 			"includes": ["**/src/**", "!**/src/test/**"]
 		},
 		{
+			"path": "./lint/no-wait-timeout.grit",
+			"includes": ["**/src/**"]
+		},
+		{
 			"path": "./lint/hook-file-name.grit",
 			"includes": ["**/src/features/**", "!**/*.test.ts", "!**/*.test.tsx"]
 		},

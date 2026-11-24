@@ -74,11 +74,7 @@ function storeCreate(body: object) {
 
 async function open(path = `${NETWORK}/components/generators`) {
 	const rendered = await renderWithRouter({ initialLocation: path });
-	await screen.findByTestId(
-		gridTestId.cell("Z1 gas", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
 	return rendered;
 }
 
@@ -358,11 +354,7 @@ test("the new row takes focus at once, while its write is slow", async () => {
 test("an empty type offers Add a row under its header", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/stores` });
-	const add = await screen.findByRole(
-		"button",
-		{ name: "Add a row" },
-		{ timeout: 5000 },
-	);
+	const add = await screen.findByRole("button", { name: "Add a row" });
 
 	// Act
 	await userEvent.click(add);

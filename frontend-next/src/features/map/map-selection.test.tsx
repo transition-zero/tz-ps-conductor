@@ -514,8 +514,9 @@ test("a component opened while the last one slides out stays open once that slid
 	expect(await inspector("n-c")).toBeVisible();
 });
 
-test("a carrier reads with its colour from the network's carriers", async () => {
-	// Arrange
+// Answers whether the carriers have been served.
+function serveCarriers() {
+	let served = false;
 	server.use(
 		getGetFrameworkComponentTypeMockHandler(({ params }) => ({
 			component_type: String(params.type),
@@ -545,6 +546,7 @@ test("a carrier reads with its colour from the network's carriers", async () => 
 			referenced_by: [],
 		})),
 		getListComponentsMockHandler(({ params }) => {
+			served ||= params.type === "carriers";
 			const items =
 				params.type === "carriers"
 					? [{ component_type: "Carrier", name: "AC", color: "#123456" }]
@@ -558,6 +560,15 @@ test("a carrier reads with its colour from the network's carriers", async () => 
 			};
 		}),
 	);
+	return () => served;
+}
+
+const dotOf = (control: HTMLElement) =>
+	control.closest('[data-slot="input-group"]')?.querySelector(".rounded-full");
+
+test("a carrier reads with its colour from the network's carriers", async () => {
+	// Arrange
+	serveCarriers();
 	await openMap();
 
 	// Act
@@ -568,11 +579,84 @@ test("a carrier reads with its colour from the network's carriers", async () => 
 	const carrier = await panel.findByRole("textbox", { name: /Carrier/ });
 	expect(carrier).toHaveValue("AC");
 	await waitFor(() =>
-		expect(
-			carrier.closest('[data-slot="input-group"]')?.querySelector("[style]"),
-		).toHaveStyle({ backgroundColor: "#123456" }),
+		expect(dotOf(carrier)).toHaveStyle({ backgroundColor: "#123456" }),
 	);
 });
+
+test.each([
+	[
+		"recolours",
+		"AC",
+		[
+			{
+				op: "update",
+				type: "carriers",
+				name: "AC",
+				patch: { color: "#abcdef" },
+				before: { color: "#123456" },
+			},
+		],
+		"#abcdef",
+	],
+	[
+		"adds",
+		"DC",
+		[
+			{
+				op: "create",
+				type: "carriers",
+				name: "DC",
+				body: { color: "#fedcba" },
+			},
+			{
+				op: "update",
+				type: "buses",
+				name: "North",
+				patch: { carrier: "DC" },
+				before: { carrier: "AC" },
+			},
+		],
+		"#fedcba",
+	],
+	[
+		"deletes",
+		"AC",
+		[
+			{
+				op: "delete",
+				type: "carriers",
+				name: "AC",
+				cascade: false,
+				referrers: [],
+			},
+		],
+		null,
+	],
+])(
+	"a carrier the draft %s reads with its draft colour",
+	async (_, name, entries, colour) => {
+		// Arrange
+		const served = serveCarriers();
+		storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+			baseVersion: "v2",
+			entries,
+			series: {},
+		});
+		await openMap();
+
+		// Act
+		click("buses", named("buses", "North"));
+
+		// Assert
+		const panel = within(await inspector("North"));
+		const carrier = await panel.findByRole("textbox", { name: /Carrier/ });
+		expect(carrier).toHaveValue(name);
+		await waitFor(() => expect(served()).toBe(true));
+		await settle();
+		if (colour === null) expect(dotOf(carrier)).not.toHaveAttribute("style");
+		else expect(dotOf(carrier)).toHaveStyle({ backgroundColor: colour });
+	},
+);
 
 test("a link to a selection draws it selected, and leaving the map closes the inspector until the map is back", async () => {
 	// Arrange

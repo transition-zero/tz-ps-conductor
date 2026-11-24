@@ -19,8 +19,11 @@ export interface PanelField {
 export const namesCarrier = (field: FieldDescription) =>
 	field.references?.component_types.includes("Carrier") ?? false;
 
-// `fields` as `gridFields` gives them; `held` the fields this component holds as a
-// series; `shownColumns` the grid's shown columns, empty where there is no grid.
+/**
+ * The panel's fields, each with its group and whether it shows without Show all.
+ * `fields` are as `gridFields` gives them; `held`, the fields this component holds as a
+ * series; `shownColumns`, the grid's shown columns, empty where there is no grid.
+ */
 export function panelFields(
 	description: ComponentTypeDescription,
 	fields: readonly FieldDescription[],

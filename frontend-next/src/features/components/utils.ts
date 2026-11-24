@@ -29,6 +29,7 @@ import {
 	type EntryKey,
 	fieldsNaming,
 	type IncomingField,
+	overlayRows,
 	type ReferenceField,
 	type RenameScope,
 	sameValue,
@@ -325,8 +326,10 @@ export function gridFields(
 export const isSet = (row: ComponentBody, key: string) =>
 	row[key] !== undefined && row[key] !== null;
 
-// A field only a series can fill is left to the server, which a draft cannot satisfy
-// until series are edited.
+/**
+ * A field only a series can fill is left to the server, which a draft cannot satisfy
+ * until series are edited.
+ */
 export const requiredEmpty = (field: FieldDescription, body: Attributes) =>
 	field.required === true &&
 	!field.is_output &&
@@ -379,7 +382,10 @@ export const requiredMessage = (field: FieldDescription) => {
 	return t`${label} is required.`;
 };
 
-// `frontend/`'s component name rules; `own` is the name the component already holds.
+/**
+ * Why `text` cannot name a component, by `frontend/`'s rules; `own` is the name the
+ * component already holds.
+ */
 export function nameProblem(
 	text: string,
 	own: string,
@@ -393,8 +399,10 @@ export function nameProblem(
 	return undefined;
 }
 
-// PyPSA defaults a GlobalConstraint's sense to `==`, so a CO2 limit left at the default
-// holds emissions at the constant rather than capping them.
+/**
+ * A warning for a GlobalConstraint left at PyPSA's default sense `==`, which holds a
+ * primary-energy total at the constant rather than capping it.
+ */
 export function senseWarning(
 	componentType: string,
 	fields: readonly FieldDescription[],
@@ -412,7 +420,29 @@ export function senseWarning(
 		: undefined;
 }
 
-// One past the highest `<base> N` taken, never a gap below it.
+/** Each carrier's colour as the draft leaves it, null for one with none. */
+export const carrierColours = (
+	draft: Draft | undefined,
+	carriers: readonly ComponentBody[],
+): ReadonlyMap<string, string | null> =>
+	new Map(
+		overlayRows(draft, "carriers", "Carrier", carriers).flatMap((row) =>
+			row.status === "deleted"
+				? []
+				: [
+						[
+							row.body.name,
+							typeof row.body.color === "string" ? row.body.color : null,
+						] as const,
+					],
+		),
+	);
+
+/**
+ * One past the highest `<base> N` taken, never a gap below it.
+ *
+ * @example nextFreeName("G1", ["G1", "G1 3"]) // "G1 4"
+ */
 export function nextFreeName(base: string, names: Iterable<string>): string {
 	// BigInt, as a Number past 2^53 rounds back onto a name already taken.
 	let highest = 0n;
@@ -426,6 +456,29 @@ export function nextFreeName(base: string, names: Iterable<string>): string {
 			highest = BigInt(rest);
 	}
 	return `${base} ${highest + 1n}`;
+}
+
+/**
+ * The name to put after `above`, counting on from its trailing number, padded to its
+ * width, past the names in `taken`. A name with no trailing number, or none at all,
+ * gives `nextFreeName` of it or of `base`.
+ *
+ * @example nameAfter("G09", new Set(["G10"]), "New generator") // "G11"
+ */
+export function nameAfter(
+	above: string,
+	taken: ReadonlySet<string>,
+	base: string,
+): string {
+	const numbered = /^(.*?)(\d+)$/.exec(above);
+	if (numbered === null)
+		return nextFreeName(above === "" ? base : above, taken);
+	const [, prefix = "", digits = ""] = numbered;
+	// BigInt, as a Number past 2^53 rounds back onto a name already taken.
+	for (let next = BigInt(digits) + 1n; ; next++) {
+		const name = `${prefix}${String(next).padStart(digits.length, "0")}`;
+		if (!taken.has(name)) return name;
+	}
 }
 
 // Ranked and required fields, a field a row sets, one a series holds, and the
