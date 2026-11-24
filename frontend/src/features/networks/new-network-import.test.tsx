@@ -1,22 +1,25 @@
 import { File as NodeFile } from "node:buffer";
-import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import {
 	getCreateNetworkMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetProjectMockHandler,
 	getListProjectsMockHandler,
-} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
-import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
-import { HttpResponse, http } from "msw";
+} from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { delay, HttpResponse, http } from "msw";
 import { afterEach, expect, test, vi } from "vitest";
 import {
+	capabilitiesWithFormats,
 	componentTypeSummary,
 	componentTypeSummaryPage,
+	fileFormat,
 	network,
 	networkImport,
 	networkPage,
@@ -58,6 +61,34 @@ const SUCCEEDED = networkImport("i-1", {
 			message: "A row with no name was skipped.",
 		},
 	],
+});
+
+const PYPSA_NETCDF = fileFormat("pypsa-netcdf");
+const CALLIOPE_NETCDF = fileFormat("calliope-netcdf", {
+	framework: "Calliope",
+	title: "Calliope NetCDF",
+});
+const PYPSA_HDF5 = fileFormat("pypsa-hdf5", {
+	title: "PyPSA HDF5",
+	file_extension: ".h5",
+});
+const PYPSA_ARCHIVE = fileFormat("pypsa-archive", {
+	title: "PyPSA archive",
+	can_import: false,
+	can_export: true,
+});
+const CALLIOPE_YAML = fileFormat("calliope-yaml", {
+	framework: "Calliope",
+	title: "Calliope model.yaml",
+	file_extension: ".yaml",
+	can_import: false,
+	can_export: false,
+});
+
+// An import that ends at once, so no poll outlives the test.
+const NOT_STARTED = networkImport("i-1", {
+	status: "failed",
+	failure_reason: "dispatch-error",
 });
 
 afterEach(() => {
@@ -173,9 +204,7 @@ test("loading a network file swaps the time axis for a file and suggests the fil
 		networkPage([network("Sandbox", "Example_3")]),
 	);
 	expect(
-		within(dialog).getByText(
-			/^Drop a NetCDF \(\.nc\) file of up to 1 GiB here, or/,
-		),
+		within(dialog).getByText(/^Drop a \.nc file of up to 1 GiB here, or/),
 	).toBeInTheDocument();
 	expect(
 		within(dialog).queryByText("A NetCDF (.nc) file of up to 1 GiB."),
@@ -210,7 +239,7 @@ test("an import uploads the file, shows Importing… while it runs, and lands on
 	).toBeDisabled();
 	await waitFor(() => expect(sent).toHaveLength(1));
 	expect(sent[0]?.query.get("name")).toBe("example_3");
-	expect(sent[0]?.query.get("framework")).toBe("PyPSA");
+	expect(sent[0]?.query.get("format")).toBe("pypsa-netcdf");
 	expect(sent[0]?.query.get("description")).toBe("From the PyPSA example");
 	expect(sent[0]?.fileName).toBe("example_3.nc");
 
@@ -326,9 +355,10 @@ test.each([
 	},
 	{
 		status: 422,
-		slug: "unknown-framework",
-		detail: "Framework 'PyPSA' cannot read files.",
-		field: "Framework",
+		slug: "unknown-file-format",
+		detail:
+			"This server cannot import network files in the format 'pypsa-netcdf'.",
+		field: "Format",
 	},
 	{
 		status: 413,
@@ -360,6 +390,178 @@ test.each([
 		).toHaveAttribute("aria-invalid", "true");
 	},
 );
+
+test("an unknown-framework refusal of an import is shown above the fields", async () => {
+	// Arrange
+	server.use(
+		http.post("*/projects/:project/networks:import", () =>
+			problemResponse(422, "unknown-framework", "No framework named 'PyPSA'."),
+		),
+	);
+	const dialog = await openLoadDialog();
+	await chooseFile(dialog);
+
+	// Act
+	await submitImport(dialog);
+
+	// Assert
+	expect(
+		await within(dialog).findByText("No framework named 'PyPSA'."),
+	).toBeInTheDocument();
+	expect(
+		within(dialog).getByLabelText("Format", { selector: "[role=combobox]" }),
+	).not.toHaveAttribute("aria-invalid", "true");
+});
+
+test("the Format list offers each format the server imports for the file's extension, PyPSA's chosen first", async () => {
+	// Arrange
+	server.use(
+		getGetCapabilitiesMockHandler(
+			capabilitiesWithFormats([
+				CALLIOPE_NETCDF,
+				PYPSA_ARCHIVE,
+				PYPSA_HDF5,
+				PYPSA_NETCDF,
+			]),
+		),
+	);
+	const sent = arrangeImport(NOT_STARTED);
+	const dialog = await openLoadDialog();
+	await chooseFile(dialog);
+	expect(within(dialog).getByLabelText("Format")).toHaveTextContent(
+		"PyPSA NetCDF",
+	);
+
+	// Act
+	await userEvent.click(within(dialog).getByLabelText("Format"));
+	const offered = await screen.findAllByRole("option");
+	await userEvent.click(
+		screen.getByRole("option", { name: "Calliope NetCDF" }),
+	);
+	await submitImport(dialog);
+
+	// Assert
+	expect(offered.map((option) => option.textContent)).toEqual([
+		"Calliope NetCDF",
+		"PyPSA NetCDF",
+	]);
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]?.query.get("format")).toBe("calliope-netcdf");
+});
+
+test("a file of another extension is offered only the formats of that extension", async () => {
+	// Arrange
+	server.use(
+		getGetCapabilitiesMockHandler(
+			capabilitiesWithFormats([PYPSA_HDF5, PYPSA_NETCDF]),
+		),
+	);
+	const sent = arrangeImport(NOT_STARTED);
+	const dialog = await openLoadDialog();
+	expect(
+		await within(dialog).findByText(
+			/^Drop a \.h5 or \.nc file of up to 1 GiB here, or/,
+		),
+	).toBeInTheDocument();
+	await chooseFile(dialog, ncFile("example_3.h5"));
+
+	// Act
+	await userEvent.click(within(dialog).getByLabelText("Format"));
+	const offered = await screen.findAllByRole("option");
+	await userEvent.click(screen.getByRole("option", { name: "PyPSA HDF5" }));
+	await submitImport(dialog);
+
+	// Assert
+	expect(offered.map((option) => option.textContent)).toEqual(["PyPSA HDF5"]);
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]?.query.get("format")).toBe("pypsa-hdf5");
+});
+
+test("with no format the server imports, Load a network says the server cannot import files", async () => {
+	// Arrange
+	server.use(
+		getGetCapabilitiesMockHandler(capabilitiesWithFormats([PYPSA_ARCHIVE])),
+	);
+
+	// Act
+	const dialog = await openLoadDialog();
+
+	// Assert
+	expect(
+		await within(dialog).findByText("This server cannot import network files."),
+	).toBeInTheDocument();
+	expect(
+		within(dialog).queryByLabelText("Network file", { selector: "input" }),
+	).not.toBeInTheDocument();
+	expect(
+		within(dialog).getByRole("button", { name: "Import network" }),
+	).toBeDisabled();
+});
+
+test("while the formats are read, Load a network says so and takes no file", async () => {
+	// Arrange
+	server.use(
+		http.get("*/capabilities", async () => {
+			await delay("infinite");
+			return HttpResponse.json({});
+		}),
+	);
+
+	// Act
+	const dialog = await openLoadDialog();
+
+	// Assert
+	expect(
+		await within(dialog).findByText("Reading which files this server imports."),
+	).toBeInTheDocument();
+	expect(
+		within(dialog).queryByText("This server cannot import network files."),
+	).not.toBeInTheDocument();
+	expect(
+		within(dialog).queryByLabelText("Network file", { selector: "input" }),
+	).not.toBeInTheDocument();
+	expect(
+		within(dialog).getByRole("button", { name: "Import network" }),
+	).toBeDisabled();
+});
+
+test("a failed read of the formats says so in Load a network, and Try again reads them again", async () => {
+	// Arrange
+	server.use(
+		http.get(
+			"*/capabilities",
+			() => problemResponse(503, "unavailable", "The server is busy."),
+			{ once: true },
+		),
+	);
+	const dialog = await openLoadDialog();
+	expect(
+		await within(dialog).findByText(
+			"Could not read which files this server imports.",
+		),
+	).toBeInTheDocument();
+	expect(
+		within(dialog).queryByText("This server cannot import network files."),
+	).not.toBeInTheDocument();
+	expect(
+		within(dialog).getByRole("button", { name: "Import network" }),
+	).toBeDisabled();
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Try again" }),
+	);
+
+	// Assert
+	expect(
+		await within(dialog).findByText(
+			/^Drop a \.nc file of up to 1 GiB here, or/,
+		),
+	).toBeInTheDocument();
+	expect(
+		within(dialog).getByRole("button", { name: "Import network" }),
+	).toBeEnabled();
+});
 
 test.each([
 	{ location: "query.name", field: "Name" },
@@ -427,6 +629,33 @@ test("a file that is not .nc, chosen past the picker's filter, is refused before
 	// Assert
 	expect(
 		await within(dialog).findByText("notes.csv is not a .nc file."),
+	).toBeInTheDocument();
+	expect(sent).toHaveLength(0);
+});
+
+test("a file of a format the server cannot import names the format that reads it", async () => {
+	// Arrange
+	const user = userEvent.setup({ applyAccept: false });
+	server.use(
+		getGetCapabilitiesMockHandler(
+			capabilitiesWithFormats([PYPSA_NETCDF, CALLIOPE_YAML]),
+		),
+	);
+	const sent = arrangeImport(QUEUED);
+	const dialog = await openLoadDialog();
+	await user.upload(
+		within(dialog).getByLabelText("Network file", { selector: "input" }),
+		ncFile("model.yaml"),
+	);
+
+	// Act
+	await submitImport(dialog);
+
+	// Assert
+	expect(
+		await within(dialog).findByText(
+			"model.yaml is a Calliope model.yaml file, which this server cannot import. Upload a .nc file instead.",
+		),
 	).toBeInTheDocument();
 	expect(sent).toHaveLength(0);
 });
@@ -731,7 +960,7 @@ test("a name taken while a closed dialog's import waited offers Import as the ne
 	// Assert
 	await waitFor(() => expect(sent).toHaveLength(2));
 	expect(sent[1]?.query.get("name")).toBe("seville 2");
-	expect(sent[1]?.query.get("framework")).toBe("PyPSA");
+	expect(sent[1]?.query.get("format")).toBe("pypsa-netcdf");
 	expect(sent[1]?.query.get("description")).toBe("Southern Spain");
 	expect(sent[1]?.fileName).toBe("example_3.nc");
 	expect(await screen.findByText("Imported seville 2.")).toBeInTheDocument();
@@ -1011,7 +1240,7 @@ test("an import that dropped no warnings does not mention any", async () => {
 	expect(summary).not.toHaveTextContent("were not kept");
 });
 
-test("an import of a .nc file with no constraints says that a .nc file carries none", async () => {
+test("an import of a file with no constraints says that the file holds none", async () => {
 	// Arrange
 	pollEveryTick();
 	arrangeImport(QUEUED, SUCCEEDED);
@@ -1027,12 +1256,10 @@ test("an import of a .nc file with no constraints says that a .nc file carries n
 	const summary = await screen.findByRole("status", {
 		name: "Imported example_3.nc",
 	});
-	expect(summary).toHaveTextContent(
-		"Custom constraints aren't carried by .nc files.",
-	);
+	expect(summary).toHaveTextContent("The file holds no custom constraints.");
 });
 
-test("an import that brought constraints in does not say that a .nc file carries none", async () => {
+test("an import that brought constraints in does not say that the file holds none", async () => {
 	// Arrange
 	pollEveryTick();
 	arrangeImport(QUEUED, {
@@ -1061,7 +1288,7 @@ test("an import that brought constraints in does not say that a .nc file carries
 		name: "Imported example_3.nc",
 	});
 	await waitFor(() => expect(summary).toHaveTextContent("Bus3"));
-	expect(summary).not.toHaveTextContent("aren't carried");
+	expect(summary).not.toHaveTextContent("holds no custom constraints");
 });
 
 test("a landed import sends network_imported once, succeeded, with no name", async () => {
@@ -1084,6 +1311,35 @@ test("a landed import sends network_imported once, succeeded, with no name", asy
 	expect(track).toHaveBeenCalledWith("network_imported", {
 		framework: "pypsa",
 		outcome: "succeeded",
+	});
+});
+
+test("an import cancelled elsewhere stops polling, reads as cancelled, and sends network_imported once, cancelled", async () => {
+	// Arrange
+	pollEveryTick();
+	const track = startUserpilot();
+	arrangeImport(
+		QUEUED,
+		networkImport("i-1", {
+			status: "cancelled",
+			finished_at: "2026-10-09T09:00:02Z",
+		}),
+	);
+	const dialog = await openLoadDialog();
+	await chooseFile(dialog);
+
+	// Act
+	await submitImport(dialog);
+	await tick();
+
+	// Assert
+	expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+		"The import was cancelled.",
+	);
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("network_imported", {
+		framework: "pypsa",
+		outcome: "cancelled",
 	});
 });
 

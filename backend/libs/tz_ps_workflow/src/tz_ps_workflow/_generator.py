@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 
-from tz_ps_workflow._arguments import build_written_call
+from tz_ps_workflow._arguments import WrittenCall, build_call_as_given, build_written_call
 from tz_ps_workflow._condition_code import build_condition_code
 from tz_ps_workflow._conditions import list_previous_reads
 from tz_ps_workflow._frameworks import OfFramework
@@ -49,16 +49,30 @@ from tz_ps_workflow._type_code import build_annotation_code
 from tz_ps_workflow._validation import LoopTypes, build_loop_types
 from tz_ps_workflow._value_code import build_string_literal, build_value_code
 
+_WriteCall = Callable[[StepCall], WrittenCall]
+"""Which call form the generated text gives each argument in."""
+
 
 @dataclass(frozen=True)
 class _Module:
     graph: WorkflowGraph
     read_step_ids: frozenset[str]
     loop_types: LoopTypes
+    write_call: _WriteCall
 
 
 def build_module_text(graph: WorkflowGraph, file_name: str) -> str:
-    module = _Module(graph, _list_read_step_ids(graph), build_loop_types(graph))
+    return _build_text(graph, file_name, build_written_call)
+
+
+def build_module_text_with_calls_as_given(graph: WorkflowGraph, file_name: str) -> str:
+    """The text the generator wrote before #1996, which only the reader of a module stored
+    then needs."""
+    return _build_text(graph, file_name, build_call_as_given)
+
+
+def _build_text(graph: WorkflowGraph, file_name: str, write_call: _WriteCall) -> str:
+    module = _Module(graph, _list_read_step_ids(graph), build_loop_types(graph), write_call)
     functions = [
         _build_entry_function_lines(module),
         *(_build_pass_function_lines(loop, module) for loop in iterate_loops(graph.steps)),
@@ -143,8 +157,7 @@ def _build_for_each_pass_lines(loop: ForEachStep, module: _Module) -> list[str]:
 
 
 def _build_loop_until_pass_lines(loop: LoopStep, module: _Module) -> list[str]:
-    """A pass function takes the pass only when its test reads it, so the code of a loop that
-    does not stays as it was."""
+    """A pass function takes the pass only when its test reads it."""
     loop_type = build_annotation_code(module.loop_types.passed[loop.step_id])
     parameters = _build_pass_parameters(loop, loop_type, module)
     returns = Operation("|", (f"Finished[{loop_type}]", f"NextPass[{loop_type}]"))
@@ -211,7 +224,7 @@ def _build_bare_call_code(step: StepCall | LoopStep | ForEachStep, module: _Modu
         return Bracketed("loop_until(", _build_loop_items(step, module), ")")
     if isinstance(step, ForEachStep):
         return Bracketed("for_each(", _build_for_each_items(step, module), ")")
-    written = build_written_call(step)
+    written = module.write_call(step)
     items = (
         *(build_value_code(value) for value in written.positional),
         *(build_value_code(value, f"{name}=") for name, value in written.keywords),

@@ -1,6 +1,6 @@
 # Frontend
 
-A React SPA for Composer, served from the same origin as the API: in dev through Vite's
+A React SPA for Conductor, served from the same origin as the API: in dev through Vite's
 proxy, otherwise by `tz_ps_app`, which serves the build `make bundle` copied in. No
 authentication, no tenancy, no user concept.
 
@@ -39,13 +39,14 @@ at their locked versions during the add, so the lockfile changes only by it.
   `scripts/` needs. There is no `packageManager` pin: pnpm 12 answers one by rewriting
   the lockfile on every run.
 - `vite dev` and `vite build` regenerate the route tree. The SDK is regenerated in
-  `frontend-sdk/`, with `make -C frontend-sdk api`, after a contract change.
+  `frontend-sdk/`: with `make -C frontend-sdk api` after a change to `contracts/openapi`,
+  and with `make -C frontend-sdk grammar` after one to `contracts/grammar`.
 
 ## Layer rules
 
     routes -> features -> { ui, sdk }
 
-The SDK is the `@tz-ps-composer/sdk` package, not a directory under `src/`.
+The SDK is the `@tz-ps-conductor/sdk` package, not a directory under `src/`.
 
 | Layer          | May import                                   |
 | -------------- | -------------------------------------------- |
@@ -57,7 +58,7 @@ The SDK is the `@tz-ps-composer/sdk` package, not a directory under `src/`.
 | `src/test`     | anything                                     |
 
 `biome.json` holds the `src/ui`, `src/lib` and `src/features` rows as one
-`noRestrictedImports` override each; the `src/ui` one bans `@tz-ps-composer/sdk`.
+`noRestrictedImports` override each; the `src/ui` one bans `@tz-ps-conductor/sdk`.
 Change a row there and in this table together.
 
 - **An override replaces the top-level `noRestrictedImports` list rather than adding to
@@ -83,9 +84,9 @@ Change a row there and in this table together.
 
 ## The SDK
 
-The SDK is `@tz-ps-composer/sdk`, in `frontend-sdk/`, whose `CLAUDE.md` holds how it is
+The SDK is `@tz-ps-conductor/sdk`, in `frontend-sdk/`, whose `CLAUDE.md` holds how it is
 generated and refreshed. Import it by the path under its `src/`, without the extension:
-`@tz-ps-composer/sdk/generated/networks/networks`.
+`@tz-ps-conductor/sdk/generated/networks/networks`.
 
 - **Never hand-edit `routeTree.gen.ts`.**
 - **Never hand-write a request, or restate a type the contract describes.** Add the
@@ -160,9 +161,9 @@ Route loaders prefetch; components read from the cache.
 - **A file field is shown with `FileDropZone`, and its dialog takes a drop anywhere,**
   through `useFileDrop` on its `DialogContent`, ignoring a drop while the form submits.
   A drop goes through the same field and validator as the picker.
-- **`NetworkDrop` takes a `.nc` dropped on the window, and its header comment says
-  where.** The component type page takes window drops of its own, `.csv`
-  only, so a `.nc` dropped there is refused.
+- **`NetworkDrop` takes a network file dropped on the window, and its header comment
+  says where.** The component type page takes window drops of its own, `.csv` only, so
+  a network file dropped there is refused.
 - **A dialog opened from more than one place has one host in `ShellLayout`,** opened
   through a module store read with `useSyncExternalStore`, as `ImportNetworksHost` is.
   A dialog mounted per rail row cannot be that host.
@@ -170,7 +171,7 @@ Route loaders prefetch; components read from the cache.
   `startFolderImport` takes the `QueryClient` from `useQueryClient()`, since there is no
   global one. A run's toast neither times out nor swipes away (`dismissible: false`),
   so its failures and Retry stay in reach.
-- **A long job is polled with a plain loop over the generated call, not `useQuery`,**
+- **A long job is polled with `settleJob` over the generated call, not `useQuery`,**
   as `settleImport` does, so the wait survives the dialog unmounting. Once the dialog
   closes, one toast follows the job, replaced in place (`progressToast`).
 - **A one-off landing summary travels in router state,** not the cache or the URL, as
@@ -207,6 +208,7 @@ them is a review finding. Paths are under `src/`.
 | --- | --- | --- |
 | A field's error or warning on its control, as a coloured border and an icon's tooltip; a name input with it | `FieldControl`, `MessageInput` | `features/forms/field-message` |
 | A field's help text | `FieldMessage` | `features/forms/field-message` |
+| A description's text box, three lines tall before it scrolls | `DescriptionTextarea` | `features/forms/description-textarea` |
 | A file input as a drop zone; `buttonLabelledBy` names its file button by the field's label; `detail` replaces the chosen file's size | `FileDropZone` | `ui/components/file-drop-zone` |
 | A drop target for files; a target that closes calls `reset()`, since a drag over it then gets no `dragleave` | `useFileDrop` | `ui/hooks/use-file-drop` |
 | Whether focus inside an element came from the keyboard, not a click; `:focus-visible` cannot tell them apart in a text input | `useKeyboardFocusWithin` | `ui/hooks/use-keyboard-focus` |
@@ -222,18 +224,24 @@ them is a review finding. Paths are under `src/`.
 | Previous and Next over pages counted from 1, each off at its end and Next off while the count is unknown; a range text, the page's position, and a step that names the buttons | `Pager` | `ui/components/pager` |
 | A count with its noun | `plural`, `formatCount` | `lib/format-number` |
 | A draft's list of changes, and of its series; its counts | `ChangeList`, `ChangeRow`, `OpBadge`, `SeriesChangeList`; `draftLabel` | `features/components/change-list` |
-| A node in the rail | `TreeToggle`, `TreeCount`, `TreeMessage`, `useOpenWhen`, `useScrollIntoViewWhenCurrent` | `features/explorer/tree` |
+| A node in the rail; its count, which hovering swaps for its actions trigger | `TreeToggle`, `TreeCount`, `TreeMessage`, `useOpenWhen`, `useScrollIntoViewWhenCurrent`; `TreeCountActions`, `TREE_COUNT_ACTION` | `features/explorer/tree` |
+| The refresh after a write adds or removes a network: its project's list and the projects listing, which carries `network_count` | `invalidateNetworkLists` | `features/networks/network-lists` |
 | A picker in the breadcrumbs | `CrumbPicker`, `PickerItem` | `features/shell/crumb-picker` |
 | A card on hover or focus | `HoverCard`, `HoverCardTrigger`, `HoverCardContent` | `ui/components/hover-card` |
 | A Copy button with its toast | `CopyButton` | `features/runs/copy-button` |
 | One toast that follows a long job; `dismissible: false` stops a swipe closing it | `progressToast` | `lib/progress-toast` |
 | A folder import, from anywhere | `startFolderImport`, `stopFolderImport`, `retryFolderImport`, `useFolderImport` | `features/networks/folder-imports` |
 | A network import's toast, or a whole import behind it | `importToast`, `importInBackground` | `features/networks/import-toasts` |
-| An import's preselected framework, and its file check | `preselectFramework`, `fileProblem` | `features/networks/network-import` |
-| Saving a `Blob` as a file | `saveFile` | `lib/save-file` |
+| The formats the server imports, from the cache for a dialog or read fresh for a drop | `importableFormatsQueryOptions`, `readImportableFormats` | `features/capabilities/capabilities` |
+| A new network's preselected framework; an import's formats for a file, its preselected format, its file check and its extensions | `preselectFramework`, `formatsOf`, `preselectFormat`, `fileProblem`, `fileExtensions`, `extensionWords` | `features/networks/network-import` |
+| An import's Format select; the alert, with Try again, for a failed read of the formats | `FormatSelect`, `FormatsNotRead` | `features/networks/format-select` |
+| Saving a `Blob` as a file; following a link to a file, so the browser writes it to disk while it arrives | `saveFile`, `downloadFile` | `lib/save-file` |
+| A link to the API, for the browser to follow rather than the SDK to fetch | `apiUrl` | `@tz-ps-conductor/sdk/client` |
+| Polling a job until it succeeds or fails | `settleJob` | `lib/settle-job` |
+| The formats a network's framework exports, from the cache; an export, its toast and its download | `exportableFormatsQueryOptions`; `exportInBackground`, `exportLabel` | `features/capabilities/capabilities`; `features/networks/network-export` |
 | A run's solver log | `runLogQueryOptions`, `useFollowRunLog`, `latestAttemptLines`, `LogLines` | `features/runs/solver-output` |
 | A run's pill, previewing its log | `PreviewedRunPill` | `features/runs/run-log-preview` |
-| A read-only grid of values, as tall as its rows up to ten, then scrolling; a column of values scaled by a divisor or formatted its own way, sorted by number, or of a key with a gap as "—"; a grid of values by shape, by component or by timestep, whose value over both shows a chosen component's timesteps; `compact` narrows a value column to 120 px and a key column to 150 px; `headerHint` is a header's tooltip | `ValuesGrid`, `valueColumn`, `keyColumn`, `ShapedGrid` | `features/runs/cells` |
+| A read-only grid of values, as tall as its rows up to ten, then scrolling; a column of values scaled by a divisor or formatted its own way, sorted by number, or of a key with a gap as "—"; a grid of values by shape, by component or by timestep, whose value over both shows a chosen component's timesteps; `compact` narrows a value column to 80 px, wrapping its header's name in smaller type, and a key column to 120 px; `headerHint` is a header's tooltip | `ValuesGrid`, `valueColumn`, `keyColumn`, `ShapedGrid` | `features/runs/cells` |
 | A value or gap as text, a column's unit scaled with k, M, G or T (only `W`, `Wh` and `currency`), and a CSV of text and values in base units | `formatCell`, `scaleFor`, `writeCsv` | `features/runs/cells` |
 | A small inline table of values, for a preview beside an editor | `CellsTable` | `features/runs/cells` |
 | A grid's cells as text, in the order it shows them, once it has rendered (tests) | `findGrid`, `headersOf`, `rowsOf` | `test/grid-text` |
@@ -246,14 +254,14 @@ them is a review finding. Paths are under `src/`.
 | A workflow's JSON form as a graph; a value of the form as a modeller writes it | `WorkflowGraph`, `formatWorkflowValue` | `features/workflow-runs/workflow-graph`, `workflow-values` |
 | Which run a view's results are of, with its solve options, linked to the run | `ResultsOfRun` | `features/runs/results-of-run` |
 | A network's runs, every page; the earlier succeeded run of a version's inputs with the same method and options, back to the version a method that writes inputs wrote | `networkRunsQueryOptions`, `repeatedRun` | `features/runs/repeated-run` |
-| A field's description behind a help button beside its label | `useHelp` | `features/runs/solve-options-fields` |
+| A field's description in a popover from a help button beside its label or in its column header; its backtick and tilde marks as code and subscript | `HelpPopover`, `DescriptionText` | `features/forms/help` |
+| A component type's fields with their descriptions, the one query for them in `features/components` | `componentTypeQueryOptions` | `features/components/component-type` |
 | A run's Method select, and why a method cannot run on a version | `RunMethodField`, `methodRefusal` | `features/runs/run-method-field` |
 | A run's link to its results, to itself where its method writes inputs, or to its log; and when it ran | `RunLink`, `runFacts` | `features/networks/latest-run` |
 | A run's method as its network's framework declares it, and whether it writes results; the version a succeeded run wrote | `useRunMethod`, `useRunMethods`, `writesResults`; `writtenVersion` | `features/runs/run-method`, `solved` |
 | Whether a run is a power flow that did not converge at some timesteps, and its words | `isPartlyConverged`, `PARTLY_CONVERGED` | `features/runs/run-format` |
 | Whether a network changed since its latest run; its runs in the History | `changedSinceRun`, `runHistoryQueryOptions` | `features/networks/latest-run` |
 | How many series a network's index holds, in all or one type | `seriesCount` | `features/networks/network-components` |
-| The project names to list, `<No Project>` only once its listing holds a network or while it is current | `shownProjectNames` | `features/projects/reserved-project` |
 | A write's `If-Match`, and the refresh after it | `ifMatch`, `settle` | `features/series/series-write` |
 | A whole series, an input's or (at a named version) an output's, and its statistics | `seriesQueryOptions`, `readSeries`, `seriesStatistics` | `features/series/series-read` |
 | One attribute's series across a type, an input's or (at a named version, its holders from `…/results/series:index`) an output's, read whole in parts of at most `PART_VALUES` values and a short URL each, a longer single series in windows of `PART_VALUES` steps, sized by `{ steps }`; the parts of a set of names | `attributeSeriesQueryOptions`, `readAttributeSeries`, `PART_VALUES`, `seriesParts` | `features/series/series-read` |
@@ -269,8 +277,8 @@ them is a review finding. Paths are under `src/`.
 | Importing a type's components from a file | `ImportComponentsDialog` | `features/components/import/import-dialog` |
 | A type's import template | `componentTemplate` | `features/components/import/template` |
 | Picking a CSV's columns from a preview | `ColumnPicker` | `features/series/column-picker` |
-| A CSV's value columns fitted to a network's timesteps across years, resolutions, leap days, zones and DST, read once for many columns; its notes and its spans | `readAxis`, `fitTable`, `fitSummary`, `fileSpan`, `axisSpan`, `tableHeaders`, `timeColumnOf`; the series CSV reader both dialogs use, `readSeriesTable`; one series by its own labels, `fitSeries` | `features/series/fit` |
-| A read-only graph of boxes, notes and groups, each placed below the one before it, a group's columns side by side inside it, a link drawn beside the column; a status pill in the header of a box or a group, a reason below its lines, and a strip of selectable dots below a group's lines; a box or group with lines or a reason expands to show each value in full. `editing` makes the same graph one a modeller moves and selects in: it gives the place of each moved node and takes back each move and each selection, a move snaps to an 8-pixel grid, by pointer or by arrow key, and each node says how to select and move it | `FlowGraph`, `FlowItem`, `FlowLink`, `FlowStatus`, `FlowStrip`, `FlowEditing`, `FlowPlace` | `lib/flow/flow-graph`, `flow-layout` |
+| A CSV's value columns fitted to a network's timesteps across years, resolutions, leap days, zones and DST, read once for many columns, with ISO times or a spreadsheet's day-first or month-first dates, another network's labels read as ISO alone; a file's all-empty columns; the columns that fit with nothing to choose; whether it holds times; its notes and its spans | `readAxis`, `fitTable`, `fitSummary`, `fileSpan`, `axisSpan`, `tableHeaders`, `timeColumnOf`, `blankColumns`, `exactFit`, `holdsTimes`, `byTimestep`; the series CSV reader both dialogs use, `readSeriesTable`; one series by its own labels, `fitSeries` | `features/series/fit` |
+| A read-only graph of boxes, notes and groups, each placed below the one before it, a group's columns side by side inside it, a link drawn beside the column; a status pill in the header of a box or a group, a reason below its lines, and a strip of selectable dots below a group's lines; a box or group with lines or a reason expands to show each value in full | `FlowGraph`, `FlowItem`, `FlowLink`, `FlowStatus`, `FlowStrip` | `lib/flow/flow-graph`, `flow-layout` |
 | A run of a stored workflow, with each variable's value and the step it stops after | `RunWorkflowDialog` | `features/workflows/run-workflow-dialog` |
 | The run the editor started, polled while it is in flight, with its pill and its Cancel | `editorRunQueryOptions`, `EditorRunStatus` | `features/workflows/editor-run` |
 | The workflows a project stores, as a section with the way into the editor of each | `ProjectWorkflows`, `prefetchProjectWorkflows` | `features/workflows/project-workflows` |
@@ -292,7 +300,7 @@ them is a review finding. Paths are under `src/`.
 | The types a variable holds, each with the label a modeller reads | `variableTypesQueryOptions` | `features/workflows/variable-types` |
 | An expression field with the syntax check of #1197, completing the component types and fields of the workflow's framework through the shared editor; a workflow has no network at edit time, so the values a component holds are the one suggestion it leaves out | `ExpressionField` | `features/workflows/step-expression-field` |
 | A field holding JSON, refused while the text is not JSON | `JsonField` | `features/workflows/step-json-field` |
-| A line chart of a series, or of several over one axis with a legend and the span shown, reduced to each pixel's min and max; zoom by drag; points drawn over it, a `highlight` band over a range of steps, a first view of its leading steps, and a `compact` bare line | `LineChart`, `ChartLine`, `reduceMinMax`, `reduceLines` | `lib/chart/line-chart`, `lib/chart/reduce` |
+| A line chart of a series, or of several over one axis with a legend and the span shown, reduced to each pixel's min and max; zoom by drag; points drawn over it, a `highlight` band over a range of steps, and a `compact` bare line | `LineChart`, `ChartLine`, `reduceMinMax`, `reduceLines` | `lib/chart/line-chart`, `lib/chart/reduce` |
 | A series' statistics as tiles | `Statistics` | `features/series/series-statistics` |
 | Writing one series from a dialog | `SeriesWriteDialog`, `useSeriesSave`, `SaveProblems`, `VersionTextFields`, `SaveFooter` | `features/series/series-save` |
 | Loading one series from a CSV, fitted to the network's timesteps, as one version, or with `intoDraft` into the draft | `LoadSeriesDialog` | `features/series/load-series-dialog` |
@@ -302,18 +310,19 @@ them is a review finding. Paths are under `src/`.
 | Download CSV of the matched set, written by the server at the shown version: an input's after saving the draft, an output's from `…/results/series:csv`; and Import a sheet | `DownloadMatchedButton`, `ImportSheetButton`, `saveCsv` | `features/series/wide-series-actions` |
 | Whether another network's axis is the same, and its series to copy, the same attribute first | `axisDifference`, `copySources` | `features/series/copy-source` |
 | A series' side sheet, which edits one series in a grid of its timesteps | `SeriesSheet` | `features/series/series-sheet` |
+| A paste no grid takes, as text: one that fits exactly goes into the draft as edits of the cells it changes, any other as a CSV file for Load from CSV or Import a sheet, whose `pasted` prop reads it as a drop; a paste with times, which a grid hands to the page | `usePastedText`, `pastedFile`, `pastedEdits`, `isTimedPaste` | `features/series/pasted-file` |
 | Every series of one attribute, eight components at a time, an output's read-only: its search in the URL, its filters and its page | `AttributeSeriesPage`, `SERIES_SET`, `readSeriesSetSearch`, `filterFields`, `matchRows`, `pageOf` | `features/series/attribute-series-page`, `series-set` |
 | A series grid's rows, cell renderer and editor, and its edits, Set, Fill down and Undo through the draft's one history; saved values with the draft's numbers over them | `timestepRows`, `ValueCell`, `SeriesCellEditor`, `SeriesEditContext`, `useSeriesCellEditing`, `withEditedValues` | `features/series/series-cells`, `use-series-cell-editing` |
 | Whether a series is read-only, its badge and shown version | `isReadOnly`, `ReadOnlyBadge`, `ShownVersion` | `features/series/shown-version` |
 | A network's draft, one IndexedDB record of its component entries and series edits, kept in step across tabs; a page's loader waits on `loadDraft`; the whole record, its component part and its series part; what a save sent, taken out of it; Discard, shown only once stored | `loadDraft`, `useDraftRecord`, `readDraftRecord`, `writeDraftRecord`, `clearSaved`, `discardDraft`; `useDraft`, `readDraft`, `writeDraft`, `updateDraft`; `useSeriesDraft`, `editSeriesDraft`, `writeSeriesDraft`, `readSeriesDraft`, `loadSeriesDraft` | `features/components/draft/store`, `use-draft` |
 | Whether both parts of a draft rest on a version; its series, or one component, under the names a save gives them | `restsOn`, `afterBatch`, `seriesAfterBatch`, `savedName` | `features/components/draft/record` |
-| A series grid's cells that are not numbers; its Set selected cells, Fill down, Undo and selected count above it | `CellProblems`, `RangeTools` | `features/series/series-grid-tools` |
+| A series grid's cells that are not numbers; its Copy (the selection, else Copy all with headers), Set selected cells, Fill down, Undo and selected count above it, Copy alone over a read-only grid | `CellProblems`, `RangeTools` | `features/series/series-grid-tools` |
 | The draft's one bar, and its one Save, Discard and Re-apply | `DraftBar`, `DraftDialogs` | `features/components/draft-bar`, `draft-dialogs` |
 | The one Save for a caller that must save before it goes on, such as a download or a series load | `SaveDraftDialog` | `features/components/save/save-draft-dialog` |
 | The series part of a save, each series in full; a refusal's series location | `draftPatch`, `locateSeries` | `features/series/series-draft-save` |
 | A text editor over a grid cell | `TextEditor` | `features/components/grid/editors` |
 | A rectangle of grid cells a person selects and copies, as its row and column ids in display order; given to the editor of a cell it holds; Delete or Backspace on it; Ctrl/Cmd+D on it; Ctrl/Cmd+Z outside an editor; its right-click menu, with a page's own items built from it; the rectangle reported to a page's own toolbar | `DataGrid`'s `cellRange`, `CellRange`, `DataGridEditorProps.range`, `onCellRangeClear`, `onCellRangeFillDown`, `onUndo`, `menuItems`, `DataGridMenuItem`, `onCellRangeChange` | `lib/data-grid` |
-| A paste laid out from the range's top-left, tiled across a larger range, with the cells past the grid's edge counted in a toast; a range's cells, each given its text | `DataGrid`'s `onPaste`, `PastedCell`, `cellsOf` | `lib/data-grid` |
+| A paste laid out from the range's top-left, tiled across a larger range, with the cells past the grid's edge counted in a toast; a range's cells, each given its text; Paste in the right-click menu; Copy from a page's own toolbar; a paste on one cell, by key or menu, that the page takes whole | `DataGrid`'s `onPaste`, `takePaste`, `PastedCell`, `cellsOf`; `DataGrid`'s `handle`, `DataGridHandle` | `lib/data-grid` |
 | Text set, cleared or pasted into component cells, skipping and listing what cannot take it, as one draft change | `planCells`, `toastSkipped`, `draftEdits().editCells` | `features/components/grid/bulk-edit`, `draft-edits` |
 | A dialog that sets every selected cell to one typed value | `SetCellsDialog` | `features/components/grid/set-cells-dialog` |
 | A draft's Undo, 20 whole drafts deep, components and series alike in the order of the edits, and its button in the draft bar; a change made around it, another network or an emptied draft clears it. The components layout holds the one history, and a series grid reaches it through `useComponentsEditor` | `useUndoHistory`, `UndoHistory`, `UndoButton` | `features/components/undo-history` |
@@ -362,10 +371,6 @@ Call sites use `DataGrid<TRow>` from `src/lib/data-grid`. Do not move the wrappe
 - Timestep labels, and the time axis summary that shows them, are simplified ISO: `YYYY-MM-DD HH:MM`,
   with `:SS` only when the seconds are not zero.
 - Toasts are one short sentence with a full stop: "Created Iberia 2035.".
-- The reserved project is `_unassigned` on the wire and `<No Project>` on screen. Never
-  show the token. `projectLabel` and `isReservedProject` in
-  `src/features/projects/reserved-project.ts` are the one place each is translated and
-  recognised.
 
 ## Devtools
 

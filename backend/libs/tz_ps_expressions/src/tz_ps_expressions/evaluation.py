@@ -306,7 +306,7 @@ class _Calculation:
         axes = {COMPONENTS: (0,), TIME: (1,)}.get(over or "", (0, 1))
         keeps_time = cells.has_time and 1 not in axes
         ones = np.ones(cells.values.shape[1])
-        weights = ones if keeps_time else cells.find_weights()
+        weights = ones if keeps_time else cells.build_weights()
         scale = ones if keeps_time else cells.build_sum_scale()
         count = np.where(cells.is_held, weights, 0.0).sum(axis=axes, keepdims=True)
         once = None if cells.once is None else np.where(cells.is_held, cells.once, 0.0)
@@ -649,10 +649,14 @@ def _build_extreme(
     function: str, cells: Cells, axes: tuple[int, ...]
 ) -> tuple[FloatGrid, HeldGrid]:
     is_held = cells.is_held.any(axis=axes, keepdims=True)
+    # `initial` keeps a selection that matches nothing from raising: a reduction over an
+    # empty axis has no identity.
     if function == "min":
-        found = np.where(cells.is_held, cells.values, np.inf).min(axis=axes, keepdims=True)
+        held_only = np.where(cells.is_held, cells.values, np.inf)
+        found = held_only.min(axis=axes, keepdims=True, initial=np.inf)
     else:
-        found = np.where(cells.is_held, cells.values, -np.inf).max(axis=axes, keepdims=True)
+        held_only = np.where(cells.is_held, cells.values, -np.inf)
+        found = held_only.max(axis=axes, keepdims=True, initial=-np.inf)
     return np.where(is_held, found, 0.0), is_held
 
 

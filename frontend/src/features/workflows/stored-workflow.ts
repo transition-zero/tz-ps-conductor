@@ -1,10 +1,10 @@
 import type { QueryClient } from "@tanstack/react-query";
-import type { StoredWorkflow } from "@tz-ps-composer/sdk/generated/model/storedWorkflow";
-import type { WorkflowForm } from "@tz-ps-composer/sdk/generated/model/workflowForm";
+import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import {
 	getGetWorkflowQueryOptions,
 	getListStoredWorkflowsQueryOptions,
-} from "@tz-ps-composer/sdk/generated/workflows/workflows";
+} from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import type { WorkflowDraft } from "./workflow-draft-store";
 
 export function storedWorkflowQueryOptions(project: string, name: string) {

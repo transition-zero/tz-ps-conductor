@@ -1,7 +1,7 @@
-import type { RunLogAttempt } from "@tz-ps-composer/sdk/generated/model/runLogAttempt";
-import type { RunLogLine } from "@tz-ps-composer/sdk/generated/model/runLogLine";
-import type { RunLogLineSource } from "@tz-ps-composer/sdk/generated/model/runLogLineSource";
-import { getGetRunLogMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+import type { RunLogAttempt } from "@tz-ps-conductor/sdk/generated/model/runLogAttempt";
+import type { RunLogLine } from "@tz-ps-conductor/sdk/generated/model/runLogLine";
+import type { RunLogLineSource } from "@tz-ps-conductor/sdk/generated/model/runLogLineSource";
+import { getGetRunLogMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { server } from "./server";
 
 // Answers as the API does: no `after` reads the last `limit` lines, and the log is
@@ -45,7 +45,7 @@ export class FakeLog {
 		const { attempt } = this;
 		this.lines = this.lines.filter((line) => line.attempt !== attempt);
 		this.attempt = { ...attempt, restart: attempt.restart + 1 };
-		return this.write([marker], "composer");
+		return this.write([marker], "conductor");
 	}
 
 	serve() {

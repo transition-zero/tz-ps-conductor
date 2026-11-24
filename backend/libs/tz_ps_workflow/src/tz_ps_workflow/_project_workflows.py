@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from pydantic import JsonValue
-from tz_ps_datawarehouse import ReservedProjectError, WorkflowWarehouse
+from tz_ps_datawarehouse import WorkflowWarehouse
 from tz_ps_models import (
     VersionId,
     WorkflowCopiedFrom,
@@ -23,8 +23,8 @@ from tz_ps_models import (
 )
 from tz_ps_ports import ObjectStore
 
-from tz_ps_composer import Project
-from tz_ps_composer.dependencies import get_object_store, get_warehouse
+from tz_ps_conductor import Project
+from tz_ps_conductor.dependencies import get_object_store, get_warehouse
 from tz_ps_workflow._generator import build_module_text
 from tz_ps_workflow._graph import WorkflowGraph
 from tz_ps_workflow._launch import (
@@ -119,10 +119,8 @@ class ProjectWorkflows:
 
     @classmethod
     def get(cls, project: str) -> ProjectWorkflows:
-        """Raises ProjectNotFoundError for a project that does not exist, and
-        ReservedProjectError for the unassigned project, which holds no workflow."""
-        if Project.get(project).is_reserved:
-            raise ReservedProjectError(project)
+        """Raises ProjectNotFoundError for a project that does not exist."""
+        Project.get(project)
         return cls(project, get_warehouse().workflows, get_object_store())
 
     def add(self, workflow: Workflow, *, title: str, description: str = "") -> StoredWorkflow:

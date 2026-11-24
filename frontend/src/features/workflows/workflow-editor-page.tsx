@@ -1,11 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import type { StoredWorkflow } from "@tz-ps-composer/sdk/generated/model/storedWorkflow";
-import type { WorkflowForm } from "@tz-ps-composer/sdk/generated/model/workflowForm";
-import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRun";
-import type { WorkflowRunNodes } from "@tz-ps-composer/sdk/generated/model/workflowRunNodes";
-import type { WorkflowStepDescription } from "@tz-ps-composer/sdk/generated/model/workflowStepDescription";
-import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
+import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
+import type { WorkflowRunNodes } from "@tz-ps-conductor/sdk/generated/model/workflowRunNodes";
+import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
+import type { WorkflowVariable } from "@tz-ps-conductor/sdk/generated/model/workflowVariable";
 import { Suspense, useMemo, useState } from "react";
 import { UndoButton, useUndoHistory } from "#/features/components/undo-history";
 import { RefreshFailed } from "#/features/runs/refresh-failed";

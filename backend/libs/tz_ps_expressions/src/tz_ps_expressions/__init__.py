@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import logging
 
-from tz_ps_models.expressions import AttributeKind, Cells, Weighting
-
 from tz_ps_expressions._checks import (
     Shape,
     build_constraint_shape,
@@ -28,6 +26,7 @@ from tz_ps_expressions._tree import (
     Operator,
     ParsedConstraint,
     Sense,
+    iterate_calls,
     iterate_references,
 )
 from tz_ps_expressions.errors import (
@@ -36,10 +35,7 @@ from tz_ps_expressions.errors import (
     ConstraintSyntaxError,
     DivisionByZeroError,
 )
-from tz_ps_expressions.evaluation import (
-    ValueSource,
-    calculate_derived_value,
-)
+from tz_ps_expressions.evaluation import ValueSource, calculate_derived_value
 from tz_ps_expressions.measures import (
     BUILT_INS,
     MEASURES,
@@ -91,13 +87,11 @@ __all__ = [
     "Shape",
     "TIME",
     "ValueSource",
-    "AttributeKind",
-    "Cells",
-    "Weighting",
     "build_constraint_shape",
     "build_derived_shape",
     "calculate_derived_value",
     "is_one_name",
+    "iterate_calls",
     "iterate_references",
     "list_constraint_problems",
     "list_derived_form_problems",

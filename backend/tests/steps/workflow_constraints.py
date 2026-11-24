@@ -23,8 +23,8 @@ from tz_ps_workflow.steps import (
 
 from tests.steps.workflow_runs import WorkflowRunContext
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _PROJECT: Final = "Demo"
 _NETWORK: Final = "wind"

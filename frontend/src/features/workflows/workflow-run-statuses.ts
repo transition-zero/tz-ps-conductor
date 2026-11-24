@@ -1,4 +1,4 @@
-import { getListWorkflowRunNodesQueryOptions } from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs";
+import { getListWorkflowRunNodesQueryOptions } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import { pollWhile } from "#/features/runs/run-status";
 import { isWorkflowRunInFlight } from "#/features/workflow-runs/workflow-run-status";
 

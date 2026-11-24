@@ -36,8 +36,8 @@ from tz_ps_workflow.steps import (
     update_component,
 )
 
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _HOURS = 24
 

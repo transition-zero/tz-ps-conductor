@@ -33,8 +33,6 @@ class StepArguments:
 
 @dataclass(frozen=True)
 class WrittenCall:
-    """The one form a generated call takes."""
-
     positional: tuple[object, ...]
     keywords: tuple[tuple[str, object], ...]
 
@@ -87,6 +85,12 @@ def build_written_call(call: StepCall) -> WrittenCall:
     places = {name: index for index, name in enumerate(signature.parameters)}
     positional = _build_positional_values(signature, bound, places, last)
     return WrittenCall(positional, _build_keyword_values(signature, bound, places, last))
+
+
+def build_call_as_given(call: StepCall) -> WrittenCall:
+    """Every argument in the form the call gave it, which the generator wrote before #1996.
+    Nothing writes this form: it reads a module stored then."""
+    return WrittenCall(call.arguments, call.keywords)
 
 
 def _find_last_positional_index(signature: inspect.Signature, bound: inspect.BoundArguments) -> int:

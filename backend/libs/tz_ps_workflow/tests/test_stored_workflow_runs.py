@@ -21,15 +21,15 @@ from tz_ps_workflow import (
 )
 from tz_ps_workflow.steps import load, save
 
-from tz_ps_composer import Network, Project
-from tz_ps_composer.dependencies import get_workflow_run_store
+from tz_ps_conductor import Network, Project
+from tz_ps_conductor.dependencies import get_workflow_run_store
 
 _NAME = "raise-gas"
 
 _NETWORK = "base"
 
 _OTHER_STEPS = """\
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 from tz_ps_workflow import step
 
 

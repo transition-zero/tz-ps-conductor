@@ -6,7 +6,7 @@ from tz_ps_calliope.rules import list_network_problems
 from tz_ps_models import ComponentModel, NetworkModel
 from tz_ps_models.errors import InvalidNetworkValuesError
 
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 
 
 def _locate(network: Network) -> list[str]:

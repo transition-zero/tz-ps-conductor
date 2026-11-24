@@ -1,8 +1,8 @@
-import type { WorkflowForm } from "@tz-ps-composer/sdk/generated/model/workflowForm";
-import type { WorkflowLoopUntilNode } from "@tz-ps-composer/sdk/generated/model/workflowLoopUntilNode";
-import type { WorkflowNode } from "@tz-ps-composer/sdk/generated/model/workflowNode";
-import type { WorkflowStepNode } from "@tz-ps-composer/sdk/generated/model/workflowStepNode";
-import type { WorkflowValue } from "@tz-ps-composer/sdk/generated/model/workflowValue";
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
+import type { WorkflowLoopUntilNode } from "@tz-ps-conductor/sdk/generated/model/workflowLoopUntilNode";
+import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
+import type { WorkflowStepNode } from "@tz-ps-conductor/sdk/generated/model/workflowStepNode";
+import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 
 // A step id, as decision 20 of #956 spells it.
 const STEP_ID = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;

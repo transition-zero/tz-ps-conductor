@@ -86,7 +86,7 @@ Feature: Negative capacities on write and import
   Scenario: A file holding a negative capacity imports with a warning naming it
     Given a running API against an empty warehouse
     And project "acme" exists for uploads
-    When "negative-capacity.nc" is uploaded to project "acme" as network "iberia" on framework "pypsa"
+    When "negative-capacity.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
     And the import is polled until it ends
     Then the import reads "succeeded" for network "iberia" of "acme" from file "negative-capacity.nc"
     And the import's only warning is located at "Generator.g0.p_nom" and names "-900.0 is below zero"

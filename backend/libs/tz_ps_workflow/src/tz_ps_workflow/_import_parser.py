@@ -8,7 +8,7 @@ from typing import Annotated, Final
 
 from tz_ps_models import NetworkRef
 
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 from tz_ps_workflow import three_valued
 from tz_ps_workflow._conditions import THREE_VALUED_FUNCTIONS
 from tz_ps_workflow._frameworks import OfFramework
@@ -41,6 +41,7 @@ FOR_EACH: Final = ImportedName("tz_ps_workflow", "for_each", None)
 _WORKFLOW_NAMES: Final[Mapping[str, Mapping[str, ImportedName]]] = {
     "typing": {"Annotated": ImportedName("typing", "Annotated", Annotated)},
     "tz_ps_composer": {"Network": ImportedName("tz_ps_composer", "Network", Network)},
+    "tz_ps_conductor": {"Network": ImportedName("tz_ps_conductor", "Network", Network)},
     "tz_ps_models": {"NetworkRef": ImportedName("tz_ps_models", "NetworkRef", NetworkRef)},
     "tz_ps_workflow": {
         "Finished": FINISHED,

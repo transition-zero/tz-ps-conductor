@@ -1,4 +1,4 @@
-import type { WorkflowStepValueType } from "@tz-ps-composer/sdk/generated/model/workflowStepValueType";
+import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import { useId } from "react";
 import { FieldControl } from "#/features/forms/field-message";
 import { Checkbox } from "#/ui/components/checkbox";

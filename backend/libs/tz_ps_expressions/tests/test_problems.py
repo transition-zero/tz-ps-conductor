@@ -79,7 +79,7 @@ def test_a_syntax_refusal_is_the_only_problem_of_that_constraint() -> None:
 
 
 def test_the_catalogue_answers_before_the_shape() -> None:
-    # Arrange: the expression has both a refused name and a product of two variables
+    # Arrange
     lookup = _Lookup(refused="p_nom")
 
     # Act

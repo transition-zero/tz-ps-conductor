@@ -1,7 +1,7 @@
+import { syntaxRefusal } from "@tz-ps-conductor/sdk/expressions/syntax";
 import { useEffect, useState } from "react";
 import { FieldControl } from "#/features/forms/field-message";
 import { ConstraintEditor } from "#/features/networks/constraint-editor";
-import { syntaxRefusal } from "#/lib/expressions/syntax";
 import { Textarea } from "#/ui/components/textarea";
 
 export function ExpressionField({

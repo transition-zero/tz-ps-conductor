@@ -1,4 +1,4 @@
-import type { WorkflowForm } from "@tz-ps-composer/sdk/generated/model/workflowForm";
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import { useSyncExternalStore } from "react";
 import type { FlowPlace } from "#/lib/flow/flow-layout";
 
@@ -12,7 +12,7 @@ export interface WorkflowDraft {
 	baseVersionId?: string;
 }
 
-const PREFIX = "composer.workflow";
+const PREFIX = "conductor.workflow";
 
 const listeners = new Set<() => void>();
 // Parsed drafts by key, kept while the stored text is unchanged, so a reader subscribed

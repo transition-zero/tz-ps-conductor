@@ -10,7 +10,7 @@ import tz_ps_pypsa
 from pydantic import ValidationError
 from tz_ps_pypsa.models import Bus, Link, Process
 
-from tz_ps_composer.network import Network
+from tz_ps_conductor.network import Network
 
 
 def test_a_three_port_link_type_checks_and_holds_its_ports() -> None:

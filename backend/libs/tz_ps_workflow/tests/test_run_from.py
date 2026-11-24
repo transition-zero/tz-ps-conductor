@@ -34,7 +34,7 @@ from tz_ps_workflow._run_starts import ReusedOutput, RunStart
 from tz_ps_workflow._step_outputs import StepOutputs
 from tz_ps_workflow.graph import NodeStatus
 
-from tz_ps_composer.dependencies import get_object_store, get_workflow_run_store
+from tz_ps_conductor.dependencies import get_object_store, get_workflow_run_store
 
 _REUSE_STEPS = """\
 import threading

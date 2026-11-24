@@ -4,8 +4,8 @@ import { useNavigate } from "@tanstack/react-router";
 import {
 	getGetNetworkQueryOptions,
 	getListNetworksQueryOptions,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-composer/sdk/generated/registry/registry";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { type ReactNode, useState } from "react";
 import {
 	useShownOlderVersion,

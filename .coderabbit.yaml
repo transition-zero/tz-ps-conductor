@@ -7,7 +7,7 @@ reviews:
     - "!**/*.gen.ts"
     - "!**/*.gen.json"
     - "!frontend-sdk/src/generated/**"
-    - "!frontend/src/lib/expressions/generated/**"
+    - "!frontend-sdk/src/expressions/generated/**"
     - "!backend/libs/tz_ps_expressions/src/tz_ps_expressions/_generated/**"
     - "!backend/libs/tz_ps_pypsa/src/tz_ps_pypsa/models/**"
   pre_merge_checks:

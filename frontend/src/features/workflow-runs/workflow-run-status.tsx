@@ -1,6 +1,6 @@
-import type { NodeStatus } from "@tz-ps-composer/sdk/generated/model/nodeStatus";
-import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRun";
-import type { WorkflowRunStatus } from "@tz-ps-composer/sdk/generated/model/workflowRunStatus";
+import type { NodeStatus } from "@tz-ps-conductor/sdk/generated/model/nodeStatus";
+import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
+import type { WorkflowRunStatus } from "@tz-ps-conductor/sdk/generated/model/workflowRunStatus";
 import type { FlowStatus } from "#/lib/flow/flow-layout";
 import { StatusPill, type Tone } from "#/ui/components/status";
 

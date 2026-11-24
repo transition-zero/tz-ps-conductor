@@ -1,4 +1,4 @@
-import type { FieldDescription } from "@tz-ps-composer/sdk/generated/model/fieldDescription";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
 
 export type Messages = Readonly<Record<string, string>>;
 

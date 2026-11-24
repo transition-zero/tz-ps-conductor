@@ -21,7 +21,7 @@ from tz_ps_workflow.steps import SolveResult
 
 from tests.steps.api_lifecycle import LifecycleContext, _client
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
-from tz_ps_composer import Network, Project
+from tz_ps_conductor import Network, Project
 
 _PROJECT: Final = "Demo"
 

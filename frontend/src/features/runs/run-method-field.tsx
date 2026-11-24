@@ -1,7 +1,8 @@
-import type { NetworkMethod } from "@tz-ps-composer/sdk/generated/model/networkMethod";
-import type { RunMethod } from "@tz-ps-composer/sdk/generated/model/runMethod";
+import type { NetworkMethod } from "@tz-ps-conductor/sdk/generated/model/networkMethod";
+import type { RunMethod } from "@tz-ps-conductor/sdk/generated/model/runMethod";
 import { useId } from "react";
 import { FieldControl } from "#/features/forms/field-message";
+import { HelpPopover } from "#/features/forms/help";
 import { Field, FieldLabel } from "#/ui/components/field";
 import {
 	Select,
@@ -10,7 +11,6 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "#/ui/components/select";
-import { useHelp } from "./solve-options-fields";
 
 /** Why `method` cannot run on the version `availability` was judged on, if it cannot. */
 export function methodRefusal(
@@ -37,13 +37,12 @@ export function RunMethodField({
 	onChange: (name: string) => void;
 }) {
 	const id = useId();
-	const help = useHelp("Method", method.description);
 	const items = methods.map(({ name, label }) => ({ value: name, label }));
 	return (
 		<Field className="gap-1.5">
 			<div className="flex items-center gap-1">
 				<FieldLabel htmlFor={id}>Method</FieldLabel>
-				{help.button}
+				<HelpPopover label="Method" description={method.description} />
 			</div>
 			<Select
 				value={method.name}
@@ -68,7 +67,6 @@ export function RunMethodField({
 					))}
 				</SelectContent>
 			</Select>
-			{help.note}
 		</Field>
 	);
 }

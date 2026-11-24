@@ -1,4 +1,4 @@
-import type { WorkflowForm } from "@tz-ps-composer/sdk/generated/model/workflowForm";
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { FlowPlace } from "#/lib/flow/flow-layout";
 import { listIds } from "./workflow-edits";
 

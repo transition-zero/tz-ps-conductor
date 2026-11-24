@@ -1,7 +1,7 @@
 import { TreeStructureIcon } from "@phosphor-icons/react";
 import { type QueryClient, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { StoredWorkflowSummary } from "@tz-ps-composer/sdk/generated/model/storedWorkflowSummary";
+import type { StoredWorkflowSummary } from "@tz-ps-conductor/sdk/generated/model/storedWorkflowSummary";
 import { PageSection } from "#/ui/components/page-header";
 import { Skeleton } from "#/ui/components/skeleton";
 import { NewWorkflowButton } from "./new-workflow-button";

@@ -17,7 +17,7 @@ from tz_ps_models import (
 from tz_ps_models.float_array import serialize_json_number, serialize_json_numbers
 from tz_ps_ports import ObjectNotFoundError, ObjectStore
 
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 from tz_ps_workflow._step_objects import build_step_prefix
 from tz_ps_workflow.errors import StepPreviewNotFoundError
 

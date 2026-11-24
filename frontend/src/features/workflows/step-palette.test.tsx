@@ -1,4 +1,4 @@
-import { getListWorkflowStepsMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+import { getListWorkflowStepsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { expect, test, vi } from "vitest";
 import { workflowStepDescription, workflowStepPage } from "#/test/fixtures";
 import {
@@ -114,7 +114,10 @@ test("a step's description shows while the pointer is on it", async () => {
 test("a step the editor cannot build is left out of the steps a modeller can add", async () => {
 	// Arrange
 	answerSteps(
-		workflowStepDescription("workflow.solve", { label: "Solve", group: "Model" }),
+		workflowStepDescription("workflow.solve", {
+			label: "Solve",
+			group: "Model",
+		}),
 		workflowStepDescription("odd.shift", {
 			label: "Shift",
 			group: "Other",

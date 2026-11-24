@@ -24,7 +24,6 @@ from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_migration
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
-from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     OBJECTIVE,
     RESULTS_RUN_ID,
@@ -53,6 +52,7 @@ from tz_ps_models import (
     ValueType,
     VersionId,
 )
+from tz_ps_models.expressions import AttributeKind
 from tz_ps_ports import (
     NetworkHandover,
     ObjectStore,
@@ -108,7 +108,7 @@ MEASURED_REQUEST = HANDOVER_REQUEST.model_copy(
 # The worker copies the object and does not read it, so any bytes stand for the parquet.
 _RUN_VALUES = b"the run values of the solve"
 
-_REVISION_BEFORE_THE_RUN_VALUES = "0016"
+_REVISION_BEFORE_THE_RUN_VALUES = "0024"
 
 _RUN_BEFORE = "run-before"
 
@@ -443,7 +443,7 @@ class TestATargetWhoseRunValuesAreNotWritten:
         assert outcome.failure_reason is FailureReason.STORAGE_ERROR
 
 
-def _insert_handover_run_at_0016(database_url: str) -> None:
+def _insert_handover_run_at_0024(database_url: str) -> None:
     configuration = build_migration_config()
     configuration.set_main_option("sqlalchemy.url", database_url)
     command.upgrade(configuration, _REVISION_BEFORE_THE_RUN_VALUES)
@@ -452,9 +452,9 @@ def _insert_handover_run_at_0016(database_url: str) -> None:
             text(
                 "INSERT INTO runs (run_id, input_kind, input_framework, input_topology_key, "
                 "input_series_key, target_kind, target_topology_key, target_series_key, "
-                "solve_params_json, created_at) VALUES (:run_id, 'handover', :framework, "
-                ":input_topology, :input_series, 'handover', :target_topology, :target_series, "
-                "'{}', '2020-01-01T00:00:00+00:00')"
+                "solve_params_json, created_at, method) VALUES (:run_id, 'handover', "
+                ":framework, :input_topology, :input_series, 'handover', :target_topology, "
+                ":target_series, '{}', '2020-01-01T00:00:00+00:00', 'optimize')"
             ),
             {
                 "run_id": _RUN_BEFORE,
@@ -484,7 +484,7 @@ class TestARunRecordedBeforeATargetNamedRunValues:
         input_handover: NetworkHandover,
     ) -> None:
         # Arrange
-        _insert_handover_run_at_0016(database_url)
+        _insert_handover_run_at_0024(database_url)
         store = SqliteRunStore(database_url)
         worker = _build_runner(store, networks, projects, space, _DispatchingSolver()).worker
         task = SolveTask(_JOB_BEFORE, HANDOVER_REQUEST.input, HANDOVER_REQUEST.target, {}, 1)

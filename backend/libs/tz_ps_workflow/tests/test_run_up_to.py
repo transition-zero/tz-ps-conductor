@@ -23,7 +23,7 @@ from tz_ps_workflow import (
 )
 from tz_ps_workflow.graph import NodeState, NodeStatus, PassState
 
-from tz_ps_composer.dependencies import get_object_store, get_workflow_run_store
+from tz_ps_conductor.dependencies import get_object_store, get_workflow_run_store
 
 _STOP_STEPS = """\
 from tz_ps_workflow import Recovery, step

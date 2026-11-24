@@ -1,6 +1,6 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import type { WorkflowVariable } from "@tz-ps-composer/sdk/generated/model/workflowVariable";
-import type { WorkflowVariableType } from "@tz-ps-composer/sdk/generated/model/workflowVariableType";
+import type { WorkflowVariable } from "@tz-ps-conductor/sdk/generated/model/workflowVariable";
+import type { WorkflowVariableType } from "@tz-ps-conductor/sdk/generated/model/workflowVariableType";
 import { useEffect, useState } from "react";
 import { Button } from "#/ui/components/button";
 import { Input } from "#/ui/components/input";

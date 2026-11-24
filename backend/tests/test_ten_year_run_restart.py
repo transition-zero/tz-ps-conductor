@@ -2,7 +2,7 @@
 
 The last "Done when" line of #1849: a service stopped during year 5 continues at year 5,
 and solves years 1 to 4 no more. It needs a real restart, so this test runs
-`tz-ps-composer serve` in a child process, stops it while year 5 solves, and starts it
+`tz-ps-conductor serve` in a child process, stops it while year 5 solves, and starts it
 again on the same storage, as `test_workflow_run_restart.py` does for milestone 1.
 """
 
@@ -19,7 +19,7 @@ import tz_ps_pypsa
 from tz_ps_http.workflow_forms import build_workflow_form
 from tz_ps_testing.workflow_runs import build_ten_years_workflow
 
-from tests.acceptance.support.server import ComposerServer, start_server
+from tests.acceptance.support.server import ConductorServer, start_server
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
 
 pytestmark = pytest.mark.slow
@@ -45,7 +45,7 @@ def storage(tmp_path: Path, versioned_storage: dict[str, object]) -> Mapping[str
 
 
 @contextmanager
-def _build_client(server: ComposerServer) -> Iterator[httpx.Client]:
+def _build_client(server: ConductorServer) -> Iterator[httpx.Client]:
     with httpx.Client(base_url=f"{server.url}api", timeout=TIMEOUT_SECONDS) as client:
         yield client
 
