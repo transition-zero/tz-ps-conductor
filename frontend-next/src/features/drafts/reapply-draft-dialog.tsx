@@ -27,18 +27,23 @@ import {
 	type Choice,
 	type Choices,
 	canKeepName,
+	canRename,
 	chosenEntries,
 	conflictsWith,
+	createsTaken,
+	danglingAfter,
 	entryId,
 	type FieldConflict,
 	leftOut,
 	needsChoice,
 	type Rebase,
 	type RebaseItem,
+	type Retarget,
 	type SeriesLeftOut,
 	seriesAfter,
 	seriesId,
 	seriesLeftOutCounts,
+	stillNamed,
 	unresolved,
 	seriesLeftOut as whyLeftOut,
 } from "@/features/drafts/rebase";
@@ -175,6 +180,14 @@ function ReapplyDraftDialogBody({
 		rebase === undefined ? new Map() : chosenEntries(rebase, choices);
 	const conflictsOf = (item: RebaseItem): FieldConflict[] =>
 		conflicts.get(entryId(item.entry)) ?? item.conflicts;
+	const taken =
+		rebase === undefined ? new Map() : createsTaken(rebase, choices);
+	const toTaken =
+		rebase === undefined ? new Map() : danglingAfter(rebase, choices);
+	const danglingOf = (item: RebaseItem): Retarget[] => [
+		...(item.dangling ?? []),
+		...(toTaken.get(entryId(item.entry)) ?? []),
+	];
 
 	const detail = (item: RebaseItem): string[] | undefined => {
 		if (item.dropped === "already-deleted")
@@ -199,11 +212,11 @@ function ReapplyDraftDialogBody({
 								? t`${field}: ${mine} (kept) · ${on} has ${theirs}`
 								: t`${field}: ${before} → ${mine} · ${on} has ${theirs}`;
 						})),
-			...(item.retargeted ?? []).map(
+			...stillNamed(item.retargeted, choices).map(
 				({ field, name: retargeted }) =>
 					t`${field} now names ${on}'s ${retargeted}`,
 			),
-			...(item.dangling ?? []).map(
+			...danglingOf(item).map(
 				({ field, name: dangling }) =>
 					t`${field} names ${dangling}, which is not in ${on}`,
 			),
@@ -222,13 +235,24 @@ function ReapplyDraftDialogBody({
 		const id = entryId(item.entry);
 		const choice = choices.get(id);
 		const entryName = item.entry.name;
+		const suggestion = item.taken?.suggestion;
 		const now = chosen.get(id);
+		const deleted = taken.has(id);
 		const emptied =
-			now === undefined && item.outcome !== "dropped" && !needsChoice(item);
+			now === undefined &&
+			item.outcome !== "dropped" &&
+			!needsChoice(item) &&
+			!deleted;
 		return {
 			entry: now ?? item.entry,
-			detail: emptied ? [t`already so in ${on}`] : detail(item),
-			muted: item.outcome === "dropped" || choice === "drop" || emptied,
+			id: `${item.entry.op}/${id}`,
+			detail: deleted
+				? [t`deleted with what it refers to`]
+				: emptied
+					? [t`already so in ${on}`]
+					: detail(item),
+			muted:
+				item.outcome === "dropped" || choice === "drop" || emptied || deleted,
 			action: needsChoice(item) && (
 				<span className="flex shrink-0 gap-1">
 					{canKeepName(item) && (
@@ -241,6 +265,18 @@ function ReapplyDraftDialogBody({
 							onPressedChange={(pressed) => choose(id, "keep-name", pressed)}
 						>
 							{t`Keep the old name`}
+						</Toggle>
+					)}
+					{canRename(item) && suggestion !== undefined && (
+						<Toggle
+							size="xs"
+							className="border"
+							aria-label={t`Use ${suggestion} for ${entryName}`}
+							pressed={choice === "rename"}
+							disabled={applying}
+							onPressedChange={(pressed) => choose(id, "rename", pressed)}
+						>
+							{t`Use ${suggestion}`}
 						</Toggle>
 					)}
 					<Toggle
@@ -284,11 +320,11 @@ function ReapplyDraftDialogBody({
 					const theirs = shown(conflict.theirs);
 					return t`${entryName}.${field} was ${theirs} in ${on}; yours wins.`;
 				}),
-				...(item.retargeted ?? []).map(
+				...stillNamed(item.retargeted, choices).map(
 					({ field, name: retargeted }) =>
 						t`${entryName}.${field} now names ${on}'s ${retargeted}.`,
 				),
-				...(item.dangling ?? []).map(
+				...danglingOf(item).map(
 					({ field, name: dangling }) =>
 						t`${entryName}.${field} names ${dangling}, which is not in ${on}.`,
 				),
@@ -319,10 +355,21 @@ function ReapplyDraftDialogBody({
 					"# series edits are left out with the components they belong to.",
 			}),
 	};
-	const seriesLeftOut = Array.from(
-		rebase === undefined ? [] : seriesLeftOutCounts(rebase, choices),
-		([why, count]) => leftOutWords[why](count),
-	);
+	const seriesLeftOut = [
+		...(taken.size === 0
+			? []
+			: [
+					plural(taken.size, {
+						one: "# new component is left out: it is deleted with what it refers to.",
+						other:
+							"# new components are left out: they are deleted with what they refer to.",
+					}),
+				]),
+		...Array.from(
+			rebase === undefined ? [] : seriesLeftOutCounts(rebase, choices),
+			([why, count]) => leftOutWords[why](count),
+		),
+	];
 
 	const apply = async () => {
 		if (!ready || rebase === undefined || read === undefined) return;
@@ -338,44 +385,46 @@ function ReapplyDraftDialogBody({
 		]);
 		// Null where a read found the target retired: the network read below plans
 		// afresh on what replaced it.
-		const landed = await Promise.all([
-			queryClient.fetchQuery(
-				componentSeriesQueryOptions(project, name, rebase.target),
+		const [series, rowReads] = await Promise.all([
+			Promise.allSettled([
+				queryClient.fetchQuery(
+					componentSeriesQueryOptions(project, name, rebase.target),
+				),
+			]),
+			Promise.allSettled(
+				[...types].map(async (type) => ({
+					type,
+					...(await rowsAt(
+						queryClient,
+						{ project, name },
+						type,
+						rebase.target,
+					)),
+				})),
 			),
-			...[...types].map(async (type) => ({
-				type,
-				...(await rowsAt(queryClient, { project, name }, type, rebase.target)),
-			})),
-		]).then(
-			([, ...pages]) => pages,
-			(error: unknown) => {
-				if (isApiNotFound(error)) return null;
-				onApplyingChange(false);
-				setUnchecked(
-					problemOf(error)?.detail ?? t`Could not read the current version.`,
-				);
-				return undefined;
-			},
+		]);
+		// Every read is inspected: a retirement must not hide another read's failure.
+		const failures = [...series, ...rowReads].flatMap((each) =>
+			each.status === "rejected" ? [each.reason as unknown] : [],
 		);
-		if (landed === undefined) return;
-		// A fetch of the same key would join a read begun before the rows, which can
-		// answer with a version older than one saved since.
-		await queryClient.cancelQueries({
-			queryKey: getGetNetworkQueryKey(project, name),
-			exact: true,
-		});
-		const current = await queryClient
-			.fetchQuery({ ...getGetNetworkQueryOptions(project, name), staleTime: 0 })
-			.then(
-				(network) => ({ version: network.version_id }),
-				(error: unknown) => ({
-					error:
-						problemOf(error)?.detail ?? t`Could not read the current version.`,
-				}),
+		const failure = failures.find((error) => !isApiNotFound(error));
+		if (failure !== undefined) {
+			onApplyingChange(false);
+			setUnchecked(
+				problemOf(failure)?.detail ?? t`Could not read the current version.`,
 			);
+			return;
+		}
+		const landed =
+			failures.length > 0
+				? null
+				: rowReads.flatMap((each) =>
+						each.status === "fulfilled" ? [each.value] : [],
+					);
+		const current = await readCurrent(queryClient, project, name);
 		if ("error" in current) {
 			onApplyingChange(false);
-			setUnchecked(current.error);
+			setUnchecked(current.error ?? t`Could not read the current version.`);
 			return;
 		}
 		if (current.version != null && current.version !== rebase.target) {
@@ -411,11 +460,17 @@ function ReapplyDraftDialogBody({
 		if (outcome !== "stored") return;
 		// The refusals answered the draft on the version it left.
 		useSaveVersion.getState().refuse(draftKey(project, name), []);
+		const after = await readCurrent(queryClient, project, name);
+		const onTarget =
+			!("error" in after) &&
+			(after.version == null || after.version === rebase.target);
+		// Rows are written only where the network is still on the target: the
+		// invalidation below reads them again otherwise.
 		// Rows read without their results go under the key without them, so the grid
 		// never shows them as a version that holds none. Rows read with them also
 		// replace a held list of names, so a reference picker offers none the target
 		// removed.
-		for (const { type, page, results } of landed) {
+		for (const { type, page, results } of onTarget ? landed : []) {
 			queryClient.setQueryData(
 				(results ? componentRowsQueryOptions : referenceRowsQueryOptions)(
 					project,
@@ -482,7 +537,7 @@ function ReapplyDraftDialogBody({
 			{/* Mounted while empty, so a choice that leaves series out is announced. */}
 			<div
 				role="status"
-				aria-label={t`Series edits left out`}
+				aria-label={t`Left out`}
 				className={
 					seriesLeftOut.length > 0
 						? "rounded-md border border-border px-3 py-2 text-foreground-secondary text-sm"
@@ -514,6 +569,27 @@ function ReapplyDraftDialogBody({
 			</DialogFooter>
 		</>
 	);
+}
+
+// A fetch of the same key would join a read begun before the rows, which can answer
+// with a version older than one saved since.
+async function readCurrent(
+	queryClient: QueryClient,
+	project: string,
+	name: string,
+): Promise<
+	{ version: string | null | undefined } | { error: string | undefined }
+> {
+	await queryClient.cancelQueries({
+		queryKey: getGetNetworkQueryKey(project, name),
+		exact: true,
+	});
+	return queryClient
+		.fetchQuery({ ...getGetNetworkQueryOptions(project, name), staleTime: 0 })
+		.then(
+			(network) => ({ version: network.version_id }),
+			(error: unknown) => ({ error: problemOf(error)?.detail }),
+		);
 }
 
 // The types whose current rows, or names alone, the cache holds at a version other

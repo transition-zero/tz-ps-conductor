@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from httpx import Response
+from httpx2 import Response
 from pytest_bdd import parsers, then, when
 
 from tests.steps.api_client import network_url, patch

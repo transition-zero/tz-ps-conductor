@@ -803,6 +803,7 @@ test("a server that keeps no run measures offers and reads no built-in statistic
 				detail: "",
 				formats: [],
 			},
+			mcp_server: { is_available: false, reason: "configured", detail: "" },
 		}),
 	);
 	const reads = recordReads();

@@ -1169,8 +1169,8 @@ export async function replaceDraft(
 // tab's edits not yet stored replayed over it, so another tab's edit moves with it and
 // a draft another tab discarded is not brought back. A draft the new name already
 // holds is kept ("kept"), and the old name's then stays put; so does a move the browser
-// refuses ("refused"). A draft the replay empties moves nowhere and leaves the old name
-// ("none").
+// refuses, and a stored draft this build cannot read ("refused"). A draft the replay
+// empties moves nowhere and leaves the old name ("none").
 export function moveDraft(
 	project: string,
 	from: string,
@@ -1188,7 +1188,11 @@ async function moveDraftBetween(
 	const source = draftKey(fromProject, from);
 	const target = draftKey(toProject, to);
 	await Promise.all([load(source), load(target)]);
-	if (loaded.get(target)?.record !== undefined) return "kept";
+	if (
+		loaded.get(source)?.record !== undefined &&
+		loaded.get(target)?.record !== undefined
+	)
+		return "kept";
 	const begun = generation;
 	stamped += 1;
 	const stamp = `${freshToken()}.${stamped}`;
@@ -1199,22 +1203,27 @@ async function moveDraftBetween(
 		moved?: Stored;
 		emptied?: boolean;
 	} = { captured: [] };
+	let unreadable = false;
 	const write = run<unknown>("readwrite", (store) => {
-		const held = store.get(target);
-		held.onsuccess = () => {
-			if (held.result !== undefined) {
-				found.held = storedOf(held.result);
+		const read = store.get(source);
+		read.onsuccess = () => {
+			found.source = storedOf(read.result);
+			if (found.source.present && found.source.record === undefined) {
+				unreadable = true;
 				return;
 			}
-			const read = store.get(source);
-			read.onsuccess = () => {
-				found.source = storedOf(read.result);
-				found.captured = [...(logs.get(source) ?? [])];
-				const { record, life } = replayed(source, found.captured, found.source);
-				if (record === undefined) {
-					if (!found.source.present) return;
-					found.emptied = true;
-					store.delete(source);
+			found.captured = [...(logs.get(source) ?? [])];
+			const { record, life } = replayed(source, found.captured, found.source);
+			if (record === undefined) {
+				if (!found.source.present) return;
+				found.emptied = true;
+				store.delete(source);
+				return;
+			}
+			const held = store.get(target);
+			held.onsuccess = () => {
+				if (held.result !== undefined) {
+					found.held = storedOf(held.result);
 					return;
 				}
 				found.moved = { record, stamp, present: true, life };
@@ -1222,13 +1231,13 @@ async function moveDraftBetween(
 				store.delete(source);
 			};
 		};
-		return held;
+		return read;
 	}).then(
 		() => true,
 		() => false,
 	);
 	const stored = await holdUnload(write);
-	if (!stored || begun !== generation) return "refused";
+	if (!stored || begun !== generation || unreadable) return "refused";
 	if (found.held !== undefined) {
 		confirm(target, found.held);
 		return "kept";
@@ -1251,11 +1260,13 @@ async function moveDraftBetween(
 }
 
 // Moves every draft of the project's networks to the project's new name, each as
-// `moveDraft` does.
+// `moveDraft` does, and gives each network's outcome.
 export async function moveProjectDrafts(
 	from: string,
 	to: string,
-): Promise<void> {
+): Promise<
+	{ network: string; moved: Awaited<ReturnType<typeof moveDraft>> }[]
+> {
 	const prefix = `${from}/`;
 	let stored: IDBValidKey[] = [];
 	try {
@@ -1270,8 +1281,11 @@ export async function moveProjectDrafts(
 				: [],
 		),
 	);
-	await Promise.all(
-		[...names].map((name) => moveDraftBetween(from, name, to, name)),
+	return Promise.all(
+		[...names].map(async (network) => ({
+			network,
+			moved: await moveDraftBetween(from, network, to, network),
+		})),
 	);
 }
 

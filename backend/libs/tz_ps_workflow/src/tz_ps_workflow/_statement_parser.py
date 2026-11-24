@@ -6,6 +6,7 @@ from dataclasses import dataclass, field, replace
 from typing import cast
 
 from tz_ps_workflow._comparisons import Condition
+from tz_ps_workflow._condition_parser import parse_condition
 from tz_ps_workflow._function_names import FunctionNames
 from tz_ps_workflow._import_parser import FINISHED, LOOP_UNTIL, ImportedName
 from tz_ps_workflow._loops import OnLimit
@@ -20,7 +21,7 @@ from tz_ps_workflow._parsed import (
 from tz_ps_workflow._references import Reference
 from tz_ps_workflow._source import NESTED_TOO_DEEP, Source, is_nested_too_deep
 from tz_ps_workflow._step_definition import find_step_definition
-from tz_ps_workflow._value_parser import parse_condition, parse_value
+from tz_ps_workflow._value_parser import parse_value
 
 
 @dataclass

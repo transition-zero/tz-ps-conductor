@@ -640,6 +640,72 @@ test("renaming a project takes the drafts of its networks to the new name", asyn
 	).toBeVisible();
 });
 
+test("a project rename tells the person of each network's draft that stayed under the old name", async () => {
+	// Arrange
+	const drafted = (name: string) => ({
+		baseVersion: "v1",
+		entries: [
+			{
+				op: "update",
+				type: "buses",
+				name,
+				patch: { v_nom: 400 },
+				before: { v_nom: 220 },
+			},
+		],
+		series: {},
+	});
+	const unreadable = { baseVersion: "v1", entries: "from a later build" };
+	const stored = (project: string, name: string) =>
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey(project, name));
+	storeInIndexedDb(
+		"conductor",
+		DRAFT_STORE,
+		draftKey("Aurelia", "A"),
+		drafted("a1"),
+	);
+	storeInIndexedDb(
+		"conductor",
+		DRAFT_STORE,
+		draftKey("Aurelia v2", "A"),
+		drafted("theirs"),
+	);
+	storeInIndexedDb(
+		"conductor",
+		DRAFT_STORE,
+		draftKey("Aurelia", "B"),
+		unreadable,
+	);
+	acceptRenames();
+	const { router } = await openPage();
+
+	// Act
+	await renameTo("Aurelia v2");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"A in Aurelia v2 already had a draft in this browser, so the draft made in Aurelia was not moved.",
+		),
+	).toBeVisible();
+	expect(
+		await screen.findByText(
+			"This browser would not move your draft of B to Aurelia v2.",
+		),
+	).toBeVisible();
+	expect(
+		screen.getByText("It stays in this browser under the old name, Aurelia."),
+	).toBeVisible();
+	await waitFor(() =>
+		expect(router.history.location.pathname).toBe("/projects/Aurelia%20v2"),
+	);
+	await act(() => draftsSettled());
+	expect(stored("Aurelia", "A")).toEqual(drafted("a1"));
+	expect(stored("Aurelia v2", "A")).toEqual(drafted("theirs"));
+	expect(stored("Aurelia", "B")).toEqual(unreadable);
+	expect(stored("Aurelia v2", "B")).toBeUndefined();
+});
+
 test("a name already taken from the ⋯ keeps the title's editor open with the server's word", async () => {
 	// Arrange
 	server.use(
@@ -1312,6 +1378,7 @@ test("a network imported into an empty project goes with it when the project is 
 		getGetCapabilitiesMockHandler({
 			network_history: available,
 			run_measures: available,
+			mcp_server: available,
 			network_files: {
 				...available,
 				formats: [

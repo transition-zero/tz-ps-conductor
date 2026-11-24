@@ -11,6 +11,7 @@ import {
 	ContextMenuShortcut,
 	ContextMenuTrigger,
 } from "@/ui/context-menu";
+import { ScrollArea } from "@/ui/scroll-area";
 import { toast } from "@/ui/toast";
 
 export interface DataGridMenuItem {
@@ -96,56 +97,58 @@ export function RangeMenu({
 			}}
 		>
 			<ContextMenuTrigger render={area} />
-			<ContextMenuContent className="min-w-56">
-				<ContextMenuItem disabled={held === undefined} onClick={onCopy}>
-					{t`Copy`}
-					<ContextMenuShortcut>{`${COMMAND}C`}</ContextMenuShortcut>
-				</ContextMenuItem>
-				{onPaste !== undefined && (
-					<ContextMenuItem
-						disabled={held?.target === undefined}
-						onClick={() => {
-							if (held?.target !== undefined) void paste(held.target);
-						}}
-					>
-						{t`Paste`}
-						<ContextMenuShortcut>{`${COMMAND}V`}</ContextMenuShortcut>
+			<ContextMenuContent className="min-w-56" side="inline-end" sideOffset={0}>
+				<ScrollArea className="min-h-0">
+					<ContextMenuItem disabled={held === undefined} onClick={onCopy}>
+						{t`Copy`}
+						<ContextMenuShortcut>{`${COMMAND}C`}</ContextMenuShortcut>
 					</ContextMenuItem>
-				)}
-				{onClear !== undefined && (
-					<ContextMenuItem
-						disabled={held === undefined}
-						onClick={() => held && onClear(held.range)}
-					>
-						{t`Clear`}
-						<ContextMenuShortcut>{MAC ? "⌫" : t`Delete`}</ContextMenuShortcut>
-					</ContextMenuItem>
-				)}
-				{onFillDown !== undefined && (
-					<ContextMenuItem
-						disabled={held === undefined || held.range.rowIds.length < 2}
-						onClick={() => held && onFillDown(held.range)}
-					>
-						{t`Fill down`}
-						<ContextMenuShortcut>{`${COMMAND}D`}</ContextMenuShortcut>
-					</ContextMenuItem>
-				)}
-				{pageGroups.map((group) => [
-					<ContextMenuSeparator key={`${group[0]?.label}/separator`} />,
-					...group.map((item) => (
+					{onPaste !== undefined && (
 						<ContextMenuItem
-							key={item.label}
-							variant={item.variant}
-							disabled={item.disabled}
-							onClick={item.onSelect}
+							disabled={held?.target === undefined}
+							onClick={() => {
+								if (held?.target !== undefined) void paste(held.target);
+							}}
 						>
-							{item.label}
-							{item.shortcut !== undefined && (
-								<ContextMenuShortcut>{item.shortcut}</ContextMenuShortcut>
-							)}
+							{t`Paste`}
+							<ContextMenuShortcut>{`${COMMAND}V`}</ContextMenuShortcut>
 						</ContextMenuItem>
-					)),
-				])}
+					)}
+					{onClear !== undefined && (
+						<ContextMenuItem
+							disabled={held === undefined}
+							onClick={() => held && onClear(held.range)}
+						>
+							{t`Clear`}
+							<ContextMenuShortcut>{MAC ? "⌫" : t`Delete`}</ContextMenuShortcut>
+						</ContextMenuItem>
+					)}
+					{onFillDown !== undefined && (
+						<ContextMenuItem
+							disabled={held === undefined || held.range.rowIds.length < 2}
+							onClick={() => held && onFillDown(held.range)}
+						>
+							{t`Fill down`}
+							<ContextMenuShortcut>{`${COMMAND}D`}</ContextMenuShortcut>
+						</ContextMenuItem>
+					)}
+					{pageGroups.map((group) => [
+						<ContextMenuSeparator key={`${group[0]?.label}/separator`} />,
+						...group.map((item) => (
+							<ContextMenuItem
+								key={item.label}
+								variant={item.variant}
+								disabled={item.disabled}
+								onClick={item.onSelect}
+							>
+								{item.label}
+								{item.shortcut !== undefined && (
+									<ContextMenuShortcut>{item.shortcut}</ContextMenuShortcut>
+								)}
+							</ContextMenuItem>
+						)),
+					])}
+				</ScrollArea>
 			</ContextMenuContent>
 		</ContextMenu>
 	);

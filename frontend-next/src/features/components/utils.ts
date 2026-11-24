@@ -1,5 +1,5 @@
 import type { I18n } from "@lingui/core";
-import { t } from "@lingui/core/macro";
+import { msg, t } from "@lingui/core/macro";
 import type { QueryClient } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
@@ -64,6 +64,10 @@ export function referenceRowsQueryOptions(
 		version === undefined ? undefined : { version },
 	);
 }
+
+// Each type's url token, by its component_type.
+export const typeTokens = (items: readonly ComponentTypeSummary[]) =>
+	new Map(items.map((each) => [each.component_type, each.url_token]));
 
 export function componentTypeQueryOptions(framework: string, type: string) {
 	return getGetFrameworkComponentTypeQueryOptions(framework, type, {
@@ -387,8 +391,8 @@ export function deletedReferenceIn(
 	};
 }
 
-export const deletedMessage = (name: string) =>
-	t`${name} is deleted in your draft.`;
+export const deletedMessage = (i18n: I18n, name: string) =>
+	i18n._(msg`${name} is deleted in your draft.`);
 
 export const requiredMessage = (field: FieldDescription) => {
 	const label = field.display_name;
@@ -809,9 +813,12 @@ function heldApart(
 
 const readOnly = (name: string) => t`${name} is read-only`;
 
-// A Results cell is listed as read-only. A name is never written, and is listed only
-// with `listUnwritable`. A deleted row is listed once. A cell the text leaves as it
-// is is neither written nor listed, but is accepted, as every cell written is.
+/**
+ * Plans the writes for pasted or typed cell text. A Results cell is listed as
+ * read-only. A name is never written, and is listed only with `listUnwritable`. A
+ * deleted row is listed once. A cell the text leaves as it is is neither written nor
+ * listed, but is accepted, as every cell written is.
+ */
 export function planCells(
 	cells: readonly GridCell[],
 	rows: readonly DraftRow[],
@@ -892,8 +899,11 @@ export function planCells(
 	return { writes, skipped, accepted };
 }
 
-// Each column's top cell, written into the cells below it. A top cell that cannot be
-// copied, in a deleted row or holding a series or a curve, is listed instead.
+/**
+ * Plans a fill down: each column's top cell, written into the cells below it. A top
+ * cell that cannot be copied, in a deleted row or holding a series or a curve, is
+ * listed instead.
+ */
 export function filledCells(
 	{ rowIds, colIds }: { rowIds: readonly string[]; colIds: readonly string[] },
 	rows: readonly DraftRow[],

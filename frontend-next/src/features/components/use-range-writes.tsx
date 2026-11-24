@@ -32,6 +32,7 @@ import {
 	tickId,
 } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
+import { unguardFormula } from "@/lib/formula-guard";
 import { ScrollArea } from "@/ui/scroll-area";
 import { toast } from "@/ui/toast";
 
@@ -162,6 +163,7 @@ export function useRangeWrites({
 	});
 	if (scopeKey.key !== editing?.key) {
 		setScopeKey({ key: editing?.key, generation: scopeKey.generation + 1 });
+		setSetting(undefined);
 	}
 	const { generation } = scopeKey;
 	// A menu Paste writes once the clipboard is read, through the scope shown then if
@@ -228,7 +230,11 @@ export function useRangeWrites({
 			skipped: [...fromSource, ...skipped],
 		};
 	};
-	const warn = (skipped: readonly SkippedCells[], note?: string) => {
+	const warn = (
+		skipped: readonly SkippedCells[],
+		note?: string,
+		limited = false,
+	) => {
 		if (skipped.length === 0) {
 			if (note !== undefined) toast.add({ title: note, type: "warning" });
 			return;
@@ -237,7 +243,7 @@ export function useRangeWrites({
 			title: notWritten(skipped),
 			description: (
 				<>
-					<SkippedList skipped={skipped} />
+					<SkippedList skipped={skipped} limited={limited} />
 					{note !== undefined && <p>{note}</p>}
 				</>
 			),
@@ -303,16 +309,19 @@ export function useRangeWrites({
 		);
 	const tick = (range: CellRange, mode: boolean | "toggle") => {
 		const cells = tickedCells(range, rows, fields, series, mode);
-		warn(write(cells, [], true, true).skipped);
+		const written = write(cells, [], true, true);
+		warn(written.skipped, undefined, written.count > 0);
 	};
 
 	const set: SetCells = (range, text) => {
-		write(allCells(range, text));
+		const written = write(allCells(range, text));
+		if (written.count === 0) warn(written.skipped);
 	};
 
 	return {
 		clear: (range) => {
-			warn(write(allCells(range, "")).skipped);
+			const written = write(allCells(range, ""));
+			warn(written.skipped, undefined, written.count > 0);
 		},
 		set,
 		fillDown: (range) => {
@@ -334,7 +343,12 @@ export function useRangeWrites({
 			) {
 				return undefined;
 			}
-			const written = write(cells, [], false, true);
+			const written = write(
+				cells.map((cell) => ({ ...cell, text: unguardFormula(cell.text) })),
+				[],
+				false,
+				true,
+			);
 			const { count } = written;
 			announce(
 				plural(count, {

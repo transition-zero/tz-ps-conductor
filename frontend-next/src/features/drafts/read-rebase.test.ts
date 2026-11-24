@@ -20,7 +20,7 @@ import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { overlayRows } from "@/features/drafts/draft";
 import { readRebase } from "@/features/drafts/read-rebase";
-import { applyRebase } from "@/features/drafts/rebase";
+import { applyRebase, createsTaken } from "@/features/drafts/rebase";
 import type { DraftRecord } from "@/features/drafts/record";
 import { axisFingerprint } from "@/features/drafts/series-draft";
 import { createQueryClient } from "@/lib/query-client";
@@ -789,6 +789,38 @@ function networkAtBase(answer: () => unknown) {
 	);
 }
 
+test("series edits only on components the draft itself deletes read nothing at the base, so a base that cannot be read now does not fail the plan", async () => {
+	// Arrange
+	networkAtBase(() => {
+		throw status(429, "/problems/too-many-requests");
+	});
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "delete",
+				type: "generators",
+				name: "Z1",
+				cascade: false,
+				referrers: [],
+			},
+		],
+		series: { generators: { p_max_pu: { Z1: { "0": "9" } } } },
+	};
+
+	// Act
+	const rebase = await readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		record,
+	);
+
+	// Assert
+	expect(rebase.series).toMatchObject([
+		{ outcome: "dropped", dropped: "already-deleted" },
+	]);
+});
+
 test("a 500 that is not the stored-network problem fails the plan, as a base read", async () => {
 	// Arrange
 	networkAtBase(() => {
@@ -1057,9 +1089,9 @@ test("a series edit to a component a dropped cascade delete listed is still read
 
 	// Assert
 	expect(asked.has("Z1")).toBe(true);
-	expect(
-		rebase.series.find((item) => item.key.component === "Z1")?.dropped,
-	).toBeUndefined();
+	const z1 = rebase.series.find((item) => item.key.component === "Z1");
+	expect(z1).toBeDefined();
+	expect(z1?.dropped).toBeUndefined();
 });
 
 async function planCascadeWithZ1(z1: Record<string, string>) {
@@ -1100,9 +1132,9 @@ test("a cascade the target holds leaves a referrer's series edit when only a fie
 	const rebase = await planCascadeWithZ1({ bus: "B2", carrier: "B" });
 
 	// Assert
-	expect(
-		rebase.series.find((item) => item.key.component === "Z1")?.dropped,
-	).toBeUndefined();
+	const z1 = rebase.series.find((item) => item.key.component === "Z1");
+	expect(z1).toBeDefined();
+	expect(z1?.dropped).toBeUndefined();
 });
 
 test("closing during the read of the base network and reopening at once plans on the same client", async () => {
@@ -2069,4 +2101,164 @@ test("a chain of referrers behind a reference the draft's rename onto a taken na
 		applyRebase(record, rebase, new Map([["links/K", choice]]))?.series.probes;
 	expect(probesAfter("drop")).toBeUndefined();
 	expect(probesAfter("keep-name")).toEqual({ p_set: { P: { "0": "9" } } });
+});
+
+test("closing while the type list for a cascade is read starts no read of a description after it", async () => {
+	// Arrange
+	serveCascade({ buses: [{ name: "B" }] });
+	let listing = false;
+	let release = () => {};
+	const described: string[] = [];
+	server.use(
+		getListFrameworkComponentTypesMockHandler(async () => {
+			listing = true;
+			await new Promise<void>((resolve) => {
+				release = resolve;
+			});
+			return {
+				items: [type("buses", "Bus", GRID, 1, "always")],
+			};
+		}),
+		getGetFrameworkComponentTypeMockHandler(({ params }) => {
+			described.push(String(params.type));
+			return {
+				...describedTypes("advisory").buses,
+				url_token: String(params.type),
+				display: GENERIC,
+			};
+		}),
+	);
+	const controller = new AbortController();
+	const plan = readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		cascadeOfB([], {}),
+		controller.signal,
+	);
+	plan.catch(() => undefined);
+	await until(() => listing, plan);
+
+	// Act
+	controller.abort();
+	release();
+	await expect(plan).rejects.toBeDefined();
+	await delay(20);
+
+	// Assert
+	expect(described).toEqual([]);
+});
+
+test("a create that requires a component a cascade takes, through a type the draft does not edit, is read and left out with its series", async () => {
+	// Arrange
+	serveCascade(
+		{ buses: [{ name: "B" }], generators: [{ name: "G", bus: "B" }] },
+		"required",
+	);
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "shapes",
+				name: "S9",
+				body: { component: "Generator", idx: "G" },
+			},
+			{ op: "delete", type: "buses", name: "B", cascade: true, referrers: [] },
+		],
+		series: { shapes: { p_set: { S9: { "0": "9" } } } },
+	};
+
+	// Act
+	const rebase = await readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		record,
+	);
+
+	// Assert
+	expect([...createsTaken(rebase, new Map()).keys()]).toEqual(["shapes/S9"]);
+	const next = applyRebase(record, rebase, new Map());
+	expect(next?.entries).toEqual([
+		{
+			op: "delete",
+			type: "buses",
+			name: "B",
+			cascade: true,
+			referrers: [{ type: "generators", name: "G" }],
+		},
+	]);
+	expect(next?.series).toEqual({});
+});
+
+test("a create that requires another create a cascade takes is left out too", async () => {
+	// Arrange
+	serveCascade({ buses: [{ name: "B" }] }, "required");
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [
+			{ op: "create", type: "generators", name: "G9", body: { bus: "B" } },
+			{
+				op: "create",
+				type: "shapes",
+				name: "S9",
+				body: { component: "Generator", idx: "G9" },
+			},
+			{ op: "delete", type: "buses", name: "B", cascade: true, referrers: [] },
+		],
+		series: {},
+	};
+
+	// Act
+	const rebase = await readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		record,
+	);
+
+	// Assert
+	expect([...createsTaken(rebase, new Map()).keys()].sort()).toEqual([
+		"generators/G9",
+		"shapes/S9",
+	]);
+});
+
+test("a component that requires a create a cascade takes once renamed off a taken name is found and left out with it", async () => {
+	// Arrange
+	serveCascade(
+		{ buses: [{ name: "B" }], generators: [{ name: "G", bus: "B2" }] },
+		"required",
+	);
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [
+			{ op: "create", type: "generators", name: "G", body: { bus: "B" } },
+			{
+				op: "create",
+				type: "shapes",
+				name: "S9",
+				body: { component: "Generator", idx: "G" },
+			},
+			{ op: "delete", type: "buses", name: "B", cascade: true, referrers: [] },
+		],
+		series: { shapes: { p_set: { S9: { "0": "9" } } } },
+	};
+	const choices = new Map([["generators/G", "rename" as const]]);
+
+	// Act
+	const rebase = await readRebase(
+		new QueryClient(),
+		{ project: "gb", name: "zonal" },
+		record,
+	);
+
+	// Assert
+	expect([...createsTaken(rebase, choices).keys()].sort()).toEqual([
+		"generators/G",
+		"shapes/S9",
+	]);
+	const next = applyRebase(record, rebase, choices);
+	expect(next?.entries).toEqual([
+		{ op: "delete", type: "buses", name: "B", cascade: true, referrers: [] },
+	]);
+	expect(next?.series).toEqual({});
 });

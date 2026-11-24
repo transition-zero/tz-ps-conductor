@@ -1,3 +1,4 @@
+import type { Query } from "@tanstack/react-query";
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBatch,
@@ -14,7 +15,7 @@ import {
 	getUpdateNetworkSeriesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { delay, HttpResponse, http } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { axisFingerprint } from "@/features/drafts/series-draft";
 import {
@@ -558,7 +559,7 @@ async function reapply(leftOut: string | null, toast = "Re-applied on v4") {
 	);
 	const reapplyOn = dialog.getByRole("button", { name: "Re-apply on v4" });
 	await waitFor(() => expect(reapplyOn).toBeEnabled());
-	const note = dialog.getByRole("status", { name: "Series edits left out" });
+	const note = dialog.getByRole("status", { name: "Left out" });
 	if (leftOut === null) {
 		expect(note).toBeEmptyDOMElement();
 	} else {
@@ -927,7 +928,7 @@ test("dropping a create whose name the new version holds drops its series edits 
 		await dialog.findByRole("list", { name: "Changes to re-apply" }),
 	);
 
-	const leftOut = dialog.getByRole("status", { name: "Series edits left out" });
+	const leftOut = dialog.getByRole("status", { name: "Left out" });
 	expect(leftOut).toBeEmptyDOMElement();
 
 	// Act
@@ -989,9 +990,9 @@ test("Re-apply lists a series it carries and not one it leaves out, which the no
 	);
 	expect(series.getByText("Z2 wind")).toBeVisible();
 	expect(series.queryByText("Z3 coal")).toBeNull();
-	expect(
-		dialog.getByRole("status", { name: "Series edits left out" }),
-	).toHaveTextContent("1 series edit is left out: its component is gone.");
+	expect(dialog.getByRole("status", { name: "Left out" })).toHaveTextContent(
+		"1 series edit is left out: its component is gone.",
+	);
 	expect(dialog.queryByText("Z3 coal")).toBeNull();
 });
 
@@ -1027,7 +1028,7 @@ test("Re-apply does not list a series of a component the draft deletes, nor coun
 	expect(series.getByText("Z2 wind")).toBeVisible();
 	expect(series.queryByText("Z1 gas")).toBeNull();
 	expect(
-		dialog.getByRole("status", { name: "Series edits left out" }),
+		dialog.getByRole("status", { name: "Left out" }),
 	).toBeEmptyDOMElement();
 });
 
@@ -3248,6 +3249,38 @@ const NOT_FOUND = () =>
 		{ status: 404 },
 	);
 
+test("a plan whose rows read finds the version retired reports another read's failure rather than reading again", async () => {
+	// Arrange
+	current = "v8";
+	storeDraft([
+		{
+			op: "update",
+			type: "buses",
+			name: "north",
+			patch: { v_nom: 400 },
+			before: { v_nom: 220 },
+		},
+	]);
+	server.use(
+		http.get("*/projects/:project/networks/:name/components/buses", () =>
+			NOT_FOUND(),
+		),
+		http.get("*/frameworks/:framework/component-types/buses", async () => {
+			await delay(50);
+			return STORAGE_DOWN();
+		}),
+	);
+	await open();
+
+	// Act
+	const dialog = await openReapply();
+
+	// Assert
+	const alert = within(await dialog.findByRole("alert"));
+	expect(alert.getByText("The results cannot be read.")).toBeVisible();
+	expect(alert.queryByText("No such version.")).toBeNull();
+});
+
 test("a type whose rows at the drafted version are gone does not lose another type's drafted type", async () => {
 	// Arrange
 	current = "v8";
@@ -3692,4 +3725,517 @@ test("a row the new version removed says nothing of what its references now name
 	);
 	expect(changes.getByText("no longer in v4")).toBeVisible();
 	expect(changes.queryByText("bus now names v4's south")).toBeNull();
+});
+
+test("a create that requires what a cascade delete takes is left out with its series, and the note and the toast say so", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		fields: {
+			generators: [
+				...FIELDS,
+				{
+					...field("bus", { value_type: "string", rank: 3 }),
+					references: {
+						kind: "component",
+						component_types: ["Bus"],
+						type_from_field: null,
+						component_type: null,
+						strength: "required",
+						also_catalogue: false,
+					},
+				},
+			],
+		},
+		referencedBy: {
+			buses: [{ component_type: "Generator", field: "bus", pattern: null }],
+		},
+		rows: {
+			generators: AT_V8,
+			buses: [{ component_type: "Bus", name: "B" }] as ComponentBody[],
+		},
+	});
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "Z9 gas",
+				body: { bus: "B", carrier: "gas" },
+			},
+			{ op: "delete", type: "buses", name: "B", cascade: true, referrers: [] },
+		],
+		series: { generators: { p_nom: { "Z9 gas": { "0": "1" } } } },
+	});
+	await open();
+
+	// Act
+	const dialog = await openReapply();
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	const reapplyOn = dialog.getByRole("button", { name: "Re-apply on v4" });
+	await waitFor(() => expect(reapplyOn).toBeEnabled());
+
+	// Assert
+	const create =
+		"1 new component is left out: it is deleted with what it refers to.";
+	const series = "1 series edit is left out with the component it belongs to.";
+	expect(changes.getByText("deleted with what it refers to")).toBeVisible();
+	const note = dialog.getByRole("status", { name: "Left out" });
+	expect(within(note).getByText(create)).toBeVisible();
+	expect(within(note).getByText(series)).toBeVisible();
+	await userEvent.click(reapplyOn);
+	expect(
+		await screen.findByText(`No clashes. ${create} ${series}`),
+	).toBeVisible();
+	expect(await stored()).toMatchObject({
+		baseVersion: "v8",
+		entries: [
+			{ op: "delete", type: "buses", name: "B", cascade: true, referrers: [] },
+		],
+		series: {},
+	});
+});
+
+test("an update that points at a create a cascade delete takes says the reference names nothing, in the list and the toast", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		fields: {
+			generators: [
+				...FIELDS,
+				{
+					...field("bus", { value_type: "string", rank: 3 }),
+					references: {
+						kind: "component",
+						component_types: ["Bus"],
+						type_from_field: null,
+						component_type: null,
+						strength: "required",
+						also_catalogue: false,
+					},
+				},
+			],
+			shapes: [
+				field("component", { value_type: "string", rank: 1 }),
+				{
+					...field("idx", { value_type: "string", rank: 2 }),
+					references: {
+						kind: "component",
+						component_types: [],
+						type_from_field: "component",
+						component_type: null,
+						strength: "required",
+						also_catalogue: false,
+					},
+				},
+			],
+		},
+		referencedBy: {
+			buses: [{ component_type: "Generator", field: "bus", pattern: null }],
+			generators: [{ component_type: "Shape", field: "idx", pattern: null }],
+		},
+		rows: {
+			generators: AT_V8,
+			buses: [{ component_type: "Bus", name: "B" }] as ComponentBody[],
+			shapes: [
+				{
+					component_type: "Shape",
+					name: "S1",
+					component: "Generator",
+					idx: "Z1 gas",
+				},
+			] as ComponentBody[],
+		},
+	});
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "Z9 gas",
+				body: { bus: "B", carrier: "gas" },
+			},
+			{
+				op: "update",
+				type: "shapes",
+				name: "S1",
+				patch: { idx: "Z9 gas" },
+				before: { idx: "Z1 gas" },
+			},
+			{ op: "delete", type: "buses", name: "B", cascade: true, referrers: [] },
+		],
+		series: {},
+	});
+	await open();
+
+	// Act
+	const dialog = await openReapply();
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	const reapplyOn = dialog.getByRole("button", { name: "Re-apply on v4" });
+	await waitFor(() => expect(reapplyOn).toBeEnabled());
+
+	// Assert
+	expect(
+		changes.getByText("idx names Z9 gas, which is not in v4"),
+	).toBeVisible();
+	await userEvent.click(reapplyOn);
+	expect(
+		await screen.findByText("S1.idx names Z9 gas, which is not in v4.", {
+			exact: false,
+		}),
+	).toBeVisible();
+});
+
+test("a rename onto a taken name can take the next free name, and the references the rename moved follow it", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		rows: {
+			generators: [{ ...AT_V8[0], bus: "north" }, AT_V8[1]] as ComponentBody[],
+			buses: [bus("north"), bus("south"), bus("south 2")],
+		},
+		referencedBy: BUS_REFERENCES,
+	});
+	storeDraft([
+		RENAME("buses", "north", "south"),
+		update("Z1 gas", { bus: "south" }, { bus: "north" }),
+	]);
+	await open();
+	const dialog = await openReapply();
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	expect(changes.getByText("south is taken in v4")).toBeVisible();
+
+	// Act
+	await userEvent.click(
+		changes.getByRole("button", { name: "Use south 3 for north" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(await stored()).toEqual(
+		expect.objectContaining({
+			entries: [
+				RENAME("buses", "north", "south 3"),
+				update("Z1 gas", { bus: "south 3" }, { bus: "north" }),
+			],
+		}),
+	);
+});
+
+test("a created row onto a taken name can take the next free name, and the references to it follow", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		rows: {
+			generators: [{ ...AT_V8[0], bus: "west" }, AT_V8[1]] as ComponentBody[],
+			buses: [bus("south"), bus("west")],
+		},
+		referencedBy: BUS_REFERENCES,
+	});
+	storeDraft([
+		{ op: "create", type: "buses", name: "south", id: "c1", body: {} },
+		update("Z1 gas", { bus: "south" }, { bus: "west" }),
+	]);
+	await open();
+	const dialog = await openReapply();
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	expect(changes.getByText("south is taken in v4")).toBeVisible();
+
+	// Act
+	await userEvent.click(
+		changes.getByRole("button", { name: "Use south 2 for south" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(await stored()).toEqual(
+		expect.objectContaining({
+			entries: [
+				{ op: "create", type: "buses", name: "south 2", id: "c1", body: {} },
+				update("Z1 gas", { bus: "south 2" }, { bus: "west" }),
+			],
+		}),
+	);
+});
+
+// The draft renames south to west, then north to south; v8 holds west, and points Z2
+// wind at east.
+async function chainedRenames() {
+	current = "v8";
+	serve({
+		rows: {
+			generators: [
+				{ ...AT_V8[0], bus: "north" },
+				{ ...AT_V8[1], bus: "east" },
+			] as ComponentBody[],
+			buses: [bus("north"), bus("south"), bus("east"), bus("west")],
+		},
+		referencedBy: BUS_REFERENCES,
+	});
+	storeDraft([
+		RENAME("buses", "south", "west"),
+		update("Z2 wind", { bus: "west" }, { bus: "south" }),
+		RENAME("buses", "north", "south"),
+		update("Z1 gas", { bus: "south" }, { bus: "north" }),
+	]);
+	await open();
+	const dialog = await openReapply();
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	return { dialog, changes };
+}
+
+test("Keep the old name on chained renames takes each reference back to the component it named", async () => {
+	// Arrange
+	const { dialog, changes } = await chainedRenames();
+
+	// Act
+	await userEvent.click(
+		changes.getByRole("button", { name: "Keep the old name of south" }),
+	);
+	await userEvent.click(
+		changes.getByRole("button", { name: "Keep the old name of north" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(await stored()).toEqual(
+		expect.objectContaining({
+			entries: [update("Z2 wind", { bus: "south" }, { bus: "east" })],
+		}),
+	);
+});
+
+test("a free name on one of chained renames and Keep the old name on the other leave each reference on the component it named", async () => {
+	// Arrange
+	const { dialog, changes } = await chainedRenames();
+
+	// Act
+	await userEvent.click(
+		changes.getByRole("button", { name: "Keep the old name of south" }),
+	);
+	await userEvent.click(
+		changes.getByRole("button", { name: "Use south 2 for north" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(await stored()).toEqual(
+		expect.objectContaining({
+			entries: [
+				update("Z2 wind", { bus: "south" }, { bus: "east" }),
+				RENAME("buses", "north", "south 2"),
+				update("Z1 gas", { bus: "south 2" }, { bus: "north" }),
+			],
+		}),
+	);
+});
+
+test("a plan whose read of one name's references finds it gone waits for the other reads before it plans again", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		rows: {
+			generators: AT_V8,
+			stores: [{ component_type: "Store", name: "S1" }] as ComponentBody[],
+			links: [{ component_type: "Link", name: "L1" }] as ComponentBody[],
+		},
+	});
+	storeDraft([
+		{ op: "create", type: "stores", name: "S1", id: "c1", body: {} },
+		{ op: "create", type: "links", name: "L1", id: "c2", body: {} },
+	]);
+	const log: string[] = [];
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		http.get("*/frameworks/:framework/component-types/stores", () => {
+			log.push("stores");
+			return NOT_FOUND();
+		}),
+		http.get("*/frameworks/:framework/component-types/links", async () => {
+			log.push("links asked");
+			await held;
+			log.push("links answered");
+		}),
+	);
+	const { queryClient } = await open();
+	const typeRead = (type: string) => (query: Query) =>
+		String(query.queryKey[0]).endsWith(`/component-types/${type}`);
+	await userEvent.click(
+		within(await band()).getByRole("button", { name: /^Re-apply on/ }),
+	);
+	await waitFor(() => {
+		expect(
+			queryClient.getQueryCache().findAll({ predicate: typeRead("stores") })[0]
+				?.state.status,
+		).toBe("error");
+		expect(
+			queryClient.isFetching({
+				predicate: (query) => !typeRead("links")(query),
+			}),
+		).toBe(0);
+	});
+	expect(log).toEqual(["stores", "links asked"]);
+
+	// Act
+	release();
+
+	// Assert
+	await waitFor(() =>
+		expect(log.filter((each) => each === "stores").length).toBeGreaterThan(1),
+	);
+	expect(log.indexOf("links answered")).toBeLessThan(
+		log.indexOf("stores", log.indexOf("stores") + 1),
+	);
+});
+
+test("the change list scrolls inside its viewport, which carries the height cap", async () => {
+	// Arrange
+	current = "v8";
+	storeDraft([RAISE_Z1]);
+	await open();
+
+	// Act
+	const dialog = await openReapply();
+
+	// Assert
+	const changes = await dialog.findByRole("list", {
+		name: "Changes to re-apply",
+	});
+	expect(changes.closest('[data-slot="scroll-area-viewport"]')).toHaveClass(
+		"max-h-80",
+	);
+});
+
+test("choosing a free name for a created row keeps the focus on its toggle", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		rows: {
+			generators: [{ ...AT_V8[0], bus: "west" }, AT_V8[1]] as ComponentBody[],
+			buses: [bus("south"), bus("west")],
+		},
+		referencedBy: BUS_REFERENCES,
+	});
+	storeDraft([
+		{ op: "create", type: "buses", name: "south", id: "c1", body: {} },
+		update("Z1 gas", { bus: "south" }, { bus: "west" }),
+	]);
+	await open();
+	const dialog = await openReapply();
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	const toggle = changes.getByRole("button", { name: "Use south 2 for south" });
+
+	// Act
+	await userEvent.click(toggle);
+
+	// Assert
+	await waitFor(() => expect(toggle).toHaveAttribute("aria-pressed", "true"));
+	expect(toggle).toHaveFocus();
+});
+
+test("a retired version's 404 does not hide another read's failure on Apply", async () => {
+	// Arrange
+	current = "v8";
+	storeDraft([RAISE_Z1]);
+	let down = false;
+	server.use(
+		http.get(
+			"*/projects/:project/networks/:name/components/:type",
+			({ request }) =>
+				down && new URL(request.url).searchParams.get("version") === "v8"
+					? NOT_FOUND()
+					: undefined,
+		),
+		http.get(
+			"*/projects/:project/networks/:name/series\\:index",
+			async ({ request }) => {
+				if (!down || new URL(request.url).searchParams.get("version") !== "v8")
+					return;
+				await delay(50);
+				return STORAGE_DOWN();
+			},
+		),
+	);
+	const { queryClient } = await open();
+	const dialog = await openReapply();
+	await dialog.findByRole("list", { name: "Changes to re-apply" });
+	await act(() =>
+		queryClient.invalidateQueries({
+			predicate: ({ queryKey }) =>
+				JSON.stringify(queryKey).includes('"version":"v8"'),
+		}),
+	);
+	down = true;
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	const alert = within(await dialog.findByRole("alert"));
+	expect(alert.getByText("The results cannot be read.")).toBeVisible();
+	expect(await stored()).toMatchObject({ baseVersion: "v7" });
+});
+
+test("a version saved while the draft is stored leaves the rows it read out of the cache", async () => {
+	// Arrange
+	current = "v8";
+	storeDraft([RAISE_Z1]);
+	server.use(
+		http.get("*/projects/:project/networks/:name", async () => {
+			const draft = (await storedInIndexedDb("conductor", DRAFT_STORE, KEY)) as
+				| { baseVersion: string }
+				| undefined;
+			return HttpResponse.json(
+				getGetNetworkResponseMock({
+					project: "gb",
+					name: "zonal",
+					framework: "pypsa",
+					version_id: draft?.baseVersion === "v8" ? "v9" : "v8",
+					status: "not_run",
+					timesteps: [],
+					component_counts: { generators: 2 },
+				}),
+			);
+		}),
+	);
+	const { queryClient } = await open();
+	const dialog = await openReapply();
+	await dialog.findByRole("list", { name: "Changes to re-apply" });
+	const written = vi.spyOn(queryClient, "setQueryData");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(
+		written.mock.calls.filter(
+			([, data]) =>
+				typeof data === "object" &&
+				data !== null &&
+				"version_id" in data &&
+				data.version_id === "v8",
+		),
+	).toEqual([]);
 });
