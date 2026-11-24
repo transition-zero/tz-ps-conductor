@@ -1,4 +1,4 @@
-import type { QueryClient } from "@tanstack/react-query";
+import { notifyManager, type QueryClient } from "@tanstack/react-query";
 import { getEditComponentsWithJsonMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBatch,
@@ -101,15 +101,9 @@ async function open(type = "buses", first = "Z1", search = "") {
 	const rendered = await renderWithRouter({
 		initialLocation: `${NETWORK}/components/${type}${search}`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell(first, "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell(first, "name"));
 	// A query that answers later rebuilds the edit scope, which closes an open editor.
-	await waitFor(() => expect(rendered.queryClient.isFetching()).toBe(0), {
-		timeout: 5000,
-	});
+	await waitFor(() => expect(rendered.queryClient.isFetching()).toBe(0));
 	return rendered;
 }
 
@@ -178,14 +172,12 @@ function holdShapeRows() {
 	);
 	return async (queryClient: QueryClient) => {
 		openHeldRead();
-		await waitFor(
-			() =>
-				expect(
-					queryClient.getQueryState(
-						componentRowsQueryOptions("gb", "zonal", "shapes", "v7").queryKey,
-					)?.status,
-				).toBe("success"),
-			{ timeout: 5000 },
+		await waitFor(() =>
+			expect(
+				queryClient.getQueryState(
+					componentRowsQueryOptions("gb", "zonal", "shapes", "v7").queryKey,
+				)?.status,
+			).toBe("success"),
 		);
 		await act(() => draftsSettled());
 	};
@@ -207,12 +199,11 @@ async function holdTypes(queryClient: QueryClient) {
 			throw new Error("never answered");
 		}),
 	);
-	// The query tells the page on a timer, so the page draws without the types only after.
 	await act(async () => {
 		void queryClient.resetQueries({
 			queryKey: getListFrameworkComponentTypesQueryKey("pypsa"),
 		});
-		await new Promise((resolve) => setTimeout(resolve, 0));
+		await new Promise<void>((resolve) => notifyManager.schedule(resolve));
 	});
 }
 
@@ -532,11 +523,7 @@ async function goTo(
 	first: string,
 ) {
 	await act(() => router.navigate({ href: `${NETWORK}/components/${type}` }));
-	await screen.findByTestId(
-		gridTestId.cell(first, "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell(first, "name"));
 }
 
 async function editIdx(row: string, to: string) {
@@ -1644,11 +1631,7 @@ test("an earlier version reads no referring type's description", async () => {
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/versions/v3/components/buses`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell("Z1", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("Z1", "name"));
 	await act(() => draftsSettled());
 
 	// Assert

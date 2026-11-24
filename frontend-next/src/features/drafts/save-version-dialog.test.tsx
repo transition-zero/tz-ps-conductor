@@ -277,11 +277,7 @@ function refuses(
 
 async function open(path = `${NETWORK}/components/generators`) {
 	const rendered = await renderWithRouter({ initialLocation: path });
-	await screen.findByTestId(
-		gridTestId.cell("Z1 gas", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
 	await screen.findByRole("button", {
 		name: /^Version 3, draft with 1 change/,
 	});
@@ -514,9 +510,8 @@ test("Solve with a draft opens Save and solve, which saves and then solves the s
 	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
 
 	// Assert
-	await waitFor(
-		() => expect(router.state.location.pathname).toBe(`${NETWORK}/solve`),
-		{ timeout: 5000 },
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${NETWORK}/solve`),
 	);
 	expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull();
 	expect(batches).toHaveLength(1);
@@ -570,11 +565,7 @@ test("a refused save lists the refusal with Go to cell, which focuses the cell h
 
 	// Assert
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-	const refused = await screen.findByTestId(
-		gridTestId.cell("Z1 gas", "p_nom"),
-		{},
-		{ timeout: 5000 },
-	);
+	const refused = await screen.findByTestId(gridTestId.cell("Z1 gas", "p_nom"));
 	await waitFor(() => expect(refused).toHaveFocus());
 	expect(
 		within(refused).getByTitle("p_nom must be at least 0 (got -5)."),
@@ -1565,22 +1556,14 @@ test("Go to cell on a type not yet visited waits for its fields, then shows the 
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell("Z1 gas", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
 	await screen.findByRole("button", { name: "More ways to save" });
 
 	// Act
 	await refuseAndGoTo();
 
 	// Assert
-	const refused = await screen.findByTestId(
-		gridTestId.cell("Z1", "x"),
-		{},
-		{ timeout: 5000 },
-	);
+	const refused = await screen.findByTestId(gridTestId.cell("Z1", "x"));
 	await waitFor(() => expect(refused).toHaveFocus());
 	expect(
 		within(refused).getByTitle("x must be at least 0."),
@@ -1957,9 +1940,8 @@ test("a retry refused as stale after a solve whose answer was lost goes to the r
 	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
 
 	// Assert
-	await waitFor(
-		() => expect(router.state.location.pathname).toBe(`${NETWORK}/solve`),
-		{ timeout: 5000 },
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${NETWORK}/solve`),
 	);
 	expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull();
 	expect(batches).toHaveLength(1);
@@ -2273,8 +2255,6 @@ test("a refusal of a draft another tab discards while Components is not shown ma
 	// Assert
 	const carrier = await screen.findByTestId(
 		gridTestId.cell("Z2 wind", "carrier"),
-		{},
-		{ timeout: 5000 },
 	);
 	expect(within(carrier).queryByTitle("No carrier nuclear.")).toBeNull();
 });
@@ -2291,11 +2271,7 @@ test("a save the server finds unchanged takes away the refusals held from before
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell("Z1 gas", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
 	await screen.findByRole("button", { name: "More ways to save" });
 	let dialog = await openSave();
 	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
@@ -3285,7 +3261,7 @@ test("a draft of 6,000 series sends each one in full", async () => {
 	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
 
 	// Assert
-	await waitFor(() => expect(patches).toHaveLength(1), { timeout: 5000 });
+	await waitFor(() => expect(patches).toHaveLength(1));
 	expect(patches[0]).toEqual({
 		generators: {
 			p_max_pu: Object.fromEntries(names.map((each) => [each, [0.5, 1, 1]])),
@@ -3551,7 +3527,7 @@ test("a mixed draft of 6,000 series and 6,000 renames sends every series under i
 	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
 
 	// Assert
-	await waitFor(() => expect(sent).toHaveLength(1), { timeout: 5000 });
+	await waitFor(() => expect(sent).toHaveLength(1));
 	expect(sent[0]?.batch.operations).toHaveLength(6000);
 	expect(sent[0]?.series).toEqual({
 		generators: {
@@ -3719,11 +3695,7 @@ test("a component refused in a mixed save is listed with Go to cell and marked",
 	await userEvent.click(refusals.getByRole("button", { name: "Go to cell" }));
 
 	// Assert
-	const refused = await screen.findByTestId(
-		gridTestId.cell("Z1 gas", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	const refused = await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
 	await waitFor(() => expect(refused).toHaveFocus());
 	expect(within(refused).getByTitle("Name is taken.")).toBeInTheDocument();
 });
@@ -3878,9 +3850,8 @@ test("a retry refused as stale after a solve whose answer was lost goes to the r
 	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
 
 	// Assert
-	await waitFor(
-		() => expect(router.state.location.pathname).toBe(`${NETWORK}/solve`),
-		{ timeout: 5000 },
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${NETWORK}/solve`),
 	);
 	expect(batches).toHaveLength(1);
 });
@@ -4378,7 +4349,7 @@ test("the solve after a save is posted although the new version's number cannot 
 	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
 
 	// Assert
-	await waitFor(() => expect(solves).toHaveLength(1), { timeout: 5000 });
+	await waitFor(() => expect(solves).toHaveLength(1));
 	expect(solves[0]?.ifMatch).toBe('"v8"');
 });
 
@@ -4500,11 +4471,7 @@ async function openClean() {
 	const rendered = await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell("Z1 gas", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
 	return rendered;
 }
 

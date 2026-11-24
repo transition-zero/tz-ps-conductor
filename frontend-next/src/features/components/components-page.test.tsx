@@ -1,4 +1,4 @@
-import type { QueryClient } from "@tanstack/react-query";
+import { notifyManager, type QueryClient } from "@tanstack/react-query";
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
@@ -586,8 +586,7 @@ test("a rows read that fails after it once answered keeps its rows and says noth
 		await queryClient.refetchQueries({
 			queryKey: componentRowsQueryOptions("gb", "zonal", "generators").queryKey,
 		});
-		// React Query tells its observers on a zero timeout.
-		await new Promise((resolve) => setTimeout(resolve, 0));
+		await new Promise<void>((resolve) => notifyManager.schedule(resolve));
 	});
 
 	// Assert
@@ -805,9 +804,7 @@ test("the rows read again after the network moved past them failing says so, and
 
 	// Assert
 	const table = screen.getByRole("region", { name: "Generators" });
-	expect(
-		await within(table).findByText("Gone.", {}, { timeout: 10000 }),
-	).toBeVisible();
+	expect(await within(table).findByText("Gone.")).toBeVisible();
 	server.use(getListComponentsMockHandler(G2));
 	await userEvent.click(
 		within(table).getByRole("button", { name: "Try again" }),
@@ -904,9 +901,7 @@ test("rows newer than a network read that keeps failing say so, and Try again re
 
 	// Assert
 	const table = screen.getByRole("region", { name: "Generators" });
-	expect(
-		await within(table).findByText("Network gone.", {}, { timeout: 10000 }),
-	).toBeVisible();
+	expect(await within(table).findByText("Network gone.")).toBeVisible();
 	server.use(
 		getGetNetworkMockHandler(() =>
 			getGetNetworkResponseMock({

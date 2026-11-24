@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, vi } from "vitest";
 import { registerGridModules } from "@/components/data-grid";
 import { configureGridForTests } from "@/components/data-grid/testing";
@@ -59,6 +59,8 @@ Element.prototype.getAnimations ??= () => [];
 // calls it on every navigation.
 window.scrollTo = () => {};
 
+// A loaded CI runner outlasts the 1s default.
+configure({ asyncUtilTimeout: 5000 });
 configureGridForTests();
 installIndexedDb();
 

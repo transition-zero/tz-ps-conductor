@@ -75,11 +75,7 @@ beforeEach(() => {
 
 async function open(path = `${NETWORK}/components/generators`) {
 	const rendered = await renderWithRouter({ initialLocation: path });
-	await screen.findByTestId(
-		gridTestId.cell("Z1 gas", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
 	return rendered;
 }
 
@@ -218,11 +214,7 @@ test("a series of one step and a curve of one point read in the singular", async
 	});
 
 	// Assert
-	await screen.findByTestId(
-		gridTestId.cell("Z3 wind", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("Z3 wind", "name"));
 	expect(cell("Z3 wind", "p_max_pu")).toHaveTextContent(/^Series · 1 step$/);
 	expect(cell("Z3 wind", "marginal_cost")).toHaveTextContent(
 		/^Curve · 1 point$/,
@@ -247,11 +239,7 @@ test("a text field holding NaN shows NaN, while a number's NaN default is a dash
 	});
 
 	// Assert
-	await screen.findByTestId(
-		gridTestId.cell("A", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("A", "name"));
 	expect(cell("A", "carrier")).toHaveTextContent(/^NaN$/);
 	expect(cell("A", "p_nom_max")).toHaveTextContent(/^—$/);
 	expect(within(cell("A", "p_nom_max")).getByText("—")).toHaveClass(
@@ -311,9 +299,7 @@ test("while a new version's rows and series are read, the grid keeps the last pa
 	release();
 
 	// Assert
-	await waitFor(() => expect(shownNames()).toEqual(["Z1 gas", "Z2 gas"]), {
-		timeout: 5000,
-	});
+	await waitFor(() => expect(shownNames()).toEqual(["Z1 gas", "Z2 gas"]));
 	expect(header.getAttribute("aria-sort")).toBe("ascending");
 }, 15_000);
 
@@ -336,11 +322,7 @@ test("a field with no default reads as a dash, and sorts as no value", async () 
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell("B", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("B", "name"));
 	expect(cell("B", "p_nom_max")).toHaveTextContent("—");
 
 	// Act
@@ -373,11 +355,7 @@ test("an unbounded value sorts above every number, not as no value", async () =>
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell("B", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("B", "name"));
 
 	// Act
 	const header = await screen.findByRole("columnheader", {
@@ -408,11 +386,7 @@ test("a curve sorts as no value, leaving the numbers around it in order", async 
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell("B", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("B", "name"));
 
 	// Act
 	const header = await screen.findByRole("columnheader", {
@@ -440,11 +414,7 @@ test("a text field set to an empty string reads as a dash", async () => {
 	});
 
 	// Assert
-	await screen.findByTestId(
-		gridTestId.cell("A", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("A", "name"));
 	expect(cell("A", "carrier")).toHaveTextContent(/^—$/);
 });
 
@@ -470,11 +440,7 @@ test("a committable row shows the type's unit-commitment inputs by default", asy
 	});
 
 	// Assert
-	await screen.findByTestId(
-		gridTestId.cell("A", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("A", "name"));
 	expect(leafColumns()).toContain("min_up_time");
 });
 
@@ -499,11 +465,7 @@ test("a small number keeps its digits, and minus zero reads as zero", async () =
 	});
 
 	// Assert
-	await screen.findByTestId(
-		gridTestId.cell("A", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("A", "name"));
 	expect(cell("A", "efficiency")).toHaveTextContent(/^0\.00001$/);
 	expect(cell("B", "efficiency")).toHaveTextContent(/^1\.234568$/);
 	expect(cell("C", "efficiency")).toHaveTextContent(/^0$/);
@@ -523,11 +485,7 @@ test("a component named for an Object property reads its own value, not a series
 	});
 
 	// Assert
-	await screen.findByTestId(
-		gridTestId.cell("constructor", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("constructor", "name"));
 	expect(cell("constructor", "p_max_pu")).toHaveTextContent(/^1$/);
 	expect(cell("Z3 wind", "p_max_pu")).toHaveTextContent("Series · 24 steps");
 });
@@ -750,11 +708,7 @@ describe("Columns", () => {
 		await renderWithRouter({
 			initialLocation: `${NETWORK}/components/global_constraints`,
 		});
-		await screen.findByTestId(
-			gridTestId.cell("co2", "name"),
-			{},
-			{ timeout: 5000 },
-		);
+		await screen.findByTestId(gridTestId.cell("co2", "name"));
 
 		// Act
 		const columns = await openColumns();
@@ -921,11 +875,7 @@ describe("?only=", () => {
 		});
 
 		// Assert
-		await screen.findByTestId(
-			gridTestId.cell("solar", "name"),
-			{},
-			{ timeout: 5000 },
-		);
+		await screen.findByTestId(gridTestId.cell("solar", "name"));
 		expect(shownNames()).toEqual(['["wind"]', "solar"]);
 	});
 
@@ -944,9 +894,7 @@ describe("?only=", () => {
 		});
 
 		// Assert
-		expect(
-			await screen.findByText("No matching rows", {}, { timeout: 5000 }),
-		).toBeVisible();
+		expect(await screen.findByText("No matching rows")).toBeVisible();
 		expect(screen.queryByText("No generators in this network")).toBeNull();
 	});
 
@@ -961,11 +909,7 @@ describe("?only=", () => {
 		});
 
 		// Assert
-		await screen.findByTestId(
-			gridTestId.cell(name, "name"),
-			{},
-			{ timeout: 5000 },
-		);
+		await screen.findByTestId(gridTestId.cell(name, "name"));
 		expect(shownNames()).toEqual([name]);
 		expect(screen.getByText("Only 1 generators")).toBeVisible();
 	});
@@ -1003,11 +947,7 @@ describe("under a base path", () => {
 		});
 
 		// Assert
-		await screen.findByTestId(
-			gridTestId.cell("Z3 wind", "name"),
-			{},
-			{ timeout: 5000 },
-		);
+		await screen.findByTestId(gridTestId.cell("Z3 wind", "name"));
 		expect(shownNames()).toEqual(["Z1 gas", "Z3 wind"]);
 		expect(screen.getByText("Only 2 generators")).toBeVisible();
 	});
@@ -1022,9 +962,7 @@ describe("under a base path", () => {
 		});
 
 		// Assert
-		expect(
-			await screen.findByText("No matching rows", {}, { timeout: 5000 }),
-		).toBeVisible();
+		expect(await screen.findByText("No matching rows")).toBeVisible();
 		expect(router.history.location.search).toBe("?only=1000");
 	});
 });
@@ -1059,11 +997,7 @@ test("a new type opens with an empty filter and every row", async () => {
 	);
 
 	// Assert
-	await screen.findByTestId(
-		gridTestId.cell("L1", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("L1", "name"));
 	expect(screen.getByRole("searchbox", { name: "Filter rows" })).toHaveValue(
 		"",
 	);
@@ -1118,11 +1052,7 @@ describe("the type switcher", () => {
 		await renderWithRouter({
 			initialLocation: `${NETWORK}/versions/v3/components/generators`,
 		});
-		await screen.findByTestId(
-			gridTestId.cell("Z1 gas", "name"),
-			{},
-			{ timeout: 5000 },
-		);
+		await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
 
 		// Act
 		await userEvent.click(screen.getByRole("button", { name: /^Generators/ }));

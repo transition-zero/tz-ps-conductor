@@ -33,6 +33,7 @@ const config = defineConfig(({ mode }) => {
 		test: {
 			environment: "jsdom",
 			setupFiles: ["./src/test/setup.ts"],
+			testTimeout: 20000,
 			exclude: ["node_modules/**", "dist/**", "e2e/**"],
 		},
 	};

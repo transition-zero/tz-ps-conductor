@@ -210,9 +210,11 @@ test("Create sends the network, opens its Overview with no toast, and refreshes 
 		project: "vn",
 		data: { name: "Zonal 2030", framework: "pypsa" },
 	});
-	expect(
-		screen.queryByRole("dialog", { name: "New blank network" }),
-	).toBeNull();
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "New blank network" }),
+		).toBeNull(),
+	);
 	expect(screen.queryByRole("status")).toBeNull();
 	await waitFor(() => expect(projectReads).toBeGreaterThan(projectsBefore));
 	expect(networkReads).toBeGreaterThan(networksBefore);
