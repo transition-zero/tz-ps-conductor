@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from tz_ps_app import build_app
 from tz_ps_http import build_app as build_api_app
 
-_INDEX_HTML = "<!doctype html><title>Composer</title>"
+_INDEX_HTML = "<!doctype html><title>Conductor</title>"
 _ASSET_JS = "console.log('asset');"
 _FAVICON_SVG = "<svg xmlns='http://www.w3.org/2000/svg'/>"
 

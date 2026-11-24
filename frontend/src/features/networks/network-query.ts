@@ -1,6 +1,6 @@
 import type { QueryKey } from "@tanstack/react-query";
-import { getGetNetworkQueryKey } from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getListRunsQueryKey } from "@tz-ps-composer/sdk/generated/runs/runs";
+import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 
 export function isNetworkRunsQuery(
 	queryKey: QueryKey,

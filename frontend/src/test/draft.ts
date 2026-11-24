@@ -24,7 +24,7 @@ export function storeDraft(
 		stamp,
 	}: Stored & { stamp?: string } = {},
 ) {
-	storeInIndexedDb("composer", DRAFT_STORE, draftKey(project, network), {
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey(project, network), {
 		baseVersion,
 		entries,
 		series,
@@ -48,7 +48,7 @@ export function clearDraftFromAnotherTab({
 	network = "iberia-base",
 }: Place = {}) {
 	storeInIndexedDb(
-		"composer",
+		"conductor",
 		DRAFT_STORE,
 		draftKey(project, network),
 		undefined,
@@ -60,7 +60,7 @@ function tellOtherTabs({
 	project = "Iberia 2035",
 	network = "iberia-base",
 }: Place) {
-	const channel = new BroadcastChannel("composer.drafts");
+	const channel = new BroadcastChannel("conductor.drafts");
 	channel.postMessage(draftKey(project, network));
 	channel.close();
 }

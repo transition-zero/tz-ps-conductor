@@ -1,17 +1,30 @@
 import { Menu } from "@base-ui/react/menu";
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { getGetCapabilitiesQueryOptions } from "@tz-ps-composer/sdk/generated/capabilities/capabilities";
-import type { NetworkVersion } from "@tz-ps-composer/sdk/generated/model";
+import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
+import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkQueryOptions,
 	getGetNetworkVersionQueryOptions,
 	getListNetworksQueryOptions,
 	getListNetworkVersionsQueryOptions,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
-import { getListProjectsQueryOptions } from "@tz-ps-composer/sdk/generated/projects/projects";
-import { type ReactElement, type ReactNode, useState } from "react";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListProjectsQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
+import {
+	type ReactElement,
+	type ReactNode,
+	type RefObject,
+	useState,
+} from "react";
+import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
+import { useDraftRecord } from "@/features/drafts/use-draft-record";
+import { changeCount } from "@/features/drafts/utils";
+import { CHANGES_REVEAL, CHANGES_SLOT } from "@/features/history/constants";
+import { changesLink, changesPair } from "@/features/history/utils";
+import { useMakeCopy } from "@/features/networks/use-make-copy";
+import { VERSION_CHIP_ID } from "@/features/shell/constants";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
 import { placeLink } from "@/features/shell/place-link";
 import { useCurrentPlace } from "@/features/shell/use-current-place";
@@ -43,34 +56,46 @@ type FooterItem = {
 	label: string;
 	Icon: LucideIcon;
 	link: ReactElement | null;
+	onSelect?: () => void;
 };
 
 function Switcher({
+	id,
 	trigger,
 	label,
 	className,
 	search,
 	query,
 	onIntent,
+	lead,
 	children,
 	footer,
+	title,
+	container,
 }: {
+	id?: string;
 	trigger: ReactNode;
 	label: string;
+	title?: string;
 	className?: string;
 	search?: string;
 	query: { value: string; onValueChange: (value: string) => void };
 	// Starts the reads the menu will show, before it opens.
 	onIntent?: () => void;
+	// At the top of the list, kept while the search filters it.
+	lead?: ReactNode;
 	// Mounted only while the menu is open, so its reads wait for the menu.
 	children?: ReactNode;
 	footer: FooterItem[];
+	container?: RefObject<HTMLElement | null>;
 }) {
 	return (
 		<Menu.FilterProvider {...query} filter={null}>
 			<DropdownMenu>
 				<DropdownMenuTrigger
+					id={id}
 					aria-label={label}
+					title={title}
 					onPointerEnter={onIntent}
 					onFocus={onIntent}
 					className={cn(
@@ -80,7 +105,11 @@ function Switcher({
 				>
 					{trigger}
 				</DropdownMenuTrigger>
-				<DropdownMenuContent variant="elevated" className="flex w-80 flex-col">
+				<DropdownMenuContent
+					variant="elevated"
+					container={container}
+					className="flex w-80 flex-col"
+				>
 					{search !== undefined && (
 						<div className="flex h-10 shrink-0 items-center gap-2 rounded-lg bg-background px-3">
 							<SearchIcon className="size-4 text-foreground-secondary" />
@@ -92,6 +121,7 @@ function Switcher({
 						</div>
 					)}
 					<Menu.List className="mt-1.5 flex min-h-0 flex-col">
+						{lead}
 						{children !== undefined && (
 							<>
 								<ScrollArea className="-mx-2 flex max-h-96 min-h-0 flex-col">
@@ -101,8 +131,17 @@ function Switcher({
 							</>
 						)}
 						<div className="shrink-0">
-							{footer.map(({ label, Icon, link }) =>
-								link ? (
+							{footer.map(({ label, Icon, link, onSelect }) =>
+								onSelect ? (
+									<DropdownMenuItem
+										key={label}
+										label={label}
+										onClick={onSelect}
+									>
+										<Icon />
+										<span className="truncate">{label}</span>
+									</DropdownMenuItem>
+								) : link ? (
 									<DropdownMenuItem key={label} label={label} render={link}>
 										<Icon />
 										<span className="truncate">{label}</span>
@@ -186,9 +225,11 @@ function ProjectList({ project, query }: { project: string; query: string }) {
 export function ProjectCrumb({
 	project,
 	inNetwork,
+	container,
 }: {
 	project: string;
 	inNetwork: boolean;
+	container?: RefObject<HTMLElement | null>;
 }) {
 	const { t } = useLingui();
 	const [query, setQuery] = useState("");
@@ -196,6 +237,7 @@ export function ProjectCrumb({
 		<>
 			<Switcher
 				label={t`Project ${project}, switch project`}
+				container={container}
 				className="ms-1"
 				trigger={
 					// A narrow bar keeps only the folder icon.
@@ -269,9 +311,11 @@ function NetworkList({
 export function NetworkCrumb({
 	project,
 	name,
+	container,
 }: {
 	project: string;
 	name: string;
+	container?: RefObject<HTMLElement | null>;
 }) {
 	const { t } = useLingui();
 	const [query, setQuery] = useState("");
@@ -279,6 +323,7 @@ export function NetworkCrumb({
 		<>
 			<Switcher
 				label={t`Network ${name}, switch network`}
+				container={container}
 				trigger={
 					<>
 						<span className="truncate text-foreground">{name}</span>
@@ -306,20 +351,39 @@ function VersionItem({
 	version,
 	link,
 	mark,
+	changes,
 }: {
 	version: NetworkVersion;
 	link: ReactElement;
 	mark?: ReactNode;
+	changes?: ReactElement;
 }) {
 	const { t, i18n } = useLingui();
+	const number = i18n.number(version.version_number);
+	const { title } = version;
 	return (
-		<DropdownMenuItem render={link}>
-			<span className="w-7 shrink-0 text-xs font-medium text-foreground-secondary tabular-nums">
-				{t`v${i18n.number(version.version_number)}`}
-			</span>
-			<span className="min-w-0 flex-1 truncate">{version.title}</span>
-			{mark}
-		</DropdownMenuItem>
+		<div className="group/row relative w-0 min-w-full">
+			<DropdownMenuItem render={link}>
+				<span className="w-7 shrink-0 text-xs font-medium text-foreground-secondary tabular-nums">
+					{t`v${number}`}
+				</span>
+				<span className="min-w-0 flex-1 truncate">{version.title}</span>
+				{mark}
+				{changes !== undefined && <span aria-hidden className={CHANGES_SLOT} />}
+			</DropdownMenuItem>
+			{changes !== undefined && (
+				<DropdownMenuItem
+					aria-label={t`Changes in v${number}, ${title}`}
+					render={changes}
+					className={cn(
+						"absolute end-2 top-1/2 h-6 w-auto -translate-y-1/2 border bg-background px-2 text-xs",
+						CHANGES_REVEAL,
+					)}
+				>
+					{t`Changes`}
+				</DropdownMenuItem>
+			)}
+		</div>
 	);
 }
 
@@ -327,10 +391,12 @@ function VersionList({
 	project,
 	name,
 	query,
+	drafted,
 }: {
 	project: string;
 	name: string;
 	query: string;
+	drafted: boolean;
 }) {
 	const { t } = useLingui();
 	const readOnly = useReadOnlyVersion();
@@ -348,6 +414,12 @@ function VersionList({
 		)
 		.slice(-8)
 		.reverse();
+	const changesOf = (version: NetworkVersion) => {
+		const pair = changesPair(data.items, version.version_id);
+		return pair === null ? undefined : (
+			<Link {...changesLink(project, name, pair)} />
+		);
+	};
 	return (
 		<>
 			{latest && (
@@ -355,7 +427,14 @@ function VersionList({
 					<VersionItem
 						version={latest}
 						link={<Link {...placeLink(project, name, null, place)} />}
-						mark={readOnly === null && <CheckIcon />}
+						mark={
+							readOnly === null &&
+							(drafted ? (
+								<span aria-hidden className="size-4 shrink-0" />
+							) : (
+								<CheckIcon />
+							))
+						}
 					/>
 				</SwitcherGroup>
 			)}
@@ -370,6 +449,7 @@ function VersionList({
 									{...placeLink(project, name, version.version_id, place)}
 								/>
 							}
+							changes={changesOf(version)}
 							mark={
 								version.version_id === readOnly?.version_id && (
 									<span className="text-xs text-muted-foreground">{t`viewing`}</span>
@@ -388,12 +468,60 @@ function VersionList({
 	);
 }
 
-export function VersionBadge({
+function DraftBlock({
 	project,
 	name,
+	number,
+	count,
 }: {
 	project: string;
 	name: string;
+	number: string;
+	count: number;
+}) {
+	const { t } = useLingui();
+	const title = t`${plural(count, {
+		one: "Draft · # unsaved change",
+		other: "Draft · # unsaved changes",
+	})}`;
+	return (
+		<>
+			<div className="rounded-lg bg-background p-1">
+				<div className="flex min-h-9 items-center gap-2.5 px-2 text-sm font-medium text-foreground">
+					<span
+						aria-hidden
+						className="size-1.5 shrink-0 rounded-full bg-warning"
+					/>
+					<span className="min-w-0 flex-1 truncate">
+						{title}
+						<span className="ms-1 font-normal text-muted-foreground">
+							{t`· on v${number}`}
+						</span>
+					</span>
+					<CheckIcon className="size-4 shrink-0" />
+				</div>
+				<div className="flex items-center gap-1 ps-4.5">
+					<DropdownMenuItem
+						onClick={() => useDiscardDraft.getState().open({ project, name })}
+						className="ms-auto h-8 w-auto px-2.5 text-muted-foreground"
+					>
+						{t`Discard`}
+					</DropdownMenuItem>
+				</div>
+			</div>
+			<DropdownMenuSeparator className="-mx-2 mb-1.5" />
+		</>
+	);
+}
+
+export function VersionBadge({
+	project,
+	name,
+	container,
+}: {
+	project: string;
+	name: string;
+	container?: RefObject<HTMLElement | null>;
 }) {
 	const { t, i18n } = useLingui();
 	const queryClient = useQueryClient();
@@ -407,23 +535,55 @@ export function VersionBadge({
 		...getGetNetworkVersionQueryOptions(project, name, currentId ?? ""),
 		enabled: readOnly === null && currentId !== undefined,
 	});
+	const draft = useDraftRecord(project, name, readOnly === null);
 	const number = readOnly?.version_number ?? current.data?.version_number;
 	const locked = readOnly !== null && keepsHistory;
 	if (number === undefined) return null;
+	const title = locked ? readOnly.title || undefined : undefined;
+	const shown = i18n.number(number);
+	const count = changeCount(draft);
+	const changes = t`${plural(count, { one: "# change", other: "# changes" })}`;
+	const compact = i18n.number(count, { notation: "compact" });
+	// From 1,000 the badge reads "5.2k changes"; its tooltip holds the count.
+	const short =
+		count >= 1000
+			? t`${plural(count, { one: `${compact} change`, other: `${compact} changes` })}`
+			: changes;
 
 	return (
 		<Switcher
-			label={t`Version ${i18n.number(number)}, open versions`}
-			className="ms-1.5 h-7 shrink-0 bg-foreground/5 ps-2.5 pe-2 font-medium text-foreground hover:bg-foreground/10 aria-expanded:bg-foreground/10"
+			id={VERSION_CHIP_ID}
+			label={
+				locked
+					? t`Version ${shown}, read-only, open versions`
+					: count > 0
+						? t`Version ${shown}, draft with ${changes}, open versions`
+						: t`Version ${shown}, open versions`
+			}
+			title={title ?? (count >= 1000 ? t`${changes} on v${shown}` : undefined)}
+			container={container}
+			className={cn(
+				"ms-1.5 h-7 min-w-0 ps-2.5 pe-2 font-medium",
+				count > 0
+					? "border border-warning/30 bg-warning/10 text-warning-text hover:bg-warning/20 hover:text-warning-text aria-expanded:bg-warning/20 aria-expanded:text-warning-text"
+					: "bg-foreground/5 text-foreground hover:bg-foreground/10 aria-expanded:bg-foreground/10",
+			)}
 			trigger={
 				<>
 					{locked && <LockIcon className="size-3.5 shrink-0" />}
-					<span>
-						{locked
-							? t`V${i18n.number(number)} · Read-only`
-							: t`V${i18n.number(number)}`}
+					<span className="min-w-0 max-w-60 truncate">
+						{title !== undefined
+							? t`V${shown} · ${title}`
+							: count > 0
+								? t`V${shown} · Draft · ${short}`
+								: t`V${shown}`}
 					</span>
-					<ChevronDownIcon className="size-4 shrink-0 text-foreground-secondary" />
+					<ChevronDownIcon
+						className={cn(
+							"size-4 shrink-0",
+							count === 0 && "text-foreground-secondary",
+						)}
+					/>
 				</>
 			}
 			search={keepsHistory ? t`Filter versions` : undefined}
@@ -436,6 +596,16 @@ export function VersionBadge({
 								.catch(() => {})
 					: undefined
 			}
+			lead={
+				count > 0 && (
+					<DraftBlock
+						project={project}
+						name={name}
+						number={shown}
+						count={count}
+					/>
+				)
+			}
 			footer={[
 				...(keepsHistory
 					? [
@@ -446,16 +616,30 @@ export function VersionBadge({
 									<Link
 										to="/projects/$project/networks/$name/versions"
 										params={{ project, name }}
+										search={readOnly ? { version: readOnly.version_id } : {}}
 									/>
 								),
 							},
 						]
 					: []),
-				{ label: t`Make a copy…`, Icon: CopyIcon, link: null },
+				{
+					label: t`Make a copy…`,
+					Icon: CopyIcon,
+					link: null,
+					onSelect: () =>
+						useMakeCopy
+							.getState()
+							.open({ project, name, versionId: readOnly?.version_id }),
+				},
 			]}
 		>
 			{keepsHistory ? (
-				<VersionList project={project} name={name} query={query} />
+				<VersionList
+					project={project}
+					name={name}
+					query={query}
+					drafted={count > 0}
+				/>
 			) : undefined}
 		</Switcher>
 	);

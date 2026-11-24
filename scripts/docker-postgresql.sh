@@ -11,13 +11,15 @@ fi
 cd "$(dirname "$0")/.."
 
 data="${data:-$PWD/.context/postgres}"
-network=composer-net
-database=composer-db
-image=tz-ps-composer:postgresql
+network=conductor-net
+database=conductor-db
+app=conductor-app
+image=tz-ps-conductor:postgresql
+volume=conductor-data
 # The test suite's embedded-postgres is 18, and from 18 the image keeps its files under
 # /var/lib/postgresql/<major>, so a mount at the older /var/lib/postgresql/data fails.
 postgres_image=postgres:18
-password="${POSTGRES_PASSWORD:-composer}"
+password="${POSTGRES_PASSWORD:-conductor}"
 readiness_attempts=60
 
 main() {
@@ -52,7 +54,7 @@ start_database() {
     return
   fi
   docker run -d --name "$database" --network "$network" \
-    -e POSTGRES_USER=composer -e POSTGRES_PASSWORD="$password" -e POSTGRES_DB=composer \
+    -e POSTGRES_USER=conductor -e POSTGRES_PASSWORD="$password" -e POSTGRES_DB=conductor \
     -v "$data:/var/lib/postgresql" "$postgres_image" >/dev/null
 }
 
@@ -60,7 +62,7 @@ start_database() {
 wait_for_database() {
   local attempt
   for ((attempt = 1; attempt <= readiness_attempts; attempt++)); do
-    if docker exec "$database" pg_isready -q -h 127.0.0.1 -U composer -d composer; then
+    if docker exec "$database" pg_isready -q -h 127.0.0.1 -U conductor -d conductor; then
       return
     fi
     sleep 1
@@ -70,16 +72,31 @@ wait_for_database() {
 }
 
 serve_app() {
-  local url="postgresql+asyncpg://composer@$database:5432/composer"
+  local url="postgresql+asyncpg://conductor@$database:5432/conductor"
   local config="{\"storage\": {\"kind\": \"local\", \"root_path\": \"/data\", \"warehouse_kind\": \"POSTGRESQL\", \"warehouse_settings\": {\"url\": \"$url\"}}, \"http_server\": {\"host\": \"0.0.0.0\", \"port\": 8080}}"
-  exec docker run --rm --name composer-app --network "$network" -p 8080:8080 \
-    -v composer-data:/data -e PGPASSWORD="$password" -e TZ_PS_COMPOSER_CONFIG="$config" "$image"
+  exec docker run --rm --name "$app" --network "$network" -p 8080:8080 \
+    -v "$volume:/data" -e PGPASSWORD="$password" -e TZ_PS_CONDUCTOR_CONFIG="$config" "$image"
+}
+
+# The app runs with --rm, so it can be gone between the inspect and the removal.
+remove_container() {
+  local output
+  if ! output=$(docker rm -f "$1" 2>&1 >/dev/null); then
+    if [[ "$output" != *"No such container"* ]]; then
+      echo "$output" >&2
+      exit 1
+    fi
+  fi
 }
 
 stop() {
-  if docker container inspect "$database" >/dev/null 2>&1; then
-    docker rm -f "$database" >/dev/null
-  fi
+  local container
+  # An app still attached to its network makes the network's removal fail.
+  for container in "$app" "$database"; do
+    if docker container inspect "$container" >/dev/null 2>&1; then
+      remove_container "$container"
+    fi
+  done
   if docker network inspect "$network" >/dev/null 2>&1; then
     docker network rm "$network" >/dev/null
   fi

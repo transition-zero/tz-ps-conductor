@@ -10,12 +10,14 @@ import pytest
 from tz_ps_datawarehouse import StorageConfig, Warehouse, WarehouseKind, build_warehouse
 from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_models import (
+    ColumnSelection,
     ComponentModel,
     ComponentSelection,
     NetworkKey,
     NetworkModel,
     Parameter,
     ProjectModel,
+    TypeColumns,
     ValueKind,
 )
 
@@ -91,3 +93,34 @@ def test_the_listener_sees_the_rows_of_a_whole_read(
 
     # Assert
     assert {row["component_type"] for row in fetched_rows} == {"Bus", "Generator"}
+
+
+def test_a_column_read_fetches_no_value_of_an_attribute_it_does_not_select(
+    warehouse: Warehouse, fetched_rows: list[dict[str, Any]]
+) -> None:
+    # Arrange
+    network = warehouse.networks.get_version(KEY).network
+    for name in ("zone_1", "zone_2"):
+        body: dict[str, Any] = {"name": name, "component_type": "Bus", "x": 5.0, "v_nom": 380.0}
+        network.add_or_replace(ComponentModel(**body))
+    warehouse.networks.update(KEY, network, "add coordinates")
+    fetched_rows.clear()
+
+    # Act
+    read = warehouse.networks.get_document(
+        KEY, components=ColumnSelection((TypeColumns("Bus", frozenset({"x"})),))
+    )
+
+    # Assert
+    assert [component.get("x") for component in read.document["components"]] == [5.0, 5.0]
+    assert {row["component_type"] for row in fetched_rows} == {"Bus"}
+    assert {
+        attribute for row in fetched_rows for attribute in _list_attributes(row.get("attribute"))
+    } == {"x"}
+
+
+def _list_attributes(held: object) -> list[object]:
+    """A scalar row holds its component's attributes as one array."""
+    if held is None:
+        return []
+    return list(held) if isinstance(held, list) else [held]

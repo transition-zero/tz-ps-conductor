@@ -24,7 +24,6 @@ from tz_ps_datawarehouse import (
 from tz_ps_models import (
     FailureReason,
     HandoverInput,
-    HandoverKeys,
     HandoverTarget,
     JobAttempt,
     JobStatus,
@@ -33,7 +32,6 @@ from tz_ps_models import (
     NetworkRef,
     NewVersionTarget,
     NulCharacterError,
-    ObjectKey,
     Outcome,
     RecordResult,
     RunLog,
@@ -44,19 +42,16 @@ from tz_ps_models import (
     UnpinnedNetworkError,
     VersionId,
 )
+from tz_ps_testing.handover_keys import build_handover_keys, build_handover_keys_with_run_values
 
 BASELINE = NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
 EXPANSION = NetworkRef(project="acme", name="expansion", version_id=VersionId("v1"))
 
 
-def _build_keys(prefix: str) -> HandoverKeys:
-    return HandoverKeys(
-        topology=ObjectKey(f"{prefix}/topology.json"), series=ObjectKey(f"{prefix}/series.parquet")
-    )
-
-
-HANDOVER_INPUT = HandoverInput(framework="pypsa", keys=_build_keys("workflow-run/run-7/load"))
-HANDOVER_TARGET = HandoverTarget(keys=_build_keys("workflow-run/run-7/solve"))
+HANDOVER_INPUT = HandoverInput(
+    framework="pypsa", keys=build_handover_keys("workflow-run/run-7/load")
+)
+HANDOVER_TARGET = HandoverTarget(keys=build_handover_keys("workflow-run/run-7/solve"))
 
 
 def _request_for(
@@ -84,6 +79,13 @@ EVERY_KIND = {
     ),
     "handover into a handover": RunRequest(
         method="optimize", input=HANDOVER_INPUT, target=HANDOVER_TARGET
+    ),
+    "handovers that name run values": RunRequest(
+        method="optimize",
+        input=HandoverInput(
+            framework="pypsa", keys=build_handover_keys_with_run_values("workflow-run/run-7/solve")
+        ),
+        target=HandoverTarget(keys=build_handover_keys_with_run_values("workflow-run/run-7/again")),
     ),
 }
 
@@ -451,7 +453,9 @@ def test_an_idempotency_key_replayed_for_another_target_raises(run_store: RunSto
 
 def test_an_idempotency_key_replayed_for_another_handover_raises(run_store: RunStore) -> None:
     run_store.submit(EVERY_KIND["handover into a handover"], idempotency_key="retry-me")
-    elsewhere = HandoverInput(framework="pypsa", keys=_build_keys("workflow-run/run-7/raise"))
+    elsewhere = HandoverInput(
+        framework="pypsa", keys=build_handover_keys("workflow-run/run-7/raise")
+    )
 
     with pytest.raises(IdempotencyConflictError):
         run_store.submit(
@@ -1029,7 +1033,7 @@ def test_the_cap_keeps_the_head_and_the_tail(capped_run_store: RunStore) -> None
     head, marker, tail = log.lines[:2], log.lines[2], log.lines[3:]
     assert [line.text for line in head] == ["line 1", "line 2"]
     assert [line.text for line in tail] == ["line 8", "line 9", "line 10"]
-    assert marker.source is LogSource.COMPOSER
+    assert marker.source is LogSource.CONDUCTOR
     assert "5 lines dropped" in marker.text
 
 
@@ -1085,7 +1089,7 @@ def test_a_restart_clears_one_attempt_only(run_store: RunStore) -> None:
         )
 
     [marker] = read(submission.job_id, 1).lines
-    assert marker.source is LogSource.COMPOSER
+    assert marker.source is LogSource.CONDUCTOR
     assert _read_texts(read(submission.job_id, 2)) == ["second attempt"]
     assert _read_texts(read(retry, 1)) == ["another job"]
 

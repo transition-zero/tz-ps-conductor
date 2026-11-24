@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from collections import Counter
 from datetime import datetime
 from enum import StrEnum
@@ -8,6 +9,7 @@ from typing import Annotated, Any
 from pydantic import (
     AfterValidator,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     JsonValue,
@@ -18,15 +20,18 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import InitErrorDetails, PydanticCustomError
-from tz_ps_expressions import AttributeKind, find_measure
+from tz_ps_expressions import find_measure
 from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
     Dimension,
+    ExportFailureReason,
+    ExportStatus,
     ExpressionMode,
     ExtendedFloat,
     FailureReason,
     ImportFailureReason,
+    ImportPhase,
     ImportStatus,
     MethodPrecondition,
     MethodWrites,
@@ -41,6 +46,9 @@ from tz_ps_models import (
     SeriesSupport,
     StepStatus,
     StorableText,
+    TypeGlyph,
+    TypeSection,
+    TypeVisibility,
     ValueType,
     WorkflowRunStatus,
     validate_addressable_name,
@@ -50,13 +58,15 @@ from tz_ps_models import (
 from tz_ps_models import SolveOption as ModelSolveOption
 from tz_ps_models.constraints import validate_distinct_constraint_names
 from tz_ps_models.derived_values import validate_distinct_derived_value_names
+from tz_ps_models.expressions import AttributeKind
+from tz_ps_models.float_array import normalise_metadata_value
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import LoadFailureReason
 from tz_ps_workflow.graph import NodeStatus
 
-from tz_ps_composer.capabilities import CapabilityReason
-from tz_ps_composer.measures_backfill import UnavailableMeasureReason
-from tz_ps_composer.release import ReleaseChannel
+from tz_ps_conductor.capabilities import CapabilityReason
+from tz_ps_conductor.measures_backfill import UnavailableMeasureReason
+from tz_ps_conductor.release import ReleaseChannel
 from tz_ps_http.workflow_forms import WorkflowForm, WorkflowStepDescription
 
 PROBLEM_JSON = "application/problem+json"
@@ -199,11 +209,19 @@ class Project(BaseModel):
 
 class ProjectSort(StrEnum):
     NAME = "name"
+    NAME_DESCENDING = "-name"
+    FEWEST_NETWORKS_FIRST = "network_count"
+    MOST_NETWORKS_FIRST = "-network_count"
+    LAST_UPDATED_LAST = "last_updated_at"
     LAST_UPDATED_FIRST = "-last_updated_at"
 
 
 class NetworkSort(StrEnum):
     NAME = "name"
+    NAME_DESCENDING = "-name"
+    PROJECT = "project"
+    PROJECT_DESCENDING = "-project"
+    LAST_UPDATED_LAST = "updated_at"
     LAST_UPDATED_FIRST = "-updated_at"
 
 
@@ -295,12 +313,14 @@ class NetworkTimesteps(BaseModel):
 
     timesteps: Timesteps
     snapshot_weightings: WeightingValuesByName | None = None
+    title: VersionTitle | None = None
 
 
 class SnapshotWeightings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     weightings: WeightingValuesByName
+    title: VersionTitle | None = None
 
 
 class NetworkSnapshotWeightings(BaseModel):
@@ -312,12 +332,14 @@ class NetworkConstraints(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     constraints: Annotated[list[Constraint], AfterValidator(_validate_distinct_constraints)]
+    title: VersionTitle | None = None
 
 
 class NetworkDerivedValues(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     derived_values: Annotated[list[DerivedValue], AfterValidator(_validate_distinct_derived_values)]
+    title: VersionTitle | None = None
 
 
 class ConstraintCheckProblem(BaseModel):
@@ -630,6 +652,96 @@ class ComponentPage(BaseModel):
     ] = None
 
 
+def _as_finite_or_none(value: object) -> float | None:
+    held = normalise_metadata_value(value)
+    if isinstance(held, bool | str):
+        return None
+    try:
+        number = float(held)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _as_text_or_none(value: object) -> str | None:
+    return value if isinstance(value, str) else None
+
+
+MapNumbers = list[Annotated[float | None, BeforeValidator(_as_finite_or_none)]]
+MapTexts = list[Annotated[str | None, BeforeValidator(_as_text_or_none)]]
+
+
+class MapBuses(BaseModel):
+    name: list[str]
+    x: MapNumbers
+    y: MapNumbers
+    carrier: MapTexts
+    v_nom: MapNumbers
+
+
+class MapLines(BaseModel):
+    name: list[str]
+    bus0: MapTexts
+    bus1: MapTexts
+    s_nom: MapNumbers
+    length: MapNumbers
+
+
+class MapTransformers(BaseModel):
+    name: list[str]
+    bus0: MapTexts
+    bus1: MapTexts
+    s_nom: MapNumbers
+
+
+class MapLinks(BaseModel):
+    name: list[str]
+    bus0: MapTexts
+    bus1: MapTexts
+    carrier: MapTexts
+    p_nom: MapNumbers
+    ports: dict[str, MapTexts]
+
+
+class MapUnits(BaseModel):
+    name: list[str]
+    bus: MapTexts
+    carrier: MapTexts
+    p_nom: MapNumbers
+
+
+class MapLoads(BaseModel):
+    name: list[str]
+    bus: MapTexts
+    p_set: MapNumbers
+
+
+class MapStores(BaseModel):
+    name: list[str]
+    bus: MapTexts
+    carrier: MapTexts
+    e_nom: MapNumbers
+
+
+class MapCarriers(BaseModel):
+    name: list[str]
+    color: MapTexts
+    nice_name: MapTexts
+
+
+class NetworkMap(BaseModel):
+    version_id: str
+    buses: MapBuses
+    lines: MapLines
+    transformers: MapTransformers
+    links: MapLinks
+    generators: MapUnits
+    loads: MapLoads
+    storage_units: MapUnits
+    stores: MapStores
+    carriers: MapCarriers
+
+
 class WriteWarning(BaseModel):
     type: str
     location: str
@@ -729,9 +841,24 @@ class Capability(BaseModel):
     detail: str
 
 
+class NetworkFileFormat(BaseModel):
+    format: str
+    framework: str
+    title: str
+    file_extension: str
+    can_import: bool
+    can_export: bool
+
+
+class NetworkFilesCapability(Capability):
+    formats: list[NetworkFileFormat]
+
+
 class Capabilities(BaseModel):
     network_history: Capability
     run_measures: Capability
+    network_files: NetworkFilesCapability
+    mcp_server: Capability
 
 
 class NewerRelease(BaseModel):
@@ -746,11 +873,25 @@ class AppVersion(BaseModel):
     newer_release: NewerRelease | None
 
 
+class ComponentTypeSection(BaseModel):
+    slug: TypeSection
+    rank: int
+
+
+class ComponentTypeDisplay(BaseModel):
+    glyph: TypeGlyph
+    rank: int
+    visibility: TypeVisibility
+    section: ComponentTypeSection
+    parent: str | None
+
+
 class ComponentTypeSummary(BaseModel):
     component_type: str
     url_token: str
     description: OptInDescription = None
     field_count: int
+    display: ComponentTypeDisplay
 
 
 class ComponentTypeSummaryPage(BaseModel):
@@ -852,6 +993,7 @@ class ComponentTypeDescription(BaseModel):
     component_type: str
     url_token: str
     description: OptInDescription = None
+    display: ComponentTypeDisplay
     fields: list[FieldDescription]
     port_families: list[PortFamily]
     referenced_by: list[IncomingReference]
@@ -904,9 +1046,11 @@ class RunLogPage(BaseModel):
 class NetworkImport(BaseModel):
     id: str
     status: ImportStatus
+    phase: ImportPhase | None = None
     project: str
     name: str
     framework: str
+    format: str
     file_name: str
     submitted_at: datetime
     started_at: datetime | None = None
@@ -917,6 +1061,23 @@ class NetworkImport(BaseModel):
     network: Network | None = None
     warnings: list[WriteWarning]
     dropped_warnings: int
+
+
+class NetworkExport(BaseModel):
+    id: str
+    status: ExportStatus
+    project: str
+    name: str
+    version_id: str
+    framework: str
+    format: str
+    file_name: str
+    has_file: bool
+    submitted_at: datetime
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    error: str | None = None
+    failure_reason: ExportFailureReason | None = None
 
 
 class WorkflowRun(BaseModel):

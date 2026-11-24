@@ -2,15 +2,15 @@ import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import {
 	getDeleteNetworkMutationKey,
-	getListNetworksQueryKey,
 	useDeleteNetwork,
-} from "@tz-ps-composer/sdk/generated/networks/networks";
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { toast } from "sonner";
 import {
 	problemSlug,
 	readProblem,
 	toastProblem,
 } from "#/features/forms/problem";
+import { invalidateNetworkLists } from "#/features/networks/network-lists";
 import { track } from "#/features/product-tips/track";
 import {
 	AlertDialog,
@@ -86,9 +86,7 @@ export function DeleteNetworkDialog({
 		}
 		// Leave the page before dropping its queries: a re-render of the still-mounted
 		// network page would refetch the deleted network and throw to the error state.
-		await queryClient.invalidateQueries({
-			queryKey: getListNetworksQueryKey(project),
-		});
+		await invalidateNetworkLists(queryClient, project);
 		if (currentProject === project && currentNetwork === name) {
 			await navigate({ to: "/projects/$project", params: { project } });
 		}

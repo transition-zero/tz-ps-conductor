@@ -10,10 +10,10 @@ from typing import Any, ClassVar
 import numpy as np
 import pytest
 from pydantic import ValidationError
-from tz_ps_expressions import AttributeKind
 from tz_ps_models import ComponentKey, ComponentModel, FloatArray, Framework, NetworkModel
 from tz_ps_models.component import ComponentType
 from tz_ps_models.errors import InvalidNetworkValuesError, ValueShapeError
+from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.parameter import (
     Parameter,
     ParameterType,
