@@ -113,7 +113,7 @@ msgid "{0, plural, one {# transformer} other {# transformers}} · {1}"
 msgstr "{0, plural, one {# transformer} other {# transformers}} · {1}"
 
 #. placeholder {0}: names.length
-#: src/features/component-panel/component-panel.tsx
+#: src/features/component-panel/form-panel.tsx
 msgid "{0, plural, one {Added # {one} to your draft.} other {Added # {other} to your draft.}}"
 msgstr "{0, plural, one {Added # {one} to your draft.} other {Added # {other} to your draft.}}"
 
@@ -153,7 +153,7 @@ msgid "{0, plural, one {Search # carrier} other {Search # carriers}}"
 msgstr "{0, plural, one {Search # carrier} other {Search # carriers}}"
 
 #. placeholder {0}: listed.length
-#: src/features/component-panel/component-panel.tsx
+#: src/features/component-panel/grouped-fields.tsx
 msgid "{0, plural, one {Show all # field} other {Show all # fields}}"
 msgstr "{0, plural, one {Show all # field} other {Show all # fields}}"
 
@@ -409,7 +409,7 @@ msgstr "{count, plural, one {# series edit is left out: the time axis changed.} 
 msgid "{count, plural, one {# snapshot} other {# snapshots}}"
 msgstr "{count, plural, one {# snapshot} other {# snapshots}}"
 
-#: src/features/component-panel/component-panel.tsx
+#: src/features/component-panel/form-panel.tsx
 msgid "{count, plural, one {Add # {one} to draft} other {Add # {other} to draft}}"
 msgstr "{count, plural, one {Add # {one} to draft} other {Add # {other} to draft}}"
 
@@ -672,7 +672,7 @@ msgstr "{name} is back to how v{from} was. v{latest} stays in History."
 msgid "{name} is deleted in your draft."
 msgstr "{name} is deleted in your draft."
 
-#: src/features/component-panel/component-panel.tsx
+#: src/features/component-panel/form-panel.tsx
 msgid "{name} is listed twice."
 msgstr "{name} is listed twice."
 
@@ -737,7 +737,7 @@ msgstr "{selected} selected"
 msgid "{shown} at every snapshot"
 msgstr "{shown} at every snapshot"
 
-#: src/features/component-panel/component-panel.tsx
+#: src/features/component-panel/form-panel.tsx
 msgid "{shown} is no longer in the draft, so nothing was applied."
 msgstr "{shown} is no longer in the draft, so nothing was applied."
 
@@ -873,7 +873,7 @@ msgstr "A name cannot contain /, ? or #"
 msgid "A name cannot contain control characters"
 msgstr "A name cannot contain control characters"
 
-#: src/features/component-panel/component-panel.tsx
+#: src/features/component-panel/form-panel.tsx
 #: src/features/components/utils.ts
 msgid "A name is required."
 msgstr "A name is required."
@@ -929,7 +929,7 @@ msgstr "Actions for {name}"
 msgid "Add {one}"
 msgstr "Add {one}"
 
-#: src/features/component-panel/component-panel.tsx
+#: src/features/component-panel/form-panel.tsx
 msgid "Add {other}"
 msgstr "Add {other}"
 
@@ -963,7 +963,7 @@ msgstr "Add one in Components."
 msgid "Add option"
 msgstr "Add option"
 
-#: src/features/component-panel/component-panel.tsx
+#: src/features/component-panel/form-panel.tsx
 msgid "Add to draft"
 msgstr "Add to draft"
 
@@ -1053,7 +1053,7 @@ msgstr "Applies only when {name} is {first}."
 msgid "Applies only when {name} is one of {allowed}."
 msgstr "Applies only when {name} is one of {allowed}."
 
-#: src/features/component-panel/component-panel.tsx
+#: src/features/component-panel/form-panel.tsx
 msgid "Apply to draft"
 msgstr "Apply to draft"
 
@@ -1162,7 +1162,7 @@ msgstr "Buses"
 
 #: src/components/confirm-delete-dialog.tsx
 #: src/components/rename-dialog.tsx
-#: src/features/component-panel/component-panel.tsx
+#: src/features/component-panel/form-panel.tsx
 #: src/features/components/delete-dialog.tsx
 #: src/features/components/set-cells-dialog.tsx
 #: src/features/drafts/reapply-draft-dialog.tsx
@@ -1297,7 +1297,7 @@ msgstr "Clear selection"
 msgid "Click two versions in Version history on the left."
 msgstr "Click two versions in Version history on the left."
 
-#: src/features/component-panel/component-panel.tsx
+#: src/features/component-panel/panel-header.tsx
 #: src/features/history/compare-versions.tsx
 #: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/quick-look.tsx
@@ -1693,12 +1693,12 @@ msgid "Curve · {0, plural, one {# point} other {# points}}"
 msgstr "Curve · {0, plural, one {# point} other {# points}}"
 
 #. placeholder {0}: listOf(curves)
-#: src/features/component-panel/component-panel.tsx
+#: src/features/component-panel/form-panel.tsx
 msgid "Curves are not copied: {0}."
 msgstr "Curves are not copied: {0}."
 
 #. placeholder {0}: listOf(curves)
-#: src/features/component-panel/component-panel.tsx
+#: src/features/component-panel/form-panel.tsx
 msgid "Curves are not edited here: {0}."
 msgstr "Curves are not edited here: {0}."
 
@@ -1935,7 +1935,7 @@ msgid "Duplicate"
 msgstr "Duplicate"
 
 #. placeholder {0}: row.body.name
-#: src/features/component-panel/component-panel.tsx
+#: src/features/component-panel/form-panel.tsx
 msgid "Duplicate {0}"
 msgstr "Duplicate {0}"
 
@@ -1953,7 +1953,7 @@ msgid "Each series holds one value per snapshot. New labels would leave them wit
 msgstr "Each series holds one value per snapshot. New labels would leave them without a match. Remove the series first, or keep a range of the snapshots you have."
 
 #. placeholder {0}: row.body.name
-#: src/features/component-panel/component-panel.tsx
+#: src/features/component-panel/form-panel.tsx
 msgid "Edit {0}"
 msgstr "Edit {0}"
 
@@ -2785,7 +2785,7 @@ msgid "MW installed"
 msgstr "MW installed"
 
 #: src/components/rename-dialog.tsx
-#: src/features/component-panel/component-panel.tsx
+#: src/features/component-panel/form-panel.tsx
 #: src/features/components/column-chooser.tsx
 #: src/features/components/component-grid.tsx
 #: src/features/components/name-editor.tsx
@@ -2811,7 +2811,7 @@ msgstr "Name each option once."
 msgid "Name each option."
 msgstr "Name each option."
 
-#: src/features/component-panel/component-panel.tsx
+#: src/features/component-panel/form-panel.tsx
 msgid "Names"
 msgstr "Names"
 
@@ -2868,7 +2868,7 @@ msgstr "Networks you create or import appear here."
 msgid "New {base}"
 msgstr "New {base}"
 
-#: src/features/component-panel/component-panel.tsx
+#: src/features/component-panel/form-panel.tsx
 msgid "New {one}"
 msgstr "New {one}"
 
@@ -2900,11 +2900,11 @@ msgstr "Newest versions"
 msgid "Next"
 msgstr "Next"
 
-#: src/features/component-panel/component-panel.tsx
+#: src/features/component-panel/form-panel.tsx
 msgid "No {kinds} named {name}; saving will warn, not refuse."
 msgstr "No {kinds} named {name}; saving will warn, not refuse."
 
-#: src/features/component-panel/component-panel.tsx
+#: src/features/component-panel/form-panel.tsx
 msgid "No {kinds} named {name}."
 msgstr "No {kinds} named {name}."
 
@@ -3188,7 +3188,7 @@ msgid "One of these versions no longer exists."
 msgstr "One of these versions no longer exists."
 
 #. placeholder {0}: i18n.number(MOST_NAMES)
-#: src/features/component-panel/component-panel.tsx
+#: src/features/component-panel/form-panel.tsx
 msgid "One per line, up to {0}."
 msgstr "One per line, up to {0}."
 
@@ -3289,7 +3289,7 @@ msgstr "Option value {number}"
 msgid "OR"
 msgstr "OR"
 
-#: src/features/component-panel/component-panel.tsx
+#: src/features/component-panel/grouped-fields.tsx
 #: src/features/components/type-list.tsx
 #: src/features/components/use-group-labels.ts
 msgid "Other"
@@ -3481,7 +3481,7 @@ msgstr "Re-apply your changes on {on}"
 msgid "Re-applying replays them on {on}; where both changed the same field, yours wins."
 msgstr "Re-applying replays them on {on}; where both changed the same field, yours wins."
 
-#: src/features/component-panel/component-panel.tsx
+#: src/features/component-panel/form-panel.tsx
 msgid "Reading the {kinds} names…"
 msgstr "Reading the {kinds} names…"
 
@@ -3564,7 +3564,7 @@ msgstr "Renamed to {to}"
 msgid "Report a bug"
 msgstr "Report a bug"
 
-#: src/features/component-panel/component-panel.tsx
+#: src/features/component-panel/grouped-fields.tsx
 #: src/features/components/column-chooser.tsx
 msgid "Required"
 msgstr "Required"
@@ -3809,12 +3809,12 @@ msgid "Series are compared by length, not by value."
 msgstr "Series are compared by length, not by value."
 
 #. placeholder {0}: listOf(heldSeries)
-#: src/features/component-panel/component-panel.tsx
+#: src/features/component-panel/form-panel.tsx
 msgid "Series are not copied: {0}."
 msgstr "Series are not copied: {0}."
 
 #. placeholder {0}: listOf(heldSeries)
-#: src/features/component-panel/component-panel.tsx
+#: src/features/component-panel/form-panel.tsx
 msgid "Series are not edited here: {0}."
 msgstr "Series are not edited here: {0}."
 
@@ -4172,7 +4172,7 @@ msgstr "Techs"
 msgid "That number is too large to keep exactly."
 msgstr "That number is too large to keep exactly."
 
-#: src/features/component-panel/component-panel.tsx
+#: src/features/component-panel/form-panel.tsx
 msgid "The {kinds} names could not be read."
 msgstr "The {kinds} names could not be read."
 
@@ -4188,7 +4188,7 @@ msgstr "The axis would pass the year 9999."
 msgid "The cells shown changed before the clipboard was read. Paste again."
 msgstr "The cells shown changed before the clipboard was read. Paste again."
 
-#: src/features/component-panel/component-panel.tsx
+#: src/features/component-panel/form-panel.tsx
 msgid "The change to {shown} was not applied."
 msgstr "The change to {shown} was not applied."
 
@@ -4224,7 +4224,7 @@ msgstr "The deletes go to your draft. Undo brings them back."
 msgid "The deletes go to your draft. Undo or Discard brings them back."
 msgstr "The deletes go to your draft. Undo or Discard brings them back."
 
-#: src/features/component-panel/component-panel.tsx
+#: src/features/component-panel/form-panel.tsx
 msgid "The draft changed before this was added, so nothing was added."
 msgstr "The draft changed before this was added, so nothing was added."
 
@@ -4305,7 +4305,7 @@ msgstr "the new version"
 msgid "The new version was saved after your draft started."
 msgstr "The new version was saved after your draft started."
 
-#: src/features/component-panel/component-panel.tsx
+#: src/features/component-panel/form-panel.tsx
 msgid "The panel adds up to {most} names at a time. Split them into lists of {most} or fewer."
 msgstr "The panel adds up to {most} names at a time. Split them into lists of {most} or fewer."
 
@@ -4361,7 +4361,7 @@ msgstr "Theme"
 msgid "these components"
 msgstr "these components"
 
-#: src/features/component-panel/component-panel.tsx
+#: src/features/component-panel/form-panel.tsx
 msgid "These now hold a series, which the panel does not edit: {names}. Put back their values to apply the rest."
 msgstr "These now hold a series, which the panel does not edit: {names}. Put back their values to apply the rest."
 
