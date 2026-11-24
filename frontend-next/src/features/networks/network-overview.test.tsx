@@ -538,6 +538,8 @@ test("a failed read of the network with nothing to show raises the error", async
 
 	const reported = vi.spyOn(console, "error").mockImplementation(() => {});
 	onTestFinished(() => reported.mockRestore());
+	const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
+	onTestFinished(() => warned.mockRestore());
 
 	// Act
 	await act(() =>

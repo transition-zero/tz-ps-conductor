@@ -26,6 +26,8 @@ const PLUGIN = {
 		"Render through renderWithQuery or renderWithRouter from @/test/render.",
 	timeout:
 		"Wait on the event, not a longer timeout: src/test/setup.ts sets the one limit.",
+	viWait:
+		"Wait with waitFor from @/test/render, which takes the one limit src/test/setup.ts sets.",
 	hook: "A hook's file is use-<name>.ts: move it to a file of its own.",
 	lingui: "Pass this text through Lingui: t`…` from useLingui().",
 	logical:
@@ -271,6 +273,18 @@ test.each([
 		"src/features/x.test.tsx",
 		`import { waitFor } from "@testing-library/react";\nexport const x = () => waitFor(() => {}, { "timeout": 5000 });`,
 		PLUGIN.timeout,
+	],
+	[
+		"a wait through vi.waitFor",
+		"src/features/x.test.tsx",
+		`import { vi } from "vitest";\nexport const x = () => vi.waitFor(() => {}, { timeout: 5000 });`,
+		PLUGIN.viWait,
+	],
+	[
+		"a wait through vi.waitUntil",
+		"src/features/x.test.tsx",
+		`import { vi } from "vitest";\nexport const x = () => vi.waitUntil(() => true);`,
+		PLUGIN.viWait,
 	],
 	[
 		"a findBy query with its own timeout",

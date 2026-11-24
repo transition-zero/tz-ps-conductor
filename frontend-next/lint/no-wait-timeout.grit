@@ -1,8 +1,10 @@
-// What: no waitFor, findBy* or findAllBy* call in a test passes its own timeout.
+// What: no waitFor, findBy* or findAllBy* call in a test passes its own timeout, and
+//   no test waits with vi.waitFor or vi.waitUntil, which keep a limit of their own.
 // Why: src/test/setup.ts sets one asyncUtilTimeout for every wait. A wait that needs
 //   longer is waiting on a proxy: make it wait on the event it asserts.
 // Fails: await waitFor(() => expect(x).toBe(1), { timeout: 5000 });
 //   await screen.findByText("G1", {}, { timeout: 5000 });
+//   await vi.waitFor(() => expect(x).toBe(1));
 // Passes: await waitFor(() => expect(x).toBe(1));
 //   await waitFor(() => read({ timeout: 1 }));
 // Scope: src/, set in biome.json
@@ -10,15 +12,25 @@
 language js
 
 or {
-	`waitFor($_, $options)`,
-	`$query($_, $_, $options)` where { $query <: r"find(?:All)?By\w+" },
-	`$_.$query($_, $_, $options)` where { $query <: r"find(?:All)?By\w+" }
-} where {
-	$options <: `{ $props }` where {
-		$props <: some or {
-			JsPropertyObjectMember(name=r"timeout"),
-			JsPropertyObjectMember(name=r"[\"']timeout[\"']")
-		} as $timeout
+	`vi.$wait($_)` as $call where {
+		$wait <: r"waitFor|waitUntil",
+		register_diagnostic(span=$call, message="Wait with waitFor from @/test/render, which takes the one limit src/test/setup.ts sets.")
 	},
-	register_diagnostic(span=$timeout, message="Wait on the event, not a longer timeout: src/test/setup.ts sets the one limit.")
+	`vi.$wait($_, $_)` as $call where {
+		$wait <: r"waitFor|waitUntil",
+		register_diagnostic(span=$call, message="Wait with waitFor from @/test/render, which takes the one limit src/test/setup.ts sets.")
+	},
+	or {
+		`waitFor($_, $options)`,
+		`$query($_, $_, $options)` where { $query <: r"find(?:All)?By\w+" },
+		`$_.$query($_, $_, $options)` where { $query <: r"find(?:All)?By\w+" }
+	} where {
+		$options <: `{ $props }` where {
+			$props <: some or {
+				JsPropertyObjectMember(name=r"timeout"),
+				JsPropertyObjectMember(name=r"[\"']timeout[\"']")
+			} as $timeout
+		},
+		register_diagnostic(span=$timeout, message="Wait on the event, not a longer timeout: src/test/setup.ts sets the one limit.")
+	}
 }
