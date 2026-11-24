@@ -624,7 +624,7 @@ components:
 
     Capabilities:
       type: object
-      required: [network_history, run_measures, network_files]
+      required: [network_history, run_measures, network_files, mcp_server]
       description: >-
         What a user can do on this server. Each capability is named for what
         the user can do, not for the storage or service behind it, so a new
@@ -650,6 +650,13 @@ components:
             Which network file formats the server can import or export. A format
             comes from an installed file package, so a server without that
             package does not list it.
+        mcp_server:
+          $ref: '#/components/schemas/Capability'
+          description: >-
+            Whether this server mounts an MCP endpoint at `/api/mcp`. It does
+            so only when `mcp.enabled` is true and the server listens on a
+            loopback host. When it does not, `is_available` is false and
+            `reason` is `configured`.
 
     NetworkFilesCapability:
       description: >-
@@ -1998,6 +2005,137 @@ components:
           minLength: 1
           description: A name other than the component's own renames it. A `null` is refused.
 
+    MapNumbers:
+      type: array
+      items: {type: [number, 'null']}
+      description: >-
+        One number per component; null where the value is unset or not a finite
+        number.
+
+    MapTexts:
+      type: array
+      items: {type: [string, 'null']}
+      description: >-
+        One text per component; null where the value is not a string. An unconnected
+        `bus0` or `bus1` is `""`.
+
+    MapNames:
+      type: array
+      items: {type: string}
+
+    MapBuses:
+      type: object
+      required: [name, x, y, carrier, v_nom]
+      properties:
+        name: {$ref: '#/components/schemas/MapNames'}
+        x:
+          $ref: '#/components/schemas/MapNumbers'
+          description: Longitude.
+        y:
+          $ref: '#/components/schemas/MapNumbers'
+          description: Latitude.
+        carrier: {$ref: '#/components/schemas/MapTexts'}
+        v_nom: {$ref: '#/components/schemas/MapNumbers'}
+
+    MapLines:
+      type: object
+      required: [name, bus0, bus1, s_nom, length]
+      properties:
+        name: {$ref: '#/components/schemas/MapNames'}
+        bus0: {$ref: '#/components/schemas/MapTexts'}
+        bus1: {$ref: '#/components/schemas/MapTexts'}
+        s_nom: {$ref: '#/components/schemas/MapNumbers'}
+        length: {$ref: '#/components/schemas/MapNumbers'}
+
+    MapTransformers:
+      type: object
+      required: [name, bus0, bus1, s_nom]
+      properties:
+        name: {$ref: '#/components/schemas/MapNames'}
+        bus0: {$ref: '#/components/schemas/MapTexts'}
+        bus1: {$ref: '#/components/schemas/MapTexts'}
+        s_nom: {$ref: '#/components/schemas/MapNumbers'}
+
+    MapLinks:
+      type: object
+      required: [name, bus0, bus1, carrier, p_nom, ports]
+      properties:
+        name: {$ref: '#/components/schemas/MapNames'}
+        bus0: {$ref: '#/components/schemas/MapTexts'}
+        bus1: {$ref: '#/components/schemas/MapTexts'}
+        carrier: {$ref: '#/components/schemas/MapTexts'}
+        p_nom: {$ref: '#/components/schemas/MapNumbers'}
+        ports:
+          type: object
+          description: >-
+            A column for each port beyond `bus1` that any link connects, keyed `bus2`
+            and on, null for a link that does not connect it.
+          additionalProperties: {$ref: '#/components/schemas/MapTexts'}
+
+    MapUnits:
+      type: object
+      description: Generators or storage units.
+      required: [name, bus, carrier, p_nom]
+      properties:
+        name: {$ref: '#/components/schemas/MapNames'}
+        bus: {$ref: '#/components/schemas/MapTexts'}
+        carrier: {$ref: '#/components/schemas/MapTexts'}
+        p_nom: {$ref: '#/components/schemas/MapNumbers'}
+
+    MapLoads:
+      type: object
+      required: [name, bus, p_set]
+      properties:
+        name: {$ref: '#/components/schemas/MapNames'}
+        bus: {$ref: '#/components/schemas/MapTexts'}
+        p_set:
+          $ref: '#/components/schemas/MapNumbers'
+          description: The mean of the load's `p_set` series, or its static value.
+
+    MapStores:
+      type: object
+      required: [name, bus, carrier, e_nom]
+      properties:
+        name: {$ref: '#/components/schemas/MapNames'}
+        bus: {$ref: '#/components/schemas/MapTexts'}
+        carrier: {$ref: '#/components/schemas/MapTexts'}
+        e_nom: {$ref: '#/components/schemas/MapNumbers'}
+
+    MapCarriers:
+      type: object
+      required: [name, color, nice_name]
+      properties:
+        name: {$ref: '#/components/schemas/MapNames'}
+        color: {$ref: '#/components/schemas/MapTexts'}
+        nice_name: {$ref: '#/components/schemas/MapTexts'}
+
+    NetworkMap:
+      type: object
+      required:
+        - version_id
+        - buses
+        - lines
+        - transformers
+        - links
+        - generators
+        - loads
+        - storage_units
+        - stores
+        - carriers
+      properties:
+        version_id:
+          type: string
+          description: The version the map was read from.
+        buses: {$ref: '#/components/schemas/MapBuses'}
+        lines: {$ref: '#/components/schemas/MapLines'}
+        transformers: {$ref: '#/components/schemas/MapTransformers'}
+        links: {$ref: '#/components/schemas/MapLinks'}
+        generators: {$ref: '#/components/schemas/MapUnits'}
+        loads: {$ref: '#/components/schemas/MapLoads'}
+        storage_units: {$ref: '#/components/schemas/MapUnits'}
+        stores: {$ref: '#/components/schemas/MapStores'}
+        carriers: {$ref: '#/components/schemas/MapCarriers'}
+
     ComponentPage:
       type: object
       required: [version_id, items, total, limit, offset]
@@ -2396,12 +2534,14 @@ components:
       properties:
         items:
           type: array
-          description: In `url_token` order. A client lists them by `display.rank`.
+          description: >-
+            In `url_token` order. A client lists them by `display.section.rank`, then
+            `display.rank`, each type with a `display.parent` straight after its parent.
           items: {$ref: '#/components/schemas/ComponentTypeSummary'}
 
     ComponentTypeDisplay:
       type: object
-      required: [glyph, rank, visibility]
+      required: [glyph, rank, visibility, section, parent]
       description: How a client draws the type and where it lists it.
       properties:
         glyph: {$ref: '#/components/schemas/TypeGlyph'}
@@ -2411,6 +2551,41 @@ components:
             Where the type sits in a list, ascending. Types of equal rank keep
             `url_token` order.
         visibility: {$ref: '#/components/schemas/TypeVisibility'}
+        section: {$ref: '#/components/schemas/ComponentTypeSection'}
+        parent:
+          type: [string, 'null']
+          description: >-
+            The `url_token` of the type this one is listed under, as a standard-type
+            table is under the type that names it; null for a type listed at the top
+            of its section. The parent is in the same section, and a client lists
+            each child, by `rank`, straight after it.
+
+    ComponentTypeSection:
+      type: object
+      required: [slug, rank]
+      description: >-
+        The section a client lists the type under. Every type of a framework in one
+        section carries the same rank.
+      properties:
+        slug: {$ref: '#/components/schemas/TypeSection'}
+        rank:
+          type: integer
+          description: >-
+            Where the section sits among the framework's sections, ascending.
+
+    TypeSection:
+      type: string
+      enum:
+        - nodes
+        - branches
+        - supply_and_demand
+        - storage
+        - technologies
+        - network
+        - other
+      description: >-
+        The section a type is listed under. A framework that says nothing gives
+        `other`.
 
     TypeGlyph:
       type: string
@@ -5892,11 +6067,11 @@ paths:
         URL.
 
         The first column is the time axis, headed `timestep`. Then each named
-        component that holds a series of the attribute at that version gets a
-        column, in the order named, headed by its name and, where the attribute has
-        one, its unit in brackets (`gas [per unit]`). A component holding no such
-        series, or one the network does not hold, gets no column. A name or time
-        label opening with `=`, `+`, `-`, `@`, a tab, a carriage return or a line
+        component gets a column, in the order named, headed by its name and, where
+        the attribute has one, its unit in brackets (`gas [per unit]`). A component
+        holding no such series at that version, or one the network does not hold,
+        gets a column of empty cells, so the file is a template to fill in. A name
+        or time label opening with `=`, `+`, `-`, `@`, a tab, a carriage return or a line
         feed, after any leading `'`, takes one more leading `'`, so a spreadsheet
         does not run it as a formula. Numbers are written as JavaScript writes
         them, and a non-finite one as `NaN`, `Infinity` or `-Infinity`; a timestep
@@ -5904,7 +6079,7 @@ paths:
         commas, and one holding a comma, a quote, a line break or a byte order mark,
         or a space at either end, is quoted with its quotes doubled. Rows end in
         CRLF, and the last row has no line ending. So the file reads back through
-        the series import as all unchanged.
+        the series import as all unchanged, the empty columns left out.
       requestBody:
         required: true
         content:
@@ -6933,7 +7108,8 @@ paths:
         Writes the output series of one attribute, across the components the body
         names, at the version it names, as a CSV attachment laid out and spelled
         exactly as `POST /projects/{project}/networks/{name}/series:csv` writes the
-        input series. A non-finite value is written as `NaN`, `Infinity` or
+        input series, except that a component holding no such output series gets no
+        column. A non-finite value is written as `NaN`, `Infinity` or
         `-Infinity`. The series import takes no output, so the file is for reading,
         not for sending back. Nothing is written to the network.
       requestBody:
@@ -7073,6 +7249,68 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '500':
           description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/map:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    get:
+      tags: [networks]
+      operationId: get_network_map
+      summary: Read what a geographic map of the network draws.
+      description: |
+        Every bus, line, transformer, link, generator, load, storage unit, store and
+        carrier, with the attributes a map draws and hovers, in one read. Each section
+        is keyed by url token, as in `Network.component_counts`, and holds one column
+        per attribute, named as the attributes of
+        `GET /frameworks/{framework}/component-types/{type}`, with one entry per
+        component, by name in code-point order. A number column answers null for a
+        value that is not a finite number, and a text column for one that is not a
+        string. A type the network holds none of has empty columns.
+
+        An attribute held as a series answers the series' mean over every
+        timestep. A network whose framework has no map answers 422
+        `map-not-supported`; only PyPSA networks have one.
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema: {type: string}
+          description: Read this version rather than the latest.
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: The map's columns. The ETag is the version id.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkMap'}
+        '304':
+          description: The map named by If-None-Match is still current.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+        '404':
+          description: Project, network or version not found.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            The network's framework has no map (`map-not-supported`), or is not
+            registered in this deployment (`unknown-framework`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

@@ -2,6 +2,7 @@
 name = "tz-ps-demo-data"
 version = "0.1.0"
 requires-python = ">=3.13,<3.15"
+license = "Apache-2.0"
 # The demo project a server writes at its first start. It names the PyPSA framework, so it
 # cannot live in the conductor or in the HTTP adapter.
 dependencies = [

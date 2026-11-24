@@ -32,6 +32,8 @@ import {
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
+import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
+import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
 	renderWithRouter,
@@ -131,6 +133,7 @@ beforeEach(() => {
 				detail: "",
 				formats: [],
 			},
+			mcp_server: { is_available: false, reason: "configured", detail: "" },
 		}),
 	);
 });
@@ -289,6 +292,77 @@ test("renaming in place lands on the new name's URL", async () => {
 	]);
 	expect(screen.queryByRole("heading", { name: "Page not found" })).toBeNull();
 	expect(screen.getByText("Network renamed")).toBeVisible();
+});
+
+const DRAFTED = {
+	baseVersion: "v2",
+	entries: [
+		{
+			op: "update",
+			type: "generators",
+			name: "g1",
+			patch: { p_nom: 20 },
+			before: { p_nom: 10 },
+		},
+	],
+	series: {},
+};
+
+const storedDraft = (name: string) =>
+	storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", name));
+
+test("renaming in place takes the network's draft to the new name, on the version it was made on", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), DRAFTED);
+	updateSucceeds();
+	await renderWithRouter({ initialLocation: NETWORK });
+	expect(
+		await screen.findByRole("button", {
+			name: "Version 2, draft with 1 change, open versions",
+		}),
+	).toBeVisible();
+
+	// Act
+	await renameTo("zonal-2030");
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "zonal-2030" }),
+	).toBeVisible();
+	expect(
+		await screen.findByRole("button", {
+			name: "Version 2, draft with 1 change, open versions",
+		}),
+	).toBeVisible();
+	await act(() => draftsSettled());
+	expect(storedDraft("zonal-2030")).toMatchObject(DRAFTED);
+	expect(storedDraft("zonal")).toBeUndefined();
+	expect(current.version_id).not.toBe("v2");
+});
+
+test("renaming onto a name that already holds a draft keeps both drafts where they were", async () => {
+	// Arrange
+	const theirs = { ...DRAFTED, baseVersion: "v9", entries: [] };
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), DRAFTED);
+	storeInIndexedDb(
+		"conductor",
+		DRAFT_STORE,
+		draftKey("gb", "zonal-2030"),
+		theirs,
+	);
+	updateSucceeds();
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await renameTo("zonal-2030");
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "zonal-2030" }),
+	).toBeVisible();
+	await act(() => draftsSettled());
+	expect(storedDraft("zonal-2030")).toEqual(theirs);
+	expect(storedDraft("zonal")).toEqual(DRAFTED);
 });
 
 test("a new network under a renamed one's old name does not show the renamed one's run", async () => {

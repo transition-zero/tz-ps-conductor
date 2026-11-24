@@ -823,7 +823,9 @@ test("deleting every row of page 1 shows placeholder rows, not No networks found
 	await renderWithRouter({ initialLocation: "/networks" });
 	await screen.findByText("1–50 of 120");
 	await userEvent.click(
-		screen.getByTestId(gridTestId.headerCheckbox("ag-Grid-SelectionColumn")),
+		await screen.findByTestId(
+			gridTestId.headerCheckbox("ag-Grid-SelectionColumn"),
+		),
 	);
 
 	// Act

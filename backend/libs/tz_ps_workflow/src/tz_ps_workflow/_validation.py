@@ -7,6 +7,7 @@ from typing import TypeAlias
 from tz_ps_workflow._arguments import iterate_bound_arguments
 from tz_ps_workflow._changes import AttributeChange
 from tz_ps_workflow._condition_types import validate_condition_types
+from tz_ps_workflow._expressions import validate_call_expressions
 from tz_ps_workflow._frameworks import (
     holds_network,
     holds_network_or_network_ref,
@@ -80,6 +81,7 @@ class _GraphCheck:
     def _validate_step_call(self, scope: Scope, call: StepCall) -> TypedValue:
         _validate_reference_arguments(scope, call)
         received = _list_received_frameworks(scope, call)
+        validate_call_expressions(call, dict(received))
         self.received_frameworks[call.step_id] = received
         return _build_call_output(call, received)
 
