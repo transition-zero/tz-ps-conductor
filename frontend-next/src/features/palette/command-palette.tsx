@@ -262,7 +262,7 @@ function CommandPaletteBody({
 					withProject: true,
 					rows: localMatches(needle)?.slice(0, LIMIT).map(networkRow),
 					failed:
-						local.isError && !local.data
+						local.isError && !local.data?.items.length
 							? t`Couldn't load this project's networks.`
 							: undefined,
 				},
