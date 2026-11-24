@@ -10,7 +10,13 @@ import type {
 	ComponentPanelProps,
 	PanelMode,
 } from "@/features/component-panel/component-panel";
+import { MOST_NAMES } from "@/features/component-panel/constants";
 import { GroupedFields } from "@/features/component-panel/grouped-fields";
+import { nameAfter } from "@/features/component-panel/name-after";
+import {
+	type NameEntry,
+	NamesField,
+} from "@/features/component-panel/names-field";
 import { PanelControl } from "@/features/component-panel/panel-control";
 import {
 	namesCarrier,
@@ -33,12 +39,23 @@ import type { DraftRow } from "@/features/drafts/draft";
 import { Button } from "@/ui/button";
 import { InputGroup, InputGroupInput } from "@/ui/input-group";
 import { ScrollArea } from "@/ui/scroll-area";
-import { Textarea } from "@/ui/textarea";
 import { toast } from "@/ui/toast";
 
-const MOST_NAMES = 100;
-
 type Texts = Record<string, string>;
+
+const MOST_LISTED = 5;
+
+const spliced = <T,>(
+	items: readonly T[],
+	start: number,
+	removed: number,
+	added: readonly T[] = [],
+): T[] => [...items.slice(0, start), ...added, ...items.slice(start + removed)];
+
+interface FormValues {
+	names: NameEntry[];
+	values: Texts;
+}
 
 // TanStack Form reads `.` and `[` in a field's name as a path, as a Calliope
 // dimensioned attribute such as `cost_flow_cap[costs=monetary]` holds.
@@ -53,12 +70,6 @@ const offered = (field: FieldDescription) =>
 	!field.is_output && field.series_support !== "required";
 
 const isCurve = (value: unknown) => typeof value === "object" && value !== null;
-
-const linesOf = (text: string) =>
-	text
-		.split(/\r\n|\r|\n/)
-		.map((line) => line.trim())
-		.filter((line) => line !== "");
 
 function textsOf(
 	fields: readonly FieldDescription[],
@@ -134,13 +145,22 @@ export function FormPanel({
 	const references = useReferenceNames(editing, inputs);
 	const inUse = editing.namesInUse(editRow?.key ?? "");
 	const { one, other } = noun;
-	const [defaults] = useState(() => ({
-		names:
-			editRow !== undefined
-				? editRow.body.name
-				: nextFreeName(row?.body.name ?? t`New ${one}`, inUse),
+	const base = t`New ${one}`;
+	const [defaults] = useState<FormValues>(() => ({
+		names: [
+			{
+				id: 0,
+				text:
+					editRow !== undefined
+						? editRow.body.name
+						: nextFreeName(row?.body.name ?? base, inUse),
+			},
+		],
 		values: textsOf(inputs, row),
 	}));
+	const nextId = useRef(1);
+	const [touched, setTouched] = useState<ReadonlySet<number>>(new Set());
+	const [focusName, setFocusName] = useState<number>();
 	// Fixed at opening, so hiding a column does not unmount a field holding text.
 	const [listed] = useState(() =>
 		panelFields(
@@ -160,24 +180,19 @@ export function FormPanel({
 			mounted.current = false;
 		};
 	}, []);
-	const selected = useRef(false);
 
-	const nameErrors = (text: string) => {
-		const names = editRow === undefined ? linesOf(text) : [text];
-		if (names.length === 0) return [t`A name is required.`];
-		if (names.length > MOST_NAMES) {
-			const most = i18n.number(MOST_NAMES);
-			return [
-				t`The panel adds up to ${most} names at a time. Split them into lists of ${most} or fewer.`,
-			];
-		}
-		const errors = names.flatMap((name, index) => {
-			const problem = nameProblem(name, editRow?.body.name ?? "", inUse);
-			if (problem !== undefined) return [problem];
-			return names.indexOf(name) < index ? [t`${name} is listed twice.`] : [];
-		});
-		return [...new Set(errors)];
+	const nameErrors = (names: readonly NameEntry[]) => {
+		const trimmed = names.map((entry) => entry.text.trim());
+		return trimmed.map(
+			(name, index) =>
+				nameProblem(name, editRow?.body.name ?? "", inUse) ??
+				(trimmed.indexOf(name) < index
+					? t`${name} is listed twice.`
+					: undefined),
+		);
 	};
+	const firstNameError = (names: readonly NameEntry[]) =>
+		nameErrors(names).find((error) => error !== undefined);
 	// A name the targets lack refuses a required reference, which waits for the names,
 	// and warns of an advisory one.
 	const unlisted = (field: FieldDescription, text: string) => {
@@ -224,10 +239,7 @@ export function FormPanel({
 		return "value" in parsed ? parsed.value : null;
 	};
 
-	const submitEdit = async (
-		edited: DraftRow,
-		value: { names: string; values: Texts },
-	) => {
+	const submitEdit = async (edited: DraftRow, value: FormValues) => {
 		const shown = edited.body.name;
 		const live = liveRow(edited);
 		if (
@@ -258,8 +270,8 @@ export function FormPanel({
 			);
 			return;
 		}
-		const name = value.names.trim();
-		const to = name === defaults.names ? undefined : name;
+		const name = value.names[0]?.text.trim() ?? "";
+		const to = name === defaults.names[0]?.text ? undefined : name;
 		if (writes.length === 0 && to === undefined) {
 			onDone?.();
 			return;
@@ -271,7 +283,7 @@ export function FormPanel({
 			setProblem(t`The change to ${shown} was not applied.`);
 	};
 
-	const submitAdd = async (value: { names: string; values: Texts }) => {
+	const submitAdd = async (value: FormValues) => {
 		const shared = Object.fromEntries(
 			inputs.flatMap((field) => {
 				const parsed = parsedValue(
@@ -281,7 +293,7 @@ export function FormPanel({
 				return parsed === null ? [] : [[field.name, parsed] as const];
 			}),
 		);
-		const names = linesOf(value.names);
+		const names = value.names.map((entry) => entry.text.trim());
 		if (add === undefined) return;
 		const outcome = await add(names.map((name) => ({ ...shared, name })));
 		if (outcome === "changed") {
@@ -327,7 +339,8 @@ export function FormPanel({
 		}
 	}, [references, form]);
 	const unsaved =
-		values.names !== defaults.names ||
+		values.names.length !== 1 ||
+		values.names[0]?.text !== defaults.names[0]?.text ||
 		inputs.some(
 			(field) =>
 				values.values[keyOf(field.name)] !== defaults.values[keyOf(field.name)],
@@ -346,8 +359,7 @@ export function FormPanel({
 			]),
 		),
 	);
-	const count =
-		editRow === undefined ? Math.max(linesOf(values.names).length, 1) : 1;
+	const count = values.names.length;
 
 	const title =
 		row === undefined
@@ -414,61 +426,98 @@ export function FormPanel({
 		<form.Field
 			name="names"
 			validators={{
-				onChange: ({ value }) => nameErrors(value).join("\n") || undefined,
-				onSubmit: ({ value }) => nameErrors(value).join("\n") || undefined,
+				onChange: ({ value }) => firstNameError(value),
+				onSubmit: ({ value }) => firstNameError(value),
 			}}
 		>
 			{(input) => {
-				const id = "add-panel-names";
-				const error = attempted ? input.state.meta.errors[0] : undefined;
-				const errorText = typeof error === "string" ? error : undefined;
-				return editRow === undefined ? (
-					<PanelRow
-						id={id}
-						label={t`Names`}
-						required
-						error={errorText}
-						hint={t`One per line, up to ${i18n.number(MOST_NAMES)}.`}
-					>
-						<Textarea
-							id={id}
-							autoFocus
-							rows={3}
-							value={input.state.value}
-							aria-required
-							aria-invalid={errorText !== undefined}
-							aria-describedby={
-								errorText === undefined ? `${id}-hint` : `${id}-error`
-							}
-							onFocus={(event) => {
-								if (selected.current) return;
-								selected.current = true;
-								event.currentTarget.select();
-							}}
-							onChange={(event) => input.handleChange(event.target.value)}
-						/>
-					</PanelRow>
-				) : (
-					<PanelRow id={id} label={t`Name`} required error={errorText}>
-						<InputGroup>
-							<InputGroupInput
-								id={id}
-								autoFocus
-								value={input.state.value}
-								aria-required
-								aria-invalid={errorText !== undefined}
-								aria-describedby={
-									errorText === undefined ? undefined : `${id}-error`
-								}
-								disabled={editing.rename === undefined}
-								onChange={(event) => input.handleChange(event.target.value)}
-							/>
-						</InputGroup>
-					</PanelRow>
+				const entries = input.state.value;
+				const errors = nameErrors(entries);
+				if (editRow !== undefined) {
+					const id = "add-panel-name";
+					const error = attempted ? errors[0] : undefined;
+					return (
+						<PanelRow id={id} label={t`Name`} required error={error}>
+							<InputGroup>
+								<InputGroupInput
+									id={id}
+									autoFocus
+									value={entries[0]?.text ?? ""}
+									aria-required
+									aria-invalid={error !== undefined}
+									aria-describedby={
+										error === undefined ? undefined : `${id}-error`
+									}
+									disabled={editing.rename === undefined}
+									onChange={(event) =>
+										input.handleChange([{ id: 0, text: event.target.value }])
+									}
+								/>
+							</InputGroup>
+						</PanelRow>
+					);
+				}
+				const fresh = (texts: readonly string[]) =>
+					texts.map((text) => ({ id: nextId.current++, text }));
+				const touch = (touchedNow: readonly NameEntry[]) =>
+					setTouched(
+						(current) =>
+							new Set([...current, ...touchedNow.map((entry) => entry.id)]),
+					);
+				return (
+					<NamesField
+						names={entries}
+						errors={entries.map((entry, index) =>
+							attempted || touched.has(entry.id) ? errors[index] : undefined,
+						)}
+						focus={focusName}
+						onFocused={() => setFocusName(undefined)}
+						onChange={(index, text) => {
+							const entry = entries[index];
+							if (entry === undefined) return;
+							input.handleChange(
+								spliced(entries, index, 1, [{ ...entry, text }]),
+							);
+							touch([entry]);
+						}}
+						onAdd={(after) => {
+							const trimmed = entries.map((entry) => entry.text.trim());
+							const taken = new Set([...inUse, ...trimmed]);
+							const added = fresh([
+								nameAfter(trimmed[after] ?? "", taken, base),
+							]);
+							input.handleChange(spliced(entries, after + 1, 0, added));
+							setFocusName(added[0]?.id);
+						}}
+						onRemove={(index) => {
+							const kept = spliced(entries, index, 1);
+							input.handleChange(kept);
+							setFocusName(kept[Math.max(0, index - 1)]?.id);
+						}}
+						onPaste={(index, lines) => {
+							const added = fresh(
+								lines.slice(0, MOST_NAMES - entries.length + 1),
+							);
+							input.handleChange(spliced(entries, index, 1, added));
+							touch(added);
+						}}
+					/>
 				);
 			}}
 		</form.Field>
 	);
+
+	const named = values.names
+		.map((entry) => entry.text.trim())
+		.filter((name) => name !== "");
+	const more = i18n.number(named.length - MOST_LISTED + 1);
+	const shownNames =
+		named.length <= MOST_LISTED
+			? named
+			: [...named.slice(0, MOST_LISTED - 1), t`${more} more`];
+	const head = shownNames.slice(0, -1).join(", ");
+	const last = shownNames.at(-1);
+	const list = shownNames.length > 1 ? t`${head} and ${last}` : last;
 
 	return (
 		<form
@@ -532,7 +581,12 @@ export function FormPanel({
 					{problem}
 				</p>
 			)}
-			<div className="flex shrink-0 justify-end gap-2 border-t p-3">
+			<div className="flex shrink-0 flex-wrap justify-end gap-2 border-t p-3">
+				{count > 1 && list !== undefined && (
+					<p className="basis-full text-muted-foreground text-sm">
+						{t`Adds ${list}.`}
+					</p>
+				)}
 				<Button
 					type="button"
 					variant="ghost"

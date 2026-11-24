@@ -12,7 +12,7 @@ import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/n
 import { getGetNetworkSeriesIndexMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { delay, HttpResponse } from "msw";
-import { beforeEach, expect, onTestFinished, test } from "vitest";
+import { beforeEach, describe, expect, onTestFinished, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { useAddWay } from "@/features/components/use-add-way";
 import {
@@ -185,6 +185,12 @@ async function pickBus(panel: ReturnType<typeof within>, bus: string) {
 	await userEvent.keyboard("{Escape}");
 }
 
+async function addName(panel: ReturnType<typeof within>) {
+	await userEvent.click(
+		panel.getByRole("button", { name: "Add another name" }),
+	);
+}
+
 const create = (name: string, body: object) => ({
 	op: "create",
 	type: "generators",
@@ -196,12 +202,13 @@ test("Add in a panel… adds each name to the draft with the fields it shares", 
 	// Arrange
 	await open();
 	const panel = await openPanel();
-	expect(panel.getByLabelText("Names", { exact: false })).toHaveValue(
+	expect(panel.getByRole("textbox", { name: "Name" })).toHaveValue(
 		"New generator 1",
 	);
 
 	// Act
-	await setText(panel, "Names", "G1{Enter}G2");
+	await setText(panel, "Name", "G1");
+	await addName(panel);
 	await pickBus(panel, "Z1");
 	await setText(panel, "P nom", "50");
 	await userEvent.click(
@@ -226,7 +233,8 @@ test("one Undo takes back everything the panel added", async () => {
 	// Arrange
 	await open();
 	const panel = await openPanel();
-	await setText(panel, "Names", "G1{Enter}G2");
+	await setText(panel, "Name", "G1");
+	await addName(panel);
 	await pickBus(panel, "Z1");
 	await userEvent.click(
 		panel.getByRole("button", { name: "Add 2 generators to draft" }),
@@ -328,24 +336,6 @@ test("a required true/false field shows Not set until it is touched", async () =
 	await userEvent.click(panel.getByRole("switch", { name: /Required flag/ }));
 	expect(panel.queryByText("Not set")).toBeNull();
 	expect(panel.getByRole("switch", { name: /Required flag/ })).toBeChecked();
-});
-
-test("a name in use, or listed twice, is refused", async () => {
-	// Arrange
-	await open();
-	const panel = await openPanel();
-	await pickBus(panel, "Z1");
-
-	// Act
-	await setText(panel, "Names", "Z1 gas{Enter}G1{Enter}G1");
-	await userEvent.click(
-		panel.getByRole("button", { name: "Add 3 generators to draft" }),
-	);
-
-	// Assert
-	expect(panel.getByText("Z1 gas is already in use.")).toBeVisible();
-	expect(panel.getByText("G1 is listed twice.")).toBeVisible();
-	expect(await stored()).toBeUndefined();
 });
 
 // Every field in FIELDS is one the panel offers.
@@ -572,9 +562,7 @@ test("Duplicate in the selection bar opens the panel on the ticked row and adds 
 		await screen.findByRole("form", { name: "Duplicate Z1 gas" }),
 	);
 	expect(panel.getByText("Series are not copied: P max pu.")).toBeVisible();
-	expect(panel.getByLabelText("Names", { exact: false })).toHaveValue(
-		"Z1 gas 2",
-	);
+	expect(panel.getByRole("textbox", { name: "Name" })).toHaveValue("Z1 gas 2");
 	expect(panel.getByRole("combobox", { name: /^Bus/ })).toHaveValue("Z1");
 	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
 
@@ -871,9 +859,6 @@ test("an error is the field's description", async () => {
 	expect(
 		panel.getByRole("combobox", { name: /^Bus/ }),
 	).toHaveAccessibleDescription("Bus is required.");
-	expect(
-		panel.getByLabelText("Names", { exact: false }),
-	).toHaveAccessibleDescription("One per line, up to 100.");
 });
 
 test("a refused write settles the panel at once", async () => {
@@ -999,7 +984,8 @@ test("a panel add clears the filter and focuses the first new row", async () => 
 		"Z1",
 	);
 	const panel = await openPanel();
-	await setText(panel, "Names", "G1{Enter}G2");
+	await setText(panel, "Name", "G1");
+	await addName(panel);
 	await pickBus(panel, "Z1");
 
 	// Act
@@ -1053,11 +1039,11 @@ test("an empty type's Add a row makes the main click add a row", async () => {
 	expect(screen.queryByRole("form", { name: "Add stores" })).toBeNull();
 });
 
-test("the names box selects its text only the first time it takes focus", async () => {
+test("the name selects its text only the first time it takes focus", async () => {
 	// Arrange
 	await open();
 	const panel = await openPanel();
-	const names = panel.getByLabelText("Names", { exact: false });
+	const names = panel.getByRole("textbox", { name: "Name" });
 	await userEvent.click(panel.getByLabelText("P nom", { exact: false }));
 
 	// Act
@@ -1183,7 +1169,7 @@ test("an add from ?only and ?add takes both off the address, so the new row show
 	const panel = within(
 		await screen.findByRole("form", { name: "Add generators" }),
 	);
-	await setText(panel, "Names", "G1");
+	await setText(panel, "Name", "G1");
 	await pickBus(panel, "Z1");
 
 	// Act
@@ -1285,7 +1271,7 @@ test("a replaced panel's late add leaves the next panel's focus and filter alone
 	const next = within(
 		await screen.findByRole("form", { name: "Duplicate Z1 gas" }),
 	);
-	const names = next.getByLabelText("Names", { exact: false });
+	const names = next.getByRole("textbox", { name: "Name" });
 	await userEvent.click(names);
 
 	// Act
@@ -1311,7 +1297,7 @@ test("the panel takes no input while its add is pending", async () => {
 	expect(panel.getByRole("button", { name: "Add to draft" })).toBeDisabled();
 	expect(panel.getByRole("button", { name: "Cancel" })).toBeDisabled();
 	expect(panel.getByRole("button", { name: "Close" })).toBeDisabled();
-	expect(panel.getByLabelText("Names", { exact: false })).toBeDisabled();
+	expect(panel.getByRole("textbox", { name: "Name" })).toBeDisabled();
 });
 
 test("Cancel returns focus to the grid", async () => {
@@ -1813,7 +1799,7 @@ test("the panel keeps its input while the network moves past the rows, and Add w
 	// Arrange
 	const { queryClient } = await open();
 	const panel = await openPanel();
-	await setText(panel, "Names", "G1");
+	await setText(panel, "Name", "G1");
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
 		release = resolve;
@@ -1839,7 +1825,7 @@ test("the panel keeps its input while the network moves past the rows, and Add w
 	// Assert
 	const add = await screen.findByRole("button", { name: "Add to draft" });
 	await waitFor(() => expect(add).toBeEnabled());
-	expect(screen.getByLabelText("Names", { exact: false })).toHaveValue("G1");
+	expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("G1");
 });
 
 function moveNetworkTo(queryClient: QueryClient, version: string) {
@@ -1855,7 +1841,7 @@ test("the panel keeps its input while a failed read of the rows is tried again",
 	// Arrange
 	const { queryClient } = await open();
 	const panel = await openPanel();
-	await setText(panel, "Names", "G1");
+	await setText(panel, "Name", "G1");
 	let fail = true;
 	server.use(
 		getListComponentsMockHandler(({ params }) => {
@@ -1866,7 +1852,7 @@ test("the panel keeps its input while a failed read of the rows is tried again",
 	);
 	moveNetworkTo(queryClient, "v8");
 	await screen.findByText("Generators could not be read");
-	expect(screen.getByLabelText("Names", { exact: false })).toHaveValue("G1");
+	expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("G1");
 	expect(screen.getByRole("button", { name: "Add to draft" })).toBeDisabled();
 	fail = false;
 
@@ -1876,7 +1862,7 @@ test("the panel keeps its input while a failed read of the rows is tried again",
 	// Assert
 	const add = await screen.findByRole("button", { name: "Add to draft" });
 	await waitFor(() => expect(add).toBeEnabled());
-	expect(screen.getByLabelText("Names", { exact: false })).toHaveValue("G1");
+	expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("G1");
 });
 
 test("a required reference is checked against the names at the version the rows came from", async () => {
@@ -1907,30 +1893,6 @@ test("a required reference is checked against the names at the version the rows 
 
 	// Assert
 	expect(await panel.findByText("No bus named Z1.")).toBeVisible();
-	expect(await stored()).toBeUndefined();
-});
-
-test("more names than the panel adds says only how to split them", async () => {
-	// Arrange
-	await open();
-	const panel = await openPanel();
-	const names = panel.getByLabelText("Names", { exact: false });
-	await userEvent.clear(names);
-	const listed = Array.from({ length: 100 }, (_, index) => `G${index}`);
-
-	// Act
-	await userEvent.click(names);
-	await userEvent.paste([...listed, "G0"].join("\n"));
-	await userEvent.click(
-		panel.getByRole("button", { name: "Add 101 generators to draft" }),
-	);
-
-	// Assert
-	await waitFor(() =>
-		expect(names).toHaveAccessibleDescription(
-			"The panel adds up to 100 names at a time. Split them into lists of 100 or fewer.",
-		),
-	);
 	expect(await stored()).toBeUndefined();
 });
 
@@ -2077,4 +2039,270 @@ test("a panel add that lands after a row was added leaves the main click adding 
 		await screen.findByTestId(gridTestId.cell("New generator 3", "name")),
 	).toBeInTheDocument();
 	expect(screen.queryByRole("form", { name: "Add generators" })).toBeNull();
+});
+
+describe("several names", () => {
+	const nameValues = (panel: ReturnType<typeof within>) =>
+		panel
+			.getAllByRole("textbox", { name: /^Name \d+$/ })
+			.map((input: HTMLElement) => (input as HTMLInputElement).value);
+
+	test("Add another name adds the next free name, and removing names down to one returns to a single add", async () => {
+		// Arrange
+		await open();
+		const panel = await openPanel();
+
+		// Act
+		await addName(panel);
+
+		// Assert
+		expect(nameValues(panel)).toEqual(["New generator 1", "New generator 2"]);
+		expect(panel.getByRole("textbox", { name: "Name 2" })).toHaveFocus();
+		expect(
+			panel.getByRole("button", { name: "Add 2 generators to draft" }),
+		).toBeInTheDocument();
+		await userEvent.click(panel.getByRole("button", { name: "Remove name 1" }));
+		expect(panel.getByRole("textbox", { name: "Name" })).toHaveValue(
+			"New generator 2",
+		);
+		expect(panel.queryByRole("button", { name: /^Remove/ })).toBeNull();
+		expect(
+			panel.getByRole("button", { name: "Add to draft" }),
+		).toBeInTheDocument();
+	});
+
+	test("a new name counts on from the name above, past the names in use", async () => {
+		// Arrange
+		storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+			baseVersion: "v7",
+			entries: [
+				{
+					op: "create",
+					type: "generators",
+					name: "G2",
+					id: "g2",
+					body: { bus: "Z1" },
+				},
+			],
+			series: {},
+		});
+		await open();
+		await screen.findByTestId(gridTestId.cell("G2", "name"));
+		const panel = await openPanel();
+		await setText(panel, "Name", "G1");
+
+		// Act
+		await addName(panel);
+		await addName(panel);
+
+		// Assert
+		expect(nameValues(panel)).toEqual(["G1", "G3", "G4"]);
+	});
+
+	test("a name ending in a number too long for a double still counts on", async () => {
+		// Arrange
+		await open();
+		const panel = await openPanel();
+		await setText(panel, "Name", "G12345678901234567890");
+
+		// Act
+		await addName(panel);
+		await addName(panel);
+
+		// Assert
+		expect(nameValues(panel)).toEqual([
+			"G12345678901234567890",
+			"G12345678901234567891",
+			"G12345678901234567892",
+		]);
+	});
+
+	test("G09 counts on to G10", async () => {
+		// Arrange
+		await open();
+		const panel = await openPanel();
+		await setText(panel, "Name", "G09");
+
+		// Act
+		await addName(panel);
+
+		// Assert
+		expect(nameValues(panel)).toEqual(["G09", "G10"]);
+	});
+
+	test("three names with shared values put three creates in the draft, counted on the button and named in the footer", async () => {
+		// Arrange
+		await open();
+		const panel = await openPanel();
+		await setText(panel, "Name", "G1");
+		await addName(panel);
+		await addName(panel);
+		await pickBus(panel, "Z1");
+		await setText(panel, "P nom", "500");
+		expect(panel.getByText("Adds G1, G2 and G3.")).toBeVisible();
+
+		// Act
+		await userEvent.click(
+			panel.getByRole("button", { name: "Add 3 generators to draft" }),
+		);
+
+		// Assert
+		expect(await stored()).toMatchObject({
+			entries: ["G1", "G2", "G3"].map((name) =>
+				create(name, { bus: "Z1", p_nom: 500 }),
+			),
+		});
+		expect(
+			await screen.findByText("Added 3 generators to your draft."),
+		).toBeVisible();
+	});
+
+	test("past five names the footer lists four and how many more", async () => {
+		// Arrange
+		await open();
+		const panel = await openPanel();
+		await setText(panel, "Name", "G1");
+
+		// Act
+		for (let i = 0; i < 5; i++) await addName(panel);
+
+		// Assert
+		expect(panel.getByText("Adds G1, G2, G3, G4 and 2 more.")).toBeVisible();
+	});
+
+	test("a name in use, a name listed twice and an empty name are each refused on their own input", async () => {
+		// Arrange
+		await open();
+		const panel = await openPanel();
+		await setText(panel, "Name", "G1");
+		for (let i = 0; i < 3; i++) await addName(panel);
+		await userEvent.clear(panel.getByRole("textbox", { name: "Name 2" }));
+		await userEvent.type(
+			panel.getByRole("textbox", { name: "Name 2" }),
+			"Z1 gas",
+		);
+		await userEvent.clear(panel.getByRole("textbox", { name: "Name 3" }));
+		await userEvent.type(panel.getByRole("textbox", { name: "Name 3" }), "G1");
+		await userEvent.clear(panel.getByRole("textbox", { name: "Name 4" }));
+		await pickBus(panel, "Z1");
+
+		// Act
+		await userEvent.click(
+			panel.getByRole("button", { name: "Add 4 generators to draft" }),
+		);
+
+		// Assert
+		expect(panel.getByRole("textbox", { name: "Name 1" })).not.toHaveAttribute(
+			"aria-invalid",
+			"true",
+		);
+		expect(
+			panel.getByRole("textbox", { name: "Name 2" }),
+		).toHaveAccessibleDescription("Z1 gas is already in use.");
+		expect(
+			panel.getByRole("textbox", { name: "Name 3" }),
+		).toHaveAccessibleDescription("G1 is listed twice.");
+		expect(
+			panel.getByRole("textbox", { name: "Name 4" }),
+		).toHaveAccessibleDescription("A name is required.");
+		expect(await stored()).toBeUndefined();
+	});
+
+	test("pasting lines into a name splits them into names on newlines and tabs, never commas", async () => {
+		// Arrange
+		await open();
+		const panel = await openPanel();
+		await userEvent.clear(panel.getByRole("textbox", { name: "Name" }));
+
+		// Act
+		await userEvent.paste("G1\r\nG2\tG3,G4\n");
+
+		// Assert
+		expect(nameValues(panel)).toEqual(["G1", "G2", "G3,G4"]);
+	});
+
+	test("Enter in a name adds the next name after it instead of submitting", async () => {
+		// Arrange
+		await open();
+		const panel = await openPanel();
+		await pickBus(panel, "Z1");
+		await addName(panel);
+		await userEvent.click(panel.getByRole("textbox", { name: "Name 1" }));
+
+		// Act
+		await userEvent.keyboard("{Enter}");
+
+		// Assert
+		expect(nameValues(panel)).toEqual([
+			"New generator 1",
+			"New generator 3",
+			"New generator 2",
+		]);
+		expect(panel.getByRole("textbox", { name: "Name 2" })).toHaveFocus();
+		expect(await stored()).toBeUndefined();
+	});
+
+	test("the panel takes at most 100 names", async () => {
+		// Arrange
+		await open();
+		const panel = await openPanel();
+		await userEvent.clear(panel.getByRole("textbox", { name: "Name" }));
+
+		// Act
+		await userEvent.paste(
+			Array.from({ length: 105 }, (_, i) => `G${i + 1}`).join("\n"),
+		);
+
+		// Assert
+		expect(nameValues(panel)).toHaveLength(100);
+		expect(
+			panel.queryByRole("button", { name: "Add another name" }),
+		).toBeNull();
+		expect(
+			panel.getByText(
+				"The panel adds up to 100 names at a time. Split them into lists of 100 or fewer.",
+			),
+		).toBeVisible();
+	});
+
+	test("Edit has no Add another name", async () => {
+		// Arrange
+		await open();
+		const menu = await rangeMenu("Z1 gas", "p_nom");
+
+		// Act
+		await userEvent.click(menu.getByRole("menuitem", { name: "Edit…" }));
+
+		// Assert
+		const panel = within(
+			await screen.findByRole("form", { name: "Edit Z1 gas" }),
+		);
+		expect(panel.getByRole("textbox", { name: "Name" })).toBeInTheDocument();
+		expect(
+			panel.queryByRole("button", { name: "Add another name" }),
+		).toBeNull();
+	});
+
+	test("Duplicate adds several copies, each with the source's values", async () => {
+		// Arrange
+		await open();
+		const menu = await rangeMenu("Z1 gas", "p_nom");
+		await userEvent.click(menu.getByRole("menuitem", { name: "Duplicate…" }));
+		const panel = within(
+			await screen.findByRole("form", { name: "Duplicate Z1 gas" }),
+		);
+
+		// Act
+		await addName(panel);
+		await userEvent.click(
+			panel.getByRole("button", { name: "Add 2 generators to draft" }),
+		);
+
+		// Assert
+		expect(await stored()).toMatchObject({
+			entries: ["Z1 gas 2", "Z1 gas 3"].map((name) =>
+				create(name, { bus: "Z1", p_nom: 1600 }),
+			),
+		});
+	});
 });

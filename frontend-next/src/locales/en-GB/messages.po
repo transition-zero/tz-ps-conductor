@@ -527,6 +527,10 @@ msgstr "{from}–{to} of {count}"
 msgid "{h}h {m}m"
 msgstr "{h}h {m}m"
 
+#: src/features/component-panel/form-panel.tsx
+msgid "{head} and {last}"
+msgstr "{head} and {last}"
+
 #: src/lib/relative-time.ts
 msgid "{hours}h ago"
 msgstr "{hours}h ago"
@@ -590,6 +594,10 @@ msgstr "{m}m {s}s"
 #: src/lib/relative-time.ts
 msgid "{minutes}m ago"
 msgstr "{minutes}m ago"
+
+#: src/features/component-panel/form-panel.tsx
+msgid "{more} more"
+msgstr "{more} more"
 
 #: src/features/history/compare-table.tsx
 msgid "{n, plural, one {# constraint added} other {# constraints added}}"
@@ -873,7 +881,6 @@ msgstr "A name cannot contain /, ? or #"
 msgid "A name cannot contain control characters"
 msgstr "A name cannot contain control characters"
 
-#: src/features/component-panel/form-panel.tsx
 #: src/features/components/utils.ts
 msgid "A name is required."
 msgstr "A name is required."
@@ -946,6 +953,10 @@ msgstr "Add a description"
 msgid "Add a row"
 msgstr "Add a row"
 
+#: src/features/component-panel/names-field.tsx
+msgid "Add another name"
+msgstr "Add another name"
+
 #: src/features/drafts/save-version-dialog.tsx
 #: src/features/networks/new-blank-network-dialog.tsx
 msgid "Add description"
@@ -976,6 +987,10 @@ msgstr "Added"
 #: src/features/components/delete-dialog.tsx
 msgid "Added in your draft"
 msgstr "Added in your draft"
+
+#: src/features/component-panel/form-panel.tsx
+msgid "Adds {list}."
+msgstr "Adds {list}."
 
 #: src/features/runs/solve-advanced.tsx
 msgid "Advanced"
@@ -2786,6 +2801,7 @@ msgstr "MW installed"
 
 #: src/components/rename-dialog.tsx
 #: src/features/component-panel/form-panel.tsx
+#: src/features/component-panel/names-field.tsx
 #: src/features/components/column-chooser.tsx
 #: src/features/components/component-grid.tsx
 #: src/features/components/name-editor.tsx
@@ -2799,6 +2815,10 @@ msgstr "MW installed"
 msgid "Name"
 msgstr "Name"
 
+#: src/features/component-panel/names-field.tsx
+msgid "Name {number}"
+msgstr "Name {number}"
+
 #: src/features/components/utils.ts
 msgid "name can't be written"
 msgstr "name can't be written"
@@ -2811,7 +2831,7 @@ msgstr "Name each option once."
 msgid "Name each option."
 msgstr "Name each option."
 
-#: src/features/component-panel/form-panel.tsx
+#: src/features/component-panel/names-field.tsx
 msgid "Names"
 msgstr "Names"
 
@@ -3187,11 +3207,6 @@ msgstr "On the map"
 msgid "One of these versions no longer exists."
 msgstr "One of these versions no longer exists."
 
-#. placeholder {0}: i18n.number(MOST_NAMES)
-#: src/features/component-panel/form-panel.tsx
-msgid "One per line, up to {0}."
-msgstr "One per line, up to {0}."
-
 #: src/features/map/show-on-map.tsx
 msgid "Only"
 msgstr "Only"
@@ -3526,6 +3541,10 @@ msgstr "Refused: {0}"
 #: src/features/networks/refusal-notice.tsx
 msgid "Reload"
 msgstr "Reload"
+
+#: src/features/component-panel/names-field.tsx
+msgid "Remove name {number}"
+msgstr "Remove name {number}"
 
 #: src/features/runs/option-rows.tsx
 msgid "Remove option {number}"
@@ -4305,7 +4324,7 @@ msgstr "the new version"
 msgid "The new version was saved after your draft started."
 msgstr "The new version was saved after your draft started."
 
-#: src/features/component-panel/form-panel.tsx
+#: src/features/component-panel/names-field.tsx
 msgid "The panel adds up to {most} names at a time. Split them into lists of {most} or fewer."
 msgstr "The panel adds up to {most} names at a time. Split them into lists of {most} or fewer."
 
