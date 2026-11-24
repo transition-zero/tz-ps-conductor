@@ -23,6 +23,7 @@ from tz_ps_workflow import ProjectWorkflows, Var, Workflow
 from tz_ps_workflow.steps import load
 
 from tests.steps.api_client import (
+    FRAMEWORK,
     add_components,
     build_client_on,
     create_network,
@@ -42,7 +43,7 @@ _EXECUTOR = "notebook"
 
 _FORM: Mapping[str, Any] = {
     "name": _NAME,
-    "variables": [{"name": "base", "type": "NetworkRef"}],
+    "variables": [{"name": "base", "type": "NetworkRef", "framework": FRAMEWORK}],
     "steps": [
         {"kind": "step", "id": "load", "step": "workflow.load", "input": {"$var": "base"}},
         {
@@ -254,7 +255,7 @@ def test_a_start_of_a_workflow_the_project_does_not_hold_answers_404(
 def test_a_body_with_an_unknown_field_answers_422_validation_failed(client: TestClient) -> None:
     _store_workflow(client)
 
-    answered = _start(client, {"values": {"base": dict(_BASE)}, "up_to": "load"})
+    answered = _start(client, {"values": {"base": dict(_BASE)}, "stop_after": "load"})
 
     assert answered.status_code == 422
     assert answered.json()["type"].endswith("/validation-failed")
