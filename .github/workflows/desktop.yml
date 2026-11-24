@@ -37,6 +37,9 @@ on:
       RUNNER_STATUS_TOKEN:
         description: A token with Administration read on this repository, to see whether the self-hosted Mac is online
         required: false
+      TZ_HIGHS_TOKEN:
+        description: A token with Contents read on the TZ-HiGHS release's repository, while it is private
+        required: false
       USER_PILOT_TOKEN:
         description: The Userpilot app token, stamped into a release build so its product tips can load
         required: false

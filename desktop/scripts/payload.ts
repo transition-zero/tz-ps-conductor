@@ -98,9 +98,17 @@ const TZ_HIGHS: Record<string, readonly ReleaseAsset[]> = {
 	),
 };
 
+// tz-highspy writes the same files as upstream, so upstream's metadata still being
+// there is the only sign that upstream's files may be what runs.
 const IS_TZ_HIGHS = `
 import importlib.metadata, highspy
 importlib.metadata.distribution("tz-highspy")
+for upstream in ("highspy", "highspy-extras"):
+    try:
+        importlib.metadata.distribution(upstream)
+    except importlib.metadata.PackageNotFoundError:
+        continue
+    raise SystemExit(f"upstream {upstream} is installed beside TZ-HiGHS")
 highs = highspy.Highs()
 highs.setOptionValue("output_flag", False)
 assert highs.setOptionValue("solver", "hipo") == highspy.HighsStatus.kOk

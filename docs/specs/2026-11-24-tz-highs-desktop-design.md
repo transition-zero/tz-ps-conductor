@@ -40,11 +40,12 @@ lives in the private `transition-zero/TZ-HiGHS-prep`.
    `GH_TOKEN` is set, and anonymously otherwise. It lands in the same download cache and
    passes the same hash check as `fetchPinned`. A local build sets the token with
    `GH_TOKEN=$(gh auth token) make -C desktop package`.
-3. After the locked requirements install and before the workspace wheels: uninstall
+3. After the locked requirements and the workspace wheels install: uninstall
    `highspy` and `highspy-extras` from the payload's Python, then install the two
    TZ-HiGHS wheels with `--no-deps`.
 4. A check after the install fails the build unless `importlib.metadata` finds the
-   `tz-highspy` distribution and `highspy.Highs()` accepts `solver=hipo`.
+   `tz-highspy` distribution and neither upstream distribution, and `highspy.Highs()`
+   accepts `solver=hipo`.
 5. TZ-HiGHS's `LICENSE.txt` and `THIRD_PARTY_NOTICES.md` ship inside its wheels'
    `dist-info`, which the payload keeps. If a wheel lacks them, the builder raises it as
    an open item rather than fetching them from the source tree.
