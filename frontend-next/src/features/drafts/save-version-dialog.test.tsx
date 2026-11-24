@@ -1,3 +1,4 @@
+import { notifyManager } from "@tanstack/react-query";
 import {
 	getEditComponentsWithFormDataMockHandler,
 	getEditComponentsWithJsonMockHandler,
@@ -1040,14 +1041,17 @@ test("a method the base version cannot run is saved and solved when the saved ve
 			};
 		}),
 	);
-	await open();
+	const { queryClient } = await open();
 	await userEvent.click(screen.getByRole("button", { name: "Save and solve" }));
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Save and solve" }),
 	);
 	await dialog.findByRole("combobox", { name: "Solver" });
 	await waitFor(() => expect(judged).toBeGreaterThan(0));
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+	await act(
+		() => new Promise<void>((resolve) => notifyManager.schedule(resolve)),
+	);
 
 	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));

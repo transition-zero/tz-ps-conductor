@@ -1792,16 +1792,16 @@ test("a rename whose read answers while a Discard is stored applies once the Dis
 		entries: [SHAPE_NAMING_Z3],
 		series: {},
 	});
-	const answer = holdShapeRows();
-	const { queryClient } = await open();
+	holdShapeRows();
+	await open();
 	await rename("Z3", "Z9");
 	const release = await discardHeld(true);
 
 	// Act
-	const answered = answer(queryClient);
+	openHeldRead();
 	await waitFor(() => expect(cell("Z3", "name")).toHaveTextContent("Z9"));
 	release();
-	await answered;
+	await act(() => draftsSettled());
 
 	// Assert
 	expect(
@@ -1822,13 +1822,13 @@ test("a rename whose read answers while a Discard is stored is refused once the 
 		entries: [SHAPE_NAMING_Z3],
 		series: {},
 	});
-	const answer = holdShapeRows();
+	holdShapeRows();
 	const { queryClient } = await open();
 	await rename("Z3", "Z9");
 	const release = await discardHeld(false);
 
 	// Act
-	const answered = answer(queryClient);
+	openHeldRead();
 	await waitFor(() =>
 		expect(
 			queryClient.getQueryState(
@@ -1837,7 +1837,7 @@ test("a rename whose read answers while a Discard is stored is refused once the 
 		).toBe("success"),
 	);
 	release();
-	await answered;
+	await act(() => draftsSettled());
 
 	// Assert
 	expect(await screen.findByText(DISCARDED)).toBeVisible();
