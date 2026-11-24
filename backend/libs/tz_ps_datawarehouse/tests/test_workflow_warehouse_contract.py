@@ -377,6 +377,18 @@ def test_list_orders_by_the_stored_name_not_by_its_encoded_path(
     assert listed == ["Z-workflow", "a-workflow"]
 
 
+def test_list_orders_by_the_name_not_by_the_order_the_workflows_were_added(
+    workflows: WorkflowWarehouse,
+) -> None:
+    """The names here separate the two orders: the test above passes under either one."""
+    for name in ("beta", "alpha"):
+        workflows.add(_build_save(key=WorkflowKey(_PROJECT, name), title=name))
+
+    listed = [record.key.name for record in workflows.list(_PROJECT)]
+
+    assert listed == ["alpha", "beta"]
+
+
 def test_a_title_holding_the_nul_character_is_refused(workflows: WorkflowWarehouse) -> None:
     """No stored text holds the NUL character, and the model is the one check."""
     del workflows

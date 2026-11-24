@@ -40,6 +40,7 @@ from tz_ps_ports import ObjectNotFoundError, ObjectStore
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound.postgresql._records import (
+    BYTE_ORDER,
     find_project_id,
     share_project_row,
 )
@@ -177,7 +178,7 @@ class PostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
                     & (WORKFLOW_VERSION.c.version_id == WORKFLOW.c.current_version_id),
                 )
             )
-            .order_by(PROJECT.c.project_id, WORKFLOW.c.workflow_id)
+            .order_by(PROJECT.c.name.collate(BYTE_ORDER), WORKFLOW.c.name.collate(BYTE_ORDER))
         )
         if project is not None:
             statement = statement.where(PROJECT.c.name == project)
