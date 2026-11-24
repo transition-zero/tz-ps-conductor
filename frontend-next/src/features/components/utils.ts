@@ -1,5 +1,5 @@
 import type { I18n } from "@lingui/core";
-import { t } from "@lingui/core/macro";
+import { msg, t } from "@lingui/core/macro";
 import type { QueryClient } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
@@ -25,6 +25,7 @@ import {
 	type Attributes,
 	type Draft,
 	type DraftRow,
+	deletedNamed,
 	type EntryKey,
 	fieldsNaming,
 	type IncomingField,
@@ -334,6 +335,44 @@ export const requiredEmpty = (field: FieldDescription, body: Attributes) =>
 	(body[field.name] === undefined ||
 		body[field.name] === null ||
 		body[field.name] === "");
+
+// For a required reference, the name `values` holds when the draft deletes what it
+// names. `tokens` maps a component_type to its url token.
+export function deletedReferenceIn(
+	tokens: ReadonlyMap<string, string>,
+	draft: Draft,
+): (field: FieldDescription, values: Attributes) => string | undefined {
+	const byKey = new Map(
+		[...tokens].map(([kind, token]) => [kind.trim().toLowerCase(), token]),
+	);
+	return (field, values) => {
+		const reference = field.references;
+		const value = values[field.name];
+		if (
+			reference?.kind !== "component" ||
+			reference.strength !== "required" ||
+			typeof value !== "string"
+		) {
+			return undefined;
+		}
+		const named =
+			reference.type_from_field === null
+				? reference.component_types
+				: [values[reference.type_from_field]];
+		return named.some((kind) => {
+			const token =
+				typeof kind === "string"
+					? byKey.get(kind.trim().toLowerCase())
+					: undefined;
+			return token !== undefined && deletedNamed(draft, token, value);
+		})
+			? value
+			: undefined;
+	};
+}
+
+export const deletedMessage = (i18n: I18n, name: string) =>
+	i18n._(msg`${name} is deleted in your draft.`);
 
 export const requiredMessage = (field: FieldDescription) => {
 	const label = field.display_name;
@@ -1077,6 +1116,9 @@ export async function loadRenameScope(
 	incoming: readonly IncomingField[],
 	draft: Draft | undefined,
 	key: EntryKey,
+	// False reads the saved rows without their results, so a results read that fails
+	// cannot stop the caller.
+	withResults = true,
 ): Promise<LoadedRenameScope> {
 	const naming = draft === undefined ? [] : fieldsNaming(draft, key, incoming);
 	const typed = await Promise.all(
@@ -1100,14 +1142,20 @@ export async function loadRenameScope(
 	const saved = new Map<string, ComponentBody>();
 	await Promise.all(
 		[...read].map(async (type) => {
-			const page = await queryClient
-				.ensureQueryData(componentRowsQueryOptions(project, name, type, readAt))
-				.catch((error: unknown) => {
-					if (isApiNotFound(error)) throw error;
-					return queryClient.ensureQueryData(
+			const page = await (withResults
+				? queryClient
+						.ensureQueryData(
+							componentRowsQueryOptions(project, name, type, readAt),
+						)
+						.catch((error: unknown) => {
+							if (isApiNotFound(error)) throw error;
+							return queryClient.ensureQueryData(
+								referenceRowsQueryOptions(project, name, type, readAt),
+							);
+						})
+				: queryClient.ensureQueryData(
 						referenceRowsQueryOptions(project, name, type, readAt),
-					);
-				});
+					));
 			for (const body of page.items)
 				saved.set(JSON.stringify([type, body.name]), body);
 		}),

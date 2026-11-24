@@ -93,8 +93,8 @@ const ROW_CLASSES = { "group/row": () => true };
 
 const clearReveal = () => useMapTable.setState({ reveal: null });
 
-// A saved row is selected and flown to by its saved name; a row added in the draft
-// is not on the canvas, so it does not fly.
+// A saved row is selected and flown to by its saved name; a row added in the draft,
+// struck or not, is not on the canvas, so it does not fly.
 function MapTableName({ data }: DataGridCellProps<DraftRow>) {
 	const { t } = useLingui();
 	const actions = useContext(RowActions);
@@ -353,7 +353,7 @@ export function MapTable({
 	);
 	const actions = { type, inspected, container, onFly, onInspect };
 	// The bus filter is on the saved network, so it keeps the saved rows at its bus
-	// and leaves out the rows the draft adds.
+	// and leaves out the rows the draft adds, struck or not.
 	const listed = useMemo(
 		() =>
 			rowsAt === null

@@ -7,7 +7,10 @@ import {
 	useRouter,
 	useRouterState,
 } from "@tanstack/react-router";
-import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
+import type {
+	ComponentBody,
+	FieldDescription,
+} from "@tz-ps-conductor/sdk/generated/model";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
 	type CSSProperties,
@@ -27,6 +30,7 @@ import { useBeforeUnload } from "@/features/component-panel/use-before-unload";
 import { AddMenu } from "@/features/components/add-menu";
 import { ColumnChooser } from "@/features/components/column-chooser";
 import { ComponentGrid } from "@/features/components/component-grid";
+import { DeleteDialog } from "@/features/components/delete-dialog";
 import { ExportMenu } from "@/features/components/export-menu";
 import { ResultsBanner } from "@/features/components/results-banner";
 import { ResultsSwitch } from "@/features/components/results-switch";
@@ -34,6 +38,7 @@ import { TypeList } from "@/features/components/type-list";
 import { TypeSwitcher } from "@/features/components/type-switcher";
 import { useAddWay } from "@/features/components/use-add-way";
 import { useColumnChoice } from "@/features/components/use-column-choice";
+import { useDeleteComponents } from "@/features/components/use-delete-components";
 import type { EditScope } from "@/features/components/use-edit-scope";
 import { useResultsShown } from "@/features/components/use-results-shown";
 import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
@@ -44,6 +49,7 @@ import {
 	componentSeriesQueryOptions,
 	defaultColumns,
 	defaultOutputs,
+	deletedReferenceIn,
 	gridFields,
 	inDeclaredOrder,
 	outputKeysOf,
@@ -82,6 +88,7 @@ import { Card } from "@/ui/card";
 import {
 	CopyIcon,
 	DownloadIcon,
+	Loader2Icon,
 	PanelLeftCloseIcon,
 	PanelLeftIcon,
 	PlusIcon,
@@ -212,6 +219,8 @@ export function ComponentsPageCard({
 	const title = useId();
 	const navigate = useNavigate();
 	const grid = useRef<DataGridHandle>(null);
+	// A confirmed delete hands focus on once it is written; the dialog then moves none.
+	const confirmed = useRef(false);
 	const [quickFilter, setQuickFilter] = useState("");
 	const [ticked, setTicked] = useState(NO_TICKS);
 	const [shownTicked, setShownTicked] = useState(NO_TICKS);
@@ -228,10 +237,8 @@ export function ComponentsPageCard({
 	const network = useQuery(networkOverviewQueryOptions(project, name, version));
 	const framework = network.data?.framework ?? "";
 	const networkVersion = network.data?.version_id;
-	const { typeItems, componentType, description, tokens } = useTypeReferences(
-		framework,
-		type,
-	);
+	const { typeItems, componentType, description, tokens, incoming } =
+		useTypeReferences(framework, type);
 	const rows = useQuery(
 		componentRowsQueryOptions(project, name, type, version),
 	);
@@ -516,6 +523,18 @@ export function ComponentsPageCard({
 		rowId: string;
 		colId: string;
 	}>();
+	// Focus after a delete, placed once the grid holds the rows the delete left: on the
+	// deleted row while it shows, else on the grid, else on Add.
+	const [handOff, setHandOff] = useState<{ rowIds: readonly string[] }>();
+	useEffect(() => {
+		if (handOff === undefined) return;
+		setHandOff(undefined);
+		const shown = grid.current;
+		const rowId = handOff.rowIds.find((each) => shown?.isShown(each));
+		if (rowId !== undefined) setAddedFocus({ rowId, colId: "name" });
+		else if (shown?.hasShownRows()) shown.focus();
+		else addTrigger.current?.focus();
+	}, [handOff]);
 	const focusCell = useMemo(
 		() =>
 			target === undefined || targetColumn === undefined
@@ -527,6 +546,7 @@ export function ComponentsPageCard({
 		if (target === undefined) setAddedFocus(undefined);
 		else useSaveVersion.getState().consumeFocus();
 	}, [target]);
+	const base = current?.version;
 	const queryClient = useQueryClient();
 	// Whichever answered first is the one read again: rows read after another writer
 	// moved the network are newer than it.
@@ -539,6 +559,27 @@ export function ComponentsPageCard({
 				: componentRowsQueryOptions(project, name, type).queryKey,
 		});
 	}, [behind, rowsNewer, queryClient, project, name, type]);
+	const deleting = useDeleteComponents({
+		project,
+		name,
+		framework,
+		type,
+		base,
+		current: networkVersion,
+		componentType,
+		tokens: typeItems === undefined ? undefined : tokens,
+		incoming,
+		enabled: version === undefined,
+		onDeleted: (deleted) => {
+			setTicked(NO_TICKS);
+			setHandOff({
+				rowIds: deleted
+					.filter((key) => key.type === type)
+					.map((key) => key.name),
+			});
+		},
+		onConfirmFailed: () => setHandOff({ rowIds: [] }),
+	});
 	const editing = useTypeEditScope({
 		project,
 		name,
@@ -562,6 +603,23 @@ export function ComponentsPageCard({
 			other: lower,
 		};
 	}, [type, componentType, items, lower, t]);
+	const tickedRows = useMemo(() => {
+		const shown = new Set(shownTicked);
+		return draftRows.filter((row) => shown.has(tickId(row)));
+	}, [draftRows, shownTicked]);
+	const liveTicked = tickedRows.filter((row) => row.status !== "deleted");
+	const liveRows = useMemo(
+		() => draftRows.filter((row) => row.status !== "deleted").length,
+		[draftRows],
+	);
+	// The heading counts what the draft leaves; the list beside it, the saved version.
+	const shownCounts = useMemo(
+		() =>
+			current === undefined || version !== undefined
+				? counts
+				: { ...counts, [type]: liveRows },
+		[counts, current, version, type, liveRows],
+	);
 	const exportTicked = () => {
 		const handle = grid.current;
 		if (handle === null) return;
@@ -571,13 +629,22 @@ export function ComponentsPageCard({
 			onlySelected: true,
 		});
 		toast.add({
-			title: plural(shownTicked.length, {
+			title: plural(liveTicked.length, {
 				one: "Exported # selected row as CSV",
 				other: "Exported # selected rows as CSV",
 			}),
 			type: "success",
 		});
 	};
+	const deletedReferenceOf = useMemo(() => {
+		if (draft === undefined || version !== undefined) return undefined;
+		const deletedReference = deletedReferenceIn(tokens, draft);
+		return (field: FieldDescription, row: DraftRow) =>
+			deletedReference(field, row.body);
+	}, [draft, version, tokens]);
+	const glyphOf = (token: string) =>
+		typeItems?.find((each) => each.url_token === token)?.display?.glyph ??
+		"generic";
 	// Clears what would hide the new row.
 	const unhide = () => {
 		setQuickFilter("");
@@ -710,17 +777,12 @@ export function ComponentsPageCard({
 	const way = useAddWay((state) => state.way);
 	const openRow = (mode: PanelSource["mode"]) => (row: DraftRow) =>
 		requestPanel({ source: { mode, row } });
-	const duplicating =
-		shownTicked.length === 1
-			? draftRows.find(
-					(row) => tickId(row) === shownTicked[0] && row.status !== "deleted",
-				)
-			: undefined;
-	const barUp = showsGrid && editing !== undefined && shownTicked.length > 0;
+	const duplicating = liveTicked.length === 1 ? liveTicked[0] : undefined;
+	const barUp = showsGrid && editing !== undefined && liveTicked.length > 0;
 	useEffect(() => {
 		if (editing === undefined) grid.current?.cancelEdit();
 	}, [editing]);
-	const shownRows = view?.count ?? draftRows.length;
+	const shownRows = view?.count ?? liveRows;
 	const narrowed = view?.filtered ?? false;
 	// The export writes `name` too, which `fields` never holds.
 	const shownColumnCount =
@@ -733,7 +795,7 @@ export function ComponentsPageCard({
 			fileName: narrowed ? `${type}-filtered` : type,
 			allColumns,
 		});
-		const of = i18n.number(draftRows.length);
+		const of = i18n.number(liveRows);
 		const count = i18n.number(shownRows);
 		toast.add({
 			title: plural(shownRows, {
@@ -783,7 +845,7 @@ export function ComponentsPageCard({
 								version={version ?? null}
 								type={type}
 								declared={typeItems ?? []}
-								counts={counts}
+								counts={shownCounts}
 							/>
 						</h1>
 						<InputGroup
@@ -847,7 +909,7 @@ export function ComponentsPageCard({
 						<span aria-hidden className="h-5 w-px bg-border" />
 						<ExportMenu
 							shown={shownRows}
-							total={draftRows.length}
+							total={liveRows}
 							filtered={narrowed}
 							shownColumns={shownColumnCount}
 							allColumns={allColumnCount}
@@ -909,6 +971,9 @@ export function ComponentsPageCard({
 						noun={noun}
 						onEditRow={openRow("edit")}
 						onDuplicateRow={openRow("duplicate")}
+						onDeleteRows={deleting.available ? deleting.start : undefined}
+						onRestoreRow={deleting.restore}
+						deletedReference={deletedReferenceOf}
 						focusCell={focusCell}
 						onFocusCellUsed={onFocusCellUsed}
 						outputs={outputValues}
@@ -945,7 +1010,7 @@ export function ComponentsPageCard({
 				)}
 				{showsGrid && editing !== undefined && (
 					<SelectionBar
-						count={shownTicked.length}
+						count={liveTicked.length}
 						onClear={() => {
 							setTicked(NO_TICKS);
 							awaited.current.clear();
@@ -966,13 +1031,42 @@ export function ComponentsPageCard({
 							<DownloadIcon />
 							{t`Export selected`}
 						</SelectionBarAction>
-						<SelectionBarAction variant="destructive" disabled>
-							<Trash2Icon />
+						<SelectionBarAction
+							variant="destructive"
+							disabled={liveTicked.length === 0 || !deleting.available}
+							aria-busy={deleting.reading}
+							onClick={() => deleting.start(liveTicked)}
+						>
+							{deleting.reading ? (
+								<Loader2Icon className="animate-spin" />
+							) : (
+								<Trash2Icon />
+							)}
 							{t`Delete`}
 						</SelectionBarAction>
 					</SelectionBar>
 				)}
 			</Card>
+			<DeleteDialog
+				plan={deleting.plan}
+				noun={noun}
+				glyphOf={glyphOf}
+				onConfirm={() => {
+					confirmed.current = true;
+					deleting.confirm();
+				}}
+				onCancel={deleting.cancel}
+				finalFocus={() => {
+					const handedOn = confirmed.current;
+					confirmed.current = false;
+					if (handedOn) return false;
+					const opener = deleting.opener();
+					if (opener?.isConnected && !(opener as HTMLButtonElement).disabled)
+						opener.focus();
+					else setHandOff({ rowIds: [] });
+					return false;
+				}}
+			/>
 			{panel !== undefined && panelScope !== undefined && loaded && (
 				<Card
 					className={cn(
