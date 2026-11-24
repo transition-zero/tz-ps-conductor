@@ -1,8 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-	getListNetworksQueryKey,
-	getListNetworksQueryOptions,
-} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useSaveWorkflowRunStepOutput } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -10,6 +7,7 @@ import { useAppForm } from "#/features/forms/app-form";
 import { MessageInput } from "#/features/forms/field-message";
 import { nameRefusal } from "#/features/forms/names";
 import { shownError, useRefusal } from "#/features/forms/refusal";
+import { invalidateNetworkLists } from "#/features/networks/network-lists";
 import { ProjectField } from "#/features/networks/project-field";
 import { Button } from "#/ui/components/button";
 import {
@@ -102,11 +100,9 @@ function SaveStepOutputForm({
 						as_new_network: { project, name: value.name.trim() },
 					},
 				});
-				// Inside the submission, so the controls stay disabled until the listing is
+				// Inside the submission, so the controls stay disabled until the listings are
 				// fresh; a Save enabled before then would write a second network.
-				await queryClient.invalidateQueries({
-					queryKey: getListNetworksQueryKey(project),
-				});
+				await invalidateNetworkLists(queryClient, project);
 				toast.success(`Saved ${saved.name}.`);
 				onDone();
 			} catch (error) {
