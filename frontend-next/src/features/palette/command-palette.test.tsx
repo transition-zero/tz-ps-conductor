@@ -712,7 +712,7 @@ test("a 500 on networks says Search failed. Keep typing to retry. in its group w
 	expect(palette().getByRole("status")).toHaveTextContent(
 		"Search failed. Keep typing to retry.",
 	);
-	expect(groupRows("Projects")).toEqual(["New England"]);
+	await waitFor(() => expect(groupRows("Projects")).toEqual(["New England"]));
 	expect(groupRows("Navigate")).toEqual([
 		"Networks",
 		"New project",
