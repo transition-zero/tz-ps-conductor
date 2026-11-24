@@ -1578,53 +1578,6 @@ describe("the draft", () => {
 		expect(renamed).toHaveAttribute("aria-selected", "true");
 	});
 
-	test("a row added in the draft and struck by a cascade neither flies nor shows under a bus filter", async () => {
-		// Arrange
-		seed([
-			{
-				op: "create",
-				type: "generators",
-				name: "G9",
-				body: { bus: "North", carrier: "wind", p_nom: 50 },
-			},
-			{
-				op: "delete",
-				type: "carriers",
-				name: "wind",
-				cascade: true,
-				referrers: [{ type: "generators", name: "G9" }],
-			},
-		]);
-		await openSplit();
-		await userEvent.click(tab(/^Generators/));
-		const struck = await row("Generators", /^G9/);
-
-		// Act
-		await userEvent.click(within(struck).getByText("G9"));
-
-		// Assert
-		expect(within(struck).getByText("G9")).toHaveClass("line-through");
-		expect(within(struck).queryByRole("button", { name: "G9" })).toBeNull();
-		expect(mapDouble.ref.fitBounds).not.toHaveBeenCalled();
-
-		// Act
-		rightClick("buses", named("buses", "North"));
-		await userEvent.click(
-			within(await screen.findByRole("menu")).getByRole("menuitem", {
-				name: "Show in table",
-			}),
-		);
-		await userEvent.click(tab(/^Generators/));
-
-		// Assert
-		await row("Generators", /^wind/);
-		expect(
-			within(screen.getByRole("grid", { name: "Generators" })).queryByText(
-				"G9",
-			),
-		).toBeNull();
-	});
-
 	test("a renamed row's ⋯ names its draft name, and opens the row by its saved name", async () => {
 		// Arrange
 		seed([

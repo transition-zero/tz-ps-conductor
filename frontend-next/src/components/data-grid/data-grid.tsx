@@ -81,9 +81,6 @@ export interface DataGridHandle {
 	}) => void;
 	// Each column back to its definition's width, as before a person dragged it.
 	resetColumnWidths: () => void;
-	// Whether the row is shown, past every filter.
-	isShown: (rowId: string) => boolean;
-	hasShownRows: () => boolean;
 }
 
 const ROW_SELECTION = {
@@ -154,8 +151,6 @@ export interface DataGridProps<TRow> {
 	rowFilter?: (row: TRow) => boolean;
 	// Class name -> whether a row has it, checked again whenever the row changes.
 	rowClasses?: Record<string, (row: TRow) => boolean>;
-	// A row shown but left out of `onShownChange`'s count and out of every export.
-	uncounted?: (row: TRow) => boolean;
 	// A click on a row, or Enter on one of its cells, other than on a control inside
 	// it, opens the row.
 	onRowOpen?: (row: TRow) => void;
@@ -267,7 +262,6 @@ export function DataGrid<TRow>({
 	fitContent = false,
 	rowFilter,
 	rowClasses,
-	uncounted,
 	onRowOpen,
 	sort,
 	sortOnClient = false,
@@ -410,13 +404,9 @@ export function DataGrid<TRow>({
 				exportCsv(api, leafColumns(identified), fileName, {
 					allColumns,
 					onlySelected,
-					uncounted,
 				});
 			}
 		},
-		isShown: (rowId) =>
-			grid.current?.api?.getRowNode(rowId)?.displayed === true,
-		hasShownRows: () => (grid.current?.api?.getDisplayedRowCount() ?? 0) > 0,
 		resetColumnWidths: () => {
 			if (fitContent) {
 				const api = grid.current?.api;
@@ -624,7 +614,7 @@ export function DataGrid<TRow>({
 				doesExternalFilterPass={externalFilter?.passes}
 				onModelUpdated={({ api }) => {
 					range.shownChanged();
-					onShownChange?.(shownCount(api, uncounted), api.isAnyFilterPresent());
+					onShownChange?.(api.getDisplayedRowCount(), api.isAnyFilterPresent());
 					reportShownTicks?.(api);
 					rowsRead.current = true;
 					tryFocus(api);
@@ -724,9 +714,7 @@ export function DataGrid<TRow>({
 				}
 				// The keyboard's row click: Enter on a cell follows its link or button,
 				// or moves focus into its other control, before it opens the row. A
-				// control taken out of the tab order is not the cell's to press. Shift+F10
-				// or the menu key opens the cell's own menu, though it is out of the tab
-				// order, in place of the range menu.
+				// control taken out of the tab order is not the cell's to press.
 				onCellKeyDown={({ api, data, event }: CellKeyDownEvent<TRow>) => {
 					const target = event?.target;
 					if (
@@ -745,20 +733,6 @@ export function DataGrid<TRow>({
 							(event.key === "F10" && event.shiftKey))
 					) {
 						const menu = target.querySelector("[aria-haspopup=menu]");
-						if (menu instanceof HTMLElement) {
-							event.preventDefault();
-							menu.click();
-						}
-						return;
-					}
-					if (
-						event instanceof KeyboardEvent &&
-						(event.key === "ContextMenu" ||
-							(event.key === "F10" && event.shiftKey)) &&
-						target instanceof Element &&
-						!target.closest(OWN_CLICK)
-					) {
-						const menu = target.querySelector('[aria-haspopup="menu"]');
 						if (menu instanceof HTMLElement) {
 							event.preventDefault();
 							menu.click();
@@ -874,42 +848,17 @@ function selectOnly<TRow>(
 	}
 }
 
-function shownCount<TRow>(
-	api: GridApi<TRow>,
-	uncounted: ((row: TRow) => boolean) | undefined,
-): number {
-	if (uncounted === undefined) return api.getDisplayedRowCount();
-	let count = 0;
-	for (let index = 0; index < api.getDisplayedRowCount(); index += 1) {
-		const data = api.getDisplayedRowAtIndex(index)?.data;
-		if (data !== undefined && !uncounted(data)) count += 1;
-	}
-	return count;
-}
-
 function exportCsv<TRow>(
 	api: GridApi<TRow>,
 	columns: DataGridColumn<TRow>[],
 	fileName: string,
-	{
-		allColumns,
-		onlySelected,
-		uncounted,
-	}: {
-		allColumns: boolean;
-		onlySelected: boolean;
-		uncounted: ((row: TRow) => boolean) | undefined;
-	},
+	{ allColumns, onlySelected }: { allColumns: boolean; onlySelected: boolean },
 ) {
 	const byId = new Map(columns.map((column) => [columnId(column), column]));
 	api.exportDataAsCsv({
 		fileName: `${fileName}.csv`,
 		allColumns,
 		onlySelected,
-		...(uncounted && {
-			shouldRowBeSkipped: ({ node }) =>
-				node.data !== undefined && uncounted(node.data),
-		}),
 		skipColumnGroupHeaders: true,
 		processCellCallback: (params) =>
 			exportCell(params, byId.get(params.column.getColId())),
