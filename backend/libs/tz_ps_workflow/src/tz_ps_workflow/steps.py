@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import math
 import operator
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import ClassVar, Final
+from typing import Annotated, ClassVar, Final
 
 from pydantic import BaseModel, ConfigDict, JsonValue
+from tz_ps_datawarehouse import IdempotencyConflictError
 from tz_ps_models import (
     AuthoringStep,
     ComponentModel,
@@ -31,9 +33,10 @@ from tz_ps_workflow._constraints import (
     get_constraint_index,
 )
 from tz_ps_workflow._engine import get_current_step
+from tz_ps_workflow._expressions import OneNumberOver, calculate_one_number
 from tz_ps_workflow._feasibility import FeasibilityReport
 from tz_ps_workflow._run_solve_params import build_step_solve_params
-from tz_ps_workflow._solve_handovers import build_solve_handovers
+from tz_ps_workflow._solve_handovers import SolveHandovers, build_solve_handovers
 from tz_ps_workflow._step import step
 from tz_ps_workflow._step_definition import Recovery
 from tz_ps_workflow.errors import (
@@ -207,6 +210,17 @@ def remove_constraint(net: Network, name: str) -> Network:
 
 
 @step(
+    name="workflow.calculate",
+    version=1,
+    label="Calculate",
+    group="Calculate",
+    description="Works out one number from an expression over a solved network.",
+)
+def calculate(net: Network, expression: Annotated[str, OneNumberOver("net")]) -> float:
+    return calculate_one_number(net, expression)
+
+
+@step(
     name="workflow.solve",
     version=1,
     label="Solve",
@@ -229,19 +243,30 @@ async def solve(
     solve_params = await asyncio.to_thread(
         build_step_solve_params, current.solve_params, net.framework_name, params or {}
     )
-    run = await asyncio.to_thread(
+    run_id, outcome = await _run_solve(net, handovers, solve_params)
+    return await asyncio.to_thread(
+        _build_solve_result, run_id, outcome, handovers.target, on_infeasible
+    )
+
+
+async def _run_solve(
+    net: Network, handovers: SolveHandovers, params: dict[str, JsonValue]
+) -> tuple[str, Outcome]:
+    submit = functools.partial(
         net.solve_into_handover,
         input=handovers.input,
-        target=handovers.target,
-        params=solve_params,
+        params=params,
         idempotency_key=handovers.idempotency_key,
     )
+    try:
+        run = await asyncio.to_thread(submit, target=handovers.target)
+    except IdempotencyConflictError:
+        # A process from before a solve's target named run values submitted this step's run.
+        run = await asyncio.to_thread(submit, target=handovers.target_without_run_values)
     outcome = (await run).find_outcome()
     # Awaiting a run returns once it has an outcome.
     assert outcome is not None
-    return await asyncio.to_thread(
-        _build_solve_result, run.run_id, outcome, handovers.target, on_infeasible
-    )
+    return run.run_id, outcome
 
 
 @step(

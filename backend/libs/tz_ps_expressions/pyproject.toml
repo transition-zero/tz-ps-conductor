@@ -2,6 +2,7 @@
 name = "tz-ps-expressions"
 version = "0.1.0"
 requires-python = ">=3.13,<3.15"
+license = "Apache-2.0"
 # The expression grammar: text into a tree, with each error at its position. It names no
 # framework; each framework resolves the names itself. The parser in _generated/ is
 # generated from contracts/grammar/Expression.g4 by `make grammar`, and needs the ANTLR
