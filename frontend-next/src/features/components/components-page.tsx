@@ -14,6 +14,7 @@ import {
 	useState,
 } from "react";
 import type { DataGridHandle } from "@/components/data-grid";
+import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
 import { ColumnChooser } from "@/features/components/column-chooser";
 import { ComponentGrid } from "@/features/components/component-grid";
 import { ExportMenu } from "@/features/components/export-menu";
@@ -42,6 +43,7 @@ import {
 	readOnlyNames,
 	referenceFields,
 	type TypeSeries,
+	tickId,
 	typedFields,
 	withOutputs,
 } from "@/features/components/utils";
@@ -80,20 +82,24 @@ import { useDraft } from "@/features/drafts/use-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useDraftUndo, watchStep } from "@/features/drafts/use-draft-undo";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
-import { type BatchRefusal, sentCell } from "@/features/drafts/utils";
+import { type BatchRefusal, sentCell, singular } from "@/features/drafts/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
 import {
 	networkOverviewQueryOptions,
 	typeLabel,
 	typeNoun,
+	typeNounOne,
 } from "@/features/networks/utils";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
 import {
+	CopyIcon,
+	DownloadIcon,
 	PanelLeftCloseIcon,
 	PanelLeftIcon,
 	SearchIcon,
+	Trash2Icon,
 	XIcon,
 } from "@/ui/icons";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
@@ -103,6 +109,7 @@ import { toast } from "@/ui/toast";
 const NO_SERIES: TypeSeries = {};
 const NO_ROWS: ComponentBody[] = [];
 const NO_REFUSALS: readonly BatchRefusal[] = [];
+const NO_TICKS: string[] = [];
 
 // Whether the draft part that sent what was refused still holds it: an edit taken back
 // by Undo, or a field set back, leaves nothing to mark. A cell the save did not send
@@ -210,6 +217,8 @@ export function ComponentsPageCard({
 	const navigate = useNavigate();
 	const grid = useRef<DataGridHandle>(null);
 	const [quickFilter, setQuickFilter] = useState("");
+	const [ticked, setTicked] = useState(NO_TICKS);
+	const [shownTicked, setShownTicked] = useState(NO_TICKS);
 	const [view, setView] = useState<{ count: number; filtered: boolean }>();
 	const onShownChange = useCallback(
 		(count: number, filtered: boolean) =>
@@ -343,6 +352,54 @@ export function ComponentsPageCard({
 			),
 		[draftRows],
 	);
+	// A tick on a row a refresh removed would linger and hold the menu's Delete off the
+	// range. A row a filter hides is loaded. A saved draft's created or renamed row comes
+	// back keyed by its name, so its tick follows from the draft id or old key to that
+	// name. The draft can clear before the refetch lands, so the name is held until it
+	// appears or the rows refresh.
+	const createdKeys = useRef(new Map<string, string>());
+	const awaited = useRef(
+		new Map<string, { name: string; rows: typeof items }>(),
+	);
+	const tickedNow = useRef(ticked);
+	tickedNow.current = ticked;
+	const loadedRows = current === undefined ? undefined : draftRows;
+	useEffect(() => {
+		if (loadedRows === undefined) return;
+		const ids = new Set(loadedRows.map(tickId));
+		const prune = (each: string[]) => {
+			const kept = each.filter((id) => ids.has(id));
+			return kept.length === each.length ? each : kept;
+		};
+		// The grid drops a tick when its row's id changes, before this runs, so the ticks
+		// are read from the last render.
+		const followed: string[] = [];
+		for (const id of tickedNow.current) {
+			const name = createdKeys.current.get(id);
+			if (ids.has(id) || name === undefined) continue;
+			if (ids.has(name)) followed.push(name);
+			else awaited.current.set(id, { name, rows: items });
+		}
+		for (const [id, { name, rows }] of awaited.current) {
+			if (ids.has(name)) followed.push(name);
+			if (ids.has(name) || rows !== items) awaited.current.delete(id);
+		}
+		setTicked((each) => {
+			const kept = prune(each);
+			const added = followed.filter((id) => !kept.includes(id));
+			return added.length === 0 ? kept : [...kept, ...added];
+		});
+		setShownTicked(prune);
+		createdKeys.current = new Map(
+			loadedRows.flatMap((row) =>
+				row.id === undefined &&
+				row.status !== "created" &&
+				row.body.name === row.key
+					? []
+					: [[tickId(row), row.body.name] as const],
+			),
+		);
+	}, [loadedRows, items]);
 	const indexed = current?.held;
 	const series =
 		indexed !== undefined && Object.hasOwn(indexed, type)
@@ -873,6 +930,37 @@ export function ComponentsPageCard({
 		queryClient,
 		t,
 	]);
+	// A row carries its component type while the type list is read again.
+	const noun = useMemo(() => {
+		const kind = componentType || (items[0]?.component_type ?? "");
+		return {
+			one:
+				typeNounOne(type) ??
+				(singular(kind) ||
+					t({
+						message: "component",
+						context: "a single component of an unknown type, inside a sentence",
+					})),
+			other: lower,
+		};
+	}, [type, componentType, items, lower, t]);
+	const exportTicked = () => {
+		const handle = grid.current;
+		if (handle === null) return;
+		handle.exportCsv({
+			fileName: `${type}-selected`,
+			allColumns: false,
+			onlySelected: true,
+		});
+		toast.add({
+			title: plural(shownTicked.length, {
+				one: "Exported # selected row as CSV",
+				other: "Exported # selected rows as CSV",
+			}),
+			type: "success",
+		});
+	};
+	const barUp = showsGrid && editing !== undefined && shownTicked.length > 0;
 	useEffect(() => {
 		if (editing === undefined) grid.current?.cancelEdit();
 	}, [editing]);
@@ -907,7 +995,7 @@ export function ComponentsPageCard({
 		<Card
 			aria-labelledby={title}
 			aria-busy={!error && !loaded}
-			className="min-h-0 flex-1"
+			className={cn("min-h-0 flex-1", barUp && "pb-20")}
 		>
 			<div className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-3 py-2">
 				<div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
@@ -1044,6 +1132,11 @@ export function ComponentsPageCard({
 					series={shownSeries}
 					editing={editing}
 					refusals={refusals}
+					ticked={ticked}
+					onTickedChange={setTicked}
+					shownTicked={shownTicked}
+					onShownTickedChange={setShownTicked}
+					noun={noun}
 					focusCell={focusCell}
 					onFocusCellUsed={useSaveVersion.getState().consumeFocus}
 					outputs={outputValues}
@@ -1063,6 +1156,29 @@ export function ComponentsPageCard({
 						</div>
 					}
 				/>
+			)}
+			{showsGrid && editing !== undefined && (
+				<SelectionBar
+					count={shownTicked.length}
+					onClear={() => {
+						setTicked(NO_TICKS);
+						awaited.current.clear();
+						grid.current?.focus();
+					}}
+				>
+					<SelectionBarAction disabled>
+						<CopyIcon />
+						{t`Duplicate`}
+					</SelectionBarAction>
+					<SelectionBarAction onClick={exportTicked}>
+						<DownloadIcon />
+						{t`Export selected`}
+					</SelectionBarAction>
+					<SelectionBarAction variant="destructive" disabled>
+						<Trash2Icon />
+						{t`Delete`}
+					</SelectionBarAction>
+				</SelectionBar>
 			)}
 		</Card>
 	);

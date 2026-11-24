@@ -5,6 +5,7 @@ import { I18nProvider } from "@lingui/react";
 import axe from "axe-core";
 import { createRef, useState } from "react";
 import { afterEach, describe, expect, onTestFinished, test, vi } from "vitest";
+import { SHEET_SELECTION_COLUMN } from "@/components/data-grid/data-grid";
 import { gridTestId, watchScroll } from "@/components/data-grid/testing";
 import { gridTheme } from "@/components/data-grid/theme";
 import { captureDownloads } from "@/test/download";
@@ -22,6 +23,7 @@ import {
 import {
 	DataGrid,
 	type DataGridColumn,
+	type DataGridColumnGroup,
 	type DataGridColumnOrGroup,
 	type DataGridHandle,
 	gridEdition,
@@ -792,6 +794,34 @@ test("ticked rows are reported, and the header box ticks every row on the page",
 	expect(lastTicked(onSelectionChange)).toEqual(["p1", "p2", "p3"]);
 });
 
+test("a ticked row's leading value cell is tinted though it is not pinned", async () => {
+	// Arrange
+	render(
+		<DataGrid
+			aria-label="Plants"
+			look="sheet"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			onSelectionChange={vi.fn()}
+		/>,
+	);
+	await screen.findByText("Cestas");
+
+	// Act
+	await tick("p1");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByTestId(gridTestId.cell("p1", "name"))).toHaveClass(
+			"data-grid-ticked",
+		),
+	);
+	expect(screen.getByTestId(gridTestId.cell("p1", "capacity"))).not.toHaveClass(
+		"data-grid-ticked",
+	);
+});
+
 test("new rows clear the ticks, and so does deselectAll", async () => {
 	// Arrange
 	const onSelectionChange = vi.fn();
@@ -828,6 +858,39 @@ test("new rows clear the ticks, and so does deselectAll", async () => {
 	expect(lastTicked(onSelectionChange)).toEqual(["p3"]);
 	act(() => grid.current?.deselectAll());
 	await waitFor(() => expect(lastTicked(onSelectionChange)).toEqual([]));
+});
+
+test("ticks the page holds survive new rows, and follow the page", async () => {
+	// Arrange
+	const grid = (rows: Plant[], selected: string[]) => (
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={rows}
+			onSelectionChange={() => {}}
+			selected={selected}
+		/>
+	);
+	const box = (rowId: string) =>
+		screen.getByTestId(gridTestId.selectionColumnCheckbox(rowId));
+	// The same array throughout, so only the new rows can move the ticks.
+	const ticks = ["p1", "p2"];
+	const added = { id: "p4", name: "Dunes", technology: "solar", capacity: 40 };
+	const { rerender } = render(grid(PLANTS, ticks));
+	await screen.findByText("Cestas");
+	await waitFor(() => expect(box("p2")).toBeChecked());
+
+	// Act
+	rerender(grid([...PLANTS, added], ticks));
+
+	// Assert
+	await waitFor(() => expect(box("p4")).toBeInTheDocument());
+	expect(box("p1")).toBeChecked();
+	expect(box("p2")).toBeChecked();
+	expect(box("p4")).not.toBeChecked();
+	rerender(grid([...PLANTS, added], []));
+	await waitFor(() => expect(box("p1")).not.toBeChecked());
 });
 
 test("a header click and a new sort each clear the ticks", async () => {
@@ -1123,16 +1186,18 @@ test("Ctrl+A in a grid with no column that holds a value is left to the browser"
 describe("a sheet", () => {
 	const downloads = captureDownloads();
 
+	const BASICS: DataGridColumnGroup<Plant> = {
+		groupId: "basics",
+		headerName: "Basics",
+		band: "var(--color-foreground)",
+		children: [
+			{ colId: "technology", field: "technology", headerName: "technology" },
+		],
+	};
+
 	const GROUPED: DataGridColumnOrGroup<Plant>[] = [
 		{ colId: "name", field: "name", headerName: "name" },
-		{
-			groupId: "basics",
-			headerName: "Basics",
-			band: "var(--color-foreground)",
-			children: [
-				{ colId: "technology", field: "technology", headerName: "technology" },
-			],
-		},
+		BASICS,
 		{
 			groupId: "capacity",
 			headerName: "Capacity",
@@ -1168,6 +1233,31 @@ describe("a sheet", () => {
 		expect(
 			await screen.findByRole("columnheader", { name: /^capacity/ }),
 		).toHaveTextContent("capacityMW");
+	});
+
+	test("an empty cell in the first group's band sits over the tick column", async () => {
+		// Act
+		render(
+			<DataGrid
+				aria-label="Plants"
+				look="sheet"
+				rowId={plantId}
+				columns={[{ ...BASICS, band: "red" }]}
+				rows={PLANTS}
+				onSelectionChange={() => {}}
+			/>,
+		);
+
+		// Assert
+		await screen.findByText("solar");
+		const [over] = document.querySelectorAll<HTMLElement>(
+			".ag-header-row-group .ag-header-group-cell",
+		);
+		expect(over).toHaveTextContent("");
+		expect(over).toHaveAttribute("aria-colindex", "1");
+		expect(getComputedStyle(over as HTMLElement).boxShadow).toBe(
+			"rgb(255, 0, 0) 0px -3px inset",
+		);
 	});
 
 	test("the quick filter keeps the rows whose text holds it", async () => {
@@ -1660,6 +1750,14 @@ test("a paste on a column that takes no range does nothing", async () => {
 
 	// Assert
 	expect(onPaste).not.toHaveBeenCalled();
+});
+
+test("the sheet's tick column stays pinned however narrow the window", () => {
+	// Assert
+	expect(SHEET_SELECTION_COLUMN).toMatchObject({
+		pinned: "left",
+		lockPinned: true,
+	});
 });
 
 test("a paste with focus on a column header writes nothing, though a cell was focused before", async () => {

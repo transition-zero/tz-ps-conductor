@@ -1,7 +1,9 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type {
+	CellClassParams,
 	CellKeyDownEvent,
+	ColDef,
 	GetRowIdParams,
 	GridApi,
 	IRowNode,
@@ -23,9 +25,14 @@ import {
 	useRef,
 } from "react";
 import {
+	onCellItself,
+	TICKED_CELL_CLASS,
+} from "@/components/data-grid/cell-range";
+import {
 	columnId,
 	type DataGridColumn,
 	type DataGridColumnOrGroup,
+	isColumnGroup,
 	leafColumns,
 	toColDefs,
 	withColumnIds,
@@ -51,6 +58,7 @@ import {
 import {
 	type CellRange,
 	inCell,
+	takesRange,
 	typingIn,
 	useCellRange,
 } from "@/components/data-grid/use-cell-range";
@@ -66,7 +74,11 @@ export interface DataGridHandle {
 	selectRow: (id: string | null) => void;
 	// The rows the grid shows, in its order; every column, hidden or not, with
 	// `allColumns`.
-	exportCsv: (options: { fileName: string; allColumns: boolean }) => void;
+	exportCsv: (options: {
+		fileName: string;
+		allColumns: boolean;
+		onlySelected?: boolean;
+	}) => void;
 	// Each column back to its definition's width, as before a person dragged it.
 	resetColumnWidths: () => void;
 }
@@ -75,6 +87,17 @@ const ROW_SELECTION = {
 	mode: "multiRow",
 	selectAll: "currentPage",
 	enableClickSelection: false,
+} as const;
+
+const SELECTION_COLUMN = "ag-Grid-SelectionColumn";
+
+export const SHEET_SELECTION_COLUMN = {
+	pinned: "left",
+	width: 44,
+	minWidth: 44,
+	resizable: false,
+	lockPinned: true,
+	suppressSpanHeaderHeight: true,
 } as const;
 
 const ONE_ROW = {
@@ -136,6 +159,11 @@ export interface DataGridProps<TRow> {
 	onSortChange?: (sort: DataGridSort | null) => void;
 	noRows?: ReactNode;
 	onSelectionChange?: (rows: TRow[]) => void;
+	// The ticked rows the grid shows, after each tick, filter or change of rows.
+	onShownSelectionChange?: (rows: TRow[]) => void;
+	// The ids of the ticked rows, held by the page. New rows and a sort then keep their
+	// ticks rather than clear them.
+	selected?: readonly string[];
 	// Scrolled to and focused when it is set or changes. A row a column filter hides
 	// is shown first; until its row and column show, it waits.
 	focusCell?: { rowId: string; colId: string };
@@ -240,6 +268,8 @@ export function DataGrid<TRow>({
 	onSortChange,
 	noRows,
 	onSelectionChange,
+	onShownSelectionChange,
+	selected,
 	focusCell,
 	cellRange = false,
 	onCellRangeClear,
@@ -299,12 +329,23 @@ export function DataGrid<TRow>({
 		() => ({ selected: range.selected }),
 		[range.selected],
 	);
+	const ticking = onSelectionChange !== undefined;
+	const tickOnlyInCell = ticking && (cellRange || look === "sheet");
 	const defaultColumn = useMemo(
 		() =>
-			range.cellClassRules === undefined
+			range.cellClassRules === undefined && !ticking
 				? DEFAULT_COLUMN
-				: { ...DEFAULT_COLUMN, cellClassRules: range.cellClassRules },
-		[range.cellClassRules],
+				: {
+						...DEFAULT_COLUMN,
+						cellClassRules: {
+							...range.cellClassRules,
+							...(tickOnlyInCell && {
+								[TICKED_CELL_CLASS]: ({ node, column, api }: CellClassParams) =>
+									node.isSelected() === true && column === leadingColumn(api),
+							}),
+						},
+					},
+		[range.cellClassRules, ticking, tickOnlyInCell],
 	);
 	const arrived = (api: GridApi<TRow>) => {
 		if (selectOnArrival !== undefined) choose(api, selectOnArrival);
@@ -337,13 +378,16 @@ export function DataGrid<TRow>({
 		cancelEdit: () => grid.current?.api?.stopEditing(true),
 		focus: () => {
 			const api = grid.current?.api;
-			const [column] = api?.getAllDisplayedColumns() ?? [];
-			const last = (api?.getDisplayedRowCount() ?? 0) - 1;
-			if (!api || !column || last < 0) return;
+			const columns = api?.getAllDisplayedColumns().filter(takesRange) ?? [];
+			const count = api?.getDisplayedRowCount() ?? 0;
+			const [first] = columns;
+			if (!api || !first || count < 1) return;
 			const at = api.getFocusedCell();
+			const index = at && at.rowIndex < count ? at.rowIndex : 0;
+			api.ensureIndexVisible(index);
 			api.setFocusedCell(
-				Math.min(at?.rowIndex ?? 0, last),
-				at?.column ?? column,
+				index,
+				at && columns.includes(at.column) ? at.column : first,
 			);
 		},
 		scrollToRow: (id) => {
@@ -354,9 +398,14 @@ export function DataGrid<TRow>({
 			const api = grid.current?.api;
 			if (api) choose(api, id);
 		},
-		exportCsv: ({ fileName, allColumns }) => {
+		exportCsv: ({ fileName, allColumns, onlySelected = false }) => {
 			const api = grid.current?.api;
-			if (api) exportCsv(api, leafColumns(identified), fileName, allColumns);
+			if (api) {
+				exportCsv(api, leafColumns(identified), fileName, {
+					allColumns,
+					onlySelected,
+				});
+			}
 		},
 		resetColumnWidths: () => {
 			if (fitContent) {
@@ -399,6 +448,10 @@ export function DataGrid<TRow>({
 		tryFocus(grid.current?.api);
 	}, [focusCell, tryFocus]);
 
+	useEffect(() => {
+		if (selected !== undefined) selectOnly(grid.current?.api, selected);
+	}, [selected]);
+
 	// New callbacks on every render would have the grid read the filter afresh each time.
 	const externalFilter = useMemo(
 		() =>
@@ -423,7 +476,8 @@ export function DataGrid<TRow>({
 	const sortDirection = sort?.direction;
 	const columnDefs = useMemo(
 		() =>
-			toColDefs(identified, edition, (def) => {
+			toColDefs(identified, edition, (own) => {
+				const def = tickOnlyInCell ? withoutRowTick(own) : own;
 				return controlled
 					? {
 							...def,
@@ -436,7 +490,15 @@ export function DataGrid<TRow>({
 						}
 					: def;
 			}),
-		[identified, edition, controlled, sortOnClient, sortColId, sortDirection],
+		[
+			identified,
+			edition,
+			tickOnlyInCell,
+			controlled,
+			sortOnClient,
+			sortColId,
+			sortDirection,
+		],
 	);
 	const getRowId = useCallback(
 		({ data }: GetRowIdParams<TRow>) => rowId(data),
@@ -460,6 +522,42 @@ export function DataGrid<TRow>({
 	if (rows.length === 0 && empty !== undefined) {
 		return <>{empty}</>;
 	}
+
+	const [first] = columns;
+	const tickBand =
+		look === "sheet" &&
+		onSelectionChange !== undefined &&
+		first !== undefined &&
+		isColumnGroup(first)
+			? first.band
+			: undefined;
+	const at = `[data-grid-scope="${quoted(scope)}"]`;
+	const rules = [
+		...(range.heads.length === 0
+			? []
+			: [
+					`${range.heads
+						.map((colId) => `${at} .ag-header-cell[col-id="${quoted(colId)}"]`)
+						.join(", ")} { ${RANGE_HEAD_STYLE} }`,
+				]),
+		// AG Grid's id for the empty group cell over its tick column holds the column's.
+		...(tickBand === undefined
+			? []
+			: [
+					`${at} .ag-header-group-cell-no-group[col-id*="${SELECTION_COLUMN}"] { box-shadow: inset 0 -3px 0 ${tickBand}; }`,
+				]),
+	];
+	const reportShownTicks =
+		onShownSelectionChange &&
+		((api: GridApi<TRow>) => {
+			const shown: TRow[] = [];
+			for (let index = 0; index < api.getDisplayedRowCount(); index++) {
+				const node = api.getDisplayedRowAtIndex(index);
+				if (node?.isSelected() && node.data !== undefined)
+					shown.push(node.data);
+			}
+			onShownSelectionChange(shown);
+		});
 
 	const area = (
 		<div
@@ -489,16 +587,7 @@ export function DataGrid<TRow>({
 				className,
 			)}
 		>
-			{range.heads.length > 0 && (
-				<style>
-					{`${range.heads
-						.map(
-							(colId) =>
-								`[data-grid-scope="${quoted(scope)}"] .ag-header-cell[col-id="${quoted(colId)}"]`,
-						)
-						.join(", ")} { ${RANGE_HEAD_STYLE} }`}
-				</style>
-			)}
+			{rules.length > 0 && <style>{rules.join("\n")}</style>}
 			<AgGridReact<TRow>
 				ref={grid}
 				theme={
@@ -516,6 +605,7 @@ export function DataGrid<TRow>({
 				// grid that renders no header in time is left hidden.
 				onFirstDataRendered={({ api }) => {
 					if (fitContent) fitColumns(api);
+					if (selected !== undefined) selectOnly(api, selected);
 					rowsRead.current = true;
 					tryFocus(api);
 				}}
@@ -525,6 +615,7 @@ export function DataGrid<TRow>({
 				onModelUpdated={({ api }) => {
 					range.shownChanged();
 					onShownChange?.(api.getDisplayedRowCount(), api.isAnyFilterPresent());
+					reportShownTicks?.(api);
 					rowsRead.current = true;
 					tryFocus(api);
 				}}
@@ -556,21 +647,41 @@ export function DataGrid<TRow>({
 							? undefined
 							: ONE_ROW
 				}
+				selectionColumnDef={
+					onSelectionChange && look === "sheet"
+						? SHEET_SELECTION_COLUMN
+						: undefined
+				}
+				// A controlled selection is not reapplied here: it would overwrite a tick clicked
+				// since the props last rendered, and the grid keeps the selection of a row id that
+				// survives the update.
 				onRowDataUpdated={({ api }) => {
-					if (onSelectionChange) api.deselectAll();
+					if (onSelectionChange && selected === undefined) api.deselectAll();
 					arrived(api);
 				}}
 				onGridPreDestroyed={onSelectionChange && (() => onSelectionChange([]))}
 				onSelectionChanged={
 					onSelectionChange &&
-					(({ api }: SelectionChangedEvent<TRow>) =>
-						onSelectionChange(api.getSelectedRows()))
+					(({ api, source }: SelectionChangedEvent<TRow>) => {
+						// A controlled selection is kept by its owner across a row update, which
+						// follows a row that is renamed, so a row going is not reported as an untick.
+						if (source !== "rowDataChanged" || selected === undefined)
+							onSelectionChange(api.getSelectedRows());
+						reportShownTicks?.(api);
+						api.refreshCells({
+							columns: [leadingColumn(api)].filter(
+								(column) => column !== undefined,
+							),
+							force: true,
+						});
+					})
 				}
 				onSortChanged={
 					controlled || onSelectionChange || cellRange
 						? ({ api, columns: changed, source }: SortChangedEvent<TRow>) => {
 								range.clear();
-								if (onSelectionChange) api.deselectAll();
+								if (onSelectionChange && selected === undefined)
+									api.deselectAll();
 								if (!controlled || source !== "uiColumnSorted") return;
 								const sorted = changed?.find((column) => column.getSort());
 								const direction = sorted?.getSort();
@@ -670,6 +781,32 @@ export function DataGrid<TRow>({
 	);
 }
 
+// The leftmost value column, whether or not it is pinned; the ticked row's tint.
+const leadingColumn = (api: GridApi) =>
+	api.getAllDisplayedColumns().find(takesRange);
+
+// AG Grid ticks the focused row on any Space a cell leaves unhandled; only the tick
+// column's cell does here.
+function withoutRowTick<TRow>(def: ColDef<TRow>): ColDef<TRow> {
+	const own = def.suppressKeyboardEvent;
+	return {
+		...def,
+		suppressKeyboardEvent: (params) => {
+			if (own?.(params) === true) return true;
+			if (
+				params.editing ||
+				params.event.type !== "keydown" ||
+				params.event.key !== " " ||
+				!onCellItself(params.event.target)
+			) {
+				return false;
+			}
+			params.event.preventDefault();
+			return true;
+		},
+	};
+}
+
 // Inside a quoted CSS attribute value.
 const quoted = (text: string) => text.replace(/["\\]/g, "\\$&");
 
@@ -693,16 +830,35 @@ function exportCell<TRow>(
 		: String(exported);
 }
 
+function selectOnly<TRow>(
+	api: GridApi<TRow> | undefined,
+	selected: readonly string[],
+) {
+	if (api === undefined) return;
+	const wanted = new Set(selected);
+	const ticks: IRowNode<TRow>[] = [];
+	const unticks: IRowNode<TRow>[] = [];
+	api.forEachNode((node) => {
+		const want = node.id !== undefined && wanted.has(node.id);
+		if (node.isSelected() !== want) (want ? ticks : unticks).push(node);
+	});
+	if (ticks.length > 0) api.setNodesSelected({ nodes: ticks, newValue: true });
+	if (unticks.length > 0) {
+		api.setNodesSelected({ nodes: unticks, newValue: false });
+	}
+}
+
 function exportCsv<TRow>(
 	api: GridApi<TRow>,
 	columns: DataGridColumn<TRow>[],
 	fileName: string,
-	allColumns: boolean,
+	{ allColumns, onlySelected }: { allColumns: boolean; onlySelected: boolean },
 ) {
 	const byId = new Map(columns.map((column) => [columnId(column), column]));
 	api.exportDataAsCsv({
 		fileName: `${fileName}.csv`,
 		allColumns,
+		onlySelected,
 		skipColumnGroupHeaders: true,
 		processCellCallback: (params) =>
 			exportCell(params, byId.get(params.column.getColId())),

@@ -33,6 +33,7 @@ import {
 import { useGroupLabels } from "@/features/components/use-group-labels";
 import {
 	SetCellsContext,
+	type TypeNoun,
 	useRangeWrites,
 } from "@/features/components/use-range-writes";
 import {
@@ -41,6 +42,7 @@ import {
 	type OutputValues,
 	stepsOf,
 	type TypeSeries,
+	tickId,
 } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
 import {
@@ -69,6 +71,14 @@ export interface ComponentGridProps
 	// Absent on an earlier version, whose grid edits nothing.
 	editing?: EditScope;
 	refusals?: readonly BatchRefusal[];
+	// The ids of the ticked rows (`tickId`); a grid that edits nothing has no checkboxes.
+	ticked?: readonly string[];
+	onTickedChange?: (keys: string[]) => void;
+	// The ids of the ticked rows the grid shows, which the menu's Delete counts.
+	shownTicked?: readonly string[];
+	onShownTickedChange?: (keys: string[]) => void;
+	// Names a type in the range menu's messages; a grid that edits nothing has none.
+	noun?: TypeNoun;
 	focusCell?: { rowId: string; colId: string };
 	onFocusCellUsed?: () => void;
 	// The Identity group's columns, in place of the locked name.
@@ -77,6 +87,8 @@ export interface ComponentGridProps
 }
 
 const NO_REFUSALS: readonly BatchRefusal[] = [];
+const NO_TICKS: readonly string[] = [];
+const NO_NOUN: TypeNoun = { one: "", other: "" };
 
 const refusalAt = (
 	refusals: readonly BatchRefusal[],
@@ -129,6 +141,9 @@ const isNumeric = (field: FieldDescription) =>
 	field.value_type === "float" || field.value_type === "int";
 
 const rowId = (row: DraftRow) => row.key;
+
+const sameKeys = (a: readonly string[], b: readonly string[]) =>
+	a.length === b.length && a.every((key, at) => key === b[at]);
 
 const NO_SERIES: TypeSeries = {};
 
@@ -301,6 +316,11 @@ export function ComponentGrid({
 	onShownChange,
 	editing,
 	refusals = NO_REFUSALS,
+	ticked = NO_TICKS,
+	onTickedChange,
+	shownTicked = NO_TICKS,
+	onShownTickedChange,
+	noun = NO_NOUN,
 	focusCell,
 	onFocusCellUsed,
 	identity,
@@ -326,7 +346,45 @@ export function ComponentGrid({
 			),
 		[rows, outputs],
 	);
-	const writes = useRangeWrites({ editing, rows, fields, series });
+	const writes = useRangeWrites({
+		editing,
+		rows,
+		fields,
+		series,
+		ticked,
+		shownTicked,
+		noun,
+	});
+	const onSelectionChange = useMemo(
+		() =>
+			editing === undefined || onTickedChange === undefined
+				? undefined
+				: (chosen: DraftRow[]) => onTickedChange(chosen.map(tickId)),
+		[editing, onTickedChange],
+	);
+	// The same array while the keys are, so a row update that leaves them alone does not
+	// have the grid apply them over a tick clicked since.
+	const lastKeys = useRef<readonly string[]>(NO_TICKS);
+	const tickedKeys = useMemo(() => {
+		const wanted = new Set(ticked);
+		const keys = rows.filter((row) => wanted.has(tickId(row))).map(rowId);
+		if (!sameKeys(keys, lastKeys.current)) lastKeys.current = keys;
+		return lastKeys.current;
+	}, [rows, ticked]);
+	// The grid reports on every filter keystroke, mostly with the same ticks.
+	const lastShown = useRef<readonly string[]>(shownTicked);
+	const onShownSelectionChange = useMemo(
+		() =>
+			editing === undefined || onShownTickedChange === undefined
+				? undefined
+				: (shown: DraftRow[]) => {
+						const keys = shown.map(tickId);
+						if (sameKeys(keys, lastShown.current)) return;
+						lastShown.current = keys;
+						onShownTickedChange(keys);
+					},
+		[editing, onShownTickedChange],
+	);
 	// The columns read only whether the grid edits, not the scope; a cell reads the
 	// scope from context, and Space from `scope`. They are still
 	// rebuilt whenever `fields` is a new array, as it is after every edit.
@@ -583,6 +641,9 @@ export function ComponentGrid({
 					onShownChange={onShownChange}
 					noRows={noRows}
 					focusCell={focusCell}
+					onSelectionChange={onSelectionChange}
+					onShownSelectionChange={onShownSelectionChange}
+					selected={onSelectionChange && tickedKeys}
 					cellRange
 					onCellRangeClear={writes?.clear}
 					onCellRangeFillDown={writes?.fillDown}

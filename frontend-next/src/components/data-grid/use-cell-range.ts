@@ -43,7 +43,7 @@ const NAVIGATION_KEYS = new Set(["Tab", "Home", "End", "PageUp", "PageDown"]);
 
 // A column with no value, such as the checkbox column or one of buttons, holds
 // nothing to copy or set.
-function takesRange(column: Column): boolean {
+export function takesRange(column: Column): boolean {
 	const def = column.getColDef();
 	return (
 		def.suppressNavigable !== true &&
@@ -650,12 +650,18 @@ export function useCellRange<TRow>({
 				onFillDown: fillDown,
 				onSpace: space,
 			} = latest.current;
-			// A single cell's Space is the cell's own, as a true/false cell flips with it.
+			// A single cell's Space is the cell's own, as a true/false cell flips with it,
+			// and the tick column's is the row's tick.
+			const colId = cellCoordFromEvent(event)?.colId;
+			const column = colId === undefined ? undefined : grid.getColumn(colId);
 			const spaced =
 				space !== undefined &&
 				!command &&
 				event.key === " " &&
-				onCellItself(event.target)
+				onCellItself(event.target) &&
+				column !== undefined &&
+				column !== null &&
+				takesRange(column)
 					? rangeOf(grid, live())
 					: undefined;
 			let handled: boolean;

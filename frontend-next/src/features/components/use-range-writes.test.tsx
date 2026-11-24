@@ -16,7 +16,15 @@ test("a paste begun in one scope is refused once another has been shown, though 
 	// Arrange
 	const { result, rerender } = renderHook(
 		({ editing }) =>
-			useRangeWrites({ editing, rows: [], fields: [], series: {} }),
+			useRangeWrites({
+				editing,
+				rows: [],
+				fields: [],
+				series: {},
+				ticked: [],
+				shownTicked: [],
+				noun: { one: "item", other: "items" },
+			}),
 		{ wrapper, initialProps: { editing: scope("A") } },
 	);
 	const begun = result.current?.paste;

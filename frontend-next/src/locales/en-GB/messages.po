@@ -92,6 +92,16 @@ msgstr "{0, plural, one {# step} other {# steps}}"
 msgid "{0, plural, one {# transformer} other {# transformers}} · {1}"
 msgstr "{0, plural, one {# transformer} other {# transformers}} · {1}"
 
+#. placeholder {0}: deleting.length
+#: src/features/components/use-range-writes.tsx
+msgid "{0, plural, one {Delete # {item}} other {Delete # {items}}}"
+msgstr "{0, plural, one {Delete # {item}} other {Delete # {items}}}"
+
+#. placeholder {0}: shownTicked.length
+#: src/features/components/components-page.tsx
+msgid "{0, plural, one {Exported # selected row as CSV} other {Exported # selected rows as CSV}}"
+msgstr "{0, plural, one {Exported # selected row as CSV} other {Exported # selected rows as CSV}}"
+
 #. placeholder {0}: labels.length
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
@@ -1033,6 +1043,11 @@ msgstr "Bug report opened on GitHub"
 msgid "Build your first network"
 msgstr "Build your first network"
 
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "bus"
+msgstr "bus"
+
 #: src/features/inspector/component-inspector.tsx
 #: src/features/map/map-legend.tsx
 #: src/features/map/map-tooltip.tsx
@@ -1097,6 +1112,11 @@ msgstr "Capacity"
 #: src/features/projects/projects-page.tsx
 msgid "Cards"
 msgstr "Cards"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "carrier"
+msgstr "carrier"
 
 #: src/features/map/map-tooltip.tsx
 #: src/features/networks/utils.ts
@@ -1255,6 +1275,11 @@ msgstr "Compare versions"
 #: src/features/networks/import-network-dialog.tsx
 msgid "Complete"
 msgstr "Complete"
+
+#: src/features/components/components-page.tsx
+msgctxt "a single component of an unknown type, inside a sentence"
+msgid "component"
+msgstr "component"
 
 #: src/features/history/compare-table.tsx
 msgid "Component"
@@ -1618,6 +1643,7 @@ msgstr "Define"
 
 #: src/components/confirm-delete-dialog.tsx
 #: src/components/data-grid/range-menu.tsx
+#: src/features/components/components-page.tsx
 #: src/features/networks/delete-networks-dialog.tsx
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "Delete"
@@ -1775,6 +1801,10 @@ msgstr "Drop a .nc file here"
 #: src/features/networks/import-network-dialog.tsx
 msgid "Drop one file at a time."
 msgstr "Drop one file at a time."
+
+#: src/features/components/components-page.tsx
+msgid "Duplicate"
+msgstr "Duplicate"
 
 #: src/features/networks/delete-networks-dialog.tsx
 msgid "Each is deleted with every version. Their runs are kept. This cannot be undone."
@@ -1954,6 +1984,10 @@ msgstr "Export"
 msgid "Export netCDF"
 msgstr "Export netCDF"
 
+#: src/features/components/components-page.tsx
+msgid "Export selected"
+msgstr "Export selected"
+
 #: src/features/history/compare-table.tsx
 msgid "Expression"
 msgstr "Expression"
@@ -2054,6 +2088,11 @@ msgstr "From version"
 msgid "Full view"
 msgstr "Full view"
 
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "generator"
+msgstr "generator"
+
 #: src/features/inspector/component-inspector.tsx
 #: src/features/map/map-legend.tsx
 #: src/features/map/map-tooltip.tsx
@@ -2085,6 +2124,11 @@ msgid "Give each option a value."
 msgstr "Give each option a value."
 
 #: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "global"
+msgstr "global"
+
+#: src/features/networks/utils.ts
 msgid "Global"
 msgstr "Global"
 
@@ -2092,6 +2136,11 @@ msgstr "Global"
 msgctxt "constraints"
 msgid "Global"
 msgstr "Global"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "global constraint"
+msgstr "global constraint"
 
 #: src/features/networks/utils.ts
 msgid "Global constraint"
@@ -2374,11 +2423,21 @@ msgstr "Light"
 msgid "Like"
 msgstr "Like"
 
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "line"
+msgstr "line"
+
 #: src/features/inspector/component-inspector.tsx
 #: src/features/map/map-legend.tsx
 #: src/features/networks/utils.ts
 msgid "Line"
 msgstr "Line"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "line type"
+msgstr "line type"
 
 #: src/features/networks/utils.ts
 msgid "Line type"
@@ -2403,6 +2462,11 @@ msgstr "lines"
 msgid "Lines"
 msgstr "Lines"
 
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "link"
+msgstr "link"
+
 #: src/features/inspector/component-inspector.tsx
 #: src/features/map/map-legend.tsx
 #: src/features/networks/utils.ts
@@ -2417,6 +2481,11 @@ msgstr "links"
 #: src/features/networks/utils.ts
 msgid "Links"
 msgstr "Links"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "load"
+msgstr "load"
 
 #: src/features/networks/utils.ts
 msgid "Load"
@@ -2821,6 +2890,11 @@ msgid "No versions match “{0}”"
 msgstr "No versions match “{0}”"
 
 #: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "node"
+msgstr "node"
+
+#: src/features/networks/utils.ts
 msgid "Node"
 msgstr "Node"
 
@@ -3099,6 +3173,11 @@ msgstr "Press Space to tick or untick this row"
 #: src/ui/pagination.tsx
 msgid "Previous"
 msgstr "Previous"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "process"
+msgstr "process"
 
 #: src/features/networks/utils.ts
 msgid "Process"
@@ -3544,6 +3623,11 @@ msgid "Set weightings"
 msgstr "Set weightings"
 
 #: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "shape"
+msgstr "shape"
+
+#: src/features/networks/utils.ts
 msgid "Shape"
 msgstr "Shape"
 
@@ -3613,6 +3697,11 @@ msgstr "Show on the map"
 #: src/features/map/map-table.tsx
 msgid "Show table"
 msgstr "Show table"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "shunt impedance"
+msgstr "shunt impedance"
 
 #: src/features/networks/utils.ts
 msgid "Shunt impedance"
@@ -3726,6 +3815,11 @@ msgstr "Stopped"
 msgid "Storage"
 msgstr "Storage"
 
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "storage unit"
+msgstr "storage unit"
+
 #: src/features/inspector/component-inspector.tsx
 #: src/features/map/map-legend.tsx
 #: src/features/map/map-tooltip.tsx
@@ -3745,6 +3839,11 @@ msgstr "Storage units"
 #: src/features/map/map-legend.tsx
 msgid "Storage units at their bus"
 msgstr "Storage units at their bus"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "store"
+msgstr "store"
 
 #: src/features/networks/utils.ts
 msgid "Store"
@@ -3802,8 +3901,18 @@ msgid "Table"
 msgstr "Table"
 
 #: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "tech"
+msgstr "tech"
+
+#: src/features/networks/utils.ts
 msgid "Tech"
 msgstr "Tech"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "tech node"
+msgstr "tech node"
 
 #: src/features/networks/utils.ts
 msgid "Tech node"
@@ -4099,11 +4208,21 @@ msgstr "To (inclusive)"
 msgid "Toggle attribution"
 msgstr "Toggle attribution"
 
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "transformer"
+msgstr "transformer"
+
 #: src/features/inspector/component-inspector.tsx
 #: src/features/map/map-legend.tsx
 #: src/features/networks/utils.ts
 msgid "Transformer"
 msgstr "Transformer"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "transformer type"
+msgstr "transformer type"
 
 #: src/features/networks/utils.ts
 msgid "Transformer type"

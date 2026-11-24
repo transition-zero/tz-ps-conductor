@@ -29,6 +29,7 @@ import {
 	spaceTicks,
 	type TypeSeries,
 	tickedCells,
+	tickId,
 } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
 import { ScrollArea } from "@/ui/scroll-area";
@@ -85,6 +86,28 @@ interface Written {
 
 type SetCells = (range: CellRange, text: string) => void;
 
+export interface TypeNoun {
+	one: string;
+	other: string;
+}
+
+// Any tick, shown or not, stops the range counting, so a filter that hides every tick
+// leaves no Delete.
+function rowsToDelete(
+	range: CellRange,
+	rows: readonly DraftRow[],
+	ticked: readonly string[],
+	shownTicked: readonly string[],
+): DraftRow[] {
+	const ticks = ticked.length > 0 ? new Set(shownTicked) : undefined;
+	const covered = new Set(range.rowIds);
+	return rows.filter(
+		(row) =>
+			(ticks === undefined ? covered.has(row.key) : ticks.has(tickId(row))) &&
+			row.status !== "deleted",
+	);
+}
+
 // Set selected cells…, for an editor's Ctrl/Cmd+Enter.
 export const SetCellsContext = createContext<SetCells | undefined>(undefined);
 
@@ -110,11 +133,17 @@ export function useRangeWrites({
 	rows,
 	fields,
 	series,
+	ticked,
+	shownTicked,
+	noun,
 }: {
 	editing: EditScope | undefined;
 	rows: readonly DraftRow[];
 	fields: readonly FieldDescription[];
 	series: TypeSeries;
+	ticked: readonly string[];
+	shownTicked: readonly string[];
+	noun: TypeNoun;
 }): RangeWrites | undefined {
 	const { t } = useLingui();
 	const [setting, setSetting] = useState<CellRange>();
@@ -327,6 +356,8 @@ export function useRangeWrites({
 			const ticks = holdsTrueFalse(range);
 			const spaced = !ticks || spaceTicks(range, rows, fields, series);
 			const space = t`Space`;
+			const deleting = rowsToDelete(range, rows, ticked, shownTicked);
+			const { one: item, other: items } = noun;
 			return [
 				[
 					{
@@ -349,17 +380,32 @@ export function useRangeWrites({
 							]
 						: []),
 				],
-				reverted.length === 0
-					? []
-					: [
-							{
-								label: plural(reverted.length, {
-									one: "Revert # cell",
-									other: "Revert # cells",
-								}),
-								onSelect: () => editing.revertCells(reverted),
-							},
-						],
+				[
+					...(reverted.length === 0
+						? []
+						: [
+								{
+									label: plural(reverted.length, {
+										one: "Revert # cell",
+										other: "Revert # cells",
+									}),
+									onSelect: () => editing.revertCells(reverted),
+								},
+							]),
+					...(deleting.length === 0
+						? []
+						: [
+								{
+									label: plural(deleting.length, {
+										one: `Delete # ${item}`,
+										other: `Delete # ${items}`,
+									}),
+									variant: "destructive" as const,
+									disabled: true,
+									onSelect: () => {},
+								},
+							]),
+				],
 			];
 		},
 		dialog: (

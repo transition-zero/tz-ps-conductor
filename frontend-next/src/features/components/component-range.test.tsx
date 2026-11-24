@@ -1365,6 +1365,7 @@ test("the range's menu offers its actions in order", async () => {
 			"Set selected cells…",
 			"Tick",
 			"Revert 2 cells",
+			"Delete 2 generators",
 		],
 	);
 });
