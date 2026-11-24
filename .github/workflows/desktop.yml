@@ -178,6 +178,9 @@ jobs:
       # which the wheel leaves out too. Of the
       # runner's own tools the app uses only git, which every runner image has.
       - name: Build the payload
+        env:
+          # Reads the TZ-HiGHS release while its repository is private.
+          GH_TOKEN: ${{ secrets.TZ_HIGHS_TOKEN }}
         run: node scripts/payload.ts ${WHEEL_VERSION:+--version "$WHEEL_VERSION"}
 
       # DuckDB refuses an extension codesign has changed, and notarization refuses an app

@@ -42,6 +42,70 @@ const PYTHONS: Record<string, Pin> = {
 	},
 };
 
+const TZ_HIGHS_REPO = "transition-zero/TZ-HiGHS-prep";
+const TZ_HIGHS_TAG = "v1.0.0";
+const TZ_HIGHS_VERSION = "1.0.0+highs1.16.0";
+
+function tzHighsAssets(
+	highspy: [string, string],
+	extras: [string, string],
+): readonly ReleaseAsset[] {
+	return [
+		{
+			name: `tz_highspy-${TZ_HIGHS_VERSION}-cp313-cp313-${highspy[0]}.whl`,
+			sha256: highspy[1],
+		},
+		{
+			name: `tz_highspy_extras-${TZ_HIGHS_VERSION}-py3-none-${extras[0]}.whl`,
+			sha256: extras[1],
+		},
+	].map((asset) => ({ repo: TZ_HIGHS_REPO, tag: TZ_HIGHS_TAG, ...asset }));
+}
+
+const MANYLINUX = "manylinux_2_24_x86_64.manylinux_2_28_x86_64";
+
+// Installed over upstream highspy, whose import name it keeps.
+const TZ_HIGHS: Record<string, readonly ReleaseAsset[]> = {
+	"darwin-arm64": tzHighsAssets(
+		[
+			"macosx_11_0_arm64",
+			"3623cfc0708489568bde5cc04c7233edd5012fd9d72579118bb6f2ad2f504fb5",
+		],
+		[
+			"macosx_11_0_arm64",
+			"c2f3b1b4564ba5e7958577cc909d51a5abfa814cda6b5ceaa3ef92c19ebd1825",
+		],
+	),
+	"linux-x64": tzHighsAssets(
+		[
+			MANYLINUX,
+			"4e0b0ffd6aa52a82a54f0227a00f482ad3d380ed3822621911038a638157d117",
+		],
+		[
+			MANYLINUX,
+			"e9ae2d4fce55b8c26877422f4973e6d1cec24b960ddd3dafb5a79483c26cac56",
+		],
+	),
+	"win32-x64": tzHighsAssets(
+		[
+			"win_amd64",
+			"4beccd15312a6a0b96208771e79636248ceb55bb214d3d2e687e5dba58fedbfa",
+		],
+		[
+			"win_amd64",
+			"f528f85c3d9e39a2c2f369f189b09f832dc24d444482de422cdf7b4e7248e737",
+		],
+	),
+};
+
+const IS_TZ_HIGHS = `
+import importlib.metadata, highspy
+importlib.metadata.distribution("tz-highspy")
+highs = highspy.Highs()
+highs.setOptionValue("output_flag", False)
+assert highs.setOptionValue("solver", "hipo") == highspy.HighsStatus.kOk
+`;
+
 // tz-ps-app owns `serve`. Calliope stays out, as it does from the wheel.
 const EXPORTED = ["--package", "tz-ps-app", "--extra", "postgresql"];
 
@@ -232,6 +296,10 @@ export async function buildPayload(options: PayloadOptions): Promise<void> {
 	if (pythonPin === undefined) {
 		throw new Error(`No payload is pinned for ${key}`);
 	}
+	const tzHighs = TZ_HIGHS[key];
+	if (tzHighs === undefined) {
+		throw new Error(`No TZ-HiGHS is pinned for ${key}`);
+	}
 	if (
 		!existsSync(
 			path.join(backend, "libs/tz_ps_app/src/tz_ps_app/static/index.html"),
@@ -281,6 +349,26 @@ export async function buildPayload(options: PayloadOptions): Promise<void> {
 		.map((name) => path.join(wheels, name));
 	run("uv", [...install, "--no-deps", ...built]);
 	run(python, ["-I", "-c", "import tz_ps_app.__main__"]);
+
+	// 3b. TZ-HiGHS in place of upstream HiGHS
+	const source = {
+		apiBase: "https://api.github.com",
+		token: process.env.GH_TOKEN || undefined,
+	};
+	const tzHighsWheels: string[] = [];
+	for (const asset of tzHighs) {
+		tzHighsWheels.push(await fetchReleaseAsset(asset, cache, source));
+	}
+	run("uv", [
+		"pip",
+		"uninstall",
+		"--python",
+		python,
+		"highspy",
+		"highspy-extras",
+	]);
+	run("uv", [...install, "--no-deps", ...tzHighsWheels]);
+	run(python, ["-I", "-c", IS_TZ_HIGHS]);
 
 	// 4. DuckDB's postgres extension, into the folder the backend loads it from
 	run(python, [
