@@ -1,3 +1,4 @@
+import { useLingui } from "@lingui/react/macro";
 import type {
 	ComponentTypeDescription,
 	FieldDescription,
@@ -15,6 +16,7 @@ import { PanelHeader } from "@/features/component-panel/panel-header";
 import { PanelRow } from "@/features/component-panel/panel-row";
 import { useShownValue } from "@/features/component-panel/use-shown-value";
 import { useTypeName } from "@/features/component-panel/use-type-name";
+import { DraftMark } from "@/features/components/draft-mark";
 import type { EditScope } from "@/features/components/use-edit-scope";
 import type { TypeNoun } from "@/features/components/use-range-writes";
 import { isSet, stepsOf, type TypeSeries } from "@/features/components/utils";
@@ -23,7 +25,14 @@ import type { WriteOutcome } from "@/features/drafts/store";
 import { ScrollArea } from "@/ui/scroll-area";
 
 export type PanelMode =
-	| { kind: "view"; row: DraftRow }
+	| {
+			kind: "view";
+			row: DraftRow;
+			notes?: readonly string[];
+			// The saved name of a row the draft renames.
+			savedAs?: string;
+			onEdit?: () => void;
+	  }
 	| { kind: "add"; source?: DraftRow }
 	| { kind: "edit"; row: DraftRow }
 	// A host's own loading, failed or missing state for the component `name` of the
@@ -118,6 +127,7 @@ export function ComponentPanel(props: ComponentPanelProps) {
 		) : description === undefined ? null : (
 			<ViewBody
 				row={mode.row}
+				notes={mode.notes}
 				description={description}
 				fields={fields}
 				series={series}
@@ -132,6 +142,7 @@ export function ComponentPanel(props: ComponentPanelProps) {
 			<PanelHeader
 				glyph={description?.display.glyph ?? "generic"}
 				title={mode.kind === "status" ? mode.name : mode.row.body.name}
+				savedAs={mode.kind === "view" ? mode.savedAs : undefined}
 				typeName={typeName}
 				headingId={headingId}
 				onClose={onClose}
@@ -151,6 +162,7 @@ export function ComponentPanel(props: ComponentPanelProps) {
 
 function ViewBody({
 	row,
+	notes,
 	description,
 	fields,
 	series,
@@ -160,6 +172,7 @@ function ViewBody({
 	onShowAll,
 }: {
 	row: DraftRow;
+	notes: readonly string[] | undefined;
 	description: ComponentTypeDescription;
 	fields: readonly FieldDescription[];
 	series: TypeSeries;
@@ -168,8 +181,11 @@ function ViewBody({
 	all: boolean;
 	onShowAll: () => void;
 }) {
+	const { t } = useLingui();
 	const shown = useShownValue();
 	const ids = useId();
+	// As the Components grid, a struck row's edits are not marked.
+	const changed = new Set(row.status === "deleted" ? [] : row.changed);
 	const held = new Set(
 		fields
 			.map((field) => field.name)
@@ -188,36 +204,49 @@ function ViewBody({
 				attribute={field.name}
 				required={field.required === true}
 			>
-				<PanelControl
-					id={id}
-					field={field}
-					text={
-						field.value_type === "bool"
-							? isSet(row.body, field.name)
-								? String(Boolean(value))
-								: ""
-							: shown(value, {
-									numeric:
-										field.value_type === "float" || field.value_type === "int",
-									unit: field.unit,
-								})
-					}
-					readOnly
-					series={held.has(field.name)}
-					curve={curve ? value : undefined}
-					colour={
-						colours !== undefined &&
-						namesCarrier(field) &&
-						isSet(row.body, field.name)
-							? (colours.get(String(value)) ?? null)
-							: undefined
-					}
-				/>
+				<div className="relative">
+					{changed.has(field.name) && (
+						<DraftMark label={t`Edited in your draft`} />
+					)}
+					<PanelControl
+						id={id}
+						field={field}
+						text={
+							field.value_type === "bool"
+								? isSet(row.body, field.name)
+									? String(Boolean(value))
+									: ""
+								: shown(value, {
+										numeric:
+											field.value_type === "float" ||
+											field.value_type === "int",
+										unit: field.unit,
+									})
+						}
+						readOnly
+						series={held.has(field.name)}
+						curve={curve ? value : undefined}
+						colour={
+							colours !== undefined &&
+							namesCarrier(field) &&
+							isSet(row.body, field.name)
+								? (colours.get(String(value)) ?? null)
+								: undefined
+						}
+					/>
+				</div>
 			</PanelRow>
 		);
 	};
 	return (
 		<div className="pb-20">
+			{notes !== undefined && notes.length > 0 && (
+				<div className="flex flex-col gap-1 border-b px-4 py-3 text-foreground-secondary text-xs">
+					{notes.map((note) => (
+						<p key={note}>{note}</p>
+					))}
+				</div>
+			)}
 			<GroupedFields
 				listed={listed}
 				renderField={renderField}

@@ -5,7 +5,7 @@ import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/co
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getGetFrameworkComponentTypeQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useId, useMemo } from "react";
 import { createPortal } from "react-dom";
 import {
 	ComponentPanel,
@@ -14,6 +14,8 @@ import {
 import { namesCarrier } from "@/features/component-panel/panel-fields";
 import { useTypeName } from "@/features/component-panel/use-type-name";
 import { gridFields, type TypeSeries } from "@/features/components/utils";
+import { overlayRows } from "@/features/drafts/draft";
+import { useDraft } from "@/features/drafts/use-draft";
 import {
 	type InspectorTarget,
 	useInspector,
@@ -112,6 +114,24 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 	});
 	const held = series.data?.series[target.type] ?? NO_SERIES;
 	const typeName = useTypeName(target.type, description.data?.component_type);
+	const draft = useDraft(
+		target.project,
+		target.name,
+		target.pinned === undefined,
+	);
+	const componentType = description.data?.component_type;
+	const items = rows.data?.items;
+	const row = useMemo(() => {
+		if (items === undefined || componentType === undefined) return undefined;
+		const overlaid = overlayRows(draft, target.type, componentType, items);
+		return (
+			overlaid.find((each) => each.key === target.component) ??
+			overlaid.find(
+				(each) =>
+					each.status === "created" && each.body.name === target.component,
+			)
+		);
+	}, [draft, target.type, target.component, componentType, items]);
 
 	if (
 		isApiNotFound(rows.error) &&
@@ -122,7 +142,6 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 	)
 		throw notFound();
 	const error = rows.error ?? description.error ?? series.error;
-	const body = rows.data?.items.find((item) => item.name === target.component);
 	const status = (children: ReactNode): PanelMode => ({
 		kind: "status",
 		type: target.type,
@@ -159,7 +178,7 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 				<Skeleton className="h-7.5" />
 			</div>,
 		);
-	} else if (body === undefined) {
+	} else if (row === undefined) {
 		state = "missing";
 		mode = status(
 			<Empty>
@@ -173,9 +192,18 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		);
 	} else {
 		state = `${target.component}@${rows.data.version_id}/${series.data.version_id}`;
+		const notes =
+			row.status === undefined
+				? []
+				: [t`The map shows the saved version until you save.`];
+		if (row.status === "deleted") notes.push(t`Deleted in the draft`);
+		if (row.status === "created")
+			notes.push(t`Added in the draft; edit it in Components`);
 		mode = {
 			kind: "view",
-			row: { key: body.name, body, saved: body, changed: [] },
+			row,
+			notes,
+			...(row.body.name !== row.key && { savedAs: row.key }),
 		};
 	}
 
@@ -200,8 +228,8 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 				mode={mode}
 				description={description.data}
 				fields={
-					description.data && body
-						? gridFields(description.data, [body], held)
+					description.data && row
+						? gridFields(description.data, [row.body], held)
 						: NO_FIELDS
 				}
 				series={held}
@@ -211,6 +239,13 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 				closeContainer={target.container}
 				bodyKey={state}
 				bodyRef={keepFocus}
+				footer={
+					target.pinned === undefined ? undefined : (
+						<p className="text-foreground-secondary text-xs">
+							{t`An earlier version is read-only.`}
+						</p>
+					)
+				}
 			/>
 		</aside>
 	);

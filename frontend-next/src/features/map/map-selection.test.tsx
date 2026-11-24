@@ -12,10 +12,12 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
-import { beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { DRAFT_STORE, draftKey, loadDraft } from "@/features/drafts/store";
 import { useInspector } from "@/features/inspector/use-inspector";
 import { HOVER_OPACITY } from "@/features/map/constants";
 import { ABOVE_BUBBLES } from "@/features/map/map-hits";
+import { storeInIndexedDb } from "@/test/indexed-db";
 import {
 	click,
 	type DrawnFeature,
@@ -2703,4 +2705,172 @@ test("a component deleted when the network moves on keeps focus in the inspector
 	expect(aside).toContainElement(document.activeElement as HTMLElement);
 	await userEvent.keyboard("{Escape}");
 	await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+});
+
+describe("the draft", () => {
+	const seed = (entries: unknown[]) =>
+		storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+			baseVersion: "v2",
+			entries,
+			series: {},
+		});
+
+	const fieldOf = (control: HTMLElement) =>
+		control.closest<HTMLElement>('[data-slot="field"]') as HTMLElement;
+
+	test("the panel shows a drafted value, marked as changed, and says the map shows the saved version", async () => {
+		// Arrange
+		seed([
+			{
+				op: "update",
+				type: "lines",
+				name: "n-c",
+				patch: { s_nom: 700 },
+				before: { s_nom: 1490.4 },
+			},
+		]);
+		await openMap();
+
+		// Act
+		click("branch-lines", named("branches", "n-c"));
+
+		// Assert
+		const panel = within(await inspector("n-c"));
+		const power = await panel.findByRole("textbox", { name: /Nominal power/ });
+		expect(power).toHaveValue("700");
+		expect(
+			within(fieldOf(power)).getByText("Edited in your draft"),
+		).toHaveClass("sr-only");
+		expect(fieldOf(power).querySelector("[data-drafted]")).not.toBeNull();
+		const extendable = panel.getByRole("switch", { name: /Extendable/ });
+		expect(fieldOf(extendable).querySelector("[data-drafted]")).toBeNull();
+		expect(
+			panel.getByText("The map shows the saved version until you save."),
+		).toBeVisible();
+	});
+
+	test("a component the draft renames shows its draft name, with Saved as", async () => {
+		// Arrange
+		seed([
+			{
+				op: "update",
+				type: "lines",
+				name: "n-c",
+				patch: { name: "n-c new" },
+				before: { name: "n-c" },
+			},
+		]);
+		await openMap();
+
+		// Act
+		click("branch-lines", named("branches", "n-c"));
+
+		// Assert
+		const panel = within(await inspector("n-c new"));
+		expect(panel.getByText("Saved as n-c")).toBeVisible();
+	});
+
+	test("a reload onto a selection the draft renamed opens it under its draft name", async () => {
+		// Arrange
+		seed([
+			{
+				op: "update",
+				type: "lines",
+				name: "n-c",
+				patch: { name: "n-c new" },
+				before: { name: "n-c" },
+			},
+		]);
+		const { router } = await openMap(`${NETWORK}/map?selected=lines/n-c`);
+
+		// Act
+		act(() => fireMapEvent("onLoad", {}));
+
+		// Assert
+		const panel = within(await inspector("n-c new"));
+		expect(panel.getByText("Saved as n-c")).toBeVisible();
+		expect(named("branches", "n-c")?.properties.selected).toBe(true);
+		expect(router.state.location.search).toEqual({ selected: "lines/n-c" });
+	});
+
+	test("a component deleted in the draft says so and offers no Edit", async () => {
+		// Arrange
+		seed([
+			{
+				op: "delete",
+				type: "lines",
+				name: "n-c",
+				cascade: false,
+				referrers: [],
+			},
+		]);
+		await openMap();
+
+		// Act
+		click("branch-lines", named("branches", "n-c"));
+
+		// Assert
+		const panel = within(await inspector("n-c"));
+		expect(await panel.findByText("Deleted in the draft")).toBeVisible();
+		expect(panel.queryByRole("button", { name: "Edit" })).toBeNull();
+	});
+
+	test("a component added in the draft opens view only from its address", async () => {
+		// Arrange
+		seed([
+			{
+				op: "create",
+				type: "generators",
+				name: "G9",
+				body: { bus: "North", p_nom: 50 },
+			},
+		]);
+		await openMap(`${NETWORK}/map?selected=generators/G9`);
+
+		// Act
+		act(() => fireMapEvent("onLoad", {}));
+
+		// Assert
+		const panel = within(await inspector("G9"));
+		expect(
+			await panel.findByRole("textbox", { name: /Nominal power/ }),
+		).toHaveValue("50");
+		expect(
+			panel.getByText("Added in the draft; edit it in Components"),
+		).toBeVisible();
+		expect(panel.queryByText("Component not found")).toBeNull();
+		expect(panel.queryByRole("button", { name: "Edit" })).toBeNull();
+	});
+
+	test("an earlier version shows no draft and says it is read-only", async () => {
+		// Arrange
+		seed([
+			{
+				op: "update",
+				type: "buses",
+				name: "North",
+				patch: { v_nom: 400 },
+				before: { v_nom: 380 },
+			},
+		]);
+		// Read already, as after a visit to the latest version.
+		await loadDraft("gb", "zonal");
+		serveMap({ ...SMALL, version_id: "v1" });
+		await openMap(`${NETWORK}/versions/v1/map`);
+
+		// Act
+		click("buses", named("buses", "North"));
+
+		// Assert
+		const panel = within(await inspector("North"));
+		const voltage = await panel.findByRole("textbox", {
+			name: /Nominal voltage/,
+		});
+		expect(voltage).toHaveValue("380");
+		expect(panel.queryByText("Edited in your draft")).toBeNull();
+		expect(
+			panel.queryByText("The map shows the saved version until you save."),
+		).toBeNull();
+		expect(panel.getByText("An earlier version is read-only.")).toBeVisible();
+	});
 });

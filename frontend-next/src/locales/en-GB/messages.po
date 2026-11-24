@@ -987,6 +987,10 @@ msgstr "Add to draft"
 msgid "Added"
 msgstr "Added"
 
+#: src/features/inspector/component-inspector.tsx
+msgid "Added in the draft; edit it in Components"
+msgstr "Added in the draft; edit it in Components"
+
 #: src/features/components/component-grid.tsx
 #: src/features/components/delete-dialog.tsx
 msgid "Added in your draft"
@@ -1036,6 +1040,10 @@ msgstr "already so in {on}"
 #: src/features/drafts/use-stale-words.ts
 msgid "an earlier version"
 msgstr "an earlier version"
+
+#: src/features/inspector/component-inspector.tsx
+msgid "An earlier version is read-only."
+msgstr "An earlier version is read-only."
 
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "An empty label sits in this range, so a slice cannot keep it. Choose a range without it."
@@ -1824,6 +1832,10 @@ msgstr "Deleted {deleted, plural, one {# network} other {# networks}}"
 msgid "Deleted {name}"
 msgstr "Deleted {name}"
 
+#: src/features/inspector/component-inspector.tsx
+msgid "Deleted in the draft"
+msgstr "Deleted in the draft"
+
 #: src/features/components/delete-dialog.tsx
 msgid "Deleted with it"
 msgstr "Deleted with it"
@@ -2006,6 +2018,7 @@ msgstr "Edit time axis"
 msgid "Edit…"
 msgstr "Edit…"
 
+#: src/features/component-panel/component-panel.tsx
 #: src/features/components/component-grid.tsx
 msgid "Edited in your draft"
 msgstr "Edited in your draft"
@@ -3744,6 +3757,10 @@ msgstr "Save version…"
 msgid "Saved a new version"
 msgstr "Saved a new version"
 
+#: src/features/component-panel/panel-header.tsx
+msgid "Saved as {savedAs}"
+msgstr "Saved as {savedAs}"
+
 #. placeholder {0}: i18n.number(number)
 #. placeholder {0}: i18n.number(restored.version_number)
 #: src/features/drafts/save-version-dialog.tsx
@@ -4331,6 +4348,10 @@ msgstr "The hours each snapshot stands for in a solve. A value here applies to e
 #: src/features/networks/import-network-dialog.tsx
 msgid "The import failed."
 msgstr "The import failed."
+
+#: src/features/inspector/component-inspector.tsx
+msgid "The map shows the saved version until you save."
+msgstr "The map shows the saved version until you save."
 
 #: src/features/components/use-delete-components.ts
 msgid "The network moved to another version while the delete was read. Delete again."

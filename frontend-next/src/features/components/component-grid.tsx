@@ -25,6 +25,7 @@ import {
 } from "@/components/data-grid";
 import { BoolEditor } from "@/features/components/bool-editor";
 import { GREY_BAND, GROUP_BANDS } from "@/features/components/constants";
+import { DraftMark } from "@/features/components/draft-mark";
 import { FieldEditor } from "@/features/components/field-editor";
 import { NameEditor } from "@/features/components/name-editor";
 import { RowMenu, type RowMenuActions } from "@/features/components/row-menu";
@@ -299,19 +300,6 @@ function columnWidth(field: FieldDescription, series: TypeSeries): number {
 // measures the cells, as the header renders after it.
 function headerWidth(field: FieldDescription): number {
 	return (field.name.length + (field.unit?.length ?? 0)) * 7.5 + 72;
-}
-
-function DraftMark({ label }: { label: string }) {
-	return (
-		<>
-			<span
-				aria-hidden
-				data-drafted=""
-				className="pointer-events-none absolute end-0 top-0 size-0 border-s-7 border-t-7 border-s-transparent border-t-draft-mark"
-			/>
-			<span className="sr-only">{label}</span>
-		</>
-	);
 }
 
 function DraftedCell({
