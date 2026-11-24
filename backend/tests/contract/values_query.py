@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 import tz_ps_pypsa  # noqa: F401
 from fastapi.testclient import TestClient
+from tz_ps_models import QueriedValue, QueriedValueKind, ValueQuery
 
 from tests.steps.api_client import build_client_on, network_url, post
 from tz_ps_conductor import Network, Project
@@ -66,6 +67,20 @@ def test_a_value_read_answers_the_version_the_value_and_its_groups(
         "keys": [{"by": "carrier", "values": ["gas", "wind"], "total": 2, "has_other": False}],
         "series": [{"groups": [], "values": [10.0, 0.0], "negative": None, "at": None}],
     }
+
+
+def test_a_library_query_spelling_the_type_in_another_case_reads_its_components(
+    version_id: str,
+) -> None:
+    query = ValueQuery(
+        component_type="generator",
+        value=QueriedValue(QueriedValueKind.ATTRIBUTE, "p_nom"),
+        group_by=("carrier",),
+    )
+
+    read = Project.get("acme").read_grouped_values("baseline", query)
+
+    assert read.grouped.series[0].values == (10.0, 0.0)
 
 
 @pytest.mark.parametrize(

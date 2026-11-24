@@ -54,6 +54,6 @@
  */
 
 /**
- * `time`, `component`, or a field each component holds as one text or yes/no value; a component without it groups under null.
+ * `time`, `component`, or a field each component holds as one text or yes/no value. A component that does not state it groups under the framework's default for it, and under null where there is none.
  */
 export type GroupKey = string;

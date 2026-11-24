@@ -543,7 +543,12 @@ class Project:
             )
         grouped = networks.read_grouped_values(
             key,
-            replace(query, default=facts.default, key_defaults=facts.key_defaults),
+            replace(
+                query,
+                component_type=component_type.name,
+                default=facts.default,
+                key_defaults=facts.key_defaults,
+            ),
             version_id=record.version.version_id,
         )
         return GroupedValuesRead(

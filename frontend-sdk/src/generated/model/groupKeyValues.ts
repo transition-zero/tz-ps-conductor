@@ -56,7 +56,7 @@ import type { GroupKey } from './groupKey.ts';
 
 export interface GroupKeyValues {
   by: GroupKey;
-  /** The groups kept, largest first by the sum of their absolute values. Null is the group of components that do not hold the key. */
+  /** The groups kept, largest first by the sum of their absolute values. Null is the group of components that neither state the key nor have a default for it. */
   values: (string | null)[];
   /**
      * How many groups there are before the limit.

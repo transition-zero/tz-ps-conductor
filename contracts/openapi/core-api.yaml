@@ -4008,7 +4008,8 @@ components:
       type: string
       description: >-
         `time`, `component`, or a field each component holds as one text or
-        yes/no value; a component without it groups under null.
+        yes/no value. A component that does not state it groups under the
+        framework's default for it, and under null where there is none.
       examples: [time, component, carrier, bus]
 
     GroupLimit:
@@ -4110,7 +4111,8 @@ components:
           items: {type: [string, 'null']}
           description: >-
             The groups kept, largest first by the sum of their absolute values.
-            Null is the group of components that do not hold the key.
+            Null is the group of components that neither state the key nor have
+            a default for it.
         total:
           type: integer
           minimum: 0
