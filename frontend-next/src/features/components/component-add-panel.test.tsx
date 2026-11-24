@@ -266,6 +266,129 @@ test("a required field left empty keeps the panel open with its reason", async (
 	expect(await stored()).toBeUndefined();
 });
 
+test("a failed Add opens a folded section holding the error and focuses the field", async () => {
+	// Arrange
+	await open();
+	const panel = await openPanel();
+	await userEvent.click(panel.getByRole("button", { name: "Required" }));
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
+
+	// Assert
+	expect(panel.getByRole("button", { name: "Required" })).toHaveAttribute(
+		"aria-expanded",
+		"true",
+	);
+	expect(panel.getByText("Bus is required.")).toBeVisible();
+	expect(panel.getByRole("combobox", { name: /^Bus/ })).toHaveFocus();
+});
+
+test("a failed Add in a folded Capacity shows its error and focuses the field", async () => {
+	// Arrange
+	await open();
+	const panel = await openPanel();
+	await pickBus(panel, "Z1");
+	await setText(panel, "P nom", "abc");
+	await userEvent.click(panel.getByRole("button", { name: "Capacity" }));
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
+
+	// Assert
+	expect(panel.getByRole("button", { name: "Capacity" })).toHaveAttribute(
+		"aria-expanded",
+		"true",
+	);
+	expect(panel.getByRole("textbox", { name: /P nom/ })).toBeVisible();
+	expect(panel.getByRole("textbox", { name: /P nom/ })).toHaveFocus();
+});
+
+test("Escape on an expanded section heading asks to discard input, while an open list's Escape only closes the list", async () => {
+	// Arrange
+	await open();
+	const panel = await openPanel();
+	await setText(panel, "P nom", "50");
+	const bus = panel.getByRole("combobox", { name: /^Bus/ });
+	await userEvent.type(bus, "Z");
+	await screen.findByRole("listbox");
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+	expect(
+		screen.queryByRole("dialog", { name: "Discard your input?" }),
+	).toBeNull();
+	expect(screen.getByRole("form", { name: "Add generators" })).toBeVisible();
+
+	// Act
+	const heading = panel.getByRole("button", { name: "Required" });
+	expect(heading).toHaveAttribute("aria-expanded", "true");
+	act(() => heading.focus());
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Discard your input?" }),
+	).toBeVisible();
+});
+
+test("Reset to default hands focus back to the switch", async () => {
+	// Arrange
+	arrange({ fields: { generators: [...FIELDS, COMMITTABLE] }, rows: ROWS });
+	await open();
+	const panel = await openPanel();
+	await pickBus(panel, "Z1");
+	await userEvent.click(panel.getByRole("switch", { name: /Committable/ }));
+	await userEvent.keyboard("{Tab}");
+	expect(
+		panel.getByRole("button", { name: "Reset to default (False)" }),
+	).toHaveFocus();
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(panel.getByRole("switch", { name: /Committable/ })).toHaveFocus();
+});
+
+test("a carrier the draft recoloured shows its draft colour beside the name", async () => {
+	// Arrange
+	await open();
+	act(() => {
+		updateDraft("gb", "zonal", "v7", (draft) => ({
+			...draft,
+			entries: [
+				...draft.entries,
+				{
+					op: "update",
+					type: "carriers",
+					name: "gas",
+					patch: { color: "#abcdef" },
+					before: { color: null },
+				},
+			],
+		}));
+	});
+	await stored();
+	const panel = await openPanel();
+
+	// Act
+	const carrier = await panel.findByRole("combobox", { name: /^Carrier/ });
+	await userEvent.type(carrier, "gas");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			carrier
+				.closest('[data-slot="input-group"]')
+				?.querySelector(".rounded-full"),
+		).toHaveStyle({ backgroundColor: "#abcdef" }),
+	);
+});
+
 const COMMITTABLE = field("committable", {
 	value_type: "bool",
 	default: false,

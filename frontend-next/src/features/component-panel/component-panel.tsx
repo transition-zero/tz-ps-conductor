@@ -211,6 +211,7 @@ function ViewBody({
 				id={id}
 				label={field.display_name}
 				attribute={field.name}
+				plain={held.has(field.name)}
 				required={field.required === true}
 			>
 				<div className="relative">

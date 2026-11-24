@@ -11,7 +11,10 @@ import type {
 	PanelMode,
 } from "@/features/component-panel/component-panel";
 import { MOST_NAMES } from "@/features/component-panel/constants";
-import { GroupedFields } from "@/features/component-panel/grouped-fields";
+import {
+	GroupedFields,
+	type Reveal,
+} from "@/features/component-panel/grouped-fields";
 import { nameAfter } from "@/features/component-panel/name-after";
 import {
 	type NameEntry,
@@ -181,6 +184,13 @@ export function FormPanel({
 	);
 	const [all, setAll] = useState(false);
 	const [problem, setProblem] = useState<string>();
+	const [reveal, setReveal] = useState<Reveal>({
+		round: 0,
+		fields: new Set(),
+		lead: false,
+	});
+	const formElement = useRef<HTMLFormElement>(null);
+	const focusedRound = useRef(0);
 	const mounted = useRef(true);
 	useEffect(() => {
 		mounted.current = true;
@@ -358,6 +368,23 @@ export function FormPanel({
 			if (editRow !== undefined) await submitEdit(editRow, value);
 			else await submitAdd(value);
 		},
+		onSubmitInvalid: ({ value }) => {
+			setReveal((last) => ({
+				round: last.round + 1,
+				lead: firstNameError(value.names) !== undefined,
+				fields: new Set(
+					listed
+						.filter(
+							(each) =>
+								sharedError(
+									each.field,
+									value.values[keyOf(each.field.name)] ?? "",
+								) !== undefined,
+						)
+						.map((each) => each.field.name),
+				),
+			}));
+		},
 	});
 	const values = useStore(form.store, (state) => state.values);
 	const attempted = useStore(
@@ -365,6 +392,13 @@ export function FormPanel({
 		(state) => state.submissionAttempts > 0,
 	);
 	const submitting = useStore(form.store, (state) => state.isSubmitting);
+	useEffect(() => {
+		if (reveal.round === focusedRound.current || submitting) return;
+		focusedRound.current = reveal.round;
+		formElement.current
+			?.querySelector<HTMLElement>('[aria-invalid="true"]')
+			?.focus();
+	}, [reveal.round, submitting]);
 	// A separate field's shared input is not checked, so its error clears on a switch.
 	const recheck = (keys: readonly string[]) => {
 		for (const key of keys) void form.validateField(`values.${key}`, "change");
@@ -707,6 +741,7 @@ export function FormPanel({
 
 	return (
 		<form
+			ref={formElement}
 			noValidate
 			aria-labelledby={headingId}
 			aria-busy={submitting}
@@ -717,11 +752,13 @@ export function FormPanel({
 			}}
 			// An open list's own Escape closes the list, not the panel.
 			onKeyDown={(event) => {
+				const target = event.target as HTMLElement;
 				if (
 					event.key !== "Escape" ||
 					event.defaultPrevented ||
 					submitting ||
-					(event.target as HTMLElement).getAttribute("aria-expanded") === "true"
+					(target.getAttribute("role") === "combobox" &&
+						target.getAttribute("aria-expanded") === "true")
 				)
 					return;
 				event.preventDefault();
@@ -757,6 +794,7 @@ export function FormPanel({
 						listed={listed}
 						renderField={renderField}
 						lead={names}
+						reveal={reveal}
 						all={all}
 						onShowAll={() => setAll(true)}
 					/>

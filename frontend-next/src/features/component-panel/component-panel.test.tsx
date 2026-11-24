@@ -245,3 +245,14 @@ test("Close shows only where the host gives a way to close", () => {
 	// Assert
 	expect(shown).toEqual({ closable: [1, 1], unclosable: [0, 0] });
 });
+
+test("a series field's label does not point at its Time series badge", () => {
+	// Arrange
+	const view = show({ kind: "view", row: ROW });
+
+	// Act
+	const label = view.getByText("P max pu").parentElement;
+
+	// Assert
+	expect(label?.tagName).not.toBe("LABEL");
+});
