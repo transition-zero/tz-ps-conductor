@@ -72,6 +72,7 @@ class PythonComponentDriver:
         self._edit_refused: ComponentEdit | None = None
         self._referrers: list[Referrer] = []
         self._dependents: list[ComponentKey] = []
+        self._refused_network: Network | None = None
 
     def has_component(
         self,
@@ -134,6 +135,10 @@ class PythonComponentDriver:
             self._save(held, project, network)
         except (DuplicateComponentError, VersionConflictError) as refusal:
             self._refusal = refusal
+            # A stale save refuses after the rename is already applied to the held network,
+            # so only a refused name leaves it comparable with the stored one.
+            if isinstance(refusal, DuplicateComponentError):
+                self._refused_network = held
 
     def confirm_present(self, project: str, network: str, component_type: str, name: str) -> None:
         _get_component(project, network, component_type, name)
@@ -165,6 +170,11 @@ class PythonComponentDriver:
         found = _count_versions(*self._changed_in)
         if found != self._versions_before:
             raise AssertionError(f"expected {self._versions_before} versions still, found {found}")
+        # The driver never saves a refused rename, so the version count alone cannot fail;
+        # the network the modeller holds must be unchanged too.
+        refused = self._refused_network
+        if refused is not None and refused != _get_network(*self._changed_in):
+            raise AssertionError("expected the refused rename to leave the network unchanged")
 
     def confirm_refused(self, reason: ComponentRefusal) -> None:
         expected = _ERROR_BY_REFUSAL[reason]
@@ -347,6 +357,7 @@ class PythonComponentDriver:
         self._versions_before = _count_versions(project, network)
         self._refusal = None
         self._warnings = []
+        self._refused_network = None
 
 
 def _apply(network: Network, edit: ComponentEdit) -> list[ComponentModel]:

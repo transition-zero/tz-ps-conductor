@@ -29,6 +29,7 @@ _PROBLEM_BY_REFUSAL: Mapping[ComponentRefusal, tuple[int, str]] = {
     "not held": (httpx.codes.NOT_FOUND, "component-not-found"),
     "invalid value": (httpx.codes.UNPROCESSABLE_ENTITY, "invalid-component-attributes"),
 }
+_PROBLEM_JSON = "application/problem+json"
 _UNRESOLVED = "/problems/invalid-network-values"
 _NEEDED = "/problems/component-has-referrers"
 _INVALID_ATTRIBUTES = "/problems/invalid-component-attributes"
@@ -493,7 +494,7 @@ def _split_location(location: str) -> tuple[str, str]:
 
 
 def _is_refusal(response: httpx.Response) -> bool:
-    if response.is_success:
+    if response.headers.get("content-type") != _PROBLEM_JSON:
         return False
     problem_type = response.json().get("type")
     return (response.status_code, problem_type) in _REFUSALS
