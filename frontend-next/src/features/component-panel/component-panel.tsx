@@ -223,11 +223,19 @@ function PanelHeader({
 	);
 }
 
+// The fields a failed submit found invalid; each round opens the sections holding them.
+interface Reveal {
+	round: number;
+	fields: ReadonlySet<string>;
+	lead: boolean;
+}
+
 // Required first, then each group's usual fields, then Show all for the rest.
 function GroupedFields({
 	listed,
 	renderField,
 	lead,
+	reveal,
 	all,
 	onShowAll,
 }: {
@@ -235,16 +243,27 @@ function GroupedFields({
 	renderField: (each: PanelField) => ReactNode;
 	// Rows at the head of Required, ahead of the required fields.
 	lead?: ReactNode;
+	reveal?: Reveal;
 	all: boolean;
 	onShowAll: () => void;
 }) {
 	const { t } = useLingui();
 	const groupName = useGroupNames();
 	const required = listed.filter((each) => each.required);
+	const holdsInvalid = (fields: readonly PanelField[]) =>
+		reveal !== undefined &&
+		fields.some((each) => reveal.fields.has(each.field.name));
 	return (
 		<>
 			{(lead !== undefined || required.length > 0) && (
-				<PanelSection title={t`Required`}>
+				<PanelSection
+					title={t`Required`}
+					round={reveal?.round ?? 0}
+					opens={
+						(reveal?.lead === true && lead !== undefined) ||
+						holdsInvalid(required)
+					}
+				>
 					{lead}
 					{required.map(renderField)}
 				</PanelSection>
@@ -259,6 +278,8 @@ function GroupedFields({
 					<PanelSection
 						key={group ?? ""}
 						title={group === null ? t`Other` : groupName[group]}
+						round={reveal?.round ?? 0}
+						opens={holdsInvalid(shownHere)}
 					>
 						{shownHere.map(renderField)}
 					</PanelSection>
@@ -319,6 +340,7 @@ function ViewBody({
 				id={id}
 				label={field.display_name}
 				attribute={field.name}
+				plain={held.has(field.name)}
 				required={field.required === true}
 			>
 				<PanelControl
@@ -363,15 +385,26 @@ function ViewBody({
 
 function PanelSection({
 	title,
+	round = 0,
+	opens = false,
 	children,
 }: {
 	title: string;
+	round?: number;
+	opens?: boolean;
 	children: ReactNode;
 }) {
 	const trigger = useId();
+	const [open, setOpen] = useState(true);
+	const [seen, setSeen] = useState(round);
+	if (round !== seen) {
+		setSeen(round);
+		if (opens) setOpen(true);
+	}
 	return (
 		<Collapsible
-			defaultOpen
+			open={open}
+			onOpenChange={setOpen}
 			render={<section aria-labelledby={trigger} className="border-b px-4" />}
 		>
 			<CollapsibleTrigger
@@ -506,6 +539,13 @@ function FormPanel({
 	);
 	const [all, setAll] = useState(false);
 	const [problem, setProblem] = useState<string>();
+	const [reveal, setReveal] = useState<Reveal>({
+		round: 0,
+		fields: new Set(),
+		lead: false,
+	});
+	const formElement = useRef<HTMLFormElement>(null);
+	const focusedRound = useRef(0);
 	const mounted = useRef(true);
 	useEffect(() => {
 		mounted.current = true;
@@ -664,6 +704,23 @@ function FormPanel({
 			if (editRow !== undefined) await submitEdit(editRow, value);
 			else await submitAdd(value);
 		},
+		onSubmitInvalid: ({ value }) => {
+			setReveal((last) => ({
+				round: last.round + 1,
+				lead: nameErrors(value.names).length > 0,
+				fields: new Set(
+					listed
+						.filter(
+							(each) =>
+								valueError(
+									each.field,
+									value.values[keyOf(each.field.name)] ?? "",
+								) !== undefined,
+						)
+						.map((each) => each.field.name),
+				),
+			}));
+		},
 	});
 	const values = useStore(form.store, (state) => state.values);
 	const attempted = useStore(
@@ -671,6 +728,13 @@ function FormPanel({
 		(state) => state.submissionAttempts > 0,
 	);
 	const submitting = useStore(form.store, (state) => state.isSubmitting);
+	useEffect(() => {
+		if (reveal.round === focusedRound.current || submitting) return;
+		focusedRound.current = reveal.round;
+		formElement.current
+			?.querySelector<HTMLElement>('[aria-invalid="true"]')
+			?.focus();
+	}, [reveal.round, submitting]);
 	// A reference's check waits on its names, so it runs again once they are read.
 	useEffect(() => {
 		for (const [field] of references) {
@@ -825,6 +889,7 @@ function FormPanel({
 
 	return (
 		<form
+			ref={formElement}
 			noValidate
 			aria-labelledby={headingId}
 			aria-busy={submitting}
@@ -835,11 +900,13 @@ function FormPanel({
 			}}
 			// An open list's own Escape closes the list, not the panel.
 			onKeyDown={(event) => {
+				const target = event.target as HTMLElement;
 				if (
 					event.key !== "Escape" ||
 					event.defaultPrevented ||
 					submitting ||
-					(event.target as HTMLElement).getAttribute("aria-expanded") === "true"
+					(target.getAttribute("role") === "combobox" &&
+						target.getAttribute("aria-expanded") === "true")
 				)
 					return;
 				event.preventDefault();
@@ -875,6 +942,7 @@ function FormPanel({
 						listed={listed}
 						renderField={renderField}
 						lead={names}
+						reveal={reveal}
 						all={all}
 						onShowAll={() => setAll(true)}
 					/>

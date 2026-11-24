@@ -13,6 +13,7 @@ export function PanelRow({
 	id,
 	label,
 	attribute,
+	plain = false,
 	required = false,
 	error,
 	warning,
@@ -23,6 +24,8 @@ export function PanelRow({
 	id: string;
 	label: string;
 	attribute?: string;
+	// A label cannot point at a control that is not a form control.
+	plain?: boolean;
 	required?: boolean;
 	error?: string;
 	warning?: string;
@@ -31,23 +34,37 @@ export function PanelRow({
 	children: ReactNode;
 }) {
 	const { t } = useLingui();
+	const heading = (
+		<>
+			<span className="font-medium text-foreground">{label}</span>
+			{required && (
+				<AsteriskIcon aria-hidden className="-ms-1 size-3 text-destructive" />
+			)}
+			{attribute !== undefined && attribute !== label && (
+				<span className="font-normal text-foreground-faint text-xs">
+					{attribute}
+				</span>
+			)}
+		</>
+	);
 	return (
 		<Field data-invalid={error !== undefined} className="gap-1.5">
-			<FieldLabel
-				id={`${id}-label`}
-				htmlFor={id}
-				className="items-baseline gap-1.5"
-			>
-				<span className="font-medium text-foreground">{label}</span>
-				{required && (
-					<AsteriskIcon aria-hidden className="-ms-1 size-3 text-destructive" />
-				)}
-				{attribute !== undefined && attribute !== label && (
-					<span className="font-normal text-foreground-faint text-xs">
-						{attribute}
-					</span>
-				)}
-			</FieldLabel>
+			{plain ? (
+				<span
+					id={`${id}-label`}
+					className="flex items-baseline gap-1.5 text-sm"
+				>
+					{heading}
+				</span>
+			) : (
+				<FieldLabel
+					id={`${id}-label`}
+					htmlFor={id}
+					className="items-baseline gap-1.5"
+				>
+					{heading}
+				</FieldLabel>
+			)}
 			{children}
 			{hint !== undefined && error === undefined && (
 				<FieldNote id={`${id}-hint`} className="text-xs">

@@ -221,3 +221,14 @@ test("edit mode needs no add from its host", () => {
 	// Assert
 	expect(panel.getByRole("form", { name: "Edit G1" })).toBeVisible();
 });
+
+test("a series field's label does not point at its Time series badge", () => {
+	// Arrange
+	const view = show({ kind: "view", row: ROW });
+
+	// Act
+	const label = view.getByText("P max pu").parentElement;
+
+	// Assert
+	expect(label?.tagName).not.toBe("LABEL");
+});

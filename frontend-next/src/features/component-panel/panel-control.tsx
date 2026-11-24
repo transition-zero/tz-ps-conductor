@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
+import { useRef } from "react";
 import type { ReferenceNames } from "@/features/component-panel/use-reference-names";
 import { useShownValue } from "@/features/component-panel/use-shown-value";
 import { resetLabel, shownDefault } from "@/features/components/utils";
@@ -68,6 +69,7 @@ export function PanelControl({
 	const { t, i18n } = useLingui();
 	const shown = useShownValue();
 	const measure = { numeric: numericOf(field), unit: field.unit };
+	const toggle = useRef<HTMLDivElement>(null);
 	if (series)
 		return (
 			<Badge variant="secondary" className="self-start">
@@ -92,7 +94,7 @@ export function PanelControl({
 		const required = field.required === true;
 		const unset = !readOnly && required && text === "";
 		return (
-			<div className="flex items-center gap-3">
+			<div ref={toggle} className="flex items-center gap-3">
 				<Switch
 					id={id}
 					aria-labelledby={`${id}-label`}
@@ -120,7 +122,12 @@ export function PanelControl({
 						variant="link"
 						size="xs"
 						className="h-auto p-0"
-						onClick={() => onText?.("")}
+						onClick={() => {
+							onText?.("");
+							toggle.current
+								?.querySelector<HTMLElement>('[role="switch"]')
+								?.focus();
+						}}
 					>
 						{reset}
 					</Button>

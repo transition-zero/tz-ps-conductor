@@ -1146,7 +1146,11 @@ test("Show all stays on when the network moves on to a new version", async () =>
 			listed.push(url);
 			return {
 				version_id: url.searchParams.get("version") ?? "v2",
-				items: ROWS.buses ?? [],
+				items: (ROWS.buses ?? []).map((row) =>
+					url.searchParams.get("version") === "v3" && row.name === "North"
+						? { ...row, v_nom: 400 }
+						: row,
+				),
 				total: 0,
 				limit: null,
 				offset: 0,
@@ -1180,7 +1184,12 @@ test("Show all stays on when the network moves on to a new version", async () =>
 	);
 
 	// Assert
-	expect(await panel.findByRole("textbox", { name: /Control/ })).toBeVisible();
+	await waitFor(() =>
+		expect(panel.getByRole("textbox", { name: /Nominal voltage/ })).toHaveValue(
+			"400",
+		),
+	);
+	expect(panel.getByRole("textbox", { name: /Control/ })).toBeVisible();
 	expect(panel.queryByRole("button", { name: /Show all/ })).toBeNull();
 });
 
