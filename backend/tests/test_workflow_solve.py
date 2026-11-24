@@ -231,6 +231,26 @@ def test_a_solve_whose_input_discard_fails_still_answers_its_result(
     assert _list_keys_under(f"workflow-run/{run.run_id}/solve/input") != []
 
 
+def test_a_refused_input_topology_still_frees_the_input_series(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One object the store refuses must not keep the other object of the same input."""
+    _save_one_bus(gas_mw=200.0)
+    object_store = get_object_store()
+    discard = object_store.discard
+
+    def _refuse_the_topology(key: ObjectKey) -> None:
+        if key.endswith("/input/topology.json"):
+            raise OSError("the object store is unreachable")
+        discard(key)
+
+    monkeypatch.setattr(object_store, "discard", _refuse_the_topology)
+    run = _run(_build_one_solve(), tmp_path / "kept.jsonl")
+
+    prefix = f"workflow-run/{run.run_id}/solve/input"
+    assert _list_keys_under(prefix) == [f"{prefix}/topology.json"]
+
+
 class _TimingOutSolver:
     framework = tz_ps_pypsa.FRAMEWORK_NAME
 
