@@ -76,7 +76,9 @@ function OpenableTitle({
 		<button
 			type="button"
 			onClick={onOpen}
-			className="nopan min-w-0 cursor-pointer text-left"
+			// The button is the block box, so the ellipsis belongs on it: a `truncate`
+			// on the inline span inside it clips nothing.
+			className="nopan min-w-0 truncate cursor-pointer text-left"
 			style={HOVERABLE}
 		>
 			{shown}

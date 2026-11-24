@@ -138,6 +138,11 @@ function Preview({
 				</Button>
 			</div>
 			<PreviewValue preview={preview} />
+			{preview.is_cut && (
+				<p className="text-muted-foreground text-sm">
+					This value is shortened.
+				</p>
+			)}
 			{preview.tables.map((table) => (
 				<PreviewTableView key={table.name} table={table} />
 			))}

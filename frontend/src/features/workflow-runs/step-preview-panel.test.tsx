@@ -104,6 +104,34 @@ test("an opened step shows the first rows of its output and the whole count", as
 	expect(panel()).toHaveTextContent("objective");
 });
 
+test("a value the server shortened says so", async () => {
+	// Arrange
+	answerRun();
+	server.use(
+		getGetWorkflowRunStepPreviewMockHandler({ ...PREVIEW, is_cut: true }),
+	);
+
+	// Act
+	await openStep("Load");
+
+	// Assert
+	await within(panel()).findByRole("region", { name: "Generator" });
+	expect(panel()).toHaveTextContent("This value is shortened.");
+});
+
+test("a value the server sent whole says nothing about being shortened", async () => {
+	// Arrange
+	answerRun();
+	server.use(getGetWorkflowRunStepPreviewMockHandler(PREVIEW));
+
+	// Act
+	await openStep("Load");
+
+	// Assert
+	await within(panel()).findByRole("region", { name: "Generator" });
+	expect(panel()).not.toHaveTextContent("shortened");
+});
+
 test("a step whose outputs the cache deleted says they are gone", async () => {
 	// Arrange
 	answerRun();
