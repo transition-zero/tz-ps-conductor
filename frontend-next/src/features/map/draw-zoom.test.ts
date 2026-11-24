@@ -55,41 +55,38 @@ const busCount = (drawn: ReturnType<typeof drawAt>) =>
 	);
 
 describe("clustering", () => {
-	test("a network of 60 buses or fewer never clusters, and draws every bus in full", () => {
+	test("a small network gathers buses within 52 px of each other, as a large one does", () => {
 		// Arrange
-		const small = drawNetwork(
-			networkMap({ buses: grid("b", 60, 0.001) }),
-			FORMAT,
-		);
+		const small = networkMap({ buses: grid("b", 5, 0.001) });
 
 		// Act
-		const index = clusterIndex(small, NONE);
-		const drawn = drawZoom(small, 0, index);
-
-		// Assert
-		expect(index).toBeNull();
-		expect(drawn.bubbles.features).toEqual([]);
-		expect(drawn.buses.features).toHaveLength(60);
-		expect(drawn.buses.features.every((f) => f.properties.full)).toBe(true);
-		expect(
-			drawAt(networkMap({ buses: grid("b", 61, 0.001) }), 0).bubbles.features,
-		).toHaveLength(1);
-	});
-
-	test("counts buses without coordinates towards the 60-bus limit", () => {
-		// Arrange
-		const unplaced = Array.from({ length: 59 }, (_, i) => ({
-			name: `u${i}`,
-			x: null,
-			y: null,
-		}));
-		const map = networkMap({ buses: [...grid("b", 2, 0.0001), ...unplaced] });
-
-		// Act
-		const drawn = drawAt(map, 0);
+		const drawn = drawAt(small, 0);
 
 		// Assert
 		expect(drawn.bubbles.features).toHaveLength(1);
+		expect(drawn.bubbles.features[0]?.properties.buses).toBe(5);
+		expect(drawn.buses.features.some((f) => f.properties.full)).toBe(false);
+	});
+
+	test("a five-bus UK network does not cluster at country zoom, and draws every bus in full", () => {
+		// Arrange
+		const uk = networkMap({
+			buses: [
+				{ name: "London", x: -0.13, y: 51.51 },
+				{ name: "Birmingham", x: -1.9, y: 52.48 },
+				{ name: "Manchester", x: -2.24, y: 53.48 },
+				{ name: "Glasgow", x: -4.25, y: 55.86 },
+				{ name: "Cardiff", x: -3.18, y: 51.48 },
+			],
+		});
+
+		// Act
+		const drawn = drawAt(uk, 5);
+
+		// Assert
+		expect(drawn.bubbles.features).toEqual([]);
+		expect(drawn.buses.features).toHaveLength(5);
+		expect(drawn.buses.features.every((f) => f.properties.full)).toBe(true);
 	});
 
 	test("gathers buses by their distance on screen at the current zoom", () => {
@@ -250,7 +247,7 @@ describe("clustering", () => {
 			expect.objectContaining({ name: "b", label: "b", buses: 1 }),
 			expect.objectContaining({ name: "c", label: "c", buses: 1 }),
 		]);
-		expect(busNames(drawAt(small, 0))).toHaveLength(4);
+		expect(busNames(drawAt(small, MAX_ZOOM))).toHaveLength(4);
 		for (let zoom = 0; zoom <= MAX_ZOOM; zoom += 1) {
 			const drawnAt = drawAt(large, zoom);
 			const names = busNames(drawnAt);
