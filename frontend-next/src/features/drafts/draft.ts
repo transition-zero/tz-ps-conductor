@@ -1014,7 +1014,7 @@ export function overlayRows(
 			saved: body,
 		};
 	});
-	return [...created, ...overlaid];
+	return [...overlaid, ...created];
 }
 
 export function typeCounts(draft: Draft | undefined): Map<string, number> {
