@@ -77,7 +77,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make release-manifest-check` | Verify the committed release manifest matches the members (CI drift check). |
 | `make release VERSION=X.Y.Z` | Stage `build/release/` from the committed manifest and build the wheel and sdist there. Builds only; publishes nothing. |
 | `make release-smoke` | Install the wheel `make release` built into a fresh virtualenv, serve it, and check `/` is the frontend and `/api/projects` answers. |
-| `make serve` | Install (with the PyPSA framework, solver and runtime, and the `DATABASE` driver, `git` by default) and start the HTTP API outside Docker. `make serve CALLIOPE=1` also installs the Calliope framework, solver and runtime. |
+| `make serve` | Install (with the PyPSA framework, solver and runtime, and the `DATABASE` driver, `git` by default) and start the HTTP API outside Docker, which also serves `/api/mcp` when the config's `mcp.enabled` is true. `make serve CALLIOPE=1` also installs the Calliope framework, solver and runtime. |
 
 To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/test_features.py`.
 
@@ -597,11 +597,8 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   object, because the key is the content hash.
 - **The engine reads every run from storage, the first attempt too.** `WorkflowEngine.run`
   reads the record, reads the module by its hash, and parses it with `parse_stored_text`,
-  so no other Python from storage runs. **That parse accepts two call forms:** the one the
-  generator writes, and the one it wrote before #1996, where an argument kept the form the
-  call gave it. Without the second, every run stored before #1996 would answer 409 on
-  `/graph` and `/nodes` for the life of the run, as a run stored before the package rename
-  would without `_OLD_NETWORK_IMPORT`. `Workflow.load_module` takes neither shim. A module that is missing
+  so no other Python from storage runs. **`Workflow.load_module` takes neither shim that
+  `parse_stored_text` takes.** A module that is missing
   (`StoredModuleNotFoundError`), that has another hash (`StoredModuleChangedError`) or that
   is not the exact generated text (`NotGeneratedCodeError`) fails the run with a
   `WorkflowRunRecord.note`, and runs no step. **Any other error before the first step fails
@@ -739,6 +736,9 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   the run's `solve_params` for the network's framework (decision 32 of the design). The run
   keys them by the registered framework name, because a stored network can spell it in
   another case (`pypsa` for `PyPSA`).
+- **A test of a name or a shape in an expression at `add_step` imports its framework
+  package,** such as `tz_ps_pypsa`. Discovery is off in the test process, so without the
+  import the order of the tests decides if the check reads more than the syntax.
 - **A step whose output is a `FeasibilityReport` with `is_feasible` False is `infeasible`,**
   and its `StepRecord.detail` holds the reason. `SolveResult` is the one such output.
 - **A change is a plain value of a step argument, and a `NetworkRef` is a plain value.**
@@ -761,8 +761,7 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   function at its loop call, so a builder refusal there comes before one later in the
   workflow function. One `UserWarning` lists each comment but the
   header, because the next `write` removes them. `parse_generated_text` is the strict check
-  of recovery: the text must equal the generated text, byte for byte. A stored run reads
-  through `parse_stored_text`, which also accepts the pre-#1996 call form.
+  of recovery: the text must equal the generated text, byte for byte.
 - **The parser imports only the modules that a `tz_ps_workflow.steps` entry point
   announces.** `discover_step_modules` reads the entry points once per process and imports
   nothing, and `discover_steps` imports those modules and no other. Before it imports any
