@@ -56,7 +56,7 @@ export function OutputPane() {
 				</div>
 				{run !== undefined && (
 					<div className="flex flex-wrap items-center gap-2">
-						{staleFrom === undefined ? (
+						{preview.data === undefined ? null : staleFrom === undefined ? (
 							<Badge variant="secondary" className="text-success">
 								<StatusDot status="succeeded" />
 								{t`From run ${runShort}, ${age}`}
@@ -117,7 +117,11 @@ export function OutputPane() {
 										? t`It is running now.`
 										: hasOutput(runNode.status)
 											? t`The run kept no output of this step.`
-											: t`It ${words(runNode.status)} in run ${runShort}, so it has no output.`
+											: runNode.status === "cancelled"
+												? t`Run ${runShort} was cancelled before this step ended.`
+												: runNode.status === "failed"
+													? t`It failed in run ${runShort}, so it has no output.`
+													: t`Run ${runShort} stopped before this step.`
 					}
 					onRun={() => startRun({ upTo: found.key })}
 				/>

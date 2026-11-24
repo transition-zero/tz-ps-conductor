@@ -86,7 +86,7 @@ export function StepNode({
 	};
 
 	return (
-		<div className="flex flex-col items-start">
+		<div className="flex flex-col items-start animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none">
 			<div className="group/node relative flex items-center gap-2.5">
 				<div
 					ref={ref}

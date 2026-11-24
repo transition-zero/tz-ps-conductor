@@ -125,6 +125,19 @@ function checkNodes(
 					null,
 					location,
 				);
+			const first = step.parameters[0];
+			if (
+				node.input === undefined &&
+				first !== undefined &&
+				first.is_required &&
+				first.type.kind !== "network"
+			)
+				return refuse(
+					`${step.label ?? step.name} needs a value for '${first.name}'`,
+					node.id,
+					first.name,
+					`${location}.input`,
+				);
 			if (node.input !== undefined) {
 				const refused = checkReads(
 					node.input,
