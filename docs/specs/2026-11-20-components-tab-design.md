@@ -127,6 +127,29 @@ Decision 16, as #2405 builds it:
 8. A saved row a held delete would take first, once its own edits go, is folded into that delete: Restore of the row then takes back that delete too. Not taken: an explicit delete ordered before the held one, which a Restore of the row would leave pointing at the deleted component. The exception is a row deleted on its own because a cascade reached it only through a create it strikes: its delete is sent first, so a Restore of the held delete leaves it deleted.
 9. Undesigned text: "Couldn't read what refers to X." (or "these components"), "Reading what refers to X…", "X is deleted in your draft.", "The draft moved to another version while the delete was read. Delete again." and its "The network moved…" form, "X Y's attr will name nothing.", "Undo brings it back." (or "them"), and "Added in your draft" in the dialog's list.
 
+## Adding and editing in the panel
+
+Add, Duplicate and Edit open the **shared component panel**, the one panel that the map's inspector also is (see `2026-11-23-shared-component-panel-design.md`). The panel has three modes:
+- **view**: every field is read-only. The map's inspector uses it.
+- **add**: a new component. Duplicate is add with the values filled in from a row.
+- **edit**: a row's own values.
+
+The panel's body is the same in every mode. In add and edit mode it has the same header, close button, fields and controls as in view mode, and Apply to draft or Add to draft as its button. The Components tab shows it as a card beside the grid.
+
+**Grouping** is the same in every mode:
+1. A **Required** section, with every required field.
+2. The parameter groups, each with its usual fields.
+3. A "Show all N fields" link, which shows every field. It opens by itself when a hidden field holds a value.
+
+A field is **usual** when it has a default rank, holds a value or a series, is a port member, or is a shown column of the grid.
+
+**Controls:**
+- A number or text field is an input with its unit. In add and edit mode its placeholder is the framework default.
+- A true/false field is a switch. A field that is not required also has a "Reset to default (…)" link while it holds a value. A required field shows the default position with "Not set" until the user touches it.
+- A series or curve is not edited in the panel. It shows as a note.
+
+This part builds view mode, add and edit. Separate values for each name, and editing from the map, come in later parts.
+
 ## Screenshots
 
 From the design prototype, 1440×900, settings applied (network `gb-zonal-2019`).

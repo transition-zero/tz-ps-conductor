@@ -105,11 +105,12 @@ The selected component lives in the URL search as `?selected=<url token>/<name>`
 
 **In Map view:**
 - Clicking a bus, line, link, transformer or marker selects it and opens the **inspector**.
-- The inspector is the house Drawer, a floating panel sliding in from the right, showing:
+- The inspector is the shared component panel in **view mode**, in the house Drawer, a floating panel sliding in from the right. The Components tab's Add, Duplicate and Edit open the same panel (see "Adding and editing in the panel" in the Components tab design). It shows:
   - the type icon, name and type;
-  - the attributes grouped (Basics, Electrical and so on), each field labelled with its PyPSA name;
-  - a "Show all N fields" toggle.
-- Every field is read-only, and there is no Delete.
+  - a **Required** section first, with every required field;
+  - the attributes grouped (Basics, Electrical and so on), each group showing its usual fields, each field labelled with its PyPSA name;
+  - a "Show all N fields" link. It opens by itself when a hidden field holds a value.
+- Every field is read-only, and there is no Delete. A true/false field shows as a switch that cannot be changed.
 - Clicking the selection again, or pressing Esc, closes it.
 
 **In Split view,** a map click does not open the inspector. It switches the table to that type and highlights and scrolls to the row.
