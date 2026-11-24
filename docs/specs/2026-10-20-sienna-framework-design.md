@@ -7,11 +7,13 @@ The product requirements, with the Gherkin for F1 to F6, are in the PRD beside i
 It has five parts:
 
 1. The epic's design, as the owner approved it, with the corrections the owner settled
-   after the spike and after #901 applied in place. Each correction is marked **Changed
-   after the spike** or **Changed for #901**, says what the epic said, and names the
-   finding or the change behind it.
+   after the spike, after #901, after #902 and for the runtime image applied in place. Each
+   correction is marked **Changed after the spike**, **Changed for #901**, **Changed for
+   #902**, **Changed for the runtime image** or **Changed by decision 42**, says what the
+   epic said, and names the finding or the change behind it.
 2. The decisions settled at review after the epic body was written, those settled after
-   the spike, and those settled after #901.
+   the spike, those settled after #901, and those settled for the runtime image (decisions
+   39 to 42).
 3. The spike's findings, with the evidence and the pinned upstream versions.
 4. The runtime protocol, as the spike found it. It replaces the sketch in part 1.
 5. The rollback plan.
@@ -139,8 +141,9 @@ subprocess, talking to Composer only through files and an exit status. Composer 
 imports or links runtime code; the import-linter contracts enforce that. A runtime whose
 licence allows it may live in `backend/runtimes/<framework>/`; one incompatible with
 Apache-2.0 lives in its own repository and reaches the image as a built artefact. Whether a
-baked-in GPL runtime is aggregation is the question for counsel, answered before rung 8 and
-recorded under Decisions in root `CLAUDE.md`.
+baked-in GPL runtime is aggregation is the question for counsel, answered before GenX starts
+and recorded under Decisions in root `CLAUDE.md`. The Sienna runtime raises no GPL question:
+the named reviewer reviews its licence boundary before rung 8 merges (decision 13).
 
 **Decided:** by @jed72, 2026-10-20, pending counsel.
 
@@ -991,8 +994,9 @@ contract (decision 24), so these replace the bullets above where they differ:
   anything is staged. The route decides by the loader's capability, a `SeriesFileLoader`,
   not by the framework's name. PyPSA and Calliope imports keep skipping extra parts.
 - The carried data cap applies after the upload, when the reader knows the carried bytes.
-- A new SQLite revision, the Sienna revision, adds two nullable columns to `imports`, `staged_series_file` and
-  `series_file_name`, with a `downgrade` that drops them. `ImportRequest` gains both as
+- A new revision in each run store, SQLite and PostgreSQL (the Sienna revisions), adds two
+  nullable columns to `imports`, `staged_series_file` and `series_file_name`, with a
+  `downgrade` that drops them. `ImportRequest` gains both as
   optional fields, so an import the previous build recorded still parses and runs.
 
 ### PostgreSQL
@@ -1201,9 +1205,10 @@ hosted service (decision 40), not for a laptop. The rebuild of rungs 8 and 9 cha
 these parts of the design:
 
 - decision 17, the image, and the Dockerfile stages it names;
-- decision 18 and "Decisions settled after #901": the runtime no longer inherits the solve
-  process's memory limit, because the container is a child of the container daemon, not of
-  the solve process (decision 41);
+- decision 18 and "Decisions settled after #901": on a laptop, the runtime no longer
+  inherits the solve process's memory limit, because the container is a child of the
+  container daemon, not of the solve process (decision 41); in the `-sienna` image it still
+  does (decision 40);
 - decision 24: a cancel ends the solve process's group or job, which ends the `docker`
   client but not the container (decision 41);
 - decision 33: process records come back as container labels (decision 41);
@@ -1279,7 +1284,8 @@ on Linux or on Cloud Run).
   Start time does not change. There are two launch paths: a container on a laptop and a
   subprocess in the image. Both build the same `julia` arguments; only the prefix and the
   way the runtime is ended differ. Each path needs its own tests, and the hosted path keeps
-  today's inherited memory limit.
+  today's inherited memory limit. There, `compute.solve_memory_limit_bytes` must be at least
+  3 GiB: a Sienna run below it is refused before Julia starts.
 - **Option B: a Kubernetes Job per solve.** Hosting moves from Cloud Run to GKE. Start time
   is pod scheduling, plus the image pull on a node that does not have it, plus the sysimage
   load. The pull is the largest part: the runtime image is about 2 GB before compression
@@ -1347,11 +1353,13 @@ through the container's cgroup. The daemon then reports an out-of-memory kill as
 `State.OOMKilled` in `docker inspect`, so a kill maps to `out_of_memory` with certainty,
 not to `solver_error` with a guess, as now.
 
-- **Option M1:** the container's limit is `compute.solve_memory_limit_bytes`, as now. That
-  limit would then need a 3 GiB floor, which every framework's solve would carry.
+- **Option M1:** the container's limit is `compute.solve_memory_limit_bytes`, as now. The
+  runtime's 3 GiB minimum then stays on a key that also sizes every framework's solve
+  process.
 - **Option M2:** a new key, `sienna.runtime_memory_limit_bytes`, default 4 GiB. A value
-  below 3 GiB is refused when the config loads, because c_sys5 peaks at about 2.2 GiB (the
-  spike's container runs). The solve process then needs only what a PyPSA solve needs.
+  below 3 GiB is refused when the Sienna solver is built at start-up, so the solver is not
+  loaded and the log says why. The minimum is there because c_sys5 peaks at about 2.2 GiB
+  (the spike's container runs). The solve process then needs only what a PyPSA solve needs.
 
 The sizing rule in `backend/README.md` changes. On Linux, the container's memory still
 comes from the same machine, so a Sienna solve still counts as two parts: the solve process
@@ -1367,7 +1375,7 @@ Option B with the sweep, and M2. `LocalProcessSolver` stops a solve's container 
 ends the solve process, through a role interface it forwards. Containers carry the owner
 labels, and Composer sweeps them at start-up. The container's limit is
 `sienna.runtime_memory_limit_bytes`, default 4 GiB. A value below 3 GiB is refused when the
-config loads.
+Sienna solver is built at start-up, so the solver is not loaded and the log says why.
 
 **Decided:** by @jed72, 2026-10-29.
 
@@ -2087,8 +2095,8 @@ process
 
 This plan says how a deployment goes back from the build that adds Sienna to the build
 before it, and what that costs. It covers the changes that are hard to undo: attachments in
-a version's tree, the stored `resolution` and `id_counters` keys, the Sienna revision of the jobs database
-and the `-sienna` image. **It has not been rehearsed.**
+a version's tree, the stored `resolution` and `id_counters` keys, the Sienna revision of the
+jobs database or of the PostgreSQL warehouse, and the `-sienna` image. **It has not been rehearsed.**
 
 ### What breaks
 
@@ -2099,6 +2107,7 @@ On the previous build, after this build has written data:
 | A version document with a `resolution` key or an `id_counters` key | `NetworkModel` inherits `extra="forbid"` from `NamedModel` (`backend/libs/tz_ps_models/src/tz_ps_models/types.py`), so loading that version raises `CorruptRecordError`. That covers every imported Sienna network with series, and any PyPSA or Calliope network a client gave a resolution. | Opening the network fails, and the server logs the corrupt record. |
 | Attachments at `attachments/<name>` in a version's tree, or in the JSON network directory | Not read. A save by the previous build writes a version without them, so the carried data is missing from that new version. Older versions keep it. | The next Sienna write after a roll-forward lacks carried data, unless the modeller restores an older version. |
 | The Sienna revision on `<root>/state/jobs.sqlite` | The previous build's revisions end at the Sienna revision's parent. Not checked: Alembic refuses to upgrade from a revision it cannot find, so the store would fail at construction. | The process does not start, and the log names the unknown revision. |
+| The Sienna revision on the PostgreSQL warehouse (`storage.warehouse_url`) | The same as for the jobs database, in the PostgreSQL store's own revision chain. Not checked. | The process does not start, and the log names the unknown revision. |
 | The `tz-ps-composer:<version>-sienna` image | Separate from the main image, which this build does not change. | none |
 | Contract additions (`resolution`, the `series_file` part) | A client generated from the new contract gets 422 for a `resolution` in a body. The bundled frontend matches its own server. | The client reports the error. |
 
@@ -2115,13 +2124,13 @@ cannot run at all.
 |---|---|---|
 | 1 | With the new build running, stop new imports and runs reaching it, then let in-flight imports and runs finish. Cancel any that cannot finish through their routes. If the new build cannot run at all, an unfinished import cannot be drained: its staged series file is lost at step 3, and the modeller imports the files again. | No import holds a staged series file. |
 | 2 | Stop the new build: `docker stop <container>`, or end `tz-ps-composer serve`. | No process holds the storage root. |
-| 3 | Downgrade the jobs database with the new build's code to `<parent>`, the `down_revision` of the Sienna revision, which `alembic history` shows. Never downgrade further: an earlier revision drops tables that other features use. `uv run --project backend python -c "from alembic import command; from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_migration_config as c; cfg = c(); cfg.set_main_option('sqlalchemy.url', 'sqlite:///<root>/state/jobs.sqlite'); command.downgrade(cfg, '<parent>')"` from a checkout at the new build's commit. The image has no `uv` and no `backend` project, so in an image deployment run the same `python -c` in a container of the new image, with its storage mounted: `docker run --rm --entrypoint python -v <volume>:/data <new image> -c "..."`, with `sqlite:////data/state/jobs.sqlite` as the URL. | `alembic_version` is `<parent>`; the two series-file columns are gone. |
+| 3 | Downgrade the jobs database with the new build's code to `<parent>`, the `down_revision` of the Sienna revision, which `alembic history` shows. Never downgrade further: an earlier revision drops tables that other features use. `uv run --project backend python -c "from alembic import command; from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_migration_config as c; cfg = c(); cfg.set_main_option('sqlalchemy.url', 'sqlite:///<root>/state/jobs.sqlite'); command.downgrade(cfg, '<parent>')"` from a checkout at the new build's commit. The image has no `uv` and no `backend` project, so in an image deployment run the same `python -c` in a container of the new image, with its storage mounted: `docker run --rm --entrypoint python -v <volume>:/data <new image> -c "..."`, with `sqlite:////data/state/jobs.sqlite` as the URL. On a PostgreSQL warehouse, also downgrade that store to the `down_revision` of its own Sienna revision: `cd backend && uv run alembic -n postgresql -x url=<storage.warehouse_url> downgrade <parent>` from a checkout at the new build's commit, with `PGPASSWORD` set. | `alembic_version` is `<parent>` in each store; the two series-file columns are gone. |
 | 4 | Deploy the previous image tag, or install the previous wheel, on the same storage root. | The previous build starts and lists every network. |
 | 5 | Do not save a Sienna network on the previous build. | Its attachments stay only in versions written by this build. |
 
-Not checked: step 3 relies on the migrations' `env.py` building its engine from the
-`sqlalchemy.url` main option when no connection is passed. The rehearsal confirms both
-forms of the command.
+Not checked: step 3 relies on the SQLite migrations' `env.py` building its engine from the
+`sqlalchemy.url` main option, and the PostgreSQL migrations' `env.py` from the `url` x
+argument, when no connection is passed. The rehearsal confirms every form of the command.
 
 **Data:**
 
@@ -2149,6 +2158,8 @@ the image, on a copy of a local storage root that holds:
 - an imported c_sys5 Sienna network;
 - a PyPSA network given a resolution;
 - an import of two parts left in flight.
+
+Rehearse step 3's PostgreSQL form on a storage root whose warehouse is PostgreSQL.
 
 Record the date, the target, the duration, the row counts before and after, and which
 networks the previous build opens. Rehearse once more after rung 8, for the `-sienna`

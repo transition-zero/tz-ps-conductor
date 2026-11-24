@@ -1022,8 +1022,9 @@ whose licence allows it may live in this repository (`backend/runtimes/<framewor
 a runtime whose licence is incompatible with Apache-2.0 lives in its own repository
 under its own licence and reaches the image as a built artefact. The GPL permits
 distributing separate programs together ("aggregation"); whether a baked-in GPL runtime
-is aggregation is the question for counsel, to be answered before rung 8 and recorded
-under Decisions in root `CLAUDE.md`.
+is aggregation is the question for counsel, to be answered before GenX starts and
+recorded under Decisions in root `CLAUDE.md`. The Sienna runtime raises no GPL question:
+@jed72 reviews its licence boundary before rung 8 (decision 13).
 
 ### 3. Component types - **Decided**
 
@@ -1529,7 +1530,8 @@ input handover (JSON document + parquet series)
   -> julia launcher: start in the solve process's group or job, stream stdout to the solver log,
      read phase markers, enforce the allowances
      (LocalProcessSolver, in the API process, asks SolveRequest.cancellation)
-  -> runtime: System(document) -> DecisionModel(EconomicDispatchProblem, template) -> solve with HiGHS
+  -> runtime: PowerSystems.from_file(system.json) -> transform_single_time_series!
+     -> DecisionModel(PowerOperationsProblemTemplate, sys; optimizer, horizon) -> solve with HiGHS
   -> runtime writes result.json and results.parquet
   -> exit status
        0                 -> outputs placed on components; objective, solve time and versions to metadata
