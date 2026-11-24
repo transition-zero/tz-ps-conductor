@@ -21,6 +21,12 @@ import numpy as np
 from pydantic import JsonValue, ValidationError
 from tz_ps_datawarehouse import DuckdbLimits, RunRequest, StorageConfig
 from tz_ps_datawarehouse.solved_network import read_network_handover, write_network_handover
+from tz_ps_expressions import (
+    Expression,
+    ValueSource,
+    calculate_derived_value,
+    parse_derived_value,
+)
 from tz_ps_models import (
     OBJECTIVE,
     AttributeFailure,
@@ -61,6 +67,7 @@ from tz_ps_models import (
 from tz_ps_models.component import NOT_ATTRIBUTES
 from tz_ps_models.constraints import normalise_constraints
 from tz_ps_models.derived_values import normalise_derived_values
+from tz_ps_models.expressions import Cells
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.parameter import ValueKind
 from tz_ps_models.snapshot_weightings import build_kept_snapshot_weightings
@@ -86,9 +93,11 @@ from tz_ps_conductor.dependencies import (
     get_object_store,
     get_runner,
 )
+from tz_ps_conductor.derived_value_results import build_network_values
 from tz_ps_conductor.errors import (
     ComponentHasReferrersError,
     ComponentNotFoundError,
+    DerivedValuesNotSupportedError,
     DuplicateComponentError,
     InvalidComponentAttributesError,
     NetworkNotSavedError,
@@ -96,9 +105,11 @@ from tz_ps_conductor.errors import (
     TimestepsHaveSeriesError,
 )
 from tz_ps_conductor.expression_checks import (
+    has_result_reference,
     remove_refused_constraints,
     validate_constraints,
     validate_derived_values,
+    validate_expression_names,
 )
 from tz_ps_conductor.logging_config import NetworkFileWarningHandler, add_log_handler
 from tz_ps_conductor.network_file_formats import (
@@ -486,6 +497,48 @@ class Network:
                 )
             raise NetworkNotSolvedError(self.project_name, self.name, self._model.status.value)
         return float(self._model.metadata.get(OBJECTIVE, math.nan))
+
+    def calculate_derived_value(self, expression: str) -> Cells:
+        """The cells of ``expression`` on this network, read from this object and no warehouse.
+        A measure raises RunValuesNotHeldError, as the object holds no run values.
+
+        An expression of inputs alone is calculated whatever the status, so a step that edits
+        the network can still read one. An expression that reads a result needs the status
+        SUCCEEDED.
+
+        The framework checks each name against this network, as the derived value editor's
+        ``list_derived_value_problems`` does. So an expression the editor refuses is refused
+        here, where ``Project.calculate_derived_values`` would give cells for it: an input the
+        network holds for each label, an input with no default that a matched component leaves
+        unset, and a filter on an attribute that holds a value per timestep.
+
+        Raises NetworkNotSolvedError for a result on a network that holds none,
+        DerivedValuesNotSupportedError for a framework that cannot calculate one, and
+        ConstraintSyntaxError, ConstraintCheckError or DivisionByZeroError (tz_ps_expressions)
+        for an expression that it refuses.
+        """
+        parsed = parse_derived_value(expression)
+        values = build_network_values(self._model)
+        if values is None:
+            raise DerivedValuesNotSupportedError(self.framework_name)
+        # Before the result check, so that a misspelt attribute is refused as a name.
+        validate_expression_names(parsed, self._model)
+        self._validate_results_are_held(parsed, values, expression)
+        return calculate_derived_value(parsed, values, self.framework_name)
+
+    def _validate_results_are_held(
+        self, parsed: Expression, values: ValueSource, expression: str
+    ) -> None:
+        if self._model.status is NetworkStatus.SUCCEEDED:
+            return
+        if not has_result_reference(parsed, values):
+            return
+        raise NetworkNotSolvedError(
+            self.project_name,
+            self.name,
+            self._model.status.value,
+            remedy=f"The expression {expression!r} reads a result, so solve the network first.",
+        )
 
     def build_frame(self, component_type: str | type[ComponentModel]) -> pd.DataFrame:
         """One row per component of the type, indexed by name, with a column per

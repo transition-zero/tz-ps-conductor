@@ -729,6 +729,9 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   the run's `solve_params` for the network's framework (decision 32 of the design). The run
   keys them by the registered framework name, because a stored network can spell it in
   another case (`pypsa` for `PyPSA`).
+- **A test of a name or a shape in an expression at `add_step` imports its framework
+  package,** such as `tz_ps_pypsa`. Discovery is off in the test process, so without the
+  import the order of the tests decides if the check reads more than the syntax.
 - **A step whose output is a `FeasibilityReport` with `is_feasible` False is `infeasible`,**
   and its `StepRecord.detail` holds the reason. `SolveResult` is the one such output.
 - **A change is a plain value of a step argument, and a `NetworkRef` is a plain value.**

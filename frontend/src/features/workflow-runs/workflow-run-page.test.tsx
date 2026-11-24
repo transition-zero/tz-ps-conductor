@@ -381,6 +381,42 @@ test("the steps that add, change and remove a constraint show its name, its expr
 	]);
 });
 
+test("the calculate step shows the network that it reads and its expression as text", async () => {
+	// Arrange
+	const graph = workflowRunGraph(ID);
+	graph.workflow.steps = [
+		{ kind: "step", id: "solve", step: "workflow.solve" },
+		{
+			kind: "step",
+			id: "wind-mw",
+			step: "workflow.calculate",
+			input: { $output: "solve", attributes: ["network"] },
+			keywords: { expression: 'sum(Generator[carrier="wind"].p_nom)' },
+		},
+	];
+	graph.step_descriptions = {
+		"workflow.calculate": {
+			version: 1,
+			label: "Calculate",
+			group: "Calculate",
+			description: null,
+		},
+	};
+	answerRun(graph);
+
+	// Act
+	await openRunPage();
+
+	// Assert
+	const calculate = within(node("Calculate (wind-mw)"));
+	expect(
+		calculate.getAllByRole("term").map((term) => term.textContent),
+	).toEqual(["input", "expression"]);
+	expect(
+		calculate.getAllByRole("definition").map((value) => value.textContent),
+	).toEqual(["solve.network", '"sum(Generator[carrier=\\"wind\\"].p_nom)"']);
+});
+
 test("a step that reads a node other than the one above it has an edge from that node", async () => {
 	// Arrange
 	answerRun();
