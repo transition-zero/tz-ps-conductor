@@ -1,6 +1,11 @@
+import { ApiError } from "@tz-ps-conductor/sdk/client";
 import { getGetNetworkSeriesMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { delay, HttpResponse } from "msw";
 import { expect, test } from "vitest";
-import { readAttributeSeries } from "@/features/drafts/series-read";
+import {
+	readAttributeSeries,
+	seriesDiffers,
+} from "@/features/drafts/series-read";
 import { server } from "@/test/server";
 
 // One series a step longer than two parts of two million values, so its read takes a
@@ -94,6 +99,216 @@ test("a component named __proto__ in a later part is kept as its own key", async
 	expect(Object.hasOwn(read.series, "__proto__")).toBe(true);
 	expect(Object.getPrototypeOf(read.series)).toBe(Object.prototype);
 	expect(Object.keys(read.series)).toHaveLength(names.length);
+});
+
+function windowedServer(lastAt: Record<string, number>, reads: string[]) {
+	server.use(
+		getGetNetworkSeriesMockHandler(({ request }) => {
+			const asked = new URL(request.url).searchParams;
+			const version = asked.get("version") ?? "";
+			const offset = Number(asked.get("offset"));
+			const length = Math.min(Number(asked.get("limit")), STEPS - offset);
+			reads.push(`${version}@${offset}`);
+			return {
+				version_id: version,
+				timesteps: Array.from({ length }, (_, at) => `${offset + at}`),
+				series: {
+					generators: {
+						p_max_pu: {
+							[asked.get("component") ?? ""]: Array.from({ length }, (_, at) =>
+								offset + at === STEPS - 1 ? (lastAt[version] ?? 1) : 1,
+							),
+						},
+					},
+				},
+			};
+		}),
+	);
+}
+
+const WINDOWED = {
+	address: {
+		project: "gb",
+		network: "zonal",
+		type: "generators",
+		attribute: "p_max_pu",
+	},
+	was: { version: "v7", component: "Z2 wind" },
+	now: { version: "v8", component: "Z2 wind" },
+};
+
+test("a series longer than a part is compared window by window at both versions", {
+	timeout: 60_000,
+}, async () => {
+	// Arrange
+	const reads: string[] = [];
+	windowedServer({ v7: 0.5, v8: 0.5 }, reads);
+
+	// Act
+	const differs = await seriesDiffers(
+		WINDOWED.address,
+		WINDOWED.was,
+		WINDOWED.now,
+		STEPS,
+		() => false,
+	);
+
+	// Assert
+	expect(differs).toBe(false);
+	expect(reads.map((read) => read.split("@")[1])).toEqual([
+		"0",
+		"0",
+		"2000000",
+		"2000000",
+		"4000000",
+		"4000000",
+	]);
+});
+
+test("a difference in the last window is found", {
+	timeout: 60_000,
+}, async () => {
+	// Arrange
+	const reads: string[] = [];
+	windowedServer({ v7: 0.5, v8: 0.6 }, reads);
+
+	// Act
+	const differs = await seriesDiffers(
+		WINDOWED.address,
+		WINDOWED.was,
+		WINDOWED.now,
+		STEPS,
+		() => false,
+	);
+
+	// Assert
+	expect(differs).toBe(true);
+});
+
+function failWith(status: number) {
+	return HttpResponse.json(
+		{ type: "about:blank", title: "Failed", status, detail: "Failed." },
+		{ status },
+	);
+}
+
+const gone = (error: unknown) =>
+	error instanceof ApiError && error.status === 404;
+
+function oneValue(asked: URLSearchParams, value: number) {
+	return {
+		version_id: asked.get("version") ?? "",
+		timesteps: ["0"],
+		series: {
+			generators: { p_max_pu: { [asked.get("component") ?? ""]: [value] } },
+		},
+	};
+}
+
+// The target's window waits until it is aborted, or for two seconds.
+function failingBaseServer(status: number, ended: { by?: string }) {
+	server.use(
+		getGetNetworkSeriesMockHandler(async ({ request }) => {
+			const asked = new URL(request.url).searchParams;
+			if (asked.get("version") === "v7") throw failWith(status);
+			ended.by = await Promise.race([
+				delay(2000).then(() => "time"),
+				new Promise<string>((resolve) =>
+					request.signal.addEventListener("abort", () => resolve("abort")),
+				),
+			]);
+			return oneValue(asked, 1);
+		}),
+	);
+}
+
+test("a window that fails aborts its sibling at once and surfaces its own error", async () => {
+	// Arrange
+	const ended: { by?: string } = {};
+	failingBaseServer(500, ended);
+
+	// Act
+	const failure = await seriesDiffers(
+		WINDOWED.address,
+		WINDOWED.was,
+		WINDOWED.now,
+		STEPS,
+		gone,
+	).catch((error: unknown) => error);
+
+	// Assert
+	expect(failure).toBeInstanceOf(ApiError);
+	expect((failure as ApiError).status).toBe(500);
+	expect(ended.by).toBe("abort");
+});
+
+test("a base window that fails as gone aborts the target's window at once", async () => {
+	// Arrange
+	const ended: { by?: string } = {};
+	failingBaseServer(404, ended);
+
+	// Act
+	const differs = await seriesDiffers(
+		WINDOWED.address,
+		WINDOWED.was,
+		WINDOWED.now,
+		STEPS,
+		gone,
+	);
+
+	// Assert
+	expect(differs).toBeUndefined();
+	expect(ended.by).toBe("abort");
+});
+
+test("a difference in the first window is answered without reading the rest", async () => {
+	// Arrange
+	const offsets: string[] = [];
+	server.use(
+		getGetNetworkSeriesMockHandler(({ request }) => {
+			const asked = new URL(request.url).searchParams;
+			offsets.push(asked.get("offset") ?? "");
+			return oneValue(asked, asked.get("version") === "v7" ? 1 : 2);
+		}),
+	);
+
+	// Act
+	const differs = await seriesDiffers(
+		WINDOWED.address,
+		WINDOWED.was,
+		WINDOWED.now,
+		STEPS,
+		gone,
+	);
+
+	// Assert
+	expect(differs).toBe(true);
+	expect(offsets).toEqual(["0", "0"]);
+});
+
+test("a base that is gone by a later window answers undefined", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkSeriesMockHandler(({ request }) => {
+			const asked = new URL(request.url).searchParams;
+			if (asked.get("version") === "v7" && asked.get("offset") !== "0") {
+				throw failWith(404);
+			}
+			return oneValue(asked, 1);
+		}),
+	);
+
+	// Act
+	const differs = await seriesDiffers(
+		WINDOWED.address,
+		WINDOWED.was,
+		WINDOWED.now,
+		STEPS,
+		gone,
+	);
+
+	// Assert
+	expect(differs).toBeUndefined();
 });
 
 test("names that the request escapes longer than encodeURIComponent keep each read's query within the budget", async () => {
