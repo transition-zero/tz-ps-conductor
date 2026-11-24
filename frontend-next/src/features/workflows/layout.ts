@@ -135,7 +135,14 @@ function buildBlock(
 				isMismatched,
 			};
 		} else {
-			const gives = flowing ?? NETWORK;
+			// A loop over a list may name what its first pass reads, apart from the list.
+			const start =
+				node.kind === "for_each" ? readReference(node.start) : undefined;
+			const gives =
+				start?.kind === "output"
+					? (scope.outputs.find((output) => output.id === start.step)?.type ??
+						NETWORK)
+					: (flowing ?? NETWORK);
 			const inner: Scope = {
 				outputs: scope.outputs,
 				loops:

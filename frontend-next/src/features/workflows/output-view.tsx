@@ -114,7 +114,8 @@ export function OutputViewValue({
 						key={JSON.stringify(item)}
 						className="rounded-md bg-accent px-1.5 py-0.5"
 					>
-						{text(item)}
+						{/* A list of whole numbers is years or counts, never grouped as thousands. */}
+						{Number.isInteger(item) ? String(item) : text(item)}
 					</span>
 				))}
 			</div>

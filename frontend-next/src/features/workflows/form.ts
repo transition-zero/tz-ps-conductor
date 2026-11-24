@@ -377,7 +377,8 @@ export function buildFrameNode(form: WorkflowForm, kind: FrameKind): IdNode {
 			return {
 				kind,
 				id: buildNodeId(form, "each"),
-				items: [1, 2, 3],
+				// The server takes a reference to a list, such as List years' output.
+				items: null,
 				body: [],
 			};
 		case "condition":

@@ -26,6 +26,7 @@ const VARIABLE_KINDS: Record<string, WorkflowStepValueType["kind"]> = {
 };
 
 const NUMBERS = new Set(["number", "integer"]);
+const LISTS = new Set(["list", "tuple"]);
 
 // A whole number fits a number; a value with no closed type fits anywhere.
 function isFitting(
@@ -40,6 +41,7 @@ function isFitting(
 	)
 		return true;
 	if (NUMBERS.has(wants.kind) && NUMBERS.has(type.kind)) return true;
+	if (LISTS.has(wants.kind) && LISTS.has(type.kind)) return true;
 	return type.kind === wants.kind;
 }
 

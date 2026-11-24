@@ -112,12 +112,23 @@ export function ReferenceChip({
 	onClear?: () => void;
 }) {
 	const { t } = useLingui();
+	const { form } = useEditor();
 	const flow = readReferenceFlow(reference, scope);
+	// A read of a step that was deleted, or that no longer comes before this one.
+	const isGone =
+		(reference.kind === "output" &&
+			!scope.outputs.some((output) => output.id === reference.step)) ||
+		(reference.kind === "var" &&
+			!form.variables.some((held) => held.name === reference.name));
 	return (
 		<ReferenceMenu
 			scope={scope}
 			wants={wants}
-			label={t`${label}: ${formatReference(reference)}`}
+			label={
+				isGone
+					? t`${label}: needs a new source; ${formatReference(reference)} is gone`
+					: t`${label}: ${formatReference(reference)}`
+			}
 			onPick={onPick}
 			onClear={onClear}
 			className={cn(
@@ -128,9 +139,12 @@ export function ReferenceChip({
 					: [FLOW_CLASSES[flow].border, FLOW_CLASSES[flow].text],
 				isRefused &&
 					"underline decoration-destructive decoration-wavy underline-offset-3",
+				isGone &&
+					"border-dashed border-destructive text-destructive line-through",
 			)}
 		>
 			{formatReference(reference)}
+			{isGone && <span className="no-underline">{t`· needs a source`}</span>}
 		</ReferenceMenu>
 	);
 }

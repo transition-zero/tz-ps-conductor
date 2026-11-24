@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { getListWorkflowVersionsQueryOptions } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import { findPassPlace } from "@/features/workflows/place";
+import { RefusalMessage } from "@/features/workflows/refusal-message";
 import { StatusDot } from "@/features/workflows/status-dot";
 import { useEditor } from "@/features/workflows/use-editor";
 import { useEditorStore } from "@/features/workflows/use-editor-store";
@@ -34,6 +35,10 @@ export function RunsPane() {
 			? undefined
 			: findPassPlace(column, selectedId, shown.nodes, picked);
 	const isBusy = shown.liveRun !== undefined;
+	// What stopped the shown run, or the loop that ran out of passes, read from its nodes.
+	const problem = shown.nodes?.nodes.find(
+		(node) => node.status === "failed" || node.status === "not_converged",
+	);
 	const actions = [
 		{
 			key: "run",
@@ -172,6 +177,18 @@ export function RunsPane() {
 											{relative(run.submitted_at)}
 										</span>
 									</button>
+									{isShown && problem !== undefined && (
+										<p className="mx-2 mb-1.5 rounded-md border border-destructive/40 bg-popover px-2 py-1 text-xs text-foreground-secondary">
+											<span className="font-mono">{problem.step_key}</span>
+											{` ${words(problem.status)}`}
+											{problem.detail !== null && (
+												<>
+													{": "}
+													<RefusalMessage message={problem.detail} />
+												</>
+											)}
+										</p>
+									)}
 								</li>
 							);
 						})}

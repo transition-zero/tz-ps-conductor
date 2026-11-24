@@ -30,6 +30,8 @@ interface DraftState {
 		baseVersionId: string | undefined,
 	) => void;
 	rebase: (key: string, baseVersionId: string) => void;
+	/** The draft became this saved version: its undo history stays, counted from here. */
+	markSaved: (key: string, form: WorkflowForm, baseVersionId: string) => void;
 	edit: (
 		key: string,
 		change: (form: WorkflowForm) => WorkflowForm,
@@ -89,6 +91,14 @@ export const useWorkflowDraft = create<DraftState>()(
 					})),
 				rebase: (key, baseVersionId) =>
 					change(key, (draft) => ({ ...draft, baseVersionId })),
+				markSaved: (key, form, baseVersionId) =>
+					change(key, (draft) => ({
+						...draft,
+						form,
+						baseVersionId,
+						edits: 0,
+						last: undefined,
+					})),
 				edit: (key, update, coalesce) =>
 					change(key, (draft) => {
 						const form = update(draft.form);
@@ -125,7 +135,8 @@ export const useWorkflowDraft = create<DraftState>()(
 						return {
 							...draft,
 							form: previous,
-							edits: Math.max(0, draft.edits - 1),
+							// Below zero is an undo past the last save.
+							edits: draft.edits - 1,
 							past: draft.past.slice(0, -1),
 							future: [draft.form, ...draft.future],
 						};

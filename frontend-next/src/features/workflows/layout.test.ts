@@ -29,6 +29,7 @@ describe("buildColumn", () => {
 		const carry = items.find((item) => item.id === "carry");
 		expect(carry?.scope.outputs.map((output) => output.id)).toEqual([
 			"load",
+			"list-years",
 			"slice",
 			"cap-gas",
 			"solve",

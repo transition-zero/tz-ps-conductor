@@ -88,9 +88,16 @@ export const YEARLY_BUILD: WorkflowForm = {
 			input: { $var: "base" },
 		},
 		{
+			kind: "step",
+			id: "list-years",
+			step: "workflow.list_years",
+		},
+		{
 			kind: "for_each",
 			id: "years",
-			items: [2030, 2035, 2040],
+			// The first pass reads the network, not the list of years before it.
+			start: { $output: "load" },
+			items: { $output: "list-years" },
 			body: [
 				{
 					kind: "step",

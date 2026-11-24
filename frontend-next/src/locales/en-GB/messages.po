@@ -33,6 +33,10 @@ msgstr "· at most"
 msgid "· gives"
 msgstr "· gives"
 
+#: src/features/workflows/value-control.tsx
+msgid "· needs a source"
+msgstr "· needs a source"
+
 #: src/features/workflows/code-pane.tsx
 msgid "· not checked yet"
 msgstr "· not checked yet"
@@ -584,6 +588,11 @@ msgstr "{label}, by"
 #: src/features/workflows/value-control.tsx
 msgid "{label}: {0}"
 msgstr "{label}: {0}"
+
+#. placeholder {0}: formatReference(reference)
+#: src/features/workflows/value-control.tsx
+msgid "{label}: needs a new source; {0} is gone"
+msgstr "{label}: needs a new source; {0} is gone"
 
 #: src/features/history/use-section-text.ts
 msgid "{length, plural, one {# value} other {# values}}"
@@ -1309,6 +1318,10 @@ msgstr "Cancelled"
 #: src/features/workflows/editor-toolbar.tsx
 msgid "Cancelling…"
 msgstr "Cancelling…"
+
+#: src/features/workflows/editor-toolbar.tsx
+msgid "Cannot check"
+msgstr "Cannot check"
 
 #: src/features/components/use-group-labels.ts
 #: src/features/inspector/use-group-names.ts
@@ -2133,9 +2146,10 @@ msgstr "Done"
 msgid "Draft"
 msgstr "Draft"
 
+#. placeholder {0}: Math.abs(edits)
 #: src/features/workflows/editor-toolbar.tsx
-msgid "Draft · {edits, plural, one {# edit} other {# edits}}"
-msgstr "Draft · {edits, plural, one {# edit} other {# edits}}"
+msgid "Draft · {0, plural, one {# edit} other {# edits}}"
+msgstr "Draft · {0, plural, one {# edit} other {# edits}}"
 
 #: src/features/components/component-grid.tsx
 msgid "Draft · saved value {savedName}"
@@ -3249,6 +3263,10 @@ msgstr "Name each option once."
 #: src/features/runs/utils.ts
 msgid "Name each option."
 msgstr "Name each option."
+
+#: src/features/workflows/node-frame.tsx
+msgid "needs a list: choose a step that gives one"
+msgstr "needs a list: choose a step that gives one"
 
 #: src/features/workflows/node-frame.tsx
 msgid "needs a test: choose one"
@@ -5114,9 +5132,17 @@ msgstr "The run kept no output of this step."
 msgid "The saved version stays as it is."
 msgstr "The saved version stays as it is."
 
+#: src/features/workflows/editor-toolbar.tsx
+msgid "The server did not answer the check. Your draft is kept in this browser."
+msgstr "The server did not answer the check. Your draft is kept in this browser."
+
 #: src/features/workflows/workflow-editor.tsx
 msgid "The server did not answer. Check that it is running, then try again."
 msgstr "The server did not answer. Check that it is running, then try again."
+
+#: src/features/workflows/use-run-actions.ts
+msgid "The server did not answer. Your draft is kept in this browser."
+msgstr "The server did not answer. Your draft is kept in this browser."
 
 #: src/features/networks/import-network-dialog.tsx
 msgid "The server did not take the file. Try again."

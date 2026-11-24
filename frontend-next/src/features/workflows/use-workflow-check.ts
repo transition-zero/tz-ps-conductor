@@ -4,6 +4,7 @@ import type { WorkflowRefusal } from "@tz-ps-conductor/sdk/generated/model/workf
 import { checkWorkflow } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import { useEffect, useState } from "react";
 import { CHECK_PAUSE_MS } from "@/features/workflows/constants";
+import { readLocatedStep } from "@/features/workflows/refusals";
 
 export interface WorkflowCheckState {
 	refusal: WorkflowRefusal | null | undefined;
@@ -12,6 +13,22 @@ export interface WorkflowCheckState {
 	isChecking: boolean;
 	// Whether `code` is the code of the draft as it stands.
 	isCodeCurrent: boolean;
+	// Whether the last check got no answer, as when the server went away.
+	hasFailed: boolean;
+}
+
+// A refusal that names no step lands on the node its location points into.
+function placeRefusal(
+	refusal: WorkflowRefusal | null | undefined,
+	text: string | undefined,
+): WorkflowRefusal | null | undefined {
+	if (refusal == null || refusal.step_id !== null || text === undefined)
+		return refusal;
+	const stepId = readLocatedStep(
+		refusal.location,
+		JSON.parse(text) as WorkflowForm,
+	);
+	return stepId === undefined ? refusal : { ...refusal, step_id: stepId };
 }
 
 /** The draft checked by the server, after a pause in the editing. */
@@ -45,9 +62,10 @@ export function useWorkflowCheck(
 	}, [answered]);
 	const isChecking = settled !== text || check.isFetching;
 	return {
-		refusal: check.data?.refusal,
+		refusal: placeRefusal(check.data?.refusal, settled),
 		code,
 		isChecking,
 		isCodeCurrent: !isChecking && answered != null,
+		hasFailed: check.isError && !check.isFetching,
 	};
 }

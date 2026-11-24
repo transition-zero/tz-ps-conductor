@@ -1,8 +1,8 @@
 // Seeds a running server with what the workflow editor's raise-gas example needs: a
 // project "Demo" and the network "short-of-supply", whose one gas generator is 70 MW
 // short of a 100 MW load. Raising the gas by 20 MW a pass solves on the fifth pass.
-// `--with-workflow` also stores the raise-gas workflow, for trying runs without
-// building it in the editor first. Writes nothing that is already there, so it is safe
+// `--with-workflow` also stores the raise-gas workflow reading that network, for trying
+// runs without building it in the editor first; one stored before is pointed at it. Writes nothing that is already there, so it is safe
 // against a server whose start-up already seeded a Demo project of its own.
 //
 //   node scripts/seed-demo.ts [--with-workflow]   (API defaults to http://127.0.0.1:8080/api)
@@ -78,7 +78,7 @@ if (created.status === 201) {
 console.log(`network ${PROJECT}/${NETWORK}`);
 
 if (process.argv.includes("--with-workflow")) {
-	const stored = await call("POST", `/projects/${PROJECT}/workflows`, {
+	const body = {
 		title: "Raise gas until feasible",
 		description:
 			"Adds 20 MW of gas a pass until the network solves, then saves it.",
@@ -137,9 +137,24 @@ if (process.argv.includes("--with-workflow")) {
 				},
 			],
 		},
-	});
+	};
+	const stored = await call("POST", `/projects/${PROJECT}/workflows`, body);
 	expect(stored, 201, 409);
-	console.log("workflow raise-gas");
+	if (stored.status === 409) {
+		// A raise-gas stored before reads the network it was given then, which a run has
+		// since made feasible: point its input at this one, as a new version.
+		const current = expect(
+			await call("GET", `/projects/${PROJECT}/workflows/raise-gas`),
+			200,
+		);
+		expect(
+			await call("PUT", `/projects/${PROJECT}/workflows/raise-gas`, body, {
+				"If-Match": `"${(current.body as { version: { version_id: string } }).version.version_id}"`,
+			}),
+			200,
+		);
+	}
+	console.log(`workflow raise-gas, reading ${NETWORK}`);
 }
 
 export {};

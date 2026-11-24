@@ -1,4 +1,4 @@
-.PHONY: install dev lint test check bundle e2e docker-postgresql docker-postgresql-stop
+.PHONY: install dev try-workflows lint test check bundle e2e docker-postgresql docker-postgresql-stop
 
 STATIC_DIR := backend/libs/tz_ps_app/src/tz_ps_app/static
 
@@ -21,6 +21,23 @@ dev:
 	$(MAKE) -C backend serve & \
 	$(MAKE) -C frontend dev & \
 	$(MAKE) -C frontend-next dev & \
+	wait
+
+# The workflow editor against a real server, from this checkout: the backend as
+# `make -C backend serve` starts it (its sync drops the dev group, as `make dev` does),
+# storing under .context/; a fresh short-of-supply network and the raise-gas workflow
+# that reads it; and frontend-next pointed at it. Each takes the first free port from
+# :8080 and :5173. Ctrl-C stops both.
+try-workflows:
+	@free() { port=$$1; while lsof -ti tcp:$$port -sTCP:LISTEN >/dev/null; do port=$$((port + 1)); done; echo $$port; }; \
+	api=$$(free 8080); web=$$(free 5173); network=short-$$(date +%m%d-%H%M%S); \
+	trap 'kill 0' INT TERM; \
+	TZ_PS_CONDUCTOR_CONFIG="{\"storage\": {\"root_path\": \"$(CURDIR)/.context/tz_ps_composer\"}, \"http_server\": {\"port\": $$api}}" \
+		$(MAKE) -C backend serve & \
+	until curl -sf -o /dev/null http://127.0.0.1:$$api/api/capabilities; do sleep 1; done; \
+	API=http://127.0.0.1:$$api/api NETWORK=$$network $(MAKE) -C frontend-next seed-demo ARGS=--with-workflow || kill 0; \
+	VITE_API_PROXY_TARGET=http://127.0.0.1:$$api $(MAKE) -C frontend-next dev PORT=$$web & \
+	echo; echo "Open http://localhost:$$web/projects/Demo/workflows/raise-gas"; echo; \
 	wait
 
 # Every pre-commit hook, both sides included.

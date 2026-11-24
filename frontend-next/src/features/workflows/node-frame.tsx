@@ -45,6 +45,7 @@ import { cn } from "@/lib/utils";
 const INTEGER = { kind: "integer", is_optional: false } as const;
 // What a loop gives is the network its last pass gave.
 const NETWORK = { kind: "network", is_optional: false } as const;
+const LIST = { kind: "list", is_optional: false } as const;
 
 /** A loop or a condition: a frame whose header is its sentence, its steps inside. */
 export function NodeFrame({
@@ -298,18 +299,32 @@ function FrameSentence({
 				{reference !== undefined ? (
 					<ReferenceChip
 						reference={reference}
+						wants={LIST}
 						scope={item.scope}
 						label={t`Items`}
 						onPick={(next) => change({ items: buildReferenceValue(next) })}
-						onClear={() => change({ items: [] })}
 					/>
-				) : (
+				) : Array.isArray(node.items) && node.items.length > 0 ? (
+					// A list written in place, which the server refuses: it reads a step's list.
 					<ListChips
 						label={t`Items`}
-						items={Array.isArray(node.items) ? node.items : []}
+						items={node.items}
 						itemType={undefined}
 						onChange={(items) => change({ items })}
 					/>
+				) : (
+					<ReferenceMenu
+						scope={item.scope}
+						wants={LIST}
+						label={t`Items`}
+						onPick={(next) => change({ items: buildReferenceValue(next) })}
+						className={cn(
+							CHIP,
+							"border border-dashed border-border-strong text-foreground-faint hover:bg-accent",
+						)}
+					>
+						{t`needs a list: choose a step that gives one`}
+					</ReferenceMenu>
 				)}
 			</>
 		);

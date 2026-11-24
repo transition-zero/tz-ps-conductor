@@ -206,7 +206,7 @@ function runBlock(
 				node.kind === "for_each"
 					? Array.isArray(node.items)
 						? node.items
-						: [1, 2, 3]
+						: [2030, 2035, 2040]
 					: [];
 			const limit =
 				node.kind === "loop_until"

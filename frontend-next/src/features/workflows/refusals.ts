@@ -1,3 +1,4 @@
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowRefusal } from "@tz-ps-conductor/sdk/generated/model/workflowRefusal";
 
 /**
@@ -29,4 +30,24 @@ export function readRefusalSpan(
 	const start = Math.min(Number(found[1]), text.length);
 	const word = /^[\p{L}\p{N}_]+/u.exec(text.slice(start))?.[0].length ?? 0;
 	return { start, end: start + word };
+}
+
+/**
+ * The id of the node a refusal's `location` points into, for a refusal that names no
+ * step: the innermost node with an id on the path.
+ * @example readLocatedStep("steps.1.then.0", form) // "outer"
+ */
+export function readLocatedStep(
+	location: string,
+	form: WorkflowForm,
+): string | undefined {
+	let held: unknown = form;
+	let found: string | undefined;
+	for (const part of location.split(".")) {
+		if (held === null || typeof held !== "object") break;
+		held = (held as Record<string, unknown>)[part];
+		const id = (held as { id?: unknown } | null)?.id;
+		if (typeof id === "string" && !Array.isArray(held)) found = id;
+	}
+	return found;
 }

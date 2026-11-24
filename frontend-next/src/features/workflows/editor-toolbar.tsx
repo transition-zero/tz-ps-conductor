@@ -85,7 +85,7 @@ export function EditorToolbar({
 				<Badge className="bg-brand-soft text-brand animate-in fade-in-0 zoom-in-95 duration-150">
 					{isNew
 						? t`New · not saved`
-						: t`Draft · ${plural(edits, { one: "# edit", other: "# edits" })}`}
+						: t`Draft · ${plural(Math.abs(edits), { one: "# edit", other: "# edits" })}`}
 				</Badge>
 			)}
 			<span className="grow" />
@@ -201,6 +201,17 @@ function ProblemsBadge() {
 			<Badge variant="secondary" className="text-foreground-faint">
 				<LoaderCircleIcon className="animate-spin" />
 				{t`Checking`}
+			</Badge>
+		);
+	if (check.hasFailed)
+		return (
+			<Badge
+				variant="secondary"
+				className="text-warning-text"
+				title={t`The server did not answer the check. Your draft is kept in this browser.`}
+			>
+				<CircleAlertIcon />
+				{t`Cannot check`}
 			</Badge>
 		);
 	if (refusal == null)

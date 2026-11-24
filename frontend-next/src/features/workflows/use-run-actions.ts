@@ -54,6 +54,7 @@ export function useRunActions({
 }: RunActionsInput) {
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
+	const noAnswer = t`The server did not answer. Your draft is kept in this browser.`;
 
 	const save = useMutation({
 		mutationFn: async (): Promise<StoredWorkflow> => {
@@ -95,10 +96,12 @@ export function useRunActions({
 				JSON.stringify(draft.form) !== JSON.stringify(saved.workflow)
 			)
 				held.rebase(draftKey, saved.version.version_id);
+			else if (draft !== undefined && saved.workflow != null)
+				held.markSaved(draftKey, saved.workflow, saved.version.version_id);
 			else
 				held.reset(
 					draftKey,
-					saved.workflow ?? draft?.form ?? { name, variables: [], steps: [] },
+					saved.workflow ?? { name, variables: [], steps: [] },
 					saved.version.version_id,
 				);
 			useEditorStore.setState({ conflict: false });
@@ -110,7 +113,7 @@ export function useRunActions({
 			}
 			toast.add({
 				title: t`Could not save the workflow`,
-				description: readProblemText(error),
+				description: readProblemText(error) ?? noAnswer,
 				type: "error",
 			});
 		},
@@ -170,7 +173,7 @@ export function useRunActions({
 			if (save.isError) return;
 			toast.add({
 				title: t`Could not start the run`,
-				description: readProblemText(error),
+				description: readProblemText(error) ?? noAnswer,
 				type: "error",
 			});
 		},
@@ -188,7 +191,7 @@ export function useRunActions({
 		onError: (error) =>
 			toast.add({
 				title: t`Could not cancel the run`,
-				description: readProblemText(error),
+				description: readProblemText(error) ?? noAnswer,
 				type: "error",
 			}),
 	});

@@ -10,8 +10,9 @@ node-version:
 	@node -e 'process.exit(Number(process.versions.node.split(".")[0]) < 24 ? 1 : 0)' || \
 		(echo "Node 24 or newer is needed, not $$(node -v): nvm use 24, then make install." && exit 1)
 
+# PORT picks another port than :5173.
 dev: node-version
-	pnpm dev
+	pnpm dev $(if $(PORT),--port $(PORT) --strictPort)
 
 # The app with a mock server in the browser, for the workflow editor with no backend.
 demo: node-version

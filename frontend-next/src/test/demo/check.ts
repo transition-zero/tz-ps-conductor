@@ -233,6 +233,20 @@ function checkNodes(
 			walk.flowing = "Network";
 			continue;
 		}
+		if (node.kind === "for_each" && Array.isArray(node.items))
+			return refuse(
+				`the loop '${node.id}' takes ${JSON.stringify(node.items).replaceAll(",", ", ")} as its items, which is not a reference: Var(...), Output(...), LoopInput() or LoopItem()`,
+				null,
+				null,
+				location,
+			);
+		if (node.kind === "for_each" && node.items === null)
+			return refuse(
+				`the loop '${node.id}' takes no items`,
+				node.id,
+				null,
+				location,
+			);
 		const body = { ...walk, flowing: "Network" };
 		const refused = checkNodes(node.body, body, `${location}.body`);
 		walk.flowing = "Network";
