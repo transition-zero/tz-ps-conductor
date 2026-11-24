@@ -741,6 +741,38 @@ test("a name the draft still holds under an entry is left out, not dropped", asy
 	]);
 });
 
+test("an import adds no row whose name another tab's rename took meanwhile", async () => {
+	// Arrange
+	await open();
+	const dialog = await upload(CSV);
+	await dialog.findByRole("button", { name: "Import 3 generators" });
+	const theirs = {
+		op: "update",
+		type: "generators",
+		name: "Z3 solar",
+		patch: { name: "New A" },
+		before: { name: "Z3 solar" },
+	};
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [theirs],
+		series: {},
+		stamp: "another-tab",
+	});
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 3 generators" }),
+	);
+
+	// Assert
+	const entries = (await stored())?.entries ?? [];
+	expect(entries).toContainEqual(theirs);
+	expect(
+		entries.filter((each) => each.op === "create").map((each) => each.name),
+	).toEqual(["New C"]);
+});
+
 test("the preview shows 200 rows, then 200 more at each click", async () => {
 	// Arrange
 	await open();
