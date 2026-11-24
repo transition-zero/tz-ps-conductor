@@ -475,9 +475,12 @@ export function useDeleteComponents({
 			return true;
 		};
 		if (moved()) return;
-		// What the dialog listed: the rows it removes and the fields left naming nothing.
+		// What the dialog listed: the rows it removes, with the fields it shows for each, and
+		// the fields left naming nothing.
 		const listedIds = (planned: DeletePlan) => [
-			...planned.rows.map((row) => keyId(row)),
+			...planned.rows.map((row) =>
+				JSON.stringify([keyId(row), row.attributes, row.refersTo ?? []]),
+			),
 			...planned.advisory.map(({ type, name, attribute }) =>
 				JSON.stringify([type, name, attribute]),
 			),

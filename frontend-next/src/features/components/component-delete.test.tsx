@@ -4290,3 +4290,64 @@ test("a delete in a draft of only series changes reads what refers to the bus at
 	await waitFor(() => expect(versions).not.toEqual([]));
 	expect(versions).toEqual(["v6"]);
 });
+
+test("a listed line an edit points at the bus through another field while the confirm reads run is listed again, and the delete waits for another confirm", async () => {
+	// Arrange
+	const release = holdDescription("stores");
+	await open();
+	await deleteTicked("Z1_3");
+	await screen.findByRole("dialog", { name: "Delete bus Z1_3?" });
+	act(() => {
+		updateDraft("gb", "zonal", "v7", (current) => ({
+			...current,
+			entries: [
+				...current.entries,
+				{
+					op: "delete",
+					type: "stores",
+					name: "S1",
+					cascade: false,
+					referrers: [],
+				},
+			],
+		}));
+	});
+	await confirm();
+	const swapped = line("Z1_3-Z1_2", "Z1_3", "Z1_2");
+	act(() => {
+		updateDraft("gb", "zonal", "v7", (current) =>
+			editField(
+				editField(
+					current,
+					{ type: "lines", name: "Z1_3-Z1_2" },
+					"bus0",
+					"Z1_2",
+					swapped,
+				),
+				{ type: "lines", name: "Z1_3-Z1_2" },
+				"bus1",
+				"Z1_3",
+				swapped,
+			),
+		);
+	});
+
+	// Act
+	release();
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Delete bus Z1_3?" }),
+	);
+	const listed = dialog
+		.getByRole("list", { name: "Deleted with it" })
+		.querySelectorAll("li");
+	expect([...listed].map((each) => each.textContent)).toContain(
+		"Z1_3-Z1_2Line · bus1",
+	);
+	expect(
+		((await stored())?.entries ?? []).filter(
+			(entry) => (entry as DraftEntry).type === "buses",
+		),
+	).toEqual([]);
+});
