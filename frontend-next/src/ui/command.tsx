@@ -58,6 +58,9 @@ function CommandDialog({
 						<DialogPrimitive.Description className="sr-only">
 							{t`Type to search.`}
 						</DialogPrimitive.Description>
+						<DialogPrimitive.Close className="sr-only" tabIndex={-1}>
+							{t`Close`}
+						</DialogPrimitive.Close>
 						{children}
 					</DialogPrimitive.Popup>
 				</DialogPrimitive.Viewport>

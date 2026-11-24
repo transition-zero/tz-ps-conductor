@@ -383,3 +383,18 @@ test("picking a Navigate entry that opens no dialog returns focus to the pill", 
 	await waitFor(() => expect(queryPalette()).toBeNull());
 	await waitFor(() => expect(pill).toHaveFocus());
 });
+
+test("the palette has a Close button a screen reader can reach, which closes it", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: "/" });
+	await screen.findByRole("button", { name: "Search" });
+	await openWithKeys();
+
+	// Act
+	await userEvent.click(
+		palette().getByRole("button", { name: "Close", hidden: true }),
+	);
+
+	// Assert
+	await waitFor(() => expect(queryPalette()).toBeNull());
+});
