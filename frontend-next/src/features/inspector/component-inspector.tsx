@@ -18,6 +18,7 @@ import type { EditScope } from "@/features/components/use-edit-scope";
 import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
 import { useTypeReferences } from "@/features/components/use-type-references";
 import {
+	carrierColours,
 	gridFields,
 	referenceFields,
 	type TypeSeries,
@@ -109,12 +110,6 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		placeholderData: keepPreviousData,
 		enabled: description.data?.fields.some(namesCarrier) ?? false,
 	});
-	const colours = new Map(
-		carriers.data?.items.map((item) => [
-			item.name,
-			typeof item.color === "string" ? item.color : null,
-		]),
-	);
 	const series = useQuery({
 		...getGetNetworkSeriesIndexQueryOptions(target.project, target.name, {
 			version: target.version,
@@ -133,6 +128,10 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		target.pinned === undefined,
 	);
 	const componentType = description.data?.component_type;
+	const colours = useMemo(
+		() => carrierColours(draft, carriers.data?.items ?? []),
+		[carriers.data, draft],
+	);
 	// A rename elsewhere in the draft reaches the fields that name it, as on the
 	// Components tab.
 	const references = useMemo(

@@ -917,9 +917,7 @@ test("a new version mid-visit swaps in its map without closing Full view or refi
 	);
 
 	// Assert
-	await vi.waitFor(() =>
-		expect(sourceNames("buses")).toEqual(["North", "East"]),
-	);
+	await waitFor(() => expect(sourceNames("buses")).toEqual(["North", "East"]));
 	expect(mapDouble.mounts).toBe(mounts);
 	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
 });
@@ -1017,7 +1015,7 @@ test("the current map of a network without a version id is read again once stale
 	await act(() => router.navigate({ href: `${NETWORK}/map` }));
 
 	// Assert
-	await vi.waitFor(() =>
+	await waitFor(() =>
 		expect(
 			requested.filter((url) => !url.searchParams.has("version")),
 		).toHaveLength(2),
@@ -1047,7 +1045,7 @@ test("another network opens fitted to its own buses, not the last one's", async 
 	await act(() => router.navigate({ href: "/projects/gb/networks/other/map" }));
 
 	// Assert
-	await vi.waitFor(() => expect(sourceNames("buses")).toEqual(["West", "Far"]));
+	await waitFor(() => expect(sourceNames("buses")).toEqual(["West", "Far"]));
 	expect(mapDouble.built?.initialViewState?.bounds).toEqual([
 		[-3, 40],
 		[-1, 42],
@@ -1107,7 +1105,7 @@ test("each earlier version opens fitted to its own buses, cached or not", async 
 	await act(() => router.navigate({ href: `${NETWORK}/versions/v0/map` }));
 
 	// Assert
-	await vi.waitFor(() => expect(sourceNames("buses")).toEqual(["West", "Far"]));
+	await waitFor(() => expect(sourceNames("buses")).toEqual(["West", "Far"]));
 	expect(mapDouble.built?.initialViewState?.bounds).toEqual([
 		[-3, 40],
 		[-1, 42],
@@ -1117,7 +1115,7 @@ test("each earlier version opens fitted to its own buses, cached or not", async 
 	await act(() => router.navigate({ href: `${NETWORK}/versions/v1/map` }));
 
 	// Assert
-	await vi.waitFor(() =>
+	await waitFor(() =>
 		expect(sourceNames("buses")).toEqual(["North", "Capital", "South"]),
 	);
 	expect(mapDouble.built?.initialViewState?.bounds).toEqual([
@@ -2089,7 +2087,7 @@ test("a new version drawn under a still pointer takes the tooltip away", async (
 	);
 
 	// Assert
-	await vi.waitFor(() => expect(sourceNames("buses")).toEqual(["North"]));
+	await waitFor(() => expect(sourceNames("buses")).toEqual(["North"]));
 	expect(screen.queryByRole("tooltip")).toBeNull();
 });
 
@@ -2139,7 +2137,7 @@ test("a bubble or merged line still drawn from the last version shows no tooltip
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),
 	);
-	await vi.waitFor(() => expect(features("merged")).toEqual([]));
+	await waitFor(() => expect(features("merged")).toEqual([]));
 
 	// Act
 	await hover("bubbles", oldBubble);

@@ -3,6 +3,9 @@ import { createContext, use } from "react";
 import type { Attributes, DraftRow } from "@/features/drafts/draft";
 import type { WriteOutcome } from "@/features/drafts/store";
 
+// A write's outcome, or the names an add found already in use, so it added nothing.
+export type AddOutcome = WriteOutcome | { taken: readonly string[] };
+
 // Takes back one write while it is still the last. `onStale` calls its listener once
 // it no longer is, and answers the unsubscribe.
 export interface WriteUndo {
@@ -53,10 +56,11 @@ export interface EditScope {
 	// Appends an empty component named `<base> N`, N free, as one draft change, and
 	// answers its name at once; none when the draft took no create.
 	addRow: (base: string) => string | undefined;
-	// Every body as a create, in one draft change. Settles a refused write too.
+	// Every body as a create, in one draft change, or none when a name is in use or
+	// repeated where the write lands. Settles a refused write too.
 	addComponents: (
 		bodies: readonly (Attributes & { name: string })[],
-	) => Promise<WriteOutcome>;
+	) => Promise<AddOutcome>;
 	// The fields and, with `to`, the name as one draft change, which one Undo takes
 	// back. "told" when a refused rename already said why in a toast; "dropped" when
 	// the draft took the change back before it landed.

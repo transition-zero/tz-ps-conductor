@@ -1604,6 +1604,7 @@ describe("the draft", () => {
 
 		// Assert
 		expect(within(struck).getByText("G9")).toHaveClass("line-through");
+		expect(within(struck).getByText("Added in your draft")).toBeInTheDocument();
 		expect(within(struck).queryByRole("button", { name: "G9" })).toBeNull();
 		expect(mapDouble.ref.fitBounds).not.toHaveBeenCalled();
 

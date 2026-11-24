@@ -17,11 +17,13 @@ import { PanelRow } from "@/features/component-panel/panel-row";
 import { useShownValue } from "@/features/component-panel/use-shown-value";
 import { useTypeName } from "@/features/component-panel/use-type-name";
 import { DraftMark } from "@/features/components/draft-mark";
-import type { EditScope } from "@/features/components/use-edit-scope";
+import type {
+	AddOutcome,
+	EditScope,
+} from "@/features/components/use-edit-scope";
 import type { TypeNoun } from "@/features/components/use-range-writes";
 import { isSet, stepsOf, type TypeSeries } from "@/features/components/utils";
 import type { Attributes, DraftRow } from "@/features/drafts/draft";
-import type { WriteOutcome } from "@/features/drafts/store";
 import { Button } from "@/ui/button";
 import { ScrollArea } from "@/ui/scroll-area";
 
@@ -66,7 +68,7 @@ export interface ComponentPanelProps {
 	// The host's write of an add's bodies, so the host can record how it was added.
 	add?: (
 		bodies: readonly (Attributes & { name: string })[],
-	) => Promise<WriteOutcome>;
+	) => Promise<AddOutcome>;
 	// The row as the draft shows it now, by its tick id; undefined once it is gone.
 	liveRow?: (row: DraftRow) => DraftRow | undefined;
 	// Runs once the add lands, `mounted` false when the panel has gone since.

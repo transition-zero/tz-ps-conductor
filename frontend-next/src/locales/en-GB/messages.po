@@ -38,6 +38,11 @@ msgstr "(empty)"
 msgid "(unchanged)"
 msgstr "(unchanged)"
 
+#. placeholder {0}: outcome.taken.length
+#: src/features/component-panel/form-panel.tsx
+msgid "{0, plural, one {{inUse} is already in use, so nothing was added.} other {{inUse} are already in use, so nothing was added.}}"
+msgstr "{0, plural, one {{inUse} is already in use, so nothing was added.} other {{inUse} are already in use, so nothing was added.}}"
+
 #. placeholder {0}: changed.length
 #: src/features/components/import-dialog.tsx
 msgid "{0, plural, one {# {one} changed} other {# {other} changed}}"
@@ -774,6 +779,10 @@ msgstr "{n, plural, one {every # month} other {every # months}}"
 #: src/features/networks/time-axis/timesteps.ts
 msgid "{n, plural, one {every # year} other {every # years}}"
 msgstr "{n, plural, one {every # year} other {every # years}}"
+
+#: src/features/component-panel/form-panel.tsx
+msgid "{name} ({numbered})"
+msgstr "{name} ({numbered})"
 
 #: src/features/networks/overview-header.tsx
 #: src/features/networks/refusal-notice.tsx

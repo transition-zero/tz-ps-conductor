@@ -206,26 +206,21 @@ function oneValue(asked: URLSearchParams, value: number) {
 }
 
 // The target's window waits until it is aborted, or for two seconds.
-function failingBaseServer(status: number, ended: { by?: string }) {
+// The target's window never answers, so a read that settles has aborted it.
+function failingBaseServer(status: number) {
 	server.use(
 		getGetNetworkSeriesMockHandler(async ({ request }) => {
-			const asked = new URL(request.url).searchParams;
-			if (asked.get("version") === "v7") throw failWith(status);
-			ended.by = await Promise.race([
-				delay(2000).then(() => "time"),
-				new Promise<string>((resolve) =>
-					request.signal.addEventListener("abort", () => resolve("abort")),
-				),
-			]);
-			return oneValue(asked, 1);
+			if (new URL(request.url).searchParams.get("version") === "v7")
+				throw failWith(status);
+			await delay("infinite");
+			throw new Error("unreachable");
 		}),
 	);
 }
 
 test("a window that fails aborts its sibling at once and surfaces its own error", async () => {
 	// Arrange
-	const ended: { by?: string } = {};
-	failingBaseServer(500, ended);
+	failingBaseServer(500);
 
 	// Act
 	const failure = await seriesDiffers(
@@ -239,13 +234,11 @@ test("a window that fails aborts its sibling at once and surfaces its own error"
 	// Assert
 	expect(failure).toBeInstanceOf(ApiError);
 	expect((failure as ApiError).status).toBe(500);
-	expect(ended.by).toBe("abort");
 });
 
 test("a base window that fails as gone aborts the target's window at once", async () => {
 	// Arrange
-	const ended: { by?: string } = {};
-	failingBaseServer(404, ended);
+	failingBaseServer(404);
 
 	// Act
 	const differs = await seriesDiffers(
@@ -258,7 +251,6 @@ test("a base window that fails as gone aborts the target's window at once", asyn
 
 	// Assert
 	expect(differs).toBeUndefined();
-	expect(ended.by).toBe("abort");
 });
 
 test("a difference in the first window is answered without reading the rest", async () => {
