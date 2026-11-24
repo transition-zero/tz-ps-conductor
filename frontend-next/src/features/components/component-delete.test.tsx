@@ -4266,3 +4266,27 @@ test("a create a cascade strikes is still marked as added in the draft", async (
 		within(cell("G9", "name")).getByText("Added in your draft"),
 	).toBeInTheDocument();
 });
+
+test("a delete in a draft of only series changes reads what refers to the bus at the draft's version", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v6",
+		entries: [],
+		series: { buses: { v_mag_pu_set: { Z1_1: { "0": "1.02" } } } },
+	});
+	const versions: (string | null)[] = [];
+	server.use(
+		getGetComponentReferrersMockHandler(({ request }) => {
+			versions.push(new URL(request.url).searchParams.get("version"));
+			return { ...NONE, version_id: "v6" };
+		}),
+	);
+	await open();
+
+	// Act
+	await deleteTicked("Z1_3");
+
+	// Assert
+	await waitFor(() => expect(versions).not.toEqual([]));
+	expect(versions).toEqual(["v6"]);
+});
