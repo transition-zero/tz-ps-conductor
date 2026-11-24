@@ -6,9 +6,9 @@ from tz_ps_datawarehouse import SolveResult
 from tz_ps_models import DerivedValue, NetworkModel, NetworkStatus, RunAttempt
 
 from tests.conftest import StubFramework
-from tz_ps_composer.dependencies import get_warehouse
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.dependencies import get_warehouse
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _FRAMEWORK = "energy-fw"
 
@@ -26,7 +26,7 @@ class _WeightedFramework(StubFramework):
     def energy_weighting_name(self) -> str | None:
         return self._energy_weighting_name
 
-    def find_value_lookup(self, network: NetworkModel) -> MagicMock:
+    def find_value_lookup(self, network: NetworkModel | None) -> MagicMock:
         return MagicMock()
 
 

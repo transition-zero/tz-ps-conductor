@@ -14,8 +14,6 @@ import xarray as xr
 from tz_ps_expressions import (
     COMPONENTS,
     TIME,
-    AttributeFacts,
-    AttributeKind,
     Call,
     Comparison,
     Expression,
@@ -25,13 +23,17 @@ from tz_ps_expressions import (
     Number,
     Operation,
     Operator,
-    Quantity,
-    Selection,
     is_one_name,
 )
 from tz_ps_models import FailureReason
+from tz_ps_models.expressions import (
+    AttributeFacts,
+    AttributeKind,
+    Quantity,
+    Selection,
+)
 from tz_ps_ports import SolveError
-from tz_ps_pypsa.constraint_forms import NetworkLookup
+from tz_ps_pypsa.network_lookup import NetworkLookup
 
 if TYPE_CHECKING:
     import pandas as pd

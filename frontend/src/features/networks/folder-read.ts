@@ -1,9 +1,6 @@
 import { nameInUse, nextNewName } from "#/features/forms/names";
-import { projectLabel } from "#/features/projects/reserved-project";
 import type { CollectedFiles, LeftOutFile } from "#/lib/collect-files";
-import { fileProblem } from "./network-import";
-
-export const NETWORK_FILE_EXTENSIONS = [".nc"];
+import { sizeProblem } from "./network-import";
 
 // No limit exists on the wire, but the git store's paths carry the name, and deep
 // folders make long ones. A name the person types is not capped.
@@ -131,7 +128,7 @@ export function readFolder(
 			let base = capped(folders, cleanStem, NAME_CAP).trim();
 			let name = base;
 			let taken: string | undefined;
-			const refusal = fileProblem(file);
+			const refusal = sizeProblem(file);
 			if (refusal === undefined) {
 				const names = [...networks, ...used];
 				const held = nameInUse(name, names);
@@ -140,7 +137,7 @@ export function readFolder(
 					const where =
 						nameInUse(held, networks) === undefined
 							? "by another file"
-							: `in ${projectLabel(project)}`;
+							: `in ${project}`;
 					taken = `${held} is taken ${where}. ${name} is free.`;
 				}
 				used.push(name);

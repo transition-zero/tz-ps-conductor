@@ -1,6 +1,6 @@
 import { ArrowCircleUpIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
-import { getGetVersionQueryOptions } from "@tz-ps-composer/sdk/generated/capabilities/capabilities";
+import { getGetVersionQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import { useState } from "react";
 import { CopyButton } from "#/features/runs/copy-button";
 import { Alert, AlertDescription, AlertTitle } from "#/ui/components/alert";
@@ -39,7 +39,7 @@ export function UpdateBanner() {
 	return (
 		<Alert role="status" aria-label="Update available" className="shrink-0">
 			<ArrowCircleUpIcon />
-			<AlertTitle>Composer {newer.version} is available</AlertTitle>
+			<AlertTitle>Conductor {newer.version} is available</AlertTitle>
 			<AlertDescription>
 				<p>
 					This is {data.version}.{" "}

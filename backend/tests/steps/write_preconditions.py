@@ -7,7 +7,7 @@ import json
 from typing import Any
 
 from fastapi.testclient import TestClient
-from httpx import Response
+from httpx2 import Response
 from pytest_bdd import parsers, then, when
 
 from tests.steps.api_client import JSON_MEDIA_TYPE, components_url, get, network_url

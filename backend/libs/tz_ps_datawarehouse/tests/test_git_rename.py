@@ -233,7 +233,7 @@ class TestAnInterruptedRename:
         assert git.projects.get("zenith").project == ProjectModel(
             name="zenith", description="2030 pathways"
         )
-        assert [record.project.name for record in git.projects.list()] == ["", "zenith"]
+        assert [record.project.name for record in git.projects.list()] == ["zenith"]
 
     def test_the_network_gains_only_the_rename_and_imports_nothing(
         self, tmp_path: Path, earlier: list[VersionId]
@@ -353,7 +353,7 @@ class TestAWriteMeetingAPendingRename:
         assert git.projects.get("zenith").project == ProjectModel(
             name="zenith", description="edited"
         )
-        assert [record.project.name for record in git.projects.list()] == ["", "zenith"]
+        assert [record.project.name for record in git.projects.list()] == ["zenith"]
 
     def test_updating_the_old_name_finds_it_gone(self, tmp_path: Path, interrupted: Pair) -> None:
         # Act
@@ -424,7 +424,7 @@ class TestAWriteMeetingAPendingRename:
 
         # Assert
         git = _git_pair(tmp_path)
-        assert [record.project.name for record in git.projects.list()] == [""]
+        assert [record.project.name for record in git.projects.list()] == []
         assert git.networks.list() == []
 
     def test_renaming_the_target_onward_carries_every_network(
@@ -566,7 +566,7 @@ class TestANonVersionedChangeAfterAStoppedRename:
         reopened = _git_pair(tmp_path)
 
         # Assert
-        assert [record.project.name for record in reopened.projects.list()] == ["", "other"]
+        assert [record.project.name for record in reopened.projects.list()] == ["other"]
         assert reopened.networks.list() == [NetworkKey(project="other", name="baseline")]
 
     def test_a_non_versioned_delete_is_kept(self, tmp_path: Path) -> None:
@@ -580,7 +580,7 @@ class TestANonVersionedChangeAfterAStoppedRename:
         reopened = _git_pair(tmp_path)
 
         # Assert
-        assert [record.project.name for record in reopened.projects.list()] == [""]
+        assert [record.project.name for record in reopened.projects.list()] == []
 
     def test_a_missing_mirror_root_still_renames(self, tmp_path: Path) -> None:
         # Arrange

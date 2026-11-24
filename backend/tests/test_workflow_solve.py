@@ -10,7 +10,6 @@ from tz_ps_datawarehouse import RunFilter, RunRequest, StorageConfig
 from tz_ps_models import (
     FailureReason,
     HandoverInput,
-    HandoverKeys,
     HandoverTarget,
     InvalidSolveParamsError,
     LogSource,
@@ -31,6 +30,7 @@ from tz_ps_ports import (
     SolveRequest,
 )
 from tz_ps_runner import SolverRegistry
+from tz_ps_testing.handover_keys import build_handover_keys, build_handover_keys_with_run_values
 from tz_ps_testing.workflow_runs import (
     NO_DELETIONS,
     RUN_PROJECT,
@@ -40,15 +40,18 @@ from tz_ps_testing.workflow_runs import (
 from tz_ps_testing.workflow_steps import append_solve_result
 from tz_ps_workflow import Var, Workflow, WorkflowRun, get_workflow_run
 from tz_ps_workflow._durable_runs import WorkflowEngine
-from tz_ps_workflow.steps import OnInfeasible, load, solve
+from tz_ps_workflow.steps import OnInfeasible, SolveResult, load, solve
 
-from tests.support.waits import TIMEOUT_SECONDS
-from tz_ps_composer import dependencies, get_object_store, get_runner
-from tz_ps_composer.dependencies import get_workflow_run_executor, get_workflow_run_store
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tests.support.waits import TIMEOUT_SECONDS, wait_until
+from tz_ps_conductor import dependencies, get_object_store, get_runner
+from tz_ps_conductor.dependencies import get_workflow_run_executor, get_workflow_run_store
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _HOURS = 24
+
+# 23 hours at 60 MW and one at 100 MW.
+_LOAD_MWH = 23 * 60.0 + 100.0
 
 
 def _save_one_bus(gas_mw: float) -> None:
@@ -67,7 +70,7 @@ def _save_one_bus(gas_mw: float) -> None:
 def _build_one_solve(**solve_arguments: object) -> Workflow:
     return (
         Workflow("one-solve")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("kept", str)
         .add_step("load", load, Var("base"))
         .add_step("solve", solve, **solve_arguments)
@@ -95,12 +98,6 @@ def _read_kept(kept: Path) -> dict[str, Any]:
 
 def _get_step(run: WorkflowRun, step_key: str) -> StepRecord:
     return next(record for record in run.list_step_statuses() if record.step_key == step_key)
-
-
-def _build_keys(prefix: str) -> HandoverKeys:
-    return HandoverKeys(
-        topology=ObjectKey(f"{prefix}/topology.json"), series=ObjectKey(f"{prefix}/series.parquet")
-    )
 
 
 def _list_keys_under(prefix: str) -> list[str]:
@@ -140,6 +137,7 @@ def test_the_solve_writes_its_handovers_under_the_run_and_its_step_key(tmp_path:
     assert handovers == [
         f"{prefix}/input/series.parquet",
         f"{prefix}/input/topology.json",
+        f"{prefix}/output/run_values.parquet",
         f"{prefix}/output/series.parquet",
         f"{prefix}/output/topology.json",
     ]
@@ -160,6 +158,20 @@ def test_a_network_solve_names_no_workflow_run(tmp_path: Path) -> None:
     Project.get("Demo").get_network("one-bus").solve()
 
     assert [view.run.workflow_run_id for view in get_runner().runs.list()] == [None]
+
+
+def test_the_recorded_result_of_the_solve_keeps_its_run_values(tmp_path: Path) -> None:
+    # Arrange
+    _save_one_bus(gas_mw=200.0)
+    run = _run(_build_one_solve(), tmp_path / "kept.jsonl")
+
+    # Act
+    output = run.get_step_output("solve")
+
+    # Assert
+    assert isinstance(output, SolveResult)
+    supply = output.network.calculate_derived_value("sum(supply(Generator))")
+    assert float(supply.values[0, 0]) == pytest.approx(_LOAD_MWH)
 
 
 def test_an_infeasible_solve_with_continue_is_a_result_that_keeps_its_reason(
@@ -289,8 +301,8 @@ def test_a_replayed_submission_of_the_solve_gets_the_same_run(tmp_path: Path) ->
     framework = Project.get("Demo").get_network("one-bus").framework_name
     request = RunRequest(
         method="optimize",
-        input=HandoverInput(framework=framework, keys=_build_keys(f"{prefix}/input")),
-        target=HandoverTarget(keys=_build_keys(f"{prefix}/output")),
+        input=HandoverInput(framework=framework, keys=build_handover_keys(f"{prefix}/input")),
+        target=HandoverTarget(keys=build_handover_keys_with_run_values(f"{prefix}/output")),
     )
 
     # Act
@@ -378,6 +390,44 @@ def test_a_run_that_the_engine_reads_from_the_store_solves_with_its_stored_solve
     # Assert
     _, line = kept.read_text(encoding="utf-8").splitlines()
     assert get_runner().get_run(json.loads(line)["run_id"]).solve_params == {"threads": 1}
+
+
+def _submit_the_solve_before_targets_named_run_values(run_id: str) -> str:
+    prefix = f"workflow-run/{run_id}/solve"
+    network = Project.get("Demo").get_network("one-bus")
+    network.write_handover(build_handover_keys(f"{prefix}/input"))
+    request = RunRequest(
+        method="optimize",
+        input=HandoverInput(
+            framework=network.framework_name, keys=build_handover_keys(f"{prefix}/input")
+        ),
+        target=HandoverTarget(keys=build_handover_keys(f"{prefix}/output")),
+    )
+    solve_run_id = get_runner().solve(request, idempotency_key=f"workflow:{run_id}:solve")
+    wait_until(lambda: get_runner().find_outcome(solve_run_id) is not None, "the earlier solve")
+    return solve_run_id
+
+
+def test_a_solve_step_that_meets_a_run_submitted_before_targets_named_run_values_takes_it(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    _save_one_bus(gas_mw=200.0)
+    kept = tmp_path / "kept.jsonl"
+    started = _run(_build_one_solve(), kept)
+    store = get_workflow_run_store()
+    recovered = f"{started.run_id}-recovered"
+    executor_id = get_workflow_run_executor().executor_id
+    store.create(recovered, store.get(started.run_id).request, executor_id=executor_id)
+    submitted_before = _submit_the_solve_before_targets_named_run_values(recovered)
+
+    # Act
+    WorkflowEngine(store, get_object_store(), NO_DELETIONS).run(recovered, InProcessStepRecorder())
+
+    # Assert
+    assert store.get(recovered).status is WorkflowRunStatus.SUCCEEDED
+    _, line = kept.read_text(encoding="utf-8").splitlines()
+    assert json.loads(line)["run_id"] == submitted_before
 
 
 def test_a_run_refuses_solve_params_its_framework_does_not_offer_before_it_starts(

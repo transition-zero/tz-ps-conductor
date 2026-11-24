@@ -19,7 +19,7 @@ from tz_ps_runner import HandoverSpace, JobStatus, Runner
 from tests.support.cancel_child import RUN_ID, STATUS
 from tests.support.solve_process_stand_in import HEARTBEATS
 from tests.support.waits import TIMEOUT_SECONDS, stops_growing, wait_until
-from tz_ps_composer.dependencies import ENV_VAR, build_object_store
+from tz_ps_conductor.dependencies import ENV_VAR, build_object_store
 
 _BACKEND = Path(__file__).parent.parent
 _CHILD = "tests.support.cancel_child"

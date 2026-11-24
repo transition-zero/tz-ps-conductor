@@ -14,10 +14,10 @@ from tests.acceptance.drivers.factory import (
 )
 from tests.acceptance.dsl.root import Dsl
 from tests.acceptance.support.alias import build_aliases
-from tests.acceptance.support.server import ComposerServer, OwnServers
+from tests.acceptance.support.server import ConductorServer, OwnServers
 from tests.acceptance.support.warehouses import WarehouseFromBefore, write_warehouse_from_before
 from tests.support.expected_failures import read_expected_failures
-from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
 
 _PROTOCOL = pytest.StashKey[AcceptanceProtocol]()
 HTTP_EXPECTED_FAILURES = Path(__file__).parent / "http_expected_failures.txt"
@@ -67,7 +67,7 @@ def dsl(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.Monk
     if request.node.get_closest_marker("own_server") is None:
 
         def start_worker_server() -> str:
-            server: ComposerServer = request.getfixturevalue("composer_server")
+            server: ConductorServer = request.getfixturevalue("conductor_server")
             return server.url
 
         return Dsl(aliases, build_drivers(protocol, start_worker_server, tmp_path))

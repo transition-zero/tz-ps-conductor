@@ -69,6 +69,8 @@ jobs:
     outputs:
       packages: ${{ steps.plan.outputs.packages }}
       install: ${{ steps.plan.outputs.install }}
+      shards: ${{ steps.plan.outputs.shards }}
+      shard_count: ${{ steps.plan.outputs.shard_count }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -77,16 +79,21 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
 
-      - name: Read the packages from the settings
+      - name: Read the packages and the parts from the settings
         id: plan
         run: uv run --no-project $KIT plan >> "$GITHUB_OUTPUT"
 
-  # The suite once, with test contexts: which test runs each line, and how each test does
-  # with no mutant.
-  coverage:
+  # The suite with test contexts, in parts: which test runs each line, and how each test
+  # does with no mutant. Whole, it takes over three hours on one runner.
+  coverage-shard:
     needs: plan
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        # [run] coverage_shards of backend/mutation.toml sets how many parts there are.
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -101,8 +108,49 @@ jobs:
       - name: Install the backend
         run: ${{ needs.plan.outputs.install }}
 
-      - name: Run the suite with test contexts
-        run: uv run --no-sync $KIT coverage --output ../mutation-results/coverage
+      # --shard is defined in backend/conftest.py; one part passes no option.
+      - name: Run part ${{ matrix.shard.name }} of the suite with test contexts
+        run: >-
+          uv run --no-sync $KIT coverage --output ../mutation-results/coverage
+          -- ${{ matrix.shard.pytest }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-coverage-shard-${{ matrix.shard.name }}
+          path: mutation-results/coverage
+          retention-days: 1
+
+  coverage:
+    needs: [plan, coverage-shard]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Install the backend
+        run: ${{ needs.plan.outputs.install }}
+
+      # Without merge-multiple, each artifact goes in a folder of its own, one per part.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mutation-coverage-shard-*
+          path: mutation-coverage-shards
+
+      # combine refuses a set that is not every part, so an expired or missing artifact
+      # fails the job instead of publishing incomplete coverage.
+      - name: Combine the parts
+        run: >-
+          uv run --no-sync $KIT combine --shards ../mutation-coverage-shards
+          --expect ${{ needs.plan.outputs.shard_count }}
+          --output ../mutation-results/coverage
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -247,7 +295,7 @@ jobs:
           path: mutation-results/report
 
   alert:
-    needs: [kit-tests, plan, coverage, mutate, report]
+    needs: [kit-tests, plan, coverage-shard, coverage, mutate, report]
     if: ${{ always() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10

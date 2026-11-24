@@ -29,6 +29,8 @@
 	--color-destructive: var(--destructive);
 	--color-success: var(--success);
 	--color-warning: var(--warning);
+	--color-warning-text: var(--warning-text);
+	--color-draft-mark: var(--draft-mark);
 	--color-info: var(--info);
 	--color-brand: var(--brand);
 	--color-brand-hover: var(--brand-hover);
@@ -61,19 +63,59 @@
 	--radius-4xl: calc(var(--radius) * 2.6);
 	--shadow-float: var(--float-shadow);
 	--shadow-menu: var(--menu-shadow);
+	--color-type-node: var(--type-node);
+	--color-type-line: var(--type-line);
+	--color-type-link: var(--type-link);
+	--color-type-transformer: var(--type-transformer);
+	--color-type-generator: var(--type-generator);
+	--color-type-load: var(--type-load);
+	--color-type-storage-unit: var(--type-storage-unit);
+	--color-type-store: var(--type-store);
 }
 
-/* The same in both modes: the easing curves and animations Tailwind has no utility for. */
+/* The same in both modes: the easing curves and animations Tailwind has no utility for,
+   and the colour of each component type that has no dark-mode value. */
 @theme {
 	--ease-standard: cubic-bezier(0.2, 0, 0, 1);
 	--ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
 	--ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
 	--animate-underline-in: underline-in 280ms var(--ease-out-quint);
+	--animate-type-reveal-glow: type-reveal 1600ms ease-out;
+	--animate-type-reveal:
+		type-reveal-in 280ms ease-out both, type-reveal 1600ms ease-out;
+	--color-type-carrier: #8a8f3c;
+	--color-type-constraint: #8d5a97;
+	--color-type-shape: #7a8a99;
+	--color-type-standard-type: #a1887f;
+	--color-type-shunt: #5f7d4e;
+	--color-type-process: #b5704f;
+	--color-type-technology: #2f9e5b;
+	--color-type-generic: #94a3b8;
 
 	@keyframes underline-in {
 		from {
 			transform: scaleX(0.3);
 			opacity: 0.4;
+		}
+	}
+
+	@keyframes type-reveal-in {
+		from {
+			opacity: 0;
+			max-height: 0;
+			transform: translateY(-4px);
+		}
+		to {
+			opacity: 1;
+			max-height: 2rem;
+			transform: none;
+		}
+	}
+
+	@keyframes type-reveal {
+		0%,
+		45% {
+			background-color: color-mix(in srgb, var(--brand) 12%, transparent);
 		}
 	}
 }
@@ -112,6 +154,8 @@
 	--brand-line: color-mix(in srgb, #3568d6 38%, transparent);
 	--success: #038c08;
 	--warning: #b8860b;
+	--warning-text: color-mix(in srgb, var(--warning) 62%, var(--foreground));
+	--draft-mark: color-mix(in srgb, var(--warning) 85%, var(--foreground));
 	--info: #4f74b8;
 	--destructive: #c33717;
 	--border: #e7e5e4;
@@ -131,6 +175,14 @@
 	--sidebar-accent-foreground: #1c1917;
 	--sidebar-border: #e7e5e4;
 	--sidebar-ring: #3568d6;
+	--type-node: #475569;
+	--type-line: #a8a29e;
+	--type-link: #1f8a80;
+	--type-transformer: #b06a3e;
+	--type-generator: #d29a2e;
+	--type-load: #c9566f;
+	--type-storage-unit: #6f63d9;
+	--type-store: #3a88c4;
 }
 
 .dark {
@@ -184,6 +236,14 @@
 	--sidebar-accent-foreground: #f7f7f7;
 	--sidebar-border: #2e2e2e;
 	--sidebar-ring: #ffb405;
+	--type-node: #94a3b8;
+	--type-line: #b5afab;
+	--type-link: #3fb5a9;
+	--type-transformer: #d3895a;
+	--type-generator: #dfab45;
+	--type-load: #e2798f;
+	--type-storage-unit: #9a90ec;
+	--type-store: #64a6db;
 }
 
 @layer base {
@@ -200,4 +260,22 @@
 	html {
 		@apply font-sans overscroll-none;
 	}
+}
+
+.dark .maplibregl-ctrl.maplibregl-ctrl-attrib {
+	background-color: color-mix(in srgb, var(--card) 50%, transparent);
+	color: var(--foreground);
+}
+
+.dark .maplibregl-ctrl-attrib.maplibregl-compact {
+	background-color: var(--card);
+	box-shadow: 0 0 0 1px var(--border);
+}
+
+.dark .maplibregl-ctrl-attrib a {
+	color: color-mix(in srgb, var(--foreground) 75%, transparent);
+}
+
+.dark .maplibregl-ctrl-attrib-button {
+	filter: invert(1);
 }

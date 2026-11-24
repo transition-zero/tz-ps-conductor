@@ -55,7 +55,7 @@ class RunLogStatements:
         return self._restarts.delete().where(self._restarts.c.job_id.in_(job_ids))
 
     def build_restart_marker_insert(self, logged: LoggedAttempt) -> Insert:
-        restart = LogLine(at=datetime.now(UTC), source=LogSource.COMPOSER, text=RESTART_TEXT)
+        restart = LogLine(at=datetime.now(UTC), source=LogSource.CONDUCTOR, text=RESTART_TEXT)
         return self._lines.insert().values(self._serialize_line(logged, restart))
 
     def build_restart_count_update(self, logged: LoggedAttempt) -> Update:
@@ -129,7 +129,7 @@ class RunLogStatements:
             job_id=logged.job_id,
             attempt=logged.attempt,
             at=self._serialize_time(datetime.now(UTC)),
-            source=LogSource.COMPOSER.value,
+            source=LogSource.CONDUCTOR.value,
             text=_build_drop_text(dropped),
             dropped=dropped,
         )

@@ -6,19 +6,40 @@
 # Language-specific hooks are scoped per subproject: they only trigger on files
 # under that subproject (`files:`) and cd into it so `uv run` / `pnpm exec` finds
 # the right project.
+#
+# `pre-commit install` installs both hook types named below. `default_stages`
+# keeps every hook that names no stage on the pre-commit one: a hook with no
+# `stages:` runs in every installed stage, so the sign-off hook type would
+# otherwise hand each of them the commit message file.
+
+default_install_hook_types: [pre-commit, prepare-commit-msg]
+default_stages: [pre-commit]
 
 repos:
+  # --- Developer Certificate of Origin (repo-wide) -------------------------
+  # Adds the `Signed-off-by` trailer that scripts/check_dco.sh and the DCO
+  # workflow require. Run `make -C backend install` once more to install this
+  # hook type; a worktree uses the main checkout's hooks, so one run covers
+  # every worktree.
+  - repo: local
+    hooks:
+      - id: sign-off
+        name: add the Signed-off-by trailer
+        entry: scripts/sign_off_commit_message.sh
+        language: script
+        stages: [prepare-commit-msg]
+
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v5.0.0
     hooks:
       # Generated trees are excluded from the whitespace fixers: rewriting them
       # makes the committed output differ from what the generator emits, and each
-      # drift check (the frontend workflow's, `make grammar-check`) compares the two
-      # byte for byte.
+      # drift check (the SDK's `make drift`, the backend's `make grammar-check`)
+      # compares the two byte for byte.
       - id: trailing-whitespace
-        exclude: ^(frontend-sdk/src/generated/|frontend/src/lib/expressions/generated/|backend/libs/tz_ps_expressions/src/tz_ps_expressions/_generated/)
+        exclude: ^(frontend-sdk/src/generated/|frontend-sdk/src/expressions/generated/|backend/libs/tz_ps_expressions/src/tz_ps_expressions/_generated/)
       - id: end-of-file-fixer
-        exclude: ^(frontend-sdk/src/generated/|frontend/src/lib/expressions/generated/|backend/libs/tz_ps_expressions/src/tz_ps_expressions/_generated/)
+        exclude: ^(frontend-sdk/src/generated/|frontend-sdk/src/expressions/generated/|backend/libs/tz_ps_expressions/src/tz_ps_expressions/_generated/)
       - id: check-yaml
       - id: check-toml
       - id: check-merge-conflict
@@ -36,7 +57,7 @@ repos:
         files: ^\.github/workflows/.*\.ya?ml$
         pass_filenames: false
 
-  # --- Skill scripts (pr-steward, stack, epic, walkthrough) ---------------------------
+  # --- Skill scripts ---------------------------------------------------------
   - repo: local
     hooks:
       - id: pr-steward-tests
@@ -44,24 +65,6 @@ repos:
         entry: bash .claude/skills/pr-steward/tests/run.sh
         language: system
         files: ^\.claude/skills/pr-steward/
-        pass_filenames: false
-      - id: stack-tests
-        name: stack script tests
-        entry: bash .claude/skills/stack/tests/run.sh
-        language: system
-        files: ^\.claude/skills/stack/
-        pass_filenames: false
-      - id: epic-tests
-        name: epic script tests
-        entry: bash .claude/skills/epic/tests/run.sh
-        language: system
-        files: ^\.claude/skills/epic/
-        pass_filenames: false
-      - id: walkthrough-tests
-        name: walkthrough script tests
-        entry: bash .claude/skills/walkthrough/tests/run.sh
-        language: system
-        files: ^\.claude/skills/walkthrough/
         pass_filenames: false
 
   # --- Secret scanning (repo-wide) ----------------------------------------
@@ -129,6 +132,13 @@ repos:
         entry: bash -c 'cd backend && exec uv run lint-imports'
         language: system
         files: ^backend/(.*\.py|pyproject\.toml)$
+        pass_filenames: false
+
+      - id: backend-acceptance-layers
+        name: backend acceptance layers (no HTTP detail in scenarios, no checks in the DSL)
+        entry: bash -c 'cd backend && exec uv run python tests/acceptance/check_layers.py'
+        language: system
+        files: ^backend/tests/acceptance/(features/.*\.feature|dsl/.*\.py|check_layers\.py)$
         pass_filenames: false
 
   # --- Frontend (TS/React) ------------------------------------------------

@@ -1,9 +1,9 @@
-import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
-import type { RunComparison } from "@tz-ps-composer/sdk/generated/model/runComparison";
-import type { RunComparisonQuery } from "@tz-ps-composer/sdk/generated/model/runComparisonQuery";
-import { getListNetworksMockHandler } from "@tz-ps-composer/sdk/generated/networks/networks.msw";
-import { getGetFrameworkConstraintVocabularyMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
-import { getListRunsMockHandler } from "@tz-ps-composer/sdk/generated/runs/runs.msw";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import type { RunComparison } from "@tz-ps-conductor/sdk/generated/model/runComparison";
+import type { RunComparisonQuery } from "@tz-ps-conductor/sdk/generated/model/runComparisonQuery";
+import { getListNetworksMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getGetFrameworkConstraintVocabularyMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { describe, expect, test } from "vitest";
 import {

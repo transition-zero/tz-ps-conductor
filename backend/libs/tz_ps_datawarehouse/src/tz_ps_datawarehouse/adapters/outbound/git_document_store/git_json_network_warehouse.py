@@ -40,6 +40,7 @@ from typing import Any, NamedTuple, TypeVar
 from pydantic import ValidationError
 from tz_ps_models import (
     AuthoringStep,
+    ColumnSelection,
     ComponentSelection,
     CopiedFrom,
     FloatArray,
@@ -1398,14 +1399,17 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         key: NetworkKey,
         *,
         version_id: VersionId | None = None,
-        components: ComponentSelection | None = None,
+        components: ComponentSelection | ColumnSelection | None = None,
     ) -> NetworkDocument:
         read = self._read_document(key, version_id, components)
         logger.debug("read the document of network %r (project %r)", key.name, key.project)
         return read
 
     def _read_document(
-        self, key: NetworkKey, version_id: VersionId | None, components: ComponentSelection | None
+        self,
+        key: NetworkKey,
+        version_id: VersionId | None,
+        components: ComponentSelection | ColumnSelection | None,
     ) -> NetworkDocument:
         _, name = _build_segments(key)
         commit_sha = self._get_commit_sha(key, version_id)
@@ -1793,11 +1797,26 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 self._root, [version_ref, *self._list_refs_going_with({target_sha}, held)]
             )
 
-    def delete(self, key: NetworkKey) -> None:
-        self._write_after_any_pending_rename(lambda: self._delete_unless_a_rename_is_pending(key))
+    def delete(
+        self,
+        key: NetworkKey,
+        *,
+        expected_version_id: VersionId | None = None,
+        expected_import_id: str | None = None,
+    ) -> None:
+        self._write_after_any_pending_rename(
+            lambda: self._delete_unless_a_rename_is_pending(
+                key, expected_version_id, expected_import_id
+            )
+        )
         logger.info("deleted network %r (project %r)", key.name, key.project)
 
-    def _delete_unless_a_rename_is_pending(self, key: NetworkKey) -> None:
+    def _delete_unless_a_rename_is_pending(
+        self,
+        key: NetworkKey,
+        expected_version_id: VersionId | None,
+        expected_import_id: str | None,
+    ) -> None:
         # Held across the whole of this, the same lock a write holds across its own
         # ref move and mirror publish: without it, a write racing an in-flight
         # delete could move current between this reading which refs to remove and
@@ -1816,8 +1835,11 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             if self._is_a_rename_pending(key, held):
                 raise _PendingRenameError(key.project)
             current_ref = GitJsonNetworkWarehouse.build_network_current_ref(project, name)
-            if held.find(current_ref) is None:
+            current_sha = held.find(current_ref)
+            if current_sha is None:
                 raise_logged(logger, NetworkNotFoundError(key))
+            self._validate_current_import(key, expected_import_id, current_sha)
+            self._validate_expected_version(key, expected_version_id, VersionId(current_sha))
             version_refs = held.list_under(
                 GitJsonNetworkWarehouse.build_network_versions_prefix(project, name)
             )
@@ -1878,6 +1900,18 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         if expected_version_id is not None and expected_version_id != current:
             raise_logged(logger, VersionConflictError(key, expected_version_id, current))
 
+    def _validate_current_import(
+        self, key: NetworkKey, expected_import_id: str | None, current_sha: str
+    ) -> None:
+        if expected_import_id is None:
+            return
+        if self._reads.read_commit_metadata(current_sha).authoring_import_id != expected_import_id:
+            current = VersionId(current_sha)
+            raise_logged(
+                logger,
+                VersionConflictError(key, current, current, expected_import_id=expected_import_id),
+            )
+
     def list_aliases(self) -> list[NetworkAlias]:
         return _git_network_rename.read_aliases(self._root)
 
@@ -1910,9 +1944,14 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         return [(ref.split("/")[-2], sha) for ref, sha in refs if ref.endswith("/current")]
 
     def list_summaries(
-        self, order: NetworkOrder = NetworkOrder.NAME, *, limit: int, offset: int = 0
+        self,
+        order: NetworkOrder = NetworkOrder.NAME,
+        *,
+        search: str = "",
+        limit: int,
+        offset: int = 0,
     ) -> NetworkSummaryPage:
-        return self._index.list_summaries(order, limit=limit, offset=offset)
+        return self._index.list_summaries(order, search=search, limit=limit, offset=offset)
 
     def read_records_in_project(self, project: str) -> list[NetworkRecord]:
         tips = self._read_current_tips(project)

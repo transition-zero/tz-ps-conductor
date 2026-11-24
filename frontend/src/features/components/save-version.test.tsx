@@ -1,14 +1,14 @@
-import { getGetCapabilitiesMockHandler } from "@tz-ps-composer/sdk/generated/capabilities/capabilities.msw";
-import type { ComponentBatchWrite } from "@tz-ps-composer/sdk/generated/model/componentBatchWrite";
-import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
-import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import type { ComponentBatchWrite } from "@tz-ps-conductor/sdk/generated/model/componentBatchWrite";
+import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model/componentBody";
+import type { ComponentTypeDescription } from "@tz-ps-conductor/sdk/generated/model/componentTypeDescription";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
-import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
 import { describe, expect, test, vi } from "vitest";
 import {
@@ -778,6 +778,40 @@ test("a save the server warns about says how many, and what", async () => {
 	expect(
 		screen.getByText("Generator.ES1-ccgt.carrier: names no Carrier"),
 	).toBeInTheDocument();
+});
+
+test("a save with 119 warnings lists 5 of them, says how many more, and the toast closes", async () => {
+	// Arrange
+	arrange(() =>
+		written({
+			warnings: Array.from({ length: 119 }, (_, index) => ({
+				type: "unresolved-advisory-reference",
+				location: `Generator.g${index}.carrier`,
+				message: "names Carrier 'x'",
+			})),
+		}),
+	);
+	storeDraft([updateCcgt(3450)]);
+	await renderComponentGrid();
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save version" }));
+
+	// Assert
+	const title = await screen.findByText("Saved v9 · 119 warnings.");
+	const toast = title.closest("li") as HTMLElement;
+	const items = within(toast).getAllByRole("listitem");
+	expect(items.map((item) => item.textContent)).toEqual([
+		"Generator.g0.carrier: names Carrier 'x'",
+		"Generator.g1.carrier: names Carrier 'x'",
+		"Generator.g2.carrier: names Carrier 'x'",
+		"Generator.g3.carrier: names Carrier 'x'",
+		"Generator.g4.carrier: names Carrier 'x'",
+		"and 114 more",
+	]);
+	fireEvent.click(within(toast).getByRole("button", { name: "Close toast" }));
+	await waitFor(() => expect(title).not.toBeInTheDocument());
 });
 
 test("on storage that keeps one version, the saved toast names the current version", async () => {

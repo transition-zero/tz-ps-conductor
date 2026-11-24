@@ -100,7 +100,7 @@ Feature: A run's log is read from a cursor
     And the solver crashes
     And the solver writes "second try"
     And the run's log is read
-    Then the log holds a restart note from composer, then "second try" from the solver
+    Then the log holds a restart note from conductor, then "second try" from the solver
     And the log shows attempt 1 of the run's job
     And the log counts the attempt's restarts as 1
 

@@ -29,6 +29,7 @@ from typing import Any, Protocol, TypeAlias
 
 from tz_ps_models import (
     AuthoringStep,
+    ColumnSelection,
     ComponentKey,
     ComponentModel,
     ComponentSelection,
@@ -66,7 +67,6 @@ from tz_ps_models import (
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
-from tz_ps_datawarehouse.errors import ReservedProjectError
 
 RESERVED_PROJECT = ""
 
@@ -299,16 +299,11 @@ def find_renamed_project(
         current, since, renamed = step.new_name, step.renamed_at, True
 
 
-def validate_not_reserved(target_logger: logging.Logger, name: str) -> None:
-    if name == RESERVED_PROJECT:
-        raise_logged(target_logger, ReservedProjectError(name))
-
-
 def validate_renameable(
     target_logger: logging.Logger, old: str, new_name: str, description: str | None
 ) -> None:
-    for name in (old, new_name):
-        validate_not_reserved(target_logger, name)
+    if new_name == RESERVED_PROJECT and old != RESERVED_PROJECT:
+        raise_logged(target_logger, ValueError("name must be non-empty"))
     validate_project_name(new_name)
     if description is not None:
         validate_storable_text(description)
@@ -328,10 +323,6 @@ class ProjectWarehouse(Protocol):
     def create(self, project: ProjectModel) -> ProjectRecord:
         """Create a project record, answering with the record written.
 
-        Raises ReservedProjectError for the reserved unassigned project (the empty
-        name): it exists by definition, so there is nothing to create, and a description
-        written onto it here could never be changed or removed.
-
         Raises ProjectAlreadyExistsError if ``project.name`` already exists.
         """
         ...
@@ -343,9 +334,7 @@ class ProjectWarehouse(Protocol):
         Only ``description`` changes; ``name`` is the record's identity, which only
         ``rename`` moves. ``created_at`` does not move.
 
-        Raises ProjectNotFoundError if ``project.name`` does not exist. Raises
-        ReservedProjectError for the reserved unassigned project (the empty name): it
-        is not a record a caller owns, so it has no description to set.
+        Raises ProjectNotFoundError if ``project.name`` does not exist.
         """
         ...
 
@@ -364,8 +353,8 @@ class ProjectWarehouse(Protocol):
         ``old`` during the rename resolves to nothing.
 
         Raises ProjectNotFoundError for an absent ``old`` before checking ``new_name``;
-        ReservedProjectError when either is the empty name; ValueError for a ``new_name``
-        ``ProjectModel`` refuses; NulCharacterError for a ``description`` holding the NUL
+        ValueError for a ``new_name`` ``ProjectModel`` refuses, and for the empty ``new_name``
+        unless ``old`` is empty too; NulCharacterError for a ``description`` holding the NUL
         character; ProjectAlreadyExistsError when it is taken. A refused rename moves nothing.
         """
         ...
@@ -396,9 +385,6 @@ class ProjectWarehouse(Protocol):
         finds the project gone. An implementer that cannot delete them in one transaction
         must leave a stopped cascade finishable by calling it again, so a network already
         gone is not an error inside it.
-
-        Raises ReservedProjectError for the reserved unassigned project (the empty
-        name), which ``exists`` reports as always present and so must not be removed.
         """
         ...
 
@@ -424,9 +410,6 @@ class ProjectWarehouse(Protocol):
     def list(self) -> list[ProjectRecord]:
         """All known project records, sorted by name: the authoritative registry of
         projects, independent of whether each currently has any networks.
-
-        The reserved unassigned project (the empty name) is always listed, first, as
-        the same record ``get("")`` answers.
         """
         ...
 
@@ -478,8 +461,7 @@ class NetworkWarehouse(Protocol):
         same lock, so without one shared hold a create that has passed its own check
         lands a network after the delete saw none.
 
-        Raises ProjectNotFoundError if ``network.project`` does not exist (an empty
-        ``network.project`` is the reserved unassigned project and always exists).
+        Raises ProjectNotFoundError if ``network.project`` does not exist.
         Raises NetworkAlreadyExistsError if ``network.network_key`` already exists.
         Raises NulCharacterError, writing nothing, when ``title`` or ``description`` holds
         the NUL character.
@@ -768,7 +750,7 @@ class NetworkWarehouse(Protocol):
         key: NetworkKey,
         *,
         version_id: VersionId | None = None,
-        components: ComponentSelection | None = None,
+        components: ComponentSelection | ColumnSelection | None = None,
     ) -> NetworkDocument:
         """One stored version's document as written, with that version's record and the
         input series it holds, read in one step.
@@ -781,6 +763,9 @@ class NetworkWarehouse(Protocol):
         its order, and only their parameter entries; ``series`` lists only their series,
         ``component_total`` counts what the selection matched, and the record is unchanged. A
         backend that stores components as rows must not read the other components' rows.
+        A ``ColumnSelection`` also keeps, of each component and of its parameter entries,
+        only the attributes it selects, and a backend that stores values as rows must not
+        read the other attributes' rows.
 
         Raises NetworkNotFoundError if the network key does not exist, or
         VersionNotFoundError if ``version_id`` names no version of this network.
@@ -945,10 +930,23 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
-    def delete(self, key: NetworkKey) -> None:
-        """Delete a network record and all its version history.
+    def delete(
+        self,
+        key: NetworkKey,
+        *,
+        expected_version_id: VersionId | None = None,
+        expected_import_id: str | None = None,
+    ) -> None:
+        """Delete a network record and all its version history. Given,
+        ``expected_version_id`` must still name the current version, and
+        ``expected_import_id`` must be the current version's ``authoring_import_id``, both
+        checked under the delete's own lock. Only the import id tells a network deleted and
+        added again under its name from the one read, where ``has_unique_version_ids`` is
+        False.
 
-        Raises NetworkNotFoundError if absent.
+        Raises NetworkNotFoundError if absent, and VersionConflictError when either guard
+        fails, the import's first, so that refusal says the network was replaced; a refused
+        delete deletes nothing.
         """
         ...
 
@@ -974,14 +972,16 @@ class NetworkWarehouse(Protocol):
         self,
         order: NetworkOrder = NetworkOrder.NAME,
         *,
+        search: str = "",
         limit: int,
         offset: int = 0,
     ) -> NetworkSummaryPage:
-        """A page of every project's networks at their current versions.
+        """A page of every project's networks at their current versions, only those whose
+        name holds ``search`` in any case when it is not empty.
 
-        Ties in ``order`` break by project, then name, where the reserved project sorts
-        as ``_unassigned`` and names compare by code point. ``total`` counts every
-        network, not only the page.
+        ``NAME`` compares names in any case. Ties in ``order`` break by project, then name,
+        where the project named "" sorts as ``_unassigned`` and names compare by code point.
+        ``total`` counts every match, not only the page.
         """
         ...
 
@@ -1109,7 +1109,7 @@ class AsyncNetworkWarehouse(Protocol):
         key: NetworkKey,
         *,
         version_id: VersionId | None = None,
-        components: ComponentSelection | None = None,
+        components: ComponentSelection | ColumnSelection | None = None,
     ) -> NetworkDocument: ...
 
     async def get_version(
@@ -1158,7 +1158,13 @@ class AsyncNetworkWarehouse(Protocol):
         self, key: NetworkKey, new_name: str, *, expected_version_id: VersionId | None = None
     ) -> NetworkRecord: ...
 
-    async def delete(self, key: NetworkKey) -> None: ...
+    async def delete(
+        self,
+        key: NetworkKey,
+        *,
+        expected_version_id: VersionId | None = None,
+        expected_import_id: str | None = None,
+    ) -> None: ...
 
     async def delete_version(self, key: NetworkKey, version_id: VersionId) -> None: ...
 
@@ -1170,6 +1176,7 @@ class AsyncNetworkWarehouse(Protocol):
         self,
         order: NetworkOrder = NetworkOrder.NAME,
         *,
+        search: str = "",
         limit: int,
         offset: int = 0,
     ) -> NetworkSummaryPage: ...

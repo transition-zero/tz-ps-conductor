@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from tz_ps_models import (
     AuthoringStep,
+    ColumnSelection,
     ComponentKey,
     ComponentSelection,
     CopiedFrom,
@@ -41,6 +42,7 @@ from tz_ps_models import (
     SeriesSelection,
     VersionId,
     VersionInfo,
+    build_column_document,
 )
 from tz_ps_ports import NetworkHandover, StoredObject
 
@@ -398,12 +400,12 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             return SeriesWriteResult(
                 build_version_info(parent.row), False, against.changed, against.unchanged
             )
-        _validate_expected_version(request, network)
+        _validate_expected_version(request.key, request.expected_version_id, network)
         written = await create_version(connection, parent, against.fields, against.change)
         if not await update_current_version(
             connection, network, written, network.current_version_number
         ):
-            _raise_version_conflict(request, network)
+            _raise_version_conflict(request.key, request.expected_version_id, network)
         if self._is_keyframe_due(_Written(written, is_new=True)):
             await write_keyframe(connection, written, build_child_lineage(parent.lineage, written))
         return SeriesWriteResult(
@@ -479,7 +481,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         async with self._engine.begin() as connection:
             network = await _lock_network_for_read(connection, request.key)
             parent = await _get_version_at(connection, request.key, network, parent_version_id)
-        _validate_expected_version(request, network)
+        _validate_expected_version(request.key, request.expected_version_id, network)
         async with self._engine.connect() as connection:
             change, fields = await build_model_change(connection, parent, request, request.content)
         return _PreparedChange(network.network_id, parent.row.version_number, change, fields)
@@ -634,29 +636,49 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             page.total,
         )
 
+    async def _read_columns_without_series(
+        self, key: NetworkKey, version_id: VersionId | None, components: ColumnSelection
+    ) -> _VersionRows:
+        async with self._engine.begin() as connection:
+            network = await _lock_network_for_read(connection, key)
+            found = await _get_version_at(connection, key, network, version_id)
+            record = await _get_record_row(connection, key, network, version_id)
+            columns = {
+                component_type: selected
+                for component_type in build_network_record(key, record).component_counts
+                if (selected := components.find_type_columns(component_type)) is not None
+            }
+            held = await connection.execute(
+                build_components_of_types_query(found.lineage, columns.keys())
+            )
+            selection = ValueSelection(columns.keys(), None, columns)
+            scalars, parameters = await _read_values(connection, found, selection)
+        return _VersionRows(found, list(held), scalars, parameters, record)
+
     async def get_document(
         self,
         key: NetworkKey,
         *,
         version_id: VersionId | None = None,
-        components: ComponentSelection | None = None,
+        components: ComponentSelection | ColumnSelection | None = None,
     ) -> NetworkDocument:
-        rows = await (
-            self._read_version_without_series(key, version_id)
-            if components is None
-            else self._read_page_without_series(key, version_id, components)
-        )
+        if components is None:
+            rows = await self._read_version_without_series(key, version_id)
+        elif isinstance(components, ColumnSelection):
+            rows = await self._read_columns_without_series(key, version_id, components)
+        else:
+            rows = await self._read_page_without_series(key, version_id, components)
         try:
             document = rows.build_document(key)
         except KeyError as unreadable:
             raise_logged(
                 logger, CorruptRecordError(_build_record_identity(key, rows.found)), unreadable
             )
+        total = rows.component_total
+        if isinstance(components, ColumnSelection):
+            document, total = build_column_document(document, components)
         return NetworkDocument(
-            rows.build_record(key),
-            document,
-            rows.list_held_series(are_outputs=False),
-            rows.component_total,
+            rows.build_record(key), document, rows.list_held_series(are_outputs=False), total
         )
 
     async def get_version(
@@ -758,9 +780,17 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             raise_logged(logger, NetworkNotFoundError(key))
         raise_logged(logger, NetworkRenameNotSupportedError(key))
 
-    async def delete(self, key: NetworkKey) -> None:
+    async def delete(
+        self,
+        key: NetworkKey,
+        *,
+        expected_version_id: VersionId | None = None,
+        expected_import_id: str | None = None,
+    ) -> None:
         async with self._engine.begin() as connection:
             network = await _lock_network(connection, key)
+            await _validate_current_import(connection, key, expected_import_id, network)
+            _validate_expected_version(key, expected_version_id, network)
             hide = build_hide_statement().where(NETWORK.c.network_id == network.network_id)
             await connection.execute(hide)
         logger.info("deleted network %r (project %r)", key.name, key.project)
@@ -786,14 +816,19 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         return []
 
     async def list_summaries(
-        self, order: NetworkOrder = NetworkOrder.NAME, *, limit: int, offset: int = 0
+        self,
+        order: NetworkOrder = NetworkOrder.NAME,
+        *,
+        search: str = "",
+        limit: int,
+        offset: int = 0,
     ) -> NetworkSummaryPage:
-        page_query = build_summary_page_query(order, limit=limit, offset=offset)
+        page_query = build_summary_page_query(order, search=search, limit=limit, offset=offset)
         async with self._engine.connect() as connection:
             # The page and the total are two statements, so they agree only in one snapshot.
             await connection.execution_options(isolation_level="REPEATABLE READ")
             rows = (await connection.execute(page_query)).all()
-            total = (await connection.execute(build_summary_total_query())).scalar_one()
+            total = (await connection.execute(build_summary_total_query(search))).scalar_one()
         return NetworkSummaryPage(items=tuple(map(build_network_summary, rows)), total=total)
 
     async def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
@@ -871,22 +906,47 @@ async def _write_version(
     written = await create_version(connection, parent, fields, change)
     expected = _build_expected_number(request.expected_version_id, network)
     if not await update_current_version(connection, network, written, expected):
-        _raise_version_conflict(request, network)
+        _raise_version_conflict(request.key, request.expected_version_id, network)
     return _Written(written, is_new=True)
 
 
-def _validate_expected_version(request: UpdateRequest, network: HeldNetwork) -> None:
+def _validate_expected_version(
+    key: NetworkKey, expected_version_id: VersionId | None, network: HeldNetwork
+) -> None:
     """A version number is never given twice, so a current version that is not the expected
     one never becomes it."""
-    expected = _build_expected_number(request.expected_version_id, network)
+    expected = _build_expected_number(expected_version_id, network)
     if expected != network.current_version_number:
-        _raise_version_conflict(request, network)
+        _raise_version_conflict(key, expected_version_id, network)
 
 
-def _raise_version_conflict(request: UpdateRequest, network: HeldNetwork) -> NoReturn:
+async def _validate_current_import(
+    connection: AsyncConnection,
+    key: NetworkKey,
+    expected_import_id: str | None,
+    network: HeldNetwork,
+) -> None:
+    if expected_import_id is None:
+        return
+    found = await connection.execute(
+        select(VERSION.c.authoring_import_id).where(
+            VERSION.c.network_id == network.network_id,
+            VERSION.c.version_number == network.current_version_number,
+        )
+    )
+    if found.scalar_one() != expected_import_id:
+        current = VersionId(str(network.current_version_number))
+        raise_logged(
+            logger,
+            VersionConflictError(key, current, current, expected_import_id=expected_import_id),
+        )
+
+
+def _raise_version_conflict(
+    key: NetworkKey, expected_version_id: VersionId | None, network: HeldNetwork
+) -> NoReturn:
     current = VersionId(str(network.current_version_number))
-    expected_id = request.expected_version_id or current
-    raise_logged(logger, VersionConflictError(request.key, expected_id, current))
+    raise_logged(logger, VersionConflictError(key, expected_version_id or current, current))
 
 
 async def _build_person_change(

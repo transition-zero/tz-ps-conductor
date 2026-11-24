@@ -1,14 +1,14 @@
-import type { NodeStatus } from "@tz-ps-composer/sdk/generated/model/nodeStatus";
-import type { WorkflowRun } from "@tz-ps-composer/sdk/generated/model/workflowRun";
-import type { WorkflowRunGraph } from "@tz-ps-composer/sdk/generated/model/workflowRunGraph";
-import type { WorkflowRunNodes } from "@tz-ps-composer/sdk/generated/model/workflowRunNodes";
-import type { WorkflowRunStepPage } from "@tz-ps-composer/sdk/generated/model/workflowRunStepPage";
+import type { NodeStatus } from "@tz-ps-conductor/sdk/generated/model/nodeStatus";
+import type { WorkflowRun } from "@tz-ps-conductor/sdk/generated/model/workflowRun";
+import type { WorkflowRunGraph } from "@tz-ps-conductor/sdk/generated/model/workflowRunGraph";
+import type { WorkflowRunNodes } from "@tz-ps-conductor/sdk/generated/model/workflowRunNodes";
+import type { WorkflowRunStepPage } from "@tz-ps-conductor/sdk/generated/model/workflowRunStepPage";
 import {
 	getGetWorkflowRunGraphMockHandler,
 	getGetWorkflowRunMockHandler,
 	getListWorkflowRunNodesMockHandler,
 	getListWorkflowRunStepsMockHandler,
-} from "@tz-ps-composer/sdk/generated/workflow-runs/workflow-runs.msw";
+} from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
 import { HttpResponse, http } from "msw";
 import { afterEach, expect, test, vi } from "vitest";
 import {
@@ -64,6 +64,10 @@ function answerUnreadableRun(reason: string, steps: WorkflowRunStepPage) {
 async function openRunPage() {
 	await renderWithRouter({ initialLocation: PAGE });
 	return screen.findByRole("application", { name: "Workflow raise-gas" });
+}
+
+function stepDescription(label: string) {
+	return { version: 1, label, group: "Model", description: null };
 }
 
 function node(name: string) {
@@ -324,6 +328,150 @@ test("each argument of a step shows on its node, a reference as a modeller write
 	).toBeVisible();
 });
 
+test("the steps that add, change and remove a constraint show its name, its expression and the change of its bound", async () => {
+	// Arrange
+	const graph = workflowRunGraph(ID);
+	graph.workflow.steps = [
+		{
+			kind: "step",
+			id: "add-cap",
+			step: "workflow.add_constraint",
+			keywords: {
+				name: "gas-cap",
+				expression: 'sum(Generator[carrier="gas"].p) <= 1800',
+			},
+		},
+		{
+			kind: "step",
+			id: "lower",
+			step: "workflow.update_constraint",
+			keywords: { name: "gas-cap", bound: { $scale: { $var: "cut" } } },
+		},
+		{
+			kind: "step",
+			id: "uncap",
+			step: "workflow.remove_constraint",
+			keywords: { name: "gas-cap" },
+		},
+	];
+	graph.step_descriptions = {
+		"workflow.add_constraint": stepDescription("Add constraint"),
+		"workflow.update_constraint": stepDescription("Change constraint"),
+		"workflow.remove_constraint": stepDescription("Remove constraint"),
+	};
+	answerRun(graph);
+
+	// Act
+	await openRunPage();
+
+	// Assert
+	const shown = [
+		"Add constraint (add-cap)",
+		"Change constraint (lower)",
+		"Remove constraint (uncap)",
+	].map((name) =>
+		within(node(name))
+			.getAllByRole("definition")
+			.map((value) => value.textContent),
+	);
+	expect(shown).toEqual([
+		['"gas-cap"', '"sum(Generator[carrier=\\"gas\\"].p) <= 1800"'],
+		['"gas-cap"', "× cut"],
+		['"gas-cap"'],
+	]);
+});
+
+test("the calculate step shows the network that it reads and its expression as text", async () => {
+	// Arrange
+	const graph = workflowRunGraph(ID);
+	graph.workflow.steps = [
+		{ kind: "step", id: "solve", step: "workflow.solve" },
+		{
+			kind: "step",
+			id: "wind-mw",
+			step: "workflow.calculate",
+			input: { $output: "solve", attributes: ["network"] },
+			keywords: { expression: 'sum(Generator[carrier="wind"].p_nom)' },
+		},
+	];
+	graph.step_descriptions = {
+		"workflow.calculate": {
+			version: 1,
+			label: "Calculate",
+			group: "Calculate",
+			description: null,
+		},
+	};
+	answerRun(graph);
+
+	// Act
+	await openRunPage();
+
+	// Assert
+	const calculate = within(node("Calculate (wind-mw)"));
+	expect(
+		calculate.getAllByRole("term").map((term) => term.textContent),
+	).toEqual(["input", "expression"]);
+	expect(
+		calculate.getAllByRole("definition").map((value) => value.textContent),
+	).toEqual(["solve.network", '"sum(Generator[carrier=\\"wind\\"].p_nom)"']);
+});
+
+test("a loop test shows the pass number, the pass before and its arithmetic as text", async () => {
+	// Arrange
+	const wind = { $output: "wind-mw", attributes: [] };
+	const graph = workflowRunGraph(ID);
+	graph.workflow.steps = [
+		{
+			kind: "loop_until",
+			id: "cut-loop",
+			max_passes: 10,
+			on_limit: "stop",
+			body: [
+				{ kind: "step", id: "solve", step: "workflow.solve" },
+				{
+					kind: "finished_when",
+					condition: {
+						$any: [
+							{
+								$compare: {
+									left: {
+										$divide: [
+											{ $abs: { $subtract: [wind, { $previous: wind }] } },
+											{ $previous: wind },
+										],
+									},
+									operator: "<",
+									right: { $var: "tolerance" },
+								},
+							},
+							{
+								$compare: {
+									left: { $pass_number: {} },
+									operator: ">=",
+									right: { $var: "passes" },
+								},
+							},
+						],
+					},
+					value: { $output: "solve", attributes: ["network"] },
+				},
+			],
+		},
+	];
+	answerRun(graph);
+
+	// Act
+	await openRunPage();
+
+	// Assert
+	expect(
+		within(node("Finished when")).getByText(
+			"abs(wind-mw - previous(wind-mw)) / previous(wind-mw) < tolerance or pass number >= passes",
+		),
+	).toBeInTheDocument();
+});
+
 test("a step that reads a node other than the one above it has an edge from that node", async () => {
 	// Arrange
 	answerRun();
@@ -373,7 +521,7 @@ test("a step in a branch that reads a node outside its condition has an edge fro
 	).toBeInTheDocument();
 });
 
-test("the variables of the run show above the graph, with the values it started with", async () => {
+test("the variables of the run show above the graph, with the values it started with and the framework of a network", async () => {
 	// Arrange
 	answerRun();
 
@@ -387,7 +535,7 @@ test("the variables of the run show above the graph, with the values it started 
 			.getAllByRole("listitem")
 			.map((item) => item.textContent),
 	).toEqual([
-		"base = Demo / short-of-supply",
+		"base = Demo / short-of-supply (pypsa)",
 		"step_mw = 20",
 		"max_passes = 10",
 	]);
@@ -451,7 +599,7 @@ test("the stored code shows beside the graph, read-only, with a Copy button", as
 		within(code).getByText("# raise_gas.py, generated by tz_ps_workflow"),
 	).toBeVisible();
 	expect(
-		within(code).getByText("from tz_ps_composer import Network"),
+		within(code).getByText("from tz_ps_conductor import Network"),
 	).toBeVisible();
 	expect(within(code).queryByRole("textbox")).not.toBeInTheDocument();
 	expect(within(code).getByRole("button", { name: "Copy" })).toBeVisible();
@@ -471,7 +619,7 @@ test("the code takes focus by keyboard after its Copy button, so that it scrolls
 	// Assert
 	const focused = document.activeElement as HTMLElement;
 	expect(code).toContainElement(focused);
-	expect(focused).toHaveTextContent("from tz_ps_composer import Network");
+	expect(focused).toHaveTextContent("from tz_ps_conductor import Network");
 });
 
 test("a run whose code the server cannot read shows the reason, and the status of each step by its key", async () => {
