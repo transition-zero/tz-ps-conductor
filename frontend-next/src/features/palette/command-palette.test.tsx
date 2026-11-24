@@ -1426,14 +1426,15 @@ test.each(["{", '[{"project":1,"name":"b"},"b",null]'])(
 
 test("inside gb, with its networks failing to load, In gb says Couldn't load this project's networks. while Other projects keeps Search failed. Keep typing to retry.", async () => {
 	// Arrange
-	const boom = () =>
-		HttpResponse.json(
+	const boom = () => {
+		throw HttpResponse.json(
 			{ type: "about:blank", title: "Boom", status: 500 },
 			{ status: 500 },
 		);
+	};
 	server.use(
-		http.get("*/projects/:project/networks", boom),
-		http.get("*/networks", boom),
+		getListNetworksMockHandler(boom),
+		getListAllNetworksMockHandler(boom),
 	);
 
 	// Act
@@ -1457,4 +1458,51 @@ test("inside gb, with its networks failing to load, In gb says Couldn't load thi
 	expect(palette().getByRole("status")).toHaveTextContent(
 		"Search failed. Keep typing to retry.",
 	);
+});
+
+test("inside gb, a failed refetch of its empty networks list says Couldn't load this project's networks., not No results found.", async () => {
+	// Arrange
+	let reads = 0;
+	server.use(
+		getListNetworksMockHandler(() => {
+			reads += 1;
+			if (reads > 1)
+				throw HttpResponse.json(
+					{ type: "about:blank", title: "Boom", status: 500 },
+					{ status: 500 },
+				);
+			return page([]);
+		}),
+	);
+	const { queryClient } = await openAndType("/projects/gb", "wind");
+	await palette().findByText("No results found.", {
+		selector: "[data-slot=command-empty]",
+	});
+
+	// Act
+	await act(() => queryClient.refetchQueries({ type: "active" }));
+
+	// Assert
+	expect(
+		await group("In gb").findByText("Couldn't load this project's networks."),
+	).toBeVisible();
+	expect(palette().queryByText("No results found.")).toBeNull();
+	expect(palette().getByRole("status")).toHaveTextContent(
+		"Couldn't load this project's networks.",
+	);
+});
+
+test("the palette has a Close button a screen reader can reach, which closes it", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: "/" });
+	await screen.findByRole("button", { name: "Search" });
+	await openWithKeys();
+
+	// Act
+	await userEvent.click(
+		palette().getByRole("button", { name: "Close", hidden: true }),
+	);
+
+	// Assert
+	await waitFor(() => expect(queryPalette()).toBeNull());
 });
