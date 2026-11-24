@@ -2421,6 +2421,58 @@ describe("several names", () => {
 		expect(await stored()).toBeUndefined();
 	});
 
+	test("typing a name that matches another name shows the duplicate error at once", async () => {
+		// Arrange
+		await open();
+		const panel = await openPanel();
+		await addName(panel);
+
+		// Act
+		await userEvent.clear(panel.getByRole("textbox", { name: "Name 1" }));
+		await userEvent.type(
+			panel.getByRole("textbox", { name: "Name 1" }),
+			"New generator 2",
+		);
+
+		// Assert
+		expect(
+			panel.getByRole("textbox", { name: "Name 2" }),
+		).toHaveAccessibleDescription("New generator 2 is listed twice.");
+	});
+
+	test("several names sit in a group named Names", async () => {
+		// Arrange
+		await open();
+		const panel = await openPanel();
+
+		// Act
+		await addName(panel);
+
+		// Assert
+		expect(
+			within(panel.getByRole("group", { name: "Names" })).getByRole("textbox", {
+				name: "Name 2",
+			}),
+		).toBeInTheDocument();
+	});
+
+	test("pasting only whitespace is left to the input", async () => {
+		// Arrange
+		await open();
+		const panel = await openPanel();
+		await addName(panel);
+
+		// Act
+		const notPrevented = fireEvent.paste(
+			panel.getByRole("textbox", { name: "Name 2" }),
+			{ clipboardData: { getData: () => " \n\t\n " } },
+		);
+
+		// Assert
+		expect(notPrevented).toBe(true);
+		expect(nameValues(panel)).toEqual(["New generator 1", "New generator 2"]);
+	});
+
 	test("pasting lines into a name splits them into names on newlines and tabs, never commas", async () => {
 		// Arrange
 		await open();
@@ -2840,6 +2892,7 @@ describe("separate values", () => {
 		await pickBus(panel, "Z1");
 		await separate(panel, "P nom");
 		await typeIn(panel, "P nom for G2", "lots");
+		await userEvent.click(panel.getByRole("button", { name: "Capacity" }));
 
 		// Act
 		await submit(panel, 2);
@@ -2849,6 +2902,121 @@ describe("separate values", () => {
 			"role",
 			"alert",
 		);
+	});
+
+	test("a refused separate value alone opens its folded section and focuses the cell", async () => {
+		// Arrange
+		const panel = await panelWithNames(2);
+		await pickBus(panel, "Z1");
+		await separate(panel, "P nom");
+		await typeIn(panel, "P nom for G2", "lots");
+		await userEvent.click(panel.getByRole("button", { name: "Capacity" }));
+
+		// Act
+		await submit(panel, 2);
+
+		// Assert
+		expect(panel.getByRole("button", { name: "Capacity" })).toHaveAttribute(
+			"aria-expanded",
+			"true",
+		);
+		expect(cellOf(panel, "P nom for G2")).toHaveFocus();
+	});
+
+	test("a shared field and a separate cell both invalid open both sections and focus the first", async () => {
+		// Arrange
+		const panel = await panelWithNames(2);
+		await separate(panel, "P nom");
+		await typeIn(panel, "P nom for G2", "lots");
+		await userEvent.click(panel.getByRole("button", { name: "Required" }));
+		await userEvent.click(panel.getByRole("button", { name: "Capacity" }));
+
+		// Act
+		await submit(panel, 2);
+
+		// Assert
+		expect(panel.getByRole("button", { name: "Required" })).toHaveAttribute(
+			"aria-expanded",
+			"true",
+		);
+		expect(panel.getByRole("button", { name: "Capacity" })).toHaveAttribute(
+			"aria-expanded",
+			"true",
+		);
+		expect(panel.getByRole("combobox", { name: /^Bus/ })).toHaveFocus();
+		expect(cellOf(panel, "P nom for G2")).toHaveAccessibleDescription(
+			"Enter a number.",
+		);
+	});
+
+	test("a separate-value alert is gone once a later submit fails elsewhere", async () => {
+		// Arrange
+		const panel = await panelWithNames(2);
+		await pickBus(panel, "Z1");
+		await separate(panel, "P nom");
+		await typeIn(panel, "P nom for G2", "lots");
+		await submit(panel, 2);
+		expect(panel.getByText("P nom for G2: Enter a number.")).toBeVisible();
+		await typeIn(panel, "P nom for G2", "5");
+		await userEvent.clear(panel.getByRole("textbox", { name: "Name 1" }));
+
+		// Act
+		await submit(panel, 2);
+
+		// Assert
+		expect(panel.queryByText("P nom for G2: Enter a number.")).toBeNull();
+	});
+
+	test("a failed read of an optional reference's names shows Try again in each cell", async () => {
+		// Arrange
+		let fail = true;
+		server.use(
+			getListComponentsMockHandler(({ params }) => {
+				if (params.type === "carriers" && fail)
+					throw HttpResponse.json(BOOM, { status: 500 });
+				return rowsPage(params.type);
+			}),
+		);
+		const panel = await panelWithNames(2);
+
+		// Act
+		await separate(panel, "Carrier");
+
+		// Assert
+		expect(
+			await panel.findAllByText("The carrier names could not be read."),
+		).toHaveLength(2);
+		fail = false;
+		await userEvent.click(
+			panel.getAllByRole("button", { name: "Try again" }).at(0) as HTMLElement,
+		);
+		await waitFor(() =>
+			expect(
+				panel.queryByText("The carrier names could not be read."),
+			).toBeNull(),
+		);
+	});
+
+	test("a blank or repeated name is numbered in its cell's label", async () => {
+		// Arrange
+		const panel = await panelWithNames(3);
+		await separate(panel, "P nom");
+
+		// Act
+		await userEvent.clear(panel.getByRole("textbox", { name: "Name 2" }));
+		await userEvent.clear(panel.getByRole("textbox", { name: "Name 3" }));
+		await userEvent.type(panel.getByRole("textbox", { name: "Name 3" }), "G1");
+
+		// Assert
+		expect(
+			panel
+				.getAllByRole("textbox", { name: /^P nom for / })
+				.map((input) => input.getAttribute("aria-label")),
+		).toEqual([
+			"P nom for G1 (Name 1)",
+			"P nom for Name 2",
+			"P nom for G1 (Name 3)",
+		]);
 	});
 
 	test("separate values sit in a group named for their field", async () => {
