@@ -20,7 +20,13 @@ from typing import TYPE_CHECKING, Any, NamedTuple, Self, overload
 import numpy as np
 from pydantic import JsonValue, ValidationError
 from tz_ps_datawarehouse import DuckdbLimits, RunRequest, StorageConfig
-from tz_ps_datawarehouse.solved_network import read_network_handover, write_network_handover
+from tz_ps_datawarehouse.solved_network import (
+    HandoverRunValues,
+    find_handover_run_values,
+    read_network_handover,
+    write_handover_run_values,
+    write_network_handover,
+)
 from tz_ps_expressions import (
     Expression,
     ValueSource,
@@ -252,6 +258,9 @@ class Network:
     # None for a network built in memory, which falls back to the shared factory.
     _projects: ProjectFactory | None
 
+    # Set only by `load_handover`.
+    _run_values: HandoverRunValues | None
+
     def __new__(cls, name: str, framework: Framework | str) -> Network:
         if isinstance(framework, str):
             _get_registered(framework)
@@ -268,6 +277,7 @@ class Network:
         new_self._version_info = None
         new_self._saved_digest = ""
         new_self._projects = None
+        new_self._run_values = None
         return new_self
 
     def __eq__(self, other: object) -> bool:
@@ -499,8 +509,11 @@ class Network:
         return float(self._model.metadata.get(OBJECTIVE, math.nan))
 
     def calculate_derived_value(self, expression: str) -> Cells:
-        """The cells of ``expression`` on this network, read from this object and no warehouse.
-        A measure raises RunValuesNotHeldError, as the object holds no run values.
+        """The cells that ``Project.calculate_derived_values`` gives for ``expression`` on this
+        network saved, read from this object and no warehouse. A measure reads the run values
+        that ``load_handover`` keeps, and raises RunValuesNotHeldError without them. A save
+        keeps no run values, so only the version that a run of this network wrote gives the
+        same measure.
 
         An expression of inputs alone is calculated whatever the status, so a step that edits
         the network can still read one. An expression that reads a result needs the status
@@ -518,7 +531,7 @@ class Network:
         for an expression that it refuses.
         """
         parsed = parse_derived_value(expression)
-        values = build_network_values(self._model)
+        values = build_network_values(self._model, self._find_run_values())
         if values is None:
             raise DerivedValuesNotSupportedError(self.framework_name)
         # Before the result check, so that a misspelt attribute is refused as a name.
@@ -1377,15 +1390,31 @@ class Network:
         return SolveRun(runner.solve(request, idempotency_key=idempotency_key), runner)
 
     def write_handover(self, keys: HandoverKeys) -> None:
-        """At ``keys`` in the shared object store, in the format a solve reads."""
-        write_network_handover(self._model, _build_shared_handover(keys), _read_duckdb_limits())
+        """At ``keys`` in the shared object store, in the format a solve reads, with the run
+        values of this network where ``keys`` names run values."""
+        handover = _build_shared_handover(keys)
+        write_network_handover(self._model, handover, _read_duckdb_limits())
+        write_handover_run_values(self._find_run_values(), handover)
 
     @classmethod
     def load_handover(cls, keys: HandoverKeys) -> Network:
         """On whatever framework the handover names, as a stored network loads, and at no
-        version."""
+        version. The network keeps the run values that the handover holds."""
         handover = _build_shared_handover(keys)
-        return cls._build_around(read_network_handover(handover, _read_duckdb_limits()))
+        limits = _read_duckdb_limits()
+        network = cls._build_around(read_network_handover(handover, limits))
+        network._run_values = find_handover_run_values(handover, limits)
+        return network
+
+    @property
+    def has_run_values(self) -> bool:
+        return self._find_run_values() is not None
+
+    def _find_run_values(self) -> HandoverRunValues | None:
+        """An edit clears the results, so the run values go with them."""
+        if self._model.status is not NetworkStatus.SUCCEEDED:
+            return None
+        return self._run_values
 
     def _validate_solve(
         self,
