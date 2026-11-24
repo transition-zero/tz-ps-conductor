@@ -91,8 +91,8 @@ export function serveMap(map: NetworkMap) {
 
 export const NETWORK = "/projects/gb/networks/zonal";
 
-export async function openMap(path = `${NETWORK}/map`) {
-	const rendered = await renderWithRouter({ initialLocation: path });
+export async function openMap(path = `${NETWORK}/map`, browser = false) {
+	const rendered = await renderWithRouter({ initialLocation: path, browser });
 	await screen.findByTestId("map");
 	return rendered;
 }

@@ -24,6 +24,7 @@ import {
 import type { DataGridHandle } from "@/components/data-grid";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
 import { ComponentPanel } from "@/features/component-panel/component-panel";
+import { DiscardDialog } from "@/features/component-panel/discard-dialog";
 import { namesCarrier } from "@/features/component-panel/panel-fields";
 import { useBeforeUnload } from "@/features/component-panel/use-before-unload";
 import { AddMenu } from "@/features/components/add-menu";
@@ -84,13 +85,6 @@ import {
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
-import {
-	Dialog,
-	DialogContent,
-	DialogFooter,
-	DialogHeader,
-	DialogTitle,
-} from "@/ui/dialog";
 import {
 	CopyIcon,
 	DownloadIcon,
@@ -1120,43 +1114,20 @@ export function ComponentsPageCard({
 					/>
 				</Card>
 			)}
-			<Dialog
+			<DiscardDialog
 				open={asking !== undefined || blocker.status === "blocked"}
-				onOpenChange={(open) => {
-					if (open) return;
+				onKeep={() => {
 					setAsking(undefined);
 					blocker.reset?.();
 				}}
-			>
-				<DialogContent showCloseButton={false} className="sm:max-w-100">
-					<DialogHeader>
-						<DialogTitle>{t`Discard your input?`}</DialogTitle>
-					</DialogHeader>
-					<DialogFooter>
-						<Button
-							variant="outline"
-							onClick={() => {
-								setAsking(undefined);
-								blocker.reset?.();
-							}}
-						>
-							{t`Keep editing`}
-						</Button>
-						<Button
-							variant="destructive"
-							onClick={() => {
-								if (blocker.status === "blocked") {
-									panelUnsaved.current = false;
-									blocker.proceed();
-								} else if (asking !== undefined) showPanel(asking.next);
-								setAsking(undefined);
-							}}
-						>
-							{t`Discard`}
-						</Button>
-					</DialogFooter>
-				</DialogContent>
-			</Dialog>
+				onDiscard={() => {
+					if (blocker.status === "blocked") {
+						panelUnsaved.current = false;
+						blocker.proceed();
+					} else if (asking !== undefined) showPanel(asking.next);
+					setAsking(undefined);
+				}}
+			/>
 		</div>
 	);
 }

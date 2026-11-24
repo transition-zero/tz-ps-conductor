@@ -22,6 +22,7 @@ import type { TypeNoun } from "@/features/components/use-range-writes";
 import { isSet, stepsOf, type TypeSeries } from "@/features/components/utils";
 import type { Attributes, DraftRow } from "@/features/drafts/draft";
 import type { WriteOutcome } from "@/features/drafts/store";
+import { Button } from "@/ui/button";
 import { ScrollArea } from "@/ui/scroll-area";
 
 export type PanelMode =
@@ -94,6 +95,7 @@ export function ComponentPanel(props: ComponentPanelProps) {
 		bodyRef,
 		footer,
 	} = props;
+	const { t } = useLingui();
 	const [all, setAll] = useState(false);
 	const typeName = useTypeName(
 		mode.kind === "status" ? mode.type : (description?.url_token ?? ""),
@@ -155,6 +157,13 @@ export function ComponentPanel(props: ComponentPanelProps) {
 			</ScrollArea>
 			{footer !== undefined && (
 				<div className="shrink-0 border-t p-3">{footer}</div>
+			)}
+			{mode.kind === "view" && mode.onEdit !== undefined && (
+				<div className="flex shrink-0 justify-end border-t p-3">
+					<Button type="button" variant="outline" onClick={mode.onEdit}>
+						{t`Edit`}
+					</Button>
+				</div>
 			)}
 		</>
 	);

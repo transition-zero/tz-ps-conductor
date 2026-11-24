@@ -1879,7 +1879,7 @@ msgstr "Description"
 msgid "Differ by kind"
 msgstr "Differ by kind"
 
-#: src/features/components/components-page.tsx
+#: src/features/component-panel/discard-dialog.tsx
 #: src/features/drafts/draft-header-controls.tsx
 #: src/features/drafts/stale-draft-band.tsx
 #: src/features/shell/crumbs.tsx
@@ -1898,7 +1898,7 @@ msgstr "Discard draft"
 msgid "Discard the draft?"
 msgstr "Discard the draft?"
 
-#: src/features/components/components-page.tsx
+#: src/features/component-panel/discard-dialog.tsx
 msgid "Discard your input?"
 msgstr "Discard your input?"
 
@@ -1979,6 +1979,10 @@ msgstr "Each is deleted with every version. Their runs are kept. This cannot be 
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Each series holds one value per snapshot. New labels would leave them without a match. Remove the series first, or keep a range of the snapshots you have."
 msgstr "Each series holds one value per snapshot. New labels would leave them without a match. Remove the series first, or keep a range of the snapshots you have."
+
+#: src/features/component-panel/component-panel.tsx
+msgid "Edit"
+msgstr "Edit"
 
 #. placeholder {0}: row.body.name
 #: src/features/component-panel/form-panel.tsx
@@ -2506,7 +2510,7 @@ msgstr "Its {networks, plural, one {# network is} other {# networks are}} delete
 msgid "just now"
 msgstr "just now"
 
-#: src/features/components/components-page.tsx
+#: src/features/component-panel/discard-dialog.tsx
 #: src/features/drafts/discard-draft-dialog.tsx
 #: src/features/drafts/save-version-dialog.tsx
 #: src/features/runs/solve-form.tsx

@@ -13,11 +13,16 @@ import {
 import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { DRAFT_STORE, draftKey, loadDraft } from "@/features/drafts/store";
+import {
+	DRAFT_STORE,
+	draftKey,
+	draftsSettled,
+	loadDraft,
+} from "@/features/drafts/store";
 import { useInspector } from "@/features/inspector/use-inspector";
 import { HOVER_OPACITY } from "@/features/map/constants";
 import { ABOVE_BUBBLES } from "@/features/map/map-hits";
-import { storeInIndexedDb } from "@/test/indexed-db";
+import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
 	click,
 	type DrawnFeature,
@@ -2922,5 +2927,342 @@ describe("the draft", () => {
 			panel.queryByText("The map shows the saved version until you save."),
 		).toBeNull();
 		expect(panel.getByText("An earlier version is read-only.")).toBeVisible();
+	});
+});
+
+describe("editing", () => {
+	beforeEach(() => {
+		// A line names its bus, which Apply requires.
+		serveNetwork({
+			fields: {
+				...FIELDS,
+				lines: (FIELDS.lines ?? []).map((each) =>
+					each.name === "bus0" ? { ...each, value_type: "string" } : each,
+				),
+			},
+			rows: {
+				...ROWS,
+				lines: [
+					{
+						component_type: "Line",
+						name: "n-c",
+						bus0: "North",
+						s_nom: 1490.4,
+						s_nom_extendable: true,
+					},
+				],
+			},
+		});
+	});
+
+	const stored = async () => {
+		await act(() => draftsSettled());
+		return storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"));
+	};
+
+	// Opens n-c's panel, then its edit mode, and gives the panel.
+	const editLine = async () => {
+		click("branch-lines", named("branches", "n-c"));
+		const aside = await inspector("n-c");
+		await userEvent.click(
+			await within(aside).findByRole("button", { name: "Edit" }),
+		);
+		await within(aside).findByRole("heading", { name: "Edit n-c" });
+		return aside;
+	};
+
+	const typePower = async (aside: HTMLElement, text: string) => {
+		const power = await within(aside).findByRole("textbox", {
+			name: /Nominal power/,
+		});
+		await userEvent.clear(power);
+		await userEvent.type(power, text);
+		return power;
+	};
+
+	const discardPrompt = () =>
+		screen.findByRole("dialog", { name: "Discard your input?" });
+
+	test("an earlier version's panel has no Edit", async () => {
+		// Arrange
+		serveMap({ ...SMALL, version_id: "v1" });
+		await openMap(`${NETWORK}/versions/v1/map`);
+
+		// Act
+		click("branch-lines", named("branches", "n-c"));
+
+		// Assert
+		const panel = within(await inspector("n-c"));
+		await panel.findByRole("textbox", { name: /Nominal power/ });
+		expect(panel.getByText("An earlier version is read-only.")).toBeVisible();
+		expect(panel.queryByRole("button", { name: "Edit" })).toBeNull();
+	});
+
+	test("Edit and Apply to draft write the draft, and Undo takes it back", async () => {
+		// Arrange
+		await openMap();
+		const aside = await editLine();
+		await typePower(aside, "700");
+
+		// Act
+		await userEvent.click(
+			within(aside).getByRole("button", { name: "Apply to draft" }),
+		);
+
+		// Assert
+		const panel = within(aside);
+		await panel.findByRole("heading", { name: "n-c" });
+		const power = panel.getByRole("textbox", { name: /Nominal power/ });
+		expect(power).toHaveValue("700");
+		expect(power).toHaveAttribute("readonly");
+		expect(
+			within(
+				power.closest<HTMLElement>('[data-slot="field"]') as HTMLElement,
+			).getByText("Edited in your draft"),
+		).toBeInTheDocument();
+		expect(await stored()).toMatchObject({
+			entries: [
+				{
+					op: "update",
+					type: "lines",
+					name: "n-c",
+					patch: { s_nom: 700 },
+					before: { s_nom: 1490.4 },
+				},
+			],
+		});
+		expect(
+			screen.getByRole("button", { name: /draft with 1 change/ }),
+		).toBeVisible();
+		expect(
+			screen.getByRole("button", { name: "Save and solve" }),
+		).toBeVisible();
+
+		// Act
+		await userEvent.click(
+			screen.getByRole("button", { name: "Undo last edit" }),
+		);
+
+		// Assert
+		await waitFor(() => expect(power).toHaveValue("1,490.4"));
+		expect(
+			((await stored()) as { entries?: unknown[] } | undefined)?.entries ?? [],
+		).toEqual([]);
+	});
+
+	test("a rename keeps the selection on the saved name, and the heading shows the new name with Saved as", async () => {
+		// Arrange
+		const { router } = await openMap();
+		const aside = await editLine();
+		const name = within(aside).getByRole("textbox", { name: "Name" });
+		await waitFor(() => expect(name).toBeEnabled());
+		await userEvent.clear(name);
+		await userEvent.type(name, "n-c new");
+
+		// Act
+		await userEvent.click(
+			within(aside).getByRole("button", { name: "Apply to draft" }),
+		);
+
+		// Assert
+		const panel = within(aside);
+		expect(
+			await panel.findByRole("heading", { name: "n-c new" }),
+		).toBeVisible();
+		expect(panel.getByText("Saved as n-c")).toBeVisible();
+		expect(router.state.location.search).toEqual({ selected: "lines/n-c" });
+		expect(named("branches", "n-c")?.properties.selected).toBe(true);
+	});
+
+	test("Escape with input asks Discard your input? and Keep editing keeps it", async () => {
+		// Arrange
+		await openMap();
+		const aside = await editLine();
+		const power = await typePower(aside, "700");
+
+		// Act
+		await userEvent.keyboard("{Escape}");
+
+		// Assert
+		const prompt = await discardPrompt();
+
+		// Act
+		await userEvent.click(
+			within(prompt).getByRole("button", { name: "Keep editing" }),
+		);
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("dialog", { name: "Discard your input?" }),
+			).toBeNull(),
+		);
+		expect(power).toHaveValue("700");
+		expect(
+			within(aside).getByRole("heading", { name: "Edit n-c" }),
+		).toBeVisible();
+
+		// Act
+		await userEvent.keyboard("{Escape}");
+		await userEvent.click(
+			within(await discardPrompt()).getByRole("button", { name: "Discard" }),
+		);
+
+		// Assert
+		expect(
+			await within(aside).findByRole("heading", { name: "n-c" }),
+		).toBeVisible();
+		expect(
+			within(aside).getByRole("textbox", { name: /Nominal power/ }),
+		).toHaveValue("1,490.4");
+	});
+
+	test("selecting another component with input asks first, and Discard moves on", async () => {
+		// Arrange
+		const { router } = await openMap();
+		const aside = await editLine();
+		const power = await typePower(aside, "700");
+
+		// Act
+		click("buses", named("buses", "North"));
+
+		// Assert
+		const prompt = await discardPrompt();
+		expect(power).toBeVisible();
+		expect(power).toHaveValue("700");
+		expect(router.state.location.search).toEqual({ selected: "lines/n-c" });
+
+		// Act
+		await userEvent.click(
+			within(prompt).getByRole("button", { name: "Discard" }),
+		);
+
+		// Assert
+		expect(await inspector("North")).toBeVisible();
+		expect(router.state.location.search).toEqual({ selected: "buses/North" });
+	});
+
+	test("Back with input asks first", async () => {
+		// Arrange
+		const { router } = await openMap(`${NETWORK}/map`, true);
+		click("buses", named("buses", "North"));
+		await inspector("North");
+		const aside = await editLine();
+		const power = await typePower(aside, "700");
+
+		// Act
+		act(() => router.history.back());
+
+		// Assert
+		const prompt = await discardPrompt();
+		expect(power).toBeVisible();
+		expect(power).toHaveValue("700");
+		expect(router.state.location.search).toEqual({ selected: "lines/n-c" });
+
+		// Act
+		await userEvent.click(
+			within(prompt).getByRole("button", { name: "Discard" }),
+		);
+
+		// Assert
+		expect(await inspector("North")).toBeVisible();
+		expect(router.state.location.search).toEqual({ selected: "buses/North" });
+	});
+
+	test("moving to an earlier version with input asks first", async () => {
+		// Arrange
+		const { router } = await openMap();
+		const aside = await editLine();
+		const power = await typePower(aside, "700");
+
+		// Act
+		act(() =>
+			router.history.push(`${NETWORK}/versions/v1/map?selected=lines/n-c`),
+		);
+
+		// Assert
+		const prompt = await discardPrompt();
+		expect(power).toBeVisible();
+		expect(power).toHaveValue("700");
+		expect(router.state.location.pathname).toBe(`${NETWORK}/map`);
+
+		// Act
+		await userEvent.click(
+			within(prompt).getByRole("button", { name: "Discard" }),
+		);
+
+		// Assert
+		await waitFor(() =>
+			expect(router.state.location.pathname).toBe(`${NETWORK}/versions/v1/map`),
+		);
+	});
+
+	test("the panel keeps its input while the network moves past the rows, and Apply waits for them", async () => {
+		// Arrange
+		let release = () => {};
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		server.use(
+			getGetNetworkMapMockHandler(({ request }) => ({
+				...SMALL,
+				version_id: new URL(request.url).searchParams.get("version") ?? "v2",
+			})),
+		);
+		const { queryClient } = await openMap();
+		const aside = await editLine();
+		const power = await typePower(aside, "700");
+		server.use(
+			getListComponentsMockHandler(async ({ request, params }) => {
+				const version = new URL(request.url).searchParams.get("version");
+				if (params.type === "lines" && version === "v3") await held;
+				const items = ROWS[String(params.type)] ?? [];
+				return {
+					version_id: version ?? "v2",
+					items,
+					total: items.length,
+					limit: null,
+					offset: 0,
+				};
+			}),
+		);
+
+		// Act
+		act(() => {
+			queryClient.setQueryData(
+				getGetNetworkQueryKey("gb", "zonal"),
+				(was: { version_id: string } | undefined) =>
+					was && { ...was, version_id: "v3" },
+			);
+		});
+		await settle();
+
+		// Assert
+		const apply = within(aside).getByRole("button", { name: "Apply to draft" });
+		await waitFor(() => expect(apply).toBeDisabled());
+
+		// Act
+		release();
+
+		// Assert
+		await waitFor(() => expect(apply).toBeEnabled());
+		expect(power).toHaveValue("700");
+	});
+
+	test("Escape in view mode closes the drawer", async () => {
+		// Arrange
+		const { router } = await openMap();
+		const aside = await editLine();
+		await userEvent.click(
+			within(aside).getByRole("button", { name: "Cancel" }),
+		);
+		await within(aside).findByRole("heading", { name: "n-c" });
+
+		// Act
+		await userEvent.keyboard("{Escape}");
+
+		// Assert
+		await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
+		expect(router.state.location.search).toEqual({});
 	});
 });

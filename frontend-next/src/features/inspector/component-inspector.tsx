@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { notFound } from "@tanstack/react-router";
+import { notFound, useBlocker } from "@tanstack/react-router";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
@@ -8,27 +8,34 @@ import {
 	getGetFrameworkComponentTypeQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import { type ReactNode, useId, useMemo } from "react";
+import { type ReactNode, useId, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import {
 	ComponentPanel,
 	type PanelMode,
 } from "@/features/component-panel/component-panel";
+import { DiscardDialog } from "@/features/component-panel/discard-dialog";
 import { namesCarrier } from "@/features/component-panel/panel-fields";
+import { useBeforeUnload } from "@/features/component-panel/use-before-unload";
 import { useTypeName } from "@/features/component-panel/use-type-name";
+import type { EditScope } from "@/features/components/use-edit-scope";
+import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
 import {
 	gridFields,
 	referenceFields,
 	type TypeSeries,
 	typeTokens,
 } from "@/features/components/utils";
-import { overlayRows } from "@/features/drafts/draft";
+import { type DraftRow, overlayRows } from "@/features/drafts/draft";
+import { readDraft } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
+import { singular } from "@/features/drafts/utils";
 import {
 	type InspectorTarget,
 	useInspector,
 } from "@/features/inspector/use-inspector";
 import { ReadFailed } from "@/features/networks/read-failed";
+import { typeNoun, typeNounOne } from "@/features/networks/utils";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { trapTab } from "@/lib/trap-tab";
 import { Drawer, DrawerContent } from "@/ui/drawer";
@@ -122,6 +129,7 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 	});
 	const held = series.data?.series[target.type] ?? NO_SERIES;
 	const typeName = useTypeName(target.type, description.data?.component_type);
+	const setUnsaved = useInspector((state) => state.setUnsaved);
 	const draft = useDraft(
 		target.project,
 		target.name,
@@ -146,15 +154,15 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		[description.data, typeItems],
 	);
 	const items = rows.data?.items;
+	const overlaid = useMemo(
+		() =>
+			items === undefined || componentType === undefined
+				? undefined
+				: overlayRows(draft, target.type, componentType, items, references),
+		[draft, target.type, componentType, items, references],
+	);
 	const row = useMemo(() => {
-		if (items === undefined || componentType === undefined) return undefined;
-		const overlaid = overlayRows(
-			draft,
-			target.type,
-			componentType,
-			items,
-			references,
-		);
+		if (overlaid === undefined) return undefined;
 		return (
 			overlaid.find((each) => each.key === target.component) ??
 			overlaid.find(
@@ -162,7 +170,50 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 					each.status === "created" && each.body.name === target.component,
 			)
 		);
-	}, [draft, target.type, target.component, componentType, items, references]);
+	}, [overlaid, target.component]);
+	const fields = useMemo(
+		() =>
+			description.data && row
+				? gridFields(description.data, [row.body], held)
+				: NO_FIELDS,
+		[description.data, row, held],
+	);
+	const versionId = rows.data?.version_id;
+	const scopeRows = useMemo(
+		() =>
+			items === undefined || versionId === undefined
+				? undefined
+				: { items, version: versionId },
+		[items, versionId],
+	);
+	const scope = useTypeEditScope({
+		project: target.project,
+		name: target.name,
+		version: target.pinned,
+		framework: target.framework,
+		type: target.type,
+		fields,
+		rows: scopeRows,
+	});
+	// The row as Edit opened it; undefined in view mode.
+	const [editRow, setEditRow] = useState<DraftRow>();
+	// The scope Edit last had, kept while a refresh takes `scope` away, so the form
+	// stays mounted and keeps its input.
+	const [heldScope, setHeldScope] = useState<EditScope>();
+	const panelScope = editRow === undefined ? undefined : (scope ?? heldScope);
+	if (panelScope !== heldScope) setHeldScope(panelScope);
+	const unsaved = useInspector((state) => state.unsaved);
+	const asking = useInspector((state) => state.asking !== null);
+	useBeforeUnload(unsaved);
+	const blocker = useBlocker({
+		shouldBlockFn: ({ current, next }) =>
+			useInspector.getState().unsaved &&
+			(current.pathname !== next.pathname ||
+				(current.search as { selected?: string }).selected !==
+					(next.search as { selected?: string }).selected),
+		withResolver: true,
+		enableBeforeUnload: false,
+	});
 
 	if (
 		isApiNotFound(rows.error) &&
@@ -182,7 +233,12 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 
 	let mode: PanelMode;
 	let state: string;
-	if (error) {
+	// The form outlasts a refresh that fails or finds the component gone, so its input
+	// is kept and Apply says what became of the component.
+	if (editRow !== undefined && panelScope !== undefined) {
+		state = "edit";
+		mode = { kind: "edit", row: editRow };
+	} else if (error) {
 		state = "error";
 		mode = status(
 			<ReadFailed
@@ -230,11 +286,17 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		if (row.status === "deleted") notes.push(t`Deleted in the draft`);
 		if (row.status === "created")
 			notes.push(t`Added in the draft; edit it in Components`);
+		const editable =
+			target.pinned === undefined &&
+			scope !== undefined &&
+			row.status !== "created" &&
+			row.status !== "deleted";
 		mode = {
 			kind: "view",
 			row,
 			notes,
 			...(row.body.name !== row.key && { savedAs: row.key }),
+			...(editable && { onEdit: () => setEditRow(row) }),
 		};
 	}
 
@@ -251,18 +313,15 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 				}
 				if (event.key !== "Escape") return;
 				event.stopPropagation();
-				target.onClose();
+				// The form's own Escape returns to view mode.
+				if (mode.kind !== "edit") target.onClose();
 			}}
 			className="flex min-h-0 flex-1 flex-col outline-none"
 		>
 			<ComponentPanel
 				mode={mode}
 				description={description.data}
-				fields={
-					description.data && row
-						? gridFields(description.data, [row.body], held)
-						: NO_FIELDS
-				}
+				fields={fields}
 				series={held}
 				colours={colours}
 				headingId={title}
@@ -277,6 +336,37 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 						</p>
 					)
 				}
+				editing={panelScope}
+				writable={scope !== undefined}
+				noun={{
+					one: typeNounOne(target.type) ?? singular(componentType ?? ""),
+					other: typeNoun(target.type),
+				}}
+				liveRow={(edited) =>
+					overlayRows(
+						readDraft(target.project, target.name),
+						target.type,
+						componentType ?? "",
+						items ?? [],
+						references,
+					).find((each) => each.key === edited.key)
+				}
+				onUnsavedChange={setUnsaved}
+				onDone={() => setEditRow(undefined)}
+				onCancel={() =>
+					useInspector.getState().guard(() => setEditRow(undefined))
+				}
+			/>
+			<DiscardDialog
+				open={asking || blocker.status === "blocked"}
+				onKeep={() => {
+					useInspector.getState().keep();
+					blocker.reset?.();
+				}}
+				onDiscard={() => {
+					useInspector.getState().discard();
+					if (blocker.status === "blocked") blocker.proceed?.();
+				}}
 			/>
 		</aside>
 	);
