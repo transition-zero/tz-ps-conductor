@@ -3116,3 +3116,72 @@ test("Save sends every name-only operation first, then the rest of a renamed row
 		},
 	]);
 });
+
+async function rightClick(row: string, column: string) {
+	await userEvent.pointer({ keys: "[MouseRight]", target: cell(row, column) });
+	return within(await screen.findByRole("menu"));
+}
+
+test("a range's Revert over a renamed name and another cell leaves the name and its references", async () => {
+	// Arrange
+	storeEntries([
+		{
+			op: "update",
+			type: "buses",
+			name: "Z1",
+			patch: { name: "Z5", v_nom: 500 },
+			before: { name: "Z1", v_nom: 400 },
+		},
+		{
+			op: "update",
+			type: "generators",
+			name: "Z1 gas",
+			patch: { bus: "Z5" },
+			before: { bus: "Z1" },
+		},
+	]);
+	await open();
+	await userEvent.click(cell("Z1", "name"));
+	await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}");
+
+	// Act
+	const menu = await rightClick("Z1", "v_nom");
+	await userEvent.click(menu.getByRole("menuitem", { name: "Revert 1 cell" }));
+
+	// Assert
+	await entriesBecome([
+		{ op: "update", name: "Z1", patch: { name: "Z5" } },
+		{ op: "update", name: "Z1 gas", patch: { bus: "Z5" } },
+	]);
+});
+
+test("a range's Revert of the idx on a retyped Shape holds its saved text", async () => {
+	// Arrange
+	arrangeTyped();
+	await open("shapes", "S-line");
+	await retype("S-line", "Bus");
+	await editIdx("S-line", "L2");
+	await entriesBecome([sLineOn("Bus", "L2")]);
+
+	// Act
+	const menu = await rightClick("S-line", "idx");
+	await userEvent.click(menu.getByRole("menuitem", { name: "Revert 1 cell" }));
+
+	// Assert
+	await entriesBecome([sLineOn("Bus", "L1")]);
+});
+
+test("a range's Revert of the type lets go of an idx held at its saved text", async () => {
+	// Arrange
+	arrangeTyped();
+	await open("shapes", "S-line");
+	await retype("S-line", "Bus");
+	await entriesBecome([sLineOn("Bus", "L1")]);
+
+	// Act
+	const menu = await rightClick("S-line", "component");
+	await userEvent.click(menu.getByRole("menuitem", { name: "Revert 1 cell" }));
+
+	// Assert
+	await waitFor(async () => expect(await stored()).toBeUndefined());
+});

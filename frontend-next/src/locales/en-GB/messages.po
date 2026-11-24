@@ -75,6 +75,11 @@ msgstr "{0, plural, one {# link} other {# links}} · {1}"
 msgid "{0, plural, one {# network} other {# networks}}"
 msgstr "{0, plural, one {# network} other {# networks}}"
 
+#. placeholder {0}: taken.size
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "{0, plural, one {# new component is left out: it is deleted with what it refers to.} other {# new components are left out: they are deleted with what they refer to.}}"
+msgstr "{0, plural, one {# new component is left out: it is deleted with what it refers to.} other {# new components are left out: they are deleted with what they refer to.}}"
+
 #. placeholder {0}: labels.labels.length
 #. placeholder {0}: plan.count
 #: src/features/networks/time-axis/time-axis-fields.tsx
@@ -87,10 +92,25 @@ msgstr "{0, plural, one {# step} other {# steps}}"
 msgid "{0, plural, one {# transformer} other {# transformers}} · {1}"
 msgstr "{0, plural, one {# transformer} other {# transformers}} · {1}"
 
+#. placeholder {0}: deleting.length
+#: src/features/components/use-range-writes.tsx
+msgid "{0, plural, one {Delete # {item}} other {Delete # {items}}}"
+msgstr "{0, plural, one {Delete # {item}} other {Delete # {items}}}"
+
+#. placeholder {0}: shownTicked.length
+#: src/features/components/components-page.tsx
+msgid "{0, plural, one {Exported # selected row as CSV} other {Exported # selected rows as CSV}}"
+msgstr "{0, plural, one {Exported # selected row as CSV} other {Exported # selected rows as CSV}}"
+
 #. placeholder {0}: labels.length
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
 msgstr "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
+
+#. placeholder {0}: reverted.length
+#: src/features/components/use-range-writes.tsx
+msgid "{0, plural, one {Revert # cell} other {Revert # cells}}"
+msgstr "{0, plural, one {Revert # cell} other {Revert # cells}}"
 
 #. placeholder {0}: carriers.length
 #: src/features/map/map-legend.tsx
@@ -241,6 +261,14 @@ msgstr "{buses, plural, one {# bus} other {# buses}}"
 msgid "{buses, plural, one {# bus} other {# buses}} · {branches, plural, one {# branch} other {# branches}}"
 msgstr "{buses, plural, one {# bus} other {# buses}} · {branches, plural, one {# branch} other {# branches}}"
 
+#: src/components/data-grid/data-grid.tsx
+msgid "{cells, plural, one {Copied # cell} other {Copied # cells}}"
+msgstr "{cells, plural, one {Copied # cell} other {Copied # cells}}"
+
+#: src/features/components/set-cells-dialog.tsx
+msgid "{cells, plural, one {One value for the # selected cell.} other {One value for the # selected cells.}}"
+msgstr "{cells, plural, one {One value for the # selected cell.} other {One value for the # selected cells.}}"
+
 #: src/features/history/compare-versions.tsx
 msgid "{changes, plural, one {# change} other {# changes}}"
 msgstr "{changes, plural, one {# change} other {# changes}}"
@@ -301,6 +329,10 @@ msgstr "{count, plural, one {# {one}} other {# {other}}}"
 msgid "{count, plural, one {# bus} other {# buses}}"
 msgstr "{count, plural, one {# bus} other {# buses}}"
 
+#: src/features/components/use-range-writes.tsx
+msgid "{count, plural, one {# cell not written} other {# cells not written}}"
+msgstr "{count, plural, one {# cell not written} other {# cells not written}}"
+
 #: src/features/shell/crumbs.tsx
 msgid "{count, plural, one {# change drafted on an earlier version} other {# changes drafted on an earlier version}}"
 msgstr "{count, plural, one {# change drafted on an earlier version} other {# changes drafted on an earlier version}}"
@@ -322,6 +354,22 @@ msgstr "{count, plural, one {# change} other {# changes}}"
 msgid "{count, plural, one {# network} other {# networks}} · Updated {updated}"
 msgstr "{count, plural, one {# network} other {# networks}} · Updated {updated}"
 
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "{count, plural, one {# series edit is left out with the component it belongs to.} other {# series edits are left out with the components they belong to.}}"
+msgstr "{count, plural, one {# series edit is left out with the component it belongs to.} other {# series edits are left out with the components they belong to.}}"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "{count, plural, one {# series edit is left out: its component is gone.} other {# series edits are left out: their components are gone.}}"
+msgstr "{count, plural, one {# series edit is left out: its component is gone.} other {# series edits are left out: their components are gone.}}"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "{count, plural, one {# series edit is left out: its time axis could not be checked.} other {# series edits are left out: their time axis could not be checked.}}"
+msgstr "{count, plural, one {# series edit is left out: its time axis could not be checked.} other {# series edits are left out: their time axis could not be checked.}}"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "{count, plural, one {# series edit is left out: the time axis changed.} other {# series edits are left out: the time axis changed.}}"
+msgstr "{count, plural, one {# series edit is left out: the time axis changed.} other {# series edits are left out: the time axis changed.}}"
+
 #: src/features/networks/network-facts.tsx
 msgid "{count, plural, one {# snapshot} other {# snapshots}}"
 msgstr "{count, plural, one {# snapshot} other {# snapshots}}"
@@ -334,6 +382,10 @@ msgstr "{count, plural, one {day} other {days}}"
 msgid "{count, plural, one {Draft · # unsaved change} other {Draft · # unsaved changes}}"
 msgstr "{count, plural, one {Draft · # unsaved change} other {Draft · # unsaved changes}}"
 
+#: src/features/components/use-range-writes.tsx
+msgid "{count, plural, one {Filled # cell} other {Filled # cells}}"
+msgstr "{count, plural, one {Filled # cell} other {Filled # cells}}"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "{count, plural, one {hour} other {hours}}"
 msgstr "{count, plural, one {hour} other {hours}}"
@@ -345,6 +397,10 @@ msgstr "{count, plural, one {minute} other {minutes}}"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "{count, plural, one {month} other {months}}"
 msgstr "{count, plural, one {month} other {months}}"
+
+#: src/features/components/use-range-writes.tsx
+msgid "{count, plural, one {Pasted into # cell} other {Pasted into # cells}}"
+msgstr "{count, plural, one {Pasted into # cell} other {Pasted into # cells}}"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "{count, plural, one {week} other {weeks}}"
@@ -382,6 +438,10 @@ msgstr "{days}d ago"
 #: src/features/networks/imported-tile.tsx
 msgid "{dropped, plural, one {# more warning was not kept; the server log holds it.} other {# more warnings were not kept; the server log holds them all.}}"
 msgstr "{dropped, plural, one {# more warning was not kept; the server log holds it.} other {# more warnings were not kept; the server log holds them all.}}"
+
+#: src/features/components/use-range-writes.tsx
+msgid "{dropped, plural, one {# pasted cell past the grid's edge left out.} other {# pasted cells past the grid's edge left out.}}"
+msgstr "{dropped, plural, one {# pasted cell past the grid's edge left out.} other {# pasted cells past the grid's edge left out.}}"
 
 #: src/features/components/type-list.tsx
 msgid "{edited} edited in your draft"
@@ -545,6 +605,14 @@ msgstr "{name} changed to v{now} while you were editing."
 msgid "{name} created"
 msgstr "{name} created"
 
+#: src/features/components/utils.ts
+msgid "{name} is a curve"
+msgstr "{name} is a curve"
+
+#: src/features/components/utils.ts
+msgid "{name} is a series"
+msgstr "{name} is a series"
+
 #: src/features/components/name-editor.tsx
 msgid "{name} is already in use."
 msgstr "{name} is already in use."
@@ -553,9 +621,25 @@ msgstr "{name} is already in use."
 msgid "{name} is back to how v{from} was. v{latest} stays in History."
 msgstr "{name} is back to how v{from} was. v{latest} stays in History."
 
+#: src/features/components/utils.ts
+msgid "{name} is not a checkbox"
+msgstr "{name} is not a checkbox"
+
+#: src/features/components/utils.ts
+msgid "{name} is read-only"
+msgstr "{name} is read-only"
+
+#: src/features/components/utils.ts
+msgid "{name} is required"
+msgstr "{name} is required"
+
 #: src/features/runs/solve-form.tsx
 msgid "{name} now has a newer version, so nothing was solved."
 msgstr "{name} now has a newer version, so nothing was solved."
+
+#: src/features/components/utils.ts
+msgid "{name}: {error}"
+msgstr "{name}: {error}"
 
 #: src/features/drafts/move-on-rename.ts
 msgid "{network} in {to} already had a draft in this browser, so the draft made in {from} was not moved."
@@ -861,6 +945,7 @@ msgstr "AND"
 msgid "and {0} more"
 msgstr "and {0} more"
 
+#: src/features/components/use-range-writes.tsx
 #: src/features/networks/delete-networks-dialog.tsx
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "and {more} more"
@@ -958,6 +1043,11 @@ msgstr "Bug report opened on GitHub"
 msgid "Build your first network"
 msgstr "Build your first network"
 
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "bus"
+msgstr "bus"
+
 #: src/features/inspector/component-inspector.tsx
 #: src/features/map/map-legend.tsx
 #: src/features/map/map-tooltip.tsx
@@ -982,6 +1072,7 @@ msgstr "Buses"
 
 #: src/components/confirm-delete-dialog.tsx
 #: src/components/rename-dialog.tsx
+#: src/features/components/set-cells-dialog.tsx
 #: src/features/drafts/reapply-draft-dialog.tsx
 #: src/features/networks/copy-network-picker.tsx
 #: src/features/networks/delete-networks-dialog.tsx
@@ -1021,6 +1112,11 @@ msgstr "Capacity"
 #: src/features/projects/projects-page.tsx
 msgid "Cards"
 msgstr "Cards"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "carrier"
+msgstr "carrier"
 
 #: src/features/map/map-tooltip.tsx
 #: src/features/networks/utils.ts
@@ -1084,6 +1180,7 @@ msgstr "Choose file"
 msgid "Choose one"
 msgstr "Choose one"
 
+#: src/components/data-grid/range-menu.tsx
 #: src/features/map/map-filter-chip.tsx
 msgid "Clear"
 msgstr "Clear"
@@ -1179,6 +1276,11 @@ msgstr "Compare versions"
 msgid "Complete"
 msgstr "Complete"
 
+#: src/features/components/components-page.tsx
+msgctxt "a single component of an unknown type, inside a sentence"
+msgid "component"
+msgstr "component"
+
 #: src/features/history/compare-table.tsx
 msgid "Component"
 msgstr "Component"
@@ -1252,6 +1354,10 @@ msgstr "Copied from"
 msgid "Copies that version's inputs. Drafts, results and History stay with the original."
 msgstr "Copies that version's inputs. Drafts, results and History stay with the original."
 
+#: src/components/data-grid/range-menu.tsx
+msgid "Copy"
+msgstr "Copy"
+
 #: src/features/networks/copy-network-picker.tsx
 msgid "Copy a network"
 msgstr "Copy a network"
@@ -1284,6 +1390,10 @@ msgstr "Could not check on the import. It may still be running."
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Could not check the latest version. Your draft is kept."
 msgstr "Could not check the latest version. Your draft is kept."
+
+#: src/components/data-grid/data-grid.tsx
+msgid "Could not copy the cells."
+msgstr "Could not copy the cells."
 
 #: src/features/networks/new-blank-network-dialog.tsx
 msgid "Could not create the network. Try again."
@@ -1428,6 +1538,10 @@ msgstr "Could not start the solve. Try again."
 msgid "Couldn't put back the name of {component}."
 msgstr "Couldn't put back the name of {component}."
 
+#: src/components/data-grid/range-menu.tsx
+msgid "Couldn't read the clipboard. Use Ctrl/⌘V to paste."
+msgstr "Couldn't read the clipboard. Use Ctrl/⌘V to paste."
+
 #: src/features/components/components-page.tsx
 msgid "Couldn't rename {from}."
 msgstr "Couldn't rename {from}."
@@ -1528,6 +1642,8 @@ msgid "Define"
 msgstr "Define"
 
 #: src/components/confirm-delete-dialog.tsx
+#: src/components/data-grid/range-menu.tsx
+#: src/features/components/components-page.tsx
 #: src/features/networks/delete-networks-dialog.tsx
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "Delete"
@@ -1560,6 +1676,10 @@ msgstr "Delete project…"
 msgid "Delete…"
 msgstr "Delete…"
 
+#: src/features/components/utils.ts
+msgid "Deleted"
+msgstr "Deleted"
+
 #: src/features/networks/delete-networks-bar.tsx
 msgid "Deleted {deleted, plural, one {# network} other {# networks}}"
 msgstr "Deleted {deleted, plural, one {# network} other {# networks}}"
@@ -1569,6 +1689,10 @@ msgstr "Deleted {deleted, plural, one {# network} other {# networks}}"
 #: src/features/shell/network-menu.tsx
 msgid "Deleted {name}"
 msgstr "Deleted {name}"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "deleted with what it refers to"
+msgstr "deleted with what it refers to"
 
 #: src/features/history/compare-table.tsx
 msgid "Delta"
@@ -1677,6 +1801,10 @@ msgstr "Drop a .nc file here"
 #: src/features/networks/import-network-dialog.tsx
 msgid "Drop one file at a time."
 msgstr "Drop one file at a time."
+
+#: src/features/components/components-page.tsx
+msgid "Duplicate"
+msgstr "Duplicate"
 
 #: src/features/networks/delete-networks-dialog.tsx
 msgid "Each is deleted with every version. Their runs are kept. This cannot be undone."
@@ -1856,6 +1984,10 @@ msgstr "Export"
 msgid "Export netCDF"
 msgstr "Export netCDF"
 
+#: src/features/components/components-page.tsx
+msgid "Export selected"
+msgstr "Export selected"
+
 #: src/features/history/compare-table.tsx
 msgid "Expression"
 msgstr "Expression"
@@ -1884,6 +2016,10 @@ msgstr "Feedback opened on GitHub"
 #: src/features/history/compare-table.tsx
 msgid "Field"
 msgstr "Field"
+
+#: src/components/data-grid/range-menu.tsx
+msgid "Fill down"
+msgstr "Fill down"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Filter input"
@@ -1952,6 +2088,11 @@ msgstr "From version"
 msgid "Full view"
 msgstr "Full view"
 
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "generator"
+msgstr "generator"
+
 #: src/features/inspector/component-inspector.tsx
 #: src/features/map/map-legend.tsx
 #: src/features/map/map-tooltip.tsx
@@ -1983,6 +2124,11 @@ msgid "Give each option a value."
 msgstr "Give each option a value."
 
 #: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "global"
+msgstr "global"
+
+#: src/features/networks/utils.ts
 msgid "Global"
 msgstr "Global"
 
@@ -1990,6 +2136,11 @@ msgstr "Global"
 msgctxt "constraints"
 msgid "Global"
 msgstr "Global"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "global constraint"
+msgstr "global constraint"
 
 #: src/features/networks/utils.ts
 msgid "Global constraint"
@@ -2235,6 +2386,10 @@ msgstr "Last updated"
 msgid "Layout"
 msgstr "Layout"
 
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Left out"
+msgstr "Left out"
+
 #: src/features/map/map-legend.tsx
 msgid "Legend"
 msgstr "Legend"
@@ -2268,11 +2423,21 @@ msgstr "Light"
 msgid "Like"
 msgstr "Like"
 
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "line"
+msgstr "line"
+
 #: src/features/inspector/component-inspector.tsx
 #: src/features/map/map-legend.tsx
 #: src/features/networks/utils.ts
 msgid "Line"
 msgstr "Line"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "line type"
+msgstr "line type"
 
 #: src/features/networks/utils.ts
 msgid "Line type"
@@ -2297,6 +2462,11 @@ msgstr "lines"
 msgid "Lines"
 msgstr "Lines"
 
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "link"
+msgstr "link"
+
 #: src/features/inspector/component-inspector.tsx
 #: src/features/map/map-legend.tsx
 #: src/features/networks/utils.ts
@@ -2311,6 +2481,11 @@ msgstr "links"
 #: src/features/networks/utils.ts
 msgid "Links"
 msgstr "Links"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "load"
+msgstr "load"
 
 #: src/features/networks/utils.ts
 msgid "Load"
@@ -2461,6 +2636,10 @@ msgstr "MW installed"
 #: src/features/runs/option-rows.tsx
 msgid "Name"
 msgstr "Name"
+
+#: src/features/components/utils.ts
+msgid "name can't be written"
+msgstr "name can't be written"
 
 #: src/features/runs/utils.ts
 msgid "Name each option once."
@@ -2711,6 +2890,11 @@ msgid "No versions match “{0}”"
 msgstr "No versions match “{0}”"
 
 #: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "node"
+msgstr "node"
+
+#: src/features/networks/utils.ts
 msgid "Node"
 msgstr "Node"
 
@@ -2761,6 +2945,10 @@ msgstr "Not started"
 #: src/components/data-grid/locale-text.ts
 msgid "not ticked"
 msgstr "not ticked"
+
+#: src/features/components/use-range-writes.tsx
+msgid "Not written"
+msgstr "Not written"
 
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Nothing changed, but this browser kept the old draft. Discard it if it comes back."
@@ -2938,6 +3126,10 @@ msgstr "Page not found"
 msgid "Pagination"
 msgstr "Pagination"
 
+#: src/components/data-grid/range-menu.tsx
+msgid "Paste"
+msgstr "Paste"
+
 #: src/features/history/compare-versions.tsx
 msgid "Pick again"
 msgstr "Pick again"
@@ -2981,6 +3173,11 @@ msgstr "Press Space to tick or untick this row"
 #: src/ui/pagination.tsx
 msgid "Previous"
 msgstr "Previous"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "process"
+msgstr "process"
 
 #: src/features/networks/utils.ts
 msgid "Process"
@@ -3409,9 +3606,26 @@ msgstr "Series to discard"
 msgid "Series to re-apply"
 msgstr "Series to re-apply"
 
+#: src/features/components/set-cells-dialog.tsx
+msgid "Set"
+msgstr "Set"
+
+#: src/features/components/set-cells-dialog.tsx
+msgid "Set selected cells"
+msgstr "Set selected cells"
+
+#: src/features/components/use-range-writes.tsx
+msgid "Set selected cells…"
+msgstr "Set selected cells…"
+
 #: src/features/networks/edit-weightings-dialog.tsx
 msgid "Set weightings"
 msgstr "Set weightings"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "shape"
+msgstr "shape"
 
 #: src/features/networks/utils.ts
 msgid "Shape"
@@ -3485,6 +3699,11 @@ msgid "Show table"
 msgstr "Show table"
 
 #: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "shunt impedance"
+msgstr "shunt impedance"
+
+#: src/features/networks/utils.ts
 msgid "Shunt impedance"
 msgstr "Shunt impedance"
 
@@ -3545,6 +3764,10 @@ msgstr "some ticked"
 msgid "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 msgstr "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 
+#: src/features/components/use-range-writes.tsx
+msgid "Space"
+msgstr "Space"
+
 #: src/features/map/map-controls.tsx
 msgid "Split"
 msgstr "Split"
@@ -3592,6 +3815,11 @@ msgstr "Stopped"
 msgid "Storage"
 msgstr "Storage"
 
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "storage unit"
+msgstr "storage unit"
+
 #: src/features/inspector/component-inspector.tsx
 #: src/features/map/map-legend.tsx
 #: src/features/map/map-tooltip.tsx
@@ -3611,6 +3839,11 @@ msgstr "Storage units"
 #: src/features/map/map-legend.tsx
 msgid "Storage units at their bus"
 msgstr "Storage units at their bus"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "store"
+msgstr "store"
 
 #: src/features/networks/utils.ts
 msgid "Store"
@@ -3668,8 +3901,18 @@ msgid "Table"
 msgstr "Table"
 
 #: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "tech"
+msgstr "tech"
+
+#: src/features/networks/utils.ts
 msgid "Tech"
 msgstr "Tech"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "tech node"
+msgstr "tech node"
 
 #: src/features/networks/utils.ts
 msgid "Tech node"
@@ -3708,6 +3951,10 @@ msgstr "The axis needs at least 2 snapshots to set weightings from their spacing
 #: src/features/networks/time-axis/timesteps.ts
 msgid "The axis would pass the year 9999."
 msgstr "The axis would pass the year 9999."
+
+#: src/components/data-grid/data-grid.tsx
+msgid "The cells shown changed before the clipboard was read. Paste again."
+msgstr "The cells shown changed before the clipboard was read. Paste again."
 
 #: src/features/history/compare-versions.tsx
 msgid "The comparison could not be read."
@@ -3907,6 +4154,10 @@ msgstr "This server does not import {framework} files."
 msgid "This solves v{0}, the current version of {name}."
 msgstr "This solves v{0}, the current version of {name}."
 
+#: src/features/components/use-range-writes.tsx
+msgid "Tick"
+msgstr "Tick"
+
 #: src/components/data-grid/locale-text.ts
 msgid "ticked"
 msgstr "ticked"
@@ -3957,11 +4208,21 @@ msgstr "To (inclusive)"
 msgid "Toggle attribution"
 msgstr "Toggle attribution"
 
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "transformer"
+msgstr "transformer"
+
 #: src/features/inspector/component-inspector.tsx
 #: src/features/map/map-legend.tsx
 #: src/features/networks/utils.ts
 msgid "Transformer"
 msgstr "Transformer"
+
+#: src/features/networks/utils.ts
+msgctxt "a single component of a type, inside a sentence"
+msgid "transformer type"
+msgstr "transformer type"
 
 #: src/features/networks/utils.ts
 msgid "Transformer type"
@@ -4025,6 +4286,10 @@ msgstr "Turn on hardware acceleration in your browser's settings, then reload th
 msgid "Type {typed} to confirm"
 msgstr "Type {typed} to confirm"
 
+#: src/features/components/use-range-writes.tsx
+msgid "Undo"
+msgstr "Undo"
+
 #: src/features/drafts/draft-header-controls.tsx
 msgid "Undo last edit"
 msgstr "Undo last edit"
@@ -4037,6 +4302,10 @@ msgstr "Unit"
 #: src/features/inspector/use-group-names.ts
 msgid "Unit commitment"
 msgstr "Unit commitment"
+
+#: src/features/components/use-range-writes.tsx
+msgid "Untick"
+msgstr "Untick"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Until"
@@ -4141,6 +4410,7 @@ msgstr "V{shown} · Draft · {short}"
 msgid "V{staleOn} · Stale"
 msgstr "V{staleOn} · Stale"
 
+#: src/features/components/set-cells-dialog.tsx
 #: src/features/runs/option-rows.tsx
 msgid "Value"
 msgstr "Value"

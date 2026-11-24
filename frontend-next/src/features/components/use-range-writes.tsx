@@ -1,0 +1,425 @@
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
+import {
+	createContext,
+	type ReactNode,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
+import type {
+	CellRange,
+	DataGridMenuItem,
+	PastedCell,
+} from "@/components/data-grid";
+import { SetCellsDialog } from "@/features/components/set-cells-dialog";
+import type {
+	EditScope,
+	WriteUndo,
+} from "@/features/components/use-edit-scope";
+import {
+	filledCells,
+	type GridCell,
+	isTrueFalse,
+	planCells,
+	revertedCells,
+	type SkippedCells,
+	spaceTicks,
+	type TypeSeries,
+	tickedCells,
+	tickId,
+} from "@/features/components/utils";
+import type { DraftRow } from "@/features/drafts/draft";
+import { ScrollArea } from "@/ui/scroll-area";
+import { toast } from "@/ui/toast";
+
+function notWritten(skipped: readonly SkippedCells[]) {
+	const count = skipped.reduce((sum, each) => sum + each.cells, 0);
+	return plural(count, {
+		one: "# cell not written",
+		other: "# cells not written",
+	});
+}
+
+const LISTED = 8;
+
+// A write that wrote nothing lists every cell, in a scrollable list; one that wrote
+// some lists the first eight.
+function SkippedList({
+	skipped,
+	limited = false,
+}: {
+	skipped: readonly SkippedCells[];
+	limited?: boolean;
+}) {
+	const { t, i18n } = useLingui();
+	const listed = limited ? skipped.slice(0, LISTED) : skipped;
+	const more = i18n.number(skipped.length - listed.length);
+	return (
+		<ScrollArea viewportClassName="max-h-48">
+			<ul aria-label={t`Not written`} className="flex flex-col gap-0.5">
+				{listed.map(({ key, name, reason }) => (
+					<li key={`${key}/${reason}`} className="flex gap-1.5">
+						<span
+							className="min-w-0 truncate font-medium text-foreground"
+							title={name}
+						>
+							{name}
+						</span>
+						<span>{reason}</span>
+					</li>
+				))}
+				{listed.length < skipped.length && <li>{t`and ${more} more`}</li>}
+			</ul>
+		</ScrollArea>
+	);
+}
+
+interface Written {
+	written: { rowId: string; colId: string }[];
+	count: number;
+	undo: WriteUndo | undefined;
+	skipped: SkippedCells[];
+}
+
+type SetCells = (range: CellRange, text: string) => void;
+
+export interface TypeNoun {
+	one: string;
+	other: string;
+}
+
+// Any tick, shown or not, stops the range counting, so a filter that hides every tick
+// leaves no Delete.
+function rowsToDelete(
+	range: CellRange,
+	rows: readonly DraftRow[],
+	ticked: readonly string[],
+	shownTicked: readonly string[],
+): DraftRow[] {
+	const ticks = ticked.length > 0 ? new Set(shownTicked) : undefined;
+	const covered = new Set(range.rowIds);
+	return rows.filter(
+		(row) =>
+			(ticks === undefined ? covered.has(row.key) : ticks.has(tickId(row))) &&
+			row.status !== "deleted",
+	);
+}
+
+// Set selected cells…, for an editor's Ctrl/Cmd+Enter.
+export const SetCellsContext = createContext<SetCells | undefined>(undefined);
+
+export interface RangeWrites {
+	clear: (range: CellRange) => void;
+	set: SetCells;
+	fillDown: (range: CellRange) => void;
+	paste: (
+		cells: PastedCell[],
+		dropped: number,
+	) =>
+		| { cells: { rowId: string; colId: string }[]; wrote: boolean }
+		| undefined;
+	space: (range: CellRange) => boolean;
+	menuItems: (range: CellRange) => DataGridMenuItem[][];
+	// The Set selected cells dialog, mounted beside the grid.
+	dialog: ReactNode;
+}
+
+// What a range writes into the draft; none on an earlier version.
+export function useRangeWrites({
+	editing,
+	rows,
+	fields,
+	series,
+	ticked,
+	shownTicked,
+	noun,
+}: {
+	editing: EditScope | undefined;
+	rows: readonly DraftRow[];
+	fields: readonly FieldDescription[];
+	series: TypeSeries;
+	ticked: readonly string[];
+	shownTicked: readonly string[];
+	noun: TypeNoun;
+}): RangeWrites | undefined {
+	const { t } = useLingui();
+	const [setting, setSetting] = useState<CellRange>();
+	// Counts every change of the scope's key, so a menu Paste whose clipboard read
+	// began in one scope writes nothing once any other has been shown, though the
+	// page has come back to the first.
+	const [scopeKey, setScopeKey] = useState({
+		key: editing?.key,
+		generation: 0,
+	});
+	if (scopeKey.key !== editing?.key) {
+		setScopeKey({ key: editing?.key, generation: scopeKey.generation + 1 });
+		setSetting(undefined);
+	}
+	const { generation } = scopeKey;
+	// A menu Paste writes once the clipboard is read, through the scope shown then if
+	// it is the one it started in, and onto the rows and fields shown then.
+	const shown = useRef({ editing, rows, fields, series, generation });
+	useLayoutEffect(() => {
+		shown.current = { editing, rows, fields, series, generation };
+	});
+	useLayoutEffect(
+		() => () => {
+			shown.current = { ...shown.current, editing: undefined };
+		},
+		[],
+	);
+	// Each toast whose Undo still works, to its watch's unsubscribe. A closed toast
+	// stays mounted through its exit, so its Undo checks it is still here.
+	const undos = useRef(new Map<string, () => void>());
+	const forget = (id: string) => {
+		undos.current.get(id)?.();
+		undos.current.delete(id);
+	};
+	const close = (id: string) => {
+		forget(id);
+		toast.close(id);
+	};
+	// On an earlier version, or another page, a toast's Undo would take back a change
+	// the person can no longer see.
+	const editable = editing !== undefined;
+	useEffect(() => {
+		if (!editable) return;
+		const shown = undos.current;
+		return () => {
+			for (const [id, stop] of [...shown]) {
+				stop();
+				shown.delete(id);
+				toast.close(id);
+			}
+		};
+	}, [editable]);
+	if (editing === undefined) return undefined;
+
+	const write = (
+		cells: readonly GridCell[],
+		fromSource: readonly SkippedCells[] = [],
+		checkboxesOnly = false,
+		listUnwritable = false,
+	): Written => {
+		const now = shown.current;
+		const { writes, skipped, accepted } = planCells(
+			cells,
+			now.rows,
+			now.fields,
+			now.series,
+			checkboxesOnly,
+			listUnwritable,
+		);
+		return {
+			written: accepted,
+			count: writes.length,
+			undo:
+				writes.length > 0
+					? (now.editing ?? editing).editCells(writes)
+					: undefined,
+			skipped: [...fromSource, ...skipped],
+		};
+	};
+	const warn = (skipped: readonly SkippedCells[], note?: string) => {
+		if (skipped.length === 0) {
+			if (note !== undefined) toast.add({ title: note, type: "warning" });
+			return;
+		}
+		toast.add({
+			title: notWritten(skipped),
+			description: (
+				<>
+					<SkippedList skipped={skipped} />
+					{note !== undefined && <p>{note}</p>}
+				</>
+			),
+			type: "warning",
+		});
+	};
+	// One toast for a write: its count, any cells it left out, and an Undo bound to
+	// its own step. A write that empties the draft has no Undo, as any edit that
+	// empties it.
+	const announce = (
+		title: string,
+		{ count, undo, skipped }: Written,
+		note?: string,
+	) => {
+		if (count === 0) {
+			warn(skipped, note);
+			return;
+		}
+		const id: string = toast.add({
+			title,
+			...(skipped.length > 0
+				? {
+						description: (
+							<>
+								<p>{notWritten(skipped)}</p>
+								<SkippedList skipped={skipped} limited />
+								{note !== undefined && <p>{note}</p>}
+							</>
+						),
+						type: "warning",
+					}
+				: {
+						description: note,
+						...(note !== undefined && { type: "warning" }),
+					}),
+			...(undo !== undefined && {
+				actionProps: {
+					children: t`Undo`,
+					onClick: () => {
+						if (!undos.current.has(id)) return;
+						close(id);
+						undo.undo();
+					},
+				},
+				onClose: () => forget(id),
+			}),
+		});
+		if (undo !== undefined) {
+			undos.current.set(
+				id,
+				undo.onStale(() => close(id)),
+			);
+		}
+	};
+	const allCells = ({ rowIds, colIds }: CellRange, text: string) =>
+		rowIds.flatMap((rowId) => colIds.map((colId) => ({ rowId, colId, text })));
+	const holdsTrueFalse = (range: CellRange) =>
+		fields.some(
+			(each) =>
+				isTrueFalse(each) &&
+				!each.is_output &&
+				range.colIds.includes(each.name),
+		);
+	const tick = (range: CellRange, mode: boolean | "toggle") => {
+		const cells = tickedCells(range, rows, fields, series, mode);
+		warn(write(cells, [], true, true).skipped);
+	};
+
+	const set: SetCells = (range, text) => {
+		write(allCells(range, text));
+	};
+
+	return {
+		clear: (range) => {
+			warn(write(allCells(range, "")).skipped);
+		},
+		set,
+		fillDown: (range) => {
+			const filled = filledCells(range, rows, fields, series);
+			const written = write(filled.cells, filled.skipped);
+			const { count } = written;
+			announce(
+				plural(count, {
+					one: "Filled # cell",
+					other: "Filled # cells",
+				}),
+				written,
+			);
+		},
+		paste: (cells, dropped) => {
+			if (
+				shown.current.editing === undefined ||
+				shown.current.generation !== generation
+			) {
+				return undefined;
+			}
+			const written = write(cells, [], false, true);
+			const { count } = written;
+			announce(
+				plural(count, {
+					one: "Pasted into # cell",
+					other: "Pasted into # cells",
+				}),
+				written,
+				dropped > 0
+					? plural(dropped, {
+							one: "# pasted cell past the grid's edge left out.",
+							other: "# pasted cells past the grid's edge left out.",
+						})
+					: undefined,
+			);
+			return { cells: written.written, wrote: count > 0 };
+		},
+		space: (range) => {
+			if (!holdsTrueFalse(range)) return false;
+			tick(range, "toggle");
+			return true;
+		},
+		menuItems: (range) => {
+			const reverted = revertedCells(range, rows, editing.revertible);
+			const ticks = holdsTrueFalse(range);
+			const spaced = !ticks || spaceTicks(range, rows, fields, series);
+			const space = t`Space`;
+			const deleting = rowsToDelete(range, rows, ticked, shownTicked);
+			const { one: item, other: items } = noun;
+			return [
+				[
+					{
+						label: t`Set selected cells…`,
+						onSelect: () => setSetting(range),
+					},
+					{
+						label: t`Tick`,
+						...(ticks && spaced && { shortcut: space }),
+						disabled: !ticks,
+						onSelect: () => tick(range, true),
+					},
+					...(ticks
+						? [
+								{
+									label: t`Untick`,
+									...(!spaced && { shortcut: space }),
+									onSelect: () => tick(range, false),
+								},
+							]
+						: []),
+				],
+				[
+					...(reverted.length === 0
+						? []
+						: [
+								{
+									label: plural(reverted.length, {
+										one: "Revert # cell",
+										other: "Revert # cells",
+									}),
+									onSelect: () => editing.revertCells(reverted),
+								},
+							]),
+					...(deleting.length === 0
+						? []
+						: [
+								{
+									label: plural(deleting.length, {
+										one: `Delete # ${item}`,
+										other: `Delete # ${items}`,
+									}),
+									variant: "destructive" as const,
+									disabled: true,
+									onSelect: () => {},
+								},
+							]),
+				],
+			];
+		},
+		dialog: (
+			<SetCellsDialog
+				cells={
+					setting === undefined
+						? undefined
+						: setting.rowIds.length * setting.colIds.length
+				}
+				onClose={() => setSetting(undefined)}
+				onSet={(text) => {
+					if (setting !== undefined) set(setting, text);
+				}}
+			/>
+		),
+	};
+}

@@ -20,6 +20,7 @@ export function SelectionBar({
 	return (
 		<div
 			role="toolbar"
+			data-slot="selection-bar"
 			aria-label={t`Selected`}
 			onKeyDown={(event) => {
 				if (event.key === "Escape") onClear();

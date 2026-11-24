@@ -2,9 +2,19 @@ import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import { createContext, use } from "react";
 import type { DraftRow } from "@/features/drafts/draft";
 
+// Takes back one write while it is still the last. `onStale` calls its listener once
+// it no longer is, and answers the unsubscribe.
+export interface WriteUndo {
+	undo: () => void;
+	onStale: (listener: () => void) => () => void;
+}
+
 // What an editor in the grid writes through. Each write goes to the draft by the
 // row's key and the field, never as the row body the grid shows, which holds outputs.
 export interface EditScope {
+	// The network, component type and base version written to. A scope rebuilt for the
+	// same three, as when Results is toggled, keeps it.
+	key: string;
 	project: string;
 	name: string;
 	framework: string;
@@ -18,6 +28,14 @@ export interface EditScope {
 	revert: (row: DraftRow, field: string) => void;
 	// False where a Revert would change nothing, though the cell is changed.
 	revertible: (row: DraftRow, field: string) => boolean;
+	// Every write as one draft change, which one Undo takes back. Answers none when
+	// the draft did not change.
+	editCells: (
+		writes: readonly { row: DraftRow; field: string; value: unknown }[],
+	) => WriteUndo | undefined;
+	// Each cell back to the value the draft recorded before its edit, as one draft
+	// change.
+	revertCells: (cells: readonly { row: DraftRow; field: string }[]) => void;
 	// Absent while the framework's types are read, which tell what can name the row.
 	rename?: (row: DraftRow, name: string) => void;
 	// The names a rename of the row keyed `key` may not take: every other row's name,

@@ -1,3 +1,4 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import {
 	type QueryClient,
@@ -29,14 +30,22 @@ import {
 	canRename,
 	chosenEntries,
 	conflictsWith,
+	createsTaken,
+	danglingAfter,
 	entryId,
 	type FieldConflict,
 	leftOut,
 	needsChoice,
 	type Rebase,
 	type RebaseItem,
+	type Retarget,
+	type SeriesLeftOut,
+	seriesAfter,
+	seriesId,
+	seriesLeftOutCounts,
 	stillNamed,
 	unresolved,
+	seriesLeftOut as whyLeftOut,
 } from "@/features/drafts/rebase";
 import { type DraftRecord, seriesPart } from "@/features/drafts/record";
 import { changedSeries } from "@/features/drafts/series-draft";
@@ -132,22 +141,20 @@ function ReapplyDraftDialogBody({
 		) {
 			return;
 		}
-		let cancelled = false;
-		readRebase(queryClient, { project, name }, record).then(
+		const reading = new AbortController();
+		readRebase(queryClient, { project, name }, record, reading.signal).then(
 			(rebase) => {
-				if (cancelled) return;
+				if (reading.signal.aborted) return;
 				setChoices(new Map());
 				setUnchecked(undefined);
 				setRead({ planned: record, rebase });
 			},
 			(error: unknown) => {
-				if (cancelled) return;
+				if (reading.signal.aborted) return;
 				setRead({ planned: record, error: problemOf(error)?.detail });
 			},
 		);
-		return () => {
-			cancelled = true;
-		};
+		return () => reading.abort();
 	}, [queryClient, project, name, record, onDone, read, latest]);
 
 	const rebase =
@@ -173,6 +180,14 @@ function ReapplyDraftDialogBody({
 		rebase === undefined ? new Map() : chosenEntries(rebase, choices);
 	const conflictsOf = (item: RebaseItem): FieldConflict[] =>
 		conflicts.get(entryId(item.entry)) ?? item.conflicts;
+	const taken =
+		rebase === undefined ? new Map() : createsTaken(rebase, choices);
+	const toTaken =
+		rebase === undefined ? new Map() : danglingAfter(rebase, choices);
+	const danglingOf = (item: RebaseItem): Retarget[] => [
+		...(item.dangling ?? []),
+		...(toTaken.get(entryId(item.entry)) ?? []),
+	];
 
 	const detail = (item: RebaseItem): string[] | undefined => {
 		if (item.dropped === "already-deleted")
@@ -201,7 +216,7 @@ function ReapplyDraftDialogBody({
 				({ field, name: retargeted }) =>
 					t`${field} now names ${on}'s ${retargeted}`,
 			),
-			...(item.dangling ?? []).map(
+			...danglingOf(item).map(
 				({ field, name: dangling }) =>
 					t`${field} names ${dangling}, which is not in ${on}`,
 			),
@@ -222,13 +237,22 @@ function ReapplyDraftDialogBody({
 		const entryName = item.entry.name;
 		const suggestion = item.taken?.suggestion;
 		const now = chosen.get(id);
+		const deleted = taken.has(id);
 		const emptied =
-			now === undefined && item.outcome !== "dropped" && !needsChoice(item);
+			now === undefined &&
+			item.outcome !== "dropped" &&
+			!needsChoice(item) &&
+			!deleted;
 		return {
 			entry: now ?? item.entry,
 			id: `${item.entry.op}/${id}`,
-			detail: emptied ? [t`already so in ${on}`] : detail(item),
-			muted: item.outcome === "dropped" || choice === "drop" || emptied,
+			detail: deleted
+				? [t`deleted with what it refers to`]
+				: emptied
+					? [t`already so in ${on}`]
+					: detail(item),
+			muted:
+				item.outcome === "dropped" || choice === "drop" || emptied || deleted,
 			action: needsChoice(item) && (
 				<span className="flex shrink-0 gap-1">
 					{canKeepName(item) && (
@@ -270,10 +294,21 @@ function ReapplyDraftDialogBody({
 		};
 	});
 
+	const leftOutSeries = new Set(
+		(rebase === undefined ? [] : seriesAfter(rebase, choices)).flatMap(
+			(item) =>
+				item.dropped === undefined && whyLeftOut(item, choices) === undefined
+					? []
+					: [seriesId(item.key)],
+		),
+	);
 	const series =
 		read === undefined || rebase === undefined
 			? []
-			: changedSeries(seriesPart(read.planned));
+			: changedSeries(seriesPart(read.planned)).filter(
+					({ type, attribute, component }) =>
+						!leftOutSeries.has(seriesId({ type, attribute, component })),
+				);
 
 	const clashes = (rebase?.items ?? [])
 		.filter((item) => !leftOut(item, choices.get(entryId(item.entry))))
@@ -289,12 +324,52 @@ function ReapplyDraftDialogBody({
 					({ field, name: retargeted }) =>
 						t`${entryName}.${field} now names ${on}'s ${retargeted}.`,
 				),
-				...(item.dangling ?? []).map(
+				...danglingOf(item).map(
 					({ field, name: dangling }) =>
 						t`${entryName}.${field} names ${dangling}, which is not in ${on}.`,
 				),
 			];
 		});
+
+	const leftOutWords: Record<SeriesLeftOut, (count: number) => string> = {
+		"axis-changed": (count) =>
+			plural(count, {
+				one: "# series edit is left out: the time axis changed.",
+				other: "# series edits are left out: the time axis changed.",
+			}),
+		"axis-unverified": (count) =>
+			plural(count, {
+				one: "# series edit is left out: its time axis could not be checked.",
+				other:
+					"# series edits are left out: their time axis could not be checked.",
+			}),
+		"component-gone": (count) =>
+			plural(count, {
+				one: "# series edit is left out: its component is gone.",
+				other: "# series edits are left out: their components are gone.",
+			}),
+		"create-dropped": (count) =>
+			plural(count, {
+				one: "# series edit is left out with the component it belongs to.",
+				other:
+					"# series edits are left out with the components they belong to.",
+			}),
+	};
+	const seriesLeftOut = [
+		...(taken.size === 0
+			? []
+			: [
+					plural(taken.size, {
+						one: "# new component is left out: it is deleted with what it refers to.",
+						other:
+							"# new components are left out: they are deleted with what they refer to.",
+					}),
+				]),
+		...Array.from(
+			rebase === undefined ? [] : seriesLeftOutCounts(rebase, choices),
+			([why, count]) => leftOutWords[why](count),
+		),
+	];
 
 	const apply = async () => {
 		if (!ready || rebase === undefined || read === undefined) return;
@@ -418,8 +493,10 @@ function ReapplyDraftDialogBody({
 				next === undefined
 					? t`Nothing is left to save.`
 					: t`Re-applied on ${on}`,
-			description:
+			description: [
 				clashes.length === 0 ? t`No clashes.` : clashes.slice(0, 2).join(" "),
+				...seriesLeftOut,
+			].join(" "),
 			type: "success",
 		});
 	};
@@ -457,6 +534,20 @@ function ReapplyDraftDialogBody({
 					series={{ label: t`Series to re-apply`, rows: series }}
 				/>
 			)}
+			{/* Mounted while empty, so a choice that leaves series out is announced. */}
+			<div
+				role="status"
+				aria-label={t`Left out`}
+				className={
+					seriesLeftOut.length > 0
+						? "rounded-md border border-border px-3 py-2 text-foreground-secondary text-sm"
+						: "sr-only"
+				}
+			>
+				{seriesLeftOut.map((sentence) => (
+					<p key={sentence}>{sentence}</p>
+				))}
+			</div>
 			<DialogFooter>
 				<Button
 					type="button"

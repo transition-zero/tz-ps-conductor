@@ -12,10 +12,12 @@ import {
 	getGetNetworkSeriesIndexMockHandler,
 	getGetNetworkSeriesMockHandler,
 	getGetNetworkVersionMockHandler,
+	getUpdateNetworkSeriesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
+import { axisFingerprint } from "@/features/drafts/series-draft";
 import {
 	DRAFT_STORE,
 	draftKey,
@@ -109,6 +111,12 @@ function serve(arrangement: Parameters<typeof arrange>[0] = {}) {
 			copied_from: null,
 			parent_version_id: null,
 			status: "not_run",
+		})),
+		// No component holds a series, at any version.
+		getGetNetworkSeriesMockHandler(({ request }) => ({
+			version_id: new URL(request.url).searchParams.get("version") ?? current,
+			timesteps: [],
+			series: {},
 		})),
 		http.post(BATCH, async ({ request }) => {
 			batches.push({
@@ -539,6 +547,405 @@ test("Re-apply carries the draft's series onto the new version", async () => {
 	});
 });
 
+// Re-applies the draft, checking the series edits it says it leaves out, before and in
+// the toast.
+async function reapply(leftOut: string | null, toast = "Re-applied on v4") {
+	await open();
+	await userEvent.click(
+		within(await band()).getByRole("button", { name: "Re-apply on v4…" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Re-apply your changes on v4" }),
+	);
+	const reapplyOn = dialog.getByRole("button", { name: "Re-apply on v4" });
+	await waitFor(() => expect(reapplyOn).toBeEnabled());
+	const note = dialog.getByRole("status", { name: "Left out" });
+	if (leftOut === null) {
+		expect(note).toBeEmptyDOMElement();
+	} else {
+		expect(note).toHaveTextContent(leftOut);
+	}
+	await userEvent.click(reapplyOn);
+	expect(await screen.findByText(toast)).toBeVisible();
+	if (leftOut !== null) {
+		expect(screen.getByText(leftOut, { exact: false })).toBeVisible();
+	}
+}
+
+const [A, B, C, D] = [
+	"2026-01-01T00:00:00Z",
+	"2026-01-01T01:00:00Z",
+	"2026-01-01T02:00:00Z",
+	"2026-01-01T03:00:00Z",
+];
+
+// The network's time axis now, and at v7, or a 404 there.
+function axes(atBase: string[] | null, now: string[]) {
+	server.use(
+		getGetNetworkMockHandler(({ request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			if (version === "v7" && atBase === null) {
+				throw HttpResponse.json(
+					{
+						type: "/problems/version-not-found",
+						title: "Not found",
+						status: 404,
+						detail: "No such version.",
+					},
+					{ status: 404 },
+				);
+			}
+			return getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: version ?? current,
+				status: "not_run",
+				timesteps: version === "v7" ? (atBase ?? []) : now,
+				component_counts: { generators: 2 },
+			});
+		}),
+	);
+}
+
+// v7's [A, B, D] as `frontend/` stores it, and a draft stored before the fingerprint
+// covered every label.
+const ENDS_ONLY = { count: 3, first: A, last: D };
+
+test("a series edit carried onto a version that changed the series saves the edited step over the new version's series", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		fields: {
+			generators: [
+				...FIELDS,
+				field("p_max_pu", {
+					group: "operation",
+					default: 1,
+					series: "optional",
+					rank: 3,
+				}),
+			],
+		},
+	});
+	axes([A, B, C], [A, B, C]);
+	const held: Record<string, number[]> = {
+		v7: [1, 0.9, 0.8],
+		v8: [1, 0.6, 0.6],
+	};
+	server.use(
+		getGetNetworkSeriesMockHandler(({ request }) => {
+			const version =
+				new URL(request.url).searchParams.get("version") ?? current;
+			return {
+				version_id: version,
+				timesteps: [A, B, C],
+				series: {
+					generators: { p_max_pu: { "Z2 wind": held[version] ?? [] } },
+				},
+			};
+		}),
+	);
+	const writes: { body: unknown; ifMatch: string | null }[] = [];
+	server.use(
+		getUpdateNetworkSeriesMockHandler(async ({ request }) => {
+			writes.push({
+				body: await request.json(),
+				ifMatch: request.headers.get("If-Match"),
+			});
+			current = "v9";
+			return {
+				version_id: "v9",
+				version_number: 5,
+				title: "Edit p_max_pu for 1 generator",
+				created_at: "2026-11-20T09:30:00Z",
+				created: true,
+				changed: [],
+				unchanged: [],
+			};
+		}),
+	);
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: { generators: { p_max_pu: { "Z2 wind": { "0": "0.5" } } } },
+		seriesBaseAxis: axisFingerprint([A, B, C]),
+	});
+	await reapply(null);
+
+	// Act
+	await saveFromMenu("Save v5");
+
+	// Assert
+	await waitFor(() => expect(writes).toHaveLength(1));
+	expect(writes[0]).toEqual({
+		body: { generators: { p_max_pu: { "Z2 wind": [0.5, 0.6, 0.6] } } },
+		ifMatch: '"v8"',
+	});
+});
+
+test("closing Re-apply while it reads the series stops the reads", async () => {
+	// Arrange
+	current = "v8";
+	axes([A, B, C], [A, B, C]);
+	const reads: AbortSignal[] = [];
+	server.use(
+		getGetNetworkSeriesMockHandler(async ({ request }) => {
+			if (new URL(request.url).searchParams.has("type")) {
+				reads.push(request.signal);
+				await delay("infinite");
+			}
+			return { version_id: current, timesteps: [A, B, C], series: {} };
+		}),
+	);
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: SERIES,
+	});
+	await open();
+	const dialog = await openReapply();
+	await waitFor(() => expect(reads.length).toBeGreaterThan(0));
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(reads.every((signal) => signal.aborted)).toBe(true),
+	);
+});
+
+test("a mixed draft re-applied after the time axis changed says it leaves the series edits out, and why", async () => {
+	// Arrange
+	current = "v8";
+	axes([A, B, D], [A, D]);
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [RAISE_Z1],
+		series: SERIES,
+	});
+
+	// Act
+	await reapply("1 series edit is left out: the time axis changed.");
+
+	// Assert
+	expect(
+		screen.getByText(
+			"Z1 gas.p_nom was 1,800 in v4; yours wins. 1 series edit is left out: the time axis changed.",
+		),
+	).toBeVisible();
+	expect(await stored()).toEqual(
+		expect.objectContaining({ baseVersion: "v8", series: {} }),
+	);
+});
+
+test("an axis of the same length and ends that differs in between counts as changed", async () => {
+	// Arrange
+	current = "v8";
+	axes([A, B, D], [A, C, D]);
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [RAISE_Z1],
+		series: SERIES,
+		seriesBaseAxis: ENDS_ONLY,
+	});
+
+	// Act
+	await reapply("1 series edit is left out: the time axis changed.");
+
+	// Assert
+	expect(await stored()).toEqual(
+		expect.objectContaining({ baseVersion: "v8", series: {} }),
+	);
+});
+
+test("a base the server no longer holds, with only the axis's length and ends stored, leaves the series out as unchecked even when the length and ends match", async () => {
+	// Arrange
+	current = "v8";
+	axes(null, [A, C, D]);
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [RAISE_Z1],
+		series: SERIES,
+		seriesBaseAxis: ENDS_ONLY,
+	});
+
+	// Act
+	await reapply(
+		"1 series edit is left out: its time axis could not be checked.",
+	);
+
+	// Assert
+	expect(await stored()).toEqual(
+		expect.objectContaining({ baseVersion: "v8", series: {} }),
+	);
+});
+
+test("a base the server no longer holds, with only the axis's length and ends stored, leaves the series out as unchecked even when the length differs", async () => {
+	// Arrange
+	current = "v8";
+	axes(null, [A, C, D]);
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [RAISE_Z1],
+		series: SERIES,
+		seriesBaseAxis: { count: 24, first: A, last: D },
+	});
+
+	// Act
+	await reapply(
+		"1 series edit is left out: its time axis could not be checked.",
+	);
+
+	// Assert
+	expect(await stored()).toEqual(
+		expect.objectContaining({ baseVersion: "v8", series: {} }),
+	);
+});
+
+test("a base the server no longer holds, with no axis stored, leaves the series out as unchecked", async () => {
+	// Arrange
+	current = "v8";
+	axes(null, [A, C, D]);
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [RAISE_Z1],
+		series: SERIES,
+	});
+
+	// Act
+	await reapply(
+		"1 series edit is left out: its time axis could not be checked.",
+	);
+
+	// Assert
+	expect(await stored()).toEqual(
+		expect.objectContaining({ baseVersion: "v8", series: {} }),
+	);
+});
+
+test.each([
+	["carries the series when every label matches", [A, C, D], null, SERIES],
+	[
+		"leaves the series out when a label in between differs",
+		[A, B, D],
+		"1 series edit is left out: the time axis changed.",
+		{},
+	],
+])(
+	"a base the server no longer holds is matched by the stored axis's every label: it %s",
+	async (_, kept, leftOut, series) => {
+		// Arrange
+		current = "v8";
+		axes(null, [A, C, D]);
+		storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+			baseVersion: "v7",
+			entries: [RAISE_Z1],
+			series: SERIES,
+			seriesBaseAxis: axisFingerprint(kept),
+		});
+
+		// Act
+		await reapply(leftOut);
+
+		// Assert
+		expect(await stored()).toEqual(
+			expect.objectContaining({ baseVersion: "v8", series }),
+		);
+	},
+);
+
+test("Re-apply leaves out the series edits of a component the new version no longer holds, and says so", async () => {
+	// Arrange
+	current = "v8";
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [RAISE_Z1],
+		series: {
+			generators: {
+				p_nom: { "Z2 wind": { "0": "0.5" }, "Z3 coal": { "1": "7" } },
+			},
+		},
+	});
+
+	// Act
+	await reapply("1 series edit is left out: its component is gone.");
+
+	// Assert
+	expect(await stored()).toEqual(
+		expect.objectContaining({ baseVersion: "v8", series: SERIES }),
+	);
+});
+
+test("a draft of series alone says which edits it leaves out, and that nothing is left", async () => {
+	// Arrange
+	current = "v8";
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: { generators: { p_nom: { "Z3 coal": { "1": "7" } } } },
+	});
+
+	// Act
+	await reapply(
+		"1 series edit is left out: its component is gone.",
+		"Nothing is left to save.",
+	);
+
+	// Assert
+	expect(
+		screen.getByText(
+			"No clashes. 1 series edit is left out: its component is gone.",
+		),
+	).toBeVisible();
+	expect(await stored()).toBeUndefined();
+});
+
+test("dropping a create whose name the new version holds drops its series edits too, which the status region already mounted announces and the toast counts", async () => {
+	// Arrange
+	current = "v8";
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "Z2 wind",
+				body: { carrier: "oil" },
+			},
+		],
+		series: {
+			generators: {
+				p_nom: { "Z2 wind": { "0": "1" } },
+				p_max_pu: { "Z2 wind": { "0": "1" } },
+			},
+		},
+	});
+	await open();
+	const dialog = await openReapply();
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+
+	const leftOut = dialog.getByRole("status", { name: "Left out" });
+	expect(leftOut).toBeEmptyDOMElement();
+
+	// Act
+	await userEvent.click(changes.getByRole("button", { name: "Drop Z2 wind" }));
+
+	// Assert
+	expect(leftOut).toHaveTextContent(
+		"2 series edits are left out with the components they belong to.",
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	expect(
+		await screen.findByText(
+			"No clashes. 2 series edits are left out with the components they belong to.",
+		),
+	).toBeVisible();
+});
+
 test("Re-apply lists the series a draft of series alone carries", async () => {
 	// Arrange
 	current = "v8";
@@ -558,6 +965,71 @@ test("Re-apply lists the series a draft of series alone carries", async () => {
 	);
 	expect(series.getByText("Z2 wind")).toBeVisible();
 	expect(series.getByText("p_nom")).toBeVisible();
+});
+
+test("Re-apply lists a series it carries and not one it leaves out, which the note counts instead", async () => {
+	// Arrange
+	current = "v8";
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [RAISE_Z1],
+		series: {
+			generators: {
+				p_nom: { "Z2 wind": { "0": "0.5" }, "Z3 coal": { "1": "7" } },
+			},
+		},
+	});
+	await open();
+
+	// Act
+	const dialog = await openReapply();
+
+	// Assert
+	const series = within(
+		await dialog.findByRole("list", { name: "Series to re-apply" }),
+	);
+	expect(series.getByText("Z2 wind")).toBeVisible();
+	expect(series.queryByText("Z3 coal")).toBeNull();
+	expect(dialog.getByRole("status", { name: "Left out" })).toHaveTextContent(
+		"1 series edit is left out: its component is gone.",
+	);
+	expect(dialog.queryByText("Z3 coal")).toBeNull();
+});
+
+test("Re-apply does not list a series of a component the draft deletes, nor counts it", async () => {
+	// Arrange
+	current = "v8";
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "delete",
+				type: "generators",
+				name: "Z1 gas",
+				cascade: false,
+				referrers: [],
+			},
+		],
+		series: {
+			generators: {
+				p_nom: { "Z1 gas": { "0": "1" }, "Z2 wind": { "0": "0.5" } },
+			},
+		},
+	});
+	await open();
+
+	// Act
+	const dialog = await openReapply();
+
+	// Assert
+	const series = within(
+		await dialog.findByRole("list", { name: "Series to re-apply" }),
+	);
+	expect(series.getByText("Z2 wind")).toBeVisible();
+	expect(series.queryByText("Z1 gas")).toBeNull();
+	expect(
+		dialog.getByRole("status", { name: "Left out" }),
+	).toBeEmptyDOMElement();
 });
 
 async function openReapply() {
@@ -2335,6 +2807,13 @@ test("an Apply whose rows read finds the version retired re-reads the network an
 						)
 					: undefined,
 		),
+		getListComponentsMockHandler(({ request }) => ({
+			version_id: new URL(request.url).searchParams.get("version") ?? current,
+			items: AT_V8 as ComponentBody[],
+			total: AT_V8.length,
+			limit: null,
+			offset: 0,
+		})),
 	);
 	const { queryClient } = await open();
 	const dialog = await openReapply();
@@ -3246,6 +3725,171 @@ test("a row the new version removed says nothing of what its references now name
 	);
 	expect(changes.getByText("no longer in v4")).toBeVisible();
 	expect(changes.queryByText("bus now names v4's south")).toBeNull();
+});
+
+test("a create that requires what a cascade delete takes is left out with its series, and the note and the toast say so", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		fields: {
+			generators: [
+				...FIELDS,
+				{
+					...field("bus", { value_type: "string", rank: 3 }),
+					references: {
+						kind: "component",
+						component_types: ["Bus"],
+						type_from_field: null,
+						component_type: null,
+						strength: "required",
+						also_catalogue: false,
+					},
+				},
+			],
+		},
+		referencedBy: {
+			buses: [{ component_type: "Generator", field: "bus", pattern: null }],
+		},
+		rows: {
+			generators: AT_V8,
+			buses: [{ component_type: "Bus", name: "B" }] as ComponentBody[],
+		},
+	});
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "Z9 gas",
+				body: { bus: "B", carrier: "gas" },
+			},
+			{ op: "delete", type: "buses", name: "B", cascade: true, referrers: [] },
+		],
+		series: { generators: { p_nom: { "Z9 gas": { "0": "1" } } } },
+	});
+	await open();
+
+	// Act
+	const dialog = await openReapply();
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	const reapplyOn = dialog.getByRole("button", { name: "Re-apply on v4" });
+	await waitFor(() => expect(reapplyOn).toBeEnabled());
+
+	// Assert
+	const create =
+		"1 new component is left out: it is deleted with what it refers to.";
+	const series = "1 series edit is left out with the component it belongs to.";
+	expect(changes.getByText("deleted with what it refers to")).toBeVisible();
+	const note = dialog.getByRole("status", { name: "Left out" });
+	expect(within(note).getByText(create)).toBeVisible();
+	expect(within(note).getByText(series)).toBeVisible();
+	await userEvent.click(reapplyOn);
+	expect(
+		await screen.findByText(`No clashes. ${create} ${series}`),
+	).toBeVisible();
+	expect(await stored()).toMatchObject({
+		baseVersion: "v8",
+		entries: [
+			{ op: "delete", type: "buses", name: "B", cascade: true, referrers: [] },
+		],
+		series: {},
+	});
+});
+
+test("an update that points at a create a cascade delete takes says the reference names nothing, in the list and the toast", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		fields: {
+			generators: [
+				...FIELDS,
+				{
+					...field("bus", { value_type: "string", rank: 3 }),
+					references: {
+						kind: "component",
+						component_types: ["Bus"],
+						type_from_field: null,
+						component_type: null,
+						strength: "required",
+						also_catalogue: false,
+					},
+				},
+			],
+			shapes: [
+				field("component", { value_type: "string", rank: 1 }),
+				{
+					...field("idx", { value_type: "string", rank: 2 }),
+					references: {
+						kind: "component",
+						component_types: [],
+						type_from_field: "component",
+						component_type: null,
+						strength: "required",
+						also_catalogue: false,
+					},
+				},
+			],
+		},
+		referencedBy: {
+			buses: [{ component_type: "Generator", field: "bus", pattern: null }],
+			generators: [{ component_type: "Shape", field: "idx", pattern: null }],
+		},
+		rows: {
+			generators: AT_V8,
+			buses: [{ component_type: "Bus", name: "B" }] as ComponentBody[],
+			shapes: [
+				{
+					component_type: "Shape",
+					name: "S1",
+					component: "Generator",
+					idx: "Z1 gas",
+				},
+			] as ComponentBody[],
+		},
+	});
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "Z9 gas",
+				body: { bus: "B", carrier: "gas" },
+			},
+			{
+				op: "update",
+				type: "shapes",
+				name: "S1",
+				patch: { idx: "Z9 gas" },
+				before: { idx: "Z1 gas" },
+			},
+			{ op: "delete", type: "buses", name: "B", cascade: true, referrers: [] },
+		],
+		series: {},
+	});
+	await open();
+
+	// Act
+	const dialog = await openReapply();
+	const changes = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	);
+	const reapplyOn = dialog.getByRole("button", { name: "Re-apply on v4" });
+	await waitFor(() => expect(reapplyOn).toBeEnabled());
+
+	// Assert
+	expect(
+		changes.getByText("idx names Z9 gas, which is not in v4"),
+	).toBeVisible();
+	await userEvent.click(reapplyOn);
+	expect(
+		await screen.findByText("S1.idx names Z9 gas, which is not in v4.", {
+			exact: false,
+		}),
+	).toBeVisible();
 });
 
 test("a rename onto a taken name can take the next free name, and the references the rename moved follow it", async () => {
