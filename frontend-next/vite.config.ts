@@ -34,6 +34,9 @@ const config = defineConfig(({ mode }) => {
 			environment: "jsdom",
 			setupFiles: ["./src/test/setup.ts"],
 			exclude: ["node_modules/**", "dist/**", "e2e/**"],
+			// The heaviest grid tests take ~2s on a laptop and ~3x that on a CI runner,
+			// past the 5s default.
+			testTimeout: 15_000,
 		},
 	};
 });
