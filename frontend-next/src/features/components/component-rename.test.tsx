@@ -39,6 +39,7 @@ import {
 	storedInIndexedDb,
 	storeInIndexedDb,
 } from "@/test/indexed-db";
+import { queryObserversNotified } from "@/test/query";
 import {
 	act,
 	renderWithRouter,
@@ -101,15 +102,9 @@ async function open(type = "buses", first = "Z1", search = "") {
 	const rendered = await renderWithRouter({
 		initialLocation: `${NETWORK}/components/${type}${search}`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell(first, "name"),
-		{},
-		{ timeout: 5000 },
-	);
-	// A query that answers later rebuilds the edit scope, which closes an open editor.
-	await waitFor(() => expect(rendered.queryClient.isFetching()).toBe(0), {
-		timeout: 5000,
-	});
+	await screen.findByTestId(gridTestId.cell(first, "name"));
+	await waitFor(() => expect(rendered.queryClient.isFetching()).toBe(0));
+	await act(() => queryObserversNotified());
 	return rendered;
 }
 
@@ -133,9 +128,7 @@ async function stored() {
 }
 
 async function storedBecomes(expected: object) {
-	await waitFor(async () => expect(await stored()).toMatchObject(expected), {
-		timeout: 5000,
-	});
+	await waitFor(async () => expect(await stored()).toMatchObject(expected));
 }
 
 // Each entry's fields as given, compared whole, so a field left in a patch fails.
@@ -180,14 +173,12 @@ function holdShapeRows() {
 	);
 	return async (queryClient: QueryClient) => {
 		openHeldRead();
-		await waitFor(
-			() =>
-				expect(
-					queryClient.getQueryState(
-						componentRowsQueryOptions("gb", "zonal", "shapes", "v7").queryKey,
-					)?.status,
-				).toBe("success"),
-			{ timeout: 5000 },
+		await waitFor(() =>
+			expect(
+				queryClient.getQueryState(
+					componentRowsQueryOptions("gb", "zonal", "shapes", "v7").queryKey,
+				)?.status,
+			).toBe("success"),
 		);
 		await act(() => draftsSettled());
 	};
@@ -209,12 +200,11 @@ async function holdTypes(queryClient: QueryClient) {
 			throw new Error("never answered");
 		}),
 	);
-	// The query tells the page on a timer, so the page draws without the types only after.
 	await act(async () => {
 		void queryClient.resetQueries({
 			queryKey: getListFrameworkComponentTypesQueryKey("pypsa"),
 		});
-		await new Promise((resolve) => setTimeout(resolve, 0));
+		await queryObserversNotified();
 	});
 }
 
@@ -534,11 +524,7 @@ async function goTo(
 	first: string,
 ) {
 	await act(() => router.navigate({ href: `${NETWORK}/components/${type}` }));
-	await screen.findByTestId(
-		gridTestId.cell(first, "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell(first, "name"));
 }
 
 async function editIdx(row: string, to: string) {
@@ -1646,11 +1632,7 @@ test("an earlier version reads no referring type's description", async () => {
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/versions/v3/components/buses`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell("Z1", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("Z1", "name"));
 	await act(() => draftsSettled());
 
 	// Assert
@@ -1809,16 +1791,16 @@ test("a rename whose read answers while a Discard is stored applies once the Dis
 		entries: [SHAPE_NAMING_Z3],
 		series: {},
 	});
-	const answer = holdShapeRows();
-	const { queryClient } = await open();
+	holdShapeRows();
+	await open();
 	await rename("Z3", "Z9");
 	const release = await discardHeld(true);
 
 	// Act
-	const answered = answer(queryClient);
+	openHeldRead();
 	await waitFor(() => expect(cell("Z3", "name")).toHaveTextContent("Z9"));
 	release();
-	await answered;
+	await act(() => draftsSettled());
 
 	// Assert
 	expect(
@@ -1839,13 +1821,13 @@ test("a rename whose read answers while a Discard is stored is refused once the 
 		entries: [SHAPE_NAMING_Z3],
 		series: {},
 	});
-	const answer = holdShapeRows();
+	holdShapeRows();
 	const { queryClient } = await open();
 	await rename("Z3", "Z9");
 	const release = await discardHeld(false);
 
 	// Act
-	const answered = answer(queryClient);
+	openHeldRead();
 	await waitFor(() =>
 		expect(
 			queryClient.getQueryState(
@@ -1854,7 +1836,7 @@ test("a rename whose read answers while a Discard is stored is refused once the 
 		).toBe("success"),
 	);
 	release();
-	await answered;
+	await act(() => draftsSettled());
 
 	// Assert
 	expect(await screen.findByText(DISCARDED)).toBeVisible();

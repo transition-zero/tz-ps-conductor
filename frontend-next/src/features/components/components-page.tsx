@@ -46,6 +46,7 @@ import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
 import { useTypeList } from "@/features/components/use-type-list";
 import { useTypeReferences } from "@/features/components/use-type-references";
 import {
+	carrierColours,
 	componentRowsQueryOptions,
 	componentSeriesQueryOptions,
 	defaultColumns,
@@ -744,24 +745,7 @@ export function ComponentsPageCard({
 		enabled: panelScope !== undefined && fields.some(namesCarrier),
 	});
 	const colours = useMemo(
-		() =>
-			new Map(
-				overlayRows(
-					draft,
-					"carriers",
-					"Carrier",
-					carriers.data?.items ?? [],
-				).flatMap((row) =>
-					row.status === "deleted"
-						? []
-						: [
-								[
-									row.body.name,
-									typeof row.body.color === "string" ? row.body.color : null,
-								] as const,
-							],
-				),
-			),
+		() => carrierColours(draft, carriers.data?.items ?? []),
 		[carriers.data, draft],
 	);
 	const [askSeen, setAskSeen] = useState(false);
@@ -1114,7 +1098,7 @@ export function ComponentsPageCard({
 									? useAddWay.getState().begin("panel")
 									: undefined;
 							const outcome = await panelScope.addComponents(bodies);
-							if (outcome !== "changed") landed?.();
+							if (outcome === "stored" || outcome === "refused") landed?.();
 							return outcome;
 						}}
 						liveRow={(row) =>

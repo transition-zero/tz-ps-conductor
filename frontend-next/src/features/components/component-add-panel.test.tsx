@@ -144,11 +144,7 @@ const BOOM = { type: "about:blank", title: "Boom", status: 500 };
 
 async function open(path = `${NETWORK}/components/generators`) {
 	const rendered = await renderWithRouter({ initialLocation: path });
-	await screen.findByTestId(
-		gridTestId.cell("Z1 gas", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
 	return rendered;
 }
 
@@ -828,11 +824,7 @@ test("a CO2 limit left at == warns that it holds emissions at the constant", asy
 
 	// Act
 	const panel = within(
-		await screen.findByRole(
-			"form",
-			{ name: "Add global constraints" },
-			{ timeout: 5000 },
-		),
+		await screen.findByRole("form", { name: "Add global constraints" }),
 	);
 
 	// Assert
@@ -855,11 +847,7 @@ test("a CO2 limit warns only for the names whose own sense is left at ==", async
 		initialLocation: `${NETWORK}/components/global_constraints?add=true`,
 	});
 	const panel = within(
-		await screen.findByRole(
-			"form",
-			{ name: "Add global constraints" },
-			{ timeout: 5000 },
-		),
+		await screen.findByRole("form", { name: "Add global constraints" }),
 	);
 	await userEvent.click(
 		panel.getByRole("button", { name: "Add another name" }),
@@ -938,11 +926,7 @@ test("Duplicate keeps a port family's numbered members, and Edit shows them", as
 	// Arrange
 	arrangeLinks();
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/links` });
-	await screen.findByTestId(
-		gridTestId.cell("L1", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("L1", "name"));
 	const menu = await rangeMenu("L1", "bus0");
 
 	// Act
@@ -1117,6 +1101,31 @@ test("a slow add cannot close the panel opened after it", async () => {
 	expect(screen.getByRole("form", { name: "Duplicate Z1 gas" })).toBeVisible();
 });
 
+test("an add onto a name another tab took meanwhile keeps the panel open and says so", async () => {
+	// Arrange
+	await open();
+	const panel = await openPanel();
+	await setText(panel, "Name", "G5");
+	await pickBus(panel, "Z1");
+	const theirs = { ...create("G5", { bus: "Z2" }), id: "theirs" };
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [theirs],
+		series: {},
+		stamp: "another-tab",
+	});
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
+
+	// Assert
+	expect(
+		await panel.findByText("G5 is already in use, so nothing was added."),
+	).toBeVisible();
+	expect(panel.getByRole("textbox", { name: "Name" })).toHaveValue("G5");
+	expect(await stored()).toMatchObject({ entries: [theirs] });
+});
+
 test("an add the draft takes back before it lands keeps the panel open and says so", async () => {
 	// Arrange
 	await open();
@@ -1218,11 +1227,7 @@ test("closing a ?add panel replaces the address and keeps the rest as typed", as
 		initialLocation: `${NETWORK}/components/generators?only=1e3&add=true`,
 	});
 	const panel = within(
-		await screen.findByRole(
-			"form",
-			{ name: "Add generators" },
-			{ timeout: 5000 },
-		),
+		await screen.findByRole("form", { name: "Add generators" }),
 	);
 	const steps = router.history.length;
 
@@ -1239,7 +1244,7 @@ test("an empty type's Add a row makes the main click add a row", async () => {
 	act(() => useAddWay.setState({ way: "panel" }));
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/stores` });
 	await userEvent.click(
-		await screen.findByRole("button", { name: "Add a row" }, { timeout: 5000 }),
+		await screen.findByRole("button", { name: "Add a row" }),
 	);
 	await screen.findByTestId(gridTestId.cell("New store 1", "name"));
 
@@ -1593,11 +1598,7 @@ test("?add waits for the type's fields before the panel shows", async () => {
 
 	// Assert
 	const panel = within(
-		await screen.findByRole(
-			"form",
-			{ name: "Add generators" },
-			{ timeout: 5000 },
-		),
+		await screen.findByRole("form", { name: "Add generators" }),
 	);
 	expect(panel.getByRole("combobox", { name: /^Bus/ })).toBeVisible();
 });
@@ -1746,11 +1747,7 @@ test("Cancel on an empty type returns focus to the Add button", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/stores` });
 	await userEvent.click(
-		await screen.findByRole(
-			"button",
-			{ name: "More ways to add stores" },
-			{ timeout: 5000 },
-		),
+		await screen.findByRole("button", { name: "More ways to add stores" }),
 	);
 	await userEvent.click(
 		await screen.findByRole("menuitem", { name: "Add in a panel…" }),
@@ -1833,11 +1830,7 @@ test("Apply writes its field changes when a grid rename lands while Apply waits"
 		}),
 	);
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/buses` });
-	await screen.findByTestId(
-		gridTestId.cell("Z1", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("Z1", "name"));
 	await userEvent.click(
 		(await rangeMenu("Z1", "v_nom")).getByRole("menuitem", { name: "Edit…" }),
 	);
@@ -1952,11 +1945,7 @@ test("an Edit keeps its change to a port member that leaves the grid mid-edit", 
 		series: {},
 	});
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/links` });
-	await screen.findByTestId(
-		gridTestId.cell("L9", "bus3"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("L9", "bus3"));
 	await userEvent.click(
 		(await rangeMenu("L1", "bus0")).getByRole("menuitem", { name: "Edit…" }),
 	);
@@ -2224,6 +2213,88 @@ test("an Edit whose rename fails keeps the cell's Save refusal", async () => {
 		within(cell("Z1 gas", "p_nom")).getByText("Refused: p_nom is too large."),
 	).toBeInTheDocument();
 });
+
+async function refusedOnZ1Gas() {
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "Z1 gas",
+				patch: { p_nom: 2000 },
+				before: { p_nom: 1600 },
+			},
+		],
+		series: {},
+	});
+	await open();
+	act(() =>
+		useSaveVersion.getState().refuse(KEY, [
+			{
+				entry: { type: "generators", name: "Z1 gas" },
+				field: "p_nom",
+				message: "p_nom is too large.",
+				part: undefined,
+			},
+		]),
+	);
+	await within(cell("Z1 gas", "p_nom")).findByText(
+		"Refused: p_nom is too large.",
+	);
+}
+
+async function editZ2Wind() {
+	await userEvent.dblClick(cell("Z2 wind", "p_nom"));
+	const input = await screen.findByRole("textbox", { name: /of Z2 wind/ });
+	await userEvent.clear(input);
+	await userEvent.type(input, "950{Enter}");
+}
+
+test.each([
+	["its fields", undefined],
+	["its fields and name", "Z1 ocgt"],
+])(
+	"an Edit of %s whose write is refused keeps the cell's Save refusal until a later write stores it",
+	async (_, rename) => {
+		// Arrange
+		await refusedOnZ1Gas();
+		const stop = abortIndexedDbCommits();
+		onTestFinished(stop);
+		await userEvent.click(
+			(await rangeMenu("Z1 gas", "p_nom")).getByRole("menuitem", {
+				name: "Edit…",
+			}),
+		);
+		const panel = within(
+			await screen.findByRole("form", { name: "Edit Z1 gas" }),
+		);
+		if (rename !== undefined) await setText(panel, "Name", rename);
+		await setText(panel, "P nom", "2100");
+
+		// Act
+		await userEvent.click(
+			panel.getByRole("button", { name: "Apply to draft" }),
+		);
+		await screen.findByText("This browser would not store your draft.");
+		await waitFor(() =>
+			expect(screen.queryByRole("form", { name: "Edit Z1 gas" })).toBeNull(),
+		);
+
+		// Assert
+		expect(
+			within(cell("Z1 gas", "p_nom")).getByText("Refused: p_nom is too large."),
+		).toBeInTheDocument();
+		stop();
+		await editZ2Wind();
+		await act(() => draftsSettled());
+		expect(
+			within(cell("Z1 gas", "p_nom")).queryByText(
+				"Refused: p_nom is too large.",
+			),
+		).toBeNull();
+	},
+);
 
 test("an Edit's rename whose write failed says it was not kept when a later write finds a reference it did not read", async () => {
 	// Arrange

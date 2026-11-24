@@ -134,20 +134,20 @@ export function useTypeEditScope({
 				);
 			});
 		// As `write`, but settles a refused write too, for a caller that must answer.
+		// `stored` runs once the edit is stored, by a later write's replay if this one is
+		// refused.
 		const settledWrite = (
 			change: Parameters<typeof updateDraft>[3],
-			refused?: () => void,
 			keepEmptied = false,
+			stored?: () => void,
 		) =>
 			new Promise<WriteOutcome>((done) => {
-				void write(
-					change,
-					() => {
-						refused?.();
-						done("refused");
+				void write(change, () => done("refused"), keepEmptied).then(
+					(outcome) => {
+						if (outcome === "stored") stored?.();
+						done(outcome);
 					},
-					keepEmptied,
-				).then((outcome) => done(outcome as WriteOutcome));
+				);
 			});
 		const typed =
 			description.data === undefined ? [] : typedFields(description.data, type);
@@ -194,6 +194,9 @@ export function useTypeEditScope({
 			// rename of it landed first.
 			renamedAlready: (current: Draft) => Draft = (current) => current,
 			keepEmptied = false,
+			// Runs once the rename is stored, by a later write's replay if this one is
+			// refused.
+			stored?: () => void,
 		) => {
 			const key = { type, name: row.key };
 			const shown = row.body.name;
@@ -321,6 +324,11 @@ export function useTypeEditScope({
 					},
 					keepEmptied,
 				);
+				void landed.then((later) => {
+					if (later !== "stored" || stale || refusal !== undefined) return;
+					clear(row, "name");
+					stored?.();
+				});
 				const outcome = await Promise.race([landed, refusedOnce]);
 				if (outcome === "refused" && refusal === undefined) {
 					answered = true;
@@ -339,7 +347,6 @@ export function useTypeEditScope({
 					toast.add({ ...refusal, type: "error" });
 					return "told";
 				}
-				if (outcome === "stored") clear(row, "name");
 				return outcome === "changed" ? "dropped" : "applied";
 			};
 			hold();
@@ -553,13 +560,28 @@ export function useTypeEditScope({
 				});
 				return added;
 			},
-			addComponents: (bodies) =>
-				settledWrite((record) =>
-					bodies.reduce(
-						(draft, body) => createComponent(draft, type, body),
-						record,
-					),
-				),
+			addComponents: async (bodies) => {
+				// The edit runs again on each draft it replays over; the last run is stored.
+				let clashes: string[] = [];
+				const outcome = await settledWrite((record) => {
+					const inUse = taken(record, "");
+					clashes = bodies
+						.map((body) => body.name)
+						.filter(
+							(each, index, names) =>
+								inUse.has(each) || names.indexOf(each) < index,
+						);
+					return clashes.length > 0
+						? record
+						: bodies.reduce(
+								(draft, body) => createComponent(draft, type, body),
+								record,
+							);
+				});
+				return outcome !== "changed" && clashes.length > 0
+					? { taken: [...new Set(clashes)] }
+					: outcome;
+			},
 			applyEdit: async (row, writes, to) => {
 				const fields = (draft: Draft, key: string) =>
 					editFields(
@@ -589,12 +611,10 @@ export function useTypeEditScope({
 							rowCreate(record, type, row) === undefined
 								? record
 								: holding(record, fields(record, row.key), row),
-						undefined,
 						true,
+						clearWritten,
 					);
-					if (outcome === "changed") return "dropped";
-					clearWritten();
-					return "applied";
+					return outcome === "changed" ? "dropped" : "applied";
 				}
 				const from = row.body.name;
 				const outcome = await renaming(
@@ -623,8 +643,8 @@ export function useTypeEditScope({
 							row,
 						),
 					true,
+					clearWritten,
 				);
-				if (outcome === "applied") clearWritten();
 				return outcome;
 			},
 			retry: () => void write((record) => record),

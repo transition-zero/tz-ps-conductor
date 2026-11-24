@@ -15,7 +15,6 @@ import {
 	GroupedFields,
 	type Reveal,
 } from "@/features/component-panel/grouped-fields";
-import { nameAfter } from "@/features/component-panel/name-after";
 import {
 	type NameEntry,
 	NamesField,
@@ -35,6 +34,7 @@ import {
 import type { EditScope } from "@/features/components/use-edit-scope";
 import type { TypeNoun } from "@/features/components/use-range-writes";
 import {
+	nameAfter,
 	nameProblem,
 	nextFreeName,
 	parseValue,
@@ -216,7 +216,7 @@ export function FormPanel({
 		const numbered = t`Name ${number}`;
 		if (name === "") return numbered;
 		return names.filter((entry) => entry.text.trim() === name).length > 1
-			? `${name} (${numbered})`
+			? t`${name} (${numbered})`
 			: name;
 	};
 	const firstNameError = (names: readonly NameEntry[]) =>
@@ -368,6 +368,18 @@ export function FormPanel({
 				setProblem(
 					t`The draft changed before this was added, so nothing was added.`,
 				);
+			return;
+		}
+		if (typeof outcome === "object") {
+			if (mounted.current) {
+				const inUse = listNames(outcome.taken);
+				setProblem(
+					plural(outcome.taken.length, {
+						one: `${inUse} is already in use, so nothing was added.`,
+						other: `${inUse} are already in use, so nothing was added.`,
+					}),
+				);
+			}
 			return;
 		}
 		onAdded?.(names, mounted.current);

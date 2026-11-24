@@ -371,6 +371,9 @@ function NameCell({
 		return (
 			<Refused refusals={refusals} row={data.key} field="name">
 				<span title={nameTitle} className="block truncate line-through">
+					{data.saved === undefined && (
+						<DraftMark label={t`Added in your draft`} />
+					)}
 					{data.body.name}
 				</span>
 			</Refused>
