@@ -1,4 +1,4 @@
-.PHONY: install dev build preview lint lint-fix typecheck extract test test-watch routes check e2e
+.PHONY: install dev demo build preview lint lint-fix typecheck extract test test-watch routes check e2e
 
 install:
 	pnpm install
@@ -6,6 +6,10 @@ install:
 
 dev:
 	pnpm dev
+
+# The app with a mock server in the browser, for the workflow editor with no backend.
+demo:
+	pnpm dev:demo
 
 build:
 	pnpm build

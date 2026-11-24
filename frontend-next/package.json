@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "vite dev",
+    "dev:demo": "VITE_WORKFLOW_DEMO=true vite dev",
     "generate-routes": "tsr generate",
     "build": "vite build",
     "preview": "vite preview",

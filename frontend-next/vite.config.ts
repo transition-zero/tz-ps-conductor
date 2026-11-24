@@ -11,9 +11,13 @@ const config = defineConfig(({ mode }) => {
 	// they are read explicitly; otherwise a VITE_ variable would work from the shell
 	// and be silently ignored from a file.
 	const env = { ...loadEnv(mode, process.cwd(), "VITE_"), ...process.env };
+	// The workflow demo runs the app against a mock server in the browser: its entry
+	// starts the worker, then imports src/main.tsx.
+	const isDemo = env.VITE_WORKFLOW_DEMO === "true";
 
 	return {
 		base: env.VITE_BASE_PATH ?? "/",
+		publicDir: isDemo ? "demo-public" : "public",
 		resolve: { tsconfigPaths: true },
 		server: {
 			port: 5173,
@@ -25,6 +29,13 @@ const config = defineConfig(({ mode }) => {
 			},
 		},
 		plugins: [
+			{
+				name: "workflow-demo-entry",
+				transformIndexHtml: (html: string) =>
+					isDemo
+						? html.replace("/src/main.tsx", "/src/test/demo/main.ts")
+						: html,
+			},
 			tailwindcss(),
 			tanstackRouter({ target: "react", autoCodeSplitting: true }),
 			viteReact(),

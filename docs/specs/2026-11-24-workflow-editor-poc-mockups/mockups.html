@@ -1,0 +1,567 @@
+<title>Workflow Editor Mockups</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a reading column of numbered boards; each board is a short rationale, then a fixed-width
+   mock of the app (scrolls sideways on a phone), then what it borrows and what it needs. */
+:root{
+  --bg:#f5f5f4; --fg:#1c1917; --fg2:#44403c; --faint:#706b68; --card:#ffffff; --pop:#fafaf9;
+  --accent:#f0efed; --border:#e7e5e4; --border-strong:#d6d3d1; --primary:#020d55; --primary-fg:#ffffff;
+  --brand:#3568d6; --brand-fg:#ffffff; --brand-soft:rgb(53 104 214 / 9%); --brand-line:rgb(53 104 214 / 38%);
+  --success:#038c08; --warning:#b8860b; --destructive:#c33717; --info:#4f74b8;
+  --canvas:#efeeec; --dot:#d9d6d3;
+  --t-net:#3a88c4; --t-solve:#1f8a80; --t-num:#c08a1e; --t-ref:#8d5a97; --t-table:#c9566f; --t-flow:#6b7280; --t-bool:#5f7d4e;
+  --shadow:0 0 0 1px rgb(28 25 23 / 4%),0 2px 6px rgb(28 25 23 / 4%),0 4px 12px rgb(28 25 23 / 8%);
+  --menu-shadow:0 0 0 1px rgb(0 0 0 / 6%),0 4px 10px rgb(0 0 0 / 6%),0 14px 40px rgb(0 0 0 / 20%);
+  --sans:"Figtree",ui-sans-serif,system-ui,sans-serif; --mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#121212; --fg:#f7f7f7; --fg2:#d0d0d0; --faint:#a5a5a5; --card:#1c1c1c; --pop:#262626;
+  --accent:#2a2a2a; --border:#2e2e2e; --border-strong:#444444; --primary:#ffb405; --primary-fg:#1a1306;
+  --brand:#ffb405; --brand-fg:#1a1306; --brand-soft:rgb(255 180 5 / 14%); --brand-line:rgb(255 180 5 / 45%);
+  --success:#2fb67c; --warning:#fe8348; --destructive:#f25757; --info:#8fb0e8;
+  --canvas:#161616; --dot:#2c2c2c;
+  --t-net:#5aa5dc; --t-solve:#3fb3a7; --t-num:#e0aa3c; --t-ref:#b583c0; --t-table:#e0768d; --t-flow:#9aa1ad; --t-bool:#8fb07c;
+  --shadow:0 0 0 1px rgb(255 255 255 / 6%),0 4px 12px rgb(0 0 0 / 50%);
+  --menu-shadow:0 0 0 1px rgb(255 255 255 / 8%),0 14px 40px rgb(0 0 0 / 50%); color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#121212; --fg:#f7f7f7; --fg2:#d0d0d0; --faint:#a5a5a5; --card:#1c1c1c; --pop:#262626;
+  --accent:#2a2a2a; --border:#2e2e2e; --border-strong:#444444; --primary:#ffb405; --primary-fg:#1a1306;
+  --brand:#ffb405; --brand-fg:#1a1306; --brand-soft:rgb(255 180 5 / 14%); --brand-line:rgb(255 180 5 / 45%);
+  --success:#2fb67c; --warning:#fe8348; --destructive:#f25757; --info:#8fb0e8;
+  --canvas:#161616; --dot:#2c2c2c;
+  --t-net:#5aa5dc; --t-solve:#3fb3a7; --t-num:#e0aa3c; --t-ref:#b583c0; --t-table:#e0768d; --t-flow:#9aa1ad; --t-bool:#8fb07c;
+  --shadow:0 0 0 1px rgb(255 255 255 / 6%),0 4px 12px rgb(0 0 0 / 50%);
+  --menu-shadow:0 0 0 1px rgb(255 255 255 / 8%),0 14px 40px rgb(0 0 0 / 50%); color-scheme:dark}
+
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:15px;line-height:1.55;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0 80px}
+.page{max-width:1240px;margin:0 auto}
+h1{font-size:34px;line-height:1.1;font-weight:700;letter-spacing:-.02em;margin:0;text-wrap:balance}
+h2{font-size:22px;line-height:1.2;font-weight:700;letter-spacing:-.01em;margin:0;text-wrap:balance}
+h3{font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--faint);margin:0 0 6px}
+p{margin:0;max-width:68ch;color:var(--fg2)}
+code,.mono{font-family:var(--mono);font-size:.86em}
+header.top{padding-block:48px 28px;display:grid;gap:14px}
+.lede{font-size:17px}
+.principles{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:0;border-top:1px solid var(--border-strong);margin-top:14px}
+.principles div{padding:14px 16px 14px 0;border-bottom:1px solid var(--border)}
+.principles b{display:block;font-size:15px}
+.principles span{font-size:13.5px;color:var(--fg2)}
+nav.toc{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);border-bottom:1px solid var(--border-strong);
+  display:flex;gap:4px;overflow-x:auto;padding-block:8px;scrollbar-width:none}
+nav.toc a{flex:none;color:var(--fg2);text-decoration:none;font-size:13.5px;font-weight:500;padding:4px 10px;border-radius:6px}
+nav.toc a:hover{background:var(--accent);color:var(--fg)}
+section.board{padding-block:44px 8px;display:grid;gap:16px;scroll-margin-top:40px}
+.board-head{display:grid;gap:8px}
+.board-head .n{font-family:var(--mono);font-size:12px;color:var(--faint)}
+.scroller{overflow-x:auto;border-radius:12px;box-shadow:var(--shadow);background:var(--card)}
+.notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:20px 32px}
+.notes ul{margin:0;padding-left:18px;font-size:14px;color:var(--fg2)}
+.notes li{margin-bottom:4px}
+a{color:var(--brand)}
+:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+
+/* ---------- the mock app ---------- */
+.app{width:1200px;font-size:13px;line-height:1.35;color:var(--fg)}
+.app.narrow{width:100%;min-width:880px}
+.bar{display:flex;align-items:center;gap:10px;height:48px;padding:0 14px;border-bottom:1px solid var(--border);background:var(--card)}
+.logo{width:22px;height:22px;border-radius:6px;background:var(--primary)}
+.crumb{color:var(--faint)} .crumb b{color:var(--fg);font-weight:600}
+.sep{color:var(--border-strong)}
+.badge{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 7px;border-radius:10px;font-size:11.5px;font-weight:600;background:var(--accent);color:var(--fg2);white-space:nowrap}
+.badge.draft{background:var(--brand-soft);color:var(--brand)}
+.badge.ok{color:var(--success)} .badge.warn{color:var(--warning)} .badge.bad{color:var(--destructive)}
+.grow{flex:1}
+.btn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:7px;border:1px solid var(--border-strong);background:var(--card);color:var(--fg);font:inherit;font-weight:500;white-space:nowrap;cursor:pointer}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--fg2)}
+.btn.primary{background:var(--primary);color:var(--primary-fg);border-color:transparent}
+.btn.sm{height:24px;padding:0 8px;font-size:12px}
+.btn[disabled]{opacity:.45;cursor:default}
+.work{display:grid;grid-template-columns:1fr 400px}
+.canvas{position:relative;padding:18px 22px 26px;background:var(--canvas);background-image:radial-gradient(var(--dot) 1px,transparent 1px);background-size:18px 18px;min-height:420px}
+.dock{border-left:1px solid var(--border);background:var(--card);display:flex;flex-direction:column;min-width:0}
+.tabs{display:flex;gap:2px;padding:8px 10px 0;border-bottom:1px solid var(--border)}
+.tab{padding:6px 10px;font-weight:500;color:var(--faint);border-bottom:2px solid transparent;margin-bottom:-1px}
+.tab.on{color:var(--fg);border-color:var(--brand)}
+.pane{padding:12px 14px;display:grid;gap:12px;align-content:start}
+
+/* nodes: a sentence, not a form */
+.col{display:flex;flex-direction:column;align-items:flex-start}
+.node{display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:4px 10px 4px 5px;border-radius:17px;background:var(--card);
+  border:1px solid var(--border-strong);box-shadow:0 1px 2px rgb(0 0 0 / 5%);position:relative;white-space:nowrap}
+.node.sel{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
+.node.err{border-color:var(--destructive)}
+.node.dim{opacity:.5}
+.node.stale{border-style:dashed}
+.ic{flex:none;width:24px;height:24px;border-radius:12px;display:grid;place-items:center;color:#fff;font-size:12px;font-weight:700;background:var(--t-net)}
+.ic.solve{background:var(--t-solve)} .ic.num{background:var(--t-num)} .ic.ref{background:var(--t-ref)} .ic.table{background:var(--t-table)} .ic.flow{background:var(--t-flow)} .ic.bool{background:var(--t-bool)}
+.node b{font-weight:600}
+.w{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 7px;border-radius:6px;background:var(--accent);color:var(--fg);font-size:12.5px}
+.w.pick::after{content:"▾";font-size:9px;color:var(--faint)}
+.w.var{background:transparent;border:1px solid var(--border-strong);font-family:var(--mono);font-size:11.5px}
+.w.out{background:transparent;border:1px solid var(--t-net);color:var(--t-net);font-family:var(--mono);font-size:11.5px}
+.w.out.solve{border-color:var(--t-solve);color:var(--t-solve)} .w.out.num{border-color:var(--t-num);color:var(--t-num)} .w.out.table{border-color:var(--t-table);color:var(--t-table)}
+.w.expr{font-family:var(--mono);font-size:11.5px}
+.lab{color:var(--faint);font-size:12px}
+.sid{font-family:var(--mono);font-size:11px;color:var(--faint);margin-left:2px}
+.st{flex:none;width:8px;height:8px;border-radius:4px;background:var(--border-strong);margin-left:2px}
+.st.ok{background:var(--success)} .st.run{background:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)} .st.bad{background:var(--destructive)} .st.warn{background:var(--warning)}
+.st.reused{background:transparent;border:2px solid var(--success)}
+.wire{width:2px;height:18px;margin-left:16px;background:var(--t-net)}
+.wire.solve{background:var(--t-solve)} .wire.num{background:var(--t-num)} .wire.table{background:var(--t-table)} .wire.off{background:var(--border-strong)}
+.wire.tall{height:28px}
+.plus{width:22px;height:22px;margin-left:6px;border-radius:11px;border:1px dashed var(--border-strong);display:grid;place-items:center;color:var(--faint);background:var(--card);font-size:14px;line-height:1}
+.frame{border:1px solid var(--border-strong);border-radius:14px;background:color-mix(in srgb,var(--card) 55%,transparent);padding:0 14px 12px;min-width:520px}
+.frame-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding:8px 0 10px;margin-left:-9px}
+.seg{display:inline-flex;border:1px solid var(--border-strong);border-radius:7px;overflow:hidden;background:var(--card)}
+.seg button{all:unset;display:inline-flex;align-items:center;gap:5px;padding:2px 9px;font-size:12px;cursor:pointer;border-right:1px solid var(--border);font-variant-numeric:tabular-nums}
+.seg button:last-child{border-right:0}
+.seg button.on{background:var(--brand-soft);color:var(--brand);font-weight:600}
+.seg button:focus-visible{outline:2px solid var(--brand);outline-offset:-2px}
+.inputs{display:inline-flex;align-items:center;gap:7px;padding:5px 10px;border-radius:9px;border:1px solid var(--border-strong);background:var(--card)}
+.viz{margin:6px 0 0 16px;border:1px solid var(--border);border-radius:9px;background:var(--card);overflow:hidden;box-shadow:0 1px 2px rgb(0 0 0 / 5%)}
+.viz-head{display:flex;align-items:center;gap:8px;padding:5px 9px;border-bottom:1px solid var(--border);font-size:11.5px;color:var(--faint)}
+table.t{border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums;width:100%}
+table.t th{text-align:left;font-weight:600;color:var(--faint);padding:4px 10px;border-bottom:1px solid var(--border);white-space:nowrap}
+table.t td{padding:4px 10px;border-bottom:1px solid var(--border);white-space:nowrap}
+table.t tr:last-child td{border-bottom:0}
+table.t .r{text-align:right}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:12.5px}
+.kv dt{color:var(--faint)} .kv dd{margin:0;font-variant-numeric:tabular-nums}
+.foot{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--faint);flex-wrap:wrap}
+.key{font-family:var(--mono);font-size:11.5px;color:var(--faint)}
+.callout{border:1px solid var(--border);border-radius:9px;padding:10px 12px;background:var(--pop);display:grid;gap:6px;font-size:12.5px}
+.callout b{font-size:13px}
+.callout.warn{border-color:color-mix(in srgb,var(--warning) 45%,transparent)}
+.callout.bad{border-color:color-mix(in srgb,var(--destructive) 45%,transparent)}
+.pop{background:var(--pop);border-radius:11px;box-shadow:var(--menu-shadow);overflow:hidden}
+.search{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--border)}
+.search input{all:unset;flex:1;font:inherit;font-size:14px;color:var(--fg)}
+.grp{padding:8px 12px 2px;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--faint)}
+.item{display:flex;align-items:center;gap:8px;padding:5px 12px}
+.item.on{background:var(--brand-soft)}
+.item small{color:var(--faint);margin-left:auto;font-size:11.5px}
+.kbd{font-family:var(--mono);font-size:10.5px;padding:1px 5px;border:1px solid var(--border-strong);border-radius:4px;color:var(--faint);background:var(--card)}
+.gridcards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;padding:18px;background:var(--canvas)}
+.cell{display:grid;gap:8px;align-content:start;justify-items:start}
+.cell > .cap{font-size:12px;color:var(--fg2);max-width:34ch;white-space:normal}
+.cell > .cap b{display:block;color:var(--fg)}
+pre.code{margin:0;font-family:var(--mono);font-size:11.5px;line-height:1.6;color:var(--fg2);overflow-x:auto}
+pre.code .hl{display:block;background:var(--brand-soft);box-shadow:inset 2px 0 var(--brand);margin:0 -14px;padding:0 14px;color:var(--fg)}
+.squig{text-decoration:underline wavy var(--destructive);text-underline-offset:3px}
+.actions{display:inline-flex;gap:2px;padding:3px;border-radius:9px;background:var(--pop);box-shadow:var(--menu-shadow)}
+.bars{display:grid;gap:4px}
+.barrow{display:grid;grid-template-columns:74px 1fr 46px;gap:8px;align-items:center;font-size:11.5px;font-variant-numeric:tabular-nums}
+.barrow i{display:block;height:8px;border-radius:2px;background:var(--t-table)}
+.barrow.b2 i{background:var(--t-num)}
+.barrow span:last-child{text-align:right}
+.multi{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.multi .m{border:1px solid var(--border);border-radius:9px;padding:9px 10px;display:grid;gap:8px;background:var(--card)}
+.multi .m.on{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
+.multi .m h4{margin:0;font-size:13px;display:flex;align-items:center;gap:6px}
+.dots{display:inline-flex;gap:4px;align-items:center}
+.dots button{all:unset;width:20px;height:20px;border-radius:10px;display:grid;place-items:center;font-size:11px;cursor:pointer;border:1px solid var(--border-strong);background:var(--card);font-variant-numeric:tabular-nums}
+.dots button.warn{border-color:var(--warning);color:var(--warning)}
+.dots button.ok{border-color:var(--success);color:var(--success)}
+.dots button.on{background:var(--brand);border-color:var(--brand);color:var(--brand-fg);font-weight:700}
+.dots button:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.dots .rest{width:20px;height:20px;border-radius:10px;border:1px dashed var(--border-strong)}
+table.ask{border-collapse:collapse;width:100%;font-size:14px}
+table.ask th{text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--faint);padding:8px 14px 8px 0;border-bottom:1px solid var(--border-strong)}
+table.ask td{vertical-align:top;padding:10px 14px 10px 0;border-bottom:1px solid var(--border);color:var(--fg2)}
+table.ask td:first-child{color:var(--fg);font-weight:600;min-width:170px}
+.tablewrap{overflow-x:auto}
+@media (max-width:640px){h1{font-size:27px}}
+</style>
+
+<div class="page">
+<header class="top">
+  <h1>A workflow editor you read like a sentence and probe like a notebook</h1>
+  <p class="lede">Eight mockups for the Conductor workflow editor in <code>frontend-next</code>, drawn in its tokens and built on the routes of PR 2017 and the editor and run stacks. The ideas come from Enso's graph editor, bent to fit what our engine does: runs are slow, outputs belong to a run, and the generated Python stays the source of truth.</p>
+  <div class="principles">
+    <div><b>A step is a sentence</b><span>Its values sit on the node as small controls. No form in a side panel for the common case.</span></div>
+    <div><b>Every node can show its output</b><span>The preview opens under the node, from the last run, and says how fresh it is.</span></div>
+    <div><b>Add from the wire</b><span>Pull from an output and the step list shows only steps that take that type.</span></div>
+    <div><b>Run to here</b><span>Run as far as the node you are working on and reuse what has not changed.</span></div>
+    <div><b>Loops and branches are places</b><span>Scrub through passes and flip between branches; every preview follows.</span></div>
+  </div>
+</header>
+
+<nav class="toc" aria-label="Boards">
+  <a href="#editor">1 Editor</a><a href="#nodes">2 Nodes</a><a href="#add">3 Add a step</a><a href="#output">4 Output</a>
+  <a href="#loop">5 Loops</a><a href="#branches">6 Branches</a><a href="#run">7 Running</a><a href="#problems">8 Problems and code</a>
+  <a href="#enso">From Enso</a><a href="#api">API asks</a><a href="#decisions">Decisions</a>
+</nav>
+
+<!-- 1 -->
+<section class="board" id="editor">
+  <div class="board-head"><span class="n">01 · The editor at rest</span>
+    <h2>The whole grid price sweep, with one output open</h2>
+    <p>The graph flows top to bottom in one column and lays itself out. The wire's colour is the type it carries. The selected step's output fills the dock; small outputs sit open under their nodes, so the report at the bottom is on screen while you change the prices at the top.</p></div>
+  <div class="scroller"><div class="app">
+    <div class="bar">
+      <span class="logo"></span><span class="crumb">Demo</span><span class="sep">/</span><span class="crumb">Workflows</span><span class="sep">/</span>
+      <span class="crumb"><b>grid-price-sweep</b></span><span class="badge">v4</span><span class="badge draft">Draft · 2 edits</span>
+      <span class="grow"></span>
+      <button class="btn ghost sm">↶ Undo</button><button class="btn ghost sm" disabled>↷ Redo</button>
+      <span class="badge ok">✓ No problems</span>
+      <button class="btn">Save</button><button class="btn primary">▶ Save and run ▾</button>
+    </div>
+    <div class="work">
+      <div class="canvas"><div class="col">
+        <div class="inputs"><span class="lab">Inputs</span>
+          <span class="w var">base</span><span class="w pick">Demo / data-centre</span>
+          <span class="w var">max_parallel</span><span class="w">4</span><span class="lab">+ Add input</span></div>
+        <div class="wire off"></div>
+        <div class="node"><span class="ic">↓</span><b>Load</b><span class="w var">base</span><span class="sid">load</span><span class="st reused" title="Reused from the last run"></span></div>
+        <div class="wire"></div>
+        <div class="frame">
+          <div class="frame-head"><span class="ic flow">⑂</span><b>For each</b><span class="w var">price</span><span class="lab">in</span>
+            <span class="w">80</span><span class="w">120</span><span class="w">160</span><span class="w">200</span><span class="lab">+</span>
+            <span class="lab">· up to</span><span class="w var">max_parallel</span><span class="lab">at once</span><span class="sid">sweep</span>
+            <span class="grow"></span>
+            <span class="seg" role="group" aria-label="Branch shown"><button><span class="st ok"></span>80</button><button><span class="st ok"></span>120</button><button class="on"><span class="st ok"></span>160</button><button><span class="st ok"></span>200</button></span>
+          </div>
+          <div class="col">
+            <div class="node"><span class="ic">✎</span><b>Change</b><span class="w pick">Generator</span><span class="w pick">grid</span><span class="lab">set</span><span class="w pick">marginal_cost</span><span class="lab">to</span><span class="w var">price</span><span class="sid">set-price</span><span class="st ok"></span></div>
+            <div class="wire"></div>
+            <div class="node sel"><span class="ic solve">▶</span><b>Solve</b><span class="lab">if infeasible</span><span class="w pick">Fail</span><span class="sid">solve</span><span class="st ok"></span></div>
+            <div class="wire solve"></div>
+            <div class="node"><span class="ic num">Σ</span><b>Read results</b><span class="w">solar_mw</span><span class="w">battery_mw</span><span class="w">cost_eur</span><span class="lab">+</span><span class="sid">sizes</span><span class="st ok"></span></div>
+            <div class="viz"><table class="t"><tr><th>solar_mw</th><th>battery_mw</th><th>cost_eur</th></tr><tr><td class="r">412.0</td><td class="r">96.5</td><td class="r">184,200,000</td></tr></table></div>
+          </div>
+        </div>
+        <div class="wire table"></div>
+        <div class="node"><span class="ic table">▦</span><b>Build report</b><span class="lab">from</span><span class="w out table">sweep</span><span class="sid">table</span><span class="st ok"></span></div>
+        <div class="viz">
+          <div class="viz-head"><span>Output · 4 rows</span><span class="grow"></span><span>Table ▾</span></div>
+          <table class="t"><tr><th class="r">price</th><th class="r">solar_mw</th><th class="r">battery_mw</th><th class="r">cost_eur</th></tr>
+          <tr><td class="r">80</td><td class="r">268.0</td><td class="r">41.0</td><td class="r">151,900,000</td></tr>
+          <tr><td class="r">120</td><td class="r">344.5</td><td class="r">72.0</td><td class="r">169,400,000</td></tr>
+          <tr><td class="r">160</td><td class="r">412.0</td><td class="r">96.5</td><td class="r">184,200,000</td></tr>
+          <tr><td class="r">200</td><td class="r">455.0</td><td class="r">118.0</td><td class="r">195,700,000</td></tr></table></div>
+        <div class="wire off"></div><div class="plus">+</div>
+      </div></div>
+      <div class="dock">
+        <div class="tabs"><span class="tab on">Output</span><span class="tab">Step</span><span class="tab">Code</span><span class="tab">Runs</span></div>
+        <div class="pane">
+          <div><b style="font-size:14px">Solve</b> <span class="key">sweep/3/solve</span><div class="foot" style="margin-top:3px"><span class="badge ok">● From run 6c1f, 12 min ago</span><span>Kept until 1 Dec</span></div></div>
+          <dl class="kv"><dt>Feasible</dt><dd>Yes</dd><dt>Objective</dt><dd>184,200,000</dd><dt>Solve run</dt><dd><a href="#editor">9a40…</a></dd></dl>
+          <div class="seg" style="justify-self:start"><button class="on">Generator</button><button>StorageUnit</button><button>Generator.p</button><button>+ 9</button></div>
+          <div class="viz" style="margin:0"><table class="t"><tr><th>name</th><th>carrier</th><th class="r">p_nom_opt</th><th class="r">marginal_cost</th></tr>
+            <tr><td>grid</td><td>grid</td><td class="r">180.0</td><td class="r">160.0</td></tr>
+            <tr><td>solar</td><td>solar</td><td class="r">412.0</td><td class="r">0.0</td></tr>
+            <tr><td>wind</td><td>wind</td><td class="r">95.0</td><td class="r">0.0</td></tr>
+            <tr><td>gas-peaker</td><td>gas</td><td class="r">60.0</td><td class="r">92.0</td></tr></table></div>
+          <div class="foot"><span>First 10 of 14 rows</span><span class="grow"></span><button class="btn sm">Save as network…</button></div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+  <div class="notes">
+    <div><h3>What is new against the 1993 stack</h3><ul><li>Values are edited on the node; the Step tab holds only the long tail (title, description, JSON values).</li><li>Outputs open on the canvas, not only in the panel beside it.</li><li>The <code>for_each</code> and branches frames are editable, with the list of values as chips in the header.</li><li>Save and run is one button, so a dirty draft never blocks a run.</li></ul></div>
+    <div><h3>Reads</h3><ul><li><code>GET …/workflows/{name}</code> for the form, <code>GET /workflow-steps</code> for the labels and parameter types.</li><li><code>GET /workflow-runs/{id}/nodes</code> for the dots.</li><li><code>GET /workflow-runs/{id}/preview?step=sweep/3/solve</code> for each open output.</li></ul></div>
+  </div>
+</section>
+
+<!-- 2 -->
+<section class="board" id="nodes">
+  <div class="board-head"><span class="n">02 · Node anatomy</span>
+    <h2>One line per step, and the line tells you its state</h2>
+    <p>A node reads: icon in the colour of what it gives, the step's label, then each value as the control that fits its type. A value that comes from another step is an outlined chip in that step's colour, so you can see a non-adjacent read without following a wire.</p></div>
+  <div class="scroller"><div class="app narrow"><div class="gridcards">
+    <div class="cell"><div class="node"><span class="ic">✎</span><b>Change</b><span class="w pick">Generator</span><span class="w pick">gas</span><span class="lab">add</span><span class="w">100</span><span class="lab">to</span><span class="w pick">p_nom</span></div>
+      <div class="cap"><b>Controls from the parameter type</b>An enum is a picker, a number a field, <code>attribute_changes</code> the set, add or scale phrase. Types come from <code>WorkflowStepValueType.kind</code>.</div></div>
+    <div class="cell"><div class="node"><span class="ic num">Σ</span><b>Calculate</b><span class="w expr">sum(Generator[carrier="wind"].p_nom)</span></div>
+      <div class="cap"><b>Expressions stay code</b>Monospace, coloured by the SDK's grammar, and wide enough to read. It opens a larger editor on focus.</div></div>
+    <div class="cell"><div class="node"><span class="ic ref">⤓</span><b>Save</b><span class="w out solve">solve.network</span><span class="lab">as new version of</span><span class="w pick">Demo / data-centre</span></div>
+      <div class="cap"><b>A read is a coloured chip</b><code>$output</code> with its attribute path. Click it to jump to the step; drag a wire onto a value to make one.</div></div>
+    <div class="cell"><div class="node sel"><span class="ic solve">▶</span><b>Solve</b><span class="lab">if infeasible</span><span class="w pick">Continue</span><span class="st run"></span><span class="lab">2m 1s</span></div>
+      <div class="cap"><b>Running</b>The dot pulses and the elapsed time counts. The solver log opens from the node.</div></div>
+    <div class="cell"><div class="node"><span class="ic">↓</span><b>Load</b><span class="w var">base</span><span class="st reused"></span><span class="lab">reused</span></div>
+      <div class="cap"><b>Reused</b>A hollow dot: this output came from an earlier run and was not computed again.</div></div>
+    <div class="cell"><div class="node stale"><span class="ic num">Σ</span><b>Read results</b><span class="w">solar_mw</span><span class="w">cost_eur</span><span class="st warn"></span><span class="lab">out of date</span></div>
+      <div class="cap"><b>Out of date</b>Dashed edge: a step above it changed in the draft since the run. The old output still shows, marked.</div></div>
+    <div class="cell"><div class="node err"><span class="ic">✎</span><b>Change</b><span class="w pick">Generator</span><span class="w squig">grdi</span><span class="lab">set</span><span class="w pick">marginal_cost</span><span class="st bad"></span></div>
+      <div class="cap"><b>Refused</b>The refusal from <code>workflows:check</code> lands on the value it names; the node's edge turns red.</div></div>
+    <div class="cell"><div class="node dim"><span class="ic ref">⤓</span><b>Save</b><span class="w out solve">solve.network</span><span class="lab">as new network</span><span class="w">relaxed</span></div>
+      <div class="cap"><b>Skipped</b>Faded: the branch of the condition that did not run, or a step after the finished-when test.</div></div>
+    <div class="cell"><div class="node"><span class="ic solve">▶</span><b>Solve</b><span class="lab">if infeasible</span><span class="w pick">Continue</span><span class="st warn"></span><span class="lab">infeasible</span></div>
+      <div class="cap"><b>Infeasible</b>Amber, not red: the run carried on because the step said to. The detail opens with the output.</div></div>
+  </div></div></div>
+</section>
+
+<!-- 3 -->
+<section class="board" id="add">
+  <div class="board-head"><span class="n">03 · Add a step</span>
+    <h2>Pull from an output; see only what fits</h2>
+    <p>Press <span class="kbd">Enter</span> on a node, click the + under it, or drag from its port. The list is filtered to steps whose first parameter takes that output's type, ranked by what usually follows. The right side is the step's own description, so nobody leaves the canvas to learn what a step does. Try typing in the box.</p></div>
+  <div class="scroller"><div class="app narrow"><div class="canvas" style="min-height:400px"><div class="col">
+    <div class="node"><span class="ic solve">▶</span><b>Solve</b><span class="lab">if infeasible</span><span class="w pick">Fail</span><span class="sid">solve</span></div>
+    <div class="wire solve tall"></div>
+    <div class="pop" style="width:720px;display:grid;grid-template-columns:300px 1fr">
+      <div style="border-right:1px solid var(--border)">
+        <div class="search"><span class="ic solve" style="width:18px;height:18px;font-size:9px">▶</span><input id="q" aria-label="Find a step" placeholder="Find a step that takes a solve result" value=""></div>
+        <div id="list">
+          <div class="grp">Results</div>
+          <div class="item on" data-n="read results"><span class="ic num">Σ</span>Read results<small>numbers</small></div>
+          <div class="item" data-n="calculate"><span class="ic num">Σ</span>Calculate<small>number</small></div>
+          <div class="grp">Network</div>
+          <div class="item" data-n="save"><span class="ic ref">⤓</span>Save<small>.network</small></div>
+          <div class="item" data-n="change"><span class="ic">✎</span>Change<small>.network</small></div>
+          <div class="item" data-n="add constraint"><span class="ic">✎</span>Add constraint<small>.network</small></div>
+          <div class="grp">Flow</div>
+          <div class="item" data-n="if"><span class="ic flow">?</span>If<small>.is_feasible</small></div>
+          <div class="item" data-n="loop until"><span class="ic flow">↻</span>Loop until</div>
+        </div>
+      </div>
+      <div class="pane">
+        <div style="display:flex;align-items:center;gap:8px"><span class="ic num">Σ</span><b style="font-size:14px">Read results</b><span class="badge">workflow · v1</span></div>
+        <div style="color:var(--fg2);white-space:normal">Reads named numbers from a solved network: an optimal size, a dispatch total, or the objective.</div>
+        <dl class="kv"><dt>Takes</dt><dd>a solve result</dd><dt>Gives</dt><dd>one number for each name</dd><dt class="mono">**values</dt><dd>Component result or Objective</dd></dl>
+        <div class="callout"><b>.network is read for you</b><span style="white-space:normal">Save, Change and Add constraint take a network. Picked after a solve, they are wired to <code>solve.network</code>.</span></div>
+        <div class="foot"><span class="kbd">↑↓</span> move <span class="kbd">Enter</span> add <span class="kbd">Tab</span> add and fill values <span class="kbd">Esc</span> close</div>
+      </div>
+    </div>
+  </div></div></div></div>
+  <div class="notes">
+    <div><h3>Reads</h3><ul><li><code>GET /workflow-steps</code>: <code>label</code>, <code>group</code>, <code>description</code>, <code>parameters</code> and <code>output</code>. Everything on this board comes from that one cached read.</li><li>The filter compares the pulled output's <code>kind</code> with each step's first parameter, and offers a field of a <code>model</code> output where the field fits.</li></ul></div>
+    <div><h3>Also opens from</h3><ul><li>The + between two nodes, to insert.</li><li>A wire dropped on empty canvas.</li><li>The + at the foot of a loop body or a branch.</li></ul></div>
+  </div>
+</section>
+
+<!-- 4 -->
+<section class="board" id="output">
+  <div class="board-head"><span class="n">04 · Output and its lifetime</span>
+    <h2>An output always says where it came from and how long it lasts</h2>
+    <p>An output is the output of a run, never of the draft. So each one carries its run, its age and its state. The five states below map one to one to what the preview and save routes answer, and each offers the one action that fixes it.</p></div>
+  <div class="scroller"><div class="app narrow"><div class="gridcards">
+    <div class="cell"><div class="callout" style="width:100%"><b>Fresh</b><span class="foot"><span class="badge ok">● From run 6c1f, 12 min ago</span></span><span style="white-space:normal">The step and everything above it match the run. Kept until 1 Dec; opening it again moves that date.</span><span><button class="btn sm">Save as network…</button></span></div><div class="cap">200 from the preview route.</div></div>
+    <div class="cell"><div class="callout warn" style="width:100%"><b>Out of date</b><span class="foot"><span class="badge warn">● Before your edit to set-price</span></span><span style="white-space:normal">Shown as it was. Run to here to see the new one.</span><span><button class="btn sm">▶ Run to here</button></span></div><div class="cap">The client compares the draft with the run's own form; no route is needed.</div></div>
+    <div class="cell"><div class="callout" style="width:100%"><b>Preview only</b><span class="foot"><span class="badge">First 10 rows</span></span><span style="white-space:normal">The run kept the first rows of this step, not the whole network. Add a Save step, or run to here and save while it runs.</span></div><div class="cap">Save answers 409 <code>step-output-not-kept</code>.</div></div>
+    <div class="cell"><div class="callout bad" style="width:100%"><b>Expired</b><span style="white-space:normal">The outputs of run 6c1f were deleted on 24 Nov, seven days after anyone last used them.</span><span><button class="btn sm">▶ Run again</button></span></div><div class="cap">410 <code>step-output-expired</code>.</div></div>
+    <div class="cell"><div class="callout" style="width:100%"><b>Nothing yet</b><span style="white-space:normal">This step has not run. It was skipped in run 6c1f because the condition took the other side.</span><span><button class="btn sm">▶ Run to here</button></span></div><div class="cap">404 <code>step-preview-not-found</code>, with the reason taken from the node's status.</div></div>
+    <div class="cell"><div class="pop" style="width:100%;padding:14px;display:grid;gap:10px"><b style="font-size:14px">Save the output of Solve</b>
+      <span class="seg" style="justify-self:start"><button class="on">New network</button><button>New version of…</button></span>
+      <div class="w" style="height:28px;width:100%">Demo&nbsp;/&nbsp;<b>data-centre-160</b></div>
+      <div class="w" style="height:28px;width:100%;color:var(--faint)">Grid price sweep at 160 EUR/MWh</div>
+      <div style="display:flex;justify-content:flex-end;gap:6px"><button class="btn sm ghost">Cancel</button><button class="btn sm primary">Save</button></div></div>
+      <div class="cap"><code>POST …:save-step-output</code>. The name is offered from the branch value. The network page then names this run and step.</div></div>
+  </div></div></div>
+</section>
+
+<!-- 5 -->
+<section class="board" id="loop">
+  <div class="board-head"><span class="n">05 · Loops</span>
+    <h2>Scrub through the passes; the outputs follow</h2>
+    <p>A loop is a frame with a row of pass dots in its header. Picking a pass changes the step key every node inside reads, so the outputs under the nodes show that pass. Click the dots: four infeasible passes, then the one that solved.</p></div>
+  <div class="scroller"><div class="app narrow"><div class="canvas"><div class="col">
+    <div class="node"><span class="ic">↓</span><b>Load</b><span class="w var">base</span><span class="sid">load</span><span class="st ok"></span></div>
+    <div class="wire"></div>
+    <div class="frame" style="min-width:640px">
+      <div class="frame-head"><span class="ic flow">↻</span><b>Loop until</b><span class="w out solve">solve.is_feasible</span><span class="lab">· at most</span><span class="w">8</span><span class="lab">passes, then</span><span class="w pick">Stop</span><span class="sid">raise-loop</span>
+        <span class="grow"></span><span class="lab">Pass</span>
+        <span class="dots" id="passes" role="group" aria-label="Pass shown"><button class="warn">1</button><button class="warn">2</button><button class="warn">3</button><button class="warn">4</button><button class="ok on">5</button><span class="rest"></span><span class="rest"></span><span class="rest"></span></span></div>
+      <div class="col">
+        <div class="node"><span class="ic">✎</span><b>Change</b><span class="w pick">Generator</span><span class="w pick">gas</span><span class="lab">add</span><span class="w">100</span><span class="lab">to</span><span class="w pick">p_nom</span><span class="sid">raise</span><span class="st ok"></span></div>
+        <div class="viz"><table class="t"><tr><th>name</th><th class="r">p_nom</th></tr><tr><td>gas</td><td class="r" id="pnom">1,000.0</td></tr></table></div>
+        <div class="wire"></div>
+        <div class="node sel"><span class="ic solve">▶</span><b>Solve</b><span class="lab">if infeasible</span><span class="w pick">Continue</span><span class="sid">solve</span><span class="st ok" id="sdot"></span></div>
+        <div class="viz" style="min-width:300px"><div class="viz-head"><span class="key" id="skey">raise-loop/5/solve</span></div>
+          <div style="padding:8px 10px"><dl class="kv"><dt>Feasible</dt><dd id="feas">Yes</dd><dt>Objective</dt><dd id="obj">212,640,000</dd><dt>Detail</dt><dd id="det" style="white-space:normal">Optimal</dd></dl></div></div>
+      </div>
+    </div>
+    <div class="wire solve"></div>
+    <div class="node"><span class="ic ref">⤓</span><b>Save</b><span class="w out solve">raise-loop.network</span><span class="lab">as new network</span><span class="w">with-enough-gas</span><span class="sid">save</span><span class="st ok"></span></div>
+  </div></div></div></div>
+  <div class="notes">
+    <div><h3>Details</h3><ul><li>The finished-when test lives in the header as part of the sentence, not as a box in the body.</li><li>While the run is live, the dots fill in as passes end and the scrubber follows the newest pass until you pick one.</li><li>A nested loop shows the outer pass in its own header: <code>outer/2/inner/3/solve</code>.</li></ul></div>
+    <div><h3>Reads</h3><ul><li><code>passes</code> on <code>WorkflowRunNodes</code> for the dots.</li><li>One preview read for each open output and pass, cached; an ended run's preview never changes.</li></ul></div>
+  </div>
+</section>
+
+<!-- 6 -->
+<section class="board" id="branches">
+  <div class="board-head"><span class="n">06 · Branches</span>
+    <h2>Pin a step and compare it across every branch</h2>
+    <p>The branch switch in the frame header shows one branch at a time on the canvas. Compare turns the dock into small multiples: the same step's output, once per branch, on one shared scale. A branch that failed stays in the row and says why.</p></div>
+  <div class="scroller"><div class="app narrow"><div class="pane" style="padding:16px 18px">
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="font-size:14px">Compare</b><span class="w pick">Read results · sizes</span><span class="lab">across</span><span class="w var">price</span><span class="grow"></span><span class="badge warn">Run 71be · partially succeeded</span></div>
+    <div class="multi">
+      <div class="m"><h4><span class="st ok"></span>80 EUR/MWh</h4><div class="bars"><div class="barrow"><span>solar_mw</span><i style="width:59%"></i><span>268.0</span></div><div class="barrow b2"><span>battery_mw</span><i style="width:9%"></i><span>41.0</span></div></div><div class="foot">cost 151.9 M EUR</div></div>
+      <div class="m"><h4><span class="st ok"></span>120 EUR/MWh</h4><div class="bars"><div class="barrow"><span>solar_mw</span><i style="width:76%"></i><span>344.5</span></div><div class="barrow b2"><span>battery_mw</span><i style="width:16%"></i><span>72.0</span></div></div><div class="foot">cost 169.4 M EUR</div></div>
+      <div class="m on"><h4><span class="st ok"></span>160 EUR/MWh</h4><div class="bars"><div class="barrow"><span>solar_mw</span><i style="width:91%"></i><span>412.0</span></div><div class="barrow b2"><span>battery_mw</span><i style="width:21%"></i><span>96.5</span></div></div><div class="foot">cost 184.2 M EUR <span class="grow"></span><button class="btn sm">Save solve…</button></div></div>
+      <div class="m"><h4><span class="st bad"></span>200 EUR/MWh</h4><div class="callout bad" style="white-space:normal">Solve failed: the solver stopped at its time limit of 600 s.</div><div class="foot"><button class="btn sm">▶ Run this branch again</button></div></div>
+    </div>
+    <div class="foot">Bars share one scale, 0 to 455 MW. Click a branch to show it on the canvas.</div>
+  </div></div></div>
+  <div class="notes">
+    <div><h3>Why</h3><ul><li>A sweep exists to be compared. Without this, the modeller builds a report step only to see four numbers side by side.</li><li>It is also where "save the 160 branch" starts, which is the proving step of milestone 7.</li></ul></div>
+    <div><h3>Reads</h3><ul><li>One preview per branch: <code>sweep/1/sizes</code> … <code>sweep/4/sizes</code>.</li><li>Branches are designed in the milestone 3 epic but in no contract yet, so this board is ahead of the API.</li></ul></div>
+  </div>
+</section>
+
+<!-- 7 -->
+<section class="board" id="run">
+  <div class="board-head"><span class="n">07 · Running</span>
+    <h2>Run to the node you are working on</h2>
+    <p>Hovering a node offers the three things you do while building: run to here, run from here, and show its output. A run reuses every recorded step above the first change, so a tweak below a solve does not pay for the solve again. The top bar holds the live state the app shell already draws for a solve.</p></div>
+  <div class="scroller"><div class="app">
+    <div class="bar">
+      <span class="logo"></span><span class="crumb">Demo</span><span class="sep">/</span><span class="crumb">Workflows</span><span class="sep">/</span><span class="crumb"><b>grid-price-sweep</b></span><span class="badge">v5</span>
+      <span class="grow"></span><span class="badge draft"><span class="st run"></span>&nbsp;Running to sizes · 2m 1s</span><button class="btn sm">Cancel run</button><button class="btn primary" disabled>▶ Run ▾</button>
+    </div>
+    <div class="work">
+      <div class="canvas" style="min-height:330px"><div class="col">
+        <div class="node"><span class="ic">↓</span><b>Load</b><span class="w var">base</span><span class="st reused"></span><span class="lab">reused from 6c1f</span></div>
+        <div class="wire"></div>
+        <div class="node"><span class="ic">✎</span><b>Change</b><span class="w pick">Generator</span><span class="w pick">grid</span><span class="lab">set</span><span class="w pick">marginal_cost</span><span class="lab">to</span><span class="w var">price</span><span class="st ok"></span></div>
+        <div class="wire"></div>
+        <div style="display:flex;align-items:center;gap:10px"><div class="node sel"><span class="ic solve">▶</span><b>Solve</b><span class="lab">if infeasible</span><span class="w pick">Fail</span><span class="st run"></span><span class="lab">1m 48s</span></div>
+          <span class="actions"><button class="btn sm ghost">Solver log</button><button class="btn sm ghost">Output</button><button class="btn sm ghost">⋯</button></span></div>
+        <div class="wire solve"></div>
+        <div style="display:flex;align-items:center;gap:10px"><div class="node"><span class="ic num">Σ</span><b>Read results</b><span class="w">solar_mw</span><span class="w">battery_mw</span><span class="w">cost_eur</span><span class="st"></span></div><span class="badge">◎ Run stops here</span></div>
+        <div class="wire off"></div>
+        <div class="node dim"><span class="ic table">▦</span><b>Build report</b><span class="lab">from</span><span class="w out table">sweep</span></div>
+      </div></div>
+      <div class="dock"><div class="tabs"><span class="tab">Output</span><span class="tab">Step</span><span class="tab">Code</span><span class="tab on">Runs</span></div>
+        <div class="pane">
+          <div class="pop" style="box-shadow:none;border:1px solid var(--border)"><div class="item"><b>▶ Save and run</b><small class="kbd">⌘ Enter</small></div><div class="item on"><b>▶ Run to the selected step</b><small class="kbd">⇧ Enter</small></div><div class="item"><b>↻ Run from the selected step</b><small>reuses 6c1f above it</small></div><div class="item"><span>Run with other inputs…</span></div></div>
+          <h3 style="margin:4px 0 0">Earlier runs</h3>
+          <table class="t"><tr><td><span class="st run"></span></td><td>71be</td><td>v5 · to sizes</td><td class="r">now</td></tr><tr><td><span class="st ok"></span></td><td>6c1f</td><td>v4 · whole workflow</td><td class="r">12 min ago</td></tr><tr><td><span class="st bad"></span></td><td>2d09</td><td>v3 · whole workflow</td><td class="r">yesterday</td></tr></table>
+          <div class="foot">Pick a run to see its statuses and outputs on the canvas. A run of another version shows that version, read only.</div>
+        </div></div>
+    </div>
+  </div></div>
+  <div class="notes">
+    <div><h3>Writes</h3><ul><li>Save and run: <code>PUT …/workflows/{name}</code> with <code>If-Match</code>, then <code>POST …/runs</code> with the new ETag.</li><li>Run to here sends <code>up_to</code>; run from here sends <code>from_run_id</code> and <code>from_step_key</code>.</li><li><code>POST /workflow-runs/{id}/cancel</code>.</li></ul></div>
+    <div><h3>Limits it draws</h3><ul><li>One live run for each workflow: Run is disabled while one is live, and the bar offers Cancel run.</li><li>Cheap steps report late, in batches, so a node may go from grey to green with no blue in between. Nothing animates on the assumption that it will see "running".</li></ul></div>
+  </div>
+</section>
+
+<!-- 8 -->
+<section class="board" id="problems">
+  <div class="board-head"><span class="n">08 · Problems and code</span>
+    <h2>The refusal sits on the value; the code is always one glance away</h2>
+    <p>The check runs as you type. Its refusal lands on the node and the value it names, in the server's own words. The Code tab shows the generated module, read only, with the selected step's lines marked; clicking a line selects its node. This is the two-way reading Enso gives between graph and text, with writing in one direction.</p></div>
+  <div class="scroller"><div class="app">
+    <div class="bar"><span class="logo"></span><span class="crumb">Demo</span><span class="sep">/</span><span class="crumb">Workflows</span><span class="sep">/</span><span class="crumb"><b>raise-gas</b></span><span class="badge">v2</span><span class="badge draft">Draft · 1 edit</span><span class="grow"></span><span class="badge bad">● 1 problem</span><button class="btn" disabled>Save</button><button class="btn primary" disabled>▶ Save and run ▾</button></div>
+    <div class="work">
+      <div class="canvas" style="min-height:300px"><div class="col">
+        <div class="node"><span class="ic">↓</span><b>Load</b><span class="w var">base</span><span class="sid">load</span></div>
+        <div class="wire"></div>
+        <div class="node err sel"><span class="ic">✎</span><b>Add constraint</b><span class="w">gas-cap</span><span class="w expr">sum(<span class="squig">Generator["gas"].p</span>) &lt;= 1800</span><span class="sid">cap-gas</span><span class="st bad"></span></div>
+        <div class="callout bad" style="margin:6px 0 0 16px;max-width:520px"><b>The expression is refused</b><span style="white-space:normal"><code>'Generator["gas"].p'</code> gives one value for each hour on pypsa, not one number</span>
+          <span class="foot"><span>Did you mean</span><span class="w expr">Generator[carrier="gas"].p</span><span class="kbd">Tab</span></span></div>
+        <div class="wire"></div>
+        <div class="node stale"><span class="ic solve">▶</span><b>Solve</b><span class="lab">if infeasible</span><span class="w pick">Fail</span><span class="sid">solve</span></div>
+      </div></div>
+      <div class="dock"><div class="tabs"><span class="tab">Output</span><span class="tab">Step</span><span class="tab on">Code</span><span class="tab">Runs</span></div>
+        <div class="pane"><div class="foot"><span>raise_gas.py · as last saved (v2)</span><span class="grow"></span><span>Read only</span></div>
+<pre class="code">@workflow("raise-gas")
+async def raise_gas(base: NetworkRef):
+    load_output = load(base)
+<span class="hl">    cap_gas_output = add_constraint(
+        load_output,
+        "gas-cap",
+        'sum(Generator[carrier="gas"].p) &lt;= 1800',
+    )</span>    solve_output = await solve(cap_gas_output)
+    return solve_output</pre>
+          <div class="callout"><span style="white-space:normal">The draft has a problem, so this is the code of v2. It updates when the check passes.</span></div>
+        </div></div>
+    </div>
+  </div></div>
+  <div class="notes">
+    <div><h3>Reads</h3><ul><li><code>POST …/workflows:check</code>, debounced: <code>refusal.step_id</code> and <code>refusal.parameter</code> place it; <code>code</code> fills the Code tab when there is none.</li><li>The squiggle's span is the client grammar's, from <code>frontend-sdk</code>.</li></ul></div>
+    <div><h3>Ahead of the API</h3><ul><li>The "Did you mean" line and completion of component types, names and attributes. The editor design rules completion out for now.</li><li>The code sample is an illustration; I have not matched it to the generator's exact text.</li></ul></div>
+  </div>
+</section>
+
+<!-- Enso -->
+<section class="board" id="enso">
+  <div class="board-head"><h2>What comes from Enso, and what does not</h2>
+    <p>Enso recomputes on every edit because its nodes are cheap. Ours are solves that take minutes, so the same ideas are tied to runs.</p></div>
+  <div class="tablewrap"><table class="ask">
+    <tr><th>Enso</th><th>Here</th><th>Changed because</th></tr>
+    <tr><td>A node is a line of code with widgets on it</td><td>The step sentence, boards 1 and 2</td><td>Our parameter types are known from <code>/workflow-steps</code>, so every value gets a real control.</td></tr>
+    <tr><td>Visualisation under any node</td><td>Output under the node and in the dock, board 4</td><td>It shows a run's stored preview, so it carries an age and a state. No live recompute.</td></tr>
+    <tr><td>Component browser from the output port</td><td>Add a step, board 3</td><td>Filtered by the step's declared types; the docs pane is the step's own description.</td></tr>
+    <tr><td>Wires coloured by type</td><td>Network, solve result, number, reference, table</td><td>Five types cover today's steps. A step package's own type gets the neutral colour.</td></tr>
+    <tr><td>Errors travel down the wires</td><td>Out of date and skipped travel down, boards 2 and 4</td><td>The engine stops at a failure, so what travels is staleness, not an error value.</td></tr>
+    <tr><td>Record once, and live or design mode</td><td>Run to here and reuse, board 7</td><td>Our RECORD steps already do this: a recorded output is reused, not run again.</td></tr>
+    <tr><td>Enter a collapsed function</td><td>Not taken. Loops and branches stay open as frames.</td><td>Workflows are a few dozen steps. The pass and branch switches do the job that entering a node does.</td></tr>
+    <tr><td>Graph and text edit each other</td><td>Text is read only and linked, board 8</td><td>The editor design makes the graph write the code, one way.</td></tr>
+    <tr><td>Free placement of nodes</td><td>Not taken. One column, laid out for you.</td><td>See the first decision below.</td></tr>
+  </table></div>
+</section>
+
+<!-- API -->
+<section class="board" id="api">
+  <div class="board-head"><h2>What these mockups ask of the API</h2>
+    <p>Read from the specs and contracts on the open stacks (PR 2017, the workflow routes, the draft and save branches). Most boards need nothing new. These are the gaps.</p></div>
+  <div class="tablewrap"><table class="ask">
+    <tr><th>Gap</th><th>What the editor does without it</th><th>Smallest change</th></tr>
+    <tr><td>Which steps have an output, and in what state</td><td>Asks the preview route for each node and learns by 404, 409 and 410.</td><td>An output state on each entry of <code>WorkflowRunNodes.nodes</code>: kept, preview only or none.</td></tr>
+    <tr><td>When a run's outputs expire</td><td>Cannot draw "Kept until 1 Dec". It can only report a 410 after the fact.</td><td><code>outputs_expire_at</code> and <code>outputs_deleted_at</code> on <code>WorkflowRun</code>.</td></tr>
+    <tr><td>A preview read extends the run's life</td><td>Open outputs refetch on focus and keep runs alive for as long as a tab is open.</td><td>Nothing, if that is the intent. The editor fetches an ended run's preview once and caches it.</td></tr>
+    <tr><td>The check stops at the first refusal</td><td>One problem at a time; the badge can never say "3 problems".</td><td>Leave it. One at a time is fine while building; revisit if users ask.</td></tr>
+    <tr><td>A run needs a saved version</td><td>Save and run makes a version for every experiment; history fills with one-line edits.</td><td>Either accept that and group versions by day in history, or let a run take a form without storing it. A decision below.</td></tr>
+    <tr><td>Preview columns have no type or unit</td><td>Right-aligns by guessing from the first row; no units in headers.</td><td>Column types on <code>PreviewTable</code>, as the network grid's own reads give.</td></tr>
+    <tr><td>Branches and collect are in no contract</td><td>Boards 1 and 6 cannot be built yet. Board 5 is the loop equivalent and can.</td><td>Comes with milestone 3.</td></tr>
+    <tr><td>Completion for expressions</td><td>Syntax colour and the server's refusal only.</td><td>The component types and attributes the framework routes already serve; names need the input network.</td></tr>
+  </table></div>
+</section>
+
+<!-- Decisions -->
+<section class="board" id="decisions">
+  <div class="board-head"><h2>Decisions</h2>
+    <p>Each of these changes what gets built. All five were decided by the owner on 24 November, as recommended.</p></div>
+  <div class="tablewrap"><table class="ask">
+    <tr><th>Question</th><th>Decided</th><th>The other way</th></tr>
+    <tr><td>Who places the nodes? <span class="badge ok">✓ Decided 24 Nov</span></td><td>The editor does, in one column. No dragging, no layout to store. The layout document, its reconcile step and its place in the draft all go away, and a workflow looks the same for everyone.</td><td>Not taken: free placement as Enso has.</td></tr>
+    <tr><td>Where are values edited? <span class="badge ok">✓ Decided 24 Nov</span></td><td>On the node, with the Step tab for the rest.</td><td>Not taken: in the panel only, as the 1993 stack builds it.</td></tr>
+    <tr><td>Does Run save? <span class="badge ok">✓ Decided 24 Nov</span></td><td>Yes: Save and run is one action. The 1993 design disables Run while the draft is dirty.</td><td>Not taken: keep them apart and add a run of an unsaved form later.</td></tr>
+    <tr><td>Are loops over lists and branches editable in the first editor? <span class="badge ok">✓ Decided 24 Nov</span></td><td>Yes for <code>for_each</code>, since the header chips are cheap. Branches wait for their contract.</td><td>Not taken: both read only, as milestone 8 scopes it.</td></tr>
+    <tr><td>Outputs on the canvas, or only in the dock? <span class="badge ok">✓ Decided 24 Nov</span></td><td>Both. Small values open under the node by default; tables open on request.</td><td>Not taken: dock only, as PR 2037 builds on the run page.</td></tr>
+  </table></div>
+</section>
+</div>
+
+<script>
+(function(){
+  var passes=[
+    {p:"600.0",f:"No",o:"n/a",d:"Infeasible: load at node north cannot be met",c:"warn"},
+    {p:"700.0",f:"No",o:"n/a",d:"Infeasible: load at node north cannot be met",c:"warn"},
+    {p:"800.0",f:"No",o:"n/a",d:"Infeasible: load at node north cannot be met",c:"warn"},
+    {p:"900.0",f:"No",o:"n/a",d:"Infeasible: load at node north cannot be met",c:"warn"},
+    {p:"1,000.0",f:"Yes",o:"212,640,000",d:"Optimal",c:"ok"}];
+  var box=document.getElementById("passes");
+  if(box){var bs=box.querySelectorAll("button");
+    bs.forEach(function(b,i){b.addEventListener("click",function(){
+      bs.forEach(function(x){x.classList.remove("on")});b.classList.add("on");
+      var s=passes[i];
+      document.getElementById("pnom").textContent=s.p;
+      document.getElementById("feas").textContent=s.f;
+      document.getElementById("obj").textContent=s.o;
+      document.getElementById("det").textContent=s.d;
+      document.getElementById("skey").textContent="raise-loop/"+(i+1)+"/solve";
+      document.getElementById("sdot").className="st "+s.c;
+    })});}
+  document.querySelectorAll(".seg").forEach(function(seg){
+    var bs=seg.querySelectorAll("button");
+    bs.forEach(function(b){b.addEventListener("click",function(){bs.forEach(function(x){x.classList.remove("on")});b.classList.add("on")})});
+  });
+  var q=document.getElementById("q"),list=document.getElementById("list");
+  if(q&&list){q.addEventListener("input",function(){
+    var v=q.value.trim().toLowerCase(),first=true;
+    list.querySelectorAll(".item").forEach(function(it){
+      var show=it.dataset.n.indexOf(v)>=0;it.hidden=!show;it.classList.toggle("on",show&&first);if(show)first=false;});
+    list.querySelectorAll(".grp").forEach(function(g){
+      var n=g.nextElementSibling,any=false;
+      while(n&&!n.classList.contains("grp")){if(!n.hidden)any=true;n=n.nextElementSibling}
+      g.hidden=!any;});
+  });}
+})();
+</script>
