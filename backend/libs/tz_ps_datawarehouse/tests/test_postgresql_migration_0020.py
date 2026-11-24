@@ -1,4 +1,4 @@
-"""Revision 0015 names the workflow run of a solve, as SQLite revision 0021 does.
+"""Revision 0020 names the workflow run of a solve, as SQLite revision 0026 does.
 
 The two must link the same keys: a key that one fills in and the other leaves empty would
 make a sweep delete a run's solves on one database and leave them on the other.
@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import build_migration_config
 
-_REVISION_BEFORE_THE_LINK = "0014"
+_REVISION_BEFORE_THE_LINK = "0019"
 
 _INSERT_SOLVE = (
     "INSERT INTO runs (run_id, input_kind, input_framework, input_topology_key, "
@@ -84,7 +84,7 @@ _LINKS = [(label, expected) for label, (_, expected) in _KEYS.items()]
 
 
 @pytest.mark.parametrize(("label", "expected"), _LINKS)
-def test_0015_links_the_keys_that_sqlite_links(
+def test_0020_links_the_keys_that_sqlite_links(
     linked_runs: dict[str, str | None], label: str, expected: str | None
 ) -> None:
     assert linked_runs[label] == expected

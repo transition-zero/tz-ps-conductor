@@ -1,7 +1,7 @@
 """name the workflow run of a solve
 
-Revision ID: 0015
-Revises: 0014
+Revision ID: 0020
+Revises: 0019
 
 A solve written before this revision is found again by its idempotency key, which the
 engine builds as ``workflow:<run_id>:<step key>``. A client can send any key on
@@ -15,8 +15,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0015"
-down_revision = "0014"
+revision = "0020"
+down_revision = "0019"
 branch_labels = None
 depends_on = None
 
