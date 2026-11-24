@@ -2987,6 +2987,9 @@ describe("the draft", () => {
 		expect(
 			panel.getByText("Added in the draft; edit it in Components"),
 		).toBeVisible();
+		expect(
+			panel.queryByText("The map shows the saved version until you save."),
+		).toBeNull();
 		expect(panel.queryByText("Component not found")).toBeNull();
 		expect(panel.queryByRole("button", { name: "Edit" })).toBeNull();
 	});
