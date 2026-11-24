@@ -71,6 +71,7 @@ from tz_ps_workflow import (
     InvalidRunValuesError,
     StepKeyNotFoundError,
     StepPackageBrokenError,
+    StepPreviewNotFoundError,
     UnannouncedStepModuleError,
     UnknownStepError,
 )
@@ -498,6 +499,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     RunNotFoundError: Problem(404, "run-not-found", "Run not found", _no_such_run),
     ImportNotFoundError: Problem(404, "import-not-found", "Import not found"),
     WorkflowRunNotFoundError: Problem(404, "workflow-run-not-found", "Workflow run not found"),
+    StepPreviewNotFoundError: Problem(404, "step-preview-not-found", "This step has no preview"),
     FrameworkNotFoundError: Problem(404, "framework-not-found", "Framework not found"),
     ComponentTypeNotFoundError: Problem(
         404, "component-type-not-found", "Component type not found"

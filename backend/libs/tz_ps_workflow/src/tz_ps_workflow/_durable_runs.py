@@ -75,6 +75,7 @@ def _run_stored(
     report = RunReport(run_id, stored.record.executor_id, store)
     finder = build_recording_run_finder(stored.record, report.list_steps, store)
     outputs = stored.build_outputs(object_store, finder)
+    previews = stored.build_previews(object_store)
     module = EngineModule(stored.load_entry_function(), stored.build_condition_names())
     stop = RunStop(stored.record.request.up_to_step_key)
     start = _load_run_start(stored, store)
@@ -84,6 +85,7 @@ def _run_stored(
             recorder,
             report,
             outputs,
+            previews,
             module,
             stored.values,
             stored.solve_params,

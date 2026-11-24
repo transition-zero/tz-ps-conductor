@@ -5,7 +5,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import cast
 
-from tz_ps_models import WorkflowRunRecord
+from tz_ps_models import StepPreview, WorkflowRunRecord
 from tz_ps_ports import ObjectStore
 
 from tz_ps_workflow._condition_names import (
@@ -19,6 +19,7 @@ from tz_ps_workflow._names import build_python_name
 from tz_ps_workflow._run_solve_params import SolveParamsByFramework
 from tz_ps_workflow._run_values import parse_run_values
 from tz_ps_workflow._step_outputs import OutputTypes, StepOutputs
+from tz_ps_workflow._step_previews import StepPreviews
 from tz_ps_workflow._stored_code import read_module_text
 from tz_ps_workflow._types import get_return_type
 from tz_ps_workflow._validation import build_loop_types
@@ -41,6 +42,9 @@ class StoredRun:
         output_types = build_output_types(self.graph)
         return StepOutputs(self.record.run_id, object_store, output_types, read_recording_run_id)
 
+    def build_previews(self, object_store: ObjectStore) -> StepPreviews:
+        return StepPreviews(self.record.run_id, object_store)
+
     def load_entry_function(self) -> Callable[..., object]:
         return load_entry_function(self.graph, self.text)
 
@@ -55,6 +59,13 @@ def load_stored_run(record: WorkflowRunRecord, object_store: ObjectStore) -> Sto
     code = _load_stored_code(record, object_store)
     values = parse_run_values(code.graph, record.request.values)
     return StoredRun(record, code.graph, code.text, values, record.request.solve_params)
+
+
+def read_run_step_preview(
+    record: WorkflowRunRecord, object_store: ObjectStore, step_key: str
+) -> StepPreview:
+    """Parses none of the stored code. Raises StepPreviewNotFoundError."""
+    return StepPreviews(record.run_id, object_store).read_preview(step_key)
 
 
 def read_run_graph(record: WorkflowRunRecord, object_store: ObjectStore) -> WorkflowGraph:

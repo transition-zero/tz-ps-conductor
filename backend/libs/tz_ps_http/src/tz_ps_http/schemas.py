@@ -1135,6 +1135,20 @@ class WorkflowRunGraph(BaseModel):
     values: dict[str, JsonValue]
 
 
+class PreviewTable(BaseModel):
+    name: str
+    columns: list[str]
+    rows: list[list[JsonValue]]
+    row_count: int
+
+
+class StepPreview(BaseModel):
+    step_key: str
+    value: JsonValue
+    is_cut: bool
+    tables: list[PreviewTable]
+
+
 class WorkflowRunNode(BaseModel):
     step_key: str
     step_id: str

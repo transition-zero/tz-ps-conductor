@@ -3875,6 +3875,47 @@ components:
         - model
         - unknown
 
+    PreviewTable:
+      type: object
+      required: [name, columns, rows, row_count]
+      description: >-
+        One table of a step's preview: a component type of a network, one series
+        attribute of one component type, or a report.
+      properties:
+        name:
+          type: string
+          description: '`Generator`, or `Generator.p_max_pu` for a series.'
+        columns:
+          type: array
+          items: {type: string}
+        rows:
+          type: array
+          items:
+            type: array
+            items: {}
+          description: >-
+            The first rows of the table, ten or fewer. A number that JSON cannot hold
+            is spelled as an ExtendedFloat sentinel.
+        row_count:
+          type: integer
+          description: The rows of the whole table, which `rows` holds the first few of.
+
+    StepPreview:
+      type: object
+      required: [step_key, value, is_cut, tables]
+      properties:
+        step_key: {type: string}
+        value:
+          description: >-
+            The output's plain values: a plain output whole, or one entry for each
+            plain field of a model. A network is in `tables` instead. Each list, tuple
+            and object is cut to its first ten items.
+        is_cut:
+          type: boolean
+          description: Whether `value` holds fewer items than the output did.
+        tables:
+          type: array
+          items: {$ref: '#/components/schemas/PreviewTable'}
     WorkflowRunNodes:
       type: object
       description: >-
@@ -8814,6 +8855,39 @@ paths:
             `detail` says why. For example, no installed package announces a step module
             that the code imports, the stored code is gone or changed, or the graph holds
             a value that the JSON form cannot hold. The body holds no code.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /workflow-runs/{id}/preview:
+    parameters:
+      - $ref: '#/components/parameters/WorkflowRunId'
+    get:
+      tags: [workflow-runs]
+      operationId: get_workflow_run_step_preview
+      summary: Read the first rows of the output of one step of a workflow run.
+      description: |
+        The first rows of the output of one step of the run. Every step that ended
+        with an output has a preview, a step that the engine recomputes on a replay
+        included. The step key goes in the query, because it holds a `/` for each loop
+        around the step.
+      parameters:
+        - name: step
+          in: query
+          required: true
+          schema: {type: string, minLength: 1}
+          description: >-
+            The step's id, with one part for each loop around it, as `years/8/solve`.
+      responses:
+        '200':
+          description: The preview of the step's output.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StepPreview'}
+        '404':
+          description: >-
+            Workflow run not found (`workflow-run-not-found`), or the step did not end
+            with an output (`step-preview-not-found`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

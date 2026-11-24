@@ -119,6 +119,7 @@ from tz_ps_workflow.graph import (
     list_pass_statuses,
     read_run_code,
     read_run_graph,
+    read_run_step_preview,
 )
 
 from tz_ps_composer import (
@@ -331,6 +332,7 @@ SeriesAttributeSegment = Annotated[str, Path(min_length=1), AfterValidator(valid
 RunIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 ImportIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 WorkflowRunIdSegment = Annotated[str, Path(alias="id", min_length=1)]
+StepKeyQuery = Annotated[str, Query(alias="step", min_length=1)]
 PageLimit = Annotated[int, Query(ge=1, le=200)]
 ComponentPageLimit = Annotated[int | None, Query(ge=1, le=200)]
 PageOffset = Annotated[int, Query(ge=0)]
@@ -4192,6 +4194,42 @@ def list_workflow_run_nodes(
     body = _build_workflow_run_nodes(record, graph, store.list_steps(run_id))
     etag = _build_etag(_hash_revisions([body.model_dump_json()]))
     return _respond_unless_unchanged(body, etag, if_none_match, response)
+
+
+@router.get(
+    "/workflow-runs/{id}/preview",
+    operation_id="get_workflow_run_step_preview",
+    response_model=schemas.StepPreview,
+    responses=schemas.build_problem_responses(404),
+    tags=["workflow-runs"],
+    description=(
+        "The first rows of the output of one step of the run. Every step that ended with an "
+        "output has a preview, a step that the engine recomputes on a replay included. The "
+        "step key goes in the query, because it holds a `/` for each loop around the step. A "
+        "step that did not end with an output answers 404 (`step-preview-not-found`)."
+    ),
+)
+def get_workflow_run_step_preview(
+    run_id: WorkflowRunIdSegment,
+    store: WorkflowRunStoreDep,
+    object_store: ObjectStoreDep,
+    step: StepKeyQuery,
+) -> schemas.StepPreview:
+    preview = read_run_step_preview(store.get(run_id), object_store, step)
+    return schemas.StepPreview(
+        step_key=preview.step_key,
+        value=preview.value,
+        is_cut=preview.is_cut,
+        tables=[
+            schemas.PreviewTable(
+                name=table.name,
+                columns=list(table.columns),
+                rows=[list(row) for row in table.rows],
+                row_count=table.row_count,
+            )
+            for table in preview.tables
+        ],
+    )
 
 
 _UNREADABLE_RUN_ERRORS: Final = (

@@ -77,8 +77,10 @@ import type {
 
 import type {
   Error,
+  GetWorkflowRunStepPreviewParams,
   ListWorkflowRunStepsParams,
   ListWorkflowRunsParams,
+  StepPreview,
   WorkflowPage,
   WorkflowRun,
   WorkflowRunCreate,
@@ -1380,6 +1382,233 @@ export function useGetWorkflowRunGraphSuspense<TData = Awaited<ReturnType<typeof
  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetWorkflowRunGraphSuspenseQueryOptions(id,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetWorkflowRunStepPreviewUrl = (id: string,
+    params: GetWorkflowRunStepPreviewParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/workflow-runs/${encodeURIComponent(String(id))}/preview?${stringifiedParams}` : `/workflow-runs/${encodeURIComponent(String(id))}/preview`
+}
+
+/**
+ * The first rows of the output of one step of the run. Every step that ended
+ * with an output has a preview, a step that the engine recomputes on a replay
+ * included. The step key goes in the query, because it holds a `/` for each loop
+ * around the step.
+ * @summary Read the first rows of the output of one step of a workflow run.
+ */
+export const getWorkflowRunStepPreview = async (id: string,
+    params: GetWorkflowRunStepPreviewParams, options?: Parameters<typeof customFetch>[1]): Promise<StepPreview> => {
+
+  return customFetch<StepPreview>(getGetWorkflowRunStepPreviewUrl(id,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetWorkflowRunStepPreviewQueryKey = (id: string,
+    params?: GetWorkflowRunStepPreviewParams,) => {
+    return [
+    `/workflow-runs/${id}/preview`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetWorkflowRunStepPreviewQueryOptions = <TData = Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError = ErrorType<Error>>(id: string,
+    params: GetWorkflowRunStepPreviewParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetWorkflowRunStepPreviewQueryKey(id,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getWorkflowRunStepPreview>>> = ({ signal }) => getWorkflowRunStepPreview(id,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetWorkflowRunStepPreviewQueryResult = NonNullable<Awaited<ReturnType<typeof getWorkflowRunStepPreview>>>
+export type GetWorkflowRunStepPreviewQueryError = ErrorType<Error>
+
+
+/**
+ * The first rows of the output of one step of the run. Every step that ended
+ * with an output has a preview, a step that the engine recomputes on a replay
+ * included. The step key goes in the query, because it holds a `/` for each loop
+ * around the step.
+ * @summary Read the first rows of the output of one step of a workflow run.
+ */
+export function useGetWorkflowRunStepPreview<TData = Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError = ErrorType<Error>>(
+ id: string,
+    params: GetWorkflowRunStepPreviewParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getWorkflowRunStepPreview>>,
+          TError,
+          Awaited<ReturnType<typeof getWorkflowRunStepPreview>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The first rows of the output of one step of the run. Every step that ended
+ * with an output has a preview, a step that the engine recomputes on a replay
+ * included. The step key goes in the query, because it holds a `/` for each loop
+ * around the step.
+ * @summary Read the first rows of the output of one step of a workflow run.
+ */
+export function useGetWorkflowRunStepPreview<TData = Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError = ErrorType<Error>>(
+ id: string,
+    params: GetWorkflowRunStepPreviewParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getWorkflowRunStepPreview>>,
+          TError,
+          Awaited<ReturnType<typeof getWorkflowRunStepPreview>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The first rows of the output of one step of the run. Every step that ended
+ * with an output has a preview, a step that the engine recomputes on a replay
+ * included. The step key goes in the query, because it holds a `/` for each loop
+ * around the step.
+ * @summary Read the first rows of the output of one step of a workflow run.
+ */
+export function useGetWorkflowRunStepPreview<TData = Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError = ErrorType<Error>>(
+ id: string,
+    params: GetWorkflowRunStepPreviewParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The first rows of the output of one step of the run. Every step that ended
+ * with an output has a preview, a step that the engine recomputes on a replay
+ * included. The step key goes in the query, because it holds a `/` for each loop
+ * around the step.
+ * @summary Read the first rows of the output of one step of a workflow run.
+ */
+export function useGetWorkflowRunStepPreview<TData = Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError = ErrorType<Error>>(
+ id: string,
+    params: GetWorkflowRunStepPreviewParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetWorkflowRunStepPreviewQueryOptions(id,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getGetWorkflowRunStepPreviewSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError = ErrorType<Error>>(id: string,
+    params: GetWorkflowRunStepPreviewParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetWorkflowRunStepPreviewQueryKey(id,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getWorkflowRunStepPreview>>> = ({ signal }) => getWorkflowRunStepPreview(id,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey, ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type GetWorkflowRunStepPreviewSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getWorkflowRunStepPreview>>>
+export type GetWorkflowRunStepPreviewSuspenseQueryError = ErrorType<Error>
+
+
+/**
+ * The first rows of the output of one step of the run. Every step that ended
+ * with an output has a preview, a step that the engine recomputes on a replay
+ * included. The step key goes in the query, because it holds a `/` for each loop
+ * around the step.
+ * @summary Read the first rows of the output of one step of a workflow run.
+ */
+export function useGetWorkflowRunStepPreviewSuspense<TData = Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError = ErrorType<Error>>(
+ id: string,
+    params: GetWorkflowRunStepPreviewParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The first rows of the output of one step of the run. Every step that ended
+ * with an output has a preview, a step that the engine recomputes on a replay
+ * included. The step key goes in the query, because it holds a `/` for each loop
+ * around the step.
+ * @summary Read the first rows of the output of one step of a workflow run.
+ */
+export function useGetWorkflowRunStepPreviewSuspense<TData = Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError = ErrorType<Error>>(
+ id: string,
+    params: GetWorkflowRunStepPreviewParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The first rows of the output of one step of the run. Every step that ended
+ * with an output has a preview, a step that the engine recomputes on a replay
+ * included. The step key goes in the query, because it holds a `/` for each loop
+ * around the step.
+ * @summary Read the first rows of the output of one step of a workflow run.
+ */
+export function useGetWorkflowRunStepPreviewSuspense<TData = Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError = ErrorType<Error>>(
+ id: string,
+    params: GetWorkflowRunStepPreviewParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The first rows of the output of one step of the run. Every step that ended
+ * with an output has a preview, a step that the engine recomputes on a replay
+ * included. The step key goes in the query, because it holds a `/` for each loop
+ * around the step.
+ * @summary Read the first rows of the output of one step of a workflow run.
+ */
+export function useGetWorkflowRunStepPreviewSuspense<TData = Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError = ErrorType<Error>>(
+ id: string,
+    params: GetWorkflowRunStepPreviewParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getWorkflowRunStepPreview>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetWorkflowRunStepPreviewSuspenseQueryOptions(id,params,options)
 
   const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
