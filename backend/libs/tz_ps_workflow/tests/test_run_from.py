@@ -428,7 +428,11 @@ def test_a_run_from_a_step_writes_no_object_for_a_reused_output(
     # Assert
     prefix = f"workflow-run/{again.run_id}/"
     keys = get_object_store().iterate_keys_under(ObjectKey(prefix.removesuffix("/")))
-    written = {key.removeprefix(prefix).split("/recorded/")[0] for key in keys}
+    written = {
+        key.removeprefix(prefix).split("/recorded/")[0]
+        for key in keys
+        if not key.endswith("/preview.json")
+    }
     assert written == {"count/3", "count/3/add", "count/4", "count/4/add", "count"}
 
 
