@@ -92,6 +92,9 @@ beforeAll(async () => {
 });
 
 afterEach(async () => {
+	// MSW looks for a handler a turn after a request starts, and reports it unhandled
+	// against whichever test is running then.
+	await new Promise((resolve) => setImmediate(resolve));
 	cleanup();
 	resetMapDouble();
 	server.resetHandlers();
