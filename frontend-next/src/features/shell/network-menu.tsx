@@ -1,18 +1,29 @@
 import { useLingui } from "@lingui/react/macro";
-import { useIsMutating, useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useParams } from "@tanstack/react-router";
-import type { NetworkUpdate } from "@tz-ps-conductor/sdk/generated/model";
+import { useIsMutating, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useNavigate, useParams } from "@tanstack/react-router";
+import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
+import type { NetworkUpdate, Run } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkQueryKey,
+	getGetNetworkQueryOptions,
 	getListAllNetworksQueryKey,
 	getListNetworksQueryKey,
+	getListNetworkVersionsQueryOptions,
 	getUpdateNetworkMutationKey,
 	useDeleteNetwork,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
+import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
+import { useDraftRecord } from "@/features/drafts/use-draft-record";
+import { changeCount } from "@/features/drafts/utils";
+import { changesLink, changesPair } from "@/features/history/utils";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
+import { useNetworkVersions } from "@/features/networks/use-network-versions";
 import { useRenameNetwork } from "@/features/networks/use-rename-network";
+import { CancelSolve } from "@/features/runs/cancel-solve";
+import { isInFlight, latestRunQueryOptions } from "@/features/runs/utils";
+import { keepsNetworkHistory } from "@/features/shell/keeps-history";
 import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { invalidatePath, removePath } from "@/lib/query-client";
@@ -26,23 +37,71 @@ import {
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu";
 import {
+	CircleStopIcon,
 	CopyIcon,
 	DownloadIcon,
 	EllipsisIcon,
 	FolderInputIcon,
+	GitCompareIcon,
 	PencilIcon,
 	Trash2Icon,
 } from "@/ui/icons";
 import { toast } from "@/ui/toast";
 
+function CompareVersionsItem({
+	project,
+	name,
+}: {
+	project: string;
+	name: string;
+}) {
+	const { t } = useLingui();
+	const network = useQuery(getGetNetworkQueryOptions(project, name));
+	const versions = useNetworkVersions(project, name);
+	const pair = changesPair(
+		versions.data?.items ?? [],
+		network.data?.version_id,
+	);
+	const pending = network.isPending || versions.isPending;
+	if (pair === null && !pending) return null;
+	return (
+		<DropdownMenuItem
+			disabled={pair === null}
+			render={
+				pair === null ? undefined : (
+					<Link {...changesLink(project, name, pair)} />
+				)
+			}
+		>
+			<GitCompareIcon />
+			{t`Compare versions`}
+		</DropdownMenuItem>
+	);
+}
+
 export function NetworkMenu() {
 	const { t } = useLingui();
 	const { project = "", name = "" } = useParams({ strict: false });
 	const readOnly = useReadOnlyVersion();
+	const keepsHistory = keepsNetworkHistory(
+		useQuery(getGetCapabilitiesQueryOptions()).data,
+	);
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
 	const deleteNetwork = useDeleteNetwork();
 	const [deleting, setDeleting] = useState(false);
+	// The run the confirmation names, kept though another run takes the latest's place,
+	// and the network it ran on, kept though the route moves to another.
+	const [cancelling, setCancelling] = useState<{
+		run: Run;
+		project: string;
+		name: string;
+	}>();
+	const latest = useQuery({
+		...latestRunQueryOptions(project, name),
+		enabled: !readOnly,
+	}).data?.items[0];
+	const drafted = changeCount(useDraftRecord(project, name, !readOnly)) > 0;
 	const renaming =
 		useIsMutating({
 			mutationKey: getUpdateNetworkMutationKey(),
@@ -57,6 +116,12 @@ export function NetworkMenu() {
 				);
 			},
 		}) > 0;
+
+	const readVersions = () =>
+		void Promise.all([
+			queryClient.query(getListNetworkVersionsQueryOptions(project, name)),
+			queryClient.query(getGetNetworkQueryOptions(project, name)),
+		]).catch(() => {});
 
 	const rename = async () => {
 		useRenameNetwork.getState().open({ project, name });
@@ -97,6 +162,8 @@ export function NetworkMenu() {
 		<>
 			<DropdownMenu>
 				<DropdownMenuTrigger
+					onPointerEnter={keepsHistory ? readVersions : undefined}
+					onFocus={keepsHistory ? readVersions : undefined}
 					render={
 						<Button variant="ghost" size="icon" aria-label={t`Network menu`} />
 					}
@@ -134,9 +201,31 @@ export function NetworkMenu() {
 						<DownloadIcon />
 						{t`Export netCDF`}
 					</DropdownMenuItem>
+					{keepsHistory && (
+						<CompareVersionsItem project={project} name={name} />
+					)}
 					{!readOnly && (
 						<>
 							<DropdownMenuSeparator />
+							{drafted && latest !== undefined && isInFlight(latest) && (
+								<DropdownMenuItem
+									onClick={() => setCancelling({ run: latest, project, name })}
+								>
+									<CircleStopIcon />
+									{t`Cancel solve`}
+								</DropdownMenuItem>
+							)}
+							{drafted && (
+								<DropdownMenuItem
+									variant="destructive"
+									onClick={() =>
+										useDiscardDraft.getState().open({ project, name })
+									}
+								>
+									<Trash2Icon />
+									{t`Discard draft`}
+								</DropdownMenuItem>
+							)}
 							{/* The delete names the network as it is now: a rename landing first
 							    would make it a 404, which reads as already deleted. */}
 							<DropdownMenuItem
@@ -151,6 +240,17 @@ export function NetworkMenu() {
 					)}
 				</DropdownMenuContent>
 			</DropdownMenu>
+			{cancelling !== undefined && (
+				<CancelSolve
+					open
+					onOpenChange={(open) => {
+						if (!open) setCancelling(undefined);
+					}}
+					run={cancelling.run}
+					project={cancelling.project}
+					name={cancelling.name}
+				/>
+			)}
 			<ConfirmDeleteDialog
 				open={deleting}
 				onOpenChange={setDeleting}

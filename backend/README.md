@@ -15,9 +15,14 @@ make install
 ```
 
 This runs `uv sync --all-packages --all-extras` (creating `.venv/` and installing
-every workspace member plus dev tools) and `uv run pre-commit install`.
+every workspace member plus dev tools) and `uv run pre-commit install`. That writes two
+git hooks: the `pre-commit` one that runs the lint and scan hooks, and the
+`prepare-commit-msg` one that adds the `Signed-off-by` trailer every commit needs (see
+[`CONTRIBUTING.md`](../CONTRIBUTING.md)).
 
-Run `make install` again after you change to a revision that removes or renames a
+Run `make install` again after a revision adds a git hook type, as the sign-off hook
+did: `pre-commit install` writes one file per hook type, and only another run adds a new
+one. Run it again, too, after you change to a revision that removes or renames a
 workspace member. `uv run` installs what is missing, but it does not remove a package
 that the lock no longer names. The old package keeps its entry points, so an
 entry-point lookup can find two packages for one framework.
@@ -42,7 +47,7 @@ To run a tool directly, prefix it with `uv run`, e.g. `uv run pytest` or
 
 One JSON document, held by `TZ_PS_CONDUCTOR_CONFIG` either inline or as a path to a
 file, falling back to `~/tz-ps-conductor/config.json`, then to each package's defaults.
-Individual environment variables do not override it, except `TZ_PS_CONDUCTOR_CHECK_RELEASES`; the Docker image ships its own
+Individual environment variables do not override it, except `TZ_PS_CONDUCTOR_CHECK_RELEASES` and `TZ_PS_CONDUCTOR_SEED`; the Docker image ships its own
 (the repository's `deploy/config.git.json`, or `deploy/config.postgresql.json` for an image built with `DATABASE=postgresql`). Each top-level key belongs to one package, which owns its schema
 and ignores the rest; a key no package claims is ignored.
 
@@ -74,6 +79,13 @@ command, exits with:
 `GET /api/version` looks up newer releases on GitHub in the background. Switch it off, so
 that no request leaves the machine, with `{"updates": {"check_releases": false}}` or
 `TZ_PS_CONDUCTOR_CHECK_RELEASES=false`; the variable wins when both are set.
+
+### Writing the demo project
+
+A server writes the `Demo` project at its first start on a storage root that holds no
+projects, and records that it ran under the root's `state/` directory. Switch it off with
+`{"seed": {"demo_data": false}}` or `TZ_PS_CONDUCTOR_SEED=0`; the variable wins when both
+are set. See [The demo project](../README.md#the-demo-project) for what the project holds.
 
 ### Where a time series is stored
 
@@ -352,16 +364,19 @@ The image is the whole app, built from the `Dockerfile` at the repository root; 
 
 ### Try the API
 
-`tz-ps-conductor seed` stores a `sample` project holding a network named `dispatch`. It
-seeds the root `TZ_PS_CONDUCTOR_CONFIG` names, or `~/tz-ps-conductor` when the variable is
-unset, so export the variable above first to seed the root `make serve` uses. A store
-that already has a `sample` project is left as it is, even one without `dispatch`, and the
-POST below then answers 404. Seed, start a server, then:
+A server writes the `Demo` project itself at its first start on an empty storage root, so
+`make serve` already has a network to solve; see
+[The demo project](../README.md#the-demo-project). `tz-ps-conductor seed` writes the same
+project on demand, into the root `TZ_PS_CONDUCTOR_CONFIG` names, or `~/tz-ps-conductor`
+when the variable is unset, so export the variable above first to write into the root
+`make serve` uses. It refuses while a server holds that root. A store that already has a
+`Demo` project is left as it is, even one without `dispatch`, and the POST below then
+answers 404. Start a server, then:
 
 ```bash
 curl -s localhost:8080/api/runs                               # {"items":[],"total":0,...}
-curl -s -X POST localhost:8080/api/projects/sample/networks/dispatch/runs
-curl -s 'localhost:8080/api/runs?project=sample&network=dispatch' # poll until the run is terminal
+curl -s -X POST localhost:8080/api/projects/Demo/networks/dispatch/runs
+curl -s 'localhost:8080/api/runs?project=Demo&network=dispatch' # poll until the run is terminal
 ```
 
 A network of your own goes in through the library (`Project.create` + `Network.save`)
@@ -395,7 +410,7 @@ backend/
 - `tz_ps_datawarehouse` — persistence for networks, projects, runs, jobs and imports: the `NetworkWarehouse`, `ProjectWarehouse`, `RunStore` and `ImportStore` contracts plus their JSON, git and SQLite adapters. Results are not separate: a solve writes them as a version of the network it read.
 - `tz_ps_runner` — the solve seam: records a run, dispatches a job for it to an `Executor`, and records the outcome. It ships no `Executor`; `tz_ps_durable_runner` holds the only one.
 - `tz_ps_solver_pypsa` — the PyPSA solver adapter: pure compute behind the `Solver` contract.
-- `tz_ps_http` — the HTTP adapter: a thin FastAPI transport over `tz_ps_conductor` (see [HTTP API](#http-api)); FastAPI/uvicorn live only here.
+- `tz_ps_http` — the HTTP adapter: a thin FastAPI transport over `tz_ps_conductor` (see [HTTP API](#http-api)); FastAPI/uvicorn live only here. Its `mcp` subpackage is the MCP server a local AI client connects to at `/api/mcp`, mounted only when `mcp.enabled` is true and the host is a loopback address.
 - `tz_ps_durable_runner` — durable adapters for the runner's outbound seams (see [Durable jobs](#durable-jobs)); dbos lives only here.
 - `tz_ps_files_pypsa` — the PyPSA file package: `PyPSANetCDF`, the `pypsa-netcdf` format class that reads a file with `load_pypsa_network` and writes one with `write_pypsa_netcdf`, and `build_pypsa_network`, which builds a `pypsa.Network` from a `NetworkModel`.
 - `tz_ps_calliope` — the Calliope framework package: four component types built from the vendored Calliope registry, the whole-network rules, and both directions of the mapping (`import_network`, `build_model_definition`). Imports neither `calliope` nor `xarray`.
@@ -405,7 +420,8 @@ backend/
 - `tz_ps_solver_support` — what every in-process solver does around its framework's solve: read the input handover into a `NetworkModel` and wide frames, build the output document, and write the output handover, discarding it if the write fails. It names no framework.
 - `tz_ps_local_objectstore` — the local filesystem `ObjectStore` adapter, one object per file under one root.
 - `tz_ps_duckdb_filesystem` — the fsspec filesystem DuckDB resolves an `objectstore://` URL through; fsspec lives only here.
-- `tz_ps_app` — the `tz-ps-conductor` command (`serve`, `seed`) and the outer app that serves the built frontend beside the API; the only package that imports both `tz_ps_http` and `tz_ps_conductor`.
+- `tz_ps_app` — the `tz-ps-conductor` command (`serve`, `seed`, and `mcp`, the stdio proxy to `/api/mcp`) and the outer app that serves the built frontend beside the API; the only package that imports both `tz_ps_http` and `tz_ps_conductor`.
+- `tz_ps_demo_data` — the `Demo` project a server writes at its first start: the two demo networks, built with the domain API, announced under the `tz_ps_conductor.demo_data` entry point. `tz-ps-http`'s `pypsa` extra installs it, so every way of starting a server holds it.
 - `tz_ps_workflow` — the fluent API that builds a workflow from `@step` functions and writes the Python module it generates.
 - `tz_ps_testing` — the shared pytest fixtures and the object store conformance suite; never a runtime dependency.
 

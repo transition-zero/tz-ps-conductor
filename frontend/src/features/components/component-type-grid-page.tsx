@@ -19,12 +19,10 @@ import {
 	getGetNetworkSnapshotWeightingsQueryOptions,
 	getGetNetworkSuspenseQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import {
-	getGetFrameworkComponentTypeSuspenseQueryOptions,
-	getListFrameworkComponentTypesSuspenseQueryOptions,
-} from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { getListFrameworkComponentTypesSuspenseQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { componentTypeQueryOptions } from "#/features/components/component-type";
 import { loadDraft, useSeriesDraft } from "#/features/components/draft/store";
 import { costCalculatorHelper } from "#/features/costs/cost-calculator-helper";
 import { BulkCostCalculatorButton } from "#/features/costs/cost-calculator-panel";
@@ -120,9 +118,7 @@ export async function loadComponentTypeGridPage(
 			getListFrameworkComponentTypesSuspenseQueryOptions(framework),
 		);
 		await Promise.all([
-			queryClient.ensureQueryData(
-				getGetFrameworkComponentTypeSuspenseQueryOptions(framework, type),
-			),
+			queryClient.ensureQueryData(componentTypeQueryOptions(framework, type)),
 			queryClient.ensureQueryData(
 				componentRowsWithOutputsQueryOptions(project, network, type),
 			),
@@ -164,7 +160,7 @@ export function ComponentTypeGridPage({
 	const { framework, version_id: versionId } = networkRead;
 	const base = versionId ?? "";
 	const { data: description } = useSuspenseQuery(
-		getGetFrameworkComponentTypeSuspenseQueryOptions(framework, type),
+		componentTypeQueryOptions(framework, type),
 	);
 	const { data: types } = useSuspenseQuery(
 		getListFrameworkComponentTypesSuspenseQueryOptions(framework),
@@ -335,7 +331,8 @@ export function ComponentTypeGridPage({
 	const [importing, setImporting] = useState<{
 		dropped: FileDrop | undefined;
 	}>();
-	const [sourced, setSourced] = useState<Omit<SheetSource, "series">>();
+	const [sourced, setSourced] =
+		useState<Omit<SheetSource, "series" | "draftOnly">>();
 	const [seriesOf, setSeriesOf] = useState<{ field: string; key: string }>();
 	const openSeries = useCallback(
 		(field: FieldDescription, row: DraftRow) =>
@@ -793,11 +790,26 @@ export function ComponentTypeGridPage({
 				source={
 					sourced && {
 						...sourced,
+						// With no index, a duplicate reads every field that takes a series
+						// from the server, which answers 404 where it holds none.
 						series: fields
-							.filter(
-								(field) => series[field.name]?.[sourced.row.key] !== undefined,
+							.filter((field) =>
+								seriesIndex.isError && sourced.mode === "duplicate"
+									? field.series_support !== "none"
+									: series[field.name]?.[sourced.row.key] !== undefined,
 							)
 							.map((field) => field.name),
+						// Unknown until the index is read.
+						draftOnly: seriesIndex.isPending
+							? undefined
+							: fields
+									.filter(
+										(field) =>
+											seriesIndex.isSuccess &&
+											series[field.name]?.[sourced.row.key] !== undefined &&
+											indexed[field.name]?.[sourced.row.key] === undefined,
+									)
+									.map((field) => field.name),
 					}
 				}
 				incoming={incoming}

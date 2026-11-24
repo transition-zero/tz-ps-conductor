@@ -29,7 +29,11 @@ const NETWORK_PAGE = "/projects/Iberia%202035/networks/iberia-base";
 
 const QUEUED = networkExport("e-1");
 const RUNNING = networkExport("e-1", { status: "running" });
-const SUCCEEDED = networkExport("e-1", { status: "succeeded" });
+const SUCCEEDED = networkExport("e-1", {
+	status: "succeeded",
+	has_file: true,
+});
+const FILE_GONE = networkExport("e-1", { status: "succeeded" });
 const CANCELLED = networkExport("e-1", { status: "cancelled" });
 
 afterEach(() => {
@@ -306,6 +310,35 @@ test("the export starts a job for the shown version, shows its progress and down
 	expect(downloads.map(({ url, fileName }) => ({ url, fileName }))).toEqual([
 		{ url: "/api/exports/e-1/file", fileName: "iberia-base.nc" },
 	]);
+});
+
+test("an export whose file is gone downloads nothing and offers to export again", async () => {
+	// Arrange
+	pollEveryTick();
+	serveIberiaWithBase();
+	const sent = arrangeExport(QUEUED, FILE_GONE);
+	await renderWithRouter({ initialLocation: NETWORK_PAGE });
+	await exportAsPyPSA();
+
+	// Act
+	await tick();
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"The file of iberia-base.nc is no longer on the server.",
+		),
+	).toBeVisible();
+	expect(downloads).toEqual([]);
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Export again" }),
+	);
+
+	// Assert
+	expect(sent).toHaveLength(2);
+	expect(await screen.findByText("Exporting iberia-base.")).toBeVisible();
 });
 
 test("an export that fails says why, and downloads nothing", async () => {

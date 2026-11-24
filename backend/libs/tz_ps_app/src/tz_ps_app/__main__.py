@@ -15,13 +15,22 @@ from typing import Any, override
 
 import uvicorn
 from fastapi import FastAPI
-from tz_ps_http.config import HttpServerConfig
+from tz_ps_demo_data import DEMO_PROJECT
+from tz_ps_http.config import GRACEFUL_SHUTDOWN_SECONDS, HttpServerConfig
+from tz_ps_http.mcp import is_mcp_served
 from uvicorn.config import STARTUP_FAILURE
 
 from tz_ps_app.app import build_app
-from tz_ps_app.seed import SAMPLE_PROJECT, seed
+from tz_ps_app.mcp_proxy import (
+    BackendUnreachableError,
+    HostNotAllowedError,
+    McpNotServedError,
+    build_mcp_url,
+    run_proxy,
+)
 from tz_ps_conductor import (
     InvalidConfigError,
+    SeedResult,
     StorageRootInUseError,
     StorageRootNotMovedError,
     get_config,
@@ -30,6 +39,7 @@ from tz_ps_conductor import (
     stop_persistence,
     stop_root_lock,
     stop_runner,
+    write_demo_project,
 )
 from tz_ps_conductor.dependencies import ENV_VAR, build_default_document, load_config
 from tz_ps_conductor.logging_config import LoggingConfig, configure_logging
@@ -43,6 +53,8 @@ CONFIG_ERROR_EXIT_CODE = 2
 ROOT_IN_USE_EXIT_CODE = 4
 ROOT_NOT_MOVED_EXIT_CODE = 5
 BACKFILL_FAILED_EXIT_CODE = 1
+SEED_FOUND_NO_DEMO_DATA_EXIT_CODE = 1
+MCP_PROXY_FAILED_EXIT_CODE = 1
 _STDIN_CHUNK_BYTES = 1 << 16
 _STD_INPUT_HANDLE = -10
 _LOOPBACK_HOSTS = {"0.0.0.0": "127.0.0.1", "::": "::1"}
@@ -84,7 +96,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     serve_parser.set_defaults(run=serve)
 
-    seed_parser = commands.add_parser("seed", help="create a sample project to explore")
+    seed_parser = commands.add_parser("seed", help="create the demo project to explore")
     seed_parser.add_argument("--root", type=Path, help="the storage root for this run")
     seed_parser.set_defaults(run=run_seed)
 
@@ -94,6 +106,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     backfill_parser.add_argument("--root", type=Path, help="the storage root for this run")
     backfill_parser.set_defaults(run=run_backfill_measures)
+
+    mcp_parser = commands.add_parser(
+        "mcp",
+        help="connect an AI client that starts MCP servers as a command to a running Conductor",
+    )
+    mcp_parser.add_argument(
+        "--url",
+        help="where Conductor serves, by default the config's host and port",
+    )
+    mcp_parser.set_defaults(run=run_mcp_proxy)
 
     migrate_parser = commands.add_parser(
         "migrate-root",
@@ -137,13 +159,21 @@ def serve(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
         except OSError as exc:
             _write_startup_failed(exc)
             parser.exit(
-                STARTUP_FAILURE, f"{parser.prog}: error: cannot use the storage root: {exc}\n"
+                STARTUP_FAILURE,
+                f"{parser.prog}: error: cannot use the storage root: {exc}\n",
             )
         http_server = get_config(HttpServerConfig)
-        app = build_app(allowed_origins=http_server.allowed_origins)
+        serves_mcp = is_mcp_served(http_server.host)
+        app = build_app(allowed_origins=http_server.allowed_origins, serves_mcp=serves_mcp)
         _set_lifespan_startup_reporting(app)
         server = _ReportingServer(
-            uvicorn.Config(app, host=http_server.host, port=http_server.port, log_config=None),
+            uvicorn.Config(
+                app,
+                host=http_server.host,
+                port=http_server.port,
+                log_config=None,
+                timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS if serves_mcp else None,
+            ),
             open_browser=not args.no_open,
         )
     if args.stop_on_stdin_close:
@@ -159,7 +189,11 @@ def serve(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
 def _write_startup_failed(exc: BaseException) -> None:
     while isinstance(exc, BaseExceptionGroup):
         exc = exc.exceptions[0]
-    event = {"event": "startup-failed", "reason": type(exc).__name__, "detail": str(exc)}
+    event = {
+        "event": "startup-failed",
+        "reason": type(exc).__name__,
+        "detail": str(exc),
+    }
     print(json.dumps(event), flush=True)
 
 
@@ -230,7 +264,8 @@ class _ReportingServer(uvicorn.Server):
 def _detach_stdin() -> int:
     """Moves standard input to a private, uninheritable descriptor and puts the null
     device in its place, so every child, git included, inherits that instead. On Windows
-    a child given the pipe hangs at start-up while the watcher's read is pending on it."""
+    a child given the pipe hangs at start-up while the watcher's read is pending on it.
+    """
     watched = os.dup(0)
     null = os.open(os.devnull, os.O_RDONLY)
     try:
@@ -252,11 +287,22 @@ def _stop_when_stdin_closes(server: uvicorn.Server, watched: int) -> None:
 
 
 def run_seed(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """Takes the storage root, so it refuses while a server holds it; that server writes
+    the demo project itself at its first start."""
     configure_run(parser, root=args.root)
-    if seed():
-        print(f"Created the {SAMPLE_PROJECT!r} project")
+    start_root_lock()
+    try:
+        result = write_demo_project()
+    finally:
+        stop_persistence()
+        stop_root_lock()
+    if result is SeedResult.FOUND_NO_DEMO_DATA:
+        print("No demo networks were built, so nothing was written", file=sys.stderr)
+        sys.exit(SEED_FOUND_NO_DEMO_DATA_EXIT_CODE)
+    if result is SeedResult.WROTE_THE_DEMO_PROJECT:
+        print(f"Created the {DEMO_PROJECT!r} project")
     else:
-        print(f"The {SAMPLE_PROJECT!r} project already exists; left it as it is")
+        print(f"The {DEMO_PROJECT!r} project already exists; left it as it is")
 
 
 def run_backfill_measures(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
@@ -277,6 +323,20 @@ def run_backfill_measures(parser: argparse.ArgumentParser, args: argparse.Namesp
         print(f"Run {result.run_id} gained no measures: {result.failure}", file=sys.stderr)
     if failed:
         sys.exit(BACKFILL_FAILED_EXIT_CODE)
+
+
+def run_mcp_proxy(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """Holds no storage root: it only forwards to the server that holds one."""
+    base_url = args.url
+    if base_url is None:
+        http_server = get_config(HttpServerConfig)
+        if http_server.port == 0:
+            parser.error("the config asks the OS for a port, so pass --url")
+        base_url = build_url(http_server.host, http_server.port)
+    try:
+        run_proxy(build_mcp_url(base_url))
+    except (BackendUnreachableError, HostNotAllowedError, McpNotServedError) as exc:
+        parser.exit(MCP_PROXY_FAILED_EXIT_CODE, f"{parser.prog}: error: {exc}\n")
 
 
 def run_migrate_root(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:

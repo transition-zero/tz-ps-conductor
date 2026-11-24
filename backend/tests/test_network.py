@@ -12,7 +12,6 @@ import pytest
 import tz_ps_pypsa
 from pydantic import ValidationError
 from tz_ps_datawarehouse import ProjectNotFoundError
-from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     AttachedComponentRenameError,
     ComponentModel,
@@ -30,11 +29,13 @@ from tz_ps_models import (
     ValueType,
 )
 from tz_ps_models.component import NOT_ATTRIBUTES
+from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.parameter import Parameter, ValueKind
 from tz_ps_models.references import UnresolvedReference
 from tz_ps_models.types import NetworkStatus
 from tz_ps_ports import LoadFailureReason, NetworkLoadError
 from tz_ps_pypsa.models import Bus, Generator, Line, Link, Load
+from tz_ps_workflow.three_valued import NO_VALUE
 
 from tests.conftest import StubFramework
 from tz_ps_conductor.errors import (
@@ -246,6 +247,13 @@ class TestEquality:
         n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         assert n != "not a network"
         assert n != 42
+
+    def test_a_comparison_with_a_sentinel_gives_what_the_sentinel_answers(self) -> None:
+        n = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        unequal: object = n != NO_VALUE
+        equal: object = n == NO_VALUE
+        assert unequal is NO_VALUE
+        assert equal is NO_VALUE
 
 
 def _load_on_unregistered_framework() -> Network:

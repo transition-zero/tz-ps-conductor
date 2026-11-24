@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-# Checked before seeding, so a mistyped mode changes nothing in the storage.
+# Checked before the server starts, so a mistyped mode changes nothing in the storage.
 mode="${TZ_PS_CONDUCTOR_MODE:-app}"
 case "$mode" in
   app | api) ;;
@@ -16,9 +16,8 @@ esac
   exit 73
 }
 
-if [ -n "${TZ_PS_CONDUCTOR_SEED:-}" ]; then
-  tz-ps-conductor seed
-fi
+# TZ_PS_CONDUCTOR_SEED is not read here: the server writes the demo project itself at its
+# first start, in both modes, and that variable switches it off.
 
 # exec, so the server is PID 1 and receives the container's SIGTERM.
 if [ "$mode" = api ]; then

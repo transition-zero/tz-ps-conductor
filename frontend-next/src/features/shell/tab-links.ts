@@ -10,7 +10,7 @@ export function tabLinks(
 	const history = linkOptions({
 		to: "/projects/$project/networks/$name/versions",
 		params,
-		...exact,
+		activeOptions: { exact: true, includeSearch: false },
 	});
 	if (version === null) {
 		return {
@@ -59,14 +59,28 @@ export function componentTypeLink(
 	name: string,
 	version: string | null,
 	type: string,
+	only?: string,
 ) {
+	const search = only === undefined ? {} : { only };
 	return version === null
 		? linkOptions({
 				to: "/projects/$project/networks/$name/components/$type",
 				params: { project, name, type },
+				search,
 			})
 		: linkOptions({
 				to: "/projects/$project/networks/$name/versions/$version/components/$type",
 				params: { project, name, version, type },
+				search,
 			});
+}
+
+// `only` as the router parsed it, so the router has no cause to rewrite the URL; the
+// page reads the names from the URL itself. Under a base path the router rewrites it
+// as it mounts anyway, so there a hand-typed number reads as JSON writes it back:
+// `1e3` as `1000`, `1.50` as `1.5`.
+export function readComponentTypeSearch(search: Record<string, unknown>): {
+	only?: unknown;
+} {
+	return search.only === undefined ? {} : { only: search.only };
 }

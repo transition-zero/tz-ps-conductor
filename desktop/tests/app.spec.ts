@@ -135,6 +135,9 @@ function environment(
 		[ROOT_VARIABLE]: root,
 		[GITHUB_VARIABLE]: NO_GITHUB,
 		GH_TOKEN: TOKEN,
+		// Off: the backend writes a demo project into an empty storage root, which costs
+		// each launch two network saves these tests do not read.
+		TZ_PS_CONDUCTOR_SEED: "0",
 	};
 	if (backend !== undefined) {
 		env[BACKEND_VARIABLE] = backend;
@@ -335,6 +338,58 @@ test("serves the next launch from the same origin, so the page keeps its storage
 		"yes",
 	);
 	await second.app.close();
+});
+
+test("a packaged app keeps its projects in the PostgreSQL database its config names, and solves with DuckDB downloading nothing", async () => {
+	// desktop.yml sets it to the runner's own server, with PGPASSWORD beside it.
+	const url = process.env.DESKTOP_POSTGRESQL_URL;
+	if (process.env.CI && packaged !== undefined && url === undefined) {
+		throw new Error(
+			"desktop.yml starts PostgreSQL before the packaged smoke test",
+		);
+	}
+	test.skip(
+		packaged === undefined || url === undefined,
+		"Needs DESKTOP_APP_EXECUTABLE and DESKTOP_POSTGRESQL_URL, an empty database",
+	);
+	// Arrange
+	const home = path.join(scratch, "home");
+	mkdirSync(home);
+
+	// Act
+	const { app, page } = await launch({
+		[CONFIG_VARIABLE]: JSON.stringify({
+			storage: { warehouse_kind: "POSTGRESQL", warehouse_settings: { url } },
+		}),
+		TZ_PS_CONDUCTOR_SEED: "1",
+		HOME: home,
+		USERPROFILE: home,
+	});
+
+	// Assert
+	await expect(
+		page.getByRole("navigation", { name: "Projects" }).getByRole("link", {
+			name: "Demo",
+		}),
+	).toBeVisible();
+	// A solve's input handover crosses through DuckDB's postgres extension.
+	const api = new URL("/api/", page.url());
+	const submitted = await page.request.post(
+		new URL("projects/Demo/networks/dispatch/runs", api).href,
+	);
+	expect(submitted.status()).toBe(202);
+	const { id } = (await submitted.json()) as { id: string };
+	await expect
+		.poll(
+			async () => {
+				const run = await page.request.get(new URL(`runs/${id}`, api).href);
+				return ((await run.json()) as { status: string }).status;
+			},
+			{ timeout: 120_000 },
+		)
+		.toBe("succeeded");
+	expect(existsSync(path.join(home, ".duckdb"))).toBe(false);
+	await app.close();
 });
 
 test("gives the page the desktop bridge and no Node", async () => {

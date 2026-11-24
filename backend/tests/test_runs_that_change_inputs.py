@@ -16,7 +16,6 @@ from tz_ps_datawarehouse import (
     WarehouseKind,
     build_solved_network_writer,
 )
-from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     OBJECTIVE,
     RESULTS_RUN_ID,
@@ -39,6 +38,7 @@ from tz_ps_models import (
     ValueKind,
     ValueType,
 )
+from tz_ps_models.expressions import AttributeKind
 from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest
 from tz_ps_runner import (
     HandoverSpace,

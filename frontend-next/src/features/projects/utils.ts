@@ -5,6 +5,8 @@ import {
 	getListProjectsQueryKey,
 	listProjects,
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
+import { NETWORKS_SORTS } from "@/features/networks/constants";
+import { PROJECTS_PAGE_SIZE } from "@/features/projects/constants";
 
 export const allProjectsQueryOptions = () =>
 	queryOptions({
@@ -29,22 +31,36 @@ export type ProjectsSearch = {
 	page?: number;
 };
 
+export const searchText = (text: unknown) =>
+	typeof text === "string" ? text.trim() || undefined : undefined;
+
+export const pageNumber = (page: unknown, pageSize: number) =>
+	typeof page === "number" &&
+	Number.isInteger(page) &&
+	page > 1 &&
+	Number.isSafeInteger((page - 1) * pageSize)
+		? page
+		: undefined;
+
 export function validateProjectsSearch(
 	search: Record<string, unknown>,
 ): ProjectsSearch {
 	const { search: text, sort, page } = search;
 	return {
-		search:
-			typeof text === "string" ||
-			typeof text === "number" ||
-			typeof text === "boolean" ||
-			text === null
-				? String(text).trim() || undefined
-				: undefined,
+		search: searchText(text),
 		sort: Object.values(ListProjectsSort).find((value) => value === sort),
-		page:
-			typeof page === "number" && Number.isInteger(page) && page > 1
-				? page
-				: undefined,
+		page: pageNumber(page, PROJECTS_PAGE_SIZE),
+	};
+}
+
+export type ProjectSearch = { search?: string; sort?: string };
+
+export function validateProjectSearch(
+	search: Record<string, unknown>,
+): ProjectSearch {
+	const { search: text, sort } = search;
+	return {
+		search: searchText(text),
+		sort: NETWORKS_SORTS.find((value) => value === sort),
 	};
 }

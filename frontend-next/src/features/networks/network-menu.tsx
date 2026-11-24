@@ -7,6 +7,7 @@ import {
 import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { RenameDialog } from "@/components/rename-dialog";
+import { moveDraft } from "@/features/drafts/store";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { problemOf } from "@/lib/errors";
@@ -18,10 +19,22 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu";
-import { CopyIcon, EllipsisIcon, PencilIcon, Trash2Icon } from "@/ui/icons";
+import {
+	CopyIcon,
+	EllipsisIcon,
+	InfoIcon,
+	PencilIcon,
+	Trash2Icon,
+} from "@/ui/icons";
 import { toast } from "@/ui/toast";
 
-export function NetworkMenu({ network }: { network: NetworkSummary }) {
+export function NetworkMenu({
+	network,
+	onQuickLook,
+}: {
+	network: NetworkSummary;
+	onQuickLook?: () => void;
+}) {
 	const { t } = useLingui();
 	const [sheet, setSheet] = useState<"rename" | "delete">();
 	const updateNetwork = useUpdateNetwork();
@@ -30,14 +43,20 @@ export function NetworkMenu({ network }: { network: NetworkSummary }) {
 	const { project, name } = network;
 
 	const rename = async (to: string) => {
+		let renamed: Awaited<ReturnType<typeof updateNetwork.mutateAsync>>;
 		try {
-			await updateNetwork.mutateAsync({ project, name, data: { name: to } });
+			renamed = await updateNetwork.mutateAsync({
+				project,
+				name,
+				data: { name: to },
+			});
 		} catch (error) {
 			void refresh();
 			return (
 				problemOf(error)?.detail ?? t`Could not rename the network. Try again.`
 			);
 		}
+		await moveDraft({ project, name }, { project, name: renamed.name });
 		toast.add({ title: t`Renamed to ${to}`, type: "success" });
 		void refresh();
 	};
@@ -70,6 +89,12 @@ export function NetworkMenu({ network }: { network: NetworkSummary }) {
 					<EllipsisIcon />
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end" className="w-48">
+					{onQuickLook && (
+						<DropdownMenuItem onClick={onQuickLook}>
+							<InfoIcon />
+							{t`Quick look`}
+						</DropdownMenuItem>
+					)}
 					<DropdownMenuItem onClick={() => setSheet("rename")}>
 						<PencilIcon />
 						{t`Rename…`}

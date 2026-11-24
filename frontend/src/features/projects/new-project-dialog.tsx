@@ -12,6 +12,7 @@ import {
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useAppForm } from "#/features/forms/app-form";
+import { DescriptionTextarea } from "#/features/forms/description-textarea";
 import { FieldControl, MessageInput } from "#/features/forms/field-message";
 import {
 	nameRefusal,
@@ -34,7 +35,6 @@ import {
 	FieldGroup,
 	FieldLabel,
 } from "#/ui/components/field";
-import { Textarea } from "#/ui/components/textarea";
 import { allProjectNames, FIRST_PROJECTS_PAGE } from "./project-pages";
 import { removeQueriesUnder } from "./remove-queries-under";
 
@@ -255,7 +255,7 @@ function NewProjectForm({
 									error={refusal.fields.description}
 									place="top-end"
 								>
-									<Textarea
+									<DescriptionTextarea
 										id="new-project-description"
 										value={field.state.value}
 										onChange={(event) => {

@@ -26,7 +26,12 @@ from pathlib import Path
 from typing import Any
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
+REPOSITORY_DIR = BACKEND_DIR.parent
 MANIFEST = BACKEND_DIR / "release" / "pyproject.toml"
+
+LICENCE = "Apache-2.0"
+LICENCE_FILES = ("LICENSE", "NOTICE")
+"""Both sit at the repository root, so ``--stage`` copies each one beside the packages."""
 
 DISTRIBUTION = "tz-ps-conductor"
 DESCRIPTION = "Conductor: the app, its API, and the PyPSA framework and solver."
@@ -41,7 +46,9 @@ PUBLISHED_EXTRAS = ("postgresql",)
 
 _REQUIREMENT = re.compile(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[([^\]]*)\])?")
 _BARE_KEY = re.compile(r"[A-Za-z0-9_-]+")
-_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:\.dev[0-9]{8}|\+[a-z0-9]+(?:\.[a-z0-9]+)*)?")
+_VERSION = re.compile(
+    r"[0-9]+\.[0-9]+\.[0-9]+(?:\.dev[0-9]{8}|(?:rc|b)[0-9]+|\+[a-z0-9]+(?:\.[a-z0-9]+)*)?"
+)
 _HEADER = (
     "# GENERATED FILE -- DO NOT EDIT.\n"
     "# Folded from the workspace members by backend/ci_scripts/generate_release_manifest.py.\n"
@@ -155,6 +162,8 @@ def build_manifest(backend: Path) -> dict[str, Any]:
             "name": DISTRIBUTION,
             "description": DESCRIPTION,
             "requires-python": root["project"]["requires-python"],
+            "license": LICENCE,
+            "license-files": list(LICENCE_FILES),
             "dependencies": _dependencies(members, shipped),
             "optional-dependencies": _optional_dependencies(members),
             "scripts": _scripts(shipped),
@@ -208,6 +217,8 @@ def stage(destination: Path, version: str) -> None:
         raise FileExistsError(f"stage destination is not empty: {destination}")
     destination.mkdir(parents=True, exist_ok=True)
     (destination / "pyproject.toml").write_text(render(manifest), encoding="utf-8")
+    for name in LICENCE_FILES:
+        shutil.copy(REPOSITORY_DIR / name, destination / name)
     for package in manifest["tool"]["hatch"]["build"]["targets"]["wheel"]["packages"]:
         shutil.copytree(
             BACKEND_DIR / package,
@@ -220,7 +231,8 @@ def stage(destination: Path, version: str) -> None:
 def _release_version(version: str) -> str:
     if _VERSION.fullmatch(version) is None:
         raise argparse.ArgumentTypeError(
-            f"{version!r} is not X.Y.Z, X.Y.Z.devYYYYMMDD or X.Y.Z+<local>, e.g. 0.1.1.dev20261005"
+            f"{version!r} is not X.Y.Z, X.Y.ZrcN, X.Y.ZbN, X.Y.Z.devYYYYMMDD or X.Y.Z+<local>,"
+            " e.g. 0.1.1.dev20261005"
         )
     return version
 

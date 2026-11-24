@@ -29,6 +29,7 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_models import (
     AuthoringStep,
+    ColumnSelection,
     ComponentSelection,
     ConstraintCheck,
     ConstraintProblem,
@@ -38,6 +39,7 @@ from tz_ps_models import (
     DerivedValueResults,
     ExpressionMode,
     FloatArray,
+    MapDescription,
     NetworkDocument,
     NetworkExport,
     NetworkKey,
@@ -61,9 +63,7 @@ from tz_ps_models import (
     VersionId,
     VersionInfo,
     parse_network_no_series,
-    parse_network_without_series,
 )
-from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.snapshot_weightings import (
     OBJECTIVE_WEIGHTING,
     build_kept_snapshot_weightings,
@@ -82,6 +82,7 @@ from tz_ps_conductor.derived_value_results import (
     VersionValues,
     build_derived_value_results,
     build_reference_preview,
+    build_version_values,
     read_staged_series,
 )
 from tz_ps_conductor.errors import (
@@ -92,7 +93,14 @@ from tz_ps_conductor.errors import (
     SeriesValuesNotReadError,
     TimestepsHaveSeriesError,
 )
+from tz_ps_conductor.expression_checks import (
+    build_constraint_check,
+    list_derived_value_problems,
+    validate_constraints,
+    validate_derived_values,
+)
 from tz_ps_conductor.network import Network
+from tz_ps_conductor.network_map import NetworkMap, build_network_map
 from tz_ps_conductor.network_without_series_values import NetworkWithoutSeriesValues
 from tz_ps_conductor.series_csv import WideSeriesCsv
 from tz_ps_conductor.series_patch import (
@@ -379,6 +387,33 @@ class Project:
             self._warehouse.networks.get_document(key, version_id=version_id, components=components)
         )
 
+    def read_network_map(self, record: NetworkRecord, description: MapDescription) -> NetworkMap:
+        key = record.key
+        framework_name = record.framework_name
+        document = self._warehouse.networks.get_document(
+            key,
+            version_id=record.version.version_id,
+            components=ColumnSelection(description.layers),
+        )
+        spellings = ComponentTypeSpellings.build_for_framework(framework_name)
+        means: dict[SeriesIdentity, float | None] = {}
+        if document.series:
+            means = self._read_series_through_staging(
+                key,
+                framework_name,
+                record.version.version_id,
+                url_tokens={
+                    spellings.get_declared_type(series.identity.component_type).url_token
+                    for series in document.series
+                },
+                attributes={series.identity.attribute for series in document.series},
+                component_names={series.identity.component_name for series in document.series},
+                offset=0,
+                limit=None,
+                staging_id=None,
+            ).read_means()
+        return build_network_map(description, spellings, document, means)
+
     def get_results_no_series(
         self, name: str, *, version_id: VersionId | None = None
     ) -> NetworkNoSeries:
@@ -535,21 +570,12 @@ class Project:
 
     def _build_version_values(self, stored: NetworkDocument) -> VersionValues | None:
         record = stored.record
-        model = parse_network_without_series(stored.document)
-        framework = get_framework_or_fallback(record.framework_name)
-        lookup = framework.find_value_lookup(model)
-        if lookup is None:
-            return None
         read_at = record.version.version_id
-        return VersionValues(
-            lookup,
-            len(record.timesteps),
+        return build_version_values(
+            stored.document,
             lambda selection: self._read_result_series(record, selection),
             lambda query: self.read_run_values(record.key.name, query, version_id=read_at),
             is_solved=record.version.status is NetworkStatus.SUCCEEDED,
-            metadata=model.metadata,
-            snapshot_weightings=model.build_snapshot_weightings(),
-            energy_weighting_name=framework.energy_weighting_name,
         )
 
     def _read_result_series(
@@ -745,7 +771,7 @@ class Project:
         staging_id: str | None = None,
     ) -> WideSeriesCsv:
         """One attribute's series across ``component_names`` as a wide CSV, a column for
-        each name that holds a series there, in the order given. Raises what
+        each name in the order given, empty where the name holds no series. Raises what
         ``read_series`` raises."""
         read = self.read_series(
             name,
@@ -755,7 +781,9 @@ class Project:
             component_names=component_names,
             staging_id=staging_id,
         )
-        return _build_wide_series_csv(read, url_token, attribute, component_names)
+        return _build_wide_series_csv(
+            read, url_token, attribute, component_names, keeps_empty_columns=True
+        )
 
     def read_output_series(
         self,
@@ -799,8 +827,8 @@ class Project:
         version_id: VersionId,
         staging_id: str | None = None,
     ) -> WideSeriesCsv:
-        """``read_series_csv`` of the output series. Raises what ``read_output_series``
-        raises."""
+        """``read_series_csv`` of the output series, with no column for a name that holds
+        none. Raises what ``read_output_series`` raises."""
         read = self.read_output_series(
             name,
             version_id=version_id,
@@ -809,7 +837,9 @@ class Project:
             component_names=component_names,
             staging_id=staging_id,
         )
-        return _build_wide_series_csv(read, url_token, attribute, component_names)
+        return _build_wide_series_csv(
+            read, url_token, attribute, component_names, keeps_empty_columns=False
+        )
 
     def read_output_series_item(
         self,
@@ -1142,7 +1172,7 @@ class Project:
         if expected_version_id is not None and expected_version_id != current:
             raise VersionConflictError(stored.record.key, expected_version_id, current)
         model = _build_model_for_check(stored).model_copy(update={"constraints": constraints})
-        model.validate_constraints()
+        validate_constraints(model)
         return self._warehouse.networks.update(
             key,
             ConstraintsChange(model.constraints),
@@ -1178,7 +1208,7 @@ class Project:
         if expected_version_id is not None and expected_version_id != current:
             raise VersionConflictError(stored.record.key, expected_version_id, current)
         model = _build_model_for_check(stored).model_copy(update={"derived_values": derived_values})
-        model.validate_derived_values()
+        validate_derived_values(model)
         return self._warehouse.networks.update(
             key,
             DerivedValuesChange(model.derived_values),
@@ -1230,7 +1260,7 @@ class Project:
         networks, as a save would, warnings included, and write nothing. No series is read.
         Raises ConstraintsNotSupportedError for a framework that takes none."""
         stored = self._warehouse.networks.get_document(NetworkKey(project=self.name, name=name))
-        return _build_model_for_check(stored).check_constraints(constraints)
+        return build_constraint_check(_build_model_for_check(stored), constraints)
 
     def list_derived_value_problems(
         self, name: str, derived_values: Sequence[DerivedValue]
@@ -1238,7 +1268,7 @@ class Project:
         """Check ``derived_values`` against the current version of one of this project's
         networks, as a save would, warnings included, and write nothing. No series is read."""
         stored = self._warehouse.networks.get_document(NetworkKey(project=self.name, name=name))
-        return _build_model_for_check(stored).list_derived_value_problems(derived_values)
+        return list_derived_value_problems(_build_model_for_check(stored), derived_values)
 
     def slice_timesteps(
         self,
@@ -1512,13 +1542,21 @@ def _build_narrowed_index(
 
 
 def _build_wide_series_csv(
-    read: NetworkSeriesRead, url_token: str, attribute: str, component_names: Sequence[str]
+    read: NetworkSeriesRead,
+    url_token: str,
+    attribute: str,
+    component_names: Sequence[str],
+    *,
+    keeps_empty_columns: bool,
 ) -> WideSeriesCsv:
     parameter = read.staging.spellings.get_component_type_by_url_token(
         url_token
     ).find_parameter_type(attribute)
     return WideSeriesCsv(
-        read, tuple(component_names), None if parameter is None else parameter.unit
+        read,
+        tuple(component_names),
+        None if parameter is None else parameter.unit,
+        keeps_empty_columns=keeps_empty_columns,
     )
 
 
@@ -1593,6 +1631,13 @@ class ProjectFactory:
         return self.warehouse.projects.list()
 
     def list_network_summaries(
-        self, order: NetworkOrder = NetworkOrder.NAME, *, limit: int, offset: int = 0
+        self,
+        order: NetworkOrder = NetworkOrder.NAME,
+        *,
+        search: str = "",
+        limit: int,
+        offset: int = 0,
     ) -> NetworkSummaryPage:
-        return self.warehouse.networks.list_summaries(order, limit=limit, offset=offset)
+        return self.warehouse.networks.list_summaries(
+            order, search=search, limit=limit, offset=offset
+        )

@@ -109,7 +109,7 @@ test("a column header says how many series it holds, and links to that attribute
 	).toBeNull();
 });
 
-test("the series link in a column header takes Tab and Enter from the header cell, and Enter does not sort", async () => {
+test("a column header's help button and series link take Tab in turn from the header cell, and Enter on the link does not sort", async () => {
 	// Arrange
 	arrangeSeries({
 		series: {
@@ -120,7 +120,14 @@ test("the series link in a column header takes Tab and Enter from the header cel
 	const user = userEvent.setup();
 	const cell = await screen.findByTestId(gridTestId.headerCell("p_max_pu"));
 	const link = await within(cell).findByRole("link", { name: "2 series" });
+	const help = within(cell).getByRole("button", { name: /^About / });
 	cell.focus();
+
+	// Act
+	await user.tab();
+
+	// Assert
+	expect(help).toHaveFocus();
 
 	// Act
 	await user.tab();
@@ -129,6 +136,15 @@ test("the series link in a column header takes Tab and Enter from the header cel
 	expect(link).toHaveFocus();
 
 	// Act
+	await user.tab({ shift: true });
+	await user.tab({ shift: true });
+
+	// Assert
+	expect(cell).toHaveFocus();
+
+	// Act
+	await user.tab();
+	await user.tab();
 	await user.keyboard("{Enter}");
 
 	// Assert

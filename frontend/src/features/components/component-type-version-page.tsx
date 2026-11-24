@@ -9,11 +9,9 @@ import {
 	getGetNetworkSeriesIndexQueryOptions,
 	getGetNetworkSuspenseQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import {
-	getGetFrameworkComponentTypeSuspenseQueryOptions,
-	getListFrameworkComponentTypesSuspenseQueryOptions,
-} from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { getListFrameworkComponentTypesSuspenseQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useCallback, useMemo, useState } from "react";
+import { componentTypeQueryOptions } from "#/features/components/component-type";
 import { track } from "#/features/product-tips/track";
 import { versionParams } from "#/features/series/series-read";
 import { SeriesSheet } from "#/features/series/series-sheet";
@@ -79,9 +77,7 @@ export async function loadComponentTypeVersionPage(
 			getListFrameworkComponentTypesSuspenseQueryOptions(framework),
 		);
 		await Promise.all([
-			queryClient.ensureQueryData(
-				getGetFrameworkComponentTypeSuspenseQueryOptions(framework, type),
-			),
+			queryClient.ensureQueryData(componentTypeQueryOptions(framework, type)),
 			queryClient.ensureQueryData(
 				componentRowsWithOutputsQueryOptions(project, network, type, version),
 			),
@@ -107,7 +103,7 @@ export function ComponentTypeVersionPage({
 	);
 	const { framework } = shown;
 	const { data: description } = useSuspenseQuery(
-		getGetFrameworkComponentTypeSuspenseQueryOptions(framework, type),
+		componentTypeQueryOptions(framework, type),
 	);
 	const { data: types } = useSuspenseQuery(
 		getListFrameworkComponentTypesSuspenseQueryOptions(framework),

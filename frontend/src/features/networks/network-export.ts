@@ -46,7 +46,7 @@ export async function exportInBackground(
 		action: { label: "Cancel", onClick: () => void stopExport(accepted) },
 	});
 	try {
-		land(await settleJob(accepted, getExport), shown);
+		land(await settleJob(accepted, getExport), shown, request);
 	} catch (error) {
 		shown.fail(lostExportWords(error));
 	}
@@ -86,11 +86,13 @@ function submitExport({
 	});
 }
 
-// A plain link, so the browser writes the file to disk while it arrives.
-function land(exported: NetworkExport, shown: ProgressToast) {
+function land(
+	exported: NetworkExport,
+	shown: ProgressToast,
+	request: ExportRequest,
+) {
 	if (exported.status === "succeeded") {
-		downloadFile(apiUrl(getGetExportFileUrl(exported.id)), exported.file_name);
-		shown.succeed(`Exported ${exported.file_name}.`);
+		landTheFile(exported, shown, request);
 		return;
 	}
 	if (exported.status === "cancelled") {
@@ -100,6 +102,30 @@ function land(exported: NetworkExport, shown: ProgressToast) {
 	shown.fail(`Could not export ${exported.name}.`, {
 		description: exportFailureWords(exported),
 	});
+}
+
+// The server deletes the file after a full download and at a restart, so the export
+// says whether it is still there. A plain link, so the browser writes the file to disk
+// while it arrives.
+function landTheFile(
+	exported: NetworkExport,
+	shown: ProgressToast,
+	request: ExportRequest,
+) {
+	if (!exported.has_file) {
+		shown.fail(
+			`The file of ${exported.file_name} is no longer on the server.`,
+			{
+				action: {
+					label: "Export again",
+					onClick: () => void exportInBackground(request),
+				},
+			},
+		);
+		return;
+	}
+	downloadFile(apiUrl(getGetExportFileUrl(exported.id)), exported.file_name);
+	shown.succeed(`Exported ${exported.file_name}.`);
 }
 
 function refusedExportWords(error: unknown): string {

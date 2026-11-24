@@ -25,9 +25,10 @@ import {
 	SelectValue,
 } from "#/ui/components/select";
 import { type FileDrop, useFileDrop } from "#/ui/hooks/use-file-drop";
-import { type CsvRead, type CsvTable, readValue } from "./csv";
+import type { CsvRead } from "./csv";
 import {
 	type Between,
+	byTimestep,
 	type Finer,
 	type Fit,
 	type FittedColumn,
@@ -49,8 +50,6 @@ import { trackSeriesWritten } from "./track-series";
 
 export const MAX_BYTES = 50_000_000;
 
-const PREVIEW_DAYS = 3;
-
 interface LoadSeriesDialogProps {
 	network: Network;
 	address: SeriesAddress;
@@ -63,6 +62,8 @@ interface LoadSeriesDialogProps {
 	// Where given, the loaded series goes back to the form that opened the dialog, which
 	// shows it, so nothing is written or announced.
 	intoForm?: (values: ExtendedFloat[]) => void;
+	// A paste read as the file, as a drop is.
+	pasted?: File;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 }
@@ -83,7 +84,7 @@ export function LoadSeriesDialog({
 				}
 				onOpenChange(next);
 			}}
-			className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl"
+			className="sm:max-w-2xl"
 			contentProps={drop.targetProps}
 		>
 			{(body) => (
@@ -118,40 +119,6 @@ export function fileProblem(
 	return file.size > MAX_BYTES
 		? `The file is over 50 MB, the most ${action} takes.`
 		: undefined;
-}
-
-// A lone numeric column holding one value per timestep, as a table keyed by the
-// network's own timesteps.
-function byTimestep(
-	table: CsvTable,
-	labels: readonly string[],
-): CsvTable | undefined {
-	if (table.columns !== 1) {
-		return undefined;
-	}
-	const head = table.rows[0];
-	const headed = tableHeaders(table) !== undefined;
-	const body = headed ? table.rows.slice(1) : table.rows;
-	if (
-		body.length !== labels.length ||
-		body.some(
-			({ cells }) => readValue(cells[0] ?? "", table.delimiter) === undefined,
-		)
-	) {
-		return undefined;
-	}
-	const rows = body.map(({ row, cells }, index) => ({
-		row,
-		cells: [labels[index] ?? "", cells[0] ?? ""],
-	}));
-	return {
-		...table,
-		columns: 2,
-		rows:
-			headed && head !== undefined
-				? [{ row: head.row, cells: ["", head.cells[0] ?? ""] }, ...rows]
-				: rows,
-	};
 }
 
 function shown(value: ExtendedFloat): string {
@@ -197,6 +164,7 @@ function LoadSeries({
 	fallback,
 	intoDraft,
 	intoForm,
+	pasted,
 	over,
 	receive,
 	onSubmittingChange,
@@ -301,6 +269,12 @@ function LoadSeries({
 		);
 	};
 	receive.current = (dropped) => load(dropped.files[0]);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a pasted file is read once, when it arrives.
+	useEffect(() => {
+		if (pasted !== undefined) {
+			load(pasted);
+		}
+	}, [pasted]);
 
 	const { file, table, time, value, years, between, finer } = useStore(
 		form.store,
@@ -536,14 +510,6 @@ function LoadSeries({
 								: "The file's points and the fitted series"
 						}
 						height={150}
-						initialSteps={
-							fitted.axis.kind === "dated" && fitted.axis.step > 0
-								? Math.max(
-										2,
-										Math.round((PREVIEW_DAYS * 86_400_000) / fitted.axis.step),
-									)
-								: undefined
-						}
 					/>
 				</figure>
 			)}

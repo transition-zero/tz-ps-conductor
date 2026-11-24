@@ -73,6 +73,8 @@ export interface NetworkExport {
   format: string;
   /** The name the download offers: the network's name with the format's file extension. */
   file_name: string;
+  /** Whether the file is still there to download. A full download deletes it, and so does a restart of the server, so a succeeded export can have none. Read this before following the download link. */
+  has_file: boolean;
   submitted_at: string;
   /**
      * When the export began writing the file. Null until it does.

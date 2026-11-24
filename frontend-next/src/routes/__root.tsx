@@ -1,7 +1,6 @@
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRootRouteWithContext, Outlet } from "@tanstack/react-router";
 import { ThemeProvider } from "@/components/theme-provider";
-import { Toaster } from "@/ui/toast";
 import { TooltipProvider } from "@/ui/tooltip";
 import "@/styles.css";
 
@@ -19,9 +18,7 @@ function RootComponent() {
 		<QueryClientProvider client={queryClient}>
 			<ThemeProvider>
 				<TooltipProvider>
-					<Toaster>
-						<Outlet />
-					</Toaster>
+					<Outlet />
 				</TooltipProvider>
 			</ThemeProvider>
 		</QueryClientProvider>

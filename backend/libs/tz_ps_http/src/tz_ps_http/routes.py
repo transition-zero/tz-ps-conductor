@@ -161,7 +161,9 @@ from tz_ps_conductor.dependencies import (
     get_workflow_run_store,
 )
 from tz_ps_conductor.errors import NetworkNotSolvedError
+from tz_ps_conductor.expression_checks import validate_constraints
 from tz_ps_conductor.measures_backfill import read_measure_status
+from tz_ps_conductor.network_map import get_map_description
 from tz_ps_conductor.numeric_attributes import list_boolean_failures, validate_numeric_attributes
 from tz_ps_conductor.project import run_in_project
 from tz_ps_conductor.release import get_release
@@ -256,8 +258,8 @@ def get_object_store_dependency() -> ObjectStore:
     return get_object_store()
 
 
-def build_capabilities_dependency() -> Capabilities:
-    return build_capabilities()
+def build_capabilities_dependency(request: Request) -> Capabilities:
+    return build_capabilities(serves_mcp=request.app.state.serves_mcp)
 
 
 def read_max_import_bytes() -> int:
@@ -373,6 +375,7 @@ DescriptionsQuery = Annotated[bool, Query()]
 # so a "title" member would read as one.
 VersionTitleQuery = Annotated[schemas.VersionTitle | None, Query()]
 VersionDescriptionQuery = Annotated[StorableText | None, Query()]
+SearchQuery = Annotated[StorableText, Query()]
 
 
 class _NamePathConvertor(PathConvertor):
@@ -547,7 +550,7 @@ def create_network(
         network.timesteps = body.timesteps
         network.description = body.description
         network.constraints = [_build_custom_constraint(sent) for sent in body.constraints]
-        network.model.validate_constraints()
+        validate_constraints(network.model)
         owner.save_network(
             network, title="create network", description=_build_request_note(request)
         )
@@ -582,6 +585,10 @@ def list_networks(project: ProjectSegment, projects: ProjectsDep) -> schemas.Net
 
 _NETWORK_ORDERS = {
     schemas.NetworkSort.NAME: NetworkOrder.NAME,
+    schemas.NetworkSort.NAME_DESCENDING: NetworkOrder.NAME_DESCENDING,
+    schemas.NetworkSort.PROJECT: NetworkOrder.PROJECT,
+    schemas.NetworkSort.PROJECT_DESCENDING: NetworkOrder.PROJECT_DESCENDING,
+    schemas.NetworkSort.LAST_UPDATED_LAST: NetworkOrder.LAST_UPDATED_LAST,
     schemas.NetworkSort.LAST_UPDATED_FIRST: NetworkOrder.LAST_UPDATED_FIRST,
 }
 
@@ -593,8 +600,9 @@ _NETWORK_ORDERS = {
     responses=schemas.build_problem_responses(422, 500, 503),
     tags=["networks"],
     description=(
-        "List every project's networks in `sort` order, ties by project then name. A "
-        "summary carries no time axis, metadata or constraints."
+        "List every project's networks in `sort` order, ties by project then name, only "
+        "those whose name holds `search` in any case. A summary carries no time axis, "
+        "metadata or constraints."
     ),
 )
 def list_all_networks(
@@ -603,8 +611,11 @@ def list_all_networks(
     limit: PageLimit = 50,
     offset: PageOffset = 0,
     sort: schemas.NetworkSort = schemas.NetworkSort.NAME,
+    search: SearchQuery = "",
 ) -> schemas.NetworkSummaryPage:
-    page = projects.list_network_summaries(_NETWORK_ORDERS[sort], limit=limit, offset=offset)
+    page = projects.list_network_summaries(
+        _NETWORK_ORDERS[sort], search=search.strip(), limit=limit, offset=offset
+    )
     unfinished = {
         key: _UNFINISHED_RUN_STATUS_BY_JOB_STATUS[status]
         for key, status in runner.read_unfinished_run_statuses(page.items).items()
@@ -1229,9 +1240,9 @@ CSV_MEDIA_TYPE = "text/csv"
     tags=["networks"],
     description=(
         "One attribute's input series across the components named, at the version named, "
-        "as a CSV attachment: a time column, then a column for each component that holds "
-        "that series, in the order named. A POST because a set of names does not fit in a "
-        "URL; nothing is written."
+        "as a CSV attachment: a time column, then a column for each component, in the "
+        "order named, empty where it holds no series. A POST because a set of names does "
+        "not fit in a URL; nothing is written."
     ),
 )
 def get_network_series_csv(
@@ -2586,6 +2597,41 @@ def _locate_network_values_problems(written_by: Mapping[tuple[str, str], int]) -
 
 
 @router.get(
+    "/projects/{project}/networks/{name}/map",
+    operation_id="get_network_map",
+    response_model=schemas.NetworkMap,
+    responses={**schemas.build_problem_responses(404, 422, 503), **_NOT_MODIFIED},
+    tags=["networks"],
+    description=(
+        "What a geographic map of the network draws and hovers, one section per component "
+        "type keyed by url token, each a column per attribute with one entry per "
+        "component, by name. An attribute held as a series answers the series' mean. "
+        "A network whose framework has no map answers 422 `map-not-supported`."
+    ),
+)
+def get_network_map(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    projects: ProjectsDep,
+    response: Response,
+    version: VersionQuery = None,
+    if_none_match: IfNoneMatch = None,
+) -> schemas.NetworkMap | Response:
+    holder = projects.get(project)
+    record = holder.get_network_record(name, version_id=version)
+    description = get_map_description(name, record.framework_name)
+    version_id = record.version.version_id
+    etag = _build_etag(version_id)
+    if _is_unchanged(etag, if_none_match):
+        return _build_not_modified(etag)
+    network_map = holder.read_network_map(record, description)
+    response.headers.update(_build_validators(etag))
+    return schemas.NetworkMap.model_validate(
+        {"version_id": network_map.version_id, **network_map.sections}
+    )
+
+
+@router.get(
     "/projects/{project}/networks/{name}/components/{type}",
     operation_id="list_components",
     response_model=schemas.ComponentPage,
@@ -2818,7 +2864,8 @@ def get_network_output_series_index(
     tags=["networks"],
     description=(
         "One attribute's output series across the components named, at the version named, "
-        "as `POST …/series:csv` writes the input series."
+        "as `POST …/series:csv` writes the input series, with no column for a component "
+        "that holds none."
     ),
 )
 def get_network_output_series_csv(
@@ -3302,7 +3349,11 @@ def _build_component_type_summary(
 def _build_component_type_display(component_type: ComponentType) -> schemas.ComponentTypeDisplay:
     display = component_type.display
     return schemas.ComponentTypeDisplay(
-        glyph=display.glyph, rank=display.rank, visibility=display.visibility
+        glyph=display.glyph,
+        rank=display.rank,
+        visibility=display.visibility,
+        section=schemas.ComponentTypeSection(slug=display.section.slug, rank=display.section.rank),
+        parent=display.parent,
     )
 
 
@@ -3659,7 +3710,7 @@ def export_network(
 ) -> schemas.NetworkExport:
     submitted = exports.submit(project, name, file_format=file_format, version_id=version)
     response.headers["Location"] = _build_path("exports", submitted.export_id)
-    return _build_export_resource(submitted)
+    return _build_export_resource(submitted, exports)
 
 
 @router.get(
@@ -3670,7 +3721,7 @@ def export_network(
     tags=["exports"],
 )
 def get_export(export_id: ExportIdSegment, exports: NetworkExportsDep) -> schemas.NetworkExport:
-    return _build_export_resource(exports.get(export_id))
+    return _build_export_resource(exports.get(export_id), exports)
 
 
 @router.post(
@@ -3689,7 +3740,7 @@ def get_export(export_id: ExportIdSegment, exports: NetworkExportsDep) -> schema
     ),
 )
 def cancel_export(export_id: ExportIdSegment, exports: NetworkExportsDep) -> schemas.NetworkExport:
-    return _build_export_resource(exports.cancel(export_id))
+    return _build_export_resource(exports.cancel(export_id), exports)
 
 
 @router.get(
@@ -3759,7 +3810,9 @@ def _iterate_export_file(stream: SeekableBinaryStream) -> Iterator[bytes]:
             yield chunk
 
 
-def _build_export_resource(exported: NetworkExport) -> schemas.NetworkExport:
+def _build_export_resource(
+    exported: NetworkExport, exports: NetworkExports
+) -> schemas.NetworkExport:
     request = exported.request
     outcome = exported.outcome
     return schemas.NetworkExport(
@@ -3771,6 +3824,7 @@ def _build_export_resource(exported: NetworkExport) -> schemas.NetworkExport:
         framework=request.framework,
         format=request.format,
         file_name=request.file_name,
+        has_file=exports.has_file(exported),
         submitted_at=exported.created_at,
         started_at=exported.started_at,
         finished_at=exported.finished_at,

@@ -115,7 +115,13 @@ export function componentTypeSummary(
 		url_token: urlToken,
 		description: "",
 		field_count: 0,
-		display: { glyph: "generic", rank: 0, visibility: "always" },
+		display: {
+			glyph: "generic",
+			rank: 0,
+			visibility: "always",
+			section: { slug: "other", rank: 0 },
+			parent: null,
+		},
 		...overrides,
 	};
 }
@@ -192,7 +198,13 @@ export function componentTypeDescription(
 		component_type: componentType,
 		url_token: urlToken,
 		description: "",
-		display: { glyph: "generic", rank: 0, visibility: "always" },
+		display: {
+			glyph: "generic",
+			rank: 0,
+			visibility: "always",
+			section: { slug: "other", rank: 0 },
+			parent: null,
+		},
 		fields: [],
 		port_families: [],
 		referenced_by: [],
@@ -549,6 +561,7 @@ export function networkExport(
 		framework: "PyPSA",
 		format: "pypsa-netcdf",
 		file_name: "iberia-base.nc",
+		has_file: false,
 		submitted_at: "2026-11-12T09:00:00Z",
 		started_at: null,
 		finished_at: null,
@@ -947,6 +960,12 @@ export function capabilities(
 		network_files: networkFiles([
 			fileFormat("pypsa-netcdf", { can_export: true }),
 		]),
+		mcp_server: {
+			is_available: false,
+			reason: "configured",
+			detail:
+				"This server does not serve MCP. Set mcp.enabled to true and serve on a loopback host.",
+		},
 	};
 }
 

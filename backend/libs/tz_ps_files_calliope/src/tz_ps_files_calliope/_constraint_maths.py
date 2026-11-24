@@ -28,10 +28,12 @@ from tz_ps_expressions import (
     Number,
     Operation,
     Operator,
-    Quantity,
     is_one_name,
 )
 from tz_ps_models import FailureReason
+from tz_ps_models.expressions import (
+    Quantity,
+)
 from tz_ps_ports import SolveError
 
 _WEIGHTS: Final = "timestep_weights"

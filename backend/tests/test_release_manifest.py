@@ -116,6 +116,7 @@ def test_the_manifest_carries_every_entry_point_and_both_scripts() -> None:
     assert project["entry-points"] == {
         "tz_ps_conductor.frameworks": {"tz-ps-pypsa": "tz_ps_pypsa:PyPSAFramework"},
         "tz_ps_conductor.network_file_formats": {"pypsa-netcdf": "tz_ps_files_pypsa:PyPSANetCDF"},
+        "tz_ps_conductor.demo_data": {"conductor": "tz_ps_demo_data:build_demo_project"},
         "tz_ps_runner.solvers": {"pypsa": "tz_ps_solver_pypsa:PyPSASolver"},
         "tz_ps_conductor.solve_runtimes": {"pypsa": "tz_ps_solver_pypsa.solve"},
         "tz_ps_conductor.library_loggers": {"pypsa": "pypsa", "linopy": "linopy"},
@@ -232,6 +233,41 @@ def test_staging_stamps_the_version_beside_every_package(tmp_path: Path) -> None
     assert not list(destination.rglob("__pycache__"))
 
 
+def test_the_manifest_declares_the_licence_and_both_of_its_files() -> None:
+    # Act
+    project = _committed()["project"]
+
+    # Assert
+    assert project["license"] == "Apache-2.0"
+    assert project["license-files"] == ["LICENSE", "NOTICE"]
+
+
+def test_the_manifest_requires_a_hatchling_that_writes_the_licence_expression() -> None:
+    # Act
+    requires = _committed()["build-system"]["requires"]
+
+    # Assert
+    # 1.27 is the first hatchling that writes `project.license` as `License-Expression`.
+    # A measured build of the staged manifest on 1.26 carries no licence in its metadata,
+    # or carries the old free-text `License` field, so the wheel loses the declaration
+    # this file exists to make.
+    assert requires == ["hatchling>=1.27"]
+
+
+def test_staging_copies_every_licence_file_the_manifest_declares(tmp_path: Path) -> None:
+    # Arrange
+    destination = tmp_path / "release"
+
+    # Act
+    gen.main(["--stage", str(destination), "--version", "1.2.3"])
+
+    # Assert
+    # PEP 639 resolves each glob against the project root, which is the staged folder, so
+    # a declared file that is not copied there fails the build.
+    declared = _committed()["project"]["license-files"]
+    assert [name for name in declared if not (destination / name).is_file()] == []
+
+
 @pytest.mark.parametrize(
     "version", ["1 2", "1.2", "v1.2.3", "1.2.3-rc1", "1.2.3+", "1.2.3.dev", "1.2.3.dev1x", "$(rm)"]
 )
@@ -247,7 +283,9 @@ def test_staging_refuses_a_version_the_release_flow_does_not_make(
     assert not destination.exists()
 
 
-@pytest.mark.parametrize("version", ["1.2.3", "0.1.1.dev20261005", "0.0.0+pr459.596f3f9"])
+@pytest.mark.parametrize(
+    "version", ["1.2.3", "0.1.1.dev20261005", "1.3.0rc1", "1.3.0b12", "0.0.0+pr459.596f3f9"]
+)
 def test_the_version_check_accepts_every_version_the_release_flow_makes(version: str) -> None:
     assert gen.main(["--validate-version", version]) == 0
 

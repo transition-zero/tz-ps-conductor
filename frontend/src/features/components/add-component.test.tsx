@@ -7,7 +7,10 @@ import {
 	getListNetworkVersionsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
-import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import {
+	getGetFrameworkComponentTypeMockHandler,
+	getListFrameworkComponentTypesMockHandler,
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
 import { describe, expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
@@ -28,6 +31,7 @@ import {
 	version,
 } from "#/test/fixtures";
 import { renderComponentGrid } from "#/test/networks";
+import { problemResponse } from "#/test/problem";
 import {
 	renderWithRouter,
 	screen,
@@ -52,7 +56,13 @@ const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 				default: "",
 				references: fieldReference("Carrier", { strength: "advisory" }),
 			}),
-			field("p_nom", { display_name: "P Nom", unit: "MW", default: 0 }),
+			field("p_nom", {
+				display_name: "P Nom",
+				description:
+					"Nominal power in MW~elec~. Ignored if `p_nom_extendable=True`.",
+				unit: "MW",
+				default: 0,
+			}),
 			field("marginal_cost", {
 				display_name: "Marginal Cost",
 				unit: "currency/MWh",
@@ -304,6 +314,83 @@ test("the sheet offers the required and common fields first, then all, never out
 		sheet.getByRole("button", { name: "Add series for P Max Pu" }),
 	).toBeInTheDocument();
 	expect(sheet.queryByRole("textbox", { name: "P" })).toBeNull();
+});
+
+test("a field's description opens from the button beside its name, and a field without one has no button", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const sheet = await openSheet();
+	const about = sheet.getByRole("button", { name: "About P Nom" });
+
+	// Act
+	await userEvent.click(about);
+
+	// Assert
+	const popover = await screen.findByRole("dialog", { name: "P Nom" });
+	expect(about).toHaveAttribute("aria-expanded", "true");
+	expect(popover).toHaveAccessibleDescription(
+		"Nominal power in MWelec. Ignored if p_nom_extendable=True.",
+	);
+	expect(within(popover).getByText("p_nom_extendable=True").tagName).toBe(
+		"CODE",
+	);
+	expect(within(popover).getByText("elec").tagName).toBe("SUB");
+	expect(sheet.queryByRole("button", { name: "About Bus" })).toBeNull();
+});
+
+test("a column's description opens from the button in its header", async () => {
+	// Arrange
+	arrange();
+	await renderComponentGrid();
+	const header = await screen.findByTestId(gridTestId.headerCell("p_nom"));
+
+	// Act
+	await userEvent.click(
+		await within(header).findByRole("button", { name: "About P Nom" }),
+	);
+
+	// Assert
+	const popover = await screen.findByRole("dialog", { name: "P Nom" });
+	expect(popover).toHaveTextContent("p_nom");
+	expect(popover).toHaveAccessibleDescription(
+		"Nominal power in MWelec. Ignored if p_nom_extendable=True.",
+	);
+	expect(
+		within(await screen.findByTestId(gridTestId.headerCell("bus"))).queryByRole(
+			"button",
+			{ name: /^About / },
+		),
+	).toBeNull();
+});
+
+test("the grid asks for the type's field descriptions, and shows them", async () => {
+	// Arrange
+	arrange();
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(({ request, params }) => {
+			const body = DESCRIPTIONS[
+				String(params.type)
+			] as ComponentTypeDescription;
+			const asked =
+				new URL(request.url).searchParams.get("descriptions") === "true";
+			return asked
+				? body
+				: {
+						...body,
+						fields: body.fields.map(({ description: _, ...rest }) => rest),
+					};
+		}),
+	);
+
+	// Act
+	await renderComponentGrid();
+
+	// Assert
+	const header = await screen.findByTestId(gridTestId.headerCell("p_nom"));
+	expect(
+		await within(header).findByRole("button", { name: "About P Nom" }),
+	).toBeInTheDocument();
 });
 
 test("a field whose default is NaN shows no default", async () => {
@@ -793,7 +880,7 @@ test("a deleted row has no Duplicate", async () => {
 	).toBeInTheDocument();
 });
 
-test("the sheet says a duplicated row's series are not copied", async () => {
+test("a duplicated row's series that cannot be read is named, and Add still adds the row", async () => {
 	// Arrange
 	arrange();
 	server.use(
@@ -801,6 +888,11 @@ test("the sheet says a duplicated row's series are not copied", async () => {
 			version_id: "v-8",
 			series: { generators: { p_max_pu: { "ES1-solar": 8760 } } },
 		}),
+		http.get(
+			"*/projects/:project/networks/:name/series/generators/p_max_pu/ES1-solar",
+			() =>
+				problemResponse(500, "internal-error", "The series could not be read."),
+		),
 	);
 	await renderComponentGrid();
 
@@ -809,8 +901,9 @@ test("the sheet says a duplicated row's series are not copied", async () => {
 
 	// Assert
 	expect(
-		sheet.getByText("Series are not copied: P Max Pu."),
+		await sheet.findByText("Series could not be copied: P Max Pu."),
 	).toBeInTheDocument();
+	expect(sheet.getByRole("button", { name: "Add to draft" })).toBeEnabled();
 });
 
 async function edit(row: string) {

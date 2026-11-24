@@ -108,6 +108,14 @@ class NetworkExports:
         except ObjectNotFoundError:
             raise ExportFileGoneError(export_id) from None
 
+    def has_file(self, exported: NetworkExport) -> bool:
+        """False once a download or the start-up sweep deleted the file, so a client reads
+        whether its download link still works."""
+        outcome = exported.outcome
+        if outcome is None or outcome.file_key is None:
+            return False
+        return self.space.has_file(exported.export_id)
+
     def discard_file(self, export_id: str) -> None:
         self.space.discard_file(export_id)
 

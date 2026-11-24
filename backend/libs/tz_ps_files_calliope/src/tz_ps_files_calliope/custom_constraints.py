@@ -7,13 +7,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Final
 
-from tz_ps_calliope.constraints import (
-    CELL_DIMENSIONS,
-    TIMESTEPS,
-    ConstraintLookup,
-    list_form_problems,
-)
-from tz_ps_expressions import ConstraintSyntaxError, parse_constraint
+from tz_ps_calliope.constraints import CELL_DIMENSIONS, TIMESTEPS, ConstraintLookup
+from tz_ps_expressions import ConstraintSyntaxError, list_form_problems, parse_constraint
 from tz_ps_models import (
     CustomConstraint,
     FailureReason,
@@ -86,22 +81,22 @@ def build_compiled_constraints(network: NetworkModel) -> tuple[CompiledConstrain
     counts as 0."""
     lookup = ConstraintLookup(network)
     return tuple(
-        _build_compiled_constraint(network, lookup, index, constraint)
+        _build_compiled_constraint(lookup, index, constraint)
         for index, constraint in enumerate(network.constraints)
     )
 
 
 def _build_compiled_constraint(
-    network: NetworkModel, lookup: ConstraintLookup, index: int, constraint: CustomConstraint
+    lookup: ConstraintLookup, index: int, constraint: CustomConstraint
 ) -> CompiledConstraint:
     try:
         parsed = parse_constraint(constraint.expression)
     except ConstraintSyntaxError as refusal:
         raise _build_error(constraint.name, "does not resolve on Calliope") from refusal
     errors = [
-        message
-        for message, _, _, severity in list_form_problems(network, parsed)
-        if severity is ProblemSeverity.ERROR
+        problem.message
+        for problem in list_form_problems(parsed, lookup)
+        if problem.severity is ProblemSeverity.ERROR
     ]
     if errors:
         raise _build_error(constraint.name, f"does not resolve on Calliope: {errors[0]}")

@@ -355,4 +355,5 @@ def test_loading_the_solve_runtime_imports_what_creating_the_solver_does_not(
         timeout=TIMEOUT_SECONDS,
     )
 
-    assert completed.stdout.strip() == "False True"
+    # HiGHS writes its banner to stdout when a solver is created, ahead of the script's line.
+    assert completed.stdout.splitlines()[-1] == "False True"

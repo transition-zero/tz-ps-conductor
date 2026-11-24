@@ -40,27 +40,15 @@ from tz_ps_models.component import (
     ComponentType,
     get_component_type_name,
 )
-from tz_ps_models.component_selection import ComponentKeyPage
-from tz_ps_models.constraints import (
-    ConstraintCheck,
-    ConstraintProblem,
-    CustomConstraint,
-    ProblemSeverity,
-    QuantityMatchCount,
-    list_syntax_problems,
-    normalise_constraints,
-)
+from tz_ps_models.component_selection import ColumnSelection, ComponentKeyPage
+from tz_ps_models.constraints import CustomConstraint, normalise_constraints
 from tz_ps_models.derived_values import (
     DerivedValue,
-    list_derived_syntax_problems,
     normalise_derived_values,
     serialize_derived_values,
 )
 from tz_ps_models.errors import (
-    ConstraintsNotSupportedError,
     Inconsistency,
-    InvalidConstraintsError,
-    InvalidDerivedValuesError,
     InvalidNetworkValuesError,
     InvalidSnapshotWeightingsError,
     MalformedParameterError,
@@ -836,66 +824,6 @@ class NetworkModel(NamedModel):
             return None
         return Framework.get(self.framework_name)
 
-    def validate_constraints(self) -> None:
-        """Raise InvalidConstraintsError listing every error the framework's
-        ``check_constraints`` finds, warnings left out, or ConstraintsNotSupportedError when
-        the framework takes none. A network whose framework is not registered is checked
-        against the shared grammar alone."""
-        if not self.constraints:
-            return
-        errors = [
-            problem
-            for problem in self._list_constraint_problems(self.constraints)
-            if problem.severity is ProblemSeverity.ERROR
-        ]
-        if errors:
-            raise InvalidConstraintsError(errors)
-
-    def validate_derived_values(self) -> None:
-        """Raise InvalidDerivedValuesError listing every error the framework's
-        ``list_derived_value_problems`` finds, warnings left out. A network whose framework is not
-        registered is checked against the shared grammar alone."""
-        errors = [
-            problem
-            for problem in self.list_derived_value_problems(self.derived_values)
-            if problem.severity is ProblemSeverity.ERROR
-        ]
-        if errors:
-            raise InvalidDerivedValuesError(errors)
-
-    def list_derived_value_problems(
-        self, derived_values: Sequence[DerivedValue]
-    ) -> list[ConstraintProblem]:
-        """Every problem of ``derived_values`` on this network, warnings included, raising
-        nothing for a problem."""
-        if not derived_values:
-            return []
-        if Framework.is_registered(self.framework_name):
-            return self.framework.list_derived_value_problems(self, derived_values)
-        return list_derived_syntax_problems(derived_values, self.framework_name)
-
-    def check_constraints(self, constraints: Sequence[CustomConstraint]) -> ConstraintCheck:
-        """Every problem of ``constraints`` on this network, warnings included, and how
-        many components each quantity matches, raising nothing for a problem. Raises
-        ConstraintsNotSupportedError as ``validate_constraints`` does."""
-        problems = self._list_constraint_problems(constraints)
-        quantities: list[QuantityMatchCount] = []
-        if constraints and Framework.is_registered(self.framework_name):
-            quantities = self.framework.count_constraint_matches(self, constraints)
-        return ConstraintCheck(problems=tuple(problems), quantities=tuple(quantities))
-
-    def _list_constraint_problems(
-        self, constraints: Sequence[CustomConstraint]
-    ) -> list[ConstraintProblem]:
-        if not constraints:
-            return []
-        if not Framework.is_registered(self.framework_name):
-            return list_syntax_problems(constraints)
-        framework = self.framework
-        if not framework.supports_constraints:
-            raise ConstraintsNotSupportedError(framework.name)
-        return framework.check_constraints(self, constraints)
-
     def _list_framework_problems(self) -> list[Inconsistency]:
         if not Framework.is_registered(self.framework_name):
             return []
@@ -1547,6 +1475,31 @@ def build_component_page_document(
     }
 
 
+def build_column_document(
+    document: Mapping[str, Any], columns: ColumnSelection
+) -> tuple[dict[str, Any], int]:
+    """The stored document with only the components and attributes ``columns`` keeps, and
+    their parameter entries, and how many components it kept."""
+    kept: list[dict[str, Any]] = []
+    for component in document.get("components") or []:
+        found = columns.find_type_columns(str(component.get("component_type", "")))
+        if found is not None:
+            kept.append(
+                {
+                    field: value
+                    for field, value in component.items()
+                    if field in ComponentKey._fields or found.is_attribute_selected(field)
+                }
+            )
+    kept.sort(key=lambda component: ComponentKey(component["name"], component["component_type"]))
+    parameters = []
+    for parameter in _parameters_of(document):
+        found = columns.find_type_columns(str(parameter["component_type"]))
+        if found is not None and found.is_attribute_selected(str(parameter["attribute"])):
+            parameters.append(parameter)
+    return {**document, "components": kept, "parameters": parameters}, len(kept)
+
+
 def _framework_of(document: Mapping[str, Any]) -> Framework | None:
     """None when this deployment registers no such framework, which is what
     ``NetworkModel.find_component_type`` answers in the same case."""
@@ -1625,6 +1578,10 @@ class NetworkRecord(BaseModel):
 
 class NetworkOrder(StrEnum):
     NAME = "name"
+    NAME_DESCENDING = "-name"
+    PROJECT = "project"
+    PROJECT_DESCENDING = "-project"
+    LAST_UPDATED_LAST = "updated_at"
     LAST_UPDATED_FIRST = "-updated_at"
 
 

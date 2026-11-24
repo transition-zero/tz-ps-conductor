@@ -64,6 +64,8 @@ function memberField(
 		...base,
 		name: key,
 		display_name: display,
+		// The base's text names the base's port, as `bus1`'s calls it the first bus.
+		description: undefined,
 		required: false,
 		default_rank: null,
 	};

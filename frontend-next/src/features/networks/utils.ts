@@ -5,9 +5,27 @@ import type {
 	ComponentTypeDescription,
 	ComponentTypeSummary,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { ListAllNetworksSort } from "@tz-ps-conductor/sdk/generated/model/listAllNetworksSort";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
+import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { NETWORKS_PAGE_SIZE } from "@/features/networks/constants";
 import { HOUR, labelInstant } from "@/features/networks/time-axis/timesteps";
+import { pageNumber, searchText } from "@/features/projects/utils";
 import { i18n } from "@/i18n";
 import { isApiNotFound, problemOf } from "@/lib/errors";
+
+export function networkOverviewQueryOptions(
+	project: string,
+	name: string,
+	version?: string,
+) {
+	return getGetNetworkQueryOptions(
+		project,
+		name,
+		version === undefined ? undefined : { version },
+	);
+}
 
 export function componentRows(
 	declared: readonly ComponentTypeSummary[],
@@ -48,8 +66,126 @@ export function typeLabel(token: string): string {
 		nodes: t`Nodes`,
 		techs: t`Techs`,
 		tech_nodes: t`Tech nodes`,
+		shunt_impedances: t`Shunt impedances`,
+		line_types: t`Line types`,
+		processes: t`Processes`,
+		transformer_types: t`Transformer types`,
+		carriers: t`Carriers`,
+		global_constraints: t`Global constraints`,
+		shapes: t`Shapes`,
+		globals: t`Globals`,
 	};
 	return known[token] ?? tokenLabel(token);
+}
+
+// One of a type, for a count of one; undefined for a type it does not know.
+export function typeSingularLabel(token: string): string | undefined {
+	const known: Record<string, string> = {
+		buses: t`Bus`,
+		lines: t`Line`,
+		links: t`Link`,
+		transformers: t`Transformer`,
+		generators: t`Generator`,
+		loads: t`Load`,
+		storage_units: t`Storage unit`,
+		stores: t`Store`,
+		nodes: t`Node`,
+		techs: t`Tech`,
+		tech_nodes: t`Tech node`,
+		shunt_impedances: t`Shunt impedance`,
+		line_types: t`Line type`,
+		processes: t`Process`,
+		transformer_types: t`Transformer type`,
+		carriers: t`Carrier`,
+		global_constraints: t`Global constraint`,
+		shapes: t`Shape`,
+		globals: t`Global`,
+	};
+	return known[token];
+}
+
+// A type's name as it reads inside a sentence, "Only 2 generators", which each language
+// cases for itself; a url token is already the plural.
+export function typeNoun(token: string): string {
+	const known: Record<string, string> = {
+		buses: t({
+			message: "buses",
+			context: "a component type inside a sentence",
+		}),
+		lines: t({
+			message: "lines",
+			context: "a component type inside a sentence",
+		}),
+		links: t({
+			message: "links",
+			context: "a component type inside a sentence",
+		}),
+		transformers: t({
+			message: "transformers",
+			context: "a component type inside a sentence",
+		}),
+		generators: t({
+			message: "generators",
+			context: "a component type inside a sentence",
+		}),
+		loads: t({
+			message: "loads",
+			context: "a component type inside a sentence",
+		}),
+		storage_units: t({
+			message: "storage units",
+			context: "a component type inside a sentence",
+		}),
+		stores: t({
+			message: "stores",
+			context: "a component type inside a sentence",
+		}),
+		nodes: t({
+			message: "nodes",
+			context: "a component type inside a sentence",
+		}),
+		techs: t({
+			message: "techs",
+			context: "a component type inside a sentence",
+		}),
+		tech_nodes: t({
+			message: "tech nodes",
+			context: "a component type inside a sentence",
+		}),
+		shunt_impedances: t({
+			message: "shunt impedances",
+			context: "a component type inside a sentence",
+		}),
+		line_types: t({
+			message: "line types",
+			context: "a component type inside a sentence",
+		}),
+		processes: t({
+			message: "processes",
+			context: "a component type inside a sentence",
+		}),
+		transformer_types: t({
+			message: "transformer types",
+			context: "a component type inside a sentence",
+		}),
+		carriers: t({
+			message: "carriers",
+			context: "a component type inside a sentence",
+		}),
+		global_constraints: t({
+			message: "global constraints",
+			context: "a component type inside a sentence",
+		}),
+		shapes: t({
+			message: "shapes",
+			context: "a component type inside a sentence",
+		}),
+		globals: t({
+			message: "globals",
+			context: "a component type inside a sentence",
+		}),
+	};
+	return known[token] ?? token.replaceAll("_", " ");
 }
 
 export function weightingLabel(name: string): string {
@@ -163,7 +299,7 @@ export type DialogRefusal =
 	| { stale: true; detail?: string }
 	| { stale: false; detail: string };
 
-function isStale(error: unknown): boolean {
+export function isStale(error: unknown): boolean {
 	const type = problemOf(error)?.type;
 	return (
 		(error instanceof ApiError && error.status === 412) ||
@@ -264,4 +400,35 @@ export function calmColour(colour: string): string {
 				.padStart(2, "0"),
 		)
 		.join("")}`;
+}
+
+export const networkRow = (network: Network): NetworkSummary => ({
+	project: network.project,
+	name: network.name,
+	framework: network.framework,
+	created_at: network.created_at,
+	updated_at: network.updated_at,
+	version_id: network.version_id ?? "",
+	status: network.status ?? "not_run",
+	unfinished_run_status: null,
+	component_counts: network.component_counts ?? {},
+	snapshot_count: network.timesteps?.length ?? 0,
+});
+
+export type NetworksSearch = {
+	search?: string;
+	sort?: ListAllNetworksSort;
+	page?: number;
+};
+
+export function validateNetworksSearch(
+	search: Record<string, unknown>,
+): NetworksSearch {
+	return {
+		search: searchText(search.search),
+		sort: Object.values(ListAllNetworksSort).find(
+			(value) => value === search.sort,
+		),
+		page: pageNumber(search.page, NETWORKS_PAGE_SIZE),
+	};
 }

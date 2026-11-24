@@ -244,6 +244,32 @@ test.describe("Delete network", () => {
 		expect(stored.status()).toBe(404);
 	});
 
+	test("in a short window, its confirm scrolls between the warning and the buttons", async ({
+		page,
+		request,
+	}, testInfo) => {
+		// Arrange
+		const project = uniqueName(testInfo, "Iberia");
+		await emptyNetwork(request, project, "Doomed");
+		await page.goto(networkUrl(project, "Doomed"));
+		await page.setViewportSize({ width: 1280, height: 100 });
+
+		// Act
+		await page.getByRole("button", { name: "Network actions" }).click();
+		await page.getByRole("menuitem", { name: "Delete network" }).click();
+		const dialog = page.getByRole("alertdialog", { name: "Delete Doomed?" });
+
+		// Assert
+		await expect(dialog.getByRole("button", { name: "Delete" })).toBeInViewport(
+			{ ratio: 1 },
+		);
+		await dialog.getByRole("button", { name: "Delete" }).hover();
+		await page.mouse.wheel(0, -1000);
+		await expect(
+			dialog.getByRole("heading", { name: "Delete Doomed?" }),
+		).toBeInViewport({ ratio: 1 });
+	});
+
 	test("from the tree, with no stale row", async ({
 		page,
 		request,

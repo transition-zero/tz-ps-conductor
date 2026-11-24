@@ -91,7 +91,8 @@ pages that show history say so.
 
 ### Updates
 
-The Help menu holds **Check for Updates…**, **Update Channel** (**Stable** and **Nightly**)
+The Help menu holds **Check for Updates…**, **Update Channel** (**Stable**, **Release
+Candidate**, **Beta** and **Nightly**)
 and **Releases Page**. The app checks when it starts and every 4 hours, but not when run
 from a source checkout. On Windows and in an AppImage, an update downloads in the
 background and installs when you quit with no run queued or running; **Restart to Install**
@@ -109,6 +110,8 @@ store or log the token. With no token, the check cannot read the releases: the a
 fail, **Check for Updates…** says so and offers the releases page, and the log notes it
 once.
 
+The app picks the newest release on its channel from the repository's list of releases
+(`src/update-providers.ts`), and electron-updater then reads and downloads that release.
 Windows and Linux updates download only the blocks that changed when the public feed is
 used. While the repository is private, the updater downloads the whole installer. On macOS
 the app finds the newest release on the channel that carries an arm64 dmg and offers its

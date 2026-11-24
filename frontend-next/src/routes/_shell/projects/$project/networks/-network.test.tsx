@@ -1,11 +1,19 @@
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import {
+	getGetNetworkMapMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getGetNetworkVersionMockHandler,
 	getGetNetworkVersionResponseMock,
+	getListNetworkVersionsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import {
+	getGetFrameworkComponentTypeMockHandler,
+	getListFrameworkComponentTypesMockHandler,
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { networkMap } from "@/test/network-map";
 import {
 	act,
 	renderWithRouter,
@@ -24,13 +32,44 @@ function notFound() {
 	);
 }
 
+const BUSES = {
+	component_type: "Bus",
+	url_token: "buses",
+	field_count: 1,
+	display: {
+		glyph: "node",
+		rank: 10,
+		visibility: "always",
+		section: { slug: "nodes", rank: 10 },
+		parent: null,
+	},
+} as const;
+
 beforeEach(() => {
 	server.use(
+		getListFrameworkComponentTypesMockHandler({ items: [BUSES] }),
+		getGetFrameworkComponentTypeMockHandler({
+			...BUSES,
+			fields: [],
+			port_families: [],
+			referenced_by: [],
+		}),
+		getListComponentsMockHandler({
+			version_id: "v2",
+			items: [],
+			total: 0,
+			limit: null,
+			offset: 0,
+		}),
+		getListNetworkVersionsMockHandler({ items: [] }),
 		getGetNetworkMockHandler(({ params }) =>
 			getGetNetworkResponseMock({
 				name: String(params.name),
 				version_id: "v2",
 			}),
+		),
+		getGetNetworkMapMockHandler(
+			networkMap({ buses: [{ name: "a", x: 1, y: 50 }] }),
 		),
 		getGetNetworkVersionMockHandler(({ params }) =>
 			getGetNetworkVersionResponseMock({
@@ -52,12 +91,14 @@ function selectedTabs() {
 		.map((link) => link.textContent);
 }
 
-test("a network's map shows its placeholder with Map selected among five tabs", async () => {
+test("a network's map shows with Map selected among five tabs", async () => {
 	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
 
 	// Assert
-	expect(await screen.findByRole("heading", { name: "Map" })).toBeVisible();
+	expect(
+		await screen.findByRole("region", { name: "Network map" }),
+	).toBeVisible();
 	expect(
 		tabs()
 			.getAllByRole("link")
@@ -76,18 +117,18 @@ test("clicking History opens the network's versions", async () => {
 	await userEvent.click(await screen.findByRole("link", { name: "History" }));
 
 	// Assert
-	expect(await screen.findByRole("heading", { name: "History" })).toBeVisible();
+	expect(
+		await screen.findByRole("heading", { name: "Version history" }),
+	).toBeVisible();
 	expect(router.state.location.pathname).toBe(`${NETWORK}/versions`);
 });
 
 test("a component type opens under Components", async () => {
 	// Act
-	await renderWithRouter({ initialLocation: `${NETWORK}/components/Bus` });
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/buses` });
 
 	// Assert
-	expect(
-		await screen.findByRole("heading", { name: "Components" }),
-	).toBeVisible();
+	expect(await screen.findByRole("heading", { name: "Buses" })).toBeVisible();
 	expect(selectedTabs()).toEqual(["Components"]);
 });
 
@@ -96,7 +137,9 @@ test("an earlier version's map shows the same tabs under the version", async () 
 	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v1/map` });
 
 	// Assert
-	expect(await screen.findByRole("heading", { name: "Map" })).toBeVisible();
+	expect(
+		await screen.findByRole("region", { name: "Network map" }),
+	).toBeVisible();
 	expect(selectedTabs()).toEqual(["Map"]);
 	expect(tabs().getByRole("link", { name: "Overview" })).toHaveAttribute(
 		"href",
@@ -115,7 +158,9 @@ test("the current version's id redirects to the same tab without the version", a
 	});
 
 	// Assert
-	expect(await screen.findByRole("heading", { name: "Map" })).toBeVisible();
+	expect(
+		await screen.findByRole("region", { name: "Network map" }),
+	).toBeVisible();
 	expect(router.state.location.href).toBe(`${NETWORK}/map?x=1`);
 	expect(tabs().getByRole("link", { name: "Overview" })).toHaveAttribute(
 		"href",
@@ -133,15 +178,13 @@ test("under a base path, the current version's id redirects to the tab under the
 
 	// Act
 	const { router } = await renderWithRouter({
-		initialLocation: `/tz-ps-composer${NETWORK}/versions/v2/components/Bus?x=1#rows`,
+		initialLocation: `/tz-ps-composer${NETWORK}/versions/v2/components/buses?x=1#rows`,
 	});
 
 	// Assert
-	expect(
-		await screen.findByRole("heading", { name: "Components" }),
-	).toBeVisible();
+	expect(await screen.findByRole("heading", { name: "Buses" })).toBeVisible();
 	expect(router.history.location.href).toBe(
-		`/tz-ps-composer${NETWORK}/components/Bus?x=1#rows`,
+		`/tz-ps-composer${NETWORK}/components/buses?x=1#rows`,
 	);
 	expect(tabs().getByRole("link", { name: "Map" })).toHaveAttribute(
 		"href",
@@ -166,7 +209,7 @@ test("a version that answers 404 shows Page not found inside the shell", async (
 		await screen.findByRole("heading", { name: "Page not found" }),
 	).toBeVisible();
 	expect(screen.getByRole("banner")).toBeInTheDocument();
-	expect(screen.queryByRole("heading", { name: "Map" })).toBeNull();
+	expect(screen.queryByRole("region", { name: "Network map" })).toBeNull();
 });
 
 test("a network that answers 404 shows Page not found inside the shell", async () => {
@@ -195,15 +238,8 @@ test("a URL that is no page shows Page not found inside the shell", async () => 
 });
 
 test.each([
-	["/map", "Map"],
-	["/components", "Components"],
-	["/components/Bus", "Components"],
 	["/visualisation", "Visualisation"],
-	["/versions", "History"],
 	["/solve", "Solve"],
-	["/versions/v1/map", "Map"],
-	["/versions/v1/components", "Components"],
-	["/versions/v1/components/Bus", "Components"],
 	["/versions/v1/visualisation", "Visualisation"],
 ])(
 	"%s shows the %s placeholder under the network's tabs",
@@ -223,7 +259,7 @@ test("the redirect reads the network afresh, not a current version cached earlie
 	const { router } = await renderWithRouter({
 		initialLocation: `${NETWORK}/map`,
 	});
-	await screen.findByRole("heading", { name: "Map" });
+	await screen.findByRole("region", { name: "Network map" });
 	server.use(
 		getGetNetworkMockHandler(({ params }) =>
 			getGetNetworkResponseMock({
@@ -260,7 +296,9 @@ test("History on its own page is the one tab selected", async () => {
 	await renderWithRouter({ initialLocation: `${NETWORK}/versions` });
 
 	// Assert
-	expect(await screen.findByRole("heading", { name: "History" })).toBeVisible();
+	expect(
+		await screen.findByRole("heading", { name: "Version history" }),
+	).toBeVisible();
 	expect(selectedTabs()).toEqual(["History"]);
 });
 

@@ -28,7 +28,6 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_project_w
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
     JsonNetworkWarehouse,
 )
-from tz_ps_expressions import AttributeKind
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
@@ -43,6 +42,7 @@ from tz_ps_models import (
     ValueKind,
     ValueType,
 )
+from tz_ps_models.expressions import AttributeKind
 
 FRAMEWORK = "weighted_fw"
 

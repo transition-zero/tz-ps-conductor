@@ -30,7 +30,7 @@ def _releases(tags: str) -> list[dict[str, Any]]:
         {
             "tag_name": tag,
             "draft": False,
-            "prerelease": "-nightly." in tag,
+            "prerelease": "-" in tag,
             "html_url": f"{_REPOSITORY_PAGE}/{tag}",
         }
         for tag in (part.strip() for part in tags.split(","))
