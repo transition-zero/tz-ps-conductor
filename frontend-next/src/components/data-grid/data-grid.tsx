@@ -752,20 +752,6 @@ export function DataGrid<TRow>({
 						return;
 					}
 					if (
-						event instanceof KeyboardEvent &&
-						(event.key === "ContextMenu" ||
-							(event.key === "F10" && event.shiftKey)) &&
-						target instanceof Element &&
-						!target.closest(OWN_CLICK)
-					) {
-						const menu = target.querySelector('[aria-haspopup="menu"]');
-						if (menu instanceof HTMLElement) {
-							event.preventDefault();
-							menu.click();
-						}
-						return;
-					}
-					if (
 						!(event instanceof KeyboardEvent) ||
 						event.key !== "Enter" ||
 						!(target instanceof Element) ||
