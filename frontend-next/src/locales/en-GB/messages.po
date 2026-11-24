@@ -1075,6 +1075,10 @@ msgstr "an earlier version"
 msgid "An empty label sits in this range, so a slice cannot keep it. Choose a range without it."
 msgstr "An empty label sits in this range, so a slice cannot keep it. Choose a range without it."
 
+#: src/features/workflows/run-values-dialog.tsx
+msgid "An input left empty takes its default."
+msgstr "An input left empty takes its default."
+
 #: src/components/data-grid/locale-text.ts
 msgid "AND"
 msgstr "AND"
@@ -4050,6 +4054,7 @@ msgid "Row actions"
 msgstr "Row actions"
 
 #: src/features/workflows/editor-toolbar.tsx
+#: src/features/workflows/run-values-dialog.tsx
 msgid "Run"
 msgstr "Run"
 
@@ -4847,10 +4852,6 @@ msgstr "The project already has a workflow of that name."
 #: src/features/workflows/output-pane.tsx
 msgid "The run kept no output of this step."
 msgstr "The run kept no output of this step."
-
-#: src/features/workflows/run-values-dialog.tsx
-msgid "The run saves the draft first. An input left empty takes its default."
-msgstr "The run saves the draft first. An input left empty takes its default."
 
 #: src/features/drafts/discard-draft-dialog.tsx
 msgid "The saved version stays as it is."

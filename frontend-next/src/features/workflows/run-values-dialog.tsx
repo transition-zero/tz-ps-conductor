@@ -51,7 +51,14 @@ function startingText(variable: WorkflowVariable): string {
 
 function RunValuesForm() {
 	const { t } = useLingui();
-	const { form: workflow, startRun, networks, project } = useEditor();
+	const {
+		form: workflow,
+		startRun,
+		networks,
+		project,
+		isDirty,
+		stored,
+	} = useEditor();
 	const request = useEditorStore((state) => state.runRequest);
 	const variables = workflow.variables;
 	const form = useForm({
@@ -87,7 +94,7 @@ function RunValuesForm() {
 			<DialogHeader>
 				<DialogTitle>{t`Run with these inputs`}</DialogTitle>
 				<DialogDescription>
-					{t`The run saves the draft first. An input left empty takes its default.`}
+					{t`An input left empty takes its default.`}
 				</DialogDescription>
 			</DialogHeader>
 			{variables.map((variable) => (
@@ -175,7 +182,7 @@ function RunValuesForm() {
 					{t`Cancel`}
 				</Button>
 				<Button type="submit" size="lg">
-					{t`Save and run`}
+					{isDirty || stored === undefined ? t`Save and run` : t`Run`}
 				</Button>
 			</DialogFooter>
 		</form>
