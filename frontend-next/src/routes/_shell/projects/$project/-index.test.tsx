@@ -1,4 +1,3 @@
-import { notifyManager } from "@tanstack/react-query";
 import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import {
 	getGetImportMockHandler,
@@ -45,6 +44,7 @@ import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { NETWORKS_SORTS } from "@/features/networks/constants";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
+import { queryObserversNotified } from "@/test/query";
 import {
 	act,
 	fireEvent,
@@ -2076,7 +2076,7 @@ test("a read that lands while every network is being deleted does not bring them
 	// Act
 	await act(async () => {
 		await queryClient.refetchQueries();
-		await new Promise<void>((resolve) => notifyManager.schedule(resolve));
+		await queryObserversNotified();
 	});
 
 	// Assert

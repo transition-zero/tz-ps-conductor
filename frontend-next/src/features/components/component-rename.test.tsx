@@ -1,4 +1,4 @@
-import { notifyManager, type QueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { getEditComponentsWithJsonMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBatch,
@@ -39,6 +39,7 @@ import {
 	storedInIndexedDb,
 	storeInIndexedDb,
 } from "@/test/indexed-db";
+import { queryObserversNotified } from "@/test/query";
 import {
 	act,
 	renderWithRouter,
@@ -103,9 +104,7 @@ async function open(type = "buses", first = "Z1", search = "") {
 	});
 	await screen.findByTestId(gridTestId.cell(first, "name"));
 	await waitFor(() => expect(rendered.queryClient.isFetching()).toBe(0));
-	await act(
-		() => new Promise<void>((resolve) => notifyManager.schedule(resolve)),
-	);
+	await act(() => queryObserversNotified());
 	return rendered;
 }
 
@@ -205,7 +204,7 @@ async function holdTypes(queryClient: QueryClient) {
 		void queryClient.resetQueries({
 			queryKey: getListFrameworkComponentTypesQueryKey("pypsa"),
 		});
-		await new Promise<void>((resolve) => notifyManager.schedule(resolve));
+		await queryObserversNotified();
 	});
 }
 

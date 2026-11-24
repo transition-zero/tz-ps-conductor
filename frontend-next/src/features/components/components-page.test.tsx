@@ -1,4 +1,4 @@
-import { notifyManager, type QueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
@@ -22,6 +22,7 @@ import {
 	PYPSA,
 	type,
 } from "@/test/components";
+import { queryObserversNotified } from "@/test/query";
 import {
 	act,
 	fireEvent,
@@ -586,7 +587,7 @@ test("a rows read that fails after it once answered keeps its rows and says noth
 		await queryClient.refetchQueries({
 			queryKey: componentRowsQueryOptions("gb", "zonal", "generators").queryKey,
 		});
-		await new Promise<void>((resolve) => notifyManager.schedule(resolve));
+		await queryObserversNotified();
 	});
 
 	// Assert

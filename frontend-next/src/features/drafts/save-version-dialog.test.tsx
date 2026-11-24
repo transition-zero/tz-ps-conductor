@@ -1,4 +1,3 @@
-import { notifyManager } from "@tanstack/react-query";
 import {
 	getEditComponentsWithFormDataMockHandler,
 	getEditComponentsWithJsonMockHandler,
@@ -49,6 +48,7 @@ import {
 	storeInIndexedDb,
 } from "@/test/indexed-db";
 import { installMultipartFormData } from "@/test/multipart-form-data";
+import { queryObserversNotified } from "@/test/query";
 import {
 	act,
 	fireEvent,
@@ -1049,9 +1049,7 @@ test("a method the base version cannot run is saved and solved when the saved ve
 	await dialog.findByRole("combobox", { name: "Solver" });
 	await waitFor(() => expect(judged).toBeGreaterThan(0));
 	await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-	await act(
-		() => new Promise<void>((resolve) => notifyManager.schedule(resolve)),
-	);
+	await act(() => queryObserversNotified());
 
 	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
