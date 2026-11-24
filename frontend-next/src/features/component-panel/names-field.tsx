@@ -78,7 +78,7 @@ export function NamesField({
 		onChange: (event: { target: { value: string } }) =>
 			onChange(index, event.target.value),
 		onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => {
-			if (event.key !== "Enter") return;
+			if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
 			event.preventDefault();
 			if (!full) onAdd(index);
 		},
@@ -133,7 +133,7 @@ export function NamesField({
 			<PanelRow id={inputId(first)} label={t`Names`} required>
 				{names.map((entry, index) => {
 					const error = errors[index];
-					const number = index + 1;
+					const number = i18n.number(index + 1);
 					return (
 						<div key={entry.id} className="flex flex-col gap-1">
 							<InputGroup>

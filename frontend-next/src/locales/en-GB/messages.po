@@ -478,6 +478,10 @@ msgstr "{days}d ago"
 msgid "{display} for {name}"
 msgstr "{display} for {name}"
 
+#: src/features/component-panel/form-panel.tsx
+msgid "{display} for {name}: {refused}"
+msgstr "{display} for {name}: {refused}"
+
 #: src/features/networks/imported-tile.tsx
 msgid "{dropped, plural, one {# more warning was not kept; the server log holds it.} other {# more warnings were not kept; the server log holds them all.}}"
 msgstr "{dropped, plural, one {# more warning was not kept; the server log holds it.} other {# more warnings were not kept; the server log holds them all.}}"
@@ -993,6 +997,10 @@ msgid "Added in your draft"
 msgstr "Added in your draft"
 
 #: src/features/component-panel/form-panel.tsx
+msgid "Adding to draft…"
+msgstr "Adding to draft…"
+
+#: src/features/component-panel/form-panel.tsx
 msgid "Adds {list}."
 msgstr "Adds {list}."
 
@@ -1075,6 +1083,10 @@ msgstr "Applies only when {name} is one of {allowed}."
 #: src/features/component-panel/form-panel.tsx
 msgid "Apply to draft"
 msgstr "Apply to draft"
+
+#: src/features/component-panel/form-panel.tsx
+msgid "Applying to draft…"
+msgstr "Applying to draft…"
 
 #: src/features/map/map-legend.tsx
 msgid "At each bus"
@@ -4858,6 +4870,10 @@ msgstr "What's working, or what isn't?"
 #: src/features/runs/solve-form.tsx
 msgid "Whether the solve started could not be confirmed."
 msgstr "Whether the solve started could not be confirmed."
+
+#: src/features/component-panel/form-panel.tsx
+msgid "With == the total is held at the constant for {warnedNames}; a cap needs <=."
+msgstr "With == the total is held at the constant for {warnedNames}; a cap needs <=."
 
 #: src/features/components/utils.ts
 msgid "With == the total is held at the constant; a cap needs <=."

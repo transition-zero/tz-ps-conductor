@@ -104,7 +104,7 @@ function stubScope(): EditScope {
 	};
 }
 
-function show(mode: PanelMode, { withAdd = true } = {}) {
+function show(mode: PanelMode, { withAdd = true, closable = true } = {}) {
 	const editing = stubScope();
 	renderWithQuery(
 		<ComponentPanel
@@ -114,7 +114,7 @@ function show(mode: PanelMode, { withAdd = true } = {}) {
 			series={SERIES}
 			colours={COLOURS}
 			headingId="panel-heading"
-			onClose={vi.fn()}
+			onClose={closable ? vi.fn() : undefined}
 			editing={editing}
 			writable
 			noun={{ one: "generator", other: "generators" }}
@@ -123,7 +123,7 @@ function show(mode: PanelMode, { withAdd = true } = {}) {
 			onAdded={vi.fn()}
 			onUnsavedChange={vi.fn()}
 			onDone={vi.fn()}
-			onCancel={vi.fn()}
+			onCancel={closable ? vi.fn() : undefined}
 		/>,
 	);
 	return within(document.body);
@@ -220,4 +220,28 @@ test("edit mode needs no add from its host", () => {
 
 	// Assert
 	expect(panel.getByRole("form", { name: "Edit G1" })).toBeVisible();
+});
+
+test("Close shows only where the host gives a way to close", () => {
+	// Arrange
+	const modes: PanelMode[] = [
+		{ kind: "view", row: ROW },
+		{ kind: "edit", row: ROW },
+	];
+	const closeButtons = (closable: boolean) =>
+		modes.map((mode) => {
+			cleanup();
+			return show(mode, { closable }).queryAllByRole("button", {
+				name: "Close",
+			}).length;
+		});
+
+	// Act
+	const shown = {
+		closable: closeButtons(true),
+		unclosable: closeButtons(false),
+	};
+
+	// Assert
+	expect(shown).toEqual({ closable: [1, 1], unclosable: [0, 0] });
 });

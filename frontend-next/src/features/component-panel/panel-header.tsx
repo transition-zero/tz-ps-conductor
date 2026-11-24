@@ -31,18 +31,20 @@ export function PanelHeader({
 				</h2>
 				<Badge variant="secondary">{typeName}</Badge>
 			</div>
-			<TooltipButton
-				type="button"
-				variant="ghost"
-				size="icon-sm"
-				label={t`Close`}
-				side="left"
-				container={closeContainer}
-				disabled={closeDisabled}
-				onClick={onClose}
-			>
-				<XIcon />
-			</TooltipButton>
+			{onClose !== undefined && (
+				<TooltipButton
+					type="button"
+					variant="ghost"
+					size="icon-sm"
+					label={t`Close`}
+					side="left"
+					container={closeContainer}
+					disabled={closeDisabled}
+					onClick={onClose}
+				>
+					<XIcon />
+				</TooltipButton>
+			)}
 		</div>
 	);
 }

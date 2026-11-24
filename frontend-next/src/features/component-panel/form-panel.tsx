@@ -297,16 +297,18 @@ export function FormPanel({
 	};
 
 	const submitAdd = async (value: FormValues) => {
-		const cellRefused = inputs.some((field) => {
+		for (const field of inputs) {
 			const cells = value.separate[keyOf(field.name)];
-			return (
-				cells !== undefined &&
-				value.names.some(
-					(entry) => valueError(field, cells[entry.id] ?? "") !== undefined,
-				)
-			);
-		});
-		if (cellRefused) return;
+			if (cells === undefined) continue;
+			for (const entry of value.names) {
+				const refused = valueError(field, cells[entry.id] ?? "");
+				if (refused === undefined) continue;
+				const display = field.display_name;
+				const name = entry.text.trim();
+				setProblem(t`${display} for ${name}: ${refused}`);
+				return;
+			}
+		}
 		const bodyOf = (texts: (field: FieldDescription) => string | undefined) =>
 			Object.fromEntries(
 				inputs.flatMap((field) => {
@@ -420,17 +422,45 @@ export function FormPanel({
 		onUnsavedChange?.(unsaved);
 	}, [unsaved, onUnsavedChange]);
 	useEffect(() => () => onUnsavedChange?.(false), [onUnsavedChange]);
-	const sense = senseWarning(
-		componentType,
-		inputs,
-		Object.fromEntries(
-			inputs.map((field) => [
-				field.name,
-				values.values[keyOf(field.name)] ?? "",
-			]),
-		),
-	);
+	// A few names, then how many more.
+	function listNames(named: readonly string[]) {
+		const more = i18n.number(named.length - MOST_LISTED + 1);
+		const shown =
+			named.length <= MOST_LISTED
+				? named
+				: [...named.slice(0, MOST_LISTED - 1), t`${more} more`];
+		const head = shown.slice(0, -1).join(", ");
+		const last = shown.at(-1);
+		return shown.length > 1 ? t`${head} and ${last}` : last;
+	}
+
 	const count = values.names.length;
+	// What each name will submit: its own value for a separate field, else the shared one.
+	const senseWarnings = values.names.map((entry) => ({
+		name: entry.text.trim(),
+		warning: senseWarning(
+			componentType,
+			inputs,
+			Object.fromEntries(
+				inputs.map((field) => {
+					const key = keyOf(field.name);
+					const cells = values.separate[key];
+					return [
+						field.name,
+						(cells === undefined ? values.values[key] : cells[entry.id]) ?? "",
+					];
+				}),
+			),
+		),
+	}));
+	const warned = senseWarnings.filter((each) => each.warning !== undefined);
+	const warnedNames = listNames(warned.map((each) => each.name));
+	const sense =
+		warned.length === count
+			? warned[0]?.warning
+			: warned.length > 0
+				? t`With == the total is held at the constant for ${warnedNames}; a cap needs <=.`
+				: undefined;
 	// A field the source holds as a series is not copied, so it takes no values per name.
 	const splittable = (field: FieldDescription) =>
 		editRow === undefined &&
@@ -481,6 +511,8 @@ export function FormPanel({
 							attribute={field.name}
 							required={field.required === true}
 							action={action}
+							warning={field.name === "sense" ? sense : undefined}
+							group
 						>
 							{values.names.map((entry) => (
 								<SeparateCell
@@ -592,6 +624,12 @@ export function FormPanel({
 				}
 				const fresh = (texts: readonly string[]) =>
 					texts.map((text) => ({ id: nextId.current++, text }));
+				const forget = (id: number) =>
+					setTouched((current) => {
+						const rest = new Set(current);
+						rest.delete(id);
+						return rest;
+					});
 				const touch = (touchedNow: readonly NameEntry[]) =>
 					setTouched(
 						(current) =>
@@ -632,7 +670,10 @@ export function FormPanel({
 						onRemove={(index) => {
 							const kept = spliced(entries, index, 1);
 							const [only] = kept;
+							const removed = entries[index]?.id ?? -1;
 							if (kept.length === 1 && only !== undefined) singleFrom(only);
+							else reshapeSeparate(({ [removed]: _, ...cells }) => cells);
+							forget(removed);
 							input.handleChange(kept);
 							setFocusName(kept[Math.max(0, index - 1)]?.id);
 						}}
@@ -641,14 +682,16 @@ export function FormPanel({
 								lines.slice(0, MOST_NAMES - entries.length + 1),
 							);
 							const pasted = entries[index]?.id ?? -1;
-							reshapeSeparate((cells) => ({
+							reshapeSeparate(({ [pasted]: inherited, ...cells }) => ({
 								...cells,
 								...Object.fromEntries(
-									added.map((entry) => [entry.id, cells[pasted] ?? ""]),
+									added.map((entry) => [entry.id, inherited ?? ""]),
 								),
 							}));
+							forget(pasted);
 							input.handleChange(spliced(entries, index, 1, added));
 							touch(added);
+							setFocusName(added.at(-1)?.id);
 						}}
 					/>
 				);
@@ -656,17 +699,11 @@ export function FormPanel({
 		</form.Field>
 	);
 
-	const named = values.names
-		.map((entry) => entry.text.trim())
-		.filter((name) => name !== "");
-	const more = i18n.number(named.length - MOST_LISTED + 1);
-	const shownNames =
-		named.length <= MOST_LISTED
-			? named
-			: [...named.slice(0, MOST_LISTED - 1), t`${more} more`];
-	const head = shownNames.slice(0, -1).join(", ");
-	const last = shownNames.at(-1);
-	const list = shownNames.length > 1 ? t`${head} and ${last}` : last;
+	const list = listNames(
+		values.names
+			.map((entry) => entry.text.trim())
+			.filter((name) => name !== ""),
+	);
 
 	return (
 		<form
@@ -745,14 +782,18 @@ export function FormPanel({
 					{t`Cancel`}
 				</Button>
 				<Button type="submit" disabled={submitting || !writable}>
-					{editRow !== undefined
-						? t`Apply to draft`
-						: count > 1
-							? plural(count, {
-									one: `Add # ${one} to draft`,
-									other: `Add # ${other} to draft`,
-								})
-							: t`Add to draft`}
+					{submitting
+						? editRow !== undefined
+							? t`Applying to draft…`
+							: t`Adding to draft…`
+						: editRow !== undefined
+							? t`Apply to draft`
+							: count > 1
+								? plural(count, {
+										one: `Add # ${one} to draft`,
+										other: `Add # ${other} to draft`,
+									})
+								: t`Add to draft`}
 				</Button>
 			</div>
 		</form>

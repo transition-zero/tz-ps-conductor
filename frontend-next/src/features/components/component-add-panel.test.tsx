@@ -23,6 +23,7 @@ import {
 	updateDraft,
 } from "@/features/drafts/store";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
+import { i18n } from "@/i18n";
 import { arrange, field, GENERIC, NETWORK, PYPSA } from "@/test/components";
 import {
 	holdIndexedDbWrites,
@@ -32,6 +33,7 @@ import {
 } from "@/test/indexed-db";
 import {
 	act,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -673,6 +675,39 @@ test("a CO2 limit left at == warns that it holds emissions at the constant", asy
 	).toBeNull();
 });
 
+test("a CO2 limit warns only for the names whose own sense is left at ==", async () => {
+	// Arrange
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/global_constraints?add=true`,
+	});
+	const panel = within(
+		await screen.findByRole(
+			"form",
+			{ name: "Add global constraints" },
+			{ timeout: 5000 },
+		),
+	);
+	await userEvent.click(
+		panel.getByRole("button", { name: "Add another name" }),
+	);
+	await userEvent.click(
+		panel.getByRole("button", { name: "Separate values for Sense" }),
+	);
+	const [first] = panel
+		.getAllByRole("textbox", { name: /^Name \d/ })
+		.map((input) => (input as HTMLInputElement).value);
+
+	// Act
+	const sense = panel.getByRole("textbox", { name: `Sense for ${first}` });
+	await userEvent.clear(sense);
+	await userEvent.type(sense, "<=");
+
+	// Assert
+	expect(panel.getByText(/held at the constant for New/)).not.toHaveTextContent(
+		String(first),
+	);
+});
+
 const LINK_FAMILIES = {
 	links: [
 		{
@@ -1297,7 +1332,9 @@ test("the panel takes no input while its add is pending", async () => {
 	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
 
 	// Assert
-	expect(panel.getByRole("button", { name: "Add to draft" })).toBeDisabled();
+	expect(
+		panel.getByRole("button", { name: "Adding to draft…" }),
+	).toBeDisabled();
 	expect(panel.getByRole("button", { name: "Cancel" })).toBeDisabled();
 	expect(panel.getByRole("button", { name: "Close" })).toBeDisabled();
 	expect(panel.getByRole("textbox", { name: "Name" })).toBeDisabled();
@@ -2245,6 +2282,57 @@ describe("several names", () => {
 		expect(await stored()).toBeUndefined();
 	});
 
+	test("pasting lines into the second name puts focus on the last pasted name", async () => {
+		// Arrange
+		await open();
+		const panel = await openPanel();
+		await addName(panel);
+		await userEvent.click(panel.getByRole("textbox", { name: "Name 2" }));
+
+		// Act
+		await userEvent.paste("G1\nG2");
+
+		// Assert
+		expect(nameValues(panel)).toEqual(["New generator 1", "G1", "G2"]);
+		await waitFor(() =>
+			expect(panel.getByRole("textbox", { name: "Name 3" })).toHaveFocus(),
+		);
+	});
+
+	test("Enter that confirms an IME composition adds no name", async () => {
+		// Arrange
+		await open();
+		const panel = await openPanel();
+		const name = panel.getByRole("textbox", { name: "Name" });
+
+		// Act
+		fireEvent.keyDown(name, { key: "Enter", isComposing: true });
+
+		// Assert
+		expect(panel.getAllByRole("textbox", { name: /^Name/ })).toHaveLength(1);
+	});
+
+	test("the number in a name's label follows the locale", async () => {
+		// Arrange
+		await open();
+		const panel = await openPanel();
+		await addName(panel);
+		onTestFinished(() => {
+			i18n.activate("en-GB");
+		});
+
+		// Act
+		i18n.loadAndActivate({ locale: "ar-EG", messages: {} });
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				panel.getByRole("textbox", { name: "Name ٢" }),
+			).toBeInTheDocument(),
+		);
+		expect(panel.getByRole("button", { name: "Remove name ٢" })).toBeVisible();
+	});
+
 	test("the panel takes at most 100 names", async () => {
 		// Arrange
 		await open();
@@ -2571,6 +2659,52 @@ describe("separate values", () => {
 			"Enter a number.",
 		);
 		expect(await stored()).toBeUndefined();
+	});
+
+	test("a refused separate value is named in an alert, so a folded section does not hide it", async () => {
+		// Arrange
+		const panel = await panelWithNames(2);
+		await pickBus(panel, "Z1");
+		await separate(panel, "P nom");
+		await typeIn(panel, "P nom for G2", "lots");
+
+		// Act
+		await submit(panel, 2);
+
+		// Assert
+		expect(panel.getByText("P nom for G2: Enter a number.")).toHaveAttribute(
+			"role",
+			"alert",
+		);
+	});
+
+	test("separate values sit in a group named for their field", async () => {
+		// Arrange
+		const panel = await panelWithNames(2);
+
+		// Act
+		await separate(panel, "P nom");
+
+		// Assert
+		const group = panel.getByRole("group", { name: "P nom" });
+		expect(
+			within(group).getByRole("textbox", { name: "P nom for G2" }),
+		).toBeInTheDocument();
+	});
+
+	test("pasting lines into a name gives each pasted name the separate value of the name it replaced", async () => {
+		// Arrange
+		const panel = await panelWithNames(2);
+		await separate(panel, "P nom");
+		await typeIn(panel, "P nom for G1", "1");
+		await typeIn(panel, "P nom for G2", "2");
+		await userEvent.click(panel.getByRole("textbox", { name: "Name 2" }));
+
+		// Act
+		await userEvent.paste("A\nB");
+
+		// Assert
+		expect(valuesOf(panel, "P nom", ["G1", "A", "B"])).toEqual(["1", "2", "2"]);
 	});
 
 	test("a reference warning shows on the name whose value names nothing", async () => {
