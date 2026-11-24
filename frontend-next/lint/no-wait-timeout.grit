@@ -1,0 +1,21 @@
+// What: no waitFor, findBy* or findAllBy* call in a test passes its own timeout.
+// Why: src/test/setup.ts sets one asyncUtilTimeout for every wait. A wait that needs
+//   longer is waiting on a proxy: make it wait on the event it asserts.
+// Fails: await waitFor(() => expect(x).toBe(1), { timeout: 5000 });
+//   await screen.findByText("G1", {}, { timeout: 5000 });
+// Passes: await waitFor(() => expect(x).toBe(1));
+//   await screen.findByText("G1");
+// Scope: src/, set in biome.json
+
+language js
+
+`$callee($args)` where {
+	$callee <: or {
+		r"waitFor|find(?:All)?By\w+",
+		`$_.$method` where { $method <: r"find(?:All)?By\w+" }
+	},
+	$args <: contains `{ $props }` where {
+		$props <: contains JsPropertyObjectMember(name=r"timeout") as $timeout
+	},
+	register_diagnostic(span=$timeout, message="Wait on the event, not a longer timeout: src/test/setup.ts sets the one limit.")
+}

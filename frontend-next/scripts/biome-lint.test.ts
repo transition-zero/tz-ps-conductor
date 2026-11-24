@@ -24,6 +24,8 @@ const PLUGIN = {
 		"The devtools load only from src/devtools.tsx: inside the route tree they throw on unmount under jsdom.",
 	render:
 		"Render through renderWithQuery or renderWithRouter from @/test/render.",
+	timeout:
+		"Wait on the event, not a longer timeout: src/test/setup.ts sets the one limit.",
 	hook: "A hook's file is use-<name>.ts: move it to a file of its own.",
 	lingui: "Pass this text through Lingui: t`…` from useLingui().",
 	logical:
@@ -259,6 +261,18 @@ test.each([
 		PLUGIN.render,
 	],
 	[
+		"a waitFor with its own timeout",
+		"src/features/x.test.tsx",
+		`import { waitFor } from "@testing-library/react";\nexport const x = () => waitFor(() => {}, { timeout: 5000 });`,
+		PLUGIN.timeout,
+	],
+	[
+		"a findBy query with its own timeout",
+		"src/features/x.test.tsx",
+		`import { screen } from "@testing-library/react";\nexport const x = () => screen.findByText("G1", {}, { timeout: 5000 });`,
+		PLUGIN.timeout,
+	],
+	[
 		"a hook outside a use-<name> file",
 		"src/features/shell/tab-links.ts",
 		`export function useTab(): string {\n\treturn "";\n}`,
@@ -429,6 +443,16 @@ test.each([
 });
 
 test.each([
+	[
+		"a wait without a timeout",
+		"src/features/x.test.tsx",
+		`import { screen, waitFor } from "@testing-library/react";\nexport const x = () => waitFor(() => screen.findByText("G1", {}, { exact: false }), { interval: 10 });`,
+	],
+	[
+		"a timeout outside a wait",
+		"src/features/x.test.ts",
+		`export const x = (run: (o: { timeout: number }) => void) => run({ timeout: 60_000 });`,
+	],
 	[
 		"an alias import",
 		"src/features/a/x.ts",

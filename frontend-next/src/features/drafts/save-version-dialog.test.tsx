@@ -513,7 +513,9 @@ test("Solve with a draft opens Save and solve, which saves and then solves the s
 	await waitFor(() =>
 		expect(router.state.location.pathname).toBe(`${NETWORK}/solve`),
 	);
-	expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull();
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull(),
+	);
 	expect(batches).toHaveLength(1);
 	expect(batches[0]?.ifMatch).toBe('"v7"');
 	expect(solves).toHaveLength(1);
@@ -1943,7 +1945,9 @@ test("a retry refused as stale after a solve whose answer was lost goes to the r
 	await waitFor(() =>
 		expect(router.state.location.pathname).toBe(`${NETWORK}/solve`),
 	);
-	expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull();
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull(),
+	);
 	expect(batches).toHaveLength(1);
 });
 

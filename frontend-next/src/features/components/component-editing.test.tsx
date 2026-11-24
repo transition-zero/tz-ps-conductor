@@ -1097,6 +1097,7 @@ test("an editor left open a moment still takes what is typed", async () => {
 	const anchor = cell("Z1 gas", "p_nom");
 	await userEvent.dblClick(anchor);
 	await screen.findByRole("textbox", { name: "P nom of Z1 gas" });
+	// AG Grid measures a popup editor's cell every 200 ms; wait for one check.
 	const measured = vi.spyOn(Element.prototype, "getBoundingClientRect");
 	onTestFinished(() => measured.mockRestore());
 	await waitFor(() => expect(measured.mock.contexts).toContain(anchor));

@@ -1,3 +1,4 @@
+import { notifyManager } from "@tanstack/react-query";
 import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import {
 	getGetImportMockHandler,
@@ -2073,12 +2074,13 @@ test("a read that lands while every network is being deleted does not bring them
 	await screen.findByRole("button", { name: "Import a network" });
 
 	// Act
-	await act(() => queryClient.refetchQueries());
+	await act(async () => {
+		await queryClient.refetchQueries();
+		await new Promise<void>((resolve) => notifyManager.schedule(resolve));
+	});
 
 	// Assert
-	await expect(
-		screen.findByRole("grid", { name: "Networks" }, { timeout: 300 }),
-	).rejects.toThrow();
+	expect(screen.queryByRole("grid", { name: "Networks" })).toBeNull();
 	expect(
 		screen.getByRole("button", { name: "Import a network" }),
 	).toBeVisible();

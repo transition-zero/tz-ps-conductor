@@ -102,8 +102,10 @@ async function open(type = "buses", first = "Z1", search = "") {
 		initialLocation: `${NETWORK}/components/${type}${search}`,
 	});
 	await screen.findByTestId(gridTestId.cell(first, "name"));
-	// A query that answers later rebuilds the edit scope, which closes an open editor.
 	await waitFor(() => expect(rendered.queryClient.isFetching()).toBe(0));
+	await act(
+		() => new Promise<void>((resolve) => notifyManager.schedule(resolve)),
+	);
 	return rendered;
 }
 
