@@ -1423,3 +1423,38 @@ test.each(["{", '[{"project":1,"name":"b"},"b",null]'])(
 		await waitFor(() => expect(groups()).toEqual(["Projects", "Navigate"]));
 	},
 );
+
+test("inside gb, with its networks failing to load, In gb says Couldn't load this project's networks. while Other projects keeps Search failed. Keep typing to retry.", async () => {
+	// Arrange
+	const boom = () =>
+		HttpResponse.json(
+			{ type: "about:blank", title: "Boom", status: 500 },
+			{ status: 500 },
+		);
+	server.use(
+		http.get("*/projects/:project/networks", boom),
+		http.get("*/networks", boom),
+	);
+
+	// Act
+	await openAndType("/projects/gb/networks/wind%20base/map", "wind");
+
+	// Assert
+	expect(
+		await group("In gb").findByText("Couldn't load this project's networks."),
+	).toBeVisible();
+	expect(
+		group("In gb").queryByText("Search failed. Keep typing to retry."),
+	).toBeNull();
+	expect(
+		await group("Other projects").findByText(
+			"Search failed. Keep typing to retry.",
+		),
+	).toBeVisible();
+	expect(palette().getByRole("status")).toHaveTextContent(
+		"Couldn't load this project's networks.",
+	);
+	expect(palette().getByRole("status")).toHaveTextContent(
+		"Search failed. Keep typing to retry.",
+	);
+});
