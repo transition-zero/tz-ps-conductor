@@ -3818,6 +3818,161 @@ describe("editing", () => {
 		});
 	});
 
+	test("Back pressed while a rename's Apply waits goes back once the Apply lands, with no prompt left", async () => {
+		// Arrange
+		let release = () => {};
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		server.use(
+			getGetFrameworkComponentTypeMockHandler(async ({ params }) => {
+				if (params.type === "generators") await held;
+				return {
+					component_type: String(params.type),
+					url_token: String(params.type),
+					fields:
+						params.type === "generators"
+							? [field("bus", { value_type: "string" })]
+							: (FIELDS[String(params.type)] ?? []),
+					display: {
+						glyph: "node",
+						rank: 0,
+						visibility: "always",
+						section: { slug: "other", rank: 0 },
+						parent: null,
+					},
+					port_families: [],
+					referenced_by:
+						params.type === "buses"
+							? [{ component_type: "Generator", field: "bus", pattern: null }]
+							: [],
+				};
+			}),
+		);
+		storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+			baseVersion: "v2",
+			entries: [
+				{
+					op: "create",
+					type: "generators",
+					name: "solar",
+					body: { bus: "North" },
+				},
+			],
+			series: {},
+		});
+		const { router } = await openMap(`${NETWORK}/map`, true);
+		click("buses", named("buses", "North"));
+		const aside = await inspector("North");
+		await userEvent.click(
+			await within(aside).findByRole("button", { name: "Edit" }),
+		);
+		const name = await within(aside).findByRole("textbox", { name: "Name" });
+		await waitFor(() => expect(name).toBeEnabled());
+		await userEvent.clear(name);
+		await userEvent.type(name, "North2");
+		await userEvent.click(
+			within(aside).getByRole("button", { name: "Apply to draft" }),
+		);
+		act(() => router.history.back());
+		await discardPrompt();
+
+		// Act
+		release();
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("dialog", { name: "Discard your input?" }),
+			).toBeNull(),
+		);
+		expect(router.state.location.search).toEqual({});
+		expect(await stored()).toMatchObject({
+			entries: [
+				{ op: "create", name: "solar", body: { bus: "North2" } },
+				{ op: "update", name: "North", patch: { name: "North2" } },
+			],
+		});
+	});
+
+	test("a component clicked and then Back while a rename's Apply waits: Back wins once the Apply lands", async () => {
+		// Arrange
+		let release = () => {};
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		server.use(
+			getGetFrameworkComponentTypeMockHandler(async ({ params }) => {
+				if (params.type === "generators") await held;
+				return {
+					component_type: String(params.type),
+					url_token: String(params.type),
+					fields:
+						params.type === "generators"
+							? [field("bus", { value_type: "string" })]
+							: (FIELDS[String(params.type)] ?? []),
+					display: {
+						glyph: "node",
+						rank: 0,
+						visibility: "always",
+						section: { slug: "other", rank: 0 },
+						parent: null,
+					},
+					port_families: [],
+					referenced_by:
+						params.type === "buses"
+							? [{ component_type: "Generator", field: "bus", pattern: null }]
+							: [],
+				};
+			}),
+		);
+		storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+			baseVersion: "v2",
+			entries: [
+				{
+					op: "create",
+					type: "generators",
+					name: "solar",
+					body: { bus: "North" },
+				},
+			],
+			series: {},
+		});
+		const { router } = await openMap(`${NETWORK}/map`, true);
+		click("buses", named("buses", "North"));
+		const aside = await inspector("North");
+		await userEvent.click(
+			await within(aside).findByRole("button", { name: "Edit" }),
+		);
+		const name = await within(aside).findByRole("textbox", { name: "Name" });
+		await waitFor(() => expect(name).toBeEnabled());
+		await userEvent.clear(name);
+		await userEvent.type(name, "North2");
+		await userEvent.click(
+			within(aside).getByRole("button", { name: "Apply to draft" }),
+		);
+		click("buses", named("buses", "Capital"));
+		await discardPrompt();
+		act(() => router.history.back());
+
+		// Act
+		release();
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("dialog", { name: "Discard your input?" }),
+			).toBeNull(),
+		);
+		expect(router.state.location.search).toEqual({});
+		expect(await stored()).toMatchObject({
+			entries: [
+				{ op: "create", name: "solar", body: { bus: "North2" } },
+				{ op: "update", name: "North", patch: { name: "North2" } },
+			],
+		});
+	});
+
 	test("Escape in view mode closes the drawer", async () => {
 		// Arrange
 		const { router } = await openMap();

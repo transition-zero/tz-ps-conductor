@@ -4,7 +4,7 @@ import { notFound, useBlocker } from "@tanstack/react-router";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { type ReactNode, useId, useMemo, useState } from "react";
+import { type ReactNode, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
 	ComponentPanel,
@@ -205,14 +205,19 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		withResolver: true,
 		enableBeforeUnload: false,
 	});
+	// An Apply that lands calls the `leave` of the render that clicked it, so `leave`
+	// reads the blocker through a ref to see Back pressed while it waited.
+	const blockerRef = useRef(blocker);
+	blockerRef.current = blocker;
 	// Ends the edit and runs what waits on Discard your input?, as Discard does and as an
 	// Apply that lands does, leaving nothing to discard. One runs one navigation, and the
 	// blocked one wins.
 	const leave = () => {
 		setEditRow(undefined);
-		if (blocker.status === "blocked") {
+		const current = blockerRef.current;
+		if (current.status === "blocked") {
 			useInspector.setState({ unsaved: false, asking: null });
-			blocker.proceed?.();
+			current.proceed?.();
 		} else useInspector.getState().discard();
 	};
 
