@@ -58,6 +58,7 @@ def test_a_value_read_answers_the_version_the_value_and_its_groups(
     response = _query(client)
 
     assert response.status_code == 200, response.text
+    assert response.headers["etag"] == f'"{version_id}"'
     assert response.json() == {
         "version_id": version_id,
         "results_run_id": None,

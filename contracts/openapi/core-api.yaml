@@ -7135,7 +7135,9 @@ paths:
             schema: {$ref: '#/components/schemas/ValueQuery'}
       responses:
         '200':
-          description: The grouped values.
+          description: The grouped values, at the version the `ETag` names.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/GroupedValues'}

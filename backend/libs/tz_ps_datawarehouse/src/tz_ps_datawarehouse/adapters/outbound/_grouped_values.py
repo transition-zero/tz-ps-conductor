@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -198,13 +199,15 @@ def _build_series(
 ) -> tuple[GroupedSeries, ...]:
     length = described[0].length
     count = len(described)
-    values: dict[tuple[int, ...], list[float | None]] = {}
-    negative: dict[tuple[int, ...], list[float | None]] = {}
+    values: defaultdict[tuple[int, ...], list[float | None]] = defaultdict(lambda: [None] * length)
+    negative: defaultdict[tuple[int, ...], list[float | None]] = defaultdict(
+        lambda: [None] * length
+    )
     for row in rows:
         groups = tuple(int(position) for position in row[1:count])
-        values.setdefault(groups, [None] * length)[row[0]] = row[count]
+        values[groups][row[0]] = row[count]
         if len(row) > count + 1:
-            negative.setdefault(groups, [None] * length)[row[0]] = row[count + 1]
+            negative[groups][row[0]] = row[count + 1]
     return tuple(
         GroupedSeries(
             groups,
