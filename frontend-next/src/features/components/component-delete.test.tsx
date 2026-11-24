@@ -4402,3 +4402,27 @@ test("a Save refusal of a field that points at a deleted component is the cell's
 		within(cell("G1", "bus")).getByText("Z1_3 is deleted in your draft."),
 	).toBeInTheDocument();
 });
+
+test("a slow quiet delete leaves focus on the filter the user moved to while it was read", async () => {
+	// Arrange
+	storeDraft([
+		{ op: "create", type: "buses", name: "Z9", id: "z9", body: {} },
+		{ op: "create", type: "buses", name: "Z8", id: "z8", body: {} },
+	]);
+	const release = holdDescription("generators");
+	await open();
+	await screen.findByTestId(gridTestId.cell("Z9", "name"));
+	await deleteTicked("Z9");
+	const filter = screen.getByRole("searchbox", { name: "Filter rows" });
+	await userEvent.click(filter);
+
+	// Act
+	release();
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByTestId(gridTestId.cell("Z9", "name"))).toBeNull(),
+	);
+	await act(() => draftsSettled());
+	expect(filter).toHaveFocus();
+});
