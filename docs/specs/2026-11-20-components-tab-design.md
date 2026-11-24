@@ -148,7 +148,31 @@ A field is **usual** when it has a default rank, holds a value or a series, is a
 - A true/false field is a switch. A field that is not required also has a "Reset to default (…)" link while it holds a value. A required field shows the default position with "Not set" until the user touches it.
 - A series or curve is not edited in the panel. It shows as a note.
 
-This part builds view mode, add and edit. Separate values for each name, and editing from the map, come in later parts.
+**Several names** (add mode only):
+- The panel starts with one "Name" input, with the next free name filled in.
+- "Add another name" puts a new name after the last one. Enter in a name input puts a new name after that one, and no longer submits the form.
+- The new name counts on from the name above, past names already in use: G1 gives G2, and G09 gives G10.
+- The new name copies the separate values of the name above.
+- With two or more names, the label reads "Names". Each name has an × button, "Remove name N".
+- Removing down to one name returns the single form. That name keeps its values.
+- Pasting text with newlines or tabs into a name input replaces it with one name per line. A comma never splits names.
+- The limit is 100 names. Past it, a note asks the user to split the names into smaller lists.
+- Each name is checked on its own. A name listed twice shows an error.
+- Edit mode has one Name input.
+
+**Separate values** (add mode, two or more names):
+- Each field row has a "Separate values" link. It reads "Single value" while the field is separate.
+- A field that the Duplicate source holds as a series has no link.
+- Switching to separate copies the shared value to every name. Switching back takes the first name's value.
+- A separate field shows one line per name: the name, then its input.
+- Each cell is checked on its own, and an error shows on that cell.
+
+**Submit:**
+- The button reads "Add N {other} to draft", for example "Add 3 generators to draft".
+- Above it, a line lists the names: "Adds G1, G2 and G3." With more than five names, it lists the first four and "N more".
+- The panel sends one body per name in one add. The add is one write and one Undo step.
+
+This part builds view mode, add and edit, with separate values for each name. Editing from the map comes in a later part.
 
 ## Screenshots
 
