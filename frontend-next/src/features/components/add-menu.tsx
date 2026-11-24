@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import type { Ref } from "react";
 import type { TypeNoun } from "@/features/components/use-range-writes";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -19,8 +20,11 @@ import {
 export interface AddMenuProps {
 	noun: TypeNoun;
 	disabled: boolean;
+	// The main click, which repeats the way this browser last added.
+	onRepeat: () => void;
 	onAddRow: () => void;
-	onAddInPanel?: () => void;
+	onAddInPanel: () => void;
+	ref?: Ref<HTMLButtonElement>;
 }
 
 const OUTLINE =
@@ -29,17 +33,20 @@ const OUTLINE =
 export function AddMenu({
 	noun,
 	disabled,
+	onRepeat,
 	onAddRow,
 	onAddInPanel,
+	ref,
 }: AddMenuProps) {
 	const { t } = useLingui();
 	const { one, other } = noun;
 	return (
 		<span className="inline-flex shrink-0 items-stretch">
 			<Button
+				ref={ref}
 				variant="outline"
 				disabled={disabled}
-				onClick={onAddRow}
+				onClick={onRepeat}
 				className={cn(OUTLINE, "rounded-e-none")}
 			>
 				<PlusIcon />
@@ -64,10 +71,7 @@ export function AddMenu({
 						<ListPlusIcon />
 						{t`Add a row`}
 					</DropdownMenuItem>
-					<DropdownMenuItem
-						disabled={onAddInPanel === undefined}
-						onClick={onAddInPanel}
-					>
+					<DropdownMenuItem onClick={onAddInPanel}>
 						<PanelRightIcon />
 						{t`Add in a panel…`}
 					</DropdownMenuItem>

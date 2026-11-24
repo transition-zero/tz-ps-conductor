@@ -1,6 +1,7 @@
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import { createContext, use } from "react";
-import type { DraftRow } from "@/features/drafts/draft";
+import type { Attributes, DraftRow } from "@/features/drafts/draft";
+import type { WriteOutcome } from "@/features/drafts/store";
 
 // Takes back one write while it is still the last. `onStale` calls its listener once
 // it no longer is, and answers the unsubscribe.
@@ -18,6 +19,8 @@ export interface EditScope {
 	project: string;
 	name: string;
 	framework: string;
+	// The version the draft's edits apply to.
+	base: string;
 	// The url token of the type the grid shows.
 	type: string;
 	// component_type -> url token
@@ -44,6 +47,18 @@ export interface EditScope {
 	// Appends an empty component named `<base> N`, N free, as one draft change, and
 	// answers its name at once; none when the draft took no create.
 	addRow: (base: string) => string | undefined;
+	// Every body as a create, in one draft change. Settles a refused write too.
+	addComponents: (
+		bodies: readonly (Attributes & { name: string })[],
+	) => Promise<WriteOutcome>;
+	// The fields and, with `to`, the name as one draft change, which one Undo takes
+	// back. "told" when a refused rename already said why in a toast; "dropped" when
+	// the draft took the change back before it landed.
+	applyEdit: (
+		row: DraftRow,
+		writes: readonly { field: string; value: unknown }[],
+		to?: string,
+	) => Promise<"applied" | "told" | "dropped">;
 	// Writes again every edit whose write failed, and records no step for Undo.
 	retry: () => void;
 }

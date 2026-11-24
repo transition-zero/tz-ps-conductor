@@ -2590,6 +2590,82 @@ test("a rename of a component the draft adds, waiting on a read, is refused once
 	await entriesBecome(theirs);
 });
 
+test("a rename of a component `frontend/` added with no id, waiting on a read, is refused once another tab takes the add away and adds another under its name", async () => {
+	// Arrange
+	const { id: _, ...withoutId } = ADDED_Z4;
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [withoutId, NAMING_Z4],
+		series: {},
+	});
+	const answer = holdShapeRows();
+	const { queryClient } = await open();
+	await waitFor(() => expect(cell("Z4", "name")).toHaveTextContent("Z4"));
+	await rename("Z4", "Z5");
+	const theirs = [{ ...ADDED_Z7, name: "Z4" }, NAMING_Z4];
+	anotherTab({
+		baseVersion: "v7",
+		entries: theirs,
+		series: {},
+		stamp: "another-tab",
+	});
+
+	// Act
+	await answer(queryClient);
+
+	// Assert
+	expect(await screen.findByText("Couldn't rename Z4.")).toBeVisible();
+	expect(
+		screen.getByText(
+			"It was removed while the components that name it were read.",
+		),
+	).toBeVisible();
+	await entriesBecome(theirs);
+});
+
+test("a rename that waits on a read is refused once another tab deletes the component", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [SHAPE_NAMING_Z3],
+		series: {},
+		stamp: "first",
+		life: "first",
+	});
+	const answer = holdShapeRows();
+	const { queryClient } = await open();
+	await rename("Z3", "Z9");
+	const theirs = [
+		SHAPE_NAMING_Z3,
+		{
+			op: "delete",
+			type: "buses",
+			name: "Z3",
+			cascade: false,
+			referrers: [],
+		},
+	];
+	anotherTab({
+		baseVersion: "v7",
+		entries: theirs,
+		series: {},
+		stamp: "second",
+		life: "first",
+	});
+
+	// Act
+	await answer(queryClient);
+
+	// Assert
+	expect(await screen.findByText("Couldn't rename Z3.")).toBeVisible();
+	expect(
+		screen.getByText(
+			"It was deleted while the components that name it were read.",
+		),
+	).toBeVisible();
+	expect(await stored()).toMatchObject({ entries: theirs });
+});
+
 test("a rename of a component the draft adds, committed from an editor opened before another tab renames it away and gives its name to another add, renames neither", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {

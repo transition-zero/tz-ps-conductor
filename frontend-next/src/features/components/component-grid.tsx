@@ -24,6 +24,7 @@ import {
 } from "@/components/data-grid";
 import { BoolEditor } from "@/features/components/bool-editor";
 import { GREY_BAND, GROUP_BANDS } from "@/features/components/constants";
+import { DraftMark } from "@/features/components/draft-mark";
 import { FieldEditor } from "@/features/components/field-editor";
 import { NameEditor } from "@/features/components/name-editor";
 import {
@@ -81,6 +82,9 @@ export interface ComponentGridProps
 	onShownTickedChange?: (keys: string[]) => void;
 	// Names a type in the range menu's messages; a grid that edits nothing has none.
 	noun?: TypeNoun;
+	// The range menu's Edit… and Duplicate…, on a range of one row.
+	onEditRow?: (row: DraftRow) => void;
+	onDuplicateRow?: (row: DraftRow) => void;
 	focusCell?: { rowId: string; colId: string };
 	onFocusCellUsed?: () => void;
 	// The Identity group's columns, in place of the locked name.
@@ -245,19 +249,6 @@ function headerWidth(field: FieldDescription): number {
 	return (field.name.length + (field.unit?.length ?? 0)) * 7.5 + 72;
 }
 
-function DraftMark({ label }: { label: string }) {
-	return (
-		<>
-			<span
-				aria-hidden
-				data-drafted=""
-				className="pointer-events-none absolute end-0 top-0 size-0 border-s-7 border-t-7 border-s-transparent border-t-draft-mark"
-			/>
-			<span className="sr-only">{label}</span>
-		</>
-	);
-}
-
 function DraftedCell({
 	row,
 	field,
@@ -341,6 +332,8 @@ export function ComponentGrid({
 	shownTicked = NO_TICKS,
 	onShownTickedChange,
 	noun = NO_NOUN,
+	onEditRow,
+	onDuplicateRow,
 	focusCell,
 	onFocusCellUsed,
 	identity,
@@ -374,6 +367,8 @@ export function ComponentGrid({
 		ticked,
 		shownTicked,
 		noun,
+		onEditRow,
+		onDuplicateRow,
 	});
 	const onSelectionChange = useMemo(
 		() =>

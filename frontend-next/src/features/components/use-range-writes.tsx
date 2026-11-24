@@ -137,7 +137,11 @@ export function useRangeWrites({
 	ticked,
 	shownTicked,
 	noun,
+	onEditRow,
+	onDuplicateRow,
 }: {
+	onEditRow?: (row: DraftRow) => void;
+	onDuplicateRow?: (row: DraftRow) => void;
 	editing: EditScope | undefined;
 	rows: readonly DraftRow[];
 	fields: readonly FieldDescription[];
@@ -371,7 +375,26 @@ export function useRangeWrites({
 			const space = t`Space`;
 			const deleting = rowsToDelete(range, rows, ticked, shownTicked);
 			const { one: item, other: items } = noun;
+			const only =
+				range.rowIds.length === 1
+					? rows.find(
+							(row) => row.key === range.rowIds[0] && row.status !== "deleted",
+						)
+					: undefined;
 			return [
+				...(only === undefined ||
+				onEditRow === undefined ||
+				onDuplicateRow === undefined
+					? []
+					: [
+							[
+								{ label: t`Edit…`, onSelect: () => onEditRow(only) },
+								{
+									label: t`Duplicate…`,
+									onSelect: () => onDuplicateRow(only),
+								},
+							],
+						]),
 				[
 					{
 						label: t`Set selected cells…`,
