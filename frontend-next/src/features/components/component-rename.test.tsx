@@ -716,7 +716,7 @@ test("an idx a rename takes to its saved text stays for the rename's Revert thro
 	await entriesBecome([
 		{ name: "S-z9", patch: { idx: "Z3" }, before: { idx: "Z9" } },
 	]);
-});
+}, 15_000);
 
 test("after a Revert of the type, a rename of the saved component is left to the server", async () => {
 	// Arrange

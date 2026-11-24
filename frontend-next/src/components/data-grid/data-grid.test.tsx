@@ -955,6 +955,116 @@ test("a drag across cells of one row selects them without opening the row", asyn
 	expect(onRowOpen).toHaveBeenCalledExactlyOnceWith(PLANTS[2]);
 });
 
+// jsdom has no layout: a viewport from 0 to 300 pixels down with a 40-pixel header.
+function placeViewport() {
+	const measure = Element.prototype.getBoundingClientRect;
+	Element.prototype.getBoundingClientRect = function () {
+		if (this.classList.contains("ag-grid-viewport")) {
+			return new DOMRect(0, 0, 400, 300);
+		}
+		return this.classList.contains("ag-header")
+			? new DOMRect(0, 0, 400, 40)
+			: measure.call(this);
+	};
+	onTestFinished(() => {
+		Element.prototype.getBoundingClientRect = measure;
+	});
+}
+
+const inRange = (rowId: string, colId: string) =>
+	screen
+		.getByTestId(gridTestId.cell(rowId, colId))
+		.classList.contains("data-grid-range");
+
+test("a drag held below the rows goes on down them", async () => {
+	// Arrange
+	placeViewport();
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			cellRange
+		/>,
+	);
+	await screen.findByTestId(gridTestId.cell("p3", "name"));
+	fireEvent.mouseDown(screen.getByTestId(gridTestId.cell("p1", "name")), {
+		button: 0,
+		clientY: 50,
+	});
+
+	// Act
+	fireEvent.mouseMove(window, { buttons: 1, clientY: 310 });
+
+	// Assert
+	await waitFor(() => expect(inRange("p3", "name")).toBe(true));
+	expect(inRange("p2", "name")).toBe(true);
+	fireEvent.mouseUp(window);
+});
+
+test("a drag whose button was let go outside the window does not scroll on", async () => {
+	// Arrange
+	placeViewport();
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			cellRange
+		/>,
+	);
+	await screen.findByTestId(gridTestId.cell("p3", "name"));
+	fireEvent.mouseDown(screen.getByTestId(gridTestId.cell("p1", "name")), {
+		button: 0,
+		clientY: 50,
+	});
+
+	// Act
+	fireEvent.mouseMove(window, { buttons: 0, clientY: 400 });
+
+	// Assert
+	await new Promise((resolve) => setTimeout(resolve, 100));
+	expect(inRange("p3", "name")).toBe(false);
+});
+
+test("Shift+click selects down a column whose id holds an apostrophe", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={[
+				{
+					colId: "A'Chruach",
+					headerName: "A'Chruach",
+					valueGetter: ({ data }) => data?.name,
+				},
+			]}
+			rows={PLANTS}
+			cellRange
+		/>,
+	);
+	await screen.findByText("Tarifa");
+
+	// Act
+	await user.click(screen.getByText("Alqueva"));
+	await user.keyboard("{Shift>}");
+	await user.click(screen.getByText("Tarifa"));
+	await user.keyboard("{/Shift}");
+
+	// Assert
+	const tinted = (name: string) =>
+		screen
+			.getByText(name)
+			.closest(".ag-cell")
+			?.classList.contains("data-grid-range");
+	await waitFor(() => expect(tinted("Cestas")).toBe(true));
+	expect(tinted("Tarifa")).toBe(true);
+});
+
 test("Delete in a column with no value is left alone by the range", async () => {
 	// Arrange
 	const onCellRangeClear = vi.fn();
@@ -1578,11 +1688,6 @@ test("a paste with focus on a column header writes nothing, though a cell was fo
 	// Assert
 	expect(onPaste).not.toHaveBeenCalled();
 });
-
-const inRange = (row: string, column: string) =>
-	screen
-		.getByTestId(gridTestId.cell(row, column))
-		.classList.contains("data-grid-range");
 
 type PasteResult = {
 	cells: { rowId: string; colId: string }[];
