@@ -1439,3 +1439,25 @@ test("a rename after an Undo the browser would not store leaves no undone edit u
 	await loadDraft("p", "n");
 	expect(readDraft("p", "n")).toBeUndefined();
 });
+
+test("a rename from a network with no draft onto one that has a draft does not warn", async () => {
+	// Arrange
+	const add = vi.spyOn(toast, "add");
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/m", {
+		baseVersion: "v7",
+		entries: edited.entries,
+		series: {},
+		stamp: "elsewhere",
+	});
+
+	// Act
+	const moved = await moveDraft("p", "n", "m");
+	await draftsSettled();
+
+	// Assert
+	expect(moved).toBe("none");
+	expect(add).not.toHaveBeenCalled();
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/m")).toMatchObject({
+		entries: edited.entries,
+	});
+});

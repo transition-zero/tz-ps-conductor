@@ -48,7 +48,7 @@ export function nameRefusal(
 	);
 }
 
-// As `nextNewName`, but compared exactly, as the API compares component names.
+/** As `nextNewName`, but compared exactly, as the API compares component names. */
 export function nextFreeName(base: string, names: Iterable<string>): string {
 	let highest = 0;
 	for (const name of names) {

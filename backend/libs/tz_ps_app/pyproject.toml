@@ -2,6 +2,7 @@
 name = "tz-ps-app"
 version = "0.1.0"
 requires-python = ">=3.13,<3.15"
+license = "Apache-2.0"
 dependencies = [
     # git, so the published wheel installs the default database with no extra.
     "tz-ps-conductor-backend[pypsa,git]",
@@ -10,6 +11,7 @@ dependencies = [
     "tz-ps-models",
     "tz-ps-pypsa",
     "fastapi>=0.142.2",
+    "httpx2>=2.16",
     "uvicorn>=0.30",
 ]
 

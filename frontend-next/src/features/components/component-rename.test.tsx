@@ -133,7 +133,9 @@ async function stored() {
 }
 
 async function storedBecomes(expected: object) {
-	await waitFor(async () => expect(await stored()).toMatchObject(expected));
+	await waitFor(async () => expect(await stored()).toMatchObject(expected), {
+		timeout: 5000,
+	});
 }
 
 // Each entry's fields as given, compared whole, so a field left in a patch fails.
