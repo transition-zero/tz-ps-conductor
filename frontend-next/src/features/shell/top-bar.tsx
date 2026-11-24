@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { Link, useParams } from "@tanstack/react-router";
+import { Link, useLocation, useParams } from "@tanstack/react-router";
 import { ThemeToggle } from "@/components/theme-toggle";
 import {
 	NetworkCrumb,
@@ -8,11 +8,16 @@ import {
 } from "@/features/shell/crumbs";
 import { HelpMenu } from "@/features/shell/help-menu";
 import tzIcon from "@/features/shell/tz-icon.svg";
+import { WorkflowCrumbs } from "@/features/workflows/workflow-crumbs";
 import { HouseIcon } from "@/ui/icons";
 
 export function TopBar() {
 	const { t } = useLingui();
-	const { project, name } = useParams({ strict: false });
+	const { project, name, workflow } = useParams({ strict: false });
+	const inWorkflows = useLocation({
+		select: (location) =>
+			/\/projects\/[^/]+\/workflows(\/|$)/.test(location.pathname),
+	});
 
 	return (
 		<header className="flex h-12 shrink-0 items-center gap-4 border-b border-border/55 bg-card/90 px-3 backdrop-blur-md">
@@ -38,7 +43,13 @@ export function TopBar() {
 					)}
 				</Link>
 				{project !== undefined && (
-					<ProjectCrumb project={project} inNetwork={name !== undefined} />
+					<ProjectCrumb
+						project={project}
+						inNetwork={name !== undefined || inWorkflows}
+					/>
+				)}
+				{project !== undefined && inWorkflows && (
+					<WorkflowCrumbs project={project} workflow={workflow} />
 				)}
 				{project !== undefined && name !== undefined && (
 					<>

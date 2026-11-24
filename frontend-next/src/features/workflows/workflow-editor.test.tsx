@@ -1,0 +1,54 @@
+import { describe, expect, it } from "vitest";
+import { buildDemoHandlers } from "@/test/demo/handlers";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
+import { server } from "@/test/server";
+
+describe("the workflow editor", () => {
+	it("draws the workflow as sentences, with the last run's statuses and passes", async () => {
+		server.use(...buildDemoHandlers());
+		await renderWithRouter({
+			initialLocation: "/projects/Demo/workflows/raise-gas",
+		});
+
+		const solve = await screen.findByRole("treeitem", {
+			name: "Solve step solve",
+		});
+		expect(
+			within(solve).getByRole("button", { name: "on infeasible" }),
+		).toHaveTextContent("continue");
+		expect(
+			await screen.findByRole("treeitem", { name: "Change step raise" }),
+		).toBeVisible();
+		const scrubber = await screen.findByRole("group", { name: "Pass shown" });
+		const passes = within(scrubber).getAllByRole("button");
+		expect(passes).toHaveLength(5);
+		expect(passes.at(-1)).toHaveAttribute("aria-pressed", "true");
+	});
+
+	it("shows the check's refusal on the value it names", async () => {
+		server.use(...buildDemoHandlers());
+		const user = userEvent.setup();
+		await renderWithRouter({
+			initialLocation: "/projects/Demo/workflows/yearly-build",
+		});
+
+		const step = await screen.findByRole("treeitem", {
+			name: "Add constraint step cap-gas",
+		});
+		const field = within(step).getByRole("textbox", { name: "expression" });
+		await user.clear(field);
+		await user.type(field, "sum(Generator.p_nom");
+
+		expect(
+			await screen.findByRole("alert", {}, { timeout: 4000 }),
+		).toHaveTextContent("does not parse");
+		await waitFor(() => expect(field).toHaveAttribute("aria-invalid", "true"));
+		expect(screen.getByRole("button", { name: /1 problem/ })).toBeVisible();
+	});
+});

@@ -1,0 +1,375 @@
+import { useLingui } from "@lingui/react/macro";
+import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
+import { type KeyboardEvent, useEffect, useRef } from "react";
+import { CanvasBlock } from "@/features/workflows/canvas-block";
+import { CHIP, FRAME_ICONS } from "@/features/workflows/constants";
+import {
+	readFinishedWhen,
+	setFinishedWhen,
+	updateNode,
+} from "@/features/workflows/form";
+import type { ColumnFrame, Scope } from "@/features/workflows/layout";
+import { NodeActions } from "@/features/workflows/node-actions";
+import { handleNodeKeys } from "@/features/workflows/node-keys";
+import { PassScrubber } from "@/features/workflows/pass-scrubber";
+import { ReferenceMenu } from "@/features/workflows/reference-menu";
+import { StatusDot } from "@/features/workflows/status-dot";
+import {
+	buildStepKey,
+	choosePass,
+	enterPass,
+	findRunNode,
+	listLoopPasses,
+	type PassPlace,
+} from "@/features/workflows/statuses";
+import { StepGlyph } from "@/features/workflows/step-glyph";
+import { StepId } from "@/features/workflows/step-id";
+import { useEditor } from "@/features/workflows/use-editor";
+import { useEditorStore } from "@/features/workflows/use-editor-store";
+import { useStatusWords } from "@/features/workflows/use-status-words";
+import {
+	Choice,
+	ListChips,
+	ReferenceChip,
+	ValueControl,
+} from "@/features/workflows/value-control";
+import {
+	buildReferenceValue,
+	formatValue,
+	readReference,
+} from "@/features/workflows/values";
+import { cn } from "@/lib/utils";
+
+const INTEGER = { kind: "integer", is_optional: false } as const;
+
+/** A loop or a condition: a frame whose header is its sentence, its steps inside. */
+export function NodeFrame({
+	item,
+	place,
+}: {
+	item: ColumnFrame;
+	place: PassPlace;
+}) {
+	const { t } = useLingui();
+	const editor = useEditor();
+	const words = useStatusWords();
+	const { node } = item;
+	const selected = useEditorStore((state) => state.selectedId === node.id);
+	const focusId = useEditorStore((state) => state.focusId);
+	const picked = useEditorStore((state) => state.passes);
+	const header = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		if (focusId === node.id) {
+			header.current?.focus();
+			useEditorStore.setState({ focusId: undefined });
+		}
+	}, [focusId, node.id]);
+
+	const key = buildStepKey(place, node.id);
+	const runNode = findRunNode(editor.shown.nodes, node.id, place);
+	const passes = listLoopPasses(editor.shown.nodes, key);
+	const shownPass = choosePass(passes, picked[key]);
+	const inner =
+		node.kind === "condition" ? place : enterPass(place, node.id, shownPass);
+	const refusal =
+		editor.check.refusal?.step_id === node.id
+			? editor.check.refusal
+			: undefined;
+	const Icon = FRAME_ICONS[node.kind];
+	const isStale =
+		editor.shown.stale.has(node.id) && editor.shown.run !== undefined;
+
+	const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+		if (event.target !== event.currentTarget) return;
+		handleNodeKeys(event, node.id, editor.edit, () => editor.form);
+	};
+
+	return (
+		<div
+			className={cn(
+				"group/frame min-w-130 rounded-2xl border border-border-strong bg-card/55 px-3.5 pb-3 transition-shadow duration-200 motion-reduce:transition-none",
+				selected && "border-brand ring-3 ring-brand-soft",
+				isStale && "border-dashed",
+				refusal !== undefined && "border-destructive",
+				runNode?.status === "skipped" && "opacity-50",
+			)}
+		>
+			<div className="group/node relative -ms-2 flex flex-wrap items-center gap-2 py-2">
+				<div
+					ref={header}
+					tabIndex={0}
+					role="treeitem"
+					aria-selected={selected}
+					data-node-id={node.id}
+					aria-label={t`${node.kind} ${node.id}`}
+					onClick={() => useEditorStore.getState().select(node.id)}
+					onFocus={(event) => {
+						if (event.target === event.currentTarget)
+							useEditorStore.getState().select(node.id);
+					}}
+					onKeyDown={onKeyDown}
+					className="flex flex-wrap items-center gap-1.5 rounded-xl py-0.5 ps-0.5 pe-1.5 outline-none focus-visible:ring-2 focus-visible:ring-brand"
+				>
+					<StepGlyph icon={Icon} flow="neutral" />
+					<FrameSentence item={item} isRefused={refusal !== undefined} />
+					<StepId id={node.id} />
+					{runNode !== undefined && runNode.status !== "not_started" && (
+						<span className="inline-flex items-center gap-1.5 text-xs text-foreground-faint">
+							<StatusDot status={runNode.status} />
+							{runNode.status !== "succeeded" && words(runNode.status)}
+						</span>
+					)}
+				</div>
+				<span className="grow" />
+				{node.kind !== "condition" && (
+					<PassScrubber
+						loopKey={key}
+						passes={passes}
+						shown={shownPass}
+						limit={
+							node.kind === "loop_until"
+								? typeof node.max_passes === "number"
+									? node.max_passes
+									: undefined
+								: Array.isArray(node.items)
+									? node.items.length
+									: undefined
+						}
+						isForEach={node.kind === "for_each"}
+					/>
+				)}
+				<NodeActions
+					id={node.id}
+					stepKey={key}
+					hasOutput={false}
+					className="end-0 -top-4"
+				/>
+			</div>
+			{refusal !== undefined && (
+				<div
+					role="alert"
+					className="mb-2 grid max-w-lg gap-0.5 rounded-lg border border-destructive/45 bg-popover px-3 py-2 text-xs"
+				>
+					<span className="text-sm font-semibold">{t`The check refused this loop`}</span>
+					<span className="text-foreground-secondary">{refusal.message}</span>
+				</div>
+			)}
+			{item.blocks.length === 1 && item.blocks[0] !== undefined ? (
+				<CanvasBlock
+					items={item.blocks[0].items}
+					block={item.blocks[0].ref}
+					takes={item.blocks[0].takes}
+					place={inner}
+					emptyLabel={t`Add the first step of a pass`}
+				/>
+			) : (
+				<div className="flex flex-wrap items-start gap-6">
+					{item.blocks.map((block) => (
+						<div key={block.ref.branch} className="grid min-w-60 gap-1">
+							<span className="text-xs font-semibold tracking-wider text-foreground-faint uppercase">
+								{block.ref.branch === "then" ? t`Then` : t`Otherwise`}
+							</span>
+							<CanvasBlock
+								items={block.items}
+								block={block.ref}
+								takes={block.takes}
+								place={inner}
+								emptyLabel={t`Nothing: passes on what it read`}
+							/>
+						</div>
+					))}
+				</div>
+			)}
+		</div>
+	);
+}
+
+function FrameSentence({
+	item,
+	isRefused,
+}: {
+	item: ColumnFrame;
+	isRefused: boolean;
+}) {
+	const { t } = useLingui();
+	const { edit } = useEditor();
+	const { node } = item;
+	const glue = (text: string) => (
+		<span className="text-xs text-foreground-faint">{text}</span>
+	);
+	const change = (patch: Record<string, unknown>, coalesce?: string) =>
+		edit(
+			(form) =>
+				updateNode(
+					form,
+					node.id,
+					(held) => ({ ...held, ...patch }) as typeof held,
+				),
+			coalesce,
+		);
+	if (node.kind === "loop_until") {
+		const test = readFinishedWhen(node);
+		return (
+			<>
+				<b className="text-sm">{t`Loop until`}</b>
+				<Condition
+					value={test?.condition ?? null}
+					scope={buildBodyScope(item)}
+					isRefused={isRefused && (test?.condition ?? null) === null}
+					label={t`Finished when`}
+					onChange={(value) =>
+						edit((form) =>
+							setFinishedWhen(form, node.id, { condition: value ?? null }),
+						)
+					}
+				/>
+				{glue(t`· at most`)}
+				<ValueControl
+					type={INTEGER}
+					value={node.max_passes ?? undefined}
+					onChange={(value) =>
+						change({ max_passes: value ?? null }, `${node.id}:max`)
+					}
+					scope={item.scope}
+					label={t`Pass limit`}
+				/>
+				{glue(t`passes, then`)}
+				<Choice
+					label={t`At the limit`}
+					shown={node.on_limit === "stop" ? t`stop` : t`carry on`}
+					choices={[
+						{
+							key: "stop",
+							label: t`stop`,
+							onSelect: () => change({ on_limit: "stop" }),
+						},
+						{
+							key: "continue",
+							label: t`carry on`,
+							onSelect: () => change({ on_limit: "continue" }),
+						},
+					]}
+				/>
+				{test?.value !== undefined && test.value !== null && (
+					<>
+						{glue(t`· gives`)}
+						<Condition
+							value={test.value}
+							scope={buildBodyScope(item)}
+							label={t`What the loop gives`}
+							onChange={(value) =>
+								edit((form) =>
+									setFinishedWhen(form, node.id, { value: value ?? null }),
+								)
+							}
+						/>
+					</>
+				)}
+			</>
+		);
+	}
+	if (node.kind === "for_each") {
+		const reference = readReference(node.items);
+		return (
+			<>
+				<b className="text-sm">{t`For each`}</b>
+				<span
+					className={cn(CHIP, "border border-border-strong font-mono")}
+				>{t`item`}</span>
+				{glue(t`in`)}
+				{reference !== undefined ? (
+					<ReferenceChip
+						reference={reference}
+						scope={item.scope}
+						label={t`Items`}
+						onPick={(next) => change({ items: buildReferenceValue(next) })}
+						onClear={() => change({ items: [] })}
+					/>
+				) : (
+					<ListChips
+						label={t`Items`}
+						items={Array.isArray(node.items) ? node.items : []}
+						itemType={undefined}
+						onChange={(items) => change({ items })}
+					/>
+				)}
+			</>
+		);
+	}
+	return (
+		<>
+			<b className="text-sm">{t`If`}</b>
+			<Condition
+				value={node.condition}
+				scope={item.scope}
+				isRefused={isRefused}
+				label={t`Condition`}
+				onChange={(value) => change({ condition: value ?? null })}
+			/>
+		</>
+	);
+}
+
+// A loop's test reads the steps of its own body.
+function buildBodyScope(item: ColumnFrame): Scope {
+	const body = item.blocks[0];
+	return {
+		outputs: [
+			...item.scope.outputs,
+			...(body?.items ?? []).map((held) => ({ id: held.id, type: held.gives })),
+		],
+		loops: [...item.scope.loops, { id: item.id, kind: "loop_until" }],
+	};
+}
+
+function Condition({
+	value,
+	scope,
+	label,
+	isRefused,
+	onChange,
+}: {
+	value: WorkflowValue | null;
+	scope: Scope;
+	label: string;
+	isRefused?: boolean;
+	onChange: (value: WorkflowValue | undefined) => void;
+}) {
+	const { t } = useLingui();
+	const reference = readReference(value);
+	if (reference !== undefined)
+		return (
+			<ReferenceChip
+				reference={reference}
+				scope={scope}
+				label={label}
+				isRefused={isRefused}
+				onPick={(next) => onChange(buildReferenceValue(next))}
+			/>
+		);
+	if (value === null || value === undefined)
+		return (
+			<ReferenceMenu
+				scope={scope}
+				label={label}
+				onPick={(next) => onChange(buildReferenceValue(next))}
+				className={cn(
+					CHIP,
+					"border border-dashed border-border-strong text-foreground-faint hover:bg-accent",
+					isRefused && "border-destructive text-destructive",
+				)}
+			>
+				{t`choose a test`}
+			</ReferenceMenu>
+		);
+	return (
+		<ReferenceMenu
+			scope={scope}
+			label={label}
+			onPick={(next) => onChange(buildReferenceValue(next))}
+			className={cn(CHIP, "bg-accent font-mono hover:bg-secondary")}
+		>
+			{formatValue(value)}
+		</ReferenceMenu>
+	);
+}

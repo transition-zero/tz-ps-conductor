@@ -1,0 +1,39 @@
+import type { WorkflowRunNodes } from "@tz-ps-conductor/sdk/generated/model/workflowRunNodes";
+import type { ColumnItem } from "@/features/workflows/layout";
+import {
+	buildStepKey,
+	choosePass,
+	enterPass,
+	listLoopPasses,
+	type PassPlace,
+	TOP,
+} from "@/features/workflows/statuses";
+
+/**
+ * Where a node sits in the run the canvas shows: the pass each loop around it shows,
+ * and so its step key.
+ * @example findPassPlace(column, "solve", nodes, {}) // { place: { passes: [5], prefix: "raise-loop/5/" }, key: "raise-loop/5/solve" }
+ */
+export function findPassPlace(
+	items: readonly ColumnItem[],
+	id: string,
+	nodes: WorkflowRunNodes | undefined,
+	picked: Readonly<Record<string, number>>,
+	place: PassPlace = TOP,
+): { item: ColumnItem; place: PassPlace; key: string } | undefined {
+	for (const item of items) {
+		if (item.id === id) return { item, place, key: buildStepKey(place, id) };
+		if (item.kind === "step") continue;
+		let inner = place;
+		if (item.kind !== "condition") {
+			const loopKey = buildStepKey(place, item.id);
+			const pass = choosePass(listLoopPasses(nodes, loopKey), picked[loopKey]);
+			inner = enterPass(place, item.id, pass);
+		}
+		for (const block of item.blocks) {
+			const found = findPassPlace(block.items, id, nodes, picked, inner);
+			if (found !== undefined) return found;
+		}
+	}
+	return undefined;
+}

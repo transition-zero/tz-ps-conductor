@@ -1,0 +1,141 @@
+import { useLingui } from "@lingui/react/macro";
+import { OutputView } from "@/features/workflows/output-view";
+import { findPassPlace } from "@/features/workflows/place";
+import { StatusDot } from "@/features/workflows/status-dot";
+import { findRunNode, hasOutput } from "@/features/workflows/statuses";
+import { stepLabel } from "@/features/workflows/steps";
+import { useEditor } from "@/features/workflows/use-editor";
+import { useEditorStore } from "@/features/workflows/use-editor-store";
+import { useStatusWords } from "@/features/workflows/use-status-words";
+import { useStepPreview } from "@/features/workflows/use-step-preview";
+import { useRelativeTime } from "@/lib/relative-time";
+import { Badge } from "@/ui/badge";
+import { Button } from "@/ui/button";
+import { FlagTriangleRightIcon } from "@/ui/icons";
+import { Skeleton } from "@/ui/skeleton";
+
+/** The selected step's output in the shown run, with where it came from and how fresh it is. */
+export function OutputPane() {
+	const { t } = useLingui();
+	const { column, shown, startRun } = useEditor();
+	const selectedId = useEditorStore((state) => state.selectedId);
+	const picked = useEditorStore((state) => state.passes);
+	const words = useStatusWords();
+	const relative = useRelativeTime();
+	const found =
+		selectedId === undefined
+			? undefined
+			: findPassPlace(column, selectedId, shown.nodes, picked);
+	const runNode = found && findRunNode(shown.nodes, found.item.id, found.place);
+	const preview = useStepPreview(found?.key ?? "", runNode?.status);
+	if (found === undefined)
+		return (
+			<p className="text-sm text-foreground-faint">
+				{t`Select a step to see what it gave in the run.`}
+			</p>
+		);
+	const label =
+		found.item.kind === "step"
+			? found.item.step === undefined
+				? found.item.node.step
+				: stepLabel(found.item.step)
+			: found.item.kind;
+	const run = shown.run;
+	const staleFrom = shown.stale.get(found.item.id);
+	const runShort = run?.id.slice(0, 6) ?? "";
+	const age =
+		run === undefined ? "" : relative(run.finished_at ?? run.submitted_at);
+	return (
+		<div className="grid gap-3">
+			<div className="grid gap-1">
+				<div className="flex items-baseline gap-2">
+					<b className="text-sm">{label}</b>
+					<span className="font-mono text-xs text-foreground-faint">
+						{found.key}
+					</span>
+				</div>
+				{run !== undefined && (
+					<div className="flex flex-wrap items-center gap-2">
+						{staleFrom === undefined ? (
+							<Badge variant="secondary" className="text-success">
+								<StatusDot status="succeeded" />
+								{t`From run ${runShort}, ${age}`}
+							</Badge>
+						) : (
+							<Badge variant="secondary" className="text-warning-text">
+								<StatusDot status="infeasible" />
+								{t`Before your edit to ${staleFrom}`}
+							</Badge>
+						)}
+						{runNode !== undefined && runNode.status !== "succeeded" && (
+							<span className="text-xs text-foreground-faint">
+								{words(runNode.status)}
+							</span>
+						)}
+					</div>
+				)}
+			</div>
+			{staleFrom !== undefined && run !== undefined && (
+				<div className="grid gap-1.5 rounded-lg border border-warning/45 bg-popover px-3 py-2.5 text-xs">
+					<b className="text-sm">{t`Out of date`}</b>
+					<span className="text-foreground-secondary">
+						{t`Shown as it was. Run to here to see the new one.`}
+					</span>
+					<Button
+						size="xs"
+						variant="outline"
+						className="w-fit"
+						onClick={() => startRun({ upTo: found.key })}
+					>
+						<FlagTriangleRightIcon />
+						{t`Run to here`}
+					</Button>
+				</div>
+			)}
+			{runNode?.detail != null && (
+				<div className="rounded-lg border border-warning/45 bg-popover px-3 py-2 text-xs">
+					{runNode.detail}
+				</div>
+			)}
+			{preview.isLoading ? (
+				<div className="grid gap-2">
+					<Skeleton className="h-4 w-40" />
+					<Skeleton className="h-24 w-full" />
+				</div>
+			) : preview.data !== undefined ? (
+				<OutputView preview={preview.data} />
+			) : (
+				<NothingYet
+					reason={
+						run === undefined
+							? t`This workflow has not run yet.`
+							: runNode === undefined || runNode.status === "not_started"
+								? t`This step has not run in run ${runShort}.`
+								: runNode.status === "skipped"
+									? t`It was skipped in run ${runShort}: the condition took the other side.`
+									: runNode.status === "running"
+										? t`It is running now.`
+										: hasOutput(runNode.status)
+											? t`The run kept no output of this step.`
+											: t`It ${words(runNode.status)} in run ${runShort}, so it has no output.`
+					}
+					onRun={() => startRun({ upTo: found.key })}
+				/>
+			)}
+		</div>
+	);
+}
+
+function NothingYet({ reason, onRun }: { reason: string; onRun: () => void }) {
+	const { t } = useLingui();
+	return (
+		<div className="grid gap-1.5 rounded-lg border bg-popover px-3 py-2.5 text-xs">
+			<b className="text-sm">{t`Nothing yet`}</b>
+			<span className="text-foreground-secondary">{reason}</span>
+			<Button size="xs" variant="outline" className="w-fit" onClick={onRun}>
+				<FlagTriangleRightIcon />
+				{t`Run to here`}
+			</Button>
+		</div>
+	);
+}

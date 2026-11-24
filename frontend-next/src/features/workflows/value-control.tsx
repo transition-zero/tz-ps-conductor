@@ -1,0 +1,520 @@
+import { useLingui } from "@lingui/react/macro";
+import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
+import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
+import { type ReactNode, useEffect, useState } from "react";
+import { CHIP, FLOW_CLASSES, PICK } from "@/features/workflows/constants";
+import type { Scope } from "@/features/workflows/layout";
+import { ReferenceMenu } from "@/features/workflows/reference-menu";
+import { findField, readFlowType } from "@/features/workflows/steps";
+import { useChangeWords } from "@/features/workflows/use-change-words";
+import { useEditor } from "@/features/workflows/use-editor";
+import {
+	buildReferenceValue,
+	CHANGE_OPERATIONS,
+	formatReference,
+	formatValue,
+	isValueObject,
+	type Reference,
+	readChange,
+	readReference,
+} from "@/features/workflows/values";
+import { cn } from "@/lib/utils";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/ui/dropdown-menu";
+import { ChevronDownIcon, Link2Icon, PlusIcon, XIcon } from "@/ui/icons";
+
+export interface ValueControlProps {
+	type: WorkflowStepValueType;
+	value: WorkflowValue | undefined;
+	onChange: (value: WorkflowValue | undefined) => void;
+	scope: Scope;
+	label: string;
+	isRefused?: boolean;
+	placeholder?: string;
+	// Opens the long tail of a value the sentence cannot hold.
+	onOpenDetail?: () => void;
+}
+
+/** One value on the node: the control its type calls for, or a chip for what it reads. */
+export function ValueControl(props: ValueControlProps) {
+	const { t } = useLingui();
+	const { type, value, onChange, scope, label } = props;
+	const reference = readReference(value);
+	if (reference !== undefined)
+		return (
+			<ReferenceChip
+				reference={reference}
+				scope={scope}
+				label={label}
+				isRefused={props.isRefused}
+				onPick={(next) => onChange(buildReferenceValue(next))}
+				onClear={
+					type.kind === "network" ? undefined : () => onChange(undefined)
+				}
+			/>
+		);
+	const control = <FixedControl {...props} />;
+	if (type.kind === "network") return control;
+	return (
+		<span className="group/value inline-flex items-center">
+			{control}
+			<ReferenceMenu
+				scope={scope}
+				label={t`Read ${label} from…`}
+				onPick={(next) => onChange(buildReferenceValue(next))}
+				className="grid h-4 w-0 place-items-center overflow-hidden rounded-sm text-foreground-faint opacity-0 transition-all duration-150 group-focus-within/value:ms-0.5 group-focus-within/value:w-4 group-focus-within/value:opacity-100 group-hover/value:ms-0.5 group-hover/value:w-4 group-hover/value:opacity-100 hover:text-foreground focus-visible:w-4 focus-visible:opacity-100 aria-expanded:w-4 aria-expanded:opacity-100 motion-reduce:transition-none"
+			>
+				<Link2Icon className="size-3" />
+			</ReferenceMenu>
+		</span>
+	);
+}
+
+function readReferenceFlow(reference: Reference, scope: Scope) {
+	if (reference.kind !== "output")
+		return reference.kind === "var" ? undefined : "neutral";
+	const output = scope.outputs.find((held) => held.id === reference.step);
+	const [field] = reference.attributes;
+	return readFlowType(
+		field === undefined ? output?.type : findField(output?.type, field),
+	);
+}
+
+export function ReferenceChip({
+	reference,
+	scope,
+	label,
+	isRefused,
+	onPick,
+	onClear,
+}: {
+	reference: Reference;
+	scope: Scope;
+	label: string;
+	isRefused?: boolean;
+	onPick: (reference: Reference) => void;
+	onClear?: () => void;
+}) {
+	const { t } = useLingui();
+	const flow = readReferenceFlow(reference, scope);
+	return (
+		<ReferenceMenu
+			scope={scope}
+			label={t`${label}: ${formatReference(reference)}`}
+			onPick={onPick}
+			onClear={onClear}
+			className={cn(
+				CHIP,
+				"border bg-transparent font-mono hover:bg-accent",
+				flow === undefined
+					? "border-border-strong text-foreground"
+					: [FLOW_CLASSES[flow].border, FLOW_CLASSES[flow].text],
+				isRefused &&
+					"underline decoration-destructive decoration-wavy underline-offset-3",
+			)}
+		>
+			{formatReference(reference)}
+		</ReferenceMenu>
+	);
+}
+
+function FixedControl({
+	type,
+	value,
+	onChange,
+	label,
+	isRefused,
+	placeholder,
+	scope,
+	onOpenDetail,
+}: ValueControlProps) {
+	const { t, i18n } = useLingui();
+	const { form, networks, project } = useEditor();
+	switch (type.kind) {
+		case "boolean":
+			return (
+				<button
+					type="button"
+					aria-label={label}
+					aria-pressed={value === true}
+					onClick={() => onChange(value !== true)}
+					className={cn(PICK, isRefused && "ring-1 ring-destructive")}
+				>
+					{value === true ? t`yes` : t`no`}
+				</button>
+			);
+		case "integer":
+		case "number":
+			return (
+				<InlineInput
+					label={label}
+					text={typeof value === "number" ? String(value) : ""}
+					placeholder={placeholder ?? i18n.number(0)}
+					isRefused={isRefused}
+					inputMode={type.kind === "integer" ? "numeric" : "decimal"}
+					onText={(text) => {
+						if (text.trim() === "") return onChange(undefined);
+						const number = Number(text);
+						if (Number.isFinite(number))
+							onChange(type.kind === "integer" ? Math.trunc(number) : number);
+					}}
+				/>
+			);
+		case "string":
+			return (
+				<InlineInput
+					label={label}
+					text={typeof value === "string" ? value : ""}
+					placeholder={placeholder ?? t`text`}
+					isRefused={isRefused}
+					onText={(text) => onChange(text === "" ? undefined : text)}
+				/>
+			);
+		case "expression":
+			return (
+				<InlineInput
+					label={label}
+					text={typeof value === "string" ? value : ""}
+					placeholder={placeholder ?? t`expression`}
+					isRefused={isRefused}
+					isCode
+					onText={(text) => onChange(text === "" ? undefined : text)}
+				/>
+			);
+		case "enum":
+			return (
+				<Choice
+					label={label}
+					shown={typeof value === "string" ? value : (placeholder ?? t`choose`)}
+					isRefused={isRefused}
+					choices={(type.allowed_values ?? []).map((choice) => ({
+						key: choice,
+						label: choice,
+						onSelect: () => onChange(choice),
+					}))}
+				/>
+			);
+		case "network_ref": {
+			const shown =
+				isValueObject(value) && typeof value.name === "string"
+					? formatValue(value)
+					: (placeholder ?? t`choose a network`);
+			return (
+				<Choice
+					label={label}
+					shown={shown}
+					isRefused={isRefused}
+					choices={[
+						...form.variables
+							.filter((variable) => variable.type === "NetworkRef")
+							.map((variable) => ({
+								key: `var:${variable.name}`,
+								label: variable.name,
+								isCode: true,
+								onSelect: () => onChange({ $var: variable.name }),
+							})),
+						...networks.map((name) => ({
+							key: name,
+							label: name,
+							onSelect: () => onChange({ project, name }),
+						})),
+					]}
+				/>
+			);
+		}
+		case "bound_change":
+			return (
+				<ChangeControl
+					label={label}
+					value={value}
+					onChange={onChange}
+					isRefused={isRefused}
+				/>
+			);
+		case "list":
+		case "tuple":
+			return (
+				<ListChips
+					label={label}
+					items={Array.isArray(value) ? value : []}
+					itemType={type.items?.[0]}
+					onChange={(items) => onChange(items)}
+				/>
+			);
+		case "network":
+			return (
+				<ReferenceMenu
+					scope={scope}
+					label={t`Choose what ${label} reads`}
+					onPick={(next) => onChange(buildReferenceValue(next))}
+					className={cn(
+						CHIP,
+						"border border-dashed border-border-strong text-foreground-faint hover:bg-accent",
+						isRefused && "border-destructive text-destructive",
+					)}
+				>
+					{t`choose a network`}
+				</ReferenceMenu>
+			);
+		default:
+			return (
+				<button
+					type="button"
+					aria-label={t`Edit ${label}`}
+					onClick={onOpenDetail}
+					className={cn(
+						PICK,
+						"font-mono",
+						isRefused && "ring-1 ring-destructive",
+					)}
+				>
+					{value === undefined || value === null ? "{ }" : "{…}"}
+				</button>
+			);
+	}
+}
+
+export function InlineInput({
+	label,
+	text,
+	placeholder,
+	isRefused,
+	isCode,
+	inputMode,
+	onText,
+	isDeferred,
+	className,
+}: {
+	label: string;
+	text: string;
+	placeholder?: string;
+	isRefused?: boolean;
+	isCode?: boolean;
+	inputMode?: "numeric" | "decimal";
+	onText: (text: string) => void;
+	// Reports the text only when the field is left, as a rename does.
+	isDeferred?: boolean;
+	className?: string;
+}) {
+	const [draft, setDraft] = useState(text);
+	const [focused, setFocused] = useState(false);
+	useEffect(() => {
+		if (!focused) setDraft(text);
+	}, [text, focused]);
+	return (
+		<input
+			aria-label={label}
+			aria-invalid={isRefused || undefined}
+			value={draft}
+			placeholder={placeholder}
+			inputMode={inputMode}
+			spellCheck={false}
+			onFocus={() => setFocused(true)}
+			onBlur={() => {
+				setFocused(false);
+				if (isDeferred && draft !== text) onText(draft);
+				setDraft(text);
+			}}
+			onChange={(event) => {
+				setDraft(event.target.value);
+				if (!isDeferred) onText(event.target.value);
+			}}
+			onKeyDown={(event) => {
+				event.stopPropagation();
+				if (event.key === "Enter" || event.key === "Escape")
+					event.currentTarget.blur();
+			}}
+			className={cn(
+				"h-5.5 max-w-md min-w-6 rounded-md bg-accent px-1.5 text-xs text-foreground outline-none field-sizing-content placeholder:text-foreground-faint hover:bg-secondary focus:bg-card focus:ring-2 focus:ring-ring/60",
+				isCode && "font-mono",
+				isRefused &&
+					"underline decoration-destructive decoration-wavy underline-offset-3 ring-1 ring-destructive/60",
+				className,
+			)}
+		/>
+	);
+}
+
+export function Choice({
+	label,
+	shown,
+	choices,
+	isRefused,
+	className,
+}: {
+	label: string;
+	shown: ReactNode;
+	choices: {
+		key: string;
+		label: string;
+		isCode?: boolean;
+		onSelect: () => void;
+	}[];
+	isRefused?: boolean;
+	className?: string;
+}) {
+	return (
+		<DropdownMenu>
+			<DropdownMenuTrigger
+				aria-label={label}
+				className={cn(PICK, isRefused && "ring-1 ring-destructive", className)}
+			>
+				{shown}
+				<ChevronDownIcon className="size-3 text-foreground-faint" />
+			</DropdownMenuTrigger>
+			<DropdownMenuContent className="max-h-80 min-w-40 overflow-y-auto">
+				{choices.map((choice) => (
+					<DropdownMenuItem key={choice.key} onClick={choice.onSelect}>
+						<span
+							className={cn("text-sm", choice.isCode && "font-mono text-xs")}
+						>
+							{choice.label}
+						</span>
+					</DropdownMenuItem>
+				))}
+			</DropdownMenuContent>
+		</DropdownMenu>
+	);
+}
+
+/** A change of one value: set, add to or scale it, and by what. */
+export function ChangeControl({
+	label,
+	value,
+	onChange,
+	isRefused,
+}: {
+	label: string;
+	value: WorkflowValue | undefined;
+	onChange: (value: WorkflowValue) => void;
+	isRefused?: boolean;
+}) {
+	const { t, i18n } = useLingui();
+	const words = useChangeWords();
+	const change = readChange(value) ?? {
+		operation: "$set" as const,
+		operand: null,
+	};
+	return (
+		<span className="inline-flex items-center gap-1">
+			<Choice
+				label={t`How ${label} changes`}
+				shown={words[change.operation]}
+				choices={CHANGE_OPERATIONS.map((operation) => ({
+					key: operation,
+					label: words[operation],
+					onSelect: () => onChange({ [operation]: change.operand }),
+				}))}
+			/>
+			<InlineInput
+				label={t`${label}, by`}
+				text={
+					change.operand === null || change.operand === undefined
+						? ""
+						: String(change.operand)
+				}
+				placeholder={i18n.number(0)}
+				inputMode="decimal"
+				isRefused={isRefused}
+				onText={(text) => {
+					const number = Number(text);
+					onChange({
+						[change.operation]:
+							text.trim() === ""
+								? null
+								: Number.isFinite(number)
+									? number
+									: text,
+					});
+				}}
+			/>
+		</span>
+	);
+}
+
+/** A list as chips, each removable, with a field at the end to add one. */
+export function ListChips({
+	label,
+	items,
+	itemType,
+	onChange,
+}: {
+	label: string;
+	items: unknown[];
+	itemType: WorkflowStepValueType | undefined;
+	onChange: (items: WorkflowValue[]) => void;
+}) {
+	const { t } = useLingui();
+	const [adding, setAdding] = useState("");
+	const isNumber =
+		itemType === undefined ||
+		itemType.kind === "integer" ||
+		itemType.kind === "number";
+	const commit = () => {
+		const text = adding.trim();
+		if (text === "") return;
+		const number = Number(text);
+		onChange([
+			...(items as WorkflowValue[]),
+			isNumber && Number.isFinite(number) ? number : text,
+		]);
+		setAdding("");
+	};
+	return (
+		<span className="inline-flex flex-wrap items-center gap-1">
+			{keyItems(items).map(({ item, key, at }) => (
+				<span key={key} className={cn(PICK, "group/item gap-0.5 pe-0.5")}>
+					{formatValue(item)}
+					<button
+						type="button"
+						aria-label={t`Remove ${formatValue(item)} from ${label}`}
+						onClick={() =>
+							onChange(
+								(items as WorkflowValue[]).filter((_, held) => held !== at),
+							)
+						}
+						className="grid size-4 place-items-center rounded-sm text-foreground-faint opacity-50 hover:bg-card hover:text-foreground group-hover/item:opacity-100"
+					>
+						<XIcon className="size-2.5" />
+					</button>
+				</span>
+			))}
+			<span className="inline-flex items-center gap-0.5 text-foreground-faint">
+				<PlusIcon className="size-3" />
+				<input
+					aria-label={t`Add to ${label}`}
+					value={adding}
+					placeholder={t`add`}
+					inputMode={isNumber ? "decimal" : undefined}
+					onChange={(event) => setAdding(event.target.value)}
+					onBlur={commit}
+					onKeyDown={(event) => {
+						event.stopPropagation();
+						if (event.key === "Enter" || event.key === ",") {
+							event.preventDefault();
+							commit();
+						}
+					}}
+					className="h-5.5 w-10 min-w-10 rounded-md bg-transparent px-1 text-xs outline-none field-sizing-content placeholder:text-foreground-faint focus:bg-card focus:ring-2 focus:ring-ring/60"
+				/>
+			</span>
+		</span>
+	);
+}
+
+// A list may hold one value twice, so each copy is keyed by its value and its count.
+function keyItems(items: readonly unknown[]) {
+	const seen = new Map<string, number>();
+	const keyed: { item: unknown; key: string; at: number }[] = [];
+	for (const item of items) {
+		const text = JSON.stringify(item);
+		const count = seen.get(text) ?? 0;
+		seen.set(text, count + 1);
+		keyed.push({ item, key: `${text}#${count}`, at: keyed.length });
+	}
+	return keyed;
+}

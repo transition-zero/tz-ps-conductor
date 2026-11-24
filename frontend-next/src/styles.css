@@ -71,6 +71,15 @@
 	--color-type-load: var(--type-load);
 	--color-type-storage-unit: var(--type-storage-unit);
 	--color-type-store: var(--type-store);
+	--color-flow-network: var(--flow-network);
+	--color-flow-solve: var(--flow-solve);
+	--color-flow-number: var(--flow-number);
+	--color-flow-ref: var(--flow-ref);
+	--color-flow-table: var(--flow-table);
+	--color-flow-neutral: var(--flow-neutral);
+	--color-flow-bool: var(--flow-bool);
+	--color-canvas: var(--canvas);
+	--color-canvas-dot: var(--canvas-dot);
 }
 
 /* The same in both modes: the easing curves and animations Tailwind has no utility for,
@@ -183,6 +192,15 @@
 	--type-load: #c9566f;
 	--type-storage-unit: #6f63d9;
 	--type-store: #3a88c4;
+	--flow-network: #3a88c4;
+	--flow-solve: #1f8a80;
+	--flow-number: #c08a1e;
+	--flow-ref: #8d5a97;
+	--flow-table: #c9566f;
+	--flow-neutral: #6b7280;
+	--flow-bool: #5f7d4e;
+	--canvas: #efeeec;
+	--canvas-dot: #d9d6d3;
 }
 
 .dark {
@@ -244,6 +262,22 @@
 	--type-load: #e2798f;
 	--type-storage-unit: #9a90ec;
 	--type-store: #64a6db;
+	--flow-network: #5aa5dc;
+	--flow-solve: #3fb3a7;
+	--flow-number: #e0aa3c;
+	--flow-ref: #b583c0;
+	--flow-table: #e0768d;
+	--flow-neutral: #9aa1ad;
+	--flow-bool: #8fb07c;
+	--canvas: #161616;
+	--canvas-dot: #2c2c2c;
+}
+
+/* The workflow editor's canvas: dots on an 18px grid. */
+@utility canvas-dots {
+	background-color: var(--canvas);
+	background-image: radial-gradient(var(--canvas-dot) 1px, transparent 1px);
+	background-size: 18px 18px;
 }
 
 @layer base {

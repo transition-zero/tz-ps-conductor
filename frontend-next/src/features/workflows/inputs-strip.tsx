@@ -1,0 +1,153 @@
+import { useLingui } from "@lingui/react/macro";
+import { useQuery } from "@tanstack/react-query";
+import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
+import type { WorkflowVariable } from "@tz-ps-conductor/sdk/generated/model/workflowVariable";
+import { getListWorkflowVariableTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { CHIP } from "@/features/workflows/constants";
+import { useEditor } from "@/features/workflows/use-editor";
+import { InlineInput, ValueControl } from "@/features/workflows/value-control";
+import { cn } from "@/lib/utils";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/ui/dropdown-menu";
+import { PlusIcon, XIcon } from "@/ui/icons";
+
+const NAME = /^[a-z_][a-z0-9_]*$/;
+
+/** The type of control a variable's default takes. */
+function readVariableType(variable: WorkflowVariable): WorkflowStepValueType {
+	const kind =
+		variable.type === "NetworkRef"
+			? "network_ref"
+			: variable.type === "bool"
+				? "boolean"
+				: variable.type === "int"
+					? "integer"
+					: variable.type === "float"
+						? "number"
+						: "string";
+	return { kind, is_optional: true };
+}
+
+/** The workflow's variables, each with its default, at the top of the column. */
+export function InputsStrip() {
+	const { t } = useLingui();
+	const { form, edit } = useEditor();
+	const types = useQuery({
+		...getListWorkflowVariableTypesQueryOptions(),
+		staleTime: Number.POSITIVE_INFINITY,
+	}).data?.items;
+	const change = (
+		index: number,
+		next: WorkflowVariable | undefined,
+		coalesce?: string,
+	) =>
+		edit(
+			(held) => ({
+				...held,
+				variables: held.variables.flatMap((variable, at) =>
+					at === index ? (next === undefined ? [] : [next]) : [variable],
+				),
+			}),
+			coalesce,
+		);
+	return (
+		<div className="inline-flex max-w-4xl flex-wrap items-center gap-x-2 gap-y-1.5 rounded-xl border border-border-strong bg-card px-2.5 py-1.5 shadow-xs">
+			<span className="text-xs text-foreground-faint">{t`Inputs`}</span>
+			{form.variables.length === 0 && (
+				<span className="text-xs text-foreground-faint italic">{t`none yet`}</span>
+			)}
+			{form.variables.map((variable, index) => (
+				<span
+					key={variable.name}
+					className="group/input inline-flex items-center gap-1"
+				>
+					<InlineInput
+						label={t`Input name`}
+						text={variable.name}
+						isCode
+						isDeferred
+						className="border border-border-strong bg-transparent"
+						onText={(name) => {
+							if (
+								NAME.test(name) &&
+								!form.variables.some((held) => held.name === name)
+							)
+								change(index, { ...variable, name });
+						}}
+					/>
+					<ValueControl
+						type={readVariableType(variable)}
+						value={variable.default ?? undefined}
+						scope={{ outputs: [], loops: [] }}
+						label={t`Default of ${variable.name}`}
+						placeholder={t`no default`}
+						onChange={(value) => {
+							const { default: _, ...rest } = variable;
+							change(
+								index,
+								value === undefined ? rest : { ...rest, default: value },
+								`var:${index}:default`,
+							);
+						}}
+					/>
+					<button
+						type="button"
+						aria-label={t`Remove the input ${variable.name}`}
+						onClick={() => change(index, undefined)}
+						className="grid size-4 place-items-center rounded-sm text-foreground-faint opacity-0 group-focus-within/input:opacity-100 group-hover/input:opacity-100 hover:text-foreground"
+					>
+						<XIcon className="size-3" />
+					</button>
+				</span>
+			))}
+			<DropdownMenu>
+				<DropdownMenuTrigger
+					className={cn(
+						CHIP,
+						"text-foreground-faint hover:bg-accent hover:text-foreground",
+					)}
+				>
+					<PlusIcon className="size-3" />
+					{t`Add input`}
+				</DropdownMenuTrigger>
+				<DropdownMenuContent>
+					{(types ?? []).map((type) => (
+						<DropdownMenuItem
+							key={type.name}
+							onClick={() =>
+								edit((held) => {
+									const taken = new Set(
+										held.variables.map((variable) => variable.name),
+									);
+									const stem = type.name === "NetworkRef" ? "network" : "value";
+									let name = stem;
+									for (let count = 2; taken.has(name); count += 1)
+										name = `${stem}_${count}`;
+									return {
+										...held,
+										variables: [
+											...held.variables,
+											{
+												name,
+												type: type.name,
+												...(type.name === "NetworkRef" && {
+													framework: "pypsa",
+												}),
+											},
+										],
+									};
+								})
+							}
+						>
+							{type.label}
+						</DropdownMenuItem>
+					))}
+				</DropdownMenuContent>
+			</DropdownMenu>
+		</div>
+	);
+}

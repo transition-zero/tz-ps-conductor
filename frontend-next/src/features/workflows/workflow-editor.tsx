@@ -1,0 +1,246 @@
+import { useLingui } from "@lingui/react/macro";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { getRouteApi, notFound } from "@tanstack/react-router";
+import { getListNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { type ReactNode, useEffect, useMemo } from "react";
+import { EditorDock } from "@/features/workflows/editor-dock";
+import { EditorToolbar } from "@/features/workflows/editor-toolbar";
+import { buildColumn } from "@/features/workflows/layout";
+import { findPassPlace } from "@/features/workflows/place";
+import { RunValuesDialog } from "@/features/workflows/run-values-dialog";
+import { storedWorkflowQueryOptions } from "@/features/workflows/runs";
+import { stepListQueryOptions } from "@/features/workflows/steps";
+import {
+	EditorContext,
+	type EditorValue,
+} from "@/features/workflows/use-editor";
+import { useEditorShortcuts } from "@/features/workflows/use-editor-shortcuts";
+import { useEditorStore } from "@/features/workflows/use-editor-store";
+import { useRunActions } from "@/features/workflows/use-run-actions";
+import { useShownRun } from "@/features/workflows/use-shown-run";
+import { useWorkflowCheck } from "@/features/workflows/use-workflow-check";
+import {
+	buildDraftKey,
+	useWorkflowDraft,
+} from "@/features/workflows/use-workflow-draft";
+import { WorkflowCanvas } from "@/features/workflows/workflow-canvas";
+import { isApiNotFound } from "@/lib/errors";
+import { Button } from "@/ui/button";
+import { ScrollArea } from "@/ui/scroll-area";
+import { Skeleton } from "@/ui/skeleton";
+
+const routeApi = getRouteApi("/_shell/projects/$project/workflows/$workflow");
+
+// The shell's top bar is 3rem; the editor fills the rest of the window.
+const FILL = { height: "calc(100svh - 3rem)" };
+
+/** The workflow editor: the bar, the canvas and the dock. */
+export function WorkflowEditor() {
+	const { project, workflow: name } = routeApi.useParams();
+	const draftKey = buildDraftKey(project, name);
+	const stored = useQuery(storedWorkflowQueryOptions(project, name));
+	const steps = useQuery(stepListQueryOptions()).data?.items;
+	const draft = useWorkflowDraft((state) => state.drafts[draftKey]);
+
+	useEffect(() => {
+		useEditorStore.getState().enter(draftKey);
+	}, [draftKey]);
+	const form = stored.data?.workflow;
+	const versionId = stored.data?.version.version_id;
+	useEffect(() => {
+		if (form == null || versionId === undefined) return;
+		const held = useWorkflowDraft.getState();
+		const existing = held.drafts[draftKey];
+		if (existing === undefined) held.open(draftKey, form, versionId);
+		else if (existing.baseVersionId !== versionId) {
+			// A draft built on an older version: drop it when it holds no edit, else ask.
+			if (existing.edits === 0) held.reset(draftKey, form, versionId);
+			else useEditorStore.setState({ conflict: true });
+		}
+	}, [draftKey, form, versionId]);
+
+	// A workflow that was never saved has a draft and no stored version.
+	const isNew = draft !== undefined && draft.baseVersionId === undefined;
+	if (isApiNotFound(stored.error) && !isNew) throw notFound();
+	if (draft === undefined || steps === undefined)
+		return <WorkflowEditorSkeleton />;
+	return (
+		<LoadedEditor
+			project={project}
+			name={name}
+			draftKey={draftKey}
+			steps={steps}
+		/>
+	);
+}
+
+export function WorkflowEditorSkeleton() {
+	return (
+		<div className="flex flex-col" style={FILL}>
+			<div className="flex h-12 items-center gap-2 border-b bg-card px-3.5">
+				<Skeleton className="h-4 w-32" />
+				<Skeleton className="h-5 w-8" />
+				<span className="grow" />
+				<Skeleton className="h-7 w-48" />
+				<Skeleton className="h-7 w-28" />
+			</div>
+			<div className="flex min-h-0 flex-1">
+				<div className="canvas-dots grid flex-1 content-start gap-5 px-6 pt-5">
+					<Skeleton className="h-8 w-80 rounded-xl" />
+					<Skeleton className="h-8 w-56 rounded-2xl" />
+					<Skeleton className="h-40 w-130 rounded-2xl" />
+					<Skeleton className="h-8 w-72 rounded-2xl" />
+				</div>
+				<div className="grid w-100 shrink-0 content-start gap-3 border-s bg-card p-4">
+					<Skeleton className="h-6 w-60" />
+					<Skeleton className="h-32 w-full" />
+				</div>
+			</div>
+		</div>
+	);
+}
+
+function LoadedEditor({
+	project,
+	name,
+	draftKey,
+	steps,
+}: {
+	project: string;
+	name: string;
+	draftKey: string;
+	steps: NonNullable<EditorValue["steps"]>;
+}) {
+	const draft = useWorkflowDraft((state) => state.drafts[draftKey]);
+	const stored = useQuery(storedWorkflowQueryOptions(project, name)).data;
+	const networks = useQuery(getListNetworksQueryOptions(project)).data?.items;
+	const form = draft?.form ?? { name, variables: [], steps: [] };
+	const storedForm = stored?.workflow;
+	const isDirty = useMemo(
+		() =>
+			storedForm == null || JSON.stringify(storedForm) !== JSON.stringify(form),
+		[storedForm, form],
+	);
+	const column = useMemo(() => buildColumn(form, steps), [form, steps]);
+	const check = useWorkflowCheck(project, form);
+	const shown = useShownRun(project, name, form);
+	const actions = useRunActions({
+		project,
+		name,
+		draftKey,
+		stored,
+		isDirty,
+		refusal: check.refusal,
+		liveRunId: shown.liveRun?.id,
+	});
+	const value: EditorValue = {
+		project,
+		name,
+		draftKey,
+		stored,
+		form,
+		isDirty,
+		steps,
+		column,
+		check,
+		shown,
+		networks: (networks ?? []).map((network) => network.name),
+		edit: (change, coalesce) =>
+			useWorkflowDraft.getState().edit(draftKey, change, coalesce),
+		startRun: actions.start,
+		cancelRun: actions.cancel,
+		isStarting: actions.isStarting,
+	};
+	useEditorShortcuts({
+		undo: () => useWorkflowDraft.getState().undo(draftKey),
+		redo: () => useWorkflowDraft.getState().redo(draftKey),
+		save: actions.save,
+		run: () => {
+			if (shown.liveRun === undefined) actions.start({});
+		},
+		runToSelected: () => {
+			const { selectedId, passes } = useEditorStore.getState();
+			const found =
+				selectedId === undefined
+					? undefined
+					: findPassPlace(column, selectedId, shown.nodes, passes);
+			if (found !== undefined && shown.liveRun === undefined)
+				actions.start({ upTo: found.key });
+		},
+		deselect: () => useEditorStore.getState().select(undefined),
+	});
+	return (
+		<EditorContext value={value}>
+			<div className="flex flex-col" style={FILL}>
+				<EditorToolbar
+					onSave={actions.save}
+					isSaving={actions.isSaving}
+					onCancel={actions.cancel}
+					isCancelling={actions.isCancelling}
+				/>
+				<ConflictBand />
+				<div className="flex min-h-0 flex-1">
+					<ScrollArea className="canvas-dots min-h-0 min-w-0 flex-1">
+						<WorkflowCanvas />
+					</ScrollArea>
+					<EditorDock />
+				</div>
+			</div>
+			<RunValuesDialog />
+		</EditorContext>
+	);
+}
+
+function ConflictBand() {
+	const { t } = useLingui();
+	const queryClient = useQueryClient();
+	const conflict = useEditorStore((state) => state.conflict);
+	const key = useEditorStore((state) => state.key);
+	if (!conflict || key === undefined) return null;
+	const [project, ...rest] = key.split("/");
+	const name = rest.join("/");
+	const read = () =>
+		queryClient.fetchQuery({
+			...storedWorkflowQueryOptions(project ?? "", name),
+			staleTime: 0,
+		});
+	const band = (children: ReactNode) => (
+		<div
+			role="alert"
+			className="flex shrink-0 items-center gap-3 border-b border-warning/40 bg-warning/10 px-3.5 py-2 text-sm animate-in fade-in-0 slide-in-from-top-1"
+		>
+			{children}
+		</div>
+	);
+	return band(
+		<>
+			<span className="font-medium">{t`This workflow changed since you opened it.`}</span>
+			<span className="text-foreground-secondary">{t`Someone saved a newer version.`}</span>
+			<span className="grow" />
+			<Button
+				size="sm"
+				variant="outline"
+				onClick={async () => {
+					const latest = await read();
+					if (latest.workflow != null)
+						useWorkflowDraft
+							.getState()
+							.reset(key, latest.workflow, latest.version.version_id);
+					useEditorStore.setState({ conflict: false });
+				}}
+			>
+				{t`Reload`}
+			</Button>
+			<Button
+				size="sm"
+				onClick={async () => {
+					const latest = await read();
+					useWorkflowDraft.getState().rebase(key, latest.version.version_id);
+					useEditorStore.setState({ conflict: false });
+				}}
+			>
+				{t`Keep my draft`}
+			</Button>
+		</>,
+	);
+}

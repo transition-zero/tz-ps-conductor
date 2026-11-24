@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import {
 	getRouteApi,
+	Link,
 	notFound,
 	useMatchRoute,
 	useRouter,
@@ -47,9 +48,10 @@ import { ProjectDetails } from "@/features/projects/project-details";
 import { ProjectMenu } from "@/features/projects/project-menu";
 import { useRenameProject } from "@/features/projects/use-rename-project";
 import { isApiNotFound, problemOf } from "@/lib/errors";
+import { buttonVariants } from "@/ui/button";
 import { Editable, EditableInput, EditablePreview } from "@/ui/editable";
 import { FieldError } from "@/ui/field";
-import { SearchIcon } from "@/ui/icons";
+import { SearchIcon, WorkflowIcon } from "@/ui/icons";
 
 const routeApi = getRouteApi("/_shell/projects/$project/");
 
@@ -212,6 +214,16 @@ export function ProjectPage() {
 								});
 							}}
 						/>
+					)}
+					{project && (
+						<Link
+							to="/projects/$project/workflows"
+							params={{ project: name }}
+							className={buttonVariants({ variant: "outline", size: "lg" })}
+						>
+							<WorkflowIcon />
+							{t`Workflows`}
+						</Link>
 					)}
 					{project && (
 						<NewNetworkButton
