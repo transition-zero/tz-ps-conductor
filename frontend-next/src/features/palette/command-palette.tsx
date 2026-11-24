@@ -29,7 +29,6 @@ import { LastSolveDot } from "@/features/networks/last-solve-dot";
 import { useLastSolveWords } from "@/features/networks/use-last-solve-words";
 import { useNewNetwork } from "@/features/networks/use-new-network";
 import { filterByName, lastUpdatedFirst } from "@/features/networks/utils";
-import { KBD } from "@/features/palette/constants";
 import {
 	forgetNetworks,
 	readRecentNetworks,
@@ -470,7 +469,7 @@ function CommandPaletteBody({
 				placeholder={t`Search…`}
 				pending={spinning}
 			>
-				<Kbd className={KBD}>{t`Esc`}</Kbd>
+				<Kbd>{t`Esc`}</Kbd>
 			</CommandInput>
 			<CommandList>
 				{empty && (
@@ -526,21 +525,21 @@ function CommandPaletteBody({
 			</div>
 			<footer className="flex h-11 items-center gap-5 border-t px-6 text-sm text-muted-foreground">
 				<span className="flex items-center gap-1.5">
-					<Kbd className={cn(KBD, "gap-0")}>
+					<Kbd>
 						<ArrowUpIcon />
 						<ArrowDownIcon />
 					</Kbd>
-					{t`navigate`}
+					{t`Navigate`}
 				</span>
 				<span className="flex items-center gap-1.5">
-					<Kbd className={KBD}>
+					<Kbd>
 						<CornerDownLeftIcon />
 					</Kbd>
-					{t`open`}
+					{t`Open`}
 				</span>
 				<span className="flex items-center gap-1.5">
-					<Kbd className={KBD}>{t`esc`}</Kbd>
-					{t`close`}
+					<Kbd>{t`Esc`}</Kbd>
+					{t`Close`}
 				</span>
 			</footer>
 		</Command>

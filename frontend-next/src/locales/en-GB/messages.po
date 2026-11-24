@@ -1011,14 +1011,11 @@ msgstr "Clear selection"
 msgid "Click two versions in Version history on the left."
 msgstr "Click two versions in Version history on the left."
 
-#: src/features/palette/command-palette.tsx
-msgid "close"
-msgstr "close"
-
 #: src/features/history/compare-versions.tsx
 #: src/features/inspector/component-inspector.tsx
 #: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/quick-look.tsx
+#: src/features/palette/command-palette.tsx
 #: src/features/projects/project-details.tsx
 #: src/ui/command.tsx
 #: src/ui/dialog.tsx
@@ -1719,10 +1716,6 @@ msgid "Equals"
 msgstr "Equals"
 
 #: src/features/palette/command-palette.tsx
-msgid "esc"
-msgstr "esc"
-
-#: src/features/palette/command-palette.tsx
 msgid "Esc"
 msgstr "Esc"
 
@@ -2376,10 +2369,6 @@ msgid "Name each option."
 msgstr "Name each option."
 
 #: src/features/palette/command-palette.tsx
-msgid "navigate"
-msgstr "navigate"
-
-#: src/features/palette/command-palette.tsx
 msgid "Navigate"
 msgstr "Navigate"
 
@@ -2739,12 +2728,9 @@ msgstr "Only {label}"
 msgid "Only {onlyCount} {lower}"
 msgstr "Only {onlyCount} {lower}"
 
-#: src/features/palette/command-palette.tsx
-msgid "open"
-msgstr "open"
-
 #: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/quick-look.tsx
+#: src/features/palette/command-palette.tsx
 msgid "Open"
 msgstr "Open"
 
