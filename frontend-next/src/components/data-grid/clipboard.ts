@@ -1,8 +1,11 @@
 const quoted = (cell: string) =>
 	/[\t\n\r"]/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell;
 
-// A last row of one empty cell ends with a line break, as a spreadsheet's copy does,
-// since `fromTsv` reads a bare closing line break as no row.
+/**
+ * Writes rows as tab-separated text. A last row of one empty cell ends with a line
+ * break, as a spreadsheet's copy does, since `fromTsv` reads a bare closing line
+ * break as no row.
+ */
 export function toTsv(rows: readonly (readonly string[])[]): string {
 	const text = rows.map((row) => row.map(quoted).join("\t")).join("\n");
 	const last = rows.at(-1);
@@ -36,7 +39,10 @@ export async function writeClipboard(text: string): Promise<boolean> {
 	}
 }
 
-// A quote opens a quoted cell only at the cell's start, as a spreadsheet reads it.
+/**
+ * Reads tab-separated text into rows. A quote opens a quoted cell only at the
+ * cell's start, as a spreadsheet reads it.
+ */
 export function fromTsv(text: string): string[][] {
 	const rows: string[][] = [];
 	let row: string[] = [];

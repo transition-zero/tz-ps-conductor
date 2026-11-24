@@ -1,133 +1,53 @@
-import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { notFound } from "@tanstack/react-router";
+import { notFound, useBlocker } from "@tanstack/react-router";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
-import type {
-	ComponentBody,
-	ComponentTypeDescription,
-	FieldDescription,
-	ParameterGroup,
-} from "@tz-ps-conductor/sdk/generated/model";
+import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { getGetFrameworkComponentTypeQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import { useId, useState } from "react";
+import { type ReactNode, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { TooltipButton } from "@/components/tooltip-button";
-import { GROUPS } from "@/features/inspector/constants";
-import { useGroupNames } from "@/features/inspector/use-group-names";
+import {
+	ComponentPanel,
+	type PanelMode,
+} from "@/features/component-panel/component-panel";
+import { DiscardDialog } from "@/features/component-panel/discard-dialog";
+import { namesCarrier } from "@/features/component-panel/panel-fields";
+import { useBeforeUnload } from "@/features/component-panel/use-before-unload";
+import { useTypeName } from "@/features/component-panel/use-type-name";
+import type { EditScope } from "@/features/components/use-edit-scope";
+import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
+import { useTypeReferences } from "@/features/components/use-type-references";
+import {
+	gridFields,
+	referenceFields,
+	type TypeSeries,
+} from "@/features/components/utils";
+import { type DraftRow, overlayRows } from "@/features/drafts/draft";
+import { readDraft } from "@/features/drafts/store";
+import { useDraft } from "@/features/drafts/use-draft";
+import { singular } from "@/features/drafts/utils";
 import {
 	type InspectorTarget,
 	useInspector,
 } from "@/features/inspector/use-inspector";
-import { useShownValue } from "@/features/inspector/use-shown-value";
-import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
+import { typeNoun, typeNounOne } from "@/features/networks/utils";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { trapTab } from "@/lib/trap-tab";
-import { Badge } from "@/ui/badge";
-import { Button } from "@/ui/button";
-import {
-	Collapsible,
-	CollapsibleContent,
-	CollapsibleTrigger,
-} from "@/ui/collapsible";
 import { Drawer, DrawerContent } from "@/ui/drawer";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/ui/empty";
-import { ChevronUpIcon, XIcon } from "@/ui/icons";
-import {
-	InputGroup,
-	InputGroupAddon,
-	InputGroupInput,
-	InputGroupText,
-} from "@/ui/input-group";
-import { ScrollArea } from "@/ui/scroll-area";
 import { Skeleton } from "@/ui/skeleton";
-import { Switch } from "@/ui/switch";
 
-type Row = {
-	name: string;
-	label: string;
-	unit: string | null;
-	bool: boolean;
-	numeric: boolean;
-	value: unknown;
-	fallback: unknown;
-	group: ParameterGroup | null;
-	usual: boolean;
-	carrier: boolean;
-};
-
-const namesCarrier = (field: FieldDescription) =>
-	field.references?.component_types.includes("Carrier") ?? false;
-
-const focusPanel = (popup: HTMLElement | null) =>
-	popup?.querySelector<HTMLElement>("aside")?.focus({ preventScroll: true });
+const NO_SERIES: TypeSeries = {};
+const NO_FIELDS: FieldDescription[] = [];
 
 const keepFocus = (node: HTMLElement | null) => {
 	if (document.activeElement === document.body)
 		node?.closest("aside")?.focus({ preventScroll: true });
 };
 
-function isSet(value: unknown) {
-	return value !== undefined && value !== null;
-}
-
-const isPortNumber = (suffix: string) => /^\d+$/.test(suffix);
-
-function memberLabel(base: FieldDescription, suffix: string) {
-	return isPortNumber(suffix) && /\d+$/.test(base.display_name)
-		? base.display_name.replace(/\d+$/, suffix)
-		: `${base.display_name} ${suffix}`;
-}
-
-function rowsOf(
-	{ fields, port_families: families }: ComponentTypeDescription,
-	body: ComponentBody,
-	held: Set<string>,
-): Row[] {
-	const keys = [...new Set([...Object.keys(body), ...held])];
-	const rowOf = (field: FieldDescription, key: string, label: string) => ({
-		name: key,
-		label,
-		unit: field.unit,
-		bool: field.value_type === "bool",
-		numeric: field.value_type === "float" || field.value_type === "int",
-		value: body[key],
-		fallback: key === field.name ? field.default : null,
-		group: field.group,
-		usual:
-			key !== field.name ||
-			field.default_rank !== null ||
-			field.required === true ||
-			isSet(body[key]) ||
-			held.has(key),
-		carrier: namesCarrier(field),
-	});
-	return fields
-		.filter((field) => !field.is_output)
-		.flatMap((field) => [
-			rowOf(field, field.name, field.display_name),
-			...families
-				.filter((family) => family.input && family.base === field.name)
-				.flatMap((family) => {
-					const pattern = new RegExp(family.pattern);
-					return keys
-						.filter((key) => pattern.test(key))
-						.map((key) => ({ key, suffix: key.slice(family.name.length) }))
-						.sort((a, b) =>
-							isPortNumber(a.suffix) && isPortNumber(b.suffix)
-								? Number(a.suffix) - Number(b.suffix)
-								: a.suffix < b.suffix
-									? -1
-									: 1,
-						)
-						.map(({ key, suffix }) =>
-							rowOf(field, key, memberLabel(field, suffix)),
-						);
-				}),
-		]);
-}
+const focusPanel = (popup: HTMLElement | null) =>
+	popup?.querySelector<HTMLElement>("aside")?.focus({ preventScroll: true });
 
 export function ComponentInspector() {
 	const target = useInspector((state) => state.target);
@@ -176,8 +96,9 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		gcTime: Number.POSITIVE_INFINITY,
 		placeholderData: keepPreviousData,
 	});
-	const description = useQuery(
-		getGetFrameworkComponentTypeQueryOptions(target.framework, target.type),
+	const { description, typeItems, tokens } = useTypeReferences(
+		target.framework,
+		target.type,
 	);
 	const carriers = useQuery({
 		...getListComponentsQueryOptions(target.project, target.name, "carriers", {
@@ -203,27 +124,102 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		staleTime: "static",
 		placeholderData: keepPreviousData,
 	});
-	const held = series.data?.series[target.type] ?? {};
-	const heldHere = new Set(
-		Object.keys(held).filter(
-			(field) => held[field]?.[target.component] !== undefined,
-		),
+	const held = series.data?.series[target.type] ?? NO_SERIES;
+	const typeName = useTypeName(target.type, description.data?.component_type);
+	const setUnsaved = useInspector((state) => state.setUnsaved);
+	const draft = useDraft(
+		target.project,
+		target.name,
+		target.pinned === undefined,
 	);
-	const [all, setAll] = useState(false);
-	const typeNames: Record<string, string> = {
-		buses: t`Bus`,
-		lines: t`Line`,
-		links: t`Link`,
-		transformers: t`Transformer`,
-		generators: t`Generator`,
-		loads: t({ message: "Load", context: "component type" }),
-		storage_units: t`Storage unit`,
-		stores: t({ message: "Store", context: "component type" }),
+	const componentType = description.data?.component_type;
+	// A rename elsewhere in the draft reaches the fields that name it, as on the
+	// Components tab.
+	const references = useMemo(
+		() =>
+			description.data === undefined || typeItems === undefined
+				? undefined
+				: { fields: referenceFields(description.data), tokens },
+		[description.data, typeItems, tokens],
+	);
+	const items = rows.data?.items;
+	const overlaid = useMemo(
+		() =>
+			items === undefined || componentType === undefined
+				? undefined
+				: overlayRows(draft, target.type, componentType, items, references),
+		[draft, target.type, componentType, items, references],
+	);
+	const row = useMemo(() => {
+		if (overlaid === undefined) return undefined;
+		return (
+			overlaid.find((each) => each.key === target.component) ??
+			overlaid.find(
+				(each) =>
+					each.status === "created" && each.body.name === target.component,
+			)
+		);
+	}, [overlaid, target.component]);
+	const fields = useMemo(
+		() =>
+			description.data && row
+				? gridFields(description.data, [row.body], held)
+				: NO_FIELDS,
+		[description.data, row, held],
+	);
+	const versionId = rows.data?.version_id;
+	const scopeRows = useMemo(
+		() =>
+			items === undefined || versionId === undefined
+				? undefined
+				: { items, version: versionId },
+		[items, versionId],
+	);
+	const scope = useTypeEditScope({
+		project: target.project,
+		name: target.name,
+		version: target.pinned,
+		framework: target.framework,
+		type: target.type,
+		fields,
+		rows: scopeRows,
+	});
+	// Edit and Apply wait for the series of the version the rows are of.
+	const upToDate = scope !== undefined && series.data?.version_id === versionId;
+	// The row as Edit opened it; undefined in view mode.
+	const [editRow, setEditRow] = useState<DraftRow>();
+	// The scope Edit last had, kept while a refresh takes `scope` away, so the form
+	// stays mounted and keeps its input.
+	const [heldScope, setHeldScope] = useState<EditScope>();
+	const panelScope = editRow === undefined ? undefined : (scope ?? heldScope);
+	if (panelScope !== heldScope) setHeldScope(panelScope);
+	const unsaved = useInspector((state) => state.unsaved);
+	const asking = useInspector((state) => state.asking !== null);
+	useBeforeUnload(unsaved);
+	const blocker = useBlocker({
+		shouldBlockFn: ({ current, next }) =>
+			useInspector.getState().unsaved &&
+			(current.pathname !== next.pathname ||
+				(current.search as { selected?: string }).selected !==
+					(next.search as { selected?: string }).selected),
+		withResolver: true,
+		enableBeforeUnload: false,
+	});
+	// An Apply that lands calls the `leave` of the render that clicked it, so `leave`
+	// reads the blocker through a ref to see Back pressed while it waited.
+	const blockerRef = useRef(blocker);
+	blockerRef.current = blocker;
+	// Ends the edit and runs what waits on Discard your input?, as Discard does and as an
+	// Apply that lands does, leaving nothing to discard. One runs one navigation, and the
+	// blocked one wins.
+	const leave = () => {
+		setEditRow(undefined);
+		const current = blockerRef.current;
+		if (current.status === "blocked") {
+			useInspector.setState({ unsaved: false, asking: null });
+			current.proceed?.();
+		} else useInspector.getState().discard();
 	};
-	const typeName =
-		typeNames[target.type] ?? description.data?.component_type ?? target.type;
-	const groupName = useGroupNames();
-	const shown = useShownValue();
 
 	if (
 		isApiNotFound(rows.error) &&
@@ -234,15 +230,23 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 	)
 		throw notFound();
 	const error = rows.error ?? description.error ?? series.error;
-	const body = rows.data?.items.find((item) => item.name === target.component);
-	const listed =
-		body && description.data ? rowsOf(description.data, body, heldHere) : [];
+	const status = (children: ReactNode): PanelMode => ({
+		kind: "status",
+		type: target.type,
+		name: target.component,
+		body: children,
+	});
 
-	let content: React.ReactNode;
+	let mode: PanelMode;
 	let state: string;
-	if (error) {
+	// The form outlasts a refresh that fails or finds the component gone, so its input
+	// is kept and Apply says what became of the component.
+	if (editRow !== undefined && panelScope !== undefined) {
+		state = "edit";
+		mode = { kind: "edit", row: editRow };
+	} else if (error) {
 		state = "error";
-		content = (
+		mode = status(
 			<ReadFailed
 				error={error}
 				className="p-4"
@@ -251,7 +255,7 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 					if (description.error) void description.refetch();
 					if (series.error) void series.refetch();
 				}}
-			/>
+			/>,
 		);
 	} else if (
 		rows.data === undefined ||
@@ -259,17 +263,17 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		series.data === undefined
 	) {
 		state = "loading";
-		content = (
+		mode = status(
 			<div className="flex flex-col gap-3 p-4">
 				<Skeleton className="h-4 w-24" />
 				<Skeleton className="h-7.5" />
 				<Skeleton className="h-7.5" />
 				<Skeleton className="h-7.5" />
-			</div>
+			</div>,
 		);
-	} else if (body === undefined) {
+	} else if (row === undefined) {
 		state = "missing";
-		content = (
+		mode = status(
 			<Empty>
 				<EmptyHeader>
 					<EmptyTitle>{t`Component not found`}</EmptyTitle>
@@ -277,62 +281,29 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 						{t`${typeName} "${target.component}" no longer exists.`}
 					</EmptyDescription>
 				</EmptyHeader>
-			</Empty>
+			</Empty>,
 		);
 	} else {
 		state = `${target.component}@${rows.data.version_id}/${series.data.version_id}`;
-		content = (
-			<div className="pb-20">
-				{GROUPS.map((group) => {
-					const fields = listed.filter(
-						(row) => row.group === group && (all || row.usual),
-					);
-					if (fields.length === 0) return null;
-					return (
-						<Collapsible
-							key={group ?? ""}
-							defaultOpen
-							render={<section className="border-b px-4" />}
-						>
-							<CollapsibleTrigger className="group/fold flex h-11 w-full items-center text-start text-sm font-medium">
-								<span className="flex-1">
-									{group === null ? t`Other` : groupName[group]}
-								</span>
-								<ChevronUpIcon className="size-3.5 rotate-180 text-muted-foreground transition-transform group-data-panel-open/fold:rotate-0" />
-							</CollapsibleTrigger>
-							<CollapsibleContent className="pb-2">
-								{fields.map((row) => (
-									<ComponentInspectorField
-										key={row.name}
-										row={row}
-										shown={shown}
-										series={heldHere.has(row.name)}
-										colour={
-											row.carrier && isSet(row.value)
-												? (colours.get(String(row.value)) ?? null)
-												: undefined
-										}
-									/>
-								))}
-							</CollapsibleContent>
-						</Collapsible>
-					);
-				})}
-				{!all && listed.some((row) => !row.usual) && (
-					<Button
-						variant="link"
-						size="xs"
-						className="ms-2 mt-2"
-						onClick={() => setAll(true)}
-					>
-						{t`${plural(listed.length, {
-							one: "Show all # field",
-							other: "Show all # fields",
-						})}`}
-					</Button>
-				)}
-			</div>
-		);
+		const notes =
+			row.status === undefined && row.changed.length === 0
+				? []
+				: [t`The map shows the saved version until you save.`];
+		if (row.status === "deleted") notes.push(t`Deleted in the draft`);
+		if (row.status === "created")
+			notes.push(t`Added in the draft; edit it in Components`);
+		const editable =
+			target.pinned === undefined &&
+			upToDate &&
+			row.status !== "created" &&
+			row.status !== "deleted";
+		mode = {
+			kind: "view",
+			row,
+			notes,
+			...(row.body.name !== row.key && { savedAs: row.key }),
+			...(editable && { onEdit: () => setEditRow(row) }),
+		};
 	}
 
 	return (
@@ -348,106 +319,58 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 				}
 				if (event.key !== "Escape") return;
 				event.stopPropagation();
-				target.onClose();
+				// The form's own Escape returns to view mode.
+				if (mode.kind !== "edit") target.onClose();
 			}}
 			className="flex min-h-0 flex-1 flex-col outline-none"
 		>
-			<div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b px-4">
-				<div className="flex min-w-0 items-center gap-2">
-					<ComponentGlyph
-						glyph={description.data?.display.glyph ?? "generic"}
-						className="size-4"
-					/>
-					<h2 id={title} className="truncate text-base font-semibold">
-						{target.component}
-					</h2>
-					<Badge variant="secondary">{typeName}</Badge>
-				</div>
-				<TooltipButton
-					variant="ghost"
-					size="icon-sm"
-					label={t`Close`}
-					side="left"
-					container={target.container}
-					onClick={target.onClose}
-				>
-					<XIcon />
-				</TooltipButton>
-			</div>
-			<ScrollArea className="min-h-0 flex-1">
-				<div key={state} ref={keepFocus} className="contents">
-					{content}
-				</div>
-			</ScrollArea>
+			<ComponentPanel
+				mode={mode}
+				description={description.data}
+				fields={fields}
+				series={held}
+				colours={colours}
+				headingId={title}
+				onClose={target.onClose}
+				closeContainer={target.container}
+				bodyKey={state}
+				bodyRef={keepFocus}
+				footer={
+					target.pinned === undefined ? undefined : (
+						<p className="text-foreground-secondary text-xs">
+							{t`An earlier version is read-only.`}
+						</p>
+					)
+				}
+				editing={panelScope}
+				writable={upToDate}
+				noun={{
+					one: typeNounOne(target.type) ?? singular(componentType ?? ""),
+					other: typeNoun(target.type),
+				}}
+				liveRow={(edited) =>
+					overlayRows(
+						readDraft(target.project, target.name),
+						target.type,
+						componentType ?? "",
+						items ?? [],
+						references,
+					).find((each) => each.key === edited.key)
+				}
+				onUnsavedChange={setUnsaved}
+				onDone={leave}
+				onCancel={() =>
+					useInspector.getState().guard(() => setEditRow(undefined))
+				}
+			/>
+			<DiscardDialog
+				open={asking || blocker.status === "blocked"}
+				onKeep={() => {
+					useInspector.getState().keep();
+					blocker.reset?.();
+				}}
+				onDiscard={leave}
+			/>
 		</aside>
-	);
-}
-
-function ComponentInspectorField({
-	row,
-	shown,
-	series,
-	colour,
-}: {
-	row: Row;
-	shown: (value: unknown, row: Row) => string;
-	series: boolean;
-	colour?: string | null;
-}) {
-	const { t } = useLingui();
-	const id = useId();
-	const label = (
-		<span className="flex min-w-0 items-center gap-1.5">
-			<span className="truncate text-xs font-medium text-foreground-secondary">
-				{row.label}
-			</span>
-			<span className="truncate text-xs text-foreground-faint">{row.name}</span>
-		</span>
-	);
-	if (series)
-		return (
-			<div className="flex items-center justify-between gap-3 py-2">
-				{label}
-				<Badge variant="secondary">{t`Time series`}</Badge>
-			</div>
-		);
-	if (row.bool)
-		return (
-			<div className="flex items-center justify-between gap-3 py-2">
-				<span id={id}>{label}</span>
-				<Switch
-					aria-labelledby={id}
-					readOnly
-					checked={Boolean(isSet(row.value) ? row.value : row.fallback)}
-				/>
-			</div>
-		);
-	return (
-		<div className="py-2">
-			<label htmlFor={id} className="mb-1.5 flex">
-				{label}
-			</label>
-			<InputGroup>
-				{colour !== undefined && (
-					<InputGroupAddon align="inline-start">
-						<span
-							className="size-2.5 rounded-full bg-muted-foreground"
-							style={colour === null ? undefined : { backgroundColor: colour }}
-						/>
-					</InputGroupAddon>
-				)}
-				<InputGroupInput
-					id={id}
-					readOnly
-					value={shown(row.value, row)}
-					placeholder={isSet(row.fallback) ? shown(row.fallback, row) : t`none`}
-				/>
-				{row.unit && (
-					<InputGroupAddon align="inline-end">
-						<InputGroupText>{row.unit}</InputGroupText>
-					</InputGroupAddon>
-				)}
-			</InputGroup>
-		</div>
 	);
 }

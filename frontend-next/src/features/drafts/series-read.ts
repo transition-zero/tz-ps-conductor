@@ -150,10 +150,12 @@ export async function readAttributeSeries(
 	};
 }
 
-// Whether a series longer than a part differs between two versions, read window by
-// window at both and released, so no more than one window of each is held, and no
-// further once one differs. `undefined` when the base read fails with an error
-// `unreadable` accepts. The first failure aborts the other read and is the one thrown.
+/**
+ * Whether a series longer than a part differs between two versions, read window by
+ * window at both and released, so no more than one window of each is held, and no
+ * further once one differs. `undefined` when the base read fails with an error
+ * `unreadable` accepts. The first failure aborts the other read and is the one thrown.
+ */
 export async function seriesDiffers(
 	{
 		project,

@@ -95,6 +95,18 @@ def test_serve_installs_postgresql_alone_and_serves_the_named_database(tmp_path:
     assert run.config["storage"]["warehouse_settings"] == {"url": _WAREHOUSE_URL}
 
 
+def test_serve_installs_calliope_when_asked(tmp_path: Path) -> None:
+    # Act
+    run = _run_serve(tmp_path, {"CALLIOPE": "1"})
+
+    # Assert
+    assert run.returncode == 0
+    assert (
+        run.calls[0]
+        == "sync --package tz-ps-http --no-dev --extra pypsa --extra git --extra calliope"
+    )
+
+
 def test_serve_refuses_postgresql_with_no_database_to_serve(tmp_path: Path) -> None:
     # Act
     run = _run_serve(tmp_path, {"DATABASE": "postgresql"})
