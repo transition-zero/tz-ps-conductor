@@ -963,18 +963,50 @@ class TypeVisibility(StrEnum):
     ON_EXPAND = "on_expand"
 
 
+class TypeSection(StrEnum):
+    NODES = "nodes"
+    BRANCHES = "branches"
+    SUPPLY_AND_DEMAND = "supply_and_demand"
+    STORAGE = "storage"
+    TECHNOLOGIES = "technologies"
+    NETWORK = "network"
+    OTHER = "other"
+
+
+class ComponentTypeSection(BaseModel):
+    """Every type a framework lists in one section carries the same rank."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    slug: TypeSection
+    rank: int = Field(description="Where the section sits among the sections; ascending")
+
+
+_OTHER_SECTION = ComponentTypeSection(slug=TypeSection.OTHER, rank=0)
+
+
 class ComponentTypeDisplay(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     glyph: TypeGlyph
     rank: int = Field(description="Where the type sits in a list; ascending")
     visibility: TypeVisibility
+    section: ComponentTypeSection = Field(
+        default=_OTHER_SECTION,
+        description="A framework plug-in that names no section lists the type under other",
+    )
+    parent: str | None = Field(
+        default=None,
+        description="The url_token of the type this one is listed under, in the same section",
+    )
 
 
 # Rank 0 for every type keeps them in url_token order, because the client's sort is
 # stable.
 _UNDESCRIBED_DISPLAY = ComponentTypeDisplay(
-    glyph=TypeGlyph.GENERIC, rank=0, visibility=TypeVisibility.ALWAYS
+    glyph=TypeGlyph.GENERIC,
+    rank=0,
+    visibility=TypeVisibility.ALWAYS,
 )
 
 

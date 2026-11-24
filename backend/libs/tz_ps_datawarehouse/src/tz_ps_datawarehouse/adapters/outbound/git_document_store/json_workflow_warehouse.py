@@ -245,9 +245,20 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
 
     def _write(self, document: StoredWorkflowDocument, code: str) -> None:
         """The code goes first. The document is what every read answers, so the other
-        order would leave a readable version naming a module that is absent."""
+        order would leave a readable version naming a module that is absent.
+
+        A write of the document that fails puts ``workflow.py`` back, because the file
+        beside the document holds the current version's module and the document still
+        names the version before this one.
+        """
+        path = build_workflow_code_path(self._root, document.key.project, document.key.name)
+        held = path.read_bytes() if path.exists() else None
         self._write_code(document.key, code)
-        self._write_document(document)
+        try:
+            self._write_document(document)
+        except Exception:
+            _restore_code(path, held)
+            raise
 
     def _write_code(self, key: WorkflowKey, code: str) -> None:
         self._write_version_code(key, code)
@@ -281,7 +292,9 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
     def _read_version_code(self, key: WorkflowKey, code_hash: str) -> str:
         path = build_workflow_version_code_path(self._root, key.project, key.name, code_hash)
         try:
-            code = path.read_text(encoding="utf-8")
+            # Not read_text: it turns a stored CRLF into LF, and the text would then hash
+            # to another value than the one the save wrote.
+            code = path.read_bytes().decode("utf-8")
         except (OSError, UnicodeDecodeError) as error:
             raise_logged(logger, CorruptRecordError(path), error)
         # The hash is the version's code identity, so text that does not hash back is not
@@ -383,6 +396,15 @@ def _build_version(
 
 def _build_version_id() -> VersionId:
     return VersionId(uuid.uuid4().hex)
+
+
+def _restore_code(path: Path, held: bytes | None) -> None:
+    """``held`` is None for a first version, whose module no document names once the write
+    fails."""
+    if held is None:
+        path.unlink(missing_ok=True)
+        return
+    write_atomically_under_a_held_lock(path, held.decode("utf-8"))
 
 
 def _write(path: Path, document: StoredWorkflowDocument) -> None:
