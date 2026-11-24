@@ -291,7 +291,7 @@ test("on Home, New network opens the blank dialog with no project chosen, so it 
 test.each([
 	["Linux x86_64", "Ctrl+K", "Control+K", "{Control>}k{/Control}"],
 	["Win32", "Ctrl+K", "Control+K", "{Control>}k{/Control}"],
-	["MacIntel", "⌘ K", "Meta+K", "{Meta>}k{/Meta}"],
+	["MacIntel", "⌘K", "Meta+K", "{Meta>}k{/Meta}"],
 ])(
 	"on %s the pill's hint reads %s, it announces %s, and that key opens the palette",
 	async (platform, hint, shortcut, keys) => {
