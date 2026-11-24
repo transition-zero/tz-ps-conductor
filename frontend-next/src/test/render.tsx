@@ -64,9 +64,14 @@ export async function renderWithRouter({
 	const queryClient = createTestQueryClient();
 	let history = createMemoryHistory({ initialEntries: [initialLocation] });
 	if (browser) {
+		const previous = window.history.state;
+		const previousUrl = window.location.href;
 		window.history.replaceState(null, "", initialLocation);
 		history = createBrowserHistory();
-		onTestFinished(() => history.destroy());
+		onTestFinished(() => {
+			history.destroy();
+			window.history.replaceState(previous, "", previousUrl);
+		});
 	}
 	const router = getRouter(queryClient, history);
 

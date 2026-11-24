@@ -34,7 +34,7 @@ export const useInspector = create<{
 	unsaved: false,
 	asking: null,
 	open: (target) => set({ target, shown: target }),
-	close: () => set({ target: null }),
+	close: () => set({ target: null, unsaved: false, asking: null }),
 	closed: () => set((state) => (state.target === null ? { shown: null } : {})),
 	setUnsaved: (unsaved) => set({ unsaved }),
 	guard: (action) => {
