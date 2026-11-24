@@ -763,11 +763,11 @@ Composer can follow the how-to on a clean machine and reach a solved network.
 - **Runtime** (platform). The solver runtime runs on macOS (ARM), Linux and Windows from
   `tz-ps-composer provision sienna`, as a container on a laptop and as a subprocess in the
   `-sienna` image (the design's decisions 39 and 40). The cold-start bound is the design's
-  decision 42: without a sysimage, in a container on a Mac, c_sys5 reaches the solving
-  phase 145 s after launch on a cold file cache and 66 s on a warm one, and exits after
-  170 s and 89 s. The
-  nightly `Sienna runtime` workflow checks the bound in the `-sienna` image on a
-  GitHub-hosted Linux runner. No job measures it on macOS or Windows.
+  decision 42: 300 s from launch to the solving phase and 360 s to exit, the start-up
+  allowance's default. Without a sysimage, in a container on a Mac, c_sys5 reaches the
+  solving phase 145 s after launch on a cold file cache and 66 s on a warm one, and exits
+  after 170 s and 89 s. The nightly `Sienna runtime` workflow checks the bound in the
+  `-sienna` image on a GitHub-hosted Linux runner. No job measures it on macOS or Windows.
 - **Reuse** (engineering). The epic for the next Julia framework records which runtime
   and licence decisions it reused unchanged.
 
@@ -825,9 +825,10 @@ describe the runtime. These notes do not carry those changes except where marked
 - A laptop container belongs to the container daemon, not to the solve process's group or
   job. `LocalProcessSolver` ends it through `DetachedRuntimeSolver`, and its memory limit is
   `sienna.runtime_memory_limit_bytes`, not the solve process's inherited limit
-  (decision 41). This replaces "The runtime protocol" and "Solve flow" below where they say
-  that the runtime starts in the solve process's group or job, and the risks "Two
-  processes for a Sienna solve" and "The inherited memory limit".
+  (decision 41). This replaces "The runtime protocol", "Solve flow", decision 18, the
+  `tz_ps_solver_sienna` package bullet and sub-issue 10 below where they say that the
+  runtime starts in the solve process's group or job or inherits its memory limit, and the
+  risks "Two processes for a Sienna solve" and "The inherited memory limit".
 - There is no sysimage and no Julia build stage: the image copies the runtime image's files
   (decisions 40 and 42). This replaces sub-issues 8 and 9 below where they name the Julia
   build stages, the sysimage or the process-group launcher.
@@ -1233,8 +1234,9 @@ processes, each under `compute.solve_memory_limit_bytes`. The runtime prints a p
 `timed_out` therefore means the solving stretch exceeded its limit, whether HiGHS ended
 the solve itself (exit status 3) or the launcher killed it. The cold-start bound is the
 design's decision 42, which replaced the sysimage bound of 30 s to `solving` that the owner
-approved at the rung 1 review: without a sysimage, c_sys5 reaches `solving` 145 s after
-launch on a cold file cache and exits after 170 s, on a Mac. The nightly
+approved at the rung 1 review: 300 s from launch to `solving` and 360 s to exit. Without a
+sysimage, c_sys5 reaches `solving` 145 s after launch on a cold file cache and exits after
+170 s, on a Mac. The nightly
 `Sienna runtime` workflow checks the bound in the `-sienna` image on a GitHub-hosted Linux
 runner. Cancellation is decision 24.
 

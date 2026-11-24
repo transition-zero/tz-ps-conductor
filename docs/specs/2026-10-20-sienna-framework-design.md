@@ -411,7 +411,8 @@ GitHub-hosted Linux, macOS and Windows runners are measured with the drafted wor
 the rungs are pushed for review (finding 8).
 
 **Changed for the runtime image:** there is no sysimage. The start-up allowance's default
-is 300 s, and the cold-start bound is decision 42's figures.
+is 300 s, and the cold-start bound is that allowance: 300 s to `solving` and 360 s to exit
+(decision 42).
 
 **Changed for #901:** this decision said that the launcher starts the runtime in its own
 process group. The launcher now starts the runtime in the process group that the solve
@@ -1002,10 +1003,9 @@ contract (decision 24), so these replace the bullets above where they differ:
 ### PostgreSQL
 
 Attachments on the PostgreSQL warehouse are out of scope for this release. That warehouse
-stores no components for any framework yet, and every read of a version's content raises
-`NotImplementedError`. The how-to and the reference say that a Sienna network cannot be
-saved on a PostgreSQL warehouse. Attachments join the work that makes that warehouse store
-content, as a follow-up issue.
+stores components but no attachments, and a save there drops them, so a Sienna network
+loses its carried data. The how-to and the reference say that a Sienna network cannot be
+saved on a PostgreSQL warehouse. #1190 stores the carried data and the resolution there.
 
 ### Other decisions
 
@@ -1117,8 +1117,8 @@ each where it changes a decision.
 - **The attachment cap.** 256 MB, 256,000,000 bytes (decision 23).
 - **The cold-start bound.** Without a sysimage, in a container on this Mac, c_sys5 reaches
   `::phase solving` 145 s after launch on a cold file cache and 66 s on a warm one, and
-  exits after 170 s and 89 s. The start-up allowance's default is 300 s. The figures on
-  GitHub-hosted runners are measured when rungs 8 and 9 are pushed for review (decision 42).
+  exits after 170 s and 89 s. The cold-start bound is the start-up allowance's default:
+  300 s to `solving` and 360 s to exit (decision 42).
 - **The corrections to decisions 3, 8, 14 and 37**, and to the other places the findings
   contradict, are applied in part 1 and in the PRD.
 
@@ -1451,9 +1451,10 @@ memory; not checked.
 - **Every solve pays this,** because each solve starts a new process.
 - **Memory stays within decision 41's limit.** c_sys5 solved in a container limited to
   3 GiB and to 4 GiB, with a peak of about 2.2 GiB, sampled every 2 s.
-- **The cold-start bound is these figures,** in place of the 30 s to `solving` that decision
-  18 names. The figures on hosted runners are measured when rungs 8 and 9 are pushed for
-  review.
+- **The cold-start bound is 300 s from launch to `::phase solving` and 360 s to exit,** the
+  start-up allowance's default, in place of the 30 s to `solving` that decision 18 names.
+  The figures above are its evidence. The nightly `Sienna runtime` workflow checks the
+  bound in the `-sienna` image on a GitHub-hosted Linux runner.
 
 **Follow-up:** a PrecompileTools `@compile_workload` in the runtime project that solves
 c_sys5, so the package images hold the compiled code of the solve path. Sienna has
@@ -1605,7 +1606,7 @@ and documented. A forecast dataset copies byte for byte beside rewritten
 `SingleTimeSeries` datasets, and PowerSystems.jl reads the result: the forecast values are
 unchanged and the rewritten series have their new values.
 
-**Evidence: the layout.** The c_sys5 sidecar with one `Deterministic` forecast added:
+**Evidence: the layout.** The c_sys5 series file with one `Deterministic` forecast added:
 
 ```text
 root attrs {'catalog_generation': '095a6891915a5262877a6da3136219ea', 'compression': 'none',
@@ -1637,10 +1638,10 @@ link kinds Counter({'HardLink': 6})
 - The InfraStore reference is `docs/src/reference/file-format.md` at commit
   `4567d0e92299dea1b063cf9ddece2d9c3922c525` of `NatLabRockies/infrastore`.
 
-**Evidence: the byte copy.** A Python script with `h5py` alone wrote a new sidecar: every
-`SingleTimeSeries` scaled by 1.05 into a new packed dataset with its hash companion, the
-forecast dataset copied unchanged, the root attributes copied, and the document's rows given
-the new hashes. PowerSystems.jl then read both documents:
+**Evidence: the byte copy.** A Python script with `h5py` alone wrote a new series file:
+every `SingleTimeSeries` scaled by 1.05 into a new packed dataset with its hash companion,
+the forecast dataset copied unchanged, the root attributes copied, and the document's rows
+given the new hashes. PowerSystems.jl then read both documents:
 
 ```text
 COPY arr_fffad3e0…c764690 float64 (12, 2) bytes equal True
@@ -1785,8 +1786,8 @@ and `results.parquet`, and exited 0.
 
 The corrections the spike found:
 
-- PowerSystems.jl copies the sidecar to a working file and writes an SQLite catalog beside
-  it. By default it does this in the system temp directory
+- PowerSystems.jl copies the series file to a working file and writes an SQLite
+  catalogue beside it. By default it does this in the system temp directory
   (`InfrastructureSystems.jl` `src/infrastore.jl`, `open_deserialized_infrastore_store`).
   The runtime passes `time_series_directory = <run directory>`, so the copies stay in the run
   directory and go when it is removed.
@@ -1946,7 +1947,7 @@ series' array is not carried as bytes (finding 3), `carried.h5` holds 9 arrays, 
 bytes of values, and the total is about 1.1 MB.
 
 **Evidence.** RTS-GMLC from PowerSystemCaseBuilder.jl `psy6`, written with `to_file`: a
-710,354-byte document and a 5,232,620-byte sidecar. Its carried types are
+710,354-byte document and a 5,232,620-byte series file. Its carried types are
 `FixedAdmittance` 3, `HydroReservoir` 19, `HydroTurbine` 19, `OnlineReserve` 7,
 `SynchronousCondenser` 3, `TransformerCircuit` 15 and `TwoTerminalGenericHVDCLine` 1. Of
 its 366 series rows, 250 are carried: the 183 `DeterministicSingleTimeSeries` and 67
@@ -1994,7 +1995,7 @@ run directory  <spill directory>/sienna-runs/<solve id>-<attempt>/, mode 0700,
   <name>.h5          the InfraStore HDF5 file that the document's time_series_storage_file
                      names; absent when the document has no series
   params.json        time_limit, use_slacks, solver_options
-  working files      the runtime's copy of the series file and its SQLite catalog, and the
+  working files      the runtime's copy of the series file and its SQLite catalogue, and the
                      model's output directory; all inside the run directory
 results
   result.json        status, HiGHS model status and message, objective, solve time, and the
@@ -2106,8 +2107,8 @@ On the previous build, after this build has written data:
 |---|---|---|
 | A version document with a `resolution` key or an `id_counters` key | `NetworkModel` inherits `extra="forbid"` from `NamedModel` (`backend/libs/tz_ps_models/src/tz_ps_models/types.py`), so loading that version raises `CorruptRecordError`. That covers every imported Sienna network with series, and any PyPSA or Calliope network a client gave a resolution. | Opening the network fails, and the server logs the corrupt record. |
 | Attachments at `attachments/<name>` in a version's tree, or in the JSON network directory | Not read. A save by the previous build writes a version without them, so the carried data is missing from that new version. Older versions keep it. | The next Sienna write after a roll-forward lacks carried data, unless the modeller restores an older version. |
-| The Sienna revision on `<root>/state/jobs.sqlite` | The previous build's revisions end at the Sienna revision's parent. Not checked: Alembic refuses to upgrade from a revision it cannot find, so the store would fail at construction. | The process does not start, and the log names the unknown revision. |
-| The Sienna revision on the PostgreSQL warehouse (`storage.warehouse_url`) | The same as for the jobs database, in the PostgreSQL store's own revision chain. Not checked. | The process does not start, and the log names the unknown revision. |
+| The Sienna revision on `<root>/state/jobs.sqlite` (git and JSON warehouses) | The previous build's revisions end at the Sienna revision's parent. Not checked: Alembic refuses to upgrade from a revision it cannot find, so the store would fail at construction. | The process does not start, and the log names the unknown revision. |
+| The Sienna revision on the PostgreSQL warehouse (`storage.warehouse_url`), which holds that deployment's runs and imports | The same as for the jobs database, in the PostgreSQL store's own revision chain. Not checked. | The process does not start, and the log names the unknown revision. |
 | The `tz-ps-composer:<version>-sienna` image | Separate from the main image, which this build does not change. | none |
 | Contract additions (`resolution`, the `series_file` part) | A client generated from the new contract gets 422 for a `resolution` in a body. The bundled frontend matches its own server. | The client reports the error. |
 
@@ -2124,7 +2125,7 @@ cannot run at all.
 |---|---|---|
 | 1 | With the new build running, stop new imports and runs reaching it, then let in-flight imports and runs finish. Cancel any that cannot finish through their routes. If the new build cannot run at all, an unfinished import cannot be drained: its staged series file is lost at step 3, and the modeller imports the files again. | No import holds a staged series file. |
 | 2 | Stop the new build: `docker stop <container>`, or end `tz-ps-composer serve`. | No process holds the storage root. |
-| 3 | Downgrade the jobs database with the new build's code to `<parent>`, the `down_revision` of the Sienna revision, which `alembic history` shows. Never downgrade further: an earlier revision drops tables that other features use. `uv run --project backend python -c "from alembic import command; from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_migration_config as c; cfg = c(); cfg.set_main_option('sqlalchemy.url', 'sqlite:///<root>/state/jobs.sqlite'); command.downgrade(cfg, '<parent>')"` from a checkout at the new build's commit. The image has no `uv` and no `backend` project, so in an image deployment run the same `python -c` in a container of the new image, with its storage mounted: `docker run --rm --entrypoint python -v <volume>:/data <new image> -c "..."`, with `sqlite:////data/state/jobs.sqlite` as the URL. On a PostgreSQL warehouse, also downgrade that store to the `down_revision` of its own Sienna revision: `cd backend && uv run alembic -n postgresql -x url=<storage.warehouse_url> downgrade <parent>` from a checkout at the new build's commit, with `PGPASSWORD` set. | `alembic_version` is `<parent>` in each store; the two series-file columns are gone. |
+| 3 | On a git or JSON warehouse, downgrade the jobs database with the new build's code to `<parent>`, the `down_revision` of the Sienna revision, which `alembic history` shows. Never downgrade further: an earlier revision drops tables that other features use. `uv run --project backend python -c "from alembic import command; from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_migration_config as c; cfg = c(); cfg.set_main_option('sqlalchemy.url', 'sqlite:///<root>/state/jobs.sqlite'); command.downgrade(cfg, '<parent>')"` from a checkout at the new build's commit. The image has no `uv` and no `backend` project, so in an image deployment run the same `python -c` in a container of the new image, with its storage mounted: `docker run --rm --entrypoint python -v <volume>:/data <new image> -c "..."`, with `sqlite:////data/state/jobs.sqlite` as the URL. On a PostgreSQL warehouse, the runs and imports are in that database, not in `jobs.sqlite`: downgrade only that store, to the `down_revision` of its own Sienna revision: `cd backend && uv run alembic -n postgresql -x url=<storage.warehouse_url> downgrade <parent>` from a checkout at the new build's commit, with `PGPASSWORD` set. | `alembic_version` is `<parent>` in the store that was downgraded; the two series-file columns are gone. |
 | 4 | Deploy the previous image tag, or install the previous wheel, on the same storage root. | The previous build starts and lists every network. |
 | 5 | Do not save a Sienna network on the previous build. | Its attachments stay only in versions written by this build. |
 
@@ -2140,8 +2141,8 @@ argument, when no connection is passed. The rehearsal confirms every form of the
 - A PyPSA or Calliope network whose current version has a resolution stays unopenable on the
   previous build. The design has no call that clears a resolution, so the step that would
   make it readable is a forward fix, not a rollback.
-- The jobs database loses the series-file columns of finished imports. Their networks are
-  already saved.
+- The store that holds the imports loses the series-file columns of finished imports. Their
+  networks are already saved.
 
 **Point of no return:** step 3, for imports that have not finished. Their staged series file
 can no longer be named. Step 1 exists so that no import is in that state.
