@@ -198,15 +198,15 @@ def test_an_infeasible_solve_fails_the_run_by_default(tmp_path: Path) -> None:
     assert not kept.exists()
 
 
-def test_an_infeasible_solve_that_fails_still_discards_its_input(tmp_path: Path) -> None:
-    """The engine's sweep reaches an input only through a recorded output, and a failed step
-    records none, so a step that fails must free its own input."""
+def test_an_infeasible_solve_that_fails_leaves_no_object_of_its_own(tmp_path: Path) -> None:
+    """The end of a run reaches a handover only through a recorded output, and a step that
+    fails records none, so the step frees its input and its target itself. A step that fails
+    writes no preview either."""
     _save_one_bus(gas_mw=30.0)
 
     run = _run(_build_one_solve(), tmp_path / "kept.jsonl")
 
-    prefix = f"workflow-run/{run.run_id}/solve"
-    assert _list_keys_under(f"{prefix}/input") == []
+    assert _list_keys_under(f"workflow-run/{run.run_id}/solve") == []
 
 
 def test_a_solve_whose_input_discard_fails_still_answers_its_result(

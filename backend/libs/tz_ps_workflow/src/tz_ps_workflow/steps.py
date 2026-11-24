@@ -34,7 +34,7 @@ from tz_ps_workflow._constraints import (
 from tz_ps_workflow._engine import get_current_step
 from tz_ps_workflow._feasibility import FeasibilityReport
 from tz_ps_workflow._run_solve_params import build_step_solve_params
-from tz_ps_workflow._solve_handovers import build_solve_handovers, discard_solve_input
+from tz_ps_workflow._solve_handovers import build_solve_handovers, discard_solve_handover
 from tz_ps_workflow._step import step
 from tz_ps_workflow._step_definition import Recovery
 from tz_ps_workflow.errors import (
@@ -243,11 +243,17 @@ async def solve(
     # Awaiting a run returns once it has an outcome.
     assert outcome is not None
     try:
-        return await asyncio.to_thread(
+        result = await asyncio.to_thread(
             _build_solve_result, run.run_id, outcome, handovers.target, on_infeasible
         )
+    except BaseException:
+        # A step that answers no result records none, so nothing else reaches its target.
+        await asyncio.to_thread(discard_solve_handover, handovers.target, current.object_store)
+        raise
     finally:
-        await asyncio.to_thread(discard_solve_input, handovers.input, current.object_store)
+        # A replay gets the same solve run through the idempotency key, so it needs no input.
+        await asyncio.to_thread(discard_solve_handover, handovers.input, current.object_store)
+    return result
 
 
 @step(

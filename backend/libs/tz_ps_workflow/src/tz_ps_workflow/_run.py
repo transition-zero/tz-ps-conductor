@@ -35,7 +35,9 @@ class RunContents:
 
 class WorkflowRun:
     """A run, as the workflow run store holds it. ``await run`` waits for its end, whatever
-    the outcome, and answers the run."""
+    the outcome, and answers the run. It answers once the store holds the end, and the
+    process that ended the run discards the networks it does not keep after that, so a read
+    straight after it can still answer a network that goes."""
 
     def __init__(
         self,
@@ -93,7 +95,9 @@ class WorkflowRun:
 
     def get_step_output(self, step_key: str) -> object:
         """The output of a RECORD step that answered, read from storage. A RECOMPUTE step
-        keeps none, so it raises StepOutputNotRecordedError."""
+        keeps none, so it raises StepOutputNotRecordedError. Once the run has ended, a step
+        that is not a solve raises StepOutputNotKeptError, and the discard of its network
+        can still be under way, so a read straight after the end can answer either."""
         return self._get_contents().outputs.read_output(step_key)
 
     def get_step_preview(self, step_key: str) -> StepPreview:

@@ -459,11 +459,14 @@ and the editor of milestone 8.
 
 **Decided:** option C, narrowed. The solve step deletes its input handover, and the record
 of a `Network` names an existing handover in place of a second copy **only when those keys
-are under the same run's own prefix**, `workflow-run/<this run id>/`. Without that rule a
-run from a step would record its output as a reference into the earlier run's objects, and
-the deletion of the earlier run would break it. Decided by Claude on the owner's
-instruction of 2026-11-13, not by the owner. Ledger entry D4 in
-`.context/super-epic-817/epic-1441-ledger.md`.
+are under the same step's own prefix**, `workflow-run/<this run id>/<this step key>/`.
+Without that rule a run from a step would record its output as a reference into the earlier
+run's objects, and the deletion of the earlier run would break it. The step's prefix, and
+not the run's, because the end of the run deletes the handovers of each step that is not a
+solve: under the run's prefix a later step could record the handover of an earlier step of
+the same run, and the end of the run would then delete a handover its record still names.
+Decided by Claude on the owner's instruction of 2026-11-13, not by the owner. Ledger entry
+D4 in `.context/super-epic-817/epic-1441-ledger.md`.
 
 A solve keeps its input handover, its target handover and a second copy of the solved
 network in its record (`_solve_handovers.py:18-25`, `_step_outputs.py:91-105`, milestone 1

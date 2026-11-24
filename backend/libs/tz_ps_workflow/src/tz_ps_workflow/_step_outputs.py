@@ -15,7 +15,12 @@ from tz_ps_models import HandoverKeys, ObjectKey
 from tz_ps_ports import ObjectNotFoundError, ObjectStore
 
 from tz_ps_conductor import Network
-from tz_ps_workflow._step_objects import build_handover_keys, build_step_prefix
+from tz_ps_workflow._feasibility import FeasibilityReport
+from tz_ps_workflow._step_objects import (
+    build_handover_keys,
+    build_run_prefix,
+    build_step_prefix,
+)
 from tz_ps_workflow.errors import (
     StepOutputNotKeptError,
     StepOutputNotRecordedError,
@@ -92,12 +97,39 @@ class StepOutputs:
         with stream:
             return stream.read().decode("utf-8")
 
+    def discard_networks_not_kept(self) -> None:
+        """Discards the recorded network of each step of the run that is not a solve. The
+        steps come from storage, so the networks that an earlier attempt of the run recorded
+        go too."""
+        for step_key in self._list_recorded_step_keys():
+            if not self._is_network_kept(step_key):
+                self.discard_networks(step_key)
+
+    def _list_recorded_step_keys(self) -> list[str]:
+        """Each step of the run that storage holds a record for."""
+        prefix = build_run_prefix(self._run_id)
+        suffix = f"/{_RECORDED}/{_RECORD_FILE}"
+        keys = self._object_store.iterate_keys_under(ObjectKey(prefix))
+        return sorted(key[len(prefix) + 1 : -len(suffix)] for key in keys if key.endswith(suffix))
+
+    def _is_network_kept(self, step_key: str) -> bool:
+        """True for a solve, which keeps its network: a step is a solve when its declared
+        output is a ``FeasibilityReport``. A step that this run's workflow does not declare
+        keeps its network too, for the sweep of decision 6 to take."""
+        try:
+            output_type = self._get_output_type(step_key)
+        except KeyError:
+            logger.warning("the end of the run left the networks of the step %s", step_key)
+            return True
+        members = _list_model_classes(output_type).values()
+        return any(issubclass(member, FeasibilityReport) for member in members)
+
     def discard_networks(self, step_key: str) -> None:
-        """Discards each handover the step wrote under its own prefix, and leaves the JSON
-        record whole. A handover outside that prefix stays, because another step owns it.
-        Raises nothing: one object the store refuses must not keep the handovers of the
-        steps after this one."""
-        owned = f"{build_step_prefix(self._run_id, step_key)}/"
+        """Discards each handover the step wrote, and leaves the JSON record whole. A
+        handover the step only names stays, because the step that wrote it owns it. Raises
+        nothing: one object the store refuses must not keep the handovers of the steps after
+        this one."""
+        owned = f"{self._build_prefix(step_key)}/"
         for keys in self._list_network_keys(step_key):
             if keys.topology.startswith(owned):
                 self._discard_object(keys.topology)

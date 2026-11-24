@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_models import NetworkRef, ObjectKey, WorkflowRunStatus
+from tz_ps_models import NetworkRef, ObjectKey, RecordResult, WorkflowRunStatus
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run
 from tz_ps_testing.workflow_steps import append_solve_result
 from tz_ps_workflow import Var, Workflow, WorkflowRun
@@ -17,6 +17,7 @@ from tz_ps_workflow.steps import SolveResult, load, solve
 
 from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_conductor import get_object_store
+from tz_ps_conductor.dependencies import get_workflow_run_store
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.project import Project
 
@@ -218,3 +219,55 @@ def test_a_discard_that_raises_for_one_step_leaves_the_networks_of_the_others_go
     assert _list_keys_under("workflow-run/one-refused-step/third/recorded") == [
         "workflow-run/one-refused-step/third/recorded/output.json"
     ]
+
+
+def test_a_run_whose_end_another_process_recorded_keeps_every_network(tmp_path: Path) -> None:
+    """The process that lost the run must leave the networks for the one that replays it.
+    The store answers CONFLICT to a process that another took the run from."""
+    _save_one_bus()
+    store = get_workflow_run_store()
+    record_outcome = store.record_outcome
+
+    def _answer_conflict(
+        run_id: str, held_by: str | None, status: WorkflowRunStatus, note: str | None = None
+    ) -> RecordResult:
+        record_outcome(run_id, held_by, status, note)
+        return RecordResult.CONFLICT
+
+    with patch.object(store, "record_outcome", _answer_conflict):
+        run = _run_load_and_solve(tmp_path / "kept.jsonl")
+
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
+    assert _list_handovers_under(f"workflow-run/{run.run_id}/load/recorded/value") != []
+
+
+def test_the_end_of_a_run_discards_a_network_that_an_earlier_attempt_recorded() -> None:
+    """The steps to discard come from storage, not from what this attempt ran, so a run that
+    a recovery ends frees what an earlier attempt of it recorded."""
+    run_id = "a-run-of-two-attempts"
+    _build_outputs(run_id).write_output("shape", _build_one_bus_in_memory())
+
+    _build_outputs(run_id).discard_networks_not_kept()
+
+    assert _list_keys_under(f"workflow-run/{run_id}/shape/recorded/value") == []
+
+
+def test_the_end_of_a_run_keeps_the_network_of_a_solve_that_an_earlier_attempt_recorded() -> None:
+    run_id = "a-solve-of-an-earlier-attempt"
+    outputs = _build_outputs(run_id)
+    outputs.write_output(
+        "report",
+        SolveResult(
+            is_feasible=True,
+            detail=None,
+            objective=1.0,
+            run_id=run_id,
+            network=_build_one_bus_in_memory(),
+        ),
+    )
+
+    _build_outputs(run_id).discard_networks_not_kept()
+
+    report = outputs.read_output("report")
+    assert isinstance(report, SolveResult)
+    assert [component.name for component in report.network.list_components("Bus")] == ["bus"]
