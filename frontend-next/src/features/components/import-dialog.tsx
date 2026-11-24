@@ -50,7 +50,9 @@ const NAMED = 3;
 export interface ImportDialogProps {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
-	editing: EditScope;
+	// Undefined while the rows are read again after the network moves on, until when the
+	// dialog keeps its file but cannot apply it.
+	editing: EditScope | undefined;
 	description: ComponentTypeDescription;
 	rows: readonly DraftRow[];
 	series: TypeSeries;
@@ -65,6 +67,7 @@ type Loaded =
 export function ImportDialog({
 	open,
 	onOpenChange,
+	editing,
 	...props
 }: ImportDialogProps) {
 	// A toast's Undo would take back a change on a page the person has left.
@@ -84,14 +87,21 @@ export function ImportDialog({
 	if (opened.open !== open) {
 		setOpened({ open, count: opened.count + (open ? 1 : 0) });
 	}
+	const [last, setLast] = useState(editing);
+	if (editing !== undefined && editing !== last) setLast(editing);
+	const scope = editing ?? last;
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<ImportDialogContent
-				key={opened.count}
-				{...props}
-				undos={undos.current}
-				onDone={() => onOpenChange(false)}
-			/>
+			{scope !== undefined && (
+				<ImportDialogContent
+					key={opened.count}
+					{...props}
+					editing={scope}
+					current={editing !== undefined}
+					undos={undos.current}
+					onDone={() => onOpenChange(false)}
+				/>
+			)}
 		</Dialog>
 	);
 }
@@ -102,9 +112,13 @@ function ImportDialogContent({
 	rows,
 	series,
 	noun,
+	current,
 	undos,
 	onDone,
-}: Omit<ImportDialogProps, "open" | "onOpenChange"> & {
+}: Omit<ImportDialogProps, "open" | "onOpenChange" | "editing"> & {
+	editing: EditScope;
+	// Whether `editing` is the scope of the rows now shown.
+	current: boolean;
 	undos: Map<string, () => void>;
 	onDone: () => void;
 }) {
@@ -224,7 +238,8 @@ function ImportDialogContent({
 	});
 
 	const apply = () => {
-		if (plan === undefined || outcome === undefined || total === 0) return;
+		if (!current || plan === undefined || outcome === undefined || total === 0)
+			return;
 		if (writing.current) return;
 		writing.current = true;
 		setApplied(plan);
@@ -399,7 +414,12 @@ function ImportDialogContent({
 				<Button type="button" variant="ghost" size="lg" onClick={onDone}>
 					{t`Cancel`}
 				</Button>
-				<Button type="button" size="lg" disabled={total === 0} onClick={apply}>
+				<Button
+					type="button"
+					size="lg"
+					disabled={total === 0 || !current}
+					onClick={apply}
+				>
 					{total === 0
 						? t`Import`
 						: plural(total, {

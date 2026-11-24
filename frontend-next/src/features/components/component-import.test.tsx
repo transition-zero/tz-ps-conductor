@@ -1,8 +1,12 @@
+import type { QueryClient } from "@tanstack/react-query";
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBody,
 	FieldDescription,
 	FieldReference,
+	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { beforeEach, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
@@ -18,6 +22,7 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
+import { server } from "@/test/server";
 
 const KEY = draftKey("gb", "zonal");
 
@@ -82,10 +87,11 @@ beforeEach(() => {
 });
 
 async function open() {
-	await renderWithRouter({
+	const rendered = await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
 	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
+	return rendered;
 }
 
 const csv = (text: string, name = "gen.csv") =>
@@ -560,6 +566,53 @@ test("an import adds no row whose name another tab's rename took meanwhile", asy
 	expect(
 		entries.filter((each) => each.op === "create").map((each) => each.name),
 	).toEqual(["New C"]);
+});
+
+test("the dialog keeps its file while the network moves past the rows, and Import waits for them", async () => {
+	// Arrange
+	const { queryClient } = (await open()) as { queryClient: QueryClient };
+	const dialog = await upload(CSV);
+	await dialog.findByRole("button", { name: "Import 3 generators" });
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getListComponentsMockHandler(async ({ params }) => {
+			if (params.type === "generators") await held;
+			const items =
+				params.type === "generators"
+					? GENERATORS
+					: params.type === "buses"
+						? named("Bus", ["Z1", "Z2", "Z3"])
+						: named("Carrier", ["gas", "wind"]);
+			return {
+				version_id: "v8",
+				items,
+				total: items.length,
+				limit: null,
+				offset: 0,
+			};
+		}),
+	);
+
+	// Act
+	act(() => {
+		queryClient.setQueryData<Network>(
+			getGetNetworkQueryKey("gb", "zonal"),
+			(was) => was && { ...was, version_id: "v8" },
+		);
+	});
+
+	// Assert
+	const importButton = () =>
+		within(screen.getByRole("dialog", { name: "Import generators" })).getByRole(
+			"button",
+			{ name: "Import 3 generators" },
+		);
+	await waitFor(() => expect(importButton()).toBeDisabled());
+	release();
+	await waitFor(() => expect(importButton()).toBeEnabled());
 });
 
 test("the preview shows 200 rows, then 200 more at each click", async () => {

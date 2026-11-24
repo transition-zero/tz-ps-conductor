@@ -761,8 +761,7 @@ export function ComponentsPageCard({
 	});
 	const way = useAddWay((state) => state.way);
 	const [importing, setImporting] = useState(false);
-	const canImport =
-		showsGrid && editing !== undefined && description.data !== undefined;
+	const canImport = showsGrid && description.data !== undefined;
 	const openRow = (mode: PanelSource["mode"]) => (row: DraftRow) =>
 		requestPanel({ source: { mode, row } });
 	const duplicating = liveTicked.length === 1 ? liveTicked[0] : undefined;
