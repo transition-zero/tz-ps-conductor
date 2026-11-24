@@ -22,6 +22,7 @@ import {
 import { useInspector } from "@/features/inspector/use-inspector";
 import { HOVER_OPACITY } from "@/features/map/constants";
 import { ABOVE_BUBBLES } from "@/features/map/map-hits";
+import { useMapLayout } from "@/features/map/use-map-layout";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
 	click,
@@ -3083,6 +3084,41 @@ describe("editing", () => {
 		expect(named("branches", "n-c")?.properties.selected).toBe(true);
 	});
 
+	test("a rename and a field change applied together are one Undo step", async () => {
+		// Arrange
+		await openMap();
+		const aside = await editLine();
+		const name = within(aside).getByRole("textbox", { name: "Name" });
+		await waitFor(() => expect(name).toBeEnabled());
+		await userEvent.clear(name);
+		await userEvent.type(name, "n-c new");
+		await typePower(aside, "700");
+		await userEvent.click(
+			within(aside).getByRole("button", { name: "Apply to draft" }),
+		);
+		const panel = within(aside);
+		await panel.findByRole("heading", { name: "n-c new" });
+		await waitFor(() =>
+			expect(panel.getByRole("textbox", { name: /Nominal power/ })).toHaveValue(
+				"700",
+			),
+		);
+
+		// Act
+		await userEvent.click(
+			screen.getByRole("button", { name: "Undo last edit" }),
+		);
+
+		// Assert
+		expect(await panel.findByRole("heading", { name: "n-c" })).toBeVisible();
+		expect(panel.getByRole("textbox", { name: /Nominal power/ })).toHaveValue(
+			"1,490.4",
+		);
+		expect(
+			((await stored()) as { entries?: unknown[] } | undefined)?.entries ?? [],
+		).toEqual([]);
+	});
+
 	test("Escape with input asks Discard your input? and Keep editing keeps it", async () => {
 		// Arrange
 		await openMap();
@@ -3254,52 +3290,6 @@ describe("editing", () => {
 		expect(router.state.location.search).toEqual({ selected: "lines/n-c" });
 	});
 
-	test("a prompt left open when the inspector closes does not return with the next panel", async () => {
-		// Arrange
-		let current = "v2";
-		server.use(
-			getGetNetworkMockHandler(({ params }) =>
-				getGetNetworkResponseMock({
-					name: String(params.name),
-					version_id: current,
-					framework: "pypsa",
-				}),
-			),
-			getGetNetworkMapMockHandler(({ request }) => {
-				const version = new URL(request.url).searchParams.get("version");
-				return version === "v3"
-					? { ...networkMap({ buses: [] }), version_id: "v3" }
-					: { ...SMALL, version_id: version ?? "v2" };
-			}),
-		);
-		const { queryClient } = await openMap();
-		const aside = await editLine();
-		await typePower(aside, "700");
-		click("buses", named("buses", "North"));
-		await discardPrompt();
-		const refresh = (version: string) => {
-			current = version;
-			return act(() =>
-				queryClient.invalidateQueries({
-					queryKey: getGetNetworkQueryKey("gb", "zonal"),
-				}),
-			);
-		};
-
-		// Act
-		await refresh("v3");
-		await screen.findByText("This network has no buses");
-		await refresh("v2");
-		await screen.findByTestId("map");
-		click("buses", named("buses", "North"));
-
-		// Assert
-		expect(await inspector("North")).toBeVisible();
-		expect(
-			screen.queryByRole("dialog", { name: "Discard your input?" }),
-		).toBeNull();
-	});
-
 	test("Select in the map menu with input asks first", async () => {
 		// Arrange
 		const { router } = await openMap();
@@ -3369,6 +3359,247 @@ describe("editing", () => {
 		// Assert
 		await waitFor(() => expect(apply).toBeEnabled());
 		expect(power).toHaveValue("700");
+	});
+
+	const editNorth = async () => {
+		click("buses", named("buses", "North"));
+		const aside = await inspector("North");
+		await userEvent.click(
+			await within(aside).findByRole("button", { name: "Edit" }),
+		);
+		await within(aside).findByRole("heading", { name: "Edit North" });
+		const voltage = await within(aside).findByRole("textbox", {
+			name: /Nominal voltage/,
+		});
+		await userEvent.clear(voltage);
+		await userEvent.type(voltage, "400");
+		return aside;
+	};
+
+	test("Discard on Show in table for the component being edited ends the edit", async () => {
+		// Arrange
+		await openMap();
+		const aside = await editNorth();
+		rightClick("buses", named("buses", "North"));
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Show in table" }),
+		);
+
+		// Act
+		await userEvent.click(
+			within(await discardPrompt()).getByRole("button", { name: "Discard" }),
+		);
+
+		// Assert
+		expect(
+			await within(aside).findByRole("heading", { name: "North" }),
+		).toBeVisible();
+		expect(
+			within(aside).getByRole("textbox", { name: /Nominal voltage/ }),
+		).toHaveValue("380");
+	});
+
+	test("Discard on a Split map click on the component being edited ends the edit", async () => {
+		// Arrange
+		await openMap();
+		const aside = await editNorth();
+		await userEvent.click(screen.getByRole("button", { name: "Split" }));
+		click("buses", named("buses", "North"));
+
+		// Act
+		await userEvent.click(
+			within(await discardPrompt()).getByRole("button", { name: "Discard" }),
+		);
+
+		// Assert
+		expect(
+			await within(aside).findByRole("heading", { name: "North" }),
+		).toBeVisible();
+	});
+
+	test("Show in table with input asks first", async () => {
+		// Arrange
+		const { router } = await openMap();
+		const aside = await editLine();
+		const power = await typePower(aside, "700");
+		rightClick("buses", named("buses", "North"));
+
+		// Act
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Show in table" }),
+		);
+
+		// Assert
+		await discardPrompt();
+		expect(power).toHaveValue("700");
+		expect(router.state.location.search).toEqual({ selected: "lines/n-c" });
+		expect(useMapLayout.getState().split).toBe(false);
+	});
+
+	test("clicking the empty map with input asks first", async () => {
+		// Arrange
+		const { router } = await openMap();
+		const aside = await editLine();
+		const power = await typePower(aside, "700");
+
+		// Act
+		click("none", undefined);
+
+		// Assert
+		await discardPrompt();
+		expect(power).toHaveValue("700");
+		expect(router.state.location.search).toEqual({ selected: "lines/n-c" });
+	});
+
+	test("Back while the map's prompt is open runs only Back on Discard", async () => {
+		// Arrange
+		const { router } = await openMap(`${NETWORK}/map`, true);
+		click("buses", named("buses", "North"));
+		await inspector("North");
+		const aside = await editLine();
+		await typePower(aside, "700");
+		click("buses", named("buses", "Capital"));
+		await discardPrompt();
+		act(() => router.history.back());
+		const visited: unknown[] = [];
+		const stop = router.history.subscribe(() =>
+			visited.push(router.history.location.search),
+		);
+
+		// Act
+		await userEvent.click(
+			within(await discardPrompt()).getByRole("button", { name: "Discard" }),
+		);
+
+		// Assert
+		expect(await inspector("North")).toBeVisible();
+		await settle();
+		expect(router.state.location.search).toEqual({ selected: "buses/North" });
+		expect(visited).toHaveLength(1);
+		stop();
+	});
+
+	test("a refresh that leaves nothing to draw keeps the map and the input until it is discarded, with Apply waiting", async () => {
+		// Arrange
+		let current = "v2";
+		server.use(
+			getGetNetworkMockHandler(({ params }) =>
+				getGetNetworkResponseMock({
+					name: String(params.name),
+					version_id: current,
+					framework: "pypsa",
+				}),
+			),
+			getGetNetworkMapMockHandler(({ request }) => {
+				const version = new URL(request.url).searchParams.get("version");
+				return version === "v3"
+					? { ...networkMap({ buses: [] }), version_id: "v3" }
+					: { ...SMALL, version_id: version ?? "v2" };
+			}),
+		);
+		const { queryClient } = await openMap();
+		const aside = await editLine();
+		const power = await typePower(aside, "700");
+
+		// Act
+		current = "v3";
+		await act(() =>
+			queryClient.invalidateQueries({
+				queryKey: getGetNetworkQueryKey("gb", "zonal"),
+			}),
+		);
+		await settle();
+
+		// Assert
+		expect(power).toBeVisible();
+		expect(power).toHaveValue("700");
+		await waitFor(() =>
+			expect(
+				within(aside).getByRole("button", { name: "Apply to draft" }),
+			).toBeDisabled(),
+		);
+		expect(screen.queryByText("This network has no buses")).toBeNull();
+
+		// Act
+		await userEvent.click(
+			within(aside).getByRole("button", { name: "Cancel" }),
+		);
+		await userEvent.click(
+			within(await discardPrompt()).getByRole("button", { name: "Discard" }),
+		);
+
+		// Assert
+		expect(await screen.findByText("This network has no buses")).toBeVisible();
+		expect(useInspector.getState().target).toBeNull();
+	});
+
+	test("Apply waits for the new version's series as well as its rows", async () => {
+		// Arrange
+		let release = () => {};
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		server.use(
+			getGetNetworkMapMockHandler(({ request }) => ({
+				...SMALL,
+				version_id: new URL(request.url).searchParams.get("version") ?? "v2",
+			})),
+		);
+		const { queryClient } = await openMap();
+		const aside = await editLine();
+		await typePower(aside, "700");
+		const read: string[] = [];
+		server.use(
+			getListComponentsMockHandler(({ request, params }) => {
+				const version =
+					new URL(request.url).searchParams.get("version") ?? "v2";
+				read.push(`${String(params.type)}@${version}`);
+				const items = ROWS[String(params.type)] ?? [];
+				return {
+					version_id: version,
+					items,
+					total: items.length,
+					limit: null,
+					offset: 0,
+				};
+			}),
+			getGetNetworkSeriesIndexMockHandler(async ({ request }) => {
+				const version = new URL(request.url).searchParams.get("version");
+				if (version !== "v3")
+					return { version_id: version ?? "v2", series: {} };
+				await held;
+				const series = { lines: { s_nom: { "n-c": 8760 } } };
+				return { version_id: "v3", series };
+			}),
+		);
+
+		// Act
+		act(() => {
+			queryClient.setQueryData(
+				getGetNetworkQueryKey("gb", "zonal"),
+				(was: { version_id: string } | undefined) =>
+					was && { ...was, version_id: "v3" },
+			);
+		});
+		await settle();
+		await waitFor(() => expect(read).toContain("lines@v3"));
+		await settle();
+
+		// Assert
+		const apply = within(aside).getByRole("button", { name: "Apply to draft" });
+		expect(apply).toBeDisabled();
+
+		// Act
+		release();
+		await waitFor(() => expect(apply).toBeEnabled());
+		await userEvent.click(apply);
+
+		// Assert
+		expect(
+			await within(aside).findByText(
+				"These now hold a series, which the panel does not edit: Nominal power. Put back their values to apply the rest.",
+			),
+		).toBeVisible();
 	});
 
 	test("Escape in view mode closes the drawer", async () => {

@@ -256,3 +256,24 @@ test("a series field's label does not point at its Time series badge", () => {
 	// Assert
 	expect(label?.tagName).not.toBe("LABEL");
 });
+
+test("a value edited in the draft is described as such on its control", () => {
+	// Arrange
+	const row: DraftRow = {
+		...ROW,
+		status: "updated",
+		changed: ["p_nom"],
+		body: { ...BODY, p_nom: 120 } as ComponentBody,
+	};
+
+	// Act
+	const view = show({ kind: "view", row });
+
+	// Assert
+	expect(
+		view.getByRole("textbox", { name: /P nom/ }),
+	).toHaveAccessibleDescription("Edited in your draft");
+	expect(
+		view.getByRole("textbox", { name: /Marginal cost/ }),
+	).not.toHaveAccessibleDescription();
+});

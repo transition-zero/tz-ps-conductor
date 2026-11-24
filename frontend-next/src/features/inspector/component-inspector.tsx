@@ -4,10 +4,6 @@ import { notFound, useBlocker } from "@tanstack/react-router";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import {
-	getGetFrameworkComponentTypeQueryOptions,
-	getListFrameworkComponentTypesQueryOptions,
-} from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { type ReactNode, useId, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -20,11 +16,11 @@ import { useBeforeUnload } from "@/features/component-panel/use-before-unload";
 import { useTypeName } from "@/features/component-panel/use-type-name";
 import type { EditScope } from "@/features/components/use-edit-scope";
 import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
+import { useTypeReferences } from "@/features/components/use-type-references";
 import {
 	gridFields,
 	referenceFields,
 	type TypeSeries,
-	typeTokens,
 } from "@/features/components/utils";
 import { type DraftRow, overlayRows } from "@/features/drafts/draft";
 import { readDraft } from "@/features/drafts/store";
@@ -100,8 +96,9 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		gcTime: Number.POSITIVE_INFINITY,
 		placeholderData: keepPreviousData,
 	});
-	const description = useQuery(
-		getGetFrameworkComponentTypeQueryOptions(target.framework, target.type),
+	const { description, typeItems, tokens } = useTypeReferences(
+		target.framework,
+		target.type,
 	);
 	const carriers = useQuery({
 		...getListComponentsQueryOptions(target.project, target.name, "carriers", {
@@ -135,23 +132,15 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		target.name,
 		target.pinned === undefined,
 	);
-	// The type list maps a reference's component types to url tokens, so a rename
-	// elsewhere in the draft reaches the fields that name it, as on the Components tab.
-	const types = useQuery({
-		...getListFrameworkComponentTypesQueryOptions(target.framework),
-		enabled: target.framework !== "",
-	});
-	const typeItems = types.data?.items;
 	const componentType = description.data?.component_type;
+	// A rename elsewhere in the draft reaches the fields that name it, as on the
+	// Components tab.
 	const references = useMemo(
 		() =>
 			description.data === undefined || typeItems === undefined
 				? undefined
-				: {
-						fields: referenceFields(description.data),
-						tokens: typeTokens(typeItems),
-					},
-		[description.data, typeItems],
+				: { fields: referenceFields(description.data), tokens },
+		[description.data, typeItems, tokens],
 	);
 	const items = rows.data?.items;
 	const overlaid = useMemo(
@@ -337,7 +326,10 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 					)
 				}
 				editing={panelScope}
-				writable={scope !== undefined}
+				writable={
+					scope !== undefined &&
+					series.data?.version_id === rows.data?.version_id
+				}
 				noun={{
 					one: typeNounOne(target.type) ?? singular(componentType ?? ""),
 					other: typeNoun(target.type),
@@ -364,8 +356,12 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 					blocker.reset?.();
 				}}
 				onDiscard={() => {
-					useInspector.getState().discard();
-					if (blocker.status === "blocked") blocker.proceed?.();
+					setEditRow(undefined);
+					// One Discard runs one navigation, and the blocked one wins.
+					if (blocker.status === "blocked") {
+						useInspector.setState({ unsaved: false, asking: null });
+						blocker.proceed?.();
+					} else useInspector.getState().discard();
 				}}
 			/>
 		</aside>

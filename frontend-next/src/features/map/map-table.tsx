@@ -93,14 +93,14 @@ const ROW_CLASSES = { "group/row": () => true };
 
 const clearReveal = () => useMapTable.setState({ reveal: null });
 
-// A saved row is selected and flown to by its saved name; a row added in the draft is
-// not on the canvas, so it does not fly.
+// A saved row is selected and flown to by its saved name; a row added in the draft,
+// struck or not, is not on the canvas, so it does not fly.
 function MapTableName({ data }: DataGridCellProps<DraftRow>) {
 	const { t } = useLingui();
 	const actions = useContext(RowActions);
 	if (data === undefined || actions === null) return null;
-	const created = data.status === "created";
-	const name = created ? data.body.name : data.key;
+	const added = data.saved === undefined;
+	const name = added ? data.body.name : data.key;
 	const label = (
 		<span
 			className={cn("truncate", data.status === "deleted" && "line-through")}
@@ -110,7 +110,7 @@ function MapTableName({ data }: DataGridCellProps<DraftRow>) {
 	);
 	return (
 		<div className="relative flex h-full items-center">
-			{created ? (
+			{added ? (
 				<span className="flex h-full min-w-0 flex-1 items-center px-2.5">
 					{label}
 				</span>
@@ -124,20 +124,23 @@ function MapTableName({ data }: DataGridCellProps<DraftRow>) {
 					{label}
 				</Button>
 			)}
-			{created && <DraftMark label={t`Added in your draft`} />}
+			{data.status === "created" && (
+				<DraftMark label={t`Added in your draft`} />
+			)}
 			{data.status !== "deleted" && data.changed.includes("name") && (
 				<DraftMark label={t`Edited in your draft`} />
 			)}
-			<MapTableActions name={name} />
+			<MapTableActions name={data.body.name} saved={name} />
 		</div>
 	);
 }
 
-function MapTableActions({ name }: { name: string }) {
+// `name` is the name shown; the actions take the row by its `saved` one.
+function MapTableActions({ name, saved }: { name: string; saved: string }) {
 	const { t } = useLingui();
 	const actions = useContext(RowActions);
 	if (actions === null) return null;
-	const selection = { type: actions.type, name };
+	const selection = { type: actions.type, name: saved };
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger
@@ -160,7 +163,7 @@ function MapTableActions({ name }: { name: string }) {
 				className="w-50"
 				container={actions.container}
 			>
-				{actions.inspected === name ? (
+				{actions.inspected === saved ? (
 					<DropdownMenuItem
 						onClick={() => useInspector.getState().target?.onClose()}
 					>
@@ -333,7 +336,7 @@ export function MapTable({
 		[description.data, typeItems, tokens],
 	);
 	// The bus filter is on the saved network, so it keeps the saved rows at its bus
-	// and leaves out the rows the draft adds.
+	// and leaves out the rows the draft adds, struck or not.
 	const listed = useMemo(() => {
 		if (componentType === undefined) return [];
 		const overlaid = overlayRows(
@@ -347,7 +350,7 @@ export function MapTable({
 		);
 		return rowsAt === null
 			? overlaid
-			: overlaid.filter((each) => each.status !== "created");
+			: overlaid.filter((each) => each.saved !== undefined);
 	}, [draft, items, rowsAt, type, componentType, references]);
 	if (
 		isApiNotFound(rows.error) &&

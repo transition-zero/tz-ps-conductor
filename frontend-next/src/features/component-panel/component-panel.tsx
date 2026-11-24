@@ -216,11 +216,12 @@ function ViewBody({
 			>
 				<div className="relative">
 					{changed.has(field.name) && (
-						<DraftMark label={t`Edited in your draft`} />
+						<DraftMark id={`${id}-drafted`} label={t`Edited in your draft`} />
 					)}
 					<PanelControl
 						id={id}
 						field={field}
+						describedBy={changed.has(field.name) ? `${id}-drafted` : undefined}
 						text={
 							field.value_type === "bool"
 								? isSet(row.body, field.name)

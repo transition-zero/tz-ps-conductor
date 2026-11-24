@@ -3,9 +3,14 @@ import { useLingui } from "@lingui/react/macro";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { useInspector } from "@/features/inspector/use-inspector";
 import { MapView } from "@/features/map/map-view";
-import { drawNetwork, networkMapQueryOptions } from "@/features/map/network";
+import {
+	drawNetwork,
+	type Network,
+	networkMapQueryOptions,
+} from "@/features/map/network";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/ui/empty";
@@ -49,7 +54,44 @@ export function MapPage({
 					}),
 		[map.data, i18n, t],
 	);
+	const view = `${project}/${name}/${version ?? ""}`;
+	const drawable =
+		map.data !== undefined &&
+		drawn !== null &&
+		map.data.buses.name.length > 0 &&
+		drawn.bounds !== null
+			? { view, network: drawn, version: map.data.version_id }
+			: null;
+	const [last, setLast] = useState<{
+		view: string;
+		network: Network;
+		version: string;
+	}>();
+	if (
+		drawable !== null &&
+		(last?.view !== view ||
+			last.network !== drawable.network ||
+			last.version !== drawable.version)
+	)
+		setLast(drawable);
+	// While the inspector holds input, a refresh that leaves nothing to draw keeps the
+	// last map, so the input stays; Apply waits, the rows being of a version passed.
+	const unsaved = useInspector((state) => state.unsaved);
+	const shown = drawable ?? (unsaved && last?.view === view ? last : undefined);
 	if (isApiNotFound(map.error)) throw notFound();
+	if (shown !== undefined)
+		return (
+			<MapView
+				key={view}
+				network={shown.network}
+				project={project}
+				name={name}
+				version={shown.version}
+				pinned={version}
+				selected={selected}
+				onSelect={onSelect}
+			/>
+		);
 	if (version === undefined && network.data === undefined) {
 		if (network.error === null) return null;
 		return (
@@ -70,20 +112,7 @@ export function MapPage({
 	}
 	if (map.data.buses.name.length === 0)
 		return <MapPageEmpty title={t`This network has no buses`} />;
-	if (drawn.bounds === null)
-		return <MapPageEmpty title={t`This network's buses have no coordinates`} />;
-	return (
-		<MapView
-			key={`${project}/${name}/${version ?? ""}`}
-			network={drawn}
-			project={project}
-			name={name}
-			version={map.data.version_id}
-			pinned={version}
-			selected={selected}
-			onSelect={onSelect}
-		/>
-	);
+	return <MapPageEmpty title={t`This network's buses have no coordinates`} />;
 }
 
 function MapPageFailed({
