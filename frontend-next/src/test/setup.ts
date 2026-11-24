@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
-import { afterAll, afterEach, beforeAll, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, expect, vi } from "vitest";
 import { registerGridModules } from "@/components/data-grid";
 import { configureGridForTests } from "@/components/data-grid/testing";
 import { draftsSettled, forgetLoadedDrafts } from "@/features/drafts/store";
@@ -27,20 +27,35 @@ vi.mock("zustand", async () => ({
 
 vi.mock("@vis.gl/react-maplibre", () => import("@/test/maplibre"));
 
-const unhandled: string[] = [];
+const unhandled: { test: string | undefined; request: string }[] = [];
+
+function failOnUnhandled(running: string | undefined) {
+	const requests = unhandled
+		.splice(0)
+		.map(({ test, request }) =>
+			test === running ? request : `${request} (from "${test}")`,
+		);
+	if (requests.length > 0) {
+		throw new Error(
+			`No handler answered: ${[...new Set(requests)].join(", ")}`,
+		);
+	}
+}
 
 beforeAll(() => {
-	server.listen({
-		onUnhandledFrame: async ({ frame, defaults }) => {
-			const message = await frame.getUnhandledMessage();
-			unhandled.push(message.match(/• (.+)/)?.[1] ?? message);
-			defaults.error();
-		},
+	server.listen({ onUnhandledFrame: "error" });
+	server.events.on("request:unhandled", ({ request }) => {
+		const url = new URL(request.url);
+		unhandled.push({
+			test: expect.getState().currentTestName,
+			request: `${request.method} ${url.pathname}${url.search}`,
+		});
 	});
 });
 
 afterAll(() => {
 	server.close();
+	failOnUnhandled(undefined);
 });
 
 // jsdom lacks these. The theme provider reads matchMedia, and Base UI popups observe
@@ -78,12 +93,6 @@ beforeAll(async () => {
 
 afterEach(async () => {
 	cleanup();
-	const requests = unhandled.splice(0);
-	if (requests.length > 0) {
-		throw new Error(
-			`No handler answered: ${[...new Set(requests)].join(", ")}`,
-		);
-	}
 	resetMapDouble();
 	server.resetHandlers();
 	localStorage.clear();
@@ -93,4 +102,5 @@ afterEach(async () => {
 	clearIndexedDb();
 	forgetLoadedDrafts();
 	document.documentElement.className = "";
+	failOnUnhandled(expect.getState().currentTestName);
 });

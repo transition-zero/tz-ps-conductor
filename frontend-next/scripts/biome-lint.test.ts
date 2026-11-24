@@ -267,6 +267,12 @@ test.each([
 		PLUGIN.timeout,
 	],
 	[
+		"a waitFor with a quoted timeout",
+		"src/features/x.test.tsx",
+		`import { waitFor } from "@testing-library/react";\nexport const x = () => waitFor(() => {}, { "timeout": 5000 });`,
+		PLUGIN.timeout,
+	],
+	[
 		"a findBy query with its own timeout",
 		"src/features/x.test.tsx",
 		`import { screen } from "@testing-library/react";\nexport const x = () => screen.findByText("G1", {}, { timeout: 5000 });`,
@@ -447,6 +453,16 @@ test.each([
 		"a wait without a timeout",
 		"src/features/x.test.tsx",
 		`import { screen, waitFor } from "@testing-library/react";\nexport const x = () => waitFor(() => screen.findByText("G1", {}, { exact: false }), { interval: 10 });`,
+	],
+	[
+		"a timeout inside a wait's callback",
+		"src/features/x.test.tsx",
+		`import { waitFor } from "@testing-library/react";\nexport const x = (read: (o: { timeout: number }) => void) => waitFor(() => read({ timeout: 1 }));`,
+	],
+	[
+		"a timeout passed to a lookup named like a query",
+		"src/features/x.ts",
+		`export const x = (service: { findById: (o: { timeout: number }) => void }) => service.findById({ timeout: 1 });`,
 	],
 	[
 		"a timeout outside a wait",

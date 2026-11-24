@@ -4,18 +4,21 @@
 // Fails: await waitFor(() => expect(x).toBe(1), { timeout: 5000 });
 //   await screen.findByText("G1", {}, { timeout: 5000 });
 // Passes: await waitFor(() => expect(x).toBe(1));
-//   await screen.findByText("G1");
+//   await waitFor(() => read({ timeout: 1 }));
 // Scope: src/, set in biome.json
 
 language js
 
-`$callee($args)` where {
-	$callee <: or {
-		r"waitFor|find(?:All)?By\w+",
-		`$_.$method` where { $method <: r"find(?:All)?By\w+" }
-	},
-	$args <: contains `{ $props }` where {
-		$props <: contains JsPropertyObjectMember(name=r"timeout") as $timeout
+or {
+	`waitFor($_, $options)`,
+	`$query($_, $_, $options)` where { $query <: r"find(?:All)?By\w+" },
+	`$_.$query($_, $_, $options)` where { $query <: r"find(?:All)?By\w+" }
+} where {
+	$options <: `{ $props }` where {
+		$props <: some or {
+			JsPropertyObjectMember(name=r"timeout"),
+			JsPropertyObjectMember(name=r"[\"']timeout[\"']")
+		} as $timeout
 	},
 	register_diagnostic(span=$timeout, message="Wait on the event, not a longer timeout: src/test/setup.ts sets the one limit.")
 }

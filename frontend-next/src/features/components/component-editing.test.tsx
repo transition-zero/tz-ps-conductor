@@ -1465,10 +1465,8 @@ test("an editor on a row the draft adds writes nothing once another tab discards
 
 test("an editor on a row another tab's draft no longer adds leaves that draft as stored and tells no tab", async () => {
 	// Arrange
-	const heard: unknown[] = [];
-	const otherTab = new BroadcastChannel("conductor.drafts");
-	onTestFinished(() => otherTab.close());
-	otherTab.onmessage = (event) => heard.push(event.data);
+	const told = vi.spyOn(BroadcastChannel.prototype, "postMessage");
+	onTestFinished(() => told.mockRestore());
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
 		baseVersion: "v7",
 		entries: [
@@ -1506,8 +1504,7 @@ test("an editor on a row another tab's draft no longer adds leaves that draft as
 			screen.queryByTestId(gridTestId.cell("Z3 solar", "name")),
 		).toBeNull(),
 	);
-	await new Promise((resolve) => setTimeout(resolve, 50));
-	expect(heard).toEqual([]);
+	expect(told).not.toHaveBeenCalled();
 });
 
 test("an editor on a row the draft adds writes nothing once another tab renames that create and gives its name to another", async () => {

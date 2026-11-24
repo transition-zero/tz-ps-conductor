@@ -215,7 +215,7 @@ test("Create sends the network, opens its Overview with no toast, and refreshes 
 			screen.queryByRole("dialog", { name: "New blank network" }),
 		).toBeNull(),
 	);
-	expect(screen.queryByRole("status")).toBeNull();
+	expect(screen.queryByRole("button", { name: "Close toast" })).toBeNull();
 	await waitFor(() => expect(projectReads).toBeGreaterThan(projectsBefore));
 	expect(networkReads).toBeGreaterThan(networksBefore);
 });
