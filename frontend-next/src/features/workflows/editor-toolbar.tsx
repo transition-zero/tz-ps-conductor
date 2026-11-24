@@ -5,6 +5,7 @@ import { ShortcutsHelp } from "@/features/workflows/shortcuts-help";
 import { useEditor } from "@/features/workflows/use-editor";
 import { useEditorStore } from "@/features/workflows/use-editor-store";
 import { useWorkflowDraft } from "@/features/workflows/use-workflow-draft";
+import { WorkflowHistory } from "@/features/workflows/workflow-history";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
@@ -25,6 +26,7 @@ import {
 	SquareIcon,
 	Undo2Icon,
 } from "@/ui/icons";
+import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 
 /** The editor's bar: the draft's state, undo and redo, the check, Save, and Save and run. */
 export function EditorToolbar({
@@ -57,7 +59,27 @@ export function EditorToolbar({
 		<div className="flex h-12 shrink-0 items-center gap-2 border-b bg-card px-3.5">
 			<h1 className="truncate text-sm font-semibold">{name}</h1>
 			{stored !== undefined && (
-				<Badge variant="secondary">{`v${stored.version.version_number}`}</Badge>
+				<Popover>
+					<PopoverTrigger
+						aria-label={t`History`}
+						title={t`History`}
+						render={
+							<Badge variant="secondary" render={<button type="button" />} />
+						}
+						className="cursor-pointer hover:bg-accent"
+					>
+						{`v${stored.version.version_number}`}
+						<ChevronDownIcon />
+					</PopoverTrigger>
+					<PopoverContent align="start" className="w-110 gap-1 p-2">
+						<b className="px-1 text-sm">{t`History`}</b>
+						<WorkflowHistory
+							project={editor.project}
+							name={name}
+							currentVersionId={stored.version.version_id}
+						/>
+					</PopoverContent>
+				</Popover>
 			)}
 			{(isDirty || isNew) && (
 				<Badge className="bg-brand-soft text-brand animate-in fade-in-0 zoom-in-95 duration-150">

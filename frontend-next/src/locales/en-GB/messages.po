@@ -1280,6 +1280,7 @@ msgstr "by"
 #: src/features/shell/restore-version.tsx
 #: src/features/workflows/new-workflow-dialog.tsx
 #: src/features/workflows/run-values-dialog.tsx
+#: src/features/workflows/workflow-menu.tsx
 msgid "Cancel"
 msgstr "Cancel"
 
@@ -1621,13 +1622,22 @@ msgstr "Controllable links such as HVDC"
 msgid "Copied from"
 msgstr "Copied from"
 
+#: src/features/workflows/workflow-menu.tsx
+msgid "Copied to {next}"
+msgstr "Copied to {next}"
+
 #: src/features/networks/make-copy-dialog.tsx
 msgid "Copies that version's inputs. Drafts, results and History stay with the original."
 msgstr "Copies that version's inputs. Drafts, results and History stay with the original."
 
 #: src/components/data-grid/range-menu.tsx
+#: src/features/workflows/workflow-menu.tsx
 msgid "Copy"
 msgstr "Copy"
+
+#: src/features/workflows/workflow-menu.tsx
+msgid "Copy {name}"
+msgstr "Copy {name}"
 
 #: src/features/networks/copy-network-picker.tsx
 msgid "Copy a network"
@@ -1644,6 +1654,10 @@ msgstr "Copy saved"
 #: src/features/workflows/shortcuts-help.tsx
 msgid "Copy, cut, and paste after the selected step"
 msgstr "Copy, cut, and paste after the selected step"
+
+#: src/features/workflows/workflow-menu.tsx
+msgid "Copy…"
+msgstr "Copy…"
 
 #: src/features/components/use-group-labels.ts
 #: src/features/inspector/use-group-names.ts
@@ -1673,6 +1687,10 @@ msgstr "Could not check the latest version. Your draft is kept."
 #: src/components/data-grid/data-grid.tsx
 msgid "Could not copy the cells."
 msgstr "Could not copy the cells."
+
+#: src/features/workflows/workflow-menu.tsx
+msgid "Could not copy the workflow."
+msgstr "Could not copy the workflow."
 
 #: src/features/networks/new-blank-network-dialog.tsx
 msgid "Could not create the network. Try again."
@@ -1765,6 +1783,10 @@ msgstr "Could not make the copy. Try again."
 msgid "Could not read the current version."
 msgstr "Could not read the current version."
 
+#: src/features/workflows/workflow-history.tsx
+msgid "Could not read the history."
+msgstr "Could not read the history."
+
 #: src/features/networks/use-guarded-edit.ts
 #: src/features/networks/use-stale-reload.ts
 msgid "Could not read the network. Try again."
@@ -1787,6 +1809,14 @@ msgstr "Could not rename the network. Try again."
 #: src/features/projects/project-page.tsx
 msgid "Could not rename the project. Try again."
 msgstr "Could not rename the project. Try again."
+
+#: src/features/workflows/workflow-menu.tsx
+msgid "Could not rename the workflow."
+msgstr "Could not rename the workflow."
+
+#: src/features/workflows/workflow-history.tsx
+msgid "Could not restore the version"
+msgstr "Could not restore the version"
 
 #: src/features/shell/restore-version.tsx
 msgid "Could not restore the version. Try again."
@@ -1872,6 +1902,10 @@ msgstr "Ctrl+S"
 #: src/features/drafts/draft-header-controls.tsx
 msgid "Ctrl+Z"
 msgstr "Ctrl+Z"
+
+#: src/features/workflows/workflow-history.tsx
+msgid "current"
+msgstr "current"
 
 #: src/features/networks/version-history.tsx
 msgid "current version"
@@ -2638,8 +2672,17 @@ msgstr "HiPO interior point (hipo)"
 
 #: src/features/shell/network-tabs.tsx
 #: src/features/shell/placeholder.tsx
+#: src/features/workflows/editor-toolbar.tsx
 msgid "History"
 msgstr "History"
+
+#: src/features/workflows/workflow-menu.tsx
+msgid "History of {name}"
+msgstr "History of {name}"
+
+#: src/features/workflows/workflow-menu.tsx
+msgid "History…"
+msgstr "History…"
 
 #: src/features/workflows/use-status-words.ts
 msgid "hit its pass limit"
@@ -3123,6 +3166,10 @@ msgstr "More"
 msgid "More for {id}"
 msgstr "More for {id}"
 
+#: src/features/workflows/workflow-menu.tsx
+msgid "More for {name}"
+msgstr "More for {name}"
+
 #: src/ui/pagination.tsx
 msgid "More pages"
 msgstr "More pages"
@@ -3183,6 +3230,7 @@ msgstr "MW installed"
 #: src/features/projects/projects-table.tsx
 #: src/features/runs/option-rows.tsx
 #: src/features/workflows/new-workflow-dialog.tsx
+#: src/features/workflows/workflow-menu.tsx
 msgid "Name"
 msgstr "Name"
 
@@ -4052,8 +4100,13 @@ msgid "Removed"
 msgstr "Removed"
 
 #: src/components/rename-dialog.tsx
+#: src/features/workflows/workflow-menu.tsx
 msgid "Rename"
 msgstr "Rename"
+
+#: src/features/workflows/workflow-menu.tsx
+msgid "Rename {name}"
+msgstr "Rename {name}"
 
 #: src/components/rename-dialog.tsx
 msgid "Rename network"
@@ -4070,8 +4123,13 @@ msgstr "Rename the step"
 #: src/features/networks/network-menu.tsx
 #: src/features/projects/project-menu.tsx
 #: src/features/shell/network-menu.tsx
+#: src/features/workflows/workflow-menu.tsx
 msgid "Rename…"
 msgstr "Rename…"
+
+#: src/features/workflows/workflow-menu.tsx
+msgid "Renamed to {next}"
+msgstr "Renamed to {next}"
 
 #: src/features/networks/network-menu.tsx
 #: src/features/projects/project-menu.tsx
@@ -4108,6 +4166,7 @@ msgid "Resize table"
 msgstr "Resize table"
 
 #: src/features/shell/restore-version.tsx
+#: src/features/workflows/workflow-history.tsx
 msgid "Restore"
 msgstr "Restore"
 
@@ -4119,9 +4178,17 @@ msgstr "Restore this version…"
 msgid "Restore v{from}?"
 msgstr "Restore v{from}?"
 
+#: src/features/workflows/workflow-history.tsx
+msgid "Restored as v{number}"
+msgstr "Restored as v{number}"
+
 #: src/features/history/version-panel.tsx
 msgid "restored from {from}"
 msgstr "restored from {from}"
+
+#: src/features/workflows/workflow-menu.tsx
+msgid "Restoring a version saves its workflow as a new version, so nothing is lost."
+msgstr "Restoring a version saves its workflow as a new version, so nothing is lost."
 
 #: src/features/components/results-switch.tsx
 #: src/features/components/use-group-labels.ts
@@ -4908,6 +4975,10 @@ msgstr "The component types could not be read."
 msgid "The components that name it could not be read."
 msgstr "The components that name it could not be read."
 
+#: src/features/workflows/workflow-menu.tsx
+msgid "The copy starts its own history from the current version."
+msgstr "The copy starts its own history from the current version."
+
 #: src/features/drafts/discard-draft-dialog.tsx
 msgid "The draft could not be discarded. It is still in this browser."
 msgstr "The draft could not be discarded. It is still in this browser."
@@ -4994,6 +5065,7 @@ msgid "The pass's input"
 msgstr "The pass's input"
 
 #: src/features/workflows/new-workflow-dialog.tsx
+#: src/features/workflows/workflow-menu.tsx
 msgid "The project already has a workflow of that name."
 msgstr "The project already has a workflow of that name."
 
@@ -5040,6 +5112,10 @@ msgstr "The version was saved, but {name} now has a newer version, so nothing wa
 #: src/features/runs/solve-form.tsx
 msgid "The version was saved, but whether the solve started could not be confirmed."
 msgstr "The version was saved, but whether the solve started could not be confirmed."
+
+#: src/features/workflows/workflow-menu.tsx
+msgid "The workflow keeps its history under the new name."
+msgstr "The workflow keeps its history under the new name."
 
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "Their {networks, plural, one {# network is} other {# networks are}} deleted with them, with every version. This cannot be undone."
@@ -5378,6 +5454,7 @@ msgid "Use a length"
 msgstr "Use a length"
 
 #: src/features/workflows/new-workflow-dialog.tsx
+#: src/features/workflows/workflow-menu.tsx
 msgid "Use lower-case letters, digits and hyphens, starting with a letter."
 msgstr "Use lower-case letters, digits and hyphens, starting with a letter."
 

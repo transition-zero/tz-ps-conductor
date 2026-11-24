@@ -13,6 +13,7 @@ import { projectRunsQueryOptions } from "@/features/workflows/runs";
 import { StatusDot } from "@/features/workflows/status-dot";
 import { useStatusWords } from "@/features/workflows/use-status-words";
 import { useWorkflowDraft } from "@/features/workflows/use-workflow-draft";
+import { WorkflowMenu } from "@/features/workflows/workflow-menu";
 import { problemOf } from "@/lib/errors";
 import { useRelativeTime } from "@/lib/relative-time";
 import { Badge } from "@/ui/badge";
@@ -103,6 +104,14 @@ export function WorkflowsPage() {
 							name={item.name}
 							title={item.version.title}
 							description={item.version.description}
+							menu={
+								<WorkflowMenu
+									project={project}
+									name={item.name}
+									currentVersionId={item.version.version_id}
+									taken={[...names, ...unsaved]}
+								/>
+							}
 						>
 							{edited.has(item.name) && (
 								<Badge className="bg-brand-soft text-brand">{t`Draft`}</Badge>
@@ -137,38 +146,43 @@ function WorkflowRow({
 	title,
 	description,
 	children,
+	menu,
 }: {
 	project: string;
 	name: string;
 	title?: string;
 	description?: string;
 	children: ReactNode;
+	menu?: ReactNode;
 }) {
 	return (
-		<Link
-			to="/projects/$project/workflows/$workflow"
-			params={{ project, workflow: name }}
-			className="group flex items-center gap-4 rounded-xl border bg-card px-4 py-3.5 shadow-xs outline-none transition-shadow duration-150 hover:border-border-strong hover:shadow-sm focus-visible:ring-3 focus-visible:ring-brand-soft"
-		>
-			<span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent text-foreground-secondary group-hover:bg-brand-soft group-hover:text-brand">
-				<WorkflowIcon className="size-4.5" />
-			</span>
-			<span className="grid min-w-0 flex-1 gap-0.5">
-				<span className="flex items-baseline gap-2">
-					<span className="font-mono text-sm font-semibold">{name}</span>
-					{title !== undefined && title !== name && (
-						<span className="truncate text-sm text-foreground-secondary">
-							{title}
+		<div className="group flex items-center gap-2 rounded-xl border bg-card pe-2 shadow-xs transition-shadow duration-150 hover:border-border-strong hover:shadow-sm">
+			<Link
+				to="/projects/$project/workflows/$workflow"
+				params={{ project, workflow: name }}
+				className="flex min-w-0 flex-1 items-center gap-4 rounded-xl px-4 py-3.5 outline-none focus-visible:ring-3 focus-visible:ring-brand-soft"
+			>
+				<span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent text-foreground-secondary group-hover:bg-brand-soft group-hover:text-brand">
+					<WorkflowIcon className="size-4.5" />
+				</span>
+				<span className="grid min-w-0 flex-1 gap-0.5">
+					<span className="flex items-baseline gap-2">
+						<span className="font-mono text-sm font-semibold">{name}</span>
+						{title !== undefined && title !== name && (
+							<span className="truncate text-sm text-foreground-secondary">
+								{title}
+							</span>
+						)}
+					</span>
+					{description !== undefined && description !== "" && (
+						<span className="truncate text-xs text-foreground-faint">
+							{description}
 						</span>
 					)}
 				</span>
-				{description !== undefined && description !== "" && (
-					<span className="truncate text-xs text-foreground-faint">
-						{description}
-					</span>
-				)}
-			</span>
-			<span className="flex shrink-0 items-center gap-2.5">{children}</span>
-		</Link>
+				<span className="flex shrink-0 items-center gap-2.5">{children}</span>
+			</Link>
+			{menu}
+		</div>
 	);
 }

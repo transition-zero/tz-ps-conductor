@@ -54,7 +54,7 @@ export function ConditionEditor({
 		}
 	}
 	return (
-		<span className="inline-flex items-center gap-1">
+		<span className="group/condition inline-flex items-center gap-1">
 			<Test
 				value={value}
 				scope={scope}
@@ -70,7 +70,7 @@ export function ConditionEditor({
 					onClick={() => onChange({ $all: [value, null] })}
 					className={cn(
 						CHIP,
-						"text-foreground-faint hover:bg-accent hover:text-foreground",
+						"w-0 overflow-hidden px-0 text-foreground-faint opacity-0 transition-all group-focus-within/condition:w-auto group-focus-within/condition:px-1.5 group-focus-within/condition:opacity-100 group-hover/condition:w-auto group-hover/condition:px-1.5 group-hover/condition:opacity-100 hover:bg-accent hover:text-foreground motion-reduce:transition-none",
 					)}
 				>
 					<PlusIcon className="size-3" />
@@ -260,7 +260,16 @@ function Test({
 			)}
 			<Choice
 				label={t`How ${label} compares`}
-				shown={operatorWords[compare?.operator ?? ""] ?? compare?.operator}
+				className={
+					compare === undefined
+						? "bg-transparent px-0.5 text-foreground-faint"
+						: undefined
+				}
+				shown={
+					compare === undefined
+						? ""
+						: (operatorWords[compare.operator] ?? compare.operator)
+				}
 				choices={["", ...OPERATORS].map((operator) => ({
 					key: operator || "true",
 					label: operatorWords[operator] ?? operator,

@@ -416,6 +416,65 @@ export function buildDemoHandlers(server = new DemoServer()) {
 			},
 		),
 		http.post(
+			"*/projects/:project/workflows/:name\\:copy",
+			async ({ params, request }) => {
+				const name = String(params.name).replace(/:copy$/, "");
+				const current = server.read(name);
+				const body = (await request.json()) as {
+					name: string;
+					title?: string | null;
+				};
+				if (current === undefined)
+					return problem(
+						404,
+						"workflow-not-found",
+						"Workflow not found",
+						`No workflow '${name}'.`,
+					);
+				if (server.stored.has(body.name))
+					return problem(
+						409,
+						"workflow-exists",
+						"Workflow exists",
+						`The project already stores '${body.name}'.`,
+					);
+				const stored = server.write(
+					{ ...current.form, name: body.name },
+					body.title ?? current.version.title,
+					current.version.description,
+					undefined,
+				);
+				return HttpResponse.json(stored, { status: 201 });
+			},
+		),
+		http.post(
+			"*/projects/:project/workflows/:name/versions/:version\\:restore",
+			({ params }) => {
+				const name = String(params.name);
+				const versionId = String(params.version).replace(/:restore$/, "");
+				const held = server.stored
+					.get(name)
+					?.versions.find(
+						(version) => version.version.version_id === versionId,
+					);
+				const current = server.read(name);
+				if (held === undefined || current === undefined)
+					return problem(
+						404,
+						"workflow-version-not-found",
+						"Version not found",
+						`No version '${versionId}'.`,
+					);
+				const stored = server.write(
+					held.form,
+					held.version.title,
+					held.version.description,
+					current.version.version_id,
+				);
+				return HttpResponse.json(stored);
+			},
+		),
+		http.post(
 			"*/projects/:project/workflows/:name/runs",
 			async ({ params, request }) => {
 				await delay(LATENCY_MS * 2);
