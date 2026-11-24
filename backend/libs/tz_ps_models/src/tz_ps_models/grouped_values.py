@@ -44,8 +44,6 @@ class QueriedValue:
 class GroupLimit:
     count: int
     other: bool = False
-    """Whether the groups left out combine into one more group, rather than being
-    dropped."""
 
 
 @dataclass(frozen=True)

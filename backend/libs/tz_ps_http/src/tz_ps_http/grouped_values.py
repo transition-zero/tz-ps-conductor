@@ -1,5 +1,3 @@
-"""One value grouped as ``POST …/values:query`` answers it."""
-
 from __future__ import annotations
 
 from collections.abc import Sequence

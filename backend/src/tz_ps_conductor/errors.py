@@ -248,5 +248,4 @@ class UnknownGroupKeyError(ConductorError):
     component type holds as one text or yes/no value."""
 
 
-class QueryTimeNotAvailableError(ConductorError):
-    """``time`` was asked of a value that does not vary over time."""
+class QueryTimeNotAvailableError(ConductorError): ...

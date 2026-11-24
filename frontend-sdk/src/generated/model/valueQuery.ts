@@ -73,7 +73,7 @@ export interface ValueQuery {
   aggregate?: ValueQueryAggregate;
   /** By key, the groups to keep before grouping, as `MeasureQuery.filters`; never `time`. */
   filters?: ValueQueryFilters;
-  /** Ignored for a value that does not vary over time. */
+  /** Validated, but has no effect on a value that does not vary over time. */
   time?: ValueTimeQuery;
   /** By key name; keys in `group_by` only, never `time`. A key left out keeps every group. */
   limits?: ValueQueryLimits;

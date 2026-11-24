@@ -151,6 +151,25 @@ class TestABackendThatAnswersThem:
             (GroupedSeries((), (6.0, 7.0)),),
         )
 
+    def test_other_on_a_later_key_is_the_series_one_past_its_kept_groups(
+        self, stored: NetworkWarehouse
+    ) -> None:
+        grouped = stored.read_grouped_values(
+            KEY,
+            _query("component", "carrier", limits={"carrier": GroupLimit(1, other=True)}),
+        )
+
+        assert grouped == GroupedValues(
+            (
+                GroupKeyValues("component", ("g1", "g3", "g2", "g5", "g4"), 5, False),
+                GroupKeyValues("carrier", ("gas",), 3, True),
+            ),
+            (
+                GroupedSeries((0,), (10.0, None, -4.0, None, None)),
+                GroupedSeries((1,), (None, 6.0, None, 1.0, None)),
+            ),
+        )
+
     def test_the_groups_a_limit_leaves_out_are_dropped_without_other(
         self, stored: NetworkWarehouse
     ) -> None:

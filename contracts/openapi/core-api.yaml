@@ -3980,7 +3980,8 @@ components:
             never `time`.
         time:
           $ref: '#/components/schemas/ValueTimeQuery'
-          description: Ignored for a value that does not vary over time.
+          description: >-
+            Validated, but has no effect on a value that does not vary over time.
         limits:
           type: object
           additionalProperties: {$ref: '#/components/schemas/GroupLimit'}
