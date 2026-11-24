@@ -8,7 +8,7 @@ import {
 	getListWorkflowRunNodesMockHandler,
 	getSaveWorkflowRunStepOutputMockHandler,
 } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs.msw";
-import { http } from "msw";
+import { delay, http } from "msw";
 import { expect, test } from "vitest";
 import {
 	network,
@@ -243,8 +243,11 @@ test("a second failed read of the preview stops the reads", async () => {
 	answerRun();
 	let reads = 0;
 	server.use(
-		http.get("*/workflow-runs/:id/preview", () => {
+		// The answer waits, so React renders the pending state of the refetch, which is
+		// what an unguarded effect reads as a fresh failure.
+		http.get("*/workflow-runs/:id/preview", async () => {
 			reads += 1;
+			await delay(20);
 			return problemResponse(404, "step-preview-not-found", "absent");
 		}),
 	);
@@ -255,7 +258,7 @@ test("a second failed read of the preview stops the reads", async () => {
 	// Assert
 	await screen.findByText(/This step answered nothing/);
 	await waitFor(() => expect(reads).toBe(2));
-	await new Promise((settle) => setTimeout(settle, 200));
+	await new Promise((settle) => setTimeout(settle, 500));
 	expect(reads).toBe(2);
 });
 
@@ -276,8 +279,9 @@ test("a failed refresh of the preview keeps the output and the save dialog it ho
 	// Act
 	let failedReads = 0;
 	server.use(
-		http.get("*/workflow-runs/:id/preview", () => {
+		http.get("*/workflow-runs/:id/preview", async () => {
 			failedReads += 1;
+			await delay(20);
 			return problemResponse(410, "step-output-expired", "gone");
 		}),
 	);
@@ -286,6 +290,9 @@ test("a failed refresh of the preview keeps the output and the save dialog it ho
 			queryKey: getGetWorkflowRunStepPreviewQueryKey(ID, { step: "load" }),
 		}),
 	);
+	// The error reaches the panel after the request, through a scheduled notification.
+	await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
+	await new Promise((settle) => setTimeout(settle, 200));
 
 	// Assert
 	expect(failedReads).toBe(1);
