@@ -49,7 +49,13 @@ from tz_ps_models import (
 )
 
 from tz_ps_datawarehouse._logging import raise_logged
-from tz_ps_datawarehouse.adapters.outbound._run_values import RUN_VALUES_FILE
+from tz_ps_datawarehouse.adapters.outbound._run_values import (
+    RUN_VALUE_MEASURES_FILE,
+    RUN_VALUES_DIRECTORY,
+    RUN_VALUES_FILE,
+    parse_run_value_partition,
+    write_run_value_partitions,
+)
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     SeriesToCopy,
     StoredSeries,
@@ -87,7 +93,7 @@ REF_ROOT = "refs/tz-ps-warehouse"
 ATTEMPT_REFS_PREFIX = f"{REF_ROOT}/attempts/"
 RUN_VALUES_REFS_PREFIX = f"{REF_ROOT}/run-values/"
 """Where a version's run values live once added after its commit, keyed by the commit, so
-the version keeps its id. A ref there wins over the commit's own run values file."""
+the version keeps its id. A ref there wins over the commit's own run values."""
 
 
 _VERSION_NUMBER_TRAILER = "Version-Number"
@@ -577,8 +583,8 @@ def write_network_tree(
     run_values: Path | None = None,
 ) -> str:
     """A version's document and every partition it names, as one tree, with its run
-    values file when it has one. The partitions are written to ``dataset`` and left there
-    for the caller.
+    values, split by ``(kind, name)``, when it has any. The partitions are written to
+    ``dataset`` and left there for the caller.
 
     Each partition is a blob git reads off a file, so no partition's bytes are ever
     held in this process.
@@ -603,11 +609,12 @@ def write_network_tree(
         f"{name_segment}.json": write_object(root, _serialize_document(version_to_write.document))
     }
     names = [f"{SERIES_DIRECTORY}/{dataset.build_relative_name(file)}" for file in partitions]
-    files = list(partitions)
+    entries.update(zip(names, write_objects_from_files(root, partitions), strict=True))
     if run_values is not None:
-        names.append(RUN_VALUES_FILE)
-        files.append(run_values)
-    entries.update(zip(names, write_objects_from_files(root, files), strict=True))
+        entries.update(
+            (f"{RUN_VALUES_DIRECTORY}/{path}", blob_sha)
+            for path, blob_sha in _write_run_value_blobs(root, run_values, dataset.limits).items()
+        )
     return write_tree(root, entries)
 
 
@@ -622,16 +629,20 @@ def write_network_tree_over_partitions(
     """A version's document and the partitions of commit ``partitions_from`` it still
     names, each carried by its blob sha, so no partition is read or written. ``document``
     must name no partition that commit does not hold. ``keeps_run_values`` carries that
-    commit's run values file the same way."""
+    commit's run values the same way, in the form it holds them."""
     wanted = parse_partition_pairs(document)
     entries = {f"{name_segment}.json": write_object(root, _serialize_document(document))}
     for path, blob_sha in list_blobs_under(root, partitions_from, SERIES_DIRECTORY):
         if parse_partition_pair(path[len(SERIES_DIRECTORY) + 1 :]) in wanted:
             entries[path] = blob_sha
-    if keeps_run_values:
-        held = find_run_values_sha(root, partitions_from)
-        if held is not None:
-            entries[RUN_VALUES_FILE] = held
+    held = find_run_values_entry(root, partitions_from) if keeps_run_values else None
+    if held is not None and held.kind == "blob":
+        entries[RUN_VALUES_FILE] = held.sha
+    elif held is not None:
+        entries.update(
+            (f"{RUN_VALUES_DIRECTORY}/{path}", blob_sha)
+            for path, blob_sha in list_blobs(root, held.sha)
+        )
     return write_tree(root, entries)
 
 
@@ -641,7 +652,11 @@ def _serialize_document(document: dict[str, Any]) -> bytes:
 
 def list_blobs_under(root: Path, commit_sha: str, directory: str) -> list[tuple[str, str]]:
     """Each file under ``directory`` as its path and blob sha."""
-    found = _run_git(["ls-tree", "-r", "-z", commit_sha, "--", f"{directory}/"], cwd=root)
+    return list_blobs(root, commit_sha, f"{directory}/")
+
+
+def list_blobs(root: Path, tree_ish: str, *paths: str) -> list[tuple[str, str]]:
+    found = _run_git(["ls-tree", "-r", "-z", tree_ish, "--", *paths], cwd=root)
     blobs = []
     for entry in found.decode("utf-8").split("\0"):
         if entry:
@@ -1022,15 +1037,33 @@ def extract_series(
     return dataset
 
 
-def find_run_values(root: Path, commit_sha: str, scratch: Path) -> Path | None:
-    """The version's run values file, extracted into ``scratch``, or None when the version
-    holds none."""
-    blob_sha = find_run_values_sha(root, commit_sha)
-    if blob_sha is None:
+def find_run_values(
+    root: Path,
+    commit_sha: str,
+    scratch: Path,
+    wanted: Collection[tuple[str, str]] | None = None,
+) -> Path | None:
+    """The version's run values, extracted into ``scratch``, or None when the version
+    holds none: one file when it was written before they were split by ``(kind, name)``,
+    and otherwise a directory holding the ``(kind, name)`` pairs of ``wanted``, or every
+    one."""
+    held = find_run_values_entry(root, commit_sha)
+    if held is None:
         return None
-    destination = scratch / RUN_VALUES_FILE
-    write_git_output(["cat-file", "-p", blob_sha], cwd=root, destination=destination)
-    return destination
+    if held.kind == "blob":
+        destination = scratch / RUN_VALUES_FILE
+        write_git_output(["cat-file", "-p", held.sha], cwd=root, destination=destination)
+        return destination
+    directory = scratch / RUN_VALUES_DIRECTORY
+    directory.mkdir(parents=True, exist_ok=True)
+    for path, blob_sha in list_blobs(root, held.sha):
+        if (
+            wanted is None
+            or not path.endswith(".parquet")
+            or (parse_run_value_partition(path) in wanted)
+        ):
+            write_git_output(["cat-file", "-p", blob_sha], cwd=root, destination=directory / path)
+    return directory
 
 
 def build_run_values_ref(commit_sha: str) -> str:
@@ -1051,33 +1084,44 @@ def list_run_values_refs_naming(
     ]
 
 
-def find_run_values_sha(root: Path, commit_sha: str) -> str | None:
-    """The blob of the version's run values: the ref's when any were added after its
-    commit, otherwise the commit's own file, or None when it holds neither."""
+def find_run_values_entry(root: Path, commit_sha: str) -> TreeEntry | None:
+    """The version's run values as an entry of its tree: the ref's when any were added
+    after its commit, otherwise the commit's own, or None when it holds neither. A
+    version written before they were split by ``(kind, name)`` holds a blob, and one
+    written since a tree."""
     added = find_ref_sha(root, build_run_values_ref(commit_sha))
     if added is not None:
-        return added
+        return _RUN_VALUES_ENTRIES[_read_object_kind(root, added)]._replace(sha=added)
     return next(
-        (
-            entry.sha
-            for entry in list_tree_entries(root, commit_sha)
-            if entry.kind == "blob" and entry.name == RUN_VALUES_FILE
-        ),
+        (entry for entry in list_tree_entries(root, commit_sha) if _is_run_values_entry(entry)),
         None,
     )
 
 
+_RUN_VALUES_ENTRIES = {
+    "blob": TreeEntry("100644", "blob", "", RUN_VALUES_FILE),
+    "tree": TreeEntry("040000", "tree", "", RUN_VALUES_DIRECTORY),
+}
+
+
+def _is_run_values_entry(entry: TreeEntry) -> bool:
+    held = _RUN_VALUES_ENTRIES.get(entry.kind)
+    return held is not None and held.name == entry.name
+
+
+def _read_object_kind(root: Path, sha: str) -> str:
+    return _run_git(["cat-file", "-t", sha], cwd=root).decode().strip()
+
+
 def list_tree_entries_with_run_values(root: Path, commit_sha: str) -> list[TreeEntry]:
-    """``list_tree_entries``, with the run values file the version holds now, so a commit
+    """``list_tree_entries``, with the run values the version holds now, so a commit
     carrying the tree forward also carries the run values added after it."""
     entries = [
-        entry
-        for entry in list_tree_entries(root, commit_sha)
-        if not (entry.kind == "blob" and entry.name == RUN_VALUES_FILE)
+        entry for entry in list_tree_entries(root, commit_sha) if not _is_run_values_entry(entry)
     ]
-    blob_sha = find_run_values_sha(root, commit_sha)
-    if blob_sha is not None:
-        entries.append(TreeEntry("100644", "blob", blob_sha, RUN_VALUES_FILE))
+    held = find_run_values_entry(root, commit_sha)
+    if held is not None:
+        entries.append(held)
     return entries
 
 
@@ -1087,13 +1131,32 @@ def find_run_values_ref_sha(root: Path, commit_sha: str) -> str:
     return find_ref_sha(root, build_run_values_ref(commit_sha)) or UNBORN
 
 
-def write_run_values_ref(root: Path, commit_sha: str, run_values: Path, *, expected: str) -> None:
-    """Points the version's run values ref at ``run_values``' bytes. Raises GitCommandError
-    when the ref no longer holds ``expected``, which the caller reads before it reads the
-    run values ``run_values`` was built from."""
-    ref = build_run_values_ref(commit_sha)
-    (blob_sha,) = write_objects_from_files(root, [run_values])
-    update_refs(root, [RefUpdate(ref, blob_sha, expected)])
+def write_run_values_ref(
+    root: Path, commit_sha: str, run_values: Path, limits: DuckdbLimits, *, expected: str
+) -> None:
+    """Points the version's run values ref at a tree of ``run_values``' rows, split by
+    ``(kind, name)``. Raises GitCommandError when the ref no longer holds ``expected``,
+    which the caller reads before it reads the run values ``run_values`` was built from."""
+    tree_sha = write_tree(root, _write_run_value_blobs(root, run_values, limits))
+    update_refs(root, [RefUpdate(build_run_values_ref(commit_sha), tree_sha, expected)])
+
+
+def _write_run_value_blobs(root: Path, run_values: Path, limits: DuckdbLimits) -> dict[str, str]:
+    """Each file of ``run_values`` split by ``(kind, name)``, by its path in the split."""
+    with tempfile.TemporaryDirectory() as scratch:
+        directory = Path(scratch) / RUN_VALUES_DIRECTORY
+        write_run_value_partitions(run_values, directory, limits)
+        partitions = sorted(directory.rglob("*.parquet"))
+        blobs = dict(
+            zip(
+                (file.relative_to(directory).as_posix() for file in partitions),
+                write_objects_from_files(root, partitions),
+                strict=True,
+            )
+        )
+        measures = directory / RUN_VALUE_MEASURES_FILE
+        blobs[RUN_VALUE_MEASURES_FILE] = write_object(root, measures.read_bytes())
+        return blobs
 
 
 def read_blob_at_path(root: Path, commit_sha: str, entry_name: str) -> bytes:

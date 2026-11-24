@@ -15,6 +15,7 @@ from tz_ps_datawarehouse._retired_keys import normalise_retired_keys
 from tz_ps_datawarehouse.backends import get_backend
 from tz_ps_datawarehouse.duckdb_limits import (
     DEFAULT_DUCKDB_MEMORY_LIMIT_BYTES,
+    DEFAULT_DUCKDB_THREADS,
     DUCKDB_TEMP_DIRECTORY,
     DuckdbLimits,
 )
@@ -66,6 +67,10 @@ class StorageConfig(Config):
     disk instead. Lower it on a small machine; a query then takes longer rather than
     failing."""
 
+    duckdb_threads: int = Field(default=DEFAULT_DUCKDB_THREADS, ge=1)
+    """How many threads each query over a version's parquet may run. Raise it on a
+    machine that serves one request at a time."""
+
     @model_validator(mode="before")
     @classmethod
     def _normalise_retired_keys(cls, raw: Any) -> Any:
@@ -105,7 +110,7 @@ class StorageConfig(Config):
     @property
     def duckdb_limits(self) -> DuckdbLimits:
         temp_directory = self.resolved_root_path / DUCKDB_TEMP_DIRECTORY
-        return DuckdbLimits(self.duckdb_memory_limit_bytes, temp_directory)
+        return DuckdbLimits(self.duckdb_memory_limit_bytes, temp_directory, self.duckdb_threads)
 
     @property
     def resolved_root_path(self) -> Path:

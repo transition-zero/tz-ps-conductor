@@ -396,6 +396,18 @@ section keeps only what none of them states.
   `Cache-Control: no-cache`.
 - **The constraint check reads no series.** `constraints:check` and `PUT …/constraints`
   check a model built without its series, so a framework's lookup must read none.
+- **A route, a request field and a response field are named for the data, not for what
+  draws it.** The server draws nothing. A name from the view layer (`colour`, `facet`,
+  `panel`, `entry`, `axis`, `legend`, `card`, `tooltip`, `width`) binds the contract to
+  one picture, so a second consumer must either pretend to be that picture or get a route
+  of its own. Name the keys, the values and the limits, and let the client decide which
+  key is a colour and which is a panel. A parameter that bounds how much data comes back
+  stays a data-access parameter even when the client takes its number from a plot's
+  width, as `max_points` does.
+
+  Two exceptions: a name an external vocabulary declares is not ours to rename, so
+  PyPSA's carrier `color` keeps its name in `MapCarriers`; and `GET …/map` with
+  `get_network_map` is a known deviation, because the contract publishes the name.
 
 ### Domain model
 

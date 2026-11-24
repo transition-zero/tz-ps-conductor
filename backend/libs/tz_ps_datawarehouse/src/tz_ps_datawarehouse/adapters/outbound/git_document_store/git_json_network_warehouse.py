@@ -611,7 +611,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                     self._root, commit_sha, Path(scratch), self._limits
                 ),
                 authoring_import_id=metadata.authoring_import_id,
-                run_values=_git.find_run_values(self._root, commit_sha, Path(scratch)),
+                run_values=self._find_run_values_file(commit_sha, Path(scratch)),
                 authoring_step=_find_step_the_mirror_keeps(
                     metadata.authoring_step, metadata.parent_sha
                 ),
@@ -622,6 +622,15 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         logger.info(
             "published network %r (project %r) where NON_VERSIONED reads it", key.name, key.project
         )
+
+    def _find_run_values_file(self, commit_sha: str, scratch: Path) -> Path | None:
+        """The JSON layout the mirror writes holds a version's run values as one file."""
+        held = _git.find_run_values(self._root, commit_sha, scratch)
+        if held is None or held.is_file():
+            return held
+        whole = scratch / RUN_VALUES_FILE
+        write_measure_failures(held, (), whole, self._limits)
+        return whole
 
     @classmethod
     def build_networks_ref(cls) -> str:
@@ -1624,7 +1633,12 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         commit_sha = self._get_commit_sha(key, version_id)
         with TemporaryDirectory() as scratch:
             table = read_run_value_table(
-                _git.find_run_values(self._root, commit_sha, Path(scratch)),
+                _git.find_run_values(
+                    self._root,
+                    commit_sha,
+                    Path(scratch),
+                    {(query.kind.value, held) for held in query.names} or None,
+                ),
                 self._read_document_at_commit(name, commit_sha),
                 query,
                 self._limits,
@@ -1699,7 +1713,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 raise_logged(logger, NetworkNotFoundError(key))
             if not self._has_version(key, VersionId(commit_sha), refs):
                 raise_logged(logger, VersionNotFoundError(key, VersionId(commit_sha)))
-            _git.write_run_values_ref(self._root, commit_sha, run_values, expected=expected)
+            _git.write_run_values_ref(
+                self._root, commit_sha, run_values, self._limits, expected=expected
+            )
             if current_sha == commit_sha:
                 self._publish_version(key, *_build_segments(key), commit_sha)
 

@@ -1,5 +1,7 @@
 """A version's run values: one parquet file in ``RUN_VALUES_COLUMNS``, which the file-backed
-warehouses keep beside the version's series and copy across without reading."""
+warehouses keep beside the version's series and copy across without reading, or the
+directory git keeps them in, one parquet file for each ``(kind, name)`` and the measures
+file beside them. Every read here takes either."""
 
 from __future__ import annotations
 
@@ -7,7 +9,7 @@ import json
 import shutil
 from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeIs
 
 from tz_ps_models import (
     COMPONENT_KEY,
@@ -25,7 +27,10 @@ from tz_ps_models import (
 )
 from tz_ps_ports import ObjectNotFoundError, StoredObject
 
-from tz_ps_datawarehouse.adapters.outbound._series_codec import _open_connection
+from tz_ps_datawarehouse.adapters.outbound._series_codec import (
+    _open_connection,
+    parse_partition_pair,
+)
 from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 
@@ -33,6 +38,19 @@ if TYPE_CHECKING:
     import duckdb
 
 RUN_VALUES_FILE = "run_values.parquet"
+
+RUN_VALUES_DIRECTORY = "run_values"
+
+RUN_VALUE_MEASURES_FILE = "measures.json"
+"""In a directory of run values, what a file holds in its key-value metadata: the
+measures computed and those failed, under the same keys."""
+
+_PARTITION_BY = ("kind", "name")
+
+
+def parse_run_value_partition(relative: str) -> tuple[str, str]:
+    return parse_partition_pair(relative, _PARTITION_BY)
+
 
 _COMPONENTS = "components"
 
@@ -75,11 +93,11 @@ def copy_run_values(source: StoredObject | Path | None, destination: Path) -> bo
 
 def read_run_value_names(path: Path | None, limits: DuckdbLimits) -> list[RunValueName]:
     """A measure the file names as computed is listed even when it holds no rows."""
-    if path is None or not path.is_file():
+    if not _is_held(path):
         return []
     with _open_connection(limits) as connection:
         rows = connection.execute(
-            f"SELECT DISTINCT kind, name FROM read_parquet({encode_sql_literal(path.as_posix())})"
+            f"SELECT DISTINCT kind, name FROM {_build_held_source(connection, path)}"
         ).fetchall()
         computed = _read_computed_measures(connection, path)
     names = {RunValueName(RunValueKind(kind), str(name)) for kind, name in rows}
@@ -107,7 +125,7 @@ def _write_merged_file(
     connection: duckdb.DuckDBPyConnection, held: Path | None, incoming: Path, destination: Path
 ) -> None:
     incoming_source = _build_held_source(connection, incoming)
-    if held is None or not held.is_file():
+    if not _is_held(held):
         kept_measures: set[str] = set()
         failures: dict[str, MeasureFailure] = {}
         query = f"SELECT * FROM {incoming_source}"
@@ -131,13 +149,10 @@ def write_measure_failures(
     """Writes ``held``'s rows to ``destination`` with ``failures`` recorded, each in place
     of one recorded before for its measure."""
     with _open_connection(limits) as connection:
-        if held is None or not held.is_file():
+        if not _is_held(held):
             computed: set[str] = set()
             recorded: dict[str, MeasureFailure] = {}
-            projection = ", ".join(
-                f"NULL::{_RUN_VALUE_TYPES[name]} AS {name}" for name in RUN_VALUES_COLUMNS
-            )
-            query = f"SELECT {projection} WHERE false"
+            query = f"{_build_empty_projection()} WHERE false"
         else:
             computed = _read_held_measures(connection, held)
             recorded = _read_failures(connection, held)
@@ -147,7 +162,7 @@ def write_measure_failures(
 
 
 def read_measure_failures(path: Path | None, limits: DuckdbLimits) -> list[MeasureFailure]:
-    if path is None or not path.is_file():
+    if not _is_held(path):
         return []
     with _open_connection(limits) as connection:
         failures = _read_failures(connection, path)
@@ -184,14 +199,17 @@ def _read_held_measures(connection: duckdb.DuckDBPyConnection, path: Path) -> se
     return _read_computed_measures(connection, path) | {
         str(row[0])
         for row in connection.execute(
-            f"SELECT DISTINCT name FROM read_parquet({encode_sql_literal(path.as_posix())}) "
-            "WHERE kind = ?",
+            f"SELECT DISTINCT name FROM {_build_held_source(connection, path)} WHERE kind = ?",
             [RunValueKind.MEASURE.value],
         ).fetchall()
     }
 
 
 def _read_metadata(connection: duckdb.DuckDBPyConnection, path: Path, key: str) -> list[str]:
+    if path.is_dir():
+        measures = path / RUN_VALUE_MEASURES_FILE
+        held = json.loads(measures.read_text("utf-8")) if measures.is_file() else {}
+        return [str(held[key])] if key in held else []
     rows = connection.execute(
         "SELECT decode(value) FROM parquet_kv_metadata(?) WHERE decode(key) = ?",
         [path.as_posix(), key],
@@ -224,7 +242,7 @@ def read_run_value_table(
     framework_name = str(document.get("framework_name") or "")
     timesteps = tuple(str(label) for label in document.get("timesteps") or ())
     groups: tuple[RunValueGroup, ...] = ()
-    if path is not None and path.is_file():
+    if _is_held(path):
         groups = _read_groups(path, document, query, limits)
     return RunValueTable(framework_name, timesteps, groups)
 
@@ -264,9 +282,6 @@ def _create_component_table(
     framework names for it, or else the field of its own name."""
     declared = ["component_type", "component_name", *(columns[key] for key in keys)]
     fields = {**_read_measure_keys(str(document.get("framework_name") or "")), **_IDENTITY_FIELDS}
-    connection.execute(
-        f"CREATE TABLE {_COMPONENTS} ({', '.join(f'{column} VARCHAR' for column in declared)})"
-    )
     rows = [
         (
             str(component.get("component_type")),
@@ -275,10 +290,11 @@ def _create_component_table(
         )
         for component in document.get("components") or ()
     ]
-    if rows:
-        connection.executemany(
-            f"INSERT INTO {_COMPONENTS} VALUES ({', '.join('?' * len(declared))})", rows
-        )
+    connection.execute(
+        f"CREATE TABLE {_COMPONENTS} AS SELECT "
+        + ", ".join(f"unnest(?::VARCHAR[]) AS {column}" for column in declared),
+        [[row[position] for row in rows] for position in range(len(declared))],
+    )
 
 
 def _read_measure_keys(framework_name: str) -> Mapping[str, tuple[str, ...]]:
@@ -294,8 +310,14 @@ def _read_key_text(component: Mapping[str, Any], fields: tuple[str, ...]) -> str
     return str(held)
 
 
+def _is_held(path: Path | None) -> TypeIs[Path]:
+    return path is not None and path.exists()
+
+
 def _build_held_source(connection: duckdb.DuckDBPyConnection, path: Path) -> str:
     """A file solved before rows carried a bus reads as if each row's bus were NULL."""
+    if path.is_dir():
+        return _build_partitioned_source(path)
     literal = encode_sql_literal(path.as_posix())
     (held,) = connection.execute(
         "SELECT count(*) FROM parquet_schema(?) WHERE name = ?", [path.as_posix(), _BUS]
@@ -361,3 +383,41 @@ def _build_group_query(
         f"ORDER BY name{''.join(f', {column} NULLS FIRST' for column in grouped)}"
     )
     return statement, parameters
+
+
+def _build_partitioned_source(directory: Path) -> str:
+    """Each partition was written from a source that carries a bus. ``hive_types`` keeps a
+    name such as ``007`` text."""
+    files = sorted(directory.rglob("*.parquet"))
+    if not files:
+        return f"({_build_empty_projection()} WHERE false)"
+    listed = ", ".join(encode_sql_literal(file.as_posix()) for file in files)
+    return (
+        f"read_parquet([{listed}], hive_partitioning = true, "
+        "hive_types = {'kind': VARCHAR, 'name': VARCHAR})"
+    )
+
+
+def _build_empty_projection() -> str:
+    return "SELECT " + ", ".join(
+        f"NULL::{_RUN_VALUE_TYPES[name]} AS {name}" for name in RUN_VALUES_COLUMNS
+    )
+
+
+def write_run_value_partitions(held: Path, directory: Path, limits: DuckdbLimits) -> None:
+    """``held``'s rows as one parquet file for each ``(kind, name)`` under ``directory``,
+    with the measures it computed and failed in ``RUN_VALUE_MEASURES_FILE`` beside them."""
+    directory.mkdir(parents=True, exist_ok=True)
+    with _open_connection(limits) as connection:
+        measures = {
+            key: value
+            for key in (COMPUTED_MEASURES_KEY, FAILED_MEASURES_KEY)
+            for value in _read_metadata(connection, held, key)
+        }
+        connection.execute(
+            f"COPY (SELECT {', '.join(RUN_VALUES_COLUMNS)} FROM "
+            f"{_build_held_source(connection, held)}) "
+            f"TO {encode_sql_literal(directory.as_posix())} "
+            f"(FORMAT PARQUET, PARTITION_BY ({', '.join(_PARTITION_BY)}), OVERWRITE_OR_IGNORE)"
+        )
+    (directory / RUN_VALUE_MEASURES_FILE).write_text(json.dumps(measures), "utf-8")

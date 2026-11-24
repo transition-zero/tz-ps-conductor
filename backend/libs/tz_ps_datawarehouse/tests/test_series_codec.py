@@ -582,3 +582,14 @@ class TestADocumentThatWasAlreadySplit:
             version_to_write.series_values[SeriesIdentity("Generator", "gas", "p_set")].size == 600
         )
         assert version_to_write.series_to_copy_from_previous_version == []
+
+
+def test_a_connection_takes_the_thread_cap(tmp_path: Path) -> None:
+    from tz_ps_datawarehouse.adapters.outbound._series_codec import _open_connection
+
+    limits = DuckdbLimits(DuckdbLimits.build_default(tmp_path).memory_limit_bytes, tmp_path, 3)
+
+    with _open_connection(limits) as connection:
+        held = connection.execute("SELECT current_setting('threads')").fetchone()
+
+    assert held == (3,)

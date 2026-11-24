@@ -436,3 +436,13 @@ def test_the_deleted_networks_are_removed_each_hour_by_default() -> None:
 
     # Assert
     assert settings.deleted_networks_cron == "0 0 * * * *"
+
+
+def test_duckdb_takes_two_threads_unless_the_document_says_otherwise(tmp_path: Path) -> None:
+    assert StorageConfig(root_path=str(tmp_path)).duckdb_limits.threads == 2
+    assert StorageConfig(root_path=str(tmp_path), duckdb_threads=8).duckdb_limits.threads == 8
+
+
+def test_a_thread_cap_below_one_is_refused() -> None:
+    with pytest.raises(ValidationError, match="duckdb_threads"):
+        StorageConfig(duckdb_threads=0)
