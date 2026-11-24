@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 _PROBLEM_BY_REFUSAL: Mapping[RenameRefusal, tuple[int, str]] = {
     "taken": (httpx.codes.CONFLICT, "component-exists"),
 }
+_PROBLEM_JSON = "application/problem+json"
 _REFUSALS = {(status, f"/problems/{slug}") for status, slug in _PROBLEM_BY_REFUSAL.values()}
 
 
@@ -137,7 +138,7 @@ class HttpComponentDriver(HttpDriver):
 
 
 def _is_refusal(response: httpx.Response) -> bool:
-    if response.is_success:
+    if response.headers.get("content-type") != _PROBLEM_JSON:
         return False
     problem_type = response.json().get("type")
     return (response.status_code, problem_type) in _REFUSALS
