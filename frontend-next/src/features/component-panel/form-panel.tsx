@@ -812,6 +812,17 @@ function SeparateCell({
 			{error !== undefined && (
 				<FieldError id={`${id}-error`} className="text-xs">
 					{error}
+					{listed?.failed === true && (
+						<Button
+							type="button"
+							variant="link"
+							size="xs"
+							className="h-auto p-0"
+							onClick={listed.retry}
+						>
+							{t`Try again`}
+						</Button>
+					)}
 				</FieldError>
 			)}
 			{warning !== undefined && (

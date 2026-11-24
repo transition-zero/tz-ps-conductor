@@ -150,7 +150,7 @@ A field is **usual** when it has a default rank, holds a value or a series, is a
 
 **Several names** (add mode only):
 - The panel starts with one "Name" input, with the next free name filled in.
-- "Add another name" puts a new name after the last one. Enter in a name input puts a new name after that one, and no longer submits the form.
+- "Add another name" puts a new name after the last one. Enter in a name input puts a new name after that one, and does not submit the form.
 - The new name counts on from the name above, past names already in use: G1 gives G2, and G09 gives G10.
 - The new name copies the separate values of the name above.
 - With two or more names, the label reads "Names". Each name has an × button, "Remove name N".

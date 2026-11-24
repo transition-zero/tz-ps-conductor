@@ -2466,6 +2466,39 @@ describe("separate values", () => {
 		]);
 	});
 
+	test("a failed read of a reference's names shows the error and Try again in each cell", async () => {
+		// Arrange
+		let fail = true;
+		server.use(
+			getListComponentsMockHandler(({ params }) => {
+				if (params.type === "buses" && fail)
+					throw HttpResponse.json(BOOM, { status: 500 });
+				return rowsPage(params.type);
+			}),
+		);
+		const panel = await panelWithNames(2);
+		await separate(panel, "Bus");
+		await pickIn(panel, "Bus for G1", "Z1");
+		await pickIn(panel, "Bus for G2", "Z2");
+		await submit(panel, 2);
+		expect(
+			await panel.findAllByText("The bus names could not be read."),
+		).toHaveLength(2);
+		fail = false;
+
+		// Act
+		await userEvent.click(
+			panel.getAllByRole("button", { name: "Try again" }).at(0) as HTMLElement,
+		);
+
+		// Assert
+		await waitFor(() =>
+			expect(panel.queryByText("The bus names could not be read.")).toBeNull(),
+		);
+		await submit(panel, 2);
+		expect(await storedBodies()).toEqual([{ bus: "Z1" }, { bus: "Z2" }]);
+	});
+
 	test("Single value reverts the field to the first name's value, with no prompt", async () => {
 		// Arrange
 		const panel = await panelWithNames(2);
