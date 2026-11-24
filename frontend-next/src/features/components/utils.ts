@@ -1,5 +1,5 @@
 import type { I18n } from "@lingui/core";
-import { t } from "@lingui/core/macro";
+import { msg, t } from "@lingui/core/macro";
 import type { QueryClient } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
@@ -387,8 +387,8 @@ export function deletedReferenceIn(
 	};
 }
 
-export const deletedMessage = (name: string) =>
-	t`${name} is deleted in your draft.`;
+export const deletedMessage = (i18n: I18n, name: string) =>
+	i18n._(msg`${name} is deleted in your draft.`);
 
 export const requiredMessage = (field: FieldDescription) => {
 	const label = field.display_name;

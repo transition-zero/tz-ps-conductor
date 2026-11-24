@@ -6,6 +6,7 @@ from datetime import datetime
 
 from tz_ps_models import (
     AuthoringStep,
+    ColumnSelection,
     ComponentSelection,
     CopiedFrom,
     ExportOutcome,
@@ -232,7 +233,7 @@ class ThreadedNetworkWarehouse:
         key: NetworkKey,
         *,
         version_id: VersionId | None = None,
-        components: ComponentSelection | None = None,
+        components: ComponentSelection | ColumnSelection | None = None,
     ) -> NetworkDocument:
         return await to_thread(
             self._networks.get_document, key, version_id=version_id, components=components

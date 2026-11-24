@@ -4,6 +4,8 @@ import { overlayRows } from "@/features/drafts/draft";
 import {
 	type AtVersion,
 	applyRebase,
+	createsTaken,
+	danglingAfter,
 	planRebase,
 	type ReferenceFields,
 	seriesId,
@@ -423,9 +425,37 @@ test("a component the target moved onto the cascade's root is taken by it: its s
 	).toBe("deleted");
 });
 
-test("a cascade of twenty thousand referrers, half moved off its root, is planned at once", () => {
+// A plan passes over a type's rows a fixed number of times, not once per root or
+// referrer.
+const SWEEPS = 10;
+
+// Counts the passes over `rows`: each reads the first row once, however it iterates.
+function sweepsOver<T>(rows: T[]): { rows: T[]; sweeps: () => number } {
+	let sweeps = 0;
+	return {
+		rows: new Proxy(rows, {
+			get(target, property, receiver) {
+				if (property === "0") sweeps += 1;
+				return Reflect.get(target, property, receiver);
+			},
+		}),
+		sweeps: () => sweeps,
+	};
+}
+
+test("a cascade of twenty thousand referrers, half moved off its root, is planned in a few passes over the rows", () => {
 	// Arrange
 	const names = Array.from({ length: 20000 }, (_, index) => `G${index}`);
+	const generators = sweepsOver(
+		names.map(
+			(name, index) =>
+				({
+					component_type: "Generator",
+					name,
+					bus: index % 2 === 0 ? "B" : "B2",
+				}) as ComponentBody,
+		),
+	);
 	const record: DraftRecord = {
 		baseVersion: "v7",
 		entries: [
@@ -444,17 +474,7 @@ test("a cascade of twenty thousand referrers, half moved off its root, is planne
 		axis: axisFingerprint(["a", "b"]),
 		components: new Map([
 			["buses", [{ component_type: "Bus", name: "B" } as ComponentBody]],
-			[
-				"generators",
-				names.map(
-					(name, index) =>
-						({
-							component_type: "Generator",
-							name,
-							bus: index % 2 === 0 ? "B" : "B2",
-						}) as ComponentBody,
-				),
-			],
+			["generators", generators.rows],
 		]),
 		references: REFERENCES,
 		typed: new Map(),
@@ -462,13 +482,12 @@ test("a cascade of twenty thousand referrers, half moved off its root, is planne
 		scopes: new Map(),
 		drafted: new Map(),
 	};
-	const started = performance.now();
 
 	// Act
 	const rebase = planRebase(record, atVersion);
 
 	// Assert
-	expect(performance.now() - started).toBeLessThan(400);
+	expect(generators.sweeps()).toBeLessThanOrEqual(SWEEPS);
 	const [item] = rebase.items;
 	expect(item?.entry.op === "delete" && item.entry.referrers.length).toBe(
 		10000,
@@ -513,10 +532,23 @@ test("a component the draft moves off a cascade's root, which the target put on 
 	expect(afterBatch(next.series, component)).toEqual(record.series);
 });
 
-test("five hundred cascade deletes over twenty thousand referrers are planned at once", () => {
+test("five hundred cascade deletes over twenty thousand referrers are planned in a few passes over the rows", () => {
 	// Arrange
 	const buses = Array.from({ length: 500 }, (_, index) => `B${index}`);
 	const names = Array.from({ length: 20000 }, (_, index) => `G${index}`);
+	const generators = sweepsOver(
+		names.map(
+			(name, index) =>
+				({
+					component_type: "Generator",
+					name,
+					bus: `B${index % 1000}`,
+					carrier: "gas",
+					p_nom: 10,
+					marginal_cost: 3,
+				}) as ComponentBody,
+		),
+	);
 	const record: DraftRecord = {
 		baseVersion: "v7",
 		entries: buses.map((name) => ({
@@ -536,20 +568,7 @@ test("five hundred cascade deletes over twenty thousand referrers are planned at
 				"buses",
 				buses.map((name) => ({ component_type: "Bus", name }) as ComponentBody),
 			],
-			[
-				"generators",
-				names.map(
-					(name, index) =>
-						({
-							component_type: "Generator",
-							name,
-							bus: `B${index % 1000}`,
-							carrier: "gas",
-							p_nom: 10,
-							marginal_cost: 3,
-						}) as ComponentBody,
-				),
-			],
+			["generators", generators.rows],
 		]),
 		references: REFERENCES,
 		typed: new Map(),
@@ -557,13 +576,12 @@ test("five hundred cascade deletes over twenty thousand referrers are planned at
 		scopes: new Map(),
 		drafted: new Map(),
 	};
-	const started = performance.now();
 
 	// Act
 	const rebase = planRebase(record, atVersion);
 
 	// Assert
-	expect(performance.now() - started).toBeLessThan(400);
+	expect(generators.sweeps()).toBeLessThanOrEqual(SWEEPS);
 	const taken = rebase.items.reduce(
 		(sum, item) =>
 			sum + (item.entry.op === "delete" ? item.entry.referrers.length : 0),
@@ -752,4 +770,192 @@ test("a series edit to a create dropped for its taken name is counted left out, 
 
 	// Assert
 	expect(counts).toEqual(new Map([["create-dropped", 1]]));
+});
+
+test("a cascade takes a component whose retype the target already holds, though the draft's base row held another type: Save writes the target's", () => {
+	// Arrange
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "update",
+				type: "shapes",
+				name: "S",
+				patch: { idx: "B", component: "Bus" },
+				before: { idx: "B0", component: "Line" },
+			},
+			{ op: "delete", type: "buses", name: "B", cascade: true, referrers: [] },
+		],
+		series: { shapes: { p_max_pu: { S: { "0": "0.5" } } } },
+	};
+	const atVersion: AtVersion = {
+		...throughAtV8("Line"),
+		components: new Map([
+			["buses", [{ component_type: "Bus", name: "B" } as ComponentBody]],
+			[
+				"shapes",
+				[
+					{
+						component_type: "Shape",
+						name: "S",
+						component: "Bus",
+						idx: "B0",
+					} as ComponentBody,
+				],
+			],
+		]),
+		typed: new Map([["shapes", [SHAPE_IDX]]]),
+		drafted: new Map([
+			[
+				"shapes",
+				[
+					{
+						component_type: "Shape",
+						name: "S",
+						component: "Line",
+						idx: "B0",
+					} as ComponentBody,
+				],
+			],
+		]),
+	};
+	const rebase = planRebase(record, atVersion);
+
+	// Act
+	const next = applyRebase(record, rebase, new Map());
+
+	// Assert
+	if (next === undefined) throw new Error("expected a draft");
+	const component = { baseVersion: next.baseVersion, entries: next.entries };
+	expect(afterBatch(next.series, component)).toEqual({});
+	expect(
+		overlayRows(component, "shapes", "Shape", [
+			{
+				component_type: "Shape",
+				name: "S",
+				component: "Bus",
+				idx: "B0",
+			} as ComponentBody,
+		])[0]?.status,
+	).toBe("deleted");
+});
+
+test("a create that requires a component a cascade takes is left out with its series, and said so", () => {
+	// Arrange
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "shapes",
+				name: "S9",
+				body: { component: "Line", idx: "L" },
+			},
+			{ op: "delete", type: "buses", name: "B", cascade: true, referrers: [] },
+		],
+		series: { shapes: { p_max_pu: { S9: { "0": "0.5" } } } },
+	};
+	const rebase = planRebase(record, throughAtV8("Generator"));
+
+	// Act
+	const next = applyRebase(record, rebase, new Map());
+
+	// Assert
+	expect([...createsTaken(rebase, new Map()).keys()]).toEqual(["shapes/S9"]);
+	expect(seriesLeftOutCounts(rebase, new Map())).toEqual(
+		new Map([["create-dropped", 1]]),
+	);
+	expect(next?.entries).toEqual([
+		{
+			op: "delete",
+			type: "buses",
+			name: "B",
+			cascade: true,
+			referrers: [{ type: "lines", name: "L" }],
+		},
+	]);
+	expect(next?.series).toEqual({});
+});
+
+test("a create that requires a component a cascade takes, renamed off a taken name, is left out with its series, and said so", () => {
+	// Arrange
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [
+			{ op: "create", type: "generators", name: "G", body: { bus: "B" } },
+			{ op: "delete", type: "buses", name: "B", cascade: true, referrers: [] },
+		],
+		series: { generators: { p_max_pu: { G: { "0": "0.5" } } } },
+	};
+	const atVersion = cascadeAtV8({ bus: "B2" });
+	const rebase = planRebase(record, {
+		...atVersion,
+		scopes: new Map([
+			[
+				"generators/G",
+				{ incoming: [], componentType: "Generator", savedOf: () => undefined },
+			],
+		]),
+	});
+	const choices = new Map([["generators/G", "rename" as const]]);
+
+	// Act
+	const next = applyRebase(record, rebase, choices);
+
+	// Assert
+	expect([...createsTaken(rebase, choices).keys()]).toEqual(["generators/G"]);
+	expect(seriesLeftOutCounts(rebase, choices)).toEqual(
+		new Map([["create-dropped", 1]]),
+	);
+	expect(next?.entries).toEqual([
+		{
+			op: "delete",
+			type: "buses",
+			name: "B",
+			cascade: true,
+			referrers: [{ type: "loads", name: "L" }],
+		},
+	]);
+	expect(next?.series).toEqual({});
+});
+
+test("an update that points a saved component at a create a cascade takes names nothing once the create is left out", () => {
+	// Arrange
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "shapes",
+				name: "S9",
+				body: { component: "Line", idx: "L" },
+			},
+			{
+				op: "update",
+				type: "shapes",
+				name: "S",
+				patch: { component: "Shape", idx: "S9" },
+				before: { component: "Generator", idx: "L" },
+			},
+			{ op: "delete", type: "buses", name: "B", cascade: true, referrers: [] },
+		],
+		series: {},
+	};
+	const atVersion: AtVersion = {
+		...throughAtV8("Generator"),
+		references: new Map([
+			...REFERENCES,
+			["shapes", { componentType: "Shape", incoming: [SHAPE_IDX] }],
+		]),
+		typed: new Map([["shapes", [SHAPE_IDX]]]),
+	};
+
+	// Act
+	const rebase = planRebase(record, atVersion);
+
+	// Assert
+	expect([...createsTaken(rebase, new Map()).keys()]).toEqual(["shapes/S9"]);
+	expect(danglingAfter(rebase, new Map())).toEqual(
+		new Map([["shapes/S", [{ field: "idx", name: "S9", by: "shapes/S9" }]]]),
+	);
 });

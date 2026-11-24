@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { RefObject } from "react";
+import { type RefObject, useRef } from "react";
 import type { DraftRow } from "@/features/drafts/draft";
 import {
 	DropdownMenu,
@@ -36,12 +36,15 @@ export function RowMenu({
 	const { t } = useLingui();
 	const name = row.body.name;
 	const deleted = row.status === "deleted";
+	const trigger = useRef<HTMLButtonElement>(null);
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger
+				ref={trigger}
 				aria-label={t`${name} row actions`}
 				// Out of the tab order: focus coming back to the cell would land here, and
-				// Enter would open this menu in place of the name's editor.
+				// Enter would open this menu in place of the name's editor. Shift+F10 or
+				// the menu key on the cell opens it.
 				tabIndex={-1}
 				// The cell would take the press as the start of a range.
 				onPointerDown={(event) => event.stopPropagation()}
@@ -50,7 +53,16 @@ export function RowMenu({
 			>
 				<EllipsisIcon className="size-3.5" />
 			</DropdownMenuTrigger>
-			<DropdownMenuContent align="end" className="w-50">
+			<DropdownMenuContent
+				align="end"
+				className="w-50"
+				// Closed from the keyboard: back to the cell, where Enter edits the name.
+				finalFocus={(closeType) =>
+					(closeType === "keyboard" &&
+						trigger.current?.closest<HTMLElement>('[role="gridcell"]')) ||
+					true
+				}
+			>
 				{deleted ? (
 					<DropdownMenuItem onClick={() => actions.current?.onRestore(row)}>
 						<RotateCcwIcon />

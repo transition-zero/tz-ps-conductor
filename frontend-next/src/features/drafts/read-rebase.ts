@@ -34,12 +34,13 @@ import {
 } from "@/features/drafts/draft";
 import {
 	type AtVersion,
+	choosableOntoHeld,
 	entryId,
+	landingCascades,
 	landingDeletes,
 	planRebase,
 	type Rebase,
 	type ReferenceFields,
-	renamesOntoHeld,
 	seriesDeleted,
 	seriesId,
 	untypedReferences,
@@ -87,23 +88,31 @@ const unreadableBase = (error: unknown) =>
 		(error.status === 500 &&
 			problemOf(error)?.type === "/problems/stored-network-unreadable"));
 
-// Both settled before either's failure is thrown, so no read outlives the plan.
+// Both settled before either's failure is thrown, so no read outlives the plan. A
+// failure other than a 404 is thrown ahead of a 404, as `settledAll` does.
 async function both<A, B>(a: Promise<A>, b: Promise<B>): Promise<[A, B]> {
 	const [first, second] = await Promise.allSettled([a, b]);
-	if (first.status === "rejected") throw first.reason;
-	if (second.status === "rejected") throw second.reason;
-	return [first.value, second.value];
+	if (first.status === "fulfilled" && second.status === "fulfilled") {
+		return [first.value, second.value];
+	}
+	const failures = [first, second].flatMap((each) =>
+		each.status === "rejected" ? [each.reason] : [],
+	);
+	throw failures.find((reason) => !isApiNotFound(reason)) ?? failures[0];
 }
 
-// For reads through the cache, which are not aborted: each settled before the first
-// failure is thrown, so none outlives the attempt.
+// For reads through the cache, which are not aborted: each settled before a failure
+// is thrown, so none outlives the attempt. A failure other than a 404 is thrown ahead
+// of a 404, so the read again on a retired version never hides it.
 async function settledAll<T>(reads: readonly Promise<T>[]): Promise<T[]> {
-	const values: T[] = [];
-	for (const each of await Promise.allSettled(reads)) {
-		if (each.status === "rejected") throw each.reason;
-		values.push(each.value);
+	const settled = await Promise.allSettled(reads);
+	const failures = settled.flatMap((each) =>
+		each.status === "rejected" ? [each.reason] : [],
+	);
+	if (failures.length > 0) {
+		throw failures.find((reason) => !isApiNotFound(reason)) ?? failures[0];
 	}
-	return values;
+	return settled.map((each) => (each as PromiseFulfilledResult<T>).value);
 }
 
 // Not through a cached query: a cancelled read would fail every reader that joined it,
@@ -172,19 +181,24 @@ async function readAll<T, R>(
 // series part's base and at the target in the same parts, keeping of each part only
 // whether each series differs. A base the server will not read leaves every series
 // uncompared, and the axis matched against the draft's stored fingerprint, unless the
-// base network was read and matched label by label. The first failure stops every read
-// before it is thrown.
+// base network was read and matched label by label. Nothing is read where the draft
+// deletes each edited series' component itself, which drops its edits whatever the
+// axis. The first failure stops every read before it is thrown.
 async function readSeriesAt(
 	{ project, name }: Place,
 	record: DraftRecord,
 	target: string,
 	targetAxis: readonly string[],
 	components: ReadonlyMap<string, readonly ComponentBody[]>,
-	deleted: (key: EntryKey) => boolean,
+	deleted: (key: EntryKey) => "own" | "cascade" | undefined,
 	signal: AbortSignal | undefined,
 ): Promise<AtVersion["series"]> {
 	const edited = changedSeries(seriesPart(record));
-	if (edited.length === 0) {
+	if (
+		edited.every(
+			({ type, component }) => deleted({ type, name: component }) === "own",
+		)
+	) {
 		return undefined;
 	}
 	const changed = new Map<string, boolean>();
@@ -237,7 +251,7 @@ async function readSeriesAt(
 		if (
 			!held(type).has(component) ||
 			created.has(entryId({ type, name: component })) ||
-			deleted({ type, name: component })
+			deleted({ type, name: component }) !== undefined
 		) {
 			continue;
 		}
@@ -447,7 +461,7 @@ export async function readRebase(
 				target,
 				timesteps,
 				components,
-				(key) => deleted(key) !== undefined,
+				deleted,
 				signal,
 			);
 			const rebase = planRebase(
@@ -510,8 +524,8 @@ function requiredFields(
 // For each cascade delete whose root the target holds, the rows at the target of every
 // type whose required reference can name a component it takes, added to `components`,
 // so the cascade is found in the target's rows. A type's referrers are read only once
-// the cascade can take one of its components, whichever way each rename onto a taken
-// name is chosen, so the cascade can be found again once the choices apply. The first
+// the cascade can take one of its components, whichever way each rename or create onto
+// a taken name is chosen, so the cascade can be found again once the choices apply. The first
 // pass also reads the types of the referrers the draft stored: one the rows do not
 // hold counts as gone and stays taken. The descriptions come from the cache and are
 // not aborted.
@@ -545,12 +559,13 @@ async function readCascades(
 	);
 	const readDescription = (type: string) =>
 		queryClient.ensureQueryData(componentTypeQueryOptions(framework, type));
-	const eitherWay = renamesOntoHeld(record.entries, components);
+	const eitherWay = choosableOntoHeld(record.entries, components);
 	let pending = new Set(roots.map(({ type }) => type));
 	let stored = new Set(
 		roots.flatMap(({ referrers }) => referrers.map(({ type }) => type)),
 	);
 	while (pending.size > 0) {
+		signal?.throwIfAborted();
 		const described = await settledAll(
 			[...pending].map(async (type) => ({
 				type,
@@ -625,10 +640,15 @@ async function readCascades(
 			}
 			return known.has(component);
 		};
+		const found = landingCascades(record, rows, eitherWay);
 		pending = new Set(
-			landingDeletes(record, rows, eitherWay)
-				.flatMap((entry) => (entry.cascade ? entry.referrers : []))
-				.filter((key) => !references.has(key.type) && held(key))
+			[
+				...found.landing.flatMap((entry) =>
+					entry.cascade ? entry.referrers.filter(held) : [],
+				),
+				...found.creates.values(),
+			]
+				.filter((key) => !references.has(key.type))
 				.map(({ type }) => type),
 		);
 	}
@@ -733,7 +753,7 @@ async function renameScopes(
 		types.items.map((each) => [each.component_type, each.url_token]),
 	);
 	return new Map(
-		await Promise.all(
+		await settledAll(
 			scoped.map(async (entry): Promise<[string, RenameScope]> => {
 				const description = await queryClient.ensureQueryData(
 					componentTypeQueryOptions(framework, entry.type),

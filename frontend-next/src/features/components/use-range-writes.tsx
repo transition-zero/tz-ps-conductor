@@ -162,6 +162,7 @@ export function useRangeWrites({
 	});
 	if (scopeKey.key !== editing?.key) {
 		setScopeKey({ key: editing?.key, generation: scopeKey.generation + 1 });
+		setSetting(undefined);
 	}
 	const { generation } = scopeKey;
 	// A menu Paste writes once the clipboard is read, through the scope shown then if
