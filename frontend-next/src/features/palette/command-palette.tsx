@@ -141,13 +141,6 @@ function NetworkRow({ network }: { network: Network | NetworkSummary }) {
 	);
 }
 
-function listedOrEmpty(listed: Group[], groups: Group[]) {
-	return {
-		listed,
-		empty: listed.length === 0 && groups.every(({ pending }) => !pending),
-	};
-}
-
 function CommandPaletteBody({
 	onPick,
 }: {
@@ -195,8 +188,13 @@ function CommandPaletteBody({
 			};
 		},
 	});
+	const pruned = useRef(new Set<string>());
 	useEffect(() => {
-		if (opened.gone.length > 0) forgetNetworks(opened.gone);
+		const fresh = opened.gone.filter(
+			(entry) => !pruned.current.has(JSON.stringify(entry)),
+		);
+		for (const entry of fresh) pruned.current.add(JSON.stringify(entry));
+		if (fresh.length > 0) forgetNetworks(fresh);
 	}, [opened.gone]);
 	const latestProjects = useQuery({
 		...recentProjectsQueryOptions(),
@@ -386,24 +384,28 @@ function CommandPaletteBody({
 	const shown = groups.filter(
 		({ rows, failed }) => failed || rows?.length !== 0,
 	);
-	const loading = shown.some(
-		({ rows, failed }) => rows === undefined && !failed,
-	);
+	const waiting = shown
+		.filter(({ rows, failed }) => rows === undefined && !failed)
+		.map(({ heading }) => heading);
+	const loading = waiting.length > 0;
 	// The delay counts from when the search is sent, not from the keystroke.
-	const skeletons = useSpinDelay(loading && settled);
+	const skeletons = useSpinDelay(loading, settled);
 	const holding = loading && !skeletons;
-	// A short load keeps the last answered list up; once skeletons show, the last
-	// loading list stays up for their minimum time.
-	const lastLoading = useRef(shown);
-	if (loading) lastLoading.current = shown;
-	const answered = listedOrEmpty(shown, groups);
-	const lastAnswered = useRef<typeof answered>({ listed: [], empty: false });
-	if (!loading && !skeletons) lastAnswered.current = answered;
-	const { listed, empty } = holding
-		? lastAnswered.current
+	// Once drawn, a group's placeholders stay for their minimum time even if it answers.
+	const [drawn, setDrawn] = useState<string[]>([]);
+	if (loading && waiting.join("\n") !== drawn.join("\n")) setDrawn(waiting);
+	const listed = holding
+		? shown.filter(({ rows, failed }) => rows !== undefined || failed)
 		: skeletons
-			? listedOrEmpty(loading ? shown : lastLoading.current, groups)
-			: answered;
+			? groups.flatMap((group) =>
+					drawn.includes(group.heading) && !group.failed
+						? [{ ...group, rows: undefined }]
+						: shown.includes(group)
+							? [group]
+							: [],
+				)
+			: shown;
+	const empty = listed.length === 0 && groups.every(({ pending }) => !pending);
 	const failures = [
 		...new Set(groups.flatMap(({ failed }) => (failed ? [failed] : []))),
 	];
@@ -508,9 +510,7 @@ function CommandPaletteBody({
 			<div role="status" className="sr-only">
 				{empty && t`No results found.`}
 				{failures.join(" ")}
-				{!typing &&
-					listed.some(({ rows, failed }) => rows === undefined && !failed) &&
-					t`Loading…`}
+				{(typing ? spinning : skeletons) && t`Loading…`}
 			</div>
 			<footer className="flex h-11 items-center gap-5 border-t px-6 text-sm text-muted-foreground">
 				<span className="flex items-center gap-1.5">

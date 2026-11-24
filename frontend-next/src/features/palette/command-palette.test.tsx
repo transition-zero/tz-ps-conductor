@@ -16,7 +16,14 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
-import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import {
+	afterEach,
+	beforeEach,
+	expect,
+	onTestFinished,
+	test,
+	vi,
+} from "vitest";
 import {
 	act,
 	fireEvent,
@@ -83,6 +90,10 @@ beforeEach(() => {
 			}),
 		),
 	);
+});
+
+afterEach(() => {
+	vi.useRealTimers();
 });
 
 const palette = () =>
@@ -595,7 +606,7 @@ test("with Projects answered and Networks held, Projects shows its rows, Network
 	await waitFor(() => expect(groupRows("Projects")).toEqual(["GB zonal"]));
 
 	// Assert
-	expect(groups()).toEqual(["Networks", "Projects"]);
+	await waitFor(() => expect(groups()).toEqual(["Networks", "Projects"]));
 	expect(groupRows("Networks")).toEqual([]);
 	expect(placeholders("Networks")).toBeGreaterThan(0);
 	expect(selected()).toEqual([]);
@@ -1282,7 +1293,7 @@ test("nothing is selected while Recent is still loading, and its first row once 
 	await waitFor(() =>
 		expect(groupRows("Projects")).toEqual(["vn", "GB zonal"]),
 	);
-	expect(placeholders("Recent")).toBeGreaterThan(0);
+	await waitFor(() => expect(placeholders("Recent")).toBeGreaterThan(0));
 	expect(selected()).toEqual([]);
 	expect(palette().getByRole("status")).toHaveTextContent("Loading…");
 
@@ -1314,60 +1325,217 @@ test("Projects before typing draws 4 placeholders while it loads", async () => {
 	await waitFor(() => expect(placeholders("Projects")).toBe(4));
 });
 
-test("answers that arrive within 150ms never draw a placeholder", async () => {
+test("an answer within 150ms of the search draws no placeholder, and one still held past 150ms does", async () => {
 	// Arrange
-	remember("b");
-	server.use(networksThatExist());
-	await renderWithRouter({ initialLocation: "/projects/gb" });
-	await screen.findByRole("button", { name: "Search" });
-	let drawn = false;
-	const watching = new MutationObserver(() => {
-		drawn ||= document.querySelector("[data-slot=skeleton]") !== null;
+	// Timeouts only: faking intervals here leaves later tests' dialogs unable to close.
+	vi.useFakeTimers({
+		shouldAdvanceTime: true,
+		toFake: ["setTimeout", "clearTimeout"],
 	});
-	watching.observe(document.body, { childList: true, subtree: true });
-	onTestFinished(() => watching.disconnect());
+	const held = gate();
+	onTestFinished(held.release);
+	server.use(
+		getListAllNetworksMockHandler(async ({ request }) => {
+			if (new URL(request.url).searchParams.has("search")) await held.opened;
+			return page([]);
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/" });
+	await screen.findByRole("button", { name: "Search" });
+	const opened = await openWithKeys();
+	fireEvent.change(opened.getByRole("combobox", { name: "Search" }), {
+		target: { value: "n" },
+	});
+	await act(() => vi.advanceTimersByTimeAsync(150));
 
 	// Act
-	await openWithKeys();
+	await act(() => vi.advanceTimersByTimeAsync(100));
 
 	// Assert
-	await waitFor(() => expect(groupRows("Recent")).toEqual(["bSucceededgb"]));
-	expect(drawn).toBe(false);
+	expect(palette().queryAllByRole("group", { name: "Networks" })).toEqual([]);
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(100));
+
+	// Assert
+	expect(placeholders("Networks")).toBeGreaterThan(0);
 });
 
-test("typing keeps the last list up until answers within 150ms replace it, with no placeholder between", async () => {
+test("a search slower than typing keeps its placeholders through the next keystroke and never shows the groups from before typing", async () => {
 	// Arrange
-	remember("b");
+	const held = gate();
+	onTestFinished(held.release);
 	server.use(
-		networksThatExist(),
-		getListAllNetworksMockHandler(page([summary("de", "de wind")])),
+		getListAllNetworksMockHandler(async ({ request }) => {
+			if (new URL(request.url).searchParams.has("search")) await held.opened;
+			return page([]);
+		}),
+		getListProjectsMockHandler(async ({ request }) => {
+			if (new URL(request.url).searchParams.has("search")) await held.opened;
+			return page(PROJECTS);
+		}),
 	);
-	await renderWithRouter({ initialLocation: "/projects/gb" });
-	await screen.findByRole("button", { name: "Search" });
-	await openWithKeys();
-	await waitFor(() => expect(groupRows("Recent")).toEqual(["bSucceededgb"]));
-	let drawn = false;
-	let emptied = false;
-	const watching = new MutationObserver(() => {
-		drawn ||= document.querySelector("[data-slot=skeleton]") !== null;
-		const dialog = queryPalette();
-		emptied ||= dialog?.querySelector("[role=group]") === null;
-	});
-	watching.observe(document.body, { childList: true, subtree: true });
-	onTestFinished(() => watching.disconnect());
+	await openAndType("/", "n");
+	await waitFor(() => expect(placeholders("Networks")).toBeGreaterThan(0));
+	await act(() => new Promise((settle) => setTimeout(settle, 400)));
 
 	// Act
 	await userEvent.type(
 		palette().getByRole("combobox", { name: "Search" }),
-		"wind",
+		"e",
 	);
 
 	// Assert
-	await waitFor(() =>
-		expect(groupRows("Other projects")).toEqual(["de windSucceededde"]),
+	expect(rows()).not.toContain("Home");
+	expect(rows()).not.toContain("vn");
+	expect(placeholders("Networks")).toBeGreaterThan(0);
+	expect(groupRows("Navigate")).toEqual([
+		"Networks",
+		"New project",
+		"New network",
+	]);
+});
+
+test("opening with a Recent lookup still out shows Projects and Navigate at once", async () => {
+	// Arrange
+	remember("b");
+	const held = gate();
+	onTestFinished(held.release);
+	server.use(
+		getGetNetworkMockHandler(async ({ params }) => {
+			await held.opened;
+			return getGetNetworkResponseMock({
+				project: "gb",
+				name: String(params.name),
+				status: "succeeded",
+			});
+		}),
 	);
-	expect(drawn).toBe(false);
-	expect(emptied).toBe(false);
+	await renderWithRouter({ initialLocation: "/" });
+	await screen.findByRole("button", { name: "Search" });
+
+	// Act
+	await openWithKeys();
+
+	// Assert
+	expect(groups()).toEqual(expect.arrayContaining(["Projects", "Navigate"]));
+	expect(groupRows("Navigate")).toHaveLength(5);
+});
+
+test("Backspace after an empty answer drops No results found. at once", async () => {
+	// Arrange
+	const held = gate();
+	onTestFinished(held.release);
+	server.use(
+		getListAllNetworksMockHandler(async ({ request }) => {
+			if (new URL(request.url).searchParams.get("search") === "z")
+				await held.opened;
+			return page([]);
+		}),
+		getListProjectsMockHandler(async ({ request }) => {
+			if (new URL(request.url).searchParams.get("search") === "z")
+				await held.opened;
+			return page([]);
+		}),
+	);
+	await openAndType("/", "zz");
+	await palette().findByText("No results found.", {
+		selector: "[data-slot=command-empty]",
+	});
+
+	// Act
+	await userEvent.type(
+		palette().getByRole("combobox", { name: "Search" }),
+		"{Backspace}",
+	);
+
+	// Assert
+	expect(palette().queryByText("No results found.")).toBeNull();
+	expect(palette().getByRole("status")).not.toHaveTextContent(
+		"No results found.",
+	);
+});
+
+test("inside gb with solar and wind cached, typing w leaves only wind in In gb at once", async () => {
+	// Arrange
+	server.use(
+		getListNetworksMockHandler(
+			page(
+				["solar", "wind"].map((name) =>
+					getGetNetworkResponseMock({
+						project: "gb",
+						name,
+						status: "not_run",
+					}),
+				),
+			),
+		),
+	);
+	await renderWithRouter({ initialLocation: "/projects/gb" });
+	await screen.findByRole("button", { name: "Search" });
+	const opened = await openWithKeys();
+	await waitFor(() => expect(groupRows("In gb")).toHaveLength(2));
+
+	// Act
+	await userEvent.type(opened.getByRole("combobox", { name: "Search" }), "w");
+
+	// Assert
+	expect(groupRows("In gb")).toEqual(["windNot rungb"]);
+	expect(rows()).not.toContain("solarNot rungb");
+});
+
+test("a search still loading once the spinner shows says Loading… to a screen reader", async () => {
+	// Arrange
+	const held = gate();
+	onTestFinished(held.release);
+	server.use(
+		getListAllNetworksMockHandler(async ({ request }) => {
+			if (new URL(request.url).searchParams.has("search")) await held.opened;
+			return page([]);
+		}),
+	);
+
+	// Act
+	await openAndType("/", "n");
+
+	// Assert
+	await waitFor(() => expect(spinner()).not.toBeNull());
+	expect(palette().getByRole("status")).toHaveTextContent("Loading…");
+
+	// Act
+	held.release();
+
+	// Assert
+	await waitFor(() =>
+		expect(palette().getByRole("status")).not.toHaveTextContent("Loading…"),
+	);
+});
+
+test("a later 404 does not forget a network another tab opened again after an earlier 404 dropped it", async () => {
+	// Arrange
+	remember("b", "c");
+	const held = gate();
+	onTestFinished(held.release);
+	server.use(
+		getGetNetworkMockHandler(async ({ params }) => {
+			if (params.name === "c") await held.opened;
+			throw HttpResponse.json(
+				{ type: "about:blank", title: "Not found", status: 404 },
+				{ status: 404 },
+			);
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/" });
+	await screen.findByRole("button", { name: "Search" });
+	await openWithKeys();
+	await waitFor(() => expect(stored()).toEqual([{ project: "gb", name: "c" }]));
+	remember("b", "c");
+
+	// Act
+	held.release();
+
+	// Assert
+	await waitFor(() => expect(stored()).toEqual([{ project: "gb", name: "b" }]));
 });
 
 test("a 404 cached from an earlier open neither hides nor forgets a network that this open finds", async () => {
@@ -1511,11 +1679,11 @@ test("inside gb, with its networks failing to load, In gb says Couldn't load thi
 	expect(
 		group("In gb").queryByText("Search failed. Keep typing to retry."),
 	).toBeNull();
-	expect(
-		await group("Other projects").findByText(
-			"Search failed. Keep typing to retry.",
-		),
-	).toBeVisible();
+	await waitFor(() =>
+		expect(
+			group("Other projects").getByText("Search failed. Keep typing to retry."),
+		).toBeVisible(),
+	);
 	expect(palette().getByRole("status")).toHaveTextContent(
 		"Couldn't load this project's networks.",
 	);
@@ -1571,4 +1739,18 @@ test("the palette has a Close button a screen reader can reach, which closes it"
 
 	// Assert
 	await waitFor(() => expect(queryPalette()).toBeNull());
+});
+
+test("the Search pill says it opens a dialog, and whether that dialog is open", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: "/" });
+	const pill = await screen.findByRole("button", { name: "Search" });
+	expect(pill).toHaveAttribute("aria-haspopup", "dialog");
+	expect(pill).toHaveAttribute("aria-expanded", "false");
+
+	// Act
+	await userEvent.click(pill);
+
+	// Assert
+	expect(pill).toHaveAttribute("aria-expanded", "true");
 });

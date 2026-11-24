@@ -4,14 +4,15 @@ const DELAY = 150;
 const MINIMUM = 300;
 
 /**
- * Whether to draw a loading state: only once `loading` has lasted 150ms, and then
- * for at least 300ms, so a fast answer never flashes one.
+ * Whether to draw a loading state: only once `loading` has lasted 150ms while
+ * `ready`, and then for at least 300ms, so a fast answer never flashes one. Once
+ * drawn it stays while `loading`, whatever `ready` does.
  */
-export function useSpinDelay(loading: boolean) {
+export function useSpinDelay(loading: boolean, ready = true) {
 	const [shown, setShown] = useState(false);
 	const since = useRef(0);
 	useEffect(() => {
-		if (loading && !shown) {
+		if (loading && ready && !shown) {
 			const timer = setTimeout(() => {
 				since.current = performance.now();
 				setShown(true);
@@ -25,6 +26,6 @@ export function useSpinDelay(loading: boolean) {
 			);
 			return () => clearTimeout(timer);
 		}
-	}, [loading, shown]);
+	}, [loading, ready, shown]);
 	return shown;
 }

@@ -55,6 +55,8 @@ export function SearchPill() {
 				variant="ghost"
 				size="lg"
 				aria-label={t`Search`}
+				aria-haspopup="dialog"
+				aria-expanded={open}
 				aria-keyshortcuts={detectPlatform() === "mac" ? "Meta+K" : "Control+K"}
 				onClick={() => {
 					returnFocus.current = pill.current;
