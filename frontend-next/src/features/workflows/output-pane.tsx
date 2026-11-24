@@ -2,10 +2,11 @@ import { useLingui } from "@lingui/react/macro";
 import { OutputView } from "@/features/workflows/output-view";
 import { findPassPlace } from "@/features/workflows/place";
 import { StatusDot } from "@/features/workflows/status-dot";
-import { findRunNode, hasOutput } from "@/features/workflows/statuses";
+import { hasOutput } from "@/features/workflows/statuses";
 import { stepLabel } from "@/features/workflows/steps";
 import { useEditor } from "@/features/workflows/use-editor";
 import { useEditorStore } from "@/features/workflows/use-editor-store";
+import { readFollowedStep } from "@/features/workflows/use-followed-step";
 import { useStatusWords } from "@/features/workflows/use-status-words";
 import { useStepPreview } from "@/features/workflows/use-step-preview";
 import { useRelativeTime } from "@/lib/relative-time";
@@ -22,11 +23,23 @@ export function OutputPane() {
 	const picked = useEditorStore((state) => state.passes);
 	const words = useStatusWords();
 	const relative = useRelativeTime();
-	const found =
+	// With no step picked, a live run's output follows the step it is on.
+	const followed =
 		selectedId === undefined
+			? readFollowedStep(shown.nodes, shown.isLive)
+			: undefined;
+	const wanted = selectedId ?? followed?.id;
+	const placed =
+		wanted === undefined
 			? undefined
-			: findPassPlace(column, selectedId, shown.nodes, picked);
-	const runNode = found && findRunNode(shown.nodes, found.item.id, found.place);
+			: findPassPlace(column, wanted, shown.nodes, picked);
+	const found =
+		placed === undefined || followed === undefined
+			? placed
+			: { ...placed, key: followed.key };
+	const runNode = shown.nodes?.nodes.find(
+		(node) => node.step_key === found?.key,
+	);
 	const preview = useStepPreview(found?.key ?? "", runNode?.status);
 	if (found === undefined)
 		return (

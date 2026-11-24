@@ -16,6 +16,10 @@ import {
 } from "@/features/workflows/use-editor";
 import { useEditorShortcuts } from "@/features/workflows/use-editor-shortcuts";
 import { useEditorStore } from "@/features/workflows/use-editor-store";
+import {
+	readFollowedStep,
+	useFollowScroll,
+} from "@/features/workflows/use-followed-step";
 import { useRunActions } from "@/features/workflows/use-run-actions";
 import { useShownRun } from "@/features/workflows/use-shown-run";
 import { useWorkflowCheck } from "@/features/workflows/use-workflow-check";
@@ -151,6 +155,10 @@ function LoadedEditor({
 		cancelRun: actions.cancel,
 		isStarting: actions.isStarting,
 	};
+	useFollowScroll(
+		readFollowedStep(shown.nodes, shown.isLive),
+		shown.liveRun?.id,
+	);
 	useEditorShortcuts({
 		undo: () => useWorkflowDraft.getState().undo(draftKey),
 		redo: () => useWorkflowDraft.getState().redo(draftKey),
@@ -180,7 +188,10 @@ function LoadedEditor({
 				/>
 				<ConflictBand />
 				<div className="flex min-h-0 flex-1">
-					<ScrollArea className="canvas-dots min-h-0 min-w-0 flex-1">
+					<ScrollArea
+						data-workflow-canvas
+						className="canvas-dots min-h-0 min-w-0 flex-1"
+					>
 						<WorkflowCanvas />
 					</ScrollArea>
 					<EditorDock />

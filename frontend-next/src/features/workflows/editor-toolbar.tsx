@@ -1,6 +1,7 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { findPassPlace } from "@/features/workflows/place";
+import { ShortcutsHelp } from "@/features/workflows/shortcuts-help";
 import { useEditor } from "@/features/workflows/use-editor";
 import { useEditorStore } from "@/features/workflows/use-editor-store";
 import { useWorkflowDraft } from "@/features/workflows/use-workflow-draft";
@@ -86,6 +87,7 @@ export function EditorToolbar({
 				<Redo2Icon />
 				{t`Redo`}
 			</Button>
+			<ShortcutsHelp />
 			<ProblemsBadge />
 			{live !== undefined ? (
 				<Button

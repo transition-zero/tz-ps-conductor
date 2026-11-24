@@ -82,7 +82,12 @@ export function NodeFrame({
 		editor.shown.stale.has(node.id) && editor.shown.run !== undefined;
 
 	const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-		if (event.target !== event.currentTarget) return;
+		if (event.target !== event.currentTarget) {
+			// Escape from one of the node's values hands the focus back to the node.
+			if (event.key === "Escape" && !event.defaultPrevented)
+				event.currentTarget.focus();
+			return;
+		}
 		handleNodeKeys(event, node.id, editor.edit, () => editor.form);
 	};
 
