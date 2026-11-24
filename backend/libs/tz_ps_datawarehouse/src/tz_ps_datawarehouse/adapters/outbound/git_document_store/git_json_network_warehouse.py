@@ -58,7 +58,9 @@ from tz_ps_models import (
     NetworkSummaryPage,
     NetworkVersion,
     ProjectModel,
+    QueriedValueKind,
     RunAttempt,
+    RunValueKind,
     RunValueName,
     RunValuesQuery,
     RunValueTable,
@@ -1635,9 +1637,31 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     ) -> GroupedValues:
         _, name = _build_segments(key)
         commit_sha = self._get_commit_sha(key, version_id)
-        grouped = read_grouped_values(
-            self._read_document_at_commit(name, commit_sha), query, self._limits
-        )
+        with TemporaryDirectory() as scratch:
+            series_files: list[Path] = []
+            run_values = None
+            if query.value.kind is QueriedValueKind.MEASURE:
+                run_values = _git.find_run_values(
+                    self._root,
+                    commit_sha,
+                    Path(scratch),
+                    {(RunValueKind.MEASURE.value, query.value.name)},
+                )
+            elif query.varies_over_time:
+                series_files = _git.extract_series(
+                    self._root,
+                    commit_sha,
+                    Path(scratch),
+                    self._limits,
+                    {(query.component_type, query.value.name)},
+                ).list_files()
+            grouped = read_grouped_values(
+                self._read_document_at_commit(name, commit_sha),
+                query,
+                self._limits,
+                series_files=series_files,
+                run_values=run_values,
+            )
         logger.debug("read grouped values of network %r (project %r)", key.name, key.project)
         return grouped
 

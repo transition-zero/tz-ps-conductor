@@ -101,6 +101,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     SeriesReader,
     StoredSeries,
     build_document_with_kept_timesteps,
+    parse_partition_pair,
     parse_partition_pairs,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_comparison import read_series_comparison
@@ -1015,7 +1016,22 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             if version_id is not None:
                 self._validate_version(path, key, version_id)
             payload = StoredNetwork.payload_in(path)
-            grouped = read_grouped_values(self._build_document(payload, path), query, self._limits)
+            run_values_name = find_run_values_name(payload)
+            pair = (query.component_type, query.value.name)
+            stored = self._build_stored_series(payload, path)
+            grouped = read_grouped_values(
+                self._build_document(payload, path),
+                query,
+                self._limits,
+                series_files=[
+                    file
+                    for file in stored.list_files()
+                    if parse_partition_pair(stored.build_relative_name(file)) == pair
+                ],
+                run_values=None
+                if run_values_name is None
+                else build_run_values_path(path, run_values_name),
+            )
         logger.debug("read grouped values of network %r (project %r)", key.name, key.project)
         return grouped
 

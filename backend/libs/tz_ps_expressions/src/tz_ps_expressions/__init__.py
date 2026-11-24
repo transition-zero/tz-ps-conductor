@@ -54,10 +54,13 @@ from tz_ps_expressions.problems import (
     list_quantity_match_counts,
     list_syntax_problems,
 )
+from tz_ps_expressions.weighting import TimeWeighting, build_time_weighting
 
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
+    "TimeWeighting",
+    "build_time_weighting",
     "BUILT_INS",
     "MEASURES",
     "find_built_in",

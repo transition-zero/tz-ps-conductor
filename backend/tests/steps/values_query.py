@@ -215,3 +215,22 @@ def _(lifecycle_context: LifecycleContext, values: str, negative: str) -> None:
     held = _find_series(lifecycle_context, "")
     assert held["values"] == [_parse_number(value) for value in _parse_list(values)]
     assert held["negative"] == [_parse_number(value) for value in _parse_list(negative)]
+
+
+@when(parsers.parse('the "{measure}" measure of "{project}"/"{network}" is grouped by "{keys}"'))
+def _(
+    lifecycle_context: LifecycleContext,
+    values_query_context: ValuesQueryContext,
+    measure: str,
+    project: str,
+    network: str,
+    keys: str,
+) -> None:
+    values_query_context.project, values_query_context.network = project, network
+    _query(
+        lifecycle_context,
+        values_query_context,
+        measure,
+        keys,
+        value={"kind": "measure", "name": measure},
+    )

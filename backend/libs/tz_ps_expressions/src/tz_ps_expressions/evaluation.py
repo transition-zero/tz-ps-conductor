@@ -44,6 +44,7 @@ from tz_ps_expressions._tree import (
 )
 from tz_ps_expressions.errors import DivisionByZeroError
 from tz_ps_expressions.measures import CURRENCY, Measure, find_measure
+from tz_ps_expressions.weighting import OBJECTIVE_WEIGHTING, build_time_weighting
 
 _SOLVED_SUFFIX = "_opt"
 
@@ -56,10 +57,6 @@ _CURTAILED_TYPES = (_GENERATOR, "Link", "Store")
 _PER_UNIT_LIMIT = "p_max_pu"
 _SOLVED_CAPACITY = "p_nom_opt"
 _DISPATCH = "p"
-_OBJECTIVE_WEIGHTING = "objective"
-_PRICE = ("Bus", "marginal_price")
-"""PyPSA averages a bus's price and money over time by the objective weighting, and every
-other value by the weighting that counts energy."""
 _OPEX = "opex"
 _ONCE_COSTS = (("start_up", "start_up_cost"), ("shut_down", "shut_down_cost"))
 """Each event and its cost. PyPSA charges a start-up or a shut-down once, however many hours
@@ -362,11 +359,7 @@ class _Calculation:
         facts = source.find_attribute(owner, attribute)
         assert facts is not None
         values, is_held = source.read_values(owner, attribute, targets, facts.is_over_time)
-        weighting = (
-            _OBJECTIVE_WEIGHTING
-            if (owner, attribute) == _PRICE
-            else self._source.energy_weighting_name
-        )
+        weighting = build_time_weighting(owner, attribute, self._source.energy_weighting_name).name
         cells = Cells(
             values,
             is_held,
@@ -443,8 +436,10 @@ class _Calculation:
     def _build_energy(self, cells: Cells, *, is_money: bool = False) -> Cells:
         """A measure over time is stored already multiplied by its snapshot weighting, so
         it is an energy, or money, in each timestep."""
-        name = _OBJECTIVE_WEIGHTING if is_money else self._source.energy_weighting_name
-        return replace(cells, hours=1, weighting=self._build_weighting(name))
+        weighting = build_time_weighting(
+            "", "", self._source.energy_weighting_name, CURRENCY if is_money else ""
+        )
+        return replace(cells, hours=1, weighting=self._build_weighting(weighting.name))
 
     def _read_once_costs(self, cells: Cells) -> FloatGrid | None:
         """Each row's start-up and shut-down costs at each timestep, None where no row has
@@ -607,7 +602,7 @@ def _build_one_name(cells: Cells) -> Cells:
 def _build_combined_weighting(left: Weighting | None, right: Weighting | None) -> Weighting | None:
     """A value that reads a bus's price keeps the price's weighting, as PyPSA's revenue
     does."""
-    if left is None or (right is not None and right.name == _OBJECTIVE_WEIGHTING):
+    if left is None or (right is not None and right.name == OBJECTIVE_WEIGHTING):
         return right
     return left
 

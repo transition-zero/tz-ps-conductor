@@ -25,10 +25,10 @@ from tz_ps_datawarehouse import (
     SnapshotWeightingsChange,
     StepSave,
     TimestepsChange,
-    ValuesQueryNotSupportedError,
     VersionConflictError,
     Warehouse,
 )
+from tz_ps_expressions import build_time_weighting
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
@@ -524,30 +524,42 @@ class Project:
         self, name: str, query: ValueQuery, *, version_id: VersionId | None = None
     ) -> GroupedValuesRead:
         """One value of one component type, grouped as ``query`` says, at ``version_id``
-        or the current version. Raises what ``get_network_record`` raises, what
+        or the current version. An output attribute or a measure is read from the results
+        that version holds. Raises what ``get_network_record`` raises, what
         ``build_queried_value_facts`` raises, RunValuesNotKeptError for a measure where the
-        warehouse keeps none, and ValuesQueryNotSupportedError for a value this server
-        cannot group yet."""
+        warehouse keeps none, NetworkNotSolvedError for results of a version that holds
+        none, and what ``NetworkWarehouse.read_grouped_values`` raises."""
         key = NetworkKey(project=self.name, name=name)
         networks = self._warehouse.networks
         record = networks.get_record(key, version_id=version_id)
-        component_type = Framework.get(record.framework_name).get_component_type(
-            query.component_type
-        )
+        framework = Framework.get(record.framework_name)
+        component_type = framework.get_component_type(query.component_type)
         facts = build_queried_value_facts(component_type, query, record.framework_name)
         if query.value.kind is QueriedValueKind.MEASURE and not networks.keeps_run_values:
             raise RunValuesNotKeptError(key)
-        if facts.is_result or facts.varies_over_time:
-            raise ValuesQueryNotSupportedError(
-                key, "a value that varies over time or that a solve writes is not read yet"
-            )
+        results_run_id = None
+        if facts.is_result:
+            self._validate_solved(record)
+            results_run_id = record.version.authoring_run_id
         grouped = networks.read_grouped_values(
             key,
-            replace(query, default=facts.default, key_defaults=facts.key_defaults),
+            replace(
+                query,
+                default=facts.default,
+                key_defaults=facts.key_defaults,
+                varies_over_time=facts.varies_over_time,
+                time_weighting=build_time_weighting(
+                    component_type.name, query.value.name, framework.energy_weighting_name
+                ).name,
+            ),
             version_id=record.version.version_id,
         )
         return GroupedValuesRead(
-            record.version.version_id, None, facts.unit, facts.varies_over_time, grouped
+            record.version.version_id,
+            results_run_id,
+            facts.unit,
+            facts.varies_over_time,
+            grouped,
         )
 
     def calculate_derived_values(

@@ -38,6 +38,11 @@ class ValuesQueryNotSupportedError(RuntimeError):
         self.key = key
 
 
+class QueryTooLargeError(RuntimeError):
+    def __init__(self, numbers: int, limit: int) -> None:
+        super().__init__(f"the answer holds {numbers} numbers, more than the {limit} allowed")
+
+
 class RunValuesNotKeptError(RuntimeError):
     """The warehouse keeps no run values, so a solve's measures and per-cell duals cannot
     be read from it."""

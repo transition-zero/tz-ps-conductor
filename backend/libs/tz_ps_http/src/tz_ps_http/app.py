@@ -25,6 +25,7 @@ from tz_ps_datawarehouse import (
     NetworkRenameNotSupportedError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
+    QueryTooLargeError,
     RunNotFoundError,
     RunValuesNotKeptError,
     SeriesChangeRefusedError,
@@ -655,6 +656,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     QueryTimeNotAvailableError: Problem(
         422, "query-time-not-available", "Value does not vary over time"
     ),
+    QueryTooLargeError: Problem(422, "query-too-large", "The answer would be too large"),
 }
 
 VALIDATION_FAILED = Problem(422, "validation-failed", "Validation failed")

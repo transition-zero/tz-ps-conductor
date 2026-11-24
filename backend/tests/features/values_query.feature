@@ -79,3 +79,20 @@ Feature: Read one value of the components, grouped by up to three keys
       | backend     |
       | versioned   |
       | unversioned |
+
+  Scenario Outline: A measure a solve computed is summed over the window on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline"
+    When the "supply" measure of "acme"/"baseline" is grouped by "time, carrier"
+    Then the API answers 200
+    And the "carrier" groups are "gas, wind"
+    And the series "0" holds "20, 20"
+    And the series "1" holds "20, 20"
+    When the "supply" measure of "acme"/"baseline" is grouped by "carrier"
+    Then the API answers 200
+    And the only series holds "40, 40"
+
+    Examples:
+      | backend     |
+      | versioned   |
+      | unversioned |

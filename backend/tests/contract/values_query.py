@@ -7,8 +7,11 @@ from typing import Any
 import pytest
 import tz_ps_pypsa  # noqa: F401
 from fastapi.testclient import TestClient
+from tz_ps_datawarehouse.adapters.outbound import _grouped_values
+from tz_ps_models import DerivedValue, NetworkKey
 
 from tests.steps.api_client import build_client_on, network_url, post
+from tests.support.solved_versions import write_solved_version
 from tz_ps_conductor import Network, Project
 
 
@@ -23,6 +26,7 @@ def client(
 @pytest.fixture
 def version_id(client: TestClient) -> str:
     network = Network("baseline", "pypsa")
+    network.set_timesteps(["t0", "t1", "t2", "t3"])
     network.add_component("Bus", "north")
     network.add_component(
         "Generator",
@@ -33,6 +37,7 @@ def version_id(client: TestClient) -> str:
         committable=True,
         p_nom_max=float("inf"),
         p_nom_set=5.0,
+        p_max_pu=[0.2, 0.4, 0.6, 0.8],
     )
     network.add_component("Generator", "wind", bus="north", carrier="wind")
     return str(Project.create("acme").save_network(network, title="v1").version_id)
@@ -144,13 +149,61 @@ def test_a_body_that_breaks_a_rule_of_its_own_is_refused_as_validation_failed(
     assert response.json()["type"] == "/problems/validation-failed"
 
 
-def test_a_value_that_varies_over_time_is_not_grouped_yet(
+def test_a_value_that_varies_over_time_is_reduced_over_each_snapshot(
     client: TestClient, version_id: str
 ) -> None:
-    response = _query(client, value={"kind": "attribute", "name": "p_max_pu"})
+    response = _query(
+        client, value={"kind": "attribute", "name": "p_max_pu"}, group_by=["time", "carrier"]
+    )
 
-    assert response.status_code == 501, response.text
-    assert response.json()["type"] == "/problems/values-query-not-supported"
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["time"] == {"offset": 0, "limit": 4, "reduced_by": "mean", "starts": [0, 1, 2, 3]}
+    assert body["keys"] == [
+        {"by": "carrier", "values": ["wind", "gas"], "total": 2, "has_other": False}
+    ]
+    assert [series["values"] for series in body["series"]] == [
+        [1.0, 1.0, 1.0, 1.0],
+        [0.2, 0.4, 0.6, 0.8],
+    ]
+
+
+def test_a_value_a_solve_writes_needs_the_version_s_results(
+    client: TestClient, version_id: str
+) -> None:
+    response = _query(client, value={"kind": "attribute", "name": "p"})
+
+    assert response.status_code == 409, response.text
+    assert response.json()["type"] == "/problems/network-not-solved"
+
+
+def test_results_are_read_from_the_version_asked_for(client: TestClient, version_id: str) -> None:
+    # Arrange
+    key = NetworkKey(project="acme", name="baseline")
+    solved = write_solved_version(key, ["gas", "wind"], ["t0", "t1", "t2", "t3"], 3.0)
+    project = Project.get("acme")
+    edited = project.get_network("baseline")
+    edited.add_component("Bus", "south")
+    project.save_network(edited, title="an edit after the solve")
+
+    # Act
+    current = _query(client, value={"kind": "attribute", "name": "p"})
+    asked_for = post(
+        client,
+        f"{network_url()}/values:query?version={solved.version_id}",
+        {
+            "component_type": "generators",
+            "value": {"kind": "attribute", "name": "p"},
+            "group_by": ["carrier"],
+        },
+    )
+
+    # Assert
+    assert current.status_code == 409, current.text
+    assert asked_for.status_code == 200, asked_for.text
+    body = asked_for.json()
+    assert (body["version_id"], body["results_run_id"]) == (solved.version_id, "run-baseline")
+    assert body["series"][0]["values"] == [3.0, 3.0]
 
 
 def test_a_version_the_network_does_not_hold_is_not_found(
@@ -199,16 +252,75 @@ def test_a_component_that_states_no_key_groups_under_the_registry_default(
     assert body["series"][0]["values"] == [10.0, 0.0]
 
 
-def test_a_measure_is_not_kept_on_postgresql_and_not_grouped_yet_elsewhere(
+def test_a_measure_is_not_kept_on_postgresql_and_needs_results_elsewhere(
     client: TestClient, version_id: str, default_storage: dict[str, object]
 ) -> None:
     expected = (
-        "measures-not-kept"
+        (501, "measures-not-kept")
         if default_storage.get("warehouse_kind") == "POSTGRESQL"
-        else "values-query-not-supported"
+        else (409, "network-not-solved")
     )
 
     response = _query(client, value={"kind": "measure", "name": "supply"})
 
-    assert response.status_code == 501, response.text
-    assert response.json()["type"] == f"/problems/{expected}"
+    assert (response.status_code, response.json()["type"]) == (
+        expected[0],
+        f"/problems/{expected[1]}",
+    ), response.text
+
+
+def test_a_weighted_mean_over_time_matches_the_expression_engine(client: TestClient) -> None:
+    # Arrange
+    timesteps = ["t0", "t1", "t2", "t3"]
+    network = Network("weighted", "pypsa")
+    network.set_timesteps(timesteps)
+    network.snapshot_weightings = {"generators": [1.0, 1.0, 2.0, 4.0]}
+    network.add_component("Bus", "north")
+    network.add_component("Generator", "a", bus="north", p_max_pu=[0.1, 0.2, 0.3, 0.4])
+    network.add_component("Generator", "b", bus="north", p_max_pu=[1.0, 0.0, 1.0, 0.0])
+    project = Project.create("acme")
+    project.save_network(network, title="v1")
+    solved = write_solved_version(
+        NetworkKey(project="acme", name="weighted"), ["a", "b"], timesteps, 0.0
+    )
+    derived = project.calculate_derived_values(
+        "weighted",
+        version_id=solved.version_id,
+        derived_values=[
+            DerivedValue(name="mean", expression="mean(Generator.p_max_pu, over=time)")
+        ],
+    )
+    cells = derived.results[0].cells
+    assert cells is not None and cells.components is not None
+    expected = dict(zip(cells.components, cells.values[:, 0].tolist(), strict=True))
+
+    # Act
+    response = post(
+        client,
+        f"{network_url(network='weighted')}/values:query?version={solved.version_id}",
+        {
+            "component_type": "generators",
+            "value": {"kind": "attribute", "name": "p_max_pu"},
+            "group_by": ["component"],
+        },
+    )
+
+    # Assert
+    assert response.status_code == 200, response.text
+    body = response.json()
+    answered = dict(zip(body["keys"][0]["values"], body["series"][0]["values"], strict=True))
+    assert answered == pytest.approx(expected)
+    assert expected != pytest.approx({"a": 0.25, "b": 0.5})
+
+
+def test_an_answer_over_the_size_limit_is_refused_as_query_too_large(
+    client: TestClient, version_id: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_grouped_values, "MAX_ANSWER_NUMBERS", 3)
+
+    response = _query(
+        client, value={"kind": "attribute", "name": "p_max_pu"}, group_by=["time", "carrier"]
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["type"] == "/problems/query-too-large"
