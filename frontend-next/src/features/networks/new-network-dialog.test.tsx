@@ -559,6 +559,28 @@ test("a 409 on Create shows under Name and keeps what was typed", async () => {
 	expect(router.history.location.pathname).toBe("/");
 });
 
+test("a 409 the listing does not show stays on Name across a tab change", async () => {
+	// Arrange
+	server.use(
+		getCreateNetworkMockHandler(() => {
+			throw problem(409, "network-exists", "taken");
+		}),
+	);
+	const { dialog } = await openDialog();
+	await userEvent.type(nameOf(dialog), "{Control>}a{/Control}Zonal");
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
+	await dialog.findByRole("alert");
+
+	// Act
+	await switchTab(dialog, "Import file");
+	await switchTab(dialog, "Blank");
+
+	// Assert
+	expect(nameOf(dialog)).toHaveValue("Zonal");
+	expect(nameOf(dialog)).toBeInvalid();
+	expect(dialog.getByRole("button", { name: "Create network" })).toBeDisabled();
+});
+
 test("a name edited while Create waits is kept when the 409 arrives, with the refusal shown", async () => {
 	// Arrange
 	let answer = () => {};

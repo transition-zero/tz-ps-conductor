@@ -821,6 +821,126 @@ test("Replace after a refused name names the new file", async () => {
 	expect(dialog.getByRole("button", { name: "Import network" })).toBeEnabled();
 });
 
+test("a name edited during the upload keeps its edit, and a refusal by the worker says so", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		getImportNetworkMockHandler(async () => {
+			await answered;
+			return current;
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFile(dialog, new NodeFile(["netcdf"], "scigrid-de.nc") as File);
+	await userEvent.click(dialog.getByRole("button", { name: "Import network" }));
+	await userEvent.type(
+		dialog.getByRole("textbox", { name: "Name" }),
+		"{Control>}a{/Control}mine",
+	);
+	answer();
+	await screen.findByRole("dialog", { name: /^Importing/ });
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+
+	// Act
+	current = anImport({
+		status: "failed",
+		finished_at: new Date().toISOString(),
+		failure_reason: "network-exists",
+		error: "A network named scigrid-de 2 already exists.",
+	});
+	await poll();
+
+	// Assert
+	const back = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	expect(back.getByRole("textbox", { name: "Name" })).toHaveValue("mine");
+	expect(back.getByRole("alert")).toHaveTextContent(
+		"A network named scigrid-de 2 already exists.",
+	);
+});
+
+test("Choose another file after a failure names the network for the new file", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const { dialog } = await openDialog();
+	await chooseFile(dialog);
+	await userEvent.type(
+		dialog.getByRole("textbox", { name: "Name" }),
+		"{Control>}a{/Control}mine",
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Import network" }));
+	current = anImport({
+		status: "failed",
+		started_at: new Date().toISOString(),
+		finished_at: new Date().toISOString(),
+		failure_reason: "network-file-unreadable",
+		error: "scigrid-de.nc is not a network PyPSA can read.",
+	});
+	await poll();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Choose another file" }),
+	);
+
+	// Act
+	await userEvent.upload(fileInput(), ncFile("eu-grid.nc"));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			within(screen.getByRole("dialog", { name: "New network" })).getByRole(
+				"textbox",
+				{ name: "Name" },
+			),
+		).toHaveValue("eu-grid"),
+	);
+});
+
+test("Replace with the same stem as a name in error fills Name again", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+	await chooseFile(dialog, ncFile("run#2.nc"));
+	await waitFor(() =>
+		expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue("run#2"),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Replace" }));
+	await userEvent.upload(fileInput(), ncFile("run#2.nc"));
+
+	// Assert
+	await waitFor(() =>
+		expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue("run#2"),
+	);
+});
+
+test("Back off a missing page mid-import leaves the import to the background", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const { router } = await renderWithRouter({
+		initialLocation: "/does-not-exist",
+	});
+	act(() => useNewNetwork.getState().open("import"));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	await chooseFile(dialog);
+	await userEvent.click(dialog.getByRole("button", { name: "Import network" }));
+	await screen.findByRole("dialog", { name: "Importing scigrid-de 2" });
+
+	// Act
+	await act(() => router.navigate({ to: "/" }));
+	current = succeeded();
+	await poll();
+
+	// Assert
+	expect(await screen.findByText("Imported scigrid-de 2")).toBeVisible();
+	expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull();
+});
+
 test("a refusal is filed against the project the upload went to, not the one chosen since", async () => {
 	// Arrange
 	server.use(
@@ -841,7 +961,9 @@ test("a refusal is filed against the project the upload went to, not the one cho
 	await userEvent.click(await screen.findByRole("option", { name: "gb" }));
 
 	// Assert
-	await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"That name is taken.",
+	);
 	expect(name).not.toHaveAccessibleDescription(
 		"A network of that name is already in this project.",
 	);

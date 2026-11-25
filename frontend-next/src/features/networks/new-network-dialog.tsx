@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BlankNetworkPanel } from "@/features/networks/blank-network-panel";
 import { CopyNetworkPanel } from "@/features/networks/copy-network-panel";
 import {
@@ -22,6 +22,19 @@ export function NewNetworkDialog() {
 	const settle = useNewNetwork((state) => state.settle);
 	const [busy, setBusy] = useState(false);
 	const [running, setRunning] = useState<string>();
+	const runningRef = useRef(running);
+	useEffect(() => {
+		runningRef.current = running;
+	}, [running]);
+	// Leaving the not-found page swaps its dialog for the shell's: a running import
+	// goes to the background rather than losing its watcher.
+	useEffect(
+		() => () => {
+			if (runningRef.current)
+				useNewNetwork.getState().toBackground(runningRef.current);
+		},
+		[],
+	);
 
 	const toBackground = (id: string) => {
 		setRunning(undefined);
@@ -98,10 +111,7 @@ function NewNetworkDialogBody({
 	return (
 		<Tabs
 			value={tab}
-			onValueChange={(next: NewNetworkTab) => {
-				fields.setTaken(undefined);
-				setTab(next);
-			}}
+			onValueChange={(next: NewNetworkTab) => setTab(next)}
 			className="gap-5"
 		>
 			{!importing && (

@@ -1073,6 +1073,7 @@ msgstr "A name is required."
 msgid "A network named {name} already exists in this project."
 msgstr "A network named {name} already exists in this project."
 
+#: src/features/networks/import-network-panel.tsx
 #: src/features/networks/use-new-network-fields.ts
 msgid "A network of that name is already in this project."
 msgstr "A network of that name is already in this project."

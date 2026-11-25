@@ -583,6 +583,39 @@ test("opening on Copy puts focus in the search", async () => {
 	);
 });
 
+test("a name edited while Copy waits is kept when the 409 arrives, with the refusal shown", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		getCopyNetworkMockHandler(async () => {
+			await answered;
+			throw problem(409, "network-exists", "That name is taken.");
+		}),
+	);
+	const { dialog } = await openPicker();
+	await userEvent.click(await dialog.findByRole("button", { name: /Zonal/ }));
+	const name = dialog.getByRole("textbox", { name: "Name" });
+	await waitFor(() => expect(name).toHaveValue("Copy of Zonal 2030"));
+	await waitFor(() =>
+		expect(dialog.getByRole("button", { name: "Copy network" })).toBeEnabled(),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Copy network" }));
+
+	// Act
+	await userEvent.type(name, "{Control>}a{/Control}Mine");
+	answer();
+
+	// Assert
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"That name is taken.",
+	);
+	expect(name).toHaveValue("Mine");
+	expect(dialog.getByRole("button", { name: "Copy network" })).toBeEnabled();
+});
+
 test("a name refused with a 409 stays, with the message under Name", async () => {
 	// Arrange
 	server.use(

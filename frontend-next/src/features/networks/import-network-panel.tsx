@@ -291,7 +291,7 @@ export function ImportNetworkPanel({
 		setTooMany(false);
 		setProblem(undefined);
 		form.setFieldValue("file", chosen);
-		// A refused name gives way to the new file's.
+		// A name in error gives way to the new file's.
 		if (fields.nameError !== undefined) fields.form.resetField("name");
 	};
 
@@ -344,13 +344,23 @@ export function ImportNetworkPanel({
 					void queryClient.invalidateQueries({
 						queryKey: getListNetworksQueryKey(imported.project),
 					});
-					fields.refuseName({ project: imported.project, name: imported.name });
+					if (
+						!fields.refuseName({
+							project: imported.project,
+							name: imported.name,
+						})
+					)
+						setProblem(
+							imported.error ??
+								t`A network of that name is already in this project.`,
+						);
 					setImportId(undefined);
 					onRunningChange(undefined);
 				}}
 				onEnded={() => onRunningChange(undefined)}
 				onChooseAnother={() => {
 					form.reset();
+					fields.form.resetField("name");
 					setImportId(undefined);
 				}}
 				onClose={onDone}
