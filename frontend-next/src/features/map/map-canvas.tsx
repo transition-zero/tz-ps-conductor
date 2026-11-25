@@ -2,6 +2,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { useLingui } from "@lingui/react/macro";
 import {
 	AttributionControl,
+	type ControlPosition,
 	type ErrorEvent,
 	type LngLatBoundsLike,
 	type MapLayerMouseEvent,
@@ -63,6 +64,8 @@ export function MapCanvas({
 	onLoad,
 	onError,
 	onResize,
+	interactive = true,
+	attribution = "bottom-left",
 }: {
 	map: RefObject<MapRef | null>;
 	basemap: { attempt: number; failed: boolean };
@@ -71,7 +74,7 @@ export function MapCanvas({
 	drawn: ReturnType<typeof drawZoom>;
 	live: (MapHover & { drawn: ReturnType<typeof drawZoom> }) | null;
 	cursor?: string;
-	mapEvents: {
+	mapEvents?: {
 		onMouseMove: (event: MapLayerMouseEvent) => void;
 		onMouseDown: () => void;
 		onMouseUp: (event: MapLayerMouseEvent) => void;
@@ -80,10 +83,12 @@ export function MapCanvas({
 		onClick: (event: MapLayerMouseEvent) => void;
 	};
 	onZoom: (zoom: number) => void;
-	onIdle: () => void;
-	onLoad: () => void;
+	onIdle?: () => void;
+	onLoad?: () => void;
 	onError: (event: ErrorEvent) => void;
-	onResize: () => void;
+	onResize?: () => void;
+	interactive?: boolean;
+	attribution?: ControlPosition;
 }) {
 	const { t } = useLingui();
 	const dark = useDarkMode();
@@ -160,6 +165,7 @@ export function MapCanvas({
 			maxPitch={0}
 			dragRotate={false}
 			touchPitch={false}
+			interactive={interactive}
 			attributionControl={false}
 			style={{ position: "absolute", inset: 0 }}
 			interactiveLayerIds={INTERACTIVE}
@@ -171,7 +177,7 @@ export function MapCanvas({
 			onError={onError}
 			onResize={onResize}
 		>
-			<AttributionControl position="bottom-left" compact />
+			<AttributionControl position={attribution} compact />
 			<MapLayers drawn={drawn} ink={ink} hovered={live} />
 		</MapLibre>
 	);

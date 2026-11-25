@@ -1,12 +1,14 @@
 import { I18nProvider } from "@lingui/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+	createBrowserHistory,
 	createMemoryHistory,
 	isNotFound,
 	RouterProvider,
 } from "@tanstack/react-router";
 import { act, render as rtlRender } from "@testing-library/react";
 import type { ErrorInfo, ReactElement, ReactNode } from "react";
+import { onTestFinished } from "vitest";
 import { i18n } from "@/i18n";
 import { createQueryClient } from "@/lib/query-client";
 import { getRouter } from "@/router";
@@ -58,16 +60,28 @@ export function renderWithQuery(ui: ReactElement) {
 
 // The app's own router, so a screen test runs its route's loader and layout under the
 // app's options. A feature test may not import src/router.tsx itself.
+// `browser` runs on the window's history, whose Back and Forward a blocker can stop,
+// as the memory history's cannot.
 export async function renderWithRouter({
 	initialLocation,
+	browser = false,
 }: {
 	initialLocation: string;
+	browser?: boolean;
 }) {
 	const queryClient = createTestQueryClient();
-	const router = getRouter(
-		queryClient,
-		createMemoryHistory({ initialEntries: [initialLocation] }),
-	);
+	let history = createMemoryHistory({ initialEntries: [initialLocation] });
+	if (browser) {
+		const previous = window.history.state;
+		const previousUrl = window.location.href;
+		window.history.replaceState(null, "", initialLocation);
+		history = createBrowserHistory();
+		onTestFinished(() => {
+			history.destroy();
+			window.history.replaceState(previous, "", previousUrl);
+		});
+	}
+	const router = getRouter(queryClient, history);
 
 	const result = rtlRender(
 		<Providers client={queryClient}>

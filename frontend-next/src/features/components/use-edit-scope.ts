@@ -1,6 +1,10 @@
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import { createContext, use } from "react";
-import type { DraftRow } from "@/features/drafts/draft";
+import type { Attributes, DraftRow } from "@/features/drafts/draft";
+import type { WriteOutcome } from "@/features/drafts/store";
+
+// A write's outcome, or the names an add found already in use, so it added nothing.
+export type AddOutcome = WriteOutcome | { taken: readonly string[] };
 
 // Takes back one write while it is still the last. `onStale` calls its listener once
 // it no longer is, and answers the unsubscribe.
@@ -18,6 +22,8 @@ export interface EditScope {
 	project: string;
 	name: string;
 	framework: string;
+	// The version the draft's edits apply to.
+	base: string;
 	// The url token of the type the grid shows.
 	type: string;
 	// component_type -> url token
@@ -33,6 +39,12 @@ export interface EditScope {
 	editCells: (
 		writes: readonly { row: DraftRow; field: string; value: unknown }[],
 	) => WriteUndo | undefined;
+	// As `editCells`, then every create, in the same change. Its Undo outlives a draft
+	// the change empties, until anything else writes.
+	importRows: (
+		writes: readonly { row: DraftRow; field: string; value: unknown }[],
+		creates: readonly (Attributes & { name: string })[],
+	) => WriteUndo | undefined;
 	// Each cell back to the value the draft recorded before its edit, as one draft
 	// change.
 	revertCells: (cells: readonly { row: DraftRow; field: string }[]) => void;
@@ -41,6 +53,22 @@ export interface EditScope {
 	// The names a rename of the row keyed `key` may not take: every other row's name,
 	// and the saved name a rename gave up, which stays taken until the save.
 	namesInUse: (key: string) => ReadonlySet<string>;
+	// Appends an empty component named `<base> N`, N free, as one draft change, and
+	// answers its name at once; none when the draft took no create.
+	addRow: (base: string) => string | undefined;
+	// Every body as a create, in one draft change, or none when a name is in use or
+	// repeated where the write lands. Settles a refused write too.
+	addComponents: (
+		bodies: readonly (Attributes & { name: string })[],
+	) => Promise<AddOutcome>;
+	// The fields and, with `to`, the name as one draft change, which one Undo takes
+	// back. "told" when a refused rename already said why in a toast; "dropped" when
+	// the draft took the change back before it landed.
+	applyEdit: (
+		row: DraftRow,
+		writes: readonly { field: string; value: unknown }[],
+		to?: string,
+	) => Promise<"applied" | "told" | "dropped">;
 	// Writes again every edit whose write failed, and records no step for Undo.
 	retry: () => void;
 }
