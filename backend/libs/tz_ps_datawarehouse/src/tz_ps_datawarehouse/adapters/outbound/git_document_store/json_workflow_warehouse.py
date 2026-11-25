@@ -29,6 +29,7 @@ from tz_ps_models import (
     WorkflowSave,
     WorkflowVersionInfo,
     hash_workflow_code,
+    validate_storable_text,
 )
 
 from tz_ps_datawarehouse._logging import raise_logged
@@ -174,6 +175,11 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
         with self._get_lock(key):
             document = self._read(key)
             restored = self._get_version(document, version_id)
+            # The one stored-text check, on the caller's title. It runs after the
+            # version lookup so an absent version still reports itself first, and
+            # before the current-version guard, as the rename orders the same two.
+            if title is not None:
+                validate_storable_text(title)
             self._validate_current(document, expected_version_id)
             if restored.version_id == document.current.version_id:
                 return document.build_record(document.current)

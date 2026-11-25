@@ -25,6 +25,7 @@ from tz_ps_models import (
     WorkflowSave,
     hash_workflow_code,
 )
+from tz_ps_models.errors import NulCharacterError
 
 _RACE_SECONDS = 30.0
 """Upper bound on how long a saver waits at the barrier for the other."""
@@ -442,3 +443,26 @@ def test_list_and_get_agree_on_the_current_version(workflows: WorkflowWarehouse)
     listed = next(record for record in workflows.list(_PROJECT) if record.key == _KEY)
 
     assert listed.version == workflows.get(_KEY).version
+
+
+def test_a_restore_to_a_title_holding_the_nul_character_is_refused_by_this_package(
+    workflows: WorkflowWarehouse,
+) -> None:
+    """The title is a warehouse argument, so the one stored-text check applies to it. Without
+    it the refusal reaches the caller as pydantic's error, which the contract does not
+    document."""
+    first = workflows.add(_build_save())
+    second = workflows.save(
+        _build_save(code=_SECOND_CODE, title="Second"),
+        expected_version_id=first.version.version_id,
+    )
+
+    with pytest.raises(NulCharacterError):
+        workflows.restore_version(
+            _KEY,
+            first.version.version_id,
+            expected_version_id=second.version.version_id,
+            title="bad\x00title",
+        )
+
+    assert [version.title for version in workflows.list_versions(_KEY)] == ["First", "Second"]

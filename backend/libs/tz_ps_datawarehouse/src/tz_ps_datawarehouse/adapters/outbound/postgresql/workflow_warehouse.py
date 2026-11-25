@@ -35,6 +35,7 @@ from tz_ps_models import (
     WorkflowVersionInfo,
     build_workflow_code_key,
     hash_workflow_code,
+    validate_storable_text,
 )
 from tz_ps_ports import ObjectNotFoundError, ObjectStore
 
@@ -219,6 +220,11 @@ class PostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
             if row is None:
                 raise_logged(logger, VersionNotFoundError(key, version_id))
             restored = _build_version_info(row)
+            # The one stored-text check, on the caller's title. It runs after the
+            # version lookup so an absent version still reports itself first, and
+            # before the current-version guard, as the rename orders the same two.
+            if title is not None:
+                validate_storable_text(title)
             if restored.version_id == held.current_version_id:
                 _validate_current(key, held, expected_version_id)
                 return _build_record(key, held, restored)
