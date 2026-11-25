@@ -996,6 +996,8 @@ test("a failed row shows why, sorts first once every import ends, and Retry send
 					status: "failed",
 					failure_reason: "network-file-unreadable",
 					load_failure_reason: "unreadable_content",
+					error:
+						"Could not read z.nc. Check that the file holds a network in this format. Then upload it again.",
 				}
 			: succeeded(name),
 	);
@@ -1020,7 +1022,9 @@ test("a failed row shows why, sorts first once every import ends, and Retry send
 	expect(rowNames()).toEqual(["z", "a"]);
 	expect(statusOf("z").getByText("Failed")).toBeInTheDocument();
 	expect(
-		statusOf("z").getByText("The file is not a network PyPSA can read."),
+		statusOf("z").getByText(
+			"Could not read z.nc. Check that the file holds a network in this format. Then upload it again.",
+		),
 	).toBeInTheDocument();
 
 	// Act
@@ -1268,5 +1272,48 @@ test("a folder opened while imports run leaves them going in the background, wit
 	// Assert
 	expect(
 		await screen.findByText("Imported 1 network into Sandbox."),
+	).toBeInTheDocument();
+});
+
+test("a failed row opens the import's detail, which lists each place in the file", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const uploads = arrangeUploads(() => ({
+		status: "failed",
+		file_name: "a.nc",
+		failure_reason: "invalid-network-values",
+		error: "the file holds 1 problem: Generator 'gas 1' p_nom",
+		problems: [
+			{
+				type: "attribute-refused",
+				component_type: "Generator",
+				name: "gas 1",
+				attribute: "p_nom",
+				message:
+					"p_nom is 'a lot', which is not a number. Put a number in the file, then import it again.",
+			},
+		],
+	}));
+	await importFolder(directory("scenarios", [fakeFile("a.nc")]));
+	await userEvent.click(importButton());
+	await uploads.letThrough(1);
+	await tick();
+	await waitFor(() =>
+		expect(statusOf("a").getByText("Failed")).toBeInTheDocument(),
+	);
+
+	// Act
+	await userEvent.click(
+		statusOf("a").getByRole("button", { name: "Details of a" }),
+	);
+
+	// Assert
+	const detail = within(
+		await screen.findByRole("dialog", { name: "Could not import a.nc" }),
+	);
+	expect(
+		detail.getByText(
+			"Generator.gas 1.p_nom: p_nom is 'a lot', which is not a number. Put a number in the file, then import it again.",
+		),
 	).toBeInTheDocument();
 });

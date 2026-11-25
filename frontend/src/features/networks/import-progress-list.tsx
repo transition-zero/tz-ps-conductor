@@ -23,6 +23,7 @@ import {
 	stopFolderImport,
 	useFolderImport,
 } from "./folder-imports";
+import { showImportFailure } from "./import-failure-opener";
 import { closeImportNetworks } from "./import-networks-opener";
 
 const STATUS_WORDS: Record<FolderImportStatus["state"], string> = {
@@ -163,6 +164,7 @@ function ProgressRow({
 	onOpen: (name: string) => () => void;
 }) {
 	const { status } = row;
+	const failedImport = status.state === "failed" ? status.imported : undefined;
 	return (
 		<li
 			aria-label={row.name}
@@ -209,6 +211,17 @@ function ProgressRow({
 			{status.state === "failed" && (
 				<p className="col-start-2 col-end-6 flex flex-wrap items-center gap-x-2 text-muted-foreground text-xs">
 					<span>{status.reason}</span>
+					{failedImport !== undefined && (
+						<Button
+							type="button"
+							variant="outline"
+							size="xs"
+							aria-label={`Details of ${row.name}`}
+							onClick={() => showImportFailure(failedImport)}
+						>
+							Details
+						</Button>
+					)}
 					{status.retryAs !== undefined && (
 						<Button
 							type="button"

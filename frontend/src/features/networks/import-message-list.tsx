@@ -1,0 +1,63 @@
+import type { LocatedMessage } from "@tz-ps-conductor/sdk/generated/model/locatedMessage";
+import type { Ref } from "react";
+import { plural } from "#/lib/format-number";
+
+// An attribute with no name keeps the empty name part, so `Carrier..co2` does not read as
+// a component called `co2`.
+function located({ component_type, name, attribute }: LocatedMessage): string {
+	const parts =
+		attribute === null
+			? [component_type, name]
+			: [component_type ?? "", name ?? "", attribute];
+	return parts.filter((part) => part !== null).join(".");
+}
+
+function lineOf(message: LocatedMessage): string {
+	const place = located(message);
+	return place === "" ? message.message : `${place}: ${message.message}`;
+}
+
+// Two messages can read the same.
+function keyed(messages: readonly LocatedMessage[]) {
+	const seen = new Map<string, number>();
+	return messages.map((message) => {
+		const line = lineOf(message);
+		const seenBefore = seen.get(line) ?? 0;
+		seen.set(line, seenBefore + 1);
+		return { key: `${line}#${seenBefore}`, line };
+	});
+}
+
+function droppedWords(dropped: number): string {
+	return `${plural(dropped, "more warning")} ${dropped === 1 ? "was" : "were"} not kept; the server log holds ${dropped === 1 ? "it" : "them all"}.`;
+}
+
+// One list for an import's problems and for its warnings: both hold the same five
+// fields, and the dotted place is read from three of them.
+export function ImportMessageList({
+	messages,
+	dropped = 0,
+	labelledBy,
+	listRef,
+}: {
+	messages: readonly LocatedMessage[];
+	dropped?: number;
+	labelledBy?: string;
+	listRef?: Ref<HTMLUListElement>;
+}) {
+	return (
+		<>
+			<ul
+				ref={listRef}
+				tabIndex={-1}
+				aria-labelledby={labelledBy}
+				className="list-disc break-words ps-4"
+			>
+				{keyed(messages).map(({ key, line }) => (
+					<li key={key}>{line}</li>
+				))}
+			</ul>
+			{dropped > 0 && <div>{droppedWords(dropped)}</div>}
+		</>
+	);
+}

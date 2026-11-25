@@ -716,7 +716,8 @@ test("a failed import is shown in the dialog in plain words, and can be tried ag
 			finished_at: "2026-10-09T09:00:02Z",
 			failure_reason: "network-file-unreadable",
 			load_failure_reason: "unreadable_content",
-			error: "Could not read example_3.nc: NetCDF: Unknown file format",
+			error:
+				"Could not read example_3.nc: NetCDF: Unknown file format. Check that the file holds a network in this format. Then upload it again.",
 		}),
 	);
 	const dialog = await openLoadDialog();
@@ -730,7 +731,7 @@ test("a failed import is shown in the dialog in plain words, and can be tried ag
 	const failure = await within(dialog).findByRole("alert");
 	expect(failure).toHaveTextContent("Could not import example_3.nc");
 	expect(failure).toHaveTextContent(
-		"The file is not a network PyPSA can read.",
+		"Check that the file holds a network in this format.",
 	);
 	expect(failure).toHaveTextContent("NetCDF: Unknown file format");
 	expect(screen.getByRole("dialog", { name: "New network" })).toBe(dialog);
@@ -863,7 +864,8 @@ test("an import that fails after the dialog is closed says so", async () => {
 			status: "failed",
 			failure_reason: "network-file-unreadable",
 			load_failure_reason: "unreadable_content",
-			error: "NetCDF: Unknown file format",
+			error:
+				"NetCDF: Unknown file format. Check that the file holds a network in this format. Then upload it again.",
 		}),
 	);
 	const dialog = await openLoadDialog();
@@ -882,7 +884,9 @@ test("an import that fails after the dialog is closed says so", async () => {
 		await screen.findByText("Could not import example_3.nc."),
 	).toBeInTheDocument();
 	expect(
-		screen.getByText("The file is not a network PyPSA can read."),
+		screen.getByText(
+			"NetCDF: Unknown file format. Check that the file holds a network in this format. Then upload it again.",
+		),
 	).toBeInTheDocument();
 });
 
@@ -1382,4 +1386,280 @@ test("a failed import sends network_imported once, failed, with its reason", asy
 		outcome: "failed",
 		reason: "network-file-unreadable",
 	});
+});
+
+const REFUSED_VALUE = {
+	type: "attribute-refused",
+	component_type: "Generator",
+	name: "gas 1",
+	attribute: "p_nom",
+	message:
+		"p_nom is 'a lot', which is not a number. Put a number in the file, then import it again.",
+};
+
+const MISALIGNED_SERIES = {
+	type: "series-misaligned",
+	component_type: "Generator",
+	name: null,
+	attribute: "p_max_pu",
+	message:
+		"The series holds 24 rows and the file holds 48 timesteps. Give the series one row for each timestep, then import it again.",
+};
+
+const STRUCTURED_TIMESTEPS = {
+	type: "structured-timesteps",
+	component_type: null,
+	name: null,
+	attribute: null,
+	message:
+		"The time axis holds a pair for each timestep. Write one label for each timestep, then import it again.",
+};
+
+const MORE_PROBLEMS = {
+	type: "more-problems",
+	component_type: null,
+	name: null,
+	attribute: null,
+	message: "The file holds 40 more problems. The server log holds them all.",
+};
+
+function refusedContent(problems: NetworkImport["problems"]): NetworkImport {
+	return networkImport("i-1", {
+		status: "failed",
+		started_at: "2026-10-09T09:00:01Z",
+		finished_at: "2026-10-09T09:00:02Z",
+		failure_reason: "invalid-network-values",
+		error: "the file holds 1 problem: Generator 'gas 1' p_nom",
+		problems,
+	});
+}
+
+const UNREADABLE = networkImport("i-1", {
+	status: "failed",
+	started_at: "2026-10-09T09:00:01Z",
+	finished_at: "2026-10-09T09:00:02Z",
+	failure_reason: "network-file-unreadable",
+	load_failure_reason: "unreadable_content",
+	error:
+		"Could not read example_3.nc: NetCDF: Unknown file format. Check that the file holds a network in this format. Then upload it again.",
+});
+
+async function failImportInDialog(failed: NetworkImport) {
+	pollEveryTick();
+	arrangeImport(QUEUED, failed);
+	const dialog = await openLoadDialog();
+	await chooseFile(dialog);
+	await submitImport(dialog);
+	await tick();
+	return within(await within(dialog).findByRole("alert"));
+}
+
+test("a failed import lists each place in the file it was refused at", async () => {
+	// Arrange
+	// Act
+	const failure = await failImportInDialog(refusedContent([REFUSED_VALUE]));
+
+	// Assert
+	expect(
+		failure.getByText(
+			"Generator.gas 1.p_nom: p_nom is 'a lot', which is not a number. Put a number in the file, then import it again.",
+		),
+	).toBeInTheDocument();
+});
+
+test("a problem about a series names its component type and attribute, and no component", async () => {
+	// Arrange
+	// Act
+	const failure = await failImportInDialog(refusedContent([MISALIGNED_SERIES]));
+
+	// Assert
+	expect(
+		failure.getByText(
+			"Generator..p_max_pu: The series holds 24 rows and the file holds 48 timesteps. Give the series one row for each timestep, then import it again.",
+		),
+	).toBeInTheDocument();
+});
+
+test("a problem that names no place in the file shows its message alone", async () => {
+	// Arrange
+	// Act
+	const failure = await failImportInDialog(
+		refusedContent([STRUCTURED_TIMESTEPS, MORE_PROBLEMS]),
+	);
+
+	// Assert
+	expect(
+		failure.getByText(
+			"The time axis holds a pair for each timestep. Write one label for each timestep, then import it again.",
+		),
+	).toBeInTheDocument();
+	expect(
+		failure.getByText(
+			"The file holds 40 more problems. The server log holds them all.",
+		),
+	).toBeInTheDocument();
+});
+
+test("a failed import keeps its warnings in a part that starts closed", async () => {
+	// Arrange
+	const failed = refusedContent([REFUSED_VALUE]);
+	const failure = await failImportInDialog({
+		...failed,
+		warnings: SUCCEEDED.warnings,
+		dropped_warnings: 7,
+	});
+	expect(
+		failure.queryByText("Carrier: A row with no name was skipped."),
+	).not.toBeInTheDocument();
+
+	// Act
+	await userEvent.click(failure.getByRole("button", { name: "1 warning" }));
+
+	// Assert
+	expect(
+		failure.getByText("Carrier: A row with no name was skipped."),
+	).toBeInTheDocument();
+	expect(
+		failure.getByText(
+			"7 more warnings were not kept; the server log holds them all.",
+		),
+	).toBeInTheDocument();
+});
+
+test("the technical detail is left out while the import holds problems", async () => {
+	// Arrange
+	// Act
+	const failure = await failImportInDialog(refusedContent([REFUSED_VALUE]));
+
+	// Assert
+	expect(
+		failure.queryByRole("button", { name: "Technical detail" }),
+	).not.toBeInTheDocument();
+	expect(
+		failure.queryByText("the file holds 1 problem: Generator 'gas 1' p_nom"),
+	).not.toBeInTheDocument();
+});
+
+test("an import with no problems holds its technical detail in a closed part, which can be copied", async () => {
+	// Arrange
+	const copied: string[] = [];
+	Object.defineProperty(navigator, "clipboard", {
+		configurable: true,
+		value: {
+			writeText: (text: string) => {
+				copied.push(text);
+				return Promise.resolve();
+			},
+		},
+	});
+	const failure = await failImportInDialog(
+		networkImport("i-1", {
+			status: "failed",
+			finished_at: "2026-10-09T09:00:02Z",
+			failure_reason: "unknown",
+			error: "ComponentModel: name Input should be a valid string",
+		}),
+	);
+	expect(
+		failure.queryByText("ComponentModel: name Input should be a valid string"),
+	).not.toBeInTheDocument();
+
+	// Act
+	await userEvent.click(
+		failure.getByRole("button", { name: "Technical detail" }),
+	);
+
+	// Assert
+	expect(
+		failure.getByText("ComponentModel: name Input should be a valid string"),
+	).toBeInTheDocument();
+
+	// Act
+	await userEvent.click(failure.getByRole("button", { name: "Copy" }));
+
+	// Assert
+	expect(copied).toEqual([
+		"ComponentModel: name Input should be a valid string",
+	]);
+});
+
+test("a file the reader could not open shows the server's words, and no sentence of the app's own", async () => {
+	// Arrange
+	// Act
+	const failure = await failImportInDialog(UNREADABLE);
+
+	// Assert
+	expect(
+		failure.getByText(
+			"Could not read example_3.nc: NetCDF: Unknown file format. Check that the file holds a network in this format. Then upload it again.",
+		),
+	).toBeInTheDocument();
+	expect(
+		failure.queryByText("The file is not a network PyPSA can read."),
+	).not.toBeInTheDocument();
+	expect(
+		failure.queryByRole("button", { name: "Technical detail" }),
+	).not.toBeInTheDocument();
+});
+
+test("a failed import's toast opens the same detail with Show details", async () => {
+	// Arrange
+	pollEveryTick();
+	arrangeImport(QUEUED, {
+		...refusedContent([REFUSED_VALUE]),
+		warnings: SUCCEEDED.warnings,
+	});
+	const dialog = await openLoadDialog();
+	await chooseFile(dialog);
+	await submitImport(dialog);
+	await within(dialog).findByRole("button", { name: /Importing…/ });
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Continue in background" }),
+	);
+	await tick();
+	expect(
+		await screen.findByText("Could not import example_3.nc."),
+	).toBeInTheDocument();
+
+	// Act
+	// Not userEvent: its pointerdown reaches Sonner's toast, which calls
+	// setPointerCapture, and jsdom has none.
+	fireEvent.click(await screen.findByRole("button", { name: "Show details" }));
+
+	// Assert
+	const detail = within(
+		await screen.findByRole("dialog", {
+			name: "Could not import example_3.nc",
+		}),
+	);
+	expect(
+		detail.getByText(
+			"Generator.gas 1.p_nom: p_nom is 'a lot', which is not a number. Put a number in the file, then import it again.",
+		),
+	).toBeInTheDocument();
+	expect(detail.getByRole("button", { name: "1 warning" })).toBeInTheDocument();
+});
+
+test("a failed import with no problems keeps the toast's own action", async () => {
+	// Arrange
+	pollEveryTick();
+	arrangeImport(QUEUED, UNREADABLE);
+	const dialog = await openLoadDialog();
+	await chooseFile(dialog);
+	await submitImport(dialog);
+	await within(dialog).findByRole("button", { name: /Importing…/ });
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Continue in background" }),
+	);
+
+	// Act
+	await tick();
+
+	// Assert
+	expect(
+		await screen.findByText("Could not import example_3.nc."),
+	).toBeInTheDocument();
+	expect(
+		screen.queryByRole("button", { name: "Show details" }),
+	).not.toBeInTheDocument();
 });

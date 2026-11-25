@@ -892,3 +892,159 @@ test("the toast's Open is used once, so it cannot bring back a dismissed tile", 
 		screen.queryByRole("status", { name: "Imported scigrid-de.nc" }),
 	).toBeNull();
 });
+
+const REFUSED_VALUE = {
+	type: "attribute-refused",
+	component_type: "Generator",
+	name: "gas 1",
+	attribute: "p_nom",
+	message:
+		"p_nom is 'a lot', which is not a number. Put a number in the file, then import it again.",
+};
+
+const MISALIGNED_SERIES = {
+	type: "series-misaligned",
+	component_type: "Generator",
+	name: null,
+	attribute: "p_max_pu",
+	message:
+		"The series holds 24 rows and the file holds 48 timesteps. Give the series one row for each timestep, then import it again.",
+};
+
+const STRUCTURED_TIMESTEPS = {
+	type: "structured-timesteps",
+	component_type: null,
+	name: null,
+	attribute: null,
+	message:
+		"The time axis holds a pair for each timestep. Write one label for each timestep, then import it again.",
+};
+
+const refusedContent = (
+	problems: NetworkImport["problems"],
+	overrides: Partial<NetworkImport> = {},
+) =>
+	anImport({
+		status: "failed",
+		started_at: new Date().toISOString(),
+		finished_at: new Date().toISOString(),
+		failure_reason: "invalid-network-values",
+		error: "the file holds 1 problem: Generator 'gas 1' p_nom",
+		problems,
+		...overrides,
+	});
+
+test("a failed import lists each place in the file it was refused at", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	await startImport();
+
+	// Act
+	current = refusedContent([REFUSED_VALUE, MISALIGNED_SERIES]);
+	await poll();
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", {
+			name: "Could not import scigrid-de 2",
+		}),
+	);
+	const failure = within(dialog.getByRole("alert"));
+	expect(
+		failure.getByText(
+			"Generator.gas 1.p_nom: p_nom is 'a lot', which is not a number. Put a number in the file, then import it again.",
+		),
+	).toBeVisible();
+	expect(
+		failure.getByText(
+			"Generator..p_max_pu: The series holds 24 rows and the file holds 48 timesteps. Give the series one row for each timestep, then import it again.",
+		),
+	).toBeVisible();
+	expect(
+		failure.queryByText("the file holds 1 problem: Generator 'gas 1' p_nom"),
+	).toBeNull();
+});
+
+test("a problem that names no place in the file shows its message alone", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	await startImport();
+
+	// Act
+	current = refusedContent([STRUCTURED_TIMESTEPS]);
+	await poll();
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"The time axis holds a pair for each timestep. Write one label for each timestep, then import it again.",
+		),
+	).toBeVisible();
+});
+
+test("a failed import keeps its warnings in a part that starts closed", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	await startImport();
+
+	// Act
+	current = refusedContent([REFUSED_VALUE], {
+		warnings: [
+			{
+				type: "network-file-warning",
+				component_type: "Carrier",
+				name: null,
+				attribute: null,
+				message: "A row with no name was skipped.",
+			},
+		],
+		dropped_warnings: 7,
+	});
+	await poll();
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", {
+			name: "Could not import scigrid-de 2",
+		}),
+	);
+	expect(
+		dialog.queryByText("Carrier: A row with no name was skipped."),
+	).toBeNull();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "1 warning" }));
+
+	// Assert
+	expect(
+		dialog.getByText("Carrier: A row with no name was skipped."),
+	).toBeVisible();
+	expect(
+		dialog.getByText(
+			"7 more warnings were not kept; the server log holds them all.",
+		),
+	).toBeVisible();
+});
+
+test("a background import that failed lists its problems in its toast", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	await startImport();
+	await userEvent.click(
+		screen.getByRole("button", { name: "Continue in background" }),
+	);
+
+	// Act
+	current = refusedContent([REFUSED_VALUE]);
+	await poll();
+
+	// Assert
+	expect(
+		await screen.findByText("Could not import scigrid-de 2"),
+	).toBeVisible();
+	expect(
+		screen.getByText(
+			"Generator.gas 1.p_nom: p_nom is 'a lot', which is not a number. Put a number in the file, then import it again.",
+		),
+	).toBeVisible();
+});

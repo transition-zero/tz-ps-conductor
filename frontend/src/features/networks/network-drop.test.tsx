@@ -526,13 +526,17 @@ test("a file the format cannot read offers Choose format, which opens the dialog
 		status: "failed",
 		failure_reason: "network-file-unreadable",
 		load_failure_reason: "unreadable_content",
+		error:
+			"Could not read calliope_model.nc. Check that the file holds a network in this format. Then upload it again.",
 	}));
 	await openShell("/projects/Sandbox");
 	dropOnWindow(drop(fakeFile("calliope_model.nc")));
 	await waitFor(() => expect(sent).toHaveLength(1));
 	await tick();
 	expect(
-		await screen.findByText("The file is not a network PyPSA can read."),
+		await screen.findByText(
+			"Could not read calliope_model.nc. Check that the file holds a network in this format. Then upload it again.",
+		),
 	).toBeInTheDocument();
 
 	// Act

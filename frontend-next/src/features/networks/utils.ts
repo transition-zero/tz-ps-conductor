@@ -6,6 +6,7 @@ import type {
 	ComponentTypeSummary,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { ListAllNetworksSort } from "@tz-ps-conductor/sdk/generated/model/listAllNetworksSort";
+import type { LocatedMessage } from "@tz-ps-conductor/sdk/generated/model/locatedMessage";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
@@ -377,6 +378,23 @@ export function matchesSpacing(
 
 export function ifMatch(version: string | undefined): Record<string, string> {
 	return version === undefined ? {} : { "If-Match": `"${version}"` };
+}
+
+/**
+ * The place one import message is about, as a dotted path. An attribute with no name
+ * keeps the empty name part, so `Carrier..co2` does not read as a component called
+ * `co2`. Empty when the message names no place at all.
+ */
+export function located({
+	component_type,
+	name,
+	attribute,
+}: LocatedMessage): string {
+	const parts =
+		attribute === null
+			? [component_type, name]
+			: [component_type ?? "", name ?? "", attribute];
+	return parts.filter((part) => part !== null).join(".");
 }
 
 export type DialogRefusal =

@@ -1,7 +1,6 @@
 import { CheckCircleIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import type { LocatedMessage } from "@tz-ps-conductor/sdk/generated/model/locatedMessage";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useId, useRef } from "react";
@@ -14,19 +13,10 @@ import {
 	AlertTitle,
 } from "#/ui/components/alert";
 import { Button } from "#/ui/components/button";
+import { ImportMessageList } from "./import-message-list";
 
 // The slug the API gives a value the framework refused, which the import left out.
 const VALUE_LEFT_OUT = "network-file-value-left-out";
-
-// An attribute with no name keeps the empty name part, so `Carrier..co2` does not read as
-// a component called `co2`.
-function located({ component_type, name, attribute }: LocatedMessage): string {
-	const parts =
-		attribute === null
-			? [component_type, name]
-			: [component_type ?? "", name ?? "", attribute];
-	return parts.filter((part) => part !== null).join(".");
-}
 
 function axisLine(timesteps: readonly string[]): string {
 	return timesteps.length === 0
@@ -113,26 +103,12 @@ export function ImportedSummary({ network }: { network: Network }) {
 				) : (
 					<div>
 						<div id={warningsId}>{plural(warnings.length, "warning")}</div>
-						<ul
-							ref={warningList}
-							tabIndex={-1}
-							aria-labelledby={warningsId}
-							className="list-disc ps-4"
-						>
-							{warnings.map((warning) => (
-								<li key={`${located(warning)}-${warning.message}`}>
-									{located(warning)}: {warning.message}
-								</li>
-							))}
-						</ul>
-						{imported.dropped_warnings > 0 && (
-							<div>
-								{plural(imported.dropped_warnings, "more warning")}{" "}
-								{imported.dropped_warnings === 1 ? "was" : "were"} not kept; the
-								server log holds{" "}
-								{imported.dropped_warnings === 1 ? "it" : "them all"}.
-							</div>
-						)}
+						<ImportMessageList
+							messages={warnings}
+							dropped={imported.dropped_warnings}
+							labelledBy={warningsId}
+							listRef={warningList}
+						/>
 					</div>
 				)}
 			</AlertDescription>

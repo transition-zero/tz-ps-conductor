@@ -9,6 +9,7 @@ import {
 	forgetLoadedDrafts,
 } from "#/features/components/draft/store";
 import { forgetFolderImports } from "#/features/networks/folder-imports";
+import { closeImportFailure } from "#/features/networks/import-failure-opener";
 import { closeImportNetworks } from "#/features/networks/import-networks-opener";
 import { registerGridModules } from "#/lib/data-grid";
 import { configureGridForTests } from "#/lib/data-grid/testing";
@@ -113,6 +114,7 @@ afterEach(async () => {
 	// Before the close, which would otherwise send a running import to a toast.
 	forgetFolderImports();
 	closeImportNetworks();
+	closeImportFailure();
 	document.documentElement.className = "";
 });
 

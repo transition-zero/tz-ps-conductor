@@ -92,6 +92,11 @@ msgstr "{0, plural, one {# step} other {# steps}}"
 msgid "{0, plural, one {# transformer} other {# transformers}} · {1}"
 msgstr "{0, plural, one {# transformer} other {# transformers}} · {1}"
 
+#. placeholder {0}: warnings.length
+#: src/features/networks/import-failure-notice.tsx
+msgid "{0, plural, one {# warning} other {# warnings}}"
+msgstr "{0, plural, one {# warning} other {# warnings}}"
+
 #. placeholder {0}: deleting.length
 #: src/features/components/use-range-writes.tsx
 msgid "{0, plural, one {Delete # {item}} other {Delete # {items}}}"
@@ -435,7 +440,7 @@ msgstr "{counted} of {of}"
 msgid "{days}d ago"
 msgstr "{days}d ago"
 
-#: src/features/networks/imported-tile.tsx
+#: src/features/networks/import-message-list.tsx
 msgid "{dropped, plural, one {# more warning was not kept; the server log holds it.} other {# more warnings were not kept; the server log holds them all.}}"
 msgstr "{dropped, plural, one {# more warning was not kept; the server log holds it.} other {# more warnings were not kept; the server log holds them all.}}"
 
@@ -4077,7 +4082,7 @@ msgstr "The file is over {megabytes} MB; at most {0} rows."
 msgid "The hours each snapshot stands for in a solve. A value here applies to every snapshot."
 msgstr "The hours each snapshot stands for in a solve. A value here applies to every snapshot."
 
-#: src/features/networks/import-network-dialog.tsx
+#: src/features/networks/import-failure-notice.tsx
 msgid "The import failed."
 msgstr "The import failed."
 

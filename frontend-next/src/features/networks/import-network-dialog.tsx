@@ -28,6 +28,10 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { nameInUse, nameRefusal, nextNewName } from "@/features/forms/names";
 import { MAX_IMPORT_BYTES } from "@/features/networks/constants";
+import {
+	ImportFailureNotice,
+	ImportFailureNoticeReason,
+} from "@/features/networks/import-failure-notice";
 import { NetworkDestinationFields } from "@/features/networks/network-destination-fields";
 import { useNetworkDestination } from "@/features/networks/use-network-destination";
 import { useNewNetwork } from "@/features/networks/use-new-network";
@@ -205,7 +209,7 @@ function BackgroundImport({
 		} else if (imported.status === "failed") {
 			toast.add({
 				title: t`Could not import ${imported.name}`,
-				description: imported.error ?? undefined,
+				description: <ImportFailureNoticeReason imported={imported} />,
 				type: "error",
 			});
 		}
@@ -635,10 +639,9 @@ function ImportProgress({
 			? (problemOf(poll.error)?.detail ??
 				t`Could not check on the import. It may still be running.`)
 			: undefined;
-	const detail =
-		status === "failed"
-			? (imported?.error ?? t`The import failed.`)
-			: (problem ?? lost);
+	const detail = status === "failed" ? undefined : (problem ?? lost);
+	const failureClass =
+		"mt-3 rounded-sm border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive";
 
 	return (
 		<div className="grid gap-4">
@@ -682,11 +685,11 @@ function ImportProgress({
 						</li>
 					))}
 				</ul>
+				{status === "failed" && imported !== undefined && (
+					<ImportFailureNotice imported={imported} className={failureClass} />
+				)}
 				{detail !== undefined && (
-					<p
-						role="alert"
-						className="mt-3 rounded-sm border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive"
-					>
+					<p role="alert" className={failureClass}>
 						{detail}
 					</p>
 				)}
