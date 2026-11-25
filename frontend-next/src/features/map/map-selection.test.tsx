@@ -371,7 +371,7 @@ test("required fields come first in their own section, then the parameter groups
 	expect(
 		within(
 			within(panel).getByRole("region", { name: "Required" }),
-		).getByLabelText(/Bus 0/),
+		).getByLabelText("Bus 0"),
 	).toBeVisible();
 });
 

@@ -321,13 +321,14 @@ test.each(MODES)(
 	},
 );
 
-test("a field's help opens from the keyboard, and its Escape leaves the panel open", async () => {
+test("a field's help is reached with Tab and opened with Enter, and its Escape leaves the panel open", async () => {
 	// Arrange
 	const onCancel = vi.fn();
 	const panel = show({ kind: "add" }, { onCancel });
-	panel.getByRole("button", { name: "About P nom" }).focus();
+	panel.getByRole("textbox", { name: "P nom" }).focus();
 
 	// Act
+	await userEvent.tab();
 	await userEvent.keyboard("{Enter}");
 
 	// Assert

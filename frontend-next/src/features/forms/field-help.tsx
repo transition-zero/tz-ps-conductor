@@ -69,14 +69,7 @@ export function FieldHelp({
 			>
 				<InfoIcon className="size-3.5" />
 			</PopoverTrigger>
-			<PopoverContent
-				align="end"
-				className="gap-1.5 p-3"
-				// The panel closes on an Escape that reaches it.
-				onKeyDown={(event) => {
-					if (event.key === "Escape") event.preventDefault();
-				}}
-			>
+			<PopoverContent align="end" className="gap-1.5 p-3">
 				<div className="flex items-baseline justify-between gap-3">
 					<PopoverTitle>{label}</PopoverTitle>
 					{attribute !== undefined && (
