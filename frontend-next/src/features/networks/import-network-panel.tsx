@@ -257,7 +257,7 @@ export function ImportNetworkPanel({
 				onRunningChange(accepted.id);
 			} catch (error) {
 				if (error instanceof ApiError && error.status === 409)
-					fields.setTaken({ project: project ?? "", name });
+					fields.refuseName({ project: project ?? "", name });
 				else
 					setProblem(
 						problemOf(error)?.detail ??
@@ -339,8 +339,7 @@ export function ImportNetworkPanel({
 					void queryClient.invalidateQueries({
 						queryKey: getListNetworksQueryKey(imported.project),
 					});
-					fields.setTaken({ project: imported.project, name: imported.name });
-					fields.form.setFieldValue("name", imported.name);
+					fields.refuseName({ project: imported.project, name: imported.name });
 					setImportId(undefined);
 					onRunningChange(undefined);
 				}}

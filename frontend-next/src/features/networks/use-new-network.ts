@@ -16,5 +16,5 @@ export const useNewNetwork = create<{
 	open: (tab, project) =>
 		set((state) => ({ isOpen: true, tab: tab ?? state.tab, project })),
 	setTab: (tab) => set({ tab }),
-	close: () => set({ isOpen: false, project: undefined }),
+	close: () => set({ isOpen: false }),
 }));

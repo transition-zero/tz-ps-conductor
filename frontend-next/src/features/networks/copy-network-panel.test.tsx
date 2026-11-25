@@ -9,6 +9,7 @@ import {
 	getListNetworkVersionsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
+	getCreateProjectMockHandler,
 	getGetProjectResponseMock,
 	getListProjectsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
@@ -503,4 +504,61 @@ test("opening on Copy puts focus in the search", async () => {
 			dialog.getByRole("textbox", { name: "Search networks" }),
 		).toHaveFocus(),
 	);
+});
+
+test("a name refused with a 409 stays, with the message under Name", async () => {
+	// Arrange
+	server.use(
+		getCopyNetworkMockHandler(() => {
+			server.use(
+				holding([...NETWORKS, network("gb", "Copy of Zonal 2030", 0)]),
+			);
+			throw problem(409, "network-exists", "That name is taken.");
+		}),
+	);
+	const { dialog } = await openPicker();
+	await userEvent.click(await dialog.findByRole("button", { name: /Zonal/ }));
+	const name = dialog.getByRole("textbox", { name: "Name" });
+	await waitFor(() => expect(name).toHaveValue("Copy of Zonal 2030"));
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Copy network" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(name).toHaveAccessibleDescription(
+			"A network of that name is already in this project.",
+		),
+	);
+	expect(name).toHaveValue("Copy of Zonal 2030");
+	expect(dialog.getByRole("button", { name: "Copy network" })).toBeDisabled();
+});
+
+test("a copy can go into a new project", async () => {
+	// Arrange
+	let made: string | undefined;
+	server.use(
+		getCreateProjectMockHandler(async ({ request }) => {
+			made = (await request.json()).name;
+			return getGetProjectResponseMock({ name: made });
+		}),
+	);
+	const { dialog } = await openPicker();
+	await userEvent.click(await dialog.findByRole("button", { name: /Zonal/ }));
+	await userEvent.click(dialog.getByRole("combobox", { name: "Project" }));
+	await userEvent.click(
+		await screen.findByRole("option", { name: "New project" }),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Copy network" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(sent).toEqual({
+			from: "gb/Zonal 2030",
+			data: { project: "Project 1", name: "Copy of Zonal 2030" },
+		}),
+	);
+	expect(made).toBe("Project 1");
 });

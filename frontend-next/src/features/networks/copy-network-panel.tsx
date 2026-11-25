@@ -116,7 +116,7 @@ export function CopyNetworkPanel({
 				});
 			} catch (error) {
 				if (error instanceof ApiError && error.status === 409) {
-					fields.setTaken({ project, name });
+					fields.refuseName({ project, name });
 					void refreshLists();
 				} else
 					setProblem(

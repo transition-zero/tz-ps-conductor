@@ -7,7 +7,7 @@ import { useNetworkDestination } from "@/features/networks/use-network-destinati
 export type NewNetworkFieldsState = ReturnType<typeof useNewNetworkFields>;
 
 /** Shared by every tab of the New network dialog, so switching tabs keeps what was
- * typed. `setTaken` records a name the server refused with a 409. */
+ * typed. `refuseName` records a name the server refused with a 409. */
 export function useNewNetworkFields(initialProject?: string) {
 	const { t } = useLingui();
 	const destination = useNetworkDestination(initialProject);
@@ -25,6 +25,12 @@ export function useNewNetworkFields(initialProject?: string) {
 			: undefined);
 	const ready =
 		destination.ready && name.trim() !== "" && nameError === undefined;
+	// A refused name counts as edited, so a refreshed listing does not move the
+	// suggestion past it and hide the refusal.
+	const refuseName = (refused: { project: string; name: string }) => {
+		setTaken(refused);
+		form.setFieldValue("name", refused.name);
+	};
 	const freeName = (base: string) =>
 		nameInUse(base, networkNames) === undefined
 			? base
@@ -38,6 +44,7 @@ export function useNewNetworkFields(initialProject?: string) {
 		nameError,
 		ready,
 		setTaken,
+		refuseName,
 		freeName,
 	};
 }
