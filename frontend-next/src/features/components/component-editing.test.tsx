@@ -813,6 +813,23 @@ test("Enter after an edit that re-sorts the rows moves to the row that was below
 	await waitFor(() => expect(cell("Z2 wind", "p_nom")).toHaveFocus());
 });
 
+test("a header clicked after Enter on an unchanged cell keeps the focus through its sort", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "p_nom"));
+	await screen.findByRole("textbox", { name: "P nom of Z1 gas" });
+	await userEvent.keyboard("{Enter}");
+	await waitFor(() => expect(cell("Z2 wind", "p_nom")).toHaveFocus());
+	const header = await screen.findByRole("columnheader", { name: /^p_nom\b/ });
+
+	// Act
+	await userEvent.click(within(header).getByText("p_nom"));
+
+	// Assert
+	await waitFor(() => expect(header).toHaveAttribute("aria-sort", "ascending"));
+	expect(header).toContainElement(document.activeElement as HTMLElement);
+});
+
 test("a series cell reads its steps and opens no editor", async () => {
 	// Arrange
 	await open();

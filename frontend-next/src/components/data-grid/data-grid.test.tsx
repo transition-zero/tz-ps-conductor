@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { setupI18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import axe from "axe-core";
-import { createRef, useState } from "react";
+import { createContext, createRef, useContext, useState } from "react";
 import { afterEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { SHEET_SELECTION_COLUMN } from "@/components/data-grid/data-grid";
 import { gridTestId, watchScroll } from "@/components/data-grid/testing";
@@ -25,6 +25,7 @@ import {
 	type DataGridColumn,
 	type DataGridColumnGroup,
 	type DataGridColumnOrGroup,
+	type DataGridEditorProps,
 	type DataGridHandle,
 	gridEdition,
 } from ".";
@@ -679,6 +680,89 @@ test("a one-row grid with a foot opens a filter outside its own box, where a sec
 	).toHaveTextContent("Alqueva");
 	await userEvent.keyboard("{Escape}");
 	await waitFor(() => expect(second).not.toBeInTheDocument());
+});
+
+function CapacityEditor({ row, close }: DataGridEditorProps<Plant>) {
+	const edit = useContext(PlantEdit);
+	return (
+		<input
+			aria-label={`Capacity of ${row.name}`}
+			// biome-ignore lint/a11y/noAutofocus: an editor takes the focus as it opens.
+			autoFocus
+			onKeyDown={(event) => {
+				if (event.key !== "Enter") return;
+				edit(row.id, Number(event.currentTarget.value));
+				close("down");
+			}}
+		/>
+	);
+}
+
+const PlantEdit = createContext<(id: string, capacity: number) => void>(
+	() => {},
+);
+
+test("Enter after an edit follows its row's re-sort though another row's update lands first", async () => {
+	// Arrange
+	const edits: { id: string; capacity: number }[] = [];
+	const grid = (rows: Plant[]) => (
+		<PlantEdit value={(id, capacity) => edits.push({ id, capacity })}>
+			<DataGrid
+				aria-label="Plants"
+				rowId={plantId}
+				columns={[
+					{ field: "name", headerName: "Name" },
+					{
+						field: "capacity",
+						headerName: "Capacity",
+						editable: true,
+						editor: CapacityEditor,
+					},
+				]}
+				rows={rows}
+				sort={{ colId: "capacity", direction: "asc" }}
+				sortOnClient
+			/>
+		</PlantEdit>
+	);
+	const { rerender } = render(grid(PLANTS));
+	await userEvent.dblClick(
+		await screen.findByTestId(gridTestId.cell("p3", "capacity")),
+	);
+	await userEvent.type(
+		await screen.findByRole("textbox", { name: "Capacity of Tarifa" }),
+		"400{Enter}",
+	);
+	await waitFor(() =>
+		expect(screen.getByTestId(gridTestId.cell("p2", "capacity"))).toHaveFocus(),
+	);
+	const renamed = PLANTS.map((plant) =>
+		plant.id === "p1" ? { ...plant, name: "Alqueva II" } : plant,
+	);
+
+	// Act
+	rerender(grid(renamed));
+	await screen.findByText("Alqueva II");
+	rerender(
+		grid(
+			renamed.map((plant) =>
+				plant.id === "p3" ? { ...plant, capacity: 400 } : plant,
+			),
+		),
+	);
+
+	// Assert
+	expect(edits).toEqual([{ id: "p3", capacity: 400 }]);
+	await waitFor(() =>
+		expect(
+			screen
+				.getByTestId(gridTestId.cell("p3", "capacity"))
+				.closest("[role=row]"),
+		).toHaveAttribute("aria-rowindex", "3"),
+	);
+	await waitFor(() =>
+		expect(screen.getByTestId(gridTestId.cell("p2", "capacity"))).toHaveFocus(),
+	);
 });
 
 const SORT_COLUMNS: DataGridColumn<Plant>[] = [

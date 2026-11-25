@@ -18,6 +18,7 @@ import {
 	type ReactNode,
 	type Ref,
 	useCallback,
+	useContext,
 	useEffect,
 	useId,
 	useImperativeHandle,
@@ -63,6 +64,7 @@ import {
 	typingIn,
 	useCellRange,
 } from "@/components/data-grid/use-cell-range";
+import { PopupContainer } from "@/components/popup-container";
 import { cn } from "@/lib/utils";
 import { toast } from "@/ui/toast";
 
@@ -440,6 +442,12 @@ export function DataGrid<TRow>({
 		},
 	}));
 
+	// A grid can be one row tall, inside a box that clips: a filter or editor popup
+	// needs the page's room, or the room of the modal it sits in. A modal mounted with
+	// the grid has no element until both commit, so the grid reads it again when ready.
+	const popupHost = useContext(PopupContainer);
+	const popupParent = () => popupHost?.current ?? document.body;
+
 	// The grid's api does not exist yet at the first effect, so onGridReady names it
 	// at mount and this follows a later label.
 	useEffect(() => {
@@ -502,7 +510,13 @@ export function DataGrid<TRow>({
 	// The grid shows its horizontal scrollbar a while after the columns change, and
 	// says nothing when it does.
 	const resized = useRef<ResizeObserver>(undefined);
-	useEffect(() => () => resized.current?.disconnect(), []);
+	useEffect(
+		() => () => {
+			resized.current?.disconnect();
+			resized.current = undefined;
+		},
+		[],
+	);
 	const fitToRows = (api: GridApi<TRow>) => {
 		if (!sizesToRows) return;
 		const header = root.current?.querySelector<HTMLElement>(".ag-header");
@@ -512,7 +526,7 @@ export function DataGrid<TRow>({
 			".ag-body-horizontal-scroll",
 		);
 		if (resized.current === undefined) {
-			resized.current = new ResizeObserver(() => fitToRows(api));
+			resized.current = new ResizeObserver(() => latestFit.current(api));
 			resized.current.observe(header);
 			if (scroll) resized.current.observe(scroll);
 		}
@@ -530,6 +544,8 @@ export function DataGrid<TRow>({
 				: count * api.getSizesForCurrentTheme().rowHeight;
 		setRowsHeight(header.offsetHeight + body + scrollbar);
 	};
+	const latestFit = useRef(fitToRows);
+	latestFit.current = fitToRows;
 
 	const edition = gridEdition();
 	const controlled = sort !== undefined;
@@ -715,10 +731,11 @@ export function DataGrid<TRow>({
 				localeText={localeText}
 				noRowsOverlayComponent={noRows === undefined ? undefined : NoRows}
 				noRowsOverlayComponentParams={{ children: noRows }}
-				// A grid can be one row tall, inside a box that clips: a filter or editor
-				// popup needs the page's room.
-				popupParent={document.body}
-				onGridReady={({ api }) => api.setGridAriaProperty("label", label)}
+				popupParent={popupParent()}
+				onGridReady={({ api }) => {
+					api.setGridAriaProperty("label", label);
+					api.setGridOption("popupParent", popupParent());
+				}}
 				rowSelection={
 					onSelectionChange
 						? ROW_SELECTION

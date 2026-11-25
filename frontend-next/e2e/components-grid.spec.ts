@@ -10,24 +10,25 @@ test.use({ viewport: { width: 1440, height: 900 } });
 
 async function networkWith(request: APIRequestContext, carriers: number) {
 	const project = `grid-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-	await request.post("/api/projects", { data: { name: project } });
-	await request.post(`/api/projects/${project}/networks`, {
-		data: { name: "zonal", framework: "PyPSA" },
+	const posted = async (path: string, data: object) =>
+		expect(await request.post(path, { data })).toBeOK();
+	await posted("/api/projects", { name: project });
+	await posted(`/api/projects/${project}/networks`, {
+		name: "zonal",
+		framework: "PyPSA",
 	});
 	const base = `/projects/${project}/networks/zonal`;
-	await request.post(`/api${base}/components:batch`, {
-		data: {
-			operations: [
-				{ op: "create", type: "buses", name: "north", body: { v_nom: 380 } },
-				...Array.from({ length: carriers }, (_, index) => ({
-					op: "create",
-					type: "carriers",
-					name: `carrier ${String(index + 1).padStart(2, "0")}`,
-					body: {},
-				})),
-			],
-			title: "Rows",
-		},
+	await posted(`/api${base}/components:batch`, {
+		operations: [
+			{ op: "create", type: "buses", name: "north", body: { v_nom: 380 } },
+			...Array.from({ length: carriers }, (_, index) => ({
+				op: "create",
+				type: "carriers",
+				name: `carrier ${String(index + 1).padStart(2, "0")}`,
+				body: {},
+			})),
+		],
+		title: "Rows",
 	});
 	return base;
 }
@@ -64,16 +65,18 @@ test("on a short table the add row sits right under the last row, with or withou
 		.filter({ hasText: "north" })
 		.first();
 	await expect(row).toBeVisible();
-	const last = await box(row);
-	const under = last.y + last.height;
-	const unticked = await box(add);
+	// The grid sizes itself to its rows once they have rendered.
+	const gap = async () => {
+		const last = await box(row);
+		return Math.abs((await box(add)).y - (last.y + last.height));
+	};
+	await expect.poll(gap).toBeLessThanOrEqual(1);
 
 	// Act
 	await tick(page, "north");
 
 	// Assert
-	expect(Math.abs(unticked.y - under)).toBeLessThanOrEqual(1);
-	expect(Math.abs((await box(add)).y - under)).toBeLessThanOrEqual(1);
+	await expect.poll(gap).toBeLessThanOrEqual(1);
 });
 
 test("on a long table the add row stays at the foot, clear of the selection bar, and Enter on it scrolls to and focuses the new row", async ({
@@ -89,17 +92,23 @@ test("on a long table the add row stays at the foot, clear of the selection bar,
 		grid.getByRole("gridcell", { name: "carrier 01" }),
 	).toBeVisible();
 	const card = page.locator("[data-grid]");
-	const cardBox = await box(card);
-	const foot = await box(add);
-	expect(foot.y + foot.height).toBeGreaterThan(cardBox.y + cardBox.height - 3);
-	expect(foot.y + foot.height).toBeLessThanOrEqual(900);
+	const footEnd = async () => {
+		const foot = await box(add);
+		return foot.y + foot.height;
+	};
+	await expect(async () => {
+		const cardBox = await box(card);
+		const end = await footEnd();
+		expect(end).toBeGreaterThan(cardBox.y + cardBox.height - 3);
+		expect(end).toBeLessThanOrEqual(900);
+	}).toPass();
 	await tick(page, "carrier 01");
-	const bar = await box(
-		page.getByRole("button", { name: "Clear selection" }).locator(".."),
-	);
-	expect((await box(add)).y + (await box(add)).height).toBeLessThanOrEqual(
-		bar.y,
-	);
+	const bar = page
+		.getByRole("button", { name: "Clear selection" })
+		.locator("..");
+	await expect(async () => {
+		expect(await footEnd()).toBeLessThanOrEqual((await box(bar)).y);
+	}).toPass();
 
 	// Act
 	await add.focus();
@@ -109,10 +118,12 @@ test("on a long table the add row stays at the foot, clear of the selection bar,
 	const focused = page.locator(":focus");
 	await expect(focused).toHaveAttribute("col-id", "name");
 	await expect(focused).toContainText("New carrier 1");
-	const cell = await box(focused);
-	const body = await box(card.locator(".ag-grid-viewport"));
-	expect(cell.y).toBeGreaterThanOrEqual(body.y);
-	expect(cell.y + cell.height).toBeLessThanOrEqual(body.y + body.height + 1);
+	await expect(async () => {
+		const cell = await box(focused);
+		const body = await box(card.locator(".ag-grid-viewport"));
+		expect(cell.y).toBeGreaterThanOrEqual(body.y);
+		expect(cell.y + cell.height).toBeLessThanOrEqual(body.y + body.height + 1);
+	}).toPass();
 });
 
 test("on a one-row table a number filter opens in full, takes a second condition, and Escape closes it", async ({
@@ -136,8 +147,10 @@ test("on a one-row table a number filter opens in full, takes a second condition
 	await values.nth(1).fill("380");
 
 	// Assert
-	const shown = await box(popup);
-	expect(shown.y + shown.height).toBeLessThanOrEqual(900);
+	await expect(async () => {
+		const shown = await box(popup);
+		expect(shown.y + shown.height).toBeLessThanOrEqual(900);
+	}).toPass();
 	await expect(values.nth(1)).toBeInViewport({ ratio: 1 });
 	await expect(grid.getByRole("gridcell", { name: "north" })).toBeVisible();
 	await page.keyboard.press("Escape");
@@ -150,4 +163,68 @@ test("on a one-row table a number filter opens in full, takes a second condition
 				null,
 		),
 	).toBe(true);
+});
+
+test("an editor whose cell scrolls out of the grid hides rather than draw over the header, and a key brings its cell back", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const base = await networkWith(request, 60);
+	await page.goto(`${base}/components/carriers`);
+	const grid = page.getByRole("grid", { name: "Carriers" });
+	const cell = grid.getByRole("gridcell", { name: "carrier 03" });
+	await cell.dblclick();
+	const editor = page.locator(".ag-popup-editor");
+	const input = editor.getByRole("textbox");
+	await expect(input).toBeFocused();
+	await input.fill("carrier 03 x");
+	const card = page.locator("[data-grid]");
+	const header = card.locator(".ag-header");
+
+	// Act
+	await card.locator(".ag-grid-viewport").hover();
+	await page.mouse.wheel(0, 200);
+
+	// Assert
+	await expect(async () => {
+		const row = await box(cell);
+		const top = await box(header);
+		expect(row.y + row.height).toBeLessThanOrEqual(top.y + top.height);
+	}).toPass();
+	await expect(editor).toHaveCSS("opacity", "0");
+	await expect(input).toBeFocused();
+	await input.press("ArrowLeft");
+	await expect(editor).toHaveCSS("opacity", "1");
+	await expect(cell).toBeInViewport();
+	await expect(input).toHaveValue("carrier 03 x");
+	await input.press("Escape");
+	await expect(editor).toBeHidden();
+});
+
+test("a click elsewhere that a hidden editor refuses brings its cell back with the reason", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const base = await networkWith(request, 60);
+	await page.goto(`${base}/components/carriers`);
+	const grid = page.getByRole("grid", { name: "Carriers" });
+	await grid.getByRole("gridcell", { name: "carrier 03" }).dblclick();
+	const editor = page.locator(".ag-popup-editor");
+	const input = editor.getByRole("textbox");
+	await input.fill("carrier 05");
+	const card = page.locator("[data-grid]");
+	await card.locator(".ag-grid-viewport").hover();
+	await page.mouse.wheel(0, 200);
+	await expect(editor).toHaveCSS("opacity", "0");
+
+	// Act
+	await grid.getByRole("gridcell", { name: "carrier 12" }).click();
+
+	// Assert
+	await expect(editor).toHaveCSS("opacity", "1");
+	await expect(editor.getByRole("alert")).toBeVisible();
+	await expect(input).toHaveValue("carrier 05");
+	await expect(input).toBeFocused();
 });

@@ -1,4 +1,5 @@
 import {
+	CellApiModule,
 	CellStyleModule,
 	ClientSideRowModelModule,
 	ColumnApiModule,
@@ -47,6 +48,7 @@ export async function loadGridEdition(): Promise<GridEdition> {
 			CsvExportModule,
 			CustomEditorModule,
 			EventApiModule,
+			CellApiModule,
 			CellStyleModule,
 			RenderApiModule,
 			RowApiModule,

@@ -45,6 +45,14 @@ export const editorPortalClass = "ag-custom-component-popup";
 // though it is the cell being edited, not a dialog.
 export const editorPopupClass = "ag-popup-editor";
 
+/**
+ * Whether an event comes from one of the grid's popups, a filter or an editor, which
+ * closes itself on an Escape that reaches the document. A modal hosting the popups
+ * leaves that Escape to it.
+ */
+export const inGridPopup = (target: EventTarget | null) =>
+	target instanceof Element && target.closest(".ag-popup") !== null;
+
 // Ends the open popup editor, which commits what it holds, and returns false, ending
 // nothing, when the editor refuses what it holds. A popup lives outside the viewports
 // whose focus loss commits an edit, so a shortcut from outside the grid calls this
@@ -86,6 +94,7 @@ export function PopupEditor<TRow>({
 		open.add(stopEditing);
 		return () => void open.delete(stopEditing);
 	}, [stopEditing]);
+	useHiddenOutOfView(api, node, column, eGridCell);
 	const Editor = (
 		colDef.cellEditorParams as {
 			editor: ComponentType<DataGridEditorProps<TRow>>;
@@ -110,10 +119,12 @@ export function PopupEditor<TRow>({
 				if (at === null) return;
 				const step =
 					move === undefined || node.rowPinned ? 0 : move === "down" ? 1 : -1;
-				const to = api.getDisplayedRowAtIndex(at + step) ?? node;
+				const to =
+					step === 0 ? node : (api.getDisplayedRowAtIndex(at + step) ?? node);
 				const stays = to === node;
 				focusRow(
 					api,
+					node,
 					to,
 					column,
 					eGridCell.closest(".ag-root-wrapper"),
@@ -125,10 +136,87 @@ export function PopupEditor<TRow>({
 	);
 }
 
-// The edit just kept can re-sort the rows once they arrive, after the focus has moved,
-// and the grid's focus follows an index, so it is set again on the row itself then.
+// The popup follows its cell, which can scroll out of the grid's viewport while it is
+// still rendered, and would then draw over the header and the page around the grid. It
+// hides there instead, keeping its focus and text, so an edit it refuses stays open; a
+// key, or a press it refuses (marking its text invalid), scrolls its cell back.
+function useHiddenOutOfView<TRow>(
+	api: GridApi<TRow>,
+	node: IRowNode<TRow>,
+	column: Column,
+	cell: HTMLElement,
+) {
+	useEffect(() => {
+		const popup = () => {
+			const id = cell.getAttribute("aria-owns");
+			return id === null ? null : document.getElementById(id);
+		};
+		let hidden = false;
+		const place = () => {
+			const outside = outOfView(cell);
+			const element = popup();
+			if (outside === hidden || element === null) return;
+			hidden = outside;
+			element.style.opacity = hidden ? "0" : "";
+			element.style.pointerEvents = hidden ? "none" : "";
+		};
+		const reveal = () => {
+			if (!hidden || popup()?.isConnected !== true) return;
+			api.ensureNodeVisible(node);
+			api.ensureColumnVisible(column);
+		};
+		let pressed: ReturnType<typeof setTimeout> | undefined;
+		// After the editor has had the press and shown why it refuses it.
+		const afterPress = () => {
+			pressed = setTimeout(() => {
+				if (popup()?.querySelector("[aria-invalid=true]")) reveal();
+			});
+		};
+		api.addEventListener("bodyScroll", place);
+		window.addEventListener("keydown", reveal, true);
+		window.addEventListener("pointerdown", afterPress, true);
+		return () => {
+			clearTimeout(pressed);
+			api.removeEventListener("bodyScroll", place);
+			window.removeEventListener("keydown", reveal, true);
+			window.removeEventListener("pointerdown", afterPress, true);
+		};
+	}, [api, node, column, cell]);
+}
+
+// Whether a cell lies wholly outside the part of the grid that shows rows. A grid not
+// laid out, as in jsdom, measures nothing and shows every cell.
+function outOfView(cell: Element) {
+	const root = cell.closest(".ag-root");
+	const view = root
+		?.querySelector(".ag-grid-viewport")
+		?.getBoundingClientRect();
+	if (view === undefined || view.height === 0) return false;
+	const header = root?.querySelector(".ag-header")?.getBoundingClientRect();
+	const top = Math.max(view.top, header?.bottom ?? view.top);
+	const at = cell.getBoundingClientRect();
+	return (
+		at.bottom <= top ||
+		at.top >= view.bottom ||
+		at.right <= view.left ||
+		at.left >= view.right
+	);
+}
+
+// The edit just kept can re-sort the rows once its row's update arrives, after the
+// focus has moved, and the grid's focus follows an index, so it is set again on the row
+// itself then. Another row's update leaves it waiting; a focus moved since, a sort or a
+// filter ends the wait, which an edit that changed nothing never sees end otherwise.
+const SUPERSEDED = [
+	"cellFocused",
+	"headerFocused",
+	"sortChanged",
+	"filterChanged",
+] as const;
+
 function focusRow<TRow>(
 	api: GridApi<TRow>,
+	edited: IRowNode<TRow>,
 	row: IRowNode<TRow>,
 	column: Column,
 	root: Element | null,
@@ -140,11 +228,15 @@ function focusRow<TRow>(
 		api.setFocusedCell(row.rowIndex, column, row.rowPinned);
 	};
 	if (now) focus();
+	const value = () => api.getCellValue({ rowNode: edited, colKey: column });
+	const before = value();
 	const done = () => {
 		api.removeEventListener("modelUpdated", settled);
-		api.removeEventListener("cellFocused", done);
+		for (const type of SUPERSEDED) api.removeEventListener(type, done);
 	};
 	const settled = () => {
+		// A row renamed by the edit leaves under its old id.
+		if (edited.rowIndex !== null && Object.is(value(), before)) return;
 		done();
 		const focused = api.getFocusedCell();
 		const active = document.activeElement;
@@ -156,5 +248,5 @@ function focusRow<TRow>(
 			focus();
 	};
 	api.addEventListener("modelUpdated", settled);
-	api.addEventListener("cellFocused", done);
+	for (const type of SUPERSEDED) api.addEventListener(type, done);
 }
