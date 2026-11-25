@@ -55,6 +55,7 @@ from tz_ps_models import (
     NetworkSummaryPage,
     NetworkVersion,
     ProjectModel,
+    QueriedValueKind,
     RunValueName,
     RunValuesQuery,
     RunValueTable,
@@ -1027,7 +1028,9 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                     file
                     for file in stored.list_files()
                     if parse_partition_pair(stored.build_relative_name(file)) == pair
-                ],
+                ]
+                if query.value.kind is QueriedValueKind.ATTRIBUTE and query.varies_over_time
+                else [],
                 run_values=None
                 if run_values_name is None
                 else build_run_values_path(path, run_values_name),

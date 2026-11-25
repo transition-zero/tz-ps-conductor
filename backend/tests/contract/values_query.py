@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from contextlib import ExitStack
 from typing import Any
@@ -23,7 +24,15 @@ from tz_ps_ports import NetworkHandover
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solved_handover import write_solved_handover
 
-from tests.steps.api_client import build_client_on, network_url, post
+from tests.steps.api_client import (
+    add_components,
+    build_client_on,
+    create_network,
+    create_project,
+    network_url,
+    patch_bytes,
+    post,
+)
 from tests.support.solved_versions import record_run, write_solved_version
 from tz_ps_conductor import Network, Project
 from tz_ps_conductor.dependencies import get_warehouse
@@ -48,6 +57,7 @@ def version_id(client: TestClient) -> str:
         bus="north",
         carrier="gas",
         p_nom=10.0,
+        capital_cost=30.0,
         committable=True,
         p_nom_max=float("inf"),
         p_nom_set=5.0,
@@ -108,7 +118,6 @@ def test_a_library_query_spelling_the_type_in_another_case_reads_its_components(
         ({"value": {"kind": "attribute", "name": "p_nom_max_x"}}, "query-value-unknown"),
         ({"value": {"kind": "measure", "name": "no_such_measure"}}, "query-value-unknown"),
         ({"value": {"kind": "attribute", "name": "carrier"}}, "query-value-not-numeric"),
-        ({"value": {"kind": "attribute", "name": "capital_cost"}}, "query-value-not-numeric"),
         ({"group_by": ["marginal_cost"]}, "query-key-unknown"),
         ({"group_by": ["carrier"], "filters": {"no_such_key": ["a"]}}, "query-key-unknown"),
         ({"group_by": ["time", "carrier"]}, "query-time-not-available"),
@@ -118,7 +127,6 @@ def test_a_library_query_spelling_the_type_in_another_case_reads_its_components(
         "unknown-attribute",
         "unknown-measure",
         "text-value",
-        "a-value-that-can-hold-a-curve",
         "number-key",
         "unknown-filter-key",
         "time-of-a-constant",
@@ -255,6 +263,59 @@ def test_a_version_the_network_does_not_hold_is_not_found(
 
     assert response.status_code == 404, response.text
     assert response.json()["type"] == "/problems/version-not-found"
+
+
+def test_a_value_that_can_hold_a_curve_charts_where_each_component_holds_a_number(
+    client: TestClient, version_id: str
+) -> None:
+    response = _query(client, value={"kind": "attribute", "name": "capital_cost"})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["series"][0]["values"] == [30.0, 0.0]
+
+
+def test_a_value_a_read_component_holds_as_a_curve_is_refused_as_not_numeric(
+    client: TestClient, version_id: str
+) -> None:
+    # Arrange
+    network = Network("baseline", "pypsa")
+    network.add_component("Bus", "north")
+    network.add_component("Generator", "gas", bus="north", carrier="gas", capital_cost=30.0)
+    network.add_component("Generator", "wind", bus="north", carrier="wind")
+    network.get_component_handle("Generator", "wind").set_curve(capital_cost={0.0: 10.0, 1.0: 20.0})
+    Project.get("acme").save_network_version(network, title="v2")
+
+    # Act
+    response = _query(client, value={"kind": "attribute", "name": "capital_cost"})
+
+    # Assert
+    assert response.status_code == 422, response.text
+    assert response.json()["type"] == "/problems/query-value-not-numeric"
+
+
+def test_an_earlier_version_answers_its_own_values(client: TestClient, version_id: str) -> None:
+    # Arrange
+    network = Network("baseline", "pypsa")
+    network.add_component("Bus", "north")
+    network.add_component("Generator", "gas", bus="north", carrier="gas", p_nom=99.0)
+    Project.get("acme").save_network_version(network, title="v2")
+
+    # Act
+    response = post(
+        client,
+        f"{network_url()}/values:query?version={version_id}",
+        {
+            "component_type": "generators",
+            "value": {"kind": "attribute", "name": "p_nom"},
+            "group_by": ["carrier"],
+        },
+    )
+
+    # Assert
+    assert response.status_code == 200, response.text
+    assert response.headers["etag"] == f'"{version_id}"'
+    assert response.json()["version_id"] == version_id
+    assert response.json()["series"][0]["values"] == [10.0, 0.0]
 
 
 def test_an_infinite_value_answers_its_extended_float_spelling_stated_or_by_default(
@@ -593,3 +654,176 @@ def test_a_change_of_the_derived_values_keeps_the_run_whose_results_are_read(
         kept.version_id,
         solved.authoring_run_id,
     )
+
+
+def _build_constant(name: str, attribute: str, value: float) -> dict[str, object]:
+    return {
+        "component_type": "Generator",
+        "component_name": name,
+        "attribute": attribute,
+        "value_kind": "constant",
+        "values": [value],
+    }
+
+
+def test_a_constant_a_solve_writes_is_read_as_the_component_s_value(
+    client: TestClient, version_id: str
+) -> None:
+    write_solved_version(
+        NetworkKey(project="acme", name="baseline"),
+        ["wind"],
+        ["t0", "t1", "t2", "t3"],
+        0.0,
+        statics=[
+            _build_constant("gas", "p_nom_opt", 150.0),
+            _build_constant("wind", "p_nom_opt", 50.0),
+        ],
+    )
+
+    response = _query(client, value={"kind": "attribute", "name": "p_nom_opt"})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["series"][0]["values"] == [150.0, 50.0]
+
+
+def test_a_constant_of_a_value_over_time_holds_at_every_snapshot(
+    client: TestClient, version_id: str
+) -> None:
+    write_solved_version(
+        NetworkKey(project="acme", name="baseline"),
+        ["wind"],
+        ["t0", "t1", "t2", "t3"],
+        3.0,
+        statics=[_build_constant("gas", "p", 7.0)],
+    )
+
+    response = _query(
+        client, value={"kind": "attribute", "name": "p"}, group_by=["time", "carrier"]
+    )
+
+    assert response.status_code == 200, response.text
+    assert [series["values"] for series in response.json()["series"]] == [
+        [7.0, 7.0, 7.0, 7.0],
+        [3.0, 3.0, 3.0, 3.0],
+    ]
+
+
+def test_a_filter_that_keeps_no_component_answers_no_series_however_long_the_window(
+    client: TestClient, version_id: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_grouped_values, "MAX_ANSWER_NUMBERS", 3)
+
+    response = _query(
+        client,
+        value={"kind": "attribute", "name": "p_max_pu"},
+        group_by=["time"],
+        filters={"carrier": ["nuclear"]},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["series"] == []
+
+
+@pytest.mark.parametrize("backend", ["versioned", "unversioned"])
+def test_a_constant_an_inline_series_and_a_parquet_series_are_read_together(
+    monkeypatch: pytest.MonkeyPatch,
+    storage_by_backend: dict[str, dict[str, object]],
+    backend: str,
+) -> None:
+    # Arrange
+    with ExitStack() as stack:
+        client = build_client_on(
+            stack, monkeypatch, {**storage_by_backend[backend], "max_inline_series_length": 2}
+        )
+        create_project(client)
+        create_network(client, timesteps=("t0", "t1", "t2", "t3"))
+        add_components(
+            client,
+            (
+                {"name": "north", "component_type": "Bus"},
+                {"name": "g1", "component_type": "Generator", "bus": "north", "carrier": "a"},
+                {
+                    "name": "g2",
+                    "component_type": "Generator",
+                    "bus": "north",
+                    "carrier": "b",
+                    "p_max_pu": 0.5,
+                },
+                {"name": "g3", "component_type": "Generator", "bus": "north", "carrier": "c"},
+            ),
+        )
+        _patch_series(client, {"g1": [0.1, 0.2, 0.3, 0.4]})
+        # The slice leaves g1 in parquet at two values; g3, written after it, stays inline.
+        sliced = post(client, f"{network_url()}/timesteps:slice", {"keep": ["t0", "t1"]})
+        assert sliced.is_success, sliced.text
+        _patch_series(client, {"g3": [0.3, 0.4]})
+
+        # Act
+        response = _query(
+            client, value={"kind": "attribute", "name": "p_max_pu"}, group_by=["time", "carrier"]
+        )
+
+    # Assert
+    assert response.status_code == 200, response.text
+    body = response.json()
+    by_carrier = {
+        body["keys"][0]["values"][series["groups"][0]]: series["values"]
+        for series in body["series"]
+    }
+    assert by_carrier == {
+        "a": pytest.approx([0.1, 0.2]),
+        "b": pytest.approx([0.5, 0.5]),
+        "c": pytest.approx([0.3, 0.4]),
+    }
+
+
+def _patch_series(client: TestClient, by_generator: dict[str, list[float]]) -> None:
+    response = patch_bytes(
+        client,
+        f"{network_url()}/series",
+        json.dumps({"generators": {"p_max_pu": by_generator}}).encode("utf-8"),
+        "application/json",
+    )
+    assert response.is_success, response.text
+
+
+# Not "versioned": PostgreSQL cannot stage a solve this size inside the test's 1 GiB DuckDB limit.
+@pytest.mark.parametrize("backend", ["git", "unversioned"])
+def test_a_year_of_a_2019_size_network_in_daily_buckets_answers_inside_the_size_limit(
+    monkeypatch: pytest.MonkeyPatch,
+    storage_by_backend: dict[str, dict[str, object]],
+    backend: str,
+) -> None:
+    # Arrange
+    generators, snapshots = 2643, 8760
+    with ExitStack() as stack:
+        client = build_client_on(stack, monkeypatch, storage_by_backend[backend])
+        network = Network("baseline", "pypsa")
+        network.set_timesteps([f"t{index}" for index in range(snapshots)])
+        network.add_component("Bus", "north")
+        for index in range(generators):
+            network.add_component(
+                "Generator", f"g{index}", bus="north", carrier=f"carrier_{index % 12}"
+            )
+        Project.create("acme").save_network(network, title="v1")
+        write_solved_version(
+            NetworkKey(project="acme", name="baseline"),
+            [f"g{index}" for index in range(generators)],
+            network.timesteps,
+            1.0,
+        )
+
+        # Act
+        response = _query(
+            client,
+            value={"kind": "attribute", "name": "p"},
+            group_by=["time", "carrier"],
+            time={"bucket_starts": list(range(0, snapshots, 24))},
+        )
+
+    # Assert
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["keys"][0]["total"] == 12
+    assert [len(series["values"]) for series in body["series"]] == [365] * 12
+    assert {value for series in body["series"] for value in series["values"]} == {220.0, 221.0}

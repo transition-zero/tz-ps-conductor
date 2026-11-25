@@ -891,8 +891,9 @@ class NetworkWarehouse(Protocol):
         its registry. An implementer applies them and looks nothing up, so a query without
         them counts a component that states nothing as holding nothing. Raises
         NetworkNotFoundError, VersionNotFoundError, QueryTooLargeError for an answer of
-        more numbers than its limit, and RunValuesNotKeptError for a measure where the
-        backend keeps no run values.
+        more numbers than its limit, QueriedValueHeldAsCurveError where a component the
+        query reads holds the value as a curve, and RunValuesNotKeptError for a measure
+        where the backend keeps no run values.
         """
         ...
 

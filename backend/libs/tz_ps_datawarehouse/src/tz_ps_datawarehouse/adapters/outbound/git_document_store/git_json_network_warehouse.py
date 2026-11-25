@@ -605,10 +605,19 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                     )
                     self.delete(key)
 
-    def _publish_version(self, key: NetworkKey, project: str, name: str, commit_sha: str) -> None:
+    def _publish_version(
+        self,
+        key: NetworkKey,
+        project: str,
+        name: str,
+        commit_sha: str,
+        *,
+        run_values: Path | None = None,
+    ) -> None:
         """Call under ``self._mirror.hold(key)``. The commit's own document and its own
         parquet, copied across. Reading the version instead would put every stored number
-        into Python to write a document the commit already holds."""
+        into Python to write a document the commit already holds. ``run_values``, when
+        given, is the file the version's run values were split from."""
         metadata = self._reads.read_commit_metadata(commit_sha)
         with TemporaryDirectory() as scratch:
             mtime_ns = self._mirror.save_network(
@@ -619,7 +628,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                     self._root, commit_sha, Path(scratch), self._limits
                 ),
                 authoring_import_id=metadata.authoring_import_id,
-                run_values=self._find_run_values_file(commit_sha, Path(scratch)),
+                run_values=run_values or self._find_run_values_file(commit_sha, Path(scratch)),
                 authoring_step=_find_step_the_mirror_keeps(
                     metadata.authoring_step, metadata.parent_sha
                 ),
@@ -1739,12 +1748,13 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         with TemporaryDirectory() as scratch:
             fresh = Path(scratch) / "fresh.parquet"
             write(_git.find_run_values(self._root, commit_sha, Path(scratch)), fresh)
+            tree_sha = _git.write_run_values_tree(self._root, fresh, self._limits)
             self._write_after_any_pending_rename(
-                lambda: self._write_run_values_ref(key, commit_sha, fresh, expected)
+                lambda: self._write_run_values_ref(key, commit_sha, tree_sha, fresh, expected)
             )
 
     def _write_run_values_ref(
-        self, key: NetworkKey, commit_sha: str, run_values: Path, expected: str
+        self, key: NetworkKey, commit_sha: str, tree_sha: str, run_values: Path, expected: str
     ) -> None:
         """Under the lock a delete holds, so no ref outlives its version, and a merge
         that read the run values another write has since replaced raises."""
@@ -1757,11 +1767,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 raise_logged(logger, NetworkNotFoundError(key))
             if not self._has_version(key, VersionId(commit_sha), refs):
                 raise_logged(logger, VersionNotFoundError(key, VersionId(commit_sha)))
-            _git.write_run_values_ref(
-                self._root, commit_sha, run_values, self._limits, expected=expected
-            )
+            _git.write_run_values_ref(self._root, commit_sha, tree_sha, expected=expected)
             if current_sha == commit_sha:
-                self._publish_version(key, *_build_segments(key), commit_sha)
+                self._publish_version(key, *_build_segments(key), commit_sha, run_values=run_values)
 
     def list_versions(
         self,

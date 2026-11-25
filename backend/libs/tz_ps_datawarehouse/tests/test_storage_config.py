@@ -451,3 +451,4 @@ def test_a_thread_cap_below_one_is_refused() -> None:
 
 def test_limits_built_without_a_document_take_the_default_thread_cap(tmp_path: Path) -> None:
     assert DuckdbLimits.build_default(tmp_path).threads == 2
+    assert DuckdbLimits(2**30, tmp_path).threads == 2

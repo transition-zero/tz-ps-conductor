@@ -34,6 +34,12 @@ class QueryTooLargeError(RuntimeError):
         super().__init__(f"the answer holds {numbers} numbers, more than the {limit} allowed")
 
 
+class QueriedValueHeldAsCurveError(RuntimeError):
+    def __init__(self, attribute: str) -> None:
+        super().__init__(f"a component the query reads holds {attribute!r} as a curve")
+        self.attribute = attribute
+
+
 class RunValuesNotKeptError(RuntimeError):
     """The warehouse keeps no run values, so a solve's measures and per-cell duals cannot
     be read from it."""

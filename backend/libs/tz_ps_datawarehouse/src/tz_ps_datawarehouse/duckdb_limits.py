@@ -27,20 +27,16 @@ DUCKDB_TEMP_DIRECTORY = "duckdb-temp"
 class DuckdbLimits:
     memory_limit_bytes: int
     temp_directory: Path
-    threads: int | None = None
-    """None leaves DuckDB's own, one per core."""
+    threads: int = DEFAULT_DUCKDB_THREADS
 
     @classmethod
     def build_default(cls, root: Path) -> DuckdbLimits:
-        return cls(
-            DEFAULT_DUCKDB_MEMORY_LIMIT_BYTES, root / DUCKDB_TEMP_DIRECTORY, DEFAULT_DUCKDB_THREADS
-        )
+        return cls(DEFAULT_DUCKDB_MEMORY_LIMIT_BYTES, root / DUCKDB_TEMP_DIRECTORY)
 
     @property
     def settings(self) -> tuple[tuple[str, str], ...]:
-        threads = () if self.threads is None else (("threads", str(self.threads)),)
         return (
             ("memory_limit", f"{self.memory_limit_bytes}B"),
             ("temp_directory", self.temp_directory.as_posix()),
-            *threads,
+            ("threads", str(self.threads)),
         )

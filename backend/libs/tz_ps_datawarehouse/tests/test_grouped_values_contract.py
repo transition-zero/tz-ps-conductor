@@ -10,6 +10,7 @@ import pytest
 from tz_ps_datawarehouse import (
     NetworkWarehouse,
     ProjectWarehouse,
+    QueriedValueHeldAsCurveError,
     RunValuesNotKeptError,
     SolveResult,
 )
@@ -39,9 +40,21 @@ KEY = NetworkKey(project="acme", name="baseline")
 
 P_NOM = QueriedValue(QueriedValueKind.ATTRIBUTE, "p_nom")
 
+MARGINAL_COST = QueriedValue(QueriedValueKind.ATTRIBUTE, "marginal_cost")
+
 
 def _build_generator(name: str, **held: Any) -> ComponentModel:
     return ComponentModel(name=name, component_type="Generator", **held)
+
+
+def _store(
+    networks: NetworkWarehouse, projects: ProjectWarehouse, *components: ComponentModel
+) -> None:
+    projects.create(ProjectModel(name=KEY.project))
+    network = NetworkModel(project_name=KEY.project, name=KEY.name, framework_name="pypsa")
+    for component in components:
+        network.add_or_replace(component)
+    networks.add(network, "create network")
 
 
 @pytest.fixture(autouse=True)
@@ -111,15 +124,13 @@ class TestAnAttribute:
     def test_a_component_holding_nan_holds_no_value_and_infinity_is_a_number(
         self, networks: NetworkWarehouse, projects: ProjectWarehouse
     ) -> None:
-        projects.create(ProjectModel(name=KEY.project))
-        network = NetworkModel(project_name=KEY.project, name=KEY.name, framework_name="pypsa")
-        for component in (
+        _store(
+            networks,
+            projects,
             _build_generator("g1", carrier="gas", p_nom=10.0),
             _build_generator("g2", carrier="gas", p_nom=math.nan),
             _build_generator("g3", carrier="wind", p_nom=math.inf),
-        ):
-            network.add_or_replace(component)
-        networks.add(network, "create network")
+        )
 
         grouped = networks.read_grouped_values(KEY, _build_query("carrier"))
 
@@ -127,6 +138,77 @@ class TestAnAttribute:
             (GroupKeyValues("carrier", ("wind", "gas"), 2, False),),
             (GroupedSeries((), (math.inf, 10.0)),),
         )
+
+    def test_a_constant_parameter_is_the_value_its_component_holds(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        held = _build_generator("g1", carrier="gas")
+        held.set_parameter(
+            Parameter(attribute="p_nom", value_kind=ValueKind.CONSTANT, values=(12.0,)),
+            check_capability=False,
+        )
+        _store(networks, projects, held)
+
+        grouped = networks.read_grouped_values(KEY, _build_query("carrier", default=0.0))
+
+        assert grouped.series == (GroupedSeries((), (12.0,)),)
+
+    def test_a_component_stored_under_another_spelling_of_its_type_is_read(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        _store(
+            networks,
+            projects,
+            _build_generator("g1", carrier="gas", p_nom=10.0),
+            ComponentModel.model_validate(
+                {"name": "g2", "component_type": "generator", "carrier": "gas", "p_nom": 20.0}
+            ),
+        )
+
+        grouped = networks.read_grouped_values(KEY, _build_query("carrier"))
+
+        assert grouped.series == (GroupedSeries((), (30.0,)),)
+
+    def test_two_stored_spellings_of_one_name_count_the_declared_spelling_once(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        _store(
+            networks,
+            projects,
+            ComponentModel.model_validate(
+                {"name": "g1", "component_type": "GENERATOR", "carrier": "gas", "p_nom": 5.0}
+            ),
+            _build_generator("g1", carrier="gas", p_nom=10.0),
+        )
+
+        grouped = networks.read_grouped_values(KEY, _build_query("carrier"))
+
+        assert grouped.series == (GroupedSeries((), (10.0,)),)
+
+    def test_a_curve_is_refused_only_where_the_query_reads_its_component(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        held = _build_generator("g2", carrier="wind")
+        held.set_parameter(
+            Parameter(
+                attribute="marginal_cost",
+                value_kind=ValueKind.CURVE,
+                x_values=(0.0, 1.0),
+                values=(10.0, 20.0),
+            ),
+            check_capability=False,
+        )
+        _store(networks, projects, _build_generator("g1", carrier="gas", marginal_cost=30.0), held)
+
+        with pytest.raises(QueriedValueHeldAsCurveError):
+            networks.read_grouped_values(KEY, ValueQuery("Generator", MARGINAL_COST, ("carrier",)))
+        grouped = networks.read_grouped_values(
+            KEY,
+            ValueQuery(
+                "Generator", MARGINAL_COST, ("carrier",), filters={"carrier": frozenset({"gas"})}
+            ),
+        )
+        assert grouped.series == (GroupedSeries((), (30.0,)),)
 
     def test_a_series_runs_along_the_first_key_for_each_group_of_the_second(
         self, stored: NetworkWarehouse
@@ -328,7 +410,7 @@ class TestAValueOverTime:
 
         assert grouped.series == (GroupedSeries((), (0.5, 0.25)),)
 
-    def test_a_curve_holds_no_value_at_any_snapshot(
+    def test_a_curve_a_read_component_holds_is_refused_and_one_filtered_out_is_not(
         self, networks: NetworkWarehouse, projects: ProjectWarehouse
     ) -> None:
         projects.create(ProjectModel(name=KEY.project))
@@ -349,18 +431,25 @@ class TestAValueOverTime:
             check_capability=False,
         )
         network.add_or_replace(curved)
+        network.add_or_replace(_build_generator("flat", efficiency=0.5))
         networks.add(network, "create network")
-        query = ValueQuery(
-            "Generator",
-            QueriedValue(QueriedValueKind.ATTRIBUTE, "efficiency"),
-            ("time",),
-            varies_over_time=True,
-            default=1.0,
+        efficiency = QueriedValue(QueriedValueKind.ATTRIBUTE, "efficiency")
+
+        with pytest.raises(QueriedValueHeldAsCurveError):
+            networks.read_grouped_values(
+                KEY, ValueQuery("Generator", efficiency, ("time",), varies_over_time=True)
+            )
+        grouped = networks.read_grouped_values(
+            KEY,
+            ValueQuery(
+                "Generator",
+                efficiency,
+                ("time",),
+                filters={"component": frozenset({"flat"})},
+                varies_over_time=True,
+            ),
         )
-
-        grouped = networks.read_grouped_values(KEY, query)
-
-        assert grouped.series == (GroupedSeries((), (None, None, None)),)
+        assert grouped.series == (GroupedSeries((), (0.5, 0.5, 0.5)),)
 
     def test_a_series_a_solve_wrote_answers_the_window(
         self,

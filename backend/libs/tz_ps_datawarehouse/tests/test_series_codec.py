@@ -593,3 +593,30 @@ def test_a_connection_takes_the_thread_cap(tmp_path: Path) -> None:
         held = connection.execute("SELECT current_setting('threads')").fetchone()
 
     assert held == (3,)
+
+
+def test_a_connection_starts_no_thread_past_its_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import psutil
+    from tz_ps_datawarehouse.adapters.outbound._series_codec import _open_connection
+
+    # Arrange
+    process = psutil.Process()
+    before = process.num_threads()
+    started: list[int] = []
+    connect = duckdb.connect
+
+    def connect_and_count(*args: Any, **kwargs: Any) -> duckdb.DuckDBPyConnection:
+        connection = connect(*args, **kwargs)
+        started.append(process.num_threads() - before)
+        return connection
+
+    monkeypatch.setattr(duckdb, "connect", connect_and_count)
+
+    # Act
+    with _open_connection(DuckdbLimits(2**30, tmp_path, 1)):
+        pass
+
+    # Assert
+    assert started == [0]

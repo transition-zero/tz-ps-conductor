@@ -360,15 +360,15 @@ class _Calculation:
         facts = source.find_attribute(owner, attribute)
         assert facts is not None
         values, is_held = source.read_values(owner, attribute, targets, facts.is_over_time)
-        weighting = build_time_weighting(owner, attribute, self._source.energy_weighting_name).name
+        weighting = build_time_weighting(owner, attribute, self._source.energy_weighting_name)
         cells = Cells(
             values,
             is_held,
             tuple(names),
             (node.component_type,) * len(names),
             facts.is_over_time,
-            0 if facts.is_over_time else None,
-            self._build_weighting(weighting) if facts.is_over_time else None,
+            int(weighting.is_weighted) if facts.is_over_time else None,
+            self._build_weighting(weighting.name) if facts.is_over_time else None,
         )
         return _build_one_name(cells) if is_one_name(node.filters) else cells
 
@@ -438,7 +438,9 @@ class _Calculation:
         """A measure over time is stored already multiplied by its snapshot weighting, so
         it is an energy, or money, in each timestep."""
         weighting = build_measure_weighting(self._source.energy_weighting_name, measure_unit)
-        return replace(cells, hours=1, weighting=self._build_weighting(weighting.name))
+        return replace(
+            cells, hours=int(weighting.is_weighted), weighting=self._build_weighting(weighting.name)
+        )
 
     def _read_once_costs(self, cells: Cells) -> FloatGrid | None:
         """Each row's start-up and shut-down costs at each timestep, None where no row has
