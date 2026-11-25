@@ -1,22 +1,24 @@
-import { useInfiniteQuery } from "@tanstack/react-query";
-import type {
-	RunLogAttempt,
-	RunLogPage,
-} from "@tz-ps-conductor/sdk/generated/model";
-import { getGetRunLogInfiniteQueryOptions } from "@tz-ps-conductor/sdk/generated/runs/runs";
+import {
+	type InfiniteData,
+	useInfiniteQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
+import type { RunLogPage } from "@tz-ps-conductor/sdk/generated/model";
+import {
+	getGetRunLogInfiniteQueryKey,
+	getGetRunLogInfiniteQueryOptions,
+} from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { useEffect } from "react";
+import { attemptKey } from "@/features/solve/utils";
 import { isClientError } from "@/lib/errors";
 
-// The log shows at most this many lines, and its first read asks for as many.
 const LOG_LINES = 2_000;
+// One line more than is shown, so a log that fits is told from one that was cut.
+const LOG_READ = { limit: LOG_LINES + 1 };
 const LOG_POLL_MS = 2_000;
-// Every poll adds a page, an empty one included: about 33 minutes of polls.
-const LOG_MAX_PAGES = 1_000;
-
-const attemptKey = (attempt: RunLogAttempt | null) =>
-	attempt === null
-		? ""
-		: `${attempt.job_id}/${attempt.attempt}/${attempt.restart}`;
+// An empty poll's page is dropped, so each page kept holds a line and this many
+// always hold the last LOG_LINES.
+const LOG_MAX_PAGES = LOG_LINES;
 
 // When the attempt changes between pages, or restarts, the lines read before are gone.
 function latestAttempt(pages: readonly RunLogPage[]) {
@@ -36,28 +38,54 @@ function latestAttempt(pages: readonly RunLogPage[]) {
 	return { attempt, lines, attempts: seen.size };
 }
 
+const addsNothing = (pages: readonly RunLogPage[]) => {
+	const last = pages.at(-1);
+	const before = pages.at(-2);
+	return (
+		last !== undefined &&
+		before !== undefined &&
+		last.lines.length === 0 &&
+		!last.complete &&
+		attemptKey(last.attempt) === attemptKey(before.attempt)
+	);
+};
+
 export function useSolverLog(id: string) {
+	const queryClient = useQueryClient();
 	const query = useInfiniteQuery(
-		getGetRunLogInfiniteQueryOptions(
-			id,
-			{ limit: LOG_LINES },
-			{
-				query: {
-					initialPageParam: undefined,
-					getNextPageParam: (last) => last.next_after ?? undefined,
-					maxPages: LOG_MAX_PAGES,
-					// Polling is by hand; a refetch would read every page again.
-					staleTime: Number.POSITIVE_INFINITY,
-				},
+		getGetRunLogInfiniteQueryOptions(id, LOG_READ, {
+			query: {
+				initialPageParam: undefined,
+				getNextPageParam: (last) => last.next_after ?? undefined,
+				maxPages: LOG_MAX_PAGES,
+				// Polling is by hand; a refetch would read every page again.
+				staleTime: Number.POSITIVE_INFINITY,
 			},
-		),
+		}),
 	);
 	const { data, error, hasNextPage, fetchNextPage, refetch } = query;
 	const pages = data?.pages ?? [];
 	const complete = pages.at(-1)?.complete ?? false;
 
-	// Before the run writes its first line there is no cursor, so the first page is read again.
+	// The page before an empty one ends at the same cursor, so the next poll reads on.
+	useEffect(() => {
+		if (data === undefined || !addsNothing(data.pages)) return;
+		queryClient.setQueryData<InfiniteData<RunLogPage, number | undefined>>(
+			getGetRunLogInfiniteQueryKey(id, LOG_READ),
+			(old) =>
+				old && {
+					pages: old.pages.slice(0, -1),
+					pageParams: old.pageParams.slice(0, -1),
+				},
+		);
+	}, [data, id, queryClient]);
+
+	const readOn = () =>
+		hasNextPage
+			? fetchNextPage({ cancelRefetch: false })
+			: refetch({ cancelRefetch: false });
 	const refused = isClientError(error);
+	// Before the run writes its first line there is no cursor, so the first page is read again.
 	useEffect(() => {
 		if (complete || refused) return;
 		const timer = setInterval(() => {
@@ -68,13 +96,9 @@ export function useSolverLog(id: string) {
 	}, [complete, refused, hasNextPage, fetchNextPage, refetch]);
 
 	const { attempt, lines, attempts } = latestAttempt(pages);
-	const first = pages[0];
 	const hidden =
 		lines.length > LOG_LINES ||
-		(data !== undefined && data.pageParams[0] !== undefined) ||
-		(first !== undefined &&
-			attemptKey(first.attempt) === attemptKey(attempt) &&
-			first.lines.length === LOG_LINES);
+		(data !== undefined && data.pageParams[0] !== undefined);
 	const attemptNumber =
 		attempt === null ? 1 : Math.max(attempt.attempt, attempts);
 	return {
@@ -82,9 +106,10 @@ export function useSolverLog(id: string) {
 		hidden,
 		restartedAs: attemptNumber > 1 ? attemptNumber : undefined,
 		loaded: data !== undefined,
+		complete,
 		// A refetch with no data resets the query to pending, so the failure is kept
 		// until a read succeeds.
 		failed: query.errorUpdatedAt > query.dataUpdatedAt,
-		retry: () => void refetch(),
+		retry: () => void readOn(),
 	};
 }

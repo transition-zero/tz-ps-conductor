@@ -15,6 +15,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getListFrameworkMethodsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
+	getGetRunLogMockHandler,
 	getGetRunResponseMock,
 	getListNetworkMethodsMockHandler,
 	getListRunsMockHandler,
@@ -67,6 +68,7 @@ class FakeLog {
 	ended = false;
 	failing: number | undefined;
 	held: Promise<void> | undefined;
+	onRead: ((params: URLSearchParams) => void) | undefined;
 	reads: URLSearchParams[] = [];
 	private seq = 0;
 
@@ -112,18 +114,22 @@ class FakeLog {
 
 	serve() {
 		server.use(
+			// The generated handler answers only a page, so this one counts and holds
+			// every read and answers the error status, and otherwise falls through.
 			http.get("*/runs/:id/log", async ({ request }) => {
 				const params = new URL(request.url).searchParams;
 				this.reads.push(params);
 				await this.held;
-				if (this.failing !== undefined) {
-					return HttpResponse.json(
-						{ type: "about:blank", title: "Refused", status: this.failing },
-						{ status: this.failing },
-					);
-				}
-				return HttpResponse.json(this.page(params));
+				this.onRead?.(params);
+				if (this.failing === undefined) return;
+				return HttpResponse.json(
+					{ type: "about:blank", title: "Refused", status: this.failing },
+					{ status: this.failing },
+				);
 			}),
+			getGetRunLogMockHandler(({ request }) =>
+				this.page(new URL(request.url).searchParams),
+			),
 		);
 		return this;
 	}
@@ -177,9 +183,13 @@ afterEach(() => {
 });
 
 async function openPage() {
-	await renderWithRouter({ initialLocation: SOLVE });
+	const rendered = await renderWithRouter({ initialLocation: SOLVE });
 	await screen.findByRole("region", { name: "Run" });
+	return rendered;
 }
+
+const viewport = () =>
+	log().closest("[data-slot=scroll-area-viewport]") as HTMLElement;
 
 const card = () => within(screen.getByRole("region", { name: "Run" }));
 
@@ -367,7 +377,7 @@ test("the log follows new lines until scrolled up, and Jump to latest returns to
 	fake.numbered(1, 3);
 	await openPage();
 	await waitFor(() => expect(shownLines()).toHaveLength(3));
-	const box = log().closest("[data-slot=scroll-area-viewport]") as HTMLElement;
+	const box = viewport();
 	let height = 300;
 	Object.defineProperty(box, "clientHeight", { value: 100 });
 	Object.defineProperty(box, "scrollHeight", { get: () => height });
@@ -404,8 +414,139 @@ test("a finished run's log opens at its first line", async () => {
 
 	// Assert
 	await waitFor(() => expect(shownLines()).toHaveLength(30));
-	const box = log().closest("[data-slot=scroll-area-viewport]") as HTMLElement;
-	expect(box.scrollTop).toBe(0);
+	expect(viewport().scrollTop).toBe(0);
+});
+
+test("a log of exactly 2,000 lines says nothing about hidden lines", async () => {
+	// Arrange
+	const fake = new FakeLog().serve();
+	fake.numbered(1, 2_000);
+	fake.ended = true;
+
+	// Act
+	await openPage();
+
+	// Assert
+	await waitFor(() => expect(shownLines()).toHaveLength(2_000));
+	expect(shownLines()[0]).toBe("line 1");
+	expect(card().queryByText(/Earlier lines are hidden/)).toBeNull();
+});
+
+test("the log's lines are a list inside the log", async () => {
+	// Arrange
+	const fake = new FakeLog().serve();
+	fake.numbered(1, 2);
+	fake.ended = true;
+
+	// Act
+	await openPage();
+
+	// Assert
+	await waitFor(() => expect(shownLines()).toHaveLength(2));
+	expect(
+		within(within(log()).getByRole("list")).getAllByRole("listitem"),
+	).toHaveLength(2);
+});
+
+test("a finished run's last lines still scroll in until its log is complete, with Jump to latest", async () => {
+	// Arrange
+	const fake = new FakeLog().serve();
+	fake.numbered(1, 3);
+	await openPage();
+	await waitFor(() => expect(shownLines()).toHaveLength(3));
+	const box = viewport();
+	let height = 300;
+	Object.defineProperty(box, "clientHeight", { value: 100 });
+	Object.defineProperty(box, "scrollHeight", { get: () => height });
+
+	// Act
+	box.scrollTop = 100;
+	fireEvent.scroll(box);
+	await userEvent.click(card().getByRole("button", { name: "Jump to latest" }));
+	fake.numbered(4, 6);
+	fake.ended = true;
+	height = 600;
+	await tick(2_000);
+
+	// Assert
+	await waitFor(() => expect(shownLines()).toHaveLength(6));
+	expect(box.scrollTop).toBe(600);
+});
+
+test("a long quiet run keeps the lines it wrote", async () => {
+	// Arrange
+	shown = run("running");
+	const fake = new FakeLog().serve();
+	fake.numbered(1, 3);
+	await openPage();
+	await waitFor(() => expect(shownLines()).toHaveLength(3));
+
+	// Act
+	for (let poll = 0; poll < 2_010; poll += 1) await tick(2_000);
+
+	// Assert
+	expect(fake.reads.length).toBeGreaterThan(2_000);
+	expect(shownLines()).toEqual(["line 1", "line 2", "line 3"]);
+	expect(
+		card().getByRole("button", { name: "Download the log" }),
+	).toBeEnabled();
+}, 120_000);
+
+test("a new solve's log starts with its filter and search cleared", async () => {
+	// Arrange
+	const fake = new FakeLog().serve();
+	fake.write(["INFO: start", "ERROR: Infeasible"]);
+	fake.ended = true;
+	const { queryClient } = await openPage();
+	await waitFor(() => expect(shownLines()).toHaveLength(2));
+	await userEvent.click(card().getByRole("button", { name: "Error" }));
+	await userEvent.type(
+		card().getByRole("searchbox", { name: "Search log" }),
+		"infeasible",
+	);
+
+	// Act
+	shown = run("running", { id: "r2" });
+	await act(() => queryClient.refetchQueries());
+
+	// Assert
+	await waitFor(() => expect(card().getByText("Streaming")).toBeVisible());
+	expect(card().getByRole("button", { name: "All" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	expect(card().getByRole("searchbox", { name: "Search log" })).toHaveValue("");
+});
+
+test("a poll refused after lines showed says so, and its Try again reads on and polls again", async () => {
+	// Arrange
+	shown = run("running");
+	const fake = new FakeLog().serve();
+	fake.write(["one"]);
+	await openPage();
+	await waitFor(() => expect(shownLines()).toEqual(["one"]));
+	fake.failing = 422;
+	await tick(2_000);
+	expect(
+		await card().findByText("Could not refresh the solver's output."),
+	).toBeVisible();
+	const reads = fake.reads.length;
+	await tick(10_000);
+	expect(fake.reads).toHaveLength(reads);
+
+	// Act
+	fake.failing = undefined;
+	fake.write(["two"]);
+	await userEvent.click(card().getByRole("button", { name: "Try again" }));
+
+	// Assert
+	await waitFor(() => expect(shownLines()).toEqual(["one", "two"]));
+	expect(
+		card().queryByText("Could not refresh the solver's output."),
+	).toBeNull();
+	fake.write(["three"]);
+	await tick(2_000);
+	await waitFor(() => expect(shownLines()).toEqual(["one", "two", "three"]));
 });
 
 test("a queued run's log waits for the solver to start", async () => {
@@ -532,7 +673,7 @@ describe("Copy and Download", () => {
 		await waitFor(async () =>
 			expect(await navigator.clipboard.readText()).toBe("ERROR: Infeasible"),
 		);
-		expect(await screen.findByText("Copied the log.")).toBeInTheDocument();
+		expect(await screen.findByText("Copied.")).toBeInTheDocument();
 	});
 
 	test("Download reads every page of the log from its first line, as run-<id>.log", async () => {
@@ -559,5 +700,32 @@ describe("Copy and Download", () => {
 		expect(
 			fake.reads.slice(shownReads).map((read) => read.get("after")),
 		).toEqual(["0", "10000"]);
+	});
+	test("Download that sees the attempt change starts again from the new attempt's first line", async () => {
+		// Arrange
+		const fake = new FakeLog().serve();
+		fake.numbered(1, 10_500);
+		fake.ended = true;
+		await openPage();
+		await waitFor(() => expect(shownLines()).toHaveLength(2_000));
+		const shownReads = fake.reads.length;
+		fake.onRead = (params) => {
+			if (params.get("after") !== "10000") return;
+			fake.onRead = undefined;
+			fake.newAttempt({ job_id: "j1", attempt: 1, restart: 1 });
+			fake.write(["again 1", "again 2"]);
+		};
+
+		// Act
+		await userEvent.click(
+			card().getByRole("button", { name: "Download the log" }),
+		);
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect(await (downloads[0]?.text ?? "")).toBe("again 1\nagain 2");
+		expect(
+			fake.reads.slice(shownReads).map((read) => read.get("after")),
+		).toEqual(["0", "10000", "0"]);
 	});
 });

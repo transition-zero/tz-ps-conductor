@@ -1784,11 +1784,8 @@ msgstr "Controllable links such as HVDC"
 msgid "Copied from"
 msgstr "Copied from"
 
-#: src/features/solve/solver-log.tsx
-msgid "Copied the log."
-msgstr "Copied the log."
-
 #: src/features/solve/copy-button.tsx
+#: src/features/solve/solver-log.tsx
 msgid "Copied."
 msgstr "Copied."
 
@@ -1864,11 +1861,8 @@ msgstr "Could not check the latest version. Your draft is kept."
 msgid "Could not copy the cells."
 msgstr "Could not copy the cells."
 
-#: src/features/solve/solver-log.tsx
-msgid "Could not copy the log."
-msgstr "Could not copy the log."
-
 #: src/features/solve/copy-button.tsx
+#: src/features/solve/solver-log.tsx
 msgid "Could not copy. Select the text instead."
 msgstr "Could not copy. Select the text instead."
 

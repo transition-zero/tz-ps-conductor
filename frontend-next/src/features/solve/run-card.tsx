@@ -219,7 +219,7 @@ function RunCardBody({
 				/>
 			)}
 			<RunTimeline run={run} />
-			<SolverLog run={run} ref={logSlot} />
+			<SolverLog key={run.id} run={run} ref={logSlot} />
 		</>
 	);
 }

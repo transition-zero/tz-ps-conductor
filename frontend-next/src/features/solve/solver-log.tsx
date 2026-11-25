@@ -1,19 +1,13 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Run, RunLogLine } from "@tz-ps-conductor/sdk/generated/model";
-import { getRunLog } from "@tz-ps-conductor/sdk/generated/runs/runs";
-import {
-	type Ref,
-	type RefCallback,
-	useCallback,
-	useLayoutEffect,
-	useRef,
-	useState,
-} from "react";
+import { type Ref, useState } from "react";
 import { writeClipboard } from "@/components/data-grid/clipboard";
 import { TooltipButton } from "@/components/tooltip-button";
 import { RunStatusDot } from "@/features/runs/run-status-dot";
 import { isInFlight } from "@/features/runs/utils";
 import { useSolverLog } from "@/features/solve/use-solver-log";
+import { useStickToBottom } from "@/features/solve/use-stick-to-bottom";
+import { readWholeLog } from "@/features/solve/utils";
 import { problemOf } from "@/lib/errors";
 import { saveFile } from "@/lib/save-file";
 import { cn } from "@/lib/utils";
@@ -39,7 +33,6 @@ import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
 
 type Level = "info" | "warn" | "error";
 
-const DOWNLOAD_PAGE = 10_000;
 const SKELETON_ROWS = ["a", "b", "c", "d", "e", "f"];
 
 // D669: a line's level is read from its own text, never set by hand.
@@ -54,46 +47,6 @@ const LEVEL_TEXT: Record<Level, string> = {
 	warn: "text-warning-text",
 	error: "bg-destructive/10 text-destructive",
 };
-
-async function readWholeLog(id: string): Promise<string> {
-	const texts: string[] = [];
-	let after = 0;
-	let read: number;
-	do {
-		const page = await getRunLog(id, { after, limit: DOWNLOAD_PAGE });
-		texts.push(...page.lines.map((line) => line.text));
-		after = page.next_after ?? after;
-		read = page.lines.length;
-	} while (read === DOWNLOAD_PAGE);
-	return texts.join("\n");
-}
-
-function useStickToBottom(live: boolean, last: number | undefined) {
-	const viewport = useRef<HTMLDivElement | null>(null);
-	const [pinned, setPinned] = useState(true);
-	const viewportRef: RefCallback<HTMLDivElement> = useCallback((element) => {
-		viewport.current = element;
-		if (element === null) return;
-		const onScroll = () =>
-			setPinned(
-				element.scrollHeight - element.scrollTop - element.clientHeight < 4,
-			);
-		element.addEventListener("scroll", onScroll);
-		return () => element.removeEventListener("scroll", onScroll);
-	}, []);
-	useLayoutEffect(() => {
-		const element = viewport.current;
-		if (live && pinned && element !== null && last !== undefined) {
-			element.scrollTop = element.scrollHeight;
-		}
-	}, [live, pinned, last]);
-	const jump = () => {
-		const element = viewport.current;
-		if (element !== null) element.scrollTop = element.scrollHeight;
-		setPinned(true);
-	};
-	return { viewportRef, pinned, jump };
-}
 
 function SolverLogMarker({ children }: { children: string }) {
 	return (
@@ -125,7 +78,7 @@ function SolverLogLine({
 				LEVEL_TEXT[levelOf(line.text)],
 			)}
 		>
-			<span className="w-12 shrink-0 text-foreground-faint tabular-nums">
+			<span className="min-w-12 shrink-0 text-foreground-faint tabular-nums">
 				{seconds === undefined ? "" : t`${seconds}s`}
 			</span>
 			<span
@@ -148,9 +101,8 @@ export function SolverLog({
 	ref?: Ref<HTMLDivElement>;
 }) {
 	const { t } = useLingui();
-	const { lines, hidden, restartedAs, loaded, failed, retry } = useSolverLog(
-		run.id,
-	);
+	const { lines, hidden, restartedAs, loaded, complete, failed, retry } =
+		useSolverLog(run.id);
 	const [level, setLevel] = useState<Level | "all">("all");
 	const [query, setQuery] = useState("");
 	const [downloading, setDownloading] = useState(false);
@@ -160,9 +112,8 @@ export function SolverLog({
 			(level === "all" || levelOf(line.text) === level) &&
 			line.text.toLowerCase().includes(needle),
 	);
-	const live = isInFlight(run);
-	const { viewportRef, pinned, jump } = useStickToBottom(
-		live,
+	const { viewportRef, following, pinned, jump } = useStickToBottom(
+		loaded && !complete,
 		visible.at(-1)?.seq,
 	);
 	const started = Date.parse(run.started_at ?? "");
@@ -173,8 +124,11 @@ export function SolverLog({
 		);
 		toast.add(
 			copied
-				? { title: t`Copied the log.` }
-				: { title: t`Could not copy the log.`, type: "error" },
+				? { title: t`Copied.` }
+				: {
+						title: t`Could not copy. Select the text instead.`,
+						type: "error",
+					},
 		);
 	};
 	const download = async () => {
@@ -221,7 +175,7 @@ export function SolverLog({
 						<ToggleGroupItem value="warn">{t`Warn`}</ToggleGroupItem>
 						<ToggleGroupItem value="error">{t`Error`}</ToggleGroupItem>
 					</ToggleGroup>
-					{live && (
+					{isInFlight(run) && (
 						<Badge className="border-warning/30 bg-warning/10 text-warning-text">
 							<RunStatusDot status="running" />
 							{t`Streaming`}
@@ -274,9 +228,12 @@ export function SolverLog({
 				</div>
 			</div>
 			{failed && lines.length > 0 && (
-				<p className="text-xs text-destructive">
+				<div className="flex items-center gap-2 text-xs text-destructive">
 					{t`Could not refresh the solver's output.`}
-				</p>
+					<Button variant="outline" size="xs" onClick={retry}>
+						{t`Try again`}
+					</Button>
+				</div>
 			)}
 			<div className="relative overflow-hidden rounded-md border bg-background">
 				<ScrollArea
@@ -316,15 +273,21 @@ export function SolverLog({
 									{empty}
 								</p>
 							)}
-							<ol role="log" aria-live="off" aria-label={t`Solver log`}>
-								{visible.map((line) => (
-									<SolverLogLine key={line.seq} line={line} started={started} />
-								))}
-							</ol>
+							<div role="log" aria-live="off" aria-label={t`Solver log`}>
+								<ol>
+									{visible.map((line) => (
+										<SolverLogLine
+											key={line.seq}
+											line={line}
+											started={started}
+										/>
+									))}
+								</ol>
+							</div>
 						</>
 					)}
 				</ScrollArea>
-				{live && !pinned && (
+				{following && !pinned && (
 					<Button
 						variant="outline"
 						size="xs"
