@@ -684,6 +684,10 @@ msgstr "{label} · {tableLabel}"
 msgid "{label} · {words}"
 msgstr "{label} · {words}"
 
+#: src/features/component-panel/form-panel.tsx
+msgid "{label} ({numbered})"
+msgstr "{label} ({numbered})"
+
 #: src/features/components/components-page.tsx
 msgid "{label} could not be read"
 msgstr "{label} could not be read"
@@ -779,10 +783,6 @@ msgstr "{n, plural, one {every # month} other {every # months}}"
 #: src/features/networks/time-axis/timesteps.ts
 msgid "{n, plural, one {every # year} other {every # years}}"
 msgstr "{n, plural, one {every # year} other {every # years}}"
-
-#: src/features/component-panel/form-panel.tsx
-msgid "{name} ({numbered})"
-msgstr "{name} ({numbered})"
 
 #: src/features/networks/overview-header.tsx
 #: src/features/networks/refusal-notice.tsx
@@ -3930,6 +3930,10 @@ msgstr "Results are for <0>v{solvedNumber}</0>, the last version with results. v
 #: src/features/projects/projects-page.tsx
 msgid "Retry"
 msgstr "Retry"
+
+#: src/features/map/map-status.tsx
+msgid "Retry the map refresh"
+msgstr "Retry the map refresh"
 
 #: src/features/components/component-grid.tsx
 msgid "Revert {label} of {component}"

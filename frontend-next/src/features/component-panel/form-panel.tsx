@@ -209,20 +209,29 @@ export function FormPanel({
 					: undefined),
 		);
 	};
-	// A blank name is numbered, and so is a name another cell's label shares, so each
-	// cell stays distinct.
-	const cellName = (names: readonly NameEntry[], index: number) => {
+	// A blank name is numbered, and so is a name another cell's label shares, until
+	// every label is distinct: a name takes its number once, which no other label ends
+	// with.
+	const cellNames = (names: readonly NameEntry[]) => {
 		const numberAt = (at: number) => {
 			const number = i18n.number(at + 1);
 			return t`Name ${number}`;
 		};
-		const plain = (at: number) => names[at]?.text.trim() || numberAt(at);
-		const name = names[index]?.text.trim() ?? "";
-		const numbered = numberAt(index);
-		if (name === "") return numbered;
-		return names.some((_, at) => at !== index && plain(at) === name)
-			? t`${name} (${numbered})`
-			: name;
+		const trimmed = names.map((entry) => entry.text.trim());
+		let labels = trimmed.map((name, at) => name || numberAt(at));
+		for (;;) {
+			const next = labels.map((label, at) => {
+				if (
+					label !== trimmed[at] ||
+					labels.every((other, each) => each === at || other !== label)
+				)
+					return label;
+				const numbered = numberAt(at);
+				return t`${label} (${numbered})`;
+			});
+			if (next.every((label, at) => label === labels[at])) return labels;
+			labels = next;
+		}
 	};
 	const firstNameError = (names: readonly NameEntry[]) =>
 		nameErrors(names).find((error) => error !== undefined);
@@ -325,11 +334,12 @@ export function FormPanel({
 		inputs.flatMap((field) => {
 			const cells = value.separate[keyOf(field.name)];
 			if (cells === undefined) return [];
+			const labels = cellNames(value.names);
 			return value.names.flatMap((entry, index) => {
 				const refused = valueError(field, cells[entry.id] ?? "");
 				return refused === undefined
 					? []
-					: [{ field, name: cellName(value.names, index), refused }];
+					: [{ field, name: labels[index] ?? "", refused }];
 			});
 		});
 
@@ -578,7 +588,8 @@ export function FormPanel({
 						{cells === undefined ? t`Separate values` : t`Single value`}
 					</Button>
 				) : undefined;
-				if (cells !== undefined)
+				if (cells !== undefined) {
+					const labels = cellNames(values.names);
 					return (
 						<PanelRow
 							id={id}
@@ -594,7 +605,7 @@ export function FormPanel({
 									key={entry.id}
 									id={`${id}-${entry.id}`}
 									field={field}
-									name={cellName(values.names, index)}
+									name={labels[index] ?? ""}
 									text={cells[entry.id] ?? ""}
 									error={
 										attempted
@@ -618,6 +629,7 @@ export function FormPanel({
 							))}
 						</PanelRow>
 					);
+				}
 				const error = attempted ? input.state.meta.errors[0] : undefined;
 				const text = input.state.value ?? "";
 				const warning =
