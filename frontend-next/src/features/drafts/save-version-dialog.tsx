@@ -85,7 +85,7 @@ import {
 	typeLabel,
 	typeSingularLabel,
 } from "@/features/networks/utils";
-import { type Post, SolveForm } from "@/features/runs/solve-form";
+import { type Chosen, type Post, SolveForm } from "@/features/runs/solve-form";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
@@ -213,6 +213,7 @@ export function SaveVersionDialog() {
 						project={network.project}
 						name={network.name}
 						solve={network.solve}
+						chosen={network.chosen}
 						busy={busy}
 						onBusyChange={onBusyChange}
 						onSolvingChange={onSolvingChange}
@@ -244,6 +245,7 @@ function SaveVersionDialogBody({
 	project,
 	name,
 	solve,
+	chosen,
 	busy,
 	onBusyChange,
 	onSolvingChange,
@@ -252,6 +254,7 @@ function SaveVersionDialogBody({
 	project: string;
 	name: string;
 	solve: boolean;
+	chosen: Chosen | undefined;
 	busy: boolean;
 	onBusyChange: (busy: boolean) => void;
 	onSolvingChange: (solving: boolean) => void;
@@ -1132,14 +1135,23 @@ function SaveVersionDialogBody({
 	);
 
 	if (solve) {
+		const saving = next === undefined ? undefined : i18n.number(next + 1);
 		return (
 			<SolveForm
 				project={project}
 				name={name}
 				post={post.current}
 				onDone={onDone}
+				chosen={chosen}
 				saveFirst={{
 					heading: t`Save and solve`,
+					description:
+						chosen === undefined || saving === undefined
+							? undefined
+							: plural(count, {
+									one: `Saves your change as v${saving}, then solves v${saving}.`,
+									other: `Saves your changes as v${saving}, then solves v${saving}.`,
+								}),
 					fields,
 					disabled: cannotSave,
 					busy,

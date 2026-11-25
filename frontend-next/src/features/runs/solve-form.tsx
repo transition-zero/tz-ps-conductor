@@ -1,3 +1,4 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useForm, useStore } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -27,6 +28,7 @@ import { RECENT_RUNS } from "@/features/runs/constants";
 import { ItemsSelect } from "@/features/runs/items-select";
 import { SolveAdvanced } from "@/features/runs/solve-advanced";
 import { SolveOptionField } from "@/features/runs/solve-option-field";
+import { SolveOptionsSummary } from "@/features/runs/solve-options-summary";
 import { useOptionValueLabel } from "@/features/runs/use-option-value-label";
 import {
 	blockingCondition,
@@ -77,9 +79,15 @@ export interface Post {
 	};
 }
 
+export interface Chosen {
+	method: string;
+	params: SolveChoice;
+}
+
 // Saves the draft before the solve, which then solves the version it saved.
 export interface SaveFirst {
 	heading: string;
+	description?: string;
 	fields: ReactNode;
 	disabled: boolean;
 	busy: boolean;
@@ -95,9 +103,9 @@ export interface SaveFirst {
 // The page's form solves the network's current version, whichever it is, where a
 // dialog's solves the version it named when it opened.
 export interface OnPage {
-	// Takes the solve elsewhere before it is sent, as a draft's Save and solve does;
-	// true when it did.
-	divert: () => boolean;
+	// The open draft, which Save and solve saves before it solves with the page's options.
+	draft: { count: number; stale: boolean } | undefined;
+	saveAndSolve: (chosen: Chosen) => void;
 }
 
 export function SolveFormSkeleton({
@@ -125,6 +133,7 @@ export function SolveForm({
 	onDone = () => {},
 	onStarted,
 	saveFirst,
+	chosen,
 	onPage,
 	secondary = false,
 }: {
@@ -134,6 +143,8 @@ export function SolveForm({
 	onDone?: () => void;
 	onStarted?: () => void;
 	saveFirst?: SaveFirst;
+	// Shown as a summary and solved as they are, in place of the form.
+	chosen?: Chosen;
 	onPage?: OnPage;
 	secondary?: boolean;
 }) {
@@ -174,11 +185,15 @@ export function SolveForm({
 			{onPage === undefined && (
 				<DialogHeader>
 					<DialogTitle>{saveFirst?.heading ?? t`Solve ${name}?`}</DialogTitle>
-					{saveFirst === undefined && (
+					{saveFirst === undefined ? (
 						<DialogDescription>
 							{n !== undefined &&
 								t`This solves v${i18n.number(n)}, the current version of ${name}.`}
 						</DialogDescription>
+					) : (
+						saveFirst.description !== undefined && (
+							<DialogDescription>{saveFirst.description}</DialogDescription>
+						)
 					)}
 				</DialogHeader>
 			)}
@@ -230,8 +245,10 @@ export function SolveForm({
 					onDone={onDone}
 					onStarted={onStarted ?? onDone}
 					saveFirst={saveFirst}
+					chosen={chosen}
 					onPage={onPage}
 					secondary={secondary}
+					versionNumber={n}
 				/>
 			)}
 		</>
@@ -250,8 +267,10 @@ function OptionsForm({
 	onDone,
 	onStarted,
 	saveFirst,
+	chosen,
 	onPage,
 	secondary,
+	versionNumber,
 }: {
 	project: string;
 	name: string;
@@ -264,8 +283,10 @@ function OptionsForm({
 	onDone: () => void;
 	onStarted: () => void;
 	saveFirst: SaveFirst | undefined;
+	chosen: Chosen | undefined;
 	onPage: OnPage | undefined;
 	secondary: boolean;
+	versionNumber: number | undefined;
 }) {
 	const { t, i18n } = useLingui();
 	const valueLabel = useOptionValueLabel();
@@ -396,6 +417,11 @@ function OptionsForm({
 			method === seed?.method ? seed.solve_params : {},
 		);
 	const [defaults] = useState(() => {
+		if (
+			chosen !== undefined &&
+			methods.some((each) => each.name === chosen.method)
+		)
+			return chosen;
 		const method =
 			methods.find((each) => each.name === last?.method)?.name ??
 			methods[0]?.name ??
@@ -435,6 +461,10 @@ function OptionsForm({
 			}
 		},
 		onSubmit: async (submitted) => {
+			if (onPage?.draft !== undefined) {
+				onPage.saveAndSolve(submitted.value);
+				return;
+			}
 			// Marked from the first read, so the dialog cannot close before the POST.
 			post.posting = true;
 			try {
@@ -714,14 +744,22 @@ function OptionsForm({
 	const refusalStands =
 		refused?.method === values.method &&
 		(saveFirst !== undefined || refused.version === versionId);
-	const unavailable =
-		refused !== undefined && refusalStands
+	// A draft's Save and solve solves the version it saves, not the current one, so
+	// nothing judged of the current version holds it back.
+	const draft = onPage?.draft;
+	const drafting = draft !== undefined;
+	const unavailable = drafting
+		? undefined
+		: refused !== undefined && refusalStands
 			? refused.detail
 			: saveFirst === undefined && judged?.is_available === false
 				? judged.detail
 				: undefined;
 	const repeated =
-		saveFirst !== undefined || method === undefined || runs.data === undefined
+		saveFirst !== undefined ||
+		drafting ||
+		method === undefined ||
+		runs.data === undefined
 			? undefined
 			: repeatedRun(
 					methods,
@@ -730,16 +768,19 @@ function OptionsForm({
 					method,
 					solveParams(options, values.params),
 				);
-	const live = isInFlight(last) || recent.data?.items.some(isInFlight) === true;
+	const live =
+		!drafting &&
+		(isInFlight(last) || recent.data?.items.some(isInFlight) === true);
 	// A POST left unanswered: Solve claims its run, which may be the repeat's.
 	const recovering = post.unconfirmed === true;
 	const cannotSolve =
 		overtaken ||
+		draft?.stale === true ||
 		saveFirst?.disabled === true ||
 		versionId === "" ||
 		((unavailable !== undefined || repeated !== undefined) && !recovering) ||
-		runs.isPending ||
-		(onPage !== undefined && recent.isPending);
+		(!drafting && runs.isPending) ||
+		(onPage !== undefined && !drafting && recent.isPending);
 	const solvedVersion = repeated?.network?.version_id ?? "";
 	const solved = useQuery({
 		...getGetNetworkVersionQueryOptions(project, name, solvedVersion),
@@ -769,9 +810,41 @@ function OptionsForm({
 				: t`Run ${shortId(shownRepeat.id)} already solved v${i18n.number(solvedNumber)} with these options.`}
 		</p>
 	);
-	const chosen = Object.keys(solveParams(options, values.params) ?? {}).filter(
-		(name) => layout.rest.some((option) => option.name === name),
+	const params = solveParams(options, values.params);
+	const advancedSet = Object.keys(params ?? {}).filter((name) =>
+		layout.rest.some((option) => option.name === name),
 	).length;
+	const next =
+		versionNumber === undefined ? undefined : i18n.number(versionNumber + 1);
+	const count = draft?.count ?? 0;
+	const draftLine =
+		draft === undefined ? undefined : draft.stale ? (
+			<p id={`${uid}-draft`} className="text-destructive text-sm">
+				{t`Re-apply or discard the draft before you solve.`}
+			</p>
+		) : (
+			<p id={`${uid}-draft`} className="text-muted-foreground text-sm">
+				{next === undefined
+					? plural(count, {
+							one: "Your # change is saved as a new version first, then that version is solved.",
+							other:
+								"Your # changes are saved as a new version first, then that version is solved.",
+						})
+					: plural(count, {
+							one: `Your # change is saved as v${next} first, then v${next} is solved.`,
+							other: `Your # changes are saved as v${next} first, then v${next} is solved.`,
+						})}
+			</p>
+		);
+	const refusedLines =
+		chosen === undefined
+			? []
+			: [
+					...(unavailable === undefined ? [] : [unavailable]),
+					...Object.entries(refusals).map(
+						([option, message]) => `${option}: ${message}`,
+					),
+				];
 
 	const groups = optionGroups(layout.rest);
 	const shownGroup =
@@ -844,7 +917,6 @@ function OptionsForm({
 			className="contents"
 			onSubmit={(event) => {
 				event.preventDefault();
-				if (onPage?.divert() === true) return;
 				void form.handleSubmit();
 			}}
 		>
@@ -859,9 +931,22 @@ function OptionsForm({
 					</p>
 				)}
 				{saveFirst !== undefined && (
-					<span className="-mb-2 font-medium text-sm">{t`Solve options`}</span>
+					<span id={`${uid}-options`} className="-mb-2 font-medium text-sm">
+						{t`Solve options`}
+					</span>
 				)}
-				{methods.length === 0 ? (
+				{chosen !== undefined && method !== undefined ? (
+					<div className="flex flex-col gap-2">
+						<SolveOptionsSummary
+							method={method}
+							params={params}
+							labelledBy={`${uid}-options`}
+						/>
+						{refusedLines.map((line) => (
+							<FieldError key={line}>{line}</FieldError>
+						))}
+					</div>
+				) : methods.length === 0 ? (
 					<p className="text-muted-foreground">
 						{t`Could not read the solve options. Solve with the defaults.`}
 					</p>
@@ -919,10 +1004,11 @@ function OptionsForm({
 						{layout.top.map((option) => optionField(option, true))}
 					</FieldGroup>
 				)}
-				{layout.rest.length === 0 ? null : layout.advanced ? (
+				{chosen !== undefined ||
+				layout.rest.length === 0 ? null : layout.advanced ? (
 					<SolveAdvanced
 						open={advanced || advancedInvalid}
-						chosen={chosen}
+						chosen={advancedSet}
 						groups={switched ? groups : []}
 						group={shownGroup}
 						onOpenChange={setAdvanced}
@@ -979,20 +1065,27 @@ function OptionsForm({
 				</DialogFooter>
 			) : (
 				<div className="flex flex-col gap-2 pt-5">
+					{draftLine}
 					<Button
 						type="submit"
 						size="lg"
-						variant={secondary ? "outline" : "default"}
+						variant={
+							draft?.stale === true || (draft === undefined && secondary)
+								? "outline"
+								: "default"
+						}
 						className="w-full"
 						disabled={submitting || live || cannotSolve}
-						aria-describedby={repeatedBy}
+						aria-describedby={drafting ? `${uid}-draft` : repeatedBy}
 					>
-						{live ? (
+						{drafting ? (
+							<CustomSavePlay />
+						) : live ? (
 							<Loader2Icon className="animate-spin" />
 						) : (
 							<PlayIcon className="fill-current" />
 						)}
-						{live ? t`Solving…` : t`Solve`}
+						{drafting ? t`Save and solve` : live ? t`Solving…` : t`Solve`}
 					</Button>
 					{repeatLine}
 				</div>

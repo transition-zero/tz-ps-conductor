@@ -23,7 +23,7 @@ export function SolvePage({
 }) {
 	const { t } = useLingui();
 	const post = useRef<Post>({ key: crypto.randomUUID() });
-	const { drafted, stale, openSave } = useSolveGate(project, name);
+	const { count, drafted, stale, openSave } = useSolveGate(project, name);
 	const run = liveOrLatest(
 		useQuery(recentRunsQueryOptions(project, name)).data?.items,
 	);
@@ -48,11 +48,8 @@ export function SolvePage({
 							post={post.current}
 							secondary={step.next !== undefined}
 							onPage={{
-								divert: () => {
-									if (!drafted && !stale) return false;
-									openSave(true);
-									return true;
-								},
+								draft: drafted || stale ? { count, stale } : undefined,
+								saveAndSolve: (chosen) => openSave(true, chosen),
 							}}
 						/>
 					)}

@@ -567,6 +567,10 @@ msgstr "{count, plural, one {month} other {months}}"
 msgid "{count, plural, one {Pasted into # cell} other {Pasted into # cells}}"
 msgstr "{count, plural, one {Pasted into # cell} other {Pasted into # cells}}"
 
+#: src/features/drafts/save-version-dialog.tsx
+msgid "{count, plural, one {Saves your change as v{saving}, then solves v{saving}.} other {Saves your changes as v{saving}, then solves v{saving}.}}"
+msgstr "{count, plural, one {Saves your change as v{saving}, then solves v{saving}.} other {Saves your changes as v{saving}, then solves v{saving}.}}"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "{count, plural, one {week} other {weeks}}"
 msgstr "{count, plural, one {week} other {weeks}}"
@@ -574,6 +578,14 @@ msgstr "{count, plural, one {week} other {weeks}}"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "{count, plural, one {year} other {years}}"
 msgstr "{count, plural, one {year} other {years}}"
+
+#: src/features/runs/solve-form.tsx
+msgid "{count, plural, one {Your # change is saved as a new version first, then that version is solved.} other {Your # changes are saved as a new version first, then that version is solved.}}"
+msgstr "{count, plural, one {Your # change is saved as a new version first, then that version is solved.} other {Your # changes are saved as a new version first, then that version is solved.}}"
+
+#: src/features/runs/solve-form.tsx
+msgid "{count, plural, one {Your # change is saved as v{next} first, then v{next} is solved.} other {Your # changes are saved as v{next} first, then v{next} is solved.}}"
+msgstr "{count, plural, one {Your # change is saved as v{next} first, then v{next} is solved.} other {Your # changes are saved as v{next} first, then v{next} is solved.}}"
 
 #: src/features/drafts/use-stale-words.ts
 msgid "{count, plural, one {Your # change sits on {was}.} other {Your # changes sit on {was}.}}"
@@ -4222,6 +4234,10 @@ msgstr "Re-apply on v{now}…"
 msgid "Re-apply on v{number}"
 msgstr "Re-apply on v{number}"
 
+#: src/features/runs/solve-form.tsx
+msgid "Re-apply or discard the draft before you solve."
+msgstr "Re-apply or discard the draft before you solve."
+
 #: src/features/shell/crumbs.tsx
 msgid "Re-apply them on the newer version, or discard them."
 msgstr "Re-apply them on the newer version, or discard them."
@@ -5345,6 +5361,10 @@ msgstr "the new version"
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "The new version was saved after your draft started."
 msgstr "The new version was saved after your draft started."
+
+#: src/features/runs/solve-options-summary.tsx
+msgid "The options set on the Solve tab. Change them there."
+msgstr "The options set on the Solve tab. Change them there."
 
 #: src/features/component-panel/names-field.tsx
 msgid "The panel adds up to {most} names at a time. Split them into lists of {most} or fewer."
