@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import itertools
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any, NamedTuple
 
 import numpy as np
 from tz_ps_datawarehouse import ComponentsChange, CorruptRecordError, PutComponent
 from tz_ps_models import (
+    ComponentChangeMark,
     ComponentKey,
     ComponentModel,
     CustomConstraint,
@@ -95,6 +96,27 @@ class _Results(NamedTuple):
     def read(cls, model: NetworkModel) -> _Results:
         return cls(model.status, dict(model.metadata))
 
+    @property
+    def is_empty(self) -> bool:
+        return self.status is NetworkStatus.NOT_RUN and not self.metadata
+
+
+class _ComponentMarks(NamedTuple):
+    """What a save compares a component against, in place of a copy of it: its mark as the
+    version holds it, and its mark with its outputs dropped."""
+
+    as_held: ComponentChangeMark
+    without_outputs: ComponentChangeMark
+
+
+class _HeldComponents(NamedTuple):
+    """Every component the network holds now, with the mark of each and the keys of those
+    an edit changed."""
+
+    by_key: dict[ComponentKey, ComponentModel]
+    marks: dict[ComponentKey, ComponentChangeMark]
+    changed: list[ComponentKey]
+
 
 class NetworkWithoutSeriesValues(Network):
     """A network read without its series' values. Each input series is a stand-in of its
@@ -105,8 +127,9 @@ class NetworkWithoutSeriesValues(Network):
     the name."""
 
     _stand_ins: SeriesStandIns
-    _saved_components: dict[ComponentKey, ComponentModel]
-    """A copy of each component as the version read or last saved holds it."""
+    _saved_marks: dict[ComponentKey, _ComponentMarks]
+    """The mark of each component as the version read or last saved holds it. Marks rather
+    than copies: 20,000 components cost about 48 MB of copies and a pass over all of them."""
     _saved_fields: _DocumentFields
     _saved_description: str
     _saved_results: _Results
@@ -137,18 +160,39 @@ class NetworkWithoutSeriesValues(Network):
                 check_capability=False,
             )
 
-    def _set_saved_version(self, info: VersionInfo) -> None:
-        """No digest: one would read every stand-in as numbers."""
+    def _set_saved_version(
+        self, info: VersionInfo, *, marks: Mapping[ComponentKey, ComponentChangeMark] | None = None
+    ) -> None:
+        """No digest: one would read every stand-in as numbers. ``marks`` is the mark of each
+        component a save has just written, which saves a second pass over them."""
         self._version_info = info
         self._saved_digest = ""
-        self._saved_components = {
-            component.component_key: _copy_component(component)
-            for component in self._model.components
-        }
         self._saved_fields = _DocumentFields.read(self)
         self._saved_description = self.description
         self._saved_results = _Results.read(self._model)
+        self._saved_marks = self._build_saved_marks(self._read_marks() if marks is None else marks)
         self._stand_ins.set_sources(self._model)
+
+    def _read_marks(self) -> dict[ComponentKey, ComponentChangeMark]:
+        return {
+            component.component_key: component.build_change_mark()
+            for component in self._model.components
+        }
+
+    def _build_saved_marks(
+        self, held: Mapping[ComponentKey, ComponentChangeMark]
+    ) -> dict[ComponentKey, _ComponentMarks]:
+        """A component needs a second mark only when the version holds a result: an edit
+        drops every output, and the version holds none to drop otherwise."""
+        if self._saved_results.is_empty:
+            return {key: _ComponentMarks(mark, mark) for key, mark in held.items()}
+        return {
+            component.component_key: _ComponentMarks(
+                held[component.component_key],
+                self._build_without_outputs(component).build_change_mark(),
+            )
+            for component in self._model.components
+        }
 
     def save(
         self, *, title: str, description: str = "", expected_version_id: VersionId | None = None
@@ -157,7 +201,7 @@ class NetworkWithoutSeriesValues(Network):
         A save that changes nothing writes nothing, and answers that version: a change of
         components drops the outputs, which the version holds."""
         self.validate()
-        change = self._build_components_change()
+        change, marks = self._build_change_and_marks()
         read = self._version_info
         assert read is not None
         if not self._holds_changes(change):
@@ -170,7 +214,9 @@ class NetworkWithoutSeriesValues(Network):
             parent_version_id=read.version_id,
             expected_version_id=expected_version_id,
         )
-        self._set_saved_version(info)
+        # The write changes no component held here, so what the change was built from is
+        # what the new version holds.
+        self._set_saved_version(info, marks=marks)
         return info
 
     def build_components_change(self) -> ComponentsChange:
@@ -178,7 +224,7 @@ class NetworkWithoutSeriesValues(Network):
         ``Project.write_series`` to write with a series change. Checks the network as a save
         does."""
         self.validate()
-        return self._build_components_change()
+        return self._build_change_and_marks()[0]
 
     def model_dump(self) -> dict[str, Any]:
         raise SeriesValuesNotReadError(f"network {self.name!r} holds no series value to dump")
@@ -187,7 +233,7 @@ class NetworkWithoutSeriesValues(Network):
         raise SeriesValuesNotReadError(f"network {self.name!r} holds no series value to frame")
 
     def _has_unsaved_edits(self) -> bool:
-        return self._holds_changes(self._build_components_change())
+        return self._holds_changes(self._build_change_and_marks()[0])
 
     def _holds_changes(self, change: ComponentsChange) -> bool:
         return (
@@ -199,15 +245,26 @@ class NetworkWithoutSeriesValues(Network):
     def _save_before_solving(self) -> None:
         self.save(title="save before solving")
 
-    def _build_components_change(self) -> ComponentsChange:
+    def _build_change_and_marks(
+        self,
+    ) -> tuple[ComponentsChange, dict[ComponentKey, ComponentChangeMark]]:
+        """The change a save would write, and the mark of every component it read to build
+        it."""
+        held = self._read_components()
+        return self._build_change(held), held.marks
+
+    def _read_components(self) -> _HeldComponents:
+        by_key = {component.component_key: component for component in self._model.components}
+        marks = self._read_marks()
+        changed = [key for key, mark in marks.items() if not self._is_unchanged(key, mark)]
+        return _HeldComponents(by_key, marks, changed)
+
+    def _build_change(self, held: _HeldComponents) -> ComponentsChange:
         self._validate_document_unchanged()
-        held = {component.component_key: component for component in self._model.components}
         return ComponentsChange(
-            removed_components=frozenset(self._saved_components.keys() - held.keys()),
+            removed_components=frozenset(self._saved_marks.keys() - held.by_key.keys()),
             put_components=tuple(
-                self._build_put_component(component)
-                for key, component in held.items()
-                if not self._is_unchanged(key, component)
+                self._build_put_component(held.by_key[key]) for key in held.changed
             ),
             network_description=None
             if self.description == self._saved_description
@@ -228,18 +285,18 @@ class NetworkWithoutSeriesValues(Network):
                 f"change its {', '.join(changed)}"
             )
 
-    def _is_unchanged(self, key: ComponentKey, component: ComponentModel) -> bool:
+    def _is_unchanged(self, key: ComponentKey, mark: ComponentChangeMark) -> bool:
         """An edit drops every output in place, and the warehouse drops them from the version
         too, so a component that lost only its outputs is unchanged."""
-        saved = self._saved_components.get(key)
+        saved = self._saved_marks.get(key)
         if saved is None:
             return False
-        if component == saved:
+        if mark == saved.as_held:
             return True
-        return self._has_cleared_results() and component == self._build_without_outputs(saved)
+        return self._has_cleared_results() and mark == saved.without_outputs
 
     def _has_cleared_results(self) -> bool:
-        return self._model.status is NetworkStatus.NOT_RUN and not self._model.metadata
+        return _Results.read(self._model).is_empty
 
     def _build_without_outputs(self, component: ComponentModel) -> ComponentModel:
         without = _copy_component(component)

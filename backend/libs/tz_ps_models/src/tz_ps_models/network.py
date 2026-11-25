@@ -5,7 +5,7 @@ import json
 import math
 import warnings
 from collections import Counter
-from collections.abc import Iterator, Mapping, Sequence, Set
+from collections.abc import Collection, Iterator, Mapping, Sequence, Set
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
@@ -702,7 +702,13 @@ class NetworkModel(NamedModel):
 
     # -- parameters ---------------------------------------------------------
 
-    def list_unresolved_references(self) -> list[UnresolvedReference]:
+    def list_unresolved_references(
+        self, components: Collection[ComponentModel] | None = None
+    ) -> list[UnresolvedReference]:
+        """Every reference of ``components``, or of every component this network holds, that
+        names no component this network holds. A scoped call resolves each reference against
+        the whole network, so it answers what a whole-network call answers for those
+        components."""
         if not Framework.is_registered(self.framework_name):
             return []
         framework = self.framework
@@ -714,7 +720,10 @@ class NetworkModel(NamedModel):
             for component_type in framework.component_types
         }
         return list_unresolved_references(
-            self._components.values(), framework.component_types, standard_types
+            self._components.values() if components is None else components,
+            framework.component_types,
+            standard_types,
+            resolved_by=self._components.values(),
         )
 
     def validate_values(self) -> None:
@@ -729,15 +738,21 @@ class NetworkModel(NamedModel):
         are each reported alone, because the other checks of that value assume they
         hold.
 
+        Every component, whatever a caller is about to write: a write to one component is
+        refused while another holds a required reference that names nothing
+        (``component_references.feature``).
+
         Called explicitly, and by save and solve. Not called when a parameter or a
         component is attached: a component does not know the network's timesteps,
         and a network may be built in any order, so a reference need not resolve
         until then.
         """
         problems: list[Inconsistency | UnresolvedReference] = []
-        for key, component in self._components.items():
+        for component in self._components.values():
             for parameter in component.parameters:
-                problems.extend(self._list_parameter_problems(key, component, parameter))
+                problems.extend(
+                    self._list_parameter_problems(component.component_key, component, parameter)
+                )
         problems.extend(
             unresolved
             for unresolved in self.list_unresolved_references()

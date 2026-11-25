@@ -1,9 +1,20 @@
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Callable, Mapping
 from enum import StrEnum
-from typing import TYPE_CHECKING, Annotated, Any, ClassVar, NamedTuple, NoReturn, TypeGuard, TypeVar
+from typing import (
+    TYPE_CHECKING,
+    Annotated,
+    Any,
+    ClassVar,
+    NamedTuple,
+    NoReturn,
+    TypeAlias,
+    TypeGuard,
+    TypeVar,
+)
 
 import numpy as np
 from pydantic import (
@@ -67,6 +78,13 @@ NOT_ATTRIBUTES = ("name", "component_type", "unmapped")
 # A document's attribute names are caller data, and a framework's types live for the
 # process, so each type's memo of found parameter types stops growing at this size.
 MEMOISED_NAME_LIMIT = 1024
+
+ComponentChangeMark: TypeAlias = tuple[Any, ...]
+"""What ``ComponentModel.build_change_mark`` answers: a value that differs when a
+component's data differs."""
+
+_NOT_A_NUMBER = object()
+"""Stands in the mark for NaN, which is not equal to itself."""
 
 
 def _as_float(value: object) -> float | None:
@@ -295,6 +313,32 @@ class ComponentModel(NamedModel):
             and is_same_value(self.__pydantic_extra__ or {}, other.__pydantic_extra__ or {})
             and self._explicit_parameters == other._explicit_parameters
         )
+
+    def build_change_mark(self) -> ComponentChangeMark:
+        """A small value that differs whenever the data ``__eq__`` compares differs, for a
+        caller that must notice an edit without holding a copy of the component.
+
+        Each series enters the mark as the identity of its array, never as its numbers: a
+        network read without its series' values holds a stand-in that would expand to the
+        series' full length. A held array is read-only, so a changed series is always
+        another array; an array replaced by an equal one is the one change this reports
+        that ``__eq__`` would not.
+        """
+        return (
+            type(self),
+            self._build_set_fields_mark(),
+            _build_mapping_mark(self.__pydantic_extra__ or {}),
+            _build_mapping_mark(self._explicit_parameters),
+        )
+
+    def _build_set_fields_mark(self) -> tuple[tuple[str, Any], ...]:
+        # Only the fields that were set, because a type declares about fifty and a component
+        # holds a handful: an unset field holds the class's own default, and every write
+        # path sets the field it writes. ``unmapped`` always, because it is the one field
+        # whose value a caller changes in place rather than by assignment.
+        held = self.__dict__
+        set_fields = {*self.__pydantic_fields_set__, "unmapped"} & type(self).model_fields.keys()
+        return tuple((name, _build_value_mark(held[name])) for name in sorted(set_fields))
 
     @model_serializer(mode="wrap")
     def _serialize_non_finite_numbers(
@@ -896,6 +940,51 @@ class ComponentModel(NamedModel):
                 extra = {}
                 object.__setattr__(self, "__pydantic_extra__", extra)
             extra[attribute] = value
+
+
+class _HeldArray:
+    """An array in a change mark, compared by identity.
+
+    The array itself is held, not its ``id``: a mark that held the number alone would read
+    as equal to the mark of a later array that the allocator put at the same address, and a
+    save would then drop that series' change.
+    """
+
+    __slots__ = ("_values",)
+
+    def __init__(self, values: np.ndarray[Any, Any]) -> None:
+        self._values = values
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, _HeldArray) and other._values is self._values
+
+    def __hash__(self) -> int:
+        return id(self._values)
+
+
+def _build_mapping_mark(held: Mapping[str, Any]) -> tuple[tuple[str, Any], ...]:
+    # Sorted, because a mapping's order says nothing: two components holding the same
+    # values can have assigned them in either order.
+    return tuple((name, _build_value_mark(held[name])) for name in sorted(held))
+
+
+def _build_value_mark(value: Any) -> Any:
+    if isinstance(value, np.ndarray):
+        return _HeldArray(value)
+    if isinstance(value, Parameter):
+        return (
+            value.attribute,
+            value.value_kind,
+            _build_value_mark(value.x_values),
+            _build_value_mark(value.values),
+        )
+    if isinstance(value, Mapping):
+        return _build_mapping_mark(value)
+    if isinstance(value, (list, tuple)):
+        return tuple(_build_value_mark(item) for item in value)
+    if isinstance(value, float) and math.isnan(value):
+        return _NOT_A_NUMBER
+    return value
 
 
 def serialize_curve(parameter: Parameter) -> dict[float, float]:

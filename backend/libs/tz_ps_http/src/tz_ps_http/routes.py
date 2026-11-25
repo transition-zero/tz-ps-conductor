@@ -2112,13 +2112,16 @@ def _list_reference_warnings(
     those that name a component it removed."""
     held = {(component.component_type, component.name) for component in written}
     gone = {(component.component_type.strip().lower(), component.name) for component in removed}
+    # A write that removed nothing can only have left its own components' references
+    # dangling, so it reads those and not the whole network's.
+    read = None if removed else written
     return [
         schemas.WriteWarning(
             type="unresolved-advisory-reference",
             location=unresolved.location,
             message=unresolved.message,
         )
-        for unresolved in network.list_unresolved_references()
+        for unresolved in network.list_unresolved_references(read)
         if unresolved.strength is ReferenceStrength.ADVISORY
         and (
             (unresolved.component_type, unresolved.name) in held

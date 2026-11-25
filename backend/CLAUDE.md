@@ -419,6 +419,14 @@ section keeps only what none of them states.
   refusal would cost the import its outcome.
 - **Update a frozen model with `model_copy(update=...)`,** never by rebuilding it field
   by field, which silently drops the fields the call does not name.
+- **A caller that must notice an edit to a component without holding a copy of it reads
+  `ComponentModel.build_change_mark`, never a digest of the component** (owner,
+  2026-11-25). A network read without its series' values holds a stand-in of each series,
+  and a digest reads a stand-in as numbers, so it expands each to the series' full length;
+  that is why `NetworkWithoutSeriesValues` cannot use `NetworkModel.hash_content`. The mark
+  reads the stores `ComponentModel.__eq__` compares, and a store added to one and not the
+  other would let a save drop an edit, which
+  `libs/tz_ps_models/tests/test_component_change_mark.py` fails on.
 - **Keep the component sort in `NetworkModel.components`.** It is a `computed_field`,
   so a sort moved into a storage writer would change every HTTP response. **Never sort
   `timesteps` or a series' values:** both are positional, and a sort silently re-indexes

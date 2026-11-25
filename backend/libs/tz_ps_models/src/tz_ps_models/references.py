@@ -166,9 +166,13 @@ def list_unresolved_references(
     components: Iterable[ComponentModel],
     declared: Iterable[ComponentType],
     standard_types: Mapping[str, Iterable[str]],
+    *,
+    resolved_by: Iterable[ComponentModel] | None = None,
 ) -> list[UnresolvedReference]:
     """Every attribute of ``components`` whose reference, by the references ``declared``
-    states, names no component of ``components``, sorted. ``standard_types`` holds the
+    states, names no component of ``resolved_by``, sorted. ``resolved_by`` defaults to
+    ``components``, and a caller reading part of a network passes the whole of it, so that
+    a reference to a component it left out still resolves. ``standard_types`` holds the
     names of each type's catalogue entries, by type name, which an ``also_catalogue``
     reference may name instead. A reference with no strength and an empty value are not
     checked."""
@@ -176,7 +180,10 @@ def list_unresolved_references(
     by_type = {
         _normalise_type_name(component_type.name): component_type for component_type in declared
     }
-    keys = {(_normalise_type_name(component.component_type), component.name) for component in held}
+    keys = {
+        (_normalise_type_name(component.component_type), component.name)
+        for component in (held if resolved_by is None else resolved_by)
+    }
     catalogue = {
         (_normalise_type_name(type_name), name)
         for type_name, names in standard_types.items()

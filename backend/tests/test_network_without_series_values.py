@@ -156,6 +156,27 @@ def test_an_edit_saves_only_its_component_with_the_series_it_keeps(
     }
 
 
+def test_an_edit_through_a_component_handle_is_saved(
+    project: Project, saved_changes: list[ComponentsChange]
+) -> None:
+    """A handle writes straight into the component the network holds. A save that took the
+    changed components from a caller's own list, rather than reading them from the network,
+    would answer a new version that does not hold this edit."""
+    # Arrange
+    network = project.get_network_without_series_values("baseline")
+    network.get_component_handle("Generator", "gas").set(p_nom=140.0)
+
+    # Act
+    _save(network)
+
+    # Assert
+    (change,) = saved_changes
+    assert [put.component.name for put in change.put_components] == ["gas"]
+    stored = project.get_network("baseline").find_component("Generator", "gas")
+    assert stored is not None
+    assert stored.model_dump()["p_nom"] == 140.0
+
+
 def test_a_renamed_component_keeps_its_series_under_its_new_name(project: Project) -> None:
     # Arrange
     network = project.get_network_without_series_values("baseline")

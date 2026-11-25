@@ -2,6 +2,7 @@ import logging
 
 from tz_ps_models.capacities import NegativeCapacity, list_negative_capacities
 from tz_ps_models.component import (
+    ComponentChangeMark,
     ComponentKey,
     ComponentModel,
     ComponentModelType,
@@ -300,6 +301,7 @@ __all__ = [
     "ProjectRecord",
     "UNASSIGNED_PROJECT_TOKEN",
     "validate_project_name",
+    "ComponentChangeMark",
     "ComponentModel",
     "ComponentModelType",
     "ComponentKey",

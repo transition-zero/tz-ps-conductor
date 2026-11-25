@@ -1147,10 +1147,14 @@ class Network:
             ComponentKey(name=name, component_type=component_type),
         )
 
-    def list_unresolved_references(self) -> list[UnresolvedReference]:
+    def list_unresolved_references(
+        self, components: Collection[ComponentModel] | None = None
+    ) -> list[UnresolvedReference]:
         """Every reference of the network that names no component it holds. A save refuses
-        a required one, so after a save only advisory ones are left."""
-        return self._model.list_unresolved_references()
+        a required one, so after a save only advisory ones are left. With ``components``,
+        only those components' references are read, and each still resolves against the
+        whole network."""
+        return self._model.list_unresolved_references(components)
 
     def validate_no_required_referrers(self, component_type: str, name: str) -> None:
         """Raises ``ComponentHasReferrersError`` while a required reference names the
