@@ -291,3 +291,23 @@ def test_a_float_default_too_large_for_a_float_is_a_located_refusal() -> None:
         workflow_replay.build_workflow(form)
 
     assert "big" in str(refusal.value.location) or "big" in str(refusal.value)
+
+
+def _build_with_a_framework_variable() -> Workflow:
+    return (
+        Workflow("framework-bound")
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+    )
+
+
+def test_a_network_variable_keeps_its_framework_through_a_replay(
+    registered_frameworks: None,
+) -> None:
+    """The framework is what refuses a network of another framework at run time, and what
+    the generated code carries as its annotation, so a replay that drops it rebuilds a
+    different graph. The other replay round trips use a plain `NetworkRef` variable, which
+    declares none, so none of them reaches this."""
+    workflow = _build_with_a_framework_variable()
+
+    assert _replay(workflow) == build_workflow_form(workflow._graph)
