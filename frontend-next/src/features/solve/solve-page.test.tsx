@@ -584,6 +584,28 @@ test("once the save landed and only the solve is left to try again, the dialog s
 	expect(shown).toHaveAccessibleDescription("Solves v6.");
 });
 
+test("once the save landed on a version whose number skipped ahead, the dialog says it solves the version written, not the one predicted", async () => {
+	// Arrange
+	storeDraft();
+	saves("id8");
+	solveRefused();
+	const { panel } = await openPage();
+	await userEvent.click(await saveAndSolveOn(panel));
+	const shown = await screen.findByRole("dialog", { name: "Save and solve" });
+	expect(shown).toHaveAccessibleDescription(
+		"Saves your changes as v6, then solves v6.",
+	);
+
+	// Act
+	await userEvent.click(
+		within(shown).getByRole("button", { name: "Save and solve" }),
+	);
+
+	// Assert
+	await within(shown).findByText("The solver is busy.");
+	await waitFor(() => expect(shown).toHaveAccessibleDescription("Solves v8."));
+});
+
 test("once a save found nothing changed and only the solve is left to try again, the dialog says it solves the version the draft was on", async () => {
 	// Arrange
 	storeDraft();
