@@ -492,10 +492,11 @@ test("Rename leaves out a row that names the new name of a renamed row that is i
 		},
 	});
 	await open();
-	const dialog = await upload(
-		"name,bus,parent\nZ1 gas,Z9,\nNew B,Z1,Z1 gas 2\n",
-	);
+	const dialog = await upload("name,bus,parent\nZ1 gas,,\nNew B,Z1,Z1 gas 2\n");
 	await dialog.findByRole("status");
+	expect(reasons(dialog)).toEqual([
+		"parent: 1 row names a generator this network doesn't haveLeft out",
+	]);
 
 	// Act
 	await chooseRename(dialog);
@@ -503,15 +504,125 @@ test("Rename leaves out a row that names the new name of a renamed row that is i
 	// Assert
 	expect(await dialog.findByText("Nothing to import")).toBeVisible();
 	expect(reasons(dialog)).toEqual([
-		"bus: 1 row names a bus this network doesn't haveLeft out",
+		"1 row has no busLeft out",
 		"parent: 1 row names a generator this network doesn't haveLeft out",
 	]);
+	expect(await rowsOf(dialog, "1 row has no bus")).toEqual(["Row 2 · Z1 gas"]);
 	expect(
 		await rowsOf(
 			dialog,
 			"parent: 1 row names a generator this network doesn't have",
 		),
 	).toEqual(["Row 3 · New B · Z1 gas 2"]);
+});
+
+test("Rename is offered for a name the draft renames away, and adds a copy under a free name", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "Z3 solar",
+				patch: { name: "Z3 solar X" },
+				before: { name: "Z3 solar" },
+			},
+		],
+		series: {},
+	});
+	await open();
+	const dialog = await upload("name,bus,p_nom\nZ3 solar,Z3,300\n");
+	expect(await dialog.findByRole("status")).toHaveTextContent(
+		"Nothing to import",
+	);
+
+	// Act
+	await chooseRename(dialog);
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Import 1 generator" }),
+	);
+
+	// Assert
+	const draft = await stored();
+	expect(
+		draft?.entries
+			.filter((each) => each.op === "create")
+			.map((each) => each.name),
+	).toEqual(["Z3 solar 2"]);
+});
+
+test("Rename leaves out a row whose name the draft holds for a deleted generator", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "delete",
+				type: "generators",
+				name: "Ghost",
+				cascade: false,
+				referrers: [],
+			},
+		],
+		series: {},
+	});
+	await open();
+	const dialog = await upload("name,bus\nGhost,Z1\nZ1 gas,Z1\n");
+	await dialog.findByRole("status");
+
+	// Act
+	await chooseRename(dialog);
+
+	// Assert
+	expect(dialog.getByRole("status")).toHaveTextContent("1 added");
+	expect(reasons(dialog)).toEqual([
+		"1 row names a component your draft already holdsLeft out",
+	]);
+	expect(
+		await rowsOf(dialog, "1 row names a component your draft already holds"),
+	).toEqual(["Row 2 · Ghost"]);
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 1 generator" }),
+	);
+
+	// Assert
+	const draft = await stored();
+	expect(
+		draft?.entries
+			.filter((each) => each.op === "create")
+			.map((each) => each.name),
+	).toEqual(["Z1 gas 2"]);
+});
+
+test("choosing Rename from the keyboard keeps focus on the choice, so Enter does not import", async () => {
+	// Arrange
+	await open();
+	const dialog = await upload("name,bus,p_nom\nZ3 solar,Z3,300\n");
+	await dialog.findByText("Nothing to import. The file matches the table.");
+	const rename = dialog.getByRole("button", { name: "Rename" });
+	act(() => dialog.getByRole("button", { name: "Update" }).focus());
+
+	// Act
+	await userEvent.keyboard("{ArrowRight}{ArrowRight} ");
+
+	// Assert
+	expect(
+		await dialog.findByRole("button", { name: "Import 1 generator" }),
+	).toBeEnabled();
+	expect(rename).toHaveFocus();
+	expect(rename).toHaveAttribute("aria-pressed", "true");
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(
+		screen.getByRole("dialog", { name: "Import generators" }),
+	).toBeVisible();
+	expect((await stored())?.entries ?? []).toEqual([]);
 });
 
 test("a row naming a generator the draft deletes, or a cell that is not a number, is left out", async () => {

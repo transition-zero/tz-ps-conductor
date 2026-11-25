@@ -515,7 +515,11 @@ function ImportDialogContent({
 						plan={plan}
 						outcome={outcome}
 						existing={existing}
-						onExistingChange={setExisting}
+						onExistingChange={(next) => {
+							// Choosing keeps focus on the choice; Enter must not import meanwhile.
+							focusedFor.current = loaded;
+							setExisting(next);
+						}}
 						noun={noun}
 					/>
 					<ImportReasons outcome={outcome} tokens={editing.tokens} />
@@ -568,8 +572,8 @@ interface Outcome {
 	added: PlannedRow[];
 	unchanged: number;
 	skipped: number;
-	// Rows naming one already in the table, which Rename adds under a new name.
-	touched: number;
+	// Rows whose name the table or the draft holds, which the Existing choice decides.
+	clashes: number;
 	// What Import writes, in file order.
 	shown: PlannedRow[];
 	left: PlannedRow[];
@@ -581,7 +585,7 @@ function outcomeOf(plan: ImportPlan, existing: Existing): Outcome {
 		added: [],
 		unchanged: 0,
 		skipped: 0,
-		touched: 0,
+		clashes: 0,
 		shown: [],
 		left: [],
 	};
@@ -589,9 +593,7 @@ function outcomeOf(plan: ImportPlan, existing: Existing): Outcome {
 		const writes =
 			row.target !== undefined &&
 			(row.state === "changed" || row.state === "left");
-		if (row.target !== undefined || row.name !== row.fileName) {
-			outcome.touched += 1;
-		}
+		if (row.clash) outcome.clashes += 1;
 		if (row.target !== undefined && existing === "skip") {
 			if (writes) outcome.skipped += 1;
 			else outcome.unchanged += 1;
@@ -675,7 +677,7 @@ function ImportSummary({
 				<span role="status" className="tabular-nums">
 					{summary}
 				</span>
-				{outcome.touched > 0 && (
+				{outcome.clashes > 0 && (
 					<span className="ms-auto flex items-center gap-2">
 						<span className="text-muted-foreground">{t`Existing`}</span>
 						<ToggleGroup

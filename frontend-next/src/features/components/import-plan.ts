@@ -261,6 +261,8 @@ export interface PlannedRow {
 	// The name the row lands under, which differs from `fileName` only under Rename.
 	name: string;
 	fileName: string;
+	// The file's name is one the table or the draft holds, under any choice.
+	clash: boolean;
 	state: RowState;
 	// The row the file names, as the draft leaves it; undefined for a new one.
 	target: DraftRow | undefined;
@@ -430,9 +432,9 @@ function dropStrandedLeans(planned: PlannedRow[], leans: Lean[][]) {
 /**
  * Each file row against the type's rows as the draft leaves them: what it adds or
  * changes, or why it is left out. An empty cell keeps what the row holds. A reference
- * may name a component the file adds. Under `rename`, a row whose name is taken is
- * added under the next free name, and a reference keeps naming what it names in the
- * file.
+ * may name a component the file adds. Under `rename`, a row naming a live row, or a
+ * name the draft renames away, is added under the next free name, and a reference keeps
+ * naming what it names in the file.
  */
 export function planImport(
 	file: ComponentFile,
@@ -496,7 +498,13 @@ export function planImport(
 	const names = raws.map((raw) => unguardFormula(raw.trim()));
 	const counts = new Map<string, number>();
 	for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
-	const taken = new Set([...held, ...live.keys(), ...names]);
+	const taken = new Set([
+		...held,
+		...live.keys(),
+		...deleted,
+		...givenUp,
+		...names,
+	]);
 	const landed = file.rows.map((fileRow, index) => {
 		const fileName = names[index] ?? "";
 		let name = fileName;
@@ -512,12 +520,12 @@ export function planImport(
 			reasons.push({ kind: "other-type" });
 		}
 		let target = reasons.length > 0 ? undefined : live.get(name);
-		if (
-			rename &&
+		const clash =
 			reasons.length === 0 &&
 			!deleted.has(name) &&
-			(target !== undefined || givenUp.has(name) || held.has(name))
-		) {
+			(target !== undefined || givenUp.has(name) || held.has(name));
+		// A name held only by another entry, such as a deletion, is refused, not renamed.
+		if (rename && clash && (target !== undefined || givenUp.has(name))) {
 			name = nextFreeName(name, taken);
 			taken.add(name);
 			target = undefined;
@@ -533,7 +541,7 @@ export function planImport(
 		} else if (target === undefined && reasons.length === 0 && held.has(name)) {
 			reasons.push({ kind: "held" });
 		}
-		return { fileRow, name, fileName, target, reasons, warnings };
+		return { fileRow, name, fileName, clash, target, reasons, warnings };
 	});
 	const created = new Set(
 		landed
@@ -544,7 +552,15 @@ export function planImport(
 	);
 	const leans: Lean[][] = [];
 	const planned = landed.map(
-		({ fileRow, name, fileName, target, reasons, warnings }): PlannedRow => {
+		({
+			fileRow,
+			name,
+			fileName,
+			clash,
+			target,
+			reasons,
+			warnings,
+		}): PlannedRow => {
 			const values: Record<string, unknown> = {};
 			const read: Record<string, unknown> = {};
 			const seriesKept: string[] = [];
@@ -556,6 +572,7 @@ export function planImport(
 					row,
 					name,
 					fileName,
+					clash,
 					state: "left",
 					target,
 					values,
@@ -680,6 +697,7 @@ export function planImport(
 				row,
 				name,
 				fileName,
+				clash,
 				state,
 				target,
 				values: state === "left" ? {} : values,
