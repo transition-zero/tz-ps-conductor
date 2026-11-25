@@ -33,7 +33,6 @@ Feature: What a custom constraint may name
     And the PyPSA measures group by carrier, bus, bus0 and bus1
 
   # No run value holds a carrier yet, so Calliope's measures take no `carriers` key.
-  @calliope
   Scenario: Calliope publishes its variables on TechNode and Tech, with their kind and filter keys
     Then the Calliope constraint vocabulary lists these quantities in this order
       | name                 | kind     | filter keys                  |

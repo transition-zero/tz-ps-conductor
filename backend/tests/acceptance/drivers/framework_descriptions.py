@@ -267,6 +267,10 @@ class FrameworkChecks(ABC):
                 return declared["url_token"], len(names) + families.index(referrer["field"])
             return declared["url_token"], names.index(referrer["field"])
 
+        if len(listed) < 2:
+            raise AssertionError(
+                f"expected two or more referrers of {component_type}, found {listed}"
+            )
         if listed != sorted(listed, key=rank):
             raise AssertionError(
                 f"expected the referrers of {component_type} by url token, then in declared "

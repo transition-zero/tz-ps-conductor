@@ -1,4 +1,4 @@
-# Bound to tests/steps/workflow_constraints.py, with wordings from workflow_runs.py, and run by
+# Bound to tests/steps/workflow_constraints.py, with wordings from main_bridge.py, and run by
 # tests/test_features.py.
 #
 # The wind network is one bus with a flat load of 100 MW for 24 hours, a gas generator of

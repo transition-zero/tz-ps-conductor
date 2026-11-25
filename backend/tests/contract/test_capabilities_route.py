@@ -222,7 +222,7 @@ def test_the_etag_moves_when_the_server_restarts_onto_other_storage(
 
     # Assert
     assert response.status_code == 200, response.text
-    assert response.json()["network_history"]["is_available"] is False
+    assert _summarise(response.json()["network_history"]) == (False, "configured", _ONE_VERSION)
 
 
 def test_a_format_that_reads_and_writes_is_listed_until_its_package_is_removed(

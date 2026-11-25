@@ -346,3 +346,52 @@ def test_a_check_on_a_network_that_does_not_exist_is_404_network_not_found(
 
     # Assert
     assert_problem(response, httpx.codes.NOT_FOUND, "network-not-found")
+
+
+def test_a_comparison_answers_each_derived_value_added_removed_and_changed_in_full(
+    client: httpx.Client, aliases: Aliases
+) -> None:
+    # Arrange
+    path = _create(client, aliases)
+    before = _write(
+        client,
+        path,
+        {
+            "derived_values": [
+                {"name": "gone", "expression": "sum(Generator.p)"},
+                {"name": "kept", "expression": "sum(Generator.p)", "unit": "MWh"},
+                {"name": "same", "expression": "capex()"},
+            ]
+        },
+    ).json()["version_id"]
+    after = _write(
+        client,
+        path,
+        {
+            "derived_values": [
+                {"name": "same", "expression": "capex()"},
+                {"name": "kept", "expression": "max(Generator.p)", "unit": "MW"},
+                {"name": "fresh", "expression": "opex()"},
+            ]
+        },
+    ).json()["version_id"]
+
+    # Act
+    compared = _read(client, f"{path}/versions:compare?from={before}&to={after}")
+
+    # Assert
+    assert compared["derived_values"] == {
+        "added": [{"name": "fresh", "expression": "opex()", "unit": "", "description": ""}],
+        "removed": [
+            {"name": "gone", "expression": "sum(Generator.p)", "unit": "", "description": ""}
+        ],
+        "changed": [
+            {
+                "name": "kept",
+                "fields": [
+                    {"field": "expression", "from": "sum(Generator.p)", "to": "max(Generator.p)"},
+                    {"field": "unit", "from": "MWh", "to": "MW"},
+                ],
+            }
+        ],
+    }

@@ -48,7 +48,6 @@ Feature: A network's custom constraints
     Then the constraints are refused because two share the name "cap"
     And the network is not made
 
-  @calliope
   Scenario: A Calliope network takes constraints
     Given a project with the Calliope "national scale" network
     When the modeller sets the constraints
@@ -69,7 +68,8 @@ Feature: A network's custom constraints
     When the modeller sets the constraints
       | name | expression                |
       | cap  | sum(Generator.p_nom) <= 5 |
-    Then the network has no new version
+    Then the change is not refused
+    And the network has no new version
 
   Scenario: A change of the constraints after another modeller's change is refused
     Given a project with a PyPSA network over 2 snapshots

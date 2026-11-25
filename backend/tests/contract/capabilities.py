@@ -30,7 +30,11 @@ def test_the_installed_file_packages_make_network_files_available_as_configured(
     # Assert
     assert response.status_code == httpx.codes.OK, response.text
     files = response.json()["network_files"]
-    assert (files["is_available"], files["reason"]) == (True, "configured"), files
+    assert (files["is_available"], files["reason"], files["detail"]) == (
+        True,
+        "configured",
+        "This server installs these network file formats.",
+    ), files
     listed = [entry for entry in files["formats"] if entry["format"] == "pypsa-netcdf"]
     assert listed == [
         {
