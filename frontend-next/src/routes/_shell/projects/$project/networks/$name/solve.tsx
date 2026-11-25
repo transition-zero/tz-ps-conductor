@@ -22,7 +22,10 @@ export const Route = createFileRoute(
 	},
 	component: function Solve() {
 		const { project, name } = Route.useParams();
-		return <SolvePage project={project} name={name} />;
+		// Another network's page starts afresh: its form, its post and its key.
+		return (
+			<SolvePage key={`${project}/${name}`} project={project} name={name} />
+		);
 	},
 	pendingComponent: () => null,
 	pendingMinMs: 0,

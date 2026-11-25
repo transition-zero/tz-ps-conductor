@@ -2092,12 +2092,9 @@ msgstr "Default"
 
 #: src/features/component-panel/panel-control.tsx
 #: src/features/components/value-editor.tsx
+#: src/features/runs/option-control.tsx
 msgid "default {defaultText}"
 msgstr "default {defaultText}"
-
-#: src/features/runs/option-control.tsx
-msgid "default {fallback}"
-msgstr "default {fallback}"
 
 #: src/features/components/column-chooser.tsx
 msgid "Default columns"
@@ -4271,9 +4268,10 @@ msgid "Run"
 msgstr "Run"
 
 #. placeholder {0}: shortId(repeated.id)
+#. placeholder {1}: i18n.number(versionNumber)
 #: src/features/runs/solve-form.tsx
-msgid "Run {0} already solved this version with these options."
-msgstr "Run {0} already solved this version with these options."
+msgid "Run {0} already solved v{1} with these options."
+msgstr "Run {0} already solved v{1} with these options."
 
 #: src/features/networks/use-last-solve-words.ts
 #: src/features/runs/run-status-label.tsx

@@ -37,6 +37,7 @@ import {
 	optionGroups,
 	problemOfChoice,
 	repeatedRun,
+	type SolveChoice,
 	shortId,
 	solveParams,
 	solveRefusal,
@@ -238,8 +239,19 @@ function OptionsForm({
 		staleTime: 0,
 	});
 	const runs = useQuery(networkRunsQueryOptions(project, name));
+	const version = useQuery({
+		...getGetNetworkVersionQueryOptions(project, name, versionId),
+		enabled: versionId !== "",
+	});
 	const [alert, setAlert] = useState<string>();
-	const [refused, setRefused] = useState<{ method: string; detail: string }>();
+	// The version a refusal was for, and when: availability read later for another
+	// version answers instead.
+	const [refused, setRefused] = useState<{
+		method: string;
+		detail: string;
+		version: string;
+		at: number;
+	}>();
 	const [refusals, setRefusals] = useState<Record<string, string>>({});
 	const [advanced, setAdvanced] = useState(false);
 	const [group, setGroup] = useState<string>();
@@ -327,165 +339,203 @@ function OptionsForm({
 				return Object.keys(fields).length > 0 ? { fields } : undefined;
 			},
 		},
-		onSubmit: async ({ value }) => {
-			setAlert(undefined);
-			setRefusals({});
-			const options = optionsOf(value.method);
-			const solve_params = solveParams(options, value.params);
-			let solving = versionId;
-			let nothingSaved = true;
-			if (saveFirst !== undefined) {
-				const result = await saveFirst.save();
-				if (result === undefined) return;
-				const saved = result.version;
-				solving = saved;
-				nothingSaved = !result.saved;
-				// What the method can run on is judged again on the version just saved.
-				try {
-					const judged = await queryClient.fetchQuery({
-						...getListNetworkMethodsQueryOptions(project, name),
-						staleTime: 0,
-					});
-					const verdict = judged.items.find(
-						(each) => each.name === value.method,
-					);
-					if (judged.version_id === saved && verdict?.is_available === false) {
-						setRefused({ method: value.method, detail: verdict.detail });
-						return;
-					}
-				} catch {}
-			} else {
-				try {
-					const fresh = await queryClient.fetchQuery(
-						networkRunsQueryOptions(project, name),
-					);
-					const chosen = methods.find((each) => each.name === value.method);
-					if (
-						chosen !== undefined &&
-						repeatedRun(
-							methods,
-							fresh,
-							{ version_id: versionId, results_run_id: resultsRunId },
-							chosen,
-							solve_params,
-						) !== undefined
-					) {
-						return;
-					}
-				} catch {}
-			}
-			const method =
-				value.method === (methods[0]?.name ?? "") ? undefined : value.method;
-			const data =
-				method === undefined && solve_params === undefined
-					? undefined
-					: { method, solve_params };
-			if (post.versionId !== solving) {
-				post.key = crypto.randomUUID();
-				post.versionId = solving;
-				post.unconfirmed = false;
-			}
-			if (post.unconfirmed !== true) post.known = await runIdsOn(solving);
+		onSubmitInvalid: ({ formApi }) => {
+			const invalid = layOutOptions(
+				optionsOf(formApi.state.values.method),
+			).rest.find(
+				(option) =>
+					formApi.state.fieldMeta[`params.${option.name}`]?.isValid === false,
+			);
+			if (invalid !== undefined) setGroup(invalid.group.slug);
+		},
+		onSubmit: async (submitted) => {
+			// Marked from the first read, so the dialog cannot close before the POST.
 			post.posting = true;
 			try {
-				const run = await createRun(project, name, data, {
-					headers: {
-						"Idempotency-Key": post.key,
-						"If-Match": `"${solving}"`,
-					},
+				await solve(submitted.value);
+			} finally {
+				post.posting = false;
+			}
+		},
+	});
+
+	async function solve(value: { method: string; params: SolveChoice }) {
+		setAlert(undefined);
+		setRefusals({});
+		const options = optionsOf(value.method);
+		const solve_params = solveParams(options, value.params);
+		let solving = versionId;
+		let nothingSaved = true;
+		let listed: Run[] | undefined;
+		if (saveFirst !== undefined) {
+			const result = await saveFirst.save();
+			if (result === undefined) return;
+			const saved = result.version;
+			solving = saved;
+			nothingSaved = !result.saved;
+			// What the method can run on is judged again on the version just saved.
+			try {
+				const judged = await queryClient.fetchQuery({
+					...getListNetworkMethodsQueryOptions(project, name),
+					staleTime: 0,
 				});
-				post.key = crypto.randomUUID();
-				post.unconfirmed = false;
-				await started(run);
-			} catch (error) {
-				void queryClient.invalidateQueries({
-					queryKey: latestRunQueryOptions(project, name).queryKey,
-				});
-				const problem = problemOf(error);
-				const unconfirmed = post.unconfirmed === true;
-				if (problem?.status !== undefined && problem.status < 500) {
+				const verdict = judged.items.find((each) => each.name === value.method);
+				if (judged.version_id === saved && verdict?.is_available === false) {
+					setRefused({
+						method: value.method,
+						detail: verdict.detail,
+						version: saved,
+						at: Date.now(),
+					});
+					return;
+				}
+			} catch {}
+		} else {
+			try {
+				const fresh = await queryClient.fetchQuery(
+					networkRunsQueryOptions(project, name),
+				);
+				listed = fresh;
+				const chosen = methods.find((each) => each.name === value.method);
+				if (
+					chosen !== undefined &&
+					repeatedRun(
+						methods,
+						fresh,
+						{ version_id: versionId, results_run_id: resultsRunId },
+						chosen,
+						solve_params,
+					) !== undefined
+				) {
+					return;
+				}
+			} catch {}
+		}
+		const method =
+			value.method === (methods[0]?.name ?? "") ? undefined : value.method;
+		const data =
+			method === undefined && solve_params === undefined
+				? undefined
+				: { method, solve_params };
+		if (post.versionId !== solving) {
+			if (post.unconfirmed === true && post.versionId !== undefined) {
+				const lost = await runOn(post.versionId, post.known);
+				if (lost !== undefined) {
 					post.key = crypto.randomUUID();
 					post.unconfirmed = false;
-				} else {
-					post.unconfirmed = true;
+					await started(lost);
+					return;
 				}
-				if (problem?.type === "/problems/precondition-failed") {
-					if (saveFirst !== undefined) {
-						setOvertaken(true);
-						if (unconfirmed) {
-							const run = await runOn(solving, post.known);
-							if (run !== undefined) {
-								await started(run);
-								return;
-							}
-							setAlert(
-								nothingSaved
-									? t`Whether the solve started could not be confirmed.`
-									: t`The version was saved, but whether the solve started could not be confirmed.`,
-							);
-							return;
-						}
-						setAlert(
-							nothingSaved
-								? t`${name} now has a newer version, so nothing was solved.`
-								: t`The version was saved, but ${name} now has a newer version, so nothing was solved.`,
-						);
-						return;
-					}
+			}
+			post.key = crypto.randomUUID();
+			post.versionId = solving;
+			post.unconfirmed = false;
+		}
+		if (post.unconfirmed !== true)
+			post.known =
+				saveFirst === undefined
+					? listed
+							?.filter((run) => run.network?.version_id === solving)
+							.map((run) => run.id)
+					: await runIdsOn(solving);
+		try {
+			const run = await createRun(project, name, data, {
+				headers: {
+					"Idempotency-Key": post.key,
+					"If-Match": `"${solving}"`,
+				},
+			});
+			post.key = crypto.randomUUID();
+			post.unconfirmed = false;
+			await started(run);
+		} catch (error) {
+			void queryClient.invalidateQueries({
+				queryKey: latestRunQueryOptions(project, name).queryKey,
+			});
+			const problem = problemOf(error);
+			const unconfirmed = post.unconfirmed === true;
+			if (problem?.status !== undefined && problem.status < 500) {
+				post.key = crypto.randomUUID();
+				post.unconfirmed = false;
+			} else {
+				post.unconfirmed = true;
+			}
+			if (problem?.type === "/problems/precondition-failed") {
+				if (saveFirst !== undefined) {
+					setOvertaken(true);
 					if (unconfirmed) {
 						const run = await runOn(solving, post.known);
 						if (run !== undefined) {
 							await started(run);
 							return;
 						}
-					}
-					try {
-						const fresh = await queryClient.fetchQuery({
-							...getGetNetworkQueryOptions(project, name),
-							staleTime: 0,
-						});
-						onMoved(fresh.version_id ?? undefined);
-						setRefused(undefined);
-						void queryClient.invalidateQueries({
-							queryKey: getListNetworkMethodsQueryKey(project, name),
-						});
 						setAlert(
-							t`${name} changed since you opened this, so nothing was solved.`,
+							nothingSaved
+								? t`Whether the solve started could not be confirmed.`
+								: t`The version was saved, but whether the solve started could not be confirmed.`,
 						);
-					} catch (reading) {
-						setAlert(
-							problemOf(reading)?.detail ??
-								t`${name} changed since you opened this, and could not be read again.`,
-						);
+						return;
 					}
+					setAlert(
+						nothingSaved
+							? t`${name} now has a newer version, so nothing was solved.`
+							: t`The version was saved, but ${name} now has a newer version, so nothing was solved.`,
+					);
 					return;
 				}
-				if (problem?.type === "/problems/method-not-applicable") {
+				if (unconfirmed) {
+					const run = await runOn(solving, post.known);
+					if (run !== undefined) {
+						await started(run);
+						return;
+					}
+				}
+				try {
+					const fresh = await queryClient.fetchQuery({
+						...getGetNetworkQueryOptions(project, name),
+						staleTime: 0,
+					});
+					onMoved(fresh.version_id ?? undefined);
+					setRefused(undefined);
 					void queryClient.invalidateQueries({
 						queryKey: getListNetworkMethodsQueryKey(project, name),
 					});
-					setRefused({
-						method: value.method,
-						detail: problem.detail ?? problem.title ?? "",
-					});
-					return;
-				}
-				const refusal = solveRefusal(error, options);
-				if (refusal !== undefined) {
-					setRefusals(refusal.fields);
-					const refused = layOutOptions(options).rest.find(
-						(option) => refusal.fields[option.name] !== undefined,
+					setAlert(
+						t`${name} changed since you opened this, so nothing was solved.`,
 					);
-					if (refused !== undefined) setGroup(refused.group.slug);
-					setAlert(refusal.form);
-					return;
+				} catch (reading) {
+					setAlert(
+						problemOf(reading)?.detail ??
+							t`${name} changed since you opened this, and could not be read again.`,
+					);
 				}
-				setAlert(problem?.detail ?? t`Could not start the solve. Try again.`);
-			} finally {
-				post.posting = false;
+				return;
 			}
-		},
-	});
+			if (problem?.type === "/problems/method-not-applicable") {
+				void queryClient.invalidateQueries({
+					queryKey: getListNetworkMethodsQueryKey(project, name),
+				});
+				setRefused({
+					method: value.method,
+					version: solving,
+					at: Date.now(),
+					detail: problem.detail ?? problem.title ?? "",
+				});
+				return;
+			}
+			const refusal = solveRefusal(error, options);
+			if (refusal !== undefined) {
+				setRefusals(refusal.fields);
+				const refused = layOutOptions(options).rest.find(
+					(option) => refusal.fields[option.name] !== undefined,
+				);
+				if (refused !== undefined) setGroup(refused.group.slug);
+				setAlert(refusal.form);
+				return;
+			}
+			setAlert(problem?.detail ?? t`Could not start the solve. Try again.`);
+		}
+	}
 
 	const values = useStore(form.store, (state) => state.values);
 	const submitting = useStore(form.store, (state) => state.isSubmitting);
@@ -512,8 +562,12 @@ function OptionsForm({
 		availability.data?.version_id === versionId
 			? availability.data.items.find((each) => each.name === values.method)
 			: undefined;
+	const refusalStands =
+		refused?.method === values.method &&
+		(availability.data?.version_id === refused.version ||
+			availability.dataUpdatedAt <= refused.at);
 	const unavailable =
-		refused?.method === values.method
+		refused !== undefined && refusalStands
 			? refused.detail
 			: saveFirst === undefined && judged?.is_available === false
 				? judged.detail
@@ -536,8 +590,12 @@ function OptionsForm({
 		unavailable !== undefined ||
 		repeated !== undefined ||
 		runs.isPending;
-	const repeatedBy = repeated === undefined ? undefined : `${uid}-repeated`;
-	const repeatLine = repeated !== undefined && (
+	const versionNumber = version.data?.version_number;
+	const repeatedBy =
+		repeated === undefined || versionNumber === undefined
+			? undefined
+			: `${uid}-repeated`;
+	const repeatLine = repeated !== undefined && versionNumber !== undefined && (
 		<p
 			id={`${uid}-repeated`}
 			role="status"
@@ -547,7 +605,7 @@ function OptionsForm({
 					: "text-muted-foreground text-sm"
 			}
 		>
-			{t`Run ${shortId(repeated.id)} already solved this version with these options.`}
+			{t`Run ${shortId(repeated.id)} already solved v${i18n.number(versionNumber)} with these options.`}
 		</p>
 	);
 	const chosen = Object.keys(solveParams(options, values.params) ?? {}).filter(
@@ -557,10 +615,7 @@ function OptionsForm({
 	const groups = optionGroups(layout.rest);
 	const shownGroup =
 		groups.find((each) => each.slug === group)?.slug ?? groups[0]?.slug;
-	const shownRest =
-		groups.length > 1
-			? layout.rest.filter((option) => option.group.slug === shownGroup)
-			: layout.rest;
+	const switched = layout.advanced && groups.length > 1;
 	const blockedReason = (option: SolveOption) => {
 		const blocked = blockingCondition(option, options, values.params);
 		if (blocked === undefined) return undefined;
@@ -611,7 +666,15 @@ function OptionsForm({
 	);
 	const rest = (
 		<FieldGroup className="gap-3">
-			{shownRest.map((option) => optionField(option))}
+			{layout.rest.map((option) => (
+				// Hidden, not unmounted, so a field in another group keeps its error.
+				<div
+					key={option.name}
+					hidden={switched && option.group.slug !== shownGroup}
+				>
+					{optionField(option)}
+				</div>
+			))}
 		</FieldGroup>
 	);
 	return (
@@ -699,7 +762,7 @@ function OptionsForm({
 					<SolveAdvanced
 						open={advanced || advancedInvalid}
 						chosen={chosen}
-						groups={groups}
+						groups={switched ? groups : []}
 						group={shownGroup}
 						onOpenChange={setAdvanced}
 						onGroupChange={setGroup}
