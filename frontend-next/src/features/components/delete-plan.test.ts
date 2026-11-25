@@ -270,3 +270,155 @@ test("deleting a bus with a line renamed in the draft also deletes the row namin
 		).toContainEqual({ type: "shapes", name: "S" });
 	}
 });
+
+test("deleting a create takes a create it strikes out of the held delete that lists it, so a later row of that name is live", () => {
+	// Arrange
+	const graph: ReferenceGraph = {
+		componentTypeOf: (token) => (token === "buses" ? "Bus" : "Line"),
+		incoming: new Map([["buses", [required("bus0"), required("bus1")]]]),
+		rows: new Map([
+			[
+				"lines",
+				[
+					{
+						component_type: "Line",
+						name: "L1",
+						bus0: "B2",
+						bus1: "B1",
+					} as ComponentBody,
+				],
+			],
+		]),
+	};
+	const draft: Draft = {
+		baseVersion: "v7",
+		entries: [
+			{ op: "create", type: "buses", name: "nB1", id: "nb1", body: {} },
+			{
+				op: "create",
+				type: "lines",
+				name: "nL1",
+				id: "nl1",
+				body: { bus0: "nB1", bus1: "B2" },
+			},
+			{
+				op: "delete",
+				type: "buses",
+				name: "B2",
+				cascade: true,
+				referrers: [
+					{ type: "lines", name: "L1" },
+					{ type: "lines", name: "nL1" },
+				],
+			},
+		],
+	};
+
+	// Act
+	const plan = planDeletes(
+		draft,
+		[{ key: { type: "buses", name: "nB1" }, created: true, id: "nb1" }],
+		graph,
+	);
+	const next = applyDeletePlan(draft, plan, (each) => each);
+
+	// Assert
+	expect(plan.rows).toContainEqual(
+		expect.objectContaining({ type: "lines", name: "nL1", unsaved: true }),
+	);
+	expect(next.entries).toEqual([
+		{
+			op: "delete",
+			type: "buses",
+			name: "B2",
+			cascade: true,
+			referrers: [{ type: "lines", name: "L1" }],
+		},
+	]);
+});
+
+test("an unrelated delete does not merge a held delete into another through a live row the plan does not take", () => {
+	// Arrange
+	const graph: ReferenceGraph = {
+		componentTypeOf: (token) =>
+			({ buses: "Bus", generators: "Generator" })[token] ?? "Store",
+		incoming: new Map([
+			[
+				"buses",
+				[
+					{
+						type: "generators",
+						field: "bus",
+						pattern: null,
+						typeFromField: null,
+						required: true,
+					},
+				],
+			],
+			[
+				"generators",
+				[
+					{
+						type: "stores",
+						field: "generator",
+						pattern: null,
+						typeFromField: null,
+						required: true,
+					},
+				],
+			],
+		]),
+		rows: new Map([
+			[
+				"generators",
+				[
+					{ component_type: "Generator", name: "G1", bus: "B2" },
+					{ component_type: "Generator", name: "G3", bus: "B2" },
+				] as ComponentBody[],
+			],
+			[
+				"stores",
+				[
+					{ component_type: "Store", name: "S2", generator: "G3" },
+				] as ComponentBody[],
+			],
+		]),
+	};
+	const held: DraftEntry[] = [
+		{
+			op: "delete",
+			type: "buses",
+			name: "B2",
+			cascade: true,
+			referrers: [{ type: "generators", name: "G1" }],
+		},
+		{
+			op: "delete",
+			type: "stores",
+			name: "S2",
+			cascade: false,
+			referrers: [],
+		},
+	];
+	const draft: Draft = { baseVersion: "v7", entries: held };
+
+	// Act
+	const plan = planDeletes(
+		draft,
+		[{ key: { type: "buses", name: "B1" }, created: false }],
+		graph,
+	);
+	const next = applyDeletePlan(draft, plan, (each) => each);
+
+	// Assert
+	expect(next.entries).toEqual([
+		...held,
+		{
+			op: "delete",
+			type: "buses",
+			name: "B1",
+			cascade: false,
+			referrers: [],
+		},
+	]);
+});

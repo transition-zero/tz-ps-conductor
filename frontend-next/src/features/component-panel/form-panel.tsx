@@ -507,7 +507,6 @@ export function FormPanel({
 		onUnsavedChange?.(unsaved);
 	}, [unsaved, onUnsavedChange]);
 	useEffect(() => () => onUnsavedChange?.(false), [onUnsavedChange]);
-	// A few names, then how many more.
 	function listNames(named: readonly string[]) {
 		const more = i18n.number(named.length - MOST_LISTED + 1);
 		const shown =

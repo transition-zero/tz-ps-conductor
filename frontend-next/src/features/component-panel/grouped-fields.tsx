@@ -19,7 +19,6 @@ export interface Reveal {
 	lead: boolean;
 }
 
-// Required first, then each group's usual fields, then Show all for the rest.
 export function GroupedFields({
 	listed,
 	renderField,
