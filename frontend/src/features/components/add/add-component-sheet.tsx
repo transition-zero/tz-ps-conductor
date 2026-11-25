@@ -206,6 +206,9 @@ function withMembers(
 	}
 	const placed = [...fields];
 	for (const member of members) {
+		if (placed.some((field) => field.name === member.name)) {
+			continue;
+		}
 		const family = portFamilies
 			.map((family) => ({ family, pattern: new RegExp(family.pattern) }))
 			.find(({ pattern }) => pattern.test(member.name));

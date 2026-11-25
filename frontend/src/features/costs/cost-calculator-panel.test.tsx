@@ -906,6 +906,34 @@ test("a storage unit with no Duration set reads the field's default", async () =
 	);
 });
 
+test("a unit choice remembered under its old Max Hours label still multiplies by Duration", async () => {
+	// Arrange
+	arrange();
+	localStorage.setItem(
+		"conductor.costs.rate-per-unit.PyPSA/storage_units",
+		JSON.stringify({
+			scale: "units",
+			per: "kWh × Max Hours",
+			rate: "0",
+			lifetime: "1",
+			fomKind: "percent",
+			fom: "",
+		}),
+	);
+	await renderComponentGrid("storage_units");
+	const sheet = await openEdit("ES1-battery");
+	const panel = await openCalculator(sheet);
+	await typeInto(panel, "Overnight cost", "150");
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Use" }));
+
+	// Assert
+	expect(sheet.getByRole("textbox", { name: "Capital Cost" })).toHaveValue(
+		"600000",
+	);
+});
+
 test("a type with no Duration offers only per kW and per MW", async () => {
 	// Arrange
 	arrange();

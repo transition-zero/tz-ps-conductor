@@ -14,7 +14,11 @@ import {
 import { HttpResponse, http } from "msw";
 import { describe, expect, test } from "vitest";
 import { gridTestId } from "#/lib/data-grid/testing";
-import { storeDraft, storedDraft } from "#/test/draft";
+import {
+	storeDraft,
+	storeDraftFromAnotherTab,
+	storedDraft,
+} from "#/test/draft";
 import { tree } from "#/test/explorer";
 import {
 	component,
@@ -176,6 +180,15 @@ function arrange(saved: Record<string, ComponentBody[]> = SAVED) {
 		),
 	);
 	return sent;
+}
+
+// Answers `generators` with `description` and every other type as `arrange` does.
+function describeGenerators(description: ComponentTypeDescription) {
+	return getGetFrameworkComponentTypeMockHandler(({ params }) =>
+		params.type === "generators"
+			? description
+			: (DESCRIPTIONS[String(params.type)] as ComponentTypeDescription),
+	);
 }
 
 async function openSheet(label = "Add generator") {
@@ -2062,17 +2075,15 @@ describe("separate values", () => {
 		async ({ header, names, field }) => {
 			// Arrange
 			arrange();
-			const generators = DESCRIPTIONS.generators;
+			const generators = DESCRIPTIONS.generators as ComponentTypeDescription;
 			server.use(
-				http.get("*/frameworks/:framework/component-types/generators", () =>
-					HttpResponse.json({
-						...generators,
-						fields: generators?.fields.map((each) => ({
-							...each,
-							display_name: names[each.name] ?? each.display_name,
-						})),
-					}),
-				),
+				describeGenerators({
+					...generators,
+					fields: generators.fields.map((each) => ({
+						...each,
+						display_name: names[each.name] ?? each.display_name,
+					})),
+				}),
 			);
 			await renderComponentGrid();
 			const sheet = await openSheet();
@@ -2109,14 +2120,12 @@ describe("separate values", () => {
 			// Arrange
 			arrange();
 			server.use(
-				http.get("*/frameworks/:framework/component-types/generators", () =>
-					HttpResponse.json({
-						...DESCRIPTIONS.generators,
-						port_families: [
-							portFamily("bus", "bus", { references: fieldReference("Bus") }),
-						],
-					}),
-				),
+				describeGenerators({
+					...(DESCRIPTIONS.generators as ComponentTypeDescription),
+					port_families: [
+						portFamily("bus", "bus", { references: fieldReference("Bus") }),
+					],
+				}),
 			);
 			await renderComponentGrid();
 			const sheet = await openSheet();
@@ -2140,6 +2149,38 @@ describe("separate values", () => {
 			]);
 		},
 	);
+
+	test("a pasted port that the grid's fields then gain is shown once", async () => {
+		// Arrange
+		arrange();
+		server.use(
+			describeGenerators({
+				...(DESCRIPTIONS.generators as ComponentTypeDescription),
+				port_families: [
+					portFamily("bus", "bus", { references: fieldReference("Bus") }),
+				],
+			}),
+		);
+		await renderComponentGrid();
+		const sheet = await openSheet();
+		await userEvent.clear(sheet.getByRole("textbox", { name: "Name" }));
+		await userEvent.paste("name\tbus\tbus2\nG1\tES1\tES2\n");
+		await sheet.findByRole("combobox", { name: "Bus 2" });
+
+		// Act
+		storeDraftFromAnotherTab([
+			{
+				op: "create",
+				type: "generators",
+				name: "G9",
+				body: { bus: "ES1", bus2: "ES2" },
+			},
+		]);
+
+		// Assert
+		await screen.findByTestId(gridTestId.rowNode("G9"));
+		expect(sheet.getAllByText("Bus 2", { selector: "label" })).toHaveLength(1);
+	});
 
 	test("a table pasted into a name shows an otherwise hidden field it fills", async () => {
 		// Arrange
