@@ -216,3 +216,28 @@ test("a copy made from a network's row opens, and Home lists it beside the origi
 		networks.getByRole("link", { name: network, exact: true }),
 	).toBeVisible();
 });
+
+test("a 950 px window keeps the Name column wide enough to read a long name", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const project = `narrow-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+	const network = `${project}-second-generation-decarbonisation-pathway`;
+	await request.post("/api/projects", { data: { name: project } });
+	const created = await request.post(`/api/projects/${project}/networks`, {
+		data: { name: network, framework: "PyPSA", timesteps: ["t0"] },
+	});
+	expect(created.status()).toBe(201);
+	await page.setViewportSize({ width: 950, height: 900 });
+
+	// Act
+	await page.goto("/");
+
+	// Assert
+	const name = page
+		.getByRole("grid", { name: "Networks" })
+		.getByRole("columnheader", { name: /^Name/ });
+	await expect(name).toBeVisible();
+	expect((await name.boundingBox())?.width).toBeGreaterThanOrEqual(180);
+});

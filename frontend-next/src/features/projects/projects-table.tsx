@@ -28,7 +28,7 @@ import { toast } from "@/ui/toast";
 
 type Cell<TValue = unknown> = DataGridCellProps<Project, TValue>;
 
-const PLAIN = { resizable: false, suppressMovable: true };
+const PLAIN = { suppressMovable: true };
 type Cycle = Pick<DataGridColumn<Project>, "sortingOrder">;
 const FIRST_UP: Cycle = { sortingOrder: ["asc", "desc", null] };
 const FIRST_DOWN: Cycle = { sortingOrder: ["desc", "asc", null] };

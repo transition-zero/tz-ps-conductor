@@ -23,7 +23,7 @@ import { Skeleton } from "@/ui/skeleton";
 
 type Cell<TValue = unknown> = DataGridCellProps<NetworkSummary, TValue>;
 
-const PLAIN = { sortable: false, resizable: false, suppressMovable: true };
+const PLAIN = { sortable: false, suppressMovable: true };
 type Cycle = Pick<DataGridColumn<NetworkSummary>, "sortingOrder">;
 const SORTS: Cycle = { sortingOrder: ["asc", "desc", null] };
 const FIRST_DOWN: Cycle = { sortingOrder: ["desc", "asc", null] };
@@ -44,6 +44,7 @@ function NameCell({ data, onQuickLook }: QuickLookCell) {
 			<Link
 				to="/projects/$project/networks/$name"
 				params={{ project: data.project, name: data.name }}
+				title={data.name}
 				className="truncate font-medium hover:underline"
 			>
 				{data.name}
@@ -164,6 +165,7 @@ export function NetworksTable({
 				field: "name",
 				headerName: t`Name`,
 				flex: 1,
+				minWidth: 180,
 				comparator: byName,
 				cellRenderer: (props: Cell) => (
 					<NameCell {...props} onQuickLook={onQuickLook} />
