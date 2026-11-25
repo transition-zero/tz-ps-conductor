@@ -294,3 +294,32 @@ def test_a_rename_whose_code_unlink_fails_leaves_the_workflow_under_its_new_name
     assert not workflows.exists(_STORED)
     assert [version.title for version in workflows.list_versions(moved)] == ["First"]
     assert workflows.read_code(moved, version_id=first.version.version_id) == _FIRST_CODE
+
+
+def test_a_stored_document_that_is_not_utf_8_reads_as_a_corrupt_record(
+    tmp_path: Path, workflows: JsonWorkflowWarehouse
+) -> None:
+    """Without this the read raises the builtin `UnicodeDecodeError`, which no transport
+    maps, where `_read_version_code` already answers a corrupt record for the same cause."""
+    workflows.add(_build_save())
+    path = build_workflow_record_path(tmp_path, *_STORED)
+    path.write_bytes(b'{"project": "Demo", "name": "\xff\xfe raise-gas"}')
+
+    with pytest.raises(CorruptRecordError):
+        workflows.get(_STORED)
+    with pytest.raises(CorruptRecordError):
+        workflows.list(_STORED.project)
+
+
+def test_a_stored_document_whose_identity_holds_the_nul_character_reads_as_corrupt(
+    tmp_path: Path, workflows: JsonWorkflowWarehouse
+) -> None:
+    """The sibling identity models refuse a NUL, so this one must too. `_parse` turns the
+    validation error into a corrupt record, as it does for every other malformed document."""
+    workflows.add(_build_save())
+    path = build_workflow_record_path(tmp_path, *_STORED)
+    held = path.read_text(encoding="utf-8")
+    path.write_text(held.replace('"name":"raise-gas"', '"name":"bad\\u0000name"'), encoding="utf-8")
+
+    with pytest.raises(CorruptRecordError):
+        workflows.get(_STORED)

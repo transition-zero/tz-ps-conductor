@@ -22,6 +22,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from tz_ps_models import (
+    StorableText,
     VersionId,
     WorkflowCopiedFrom,
     WorkflowKey,
@@ -66,8 +67,8 @@ class StoredWorkflowDocument(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    project: str
-    name: str
+    project: StorableText
+    name: StorableText
     created_at: datetime
     versions: Annotated[tuple[WorkflowVersionInfo, ...], Field(min_length=1)]
     """At least one: a document with none would raise an IndexError from ``current``
@@ -129,6 +130,7 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
             with record_lock(path):
                 if path.exists():
                     raise_logged(logger, WorkflowAlreadyExistsError(workflow.key))
+                self._validate_no_stored_history(workflow.key)
                 now = datetime.now(UTC)
                 version = _build_version(
                     workflow, number=1, created_at=now, copied_from=copied_from
@@ -285,6 +287,11 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
         with self._get_lock_with_no_pending_rename(key):
             document = self._read(key)
             restored = self._get_version(document, version_id)
+            # The one stored-text check, on the caller's title. It runs after the
+            # version lookup so an absent version still reports itself first, and
+            # before the current-version guard, as the rename orders the same two.
+            if title is not None:
+                validate_storable_text(title)
             self._validate_current(document, expected_version_id)
             if restored.version_id == document.current.version_id:
                 return document.build_record(document.current)
@@ -375,6 +382,11 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
         history that the old name's ref holds."""
         del moved_from
         self._write_document(document)
+
+    def _validate_no_stored_history(self, key: WorkflowKey) -> None:
+        """A document is the whole history here, so there is nothing to check. The git
+        adapter overrides this, where a ref can outlive its document."""
+        del key
 
     def _write_document(self, document: StoredWorkflowDocument) -> None:
         """The git adapter overrides this to commit the document as well as writing it."""
@@ -515,5 +527,5 @@ def _write(path: Path, document: StoredWorkflowDocument) -> None:
 def _parse(path: Path) -> StoredWorkflowDocument:
     try:
         return StoredWorkflowDocument.model_validate_json(path.read_text(encoding="utf-8"))
-    except (ValidationError, json.JSONDecodeError) as error:
+    except (ValidationError, json.JSONDecodeError, UnicodeDecodeError) as error:
         raise_logged(logger, CorruptRecordError(path), error)

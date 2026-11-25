@@ -254,6 +254,11 @@ class PostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
         async with self._engine.begin() as connection:
             held = await _read(connection, key)
             restored = await _read_version(connection, key, held.workflow_id, version_id)
+            # The one stored-text check, on the caller's title. It runs after the
+            # version lookup so an absent version still reports itself first, and
+            # before the current-version guard, as the rename orders the same two.
+            if title is not None:
+                validate_storable_text(title)
             if restored.version_id == held.current_version_id:
                 _validate_current(key, held, expected_version_id)
                 return _build_record(key, held, restored)
