@@ -400,6 +400,62 @@ test("a description and an earlier version are sent with the copy", async () => 
 	);
 });
 
+test("choosing the chosen row again keeps the version picked", async () => {
+	// Arrange
+	server.use(
+		getListNetworkVersionsMockHandler({
+			items: [
+				getGetNetworkVersionResponseMock({
+					version_id: "id2",
+					version_number: 2,
+					title: "Cheaper gas",
+				}),
+				getGetNetworkVersionResponseMock({
+					version_id: "id1",
+					version_number: 1,
+					title: "First",
+				}),
+			],
+		}),
+	);
+	const { dialog } = await openPicker();
+	await userEvent.click(await dialog.findByRole("button", { name: /Zonal/ }));
+	await userEvent.click(
+		await dialog.findByRole("combobox", { name: "Version to copy" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: "v1 · First" }),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: /Zonal/ }));
+	await userEvent.click(dialog.getByRole("button", { name: "Copy network" }));
+
+	// Assert
+	await waitFor(() => expect(sent?.data.version_id).toBe("id1"));
+});
+
+test("Copy shows no Framework, since the copy keeps the source's", async () => {
+	// Arrange
+	server.use(
+		getListFrameworksMockHandler({
+			items: [
+				getGetFrameworkResponseMock({ name: "calliope" }),
+				getGetFrameworkResponseMock({ name: "pypsa" }),
+			],
+		}),
+	);
+	const { dialog } = await openPicker();
+	await userEvent.click(dialog.getByRole("tab", { name: "Blank" }));
+	await dialog.findByRole("combobox", { name: "Framework" });
+
+	// Act
+	await userEvent.click(dialog.getByRole("tab", { name: "Copy existing" }));
+
+	// Assert
+	expect(dialog.queryByRole("combobox", { name: "Framework" })).toBeNull();
+});
+
 test("the menu leaves out Copy a network when there are no networks", async () => {
 	// Arrange
 	server.use(holding([]));
@@ -494,6 +550,7 @@ test("the chosen network stays chosen once the search hides it", async () => {
 
 	// Assert
 	expect(rowNames(dialog)).toEqual(["Base case"]);
+	expect(dialog.getByText("Zonal 2030 · gb")).toBeVisible();
 	expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue(
 		"Copy of Zonal 2030",
 	);

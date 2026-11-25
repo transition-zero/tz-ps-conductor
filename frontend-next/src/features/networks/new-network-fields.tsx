@@ -16,11 +16,13 @@ export function NewNetworkFields({
 	active,
 	suggestion,
 	autoFocus,
+	framework = true,
 }: {
 	fields: NewNetworkFieldsState;
 	active: boolean;
 	suggestion?: string;
 	autoFocus?: boolean;
+	framework?: boolean;
 }) {
 	const { t } = useLingui();
 	const id = useId();
@@ -115,7 +117,10 @@ export function NewNetworkFields({
 					)}
 				</form.Field>
 			)}
-			<NetworkDestinationFields destination={destination} />
+			<NetworkDestinationFields
+				destination={destination}
+				framework={framework}
+			/>
 		</>
 	);
 }

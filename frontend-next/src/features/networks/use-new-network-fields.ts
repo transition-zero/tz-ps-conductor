@@ -6,8 +6,6 @@ import { useNetworkDestination } from "@/features/networks/use-network-destinati
 
 export type NewNetworkFieldsState = ReturnType<typeof useNewNetworkFields>;
 
-/** Shared by every tab of the New network dialog, so switching tabs keeps what was
- * typed. */
 export function useNewNetworkFields(initialProject?: string) {
 	const { t } = useLingui();
 	const destination = useNetworkDestination(initialProject);

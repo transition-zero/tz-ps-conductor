@@ -215,6 +215,13 @@ export function ImportNetworkPanel({
 		setImportIdState(id);
 		onProgressChange(id !== undefined);
 	};
+	const mounted = useRef(false);
+	useEffect(() => {
+		mounted.current = true;
+		return () => {
+			mounted.current = false;
+		};
+	}, []);
 
 	useEffect(() => {
 		if (active) return;
@@ -256,6 +263,12 @@ export function ImportNetworkPanel({
 					},
 				});
 				queryClient.setQueryData(getGetImportQueryKey(accepted.id), accepted);
+				// The dialog left with its page before the 202, so only the background can
+				// watch the import.
+				if (!mounted.current) {
+					useNewNetwork.getState().toBackground(accepted.id);
+					return;
+				}
 				setImportId(accepted.id);
 				onRunningChange(accepted.id);
 			} catch (error) {
@@ -360,7 +373,11 @@ export function ImportNetworkPanel({
 				onEnded={() => onRunningChange(undefined)}
 				onChooseAnother={() => {
 					form.reset();
-					fields.form.resetField("name");
+					if (
+						fields.nameError !== undefined ||
+						!fields.form.getFieldMeta("name")?.isDirty
+					)
+						fields.form.resetField("name");
 					setImportId(undefined);
 				}}
 				onClose={onDone}

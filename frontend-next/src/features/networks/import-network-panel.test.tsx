@@ -863,7 +863,7 @@ test("a name edited during the upload keeps its edit, and a refusal by the worke
 	);
 });
 
-test("Choose another file after a failure names the network for the new file", async () => {
+test("Choose another file after a failure keeps a name the user typed", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	const { dialog } = await openDialog();
@@ -889,13 +889,12 @@ test("Choose another file after a failure names the network for the new file", a
 	await userEvent.upload(fileInput(), ncFile("eu-grid.nc"));
 
 	// Assert
-	await waitFor(() =>
-		expect(
-			within(screen.getByRole("dialog", { name: "New network" })).getByRole(
-				"textbox",
-				{ name: "Name" },
-			),
-		).toHaveValue("eu-grid"),
+	const dialogAgain = within(
+		screen.getByRole("dialog", { name: "New network" }),
+	);
+	await dialogAgain.findByText("eu-grid.nc");
+	expect(dialogAgain.getByRole("textbox", { name: "Name" })).toHaveValue(
+		"mine",
 	);
 });
 
@@ -939,6 +938,42 @@ test("Back off a missing page mid-import leaves the import to the background", a
 	// Assert
 	expect(await screen.findByText("Imported scigrid-de 2")).toBeVisible();
 	expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull();
+});
+
+test("leaving a missing page before the upload is accepted leaves the import to the background", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	let accept = () => {};
+	const accepted = new Promise<void>((resolve) => {
+		accept = resolve;
+	});
+	server.use(
+		getImportNetworkMockHandler(async () => {
+			await accepted;
+			return current;
+		}),
+	);
+	const { router } = await renderWithRouter({
+		initialLocation: "/does-not-exist",
+	});
+	act(() => useNewNetwork.getState().open("import"));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	await chooseFile(dialog, new NodeFile(["netcdf"], "scigrid-de.nc") as File);
+	await userEvent.click(dialog.getByRole("button", { name: "Import network" }));
+
+	// Act
+	await act(() => router.navigate({ to: "/" }));
+	accept();
+	await waitFor(() =>
+		expect(useNewNetwork.getState().background).toContain("imp-1"),
+	);
+	current = succeeded();
+	await poll();
+
+	// Assert
+	expect(await screen.findByText("Imported scigrid-de 2")).toBeVisible();
 });
 
 test("a refusal is filed against the project the upload went to, not the one chosen since", async () => {

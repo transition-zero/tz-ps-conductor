@@ -16,8 +16,10 @@ import {
 
 export function NetworkDestinationFields({
 	destination,
+	framework = true,
 }: {
 	destination: NetworkDestination;
+	framework?: boolean;
 }) {
 	const { t } = useLingui();
 	const id = useId();
@@ -32,7 +34,7 @@ export function NetworkDestinationFields({
 	} = destination;
 	return (
 		<>
-			{frameworkNames.length > 1 && (
+			{framework && frameworkNames.length > 1 && (
 				<form.Field name="framework">
 					{(field) => (
 						<div className="grid gap-1.5">

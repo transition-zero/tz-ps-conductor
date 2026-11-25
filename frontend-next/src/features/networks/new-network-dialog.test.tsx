@@ -1167,6 +1167,23 @@ test("each menu item opens its tab, and the main button opens the tab used last"
 	expect(tab(reopened, "Import file")).toHaveAttribute("aria-selected", "true");
 });
 
+test("where there is nothing to copy, the main button opens Blank rather than a Copy tab used last", async () => {
+	// Arrange
+	useNewNetwork.setState({ tab: "copy" });
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "New network" }),
+	);
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	expect(tab(dialog, "Blank")).toHaveAttribute("aria-selected", "true");
+});
+
 test("the arrow keys move between the tabs", async () => {
 	// Arrange
 	const { dialog } = await openDialog();

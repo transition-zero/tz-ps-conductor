@@ -101,7 +101,7 @@ From the design prototype, 1440×900, then Composer's mockups of each state with
 
 **Decided:** A, by @jdunkerley (13 Nov 2026, in design review).
 
-**Reopened and decided:** B, by the owner (25 Nov 2026), because users found the split awkward and asked for the legacy app's single dialog (#2513). The updated design is the screenshots in #2513: a segmented row of Blank, Import file and Copy existing under the title "New network"; Name, Description and Project shared across the tabs; the time axis on Blank only; Copy picking its source in its tab, with no second step; and no Framework field while PyPSA is the only framework. The split button stays: its main click opens the tab used last, and each menu item opens its tab.
+**Reopened and decided:** B, by @Adam-Mould (25 Nov 2026), because users found the split awkward and asked for the legacy app's single dialog (#2513). The updated design is the screenshots in #2513: a segmented row of Blank, Import file and Copy existing under the title "New network"; Name, Description and Project shared across the tabs; the time axis on Blank only; Copy picking its source in its tab, with no second step; and no Framework field while PyPSA is the only framework. The split button stays: its main click opens the tab used last, and each menu item opens its tab.
 
 ### 2. The time-axis form — **Decided**
 
@@ -198,6 +198,20 @@ Raised by sub-issue 4 (#1949) while building. `frontend/`'s reader (`frontend/sr
 **Recommendation:** A. Decision 3 asks for `frontend/`'s reading rules, and the series editor will need the same reader when it comes to frontend-next.
 
 **Decided:** A, by @jdunkerley (13 Nov 2026).
+
+### 13. What the build of #2513 settled — **Decided**
+
+Raised in review of #2520: discrepancies the updated design does not draw, or behaviour that `frontend/` or the issue had otherwise.
+
+- **Where a copy goes:** into the shared Project field, which defaults to the entry point's project or the project updated last, as `frontend/`'s copy mode does (`frontend/src/features/networks/new-network-dialog.tsx:473`). The old Make a copy defaulted to the source's project.
+- **Copy with nothing to copy:** the list reads "No networks to copy yet.", in the list's own empty-state pattern.
+- **Version to copy:** lists the real versions (`v2 · Current · title`), with the chosen source's name and project beside it, where the design shows a placeholder "Latest".
+- **Title and footer:** the house `DialogTitle` and `DialogFooter`, not the design's 18px title and tinted footer.
+- **A name refused with a 409 stays refused across a tab switch** while the name and project are unchanged, since it stays true. This departs from #2513, which clears every refusal on a switch; other refusals are still cleared.
+- **Description on Import and Copy** sets the network's own description as well as its first version's, as Blank does. Blank leaves the version's to the request note.
+- **Framework on Copy** never shows, since a copy keeps the source's framework.
+
+**Decided:** as above, by @Adam-Mould (25 Nov 2026).
 
 ## Changes by package
 

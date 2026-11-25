@@ -1595,8 +1595,9 @@ components:
         description:
           type: string
           description: >-
-            The copy's first version's description. Left out or blank, the description
-            is the request's note, `request urn:uuid:<id>`.
+            The copy's description, and its first version's. Left out or blank, the
+            copy keeps the source's description, and its first version's is the
+            request's note, `request urn:uuid:<id>`.
 
     NetworkUpdate:
       type: object
@@ -4713,8 +4714,9 @@ paths:
           required: false
           schema: {type: [string, 'null']}
           description: >-
-            The first version's description. Left out or empty, it is the request
-            note.
+            The network's description, and its first version's. Left out or blank, the
+            network keeps the file's description, and its first version's is the
+            request note.
       requestBody:
         required: true
         content:
