@@ -53,6 +53,7 @@ import {
 	readDraftRecord,
 } from "@/features/drafts/store";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
+import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
 import {
 	type OpenedSave,
 	useSaveVersion,
@@ -272,12 +273,25 @@ function SaveVersionDialogBody({
 	if (landed === undefined && currentId !== liveId) setCurrentId(liveId);
 	const count = landed?.count ?? changeCount(record);
 	const failed = t`Could not save the version. Try again.`;
+	// Rests on another version than the current one; the 412 path covers what this
+	// tab has not seen yet.
+	const stale =
+		record !== undefined &&
+		currentId !== "" &&
+		saved.current === undefined &&
+		!restsOn(record, currentId);
 
 	// A draft another tab discards while the save is sent waits for its answer.
 	useEffect(() => {
 		if (record === undefined && saved.current === undefined && !sending.current)
 			onDone();
 	}, [record, onDone]);
+
+	useEffect(() => {
+		if (!stale || busy || sending.current) return;
+		onDone();
+		useReapplyDraft.getState().open({ project, name });
+	}, [stale, busy, onDone, project, name]);
 
 	const refuse = (
 		error: unknown,
@@ -364,6 +378,20 @@ function SaveVersionDialogBody({
 		});
 	};
 
+	const settle = () => {
+		sending.current = false;
+		useSaveVersion.getState().setSaving(null);
+		onBusyChange(false);
+		return undefined;
+	};
+
+	const refusedStale = () => {
+		void invalidatePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
+		onDone();
+		useReapplyDraft.getState().open({ project, name });
+		return settle();
+	};
+
 	const clearDraft = async (sentRecord: DraftRecord, wrote: boolean) => {
 		if ((await clearSaved(project, name, sentRecord)) !== "refused") return;
 		toast.add({
@@ -387,16 +415,29 @@ function SaveVersionDialogBody({
 	const save = async (toSolve = false): Promise<SavedVersion | undefined> => {
 		if (saved.current !== undefined) return saved.current;
 		if (record === undefined || sending.current) return undefined;
+		if (stale) return undefined;
 		sending.current = true;
 		attempt.current += 1;
 		onBusyChange(true);
+		useSaveVersion.getState().setSaving(draftKey(project, name));
 		// A rename still reading what names it lands in the draft first, so the batch
 		// carries it.
-		await draftsSettled();
+		const flushed = await draftsSettled().then(
+			() => true,
+			() => false,
+		);
+		if (!flushed) {
+			setOutcome({
+				kind: "failed",
+				messages: [
+					t`Could not finish storing your draft. Nothing was saved, and your draft is kept.`,
+				],
+			});
+			return settle();
+		}
 		const settled = readDraftRecord(project, name);
 		if (settled === undefined) {
-			sending.current = false;
-			onBusyChange(false);
+			settle();
 			if (toSolve) return nothingToSave(record.baseVersion);
 			onDone();
 			return undefined;
@@ -406,8 +447,7 @@ function SaveVersionDialogBody({
 			series: seriesPart(settled),
 		};
 		if (parts.draft === undefined && parts.series === undefined) {
-			sending.current = false;
-			onBusyChange(false);
+			settle();
 			if (toSolve) return nothingToSave(settled.baseVersion);
 			onDone();
 			return undefined;
@@ -423,12 +463,8 @@ function SaveVersionDialogBody({
 		);
 		const fail = (messages: string[]) => {
 			setOutcome({ kind: "failed", messages });
-			sending.current = false;
-			onBusyChange(false);
-			return undefined;
+			return settle();
 		};
-		const stale = () =>
-			fail([t`The network version changed. Your draft is kept.`]);
 		const movedOn = async (): Promise<boolean | undefined> => {
 			const latest = await queryClient
 				.fetchQuery({
@@ -440,7 +476,7 @@ function SaveVersionDialogBody({
 		};
 		const unchecked = () =>
 			fail([t`Could not check the latest version. Your draft is kept.`]);
-		if (!restsOn(settled, settled.baseVersion)) return stale();
+		if (!restsOn(settled, settled.baseVersion)) return refusedStale();
 		// Keyed as the draft is, to mark what the save sent; `patch` is keyed as the
 		// batch leaves the components.
 		let sentSeries: SeriesPatch | undefined;
@@ -456,12 +492,12 @@ function SaveVersionDialogBody({
 				);
 			} catch (error) {
 				// A read at a base version that is gone fails as not found.
-				if (isApiNotFound(error) && (await movedOn())) return stale();
+				if (isApiNotFound(error) && (await movedOn())) return refusedStale();
 				return fail([
 					problemOf(error)?.detail || t`Could not read the series to save.`,
 				]);
 			}
-			if ("stale" in built) return stale();
+			if ("stale" in built) return refusedStale();
 			if ("problems" in built) return fail(built.problems);
 			if (Object.keys(built.patch).length > 0) {
 				sentSeries = built.patch;
@@ -491,7 +527,7 @@ function SaveVersionDialogBody({
 			if (write === undefined) {
 				const moved = await movedOn();
 				if (moved === undefined) return unchecked();
-				if (moved) return stale();
+				if (moved) return refusedStale();
 				return await nothingChanged();
 			}
 			const written = await send(write, settled.baseVersion);
@@ -499,7 +535,7 @@ function SaveVersionDialogBody({
 			// a new version means another writer already made this change.
 			if (written.version_id === settled.baseVersion)
 				return await nothingChanged();
-			if (!written.created) return stale();
+			if (!written.created) return refusedStale();
 			saved.current = { version: written.version_id, saved: true };
 			setLanded({ title: batch.title ?? title, count: changeCount(settled) });
 			setOutcome(undefined);
@@ -569,7 +605,7 @@ function SaveVersionDialogBody({
 			);
 			return saved.current;
 		} catch (error) {
-			if (isStale(error)) return stale();
+			if (isStale(error)) return refusedStale();
 			// The series route can refuse a series for a component that a newer version no
 			// longer holds, rather than answer the If-Match as stale.
 			if (
@@ -578,13 +614,12 @@ function SaveVersionDialogBody({
 			) {
 				const moved = await movedOn();
 				if (moved === undefined) return unchecked();
-				if (moved) return stale();
+				if (moved) return refusedStale();
 			}
 			refuse(error, sources, sent, sentSeries, parts);
 			return undefined;
 		} finally {
-			sending.current = false;
-			onBusyChange(false);
+			settle();
 		}
 	};
 
@@ -643,7 +678,7 @@ function SaveVersionDialogBody({
 	const cannotSave =
 		busy ||
 		(landed === undefined &&
-			(blank || unchangedSinceRefusal || record === undefined));
+			(stale || blank || unchangedSinceRefusal || record === undefined));
 	const next = current.data?.version_number;
 
 	const fields = (

@@ -1,5 +1,6 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
 import { DiscardDraftDialog } from "@/features/drafts/discard-draft-dialog";
+import { ReapplyDraftDialog } from "@/features/drafts/reapply-draft-dialog";
 import { SaveVersionDialog } from "@/features/drafts/save-version-dialog";
 import { ComponentInspector } from "@/features/inspector/component-inspector";
 import { CopyNetworkPicker } from "@/features/networks/copy-network-picker";
@@ -20,6 +21,7 @@ export const Route = createFileRoute("/_shell")({
 			<MakeCopyDialog />
 			<DiscardDraftDialog />
 			<SaveVersionDialog />
+			<ReapplyDraftDialog />
 			<NewBlankNetworkDialog />
 			<CopyNetworkPicker />
 			<ImportNetworkDialog />

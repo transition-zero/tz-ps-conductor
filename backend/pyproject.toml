@@ -75,6 +75,9 @@ dev = [
     "pandas-stubs>=3.1.0",
     "import-linter>=2",
     "httpx>=0.27",
+    # starlette's TestClient answers httpx2 responses whenever httpx2 is installed, as mcp
+    # installs it, so the steps that hold a TestClient response type it from httpx2.
+    "httpx2>=2.16",
     # Validates response bodies against contracts/openapi/core-api.yaml in the scenarios.
     "jsonschema>=4.26",
     "pytest-bdd>=8",
@@ -398,6 +401,21 @@ forbidden_modules = [
     "tz_ps_files_calliope",
     "tz_ps_solver_calliope",
 ]
+
+# The REST API and the MCP server are two protocols over the same composer, and only
+# tz_ps_http.app puts them in one app. A forbidden contract follows every import chain
+# from its source, so the first covers every module the routes reach.
+[[tool.importlinter.contracts]]
+name = "the REST routes do not know the MCP server"
+type = "forbidden"
+source_modules = ["tz_ps_http.routes"]
+forbidden_modules = ["tz_ps_http.mcp", "mcp"]
+
+[[tool.importlinter.contracts]]
+name = "the MCP server does not know the REST routes"
+type = "forbidden"
+source_modules = ["tz_ps_http.mcp"]
+forbidden_modules = ["tz_ps_http.routes", "tz_ps_http.app"]
 
 # The durable adapters must not reach the runner they plug into, nor any entry point,
 # framework or solver: that is what keeps dbos out of the core.
