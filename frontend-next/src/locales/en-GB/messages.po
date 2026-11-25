@@ -1156,6 +1156,7 @@ msgid "Add a field, e.g. ramp, reactance, MW"
 msgstr "Add a field, e.g. ramp, reactance, MW"
 
 #: src/features/components/add-menu.tsx
+#: src/features/components/add-row.tsx
 msgid "Add a row"
 msgstr "Add a row"
 
@@ -1179,10 +1180,6 @@ msgstr "Add one in Components."
 #: src/features/runs/solve-option-field.tsx
 msgid "Add option"
 msgstr "Add option"
-
-#: src/features/components/add-row.tsx
-msgid "Add row"
-msgstr "Add row"
 
 #: src/features/component-panel/form-panel.tsx
 msgid "Add to draft"

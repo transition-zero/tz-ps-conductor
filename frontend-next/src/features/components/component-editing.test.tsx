@@ -428,6 +428,7 @@ test("Escape leaves the cell as it was", async () => {
 		).toBeNull(),
 	);
 	expect(cell("Z1 gas", "p_nom")).toHaveTextContent("1,600");
+	expect(cell("Z1 gas", "p_nom")).toHaveFocus();
 	expect(await stored()).toBeUndefined();
 });
 
@@ -724,6 +725,92 @@ test("Enter on a switch moves down one row", async () => {
 	await waitFor(() =>
 		expect(cell("Z2 wind", "p_nom_extendable")).toHaveFocus(),
 	);
+});
+
+async function typeIntoCell(
+	row: string,
+	column: string,
+	label: string,
+	text: string,
+) {
+	await userEvent.dblClick(cell(row, column));
+	const input = await screen.findByRole("textbox", {
+		name: `${label} of ${row}`,
+	});
+	await userEvent.clear(input);
+	await userEvent.type(input, text);
+}
+
+test("Shift+Enter after an edit keeps it and moves up one row", async () => {
+	// Arrange
+	await open();
+	await typeIntoCell("Z2 wind", "p_nom", "P nom", "1000");
+
+	// Act
+	await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z2 wind", { p_nom: 1000 }, { p_nom: 900 })],
+	});
+	await waitFor(() => expect(cell("Z1 gas", "p_nom")).toHaveFocus());
+});
+
+test("Shift+Enter after an edit on the first row keeps it and stays on that row", async () => {
+	// Arrange
+	await open();
+	await typeIntoCell("Z1 gas", "p_nom", "P nom", "2000");
+
+	// Act
+	await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1600 })],
+	});
+	await waitFor(() => expect(cell("Z1 gas", "p_nom")).toHaveFocus());
+});
+
+test.each([
+	["Alt+Enter", "{Alt>}{Enter}{/Alt}"],
+	["Ctrl+Enter outside a range", "{Control>}{Enter}{/Control}"],
+])("%s after an edit keeps it and stays on its row", async (_, keys) => {
+	// Arrange
+	await open();
+	await typeIntoCell("Z1 gas", "p_nom", "P nom", "2000");
+
+	// Act
+	await userEvent.keyboard(keys);
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1600 })],
+	});
+	await waitFor(() => expect(cell("Z1 gas", "p_nom")).toHaveFocus());
+});
+
+test("Enter after an edit that re-sorts the rows moves to the row that was below it", async () => {
+	// Arrange
+	setUp(undefined, {
+		rows: [
+			{ component_type: "Generator", name: "Z1 gas", bus: "Z1", p_nom: 10 },
+			{ component_type: "Generator", name: "Z2 wind", bus: "Z2", p_nom: 20 },
+			{ component_type: "Generator", name: "Z3 solar", bus: "Z3", p_nom: 30 },
+		] as ComponentBody[],
+	});
+	await open();
+	const header = await screen.findByRole("columnheader", { name: /^p_nom\b/ });
+	await userEvent.click(within(header).getByText("p_nom"));
+	await waitFor(() => expect(header).toHaveAttribute("aria-sort", "ascending"));
+
+	// Act
+	await editCell("Z1 gas", "p_nom", "P nom", "25");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { p_nom: 25 }, { p_nom: 10 })],
+	});
+	await waitFor(() => expect(cell("Z2 wind", "p_nom")).toHaveFocus());
 });
 
 test("a series cell reads its steps and opens no editor", async () => {

@@ -51,9 +51,9 @@ import { type DraftRecord, seriesPart } from "@/features/drafts/record";
 import { changedSeries } from "@/features/drafts/series-draft";
 import { draftKey, replaceDraft } from "@/features/drafts/store";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
+import { useFieldValue } from "@/features/drafts/use-field-value";
 import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
-import { useShownValue } from "@/features/drafts/use-shown-value";
 import { useStaleWords } from "@/features/drafts/use-stale-words";
 import { useVersionNumber } from "@/features/drafts/use-version-number";
 import { isApiNotFound, problemOf } from "@/lib/errors";
@@ -118,7 +118,6 @@ function ReapplyDraftDialogBody({
 }) {
 	const { t, i18n } = useLingui();
 	const queryClient = useQueryClient();
-	const shown = useShownValue();
 	const record = useDraftRecord(project, name);
 	const latest = useQuery(getGetNetworkQueryOptions(project, name)).data
 		?.version_id;
@@ -159,6 +158,9 @@ function ReapplyDraftDialogBody({
 
 	const rebase =
 		read !== undefined && "rebase" in read ? read.rebase : undefined;
+	const fieldValue = useFieldValue(project, name, [
+		...new Set((rebase?.items ?? []).map(({ entry }) => entry.type)),
+	]);
 	const target = rebase?.target ?? latest ?? undefined;
 	const targetNumber = useVersionNumber(project, name, target);
 	const { moved, oneBase, behind, drafted } = useStaleWords(
@@ -205,9 +207,10 @@ function ReapplyDraftDialogBody({
 						.filter(({ mine, theirs }) => !sameValue(mine, theirs))
 						.map((conflict) => {
 							const field = conflict.field;
-							const before = shown(conflict.before);
-							const mine = shown(conflict.mine);
-							const theirs = shown(conflict.theirs);
+							const type = item.entry.type;
+							const before = fieldValue(type, field, conflict.before);
+							const mine = fieldValue(type, field, conflict.mine);
+							const theirs = fieldValue(type, field, conflict.theirs);
 							return sameValue(conflict.before, conflict.mine)
 								? t`${field}: ${mine} (kept) · ${on} has ${theirs}`
 								: t`${field}: ${before} → ${mine} · ${on} has ${theirs}`;
@@ -317,7 +320,7 @@ function ReapplyDraftDialogBody({
 			return [
 				...conflictsOf(item).map((conflict) => {
 					const field = conflict.field;
-					const theirs = shown(conflict.theirs);
+					const theirs = fieldValue(item.entry.type, field, conflict.theirs);
 					return t`${entryName}.${field} was ${theirs} in ${on}; yours wins.`;
 				}),
 				...stillNamed(item.retargeted, choices).map(

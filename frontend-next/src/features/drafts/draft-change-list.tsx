@@ -1,14 +1,8 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useQueries, useQuery } from "@tanstack/react-query";
-import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import type { ReactNode } from "react";
-import {
-	componentTypeQueryOptions,
-	unboundedAsGlyph,
-} from "@/features/components/utils";
 import type { DraftEntry } from "@/features/drafts/draft";
-import { useShownValue } from "@/features/drafts/use-shown-value";
+import { useFieldValue } from "@/features/drafts/use-field-value";
 import { typeLabel, typeSingularLabel } from "@/features/networks/utils";
 import { cn } from "@/lib/utils";
 import { ScrollArea } from "@/ui/scroll-area";
@@ -21,30 +15,6 @@ export interface DraftChangeListRow {
 	detail?: readonly string[];
 	muted?: boolean;
 	action?: ReactNode;
-}
-
-// A number field's value as the grid shows it, which needs the field's type.
-function useFieldValue(
-	project: string,
-	name: string,
-	types: readonly string[],
-): (type: string, attribute: string, value: unknown) => string {
-	const shown = useShownValue();
-	const framework = useQuery(getGetNetworkQueryOptions(project, name)).data
-		?.framework;
-	const described = useQueries({
-		queries: types.map((type) => ({
-			...componentTypeQueryOptions(framework ?? "", type),
-			enabled: framework !== undefined,
-		})),
-	});
-	return (type, attribute, value) => {
-		const field = described[types.indexOf(type)]?.data?.fields.find(
-			(each) => each.name === attribute,
-		);
-		const text = shown(value);
-		return field === undefined ? text : unboundedAsGlyph(field, text);
-	};
 }
 
 function useEntryDetail(

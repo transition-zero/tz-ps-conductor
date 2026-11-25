@@ -1,22 +1,36 @@
+import type { Column, GridApi, IRowNode } from "ag-grid-community";
 import type { CustomCellEditorProps } from "ag-grid-react";
 import { type ComponentType, useEffect, useLayoutEffect, useRef } from "react";
 import type { CellRange } from "@/components/data-grid/use-cell-range";
 
 // An editor hands its edit to the caller itself, then calls `close`; the grid never
 // writes a value into a row. `close` returns focus to the cell, even from a portal the
-// editor opened, or with "down" to the cell below it, as Enter does in a spreadsheet;
-// on the last row it stays. It opens over its cell, whose size `cell` gives, so an
-// editor that fills it reads as the cell itself.
+// editor opened, or to the cell below or above it, as Enter and Shift+Enter do in a
+// spreadsheet (see `enterMove`); past the first or last row it stays. It opens over its
+// cell, whose size `cell` gives, so an editor that fills it reads as the cell itself.
 export interface DataGridEditorProps<TRow> {
 	row: TRow;
 	colId: string;
-	close: (move?: "down") => void;
+	close: (move?: EditorMove) => void;
 	cell: { width: number; height: number };
 	// The selected range, when it holds this cell.
 	range: CellRange | undefined;
 	// The character typed over the selected cell to start the edit, which replaces its
 	// value; absent when Enter, F2 or a double-click opened it.
 	typed?: string;
+}
+
+export type EditorMove = "down" | "up";
+
+/** Where Enter that keeps an edit moves: Shift goes up, Alt, Ctrl or Cmd stay put. */
+export function enterMove(event: {
+	shiftKey: boolean;
+	altKey: boolean;
+	ctrlKey: boolean;
+	metaKey: boolean;
+}): EditorMove | undefined {
+	if (event.altKey || event.ctrlKey || event.metaKey) return undefined;
+	return event.shiftKey ? "up" : "down";
 }
 
 export interface EditorContext {
@@ -94,13 +108,53 @@ export function PopupEditor<TRow>({
 				const at = node.rowIndex;
 				stopEditing();
 				if (at === null) return;
-				if (move === "down" && at + 1 < api.getDisplayedRowCount()) {
-					api.ensureIndexVisible(at + 1);
-					api.setFocusedCell(at + 1, column);
-				} else if (!eGridCell.contains(document.activeElement))
-					api.setFocusedCell(at, column, node.rowPinned);
+				const step =
+					move === undefined || node.rowPinned ? 0 : move === "down" ? 1 : -1;
+				const to = api.getDisplayedRowAtIndex(at + step) ?? node;
+				const stays = to === node;
+				focusRow(
+					api,
+					to,
+					column,
+					eGridCell.closest(".ag-root-wrapper"),
+					!stays || !eGridCell.contains(document.activeElement),
+				);
 			}}
 			cell={{ width: column.getActualWidth(), height: eGridCell.offsetHeight }}
 		/>
 	);
+}
+
+// The edit just kept can re-sort the rows once they arrive, after the focus has moved,
+// and the grid's focus follows an index, so it is set again on the row itself then.
+function focusRow<TRow>(
+	api: GridApi<TRow>,
+	row: IRowNode<TRow>,
+	column: Column,
+	root: Element | null,
+	now: boolean,
+) {
+	const focus = () => {
+		if (row.rowIndex === null) return;
+		api.ensureIndexVisible(row.rowIndex);
+		api.setFocusedCell(row.rowIndex, column, row.rowPinned);
+	};
+	if (now) focus();
+	const done = () => {
+		api.removeEventListener("modelUpdated", settled);
+		api.removeEventListener("cellFocused", done);
+	};
+	const settled = () => {
+		done();
+		const focused = api.getFocusedCell();
+		const active = document.activeElement;
+		if (
+			focused?.column === column &&
+			focused.rowIndex !== row.rowIndex &&
+			(active === document.body || root?.contains(active))
+		)
+			focus();
+	};
+	api.addEventListener("modelUpdated", settled);
+	api.addEventListener("cellFocused", done);
 }

@@ -631,6 +631,56 @@ test("a column filter speaks the active locale, not AG Grid's English", async ()
 	expect(document.body).not.toHaveTextContent("Contains");
 });
 
+test("a one-row grid with a foot opens a filter outside its own box, where a second condition applies and Escape closes it", async () => {
+	// Arrange
+	const filter = { source: "column-filter" } as const;
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={[
+				{ field: "name", headerName: "Name" },
+				{ field: "capacity", headerName: "Capacity", filter: "number" },
+			]}
+			rows={PLANTS.slice(0, 1)}
+			foot={<span>Foot</span>}
+		/>,
+	);
+	const button = await screen.findByTestId(
+		gridTestId.headerFilterButton("capacity"),
+	);
+	const values = () =>
+		screen.getAllByRole("spinbutton", { name: "Filter Value" });
+
+	// Act
+	await userEvent.click(button);
+	await userEvent.type(
+		await screen.findByTestId(gridTestId.numberFilterInstanceInput(filter)),
+		"100",
+	);
+	await waitFor(() =>
+		expect(screen.queryByTestId(gridTestId.cell("p1", "name"))).toBeNull(),
+	);
+	// AG Grid names neither of its AND / OR radios.
+	const [, or] = screen.getAllByTestId(
+		gridTestId.filterConditionRadioButton(filter, ""),
+	);
+	await userEvent.click(or as HTMLElement);
+	await waitFor(() => expect(values()).toHaveLength(2));
+	const second = values()[1] as HTMLElement;
+	await userEvent.type(second, "520");
+
+	// Assert
+	expect(
+		screen.getByRole("grid", { name: "Plants" }).closest("[data-grid]"),
+	).not.toContainElement(second);
+	expect(
+		await screen.findByTestId(gridTestId.cell("p1", "name")),
+	).toHaveTextContent("Alqueva");
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(second).not.toBeInTheDocument());
+});
+
 const SORT_COLUMNS: DataGridColumn<Plant>[] = [
 	{ field: "name", headerName: "Name", sortingOrder: ["asc", "desc", null] },
 	{

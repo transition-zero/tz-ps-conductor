@@ -772,13 +772,14 @@ export function ComponentsPageCard({
 				search: ({ only: _, ...rest }: Record<string, unknown>) => rest,
 			});
 	};
-	const addRow = () => {
+	// Only the Add menu changes what its main click remembers.
+	const addRow = (remember: boolean) => {
 		if (editing === undefined) return;
 		unhide();
 		const base = noun.one;
 		const added = editing.addRow(t`New ${base}`);
 		if (added === undefined) return;
-		useAddWay.getState().setWay("row");
+		if (remember) useAddWay.getState().setWay("row");
 		setAddedFocus({ rowId: added, colId: "name" });
 	};
 	// Undefined while closed. `opened` counts each opening, so one reopened over
@@ -1053,8 +1054,10 @@ export function ComponentsPageCard({
 								ref={addTrigger}
 								noun={noun}
 								disabled={!showsGrid || editing === undefined}
-								onRepeat={way === "panel" ? () => requestPanel({}) : addRow}
-								onAddRow={addRow}
+								onRepeat={
+									way === "panel" ? () => requestPanel({}) : () => addRow(true)
+								}
+								onAddRow={() => addRow(true)}
 								onAddInPanel={() => requestPanel({})}
 								onImport={() => {
 									setDropped(undefined);
@@ -1130,7 +1133,7 @@ export function ComponentsPageCard({
 						}
 						foot={
 							version === undefined && editing !== undefined ? (
-								<AddRow onAdd={addRow} />
+								<AddRow onAdd={() => addRow(false)} />
 							) : undefined
 						}
 					/>

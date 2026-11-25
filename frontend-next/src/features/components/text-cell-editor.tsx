@@ -5,6 +5,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { type EditorMove, enterMove } from "@/components/data-grid";
 import { usePopupEditGuard } from "@/components/data-grid/editor";
 import { cn } from "@/lib/utils";
 import { Input } from "@/ui/input";
@@ -31,12 +32,13 @@ export interface TextCellEditorProps<T> {
 	// Enter on the text the editor opened with; it must change nothing, but has the
 	// store retry a write that failed.
 	onKeep: () => void;
-	close: (move?: "down") => void;
+	close: (move?: EditorMove) => void;
 }
 
-// Enter, Tab or a click elsewhere keeps a valid edit, Enter then moving down a row, and
-// Ctrl/Cmd+Enter sets it into the range; Escape leaves the cell as it was. Tab or a click elsewhere with text that
-// does not check is swallowed, so the editor stays open with the reason.
+// Enter, Tab or a click elsewhere keeps a valid edit, Enter then moving as `enterMove`
+// says, and Ctrl/Cmd+Enter sets it into the range; Escape leaves the cell as it was.
+// Tab or a click elsewhere with text that does not check is swallowed, so the editor
+// stays open with the reason.
 export function TextCellEditor<T>({
 	label,
 	initial,
@@ -159,7 +161,7 @@ export function TextCellEditor<T>({
 					if (text === initial && toRange === undefined) {
 						pending.current.settled = true;
 						onKeep();
-						close("down");
+						close(enterMove(event));
 						return;
 					}
 					if (toRange !== undefined) {
@@ -176,7 +178,7 @@ export function TextCellEditor<T>({
 					}
 					pending.current.settled = true;
 					onCommit(checked.value);
-					close("down");
+					close(enterMove(event));
 				}}
 			/>
 			{error !== undefined && (

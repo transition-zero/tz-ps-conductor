@@ -164,7 +164,8 @@ export interface DataGridProps<TRow> {
 	onSortChange?: (sort: DataGridSort | null) => void;
 	noRows?: ReactNode;
 	// Drawn under the last row: the grid shrinks to its rows, up to the space it has,
-	// so the foot follows them rather than the bottom of the space.
+	// so the foot follows them rather than the bottom of the space. A `fitRows` grid
+	// already ends at its last row.
 	foot?: ReactNode;
 	onSelectionChange?: (rows: TRow[]) => void;
 	// The ticked rows the grid shows, after each tick, filter or change of rows.
@@ -487,22 +488,47 @@ export function DataGrid<TRow>({
 		grid.current?.api?.onFilterChanged();
 	}, [rowFilter]);
 
+	const root = useRef<HTMLDivElement | null>(null);
+	const attach = range.attach;
+	const attachRoot = useCallback(
+		(element: HTMLDivElement | null) => {
+			root.current = element;
+			return attach(element);
+		},
+		[attach],
+	);
+	const sizesToRows = foot !== undefined && !fitRows;
 	const [rowsHeight, setRowsHeight] = useState<number>();
+	// The grid shows its horizontal scrollbar a while after the columns change, and
+	// says nothing when it does.
+	const resized = useRef<ResizeObserver>(undefined);
+	useEffect(() => () => resized.current?.disconnect(), []);
 	const fitToRows = (api: GridApi<TRow>) => {
-		if (foot === undefined) return;
-		const root = document.querySelector(`[data-grid-scope="${quoted(scope)}"]`);
-		const header = root?.querySelector<HTMLElement>(".ag-header")?.offsetHeight;
+		if (!sizesToRows) return;
+		const header = root.current?.querySelector<HTMLElement>(".ag-header");
 		// Unmeasured until laid out.
-		if (!header) return;
+		if (!header?.offsetHeight) return;
+		const scroll = root.current?.querySelector<HTMLElement>(
+			".ag-body-horizontal-scroll",
+		);
+		if (resized.current === undefined) {
+			resized.current = new ResizeObserver(() => fitToRows(api));
+			resized.current.observe(header);
+			if (scroll) resized.current.observe(scroll);
+		}
+		// An overlay scrollbar takes no room of its own.
 		const scrollbar =
-			root?.querySelector<HTMLElement>(".ag-body-horizontal-scroll")
-				?.offsetHeight ?? 0;
+			scroll === null ||
+			scroll === undefined ||
+			scroll.classList.contains("ag-scrollbar-invisible")
+				? 0
+				: scroll.offsetHeight;
 		const count = api.getDisplayedRowCount();
 		const body =
 			count === 0
 				? EMPTY_BODY
 				: count * api.getSizesForCurrentTheme().rowHeight;
-		setRowsHeight(header + body + scrollbar);
+		setRowsHeight(header.offsetHeight + body + scrollbar);
 	};
 
 	const edition = gridEdition();
@@ -598,7 +624,7 @@ export function DataGrid<TRow>({
 		<div
 			data-grid=""
 			data-grid-scope={scope}
-			ref={range.attach}
+			ref={attachRoot}
 			onPaste={
 				paste &&
 				((event) => {
@@ -618,7 +644,7 @@ export function DataGrid<TRow>({
 			className={cn(
 				"overflow-hidden bg-card",
 				!fitRows && "min-h-0 flex-1",
-				foot !== undefined && "flex flex-col",
+				sizesToRows && "flex flex-col",
 				framed && "rounded-xl border border-border",
 				className,
 			)}
@@ -627,7 +653,7 @@ export function DataGrid<TRow>({
 			<AgGridReact<TRow>
 				ref={grid}
 				containerStyle={
-					foot === undefined
+					!sizesToRows
 						? undefined
 						: rowsHeight === undefined
 							? { flex: "1 1 0", minHeight: 0 }
@@ -689,6 +715,9 @@ export function DataGrid<TRow>({
 				localeText={localeText}
 				noRowsOverlayComponent={noRows === undefined ? undefined : NoRows}
 				noRowsOverlayComponentParams={{ children: noRows }}
+				// A grid can be one row tall, inside a box that clips: a filter or editor
+				// popup needs the page's room.
+				popupParent={document.body}
 				onGridReady={({ api }) => api.setGridAriaProperty("label", label)}
 				rowSelection={
 					onSelectionChange

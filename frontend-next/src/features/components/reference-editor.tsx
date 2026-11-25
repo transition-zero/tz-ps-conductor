@@ -11,6 +11,7 @@ import {
 import {
 	type DataGridEditorProps,
 	editorPortalClass,
+	enterMove,
 } from "@/components/data-grid";
 import { useEditScope } from "@/features/components/use-edit-scope";
 import {
@@ -161,7 +162,7 @@ export function ReferenceEditor({
 					event.stopPropagation();
 					clearing.current.settled = true;
 					edit(row, field.name, first.name);
-					close("down");
+					close(enterMove(event));
 					return;
 				}
 				// Base UI would close the popup on an Enter that picks nothing, then, once it
@@ -217,7 +218,7 @@ export function ReferenceEditor({
 					edit(row, field.name, choice.name);
 					close(
 						event instanceof KeyboardEvent && event.key === "Enter"
-							? "down"
+							? enterMove(event)
 							: undefined,
 					);
 				}}
