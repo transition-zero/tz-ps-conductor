@@ -68,6 +68,7 @@ import {
 	readOnlyNames,
 	referenceFields,
 	referenceRowsQueryOptions,
+	statisticKind,
 	type TypeSeries,
 	tickId,
 	withOutputs,
@@ -556,6 +557,11 @@ export function ComponentsPageCard({
 	const showsStatistic =
 		solved && resultsShown && [...visible].some(isStatisticName);
 	const waitingOnNetwork = showsStatistic && statisticSource === undefined;
+	// A chosen built-in measure is listed only once the framework's measures are read.
+	const waitingOnMeasures =
+		showsStatistic &&
+		!measuresKnown &&
+		[...visible].some((each) => statisticKind(each) === "measure");
 	const networkFailure = atRows.error;
 	const statistics = useStatisticValues({
 		runId: solved ? (statisticSource?.results_run_id ?? undefined) : undefined,
@@ -570,7 +576,9 @@ export function ComponentsPageCard({
 		shown: resultsShown ? visible : NO_COLUMNS,
 	});
 	const statisticsWait =
-		statistics.loading || (waitingOnNetwork && networkFailure === null);
+		statistics.loading ||
+		waitingOnMeasures ||
+		(waitingOnNetwork && networkFailure === null);
 	const shownOutputs = useMemo(
 		() => withStatistics(outputValues, drafted, statistics.values),
 		[outputValues, drafted, statistics.values],

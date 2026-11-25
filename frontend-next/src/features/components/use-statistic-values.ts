@@ -272,15 +272,17 @@ export function useStatisticValues({
 		((custom.data !== undefined && custom.data.startedAt < doneAt) ||
 			(custom.error !== null &&
 				(failedFrom.get(custom.error) ?? custom.errorUpdatedAt) < doneAt));
-	const [rereadFor, setRereadFor] = useState<number>();
+	// Versions of one run share its `doneAt`, and each has its own custom read.
+	const rereadKey = `${versionId}:${doneAt}`;
+	const [rereadFor, setRereadFor] = useState<string>();
 	const { refetch, isFetching } = custom;
 	useEffect(() => {
-		if (customStale && doneAt !== rereadFor && !isFetching) {
-			setRereadFor(doneAt);
+		if (customStale && rereadKey !== rereadFor && !isFetching) {
+			setRereadFor(rereadKey);
 			void refetch();
 		}
-	}, [customStale, doneAt, rereadFor, isFetching, refetch]);
-	const rereading = customStale && (doneAt !== rereadFor || isFetching);
+	}, [customStale, rereadKey, rereadFor, isFetching, refetch]);
+	const rereading = customStale && (rereadKey !== rereadFor || isFetching);
 	const loading =
 		measured.loading ||
 		shownComputing ||

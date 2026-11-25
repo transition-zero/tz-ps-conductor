@@ -942,10 +942,14 @@ test("Columns finds a built-in statistic by its label", async () => {
 	).toBeVisible();
 });
 
-test("while the rows move on ahead of the network, a custom statistic keeps its column and Export waits", async () => {
+test("while the rows move on ahead of the network, a custom statistic keeps its column and Export waits until the network at their version answers", async () => {
 	// Arrange
 	choose(["statistic:wind_share"]);
 	let rowsAt = "v7";
+	let release = () => {};
+	const held = new Promise<void>((done) => {
+		release = done;
+	});
 	server.use(
 		getListComponentsMockHandler(({ request }) => ({
 			version_id: new URL(request.url).searchParams.get("version") ?? rowsAt,
@@ -955,6 +959,11 @@ test("while the rows move on ahead of the network, a custom statistic keeps its 
 			offset: 0,
 			outputs: SOLVED,
 		})),
+		getGetNetworkMockHandler(async ({ request }) => {
+			const asked = new URL(request.url).searchParams.get("version");
+			if (asked === "v8") await held;
+			return networkAt(asked ?? "v7", "run-1");
+		}),
 	);
 	const { queryClient } = await open();
 	await waitFor(() =>
@@ -975,7 +984,15 @@ test("while the rows move on ahead of the network, a custom statistic keeps its 
 		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("—"),
 	);
 	expect(leafColumns()).toContain("statistic:wind_share");
+	await settle();
 	expect(screen.getByRole("button", { name: "Export" })).toBeDisabled();
+	release();
+	await waitFor(() =>
+		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.6"),
+	);
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Export" })).toBeEnabled(),
+	);
 });
 
 test("a solved version whose run is not named still shows its custom statistics", async () => {
@@ -1895,6 +1912,45 @@ test("a column choice naming a custom statistic holds Export until the rows' ver
 	expect(leafColumns()).not.toContain("statistic:wind_share");
 });
 
+test.each([
+	["shows its values", MEASURES, true],
+	[
+		"lets it go once the framework has none",
+		{ measures: [], built_ins: [] },
+		false,
+	],
+])(
+	"a column choice naming a built-in measure holds Export until the framework's measures are read, and %s",
+	async (_, answer, offered) => {
+		// Arrange
+		choose(["measure:curtailment"]);
+		let release = () => {};
+		const held = new Promise<void>((done) => {
+			release = done;
+		});
+		server.use(
+			getGetFrameworkMeasuresMockHandler(async () => {
+				await held;
+				return answer;
+			}),
+		);
+		await open();
+		await settle();
+		expect(screen.getByRole("button", { name: "Export" })).toBeDisabled();
+
+		// Act
+		release();
+
+		// Assert
+		await waitFor(() =>
+			expect(screen.getByRole("button", { name: "Export" })).toBeEnabled(),
+		);
+		if (offered)
+			expect(cell("Z1 wind", "measure:curtailment")).toHaveTextContent("1,120");
+		else expect(leafColumns()).not.toContain("measure:curtailment");
+	},
+);
+
 test("a custom statistic on a type offered no measure still waits on the run's backfill", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -1960,6 +2016,60 @@ test("a custom read started before the backfill ended is read again, though it f
 		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.25"),
 	);
 	expect(customReads).toBe(2);
+});
+
+test("each version of the run read before the backfill ended is read again once it is the rows' version", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	choose(["statistic:wind_share"]);
+	let rowsAt = "v7";
+	let busy = true;
+	const reads: (string | null)[] = [];
+	server.use(
+		getListComponentsMockHandler(({ request }) => ({
+			version_id: new URL(request.url).searchParams.get("version") ?? rowsAt,
+			items: ROWS,
+			total: ROWS.length,
+			limit: null,
+			offset: 0,
+			outputs: SOLVED,
+		})),
+		getQueryRunMeasuresMockHandler(() => {
+			if (busy) throw problem(503, "/problems/unavailable", "Busy.");
+			return RUN_MEASURES;
+		}),
+		getGetNetworkDerivedValueResultsMockHandler(({ request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			reads.push(version);
+			return derived(version === "v8" ? 0.8 : 0.7);
+		}),
+	);
+	const { queryClient } = await open();
+	const moveRowsTo = (version: string) => {
+		rowsAt = version;
+		return act(() =>
+			queryClient.invalidateQueries({
+				predicate: ({ queryKey }) =>
+					String(queryKey[0]).endsWith("/components/generators"),
+			}),
+		);
+	};
+	await waitFor(() => expect(reads).toEqual(["v7"]));
+	await moveRowsTo("v8");
+	await waitFor(() => expect(reads).toEqual(["v7", "v8"]));
+	await moveRowsTo("v7");
+	busy = false;
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	await waitFor(() => expect(reads).toEqual(["v7", "v8", "v7"]));
+
+	// Act
+	await moveRowsTo("v8");
+
+	// Assert
+	await waitFor(() =>
+		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.8"),
+	);
+	expect(reads).toEqual(["v7", "v8", "v7", "v8"]);
 });
 
 test("a measure read refused after it answered shows its values no more", async () => {
