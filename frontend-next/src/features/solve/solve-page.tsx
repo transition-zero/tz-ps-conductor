@@ -1,15 +1,22 @@
 import { useLingui } from "@lingui/react/macro";
 import { useRef } from "react";
-import { type Post, SolveForm } from "@/features/runs/solve-form";
+import {
+	type Post,
+	SolveForm,
+	SolveFormSkeleton,
+} from "@/features/runs/solve-form";
 import { useSolveGate } from "@/features/runs/use-solve-gate";
 import { RunCard } from "@/features/solve/run-card";
 
+// The pending page takes no edit: the loaded page replaces it with a form of its own.
 export function SolvePage({
 	project,
 	name,
+	pending = false,
 }: {
 	project: string;
 	name: string;
+	pending?: boolean;
 }) {
 	const { t } = useLingui();
 	const post = useRef<Post>({ key: crypto.randomUUID() });
@@ -25,18 +32,22 @@ export function SolvePage({
 					<h2 id="solver-panel-title" className="font-semibold">
 						{t`Solver`}
 					</h2>
-					<SolveForm
-						project={project}
-						name={name}
-						post={post.current}
-						onPage={{
-							divert: () => {
-								if (!drafted && !stale) return false;
-								openSave(true);
-								return true;
-							},
-						}}
-					/>
+					{pending ? (
+						<SolveFormSkeleton />
+					) : (
+						<SolveForm
+							project={project}
+							name={name}
+							post={post.current}
+							onPage={{
+								divert: () => {
+									if (!drafted && !stale) return false;
+									openSave(true);
+									return true;
+								},
+							}}
+						/>
+					)}
 				</section>
 				<div className="w-full min-w-0 flex-1">
 					<RunCard project={project} name={name} />

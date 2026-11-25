@@ -24,7 +24,7 @@ export const Route = createFileRoute(
 		]);
 	},
 	component: Solve,
-	pendingComponent: Solve,
+	pendingComponent: SolvePending,
 	pendingMinMs: 0,
 });
 
@@ -32,4 +32,9 @@ function Solve() {
 	const { project, name } = Route.useParams();
 	// Another network's page starts afresh: its form, its post and its key.
 	return <SolvePage key={`${project}/${name}`} project={project} name={name} />;
+}
+
+function SolvePending() {
+	const { project, name } = Route.useParams();
+	return <SolvePage project={project} name={name} pending />;
 }

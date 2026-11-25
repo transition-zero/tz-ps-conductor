@@ -1,3 +1,4 @@
+import type { I18n } from "@lingui/core";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -59,12 +60,14 @@ function RunCardSkeleton() {
 	);
 }
 
-function solveParamText(value: unknown): string {
+function solveParamText(value: unknown, i18n: I18n): string {
+	const text = (each: unknown) =>
+		typeof each === "number" ? i18n.number(each) : String(each);
 	return typeof value === "object" && value !== null
 		? Object.entries(value)
-				.map(([key, each]) => `${key}=${String(each)}`)
+				.map(([key, each]) => `${key}=${text(each)}`)
 				.join(", ")
-		: String(value);
+		: text(value);
 }
 
 function RunCardOptions({
@@ -76,7 +79,7 @@ function RunCardOptions({
 	project: string;
 	name: string;
 }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const framework = useQuery(getGetNetworkQueryOptions(project, name)).data
 		?.framework;
 	const method = useQuery({
@@ -111,7 +114,7 @@ function RunCardOptions({
 							className="rounded-sm bg-muted px-1.5 py-0.5 text-xs text-foreground tabular-nums"
 						>
 							<span className="text-muted-foreground">{key}</span>{" "}
-							{solveParamText(value)}
+							{solveParamText(value, i18n)}
 						</li>
 					))}
 				</ul>

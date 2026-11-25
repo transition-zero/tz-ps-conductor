@@ -1,25 +1,44 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import type { Run } from "@tz-ps-conductor/sdk/generated/model";
-import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import {
+	getGetNetworkQueryKey,
+	getGetNetworkQueryOptions,
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { useEffect, useState } from "react";
+import { isInFlight } from "@/features/runs/utils";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
 
 // Storage that keeps no history holds only the current version, so a run's results
 // are gone once another version replaces the one it wrote. Only a network read after
-// the run finished can say so: one read before still holds the version the run solved.
+// the run settled can say so: one read before still holds the version the run solved.
+// Both times are the browser's; the server's `finished_at` is on another clock.
 export function useResultsReplaced(run: Run, project: string, name: string) {
+	const queryClient = useQueryClient();
 	const keepsHistory = keepsNetworkHistory(
 		useQuery(getGetCapabilitiesQueryOptions()).data,
 	);
 	const network = useQuery(getGetNetworkQueryOptions(project, name));
+	const [settled, setSettled] = useState<{ id: string; at: number }>();
+	const asks =
+		!keepsHistory && !isInFlight(run) && run.output_version_id != null;
+	const settledAt = settled?.id === run.id ? settled.at : undefined;
+
+	useEffect(() => {
+		if (!asks || settledAt !== undefined) return;
+		setSettled({ id: run.id, at: Date.now() });
+		void queryClient.refetchQueries({
+			queryKey: getGetNetworkQueryKey(project, name),
+			exact: true,
+		});
+	}, [asks, settledAt, run.id, queryClient, project, name]);
+
 	const current = network.data?.version_id;
-	const finished =
-		run.finished_at == null ? Number.NaN : Date.parse(run.finished_at);
 	return (
-		!keepsHistory &&
-		run.output_version_id != null &&
+		asks &&
+		settledAt !== undefined &&
 		current !== undefined &&
 		current !== run.output_version_id &&
-		network.dataUpdatedAt > finished
+		network.dataUpdatedAt > settledAt
 	);
 }

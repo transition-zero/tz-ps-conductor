@@ -100,6 +100,24 @@ export interface OnPage {
 	divert: () => boolean;
 }
 
+export function SolveFormSkeleton({
+	children,
+	footer,
+}: {
+	children?: ReactNode;
+	footer?: ReactNode;
+}) {
+	return (
+		<div className="flex flex-col gap-4">
+			{children}
+			<Skeleton className="h-14" />
+			<Skeleton className="h-14" />
+			<Skeleton className="h-24 rounded-xl" />
+			{footer || <Skeleton className="h-10" />}
+		</div>
+	);
+}
+
 export function SolveForm({
 	project,
 	name,
@@ -163,38 +181,36 @@ export function SolveForm({
 				</DialogHeader>
 			)}
 			{!drawn ? (
-				<div className="flex flex-col gap-4">
-					{saveFirst?.fields}
-					<Skeleton className="h-14" />
-					<Skeleton className="h-14" />
-					<Skeleton className="h-24 rounded-xl" />
-					{onPage !== undefined ? (
-						<Skeleton className="h-10" />
-					) : (
-						<DialogFooter>
-							<Button
-								type="button"
-								variant="outline"
-								size="lg"
-								disabled={saveFirst?.busy === true}
-								onClick={onDone}
-							>
-								{saveFirst === undefined ? t`Cancel` : t`Keep editing`}
-							</Button>
-							{saveFirst !== undefined && (
+				<SolveFormSkeleton
+					footer={
+						onPage === undefined && (
+							<DialogFooter>
 								<Button
 									type="button"
 									variant="outline"
 									size="lg"
-									disabled={saveFirst.disabled}
-									onClick={saveFirst.onSaveOnly}
+									disabled={saveFirst?.busy === true}
+									onClick={onDone}
 								>
-									{t`Save only`}
+									{saveFirst === undefined ? t`Cancel` : t`Keep editing`}
 								</Button>
-							)}
-						</DialogFooter>
-					)}
-				</div>
+								{saveFirst !== undefined && (
+									<Button
+										type="button"
+										variant="outline"
+										size="lg"
+										disabled={saveFirst.disabled}
+										onClick={saveFirst.onSaveOnly}
+									>
+										{t`Save only`}
+									</Button>
+								)}
+							</DialogFooter>
+						)
+					}
+				>
+					{saveFirst?.fields}
+				</SolveFormSkeleton>
 			) : (
 				<OptionsForm
 					project={project}

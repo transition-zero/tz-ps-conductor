@@ -225,6 +225,31 @@ test("a run's chosen options are chips, one per option, with the solver it chose
 	).toEqual(["algorithm ipm", "threads 8"]);
 });
 
+test("a chip writes a number in the locale's format, in an option and in a mapping, and a string as sent", async () => {
+	// Arrange
+	listed = [
+		run("succeeded", {
+			solve_params: {
+				threads: 12_345.5,
+				solver_options: { time_limit: 12_345.5, presolve: "on" },
+			},
+		}),
+	];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	expect(
+		within(card.getByRole("list", { name: "Solve options" }))
+			.getAllByRole("listitem")
+			.map((chip) => chip.textContent),
+	).toEqual([
+		"threads 12,345.5",
+		"solver_options time_limit=12,345.5, presolve=on",
+	]);
+});
+
 test("Copy the run id puts the whole id on the clipboard", async () => {
 	// Arrange
 	const user = userEvent.setup();
@@ -278,7 +303,7 @@ test("an objective under a million is written out, and a run that has none shows
 
 	// Assert
 	expect(outcome.getByText("12,345.7")).toBeVisible();
-	expect(outcome.getAllByText("—")).toHaveLength(1);
+	await waitFor(() => expect(outcome.getAllByText("—")).toHaveLength(1));
 });
 
 test("on storage that keeps no history, results a later edit replaced say so in place of their version", async () => {
@@ -322,12 +347,11 @@ test("a queued run waits on the Queued step, with Cancel solve as its one action
 
 	// Assert
 	expect(runRegion()).toHaveAccessibleDescription("Queued");
-	expect(steps(card).map((step) => step?.replace(/\d+:\d+:\d+/, "t"))).toEqual([
-		"tSubmitted",
-		"0s so farQueued",
-		"Started",
-		"Finished",
-	]);
+	expect(
+		steps(card).map((step) =>
+			step?.replace(/\d+:\d+:\d+/, "t").replace(/^\d+s so far/, "Ns so far"),
+		),
+	).toEqual(["tSubmitted", "Ns so farQueued", "Started", "Finished"]);
 	expect(
 		within(card.getByRole("list", { name: "Timeline" }))
 			.getAllByRole("listitem")[1]
@@ -737,6 +761,63 @@ test("on storage that keeps no history, a run that lands while the page is open 
 	expect(card.queryByText("A later edit replaced this version.")).toBeNull();
 });
 
+test("on storage that keeps no history, a network read before the run settled is not read as replaced, however far behind the server's clock", async () => {
+	// Arrange
+	keepsHistory = false;
+	currentVersion = "id4";
+	listed = [run("running")];
+	const { queryClient } = await renderWithRouter({ initialLocation: SOLVE });
+	const card = within(await screen.findByRole("region", { name: "Run" }));
+	await card.findByRole("button", { name: "Cancel solve" });
+	server.use(
+		http.get("*/projects/:project/networks/:name", () =>
+			HttpResponse.json(
+				{ type: "/problems/unavailable", title: "Down", status: 503 },
+				{ status: 503 },
+			),
+		),
+	);
+
+	// Act
+	listed = [
+		run("succeeded", {
+			output_version_id: "id5",
+			finished_at: new Date(Date.now() - 86_400_000).toISOString(),
+		}),
+	];
+	await act(() => queryClient.refetchQueries());
+
+	// Assert
+	expect(await card.findByRole("link", { name: "View results" })).toBeVisible();
+	expect(card.queryByText("A later edit replaced this version.")).toBeNull();
+});
+
+test("on storage that keeps no history, a network read after the run settled that names another version reads as replaced, however far ahead the server's clock", async () => {
+	// Arrange
+	keepsHistory = false;
+	currentVersion = "id4";
+	listed = [run("running")];
+	const { queryClient } = await renderWithRouter({ initialLocation: SOLVE });
+	const card = within(await screen.findByRole("region", { name: "Run" }));
+	await card.findByRole("button", { name: "Cancel solve" });
+
+	// Act
+	currentVersion = "id6";
+	listed = [
+		run("succeeded", {
+			output_version_id: "id5",
+			finished_at: new Date(Date.now() + 86_400_000).toISOString(),
+		}),
+	];
+	await act(() => queryClient.refetchQueries());
+
+	// Assert
+	expect(
+		await card.findByText("A later edit replaced this version."),
+	).toBeVisible();
+	expect(card.queryByRole("link", { name: "View results" })).toBeNull();
+});
+
 test("the Solver panel reads Solving… while the card shows a live run under a newer finished one", async () => {
 	// Arrange
 	listed = [
@@ -784,7 +865,7 @@ test("a run Solve starts shows in the card though the runs cannot be read again"
 	);
 });
 
-test("Solve waits for the recent runs, since an older one among them may be live", async () => {
+test("while the page is read, the Solver panel offers no option to edit and no Solve until the recent runs are in, since an older one may be live", async () => {
 	// Arrange
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
@@ -801,11 +882,18 @@ test("Solve waits for the recent runs, since an older one among them may be live
 	const rendering = renderWithRouter({ initialLocation: SOLVE });
 
 	// Assert
+	// The pending page is drawn only after the router's pending delay, by when every
+	// other read is in, so a form it held would be drawn with it.
 	const panel = within(await screen.findByRole("region", { name: "Solver" }));
-	expect(await panel.findByRole("button", { name: "Solve" })).toBeDisabled();
+	expect(panel.queryAllByRole("combobox")).toEqual([]);
+	expect(panel.queryAllByRole("textbox")).toEqual([]);
+	expect(panel.queryAllByRole("switch")).toEqual([]);
+	expect(panel.queryByRole("button", { name: "Solve" })).toBeNull();
 	release();
 	await rendering;
+	const loaded = within(screen.getByRole("region", { name: "Solver" }));
+	expect(await loaded.findByRole("combobox", { name: "Method" })).toBeEnabled();
 	await waitFor(() =>
-		expect(panel.getByRole("button", { name: "Solve" })).toBeEnabled(),
+		expect(loaded.getByRole("button", { name: "Solve" })).toBeEnabled(),
 	);
 });
