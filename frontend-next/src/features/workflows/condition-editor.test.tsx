@@ -33,6 +33,7 @@ describe("a loop's test", () => {
 								condition: {
 									$compare: { left: calc, operator: "<", right: 5 },
 								},
+								value: null,
 							},
 						],
 					},
