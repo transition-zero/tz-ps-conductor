@@ -99,10 +99,12 @@ def _add_plain_variable(
     workflow: Workflow, variable: WorkflowVariable, value_type: type, place: str
 ) -> None:
     if variable.default is MISSING:
-        _call(lambda: workflow.add_variable(variable.name, value_type), place)
+        _run_builder_call(lambda: workflow.add_variable(variable.name, value_type), place)
         return
     default = _build_value(variable.default, value_type, f"{place}.default")
-    _call(lambda: workflow.add_variable(variable.name, value_type, default=default), place)
+    _run_builder_call(
+        lambda: workflow.add_variable(variable.name, value_type, default=default), place
+    )
 
 
 def _add_network_variable(
@@ -115,10 +117,12 @@ def _add_network_variable(
     """The builder refuses a network variable through ``add_variable``, and only
     ``add_network_variable`` records the framework that refuses a network of another one."""
     if variable.default is MISSING:
-        _call(lambda: workflow.add_network_variable(variable.name, framework=framework), place)
+        _run_builder_call(
+            lambda: workflow.add_network_variable(variable.name, framework=framework), place
+        )
         return
     default = _build_value(variable.default, value_type, f"{place}.default")
-    _call(
+    _run_builder_call(
         lambda: workflow.add_network_variable(variable.name, framework=framework, default=default),
         place,
     )
@@ -169,7 +173,7 @@ def _replay_step(
         name: _build_value(given, annotations.find(name), f"{place}.keywords.{name}")
         for name, given in given_keywords.items()
     }
-    _call(lambda: block.add_step(node.id, function, *arguments, **keywords), place)
+    _run_builder_call(lambda: block.add_step(node.id, function, *arguments, **keywords), place)
 
 
 def _replay_condition(
@@ -182,7 +186,9 @@ def _replay_condition(
     then, otherwise = Branch(), Branch()
     _replay_block(then, node.then, catalog, f"{place}.then")
     _replay_block(otherwise, node.otherwise, catalog, f"{place}.otherwise")
-    _call(lambda: block.add_condition(node.id, condition, then=then, otherwise=otherwise), place)
+    _run_builder_call(
+        lambda: block.add_condition(node.id, condition, then=then, otherwise=otherwise), place
+    )
 
 
 def _replay_loop(
@@ -194,7 +200,7 @@ def _replay_loop(
     max_passes = _build_value(node.max_passes, int, f"{place}.max_passes")
     body = LoopBody()
     _replay_block(body, node.body, catalog, f"{place}.body")
-    _call(
+    _run_builder_call(
         lambda: block.add_loop_until(
             node.id, body=body, max_passes=max_passes, on_limit=node.on_limit
         ),
@@ -213,10 +219,10 @@ def _replay_finished_when(
         raise InvalidWorkflowError(place, "a finished-when test is only a step of a loop's body")
     condition = _build_value(node.condition, None, f"{place}.condition")
     value = _build_value(node.value, None, f"{place}.value")
-    _call(lambda: block.set_finished_when(condition, value=value), place)
+    _run_builder_call(lambda: block.set_finished_when(condition, value=value), place)
 
 
-def _call(work: Callable[[], object], place: str) -> None:
+def _run_builder_call(work: Callable[[], object], place: str) -> None:
     """Every builder error becomes one 422 at the place that raised it: decision 7 of
     #1438. The builder checks the whole graph on each call, so the first refusal stops the
     replay."""
@@ -411,7 +417,7 @@ def _build_plain_value(given: JsonValue, annotation: Any, place: str) -> Any:
     if len(answered) > 1:
         raise InvalidWorkflowError(
             place,
-            f"{given!r} could be read as more than one of {_describe(members)}, so this "
+            f"{given!r} could be read as more than one of {_build_description(members)}, so this "
             "server will not choose; the fluent API takes such a value directly",
         )
     return answered[0] if answered else given
@@ -437,7 +443,7 @@ def _list_union_members(annotation: Any) -> list[Any]:
     return [annotation]
 
 
-def _describe(members: Sequence[Any]) -> str:
+def _build_description(members: Sequence[Any]) -> str:
     return ", ".join(getattr(member, "__name__", str(member)) for member in members)
 
 

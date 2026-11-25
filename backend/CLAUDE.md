@@ -1010,8 +1010,8 @@ test skips it (owner, 2026-10-23).
 | `log_` | Write a message to the log about a condition, and change nothing | writes nothing | a path that must also raise |
 | `raise_` | Raise the exception it is given, after recording it | raises, always | an exception the caller raises itself |
 
-**Domain verbs:** `solve`, `publish`, `commit`, `submit`, `discover`. Each names an action
-of the domain, so it takes no row.
+**Domain verbs:** `solve`, `publish`, `commit`, `submit`, `discover`, `replay`. Each names an
+action of the domain, so it takes no row.
 
 **Step verbs:** `check`, `tally`. Each names a stage of a workflow, so it may lead the name
 of a function that has the `@step` decorator, and of no other function. A step that leads
