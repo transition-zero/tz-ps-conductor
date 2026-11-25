@@ -166,3 +166,33 @@ class TestTheReaderOfTheUntaggedComponentErrors:
 
         # Assert
         assert ".." not in problem.message
+
+    def test_a_reason_holds_neither_pydantic_s_prefix_nor_a_python_class(self) -> None:
+        # Arrange
+        refused = _refuse(component_type="Bus", name="b0", p_nom=object())
+
+        # Act
+        [problem] = build_refused_component_problems(refused, "Bus", "b0")
+
+        # Assert
+        assert problem.message.startswith(
+            "Value for p_nom is not of a currently supported metadata type."
+        )
+        assert "Value error," not in problem.message
+        assert "<class" not in problem.message
+
+
+class TestALocatedMessageKeepsNoNulCharacter:
+    def test_each_text_of_a_message_replaces_the_nul_character(self) -> None:
+        problem = LocatedMessage(
+            type=_REFUSED_ATTRIBUTE,
+            component_type="Gen\x00erator",
+            name="g\x000",
+            attribute="p_\x00nom",
+            message="'x\x00y' is not valid",
+        )
+
+        assert "\x00" not in "".join(
+            (problem.component_type or "", problem.name or "", problem.attribute or "")
+        )
+        assert problem.message == "'x\ufffdy' is not valid"

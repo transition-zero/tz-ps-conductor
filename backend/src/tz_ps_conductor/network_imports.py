@@ -32,6 +32,7 @@ from tz_ps_models import (
     VersionId,
     VersionInfo,
 )
+from tz_ps_models.network_import import build_message_text
 from tz_ps_models.validation_summary import build_validation_summary
 from tz_ps_ports import (
     ImportExecutor,
@@ -428,7 +429,7 @@ def _build_problem(problem: UnresolvedReference | Inconsistency) -> LocatedMessa
         component_type=problem.component_type,
         name=problem.name,
         attribute=problem.attribute,
-        message=f"{problem.message}. {_REMEDY_BY_PROBLEM[slug]}",
+        message=build_message_text(problem.message, _REMEDY_BY_PROBLEM[slug]),
     )
 
 
@@ -445,7 +446,8 @@ def _build_failure_text(failure: Exception) -> str:
     if isinstance(failure, ValidationError):
         return build_validation_summary(failure)
     if isinstance(failure, NetworkLoadError):
-        return f"{failure} {_REMEDY_BY_LOAD_FAILURE.get(failure.reason, '')}".strip()
+        remedy = _REMEDY_BY_LOAD_FAILURE.get(failure.reason)
+        return build_message_text(str(failure), remedy) if remedy else str(failure)
     # A KeyError's str() is the repr of its message.
     return str(failure.args[0]) if isinstance(failure, KeyError) and failure.args else str(failure)
 

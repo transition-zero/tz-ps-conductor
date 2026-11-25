@@ -93,7 +93,9 @@ def test_an_import_reads_its_file_with_the_reader_of_the_format_it_names(
     outcome = _import(imports, "import-1")
 
     # Assert
-    assert outcome.detail == _STAND_IN_DETAIL
+    # The detail carries the reader's own text, then the remedy the server writes for an
+    # unreadable file.
+    assert outcome.detail is not None and outcome.detail.startswith(_STAND_IN_DETAIL)
 
 
 @pytest.mark.parametrize("slug", ["pypsa-alpha", "pypsa-zulu"])

@@ -7,12 +7,19 @@ from contextlib import ExitStack
 from typing import Any
 
 import pytest
+import yaml
 from pydantic import BaseModel
 from starlette.testclient import TestClient
+from tz_ps_http.app import build_app
+from tz_ps_testing.paths import REPOSITORY
 
 from tests.steps.api_client import build_client_on, create_project, get
 from tests.steps.network_file_uploads import NETCDF_MEDIA_TYPE, PYPSA_NETCDF, read_upload
 from tests.support.waits import wait_until
+
+CONTRACT = REPOSITORY / "contracts" / "openapi" / "core-api.yaml"
+
+_REMEDY = "Correct the value in the file, then import it again."
 
 _PROJECT = "acme"
 _NETWORK = "iberia"
@@ -53,6 +60,20 @@ def _run_import(
     return _import_file(client, file_name)
 
 
+def test_the_served_item_schema_matches_the_contract() -> None:
+    # Arrange
+    published = yaml.safe_load(CONTRACT.read_text())["components"]["schemas"]
+    served = build_app().openapi()["components"]["schemas"]
+
+    # Act
+    item = served["LocatedMessage"]
+
+    # Assert
+    assert sorted(item["required"]) == sorted(published["LocatedMessage"]["required"])
+    assert sorted(item["properties"]) == sorted(published["LocatedMessage"]["properties"])
+    assert sorted(item["required"]) == ["attribute", "component_type", "message", "name", "type"]
+
+
 def test_a_refused_required_value_answers_one_problem_for_each_refused_value(
     monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object]
 ) -> None:
@@ -73,10 +94,10 @@ def test_a_refused_required_value_answers_one_problem_for_each_refused_value(
             ("value-inconsistent", "Link", "l0", "bus0"),
             ("value-inconsistent", "Link", "l0", "bus1"),
         ]
-        assert all(
-            problem["message"].endswith("Correct the value in the file, then import it again.")
-            for problem in imported["problems"]
-        )
+        assert [problem["message"] for problem in imported["problems"]] == [
+            f"5 is not valid, and the Link needs one: Input should be a valid string. {_REMEDY}",
+            f"6 is not valid, and the Link needs one: Input should be a valid string. {_REMEDY}",
+        ]
 
 
 class _Row(BaseModel):

@@ -51,6 +51,7 @@ GARBAGE_FILE = "garbage.nc"
 UNNAMED_ROW_FILE = "unnamed-row.nc"
 NETWORK_NAME_BY_FILE = {"unnamed-network.nc": "", "named-network.nc": "elsewhere"}
 INVALID_VALUE_TYPE = "network-file-value-left-out"
+IMPORT_PROBLEM_REMEDY = "Correct the value in the file, then import it again."
 IMPORT_WARNING_TYPE = "network-file-warning"
 _LIMIT_IN_REFUSALS = 200_000
 _TERMINAL_IMPORT_STATUSES = ("succeeded", "failed", "cancelled")
@@ -683,10 +684,13 @@ def _(lifecycle_context: LifecycleContext, locations: str) -> None:
     assert [_build_location(problem) for problem in problems] == locations.split(", "), problems
 
 
-@then("every problem says what is wrong")
-def _(lifecycle_context: LifecycleContext) -> None:
+@then(parsers.parse('every problem says "{diagnosis}" and then what to do next'))
+def _(lifecycle_context: LifecycleContext, diagnosis: str) -> None:
     problems = _body(lifecycle_context)["problems"]
-    assert problems and all(problem["message"] for problem in problems), problems
+    assert problems, problems
+    for problem in problems:
+        assert diagnosis in problem["message"], problem
+        assert problem["message"].endswith(IMPORT_PROBLEM_REMEDY), problem
 
 
 @then(

@@ -74,6 +74,6 @@ export interface LocatedMessage {
      * @nullable
      */
   attribute: string | null;
-  /** What is wrong, in words, and what to do next. The server writes both, so a client shows this text as it is. */
+  /** What is wrong, in words. A problem also says what to do next; a warning may say what is wrong alone, because the import carried on. The server writes every word, so a client shows this text as it is. */
   message: string;
 }

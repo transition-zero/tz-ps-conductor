@@ -485,6 +485,26 @@ def test_a_refused_value_s_problem_says_what_to_do_next(build_imports: BuildImpo
     ]
 
 
+def test_a_problem_whose_reason_ends_in_a_full_stop_does_not_gain_a_second(
+    build_imports: BuildImports,
+) -> None:
+    # Arrange
+    def refuse() -> None:
+        raise InvalidNetworkValuesError(
+            [Inconsistency("Bus", "b0", "v_nom", "'x' holds the NUL character.")]
+        )
+
+    imports = build_imports(refuse)
+
+    # Act
+    outcome = _import(imports, "import-1")
+
+    # Assert
+    assert [problem.message for problem in outcome.problems] == [
+        "'x' holds the NUL character. Correct the value in the file, then import it again."
+    ]
+
+
 def test_an_unresolved_reference_becomes_a_problem_of_its_own_type(
     build_imports: BuildImports,
 ) -> None:
@@ -599,4 +619,4 @@ def test_a_file_the_reader_cannot_open_is_recorded_with_its_own_remedy_and_no_pr
 
     # Assert
     assert (outcome.load_failure_reason, outcome.problems) == (reason.value, ())
-    assert outcome.detail == (f"the reader would not open it {_REMEDY_BY_LOAD_FAILURE[reason]}")
+    assert outcome.detail == (f"the reader would not open it. {_REMEDY_BY_LOAD_FAILURE[reason]}")

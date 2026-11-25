@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Sequence
 from datetime import datetime
 from enum import StrEnum
@@ -84,6 +85,11 @@ class NetworkFileWarning(BaseModel):
         )
 
 
+# Not StorableText: each of these quotes the file, and a refusal would cost the job its
+# whole outcome, as it would for ImportOutcome.detail.
+_QuotedText = Annotated[str, AfterValidator(normalise_storable_text)]
+
+
 class LocatedMessage(BaseModel):
     """One message about one place in a network file: a problem that failed the job, or a
     warning that did not. ``type`` is a free slug a client matches on, and says which list
@@ -93,10 +99,10 @@ class LocatedMessage(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     type: str
-    component_type: str | None = None
-    name: str | None = None
-    attribute: str | None = None
-    message: str
+    component_type: _QuotedText | None = None
+    name: _QuotedText | None = None
+    attribute: _QuotedText | None = None
+    message: _QuotedText
 
     @property
     def location(self) -> str:
@@ -114,17 +120,29 @@ def build_location(
     return ".".join(part for part in parts if part is not None)
 
 
+def build_message_text(diagnosis: str, remedy: str) -> str:
+    """What is wrong and what to do next, as one text with one full stop between them."""
+    stop = "" if diagnosis.endswith(".") else "."
+    return f"{diagnosis}{stop} {remedy}"
+
+
 _REFUSED_ATTRIBUTE = "attribute-refused"
 _UNMAPPED_FIELD = "unmapped"
 _NO_KIND_FITS = "the value in the file is not one this attribute can hold"
 _CORRECT_THE_VALUE = "Correct the value in the file, or leave it out, then import it again."
+# Pydantic prefixes a validator's own message, and a message may render a type as the
+# Python class it is.
+_PYDANTIC_PREFIX = "Value error, "
+_PYTHON_CLASS = re.compile(r" \(<class '[^']*'>\)")
 
 
 def build_refused_component_problems(
     refused: ValidationError, component_type: str, name: str
 ) -> tuple[LocatedMessage, ...]:
-    """One problem for each attribute of the untagged ``ComponentModel`` the build
-    refused, never one for each pydantic error."""
+    """One problem for each attribute the untagged ``ComponentModel`` named, never one
+    for each pydantic error. A refusal the model locates at no attribute, which its
+    validator over the whole of ``unmapped`` makes, answers one problem located at the
+    component alone."""
     reasons_by_attribute: dict[str | None, list[str]] = {}
     for error in refused.errors():
         attribute = _find_refused_attribute(error["loc"])
@@ -155,10 +173,12 @@ def _find_refused_attribute(location: tuple[int | str, ...]) -> str | None:
 def _build_refusal_message(reasons: Sequence[str]) -> str:
     # An attribute typed as a union answers one reason for each member, each naming a kind
     # the file never used, so no one of them states a fact about the file.
-    fact = reasons[0] if len(reasons) == 1 else _NO_KIND_FITS
-    # Pydantic's own message may end in a full stop, and a second one would show.
-    stop = "" if fact.endswith(".") else "."
-    return f"{fact}{stop} {_CORRECT_THE_VALUE}"
+    diagnosis = _build_diagnosis(reasons[0]) if len(reasons) == 1 else _NO_KIND_FITS
+    return build_message_text(diagnosis, _CORRECT_THE_VALUE)
+
+
+def _build_diagnosis(reason: str) -> str:
+    return _PYTHON_CLASS.sub("", reason.removeprefix(_PYDANTIC_PREFIX))
 
 
 class ImportOutcome(BaseModel):
