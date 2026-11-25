@@ -1936,6 +1936,8 @@ test("a retry refused as stale after a solve whose answer was lost goes to the r
 				landed = getGetRunResponseMock({
 					id: "r1",
 					status: "queued",
+					method: "optimize",
+					solve_params: {},
 					network: { project: "gb", name: "zonal", version_id: "v8" },
 				}) as Run;
 				throw HttpResponse.error();
@@ -1978,6 +1980,8 @@ test("a retry with another solve option, refused as stale after a solve whose an
 				landed = getGetRunResponseMock({
 					id: "r1",
 					status: "queued",
+					method: "optimize",
+					solve_params: {},
 					network: { project: "gb", name: "zonal", version_id: "v8" },
 				}) as Run;
 				throw HttpResponse.error();
@@ -3906,6 +3910,8 @@ test("a retry refused as stale after a solve whose answer was lost goes to the r
 				landed = getGetRunResponseMock({
 					id: "r1",
 					status: "queued",
+					method: "optimize",
+					solve_params: {},
 					network: { project: "gb", name: "zonal", version_id: "v8" },
 				}) as Run;
 				throw HttpResponse.error();

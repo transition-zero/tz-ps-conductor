@@ -650,3 +650,140 @@ test("a solve whose answer was lost is not posted again on a newer version while
 	).toBeVisible();
 	expect(sent).toHaveLength(1);
 });
+
+function runsDownWhile(down: () => boolean) {
+	server.use(
+		http.get("*/runs", ({ request }) =>
+			down() && new URL(request.url).searchParams.get("limit") === "200"
+				? HttpResponse.json(
+						{ type: "/problems/unavailable", title: "Down", status: 503 },
+						{ status: 503 },
+					)
+				: undefined,
+		),
+	);
+}
+
+test("a solve whose runs could not be read before it was sent, and whose answer was lost, is claimed once they can be", async () => {
+	// Arrange
+	let runsDown = true;
+	runsDownWhile(() => runsDown);
+	runsAnswer(() => {
+		runsDown = false;
+		listed = [
+			runOn("r1", "cancelled", "id5", {
+				submitted_at: new Date().toISOString(),
+			}),
+		];
+		versionId = "id6";
+		return HttpResponse.error();
+	}, queued);
+	const { panel, queryClient } = await openPage();
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+	await panel.findByRole("alert");
+	await act(() =>
+		queryClient.refetchQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+			exact: true,
+		}),
+	);
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	const solve = () => panel.getByRole("button", { name: /^Solv/ });
+	await waitFor(() =>
+		expect(sent.length > 1 || !solve().hasAttribute("disabled")).toBe(true),
+	);
+	expect(panel.queryByRole("alert")).toBeNull();
+	expect(sent).toHaveLength(1);
+});
+
+test("a lost solve does not claim another method's run on the version it was sent to", async () => {
+	// Arrange
+	runsAnswer(() => {
+		listed = [runOn("r9", "cancelled", "id5", { method: "pf" })];
+		versionId = "id6";
+		return HttpResponse.error();
+	}, queued);
+	const { panel, queryClient } = await openPage();
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+	await panel.findByRole("alert");
+	await act(() =>
+		queryClient.refetchQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+			exact: true,
+		}),
+	);
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(2));
+	expect(sent[1]?.ifMatch).toBe('"id6"');
+	expect(sent[1]?.key).not.toBe(sent[0]?.key);
+});
+
+test("a retry refused as stale after a lost answer keeps the solve unconfirmed until the runs can be read", async () => {
+	// Arrange
+	let runsDown = false;
+	runsDownWhile(() => runsDown);
+	runsAnswer(
+		() => HttpResponse.error(),
+		() => {
+			runsDown = true;
+			versionId = "id6";
+			return HttpResponse.json(
+				{
+					type: "/problems/precondition-failed",
+					title: "Precondition failed",
+					status: 412,
+					detail: "The network has a newer version.",
+				},
+				{ status: 412 },
+			);
+		},
+	);
+	const { panel } = await openPage();
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+	await panel.findByRole("alert");
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+	await waitFor(() => expect(sent).toHaveLength(2));
+	expect(await panel.findByRole("alert")).toHaveTextContent(
+		"Whether the solve started could not be confirmed.",
+	);
+
+	// Act
+	runsDown = false;
+	listed = [runOn("r1", "cancelled", "id5")];
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	await waitFor(() => expect(panel.queryByRole("alert")).toBeNull());
+	expect(sent).toHaveLength(2);
+	expect(sent[1]?.key).toBe(sent[0]?.key);
+});
+
+test("switching method and back takes the options of the run the page opened on, not of a newer one", async () => {
+	// Arrange
+	listed = [
+		runOn("r0", "succeeded", "id4", { solve_params: { algorithm: "ipm" } }),
+	];
+	const { panel, queryClient } = await openPage();
+	await pick(panel, "Method", "Power flow");
+	listed = [
+		runOn("r2", "failed", "id5", { solve_params: { algorithm: "simplex" } }),
+	];
+	await act(() => queryClient.refetchQueries());
+	await runCard().findByText("Failed");
+
+	// Act
+	await pick(panel, "Method", "Optimise");
+
+	// Assert
+	expect(panel.getByRole("combobox", { name: "Algorithm" })).toHaveTextContent(
+		"Interior point (ipm)",
+	);
+});

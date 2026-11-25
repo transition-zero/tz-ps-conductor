@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
 	Network,
 	Run,
+	RunCreateSolveParams,
 	RunMethod,
 	SolveOption,
 } from "@tz-ps-conductor/sdk/generated/model";
@@ -38,6 +39,7 @@ import {
 	problemOfChoice,
 	repeatedRun,
 	type SolveChoice,
+	sameParams,
 	shortId,
 	solveParams,
 	solveRefusal,
@@ -66,7 +68,17 @@ export interface Post {
 	// The ids of the runs on `versionId` before `key` was first sent; undefined when
 	// they could not be read.
 	known?: string[];
+	// What `key` first sent, and when, to tell its run from another.
+	sent?: {
+		method: string;
+		params: RunCreateSolveParams | undefined;
+		at: number;
+	};
 }
+
+// How far the server's clock may run behind this one when a lost POST's run is told
+// by its submission time.
+const CLOCK_SKEW_MS = 60_000;
 
 // Saves the draft before the solve, which then solves the version it saved.
 export interface SaveFirst {
@@ -288,12 +300,9 @@ function OptionsForm({
 	// A run on `version` that was not there before the POST was first sent: the one
 	// an unanswered POST may have started. Null when there is none, undefined when that
 	// could not be told.
-	const runOn = async (
-		version: string,
-		known: string[] | undefined,
-		listed?: Run[],
-	) => {
-		if (known === undefined) return undefined;
+	const runOn = async (version: string, listed?: Run[]) => {
+		const { known, sent } = post;
+		if (sent === undefined) return null;
 		let runs: Run[];
 		try {
 			runs =
@@ -304,14 +313,22 @@ function OptionsForm({
 		}
 		return (
 			runs.find(
-				(run) => run.network?.version_id === version && !known.includes(run.id),
+				(run) =>
+					run.network?.version_id === version &&
+					run.method === sent.method &&
+					sameParams(optionsOf(sent.method), run.solve_params, sent.params) &&
+					(known === undefined
+						? Date.parse(run.submitted_at) >= sent.at - CLOCK_SKEW_MS
+						: !known.includes(run.id)),
 			) ?? null
 		);
 	};
+	// Decision 8: the run the form opened on, not whichever is latest now.
+	const [seed] = useState(last);
 	const choiceOf = (method: string) =>
 		choiceFor(
 			optionsOf(method),
-			method === last?.method ? last.solve_params : {},
+			method === seed?.method ? seed.solve_params : {},
 		);
 	const [defaults] = useState(() => {
 		const method =
@@ -400,7 +417,7 @@ function OptionsForm({
 		// The run a POST left unanswered may have started is claimed before anything
 		// else, the repeat check included, since that run may have since succeeded.
 		if (post.unconfirmed === true && post.versionId !== undefined) {
-			const lost = await runOn(post.versionId, post.known, listed);
+			const lost = await runOn(post.versionId, listed);
 			if (lost) {
 				post.key = crypto.randomUUID();
 				post.unconfirmed = false;
@@ -420,6 +437,7 @@ function OptionsForm({
 		const chosen = methods.find((each) => each.name === value.method);
 		if (
 			saveFirst === undefined &&
+			post.unconfirmed !== true &&
 			listed !== undefined &&
 			chosen !== undefined &&
 			repeatedRun(
@@ -443,13 +461,19 @@ function OptionsForm({
 			post.versionId = solving;
 			post.unconfirmed = false;
 		}
-		if (post.unconfirmed !== true)
+		if (post.unconfirmed !== true) {
 			post.known =
 				saveFirst === undefined
 					? listed
 							?.filter((run) => run.network?.version_id === solving)
 							.map((run) => run.id)
 					: await runIdsOn(solving);
+			post.sent = {
+				method: value.method,
+				params: solve_params,
+				at: Date.now(),
+			};
+		}
 		try {
 			const run = await createRun(project, name, data, {
 				headers: {
@@ -466,17 +490,22 @@ function OptionsForm({
 			});
 			const problem = problemOf(error);
 			const unconfirmed = post.unconfirmed === true;
+			const stale = problem?.type === "/problems/precondition-failed";
 			if (problem?.status !== undefined && problem.status < 500) {
-				post.key = crypto.randomUUID();
-				post.unconfirmed = false;
+				// The server checks If-Match before it replays a key, so a stale refusal of
+				// a retry says nothing of whether the first POST started a run.
+				if (!(stale && unconfirmed)) {
+					post.key = crypto.randomUUID();
+					post.unconfirmed = false;
+				}
 			} else {
 				post.unconfirmed = true;
 			}
-			if (problem?.type === "/problems/precondition-failed") {
+			if (stale) {
 				if (saveFirst !== undefined) {
 					setOvertaken(true);
 					if (unconfirmed) {
-						const run = await runOn(solving, post.known);
+						const run = await runOn(solving);
 						if (run) {
 							await started(run);
 							return;
@@ -496,7 +525,13 @@ function OptionsForm({
 					return;
 				}
 				if (unconfirmed) {
-					const run = await runOn(solving, post.known);
+					const run = await runOn(solving);
+					if (run === undefined) {
+						setAlert(t`Whether the solve started could not be confirmed.`);
+						return;
+					}
+					post.key = crypto.randomUUID();
+					post.unconfirmed = false;
 					if (run) {
 						await started(run);
 						return;
@@ -614,12 +649,14 @@ function OptionsForm({
 					solveParams(options, values.params),
 				);
 	const live = isInFlight(last);
+	// A POST left unanswered: Solve claims its run, which may be the repeat's.
+	const recovering = post.unconfirmed === true;
 	const cannotSolve =
 		overtaken ||
 		saveFirst?.disabled === true ||
 		versionId === "" ||
 		unavailable !== undefined ||
-		repeated !== undefined ||
+		(repeated !== undefined && !recovering) ||
 		runs.isPending;
 	const solvedVersion = repeated?.network?.version_id ?? "";
 	const solved = useQuery({
@@ -627,8 +664,15 @@ function OptionsForm({
 		enabled: solvedVersion !== "",
 	});
 	const solvedNumber = solved.data?.version_number;
-	const repeatedBy = repeated === undefined ? undefined : `${uid}-repeated`;
-	const repeatLine = repeated !== undefined && (
+	// Settled, so the wording without a number is only for a failed read.
+	const shownRepeat =
+		repeated !== undefined &&
+		!recovering &&
+		(solvedVersion === "" || solved.isSuccess || solved.isError)
+			? repeated
+			: undefined;
+	const repeatedBy = shownRepeat === undefined ? undefined : `${uid}-repeated`;
+	const repeatLine = shownRepeat !== undefined && (
 		<p
 			id={`${uid}-repeated`}
 			role="status"
@@ -639,8 +683,8 @@ function OptionsForm({
 			}
 		>
 			{solvedNumber === undefined
-				? t`Run ${shortId(repeated.id)} already solved this network's inputs with these options.`
-				: t`Run ${shortId(repeated.id)} already solved v${i18n.number(solvedNumber)} with these options.`}
+				? t`Run ${shortId(shownRepeat.id)} already solved this network's inputs with these options.`
+				: t`Run ${shortId(shownRepeat.id)} already solved v${i18n.number(solvedNumber)} with these options.`}
 		</p>
 	);
 	const chosen = Object.keys(solveParams(options, values.params) ?? {}).filter(

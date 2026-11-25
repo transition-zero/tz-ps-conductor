@@ -4779,12 +4779,12 @@ msgstr "Rows to import"
 msgid "Run"
 msgstr "Run"
 
-#. placeholder {0}: shortId(repeated.id)
+#. placeholder {0}: shortId(shownRepeat.id)
 #: src/features/runs/solve-form.tsx
 msgid "Run {0} already solved this network's inputs with these options."
 msgstr "Run {0} already solved this network's inputs with these options."
 
-#. placeholder {0}: shortId(repeated.id)
+#. placeholder {0}: shortId(shownRepeat.id)
 #. placeholder {1}: i18n.number(solvedNumber)
 #: src/features/runs/solve-form.tsx
 msgid "Run {0} already solved v{1} with these options."
