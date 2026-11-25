@@ -10,6 +10,7 @@ import {
 	useMatchRoute,
 	useRouter,
 } from "@tanstack/react-router";
+import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import { ListAllNetworksSort } from "@tz-ps-conductor/sdk/generated/model/listAllNetworksSort";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import {
@@ -40,6 +41,7 @@ import {
 import { useNewNetwork } from "@/features/networks/use-new-network";
 import type { NetworksSearch } from "@/features/networks/utils";
 import { EmptyState } from "@/features/projects/empty-state";
+import { pollListsWhileMcpServed } from "@/features/projects/list-poll";
 import { problemOf } from "@/lib/errors";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
@@ -74,9 +76,11 @@ export function NetworksPage() {
 	const router = useRouter();
 	const openNewNetwork = useNewNetwork((state) => state.open);
 	const { search, sort, page = 1 } = params;
-	const { data, error, isFetching, isPlaceholderData, refetch } = useQuery(
-		networksQueryOptions(params),
-	);
+	const capabilities = useQuery(getGetCapabilitiesQueryOptions()).data;
+	const { data, error, isFetching, isPlaceholderData, refetch } = useQuery({
+		...networksQueryOptions(params),
+		refetchInterval: pollListsWhileMcpServed(capabilities),
+	});
 	const [removing, setRemoving] = useState<NetworkSummary[]>();
 	const deleting =
 		useIsMutating({ mutationKey: getDeleteNetworkMutationKey() }) > 0;

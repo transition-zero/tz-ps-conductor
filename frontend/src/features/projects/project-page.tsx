@@ -1,5 +1,6 @@
 import {
 	type QueryClient,
+	useQuery,
 	useQueryClient,
 	useSuspenseQuery,
 } from "@tanstack/react-query";
@@ -13,12 +14,17 @@ import {
 	getListProjectsQueryKey,
 	useUpdateProject,
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
+import {
+	capabilitiesQueryOptions,
+	isMcpServed,
+} from "#/features/capabilities/capabilities";
 import { toastProblem } from "#/features/forms/problem";
 import { NetworksGrid } from "#/features/networks/networks-grid";
 import {
 	ImportNetworkButton,
 	NewNetworkButton,
 } from "#/features/networks/new-network-dialog";
+import { pollWhile } from "#/features/runs/run-status";
 import { notFoundFrom } from "#/features/shell/shell-not-found";
 import {
 	ProjectWorkflowRuns,
@@ -60,8 +66,11 @@ export function ProjectPage({ project }: { project: string }) {
 	const { data: record } = useSuspenseQuery(
 		getGetProjectSuspenseQueryOptions(project),
 	);
+	const capabilities = useQuery(capabilitiesQueryOptions()).data;
 	const { data: networks } = useSuspenseQuery(
-		getListNetworksSuspenseQueryOptions(project),
+		getListNetworksSuspenseQueryOptions(project, {
+			query: { refetchInterval: pollWhile(() => isMcpServed(capabilities)) },
+		}),
 	);
 	const updateProject = useUpdateProject();
 

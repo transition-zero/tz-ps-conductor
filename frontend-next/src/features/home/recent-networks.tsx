@@ -1,12 +1,13 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import { getListAllNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	NetworksTable,
 	NetworksTableSkeleton,
 } from "@/features/networks/networks-table";
-import { refetchLists } from "@/features/projects/list-poll";
+import { pollListsWhileMcpServed } from "@/features/projects/list-poll";
 import { buttonVariants } from "@/ui/button";
 import { ArrowRightIcon } from "@/ui/icons";
 import {
@@ -19,12 +20,16 @@ import {
 export const recentNetworksQueryOptions = () =>
 	getListAllNetworksQueryOptions(
 		{ sort: "-updated_at", limit: 6 },
-		{ query: { retryOnMount: false, refetchInterval: refetchLists } },
+		{ query: { retryOnMount: false } },
 	);
 
 export function RecentNetworks() {
 	const { t } = useLingui();
-	const { data, error } = useQuery(recentNetworksQueryOptions());
+	const capabilities = useQuery(getGetCapabilitiesQueryOptions()).data;
+	const { data, error } = useQuery({
+		...recentNetworksQueryOptions(),
+		refetchInterval: pollListsWhileMcpServed(capabilities),
+	});
 	if (data?.items.length === 0) return null;
 	return (
 		<HomeSection>

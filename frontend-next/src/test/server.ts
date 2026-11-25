@@ -1,5 +1,6 @@
 import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import type { Capabilities } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkMapMockHandler,
 	getGetNetworkSeriesIndexMockHandler,
@@ -25,10 +26,8 @@ const empty = { items: [], total: 0, limit: 200, offset: 0 };
 const askedVersion = (request: Request) =>
 	new URL(request.url).searchParams.get("version") ?? "v1";
 
-// What the shell and a network's pages read beside a test's subject. A test that
-// asserts on one of these overrides it with server.use(...).
-export const server = setupServer(
-	getGetCapabilitiesMockHandler({
+export function capabilities({ mcp = false } = {}): Capabilities {
+	return {
 		network_history: { is_available: true, reason: "configured", detail: "" },
 		run_measures: { is_available: true, reason: "configured", detail: "" },
 		network_files: {
@@ -37,8 +36,14 @@ export const server = setupServer(
 			detail: "",
 			formats: [],
 		},
-		mcp_server: { is_available: false, reason: "configured", detail: "" },
-	}),
+		mcp_server: { is_available: mcp, reason: "configured", detail: "" },
+	};
+}
+
+// What the shell and a network's pages read beside a test's subject. A test that
+// asserts on one of these overrides it with server.use(...).
+export const server = setupServer(
+	getGetCapabilitiesMockHandler(capabilities()),
 	getListRunsMockHandler(empty),
 	getListProjectsMockHandler(empty),
 	getListNetworksMockHandler(empty),

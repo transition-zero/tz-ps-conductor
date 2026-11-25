@@ -1,8 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import { getListProjectsQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
-import { refetchLists } from "@/features/projects/list-poll";
+import { pollListsWhileMcpServed } from "@/features/projects/list-poll";
 import { ProjectCard } from "@/features/projects/project-card";
 import { buttonVariants } from "@/ui/button";
 import { ArrowRightIcon } from "@/ui/icons";
@@ -20,12 +21,16 @@ const PLACEHOLDERS = Array.from({ length: 3 }, (_, i) => `project-${i}`);
 export const recentProjectsQueryOptions = () =>
 	getListProjectsQueryOptions(
 		{ sort: "-last_updated_at", limit: 6 },
-		{ query: { retryOnMount: false, refetchInterval: refetchLists } },
+		{ query: { retryOnMount: false } },
 	);
 
 export function RecentProjects() {
 	const { t } = useLingui();
-	const { data, error } = useQuery(recentProjectsQueryOptions());
+	const capabilities = useQuery(getGetCapabilitiesQueryOptions()).data;
+	const { data, error } = useQuery({
+		...recentProjectsQueryOptions(),
+		refetchInterval: pollListsWhileMcpServed(capabilities),
+	});
 	const shown = data?.items;
 	if (shown?.length === 0) return null;
 	return (

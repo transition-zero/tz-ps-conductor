@@ -28,6 +28,11 @@ export function keepsHistory(capabilities: Capabilities | undefined): boolean {
 	return capabilities?.network_history.is_available !== false;
 }
 
+// A read still pending, or one that failed, counts as not served, so nothing polls for it.
+export function isMcpServed(capabilities: Capabilities | undefined): boolean {
+	return capabilities?.mcp_server.is_available === true;
+}
+
 export function networkFileFormatsQueryOptions() {
 	return getGetCapabilitiesQueryOptions({
 		query: { select: networkFileFormats },
