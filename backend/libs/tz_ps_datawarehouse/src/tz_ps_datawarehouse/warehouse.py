@@ -887,12 +887,12 @@ class NetworkWarehouse(Protocol):
         are read from there.
 
         The caller has checked the query against the framework and filled ``default``,
-        ``key_defaults``, ``varies_over_time`` and ``time_weighting`` from its registry. An
-        implementer applies them and looks nothing up, so a query without them counts a
-        component that states nothing as holding nothing. Raises NetworkNotFoundError,
-        VersionNotFoundError, QueryTooLargeError for an answer of more numbers than its
-        limit, and ValuesQueryNotSupportedError where the backend cannot answer the value
-        yet.
+        ``key_defaults``, ``varies_over_time``, ``time_weighting`` and ``is_weighted`` from
+        its registry. An implementer applies them and looks nothing up, so a query without
+        them counts a component that states nothing as holding nothing. Raises
+        NetworkNotFoundError, VersionNotFoundError, QueryTooLargeError for an answer of
+        more numbers than its limit, and ValuesQueryNotSupportedError where the backend
+        cannot answer the value yet.
         """
         ...
 

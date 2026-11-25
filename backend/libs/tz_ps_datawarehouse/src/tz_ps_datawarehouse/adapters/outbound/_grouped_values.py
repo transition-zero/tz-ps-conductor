@@ -306,7 +306,7 @@ def _build_rows_source(query: ValueQuery, columns: Mapping[str, str]) -> tuple[s
     where = _build_filters(query, columns)
     return (
         f"(SELECT {_COMPONENTS}.* EXCLUDE (value), {_HELD_VALUES}.timestep_index, "
-        f"{_HELD_VALUES}.value FROM {_COMPONENTS} "
+        f"nullif({_HELD_VALUES}.value, 'NaN'::DOUBLE) AS value FROM {_COMPONENTS} "
         f"JOIN {_HELD_VALUES} USING (component_name){where})",
         [sorted(kept) for kept in query.filters.values()],
     )
@@ -477,9 +477,10 @@ def _build_over_time(
         return f"SELECT {position}{other_columns}, value, negative FROM across"
     if query.time.reduce is TimeReduction.M4 and is_time_first:
         listed = "".join(f"{group}, " for group in groups)
+        columns = min(query.time.max_points or 0, window.length)
         return (
-            f", columned AS (SELECT *, floor((timestep_index - {window.offset}) * "
-            f"{query.time.max_points} / {max(window.length, 1)})::INTEGER AS column_index "
+            f", columned AS (SELECT *, floor((timestep_index - {window.offset})::BIGINT * "
+            f"{columns} / {max(window.length, 1)})::INTEGER AS column_index "
             "FROM across), "
             f"picked AS (SELECT {listed}column_index, min(timestep_index) AS first, "
             "max(timestep_index) AS last, arg_min(timestep_index, value) AS lowest, "
@@ -493,7 +494,7 @@ def _build_over_time(
         "sum({part})"
         if query.is_weighted
         else "sum({part} * weight) FILTER (WHERE {part} IS NOT NULL) / "
-        "sum(weight) FILTER (WHERE {part} IS NOT NULL)"
+        "nullif(sum(weight) FILTER (WHERE {part} IS NOT NULL), 0)"
     )
     return (
         f"SELECT {position}{other_columns}, {reduce.format(part='value')}, "

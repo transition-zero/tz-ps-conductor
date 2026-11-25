@@ -4131,7 +4131,7 @@ components:
           minimum: 0
           description: >-
             The window's length after it was cut to the time axis; 0 when `offset` is
-            at or past the last snapshot.
+            greater than or equal to the snapshot count.
         reduced_by:
           type: string
           enum: [sum, mean, m4]

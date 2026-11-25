@@ -30,6 +30,7 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_expressions import build_measure_weighting, build_time_weighting
 from tz_ps_models import (
+    RESULTS_RUN_ID,
     AuthoringStep,
     ColumnSelection,
     ComponentSelection,
@@ -547,7 +548,8 @@ class Project:
         results_run_id = None
         if facts.is_result:
             self._validate_solved(record)
-            results_run_id = record.version.authoring_run_id
+            held = record.metadata.get(RESULTS_RUN_ID)
+            results_run_id = held if isinstance(held, str) else None
         grouped = networks.read_grouped_values(
             key,
             replace(
