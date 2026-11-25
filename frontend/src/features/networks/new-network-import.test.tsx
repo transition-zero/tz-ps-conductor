@@ -1462,7 +1462,7 @@ test("a failed import lists each place in the file it was refused at", async () 
 	// Assert
 	expect(
 		failure.getByText(
-			"Generator.gas 1.p_nom: p_nom is 'a lot', which is not a number. Put a number in the file, then import it again.",
+			"Generator 'gas 1' p_nom: p_nom is 'a lot', which is not a number. Put a number in the file, then import it again.",
 		),
 	).toBeInTheDocument();
 });
@@ -1475,7 +1475,7 @@ test("a problem about a series names its component type and attribute, and no co
 	// Assert
 	expect(
 		failure.getByText(
-			"Generator..p_max_pu: The series holds 24 rows and the file holds 48 timesteps. Give the series one row for each timestep, then import it again.",
+			"Generator p_max_pu: The series holds 24 rows and the file holds 48 timesteps. Give the series one row for each timestep, then import it again.",
 		),
 	).toBeInTheDocument();
 });
@@ -1597,6 +1597,19 @@ test("a file the reader could not open shows the server's words, and no sentence
 	expect(
 		failure.queryByText("The file is not a network PyPSA can read."),
 	).not.toBeInTheDocument();
+});
+
+test("the technical detail is left out when the failure's words are already the server's text", async () => {
+	// Arrange
+	// Act
+	const failure = await failImportInDialog(UNREADABLE);
+
+	// Assert
+	expect(
+		failure.getAllByText(
+			"Could not read example_3.nc: NetCDF: Unknown file format. Check that the file holds a network in this format. Then upload it again.",
+		),
+	).toHaveLength(1);
 	expect(
 		failure.queryByRole("button", { name: "Technical detail" }),
 	).not.toBeInTheDocument();
@@ -1634,7 +1647,7 @@ test("a failed import's toast opens the same detail with Show details", async ()
 	);
 	expect(
 		detail.getByText(
-			"Generator.gas 1.p_nom: p_nom is 'a lot', which is not a number. Put a number in the file, then import it again.",
+			"Generator 'gas 1' p_nom: p_nom is 'a lot', which is not a number. Put a number in the file, then import it again.",
 		),
 	).toBeInTheDocument();
 	expect(detail.getByRole("button", { name: "1 warning" })).toBeInTheDocument();

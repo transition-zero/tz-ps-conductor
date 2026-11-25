@@ -762,8 +762,8 @@ test("an import opened from the dialog shows the Imported tile with its summary 
 	).toBeVisible();
 	expect(tile.getAllByRole("listitem").map((item) => item.textContent)).toEqual(
 		[
-			"Generator.g0.p_nom: refused",
-			"Generator.g1.p_nom: refused",
+			"Generator 'g0' p_nom: refused",
+			"Generator 'g1' p_nom: refused",
 			"Carrier: no name",
 		],
 	);
@@ -952,12 +952,12 @@ test("a failed import lists each place in the file it was refused at", async () 
 	const failure = within(dialog.getByRole("alert"));
 	expect(
 		failure.getByText(
-			"Generator.gas 1.p_nom: p_nom is 'a lot', which is not a number. Put a number in the file, then import it again.",
+			"Generator 'gas 1' p_nom: p_nom is 'a lot', which is not a number. Put a number in the file, then import it again.",
 		),
 	).toBeVisible();
 	expect(
 		failure.getByText(
-			"Generator..p_max_pu: The series holds 24 rows and the file holds 48 timesteps. Give the series one row for each timestep, then import it again.",
+			"Generator p_max_pu: The series holds 24 rows and the file holds 48 timesteps. Give the series one row for each timestep, then import it again.",
 		),
 	).toBeVisible();
 	expect(
@@ -1026,6 +1026,95 @@ test("a failed import keeps its warnings in a part that starts closed", async ()
 	).toBeVisible();
 });
 
+test("a failed import's text can be copied, and shows no fold of its own", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const written: string[] = [];
+	Object.defineProperty(navigator, "clipboard", {
+		configurable: true,
+		value: {
+			writeText: (text: string) => {
+				written.push(text);
+				return Promise.resolve();
+			},
+		},
+	});
+	await startImport();
+
+	// Act
+	current = anImport({
+		status: "failed",
+		started_at: new Date().toISOString(),
+		finished_at: new Date().toISOString(),
+		failure_reason: "network-file-unreadable",
+		load_failure_reason: "unreadable_content",
+		error: "scigrid-de.nc is not a network PyPSA can read. Upload it again.",
+	});
+	await poll();
+	const dialog = within(
+		await screen.findByRole("dialog", {
+			name: "Could not import scigrid-de 2",
+		}),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Copy" }));
+
+	// Assert
+	expect(written).toEqual([
+		"scigrid-de.nc is not a network PyPSA can read. Upload it again.",
+	]);
+	expect(await screen.findByText("Copied.")).toBeVisible();
+});
+
+test("a failed import's toast waits to be closed, so its reason stays in reach", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	await startImport();
+	await userEvent.click(
+		screen.getByRole("button", { name: "Continue in background" }),
+	);
+	current = refusedContent([REFUSED_VALUE]);
+	await poll();
+	await screen.findByText("Could not import scigrid-de 2");
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(30_000));
+
+	// Assert
+	expect(screen.getByText("Could not import scigrid-de 2")).toBeVisible();
+});
+
+test("a background import that failed keeps its warnings in its toast", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	await startImport();
+	await userEvent.click(
+		screen.getByRole("button", { name: "Continue in background" }),
+	);
+
+	// Act
+	current = refusedContent([REFUSED_VALUE], {
+		warnings: [
+			{
+				type: "network-file-warning",
+				component_type: "Carrier",
+				name: null,
+				attribute: null,
+				message: "A row with no name was skipped.",
+			},
+		],
+	});
+	await poll();
+	await screen.findByText("Could not import scigrid-de 2");
+	await userEvent.click(
+		await screen.findByRole("button", { name: "1 warning" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText("Carrier: A row with no name was skipped."),
+	).toBeVisible();
+});
+
 test("a background import that failed lists its problems in its toast", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -1044,7 +1133,7 @@ test("a background import that failed lists its problems in its toast", async ()
 	).toBeVisible();
 	expect(
 		screen.getByText(
-			"Generator.gas 1.p_nom: p_nom is 'a lot', which is not a number. Put a number in the file, then import it again.",
+			"Generator 'gas 1' p_nom: p_nom is 'a lot', which is not a number. Put a number in the file, then import it again.",
 		),
 	).toBeVisible();
 });

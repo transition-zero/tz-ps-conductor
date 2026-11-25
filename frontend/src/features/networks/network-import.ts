@@ -176,12 +176,13 @@ export function importFailureWords(imported: NetworkImport): string {
 	}
 }
 
-// The raw text of a failure that neither located its problems nor wrote words of its
-// own, which the detail view shows in a part that starts closed.
+// The raw text the detail view keeps in a part that starts closed: the problems say the
+// same, and a failure whose own words are that text would show it twice.
 export function technicalDetailWords(
 	imported: NetworkImport,
 ): string | undefined {
-	return imported.problems.length === 0 && imported.load_failure_reason == null
-		? (imported.error ?? undefined)
+	const text = imported.error ?? undefined;
+	return imported.problems.length === 0 && text !== importFailureWords(imported)
+		? text
 		: undefined;
 }

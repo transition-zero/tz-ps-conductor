@@ -1,23 +1,41 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import type { Page } from "@playwright/test";
-import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import { expect, test } from "./support/fixtures";
 import { createProject, uniqueName } from "./support/seed";
+
+// The same network as `_build_numbers_for_buses` in
+// `backend/tests/steps/network_file_uploads.py`: a Link whose buses are numbers, which
+// the reader refuses at two places. Run that builder again to write it again.
+const REFUSED_FILE = resolve(
+	import.meta.dirname,
+	"support/numbers_for_buses.nc",
+);
 
 const projectUrl = (project: string) =>
 	`/projects/${encodeURIComponent(project)}`;
 
-// A drop on the window needs a DataTransfer the page built, so the file is written in
-// the browser rather than read from disk.
-async function dropFile(page: Page, name: string, text: string) {
+// A drop on the window needs a DataTransfer the page built, so the bytes travel as
+// base64 and the File is made in the browser.
+async function dropFile(page: Page, name: string, bytes: Buffer) {
 	const dropped = await page.evaluateHandle(
-		([fileName, content]) => {
+		([fileName, base64]) => {
+			const binary = atob(base64 ?? "");
+			const content = Uint8Array.from(binary, (letter) => letter.charCodeAt(0));
 			const transfer = new DataTransfer();
-			transfer.items.add(new File([content ?? ""], fileName ?? ""));
+			transfer.items.add(new File([content], fileName ?? ""));
 			return transfer;
 		},
-		[name, text],
+		[name, bytes.toString("base64")],
 	);
 	await page.locator("body").dispatchEvent("drop", { dataTransfer: dropped });
+}
+
+async function openProject(page: Page, project: string) {
+	await page.goto(projectUrl(project));
+	await expect(
+		page.getByRole("heading", { name: project, exact: true }),
+	).toBeVisible();
 }
 
 test("a dropped file the reader cannot open says why in the server's own words", async ({
@@ -27,13 +45,10 @@ test("a dropped file the reader cannot open says why in the server's own words",
 	// Arrange
 	const project = uniqueName(testInfo, "Imports");
 	await createProject(request, { name: project });
-	await page.goto(projectUrl(project));
-	await expect(
-		page.getByRole("heading", { name: project, exact: true }),
-	).toBeVisible();
+	await openProject(page, project);
 
 	// Act
-	await dropFile(page, "broken.nc", "This is not a network file.");
+	await dropFile(page, "broken.nc", Buffer.from("This is not a network file."));
 
 	// Assert
 	await expect(page.getByText("Could not import broken.nc.")).toBeVisible({
@@ -50,69 +65,26 @@ test("a dropped file the reader refuses lists each place in the file behind Show
 	// Arrange
 	const project = uniqueName(testInfo, "Imports");
 	await createProject(request, { name: project });
-	// The reader locates a problem only in a file this journey cannot write, so the
-	// import's own read answers one.
-	await page.route("**/api/imports/*", async (route) => {
-		const id = new URL(route.request().url()).pathname.split("/").pop() ?? "";
-		const refused: NetworkImport = {
-			id,
-			status: "failed",
-			project,
-			name: "broken",
-			framework: "PyPSA",
-			format: "pypsa-netcdf",
-			file_name: "broken.nc",
-			submitted_at: "2026-11-25T09:00:00Z",
-			started_at: "2026-11-25T09:00:01Z",
-			finished_at: "2026-11-25T09:00:02Z",
-			failure_reason: "invalid-network-values",
-			error: "the file holds 1 problem: Generator 'gas 1' p_nom",
-			problems: [
-				{
-					type: "attribute-refused",
-					component_type: "Generator",
-					name: "gas 1",
-					attribute: "p_nom",
-					message:
-						"p_nom is 'a lot', which is not a number. Put a number in the file, then import it again.",
-				},
-			],
-			warnings: [
-				{
-					type: "network-file-warning",
-					component_type: "Carrier",
-					name: null,
-					attribute: null,
-					message: "A row with no name was skipped.",
-				},
-			],
-			dropped_warnings: 0,
-		};
-		await route.fulfill({ json: refused });
-	});
-	await page.goto(projectUrl(project));
-	await expect(
-		page.getByRole("heading", { name: project, exact: true }),
-	).toBeVisible();
+	await openProject(page, project);
 
 	// Act
-	await dropFile(page, "broken.nc", "This is not a network file.");
-	await page.getByRole("button", { name: "Show details" }).click();
+	await dropFile(page, "numbers_for_buses.nc", readFileSync(REFUSED_FILE));
+	await page
+		.getByRole("button", { name: "Show details" })
+		.click({ timeout: 30_000 });
 
 	// Assert
 	const detail = page.getByRole("dialog", {
-		name: "Could not import broken.nc",
+		name: "Could not import numbers_for_buses.nc",
 	});
 	await expect(detail).toContainText(
-		"Generator.gas 1.p_nom: p_nom is 'a lot', which is not a number. Put a number in the file, then import it again.",
+		"Link 'l0' bus0: 5 is not valid, and the Link needs one",
 	);
-	await expect(detail.getByText("the file holds 1 problem")).toBeHidden();
-
-	// Act
-	await detail.getByRole("button", { name: "1 warning" }).click();
-
-	// Assert
 	await expect(detail).toContainText(
-		"Carrier: A row with no name was skipped.",
+		"Link 'l0' bus1: 6 is not valid, and the Link needs one",
 	);
+	await expect(detail).toContainText("Correct the value in the file");
+	await expect(
+		detail.getByRole("button", { name: "Technical detail" }),
+	).toBeHidden();
 });

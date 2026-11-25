@@ -28,10 +28,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { nameInUse, nameRefusal, nextNewName } from "@/features/forms/names";
 import { MAX_IMPORT_BYTES } from "@/features/networks/constants";
-import {
-	ImportFailureNotice,
-	ImportFailureNoticeReason,
-} from "@/features/networks/import-failure-notice";
+import { ImportFailureNotice } from "@/features/networks/import-failure-notice";
 import { NetworkDestinationFields } from "@/features/networks/network-destination-fields";
 import { useNetworkDestination } from "@/features/networks/use-network-destination";
 import { useNewNetwork } from "@/features/networks/use-new-network";
@@ -209,8 +206,10 @@ function BackgroundImport({
 		} else if (imported.status === "failed") {
 			toast.add({
 				title: t`Could not import ${imported.name}`,
-				description: <ImportFailureNoticeReason imported={imported} />,
+				description: <ImportFailureNotice imported={imported} />,
 				type: "error",
+				// Nothing reopens a failed import, so its toast waits to be closed.
+				timeout: 0,
 			});
 		}
 		onSettled();

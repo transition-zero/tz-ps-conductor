@@ -380,21 +380,18 @@ export function ifMatch(version: string | undefined): Record<string, string> {
 	return version === undefined ? {} : { "If-Match": `"${version}"` };
 }
 
-/**
- * The place one import message is about, as a dotted path. An attribute with no name
- * keeps the empty name part, so `Carrier..co2` does not read as a component called
- * `co2`. Empty when the message names no place at all.
- */
-export function located({
+/** The place one import message is about, empty when it names none. */
+// A component name can hold a dot, and a message may name no component, so the place
+// quotes the name rather than joining the three fields with dots.
+export function buildPlace({
 	component_type,
 	name,
 	attribute,
 }: LocatedMessage): string {
-	const parts =
-		attribute === null
-			? [component_type, name]
-			: [component_type ?? "", name ?? "", attribute];
-	return parts.filter((part) => part !== null).join(".");
+	const quoted = name === null ? null : `'${name}'`;
+	return [component_type, quoted, attribute]
+		.filter((part) => part !== null)
+		.join(" ");
 }
 
 export type DialogRefusal =

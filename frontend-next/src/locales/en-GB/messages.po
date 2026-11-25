@@ -1361,10 +1361,15 @@ msgstr "Controllable links such as HVDC"
 msgid "Copied from"
 msgstr "Copied from"
 
+#: src/components/copy-button.tsx
+msgid "Copied."
+msgstr "Copied."
+
 #: src/features/networks/make-copy-dialog.tsx
 msgid "Copies that version's inputs. Drafts, results and History stay with the original."
 msgstr "Copies that version's inputs. Drafts, results and History stay with the original."
 
+#: src/components/copy-button.tsx
 #: src/components/data-grid/range-menu.tsx
 msgid "Copy"
 msgstr "Copy"
@@ -1405,6 +1410,10 @@ msgstr "Could not check the latest version. Your draft is kept."
 #: src/components/data-grid/data-grid.tsx
 msgid "Could not copy the cells."
 msgstr "Could not copy the cells."
+
+#: src/components/copy-button.tsx
+msgid "Could not copy the text."
+msgstr "Could not copy the text."
 
 #: src/features/networks/new-blank-network-dialog.tsx
 msgid "Could not create the network. Try again."

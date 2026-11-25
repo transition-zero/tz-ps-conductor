@@ -1,6 +1,7 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
+import { CopyButton } from "@/components/copy-button";
 import { ImportMessageList } from "@/features/networks/import-message-list";
 import { cn } from "@/lib/utils";
 import {
@@ -10,26 +11,28 @@ import {
 } from "@/ui/collapsible";
 import { ChevronUpIcon } from "@/ui/icons";
 
-/**
- * Why one import failed: each place in the file it was refused at, or the server's own
- * words when it located none.
- */
+/** Each place the file was refused at, or the server's text with a Copy when it named none. */
 export function ImportFailureNoticeReason({
 	imported,
 }: {
 	imported: NetworkImport;
 }) {
 	const { t } = useLingui();
-	return imported.problems.length > 0 ? (
-		<ImportMessageList messages={imported.problems} />
-	) : (
-		<p className="wrap-anywhere whitespace-pre-wrap">
-			{imported.error ?? t`The import failed.`}
-		</p>
+	if (imported.problems.length > 0) {
+		return <ImportMessageList messages={imported.problems} />;
+	}
+	const text = imported.error;
+	return (
+		<>
+			<p className="wrap-anywhere whitespace-pre-wrap">
+				{text ?? t`The import failed.`}
+			</p>
+			{text !== null && text !== undefined && <CopyButton text={text} />}
+		</>
 	);
 }
 
-/** A failed import's reason, with the warnings it kept in a part that starts closed. */
+/** The warnings the import kept sit in a part that starts closed. */
 export function ImportFailureNotice({
 	imported,
 	className,

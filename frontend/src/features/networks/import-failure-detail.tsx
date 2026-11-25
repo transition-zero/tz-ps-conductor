@@ -52,8 +52,10 @@ export function ImportFailureDetail({ imported }: { imported: NetworkImport }) {
 	const technical = technicalDetailWords(imported);
 
 	return (
+		// Not `p` elements: `AlertDescription` puts a bottom margin on every `p` but
+		// the last, which would double this grid's gap.
 		<div className="grid gap-2">
-			<p>{importFailureWords(imported)}</p>
+			<div>{importFailureWords(imported)}</div>
 			{problems.length > 0 && <ImportMessageList messages={problems} />}
 			{warnings.length > 0 && (
 				<div className="grid gap-1 text-warning">
@@ -82,9 +84,9 @@ export function ImportFailureDetail({ imported }: { imported: NetworkImport }) {
 					/>
 					{showDetail && (
 						<>
-							<p className="break-words font-mono text-muted-foreground text-xs">
+							<div className="break-words font-mono text-muted-foreground text-xs">
 								{technical}
-							</p>
+							</div>
 							<CopyButton
 								text={technical}
 								failure="Could not copy the detail."

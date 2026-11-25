@@ -1313,7 +1313,7 @@ test("a failed row opens the import's detail, which lists each place in the file
 	);
 	expect(
 		detail.getByText(
-			"Generator.gas 1.p_nom: p_nom is 'a lot', which is not a number. Put a number in the file, then import it again.",
+			"Generator 'gas 1' p_nom: p_nom is 'a lot', which is not a number. Put a number in the file, then import it again.",
 		),
 	).toBeInTheDocument();
 });

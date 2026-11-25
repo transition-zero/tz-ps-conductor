@@ -2,18 +2,21 @@ import type { LocatedMessage } from "@tz-ps-conductor/sdk/generated/model/locate
 import type { Ref } from "react";
 import { plural } from "#/lib/format-number";
 
-// An attribute with no name keeps the empty name part, so `Carrier..co2` does not read as
-// a component called `co2`.
-function located({ component_type, name, attribute }: LocatedMessage): string {
-	const parts =
-		attribute === null
-			? [component_type, name]
-			: [component_type ?? "", name ?? "", attribute];
-	return parts.filter((part) => part !== null).join(".");
+// A component name can hold a dot, and a message may name no component, so the place
+// quotes the name rather than joining the three fields with dots.
+function buildPlace({
+	component_type,
+	name,
+	attribute,
+}: LocatedMessage): string {
+	const quoted = name === null ? null : `'${name}'`;
+	return [component_type, quoted, attribute]
+		.filter((part) => part !== null)
+		.join(" ");
 }
 
 function lineOf(message: LocatedMessage): string {
-	const place = located(message);
+	const place = buildPlace(message);
 	return place === "" ? message.message : `${place}: ${message.message}`;
 }
 
@@ -51,7 +54,7 @@ export function ImportMessageList({
 				ref={listRef}
 				tabIndex={-1}
 				aria-labelledby={labelledBy}
-				className="list-disc break-words ps-4"
+				className="max-h-40 list-disc overflow-y-auto break-words ps-4"
 			>
 				{keyed(messages).map(({ key, line }) => (
 					<li key={key}>{line}</li>

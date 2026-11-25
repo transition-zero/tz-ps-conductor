@@ -1,12 +1,12 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { LocatedMessage } from "@tz-ps-conductor/sdk/generated/model/locatedMessage";
-import { located } from "@/features/networks/utils";
+import { buildPlace } from "@/features/networks/utils";
 import { cn } from "@/lib/utils";
 import { ScrollArea } from "@/ui/scroll-area";
 
 function lineOf(message: LocatedMessage) {
-	const place = located(message);
+	const place = buildPlace(message);
 	return place === "" ? message.message : `${place}: ${message.message}`;
 }
 
