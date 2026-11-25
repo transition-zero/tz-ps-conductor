@@ -79,12 +79,12 @@ import {
 	mapBatchProblem,
 	suggestTitle,
 } from "@/features/drafts/utils";
+import { FloatingField } from "@/features/forms/floating-field";
 import {
 	isStale,
 	typeLabel,
 	typeSingularLabel,
 } from "@/features/networks/utils";
-import { FloatingField } from "@/features/runs/floating-field";
 import { type Post, SolveForm } from "@/features/runs/solve-form";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
@@ -955,11 +955,10 @@ function SaveVersionDialogBody({
 				</p>
 			)}
 			<FloatingField
-				id="version-title"
+				htmlFor="version-title"
 				label={t`Title`}
-				help={undefined}
 				invalid={untitled || titleProblem !== undefined}
-				error={
+				below={
 					(untitled || titleProblem !== undefined) && (
 						<FieldError id="version-title-error" className="text-xs">
 							{titleProblem ?? t`A version needs a title.`}

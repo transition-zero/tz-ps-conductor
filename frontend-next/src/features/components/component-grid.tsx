@@ -57,8 +57,9 @@ import {
 	shownOrEmpty,
 	shownValue,
 } from "@/features/drafts/utils";
+import { FieldHelp } from "@/features/forms/field-help";
 import { cn } from "@/lib/utils";
-import { LockIcon, Undo2Icon } from "@/ui/icons";
+import { Undo2Icon } from "@/ui/icons";
 
 export interface ComponentGridProps
 	extends Pick<
@@ -295,8 +296,8 @@ function exportValue(
 const headerOf = (field: FieldDescription) =>
 	isStatisticName(field.name) ? field.display_name : field.name;
 
-// About 7px a character of the header's 12.5px type, plus padding and the filter
-// button; a series label needs 190.
+// About 7px a character of the header's 12.5px type, plus padding, the filter button
+// and the ⓘ; a series label needs 190.
 function columnWidth(field: FieldDescription, series: TypeSeries): number {
 	return Math.max(
 		headerWidth(field),
@@ -304,10 +305,12 @@ function columnWidth(field: FieldDescription, series: TypeSeries): number {
 	);
 }
 
-// The header's name, unit, padding and filter button: fitting a column to its content
-// measures the cells, as the header renders after it.
+const helped = (field: FieldDescription) =>
+	Boolean(field.description) || Boolean(field.unit);
+
+// Fitting a column to its content measures the cells, as the header renders after it.
 function headerWidth(field: FieldDescription): number {
-	return (headerOf(field).length + (field.unit?.length ?? 0)) * 7.5 + 72;
+	return headerOf(field).length * 7.5 + 72 + (helped(field) ? 20 : 0);
 }
 
 function DraftedCell({
@@ -599,7 +602,16 @@ export function ComponentGrid({
 					? field.description !== undefined && { headerHint: field.description }
 					: { headerHint: field.display_name }),
 				exportHeader: field.name,
-				...(field.unit === null ? {} : { headerUnit: field.unit }),
+				...(helped(field) && {
+					headerEnd: (
+						<FieldHelp
+							label={field.display_name}
+							attribute={isStatisticName(field.name) ? undefined : field.name}
+							unit={field.unit}
+							description={field.description}
+						/>
+					),
+				}),
 				// Sort and the column filter take the number a numeric cell shows, and the
 				// text any other shows; a series, a dash or a numeric field's curve is no
 				// value, as a text among the numbers would break the sort.
@@ -758,13 +770,6 @@ export function ComponentGrid({
 						exportValue: (row) => row.body.name,
 						// A delete or a restore leaves the name as it was.
 						equals: () => false,
-						headerEnd: (
-							<LockIcon
-								role="img"
-								aria-label={t`Every component needs a name`}
-								className="size-3 shrink-0 text-foreground-faint"
-							/>
-						),
 						pinned: "left",
 						filter: "text",
 						initialWidth: 170,

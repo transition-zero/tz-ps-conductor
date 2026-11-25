@@ -216,7 +216,7 @@ test("clicking a bus opens its inspector: the type, its attributes grouped, each
 	expect(panel.getByText("kV")).toBeVisible();
 	expect(panel.getByRole("textbox", { name: /Carrier/ })).toHaveAttribute(
 		"placeholder",
-		"AC",
+		"default AC",
 	);
 	expect(panel.queryByText("Marginal price")).toBeNull();
 	expect(panel.queryAllByText("marginal_price")).toEqual([]);
@@ -341,7 +341,7 @@ test("fields shown only on request wait behind Show all, and a group folds", asy
 	expect(panel.getByRole("button", { name: "Operation" })).toBeVisible();
 	expect(panel.getByRole("textbox", { name: /Control/ })).toHaveAttribute(
 		"placeholder",
-		"PQ",
+		"default PQ",
 	);
 	expect(panel.getByRole("button", { name: "Electrical" })).toHaveAttribute(
 		"aria-expanded",
@@ -362,7 +362,11 @@ test("required fields come first in their own section, then the parameter groups
 	await within(panel).findByRole("textbox", { name: /Nominal power/ });
 	const sections = within(panel)
 		.getAllByRole("button", { expanded: true })
-		.map((button) => button.textContent);
+		.map(
+			(button) =>
+				document.getElementById(button.getAttribute("aria-labelledby") ?? "")
+					?.textContent,
+		);
 	expect(sections).toEqual(["Required", "Basics", "Capacity"]);
 	expect(
 		within(

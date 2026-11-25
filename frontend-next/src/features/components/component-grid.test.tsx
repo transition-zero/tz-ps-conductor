@@ -33,13 +33,16 @@ const GENERATOR_FIELDS: FieldDescription[] = [
 		default: false,
 		rank: 4,
 	}),
-	field("marginal_cost", {
-		group: "costs",
-		unit: "currency/MWh",
-		default: 0,
-		rank: 5,
-		series: "optional",
-	}),
+	{
+		...field("marginal_cost", {
+			group: "costs",
+			unit: "currency/MWh",
+			default: 0,
+			rank: 5,
+			series: "optional",
+		}),
+		description: "Marginal cost of production of 1 MWh.",
+	},
 	field("p_max_pu", { group: "operation", default: 1, series: "optional" }),
 ];
 
@@ -111,7 +114,7 @@ function cell(row: string, column: string) {
 	return screen.getByTestId(gridTestId.cell(row, column));
 }
 
-test("columns follow the type's ranks under a band for each group, each headed by its attribute and unit", async () => {
+test("columns follow the type's ranks under a band for each group, each headed by its attribute alone", async () => {
 	// Act
 	await open();
 
@@ -135,7 +138,70 @@ test("columns follow the type's ranks under a band for each group, each headed b
 	]);
 	expect(
 		await screen.findByRole("columnheader", { name: /^marginal_cost/ }),
-	).toHaveTextContent("marginal_costcurrency/MWh");
+	).toHaveTextContent(/^marginal_cost$/);
+});
+
+test("a header's ⓘ opens its field's help, with the unit, on click, without sorting", async () => {
+	// Arrange
+	await open();
+	const header = await screen.findByRole("columnheader", {
+		name: /^marginal_cost/,
+	});
+
+	// Act
+	await userEvent.click(
+		within(header).getByRole("button", { name: "About Marginal cost" }),
+	);
+
+	// Assert
+	const help = await screen.findByRole("dialog", { name: "Marginal cost" });
+	expect(help).toHaveTextContent("Marginal cost of production of 1 MWh.");
+	expect(within(help).getByText("currency/MWh")).toBeVisible();
+	expect(within(help).getByText("marginal_cost")).toBeVisible();
+	expect(header).toHaveAttribute("aria-sort", "none");
+});
+
+test("a header's ⓘ is reached with Tab and opened with Enter, without sorting", async () => {
+	// Arrange
+	await open();
+	const header = await screen.findByRole("columnheader", {
+		name: /^marginal_cost/,
+	});
+	act(() => header.focus());
+
+	// Act
+	await userEvent.keyboard("{Tab}");
+
+	// Assert
+	const about = within(header).getByRole("button", {
+		name: "About Marginal cost",
+	});
+	expect(about).toHaveFocus();
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Marginal cost" }),
+	).toBeVisible();
+	expect(header).toHaveAttribute("aria-sort", "none");
+});
+
+test("a unit with no description still has its ⓘ", async () => {
+	// Act
+	await open();
+
+	// Assert
+	const header = await screen.findByRole("columnheader", { name: /^p_nom\b/ });
+	await userEvent.click(
+		within(header).getByRole("button", { name: "About P nom" }),
+	);
+	expect(
+		within(await screen.findByRole("dialog", { name: "P nom" })).getByText(
+			"MW",
+		),
+	).toBeVisible();
 });
 
 test("a column fitted to its content is never narrower than its header", async () => {
@@ -272,7 +338,7 @@ test("while a new version's rows and series are read, the grid keeps the last pa
 	);
 	const { queryClient } = await open();
 	const header = await screen.findByRole("columnheader", {
-		name: /^p_nom\s*MW/,
+		name: /^p_nom\b/,
 	});
 	await userEvent.click(within(header).getByText("p_nom"));
 	await waitFor(() => expect(shownNames()[0]).toBe("1e3"));
@@ -521,7 +587,7 @@ test("the series shown are those of the version the rows were read at", async ()
 	);
 });
 
-test("a header names its field in a tooltip, and name's header says it cannot be hidden", async () => {
+test("a header names its field in a tooltip, and name's header shows no lock", async () => {
 	// Act
 	await open();
 
@@ -531,11 +597,7 @@ test("a header names its field in a tooltip, and name's header says it cannot be
 	});
 	expect(within(header).getByTitle("Marginal cost")).toBeVisible();
 	const name = screen.getByRole("columnheader", { name: /^name/ });
-	expect(
-		await within(name).findByRole("img", {
-			name: "Every component needs a name",
-		}),
-	).toBeVisible();
+	expect(within(name).queryByRole("img")).toBeNull();
 });
 
 test("groups follow the design's order whatever their fields' ranks", async () => {
@@ -636,7 +698,7 @@ test("a click on a column's header sorts the rows by it", async () => {
 
 	// Act
 	const header = await screen.findByRole("columnheader", {
-		name: /^p_nom\s*MW/,
+		name: /^p_nom\b/,
 	});
 	await userEvent.click(within(header).getByText("p_nom"));
 

@@ -23,6 +23,8 @@ export function GroupedFields({
 	listed,
 	renderField,
 	lead,
+	leadSet = false,
+	isSet,
 	reveal,
 	all,
 	onShowAll,
@@ -31,6 +33,9 @@ export function GroupedFields({
 	renderField: (each: PanelField) => ReactNode;
 	// Rows at the head of Required, ahead of the required fields.
 	lead?: ReactNode;
+	// Whether `lead` holds a value, for Required's count.
+	leadSet?: boolean;
+	isSet: (each: PanelField) => boolean;
 	reveal?: Reveal;
 	all: boolean;
 	onShowAll: () => void;
@@ -38,6 +43,10 @@ export function GroupedFields({
 	const { t } = useLingui();
 	const groupName = useGroupNames();
 	const required = listed.filter((each) => each.required);
+	const countOf = (fields: readonly PanelField[], extra = 0, extraSet = 0) => ({
+		set: fields.filter(isSet).length + extraSet,
+		total: fields.length + extra,
+	});
 	const holdsInvalid = (fields: readonly PanelField[]) =>
 		reveal !== undefined &&
 		fields.some((each) => reveal.fields.has(each.field.name));
@@ -46,6 +55,11 @@ export function GroupedFields({
 			{(lead !== undefined || required.length > 0) && (
 				<PanelSection
 					title={t`Required`}
+					count={
+						lead === undefined
+							? countOf(required)
+							: countOf(required, 1, leadSet ? 1 : 0)
+					}
 					round={reveal?.round ?? 0}
 					opens={
 						(reveal?.lead === true && lead !== undefined) ||
@@ -66,6 +80,7 @@ export function GroupedFields({
 					<PanelSection
 						key={group ?? ""}
 						title={group === null ? t`Other` : groupName[group]}
+						count={countOf(shownHere)}
 						round={reveal?.round ?? 0}
 						opens={holdsInvalid(shownHere)}
 					>
@@ -74,18 +89,20 @@ export function GroupedFields({
 				);
 			})}
 			{!all && listed.some((each) => !each.required && !each.usual) && (
-				<Button
-					type="button"
-					variant="link"
-					size="xs"
-					className="ms-2 mt-2"
-					onClick={onShowAll}
-				>
-					{t`${plural(listed.length, {
-						one: "Show all # field",
-						other: "Show all # fields",
-					})}`}
-				</Button>
+				<div className="px-4 py-3">
+					<Button
+						type="button"
+						variant="outline"
+						size="lg"
+						className="w-full border-dashed text-primary hover:text-primary"
+						onClick={onShowAll}
+					>
+						{t`${plural(listed.length, {
+							one: "Show all # field",
+							other: "Show all # fields",
+						})}`}
+					</Button>
+				</div>
 			)}
 		</>
 	);
@@ -93,16 +110,22 @@ export function GroupedFields({
 
 function PanelSection({
 	title,
+	count,
 	round = 0,
 	opens = false,
 	children,
 }: {
 	title: string;
+	count: { set: number; total: number };
 	round?: number;
 	opens?: boolean;
 	children: ReactNode;
 }) {
-	const trigger = useId();
+	const { t, i18n } = useLingui();
+	const heading = useId();
+	const counted = useId();
+	const set = i18n.number(count.set);
+	const total = i18n.number(count.total);
 	const [open, setOpen] = useState(true);
 	const [seen, setSeen] = useState(round);
 	if (round !== seen) {
@@ -113,17 +136,24 @@ function PanelSection({
 		<Collapsible
 			open={open}
 			onOpenChange={setOpen}
-			render={<section aria-labelledby={trigger} className="border-b px-4" />}
+			render={<section aria-labelledby={heading} className="border-b px-4" />}
 		>
 			<CollapsibleTrigger
-				id={trigger}
-				className="group/fold flex h-11 w-full items-center text-start text-sm font-medium"
+				aria-labelledby={heading}
+				aria-describedby={counted}
+				className="group/fold flex h-11 w-full items-center gap-2 text-start text-sm font-medium"
 			>
-				<span className="flex-1">{title}</span>
+				<span id={heading}>{title}</span>
+				<span
+					id={counted}
+					className="flex-1 font-normal text-muted-foreground text-xs"
+				>
+					{t`${set} of ${total} set`}
+				</span>
 				<ChevronUpIcon className="size-3.5 rotate-180 text-muted-foreground transition-transform group-data-panel-open/fold:rotate-0" />
 			</CollapsibleTrigger>
 			{/* Kept mounted, so a folded field in a form keeps its input and its check. */}
-			<CollapsibleContent keepMounted className="flex flex-col gap-3 pb-3">
+			<CollapsibleContent keepMounted className="flex flex-col gap-4 pt-1 pb-4">
 				{children}
 			</CollapsibleContent>
 		</Collapsible>

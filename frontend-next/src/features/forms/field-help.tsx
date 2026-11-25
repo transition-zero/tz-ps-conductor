@@ -1,0 +1,102 @@
+import { useLingui } from "@lingui/react/macro";
+import type { ReactNode } from "react";
+import { InfoIcon } from "@/ui/icons";
+import {
+	Popover,
+	PopoverContent,
+	PopoverDescription,
+	PopoverTitle,
+	PopoverTrigger,
+} from "@/ui/popover";
+
+// The framework marks an attribute name with backticks and a subscript with tildes:
+// "Ignored if `p_nom_extendable=True`", "MWh~elec~".
+const MARKS = /`([^`]+)`|~([^~]+)~/g;
+
+function DescriptionText({ text }: { text: string }) {
+	const parts: ReactNode[] = [];
+	let at = 0;
+	for (const match of text.matchAll(MARKS)) {
+		parts.push(text.slice(at, match.index));
+		const [, code, sub] = match;
+		parts.push(
+			code === undefined ? (
+				<sub key={match.index}>{sub}</sub>
+			) : (
+				<code
+					key={match.index}
+					className="rounded-sm bg-muted px-1 font-mono text-foreground text-xs"
+				>
+					{code}
+				</code>
+			),
+		);
+		at = match.index + match[0].length;
+	}
+	parts.push(text.slice(at));
+	return <>{parts}</>;
+}
+
+/**
+ * The ⓘ that opens a field's help on click: its name, attribute, unit and description.
+ * Renders nothing when there is neither a description nor a unit to show.
+ */
+export function FieldHelp({
+	label,
+	attribute,
+	unit,
+	description,
+}: {
+	label: string;
+	attribute?: string;
+	unit?: string | null;
+	description?: string | null;
+}) {
+	const { t } = useLingui();
+	if (!description && !unit) return null;
+	return (
+		<Popover>
+			<PopoverTrigger
+				render={
+					<button
+						type="button"
+						aria-label={t`About ${label}`}
+						className="flex rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+						// A grid header sorts on a click that reaches it.
+						onClick={(event) => event.stopPropagation()}
+					/>
+				}
+			>
+				<InfoIcon className="size-3.5" />
+			</PopoverTrigger>
+			<PopoverContent
+				align="end"
+				className="gap-1.5 p-3"
+				// The panel closes on an Escape that reaches it.
+				onKeyDown={(event) => {
+					if (event.key === "Escape") event.preventDefault();
+				}}
+			>
+				<div className="flex items-baseline justify-between gap-3">
+					<PopoverTitle>{label}</PopoverTitle>
+					{attribute !== undefined && (
+						<code className="font-mono text-muted-foreground text-xs">
+							{attribute}
+						</code>
+					)}
+				</div>
+				{unit && (
+					<p className="flex gap-1.5 text-xs">
+						<span className="text-muted-foreground">{t`Unit`}</span>
+						<span>{unit}</span>
+					</p>
+				)}
+				{description && (
+					<PopoverDescription className="text-sm wrap-anywhere">
+						<DescriptionText text={description} />
+					</PopoverDescription>
+				)}
+			</PopoverContent>
+		</Popover>
+	);
+}

@@ -915,6 +915,10 @@ msgstr "{s}s"
 msgid "{selected} selected"
 msgstr "{selected} selected"
 
+#: src/features/component-panel/grouped-fields.tsx
+msgid "{set} of {total} set"
+msgstr "{set} of {total} set"
+
 #: src/features/components/import-dialog.tsx
 msgid "{shown} and {more} more"
 msgstr "{shown} and {more} more"
@@ -1109,6 +1113,7 @@ msgstr "A tab opened before an update holds them."
 msgid "A version needs a title."
 msgstr "A version needs a title."
 
+#: src/features/forms/field-help.tsx
 #: src/features/runs/help-tooltip.tsx
 msgid "About {label}"
 msgstr "About {label}"
@@ -2005,6 +2010,10 @@ msgstr "default"
 msgid "Default"
 msgstr "Default"
 
+#: src/features/component-panel/panel-control.tsx
+msgid "default {defaultText}"
+msgstr "default {defaultText}"
+
 #: src/features/components/value-editor.tsx
 msgid "default {shown}"
 msgstr "default {shown}"
@@ -2383,10 +2392,6 @@ msgstr "every"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Every"
 msgstr "Every"
-
-#: src/features/components/component-grid.tsx
-msgid "Every component needs a name"
-msgstr "Every component needs a name"
 
 #: src/features/components/column-chooser.tsx
 msgid "Every component needs a name, so it can't be hidden"
@@ -5058,6 +5063,7 @@ msgstr "Undo import"
 msgid "Undo last edit"
 msgstr "Undo last edit"
 
+#: src/features/forms/field-help.tsx
 #: src/features/history/compare-table.tsx
 msgid "Unit"
 msgstr "Unit"

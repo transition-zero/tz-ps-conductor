@@ -243,6 +243,32 @@ export function toColDef<TRow>(
 						},
 					},
 				}),
+		...(headerEnd === undefined
+			? {}
+			: {
+					// The grid's own Tab and Enter would skip the control and sort the column.
+					suppressHeaderKeyboardEvent: ({ event }) => {
+						const target = event.target;
+						if (!(target instanceof Element)) return false;
+						const control = target.closest("a, button");
+						const headerCell = target.closest<HTMLElement>(".ag-header-cell");
+						const controls = [
+							...(headerCell?.querySelectorAll("a, button") ?? []),
+						];
+						if (controls.length === 0) return false;
+						if (event.key === "Enter") return control !== null;
+						if (event.key !== "Tab") return false;
+						if (control === null) return !event.shiftKey;
+						const at = controls.indexOf(control) + (event.shiftKey ? -1 : 1);
+						if (at === controls.length) return false;
+						// The browser's own Shift+Tab from the first control would leave the grid.
+						if (at < 0) {
+							headerCell?.focus();
+							event.preventDefault();
+						}
+						return true;
+					},
+				}),
 		...(numeric
 			? {
 					type: "rightAligned",

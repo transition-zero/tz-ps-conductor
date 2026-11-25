@@ -11,7 +11,13 @@ import {
 import type { EditScope } from "@/features/components/use-edit-scope";
 import type { DraftRow } from "@/features/drafts/draft";
 import { arrange, field, GENERIC } from "@/test/components";
-import { cleanup, renderWithQuery, waitFor, within } from "@/test/render";
+import {
+	cleanup,
+	renderWithQuery,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
 
 const REFERENCE: FieldDescription["references"] = {
 	kind: "component",
@@ -35,7 +41,11 @@ const FIELDS: FieldDescription[] = [
 			strength: "advisory",
 		} as FieldDescription["references"],
 	},
-	field("p_nom", { group: "capacity", unit: "MW", default: 0, rank: 3 }),
+	{
+		...field("p_nom", { group: "capacity", unit: "MW", default: 0, rank: 3 }),
+		description:
+			"Nominal power for limits in optimization. Ignored if `p_nom_extendable=True`.",
+	},
 	field("committable", { value_type: "bool", default: false, rank: 4 }),
 	field("marginal_cost", { group: "capacity", rank: 5 }),
 	field("p_max_pu", { group: "operation", default: 1, series: "optional" }),
@@ -105,7 +115,10 @@ function stubScope(): EditScope {
 	};
 }
 
-function show(mode: PanelMode, { withAdd = true, closable = true } = {}) {
+function show(
+	mode: PanelMode,
+	{ withAdd = true, closable = true, onCancel = vi.fn() } = {},
+) {
 	const editing = stubScope();
 	renderWithQuery(
 		<ComponentPanel
@@ -124,7 +137,7 @@ function show(mode: PanelMode, { withAdd = true, closable = true } = {}) {
 			onAdded={vi.fn()}
 			onUnsavedChange={vi.fn()}
 			onDone={vi.fn()}
-			onCancel={closable ? vi.fn() : undefined}
+			onCancel={closable ? onCancel : undefined}
 		/>,
 	);
 	return within(document.body);
@@ -277,4 +290,114 @@ test("a value edited in the draft is described as such on its control", () => {
 	expect(
 		view.getByRole("textbox", { name: /Marginal cost/ }),
 	).not.toHaveAccessibleDescription();
+});
+
+const MODES: [string, PanelMode][] = [
+	["view", { kind: "view", row: ROW }],
+	["add", { kind: "add" }],
+	["edit", { kind: "edit", row: ROW }],
+];
+
+test.each(MODES)(
+	"in %s, a field's ⓘ opens its help on click, which stays open",
+	async (_, mode) => {
+		// Arrange
+		const panel = show(mode);
+
+		// Act
+		await userEvent.click(panel.getByRole("button", { name: "About P nom" }));
+		await userEvent.unhover(panel.getByRole("button", { name: "About P nom" }));
+
+		// Assert
+		const help = await panel.findByRole("dialog", { name: "P nom" });
+		expect(help).toHaveTextContent(
+			"Nominal power for limits in optimization. Ignored if p_nom_extendable=True.",
+		);
+		expect(within(help).getByText("p_nom_extendable=True").tagName).toBe(
+			"CODE",
+		);
+		expect(within(help).getByText("p_nom")).toBeVisible();
+		expect(within(help).getByText("MW")).toBeVisible();
+	},
+);
+
+test("a field's help opens from the keyboard, and its Escape leaves the panel open", async () => {
+	// Arrange
+	const onCancel = vi.fn();
+	const panel = show({ kind: "add" }, { onCancel });
+	panel.getByRole("button", { name: "About P nom" }).focus();
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(await panel.findByRole("dialog", { name: "P nom" })).toBeVisible();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(panel.queryByRole("dialog", { name: "P nom" })).toBeNull(),
+	);
+	expect(onCancel).not.toHaveBeenCalled();
+	expect(panel.getByRole("button", { name: "About P nom" })).toHaveFocus();
+});
+
+test("a field with no description has no ⓘ", () => {
+	// Act
+	const panel = show({ kind: "view", row: ROW });
+
+	// Assert
+	expect(
+		panel.queryByRole("button", { name: "About Marginal cost" }),
+	).toBeNull();
+});
+
+test.each(MODES)(
+	"in %s, the name in a field's border is its control's whole accessible name",
+	(_, mode) => {
+		// Act
+		const panel = show(mode);
+
+		// Assert
+		expect(panel.getByRole("textbox", { name: "P nom" })).toBeVisible();
+		expect(panel.getByRole("switch", { name: "Committable" })).toBeVisible();
+		expect(panel.getByText("p_nom")).toBeVisible();
+	},
+);
+
+test("a group's header counts the fields it shows that are set", async () => {
+	// Arrange
+	const view = show({ kind: "view", row: ROW });
+
+	// Assert
+	expect(view.getByRole("button", { name: "Capacity" })).toHaveTextContent(
+		"Capacity1 of 2 set",
+	);
+
+	// Act
+	cleanup();
+	const add = show({ kind: "add" });
+
+	// Assert
+	const capacity = add.getByRole("button", { name: "Capacity" });
+	expect(capacity).toHaveTextContent("Capacity0 of 2 set");
+
+	// Act
+	await userEvent.type(add.getByRole("textbox", { name: "P nom" }), "5");
+
+	// Assert
+	expect(capacity).toHaveTextContent("Capacity1 of 2 set");
+});
+
+test("an editable field's placeholder names its default as the default", () => {
+	// Act
+	const panel = show({ kind: "add" });
+
+	// Assert
+	expect(panel.getByRole("textbox", { name: "P nom" })).toHaveAttribute(
+		"placeholder",
+		"default 0",
+	);
 });

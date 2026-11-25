@@ -12,8 +12,10 @@ export function ColumnHeader({
 	end?: ReactNode;
 }) {
 	return (
-		<span className="flex min-w-0 items-center gap-1.5" title={hint}>
-			<span className="truncate">{displayName}</span>
+		<span className="flex min-w-0 items-center gap-1.5">
+			<span className="truncate" title={hint}>
+				{displayName}
+			</span>
 			{unit !== undefined && (
 				<span className="shrink-0 text-xs font-normal text-foreground-faint">
 					{unit}

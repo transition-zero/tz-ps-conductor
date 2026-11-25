@@ -594,6 +594,8 @@ export function FormPanel({
 							id={id}
 							label={display}
 							attribute={field.name}
+							description={field.description}
+							unit={field.unit}
 							required={field.required === true}
 							action={action}
 							warning={field.name === "sense" ? sense : undefined}
@@ -641,6 +643,8 @@ export function FormPanel({
 						id={id}
 						label={display}
 						attribute={field.name}
+						description={field.description}
+						unit={field.unit}
 						required={field.required === true}
 						action={action}
 						error={typeof error === "string" ? error : undefined}
@@ -689,9 +693,10 @@ export function FormPanel({
 					const error = attempted ? errors[0] : undefined;
 					return (
 						<PanelRow id={id} label={t`Name`} required error={error}>
-							<InputGroup>
+							<InputGroup className="h-11.5 rounded-lg">
 								<InputGroupInput
 									id={id}
+									className="px-3"
 									autoFocus
 									value={entries[0]?.text ?? ""}
 									aria-required
@@ -855,6 +860,14 @@ export function FormPanel({
 						listed={listed}
 						renderField={renderField}
 						lead={names}
+						leadSet={values.names.some((entry) => entry.text.trim() !== "")}
+						isSet={({ field }) => {
+							const key = keyOf(field.name);
+							const cells = values.separate[key];
+							return cells === undefined
+								? (values.values[key] ?? "").trim() !== ""
+								: Object.values(cells).some((text) => text.trim() !== "");
+						}}
 						reveal={reveal}
 						all={all}
 						onShowAll={() => setAll(true)}
@@ -866,7 +879,7 @@ export function FormPanel({
 					{problem}
 				</p>
 			)}
-			<div className="flex shrink-0 flex-wrap justify-end gap-2 border-t p-3">
+			<div className="flex shrink-0 flex-wrap justify-end gap-2 border-t p-4">
 				{count > 1 && list !== undefined && (
 					<p className="basis-full text-muted-foreground text-sm">
 						{t`Adds ${list}.`}
@@ -874,13 +887,14 @@ export function FormPanel({
 				)}
 				<Button
 					type="button"
-					variant="ghost"
+					variant="outline"
+					size="lg"
 					disabled={submitting}
 					onClick={onCancel}
 				>
 					{t`Cancel`}
 				</Button>
-				<Button type="submit" disabled={submitting || !writable}>
+				<Button type="submit" size="lg" disabled={submitting || !writable}>
 					{submitting
 						? editRow !== undefined
 							? t`Applying to draft…`
@@ -949,6 +963,7 @@ function SeparateCell({
 						disabled={disabled}
 						invalid={error !== undefined}
 						onText={onText}
+						compact
 						colour={
 							colours?.has(typed) ? (colours.get(typed) ?? null) : undefined
 						}

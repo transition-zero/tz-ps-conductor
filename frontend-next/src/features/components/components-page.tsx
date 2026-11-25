@@ -1219,7 +1219,7 @@ export function ComponentsPageCard({
 			{panel !== undefined && panelScope !== undefined && loaded && (
 				<Card
 					className={cn(
-						"max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none md:w-95",
+						"max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none md:w-90",
 						barUp && "pb-20",
 					)}
 				>
