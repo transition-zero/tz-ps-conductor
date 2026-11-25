@@ -682,6 +682,65 @@ test("a one-row grid with a foot opens a filter outside its own box, where a sec
 	await waitFor(() => expect(second).not.toBeInTheDocument());
 });
 
+test("a grid with a foot watches the header of the grid that returns after its empty state", async () => {
+	// Arrange
+	const observers: { watching: Set<Element> }[] = [];
+	vi.stubGlobal(
+		"ResizeObserver",
+		class {
+			watching = new Set<Element>();
+			constructor() {
+				observers.push(this);
+			}
+			observe(element: Element) {
+				this.watching.add(element);
+			}
+			unobserve(element: Element) {
+				this.watching.delete(element);
+			}
+			disconnect() {
+				this.watching.clear();
+			}
+		},
+	);
+	vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(
+		function (this: HTMLElement) {
+			return this.classList.contains("ag-header") ? 30 : 0;
+		},
+	);
+	onTestFinished(() => {
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+	const grid = (rows: Plant[]) => (
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={rows}
+			empty={<p>Loading</p>}
+			foot={<span>Foot</span>}
+		/>
+	);
+	const { rerender } = render(grid(PLANTS));
+	await screen.findByTestId(gridTestId.cell("p1", "name"));
+	rerender(grid([]));
+	await screen.findByText("Loading");
+
+	// Act
+	rerender(grid(PLANTS));
+	await screen.findByTestId(gridTestId.cell("p1", "name"));
+
+	// Assert
+	await waitFor(() => {
+		const headers = observers
+			.flatMap(({ watching }) => [...watching])
+			.filter((element) => element.classList.contains("ag-header"));
+		expect(headers).toHaveLength(1);
+		expect(headers[0]).toBeInTheDocument();
+	});
+});
+
 function CapacityEditor({ row, close }: DataGridEditorProps<Plant>) {
 	const edit = useContext(PlantEdit);
 	return (

@@ -509,10 +509,12 @@ export function DataGrid<TRow>({
 	const [rowsHeight, setRowsHeight] = useState<number>();
 	// The grid shows its horizontal scrollbar a while after the columns change, and
 	// says nothing when it does.
-	const resized = useRef<ResizeObserver>(undefined);
+	const resized = useRef<{ observer: ResizeObserver; header: HTMLElement }>(
+		undefined,
+	);
 	useEffect(
 		() => () => {
-			resized.current?.disconnect();
+			resized.current?.observer.disconnect();
 			resized.current = undefined;
 		},
 		[],
@@ -525,10 +527,13 @@ export function DataGrid<TRow>({
 		const scroll = root.current?.querySelector<HTMLElement>(
 			".ag-body-horizontal-scroll",
 		);
-		if (resized.current === undefined) {
-			resized.current = new ResizeObserver(() => latestFit.current(api));
-			resized.current.observe(header);
-			if (scroll) resized.current.observe(scroll);
+		// A grid that unmounts for `empty` and returns brings a new header.
+		if (resized.current?.header !== header) {
+			resized.current?.observer.disconnect();
+			const observer = new ResizeObserver(() => latestFit.current(api));
+			observer.observe(header);
+			if (scroll) observer.observe(scroll);
+			resized.current = { observer, header };
 		}
 		// An overlay scrollbar takes no room of its own.
 		const scrollbar =
