@@ -5,9 +5,10 @@ import {
 	latestRunQueryOptions,
 	networkRunsQueryOptions,
 	recentRunsQueryOptions,
+	runQueryOptions,
 } from "@/features/runs/utils";
 import { SolvePage } from "@/features/solve/solve-page";
-import { readSolveSearch, runQueryOptions } from "@/features/solve/utils";
+import { readSolveSearch } from "@/features/solve/utils";
 import { isApiNotFound } from "@/lib/errors";
 
 export const Route = createFileRoute(
@@ -21,6 +22,11 @@ export const Route = createFileRoute(
 		const [named, ofNetwork] = await Promise.allSettled([
 			queryClient.query({ ...runQueryOptions(id), staleTime: "static" }),
 			queryClient.query(networkRunsQueryOptions(params.project, params.name)),
+			// The note compares the run with the latest, which may have started since.
+			queryClient.query({
+				...recentRunsQueryOptions(params.project, params.name),
+				staleTime: 0,
+			}),
 		]);
 		// A run keeps the names it was submitted under, but is listed under its network's
 		// current names. Any other failed read leaves the card to say so.

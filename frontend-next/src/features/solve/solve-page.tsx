@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { useMatchRoute, useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useRef } from "react";
 import {
 	type Post,
@@ -26,10 +26,10 @@ export function SolvePage({
 }) {
 	const { t } = useLingui();
 	const navigate = useNavigate();
-	const matchRoute = useMatchRoute();
+	const router = useRouter();
 	const post = useRef<Post>({ key: crypto.randomUUID() });
 	const { count, drafted, stale, openSave } = useSolveGate(project, name);
-	const shown = useShownRun(project, name, runId);
+	const shown = useShownRun(project, name, runId, pending);
 	const { run, latest } = shown;
 	const step = useRunNextStep(run, project, name);
 	return (
@@ -59,7 +59,12 @@ export function SolvePage({
 												to: "/projects/$project/networks/$name/solve",
 												params: { project, name },
 											} as const;
-											if (matchRoute(solve)) void navigate(solve);
+											// Where the user is going, though that tab may still be loading.
+											if (
+												router.latestLocation.pathname ===
+												router.buildLocation(solve).pathname
+											)
+												void navigate(solve);
 										}
 							}
 							onPage={{

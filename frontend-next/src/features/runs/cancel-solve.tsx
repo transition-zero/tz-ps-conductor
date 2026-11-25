@@ -14,6 +14,7 @@ import {
 	claimAnnouncement,
 	isInFlight,
 	recentRunsQueryOptions,
+	runQueryOptions,
 	solveToastId,
 } from "@/features/runs/utils";
 import { problemOf } from "@/lib/errors";
@@ -42,7 +43,17 @@ export function CancelSolve() {
 		enabled: target !== null,
 		staleTime: 0,
 	});
-	const run = recent.data?.items.find((each) => each.id === target?.runId);
+	const listed = recent.data?.items.find((each) => each.id === target?.runId);
+	// A run older than the recent runs, opened from its own card, is read by its id.
+	const beyond =
+		target !== null && recent.data !== undefined && listed === undefined;
+	const byId = useQuery({
+		...runQueryOptions(target?.runId ?? ""),
+		enabled: beyond,
+		staleTime: 0,
+	});
+	const run = listed ?? (beyond ? byId.data : undefined);
+	const read = beyond ? byId : recent;
 	const live = isInFlight(run) ? run : undefined;
 	const versionId = run?.network?.version_id ?? "";
 	const version = useQuery({
@@ -87,7 +98,7 @@ export function CancelSolve() {
 		target !== null &&
 		!cancel.isPending &&
 		live === undefined &&
-		recent.dataUpdatedAt >= target.at;
+		read.dataUpdatedAt >= target.at;
 	useEffect(() => {
 		if (settled) close();
 	}, [settled, close]);
@@ -95,8 +106,8 @@ export function CancelSolve() {
 		target !== null &&
 		!cancel.isPending &&
 		run === undefined &&
-		recent.isError &&
-		recent.errorUpdatedAt >= target.at;
+		read.isError &&
+		read.errorUpdatedAt >= target.at;
 	useEffect(() => {
 		if (!unread) return;
 		close();

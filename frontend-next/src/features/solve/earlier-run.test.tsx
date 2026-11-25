@@ -4,6 +4,7 @@ import type {
 	SolveOptionGroup,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
+	getGetNetworkMapMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getGetNetworkVersionMockHandler,
@@ -21,6 +22,8 @@ import {
 import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { RUN_POLL_MS } from "@/features/runs/constants";
+import { recentRunsQueryOptions } from "@/features/runs/utils";
+import { networkMap } from "@/test/network-map";
 import {
 	renderWithRouter,
 	screen,
@@ -66,6 +69,7 @@ function run(id: string, version: string, extra: Partial<Run> = {}): Run {
 		failure_reason: null,
 		output_version_id: null,
 		warnings: [],
+		submitted_at: "2026-11-25T09:00:00Z",
 		network: { project: "gb", name: "zonal", version_id: version },
 		...extra,
 	}) as Run;
@@ -75,7 +79,9 @@ const EARLIER = run("earlier-run", "id4", {
 	status: "failed",
 	failure_reason: "infeasible",
 });
-const LATEST = run("latest-run", "id5");
+const LATEST = run("latest-run", "id5", {
+	submitted_at: "2026-11-25T15:20:00Z",
+});
 
 let listed: Run[];
 let posted: boolean;
@@ -101,12 +107,15 @@ beforeEach(() => {
 			}),
 		),
 		getListNetworkVersionsMockHandler({ items: [] }),
-		getListRunsMockHandler(() => ({
-			items: listed,
-			total: listed.length,
-			limit: listed.length,
-			offset: 0,
-		})),
+		getListRunsMockHandler(({ request }) => {
+			const limit = Number(new URL(request.url).searchParams.get("limit"));
+			return {
+				items: listed.slice(0, limit),
+				total: listed.length,
+				limit,
+				offset: 0,
+			};
+		}),
 		getGetRunMockHandler(({ params }) => {
 			const found = listed.find((each) => each.id === params.id);
 			if (found === undefined) throw new Error(`No run ${params.id}`);
@@ -324,36 +333,51 @@ test("a run that could not be read says so in the card, and Try again reads it a
 	);
 });
 
-test("Solve on an earlier run's page leaves the user where they went while it was sent", async () => {
+test("Solve on an earlier run's page leaves the user on the tab they are going to while it was sent", async () => {
 	// Arrange
 	let answer = () => {};
 	const answered = new Promise<void>((resolve) => {
 		answer = resolve;
 	});
+	let drawMap = () => {};
+	const mapRead = new Promise<void>((resolve) => {
+		drawMap = resolve;
+	});
 	server.use(
 		http.post("*/projects/:project/networks/:name/runs", async () => {
 			await answered;
-			posted = true;
 			const started = run("started-run", "id6", { status: "queued" });
 			listed = [started, ...listed];
 			return HttpResponse.json(started, { status: 202 });
 		}),
+		getGetNetworkMapMockHandler(async () => {
+			await mapRead;
+			return { ...networkMap({}), version_id: "id6" };
+		}),
 	);
-	const { router } = await openRun("earlier-run");
+	const { router, queryClient } = await openRun("earlier-run");
 	const panel = within(screen.getByRole("region", { name: "Solver" }));
 	await panel.findByRole("combobox", { name: "Method" });
 	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
-	await router.navigate({
+	void router.navigate({
 		to: "/projects/$project/networks/$name/map",
 		params: { project: "gb", name: "zonal" },
 	});
+	await waitFor(() => expect(router.state.status).toBe("pending"));
 
 	// Act
 	answer();
-	await waitFor(() => expect(posted).toBe(true));
-	await delay(100);
+	await waitFor(() =>
+		expect(
+			queryClient
+				.getQueryData(recentRunsQueryOptions("gb", "zonal").queryKey)
+				?.items.map((each) => each.id),
+		).toContain("started-run"),
+	);
+	drawMap();
 
 	// Assert
+	await waitFor(() => expect(router.state.status).toBe("idle"));
 	expect(router.state.location.pathname).toBe(
 		"/projects/gb/networks/zonal/map",
 	);
@@ -397,4 +421,162 @@ test("a run cancelled from its own ?run= page is read again at once, not at its 
 		expect(runCard()).toHaveAccessibleDescription("Cancelled"),
 	);
 	expect(readAfterCancel - cancelledAt).toBeLessThan(RUN_POLL_MS / 2);
+});
+
+test("another network's run is not drawn while the page waits to learn whose it is", async () => {
+	// Arrange
+	const logReads: string[] = [];
+	let logRead = () => {};
+	const logRequested = new Promise<void>((resolve) => {
+		logRead = resolve;
+	});
+	server.use(
+		getGetRunMockHandler(run("before-rename", "id1")),
+		http.get("*/runs/:id/log", ({ params }) => {
+			logReads.push(String(params.id));
+			logRead();
+			return HttpResponse.json({
+				lines: [],
+				next_after: null,
+				complete: true,
+				attempt: null,
+			});
+		}),
+		getListRunsMockHandler(async ({ request }) => {
+			const limit = Number(new URL(request.url).searchParams.get("limit"));
+			// The network's whole list is read slowly, unless the run is drawn first.
+			if (limit > 10) await Promise.race([logRequested, delay(1500)]);
+			return {
+				items: listed.slice(0, limit),
+				total: listed.length,
+				limit,
+				offset: 0,
+			};
+		}),
+	);
+
+	const { router } = await renderWithRouter({
+		initialLocation: "/projects/gb/networks/zonal/map",
+	});
+
+	// Act
+	await router.navigate({
+		to: "/projects/$project/networks/$name/solve",
+		params: { project: "gb", name: "zonal" },
+		search: { run: "before-rename" },
+	});
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Page not found" }),
+	).toBeVisible();
+	expect(logReads).toEqual([]);
+});
+
+test("a run whose network's runs could not be read is drawn, as nothing says it is another network's", async () => {
+	// Arrange
+	server.use(
+		getListRunsMockHandler(({ request }) => {
+			const limit = Number(new URL(request.url).searchParams.get("limit"));
+			if (limit > 10)
+				return HttpResponse.json(
+					{ type: "/problems/unavailable", title: "Down", status: 503 },
+					{ status: 503 },
+				) as never;
+			return {
+				items: listed.slice(0, limit),
+				total: listed.length,
+				limit,
+				offset: 0,
+			};
+		}),
+	);
+
+	// Act
+	await openRun("earlier-run");
+
+	// Assert
+	expect(runCard()).toHaveAccessibleDescription("Failed · infeasible");
+	expect(screen.queryByRole("heading", { name: "Page not found" })).toBeNull();
+});
+
+test("Cancel solve from the card of a live run older than the recent runs cancels it", async () => {
+	// Arrange
+	const old = run("old-live-run", "id3", {
+		status: "running",
+		finished_at: null,
+		submitted_at: "2026-11-24T09:00:00Z",
+	});
+	const cancelled: string[] = [];
+	listed = [
+		...Array.from({ length: 10 }, (_, at) =>
+			run(`newer-${at}`, "id5", { submitted_at: "2026-11-25T12:00:00Z" }),
+		),
+		old,
+	];
+	server.use(
+		getCancelRunMockHandler(({ params }) => {
+			cancelled.push(String(params.id));
+			return { ...old, status: "cancelled" };
+		}),
+	);
+	await openRun("old-live-run");
+	await userEvent.click(
+		within(runCard()).getByRole("button", { name: "Cancel solve" }),
+	);
+
+	// Act
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Cancel solve" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel solve" }));
+
+	// Assert
+	await waitFor(() => expect(cancelled).toEqual(["old-live-run"]));
+});
+
+test("?run= reads the recent runs afresh, so a run started since they were read is the latest the note names", async () => {
+	// Arrange
+	const { router } = await openRun("latest-run");
+	listed = [
+		run("newer-run", "id6", { submitted_at: "2026-11-25T16:00:00Z" }),
+		...listed,
+	];
+
+	// Act
+	await router.navigate({
+		to: "/projects/$project/networks/$name/solve",
+		params: { project: "gb", name: "zonal" },
+		search: { run: "earlier-run" },
+	});
+
+	// Assert
+	expect(
+		await screen.findByText("An earlier run, of v4. The latest run is of v6."),
+	).toBeVisible();
+});
+
+test("a finished run newer than the run in progress is not called earlier", async () => {
+	// Arrange
+	listed = [
+		run("newer-run", "id6", { submitted_at: "2026-11-25T16:00:00Z" }),
+		run("live-run", "id5", {
+			status: "running",
+			finished_at: null,
+			submitted_at: "2026-11-25T15:00:00Z",
+		}),
+	];
+
+	// Act
+	await openRun("newer-run");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Not the run in progress. The run in progress is of v5.",
+		),
+	).toBeVisible();
+	expect(
+		screen.getByRole("link", { name: "Show the run in progress" }),
+	).toHaveAttribute("href", SOLVE);
 });

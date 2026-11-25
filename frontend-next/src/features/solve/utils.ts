@@ -1,12 +1,5 @@
-import { queryOptions } from "@tanstack/react-query";
 import type { RunLogAttempt } from "@tz-ps-conductor/sdk/generated/model";
-import {
-	getGetRunQueryOptions,
-	getRunLog,
-} from "@tz-ps-conductor/sdk/generated/runs/runs";
-import { RUN_POLL_MS } from "@/features/runs/constants";
-import { isInFlight } from "@/features/runs/utils";
-import { isClientError } from "@/lib/errors";
+import { getRunLog } from "@tz-ps-conductor/sdk/generated/runs/runs";
 
 export interface SolveSearch {
 	run?: string;
@@ -18,15 +11,6 @@ export function readSolveSearch(search: Record<string, unknown>): SolveSearch {
 		? { run: String(run) }
 		: {};
 }
-
-export const runQueryOptions = (id: string) =>
-	queryOptions({
-		...getGetRunQueryOptions(id),
-		refetchInterval: ({ state }) =>
-			isInFlight(state.data) && !isClientError(state.error)
-				? RUN_POLL_MS
-				: false,
-	});
 
 const DOWNLOAD_PAGE = 10_000;
 

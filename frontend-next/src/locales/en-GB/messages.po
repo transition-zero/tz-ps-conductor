@@ -3840,6 +3840,15 @@ msgstr "Not set"
 msgid "Not started"
 msgstr "Not started"
 
+#: src/features/solve/earlier-run.tsx
+msgid "Not the run in progress."
+msgstr "Not the run in progress."
+
+#. placeholder {0}: i18n.number(newest)
+#: src/features/solve/earlier-run.tsx
+msgid "Not the run in progress. The run in progress is of v{0}."
+msgstr "Not the run in progress. The run in progress is of v{0}."
+
 #: src/components/data-grid/locale-text.ts
 msgid "not ticked"
 msgstr "not ticked"
@@ -4823,6 +4832,10 @@ msgstr "Show table"
 #: src/features/solve/earlier-run.tsx
 msgid "Show the latest run"
 msgstr "Show the latest run"
+
+#: src/features/solve/earlier-run.tsx
+msgid "Show the run in progress"
+msgstr "Show the run in progress"
 
 #: src/features/components/import-dialog.tsx
 msgid "Showing {shown} of {of}"

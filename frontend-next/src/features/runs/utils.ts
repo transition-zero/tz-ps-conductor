@@ -14,6 +14,7 @@ import { getListAllNetworksQueryKey } from "@tz-ps-conductor/sdk/generated/netwo
 import { getListProjectsQueryKey } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { getListFrameworkMethodsQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
+	getGetRunQueryOptions,
 	getListRunsQueryKey,
 	getListRunsQueryOptions,
 	listRuns,
@@ -76,6 +77,15 @@ const runsRefetchInterval = ({
 	state.data?.items.some(isInFlight) === true && !isClientError(state.error)
 		? RUN_POLL_MS
 		: false;
+
+export const runQueryOptions = (id: string) =>
+	queryOptions({
+		...getGetRunQueryOptions(id),
+		refetchInterval: ({ state }) =>
+			isInFlight(state.data) && !isClientError(state.error)
+				? RUN_POLL_MS
+				: false,
+	});
 
 export const latestRunQueryOptions = (project: string, network: string) =>
 	queryOptions({
