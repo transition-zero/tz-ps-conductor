@@ -263,15 +263,17 @@ class TestTheProblemOfARefusedRequiredValue:
             "import it again."
         )
 
-    def test_a_reason_holds_neither_pydantic_s_prefix_nor_a_python_class(self) -> None:
+    def test_a_reason_reaches_the_message_as_the_reader_wrote_it(self) -> None:
         # Arrange
-        refused = Inconsistency("Link", "l0", "bus0", "Value error, 5 is not a bus (<class 'int'>)")
+        # The reader cleans a pydantic message where it enters, so this join must not
+        # read the words again and alter text the file itself holds.
+        refused = Inconsistency("Link", "l0", "bus0", "'Value error, dawn' is not a bus")
 
         # Act
         [problem] = build_required_value_problems([refused])
 
         # Assert
-        assert problem.message.startswith("5 is not a bus.")
+        assert problem.message.startswith("'Value error, dawn' is not a bus.")
 
     def test_two_refused_required_values_become_two_problems(self) -> None:
         # Arrange
@@ -356,8 +358,8 @@ class TestTheProblemsOneTranslateStepKeeps:
         kept = KeptProblems()
 
         # Act
-        kept.append(_build_problems(2))
-        kept.append(_build_problems(1))
+        kept.add(_build_problems(2))
+        kept.add(_build_problems(1))
 
         # Assert
         assert [problem.name for problem in kept.list_problems()] == ["b0", "b1", "b0"]
@@ -370,7 +372,7 @@ class TestTheProblemsOneTranslateStepKeeps:
         kept = KeptProblems()
 
         # Act
-        kept.append(_build_problems(MAX_KEPT_PROBLEMS + 3))
+        kept.add(_build_problems(MAX_KEPT_PROBLEMS + 3))
 
         # Assert
         problems = kept.list_problems()
@@ -383,7 +385,7 @@ class TestTheProblemsOneTranslateStepKeeps:
         kept = KeptProblems()
 
         # Act
-        kept.append(_build_problems(MAX_KEPT_PROBLEMS + 1))
+        kept.add(_build_problems(MAX_KEPT_PROBLEMS + 1))
 
         # Assert
         last = kept.list_problems()[-1]
@@ -395,7 +397,7 @@ class TestTheProblemsOneTranslateStepKeeps:
         kept = KeptProblems()
 
         # Act
-        kept.append(_build_problems(MAX_KEPT_PROBLEMS))
+        kept.add(_build_problems(MAX_KEPT_PROBLEMS))
 
         # Assert
         assert len(kept.list_problems()) == MAX_KEPT_PROBLEMS
@@ -403,3 +405,38 @@ class TestTheProblemsOneTranslateStepKeeps:
 
     def test_the_cap_is_one_hundred(self) -> None:
         assert MAX_KEPT_PROBLEMS == 100
+
+    def test_a_pass_keeps_its_own_problems_under_the_same_cap(self) -> None:
+        # Arrange
+        pass_of_its_own = KeptProblems()
+
+        # Act
+        pass_of_its_own.add(_build_problems(MAX_KEPT_PROBLEMS + 2))
+
+        # Assert
+        assert len(pass_of_its_own.list_problems()) == MAX_KEPT_PROBLEMS + 1
+
+    def test_taking_in_a_pass_keeps_its_problems_and_the_count_it_dropped(self) -> None:
+        # Arrange
+        first = KeptProblems()
+        first.add(_build_problems(MAX_KEPT_PROBLEMS + 2))
+        step = KeptProblems()
+
+        # Act
+        step.add_kept(first)
+
+        # Assert
+        problems = step.list_problems()
+        assert len(problems) == MAX_KEPT_PROBLEMS + 1
+        assert problems[-1].message.startswith("the file holds 2 more problems")
+
+    def test_taking_in_two_passes_adds_up_what_each_dropped(self) -> None:
+        # Arrange
+        step = KeptProblems()
+        for _ in range(2):
+            one_pass = KeptProblems()
+            one_pass.add(_build_problems(MAX_KEPT_PROBLEMS + 1))
+            step.add_kept(one_pass)
+
+        # Assert
+        assert step.list_problems()[-1].message.startswith("the file holds 102 more problems")

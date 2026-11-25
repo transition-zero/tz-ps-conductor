@@ -9,6 +9,7 @@ from typing import Any
 import numpy.typing as npt
 from pydantic import ValidationError
 from tz_ps_models import NetworkFileWarning
+from tz_ps_models.network_import import build_diagnosis
 
 logger = logging.getLogger(__name__)
 
@@ -20,8 +21,13 @@ _IDENTITY_FIELDS = frozenset({"name", "component_type", "unmapped"})
 def find_invalid_fields(
     refused: ValidationError, component_type: str, metadata: Mapping[str, Any]
 ) -> dict[str, str]:
-    """Each field of ``metadata`` the framework refused, with its first reason. An error
-    located at no single field the row holds is not one of them."""
+    """Each field of ``metadata`` the framework refused, with its first reason in the
+    reader's own words. An error located at no single field the row holds is not one of
+    them.
+
+    This is where a pydantic message enters the import, so it is cleaned here: a caller
+    quotes the reason inside a sentence of its own, where no later pass could tell the
+    library's wording from the file's."""
     invalid: dict[str, str] = {}
     for error in refused.errors():
         location = error["loc"]
@@ -30,7 +36,7 @@ def find_invalid_fields(
             continue
         field = location[1]
         if isinstance(field, str) and field in metadata and field not in _IDENTITY_FIELDS:
-            invalid.setdefault(field, error["msg"])
+            invalid.setdefault(field, build_diagnosis(error["msg"]))
     return invalid
 
 

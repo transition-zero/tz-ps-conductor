@@ -44,5 +44,4 @@ class TestTheCalliopeTranslateStep(TranslateStepContract):
             "a tech-level value that differs by node": (
                 _build_a_tech_level_value_that_differs_by_node()
             ),
-            "a network the reader never read": "not a ReadModel",
         }

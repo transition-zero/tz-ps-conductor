@@ -95,6 +95,7 @@ The problem `type` slugs. The contract does not list them (decision 18), so this
 | `attribute-refused` | a component that the framework refuses (one problem for each refused attribute, never one for each pydantic error) |
 | `value-required` | a refused value that the component cannot be built without |
 | `series-misaligned` | a series whose rows do not match the timesteps |
+| `component-missing` | a series the file holds for a component it does not hold |
 | `structured-timesteps` | a time axis of pairs, such as `(2030, 2030-01-01 00:00)` |
 | `value-inconsistent` | an `Inconsistency` from the save check |
 | `reference-unresolved` | an `UnresolvedReference` from the save check |

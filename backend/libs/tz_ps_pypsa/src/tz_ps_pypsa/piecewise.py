@@ -23,13 +23,23 @@ from tz_ps_models.parameter import ValueKind
 logger = logging.getLogger(__name__)
 
 
-def import_curves(base_model: NetworkModel, components: Any, component_type: str) -> None:
+def import_curves(
+    base_model: NetworkModel,
+    components: Any,
+    component_type: str,
+    refused_components: frozenset[ComponentKey] = frozenset(),
+) -> None:
     piecewise = getattr(components, "piecewise", None)
     if not piecewise:
         return
     for attribute, frame in sorted(piecewise.items()):
         for name, x_values, values in _list_curves(frame, attribute, component_type):
-            _set_curve(base_model, ComponentKey(name, component_type), attribute, x_values, values)
+            key = ComponentKey(name, component_type)
+            if key in refused_components:
+                # The static pass refused this row and answered its problem, so a warning
+                # that the component is absent would say the same thing in weaker words.
+                continue
+            _set_curve(base_model, key, attribute, x_values, values)
 
 
 def _list_curves(

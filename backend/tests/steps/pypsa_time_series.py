@@ -301,8 +301,12 @@ def given_a_series_naming_an_absent_component(
 
 @then("the import fails, naming the component it could not find")
 def then_import_fails_component_not_found(series_context: SeriesContext) -> None:
-    assert series_context.import_error is not None
-    assert "no component" in str(series_context.import_error)
+    refused = series_context.import_error
+    assert isinstance(refused, InvalidNetworkFileError), refused
+    assert [
+        (problem.type, problem.component_type, problem.name, problem.attribute)
+        for problem in refused.problems
+    ] == [("component-missing", "Generator", "ghost", "p_max_pu")]
 
 
 @given(parsers.parse("a generator with an empty name carrying a {attribute} series"))

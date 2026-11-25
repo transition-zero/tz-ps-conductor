@@ -298,18 +298,16 @@ def _build_referenced_type_names(network_components: Any) -> dict[str, set[str]]
 
 
 class _BuiltComponent(NamedTuple):
-    """What a static row became: a component, or the problems that stopped it."""
-
     component: ComponentModel | None = None
     problems: tuple[LocatedMessage, ...] = ()
 
 
 class _ImportedGroup(NamedTuple):
-    """What one component group left behind: the problems of the rows the framework
-    refused, and the key of each of those rows, which the series pass skips."""
+    """The series pass and the curve pass skip a refused row, which has no component to
+    attach to and whose problem is already answered."""
 
-    problems: tuple[LocatedMessage, ...] = ()
-    refused_components: frozenset[ComponentKey] = frozenset()
+    kept: KeptProblems
+    refused_components: frozenset[ComponentKey]
 
 
 def _import_statics(
@@ -326,7 +324,7 @@ def _import_statics(
     `names_to_keep` is None for ordinary components (keep every row) and a name
     set for LineType/TransformerType (keep only the classified rows).
     """
-    problems: list[LocatedMessage] = []
+    kept = KeptProblems()
     refused: set[ComponentKey] = set()
     undeclared = _build_undeclared_columns(statics, declared)
     _log_case_clashes(undeclared, declared, component_type)
@@ -356,11 +354,11 @@ def _import_statics(
         )
         built = _build_component(metadata, component_type)
         if built.component is None:
-            problems.extend(built.problems)
+            kept.add(built.problems)
             refused.add(ComponentKey(name=str(component_name), component_type=component_type))
             continue
         base_model.add_or_replace(built.component)
-    return _ImportedGroup(tuple(problems), frozenset(refused))
+    return _ImportedGroup(kept, frozenset(refused))
 
 
 def _build_component(metadata: dict[str, Any], component_type: str) -> _BuiltComponent:
@@ -504,7 +502,7 @@ def _import_one_component_group(
     imported = _import_statics(
         base_model, statics, defaults, declared, component_type, names_to_keep
     )
-    import_curves(base_model, components, component_type)
+    import_curves(base_model, components, component_type, imported.refused_components)
     return imported
 
 
@@ -513,15 +511,31 @@ def _import_series(
     pypsa_network: Any,
     network_components: tuple[Any, ...],
     refused_components: frozenset[ComponentKey],
-) -> tuple[LocatedMessage, ...]:
+) -> KeptProblems:
     # Attach per-timestep series after the statics exist (a parameter is
     # rejected unless its component is already present). Imported lazily to
     # keep dynamics.py's import of this module one-directional.
     from tz_ps_pypsa.dynamics import import_dynamics
 
-    problems = import_dynamics(base_model, pypsa_network, network_components, refused_components)
+    kept = import_dynamics(base_model, pypsa_network, network_components, refused_components)
     import_snapshot_weightings(base_model, pypsa_network)
-    return problems
+    return kept
+
+
+def _build_untyped_refusal(
+    problems: list[LocatedMessage], failure: Exception
+) -> InvalidNetworkFileError:
+    """The problems already found are the only words the user has about this file, so an
+    error no pass typed must not throw them away: without this the import answers
+    ``network-file-unreadable`` and an empty list. The log keeps the cause, which the
+    error itself no longer carries."""
+    logger.warning(
+        "the PyPSA import stopped at an error it reports as no problem of its own, after "
+        "finding %d problem(s)",
+        len(problems),
+        exc_info=failure,
+    )
+    return InvalidNetworkFileError(problems)
 
 
 def import_pypsa_network(pypsa_network: Any, *, name: str | None = None) -> NetworkModel:
@@ -533,22 +547,29 @@ def import_pypsa_network(pypsa_network: Any, *, name: str | None = None) -> Netw
 
     kept = KeptProblems()
     refused: set[ComponentKey] = set()
-    for components in network_components:
-        component_type = _find_imported_component_type(components)
-        if component_type is None:
-            continue
-        imported = _import_one_component_group(base_model, components, component_type, referenced)
-        kept.append(imported.problems)
-        refused |= imported.refused_components
     try:
-        kept.append(
+        for components in network_components:
+            component_type = _find_imported_component_type(components)
+            if component_type is None:
+                continue
+            imported = _import_one_component_group(
+                base_model, components, component_type, referenced
+            )
+            kept.add_kept(imported.kept)
+            refused |= imported.refused_components
+        kept.add_kept(
             _import_series(base_model, pypsa_network, network_components, frozenset(refused))
         )
     except StructuredTimestepsError as structured:
         # Every series would look misaligned against a time axis the network could not
         # take, so the step stops here with the problems it already found.
-        kept.append((build_structured_timesteps_problem(str(structured)),))
+        kept.add((build_structured_timesteps_problem(str(structured)),))
         raise InvalidNetworkFileError(kept.list_problems()) from structured
+    except Exception as failure:
+        problems = kept.list_problems()
+        if not problems:
+            raise
+        raise _build_untyped_refusal(problems, failure) from failure
 
     import_constraints(base_model, getattr(pypsa_network, "meta", None))
     _log_negative_capacities(base_model)

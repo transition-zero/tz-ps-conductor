@@ -30,7 +30,11 @@ from tz_ps_models import (
     NetworkModel,
 )
 from tz_ps_models.framework import get_framework_or_fallback
-from tz_ps_models.network_import import build_misaligned_series_problem
+from tz_ps_models.network_import import (
+    KeptProblems,
+    build_misaligned_series_problem,
+    build_missing_component_problem,
+)
 from tz_ps_models.parameter import Parameter, SeriesSupport
 
 from tz_ps_pypsa.conductor_meta import find_conductor_meta
@@ -159,6 +163,13 @@ def _holds_only_numbers(column: pd.Series) -> bool:
     return others.empty or infer_dtype(others, skipna=False) in _NUMBER_KINDS
 
 
+def _build_missing_component_text(key: ComponentKey, attribute: str) -> str:
+    return (
+        f"a {attribute!r} series names {key.component_type} {key.name!r}, which the file "
+        "does not hold"
+    )
+
+
 def _build_misalignment_text(component_type: str, attribute: str) -> str:
     return (
         f"the {attribute!r} series of a {component_type!r} is written over rows that are not "
@@ -206,6 +217,7 @@ def _set_series(
                 component_type, attribute, _build_misalignment_text(component_type, attribute)
             ),
         )
+    problems: list[LocatedMessage] = []
     for component_name in frame.columns:
         if _has_no_name(component_name):
             # The static pass skips a row with no name, so its column here has no
@@ -230,10 +242,12 @@ def _set_series(
             continue
         component = target.base_model.find_component(key)
         if component is None:
-            raise ValueError(
-                f"no component {str(component_name)!r} of type {component_type!r} "
-                "to attach a series to"
+            problems.append(
+                build_missing_component_problem(
+                    key, attribute, _build_missing_component_text(key, attribute)
+                )
             )
+            continue
         values = column.to_numpy()
         try:
             parameter = Parameter(attribute=attribute, values=values)
@@ -248,7 +262,7 @@ def _set_series(
         # the component check again would reject exactly those, and would also fail for
         # a generic component of a case-variant type.
         component.set_parameter(parameter, check_capability=False)
-    return ()
+    return tuple(problems)
 
 
 def import_dynamics(
@@ -256,7 +270,7 @@ def import_dynamics(
     pypsa_network: Any,
     network_components: Any,
     refused_components: frozenset[ComponentKey] = frozenset(),
-) -> tuple[LocatedMessage, ...]:
+) -> KeptProblems:
     """Import per-timestep series from a PyPSA network into ``base_model``, and answer the
     problems of the frames it could not read.
 
@@ -265,10 +279,10 @@ def import_dynamics(
     ``network_components`` is the materialised collection the static pass already built;
     this pass reuses it and must not iterate a fresh ``pypsa_network.components``.
     """
-    problems: list[LocatedMessage] = []
+    kept = KeptProblems()
     timesteps = _find_timesteps(pypsa_network)
     if timesteps is None:
-        return ()
+        return kept
     base_model.timesteps = timesteps
     target = _SeriesTarget(base_model, timesteps, refused_components)
 
@@ -300,5 +314,5 @@ def import_dynamics(
             undeclared = attribute not in capable
             if undeclared and not _can_still_import(declared, attribute):
                 continue
-            problems.extend(_set_series(target, component_type, attribute, frame, undeclared))
-    return tuple(problems)
+            kept.add(_set_series(target, component_type, attribute, frame, undeclared))
+    return kept

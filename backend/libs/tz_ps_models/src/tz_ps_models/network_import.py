@@ -9,6 +9,7 @@ from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 
+from tz_ps_models.component import ComponentKey
 from tz_ps_models.errors import Inconsistency
 from tz_ps_models.types import StorableText, normalise_storable_text
 from tz_ps_models.version import VersionId
@@ -134,8 +135,7 @@ _UNMAPPED_FIELD = "unmapped"
 _NO_KIND_FITS = "the value in the file is not one this attribute can hold"
 _CORRECT_THE_VALUE = "Correct the value in the file, or leave it out, then import it again."
 # Pydantic prefixes a validator's own message, and a message may render a type as the
-# Python class it is. The prefix is taken out wherever it sits, because a reader's own
-# text about a refused value quotes pydantic's message inside its own sentence.
+# Python class it is.
 _PYDANTIC_PREFIX = "Value error, "
 _PYTHON_CLASS = re.compile(r" \(<class '[^']*'>\)")
 
@@ -182,13 +182,15 @@ def _build_refusal_message(reasons: Sequence[str]) -> str:
 
 
 def build_diagnosis(reason: str) -> str:
-    """A validator's own words, with pydantic's prefix and a Python class repr taken off,
-    so a reader of a problem sees no library's vocabulary."""
-    return _PYTHON_CLASS.sub("", reason.replace(_PYDANTIC_PREFIX, ""))
+    """One pydantic message as a reader's own words, with the prefix and a Python class
+    repr taken off. Called where a pydantic message enters, so nothing downstream has to
+    tell a library's wording from the file's own."""
+    return _PYTHON_CLASS.sub("", reason.removeprefix(_PYDANTIC_PREFIX))
 
 
 _REQUIRED_VALUE = "value-required"
 _MISALIGNED_SERIES = "series-misaligned"
+_MISSING_COMPONENT = "component-missing"
 _STRUCTURED_TIMESTEPS = "structured-timesteps"
 _MORE_PROBLEMS = "more-problems"
 
@@ -196,6 +198,7 @@ _CORRECT_THE_REQUIRED_VALUE = "Correct the value in the file, then import it aga
 _ALIGN_THE_SERIES = (
     "Write the series over the file's own timesteps, or leave it out, then import the file again."
 )
+_ADD_THE_COMPONENT = "Add the component to the file, or take the series out, then import it again."
 _FLATTEN_THE_TIME_AXIS = (
     "Write the file's time axis as one flat list of timesteps, then import it again."
 )
@@ -216,9 +219,7 @@ def build_required_value_problems(
             component_type=problem.component_type,
             name=problem.name,
             attribute=problem.attribute,
-            message=build_message_text(
-                build_diagnosis(problem.message), _CORRECT_THE_REQUIRED_VALUE
-            ),
+            message=build_message_text(problem.message, _CORRECT_THE_REQUIRED_VALUE),
         )
         for problem in refused
     )
@@ -233,7 +234,20 @@ def build_misaligned_series_problem(
         type=_MISALIGNED_SERIES,
         component_type=component_type,
         attribute=attribute,
-        message=build_message_text(build_diagnosis(diagnosis), _ALIGN_THE_SERIES),
+        message=build_message_text(diagnosis, _ALIGN_THE_SERIES),
+    )
+
+
+def build_missing_component_problem(
+    key: ComponentKey, attribute: str, diagnosis: str
+) -> LocatedMessage:
+    """A series the file holds for a component it does not hold."""
+    return LocatedMessage(
+        type=_MISSING_COMPONENT,
+        component_type=key.component_type,
+        name=key.name,
+        attribute=attribute,
+        message=build_message_text(diagnosis, _ADD_THE_COMPONENT),
     )
 
 
@@ -242,16 +256,18 @@ def build_structured_timesteps_problem(diagnosis: str) -> LocatedMessage:
     because the axis belongs to the whole network."""
     return LocatedMessage(
         type=_STRUCTURED_TIMESTEPS,
-        message=build_message_text(build_diagnosis(diagnosis), _FLATTEN_THE_TIME_AXIS),
+        message=build_message_text(diagnosis, _FLATTEN_THE_TIME_AXIS),
     )
 
 
 class KeptProblems:
-    """The problems one translate step found: the first ``max_kept``, and then one item
-    saying how many more the file holds.
+    """The problems one pass or one whole translate step found: the first ``max_kept``,
+    and then one item saying how many more there are.
 
-    Each pass answers its problems and the translate step appends them here, so a file of
-    a million refused rows never holds a problem for each.
+    Each pass keeps its own problems in one of these and answers it, so the cap bounds
+    every buffer a file fills and not only the last one. A file of a million refused rows
+    therefore holds ``max_kept`` problems for the pass, ``max_kept`` for the step that
+    took them in, and a count of the rest.
     """
 
     def __init__(self, max_kept: int = MAX_KEPT_PROBLEMS) -> None:
@@ -259,12 +275,17 @@ class KeptProblems:
         self._beyond_the_cap = 0
         self._max_kept = max_kept
 
-    def append(self, problems: Iterable[LocatedMessage]) -> None:
+    def add(self, problems: Iterable[LocatedMessage]) -> None:
         for problem in problems:
             if len(self._kept) < self._max_kept:
                 self._kept.append(problem)
             else:
                 self._beyond_the_cap += 1
+
+    def add_kept(self, found: KeptProblems) -> None:
+        """Take in what one pass kept, and the count it dropped under its own cap."""
+        self.add(found._kept)
+        self._beyond_the_cap += found._beyond_the_cap
 
     def list_problems(self) -> list[LocatedMessage]:
         if not self._beyond_the_cap:

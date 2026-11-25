@@ -169,8 +169,24 @@ def build_mapping_failure(attribute: str) -> AttributeFailure:
     )
 
 
-def _build_structured_timestep_text(item: Any) -> str:
-    return f"the time axis holds {item!r}, which is several labels rather than one timestep"
+_NOT_ONE_TIMESTEP = "rather than one timestep"
+
+
+def _build_label_part(part: Any) -> str:
+    try:
+        return normalise_timestep(part)
+    except ValueError:
+        return "a part of several labels"
+
+
+def _build_structured_label_text(label: tuple[Any, ...]) -> str:
+    written = ", ".join(_build_label_part(part) for part in label)
+    return f"the time axis holds ({written}), which is several labels {_NOT_ONE_TIMESTEP}"
+
+
+def _build_unwritable_label_text() -> str:
+    # A list, a mapping, a set or an array has no order this can write one part at a time.
+    return f"the time axis holds a label of several parts {_NOT_ONE_TIMESTEP}"
 
 
 def normalise_timestep(item: Any) -> str:
@@ -194,7 +210,7 @@ def normalise_timestep(item: Any) -> str:
     if item is None:
         raise ValueError("a timestep must not be None")
     if isinstance(item, tuple):
-        raise StructuredTimestepsError(_build_structured_timestep_text(item))
+        raise StructuredTimestepsError(_build_structured_label_text(item))
     if isinstance(item, str):
         return item
     if isinstance(item, datetime):
@@ -214,7 +230,7 @@ def normalise_timestep(item: Any) -> str:
         # A scalar reaches str() with a stable representation; a structured
         # timestep (list, dict, set, array, bytes) would be stringified to an
         # unstable repr, so reject it rather than silently coerce.
-        raise StructuredTimestepsError(_build_structured_timestep_text(item))
+        raise StructuredTimestepsError(_build_unwritable_label_text())
     # Normalise an integer-valued float so 1.0 and 1 canonicalise alike.
     # ``bool`` is an ``int`` subclass (not ``float``), so True/False are
     # unaffected and reach str() below.

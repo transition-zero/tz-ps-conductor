@@ -13,8 +13,11 @@ from typing import Any
 
 import pandas as pd
 import pytest
+from pydantic import ValidationError
 from tz_ps_models import InvalidNetworkFileError, LocatedMessage
 from tz_ps_models.network_import import MAX_KEPT_PROBLEMS
+from tz_ps_pypsa.invalid_values import find_invalid_fields
+from tz_ps_pypsa.models import parse_component
 from tz_ps_pypsa.statics import import_pypsa_network
 
 SNAPSHOTS = pd.Index(["s0", "s1", "s2"])
@@ -24,6 +27,7 @@ _GENERATOR_DEFAULTS = {"bus": "", "p_nom": 0.0, "p_max_pu": 1.0, "marginal_cost"
 _NUL_IN_A_NAME = "g\x000"
 # A LocatedMessage normalises the NUL character, so the problem names the row this way.
 _REPLACED_NUL_IN_A_NAME = "g\ufffd0"
+_NUL_IN_A_VALUE = "b\x000"
 
 
 def _build_frame(columns: dict[str, list[Any]], index: pd.Index = SNAPSHOTS) -> pd.DataFrame:
@@ -31,7 +35,9 @@ def _build_frame(columns: dict[str, list[Any]], index: pd.Index = SNAPSHOTS) -> 
 
 
 def _build_generators(
-    rows: dict[str, dict[str, Any]], dynamic: dict[str, pd.DataFrame] | None = None
+    rows: dict[str, dict[str, Any]],
+    dynamic: dict[str, pd.DataFrame] | None = None,
+    piecewise: dict[str, pd.DataFrame] | None = None,
 ) -> SimpleNamespace:
     static = pd.DataFrame.from_dict(
         {
@@ -49,6 +55,7 @@ def _build_generators(
         defaults=pd.DataFrame({"default": _GENERATOR_DEFAULTS}),
         static=static,
         dynamic=dynamic or {},
+        piecewise=piecewise or {},
     )
 
 
@@ -84,7 +91,7 @@ class TestARefusedComponent:
             ("attribute-refused", "Generator", _REPLACED_NUL_IN_A_NAME, "name")
         ]
 
-    def test_one_refused_attribute_answers_one_problem(self) -> None:
+    def test_a_component_refused_at_one_attribute_answers_one_problem(self) -> None:
         # Arrange
         network = _build_network([_build_generators({_NUL_IN_A_NAME: {"bus": "z1"}})])
 
@@ -135,7 +142,7 @@ class TestARefusedRequiredValue:
     def test_the_problem_holds_no_pydantic_prefix(self) -> None:
         # Arrange
         # A validator's own refusal, which pydantic prefixes with "Value error, ".
-        network = _build_network([_build_generators({"solar": {"bus": "b\x000"}})])
+        network = _build_network([_build_generators({"solar": {"bus": _NUL_IN_A_VALUE}})])
 
         # Act
         [problem] = _catch_problems(network)
@@ -253,6 +260,54 @@ class TestAStructuredTimeAxis:
         ]
 
 
+class TestTheWordsOfAStructuredTimeAxis:
+    def test_the_problem_writes_each_part_of_the_label_as_a_timestep(self) -> None:
+        # Arrange
+        pairs = pd.MultiIndex.from_product([[2030], pd.to_datetime(["2030-01-01"])])
+        network = _build_network([_build_generators({"solar": {"bus": "z1"}})], snapshots=pairs)
+
+        # Act
+        [problem] = _catch_problems(network)
+
+        # Assert
+        assert problem.message.startswith(
+            "the time axis holds (2030, 2030-01-01 00:00:00), which is several labels"
+        )
+
+    def test_the_problem_keeps_the_file_s_own_words(self) -> None:
+        # Arrange
+        # A label that reads as pydantic's own prefix must reach the user as the file
+        # wrote it.
+        pairs = pd.MultiIndex.from_product([["Value error, dawn"], ["s0"]])
+        network = _build_network([_build_generators({"solar": {"bus": "z1"}})], snapshots=pairs)
+
+        # Act
+        [problem] = _catch_problems(network)
+
+        # Assert
+        assert "Value error, dawn" in problem.message
+
+
+class TestTheReaderOfTheTaggedComponentErrors:
+    def test_it_takes_pydantic_s_prefix_off_each_reason(self) -> None:
+        # Arrange
+        metadata = {
+            "name": "solar",
+            "component_type": "Generator",
+            "bus": _NUL_IN_A_VALUE,
+            "unmapped": {},
+        }
+        with pytest.raises(ValidationError) as refused:
+            parse_component(metadata)
+
+        # Act
+        invalid = find_invalid_fields(refused.value, "Generator", metadata)
+
+        # Assert
+        assert list(invalid) == ["bus"]
+        assert invalid["bus"].startswith(f"{_NUL_IN_A_VALUE!r} holds the NUL character")
+
+
 class TestEveryProblemOfOneImport:
     def test_a_refused_component_and_a_misaligned_series_answer_both_problems(self) -> None:
         # Arrange
@@ -318,3 +373,95 @@ class TestARefusedComponentThatAlsoCarriesASeries:
 
         # Assert
         assert _list_places(problems) == [("value-required", "Generator", "solar", "bus")]
+
+
+class TestASeriesNamingNoComponent:
+    def _build_network(self) -> SimpleNamespace:
+        return _build_network(
+            [
+                _build_generators(
+                    {"solar": {"bus": "z1"}},
+                    {"p_max_pu": _build_frame({"ghost": [0.1, 0.2, 0.3]})},
+                )
+            ]
+        )
+
+    def test_it_answers_a_problem_naming_the_component_the_file_does_not_hold(self) -> None:
+        # Act
+        problems = _catch_problems(self._build_network())
+
+        # Assert
+        assert _list_places(problems) == [("component-missing", "Generator", "ghost", "p_max_pu")]
+
+    def test_the_problem_says_what_is_wrong_and_then_what_to_do_next(self) -> None:
+        # Act
+        [problem] = _catch_problems(self._build_network())
+
+        # Assert
+        assert problem.message.startswith(
+            "a 'p_max_pu' series names Generator 'ghost', which the file does not hold."
+        )
+        assert problem.message.endswith(
+            "Add the component to the file, or take the series out, then import it again."
+        )
+
+    def test_a_refused_row_and_a_series_naming_no_component_answer_both_problems(self) -> None:
+        # Arrange
+        network = _build_network(
+            [
+                _build_generators(
+                    {"solar": {"bus": 5}},
+                    {"p_max_pu": _build_frame({"ghost": [0.1, 0.2, 0.3]})},
+                )
+            ]
+        )
+
+        # Act
+        problems = _catch_problems(network)
+
+        # Assert
+        assert [problem.type for problem in problems] == ["value-required", "component-missing"]
+
+
+class TestAnErrorTheSeriesPassDoesNotType:
+    def test_it_keeps_the_problems_the_component_pass_already_found(self) -> None:
+        # Arrange
+        # Two timesteps of one name are a fault no pass of this rung types, and the
+        # problems already found are the only words the user has about the file.
+        network = _build_network(
+            [_build_generators({"solar": {"bus": 5}})], snapshots=pd.Index(["s0", "s0", "s1"])
+        )
+
+        # Act
+        problems = _catch_problems(network)
+
+        # Assert
+        assert [problem.type for problem in problems] == ["value-required"]
+
+
+class TestACurveOnARefusedComponent:
+    def test_it_warns_nothing_about_a_component_the_refusal_already_explains(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # Arrange
+        curve = pd.DataFrame(
+            [[0.0, 1.0], [10.0, 2.0]],
+            columns=pd.MultiIndex.from_tuples(
+                [("solar", "p_nom"), ("solar", "marginal_cost")], names=["name", "attribute"]
+            ),
+        )
+        network = _build_network(
+            [_build_generators({"solar": {"bus": 5}}, piecewise={"marginal_cost": curve})]
+        )
+
+        # Act
+        with caplog.at_level("WARNING"):
+            problems = _catch_problems(network)
+
+        # Assert
+        assert [problem.type for problem in problems] == ["value-required"]
+        assert not [
+            record
+            for record in caplog.records
+            if "is not in the imported network" in record.getMessage()
+        ]
