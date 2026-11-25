@@ -60,11 +60,10 @@ The stdio proxy is client code, so it lives with the command in `tz_ps_app`
 The official `mcp` Python SDK. `tz-ps-http` depends on `mcp==2.3.0`, the version the
 lock and the tests use. The release manifest is generated from that pin.
 
-The endpoint is stateless and answers each request with one JSON body
-(`json_response=True`). The read tools send no progress notifications, so nothing is
-lost. A later tool that reports progress while it waits, such as `get_import`, needs
-streamed responses, because a JSON body drops those notifications; that part switches
-the setting.
+The endpoint is stateless and streams each response as server-sent events
+(`json_response=False`, `text/event-stream`). The stream carries the progress
+notifications `get_import` sends while it waits, then the call's result. A JSON body
+would drop those notifications.
 
 ### Whether it is on
 
@@ -115,9 +114,12 @@ declares an output schema from its return type. A listing reads records
 (`list_project_records`, `list_network_records`), never a whole `Project`, and opens a
 project only to list the networks of one that matches.
 
-A failure the tool expects, such as a project, network or version that does not exist,
-is raised as the SDK's `ToolError`, so the client reads the reason. The SDK reports any
-other exception as a crash, with a generic message.
+A failure the tool expects is raised as the SDK's `ToolError`, so the client reads the
+reason. The tools turn only typed refusals into one: the conductor's, the models', the
+HTTP adapter's and the MCP package's own errors, and the warehouse's not-found,
+already-exists, conflict and refused-change errors. A file the server cannot read is a
+refusal that names it. The SDK reports any other exception as a crash, with a generic
+message, so an internal bug never reads as a refusal.
 
 - `list_projects` lists every project: name, description, when it was created, and how
   many networks it holds. It does not embed the networks.
@@ -127,19 +129,70 @@ other exception as a crash, with a generic message.
   `list_networks` plus the project name, and no values. `project` and `network` are
   exact names. `version_id` omitted reads the current version.
 
-Tools that create or change a network also call `Project` in this process. A file they
-read has to be inside the import folder, which is the storage root's `imports` folder
-unless `mcp.import_folder` names another.
+#1425 adds the tools that build a network. Each calls `Project` in this process, and a
+refusal writes nothing.
+
+- `create_project` creates a project.
+- `create_network` creates a network with no components as version 1. It takes one time
+  axis or none: `timesteps`, the labels themselves; `span`, a start, then a length or an
+  end, and a step, as the page's Define tab takes them; or `csv`, one column of a CSV
+  file, named by its header or its number. An axis holds at most 100,000 timesteps, and
+  a CSV is read to at most one row more, so a series file named by mistake is refused
+  before it is parsed. It answers the framework as the stored network spells it.
+- `copy_network` copies one version of a network as version 1 of a new one, and answers
+  the version it copied.
+- `set_timesteps` replaces the time axis as a new version, while the network holds no
+  series.
+- `add_components` adds a batch of components as one version. Each component passes the
+  checks the component routes apply, shared in `tz_ps_http.component_checks`: a name
+  other than `.` or `..`, no series among the attributes, and finite numbers. One refused
+  component writes none of them.
+- `write_series` writes series onto components that exist, as one version. `null`
+  removes a series; an empty list is refused, since the warehouse reads it as a removal,
+  and so is a series named twice.
+- `import_network_file` submits the same durable import the REST API uses, and answers an
+  import id. `get_import` waits up to `wait_seconds`, at most 50, under the 60 seconds
+  after which the clients tested give up on a call, and sends progress while it waits.
+  `wait_seconds` must be a finite number.
+
+### The import folder
+
+A tool reads a file, a network file or a timestep CSV, only from the import folder. The
+folder is `mcp.import_folder`, or the storage root's `mcp-imports` folder when that is
+unset. A relative path is read from the folder. A path that resolves outside it, through
+`..` or a link, is refused before a byte is read.
+
+The folder may not be, hold or sit inside the storage root's `imports` folder, where the
+server stages uploads and deletes them, so start-up refuses such a setting. A user who
+tidies the import folder then cannot delete a staged file, and a tool cannot read one.
+
+### Size limits
+
+An HTTP upload keeps `http_server.max_import_bytes`, 1 GiB by default, as the network file
+import design decided. An import by path has no limit beyond the disk, as decision 6 of
+the epic chose a path so that a multi-GB `.nc` file needs none.
+
+### The lists in the frontends
+
+A network an MCP client creates shows in the frontends without a reload. Every list that
+shows networks or projects polls every 5 seconds, but only while the `mcp_server`
+capability is available, so a server with MCP off is not polled. A pending or failed read
+of the capabilities counts as not served, and a 4xx answer stops the poll.
 
 ## Tests
 
 - `tests/features/mcp_server.feature` drives the tools through the SDK's in-memory
-  client: the tool list, `list_projects` and `get_network`.
+  client: the exact tool list and which tools are read-only, `list_projects`,
+  `get_network`, a network built through the tools that the API reads and solves, an
+  import from the import folder at version 1, and a refusal of a path outside it.
 - `tests/contract/mcp_endpoint.py` holds the route checks: the endpoint answers beside
-  the API's own 405, is absent and reported unavailable when off, accepts a loopback
-  `Host` without a port, and refuses a foreign `Origin` with 403.
-- `tz_ps_http`'s own tests cover each tool's answers and schema, and the start-up
-  warning; `tz_ps_app`'s cover the proxy's two failure messages.
+  the API's own 405 over a streamed response, is absent and reported unavailable when
+  off, accepts a loopback `Host` without a port, refuses a foreign `Origin` with 403,
+  reads its folder from the config, and refuses a folder that overlaps the staged
+  uploads.
+- `tz_ps_http`'s own tests cover each tool's answers, refusals and schema, the progress
+  `get_import` sends, the time axis, and the start-up warning; `tz_ps_app`'s cover the
+  proxy's two failure messages.
 
 ## Left to a later part
 
