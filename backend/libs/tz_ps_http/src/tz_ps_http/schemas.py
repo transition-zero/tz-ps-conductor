@@ -1090,6 +1090,7 @@ class WorkflowRun(BaseModel):
     submitted_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
+    expires_at: datetime | None
 
 
 class WorkflowRunPage(BaseModel):

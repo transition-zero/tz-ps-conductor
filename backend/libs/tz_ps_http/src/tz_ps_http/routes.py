@@ -85,6 +85,7 @@ from tz_ps_models import (
     Run,
     RunInput,
     RunMethod,
+    RunRetention,
     SeriesIndex,
     SolveOption,
     StepRecord,
@@ -158,6 +159,7 @@ from tz_ps_conductor.dependencies import (
     build_network_exports,
     get_export_executor,
     get_object_store,
+    get_run_retention,
     get_workflow_run_store,
 )
 from tz_ps_conductor.errors import NetworkNotSolvedError
@@ -313,6 +315,8 @@ ImportStoreDep = Annotated[ImportStore, Depends(get_import_store_dependency)]
 ImportStagingSpaceDep = Annotated[ImportStagingSpace, Depends(get_import_staging_space_dependency)]
 ImportExecutorDep = Annotated[ImportExecutor, Depends(get_import_executor_dependency)]
 WorkflowRunStoreDep = Annotated[WorkflowRunStore, Depends(get_workflow_run_store_dependency)]
+
+RunRetentionDep = Annotated[RunRetention, Depends(get_run_retention)]
 ObjectStoreDep = Annotated[ObjectStore, Depends(get_object_store_dependency)]
 
 
@@ -4323,13 +4327,14 @@ def _build_failure_reason(outcome: Outcome) -> str:
 def list_workflow_runs(
     project: ProjectSegment,
     store: WorkflowRunStoreDep,
+    retention: RunRetentionDep,
     limit: PageLimit = 50,
     offset: PageOffset = 0,
 ) -> schemas.WorkflowRunPage:
     project_filter = WorkflowRunFilter(project=project)
     records = store.list(project_filter, offset=offset, limit=limit)
     return schemas.WorkflowRunPage(
-        items=[_build_workflow_run_resource(record) for record in records],
+        items=[_build_workflow_run_resource(record, retention) for record in records],
         total=store.read_count(project_filter),
         limit=limit,
         offset=offset,
@@ -4346,9 +4351,13 @@ def list_workflow_runs(
         "The server stores no workflow, so a workflow is the name that its runs give it."
     ),
 )
-def list_workflows(project: ProjectSegment, store: WorkflowRunStoreDep) -> schemas.WorkflowPage:
+def list_workflows(
+    project: ProjectSegment, store: WorkflowRunStoreDep, retention: RunRetentionDep
+) -> schemas.WorkflowPage:
     latest_runs = store.list(WorkflowRunFilter(project=project, is_latest_of_each_workflow=True))
-    return schemas.WorkflowPage(items=[_build_workflow(record) for record in latest_runs])
+    return schemas.WorkflowPage(
+        items=[_build_workflow(record, retention) for record in latest_runs]
+    )
 
 
 @router.get(
@@ -4359,9 +4368,9 @@ def list_workflows(project: ProjectSegment, store: WorkflowRunStoreDep) -> schem
     tags=["workflow-runs"],
 )
 def get_workflow_run(
-    run_id: WorkflowRunIdSegment, store: WorkflowRunStoreDep
+    run_id: WorkflowRunIdSegment, store: WorkflowRunStoreDep, retention: RunRetentionDep
 ) -> schemas.WorkflowRun:
-    return _build_workflow_run_resource(store.get(run_id))
+    return _build_workflow_run_resource(store.get(run_id), retention)
 
 
 @router.get(
@@ -4517,7 +4526,9 @@ def _serialize_run_project(record: WorkflowRunRecord) -> str | None:
     return None if project is None else serialize_project_name(project)
 
 
-def _build_workflow_run_resource(record: WorkflowRunRecord) -> schemas.WorkflowRun:
+def _build_workflow_run_resource(
+    record: WorkflowRunRecord, retention: RunRetention
+) -> schemas.WorkflowRun:
     return schemas.WorkflowRun(
         id=record.run_id,
         name=record.request.workflow_name,
@@ -4527,13 +4538,16 @@ def _build_workflow_run_resource(record: WorkflowRunRecord) -> schemas.WorkflowR
         submitted_at=record.created_at,
         started_at=record.started_at,
         finished_at=record.finished_at,
+        expires_at=retention.build_expiry(record.finished_at),
     )
 
 
-def _build_workflow(latest_run: WorkflowRunRecord) -> schemas.Workflow:
+def _build_workflow(latest_run: WorkflowRunRecord, retention: RunRetention) -> schemas.Workflow:
     name = latest_run.request.workflow_name
     assert name is not None  # the filter keeps no run that names no workflow
-    return schemas.Workflow(name=name, latest_run=_build_workflow_run_resource(latest_run))
+    return schemas.Workflow(
+        name=name, latest_run=_build_workflow_run_resource(latest_run, retention)
+    )
 
 
 def _build_workflow_run_step(step: StepRecord) -> schemas.WorkflowRunStep:

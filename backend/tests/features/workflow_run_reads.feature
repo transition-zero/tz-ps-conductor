@@ -201,3 +201,31 @@ Feature: Reading the workflow runs of a project, and one run with its steps
       | limit=0   |
       | limit=201 |
       | offset=-1 |
+
+  Scenario: An ended run says the day it is kept until
+    Given workflow run "ended" of "raise-gas" in project "Demo" is queued
+    And workflow run "ended" starts
+    And workflow run "ended" ends "succeeded"
+    When workflow run "ended" is read
+    Then the API answers 200
+    And the run expires 30 days after it finished
+
+  Scenario Outline: A run that has not ended is kept until nobody knows
+    Given workflow run "live" of "raise-gas" in project "Demo" is queued
+    And workflow run "live" <starting>
+    When workflow run "live" is read
+    Then the API answers 200
+    And the run says when it expires: null
+
+    Examples:
+      | starting   |
+      | is queued  |
+      | starts     |
+
+  Scenario: Each ended run of a listing says the day it is kept until
+    Given workflow run "ended" of "raise-gas" in project "Demo" is queued
+    And workflow run "ended" starts
+    And workflow run "ended" ends "succeeded"
+    When the workflow runs of project "Demo" are listed
+    Then the API answers 200
+    And each listed run that ended expires 30 days after it finished

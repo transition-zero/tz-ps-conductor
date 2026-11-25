@@ -87,4 +87,9 @@ export interface WorkflowRun {
      * @nullable
      */
   finished_at: string | null;
+  /**
+     * When this server deletes the run for its age. Null until the run ends, because a run that has not ended never ages. On the free plan, which `GET /capabilities` reports as `run_history`, a later run of the same workflow deletes this one before then.
+     * @nullable
+     */
+  expires_at: string | null;
 }
