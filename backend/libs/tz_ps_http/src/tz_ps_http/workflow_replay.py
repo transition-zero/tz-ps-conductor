@@ -77,11 +77,27 @@ def build_workflow(form: WorkflowForm) -> Workflow:
     """Raises ``InvalidWorkflowError``, whose ``location`` is the path in the form, for a
     document the builder or a conversion refuses."""
     catalog = _StepCatalog.build()
-    workflow = Workflow(form.name)
+    workflow = _build_named_workflow(form.name)
     for index, variable in enumerate(form.variables):
         _add_variable(workflow, variable, catalog, f"variables.{index}")
     _replay_block(workflow, form.steps, catalog, "steps")
     return workflow
+
+
+class _Ambiguous:
+    """The type an Enum name binds to when more than one step module defines one."""
+
+
+_AMBIGUOUS: Final[type] = _Ambiguous
+
+
+def _build_named_workflow(name: str) -> Workflow:
+    """``Workflow`` validates the name, and that refusal belongs to the form's own field
+    rather than escaping as this package's malformed-name error."""
+    try:
+        return Workflow(name)
+    except ValueError as refusal:
+        raise InvalidWorkflowError("name", str(refusal)) from refusal
 
 
 def _add_variable(
@@ -262,6 +278,12 @@ class _StepCatalog:
 
     def get_variable_type(self, name: str, place: str) -> type:
         found = self.variable_types.get(name)
+        if found is _AMBIGUOUS:
+            raise InvalidWorkflowError(
+                place,
+                f"more than one step module of this server defines an Enum named {name!r}, "
+                "so a form cannot say which one it means",
+            )
         if found is None:
             raise InvalidWorkflowError(
                 place,
@@ -284,8 +306,17 @@ def _list_step_enums(functions: Iterable[Callable[..., object]]) -> dict[str, ty
         for annotation in _list_annotations(function):
             for held in _iterate_members(annotation):
                 if isinstance(held, type) and issubclass(held, Enum):
-                    found[held.__name__] = held
+                    _record_step_enum(found, held)
     return found
+
+
+def _record_step_enum(found: dict[str, type], held: type) -> None:
+    """A form names a variable's type by its class name alone, so two enums of one name
+    cannot be told apart. The name binds to neither, and ``get_variable_type`` refuses it,
+    rather than binding to whichever signature this server read last."""
+    name = held.__name__
+    if found.setdefault(name, held) is not held:
+        found[name] = _AMBIGUOUS
 
 
 def _list_annotations(function: Callable[..., object]) -> list[Any]:
@@ -447,7 +478,7 @@ def _holds_the_value(annotation: Any, given: JsonValue) -> bool:
         return False
     if issubclass(held, Enum | BaseModel) or held is tuple:
         return False
-    if _is_list_of_models(annotation):
+    if _is_list_of_models(annotation) or _is_list_of_enums(annotation):
         return False
     return isinstance(given, held)
 
@@ -487,6 +518,8 @@ def _build_conversion(given: JsonValue, annotation: Any) -> _Converted:
         return _validate(given, annotation)
     if _is_list_of_models(annotation) and isinstance(given, list):
         return _validate(given, annotation)
+    if _is_list_of_enums(annotation) and isinstance(given, list):
+        return _validate(given, annotation)
     if annotation is float and isinstance(given, int) and not isinstance(given, bool):
         return _build_float(given)
     return _Converted(False)
@@ -494,6 +527,15 @@ def _build_conversion(given: JsonValue, annotation: Any) -> _Converted:
 
 def _remove_metadata(annotation: Any) -> Any:
     return get_args(annotation)[0] if get_origin(annotation) is Annotated else annotation
+
+
+def _is_list_of_enums(annotation: Any) -> bool:
+    """A list whose member is an Enum, whose JSON members are the members' values. Pydantic
+    reads each back, as it does for a list of models."""
+    if get_origin(annotation) is not list:
+        return False
+    members = get_args(annotation)
+    return len(members) == 1 and isinstance(members[0], type) and issubclass(members[0], Enum)
 
 
 def _is_list_of_models(annotation: Any) -> bool:

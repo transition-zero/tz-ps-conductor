@@ -10,6 +10,7 @@ from __future__ import annotations
 import ast
 import inspect
 from collections.abc import Sequence
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any, get_args
 
@@ -361,3 +362,46 @@ def test_a_framework_on_a_variable_that_names_no_network_is_refused() -> None:
 
     with pytest.raises(InvalidWorkflowError, match="framework"):
         build_workflow(form)
+
+
+def test_a_list_of_enum_values_reads_back_as_its_members() -> None:
+    """A parameter annotated `list[OnInfeasible]` stores each member as its value, and the
+    predicate would otherwise hold the JSON list and leave the strings as they are."""
+    built = workflow_replay._build_plain_value(["continue"], list[OnInfeasible], "place")
+
+    assert built == [OnInfeasible.CONTINUE]
+    assert isinstance(built[0], OnInfeasible)
+
+
+def test_a_refused_workflow_name_is_reported_at_the_form_s_name() -> None:
+    """`Workflow` validates the name, and that refusal sat outside the translation, so it
+    escaped as this package's own error with no place in the form."""
+    form = build_workflow_form(_build_raise_gas()._graph)
+    form.name = "a name a path cannot carry: /"
+
+    with pytest.raises(InvalidWorkflowError) as refusal:
+        build_workflow(form)
+
+    assert refusal.value.location == "name"
+
+
+def test_an_enum_name_two_step_modules_define_is_refused_rather_than_guessed() -> None:
+    """A form names a variable's type by its class name alone, so two enums of one name
+    cannot be told apart, and binding to whichever signature was read last is a silent
+    choice between them. The first half is the detection, the second the refusal."""
+
+    class Mode(StrEnum):
+        FIRST = "first"
+
+    class Second(StrEnum):
+        SECOND = "second"
+
+    Second.__name__ = "Mode"
+    found: dict[str, type] = {}
+    workflow_replay._record_step_enum(found, Mode)
+    workflow_replay._record_step_enum(found, Second)
+    assert found["Mode"] is workflow_replay._AMBIGUOUS
+
+    catalog = workflow_replay._StepCatalog({}, found)
+    with pytest.raises(InvalidWorkflowError, match="more than one step module"):
+        catalog.get_variable_type("Mode", "variables.0.type")
