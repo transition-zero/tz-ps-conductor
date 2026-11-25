@@ -580,28 +580,46 @@ def test_a_pydantic_refusal_is_recorded_without_its_url_or_its_input(
     assert outcome.problems == ()
 
 
-_REMEDY_BY_LOAD_FAILURE = {
-    LoadFailureReason.FILE_NOT_FOUND: (
-        "The server lost the file before it read it. Upload the file again."
-    ),
+_DIAGNOSIS_BY_LOAD_FAILURE = {
+    LoadFailureReason.FILE_NOT_FOUND: "The server no longer has the file that you uploaded.",
     LoadFailureReason.PERMISSION_DENIED: (
-        "The server could not open the file it staged. Upload the file again."
+        "The server has the file that you uploaded, but it cannot open it."
     ),
-    LoadFailureReason.NOT_A_FILE: (
-        "The upload did not reach the server as a file. Upload the file again."
-    ),
+    LoadFailureReason.NOT_A_FILE: "The upload did not reach the server as one file.",
     LoadFailureReason.UNREADABLE_CONTENT: (
-        "Check that the file holds a network in this format. Then upload it again."
+        "The server could not read this file as a file in this format."
     ),
     LoadFailureReason.LOAD_FAILED: (
-        "Check that the file is a whole, undamaged network file. Then upload it again."
+        "The server read the file, but it found no network of this format in it."
+    ),
+}
+
+_REMEDY_BY_LOAD_FAILURE = {
+    LoadFailureReason.FILE_NOT_FOUND: "Upload the file again.",
+    LoadFailureReason.PERMISSION_DENIED: (
+        "Upload the file again. If the next import also fails, tell your administrator."
+    ),
+    LoadFailureReason.NOT_A_FILE: (
+        "Upload one network file. Do not upload a folder or a web address."
+    ),
+    LoadFailureReason.UNREADABLE_CONTENT: (
+        "Check that the file is complete and that you chose the correct format. "
+        "Then upload the file again."
+    ),
+    LoadFailureReason.LOAD_FAILED: (
+        "Choose the format that matches the file, or upload a file that holds a network."
     ),
 }
 
 
-def test_every_load_failure_reason_has_a_remedy_of_its_own() -> None:
-    assert set(_REMEDY_BY_LOAD_FAILURE) == set(LoadFailureReason)
-    assert len(set(_REMEDY_BY_LOAD_FAILURE.values())) == len(LoadFailureReason)
+def _build_expected_text(reason: LoadFailureReason) -> str:
+    return f"{_DIAGNOSIS_BY_LOAD_FAILURE[reason]} {_REMEDY_BY_LOAD_FAILURE[reason]}"
+
+
+def test_every_load_failure_reason_has_a_diagnosis_and_a_remedy_of_its_own() -> None:
+    for words in (_DIAGNOSIS_BY_LOAD_FAILURE, _REMEDY_BY_LOAD_FAILURE):
+        assert set(words) == set(LoadFailureReason)
+        assert len(set(words.values())) == len(LoadFailureReason)
 
 
 @pytest.mark.parametrize("reason", list(LoadFailureReason))
@@ -610,7 +628,7 @@ def test_a_file_the_reader_cannot_open_is_recorded_with_its_own_remedy_and_no_pr
 ) -> None:
     # Arrange
     def refuse() -> None:
-        raise NetworkLoadError(reason, "the reader would not open it")
+        raise NetworkLoadError(reason)
 
     imports = build_imports(refuse)
 
@@ -619,4 +637,59 @@ def test_a_file_the_reader_cannot_open_is_recorded_with_its_own_remedy_and_no_pr
 
     # Assert
     assert (outcome.load_failure_reason, outcome.problems) == (reason.value, ())
-    assert outcome.detail == (f"the reader would not open it. {_REMEDY_BY_LOAD_FAILURE[reason]}")
+    assert outcome.detail == _build_expected_text(reason)
+
+
+@pytest.mark.parametrize("reason", list(LoadFailureReason))
+def test_a_load_failure_is_recorded_with_no_reason_slug_in_the_words_the_user_reads(
+    build_imports: BuildImports, reason: LoadFailureReason
+) -> None:
+    # Arrange
+    def refuse() -> None:
+        raise NetworkLoadError(reason)
+
+    imports = build_imports(refuse)
+
+    # Act
+    outcome = _import(imports, "import-1")
+
+    # Assert
+    assert outcome.detail is not None
+    assert [slug for slug in LoadFailureReason if slug.value in outcome.detail] == []
+
+
+def test_a_load_failure_keeps_the_words_of_the_reader_after_the_diagnosis(
+    build_imports: BuildImports,
+) -> None:
+    # Arrange
+    said = "did not find a match in any of xarray's installed IO backends"
+
+    def refuse() -> None:
+        raise NetworkLoadError(LoadFailureReason.UNREADABLE_CONTENT, said)
+
+    imports = build_imports(refuse)
+
+    # Act
+    outcome = _import(imports, "import-1")
+
+    # Assert
+    reason = LoadFailureReason.UNREADABLE_CONTENT
+    assert outcome.detail == (
+        f"{_DIAGNOSIS_BY_LOAD_FAILURE[reason]} {said}. {_REMEDY_BY_LOAD_FAILURE[reason]}"
+    )
+
+
+def test_a_load_failure_leaves_out_a_one_word_detail_a_caller_branches_on(
+    build_imports: BuildImports,
+) -> None:
+    # Arrange
+    def refuse() -> None:
+        raise NetworkLoadError(LoadFailureReason.LOAD_FAILED, "not_pypsa")
+
+    imports = build_imports(refuse)
+
+    # Act
+    outcome = _import(imports, "import-1")
+
+    # Assert
+    assert outcome.detail == _build_expected_text(LoadFailureReason.LOAD_FAILED)

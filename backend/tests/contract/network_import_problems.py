@@ -159,7 +159,14 @@ def test_a_file_the_reader_cannot_open_answers_a_remedy_and_no_problems(
         # Assert
         assert imported["load_failure_reason"] == "unreadable_content"
         assert imported["problems"] == []
-        assert "Check that the file holds a network in this format." in imported["error"]
+        assert imported["error"].startswith(
+            "The server could not read this file as a file in this format."
+        )
+        assert imported["error"].endswith(
+            "Check that the file is complete and that you chose the correct format. "
+            "Then upload the file again."
+        )
+        assert "unreadable_content" not in imported["error"]
 
 
 def test_each_warning_answers_its_component_type_name_and_attribute_apart(
