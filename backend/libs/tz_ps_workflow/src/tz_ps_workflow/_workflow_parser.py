@@ -15,6 +15,7 @@ from tz_ps_workflow._module_parts import ModuleParts, build_read_names
 from tz_ps_workflow._names import CURRENT_PASS_NAME, LOOP_INPUT_NAME, LOOP_ITEM_NAME
 from tz_ps_workflow._parsed import (
     ParsedBody,
+    ParsedFunction,
     ParsedPass,
     ParsedStatement,
     ParsedVariable,
@@ -71,7 +72,30 @@ class _BodyParse:
         passes = PassNames(frozenset(function.name for function in parts.functions[1:]))
         self._parse_entry(self.parsed.workflow, passes)
         for statement in others:
-            self._parse_pass(_get_function(self.source, statement), passes)
+            function = _get_function(self.source, statement)
+            if passes.is_pass(function.name) or _has_loop_input(function):
+                self._parse_pass(function, passes)
+            else:
+                self._parse_function(function, passes)
+
+    def _parse_function(self, function: ast.FunctionDef, passes: PassNames) -> None:
+        """A function of the workflow, which no loop names: its parameters, its steps, and
+        ``return <its result>``. Its return type follows from the graph, so the comparison with
+        the generated module reads it."""
+        parsed = ParsedFunction(function)
+        self.parsed.functions.append(parsed)
+        _validate_no_decorator(self.source, function)
+        parameters = _list_parameters(self.source, function)
+        _validate_no_type_parameter(self.source, function)
+        names = self._build_names(function, [parameter.node.arg for parameter in parameters])
+        for parameter in parameters:
+            parsed.parameters.append(_parse_variable(parameter, names))
+        *statements, last = function.body
+        for statement in statements:
+            parsed.statements.append(parse_statement(statement, BlockContext(names, passes)))
+        if not (isinstance(last, ast.Return) and last.value is not None):
+            raise self.source.build_refusal(last, "a function ends with return <its result>")
+        parsed.result = parse_value(last.value, names)
 
     def _parse_entry(self, workflow: ParsedWorkflow, passes: PassNames) -> None:
         function = workflow.node
@@ -236,6 +260,11 @@ def _list_pass_variables(source: Source, function: ast.FunctionDef) -> list[str]
         place: Positioned = parameters[0] if parameters else function
         raise source.build_refusal(place, f"a pass function takes {LOOP_INPUT_NAME} first")
     return [parameter.arg for parameter in parameters[1:]]
+
+
+def _has_loop_input(function: ast.FunctionDef) -> bool:
+    parameters = function.args.args
+    return bool(parameters) and parameters[0].arg == LOOP_INPUT_NAME
 
 
 def _has_current_pass(function: ast.FunctionDef) -> bool:

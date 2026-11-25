@@ -13,8 +13,8 @@ from tz_ps_workflow._graph import (
     LoopStep,
     Step,
     WorkflowGraph,
+    iterate_graph_steps,
     iterate_loops,
-    iterate_steps,
 )
 from tz_ps_workflow._imports import iterate_imported_names
 from tz_ps_workflow._names import (
@@ -48,6 +48,9 @@ def validate_module_names(graph: WorkflowGraph) -> None:
             )
     for loop in iterate_loops(graph.steps):
         _validate_loop_keywords(graph, loop)
+    for function in graph.functions:
+        for loop in iterate_loops(function.steps):
+            _validate_loop_keywords(function.build_graph(), loop)
 
 
 def _iterate_module_names(graph: WorkflowGraph) -> Iterator[tuple[str, str]]:
@@ -56,7 +59,9 @@ def _iterate_module_names(graph: WorkflowGraph) -> Iterator[tuple[str, str]]:
     yield build_python_name(graph.name), f"the workflow {graph.name!r}"
     for variable in graph.variables:
         yield variable.name, f"the variable {variable.name!r}"
-    for step in iterate_steps(graph.steps):
+    for function in graph.functions:
+        yield build_python_name(function.name), f"the function {function.name!r}"
+    for step in iterate_graph_steps(graph):
         yield from _iterate_step_names(step)
     if any(isinstance(part, Absolute) for part in _iterate_condition_parts(graph)):
         yield ABS_NAME, "the built-in abs, which a condition calls"
@@ -82,7 +87,7 @@ def _iterate_loop_test_names(loop: LoopStep) -> Iterator[tuple[str, str]]:
 
 
 def _iterate_condition_parts(graph: WorkflowGraph) -> Iterator[object]:
-    for step in iterate_steps(graph.steps):
+    for step in iterate_graph_steps(graph):
         if isinstance(step, ConditionStep):
             yield from iterate_condition_parts(step.condition)
         elif isinstance(step, LoopStep):

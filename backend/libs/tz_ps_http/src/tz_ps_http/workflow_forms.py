@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import Enum
 from typing import Annotated, Any, Final, Literal, assert_never, cast
@@ -27,11 +29,13 @@ from tz_ps_workflow import (
 from tz_ps_workflow import Any as AnyOf
 from tz_ps_workflow.graph import (
     Absolute,
+    CallStep,
     Comparison,
     ConditionStep,
     Division,
     FinishCheck,
     ForEachStep,
+    FunctionDefinition,
     LoopStep,
     Step,
     StepCall,
@@ -45,10 +49,15 @@ from tz_ps_workflow.graph import (
 )
 from tz_ps_workflow.steps import Add, Scale, Set
 
+from tz_ps_conductor import Network
 from tz_ps_http.errors import UnconvertibleGraphError
 
 _CHANGE_KEYS: Final[Mapping[type, str]] = {Set: "$set", Add: "$add", Scale: "$scale"}
 _FINISH_CHECK_PLACE: Final = "a finished-when test"
+NETWORK_PARAMETER_TYPE: Final = "Network"
+# True while the nodes of a function are built: a function reads its parameters alone, so
+# each Var in it is a parameter, which the form writes as $param.
+_IS_IN_FUNCTION: Final[ContextVar[bool]] = ContextVar("is_in_function", default=False)
 
 
 class WorkflowVariable(BaseModel):
@@ -90,6 +99,14 @@ class WorkflowForEachNode(BaseModel):
     body: list[WorkflowNode]
 
 
+class WorkflowCallNode(BaseModel):
+    kind: Literal["call"]
+    id: str
+    function: str
+    input: JsonValue | MISSING = MISSING
+    arguments: dict[str, JsonValue] | MISSING = MISSING
+
+
 class WorkflowFinishedWhenNode(BaseModel):
     kind: Literal["finished_when"]
     condition: JsonValue
@@ -101,14 +118,32 @@ WorkflowNode = Annotated[
     | WorkflowConditionNode
     | WorkflowLoopUntilNode
     | WorkflowForEachNode
+    | WorkflowCallNode
     | WorkflowFinishedWhenNode,
     Field(discriminator="kind"),
 ]
 
 
+class WorkflowFunctionParameter(BaseModel):
+    name: str
+    type: str
+    default: JsonValue | MISSING = MISSING
+
+
+class WorkflowFunction(BaseModel):
+    """``id`` and ``name`` are the same text."""
+
+    id: str
+    name: str
+    parameters: list[WorkflowFunctionParameter]
+    steps: list[WorkflowNode]
+    result: JsonValue
+
+
 class WorkflowForm(BaseModel):
     name: str
     variables: list[WorkflowVariable]
+    functions: list[WorkflowFunction] | MISSING = MISSING
     steps: list[WorkflowNode]
 
 
@@ -147,10 +182,12 @@ class WorkflowStepDescription(BaseModel):
 
 def build_workflow_form(graph: WorkflowGraph) -> WorkflowForm:
     """Raises ``UnconvertibleGraphError`` for a part of the graph that the form cannot hold."""
-    node_builder = _NodeBuilder(_build_step_catalog())
+    node_builder = _NodeBuilder(_build_step_catalog(), graph)
+    functions = [node_builder.build_function(function) for function in graph.functions]
     return WorkflowForm(
         name=graph.name,
         variables=[_build_variable(variable) for variable in graph.variables],
+        functions=functions or MISSING,
         steps=node_builder.build_block(graph.steps, None),
     )
 
@@ -186,6 +223,17 @@ def _build_step_catalog() -> _StepCatalog:
 @dataclass(frozen=True)
 class _NodeBuilder:
     catalog: _StepCatalog
+    graph: WorkflowGraph
+
+    def build_function(self, function: FunctionDefinition) -> WorkflowFunction:
+        with _build_in_function():
+            return WorkflowFunction(
+                id=function.name,
+                name=function.name,
+                parameters=[_build_function_parameter(held) for held in function.parameters],
+                steps=self.build_block(function.steps, _find_first_input(function)),
+                result=_build_form_value(function.result, f"the result of {function.name!r}"),
+            )
 
     def build_block(
         self, block: Iterable[Step | FinishCheck], first_input: object
@@ -209,6 +257,8 @@ class _NodeBuilder:
                 return self._build_loop_until_node(item)
             case ForEachStep():
                 return self._build_for_each_node(item, read_by_default)
+            case CallStep():
+                return self._build_call_node(item, read_by_default)
             case FinishCheck():
                 return _build_finished_when_node(item)
             case _:
@@ -256,6 +306,48 @@ class _NodeBuilder:
             items=_build_form_value(loop.items, place),
             body=self.build_block(loop.steps, LoopInput()),
         )
+
+    def _build_call_node(self, call: CallStep, read_by_default: object) -> WorkflowCallNode:
+        """The input is left out when the call reads the output above it, or when its function
+        takes no network first."""
+        function = self.graph.find_function(call.function_name)
+        takes_input = function is not None and _find_first_input(function) is not None
+        is_default = call.input == read_by_default and read_by_default is not None
+        place = f"the call {call.step_id!r}"
+        arguments = {name: _build_form_value(value, place) for name, value in call.arguments}
+        return WorkflowCallNode(
+            kind="call",
+            id=call.step_id,
+            function=call.function_name,
+            input=MISSING
+            if not takes_input or is_default or call.input is None
+            else _build_form_value(call.input, place),
+            arguments=arguments or MISSING,
+        )
+
+
+@contextmanager
+def _build_in_function() -> Iterator[None]:
+    token = _IS_IN_FUNCTION.set(True)
+    try:
+        yield
+    finally:
+        _IS_IN_FUNCTION.reset(token)
+
+
+def _find_first_input(function: FunctionDefinition) -> Var | None:
+    first = function.parameters[0] if function.parameters else None
+    return Var(first.name) if first is not None and first.value_type is Network else None
+
+
+def _build_function_parameter(parameter: Variable) -> WorkflowFunctionParameter:
+    is_network = parameter.value_type is Network
+    place = f"the default of the parameter {parameter.name!r}"
+    return WorkflowFunctionParameter(
+        name=parameter.name,
+        type=NETWORK_PARAMETER_TYPE if is_network else parameter.value_type.__name__,
+        default=_build_form_value(parameter.default, place) if parameter.has_default else MISSING,
+    )
 
 
 @dataclass(frozen=True)
@@ -382,7 +474,7 @@ def _build_form_value(value: object, place: str) -> JsonValue:
 def _build_reference(reference: Var | Output | LoopInput | LoopItem) -> JsonValue:
     match reference:
         case Var():
-            return {"$var": reference.name}
+            return {"$param" if _IS_IN_FUNCTION.get() else "$var": reference.name}
         case Output():
             return {"$output": reference.step_id, "attributes": list(reference.attributes)}
         case LoopInput():

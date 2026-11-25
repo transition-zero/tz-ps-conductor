@@ -8,7 +8,9 @@ from pydantic import JsonValue
 from tz_ps_models import StepRecord, WorkflowRunStatus
 
 from tz_ps_workflow._graph import (
+    CallStep,
     ForEachStep,
+    FunctionDefinition,
     Loop,
     Step,
     WorkflowGraph,
@@ -16,7 +18,12 @@ from tz_ps_workflow._graph import (
     iterate_steps_in_pass,
 )
 from tz_ps_workflow._node_statuses import NodeState, NodeStatus, list_node_statuses
-from tz_ps_workflow._step_keys import build_pass_key, build_pass_row_key, build_step_key_in_pass
+from tz_ps_workflow._step_keys import (
+    build_call_key_prefix,
+    build_pass_key,
+    build_pass_row_key,
+    build_step_key_in_pass,
+)
 
 
 @dataclass(frozen=True)
@@ -46,6 +53,7 @@ def list_pass_statuses(
     walk = _PassWalk(
         {state.step_key: state for state in node_states},
         {record.step_key: record for record in records},
+        {function.name: function for function in graph.functions},
     )
     return list(walk.iterate_pass_states(graph.steps, ""))
 
@@ -54,8 +62,22 @@ def list_pass_statuses(
 class _PassWalk:
     states: Mapping[str, NodeState]
     rows: Mapping[str, StepRecord]
+    functions: Mapping[str, FunctionDefinition]
 
     def iterate_pass_states(self, steps: Iterable[Step], pass_key: str) -> Iterator[PassState]:
+        """The passes of each loop in the block, then of each loop inside a call in it."""
+        yield from self._iterate_loop_pass_states(steps, pass_key)
+        for call in iterate_steps_in_pass(steps):
+            function = (
+                self.functions.get(call.function_name) if isinstance(call, CallStep) else None
+            )
+            if function is not None:
+                call_key = build_step_key_in_pass(pass_key, call.step_id)
+                yield from self.iterate_pass_states(function.steps, build_call_key_prefix(call_key))
+
+    def _iterate_loop_pass_states(
+        self, steps: Iterable[Step], pass_key: str
+    ) -> Iterator[PassState]:
         for loop in iterate_loops_in_pass(steps):
             loop_state = self.states[build_step_key_in_pass(pass_key, loop.step_id)]
             for number in self._iterate_pass_numbers(loop, loop_state):

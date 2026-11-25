@@ -51,6 +51,18 @@ class ParsedForEach:
 
 
 @dataclass(frozen=True)
+class ParsedCall:
+    """``function_name`` is the function's own name, and ``call_input`` is None when the call
+    passes no input by position."""
+
+    node: ast.Call
+    call_id: str
+    function_name: str
+    call_input: object
+    arguments: tuple[tuple[str, object], ...]
+
+
+@dataclass(frozen=True)
 class ParsedCondition:
     node: ast.If
     condition_id: str
@@ -67,7 +79,7 @@ class ParsedStopTest:
 
 
 ParsedStatement: TypeAlias = (
-    ParsedStep | ParsedLoop | ParsedForEach | ParsedCondition | ParsedStopTest
+    ParsedStep | ParsedLoop | ParsedForEach | ParsedCall | ParsedCondition | ParsedStopTest
 )
 
 
@@ -87,12 +99,21 @@ class ParsedWorkflow:
 
 
 @dataclass
+class ParsedFunction:
+    node: ast.FunctionDef
+    parameters: list[ParsedVariable] = field(default_factory=list)
+    statements: list[ParsedStatement] = field(default_factory=list)
+    result: object = None
+
+
+@dataclass
 class ParsedBody:
     """``refusal`` is the first part outside the grammar, where the parse stopped. ``passes``
     holds each pass function that the parse read whole, by name."""
 
     workflow: ParsedWorkflow | None = None
     passes: dict[str, ParsedPass] = field(default_factory=dict)
+    functions: list[ParsedFunction] = field(default_factory=list)
     refusal: NotGeneratedCodeError | None = None
 
     def get_refusal(self) -> NotGeneratedCodeError:

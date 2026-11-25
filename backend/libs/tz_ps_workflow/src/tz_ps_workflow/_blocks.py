@@ -5,6 +5,7 @@ from collections.abc import Callable, Sequence
 from typing import ClassVar, Self
 
 from tz_ps_workflow._arguments import StepArguments, build_step_call
+from tz_ps_workflow._call_steps import build_call_step
 from tz_ps_workflow._comparisons import Condition
 from tz_ps_workflow._condition_steps import BRANCH_INPUT, Branches, build_condition_step
 from tz_ps_workflow._graph import FinishCheck, Step, iterate_steps
@@ -35,6 +36,20 @@ class StepBlock(ABC):
             self._find_previous_output(), step_id, function, StepArguments(args, kwargs)
         )
         self._add_built_step(call)
+        return self
+
+    def add_call(
+        self,
+        call_id: str,
+        function_name: str,
+        call_input: Reference | None = None,
+        /,
+        **arguments: object,
+    ) -> Self:
+        """A call that names no input gives the function's first ``Network`` parameter the
+        output of the step before it."""
+        given = self._find_previous_output() if call_input is None else call_input
+        self._add_built_step(build_call_step(call_id, function_name, given, arguments))
         return self
 
     def add_condition(

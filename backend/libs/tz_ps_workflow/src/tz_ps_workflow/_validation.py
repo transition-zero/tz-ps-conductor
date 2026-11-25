@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
-from typing import TypeAlias, get_args, get_origin
+from dataclasses import dataclass, replace
+from typing import Final, TypeAlias, get_args, get_origin
 
 from tz_ps_workflow._arguments import iterate_bound_arguments
 from tz_ps_workflow._changes import AttributeChange
@@ -13,10 +13,13 @@ from tz_ps_workflow._frameworks import (
     holds_network_or_network_ref,
     is_other_framework,
 )
+from tz_ps_workflow._functions import get_function, list_call_arguments
 from tz_ps_workflow._graph import (
+    CallStep,
     ConditionStep,
     FinishCheck,
     ForEachStep,
+    FunctionDefinition,
     Loop,
     LoopStep,
     Step,
@@ -32,12 +35,17 @@ from tz_ps_workflow._types import build_type_text, get_return_type, is_assignabl
 from tz_ps_workflow._values import validate_value_type
 from tz_ps_workflow.errors import (
     FrameworkMismatchError,
+    MissingArgumentError,
     TypeMismatchError,
     UndeclaredFrameworkError,
     set_refusal_place,
 )
 
 ReceivedFrameworks: TypeAlias = tuple[tuple[str, str], ...]
+
+# The framework of a function's network parameter: no process registers it, so a check that
+# reads a framework reads the syntax alone, and a call gives the framework of its own input.
+ANY_FRAMEWORK: Final = "*"
 
 
 def validate_graph(graph: WorkflowGraph) -> None:
@@ -47,17 +55,23 @@ def validate_graph(graph: WorkflowGraph) -> None:
 @dataclass(frozen=True)
 class LoopTypes:
     """By the id of each loop, the type that it passes from pass to pass, the type that it
-    gives, and for a loop over a list, the type of one item."""
+    gives, and for a loop over a list, the type of one item. ``calls`` holds the type that
+    each call gives, by its id, and ``results`` the type of each function's result, by name."""
 
     passed: Mapping[str, object]
     outputs: Mapping[str, object]
     items: Mapping[str, object]
+    calls: Mapping[str, object]
+    results: Mapping[str, object]
 
 
 def build_loop_types(graph: WorkflowGraph) -> LoopTypes:
     check = _GraphCheck(graph)
     check.validate()
-    return LoopTypes(check.loop_types, check.loop_outputs, check.item_types)
+    results = {name: result.value_type for name, result in check.function_results.items()}
+    return LoopTypes(
+        check.loop_types, check.loop_outputs, check.item_types, check.call_outputs, results
+    )
 
 
 def build_received_frameworks(graph: WorkflowGraph) -> dict[str, ReceivedFrameworks]:
@@ -75,9 +89,21 @@ class _GraphCheck:
         self.loop_outputs: dict[str, object] = {}
         self.item_types: dict[str, object] = {}
         self.received_frameworks: dict[str, ReceivedFrameworks] = {}
+        self.call_outputs: dict[str, object] = {}
+        self.function_results: dict[str, TypedValue] = {}
 
     def validate(self) -> None:
+        for function in self._graph.functions:
+            self.function_results[function.name] = self._validate_function(function)
         self._validate_block(Scope(self._graph), self._graph.steps, TypedValue(None))
+
+    def _validate_function(self, function: FunctionDefinition) -> TypedValue:
+        scope = Scope(_build_function_scope_graph(function))
+        for step in function.steps:
+            scope = scope.build_with_output(step.step_id, self._validate_step(scope, step))
+        result = scope.get_reference_value(function.result, f"the result of {function.name!r}")
+        validate_writable_type(result.value_type, f"the result of {function.name!r}")
+        return result
 
     def _validate_block(self, scope: Scope, steps: Sequence[Step], given: TypedValue) -> TypedValue:
         """What the block gives: its last step's output, or ``given`` when it is empty."""
@@ -93,7 +119,19 @@ class _GraphCheck:
             return self._validate_loop_step(scope, step)
         if isinstance(step, ForEachStep):
             return self._validate_for_each_step(scope, step)
+        if isinstance(step, CallStep):
+            return self._validate_call_step(scope, step)
         return self._validate_condition_step(scope, step)
+
+    def _validate_call_step(self, scope: Scope, call: CallStep) -> TypedValue:
+        with set_refusal_place(call.step_id):
+            function = get_function(self._graph, call)
+            frameworks = _validate_call_arguments(scope, function, call)
+            result = self.function_results[function.name]
+        self.call_outputs[call.step_id] = result.value_type
+        if not holds_network_or_network_ref(result.value_type):
+            return result
+        return TypedValue(result.value_type, next(iter(frameworks), None))
 
     def _validate_step_call(self, scope: Scope, call: StepCall) -> TypedValue:
         with set_refusal_place(call.step_id):
@@ -161,6 +199,43 @@ class _GraphCheck:
                 last = self._validate_step(scope, item)
                 scope = scope.build_with_output(item.step_id, last)
         return last
+
+
+def _build_function_scope_graph(function: FunctionDefinition) -> WorkflowGraph:
+    parameters = tuple(
+        replace(parameter, framework=ANY_FRAMEWORK)
+        if holds_network(parameter.value_type)
+        else parameter
+        for parameter in function.parameters
+    )
+    return replace(function.build_graph(), variables=parameters)
+
+
+def _validate_call_arguments(
+    scope: Scope, function: FunctionDefinition, call: CallStep
+) -> list[str]:
+    """The framework of each network that the call passes, in the order of the parameters."""
+    given = list_call_arguments(function, call)
+    given_names = {parameter.name for parameter, _ in given}
+    for parameter in function.parameters:
+        if parameter.name not in given_names and not parameter.has_default:
+            with set_refusal_place(call.step_id, parameter.name):
+                raise MissingArgumentError(
+                    f"the call {call.step_id!r} gives the parameter {parameter.name!r} of the "
+                    f"function {function.name!r} no value, and it has no default"
+                )
+    frameworks = []
+    for parameter, value in given:
+        with set_refusal_place(call.step_id, parameter.name):
+            place = f"call {call.step_id!r}, argument {parameter.name!r},"
+            if isinstance(value, Reference):
+                source = scope.get_reference_value(value, place)
+                _validate_reference_type(source.value_type, parameter.value_type, f"{place} reads")
+                if source.framework is not None:
+                    frameworks.append(source.framework)
+            else:
+                validate_value_type(value, parameter.value_type, place)
+    return frameworks
 
 
 @dataclass(frozen=True)

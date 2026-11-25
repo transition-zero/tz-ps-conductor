@@ -7,12 +7,15 @@ from typing import cast
 
 from tz_ps_workflow._blocks import Branch, LoopBody, StepBlock
 from tz_ps_workflow._comparisons import Equal
+from tz_ps_workflow._functions import FunctionBody
 from tz_ps_workflow._graph import WorkflowGraph
 from tz_ps_workflow._names import parse_python_name
 from tz_ps_workflow._parsed import (
     ParsedBody,
+    ParsedCall,
     ParsedCondition,
     ParsedForEach,
+    ParsedFunction,
     ParsedLoop,
     ParsedStatement,
     ParsedStep,
@@ -66,8 +69,22 @@ def _build_workflow(build: _Build, workflow: ParsedWorkflow) -> WorkflowGraph:
         built = _BuiltWorkflow(parse_python_name(workflow.node.name))
     for variable in workflow.variables:
         _add_built_variable(build.source, variable, built)
+    for function in build.parsed.functions:
+        _add_built_function(build, function, built)
     _add_built_statements(build, workflow.statements, built)
     return built.graph
+
+
+def _add_built_function(build: _Build, function: ParsedFunction, built: WorkflowBuilder) -> None:
+    """Every function is built before the workflow's steps, which call it."""
+    body = FunctionBody()
+    for parameter in function.parameters:
+        with raise_builder_errors_as_refusals(build.source, parameter.node):
+            body.add_parameter(parameter.node.arg, parameter.value_type, default=parameter.default)
+    _add_built_statements(build, function.statements, body)
+    with raise_builder_errors_as_refusals(build.source, function.node):
+        body.set_result(cast(Reference, function.result))
+        built.add_function(parse_python_name(function.node.name), body)
 
 
 def _add_built_variable(source: Source, variable: ParsedVariable, built: WorkflowBuilder) -> None:
@@ -97,6 +114,10 @@ def _add_built_statement(build: _Build, statement: ParsedStatement, block: StepB
         _add_built_loop(build, statement, block)
     elif isinstance(statement, ParsedForEach):
         _add_built_for_each(build, statement, block)
+    elif isinstance(statement, ParsedCall):
+        call_input = cast("Reference | None", statement.call_input)
+        arguments = dict(statement.arguments)
+        block.add_call(statement.call_id, statement.function_name, call_input, **arguments)
     else:
         # The parse reads a stop test at the top level of a pass function alone.
         cast(LoopBody, block).set_finished_when(statement.condition, value=statement.value)

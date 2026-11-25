@@ -10,19 +10,20 @@ from tz_ps_datawarehouse import WorkflowRunStore
 from tz_ps_models import StepStatus
 
 from tz_ps_workflow._graph import (
+    CallStep,
     ConditionStep,
     ForEachStep,
-    Loop,
     LoopStep,
     Step,
     StepCall,
     WorkflowGraph,
-    iterate_steps,
+    iterate_graph_steps,
     iterate_steps_in_pass,
 )
 from tz_ps_workflow._recording_runs import RecordingRuns
 from tz_ps_workflow._step_definition import is_recorded_step
 from tz_ps_workflow._step_keys import (
+    build_call_key_prefix,
     build_pass_key,
     build_pass_row_key,
     find_pass_number,
@@ -153,7 +154,7 @@ def load_run_start(
 
 
 def _build_order(graph: WorkflowGraph) -> dict[str, int]:
-    return {step.step_id: place for place, step in enumerate(iterate_steps(graph.steps))}
+    return {step.step_id: place for place, step in enumerate(iterate_graph_steps(graph))}
 
 
 def _is_same_item(earlier: JsonValue, item: JsonValue) -> bool:
@@ -175,22 +176,34 @@ def _is_before(row_key: str, start_key: str, order: Mapping[str, int]) -> bool:
 
 
 def _list_needed_keys(graph: WorkflowGraph, step_key: str) -> list[str]:
-    """Each row before the start whose output the run reads: each RECORD step and each loop
-    before the start in each block that holds it, and each pass before the start's pass in each
-    loop around it. A step in a condition is left out."""
+    """Each row before the start whose output the run reads: each RECORD step, each call and
+    each loop before the start in each block that holds it, and each pass before the start's
+    pass in each loop around it. A step in a condition is left out."""
     parts = parse_step_key(step_key)
     needed: list[str] = []
     steps: Sequence[Step] = graph.steps
-    pass_key = ""
-    for step_id, pass_part in zip(parts[::2], [*parts[1::2], None], strict=False):
-        needed.extend(pass_key + step.step_id for step in _iterate_steps_before(steps, step_id))
-        if pass_part is None:
+    prefix = ""
+    index = 0
+    while index < len(parts):
+        step_id = parts[index]
+        needed.extend(prefix + step.step_id for step in _iterate_steps_before(steps, step_id))
+        if index + 1 == len(parts):
             break
-        loop = _get_loop(steps, step_id)
-        loop_key = pass_key + step_id
-        needed.extend(build_pass_row_key(loop_key, number) for number in range(1, int(pass_part)))
-        pass_key = build_pass_key(loop_key, int(pass_part))
-        steps = loop.steps
+        holder = _get_step(steps, step_id)
+        if isinstance(holder, CallStep):
+            function = graph.find_function(holder.function_name)
+            assert function is not None
+            prefix = build_call_key_prefix(prefix + step_id)
+            steps = function.steps
+            index += 1
+            continue
+        assert isinstance(holder, LoopStep | ForEachStep)
+        pass_number = int(parts[index + 1])
+        loop_key = prefix + step_id
+        needed.extend(build_pass_row_key(loop_key, number) for number in range(1, pass_number))
+        prefix = build_pass_key(loop_key, pass_number)
+        steps = holder.steps
+        index += 2
     return needed
 
 
@@ -210,8 +223,6 @@ def _has_recorded_output(step: Step) -> bool:
     return not isinstance(step, ConditionStep)
 
 
-def _get_loop(steps: Sequence[Step], loop_id: str) -> Loop:
-    """``validate_start_key`` checked that a key with a pass names a loop."""
-    found = next(step for step in iterate_steps_in_pass(steps) if step.step_id == loop_id)
-    assert isinstance(found, LoopStep | ForEachStep)
-    return found
+def _get_step(steps: Sequence[Step], step_id: str) -> Step:
+    """``validate_start_key`` checked that a key with more parts names a loop or a call."""
+    return next(step for step in iterate_steps_in_pass(steps) if step.step_id == step_id)

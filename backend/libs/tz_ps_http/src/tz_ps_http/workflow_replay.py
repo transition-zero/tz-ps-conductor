@@ -15,6 +15,7 @@ would store ``20`` where the fluent API stored ``20.0``.
 
 from __future__ import annotations
 
+import functools
 import inspect
 import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -28,6 +29,7 @@ from tz_ps_models import NetworkRef
 from tz_ps_workflow import (
     All,
     Branch,
+    FunctionBody,
     LoopBody,
     LoopInput,
     LoopItem,
@@ -44,12 +46,16 @@ from tz_ps_workflow import Any as AnyOf
 from tz_ps_workflow.graph import Absolute, Comparison, Division, Subtraction, get_annotations
 from tz_ps_workflow.steps import Add, Scale, Set
 
+from tz_ps_conductor import Network
 from tz_ps_http.errors import InvalidWorkflowError
 from tz_ps_http.workflow_forms import (
+    NETWORK_PARAMETER_TYPE,
+    WorkflowCallNode,
     WorkflowConditionNode,
     WorkflowFinishedWhenNode,
     WorkflowForEachNode,
     WorkflowForm,
+    WorkflowFunction,
     WorkflowLoopUntilNode,
     WorkflowNode,
     WorkflowStepNode,
@@ -64,6 +70,7 @@ _CHANGES: Final[Mapping[str, type[Add | Scale | Set]]] = {
 KNOWN_MARKERS: Final[frozenset[str]] = frozenset(
     {
         "$var",
+        "$param",
         "$output",
         "$loop_input",
         "$loop_item",
@@ -105,8 +112,100 @@ def build_workflow(form: WorkflowForm) -> Workflow:
         raise InvalidWorkflowError("name", str(refusal)) from refusal
     for index, variable in enumerate(form.variables):
         _add_variable(workflow, variable, catalog, f"variables.{index}")
-    _add_block(workflow, form.steps, catalog, "steps")
+    functions = [] if form.functions is MISSING else form.functions
+    types = _FunctionTypes.build(functions, catalog)
+    for index in _sort_functions(functions):
+        _add_function(workflow, functions[index], catalog, f"functions.{index}", types)
+    _add_block(workflow, form.steps, catalog, "steps", types)
     return workflow
+
+
+@dataclass(frozen=True)
+class _FunctionTypes:
+    """The type of each parameter of each function of the form, by the function's name, so a
+    call's argument is turned back by the type of the parameter it goes to."""
+
+    parameters: Mapping[str, Mapping[str, Any]]
+
+    @classmethod
+    def build(cls, functions: Sequence[WorkflowFunction], catalog: _StepCatalog) -> _FunctionTypes:
+        parameters: dict[str, dict[str, Any]] = {}
+        for index, function in enumerate(functions):
+            parameters[function.name] = {
+                parameter.name: _get_parameter_type(
+                    parameter.type, catalog, f"functions.{index}.parameters.{place}.type"
+                )
+                for place, parameter in enumerate(function.parameters)
+            }
+        return cls(parameters)
+
+    def find(self, function: str, name: str) -> Any:
+        return self.parameters.get(function, {}).get(name)
+
+
+def _get_parameter_type(name: str, catalog: _StepCatalog, place: str) -> type:
+    return Network if name == NETWORK_PARAMETER_TYPE else catalog.get_variable_type(name, place)
+
+
+def _sort_functions(functions: Sequence[WorkflowFunction]) -> list[int]:
+    """Each function after every function that it calls, the form's order otherwise, so the
+    builder meets no call before its function. A cycle is refused as recursion."""
+    by_name = {function.name: index for index, function in enumerate(functions)}
+    ordered: list[int] = []
+    visiting: set[int] = set()
+
+    def visit(index: int) -> None:
+        if index in ordered:
+            return
+        if index in visiting:
+            raise InvalidWorkflowError(
+                f"functions.{index}",
+                f"the function {functions[index].name!r} calls itself, through another "
+                "function or not, and a function may not call itself",
+            )
+        visiting.add(index)
+        for called in _iterate_called_names(functions[index].steps):
+            if called in by_name:
+                visit(by_name[called])
+        visiting.discard(index)
+        ordered.append(index)
+
+    for index in range(len(functions)):
+        visit(index)
+    return ordered
+
+
+def _iterate_called_names(nodes: Sequence[WorkflowNode]) -> Iterable[str]:
+    for node in nodes:
+        if isinstance(node, WorkflowCallNode):
+            yield node.function
+        elif isinstance(node, WorkflowConditionNode):
+            yield from _iterate_called_names([*node.then, *node.otherwise])
+        elif isinstance(node, WorkflowLoopUntilNode | WorkflowForEachNode):
+            yield from _iterate_called_names(node.body)
+
+
+def _add_function(
+    workflow: Workflow,
+    function: WorkflowFunction,
+    catalog: _StepCatalog,
+    place: str,
+    types: _FunctionTypes,
+) -> None:
+    body = FunctionBody()
+    for index, parameter in enumerate(function.parameters):
+        parameter_place = f"{place}.parameters.{index}"
+        value_type = _get_parameter_type(parameter.type, catalog, f"{parameter_place}.type")
+        keywords: dict[str, object] = {}
+        if parameter.default is not MISSING:
+            keywords["default"] = _build_value(
+                parameter.default, value_type, f"{parameter_place}.default"
+            )
+        add = functools.partial(body.add_parameter, parameter.name, value_type, **keywords)
+        _run_builder_call(add, parameter_place)
+    _add_block(body, function.steps, catalog, f"{place}.steps", types)
+    body.set_result(_build_value(function.result, None, f"{place}.result"))
+    _run_builder_call(lambda: workflow.add_function(function.name, body), place)
 
 
 def _add_variable(
@@ -128,38 +227,59 @@ def _add_variable(
 
 
 def _add_block(
-    block: Workflow | Branch | LoopBody,
+    block: Workflow | Branch | LoopBody | FunctionBody,
     nodes: Sequence[WorkflowNode],
     catalog: _StepCatalog,
     place: str,
+    functions: _FunctionTypes | None = None,
 ) -> None:
     for index, node in enumerate(nodes):
-        _add_node(block, node, catalog, f"{place}.{index}")
+        _add_node(block, node, catalog, f"{place}.{index}", functions or _FunctionTypes({}))
 
 
 def _add_node(
-    block: Workflow | Branch | LoopBody,
+    block: Workflow | Branch | LoopBody | FunctionBody,
     node: WorkflowNode,
     catalog: _StepCatalog,
     place: str,
+    functions: _FunctionTypes,
 ) -> None:
     match node:
         case WorkflowStepNode():
             _add_step_node(block, node, catalog, place)
         case WorkflowConditionNode():
-            _add_condition_node(block, node, catalog, place)
+            _add_condition_node(block, node, catalog, place, functions)
         case WorkflowLoopUntilNode():
-            _add_loop_node(block, node, catalog, place)
+            _add_loop_node(block, node, catalog, place, functions)
         case WorkflowFinishedWhenNode():
             _add_finished_when_node(block, node, catalog, place)
         case WorkflowForEachNode():
-            _add_for_each_node(block, node, catalog, place)
+            _add_for_each_node(block, node, catalog, place, functions)
+        case WorkflowCallNode():
+            _add_call_node(block, node, place, functions)
         case _:
             assert_never(node)
 
 
+def _add_call_node(
+    block: Workflow | Branch | LoopBody | FunctionBody,
+    node: WorkflowCallNode,
+    place: str,
+    functions: _FunctionTypes,
+) -> None:
+    call_input = None if node.input is MISSING else _build_value(node.input, None, f"{place}.input")
+    given = {} if node.arguments is MISSING else node.arguments
+    arguments = {
+        name: _build_value(value, functions.find(node.function, name), f"{place}.arguments.{name}")
+        for name, value in given.items()
+    }
+    _run_builder_call(
+        lambda: block.add_call(node.id, node.function, call_input, **arguments), place
+    )
+
+
 def _add_step_node(
-    block: Workflow | Branch | LoopBody,
+    block: Workflow | Branch | LoopBody | FunctionBody,
     node: WorkflowStepNode,
     catalog: _StepCatalog,
     place: str,
@@ -178,29 +298,31 @@ def _add_step_node(
 
 
 def _add_condition_node(
-    block: Workflow | Branch | LoopBody,
+    block: Workflow | Branch | LoopBody | FunctionBody,
     node: WorkflowConditionNode,
     catalog: _StepCatalog,
     place: str,
+    functions: _FunctionTypes,
 ) -> None:
     condition = _build_value(node.condition, None, f"{place}.condition")
     then, otherwise = Branch(), Branch()
-    _add_block(then, node.then, catalog, f"{place}.then")
-    _add_block(otherwise, node.otherwise, catalog, f"{place}.otherwise")
+    _add_block(then, node.then, catalog, f"{place}.then", functions)
+    _add_block(otherwise, node.otherwise, catalog, f"{place}.otherwise", functions)
     _run_builder_call(
         lambda: block.add_condition(node.id, condition, then=then, otherwise=otherwise), place
     )
 
 
 def _add_loop_node(
-    block: Workflow | Branch | LoopBody,
+    block: Workflow | Branch | LoopBody | FunctionBody,
     node: WorkflowLoopUntilNode,
     catalog: _StepCatalog,
     place: str,
+    functions: _FunctionTypes,
 ) -> None:
     max_passes = _build_value(node.max_passes, int, f"{place}.max_passes")
     body = LoopBody()
-    _add_block(body, node.body, catalog, f"{place}.body")
+    _add_block(body, node.body, catalog, f"{place}.body", functions)
     _run_builder_call(
         lambda: block.add_loop_until(
             node.id, body=body, max_passes=max_passes, on_limit=node.on_limit
@@ -210,22 +332,23 @@ def _add_loop_node(
 
 
 def _add_for_each_node(
-    block: Workflow | Branch | LoopBody,
+    block: Workflow | Branch | LoopBody | FunctionBody,
     node: WorkflowForEachNode,
     catalog: _StepCatalog,
     place: str,
+    functions: _FunctionTypes,
 ) -> None:
     items = _build_value(node.items, Any, f"{place}.items")
     start = None if node.start is MISSING else _build_value(node.start, Any, f"{place}.start")
     body = LoopBody()
-    _add_block(body, node.body, catalog, f"{place}.body")
+    _add_block(body, node.body, catalog, f"{place}.body", functions)
     _run_builder_call(
         lambda: block.add_for_each(node.id, items=items, body=body, start=start), place
     )
 
 
 def _add_finished_when_node(
-    block: Workflow | Branch | LoopBody,
+    block: Workflow | Branch | LoopBody | FunctionBody,
     node: WorkflowFinishedWhenNode,
     catalog: _StepCatalog,
     place: str,
@@ -386,8 +509,8 @@ def _build_operands(given: JsonValue, place: str) -> tuple[Any, Any]:
 
 def _build_marked_value(marker: str, given: Mapping[str, JsonValue], place: str) -> Any:
     match marker:
-        case "$var":
-            return Var(_read_text(given["$var"], place))
+        case "$var" | "$param":
+            return Var(_read_text(given[marker], place))
         case "$output":
             attributes = given.get("attributes") or []
             if not isinstance(attributes, list):

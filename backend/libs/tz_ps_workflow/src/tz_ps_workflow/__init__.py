@@ -7,6 +7,8 @@ from tz_ps_workflow._comparisons import Equal, NotEqual
 from tz_ps_workflow._conditions import All, Any, Not
 from tz_ps_workflow._for_each import for_each
 from tz_ps_workflow._frameworks import OfFramework
+from tz_ps_workflow._function_calls import run_function
+from tz_ps_workflow._functions import FunctionBody
 from tz_ps_workflow._launch import get_workflow_run
 from tz_ps_workflow._loop_pass import LoopPass
 from tz_ps_workflow._loop_until import loop_until
@@ -104,6 +106,7 @@ __all__ = [
     "EmptyLoopItemsError",
     "Equal",
     "Finished",
+    "FunctionBody",
     "FrameworkMismatchError",
     "InvalidExpressionError",
     "InvalidPassLimitError",
@@ -174,6 +177,7 @@ __all__ = [
     "WorkflowError",
     "WorkflowRun",
     "for_each",
+    "run_function",
     "get_workflow_run",
     "list_steps",
     "list_variable_types",

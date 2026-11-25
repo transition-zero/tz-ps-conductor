@@ -19,7 +19,9 @@ from tz_ps_workflow._conditions import (
     iterate_condition_parts,
 )
 from tz_ps_workflow._frameworks import OfFramework
+from tz_ps_workflow._functions import RUN_FUNCTION_NAME
 from tz_ps_workflow._graph import (
+    CallStep,
     ForEachStep,
     LoopStep,
     Step,
@@ -27,8 +29,8 @@ from tz_ps_workflow._graph import (
     Variable,
     WorkflowGraph,
     has_loop_pass_read,
+    iterate_graph_steps,
     iterate_step_values,
-    iterate_steps,
 )
 from tz_ps_workflow._loop_pass import LoopPass
 from tz_ps_workflow._loops import OnLimit
@@ -67,7 +69,10 @@ def list_import_sections(graph: WorkflowGraph) -> tuple[_Section, _Section]:
 def iterate_imported_names(graph: WorkflowGraph) -> Iterator[tuple[str, str]]:
     for variable in graph.variables:
         yield from _iterate_variable_imports(variable)
-    for step in iterate_steps(graph.steps):
+    for function in graph.functions:
+        for parameter in function.parameters:
+            yield from _iterate_variable_imports(parameter)
+    for step in iterate_graph_steps(graph):
         yield from _iterate_step_imports(step)
     yield from _iterate_loop_imports(graph)
 
@@ -91,6 +96,8 @@ def _iterate_step_imports(step: Step) -> Iterator[tuple[str, str]]:
         yield from _iterate_loop_step_imports(step)
     elif isinstance(step, ForEachStep):
         yield _WORKFLOW_MODULE, _FOR_EACH_NAME
+    elif isinstance(step, CallStep):
+        yield _WORKFLOW_MODULE, RUN_FUNCTION_NAME
     for value in iterate_step_values(step):
         yield from _iterate_value_imports(value)
 
@@ -115,7 +122,12 @@ def _iterate_three_valued_imports(condition: Condition | Reference) -> Iterator[
 
 def _iterate_loop_imports(graph: WorkflowGraph) -> Iterator[tuple[str, str]]:
     loop_types = build_loop_types(graph)
-    for annotation in (*loop_types.passed.values(), *loop_types.items.values()):
+    annotations = (
+        *loop_types.passed.values(),
+        *loop_types.items.values(),
+        *loop_types.results.values(),
+    )
+    for annotation in annotations:
         yield from iterate_annotation_imports(annotation)
 
 

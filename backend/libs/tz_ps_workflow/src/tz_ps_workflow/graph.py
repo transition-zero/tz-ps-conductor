@@ -3,9 +3,11 @@ from __future__ import annotations
 from tz_ps_workflow._arguments import bind_arguments, find_input_name
 from tz_ps_workflow._comparisons import Absolute, Comparison, Division, Subtraction
 from tz_ps_workflow._graph import (
+    CallStep,
     ConditionStep,
     FinishCheck,
     ForEachStep,
+    FunctionDefinition,
     LoopStep,
     Step,
     StepCall,
@@ -25,11 +27,13 @@ from tz_ps_workflow._values import build_written_fields
 
 __all__ = [
     "Absolute",
+    "CallStep",
     "Comparison",
     "ConditionStep",
     "Division",
     "FinishCheck",
     "ForEachStep",
+    "FunctionDefinition",
     "LoopStep",
     "NodeState",
     "NodeStatus",

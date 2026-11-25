@@ -8,6 +8,7 @@ from tz_ps_models import NetworkRef
 
 from tz_ps_workflow._blocks import StepBlock, validate_new_ids
 from tz_ps_workflow._frameworks import validate_framework
+from tz_ps_workflow._functions import FunctionBody, build_function_graph, validate_functions
 from tz_ps_workflow._graph import Step, Variable, WorkflowGraph
 from tz_ps_workflow._module_names import validate_module_names
 from tz_ps_workflow._names import validate_workflow_name
@@ -37,6 +38,12 @@ class WorkflowBuilder(StepBlock):
         another framework, and keeps a version that ``default`` names."""
         framework = validate_framework(name, framework)
         return self._add_variable_to_graph(Variable(name, NetworkRef, default, framework))
+
+    def add_function(self, name: str, body: FunctionBody, /) -> Self:
+        """A function calls only a function added before it. A step id is unique across the
+        workflow and every function."""
+        self._set_graph(build_function_graph(self._graph, body.build_definition(name)))
+        return self
 
     def list_network_frameworks(self, step_id: str) -> list[tuple[str, str]]:
         """Each argument of the step call that holds a network of a declared framework, as
@@ -68,6 +75,7 @@ class WorkflowBuilder(StepBlock):
         self._set_graph(replace(self._graph, steps=(*self._graph.steps, step)))
 
     def _set_graph(self, graph: WorkflowGraph) -> None:
+        validate_functions(graph)
         validate_graph(graph)
         validate_module_names(graph)
         self._graph = graph

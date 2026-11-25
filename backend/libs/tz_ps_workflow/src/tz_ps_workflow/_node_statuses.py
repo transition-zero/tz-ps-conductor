@@ -8,9 +8,11 @@ from typing import Final
 from tz_ps_models import StepRecord, StepStatus, WorkflowRunStatus
 
 from tz_ps_workflow._graph import (
+    CallStep,
     ConditionStep,
     FinishCheck,
     ForEachStep,
+    FunctionDefinition,
     Loop,
     LoopStep,
     Step,
@@ -20,6 +22,7 @@ from tz_ps_workflow._graph import (
 )
 from tz_ps_workflow._loops import OnLimit
 from tz_ps_workflow._step_keys import (
+    build_call_key_prefix,
     build_pass_key,
     build_pass_row_key,
     build_step_key_in_pass,
@@ -66,17 +69,20 @@ def list_node_statuses(
     path answers ``succeeded``. The engine writes some records late, so the answer shows only
     what the records show. Each pass writes a row of its own, but a run from before those rows
     shows no pass that ran no step."""
-    walk = _Walk({record.step_key: record for record in step_records})
+    functions = {function.name: function for function in graph.functions}
+    walk = _Walk({record.step_key: record for record in step_records}, functions)
     top = _TOP.build_gone_past_place() if run_status is WorkflowRunStatus.SUCCEEDED else _TOP
     return list(walk.iterate_block(graph.steps, top))
 
 
 @dataclass(frozen=True)
 class _Place:
-    """Where a block of steps runs."""
+    """Where a block of steps runs. ``prefix`` goes in front of each step id: the key of the
+    pass, or of the call, that runs the block."""
 
     loop_key: str
     passes: tuple[int, ...]
+    prefix: str
     is_skipped: bool
     has_run_gone_past: bool
     is_reused: bool
@@ -88,11 +94,14 @@ class _Place:
         return NodeStatus.SKIPPED if self.is_skipped else NodeStatus.NOT_STARTED
 
     def build_step_key(self, step_id: str) -> str:
-        pass_key = build_pass_key(self.loop_key, self.passes[-1]) if self.passes else ""
-        return build_step_key_in_pass(pass_key, step_id)
+        return build_step_key_in_pass(self.prefix, step_id)
 
     def build_pass_place(self, loop_key: str, pass_number: int) -> _Place:
-        return replace(self, loop_key=loop_key, passes=(*self.passes, pass_number))
+        prefix = build_pass_key(loop_key, pass_number)
+        return replace(self, loop_key=loop_key, passes=(*self.passes, pass_number), prefix=prefix)
+
+    def build_call_place(self, call_key: str) -> _Place:
+        return replace(self, prefix=build_call_key_prefix(call_key))
 
     def build_skipped_place(self) -> _Place:
         return replace(self, is_skipped=True)
@@ -105,7 +114,7 @@ class _Place:
 
 
 _TOP: Final = _Place(
-    loop_key="", passes=(), is_skipped=False, has_run_gone_past=False, is_reused=False
+    loop_key="", passes=(), prefix="", is_skipped=False, has_run_gone_past=False, is_reused=False
 )
 
 
@@ -122,8 +131,11 @@ class _Path:
 
 
 class _Walk:
-    def __init__(self, records: Mapping[str, StepRecord]) -> None:
+    def __init__(
+        self, records: Mapping[str, StepRecord], functions: Mapping[str, FunctionDefinition]
+    ) -> None:
         self._records = records
+        self._functions = functions
 
     def iterate_block(self, steps: Sequence[Step], place: _Place) -> Iterator[NodeState]:
         for step, step_place in zip(steps, self._list_step_places(steps, place), strict=True):
@@ -142,10 +154,27 @@ class _Walk:
         match step:
             case StepCall():
                 yield self._build_state(step.step_id, place, place.unrecorded_status)
+            case CallStep():
+                yield from self._iterate_call(step, place)
             case LoopStep() | ForEachStep():
                 yield from self._iterate_loop(step, place)
             case ConditionStep():
                 yield from self._iterate_condition(step, place)
+
+    def _iterate_call(self, call: CallStep, place: _Place) -> Iterator[NodeState]:
+        """The call's own row, and then each step of its function at its key in this call. A
+        reused call ran no step, and a call that ended went past each of its steps."""
+        call_state = self._build_state(call.step_id, place, place.unrecorded_status)
+        yield call_state
+        function = self._functions.get(call.function_name)
+        if function is None:
+            return
+        call_place = place.build_call_place(call_state.step_key)
+        if call_state.status is NodeStatus.REUSED:
+            call_place = call_place.build_reused_place()
+        elif call_state.status is NodeStatus.SUCCEEDED:
+            call_place = call_place.build_gone_past_place()
+        yield from self.iterate_block(function.steps, call_place)
 
     def _iterate_loop(self, loop: Loop, place: _Place) -> Iterator[NodeState]:
         yield self._build_state(loop.step_id, place, place.unrecorded_status)

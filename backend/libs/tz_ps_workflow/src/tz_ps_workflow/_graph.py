@@ -105,16 +105,49 @@ class ForEachStep:
     steps: tuple[Step, ...]
 
 
-Step: TypeAlias = StepCall | ConditionStep | LoopStep | ForEachStep
+@dataclass(frozen=True)
+class CallStep:
+    """A use of a function of the workflow. ``input`` goes to the function's first parameter
+    when that parameter holds a ``Network`` and ``arguments`` does not name it, and is the
+    output of the step before the call when the call names no input. ``arguments`` holds each
+    other argument the call gives, by the name of its parameter."""
+
+    step_id: str
+    function_name: str
+    input: Reference | None
+    arguments: tuple[tuple[str, object], ...]
+
+
+Step: TypeAlias = StepCall | ConditionStep | LoopStep | ForEachStep | CallStep
 
 Loop: TypeAlias = LoopStep | ForEachStep
 
 
 @dataclass(frozen=True)
+class FunctionDefinition:
+    """Steps that run once at each call. Its parameters are its variables: a step in it reads one
+    with ``Var``, and reads nothing of the workflow."""
+
+    name: str
+    parameters: tuple[Variable, ...]
+    steps: tuple[Step, ...]
+    result: Reference
+
+    def build_graph(self) -> WorkflowGraph:
+        return WorkflowGraph(self.name, self.parameters, self.steps)
+
+
+@dataclass(frozen=True)
 class WorkflowGraph:
+    """``functions`` holds each function before any function that calls it."""
+
     name: str
     variables: tuple[Variable, ...] = ()
     steps: tuple[Step, ...] = ()
+    functions: tuple[FunctionDefinition, ...] = ()
+
+    def find_function(self, name: str) -> FunctionDefinition | None:
+        return next((function for function in self.functions if function.name == name), None)
 
     def find_variable(self, name: str) -> Variable | None:
         return next((variable for variable in self.variables if variable.name == name), None)
@@ -134,6 +167,13 @@ class WorkflowGraph:
         )
         names = {value.name for value in values if isinstance(value, Var)}
         return [variable for variable in self.variables if variable.name in names]
+
+
+def iterate_graph_steps(graph: WorkflowGraph) -> Iterator[Step]:
+    """``iterate_steps`` of the workflow, then of each function."""
+    yield from iterate_steps(graph.steps)
+    for function in graph.functions:
+        yield from iterate_steps(function.steps)
 
 
 def has_loop_pass_read(loop: LoopStep) -> bool:
@@ -179,6 +219,8 @@ def iterate_step_values(step: Step) -> Iterator[object]:
         yield from iterate_condition_sides(step.condition)
     elif isinstance(step, ForEachStep):
         yield from (step.start, step.items)
+    elif isinstance(step, CallStep):
+        yield from (step.input, *(value for _, value in step.arguments))
     else:
         yield from (step.start, step.max_passes, *iterate_finish_check_values(step))
 

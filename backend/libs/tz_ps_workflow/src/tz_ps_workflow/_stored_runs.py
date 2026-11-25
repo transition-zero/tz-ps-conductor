@@ -13,7 +13,7 @@ from tz_ps_workflow._condition_names import (
     build_condition_names,
     build_module_filename,
 )
-from tz_ps_workflow._graph import StepCall, WorkflowGraph, iterate_steps
+from tz_ps_workflow._graph import StepCall, WorkflowGraph, iterate_graph_steps
 from tz_ps_workflow._module_parser import parse_stored_text
 from tz_ps_workflow._names import build_python_name
 from tz_ps_workflow._run_solve_params import SolveParamsByFramework
@@ -105,11 +105,11 @@ def _load_stored_code(record: WorkflowRunRecord, object_store: ObjectStore) -> _
 def build_output_types(graph: WorkflowGraph) -> OutputTypes:
     loop_types = build_loop_types(graph)
     steps = {step.step_id: get_return_type(step.function) for step in list_step_calls(graph)}
-    return OutputTypes({**steps, **loop_types.outputs}, loop_types.passed)
+    return OutputTypes({**steps, **loop_types.outputs, **loop_types.calls}, loop_types.passed)
 
 
 def list_step_calls(graph: WorkflowGraph) -> list[StepCall]:
-    return [step for step in iterate_steps(graph.steps) if isinstance(step, StepCall)]
+    return [step for step in iterate_graph_steps(graph) if isinstance(step, StepCall)]
 
 
 def load_entry_function(graph: WorkflowGraph, text: str) -> Callable[..., object]:
