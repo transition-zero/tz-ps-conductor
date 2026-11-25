@@ -160,6 +160,20 @@ export interface ComponentsPageProps {
 	type: string;
 }
 
+// Whether, while a delete was read, the user took focus to a control away from the
+// grid, the delete's dialog or menu and the control that started it.
+function focusMovedOn(opener: HTMLElement | undefined): boolean {
+	const active = document.activeElement;
+	return (
+		active instanceof HTMLElement &&
+		active !== document.body &&
+		active !== opener &&
+		active.closest(
+			'[role="grid"], [role="dialog"], [role="alertdialog"], [role="menu"]',
+		) === null
+	);
+}
+
 export function ComponentsPage({
 	project,
 	name,
@@ -574,13 +588,16 @@ export function ComponentsPageCard({
 		enabled: version === undefined,
 		onDeleted: (deleted) => {
 			setTicked(NO_TICKS);
+			if (focusMovedOn(deleting.opener())) return;
 			setHandOff({
 				rowIds: deleted
 					.filter((key) => key.type === type)
 					.map((key) => key.name),
 			});
 		},
-		onConfirmFailed: () => setHandOff({ rowIds: [] }),
+		onConfirmFailed: () => {
+			if (!focusMovedOn(deleting.opener())) setHandOff({ rowIds: [] });
+		},
 	});
 	const editing = useTypeEditScope({
 		project,
