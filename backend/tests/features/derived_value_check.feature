@@ -1,8 +1,8 @@
 # Bound to tests/steps/derived_value_check.py, with wordings from series_patch.py,
 # network_constraints.py and api_lifecycle.py, and run by tests/test_features.py.
 #
-# The network is the dispatch network of series_patch.feature over "t0" and "t1": bus
-# "zone_1", generator "gas" and load "demand", on PyPSA.
+# The network is the dispatch network that series_patch.py builds over "t0" and "t1":
+# bus "zone_1", generator "gas" and load "demand", on PyPSA.
 
 Feature: Checking a network's derived values as they are typed
 

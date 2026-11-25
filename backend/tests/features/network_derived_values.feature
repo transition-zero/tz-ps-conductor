@@ -3,7 +3,7 @@
 # network_timesteps.py, network_constraints.py, pypsa_constraint_solve.py and
 # api_lifecycle.py, and run by tests/test_features.py.
 #
-# The network is the dispatch network of series_patch.feature over "t0" and "t1", or the
+# The network is the dispatch network that series_patch.py builds over "t0" and "t1", or the
 # dispatch network of api_lifecycle.feature, whose objective is 1500.
 
 Feature: A network's derived values

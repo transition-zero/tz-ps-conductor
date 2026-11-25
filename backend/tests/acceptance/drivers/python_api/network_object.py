@@ -62,9 +62,11 @@ class PythonNetworkObjectDriver:
         self._answers: list[object] = []
         self._refusals: list[Exception] = []
         self._held_before: ComponentModel | None = None
+        self._target: tuple[str, str] | None = None
 
     def get_handle(self, project: str, network: str, component_type: str, name: str) -> None:
         self._start_call()
+        self._target = (component_type, name)
         try:
             self._handle = self._get_network(project, network).get_component_handle(
                 component_type, name
@@ -95,6 +97,7 @@ class PythonNetworkObjectDriver:
         replace: bool = False,
     ) -> None:
         self._start_call()
+        self._target = (component_type, name)
         held = self._get_network(project, network)
         given = {attribute: _build_given(value) for attribute, value in attributes.items()}
         try:
@@ -137,6 +140,7 @@ class PythonNetworkObjectDriver:
         replace: bool = False,
     ) -> None:
         self._start_call()
+        self._target = (component_type, name)
         held = self._get_network(project, network)
         component = _build_component(component_type, name, attributes)
         try:
@@ -316,6 +320,7 @@ class PythonNetworkObjectDriver:
         if type(refusal) is not expected:
             raise AssertionError(f"expected {expected.__name__}, found {refusal!r}")
         _confirm_failures(refusal, refusals)
+        self._confirm_names_target(refusal)
         if any(expected_refusal.cause in _SHAPE_CAUSES for expected_refusal in refusals):
             for word in ("timestep", "index"):
                 if word in str(refusal):
@@ -371,6 +376,13 @@ class PythonNetworkObjectDriver:
     def _confirm_landed(self) -> None:
         if self._refusals:
             raise AssertionError(f"expected the call to land, found {self._refusals}")
+
+    def _confirm_names_target(self, refusal: Exception) -> None:
+        if self._target is None:
+            raise AssertionError("no call named a component")
+        for word in self._target:
+            if word not in str(refusal):
+                raise AssertionError(f"expected the refusal to name {word!r}: {refusal}")
 
     def _start_call(self) -> None:
         self._answers = []
