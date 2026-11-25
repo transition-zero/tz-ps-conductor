@@ -88,11 +88,40 @@ def _add_variable(
     workflow: Workflow, variable: WorkflowVariable, catalog: _StepCatalog, place: str
 ) -> None:
     value_type = catalog.get_variable_type(variable.type, f"{place}.type")
+    framework = variable.framework
+    if not isinstance(framework, str):
+        _add_plain_variable(workflow, variable, value_type, place)
+        return
+    _add_network_variable(workflow, variable, value_type, framework, place)
+
+
+def _add_plain_variable(
+    workflow: Workflow, variable: WorkflowVariable, value_type: type, place: str
+) -> None:
     if variable.default is MISSING:
         _call(lambda: workflow.add_variable(variable.name, value_type), place)
         return
     default = _build_value(variable.default, value_type, f"{place}.default")
     _call(lambda: workflow.add_variable(variable.name, value_type, default=default), place)
+
+
+def _add_network_variable(
+    workflow: Workflow,
+    variable: WorkflowVariable,
+    value_type: type,
+    framework: str,
+    place: str,
+) -> None:
+    """The builder refuses a network variable through ``add_variable``, and only
+    ``add_network_variable`` records the framework that refuses a network of another one."""
+    if variable.default is MISSING:
+        _call(lambda: workflow.add_network_variable(variable.name, framework=framework), place)
+        return
+    default = _build_value(variable.default, value_type, f"{place}.default")
+    _call(
+        lambda: workflow.add_network_variable(variable.name, framework=framework, default=default),
+        place,
+    )
 
 
 def _replay_block(
@@ -375,6 +404,8 @@ def _build_plain_value(given: JsonValue, annotation: Any, place: str) -> Any:
     if annotation is None or annotation is inspect.Parameter.empty:
         return given
     members = [member for member in _list_union_members(annotation) if member is not type(None)]
+    if any(_holds_the_value(member, given) for member in members):
+        return given
     built = [_build_conversion(given, member) for member in members]
     answered = [held.value for held in built if held.is_converted]
     if len(answered) > 1:
@@ -384,6 +415,18 @@ def _build_plain_value(given: JsonValue, annotation: Any, place: str) -> Any:
             "server will not choose; the fluent API takes such a value directly",
         )
     return answered[0] if answered else given
+
+
+def _holds_the_value(annotation: Any, given: JsonValue) -> bool:
+    """Whether the annotation already reads the JSON value as it stands, so no other member
+    of a union may convert it. ``int | float`` given a whole number keeps the integer, where
+    ``float`` alone still reads 20 as 20.0. An Enum or a model never holds its JSON form."""
+    annotation = _remove_metadata(annotation)
+    if not isinstance(annotation, type):
+        return False
+    if issubclass(annotation, Enum | BaseModel):
+        return False
+    return isinstance(given, annotation)
 
 
 def _list_union_members(annotation: Any) -> list[Any]:

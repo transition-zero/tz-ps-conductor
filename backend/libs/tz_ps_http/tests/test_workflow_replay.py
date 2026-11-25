@@ -19,7 +19,6 @@ from tz_ps_http import workflow_forms, workflow_replay
 from tz_ps_http.errors import InvalidWorkflowError
 from tz_ps_http.workflow_forms import WorkflowForm, WorkflowStepNode, build_workflow_form
 from tz_ps_http.workflow_replay import build_workflow
-from tz_ps_models import NetworkRef
 from tz_ps_workflow import All, Branch, LoopBody, LoopInput, Not, Output, Var, Workflow
 from tz_ps_workflow import Any as AnyOf
 from tz_ps_workflow.graph import LoopStep, StepCall
@@ -36,11 +35,13 @@ from tz_ps_workflow.steps import (
     update_component,
 )
 
+pytestmark = pytest.mark.usefixtures("registered_frameworks")
+
 
 def _build_raise_gas() -> Workflow:
     return (
         Workflow("raise-gas")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("step_mw", float, default=20.0)
         .add_variable("max_passes", int, default=10)
         .add_step("load", load, Var("base"))
@@ -75,7 +76,7 @@ def _build_every_marker() -> Workflow:
     the loop and the references that `raise-gas` covers."""
     return (
         Workflow("every-marker")
-        .add_variable("base", NetworkRef)
+        .add_network_variable("base", framework="pypsa")
         .add_variable("is_short", bool, default=False)
         .add_variable("cut", float, default=0.5)
         .add_step("load", load, Var("base"))
@@ -311,3 +312,14 @@ def test_a_network_variable_keeps_its_framework_through_a_replay(
     workflow = _build_with_a_framework_variable()
 
     assert _replay(workflow) == build_workflow_form(workflow._graph)
+
+
+def test_a_whole_number_stays_an_integer_where_the_parameter_takes_either() -> None:
+    """`Set` takes `bool | int | float | str | None`, so a JSON 20 is a value the annotation
+    already holds. Reading it as 20.0 would change the generated code and its hash, while a
+    parameter annotated `float` alone must still read 20 as 20.0."""
+    assert workflow_replay._build_plain_value(20, int | float, "place") == 20
+    assert isinstance(workflow_replay._build_plain_value(20, int | float, "place"), int)
+    operand = bool | int | float | str | None
+    assert isinstance(workflow_replay._build_plain_value(20, operand, "place"), int)
+    assert isinstance(workflow_replay._build_plain_value(20, float, "place"), float)
