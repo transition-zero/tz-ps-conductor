@@ -5430,13 +5430,13 @@ msgstr "The version was saved, but {name} now has a newer version, so nothing wa
 msgid "The version was saved, but whether the solve started could not be confirmed."
 msgstr "The version was saved, but whether the solve started could not be confirmed."
 
-#: src/features/workflows/function-frame.tsx
-msgid "The workflow already has a function {name}."
-msgstr "The workflow already has a function {name}."
-
 #: src/features/workflows/workflow-menu.tsx
 msgid "The workflow keeps its history under the new name."
 msgstr "The workflow keeps its history under the new name."
+
+#: src/features/workflows/function-frame.tsx
+msgid "The workflow, an input, a loop or another function already has the name {name}."
+msgstr "The workflow, an input, a loop or another function already has the name {name}."
 
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "Their {networks, plural, one {# network is} other {# networks are}} deleted with them, with every version. This cannot be undone."

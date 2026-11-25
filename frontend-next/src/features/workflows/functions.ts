@@ -332,17 +332,48 @@ export function isParameterName(name: string): boolean {
 	);
 }
 
-// A step's id and what it changes, as `raise-gas`; a frame's id alone.
+/**
+ * The names a function cannot take, since each becomes the same Python name as one: the
+ * workflow's own, a loop's pass function, an input, and the other functions.
+ */
+export function listTakenNames(
+	form: WorkflowForm,
+	except?: string,
+): Set<string> {
+	const loops = listIds(form).filter((held) => {
+		const node = findNode(form, held);
+		return node?.kind === "loop_until" || node?.kind === "for_each";
+	});
+	return new Set(
+		[
+			form.name,
+			...loops.map((loop) => `${loop}-pass`),
+			...form.variables.map((variable) => variable.name.replaceAll("_", "-")),
+			...readFunctions(form).map((held) => held.id),
+		].filter((name) => name !== except),
+	);
+}
+
+// A step's id and what it changes, as `raise-gas`, else its kind and what it changes,
+// as `change-gas`; a frame's id alone. The first the server would take wins.
 function suggestFunctionName(form: WorkflowForm, node: WorkflowNode): string {
 	const target =
 		node.kind === "step" && typeof node.keywords?.name === "string"
 			? slug(node.keywords.name).replaceAll("_", "-")
 			: "";
 	const id = hasId(node) ? node.id : "function";
-	const base = target === "" || id.endsWith(target) ? id : `${id}-${target}`;
-	const taken = new Set(readFunctions(form).map((held) => held.id));
-	let name = isFunctionName(base) ? base : `${base}-steps`;
-	for (let count = 2; taken.has(name); count += 1) name = `${base}-${count}`;
+	const kind = node.kind === "step" ? (node.step.split(".").at(-1) ?? "") : "";
+	const join = (head: string) =>
+		target === "" || head.endsWith(target) ? head : `${head}-${target}`;
+	const taken = listTakenNames(form);
+	const fits = (name: string) => isFunctionName(name) && !taken.has(name);
+	const found = [join(id), join(slug(kind).replaceAll("_", "-")), id].find(
+		fits,
+	);
+	if (found !== undefined) return found;
+	const base = join(id);
+	let name = `${base}-2`;
+	for (let count = 3; !fits(name); count += 1) name = `${base}-${count}`;
 	return name;
 }
 

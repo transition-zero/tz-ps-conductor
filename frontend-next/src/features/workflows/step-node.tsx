@@ -28,6 +28,7 @@ import {
 	buildStepKey,
 	findRunNode,
 	hasOutput,
+	isSameUse,
 	type PassPlace,
 } from "@/features/workflows/statuses";
 import { StepGlyph } from "@/features/workflows/step-glyph";
@@ -77,7 +78,11 @@ export function StepNode({
 	const { t } = useLingui();
 	const editor = useEditor();
 	const { node, step } = item;
-	const selected = useEditorStore((state) => state.selectedId === node.id);
+	const selected = useEditorStore(
+		(state) =>
+			state.selectedId === node.id &&
+			isSameUse(state.selectedKey, buildStepKey(place, node.id)),
+	);
 	const focusId = useEditorStore((state) => state.focusId);
 	const ref = useRef<HTMLDivElement>(null);
 	useEffect(() => {

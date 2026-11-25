@@ -85,6 +85,19 @@ describe("making a function", () => {
 		});
 	});
 
+	it("names a function clear of the workflow's own name", () => {
+		// Act
+		const made = makeFunction(
+			{ ...form, name: "raise-gas" },
+			"raise",
+			{ outputs: [], loops: [] },
+			NETWORK,
+		);
+
+		// Assert
+		expect(made?.functionId).toBe("change-gas");
+	});
+
 	it("makes a step that reads the loop input take it as its network, net", () => {
 		// Arrange
 		const inLoop: WorkflowForm = {

@@ -330,6 +330,13 @@ export function checkForm(form: WorkflowForm): WorkflowRefusal | undefined {
 		);
 	const functions = readWireFunctions(form);
 	for (const [at, held] of functions.entries()) {
+		if (held.name === form.name)
+			return refuse(
+				`the function '${held.name}' would take the name '${held.name.replaceAll("-", "_")}' in the generated module, which the workflow '${form.name}' holds`,
+				null,
+				null,
+				`functions.${at}`,
+			);
 		let withDefault: string | undefined;
 		for (const parameter of held.parameters) {
 			if (parameter.name === "id")

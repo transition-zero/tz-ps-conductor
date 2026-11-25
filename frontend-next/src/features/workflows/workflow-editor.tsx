@@ -11,6 +11,7 @@ import {
 	findNode,
 	listIds,
 	listOwners,
+	readFunctions,
 } from "@/features/workflows/form";
 import {
 	describeFunctions,
@@ -247,7 +248,12 @@ function LoadedEditor({
 		cancelRun: actions.cancel,
 		isStarting: actions.isStarting,
 	};
-	useUnfoldTo(draftKey, form, check.refusal?.step_id ?? undefined);
+	useUnfoldTo(
+		draftKey,
+		form,
+		check.refusal?.step_id ??
+			readRefusedFunctionStep(form, check.refusal?.location),
+	);
 	useFollowScroll(
 		readFollowedStep(shown.nodes, shown.isLive),
 		shown.liveRun?.id,
@@ -313,19 +319,33 @@ function LoadedEditor({
 	);
 }
 
-// The frames around a node, and, for a function's step, a call that shows it.
-function listOpeners(form: WorkflowForm, id: string): string[] {
+// A refusal of a function names no step: the function's first step stands for it.
+function readRefusedFunctionStep(
+	form: WorkflowForm,
+	location: string | undefined,
+): string | undefined {
+	const at = /^functions\.(\d+)/.exec(location ?? "")?.[1];
+	const step =
+		at === undefined ? undefined : readFunctions(form)[Number(at)]?.steps[0];
+	return step !== undefined && "id" in step ? step.id : undefined;
+}
+
+// The frames around a node, and, for a function's step, the call that shows it: the
+// one its key names, else the first.
+function listOpeners(form: WorkflowForm, id: string, key?: string): string[] {
 	const owners = listOwners(form, id);
 	const inFunction = owners.find((owner) => owner.startsWith(FUNCTION_OWNER));
 	if (inFunction === undefined) return owners;
 	const step = `${FUNCTION_STEP}${inFunction.slice(FUNCTION_OWNER.length)}`;
-	const call = listIds(form).find((held) => {
+	const calls = listIds(form).filter((held) => {
 		const node = findNode(form, held);
 		return node?.kind === "step" && node.step === step;
 	});
+	const named = key?.split("/") ?? [];
+	const call = calls.find((held) => named.includes(held)) ?? calls[0];
 	return call === undefined
 		? owners
-		: [...owners, `call:${call}`, ...listOpeners(form, call)];
+		: [...owners, `call:${call}`, ...listOpeners(form, call, key)];
 }
 
 // A step that is selected, focused or refused inside a folded frame opens its frames.
@@ -336,15 +356,20 @@ function useUnfoldTo(
 ) {
 	const selectedId = useEditorStore((state) => state.selectedId);
 	const focusId = useEditorStore((state) => state.focusId);
+	const selectedKey = useEditorStore((state) => state.selectedKey);
 	const formRef = useRef(form);
 	formRef.current = form;
 	useEffect(() => {
 		const owners = [selectedId, focusId, refusedId].flatMap((id) =>
-			id === undefined ? [] : listOpeners(formRef.current, id),
+			id === undefined ? [] : listOpeners(formRef.current, id, selectedKey),
 		);
-		if (owners.length > 0)
-			useFolds.getState().setFolded(draftKey, owners, false);
-	}, [draftKey, selectedId, focusId, refusedId]);
+		// A frame opens by leaving the folded set; a call, the other way, by joining it.
+		const calls = owners.filter((owner) => owner.startsWith("call:"));
+		const frames = owners.filter((owner) => !owner.startsWith("call:"));
+		if (frames.length > 0)
+			useFolds.getState().setFolded(draftKey, frames, false);
+		if (calls.length > 0) useFolds.getState().setFolded(draftKey, calls, true);
+	}, [draftKey, selectedId, focusId, refusedId, selectedKey]);
 }
 
 function ReadOnlyBand({ number }: { number: number }) {

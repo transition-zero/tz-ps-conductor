@@ -18,6 +18,20 @@ export function isRunLive(
 	return run?.status === "queued" || run?.status === "running";
 }
 
+/**
+ * Whether a selection's key is this node's use: the same calls around it, whichever
+ * pass each loop shows. A key of none is any use.
+ */
+export function isSameUse(selected: string | undefined, key: string): boolean {
+	if (selected === undefined) return true;
+	const named = (held: string) =>
+		held
+			.split("/")
+			.filter((part) => !/^\d+$/.test(part))
+			.join("/");
+	return named(selected) === named(key);
+}
+
 export function buildStepKey(place: PassPlace, id: string): string {
 	return `${place.prefix}${id}`;
 }

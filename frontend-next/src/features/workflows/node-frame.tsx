@@ -23,6 +23,7 @@ import {
 	choosePass,
 	enterPass,
 	findRunNode,
+	isSameUse,
 	listLoopPasses,
 	type PassPlace,
 } from "@/features/workflows/statuses";
@@ -65,7 +66,11 @@ export function NodeFrame({
 	const words = useStatusWords();
 	const frameWords = useFrameWords();
 	const { node } = item;
-	const selected = useEditorStore((state) => state.selectedId === node.id);
+	const selected = useEditorStore(
+		(state) =>
+			state.selectedId === node.id &&
+			isSameUse(state.selectedKey, buildStepKey(place, node.id)),
+	);
 	const focusId = useEditorStore((state) => state.focusId);
 	const picked = useEditorStore((state) => state.passes);
 	const header = useRef<HTMLDivElement>(null);

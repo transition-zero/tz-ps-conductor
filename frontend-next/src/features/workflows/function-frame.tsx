@@ -10,6 +10,7 @@ import {
 	countUses,
 	isFunctionName,
 	isParameterName,
+	listTakenNames,
 	PARAMETER_TYPES,
 	readParameterType,
 	removeParameter,
@@ -56,7 +57,7 @@ export function FunctionFrame({
 	place: PassPlace;
 }) {
 	const { t } = useLingui();
-	const { form, edit } = useEditor();
+	const { form, edit, check } = useEditor();
 	const [refused, setRefused] = useState<string>();
 	const isAsked = useEditorStore(
 		(state) => state.namingFunction === item.calls,
@@ -64,6 +65,14 @@ export function FunctionFrame({
 	const held = readFunctions(form).find((fn) => fn.id === item.calls);
 	if (held === undefined || item.body === undefined) return null;
 	const uses = countUses(form, held.id);
+	const index = readFunctions(form).indexOf(held);
+	const location = check.refusal?.location ?? "";
+	const checkRefusal =
+		check.refusal?.step_id == null &&
+		(location === `functions.${index}` ||
+			location.startsWith(`functions.${index}.`))
+			? check.refusal?.message
+			: undefined;
 	const change = (
 		next: Parameters<typeof changeFunction>[2],
 		coalesce?: string,
@@ -96,9 +105,9 @@ export function FunctionFrame({
 							return setRefused(
 								t`A function's name is lower-case words joined by hyphens, as raise-gas, and no Python keyword.`,
 							);
-						if (readFunctions(form).some((other) => other.id === name))
+						if (listTakenNames(form, held.id).has(name))
 							return setRefused(
-								t`The workflow already has a function ${name}.`,
+								t`The workflow, an input, a loop or another function already has the name ${name}.`,
 							);
 						setRefused(undefined);
 						edit((current) => renameFunction(current, held.id, name));
@@ -250,9 +259,9 @@ export function FunctionFrame({
 					</ReferenceMenu>
 				)}
 			</div>
-			{refused !== undefined && (
+			{(refused ?? checkRefusal) !== undefined && (
 				<p role="alert" className="mb-2 text-xs text-destructive">
-					{refused}
+					{refused ?? checkRefusal}
 				</p>
 			)}
 			{uses > 1 && (
