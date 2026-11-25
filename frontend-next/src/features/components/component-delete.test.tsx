@@ -2816,14 +2816,23 @@ test("deleting only creates reads no saved rows and says nothing of reading", as
 	// Arrange
 	storeDraft([{ op: "create", type: "buses", name: "Z9", id: "z9", body: {} }]);
 	const read: string[] = [];
+	const saved: Record<string, ComponentBody[]> = {
+		buses: BUSES,
+		generators: GENERATORS,
+		lines: LINES,
+	};
 	server.use(
-		http.get(
-			"*/projects/:project/networks/:name/components/:type",
-			({ params }) => {
-				read.push(String(params.type));
-				return undefined;
-			},
-		),
+		getListComponentsMockHandler(({ params }) => {
+			const items = saved[String(params.type)] ?? [];
+			read.push(String(params.type));
+			return {
+				version_id: "v7",
+				items,
+				total: items.length,
+				limit: null,
+				offset: 0,
+			};
+		}),
 	);
 	await open();
 	await screen.findByTestId(gridTestId.cell("Z9", "name"));
@@ -4425,4 +4434,58 @@ test("a slow quiet delete leaves focus on the filter the user moved to while it 
 	);
 	await act(() => draftsSettled());
 	expect(filter).toHaveFocus();
+});
+
+test("a listed generator an edit renames while the confirm reads run is listed again under its new name, and the delete waits for another confirm", async () => {
+	// Arrange
+	const release = holdDescription("stores");
+	await open();
+	await deleteTicked("Z1_3");
+	await screen.findByRole("dialog", { name: "Delete bus Z1_3?" });
+	act(() => {
+		updateDraft("gb", "zonal", "v7", (current) => ({
+			...current,
+			entries: [
+				...current.entries,
+				{
+					op: "delete",
+					type: "stores",
+					name: "S1",
+					cascade: false,
+					referrers: [],
+				},
+			],
+		}));
+	});
+	await confirm();
+	act(() => {
+		updateDraft("gb", "zonal", "v7", (current) =>
+			editField(
+				current,
+				{ type: "generators", name: "Z1_3 solar" },
+				"name",
+				"Z1_3 pv",
+				GENERATORS.find((each) => each.name === "Z1_3 solar"),
+			),
+		);
+	});
+
+	// Act
+	release();
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Delete bus Z1_3?" }),
+	);
+	const listed = dialog
+		.getByRole("list", { name: "Deleted with it" })
+		.querySelectorAll("li");
+	expect([...listed].map((each) => each.textContent)).toContain(
+		"Z1_3 pvGenerator · bus",
+	);
+	expect(
+		((await stored())?.entries ?? []).filter(
+			(entry) => (entry as DraftEntry).type === "buses",
+		),
+	).toEqual([]);
 });
