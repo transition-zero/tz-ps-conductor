@@ -43,6 +43,12 @@ if TYPE_CHECKING:
 
 _NEXT_RUN = "next.json"
 _CANCEL_POLL_SECONDS = 0.1
+# Three times tests/support/waits.TIMEOUT_SECONDS. It must be longer than any scenario takes
+# to send its cancel, which can be more than one wait: one scenario waits for a second run
+# to end before it cancels the first. A run still solving after it belongs to a scenario
+# that failed before its cancel, and would otherwise hold one of the shared server's run
+# slots for the rest of the session.
+_GIVE_UP_SECONDS = 540.0
 
 
 class SolverHarnessConfig(Config):
@@ -87,7 +93,6 @@ def write_next_run_instruction(control_directory: Path, instruction: Instruction
 
 
 def is_next_run_instructed(control_directory: Path) -> bool:
-    """True while an instruction waits for a run to take it."""
     return (control_directory / _NEXT_RUN).exists()
 
 
@@ -110,10 +115,17 @@ class SolverHarness(Solver, SolveOptionsBuilder, MeasuresWriter):
     """The runner and the measures backfill find what a solver offers with ``isinstance``,
     so the harness offers both and forwards each to the solver it wraps."""
 
-    def __init__(self, solver: Solver, control_directory: Path) -> None:
+    def __init__(
+        self,
+        solver: Solver,
+        control_directory: Path,
+        *,
+        give_up_after_seconds: float = _GIVE_UP_SECONDS,
+    ) -> None:
         self.framework = solver.framework
         self._solver = solver
         self._control_directory = control_directory
+        self._give_up_after_seconds = give_up_after_seconds
 
     def is_provisioned(self) -> bool:
         return self._solver.is_provisioned()
@@ -137,7 +149,14 @@ class SolverHarness(Solver, SolveOptionsBuilder, MeasuresWriter):
             return self._solver.solve(request)
         if isinstance(instruction, Report):
             return _write_reported_handover(request, instruction)
+        deadline = time.monotonic() + self._give_up_after_seconds
         while not request.cancellation.is_cancelled():
+            if time.monotonic() >= deadline:
+                raise SolveError(
+                    FailureReason.SOLVER_ERROR,
+                    f"the run was told to solve until cancelled, and no cancel came in "
+                    f"{self._give_up_after_seconds} seconds",
+                )
             time.sleep(_CANCEL_POLL_SECONDS)
         raise SolveCancelledError
 

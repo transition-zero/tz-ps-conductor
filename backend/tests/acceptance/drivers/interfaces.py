@@ -737,6 +737,10 @@ class NetworkDriver(Protocol):
 
     def confirm_description(self, project: str, network: str, description: str) -> None: ...
 
+    def confirm_network_timesteps(
+        self, project: str, network: str, snapshots: Sequence[str]
+    ) -> None: ...
+
     def confirm_listed(
         self,
         project: str,
@@ -879,6 +883,18 @@ class ComponentDriver(Protocol):
         self, project: str, network: str, component_type: str, name: str, attribute: str
     ) -> None:
         """The component holds no value of its own for ``attribute``."""
+        ...
+
+    def confirm_holds_only(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        attributes: Sequence[str],
+    ) -> None:
+        """The component holds a value of its own for each of ``attributes`` and for no
+        other attribute."""
         ...
 
     def confirm_curve(

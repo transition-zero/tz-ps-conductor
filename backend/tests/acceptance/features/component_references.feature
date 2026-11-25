@@ -93,6 +93,7 @@ Feature: Checking what a component names
     When the modeller changes the carrier of generator "gas" to "nope"
     Then the change warns that the carrier of generator "gas" names nothing
 
+  @http_only
   Scenario: An addition does not warn of a carrier that named nothing before it
     Given a project with an empty network
     And the network holds bus "zone_1"
@@ -100,6 +101,7 @@ Feature: Checking what a component names
     When the modeller adds carrier "wind"
     Then the addition warns of nothing
 
+  @http_only
   Scenario: A change does not warn of a carrier that named nothing before it
     Given a project with an empty network
     And the network holds bus "zone_1"
@@ -108,6 +110,7 @@ Feature: Checking what a component names
     When the modeller changes generator "gas" to a p_nom of 120
     Then the change warns of nothing
 
+  @http_only
   Scenario: A change warns only of the carrier it leaves naming nothing
     Given a project with an empty network
     And the network holds bus "zone_1"
@@ -116,6 +119,7 @@ Feature: Checking what a component names
     When the modeller changes the carrier of generator "gas" to "missing"
     Then the change warns that the carrier of generator "gas" names nothing
 
+  @http_only
   Scenario: A removal does not warn of a carrier that named nothing before it
     Given a project with an empty network
     And the network holds bus "zone_1"
@@ -124,6 +128,7 @@ Feature: Checking what a component names
     When the modeller removes load "demand"
     Then the removal warns of nothing
 
+  @http_only
   Scenario: A change that adds and removes the carrier a generator names does not warn of it
     Given a project with an empty network
     And the network holds bus "zone_1"
