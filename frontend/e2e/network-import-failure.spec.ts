@@ -1,16 +1,31 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
 import { createProject, uniqueName } from "./support/seed";
 
-// The same network as `_build_numbers_for_buses` in
-// `backend/tests/steps/network_file_uploads.py`: a Link whose buses are numbers, which
-// the reader refuses at two places. Run that builder again to write it again.
+// The network of `_build_numbers_for_buses` in
+// `backend/tests/steps/network_file_uploads.py`, with twelve links rather than one:
+// each holds a number for each bus, which the reader refuses, so the import answers 24
+// problems and the list must scroll. Its builder is in this rung's PR description.
 const REFUSED_FILE = resolve(
 	import.meta.dirname,
 	"support/numbers_for_buses.nc",
 );
+
+// A file that imports, with one refused optional value for each of twenty generators,
+// so the summary lists twenty warnings. Its builder is in this rung's PR description.
+const WARNED_FILE = resolve(import.meta.dirname, "support/values_left_out.nc");
+
+// A list taller than its box scrolls inside it, and its viewport then takes a tab stop
+// of its own, which is how a keyboard reaches the rest.
+async function expectScrolls(viewport: Locator) {
+	const scrolls = await viewport.evaluate(
+		(element) => element.scrollHeight > element.clientHeight,
+	);
+	expect(scrolls).toBe(true);
+	await expect(viewport).toHaveAttribute("tabindex", "0");
+}
 
 const projectUrl = (project: string) =>
 	`/projects/${encodeURIComponent(project)}`;
@@ -88,10 +103,37 @@ test("a dropped file the reader refuses lists each place in the file behind Show
 		"Link 'l0' bus0: The value 5 is not valid, and the component cannot be built without it",
 	);
 	await expect(detail).toContainText(
-		"Link 'l0' bus1: The value 6 is not valid, and the component cannot be built without it",
+		"Link 'l0' bus1: The value 100 is not valid, and the component cannot be built without it",
 	);
 	await expect(detail).toContainText("Correct the value in the file");
 	await expect(
 		detail.getByRole("button", { name: "Technical detail" }),
 	).toBeHidden();
+
+	// Assert
+	// The list of 24 problems is taller than the box, so it scrolls inside it rather
+	// than growing past it, and its viewport takes a tab stop of its own.
+	await expectScrolls(detail.locator("[data-slot='scroll-area-viewport']"));
+});
+
+test("an import that left many values out scrolls its warnings inside the summary", async ({
+	page,
+	request,
+}, testInfo) => {
+	// Arrange
+	const project = uniqueName(testInfo, "Imports");
+	await createProject(request, { name: project });
+	await openProject(page, project);
+
+	// Act
+	await dropFile(page, "values_left_out.nc", readFileSync(WARNED_FILE));
+	await page.getByRole("button", { name: "Open" }).click({ timeout: 30_000 });
+
+	// Assert
+	const summary = page.getByRole("status", {
+		name: "Imported values_left_out.nc",
+	});
+	await summary.waitFor({ timeout: 30_000 });
+	await expect(summary).toContainText("20 warnings");
+	await expectScrolls(summary.locator("[data-slot='scroll-area-viewport']"));
 });

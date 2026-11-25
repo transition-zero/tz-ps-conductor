@@ -23,11 +23,11 @@ import {
 	network,
 	networkImport,
 	networkPage,
-	problemListing,
 	project,
 	projectPage,
 	REFUSED_LINK_BUS,
 	UNREADABLE_WORDS,
+	UNSHOWN_ERROR,
 } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
 import {
@@ -1280,7 +1280,7 @@ test("a failed row opens the import's detail, which lists each place in the file
 		status: "failed",
 		file_name: "a.nc",
 		failure_reason: "invalid-network-values",
-		error: problemListing([REFUSED_LINK_BUS]),
+		error: UNSHOWN_ERROR,
 		problems: [REFUSED_LINK_BUS],
 	}));
 	await importFolder(directory("scenarios", [fakeFile("a.nc")]));

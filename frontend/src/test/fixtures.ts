@@ -1022,7 +1022,10 @@ export const UNREADABLE_WORDS =
 export const NO_NETWORK_WORDS =
 	"The server read the file, but it found no network of this format in it. Choose the format that matches the file, or upload a file that holds a network.";
 
-// A pydantic refusal the reader did not type, as `build_validation_summary` strips it.
+// A pydantic refusal the reader did not type, in the form `build_validation_summary`
+// writes. Synthetic coverage of the shape: this one was made by building a
+// `ComponentModel` with numbers for its identifiers, which no file reaches, because the
+// projection and the translate step both hand the model strings.
 export const STRIPPED_REFUSAL =
 	"name: Input should be a valid string; component_type: Input should be a valid string";
 
@@ -1040,6 +1043,10 @@ export const REFUSED_LINK_BUS: LocatedMessage = {
 		"The value 5 is not valid, and the component cannot be built without it: Input should be a valid string. Correct the value in the file, then import it again.",
 };
 
+// The one problem whose place names no component: one frame holds the series of every
+// component of its type. No NetCDF upload has been seen to make one, because the
+// projection gives every frame the network's own snapshot index, so only the view's
+// handling of the shape is covered here.
 export const MISALIGNED_SERIES: LocatedMessage = {
 	type: "series-misaligned",
 	component_type: "Generator",
@@ -1091,10 +1098,12 @@ export const SERIES_LEFT_OUT: LocatedMessage = {
 export const MAX_KEPT_PROBLEMS = 100;
 export const MAX_KEPT_WARNINGS = 500;
 
+// A file of many refused rows, each at a place of its own, as `_build_numbers_for_buses`
+// writes one.
 export function keptProblems(count = MAX_KEPT_PROBLEMS): LocatedMessage[] {
 	return Array.from({ length: count }, (_, at) => ({
-		...MISALIGNED_SERIES,
-		attribute: `p_max_pu_${at}`,
+		...REFUSED_LINK_BUS,
+		name: `l${at}`,
 	}));
 }
 
@@ -1112,31 +1121,16 @@ export function keptWarnings(
 	first: LocatedMessage[] = [],
 	count = MAX_KEPT_WARNINGS,
 ): LocatedMessage[] {
-	const rest = Array.from({ length: count - first.length }, (_, at) => ({
-		...SKIPPED_ROW,
-		component_type: `Carrier${at}`,
-	}));
+	// Plain copies: the reader logs the same warning for each row that holds it, and
+	// `keyed` tells two of one text apart.
+	const rest = Array.from({ length: count - first.length }, () => SKIPPED_ROW);
 	return [...first, ...rest];
 }
 
-// The listing the server writes into `error` beside the problems, from
-// `InvalidNetworkFileError._build_listing`. It spells each place as `build_location`
-// does, with dots, and the view never shows it beside the problems.
-export function problemListing(problems: readonly LocatedMessage[]): string {
-	const listed = problems
-		.map((problem) => `${dottedPlace(problem)} ${problem.message}`.trim())
-		.join("; ");
-	return `the file holds ${problems.length} problem${problems.length === 1 ? "" : "s"}: ${listed}`;
-}
-
-function dottedPlace({
-	component_type,
-	name,
-	attribute,
-}: LocatedMessage): string {
-	const parts =
-		attribute === null
-			? [component_type, name]
-			: [component_type ?? "", name ?? "", attribute];
-	return parts.filter((part) => part !== null).join(".");
-}
+// A failed import's `error` holds the server's listing of the same problems, which the
+// view must never show while `problems` has items. The fixtures carry this sentinel in
+// its place: no server writes it, so any of it on screen is the view showing a field it
+// must not. The constants above are the texts the view does show, so those stay
+// faithful.
+export const UNSHOWN_ERROR =
+	"<<the server's listing of these problems, which no view may show>>";

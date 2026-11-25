@@ -26,12 +26,12 @@ import { delay, HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
 	keptWarnings,
-	MISALIGNED_SERIES,
-	problemListing,
+	MAX_KEPT_WARNINGS,
 	REFUSED_LINK_BUS,
 	SKIPPED_ROW,
 	STRUCTURED_TIMESTEPS,
 	UNREADABLE_WORDS,
+	UNSHOWN_ERROR,
 	VALUE_LEFT_OUT,
 } from "@/test/import-messages";
 import {
@@ -409,6 +409,7 @@ test("a failed import shows its reason as received, and Choose another file star
 		started_at: new Date().toISOString(),
 		finished_at: new Date().toISOString(),
 		failure_reason: "network-file-unreadable",
+		load_failure_reason: "unreadable_content",
 		error: UNREADABLE_WORDS,
 	});
 	await poll();
@@ -682,7 +683,7 @@ test("a background import that left values out says how many in its toast", asyn
 
 	// Act
 	current = succeeded(undefined, {
-		warnings: leftOut(2),
+		warnings: keptWarnings(leftOut(2)),
 		dropped_warnings: 3,
 	});
 	await poll();
@@ -725,7 +726,6 @@ const importedWithWarnings = () =>
 			timesteps: hourly(24),
 		}),
 		warnings: [...leftOut(2), SKIPPED_ROW],
-		dropped_warnings: 3,
 	});
 
 const importedTile = () =>
@@ -754,8 +754,23 @@ test("an import opened from the dialog shows the Imported tile with its summary 
 			`Carrier: ${SKIPPED_ROW.message}`,
 		],
 	);
+});
+
+test("an import that kept every warning it could says how many it dropped", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	await startImport();
+
+	// Act
+	current = succeeded(undefined, {
+		warnings: keptWarnings([SKIPPED_ROW]),
+		dropped_warnings: 3,
+	});
+	await poll();
+
+	// Assert
 	expect(
-		tile.getByText(
+		within(await importedTile()).getByText(
 			"3 more warnings were not kept; the server log holds them all.",
 		),
 	).toBeVisible();
@@ -890,7 +905,7 @@ const refusedContent = (
 		started_at: new Date().toISOString(),
 		finished_at: new Date().toISOString(),
 		failure_reason: "invalid-network-values",
-		error: problemListing(problems),
+		error: UNSHOWN_ERROR,
 		problems,
 		...overrides,
 	});
@@ -901,8 +916,8 @@ test("a failed import lists each place in the file it was refused at", async () 
 	await startImport();
 
 	// Act
-	const refused = refusedContent([REFUSED_LINK_BUS, MISALIGNED_SERIES]);
-	current = refused;
+	const second = { ...REFUSED_LINK_BUS, name: "l1", attribute: "bus1" };
+	current = refusedContent([REFUSED_LINK_BUS, second]);
 	await poll();
 
 	// Assert
@@ -915,12 +930,10 @@ test("a failed import lists each place in the file it was refused at", async () 
 	expect(
 		failure.getByText(`Link 'l0' bus0: ${REFUSED_LINK_BUS.message}`),
 	).toBeVisible();
-	expect(
-		failure.getByText(`Generator p_max_pu: ${MISALIGNED_SERIES.message}`),
-	).toBeVisible();
+	expect(failure.getByText(`Link 'l1' bus1: ${second.message}`)).toBeVisible();
 	// The listing the server writes beside the problems says the same, so the notice
 	// shows neither it nor a way to copy it.
-	expect(failure.queryByText(String(refused.error))).toBeNull();
+	expect(failure.queryByText(UNSHOWN_ERROR)).toBeNull();
 	expect(failure.queryByRole("button", { name: "Copy" })).toBeNull();
 });
 
@@ -955,13 +968,14 @@ test("a failed import keeps its warnings in a part that starts closed", async ()
 			name: "Could not import scigrid-de 2",
 		}),
 	);
-	expect(dialog.queryByText(`Carrier: ${SKIPPED_ROW.message}`)).toBeNull();
+	const shown = () => dialog.queryAllByText(`Carrier: ${SKIPPED_ROW.message}`);
+	expect(shown()).toHaveLength(0);
 
 	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "500 warnings" }));
 
 	// Assert
-	expect(dialog.getByText(`Carrier: ${SKIPPED_ROW.message}`)).toBeVisible();
+	expect(shown()).toHaveLength(MAX_KEPT_WARNINGS);
 	expect(
 		dialog.getByText(
 			"7 more warnings were not kept; the server log holds them all.",
@@ -1048,7 +1062,7 @@ test("a background import that failed keeps its warnings in its toast", async ()
 	).toBeVisible();
 });
 
-test("a drag inside the toast's problem list scrolls it rather than closing the toast", async () => {
+test("the toast's problem list takes a drag away from the swipe that closes the toast", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	await startImport();
@@ -1059,16 +1073,17 @@ test("a drag inside the toast's problem list scrolls it rather than closing the 
 	// Act
 	current = refusedContent([REFUSED_LINK_BUS]);
 	await poll();
-	await screen.findByText("Could not import scigrid-de 2");
+	const title = await screen.findByText("Could not import scigrid-de 2");
 
 	// Assert
-	// Base UI reads the attribute at the pointer down, which jsdom cannot carry out,
-	// so the test pins the attribute the swipe handler looks for.
-	expect(
-		screen
-			.getByText(`Link 'l0' bus0: ${REFUSED_LINK_BUS.message}`)
-			.closest("[data-base-ui-swipe-ignore]"),
-	).not.toBeNull();
+	// Base UI starts no swipe from a pointer inside an element marked this way
+	// (`ToastRoot.handlePointerDown`). The mark belongs to the list alone: on the root
+	// it would stop every swipe, so the toast could no longer be swiped away at all.
+	const toast = title.closest("[data-slot='toast']");
+	const line = screen.getByText(`Link 'l0' bus0: ${REFUSED_LINK_BUS.message}`);
+	expect(line.closest("[data-base-ui-swipe-ignore]")).not.toBeNull();
+	expect(toast?.hasAttribute("data-base-ui-swipe-ignore")).toBe(false);
+	expect(title.closest("[data-base-ui-swipe-ignore]")).toBeNull();
 });
 
 test("a background import that failed lists its problems in its toast", async () => {

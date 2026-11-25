@@ -51,9 +51,10 @@ export function ImportMessageList({
 }) {
 	return (
 		<>
-			{/* `ScrollArea` makes its viewport a tab stop while it overflows, so a
-			    keyboard reaches a list taller than the 10rem it shows. */}
-			<ScrollArea className="max-h-40">
+			{/* The cap belongs on a flex column: the viewport is `size-full`, which
+			    resolves to `auto` under a parent of no fixed height, so the root alone
+			    would grow with the list instead of scrolling it. */}
+			<ScrollArea className="flex max-h-40 min-h-0 flex-col">
 				<ul
 					ref={listRef}
 					tabIndex={-1}

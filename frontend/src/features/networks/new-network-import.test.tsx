@@ -28,7 +28,6 @@ import {
 	network,
 	networkImport,
 	networkPage,
-	problemListing,
 	project,
 	projectPage,
 	REFUSED_LINK_BUS,
@@ -37,6 +36,7 @@ import {
 	STRIPPED_REFUSAL,
 	STRUCTURED_TIMESTEPS,
 	UNREADABLE_WORDS,
+	UNSHOWN_ERROR,
 	VALUE_LEFT_OUT,
 } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
@@ -1366,7 +1366,7 @@ function refusedContent(problems: NetworkImport["problems"]): NetworkImport {
 		started_at: "2026-10-09T09:00:01Z",
 		finished_at: "2026-10-09T09:00:02Z",
 		failure_reason: "invalid-network-values",
-		error: problemListing(problems),
+		error: UNSHOWN_ERROR,
 		problems,
 	});
 }
@@ -1393,8 +1393,9 @@ async function failImportInDialog(failed: NetworkImport) {
 test("a failed import lists each place in the file it was refused at", async () => {
 	// Arrange
 	// Act
+	const second = { ...REFUSED_LINK_BUS, name: "l1", attribute: "bus1" };
 	const failure = await failImportInDialog(
-		refusedContent([REFUSED_LINK_BUS, MISALIGNED_SERIES]),
+		refusedContent([REFUSED_LINK_BUS, second]),
 	);
 
 	// Assert
@@ -1402,7 +1403,7 @@ test("a failed import lists each place in the file it was refused at", async () 
 		failure.getByText(`Link 'l0' bus0: ${REFUSED_LINK_BUS.message}`),
 	).toBeInTheDocument();
 	expect(
-		failure.getByText(`Generator p_max_pu: ${MISALIGNED_SERIES.message}`),
+		failure.getByText(`Link 'l1' bus1: ${second.message}`),
 	).toBeInTheDocument();
 });
 
@@ -1443,15 +1444,16 @@ test("a file with more problems than the list shows says how many are left", asy
 	expect(failure.getByText(beyond.message)).toBeInTheDocument();
 });
 
-test("a list of problems too tall to show at once scrolls, so a keyboard reaches the rest", async () => {
+test("a long list of problems sits in a scroll area, which bounds the dialog", async () => {
 	// Arrange
 	// Act
 	const failure = await failImportInDialog(refusedContent(keptProblems()));
 
 	// Assert
 	expect(failure.getAllByRole("listitem")).toHaveLength(MAX_KEPT_PROBLEMS);
-	// A `ScrollArea` viewport takes a tab stop of its own while it overflows, which
-	// jsdom cannot measure, so the test pins the viewport the list sits in.
+	// jsdom measures every element as zero, so neither the scrolling nor the tab stop
+	// the viewport then takes can be seen here. The Playwright journey measures both;
+	// this pins the viewport the list sits in.
 	expect(
 		failure.getByRole("list").closest("[data-slot='scroll-area-viewport']"),
 	).not.toBeNull();
@@ -1497,16 +1499,14 @@ test("a failed import that dropped warnings says how many it did not keep", asyn
 test("the technical detail is left out while the import holds problems", async () => {
 	// Arrange
 	// Act
-	const failed = refusedContent([REFUSED_LINK_BUS]);
-
 	// Act
-	const failure = await failImportInDialog(failed);
+	const failure = await failImportInDialog(refusedContent([REFUSED_LINK_BUS]));
 
 	// Assert
 	expect(
 		failure.queryByRole("button", { name: "Technical detail" }),
 	).not.toBeInTheDocument();
-	expect(failure.queryByText(String(failed.error))).not.toBeInTheDocument();
+	expect(failure.queryByText(UNSHOWN_ERROR)).not.toBeInTheDocument();
 });
 
 test("an import with no problems holds its technical detail in a closed part, which can be copied", async () => {
