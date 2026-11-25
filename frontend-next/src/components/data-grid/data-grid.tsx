@@ -716,9 +716,14 @@ export function DataGrid<TRow>({
 					onRowOpen &&
 					(({ data, event }: RowClickedEvent<TRow>) => {
 						const target = event?.target;
+						const colId =
+							target instanceof Element
+								? target.closest("[col-id]")?.getAttribute("col-id")
+								: undefined;
 						if (
 							data !== undefined &&
-							!(target instanceof Element && target.closest(OWN_CLICK))
+							!(target instanceof Element && target.closest(OWN_CLICK)) &&
+							(colId == null || openerOf(colId) === undefined)
 						) {
 							onRowOpen(data);
 						}

@@ -66,8 +66,8 @@ export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	// Delete or Backspace on the cell, not editing; true when it handled the key. A grid
 	// with `cellRange` takes those keys first, so it never runs there.
 	onClear?: (row: TRow) => boolean;
-	// Enter or a double-click on the cell, other than on a control inside it, in place of
-	// the grid's `onRowOpen`.
+	// Enter or a double-click on the cell, other than on a control inside it. A click or
+	// Enter on the cell never runs the grid's `onRowOpen`.
 	onOpen?: (row: TRow) => void;
 };
 

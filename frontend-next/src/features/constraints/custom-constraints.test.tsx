@@ -69,10 +69,6 @@ async function open(path = PAGE) {
 	return rendered;
 }
 
-function panel() {
-	return screen.getByRole("region", { name: /^battery_ratio/ });
-}
-
 test("Custom constraints is listed after Global constraints, with its count", async () => {
 	// Act
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/buses` });
@@ -83,6 +79,25 @@ test("Custom constraints is listed after Global constraints, with its count", as
 		"Carriers6",
 		"Global constraints0",
 		"Custom constraints3",
+	]);
+});
+
+test("with every type shown, Custom constraints still follows Global constraints", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/buses` });
+	await screen.findByRole("heading", { level: 1, name: "Buses" });
+
+	// Act
+	await userEvent.click(
+		typeList().getByRole("button", { name: "Advanced fields" }),
+	);
+
+	// Assert
+	expect(listed().slice(-4)).toEqual([
+		"Carriers6",
+		"Global constraints0",
+		"Custom constraints3",
+		"Shapes0",
 	]);
 });
 
@@ -130,9 +145,10 @@ test("the grid lists each constraint's name, expression and description, the hea
 test("a long expression keeps its row one line high, and a hover shows it whole", async () => {
 	// Arrange
 	await open();
-	const shown = within(cell("battery_ratio", "expression")).getByText(
-		(_, element) => element?.getAttribute("data-expression") === LONG,
-	);
+	const shown = cell("battery_ratio", "expression").querySelector(
+		"[data-slot=tooltip-trigger]",
+	) as HTMLElement;
+	expect(shown).toHaveTextContent(LONG);
 	expect(shown).toHaveClass("truncate");
 	expect(
 		within(cell("battery_ratio", "description")).getByText(
@@ -148,6 +164,9 @@ test("a long expression keeps its row one line high, and a hover shows it whole"
 		expect(
 			document.querySelector("[data-slot=tooltip-content]"),
 		).toHaveTextContent(LONG),
+	);
+	expect(document.querySelector("[data-slot=tooltip-content]")).toHaveClass(
+		"whitespace-pre-wrap",
 	);
 });
 
@@ -249,7 +268,7 @@ describe("the panel", () => {
 		).not.toBeInTheDocument();
 	});
 
-	test("Enter on an expression opens it, and Close puts it away", async () => {
+	test("Enter on an expression opens it with focus on the expression, and Escape puts it away and focus back", async () => {
 		// Arrange
 		await open();
 		cell("battery_ratio", "expression").focus();
@@ -258,12 +277,54 @@ describe("the panel", () => {
 		await userEvent.keyboard("{Enter}");
 
 		// Assert
-		expect(
-			await screen.findByRole("region", { name: /^battery_ratio/ }),
-		).toBeVisible();
-		await userEvent.click(
-			within(panel()).getByRole("button", { name: "Close" }),
+		const opened = await screen.findByRole("region", {
+			name: /^battery_ratio/,
+		});
+		await waitFor(() =>
+			expect(within(opened).getByLabelText("Expression")).toHaveFocus(),
 		);
+		await userEvent.keyboard("{Escape}");
+		expect(
+			screen.queryByRole("region", { name: /^battery_ratio/ }),
+		).not.toBeInTheDocument();
+		await waitFor(() =>
+			expect(cell("battery_ratio", "expression")).toHaveFocus(),
+		);
+	});
+
+	test("Close puts the panel away and focus back on the cell it opened from", async () => {
+		// Arrange
+		await open();
+		fireEvent.doubleClick(cell("gas_per_zone", "expression"));
+		await screen.findByRole("region", { name: /^gas_per_zone/ });
+
+		// Act
+		await userEvent.click(
+			within(screen.getByRole("region", { name: /^gas_per_zone/ })).getByRole(
+				"button",
+				{ name: "Close" },
+			),
+		);
+
+		// Assert
+		expect(
+			screen.queryByRole("region", { name: /^gas_per_zone/ }),
+		).not.toBeInTheDocument();
+		await waitFor(() =>
+			expect(cell("gas_per_zone", "expression")).toHaveFocus(),
+		);
+	});
+
+	test("only the expression opens the panel: Enter or a double-click on a name opens nothing", async () => {
+		// Arrange
+		await open();
+
+		// Act
+		fireEvent.doubleClick(cell("battery_ratio", "name"));
+		cell("battery_ratio", "name").focus();
+		await userEvent.keyboard("{Enter}");
+
+		// Assert
 		expect(
 			screen.queryByRole("region", { name: /^battery_ratio/ }),
 		).not.toBeInTheDocument();
@@ -289,9 +350,17 @@ describe("the panel", () => {
 		const opened = await screen.findByRole("region", {
 			name: /^battery_ratio/,
 		});
-		expect(within(opened).getByLabelText("Expression")).toHaveAttribute(
-			"readonly",
-		);
+		const expression = within(opened).getByLabelText("Expression");
+		expect(expression).toHaveAttribute("readonly");
+		await userEvent.click(expression);
+		await userEvent.keyboard("{Home}{ArrowRight>6/}");
+		expect(
+			await within(opened).findByRole("region", { name: "At the cursor" }),
+		).toBeVisible();
+		expect(within(opened).queryByText("Checks out")).not.toBeInTheDocument();
+		expect(
+			within(opened).queryByRole("region", { name: "Matches" }),
+		).not.toBeInTheDocument();
 		expect(
 			within(opened).queryByRole("button", { name: "Apply to draft" }),
 		).not.toBeInTheDocument();

@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Constraint } from "@tz-ps-conductor/sdk/generated/model";
-import { useId } from "react";
+import { useEffect, useId, useRef } from "react";
 import { BOXED } from "@/features/component-panel/constants";
 import { PanelHeader } from "@/features/component-panel/panel-header";
 import { PanelRow } from "@/features/component-panel/panel-row";
@@ -11,8 +11,6 @@ import {
 import { InputGroup, InputGroupInput } from "@/ui/input-group";
 import { ScrollArea } from "@/ui/scroll-area";
 import { Textarea } from "@/ui/textarea";
-
-const KEEP = () => {};
 
 export function ConstraintPanel({
 	network,
@@ -27,6 +25,8 @@ export function ConstraintPanel({
 }) {
 	const { t } = useLingui();
 	const ids = useId();
+	const expression = useRef<HTMLTextAreaElement>(null);
+	useEffect(() => expression.current?.focus(), []);
 	return (
 		<>
 			<PanelHeader
@@ -54,13 +54,13 @@ export function ConstraintPanel({
 						</InputGroup>
 					</PanelRow>
 					<ExpressionEditor
+						ref={expression}
 						network={network}
 						mode="constraint"
 						label={t`Expression`}
 						attribute="expression"
 						required
 						value={constraint.expression}
-						onChange={KEEP}
 						readOnly
 					/>
 					<PanelRow

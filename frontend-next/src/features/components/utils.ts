@@ -1,5 +1,5 @@
 import type { I18n } from "@lingui/core";
-import { msg, t } from "@lingui/core/macro";
+import { msg, plural, t } from "@lingui/core/macro";
 import type { QueryClient } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
@@ -21,7 +21,7 @@ import {
 	getGetFrameworkQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import type { CellRange } from "@/components/data-grid";
+import type { CellRange, DataGridHandle } from "@/components/data-grid";
 import { CUSTOM_CONSTRAINTS } from "@/features/constraints/constants";
 import {
 	type Attributes,
@@ -41,6 +41,7 @@ import { shownValue } from "@/features/drafts/utils";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { unboundedAsNumber } from "@/lib/format-number";
+import { toast } from "@/ui/toast";
 
 export function componentRowsQueryOptions(
 	project: string,
@@ -104,8 +105,8 @@ export interface TypeListSection {
 
 // `added` holds the types the draft creates a row of, which a when_present type counts
 // as presence though `counts` holds only the saved rows. `custom`, the count of the
-// network's custom constraints, lists them last in the Network section; undefined,
-// they are not listed.
+// network's custom constraints, lists them after Global constraints, else last in the
+// Network section; undefined, they are not listed.
 interface TypeSectionsOptions {
 	all: boolean;
 	shown?: string;
@@ -214,8 +215,16 @@ export function typeSections(
 		};
 		const network = sections.filter(({ slug }) => slug === "network").at(-1);
 		const other = sections.findIndex(({ slug }) => slug === "other");
-		if (network !== undefined) network.types.push(entry);
-		else
+		if (network !== undefined) {
+			const global = network.types.findIndex(
+				({ token }) => token === "global_constraints",
+			);
+			network.types.splice(
+				global === -1 ? network.types.length : global + 1,
+				0,
+				entry,
+			);
+		} else
 			sections.splice(other === -1 ? sections.length : other, 0, {
 				slug: "network",
 				types: [entry],
@@ -260,6 +269,47 @@ export async function loadComponentTypes(
 
 		throw error;
 	}
+}
+
+/** Exports the rows a Components tab grid shows as CSV, and says how many it wrote. */
+export function exportShown(
+	grid: DataGridHandle | null,
+	{
+		type,
+		allColumns,
+		shown,
+		total,
+		narrowed,
+		lower,
+		i18n,
+	}: {
+		type: string;
+		allColumns: boolean;
+		shown: number;
+		total: number;
+		narrowed: boolean;
+		// The rows' noun inside a sentence.
+		lower: string;
+		i18n: I18n;
+	},
+) {
+	if (grid === null) return;
+	grid.exportCsv({
+		fileName: narrowed ? `${type}-filtered` : type,
+		allColumns,
+	});
+	const of = i18n.number(total);
+	const count = i18n.number(shown);
+	toast.add({
+		title: plural(shown, {
+			one: "Exported # row as CSV",
+			other: "Exported # rows as CSV",
+		}),
+		description: narrowed
+			? t`Filtered view: ${count} of ${of} ${lower}`
+			: undefined,
+		type: "success",
+	});
 }
 
 /** Whether the Components tab has a page for `type`: a type the framework declares, or custom constraints where it takes them. */

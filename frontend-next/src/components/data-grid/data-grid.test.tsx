@@ -187,6 +187,32 @@ test("Enter on a cell opens its row", async () => {
 	expect(onRowOpen).toHaveBeenCalledExactlyOnceWith(PLANTS[2]);
 });
 
+test("a column's own opener takes a double-click and Enter on its cells, and a click there opens nothing", async () => {
+	// Arrange
+	const onRowOpen = vi.fn();
+	const onOpen = vi.fn();
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={[COLUMNS[0] as DataGridColumn<Plant>, { ...COLUMNS[1], onOpen }]}
+			rows={PLANTS}
+			onRowOpen={onRowOpen}
+		/>,
+	);
+	const cell = (await screen.findByText("90")).closest(".ag-cell");
+
+	// Act
+	await userEvent.dblClick(cell as HTMLElement);
+	(cell as HTMLElement).focus();
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(onOpen).toHaveBeenCalledTimes(2);
+	expect(onOpen).toHaveBeenCalledWith(PLANTS[2]);
+	expect(onRowOpen).not.toHaveBeenCalled();
+});
+
 test("Enter on a cell holding a link follows the link, not the row", async () => {
 	// Arrange
 	const onRowOpen = vi.fn();

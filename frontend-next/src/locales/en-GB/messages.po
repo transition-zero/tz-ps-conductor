@@ -993,6 +993,10 @@ msgstr "{selected} selected"
 msgid "{set} of {total} set"
 msgstr "{set} of {total} set"
 
+#: src/features/components/utils.ts
+msgid "{shown, plural, one {Exported # row as CSV} other {Exported # rows as CSV}}"
+msgstr "{shown, plural, one {Exported # row as CSV} other {Exported # rows as CSV}}"
+
 #: src/features/components/import-dialog.tsx
 msgid "{shown} and {more} more"
 msgstr "{shown} and {more} more"
@@ -1008,11 +1012,6 @@ msgstr "{shown} is no longer in the draft, so nothing was applied."
 #: src/features/components/column-chooser.tsx
 msgid "{shownCount} of {total} shown"
 msgstr "{shownCount} of {total} shown"
-
-#: src/features/components/components-page.tsx
-#: src/features/constraints/custom-constraints.tsx
-msgid "{shownRows, plural, one {Exported # row as CSV} other {Exported # rows as CSV}}"
-msgstr "{shownRows, plural, one {Exported # row as CSV} other {Exported # rows as CSV}}"
 
 #: src/features/components/import-dialog.tsx
 msgid "{skipped, plural, one {# {one} already in the table skipped} other {# {other} already in the table skipped}}"
@@ -2703,8 +2702,7 @@ msgstr "Fill in the required fields to save."
 msgid "Filter input"
 msgstr "Filter input"
 
-#: src/features/components/components-page.tsx
-#: src/features/constraints/custom-constraints.tsx
+#: src/features/components/type-card.tsx
 msgid "Filter rows"
 msgstr "Filter rows"
 
@@ -2716,8 +2714,7 @@ msgstr "Filter versions"
 msgid "Filter…"
 msgstr "Filter…"
 
-#: src/features/components/components-page.tsx
-#: src/features/constraints/custom-constraints.tsx
+#: src/features/components/utils.ts
 msgid "Filtered view: {count} of {of} {lower}"
 msgstr "Filtered view: {count} of {of} {lower}"
 
@@ -2902,8 +2899,7 @@ msgstr "Hide advanced fields"
 msgid "Hide advanced types"
 msgstr "Hide advanced types"
 
-#: src/features/components/components-page.tsx
-#: src/features/constraints/custom-constraints.tsx
+#: src/features/components/type-card.tsx
 msgid "Hide components list"
 msgstr "Hide components list"
 
@@ -4652,8 +4648,7 @@ msgstr "Show all {label} columns"
 msgid "Show all types"
 msgstr "Show all types"
 
-#: src/features/components/components-page.tsx
-#: src/features/constraints/custom-constraints.tsx
+#: src/features/components/type-card.tsx
 msgid "Show components list"
 msgstr "Show components list"
 

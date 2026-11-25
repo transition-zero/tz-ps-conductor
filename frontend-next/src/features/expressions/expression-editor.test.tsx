@@ -1886,6 +1886,24 @@ test("an error colours the box, not the text under it", async () => {
 	);
 });
 
+test("a read-only box is a plain text box, and its ⓘ names no completion keys", async () => {
+	// Arrange
+	renderEditor({ initial: "sum(Generator.p) <= 10", readOnly: true });
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "About Expression" }),
+	);
+
+	// Assert
+	const box = screen.getByRole("textbox", { name: "Expression" });
+	expect(box).toHaveAttribute("readonly");
+	expect(box).not.toHaveAttribute("aria-autocomplete");
+	const help = await screen.findByRole("dialog");
+	expect(help).toHaveTextContent("A quantity, a comparison");
+	expect(help).not.toHaveTextContent("Space");
+});
+
 test("a read-only box takes no typing and offers no completions, and At the cursor still reads", async () => {
 	// Arrange
 	const { box } = renderEditor({
