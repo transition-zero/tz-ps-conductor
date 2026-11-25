@@ -9,7 +9,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import mkdtemp
 from typing import BinaryIO
 
 from tz_ps_datawarehouse.config import (
@@ -42,16 +42,17 @@ class ExtractionCache:
         """A read's folder, inside the directory so a file links between the two rather
         than copying. The cache is swept once the read ends."""
         self.directory.mkdir(parents=True, exist_ok=True)
-        # Windows refuses to remove a link whose file another read holds open.
-        with TemporaryDirectory(dir=self.directory, ignore_cleanup_errors=True) as name:
-            scratch = Path(name)
+        scratch = Path(mkdtemp(dir=self.directory))
+        try:
             with (scratch / _LOCK_FILE).open("w+b") as lock:
                 _mark_held(lock, wait=True)
                 # Written once locked, so an empty lock file is a read still starting.
                 lock.write(b"1")
                 lock.flush()
                 yield scratch
-        self.discard_least_recent()
+        finally:
+            _discard_scratch(scratch)
+            self.discard_least_recent()
 
     def extract(self, object_id: str, destination: Path, write: Callable[[Path], None]) -> None:
         """``destination``, under ``open_scratch``, becomes the object's file: a hard link
@@ -111,7 +112,25 @@ def _discard_if_abandoned(scratch: Path) -> None:
             return
         abandoned = os.fstat(lock.fileno()).st_size > 0
     if abandoned:
-        shutil.rmtree(scratch, ignore_errors=True)
+        _discard_scratch(scratch)
+
+
+def _discard_scratch(scratch: Path) -> None:
+    """Keeps the lock file until nothing else is left, so a folder Windows could not empty,
+    because another read holds one of its files open, is still swept later."""
+    for child in scratch.iterdir():
+        if child.name == _LOCK_FILE:
+            continue
+        if child.is_dir():
+            shutil.rmtree(child, ignore_errors=True)
+        else:
+            with suppress(OSError):
+                child.unlink()
+    if [child.name for child in scratch.iterdir()] != [_LOCK_FILE]:
+        return
+    with suppress(OSError):
+        (scratch / _LOCK_FILE).unlink()
+        scratch.rmdir()
 
 
 def _update_read_time(path: Path) -> None:

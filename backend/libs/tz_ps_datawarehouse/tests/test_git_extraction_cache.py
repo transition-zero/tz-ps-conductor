@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 from tz_ps_datawarehouse import SolveResult, StorageConfig
+from tz_ps_datawarehouse.adapters.outbound import _grouped_values
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._extraction_cache import (
     ExtractionCache,
@@ -29,6 +30,7 @@ from tz_ps_datawarehouse.config import (
     DEFAULT_MAX_INLINE_SERIES_LENGTH,
     EXTRACTION_CACHE_DIRECTORY,
 )
+from tz_ps_datawarehouse.errors import QueryTooLargeError
 from tz_ps_models import (
     ComponentModel,
     GroupedSeries,
@@ -376,12 +378,12 @@ def test_a_live_read_s_scratch_is_kept_however_old_it_looks(tmp_path: Path) -> N
         assert held.exists()
 
 
-def test_a_read_ends_whole_when_its_scratch_cannot_be_removed(
+def test_a_read_ends_whole_when_its_scratch_cannot_be_removed_and_a_later_read_sweeps_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Windows refuses to remove a hard link while another read holds its file open."""
     # Arrange
-    warehouse, _, (first, _) = _create_with_one_read(tmp_path)
+    warehouse, directory, (first, _) = _create_with_one_read(tmp_path)
     unlink = os.unlink
 
     def refuse_a_partition(path: Any, *args: Any, **kwargs: Any) -> None:
@@ -389,13 +391,37 @@ def test_a_read_ends_whole_when_its_scratch_cannot_be_removed(
             raise PermissionError(path)
         unlink(path, *args, **kwargs)
 
-    monkeypatch.setattr(os, "unlink", refuse_a_partition)
+    with monkeypatch.context() as refusing:
+        refusing.setattr(os, "unlink", refuse_a_partition)
 
-    # Act
-    grouped = _read_zoom(warehouse, first)
+        # Act
+        grouped = _read_zoom(warehouse, first)
+
+    _read_zoom(warehouse, first)
 
     # Assert
     assert grouped.series == (GroupedSeries((0,), _build_series(0.0)),)
+    assert [path for path in directory.iterdir() if path.is_dir()] == []
+
+
+def test_two_refused_queries_leave_the_cache_within_its_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    unbounded, directory, versions = _create_with_one_read(tmp_path)
+    _read_zoom(unbounded, versions[1])
+    limit = max(_list_cached(directory).values())
+    bounded = tmp_path / "bounded"
+    warehouse = GitJsonNetworkWarehouse(tmp_path, extraction_cache=ExtractionCache(bounded, limit))
+    monkeypatch.setattr(_grouped_values, "MAX_ANSWER_NUMBERS", 1)
+
+    # Act
+    for version_id in versions:
+        with pytest.raises(QueryTooLargeError):
+            _read_zoom(warehouse, version_id)
+
+    # Assert
+    assert sum(_list_cached(bounded).values()) <= limit
 
 
 @pytest.mark.parametrize("refused", ["utime", "link"])
