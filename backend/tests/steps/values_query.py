@@ -63,19 +63,25 @@ def _query(
     )
 
 
-def _body(context: LifecycleContext) -> dict[str, Any]:
+def _read_body(context: LifecycleContext) -> dict[str, Any]:
     assert context.response is not None
     body: dict[str, Any] = context.response.json()
     return body
 
 
-def _find_key(context: LifecycleContext, key: str) -> dict[str, Any]:
-    return next(held for held in _body(context)["keys"] if held["by"] == key)
+def _get_key(context: LifecycleContext, key: str) -> dict[str, Any]:
+    keys = _read_body(context)["keys"]
+    matching: list[dict[str, Any]] = [held for held in keys if held["by"] == key]
+    assert matching, f"no key {key!r}; the answer holds {[held['by'] for held in keys]}"
+    return matching[0]
 
 
-def _find_series(context: LifecycleContext, groups: str) -> dict[str, Any]:
+def _get_series(context: LifecycleContext, groups: str) -> dict[str, Any]:
     wanted = [int(position) for position in _parse_list(groups)]
-    return next(held for held in _body(context)["series"] if held["groups"] == wanted)
+    series = _read_body(context)["series"]
+    matching: list[dict[str, Any]] = [held for held in series if held["groups"] == wanted]
+    assert matching, f"no series {wanted}; the answer holds {[held['groups'] for held in series]}"
+    return matching[0]
 
 
 @given(parsers.parse('the five generators in "{project}"/"{network}"'))
@@ -179,32 +185,32 @@ def _(
 
 @then(parsers.parse('the "{key}" groups are "{values}"'))
 def _(lifecycle_context: LifecycleContext, key: str, values: str) -> None:
-    held = _find_key(lifecycle_context, key)
+    held = _get_key(lifecycle_context, key)
     assert held["values"] == [None if value == "none" else value for value in _parse_list(values)]
     assert held["has_other"] is False
 
 
 @then(parsers.parse('the "{key}" groups are "{values}" and Other, of {total:d}'))
 def _(lifecycle_context: LifecycleContext, key: str, values: str, total: int) -> None:
-    held = _find_key(lifecycle_context, key)
+    held = _get_key(lifecycle_context, key)
     assert (held["values"], held["has_other"], held["total"]) == (_parse_list(values), True, total)
 
 
 @then(parsers.parse('the "{key}" groups are "{values}", of {total:d}'))
 def _(lifecycle_context: LifecycleContext, key: str, values: str, total: int) -> None:
-    held = _find_key(lifecycle_context, key)
+    held = _get_key(lifecycle_context, key)
     assert (held["values"], held["has_other"], held["total"]) == (_parse_list(values), False, total)
 
 
 @then(parsers.parse('the series "{groups}" holds "{values}"'))
 def _(lifecycle_context: LifecycleContext, groups: str, values: str) -> None:
-    held = _find_series(lifecycle_context, groups)
+    held = _get_series(lifecycle_context, groups)
     assert held["values"] == [_parse_number(value) for value in _parse_list(values)]
 
 
 @then(parsers.parse('the only series holds "{values}"'))
 def _(lifecycle_context: LifecycleContext, values: str) -> None:
-    held = _find_series(lifecycle_context, "")
+    held = _get_series(lifecycle_context, "")
     assert held["values"] == [_parse_number(value) for value in _parse_list(values)]
 
 
@@ -212,6 +218,6 @@ def _(lifecycle_context: LifecycleContext, values: str) -> None:
     parsers.parse('the only series has positive parts "{values}" and negative parts "{negative}"')
 )
 def _(lifecycle_context: LifecycleContext, values: str, negative: str) -> None:
-    held = _find_series(lifecycle_context, "")
+    held = _get_series(lifecycle_context, "")
     assert held["values"] == [_parse_number(value) for value in _parse_list(values)]
     assert held["negative"] == [_parse_number(value) for value in _parse_list(negative)]
