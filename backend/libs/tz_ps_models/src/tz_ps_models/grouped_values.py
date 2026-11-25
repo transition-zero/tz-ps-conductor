@@ -64,9 +64,7 @@ class ValueQuery:
     ``default`` is the number a component that states no value holds: the registry's
     default, or None where it gives no number, and the component then holds no value.
     ``key_defaults`` is, by key, the text a component that states no key groups under;
-    a key it leaves out groups such a component under None. The caller fills these from
-    the framework's registry, with ``varies_over_time``, ``time_weighting`` and
-    ``is_weighted``."""
+    a key it leaves out groups such a component under None."""
 
     component_type: str
     value: QueriedValue

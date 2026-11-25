@@ -587,3 +587,55 @@ def test_a_change_of_the_derived_values_keeps_the_run_whose_results_are_read(
     assert response.status_code == 200, response.text
     body = response.json()
     assert (body["version_id"], body["results_run_id"]) == (kept.version_id, "run-baseline")
+
+
+def _build_constant(name: str, attribute: str, value: float) -> dict[str, object]:
+    return {
+        "component_type": "Generator",
+        "component_name": name,
+        "attribute": attribute,
+        "value_kind": "constant",
+        "values": [value],
+    }
+
+
+def test_a_constant_a_solve_writes_is_read_as_the_component_s_value(
+    client: TestClient, version_id: str
+) -> None:
+    write_solved_version(
+        NetworkKey(project="acme", name="baseline"),
+        ["wind"],
+        ["t0", "t1", "t2", "t3"],
+        0.0,
+        statics=[
+            _build_constant("gas", "p_nom_opt", 150.0),
+            _build_constant("wind", "p_nom_opt", 50.0),
+        ],
+    )
+
+    response = _query(client, value={"kind": "attribute", "name": "p_nom_opt"})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["series"][0]["values"] == [150.0, 50.0]
+
+
+def test_a_constant_of_a_value_over_time_holds_at_every_snapshot(
+    client: TestClient, version_id: str
+) -> None:
+    write_solved_version(
+        NetworkKey(project="acme", name="baseline"),
+        ["wind"],
+        ["t0", "t1", "t2", "t3"],
+        3.0,
+        statics=[_build_constant("gas", "p", 7.0)],
+    )
+
+    response = _query(
+        client, value={"kind": "attribute", "name": "p"}, group_by=["time", "carrier"]
+    )
+
+    assert response.status_code == 200, response.text
+    assert [series["values"] for series in response.json()["series"]] == [
+        [7.0, 7.0, 7.0, 7.0],
+        [3.0, 3.0, 3.0, 3.0],
+    ]

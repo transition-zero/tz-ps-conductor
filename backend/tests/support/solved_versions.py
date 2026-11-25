@@ -26,6 +26,7 @@ def write_solved_version(
     *,
     attribute: str = "p",
     metadata: dict[str, float] | None = None,
+    statics: list[dict[str, object]] | None = None,
 ) -> VersionInfo:
     """Solves ``key``'s current version: each generator's ``attribute`` holds ``value`` at
     every timestep."""
@@ -42,6 +43,8 @@ def write_solved_version(
         handover,
         timesteps=tuple(timesteps),
         metadata={**(metadata or {}), RESULTS_RUN_ID: run_id},
+        statics=statics,
+        framework_name="pypsa",
     )
     with duckdb.connect() as connection:
         connection.register_filesystem(StoredObjectFileSystem(series=handover.series))
