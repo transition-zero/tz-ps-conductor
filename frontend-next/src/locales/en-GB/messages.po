@@ -946,6 +946,10 @@ msgstr "{runningCount} running"
 msgid "{s}s"
 msgstr "{s}s"
 
+#: src/features/solve/solver-log.tsx
+msgid "{seconds}s"
+msgstr "{seconds}s"
+
 #: src/components/selection-bar.tsx
 msgid "{selected} selected"
 msgstr "{selected} selected"
@@ -1261,6 +1265,10 @@ msgstr "Advanced fields"
 #: src/components/data-grid/locale-text.ts
 msgid "After"
 msgstr "After"
+
+#: src/features/solve/solver-log.tsx
+msgid "All"
+msgstr "All"
 
 #. placeholder {0}: i18n.number(total)
 #: src/features/networks/constraints-card.tsx
@@ -1597,6 +1605,7 @@ msgid "Clear finished"
 msgstr "Clear finished"
 
 #: src/features/projects/projects-page.tsx
+#: src/features/solve/solver-log.tsx
 msgid "Clear search"
 msgstr "Clear search"
 
@@ -1775,6 +1784,10 @@ msgstr "Controllable links such as HVDC"
 msgid "Copied from"
 msgstr "Copied from"
 
+#: src/features/solve/solver-log.tsx
+msgid "Copied the log."
+msgstr "Copied the log."
+
 #: src/features/solve/copy-button.tsx
 msgid "Copied."
 msgstr "Copied."
@@ -1817,6 +1830,10 @@ msgstr "Copy tab"
 msgid "Copy the error"
 msgstr "Copy the error"
 
+#: src/features/solve/solver-log.tsx
+msgid "Copy the log"
+msgstr "Copy the log"
+
 #: src/features/solve/run-card.tsx
 msgid "Copy the run id"
 msgstr "Copy the run id"
@@ -1846,6 +1863,10 @@ msgstr "Could not check the latest version. Your draft is kept."
 #: src/components/data-grid/data-grid.tsx
 msgid "Could not copy the cells."
 msgstr "Could not copy the cells."
+
+#: src/features/solve/solver-log.tsx
+msgid "Could not copy the log."
+msgstr "Could not copy the log."
 
 #: src/features/solve/copy-button.tsx
 msgid "Could not copy. Select the text instead."
@@ -1887,6 +1908,10 @@ msgstr "Could not delete the network. Try again."
 #: src/features/projects/project-menu.tsx
 msgid "Could not delete the project. Try again."
 msgstr "Could not delete the project. Try again."
+
+#: src/features/solve/solver-log.tsx
+msgid "Could not download the log."
+msgstr "Could not download the log."
 
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Could not finish storing your draft. Nothing was saved, and your draft is kept."
@@ -1955,6 +1980,14 @@ msgstr "Could not read the solve options. Solve with the defaults."
 #: src/features/runs/cancel-solve.tsx
 msgid "Could not read the solve's status, so nothing was cancelled. Try again."
 msgstr "Could not read the solve's status, so nothing was cancelled. Try again."
+
+#: src/features/solve/solver-log.tsx
+msgid "Could not read the solver's output."
+msgstr "Could not read the solver's output."
+
+#: src/features/solve/solver-log.tsx
+msgid "Could not refresh the solver's output."
+msgstr "Could not refresh the solver's output."
 
 #: src/features/networks/network-menu.tsx
 #: src/features/networks/overview-header.tsx
@@ -2317,6 +2350,10 @@ msgstr "Done"
 msgid "Download template"
 msgstr "Download template"
 
+#: src/features/solve/solver-log.tsx
+msgid "Download the log"
+msgstr "Download the log"
+
 #: src/features/components/component-grid.tsx
 msgid "Draft · saved value {savedName}"
 msgstr "Draft · saved value {savedName}"
@@ -2379,6 +2416,10 @@ msgstr "Each is deleted with every version. Their runs are kept. This cannot be 
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Each series holds one value per snapshot. New labels would leave them without a match. Remove the series first, or keep a range of the snapshots you have."
 msgstr "Each series holds one value per snapshot. New labels would leave them without a match. Remove the series first, or keep a range of the snapshots you have."
+
+#: src/features/solve/solver-log.tsx
+msgid "Earlier lines are hidden. Download the log to read all of it."
+msgstr "Earlier lines are hidden. Download the log to read all of it."
 
 #: src/features/component-panel/component-panel.tsx
 msgid "Edit"
@@ -2524,6 +2565,10 @@ msgstr "Enter true or false."
 #: src/components/data-grid/locale-text.ts
 msgid "Equals"
 msgstr "Equals"
+
+#: src/features/solve/solver-log.tsx
+msgid "Error"
+msgstr "Error"
 
 #: src/features/palette/command-palette.tsx
 msgid "Esc"
@@ -2939,6 +2984,10 @@ msgstr "infeasible"
 msgid "Infeasible"
 msgstr "Infeasible"
 
+#: src/features/solve/solver-log.tsx
+msgid "Info"
+msgstr "Info"
+
 #: src/features/components/use-statistic-fields.ts
 #: src/features/networks/installed-capacity.tsx
 msgid "Installed capacity"
@@ -2999,6 +3048,10 @@ msgstr "It was renamed again while the components that name it were read."
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "Its {networks, plural, one {# network is} other {# networks are}} deleted with it, with every version. This cannot be undone."
 msgstr "Its {networks, plural, one {# network is} other {# networks are}} deleted with it, with every version. This cannot be undone."
+
+#: src/features/solve/solver-log.tsx
+msgid "Jump to latest"
+msgstr "Jump to latest"
 
 #: src/lib/relative-time.ts
 msgid "just now"
@@ -3116,6 +3169,10 @@ msgstr "Less than"
 #: src/components/data-grid/locale-text.ts
 msgid "Less than or equal to"
 msgstr "Less than or equal to"
+
+#: src/features/solve/solver-log.tsx
+msgid "Level"
+msgstr "Level"
 
 #: src/components/theme-toggle.tsx
 msgid "Light"
@@ -3541,6 +3598,10 @@ msgstr "no header"
 #: src/features/map/map-table.tsx
 msgid "No lines at {filter} bus."
 msgstr "No lines at {filter} bus."
+
+#: src/features/solve/solver-log.tsx
+msgid "No lines match"
+msgstr "No lines match"
 
 #: src/features/map/map-table.tsx
 msgid "No lines yet."
@@ -4402,6 +4463,10 @@ msgstr "Run {0} already solved this network's inputs with these options."
 msgid "Run {0} already solved v{1} with these options."
 msgstr "Run {0} already solved v{1} with these options."
 
+#: src/features/solve/solver-log.tsx
+msgid "Run restarted on a new worker (attempt {restartedAs})"
+msgstr "Run restarted on a new worker (attempt {restartedAs})"
+
 #: src/features/networks/use-last-solve-words.ts
 #: src/features/runs/run-status-label.tsx
 #: src/features/runs/use-run-status-labels.ts
@@ -4492,6 +4557,10 @@ msgstr "Search columns"
 #: src/features/palette/command-palette.tsx
 msgid "Search failed. Keep typing to retry."
 msgstr "Search failed. Keep typing to retry."
+
+#: src/features/solve/solver-log.tsx
+msgid "Search log"
+msgstr "Search log"
 
 #: src/components/search-box.tsx
 #: src/features/networks/copy-network-panel.tsx
@@ -4806,6 +4875,10 @@ msgstr "solver error"
 msgid "Solver error"
 msgstr "Solver error"
 
+#: src/features/solve/solver-log.tsx
+msgid "Solver log"
+msgstr "Solver log"
+
 #: src/features/runs/use-failure-words.ts
 msgid "solver not provisioned"
 msgstr "solver not provisioned"
@@ -4960,6 +5033,10 @@ msgstr "Stores"
 #: src/features/map/map-legend.tsx
 msgid "Stores at their bus"
 msgstr "Stores at their bus"
+
+#: src/features/solve/solver-log.tsx
+msgid "Streaming"
+msgstr "Streaming"
 
 #: src/features/solve/run-timeline.tsx
 msgid "Submitted"
@@ -5286,6 +5363,10 @@ msgstr "The solver stopped with an error."
 msgid "The solver this run asked for is not installed where it ran."
 msgstr "The solver this run asked for is not installed where it ran."
 
+#: src/features/solve/solver-log.tsx
+msgid "The solver wrote no output."
+msgstr "The solver wrote no output."
+
 #: src/features/solve/run-card.tsx
 msgid "The status could not be refreshed. It shows the last answer."
 msgstr "The status could not be refreshed. It shows the last answer."
@@ -5535,6 +5616,7 @@ msgstr "Try a different name."
 #: src/features/drafts/reapply-draft-dialog.tsx
 #: src/features/drafts/save-version-dialog.tsx
 #: src/features/networks/read-failed.tsx
+#: src/features/solve/solver-log.tsx
 msgid "Try again"
 msgstr "Try again"
 
@@ -5793,6 +5875,18 @@ msgstr "Wait for the table to load, then drop the file again."
 #: src/features/networks/import-tray.tsx
 msgid "Waiting"
 msgstr "Waiting"
+
+#: src/features/solve/solver-log.tsx
+msgid "Waiting for output…"
+msgstr "Waiting for output…"
+
+#: src/features/solve/solver-log.tsx
+msgid "Waiting for the solver to start."
+msgstr "Waiting for the solver to start."
+
+#: src/features/solve/solver-log.tsx
+msgid "Warn"
+msgstr "Warn"
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "weekly"

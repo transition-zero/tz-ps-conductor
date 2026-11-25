@@ -401,9 +401,8 @@ test("a cancelled run ends on Cancelled and offers no action", async () => {
 	// Assert
 	expect(runRegion()).toHaveAccessibleDescription("Cancelled");
 	expect(steps(card)[2]).toBe("15:20:03 · 2sCancelled");
-	expect(card.queryByRole("button")?.textContent).not.toMatch(
-		/Cancel solve|View log/,
-	);
+	expect(card.queryByRole("button", { name: "Cancel solve" })).toBeNull();
+	expect(card.queryByRole("button", { name: "View log" })).toBeNull();
 	expect(card.queryByRole("link", { name: "View results" })).toBeNull();
 	expect(
 		screen.queryByRole("region", { name: /failed|Infeasible/ }),

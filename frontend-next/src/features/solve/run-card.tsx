@@ -24,6 +24,7 @@ import { CopyButton } from "@/features/solve/copy-button";
 import { FailureCard } from "@/features/solve/failure-card";
 import { RunOutcome } from "@/features/solve/run-outcome";
 import { RunTimeline } from "@/features/solve/run-timeline";
+import { SolverLog } from "@/features/solve/solver-log";
 import { useResultsReplaced } from "@/features/solve/use-results-replaced";
 import { Button, buttonVariants } from "@/ui/button";
 import {
@@ -218,7 +219,7 @@ function RunCardBody({
 				/>
 			)}
 			<RunTimeline run={run} />
-			<div ref={logSlot} data-slot="run-log" />
+			<SolverLog run={run} ref={logSlot} />
 		</>
 	);
 }
