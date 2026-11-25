@@ -468,7 +468,11 @@ export function ComponentsPageCard({
 			? atRows.data
 			: undefined;
 	const [resultsShown, showResults] = useResultsShown(solved);
-	const { fields: statisticFields, measuresKnown } = useStatisticFields(
+	const {
+		fields: statisticFields,
+		measuresKnown,
+		probe,
+	} = useStatisticFields(
 		framework,
 		componentType,
 		listedFrom?.derived_values,
@@ -548,11 +552,10 @@ export function ComponentsPageCard({
 		},
 	);
 	const networkRef = useMemo(() => ({ project, name }), [project, name]);
-	const waitingOnNetwork =
-		solved &&
-		resultsShown &&
-		statisticSource === undefined &&
-		statisticFields.some((each) => visible.has(each.name));
+	// A chosen statistic counts before it is listed, as only that read lists it.
+	const showsStatistic =
+		solved && resultsShown && [...visible].some(isStatisticName);
+	const waitingOnNetwork = showsStatistic && statisticSource === undefined;
 	const networkFailure = atRows.error;
 	const statistics = useStatisticValues({
 		runId: solved ? (statisticSource?.results_run_id ?? undefined) : undefined,
@@ -563,6 +566,7 @@ export function ComponentsPageCard({
 		componentType,
 		fields: statisticFields,
 		measuresKnown,
+		probe,
 		shown: resultsShown ? visible : NO_COLUMNS,
 	});
 	const statisticsWait =

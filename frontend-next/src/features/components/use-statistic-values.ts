@@ -73,10 +73,13 @@ function measureQueryOptions(
 	});
 }
 
-// Module-level, so the combined result keeps its identity while no read changes.
+// Module-level, so the combined result keeps its identity while no read changes. A
+// refused read keeps the answer it had before, which the refusal takes back.
 function combine(results: UseQueryResult<MeasureRead>[]) {
 	return {
-		data: results.map((each) => each.data),
+		data: results.map((each) =>
+			isClientError(each.error) ? undefined : each.data,
+		),
 		errors: results.map((each) => each.error),
 		loading: results.some((each) => each.isLoading),
 		updatedAt: results.map((each) => each.dataUpdatedAt),
@@ -93,9 +96,13 @@ function put(
 	total: unknown,
 ) {
 	if (typeof total === "number") {
-		values[component] = { ...values[component], [column]: total };
+		values[component] ??= {};
+		values[component][column] = total;
 	}
 }
+
+// When each failed custom read started, which its error is stamped with when it ends.
+const failedFrom = new WeakMap<object, number>();
 
 export interface StatisticReads {
 	// The run that wrote the rows' version's results; undefined when it holds none.
@@ -111,6 +118,8 @@ export interface StatisticReads {
 	fields: readonly FieldDescription[];
 	// Whether `fields` lists every built-in measure the server offers.
 	measuresKnown: boolean;
+	// A measure to read the run's backfill by where the type is offered none.
+	probe: string | undefined;
 	shown: ReadonlySet<string>;
 }
 
@@ -130,6 +139,7 @@ export function useStatisticValues({
 	componentType,
 	fields,
 	measuresKnown,
+	probe: anyMeasure,
 	shown,
 }: StatisticReads): StatisticValues {
 	const { t } = useLingui();
@@ -157,7 +167,10 @@ export function useStatisticValues({
 	// measures do, though not which measures an expression reads: one read waits on
 	// every measure still computing, the first shown one or else a probe.
 	const watching = customWanted && runId !== undefined;
-	const probe = watching && shownMeasures.length === 0 ? offered[0] : undefined;
+	const probe =
+		watching && shownMeasures.length === 0
+			? (offered[0] ?? anyMeasure)
+			: undefined;
 	const queried = probe === undefined ? shownMeasures : [probe];
 	const measured = useQueries({
 		queries: queried.map((name, at) => ({
@@ -236,13 +249,19 @@ export function useStatisticValues({
 		],
 		queryFn: async ({ signal }) => {
 			const startedAt = Date.now();
-			const read = await getNetworkDerivedValueResults(
-				network.project,
-				network.name,
-				versionParams,
-				{ signal },
-			);
-			return { startedAt, read };
+			try {
+				const read = await getNetworkDerivedValueResults(
+					network.project,
+					network.name,
+					versionParams,
+					{ signal },
+				);
+				return { startedAt, read };
+			} catch (error) {
+				if (typeof error === "object" && error !== null)
+					failedFrom.set(error, startedAt);
+				throw error;
+			}
 		},
 		enabled: customWanted && statusKnown && !runComputing,
 		retry: false,
@@ -251,7 +270,8 @@ export function useStatisticValues({
 		customWanted &&
 		doneAt !== undefined &&
 		((custom.data !== undefined && custom.data.startedAt < doneAt) ||
-			(custom.error !== null && custom.errorUpdatedAt < doneAt));
+			(custom.error !== null &&
+				(failedFrom.get(custom.error) ?? custom.errorUpdatedAt) < doneAt));
 	const [rereadFor, setRereadFor] = useState<number>();
 	const { refetch, isFetching } = custom;
 	useEffect(() => {

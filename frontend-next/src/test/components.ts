@@ -150,7 +150,8 @@ export function arrange({
 	// The network's own, at every version.
 	derivedValues?: DerivedValue[];
 	resultsRunId?: string | null;
-	// The network's current version, which the rows are read at whatever it is.
+	// The network's current version. The rows stay at v7 whatever it is, so a test can
+	// put the network ahead of them.
 	currentVersion?: string;
 } = {}) {
 	const network = getGetNetworkResponseMock({

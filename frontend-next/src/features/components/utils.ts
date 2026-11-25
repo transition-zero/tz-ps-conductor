@@ -1341,7 +1341,8 @@ export const defaultStatistics = (componentType: string): string[] =>
 			]
 		: [];
 
-// `base` with each of `statistics` over it, leaving out the components in `skip`.
+// `base` with each of `statistics` over it. `skip` keeps a component's statistics out,
+// not its values in `base`, which the caller leaves out itself.
 export function withStatistics(
 	base: OutputValues,
 	skip: ReadonlySet<string>,

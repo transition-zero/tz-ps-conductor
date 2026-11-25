@@ -15,11 +15,12 @@ import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getGetFrameworkMeasuresMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
 	getGetRunDerivedValuesMockHandler,
 	getQueryRunMeasuresMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
-import { delay, HttpResponse, http } from "msw";
+import { delay, HttpResponse } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
@@ -295,7 +296,7 @@ test("Columns lists the framework's measures under Statistics and the network's 
 	await waitFor(() =>
 		expect(cell("Z1 wind", "measure:curtailment")).toHaveTextContent("1,120"),
 	);
-	expect(cell("Z1 gas", "measure:curtailment")).toHaveTextContent("0");
+	expect(cell("Z1 gas", "measure:curtailment")).toHaveTextContent(/^0$/);
 	await waitFor(() =>
 		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.6"),
 	);
@@ -354,7 +355,7 @@ test("a row the draft changes shows no statistic", async () => {
 
 	// Assert
 	await waitFor(() =>
-		expect(cell("Z1 gas", "measure:curtailment")).toHaveTextContent("0"),
+		expect(cell("Z1 gas", "measure:curtailment")).toHaveTextContent(/^0$/),
 	);
 	expect(cell("Z1 wind", "measure:curtailment")).toHaveTextContent("—");
 });
@@ -381,7 +382,7 @@ test("a row the draft deletes shows no statistic", async () => {
 
 	// Assert
 	await waitFor(() =>
-		expect(cell("Z1 gas", "measure:curtailment")).toHaveTextContent("0"),
+		expect(cell("Z1 gas", "measure:curtailment")).toHaveTextContent(/^0$/),
 	);
 	expect(cell("Z1 wind", "measure:curtailment")).toHaveTextContent("—");
 });
@@ -392,7 +393,6 @@ test("an earlier version shows its own version's measures", async () => {
 		COLUMNS_KEY,
 		JSON.stringify(["bus", "p_nom", "p_nom_opt", "statistic:wind_share"]),
 	);
-	server.use(getGetNetworkDerivedValueResultsMockHandler(derived(0.25)));
 
 	// Act
 	await open(`${NETWORK}/versions/v3/components/generators`);
@@ -581,20 +581,13 @@ test("a failed read of the statistics says so, and Export goes ahead", async () 
 	// Arrange
 	choose(["measure:curtailment"]);
 	server.use(
-		http.post("*/runs/:id/measures\\:query", () =>
-			HttpResponse.json(
-				{
-					type: "/problems/results-expired",
-					title: "Results expired",
-					status: 409,
-					detail: "The run's results are gone.",
-				},
-				{
-					status: 409,
-					headers: { "content-type": "application/problem+json" },
-				},
-			),
-		),
+		getQueryRunMeasuresMockHandler(() => {
+			throw problem(
+				409,
+				"/problems/results-expired",
+				"The run's results are gone.",
+			);
+		}),
 	);
 
 	// Act
@@ -690,16 +683,15 @@ test("an earlier version shows its own measures, and says the run's backfill can
 	// Arrange
 	choose(["statistic:wind_share"]);
 	server.use(
-		http.post("*/runs/:id/measures\\:query", () =>
-			HttpResponse.json(
+		getQueryRunMeasuresMockHandler(() => {
+			throw HttpResponse.json(
 				{ type: "/problems/results-expired", title: "Gone", status: 409 },
 				{
 					status: 409,
 					headers: { "content-type": "application/problem+json" },
 				},
-			),
-		),
-		getGetNetworkDerivedValueResultsMockHandler(derived(0.25)),
+			);
+		}),
 	);
 
 	// Act
@@ -784,18 +776,15 @@ test("a read that fails while its measure is computed lets Export go ahead", asy
 	choose(["measure:curtailment"]);
 	let expired = false;
 	server.use(
-		http.post("*/runs/:id/measures\\:query", () =>
-			expired
-				? problem(
-						409,
-						"/problems/results-expired",
-						"The run's results are gone.",
-					)
-				: HttpResponse.json({
-						...RUN_MEASURES,
-						measures_computing: ["curtailment"],
-					}),
-		),
+		getQueryRunMeasuresMockHandler(() => {
+			if (expired)
+				throw problem(
+					409,
+					"/problems/results-expired",
+					"The run's results are gone.",
+				);
+			return { ...RUN_MEASURES, measures_computing: ["curtailment"] };
+		}),
 	);
 	await open();
 	await waitFor(() =>
@@ -853,9 +842,13 @@ test("the same failed read is told once, however often it is read again", async 
 	// Arrange
 	choose(["measure:curtailment"]);
 	server.use(
-		http.post("*/runs/:id/measures\\:query", () =>
-			problem(409, "/problems/results-expired", "The run's results are gone."),
-		),
+		getQueryRunMeasuresMockHandler(() => {
+			throw problem(
+				409,
+				"/problems/results-expired",
+				"The run's results are gone.",
+			);
+		}),
 	);
 	await open();
 	expect(
@@ -1033,9 +1026,9 @@ test("each different failed read is told", async () => {
 	// Arrange
 	choose(["measure:curtailment", "measure:capacity_factor"]);
 	server.use(
-		http.post("*/runs/:id/measures\\:query", async ({ request }) => {
+		getQueryRunMeasuresMockHandler(async ({ request }) => {
 			const { measures } = (await request.json()) as MeasureQuery;
-			return problem(409, "/problems/refused", `No ${measures?.[0]}.`);
+			throw problem(409, "/problems/refused", `No ${measures?.[0]}.`);
 		}),
 	);
 
@@ -1053,14 +1046,10 @@ test("a server error on one poll keeps Export waiting for a measure still comput
 	choose(["measure:curtailment"]);
 	let failing = false;
 	server.use(
-		http.post("*/runs/:id/measures\\:query", () =>
-			failing
-				? problem(503, "/problems/unavailable", "Try again.")
-				: HttpResponse.json({
-						...RUN_MEASURES,
-						measures_computing: ["curtailment"],
-					}),
-		),
+		getQueryRunMeasuresMockHandler(() => {
+			if (failing) throw problem(503, "/problems/unavailable", "Try again.");
+			return { ...RUN_MEASURES, measures_computing: ["curtailment"] };
+		}),
 	);
 	await open();
 	await waitFor(() =>
@@ -1211,9 +1200,9 @@ test("a failure told on one version is told again on the next, though neither na
 			offset: 0,
 			outputs: SOLVED,
 		})),
-		http.get("*/projects/:project/networks/:name/results/derived-values", () =>
-			problem(409, "/problems/refused", "Not worked out."),
-		),
+		getGetNetworkDerivedValueResultsMockHandler(() => {
+			throw problem(409, "/problems/refused", "Not worked out.");
+		}),
 	);
 	choose(["statistic:wind_share"]);
 	const { queryClient } = await open();
@@ -1271,17 +1260,22 @@ test("a save that keeps the solve does not tell a failure again", async () => {
 	// Arrange
 	choose(["measure:curtailment"]);
 	const network = movingNetwork("run-1");
+	const runs: string[] = [];
 	server.use(
-		getQueryRunMeasuresMockHandler({
-			...RUN_MEASURES,
-			measures: [],
-			measures_unavailable: [
-				{ name: "curtailment", reason: "backfill-failed", detail: "boom" },
-			],
+		getQueryRunMeasuresMockHandler(({ params }) => {
+			runs.push(String(params.id));
+			return {
+				...RUN_MEASURES,
+				measures: [],
+				measures_unavailable: [
+					{ name: "curtailment", reason: "backfill-failed", detail: "boom" },
+				],
+			};
 		}),
 	);
 	const { queryClient } = await open();
 	expect(await screen.findByText("Curtailment: boom")).toBeVisible();
+	const before = runs.length;
 
 	// Act
 	network.at = "v8";
@@ -1291,6 +1285,8 @@ test("a save that keeps the solve does not tell a failure again", async () => {
 	await settle();
 
 	// Assert
+	expect(runs.length).toBeGreaterThan(before);
+	expect(runs.at(-1)).toBe("run-1");
 	expect(screen.getAllByText("Curtailment: boom")).toHaveLength(1);
 });
 
@@ -1394,14 +1390,11 @@ test("a network that can't be read again ends the wait and says so", async () =>
 function busyThenComputing(run: { computing: string[] }) {
 	let calls = 0;
 	server.use(
-		http.post("*/runs/:id/measures\\:query", () => {
+		getQueryRunMeasuresMockHandler(() => {
 			calls += 1;
-			return calls === 1
-				? problem(503, "/problems/unavailable", "Measures are busy.")
-				: HttpResponse.json({
-						...RUN_MEASURES,
-						measures_computing: run.computing,
-					});
+			if (calls === 1)
+				throw problem(503, "/problems/unavailable", "Measures are busy.");
+			return { ...RUN_MEASURES, measures_computing: run.computing };
 		}),
 	);
 	return () => calls;
@@ -1420,15 +1413,11 @@ test.each([
 		busyThenComputing(run);
 		let customReads = 0;
 		server.use(
-			http.get(
-				"*/projects/:project/networks/:name/results/derived-values",
-				() => {
-					customReads += 1;
-					return customReads === 1
-						? HttpResponse.json({ ...derived(0.25), derived_values: [] })
-						: problem(status, type, "Can't work it out now.");
-				},
-			),
+			getGetNetworkDerivedValueResultsMockHandler(() => {
+				customReads += 1;
+				if (customReads === 1) return { ...derived(0.25), derived_values: [] };
+				throw problem(status, type, "Can't work it out now.");
+			}),
 		);
 		await open();
 		expect(await screen.findByText("Measures are busy.")).toBeVisible();
@@ -1692,9 +1681,9 @@ test("a refused backfill read is told and not polled", async () => {
 	choose(["statistic:wind_share"]);
 	let probes = 0;
 	server.use(
-		http.post("*/runs/:id/measures\\:query", () => {
+		getQueryRunMeasuresMockHandler(() => {
 			probes += 1;
-			return problem(409, "/problems/results-expired", "Results are gone.");
+			throw problem(409, "/problems/results-expired", "Results are gone.");
 		}),
 	);
 
@@ -1711,9 +1700,9 @@ test("a refused backfill read is told and not polled", async () => {
 test("a failed read of the framework's measures is told", async () => {
 	// Arrange
 	server.use(
-		http.get("*/frameworks/:framework/measures", () =>
-			problem(500, "/problems/internal", "The measures can't be listed."),
-		),
+		getGetFrameworkMeasuresMockHandler(() => {
+			throw problem(500, "/problems/internal", "The measures can't be listed.");
+		}),
 	);
 
 	// Act
@@ -1786,14 +1775,11 @@ test("a backfill read failing after it reported computing lets the custom statis
 	choose(["statistic:wind_share"]);
 	let probes = 0;
 	server.use(
-		http.post("*/runs/:id/measures\\:query", () => {
+		getQueryRunMeasuresMockHandler(() => {
 			probes += 1;
-			return probes === 1
-				? HttpResponse.json({
-						...RUN_MEASURES,
-						measures_computing: ["curtailment"],
-					})
-				: problem(503, "/problems/unavailable", "Measures are busy.");
+			if (probes === 1)
+				return { ...RUN_MEASURES, measures_computing: ["curtailment"] };
+			throw problem(503, "/problems/unavailable", "Measures are busy.");
 		}),
 	);
 	const custom = countCustomReads();
@@ -1820,27 +1806,24 @@ test("a provisional custom read that failed is read again once the backfill ends
 	choose(["statistic:wind_share"]);
 	let probes = 0;
 	server.use(
-		http.post("*/runs/:id/measures\\:query", () => {
+		getQueryRunMeasuresMockHandler(() => {
 			probes += 1;
 			if (probes === 2)
-				return problem(503, "/problems/unavailable", "Measures are busy.");
-			return HttpResponse.json({
+				throw problem(503, "/problems/unavailable", "Measures are busy.");
+			return {
 				...RUN_MEASURES,
 				measures_computing: probes === 1 ? ["curtailment"] : [],
-			});
+			};
 		}),
 	);
 	let customReads = 0;
 	server.use(
-		http.get(
-			"*/projects/:project/networks/:name/results/derived-values",
-			() => {
-				customReads += 1;
-				return customReads === 1
-					? problem(503, "/problems/unavailable", "Not now.")
-					: HttpResponse.json(derived(0.25));
-			},
-		),
+		getGetNetworkDerivedValueResultsMockHandler(() => {
+			customReads += 1;
+			if (customReads === 1)
+				throw problem(503, "/problems/unavailable", "Not now.");
+			return derived(0.25);
+		}),
 	);
 	await open();
 	await waitFor(() => expect(probes).toBe(1));
@@ -1866,9 +1849,9 @@ test("a failed read of the framework's measures is told only once the statistics
 		measures: MEASURES,
 	});
 	server.use(
-		http.get("*/frameworks/:framework/measures", () =>
-			problem(500, "/problems/internal", "The measures can't be listed."),
-		),
+		getGetFrameworkMeasuresMockHandler(() => {
+			throw problem(500, "/problems/internal", "The measures can't be listed.");
+		}),
 	);
 	await open();
 	await settle();
@@ -1881,4 +1864,148 @@ test("a failed read of the framework's measures is told only once the statistics
 	expect(
 		await screen.findByText("The measures can't be listed."),
 	).toBeVisible();
+});
+
+test("a column choice naming a custom statistic holds Export until the rows' version is read, and lets it go once that version has none", async () => {
+	// Arrange
+	choose(["statistic:wind_share"]);
+	let release = () => {};
+	const held = new Promise<void>((done) => {
+		release = done;
+	});
+	server.use(
+		getGetNetworkMockHandler(async ({ request }) => {
+			const asked = new URL(request.url).searchParams.get("version");
+			if (asked === null) return networkAt("v7", "run-1");
+			await held;
+			return { ...networkAt(asked, "run-1"), derived_values: [] };
+		}),
+	);
+	await open();
+	await settle();
+	expect(screen.getByRole("button", { name: "Export" })).toBeDisabled();
+
+	// Act
+	release();
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Export" })).toBeEnabled(),
+	);
+	expect(leafColumns()).not.toContain("statistic:wind_share");
+});
+
+test("a custom statistic on a type offered no measure still waits on the run's backfill", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	choose(["statistic:wind_share"]);
+	server.use(
+		getGetFrameworkMeasuresMockHandler({
+			measures: [measure("energy_balance", "MWh", ["Bus"])],
+			built_ins: [],
+		}),
+	);
+	const run = { computing: ["energy_balance"] };
+	const probes = computingThen(run);
+	const custom = countCustomReads();
+	await open();
+	await waitFor(() => expect(probes).toContain("energy_balance"));
+	await settle();
+	expect(custom.reads).toBe(0);
+	expect(screen.getByRole("button", { name: "Export" })).toBeDisabled();
+
+	// Act
+	run.computing = [];
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+
+	// Assert
+	await waitFor(() =>
+		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.25"),
+	);
+	expect(custom.reads).toBe(1);
+});
+
+test("a custom read started before the backfill ended is read again, though it fails after the end", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	choose(["statistic:wind_share"]);
+	const run = { computing: ["curtailment"] };
+	busyThenComputing(run);
+	let release = () => {};
+	const late = new Promise<void>((done) => {
+		release = done;
+	});
+	let customReads = 0;
+	server.use(
+		getGetNetworkDerivedValueResultsMockHandler(async () => {
+			customReads += 1;
+			if (customReads === 1) {
+				await late;
+				throw problem(503, "/problems/unavailable", "Not now.");
+			}
+			return derived(0.25);
+		}),
+	);
+	await open();
+	await waitFor(() => expect(customReads).toBe(1));
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	run.computing = [];
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+
+	// Act
+	release();
+
+	// Assert
+	await waitFor(() =>
+		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.25"),
+	);
+	expect(customReads).toBe(2);
+});
+
+test("a measure read refused after it answered shows its values no more", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	choose(["measure:curtailment", "statistic:wind_share"]);
+	let expired = false;
+	server.use(
+		getQueryRunMeasuresMockHandler(() => {
+			if (expired)
+				throw problem(
+					409,
+					"/problems/results-expired",
+					"The run's results are gone.",
+				);
+			return { ...RUN_MEASURES, measures_computing: ["supply"] };
+		}),
+	);
+	await open();
+	await waitFor(() =>
+		expect(cell("Z1 wind", "measure:curtailment")).toHaveTextContent("1,120"),
+	);
+
+	// Act
+	expired = true;
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+
+	// Assert
+	expect(await screen.findByText("The run's results are gone.")).toBeVisible();
+	await waitFor(() =>
+		expect(cell("Z1 wind", "measure:curtailment")).toHaveTextContent("—"),
+	);
+});
+
+test("a failed read of the server's capabilities is told", async () => {
+	// Arrange
+	server.use(
+		getGetCapabilitiesMockHandler(() => {
+			throw problem(500, "/problems/internal", "The server can't say.");
+		}),
+	);
+
+	// Act
+	await open();
+
+	// Assert
+	expect(await screen.findByText("The server can't say.")).toBeVisible();
+	expect(screen.getByText("Couldn't read the statistics.")).toBeVisible();
 });

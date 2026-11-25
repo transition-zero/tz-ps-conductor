@@ -1428,6 +1428,14 @@ msgstr "Cancelled"
 msgid "Capacity"
 msgstr "Capacity"
 
+#: src/features/components/use-statistic-fields.ts
+msgid "Capacity factor"
+msgstr "Capacity factor"
+
+#: src/features/components/use-statistic-fields.ts
+msgid "Capex"
+msgstr "Capex"
+
 #: src/features/projects/projects-page.tsx
 msgid "Cards"
 msgstr "Cards"
@@ -1644,6 +1652,10 @@ msgstr "Components removed"
 #: src/features/shell/top-bar.tsx
 msgid "Conductor"
 msgstr "Conductor"
+
+#: src/features/components/use-statistic-fields.ts
+msgid "Congestion rent"
+msgstr "Congestion rent"
 
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
@@ -1931,6 +1943,10 @@ msgstr "current version"
 #: src/features/shell/crumbs.tsx
 msgid "Current version"
 msgstr "Current version"
+
+#: src/features/components/use-statistic-fields.ts
+msgid "Curtailment"
+msgstr "Curtailment"
 
 #. placeholder {0}: points.length
 #: src/features/history/compare-table.tsx
@@ -2721,6 +2737,7 @@ msgstr "In progress"
 msgid "Infeasible"
 msgstr "Infeasible"
 
+#: src/features/components/use-statistic-fields.ts
 #: src/features/networks/installed-capacity.tsx
 msgid "Installed capacity"
 msgstr "Installed capacity"
@@ -2728,6 +2745,10 @@ msgstr "Installed capacity"
 #: src/features/networks/installed-capacity.tsx
 msgid "Installed capacity by carrier"
 msgstr "Installed capacity by carrier"
+
+#: src/features/components/use-statistic-fields.ts
+msgid "Installed energy capacity"
+msgstr "Installed energy capacity"
 
 #: src/features/runs/use-option-value-label.ts
 msgid "Interior point (ipm)"
@@ -2953,6 +2974,10 @@ msgctxt "component type"
 msgid "Load"
 msgstr "Load"
 
+#: src/features/components/use-statistic-fields.ts
+msgid "Load-weighted price"
+msgstr "Load-weighted price"
+
 #: src/features/networks/constraints-card.tsx
 msgid "Loading constraints"
 msgstr "Loading constraints"
@@ -3028,6 +3053,10 @@ msgstr "Map, full view"
 #: src/features/map/map-page.tsx
 msgid "Maps are available for PyPSA networks"
 msgstr "Maps are available for PyPSA networks"
+
+#: src/features/components/use-statistic-fields.ts
+msgid "Market value"
+msgstr "Market value"
 
 #: src/features/shell/feedback-form.tsx
 msgid "Mention the page you're on"
@@ -3588,6 +3617,18 @@ msgstr "Open v{solvedNumber}"
 msgid "Operation"
 msgstr "Operation"
 
+#: src/features/components/use-statistic-fields.ts
+msgid "Opex"
+msgstr "Opex"
+
+#: src/features/components/use-statistic-fields.ts
+msgid "Optimal capacity"
+msgstr "Optimal capacity"
+
+#: src/features/components/use-statistic-fields.ts
+msgid "Optimal energy capacity"
+msgstr "Optimal energy capacity"
+
 #: src/features/runs/option-rows.tsx
 msgid "Option name {number}"
 msgstr "Option name {number}"
@@ -3952,6 +3993,10 @@ msgstr "Results are for <0>v{solvedNumber}</0>, the last version with results. v
 msgid "Retry"
 msgstr "Retry"
 
+#: src/features/components/use-statistic-fields.ts
+msgid "Revenue"
+msgstr "Revenue"
+
 #: src/features/components/component-grid.tsx
 msgid "Revert {label} of {component}"
 msgstr "Revert {label} of {component}"
@@ -4303,6 +4348,10 @@ msgstr "shunt impedances"
 msgid "Shunt impedances"
 msgstr "Shunt impedances"
 
+#: src/features/components/use-statistic-fields.ts
+msgid "Shut-down opex"
+msgstr "Shut-down opex"
+
 #: src/features/runs/use-option-value-label.ts
 msgid "Simplex"
 msgstr "Simplex"
@@ -4396,6 +4445,10 @@ msgstr "Stale draft."
 msgid "Start"
 msgstr "Start"
 
+#: src/features/components/use-statistic-fields.ts
+msgid "Start-up opex"
+msgstr "Start-up opex"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Starts"
 msgstr "Starts"
@@ -4487,6 +4540,10 @@ msgstr "Succeeded"
 #: src/features/shell/help-menu.tsx
 msgid "Suggest an idea"
 msgstr "Suggest an idea"
+
+#: src/features/components/use-statistic-fields.ts
+msgid "Supply"
+msgstr "Supply"
 
 #: src/features/components/type-list.tsx
 msgid "Supply and demand"
@@ -5247,6 +5304,10 @@ msgstr "With == the total is held at the constant for {warnedNames}; a cap needs
 #: src/features/components/utils.ts
 msgid "With == the total is held at the constant; a cap needs <=."
 msgstr "With == the total is held at the constant; a cap needs <=."
+
+#: src/features/components/use-statistic-fields.ts
+msgid "Withdrawal"
+msgstr "Withdrawal"
 
 #: src/features/home/recent-runs.tsx
 msgid "Workflow run"

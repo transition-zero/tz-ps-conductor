@@ -1,3 +1,5 @@
+import type { I18n, MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
@@ -26,8 +28,30 @@ function isOffered(measure: string, componentType: string) {
 
 const NO_FIELDS: FieldDescription[] = [];
 
-// The API names a measure by its identifier alone.
-const readable = (measure: string) => {
+// The API names a measure by its identifier alone; one added since is shown as its
+// identifier in words.
+const LABELS: Readonly<Record<string, MessageDescriptor>> = {
+	optimal_capacity: msg`Optimal capacity`,
+	installed_capacity: msg`Installed capacity`,
+	optimal_energy_capacity: msg`Optimal energy capacity`,
+	installed_energy_capacity: msg`Installed energy capacity`,
+	supply: msg`Supply`,
+	withdrawal: msg`Withdrawal`,
+	capex: msg`Capex`,
+	opex: msg`Opex`,
+	start_up_opex: msg`Start-up opex`,
+	shut_down_opex: msg`Shut-down opex`,
+	revenue: msg`Revenue`,
+	congestion_rent: msg`Congestion rent`,
+	load_weighted_price: msg`Load-weighted price`,
+	capacity_factor: msg`Capacity factor`,
+	curtailment: msg`Curtailment`,
+	market_value: msg`Market value`,
+};
+
+const readable = (i18n: I18n, measure: string) => {
+	const known = Object.hasOwn(LABELS, measure) ? LABELS[measure] : undefined;
+	if (known !== undefined) return i18n._(known);
 	const words = measure.replaceAll("_", " ");
 	return words.charAt(0).toUpperCase() + words.slice(1);
 };
@@ -43,8 +67,10 @@ export function useStatisticFields(
 ): {
 	fields: FieldDescription[];
 	measuresKnown: boolean;
+	// A measure any run of the framework has, whose read tells the run's backfill.
+	probe: string | undefined;
 } {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	// Until the server says it keeps run measures, none is offered.
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const keepsMeasures = capabilities.data?.run_measures.is_available === true;
@@ -73,7 +99,7 @@ export function useStatisticFields(
 							.map((measure) =>
 								statisticField(
 									measureColumn(measure.name),
-									readable(measure.name),
+									readable(i18n, measure.name),
 									measure.unit,
 									measure.description,
 								),
@@ -87,9 +113,14 @@ export function useStatisticFields(
 							),
 						),
 					],
-		[keepsMeasures, published, componentType, custom],
+		[keepsMeasures, published, componentType, custom, i18n],
 	);
-	const failure = inView ? measures.error : null;
+	const probe = keepsMeasures
+		? published?.measures.find((measure) =>
+				measure.dimensions.includes("components"),
+			)?.name
+		: undefined;
+	const failure = inView ? (capabilities.error ?? measures.error) : null;
 	const told = useRef(new Set<string>());
 	useEffect(() => {
 		if (failure === null) return;
@@ -106,5 +137,6 @@ export function useStatisticFields(
 	return {
 		fields: listed.length === 0 ? NO_FIELDS : listed,
 		measuresKnown,
+		probe,
 	};
 }
