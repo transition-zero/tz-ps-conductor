@@ -4,6 +4,7 @@ its object id, so a second read of it extracts nothing."""
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -402,6 +403,28 @@ def test_a_read_ends_whole_when_its_scratch_cannot_be_removed_and_a_later_read_s
     # Assert
     assert grouped.series == (GroupedSeries((0,), _build_series(0.0)),)
     assert [path for path in directory.iterdir() if path.is_dir()] == []
+
+
+def test_a_read_ends_whole_when_another_sweep_removed_its_scratch_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A read lets its lock go before its own cleanup, so a sweep can take the folder."""
+    # Arrange
+    warehouse, directory, (first, _) = _create_with_one_read(tmp_path)
+    iterdir = Path.iterdir
+
+    def remove_the_scratch_first(path: Path) -> Any:
+        if path.parent == directory:
+            shutil.rmtree(path, ignore_errors=True)
+        return iterdir(path)
+
+    monkeypatch.setattr(Path, "iterdir", remove_the_scratch_first)
+
+    # Act
+    grouped = _read_zoom(warehouse, first)
+
+    # Assert
+    assert grouped.series == (GroupedSeries((0,), _build_series(0.0)),)
 
 
 def test_two_refused_queries_leave_the_cache_within_its_limit(

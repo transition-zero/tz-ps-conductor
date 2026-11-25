@@ -118,15 +118,19 @@ def _discard_if_abandoned(scratch: Path) -> None:
 def _discard_scratch(scratch: Path) -> None:
     """Keeps the lock file until nothing else is left, so a folder Windows could not empty,
     because another read holds one of its files open, is still swept later."""
-    for child in scratch.iterdir():
-        if child.name == _LOCK_FILE:
-            continue
-        if child.is_dir():
-            shutil.rmtree(child, ignore_errors=True)
-        else:
-            with suppress(OSError):
-                child.unlink()
-    if [child.name for child in scratch.iterdir()] != [_LOCK_FILE]:
+    try:
+        for child in scratch.iterdir():
+            if child.name == _LOCK_FILE:
+                continue
+            if child.is_dir():
+                shutil.rmtree(child, ignore_errors=True)
+            else:
+                with suppress(OSError):
+                    child.unlink()
+        if [child.name for child in scratch.iterdir()] != [_LOCK_FILE]:
+            return
+    except FileNotFoundError:
+        # Another read's sweep removed it first.
         return
     with suppress(OSError):
         (scratch / _LOCK_FILE).unlink()
