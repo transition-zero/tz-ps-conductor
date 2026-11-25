@@ -324,5 +324,5 @@ def _write(path: Path, document: StoredWorkflowDocument) -> None:
 def _parse(path: Path) -> StoredWorkflowDocument:
     try:
         return StoredWorkflowDocument.model_validate_json(path.read_text(encoding="utf-8"))
-    except (ValidationError, json.JSONDecodeError) as error:
+    except (ValidationError, json.JSONDecodeError, UnicodeDecodeError) as error:
         raise_logged(logger, CorruptRecordError(path), error)

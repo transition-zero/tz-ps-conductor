@@ -188,3 +188,18 @@ def test_an_add_whose_document_write_fails_leaves_no_module_beside_the_absent_do
         workflows.add(_build_save())
 
     assert not build_workflow_code_path(tmp_path, *_STORED).exists()
+
+
+def test_a_stored_document_that_is_not_utf_8_reads_as_a_corrupt_record(
+    tmp_path: Path, workflows: JsonWorkflowWarehouse
+) -> None:
+    """Without this the read raises the builtin `UnicodeDecodeError`, which no transport
+    maps, where `_read_version_code` already answers a corrupt record for the same cause."""
+    workflows.add(_build_save())
+    path = build_workflow_record_path(tmp_path, *_STORED)
+    path.write_bytes(b'{"project": "Demo", "name": "\xff\xfe raise-gas"}')
+
+    with pytest.raises(CorruptRecordError):
+        workflows.get(_STORED)
+    with pytest.raises(CorruptRecordError):
+        workflows.list(_STORED.project)
