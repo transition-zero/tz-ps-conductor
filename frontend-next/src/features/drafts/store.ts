@@ -277,6 +277,19 @@ async function readStored(key: string): Promise<Stored | undefined> {
 	}
 }
 
+// Whether a write replaying `operation` over `stored` applies it: an edit always, a
+// restore only over the record it was made over, a Discard only while the store holds
+// the base at the revision it was confirmed at.
+function lands(key: string, operation: Operation, stored: Stored): boolean {
+	return (
+		operation.kind === "edit" ||
+		(operation.kind === "restore" && sameStored(operation.over, stored)) ||
+		(operation.kind === "discard" &&
+			rests(bases.get(key), stored) &&
+			revisions.get(key) === operation.revision)
+	);
+}
+
 // An edit that leaves the draft empty keeps its life; only a Discard ends it.
 function step(shown: Shown, operation: Operation): Shown {
 	if (operation.kind === "discard")
@@ -449,13 +462,7 @@ function flush(key: string): Promise<void> {
 		let discarded = false;
 		for (const operation of captured) {
 			operation.writing = true;
-			const lands =
-				operation.kind === "edit" ||
-				(operation.kind === "restore" && sameStored(operation.over, stored)) ||
-				(operation.kind === "discard" &&
-					rests(bases.get(key), stored) &&
-					revisions.get(key) === operation.revision);
-			if (lands) {
+			if (lands(key, operation, stored)) {
 				const before = shown.record;
 				shown = step(shown, operation);
 				discarded ||= operation.kind === "discard";
@@ -1093,48 +1100,173 @@ export function clearSaved(
 	});
 }
 
-type NetworkKey = { project: string; name: string };
-
-// `frontend/`'s moveDraft: a draft `to` already holds is kept, and `from`'s then stays
-// put; `from`'s is deleted only as this tab read it, so another tab's later edit there
-// stays too. The draft keeps its base version, so the version a rename writes leaves it
-// stale, and its life, as the same draft.
-export function moveDraft(from: NetworkKey, to: NetworkKey): Promise<void> {
-	const source = draftKey(from.project, from.name);
-	const target = draftKey(to.project, to.name);
-	const moving = async () => {
-		await Promise.all([load(source), load(target)]);
-		const shown = loaded.get(source);
-		const record = shown?.record;
-		if (record === undefined || loaded.get(target)?.record !== undefined)
-			return;
-		const revision = revisions.get(source) ?? 0;
-		// Another tab can store a draft under the new name before this write lands; the
-		// change then runs again on it, so whether the draft moved is known only after.
-		let moved = false;
-		const outcome = await new Promise<WriteOutcome>((resolve) => {
-			change(
-				target,
-				(current) => {
-					moved = current === undefined;
-					return current ?? record;
-				},
-				resolve,
-				false,
-				shown?.life,
-			);
-		});
-		if (!moved || outcome !== "stored") return;
-		await discardDraft(from.project, from.name, revision);
-	};
-	return holdUnload(moving());
+// `log` replayed over `stored` as a write would replay it.
+function replayed(key: string, log: Operation[], stored: Stored): Shown {
+	return log.reduce<Shown>(
+		(shown, operation) =>
+			lands(key, operation, stored) ? step(shown, operation) : shown,
+		{ record: stored.record, life: stored.life },
+	);
 }
 
-// Moves every draft of the project's networks, each as `moveDraft` does.
+// Writes `to` only over `from`, the record a Re-apply was planned on, checked against
+// the stored record in the same transaction. Another tab's write since then becomes
+// the base, with this tab's unstored edits replayed over it, and nothing is written
+// ("changed"). A write the browser refuses changes nothing, here or stored.
+export async function replaceDraft(
+	project: string,
+	network: string,
+	from: DraftRecord,
+	to: DraftRecord | undefined,
+): Promise<WriteOutcome> {
+	const key = draftKey(project, network);
+	await load(key);
+	const begun = generation;
+	stamped += 1;
+	const stamp = `${freshToken()}.${stamped}`;
+	let found: Stored | undefined;
+	let captured: Operation[] = [];
+	let written: Stored | undefined;
+	const write = run<unknown>("readwrite", (store) => {
+		const read = store.get(key);
+		read.onsuccess = () => {
+			found = storedOf(read.result);
+			captured = [...(logs.get(key) ?? [])];
+			if (!rests(bases.get(key), found) || loaded.get(key)?.record !== from)
+				return;
+			const life = to === undefined ? undefined : loaded.get(key)?.life;
+			written = {
+				record: to,
+				stamp: to === undefined ? undefined : stamp,
+				present: to !== undefined,
+				life,
+			};
+			if (to === undefined) store.delete(key);
+			else store.put({ ...to, stamp, life }, key);
+		};
+		return read;
+	}).then(
+		() => true,
+		() => false,
+	);
+	const stored = await holdUnload(write);
+	if (!stored || begun !== generation || found === undefined) return "refused";
+	if (written === undefined) {
+		confirm(key, found);
+		return "changed";
+	}
+	settle(key, (operation) => captured.includes(operation), "stored");
+	unbased.delete(key);
+	rebase(key, written);
+	refresh(key);
+	listen().postMessage(key);
+	return "stored";
+}
+
+// Moves a network's draft, both parts on the versions they were drafted on, to its
+// new name, in one transaction: the new name's check, the copy and the old name's
+// removal land together or not at all. The stored draft is the one moved, with this
+// tab's edits not yet stored replayed over it, so another tab's edit moves with it and
+// a draft another tab discarded is not brought back. A draft the new name already
+// holds is kept ("kept"), and the old name's then stays put; so does a move the browser
+// refuses, and a stored draft this build cannot read ("refused"). A draft the replay
+// empties moves nowhere and leaves the old name ("none").
+export function moveDraft(
+	project: string,
+	from: string,
+	to: string,
+): Promise<"moved" | "kept" | "none" | "refused"> {
+	return moveDraftBetween(project, from, project, to);
+}
+
+async function moveDraftBetween(
+	fromProject: string,
+	from: string,
+	toProject: string,
+	to: string,
+): Promise<"moved" | "kept" | "none" | "refused"> {
+	const source = draftKey(fromProject, from);
+	const target = draftKey(toProject, to);
+	await Promise.all([load(source), load(target)]);
+	if (
+		loaded.get(source)?.record !== undefined &&
+		loaded.get(target)?.record !== undefined
+	)
+		return "kept";
+	const begun = generation;
+	stamped += 1;
+	const stamp = `${freshToken()}.${stamped}`;
+	const found: {
+		held?: Stored;
+		source?: Stored;
+		captured: Operation[];
+		moved?: Stored;
+		emptied?: boolean;
+	} = { captured: [] };
+	let unreadable = false;
+	const write = run<unknown>("readwrite", (store) => {
+		const read = store.get(source);
+		read.onsuccess = () => {
+			found.source = storedOf(read.result);
+			if (found.source.present && found.source.record === undefined) {
+				unreadable = true;
+				return;
+			}
+			found.captured = [...(logs.get(source) ?? [])];
+			const { record, life } = replayed(source, found.captured, found.source);
+			if (record === undefined) {
+				if (!found.source.present) return;
+				found.emptied = true;
+				store.delete(source);
+				return;
+			}
+			const held = store.get(target);
+			held.onsuccess = () => {
+				if (held.result !== undefined) {
+					found.held = storedOf(held.result);
+					return;
+				}
+				found.moved = { record, stamp, present: true, life };
+				store.put({ ...record, stamp, life }, target);
+				store.delete(source);
+			};
+		};
+		return read;
+	}).then(
+		() => true,
+		() => false,
+	);
+	const stored = await holdUnload(write);
+	if (!stored || begun !== generation || unreadable) return "refused";
+	if (found.held !== undefined) {
+		confirm(target, found.held);
+		return "kept";
+	}
+	if (found.source === undefined) return "refused";
+	if (found.moved === undefined && !found.emptied) {
+		confirm(source, found.source);
+		return "none";
+	}
+	settle(source, (operation) => found.captured.includes(operation), "stored");
+	unbased.delete(source);
+	rebase(source, storedOf(undefined));
+	if (found.moved !== undefined) rebase(target, found.moved);
+	refresh(source);
+	listen().postMessage(source);
+	if (found.moved === undefined) return "none";
+	refresh(target);
+	listen().postMessage(target);
+	return "moved";
+}
+
+// Moves every draft of the project's networks to the project's new name, each as
+// `moveDraft` does, and gives each network's outcome.
 export async function moveProjectDrafts(
 	from: string,
 	to: string,
-): Promise<void> {
+): Promise<
+	{ network: string; moved: Awaited<ReturnType<typeof moveDraft>> }[]
+> {
 	const prefix = `${from}/`;
 	let stored: IDBValidKey[] = [];
 	try {
@@ -1149,10 +1281,11 @@ export async function moveProjectDrafts(
 				: [],
 		),
 	);
-	await Promise.all(
-		[...names].map((name) =>
-			moveDraft({ project: from, name }, { project: to, name }),
-		),
+	return Promise.all(
+		[...names].map(async (network) => ({
+			network,
+			moved: await moveDraftBetween(from, network, to, network),
+		})),
 	);
 }
 

@@ -1,3 +1,97 @@
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import {
+	getGetNetworkMapMockHandler,
+	getGetNetworkSeriesIndexMockHandler,
+	getGetNetworkSnapshotWeightingsMockHandler,
+	getGetNetworkVersionMockHandler,
+	getListAllNetworksMockHandler,
+	getListNetworksMockHandler,
+	getListNetworkVersionsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import {
+	getGetProjectMockHandler,
+	getListProjectsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
+import {
+	getGetFrameworkComponentTypeMockHandler,
+	getListFrameworkComponentTypesMockHandler,
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { setupServer } from "msw/node";
+import { networkMap } from "@/test/network-map";
 
-export const server = setupServer();
+const empty = { items: [], total: 0, limit: 200, offset: 0 };
+const askedVersion = (request: Request) =>
+	new URL(request.url).searchParams.get("version") ?? "v1";
+
+// What the shell and a network's pages read beside a test's subject. A test that
+// asserts on one of these overrides it with server.use(...).
+export const server = setupServer(
+	getGetCapabilitiesMockHandler({
+		network_history: { is_available: true, reason: "configured", detail: "" },
+		run_measures: { is_available: true, reason: "configured", detail: "" },
+		network_files: {
+			is_available: true,
+			reason: "configured",
+			detail: "",
+			formats: [],
+		},
+		mcp_server: { is_available: false, reason: "configured", detail: "" },
+	}),
+	getListRunsMockHandler(empty),
+	getListProjectsMockHandler(empty),
+	getListNetworksMockHandler(empty),
+	getListAllNetworksMockHandler(empty),
+	getListNetworkVersionsMockHandler({ items: [] }),
+	getListFrameworkComponentTypesMockHandler({ items: [] }),
+	getGetNetworkSnapshotWeightingsMockHandler(({ request }) => ({
+		version_id: askedVersion(request),
+		weightings: {},
+	})),
+	getGetNetworkSeriesIndexMockHandler(({ request }) => ({
+		version_id: askedVersion(request),
+		series: {},
+	})),
+	getGetNetworkMapMockHandler(({ request }) => ({
+		...networkMap({}),
+		version_id: askedVersion(request),
+	})),
+	getListComponentsMockHandler(({ request }) => ({
+		version_id: askedVersion(request),
+		items: [],
+		total: 0,
+		limit: null,
+		offset: 0,
+	})),
+	getGetFrameworkComponentTypeMockHandler(({ params }) => ({
+		component_type: String(params.type),
+		url_token: String(params.type),
+		display: {
+			glyph: "generic",
+			rank: 1,
+			visibility: "always",
+			section: { slug: "network", rank: 50 },
+			parent: null,
+		},
+		fields: [],
+		port_families: [],
+		referenced_by: [],
+	})),
+	getGetProjectMockHandler(({ params }) => ({
+		name: String(params.project),
+		created_at: "2026-11-01T09:30:00Z",
+		updated_at: "2026-11-01T09:30:00Z",
+		network_count: 0,
+		last_updated_at: "2026-11-01T09:30:00Z",
+	})),
+	getGetNetworkVersionMockHandler(({ params }) => ({
+		version_id: String(params.versionId),
+		version_number: 1,
+		title: "",
+		created_at: "2026-11-01T09:30:00Z",
+		copied_from: null,
+		parent_version_id: null,
+		status: "not_run",
+	})),
+);
