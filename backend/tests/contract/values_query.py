@@ -666,13 +666,16 @@ def test_a_filter_that_keeps_no_component_answers_no_series_however_long_the_win
     assert response.json()["series"] == []
 
 
+@pytest.mark.parametrize("backend", ["versioned", "unversioned"])
 def test_a_constant_an_inline_series_and_a_parquet_series_are_read_together(
-    monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object]
+    monkeypatch: pytest.MonkeyPatch,
+    storage_by_backend: dict[str, dict[str, object]],
+    backend: str,
 ) -> None:
     # Arrange
     with ExitStack() as stack:
         client = build_client_on(
-            stack, monkeypatch, {**default_storage, "max_inline_series_length": 2}
+            stack, monkeypatch, {**storage_by_backend[backend], "max_inline_series_length": 2}
         )
         create_project(client)
         create_network(client, timesteps=("t0", "t1", "t2", "t3"))
@@ -726,33 +729,38 @@ def _patch_series(client: TestClient, by_generator: dict[str, list[float]]) -> N
     assert response.is_success, response.text
 
 
+@pytest.mark.parametrize("backend", ["versioned", "unversioned"])
 def test_a_year_of_a_2019_size_network_in_daily_buckets_answers_inside_the_size_limit(
-    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    storage_by_backend: dict[str, dict[str, object]],
+    backend: str,
 ) -> None:
     # Arrange
     generators, snapshots = 2643, 8760
-    network = Network("baseline", "pypsa")
-    network.set_timesteps([f"t{index}" for index in range(snapshots)])
-    network.add_component("Bus", "north")
-    for index in range(generators):
-        network.add_component(
-            "Generator", f"g{index}", bus="north", carrier=f"carrier_{index % 12}"
+    with ExitStack() as stack:
+        client = build_client_on(stack, monkeypatch, storage_by_backend[backend])
+        network = Network("baseline", "pypsa")
+        network.set_timesteps([f"t{index}" for index in range(snapshots)])
+        network.add_component("Bus", "north")
+        for index in range(generators):
+            network.add_component(
+                "Generator", f"g{index}", bus="north", carrier=f"carrier_{index % 12}"
+            )
+        Project.create("acme").save_network(network, title="v1")
+        write_solved_version(
+            NetworkKey(project="acme", name="baseline"),
+            [f"g{index}" for index in range(generators)],
+            network.timesteps,
+            1.0,
         )
-    Project.create("acme").save_network(network, title="v1")
-    write_solved_version(
-        NetworkKey(project="acme", name="baseline"),
-        [f"g{index}" for index in range(generators)],
-        network.timesteps,
-        1.0,
-    )
 
-    # Act
-    response = _query(
-        client,
-        value={"kind": "attribute", "name": "p"},
-        group_by=["time", "carrier"],
-        time={"bucket_starts": list(range(0, snapshots, 24))},
-    )
+        # Act
+        response = _query(
+            client,
+            value={"kind": "attribute", "name": "p"},
+            group_by=["time", "carrier"],
+            time={"bucket_starts": list(range(0, snapshots, 24))},
+        )
 
     # Assert
     assert response.status_code == 200, response.text
