@@ -361,6 +361,10 @@ export interface References {
 	tokens: ReadonlyMap<string, string>;
 }
 
+/** Whether the draft changes the row, by its own entry or by a rename it follows. */
+export const isDrafted = (row: DraftRow) =>
+	row.status !== undefined || row.changed.length > 0;
+
 // A field, of any type, whose value names a component of the renamed type. A port
 // family's `pattern` is the family's own, which each member's whole name matches;
 // a plain field's is null. `typeFromField` names the sibling field that holds the

@@ -102,6 +102,13 @@ export interface ComponentGridProps
 	onFocusCellUsed?: () => void;
 	// The Identity group's columns, in place of the locked name.
 	identity?: DataGridColumn<DraftRow>[];
+	// Columns that follow a field's column in its group, by the field's name, and show
+	// while it does.
+	beside?: Readonly<Record<string, DataGridColumn<DraftRow>[]>>;
+	// The `beside` columns as read-only outputs, which a write over a range skips.
+	besideFields?: readonly FieldDescription[];
+	// Shown after a row's name.
+	nameNote?: (row: DraftRow) => ReactNode;
 	ref?: Ref<DataGridHandle>;
 }
 
@@ -444,6 +451,9 @@ export function ComponentGrid({
 	focusCell,
 	onFocusCellUsed,
 	identity,
+	beside,
+	besideFields,
+	nameNote,
 	rowClasses,
 	ref,
 	...grid
@@ -474,10 +484,14 @@ export function ComponentGrid({
 				: { ...rowClasses, ...ROW_CLASSES },
 		[rowClasses],
 	);
+	const rangeFields = useMemo(
+		() => (besideFields === undefined ? fields : [...fields, ...besideFields]),
+		[fields, besideFields],
+	);
 	const writes = useRangeWrites({
 		editing,
 		rows,
-		fields,
+		fields: rangeFields,
 		series,
 		ticked,
 		shownTicked,
@@ -724,8 +738,15 @@ export function ComponentGrid({
 		for (const field of shownFields) {
 			const statistic = isStatisticName(field.name);
 			const key = statistic ? "statistics" : (field.group ?? "other");
+			const own = [
+				fieldColumn(field),
+				...(beside?.[field.name] ?? []).map((column) => ({
+					...column,
+					hide: !visible.has(field.name),
+				})),
+			];
 			const last = groups.at(-1);
-			if (last?.groupId === key) last.children.push(fieldColumn(field));
+			if (last?.groupId === key) last.children.push(...own);
 			else {
 				groups.push({
 					groupId: key,
@@ -733,7 +754,7 @@ export function ComponentGrid({
 						? t`Statistics`
 						: labels[field.group ?? "other"],
 					band: (field.group && GROUP_BANDS[field.group]) ?? GREY_BAND,
-					children: [fieldColumn(field)],
+					children: own,
 				});
 			}
 		}
@@ -756,6 +777,7 @@ export function ComponentGrid({
 									<span className="min-w-0 flex-1">
 										<NameCell data={data} refusals={refusals} />
 									</span>
+									{nameNote?.(data)}
 									{menu}
 								</span>
 							);
@@ -789,6 +811,8 @@ export function ComponentGrid({
 		editable,
 		rowMenu,
 		refusals,
+		beside,
+		nameNote,
 	]);
 
 	return (

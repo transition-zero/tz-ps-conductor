@@ -1,0 +1,41 @@
+import { useQuery } from "@tanstack/react-query";
+import type { NetworkResults } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkResultsQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { problemOf } from "@/lib/errors";
+
+export interface NetworkResultsRead {
+	// Undefined until read, and while the last read failed.
+	data?: NetworkResults;
+	// While the first read is under way.
+	loading: boolean;
+	// Where the read failed other than for want of a solve, with the problem's detail
+	// when it has one.
+	failure?: { detail?: string };
+}
+
+/** The results of `versionId`, without series, read only while `read`: the caller's word that they are shown and the version is solved. */
+export function useNetworkResults(
+	project: string,
+	name: string,
+	versionId: string | undefined,
+	read: boolean,
+): NetworkResultsRead {
+	const query = useQuery({
+		...getGetNetworkResultsQueryOptions(project, name, {
+			series: false,
+			...(versionId !== undefined && { version: versionId }),
+		}),
+		enabled: read && versionId !== undefined,
+	});
+	const problem = problemOf(query.error);
+	return {
+		loading: query.isLoading,
+		// A read that fails after one that answered keeps that answer, which is no longer
+		// the version's to show.
+		...(!query.isError && query.data !== undefined && { data: query.data }),
+		...(query.error !== null &&
+			problem?.status !== 409 && {
+				failure: problem?.detail ? { detail: problem.detail } : {},
+			}),
+	};
+}
