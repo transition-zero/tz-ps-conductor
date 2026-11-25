@@ -81,10 +81,13 @@ class ExtractionCache:
     def discard_least_recent(self) -> None:
         """Removes the scratch folders of reads that stopped, whose links keep evicted
         files on disk, then the least recently read files past the limit."""
-        if not self.directory.is_dir():
+        try:
+            listed = list(self.directory.iterdir())
+        except OSError:
+            # Absent, or refused; the next read sweeps, and a read never fails on it.
             return
         held = []
-        for path in self.directory.iterdir():
+        for path in listed:
             try:
                 found = path.stat()
             except OSError:
@@ -99,7 +102,7 @@ class ExtractionCache:
                 return
             try:
                 path.unlink(missing_ok=True)
-            except PermissionError:
+            except OSError:
                 # Windows: a reader holds it open.
                 continue
             total -= size

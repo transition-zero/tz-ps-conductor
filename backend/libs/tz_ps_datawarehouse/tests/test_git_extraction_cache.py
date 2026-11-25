@@ -442,6 +442,44 @@ def test_a_read_ends_whole_and_trims_the_cache_when_another_sweep_removes_its_sc
     assert sum(_list_cached(directory).values()) <= limit
 
 
+def _deny_listing(monkeypatch: pytest.MonkeyPatch, directory: Path) -> None:
+    iterdir = Path.iterdir
+
+    def deny(path: Path) -> Any:
+        if path == directory:
+            raise PermissionError(path)
+        return iterdir(path)
+
+    monkeypatch.setattr(Path, "iterdir", deny)
+
+
+def test_a_sweep_that_cannot_list_the_cache_keeps_the_read_s_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    warehouse, directory, (first, _) = _create_with_one_read(tmp_path)
+    _deny_listing(monkeypatch, directory)
+
+    # Act
+    grouped = _read_zoom(warehouse, first)
+
+    # Assert
+    assert grouped.series == (GroupedSeries((0,), _build_series(0.0)),)
+
+
+def test_a_sweep_that_cannot_list_the_cache_keeps_the_read_s_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    warehouse, directory, (first, _) = _create_with_one_read(tmp_path)
+    _deny_listing(monkeypatch, directory)
+    monkeypatch.setattr(_grouped_values, "MAX_ANSWER_NUMBERS", 1)
+
+    # Act, Assert
+    with pytest.raises(QueryTooLargeError):
+        _read_zoom(warehouse, first)
+
+
 def test_a_read_that_cannot_open_its_lock_leaves_no_folder(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -467,8 +505,6 @@ def test_a_read_that_cannot_open_its_lock_leaves_no_folder(
 def test_a_partition_reaches_the_disk_before_the_cache_publishes_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A power cut could otherwise keep the link but not the data, and the id would name
-    a broken file for good."""
     # Arrange
     directory = tmp_path / "cache"
     warehouse = _create(tmp_path, ExtractionCache(directory, DEFAULT_EXTRACTION_CACHE_LIMIT_BYTES))
