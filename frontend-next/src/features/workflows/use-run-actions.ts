@@ -15,6 +15,7 @@ import {
 	getListWorkflowVersionsQueryKey,
 	saveWorkflow,
 } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
+import { fromWireForm, toWireForm } from "@/features/workflows/functions";
 import {
 	type RunRequest,
 	useEditorStore,
@@ -63,7 +64,7 @@ export function useRunActions({
 			const body = {
 				title: stored?.version.title || draft.form.name,
 				description: stored?.version.description ?? "",
-				workflow: draft.form,
+				workflow: toWireForm(draft.form),
 			};
 			try {
 				const saved =
@@ -97,11 +98,15 @@ export function useRunActions({
 			if (draft !== undefined && JSON.stringify(draft.form) !== sent)
 				held.rebase(draftKey, saved.version.version_id);
 			else if (draft !== undefined && saved.workflow != null)
-				held.markSaved(draftKey, saved.workflow, saved.version.version_id);
+				held.markSaved(
+					draftKey,
+					fromWireForm(saved.workflow),
+					saved.version.version_id,
+				);
 			else
 				held.reset(
 					draftKey,
-					saved.workflow ?? { name, variables: [], steps: [] },
+					fromWireForm(saved.workflow) ?? { name, variables: [], steps: [] },
 					saved.version.version_id,
 				);
 			useEditorStore.setState({ conflict: false });

@@ -2,6 +2,11 @@ import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflow
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 import type { WorkflowRefusal } from "@tz-ps-conductor/sdk/generated/model/workflowRefusal";
 import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
+import {
+	isCall,
+	readWireFunctions,
+	type WireFunction,
+} from "@/test/demo/functions";
 import { DEMO_STEPS } from "@/test/demo/steps";
 
 // The refusals mirror what `workflows:check` answers on a real server, word for word
@@ -49,6 +54,7 @@ function checkExpression(text: string): string | undefined {
 interface Walk {
 	seen: Set<string>;
 	variables: Set<string>;
+	functions: WireFunction[];
 	// The type the node before gives, as the server names it; none at the top.
 	flowing: string | undefined;
 }
@@ -134,6 +140,42 @@ function checkNodes(
 				null,
 				location,
 			);
+		const call: unknown = node;
+		if (isCall(call)) {
+			const called = walk.functions.find((held) => held.id === call.function);
+			if (called === undefined)
+				return refuse(
+					`the call '${call.id}' names no function '${call.function}'`,
+					call.id,
+					null,
+					location,
+				);
+			for (const [at, parameter] of called.parameters.entries()) {
+				if (at === 0 && parameter.type === "Network") continue;
+				const value = call.arguments?.[parameter.name];
+				if (
+					parameter.default === undefined &&
+					(value === undefined || value === null)
+				)
+					return refuse(
+						`call '${call.id}': missing a required argument: '${parameter.name}'`,
+						call.id,
+						parameter.name,
+						location,
+					);
+				const refused = checkReads(
+					value,
+					walk,
+					call.id,
+					parameter.name,
+					location,
+				);
+				if (refused) return refused;
+			}
+			walk.seen.add(call.id);
+			walk.flowing = "Network";
+			continue;
+		}
 		if (node.kind === "step") {
 			const step = DEMO_STEPS.find((held) => held.name === node.step);
 			if (step === undefined)
@@ -285,12 +327,27 @@ export function checkForm(form: WorkflowForm): WorkflowRefusal | undefined {
 			null,
 			`variables.${badVariable}`,
 		);
+	const functions = readWireFunctions(form);
+	for (const [at, held] of functions.entries()) {
+		const refused = checkNodes(
+			held.steps,
+			{
+				seen: new Set(),
+				flowing: held.parameters[0]?.type === "Network" ? "Network" : undefined,
+				variables: new Set(),
+				functions,
+			},
+			`functions.${at}.steps`,
+		);
+		if (refused) return refused;
+	}
 	return checkNodes(
 		form.steps,
 		{
 			seen: new Set(),
 			flowing: undefined,
 			variables: new Set(form.variables.map((held) => held.name)),
+			functions,
 		},
 		"steps",
 	);

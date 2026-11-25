@@ -105,6 +105,10 @@ export function ValueControl(props: ValueControlProps) {
 }
 
 function readReferenceFlow(reference: Reference, scope: Scope) {
+	if (reference.kind === "param")
+		return readFlowType(
+			scope.params?.find((held) => held.name === reference.name)?.type,
+		);
 	if (reference.kind !== "output")
 		return reference.kind === "var" ? undefined : "neutral";
 	const output = scope.outputs.find((held) => held.id === reference.step);
@@ -139,7 +143,9 @@ export function ReferenceChip({
 		(reference.kind === "output" &&
 			!scope.outputs.some((output) => output.id === reference.step)) ||
 		(reference.kind === "var" &&
-			!form.variables.some((held) => held.name === reference.name));
+			!form.variables.some((held) => held.name === reference.name)) ||
+		(reference.kind === "param" &&
+			!scope.params?.some((held) => held.name === reference.name));
 	return (
 		<ReferenceMenu
 			scope={scope}

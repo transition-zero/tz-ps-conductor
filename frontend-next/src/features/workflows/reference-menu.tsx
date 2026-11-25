@@ -90,11 +90,14 @@ export function ReferenceMenu({
 		})),
 	]);
 	const outputs = allOutputs.filter(({ type }) => fits(type));
-	const variables = form.variables.filter((variable) =>
-		fits({
-			kind: VARIABLE_KINDS[variable.type] ?? "unknown",
-			is_optional: false,
-		}),
+	const params = (scope.params ?? []).filter(({ type }) => fits(type));
+	// A function's steps read its parameters, never the workflow's own inputs.
+	const variables = (scope.params === undefined ? form.variables : []).filter(
+		(variable) =>
+			fits({
+				kind: VARIABLE_KINDS[variable.type] ?? "unknown",
+				is_optional: false,
+			}),
 	);
 	const hidden =
 		allOutputs.length -
@@ -112,6 +115,29 @@ export function ReferenceMenu({
 				{children}
 			</DropdownMenuTrigger>
 			<DropdownMenuContent className="max-h-96 w-64 overflow-y-auto">
+				{params.length > 0 && (
+					<DropdownMenuGroup>
+						<DropdownMenuLabel className="text-xs text-foreground-faint">{t`Parameters`}</DropdownMenuLabel>
+						{params.map((param) => (
+							<DropdownMenuItem
+								key={param.name}
+								onClick={() => onPick({ kind: "param", name: param.name })}
+							>
+								<span
+									className={cn(
+										"font-mono text-xs",
+										FLOW_CLASSES[readFlowType(param.type)].text,
+									)}
+								>
+									{param.name}
+								</span>
+								<span className="ms-auto text-xs text-foreground-faint">
+									{param.type.kind}
+								</span>
+							</DropdownMenuItem>
+						))}
+					</DropdownMenuGroup>
+				)}
 				{variables.length > 0 && (
 					<DropdownMenuGroup>
 						<DropdownMenuLabel className="text-xs text-foreground-faint">{t`Inputs`}</DropdownMenuLabel>

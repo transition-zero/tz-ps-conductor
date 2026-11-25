@@ -22,6 +22,11 @@ export function buildStepKey(place: PassPlace, id: string): string {
 	return `${place.prefix}${id}`;
 }
 
+/** Where a call's steps sit: under the call's own key, with no pass of their own. */
+export function enterCall(place: PassPlace, callId: string): PassPlace {
+	return { passes: place.passes, prefix: `${place.prefix}${callId}/` };
+}
+
 export function enterPass(
 	place: PassPlace,
 	loopId: string,

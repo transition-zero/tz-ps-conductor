@@ -29,6 +29,7 @@ msgstr "· {stepCount, plural, one {# step} other {# steps}}"
 msgid "· as last checked"
 msgstr "· as last checked"
 
+#: src/features/workflows/function-frame.tsx
 #: src/features/workflows/node-frame.tsx
 msgid "· gives"
 msgstr "· gives"
@@ -846,6 +847,14 @@ msgstr "{typeName} \"{0}\" no longer exists."
 msgid "{unplotted, plural, one {# bus not shown} other {# buses not shown}}"
 msgstr "{unplotted, plural, one {# bus not shown} other {# buses not shown}}"
 
+#: src/features/workflows/functions-strip.tsx
+msgid "{uses, plural, one {# use} other {# uses}}"
+msgstr "{uses, plural, one {# use} other {# uses}}"
+
+#: src/features/workflows/function-frame.tsx
+msgid "{uses, plural, one {Used in # place.} other {Used in # places.}} A change here changes each of them."
+msgstr "{uses, plural, one {Used in # place.} other {Used in # places.}} A change here changes each of them."
+
 #. placeholder {0}: i18n.number(number)
 #: src/features/networks/network-facts.tsx
 msgid "{word} on v{0}"
@@ -1062,6 +1071,10 @@ msgstr "Add option"
 #: src/features/workflows/node-frame.tsx
 msgid "Add the first step of a pass"
 msgstr "Add the first step of a pass"
+
+#: src/features/workflows/function-frame.tsx
+msgid "Add the first step of the function"
+msgstr "Add the first step of the function"
 
 #: src/features/workflows/value-control.tsx
 msgid "Add to {label}"
@@ -1465,6 +1478,7 @@ msgstr "Choose one"
 msgid "Choose what {label} reads"
 msgstr "Choose what {label} reads"
 
+#: src/features/workflows/function-frame.tsx
 #: src/features/workflows/node-frame.tsx
 msgid "choose what it gives"
 msgstr "choose what it gives"
@@ -1503,6 +1517,10 @@ msgstr "close"
 msgid "Close"
 msgstr "Close"
 
+#: src/features/workflows/step-node.tsx
+msgid "Close {label}"
+msgstr "Close {label}"
+
 #: src/features/drafts/store.ts
 msgid "Close Conductor's other tabs to load your drafts."
 msgstr "Close Conductor's other tabs to load your drafts."
@@ -1514,6 +1532,10 @@ msgstr "Close inspector"
 #: src/features/map/map-table.tsx
 msgid "Close table"
 msgstr "Close table"
+
+#: src/features/workflows/step-node.tsx
+msgid "Close the function (←)"
+msgstr "Close the function (←)"
 
 #: src/ui/toast.tsx
 msgid "Close toast"
@@ -2027,7 +2049,9 @@ msgstr "default {shown}"
 msgid "Default columns"
 msgstr "Default columns"
 
+#. placeholder {0}: parameter.name
 #. placeholder {0}: variable.name
+#: src/features/workflows/function-frame.tsx
 #: src/features/workflows/inputs-strip.tsx
 msgid "Default of {0}"
 msgstr "Default of {0}"
@@ -2068,6 +2092,11 @@ msgstr "Delete project…"
 #: src/features/workflows/step-pane.tsx
 msgid "Delete step"
 msgstr "Delete step"
+
+#. placeholder {0}: held.name
+#: src/features/workflows/functions-strip.tsx
+msgid "Delete the function {0}"
+msgstr "Delete the function {0}"
 
 #: src/features/workflows/shortcuts-help.tsx
 msgid "Delete the step"
@@ -2617,6 +2646,18 @@ msgstr "Full view"
 msgid "function"
 msgstr "function"
 
+#: src/features/workflows/function-frame.tsx
+msgid "Function"
+msgstr "Function"
+
+#: src/features/workflows/function-frame.tsx
+msgid "Function name"
+msgstr "Function name"
+
+#: src/features/workflows/functions-strip.tsx
+msgid "Functions"
+msgstr "Functions"
+
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
 msgid "generator"
@@ -2869,6 +2910,10 @@ msgstr "infeasible"
 #: src/features/networks/use-network-status-labels.ts
 msgid "Infeasible"
 msgstr "Infeasible"
+
+#: src/features/workflows/node-actions.tsx
+msgid "Inline this use"
+msgstr "Inline this use"
 
 #: src/features/workflows/inputs-strip.tsx
 msgid "Input name"
@@ -3216,6 +3261,10 @@ msgstr "Make a copy"
 msgid "Make a copy…"
 msgstr "Make a copy…"
 
+#: src/features/workflows/node-actions.tsx
+msgid "Make a function"
+msgstr "Make a function"
+
 #: src/features/map/map-canvas.tsx
 #: src/features/map/map-controls.tsx
 #: src/features/map/map-pane.tsx
@@ -3504,6 +3553,7 @@ msgstr "No constraints."
 msgid "No custom constraints."
 msgstr "No custom constraints."
 
+#: src/features/workflows/function-frame.tsx
 #: src/features/workflows/inputs-strip.tsx
 msgid "no default"
 msgstr "no default"
@@ -3731,6 +3781,7 @@ msgstr "not ticked"
 msgid "Not written"
 msgstr "Not written"
 
+#: src/features/workflows/function-frame.tsx
 #: src/features/workflows/use-kind-words.ts
 msgid "nothing"
 msgstr "nothing"
@@ -3818,6 +3869,10 @@ msgstr "Only {onlyCount} {lower}"
 msgid "Open"
 msgstr "Open"
 
+#: src/features/workflows/step-node.tsx
+msgid "Open {label}"
+msgstr "Open {label}"
+
 #: src/features/workflows/expression-value.tsx
 msgid "Open {label} in a larger editor"
 msgstr "Open {label} in a larger editor"
@@ -3884,6 +3939,10 @@ msgstr "Open table"
 #: src/features/history/compare-table.tsx
 msgid "Open table for {label}"
 msgstr "Open table for {label}"
+
+#: src/features/workflows/step-node.tsx
+msgid "Open the function (→)"
+msgstr "Open the function (→)"
 
 #: src/features/workflows/runs-pane.tsx
 msgid "Open v{number}"
@@ -3965,6 +4024,18 @@ msgstr "Page not found"
 #: src/ui/pagination.tsx
 msgid "Pagination"
 msgstr "Pagination"
+
+#: src/features/workflows/function-frame.tsx
+msgid "parameter"
+msgstr "parameter"
+
+#: src/features/workflows/function-frame.tsx
+msgid "Parameter name"
+msgstr "Parameter name"
+
+#: src/features/workflows/reference-menu.tsx
+msgid "Parameters"
+msgstr "Parameters"
 
 #: src/features/workflows/frame-summary.tsx
 #: src/features/workflows/pass-scrubber.tsx
@@ -4243,6 +4314,11 @@ msgstr "Remove the change of {name}"
 #: src/features/workflows/inputs-strip.tsx
 msgid "Remove the input {0}"
 msgstr "Remove the input {0}"
+
+#. placeholder {0}: parameter.name
+#: src/features/workflows/function-frame.tsx
+msgid "Remove the parameter {0}"
+msgstr "Remove the parameter {0}"
 
 #: src/features/workflows/condition-editor.tsx
 msgid "Remove this test from {label}"
@@ -5067,6 +5143,10 @@ msgstr "Tables"
 msgid "Tables · {tableCount}"
 msgstr "Tables · {tableCount}"
 
+#: src/features/workflows/function-frame.tsx
+msgid "takes"
+msgstr "takes"
+
 #: src/features/workflows/step-browser.tsx
 msgid "Takes"
 msgstr "Takes"
@@ -5446,6 +5526,10 @@ msgid "This step takes a network, and the step above gives {0}. Choose what it r
 msgstr "This step takes a network, and the step above gives {0}. Choose what it reads."
 
 #: src/features/workflows/workflow-editor.tsx
+msgid "This workflow"
+msgstr "This workflow"
+
+#: src/features/workflows/workflow-editor.tsx
 msgid "This workflow changed since you opened it."
 msgstr "This workflow changed since you opened it."
 
@@ -5603,6 +5687,11 @@ msgstr "Turn on hardware acceleration in your browser's settings, then reload th
 msgid "Type {typed} to confirm"
 msgstr "Type {typed} to confirm"
 
+#. placeholder {0}: parameter.name
+#: src/features/workflows/function-frame.tsx
+msgid "Type of {0}"
+msgstr "Type of {0}"
+
 #: src/features/components/use-range-writes.tsx
 #: src/features/workflows/editor-toolbar.tsx
 msgid "Undo"
@@ -5649,6 +5738,10 @@ msgstr "Until"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "until a date"
 msgstr "until a date"
+
+#: src/features/workflows/functions-strip.tsx
+msgid "unused"
+msgstr "unused"
 
 #. placeholder {0}: i18n.number(MAX_TIMESTEPS)
 #: src/features/networks/time-axis/time-axis-fields.tsx
@@ -5888,6 +5981,10 @@ msgstr "What happened, and what did you expect?"
 #: src/features/projects/new-project-dialog.tsx
 msgid "What question this project answers."
 msgstr "What question this project answers."
+
+#: src/features/workflows/function-frame.tsx
+msgid "What the function gives"
+msgstr "What the function gives"
 
 #: src/features/workflows/node-frame.tsx
 msgid "What the loop gives"

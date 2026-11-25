@@ -9,10 +9,16 @@ import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model
 import {
 	type BlockRef,
 	type Branch,
+	FUNCTION_OWNER,
 	listBlocks,
 	listShown,
 	ROOT,
+	readFunctions,
 } from "@/features/workflows/form";
+import {
+	FUNCTION_STEP,
+	readParameterType,
+} from "@/features/workflows/functions";
 import {
 	type FlowType,
 	findField,
@@ -26,6 +32,8 @@ import { readReference } from "@/features/workflows/values";
 export interface Scope {
 	outputs: ScopeOutput[];
 	loops: ScopeLoop[];
+	// A function's parameters, where its steps sit.
+	params?: { name: string; type: WorkflowStepValueType }[];
 }
 
 export interface ScopeOutput {
@@ -54,6 +62,9 @@ export interface ColumnStep extends ItemBase {
 	kind: "step";
 	node: WorkflowStepNode;
 	step: WorkflowStepDescription | undefined;
+	// A call's function: its steps, which every call of it shares.
+	body?: ColumnBlock;
+	calls?: string;
 	// What the step reads is not what its first parameter takes, as a number into Save.
 	isMismatched: boolean;
 }
@@ -90,7 +101,14 @@ export function buildColumn(
 		{ outputs: [], loops: [] },
 		[],
 		steps,
+		{ form, open: new Set() },
 	).items;
+}
+
+interface Calls {
+	form: WorkflowForm;
+	// The functions being laid out around this block, so a function calling itself stops.
+	open: ReadonlySet<string>;
 }
 
 function buildBlock(
@@ -100,6 +118,7 @@ function buildBlock(
 	outer: Scope,
 	loops: string[],
 	steps: readonly WorkflowStepDescription[] | undefined,
+	calls: Calls,
 ): ColumnBlock {
 	const items: ColumnItem[] = [];
 	let flowing = takes;
@@ -125,6 +144,30 @@ function buildBlock(
 				wants.kind === "network" &&
 				reads.kind !== "network" &&
 				reads.kind !== "unknown";
+			const called = node.step.startsWith(FUNCTION_STEP)
+				? readFunctions(calls.form).find(
+						(held) => `${FUNCTION_STEP}${held.id}` === node.step,
+					)
+				: undefined;
+			const body =
+				called === undefined || calls.open.has(called.id)
+					? undefined
+					: buildBlock(
+							called.steps,
+							{ owner: `${FUNCTION_OWNER}${called.id}`, branch: "body" },
+							called.parameters[0]?.type === "Network" ? NETWORK : undefined,
+							{
+								outputs: [],
+								loops: [],
+								params: called.parameters.map((parameter) => ({
+									name: parameter.name,
+									type: readParameterType(parameter.type),
+								})),
+							},
+							[],
+							steps,
+							{ ...calls, open: new Set([...calls.open, called.id]) },
+						);
 			item = {
 				...base,
 				takes: reads,
@@ -133,6 +176,7 @@ function buildBlock(
 				step,
 				gives,
 				isMismatched,
+				...(body !== undefined && { body, calls: called?.id }),
 			};
 		} else {
 			// A loop over a list may name what its first pass reads, apart from the list.
@@ -144,7 +188,7 @@ function buildBlock(
 						NETWORK)
 					: (flowing ?? NETWORK);
 			const inner: Scope = {
-				outputs: scope.outputs,
+				...scope,
 				loops:
 					node.kind === "condition"
 						? scope.loops
@@ -160,6 +204,7 @@ function buildBlock(
 					inner,
 					innerLoops,
 					steps,
+					calls,
 				),
 			);
 			item = { ...base, kind: node.kind, node, blocks, gives };
@@ -201,6 +246,8 @@ function readInputType(
 		return field === undefined ? held?.type : findField(held?.type, field);
 	}
 	if (reference?.kind === "loop_input") return NETWORK;
+	if (reference?.kind === "param")
+		return scope.params?.find((held) => held.name === reference.name)?.type;
 	return findInputParameter(step)?.type;
 }
 
@@ -214,7 +261,7 @@ export function flattenColumn(items: readonly ColumnItem[]): ColumnItem[] {
 	return items.flatMap((item) => [
 		item,
 		...(item.kind === "step"
-			? []
+			? flattenColumn(item.body?.items ?? [])
 			: flattenColumn(item.blocks.flatMap((block) => block.items))),
 	]);
 }

@@ -32,6 +32,56 @@ export const THEN = "then";
 
 export const ROOT: BlockRef = { owner: null, branch: "steps" };
 
+/** A parameter of a workflow's function, typed as a variable is, or `Network`. */
+export interface WorkflowFunctionParameter {
+	name: string;
+	type: string;
+	default?: WorkflowValue;
+}
+
+/**
+ * Steps a workflow defines once and calls from many places. Its steps read its
+ * parameters as `{"$param": name}`, and its first step, naming no input, reads the
+ * first parameter, as a loop body's first step reads the loop input.
+ */
+export interface WorkflowFunction {
+	id: string;
+	name: string;
+	parameters: WorkflowFunctionParameter[];
+	steps: WorkflowNode[];
+	result: WorkflowValue | null;
+}
+
+// A function's steps are a block the canvas owns as `fn:<id>`, whichever call shows them.
+export const FUNCTION_OWNER = "fn:";
+
+export function readFunctions(form: WorkflowForm): WorkflowFunction[] {
+	return (form as { functions?: WorkflowFunction[] }).functions ?? [];
+}
+
+/** The form with these functions; one with none carries no `functions` at all. */
+export function withFunctions(
+	form: WorkflowForm,
+	functions: readonly WorkflowFunction[],
+): WorkflowForm {
+	const { functions: _, ...rest } = form as WorkflowForm & {
+		functions?: WorkflowFunction[];
+	};
+	return functions.length === 0
+		? rest
+		: ({ ...rest, functions: [...functions] } as WorkflowForm);
+}
+
+function changeFunctions(
+	form: WorkflowForm,
+	change: (held: WorkflowFunction) => WorkflowFunction,
+): WorkflowForm {
+	const functions = readFunctions(form);
+	return functions.length === 0
+		? form
+		: withFunctions(form, functions.map(change));
+}
+
 export function isStepId(id: string): boolean {
 	return STEP_ID.test(id);
 }
@@ -114,9 +164,32 @@ function walk(
 	});
 }
 
+function walkForm(
+	form: WorkflowForm,
+	visit: (node: WorkflowNode, block: BlockRef, index: number) => void,
+) {
+	walk(form.steps, ROOT, visit);
+	for (const held of readFunctions(form))
+		walk(
+			held.steps,
+			{ owner: `${FUNCTION_OWNER}${held.id}`, branch: "body" },
+			visit,
+		);
+}
+
+function mapForm(
+	form: WorkflowForm,
+	change: (node: WorkflowNode) => WorkflowNode,
+): WorkflowForm {
+	return changeFunctions(
+		{ ...form, steps: mapNodes(form.steps, change) },
+		(held) => ({ ...held, steps: mapNodes(held.steps, change) }),
+	);
+}
+
 export function findNode(form: WorkflowForm, id: string): IdNode | undefined {
 	let found: IdNode | undefined;
-	walk(form.steps, ROOT, (node) => {
+	walkForm(form, (node) => {
 		if (hasId(node) && node.id === id) found = node;
 	});
 	return found;
@@ -141,7 +214,7 @@ export function listFrameIds(form: WorkflowForm): string[] {
 
 export function findPlace(form: WorkflowForm, id: string): Place | undefined {
 	let found: Place | undefined;
-	walk(form.steps, ROOT, (node, block, index) => {
+	walkForm(form, (node, block, index) => {
 		if (hasId(node) && node.id === id) found = { block, index };
 	});
 	return found;
@@ -150,7 +223,7 @@ export function findPlace(form: WorkflowForm, id: string): Place | undefined {
 /** Every id of the form, in the order the canvas draws them. */
 export function listIds(form: WorkflowForm): string[] {
 	const ids: string[] = [];
-	walk(form.steps, ROOT, (node) => {
+	walkForm(form, (node) => {
 		if (hasId(node)) ids.push(node.id);
 	});
 	return ids;
@@ -180,6 +253,12 @@ export function buildNodeId(
 
 export function getBlock(form: WorkflowForm, block: BlockRef): WorkflowNode[] {
 	if (block.owner === null) return form.steps;
+	if (block.owner.startsWith(FUNCTION_OWNER))
+		return (
+			readFunctions(form).find(
+				(held) => `${FUNCTION_OWNER}${held.id}` === block.owner,
+			)?.steps ?? []
+		);
 	const owner = findNode(form, block.owner);
 	if (owner === undefined) return [];
 	return (
@@ -193,14 +272,17 @@ function changeBlock(
 	change: (nodes: WorkflowNode[]) => WorkflowNode[],
 ): WorkflowForm {
 	if (block.owner === null) return { ...form, steps: change(form.steps) };
-	return {
-		...form,
-		steps: mapNodes(form.steps, (node) =>
-			hasId(node) && node.id === block.owner
-				? withBlock(node, block.branch, change(getBlockOf(node, block.branch)))
-				: node,
-		),
-	};
+	if (block.owner.startsWith(FUNCTION_OWNER))
+		return changeFunctions(form, (held) =>
+			`${FUNCTION_OWNER}${held.id}` === block.owner
+				? { ...held, steps: change(held.steps) }
+				: held,
+		);
+	return mapForm(form, (node) =>
+		hasId(node) && node.id === block.owner
+			? withBlock(node, block.branch, change(getBlockOf(node, block.branch)))
+			: node,
+	);
 }
 
 function getBlockOf(node: WorkflowNode, branch: Branch): WorkflowNode[] {
@@ -289,12 +371,9 @@ export function updateNode(
 	id: string,
 	change: (node: IdNode) => WorkflowNode,
 ): WorkflowForm {
-	return {
-		...form,
-		steps: mapNodes(form.steps, (node) =>
-			hasId(node) && node.id === id ? change(node) : node,
-		),
-	};
+	return mapForm(form, (node) =>
+		hasId(node) && node.id === id ? change(node) : node,
+	);
 }
 
 /** Renames a node and points every `$output` that read it at the new id. */
@@ -304,7 +383,14 @@ export function renameNode(
 	to: string,
 ): WorkflowForm {
 	const renamed = updateNode(form, from, (node) => ({ ...node, id: to }));
-	return { ...renamed, steps: renameOutputReads(renamed.steps, from, to) };
+	return changeFunctions(
+		{ ...renamed, steps: renameOutputReads(renamed.steps, from, to) },
+		(held) => ({
+			...held,
+			steps: renameOutputReads(held.steps, from, to),
+			result: renameOutputReads(held.result, from, to),
+		}),
+	);
 }
 
 /** Copies a node, and every node it holds, under new ids, and puts it after the one copied. */

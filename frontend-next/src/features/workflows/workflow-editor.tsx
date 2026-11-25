@@ -6,7 +6,18 @@ import { getListNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/netw
 import { type ReactNode, useEffect, useMemo, useRef } from "react";
 import { EditorDock } from "@/features/workflows/editor-dock";
 import { EditorToolbar } from "@/features/workflows/editor-toolbar";
-import { listOwners } from "@/features/workflows/form";
+import {
+	FUNCTION_OWNER,
+	findNode,
+	listIds,
+	listOwners,
+} from "@/features/workflows/form";
+import {
+	describeFunctions,
+	FUNCTION_STEP,
+	fromWireForm,
+	isFunctionsEnabled,
+} from "@/features/workflows/functions";
 import { buildColumn } from "@/features/workflows/layout";
 import { findPassPlace } from "@/features/workflows/place";
 import { RunAnnouncer } from "@/features/workflows/run-announcer";
@@ -166,7 +177,7 @@ function LoadedEditor({
 	project,
 	name,
 	draftKey,
-	steps,
+	steps: catalogue,
 }: {
 	project: string;
 	name: string;
@@ -197,6 +208,15 @@ function LoadedEditor({
 		() =>
 			storedForm == null || JSON.stringify(storedForm) !== JSON.stringify(form),
 		[storedForm, form],
+	);
+	const { t } = useLingui();
+	const functionGroup = t`This workflow`;
+	const steps = useMemo(
+		() =>
+			isFunctionsEnabled()
+				? [...catalogue, ...describeFunctions(form, catalogue, functionGroup)]
+				: catalogue,
+		[catalogue, form, functionGroup],
 	);
 	const column = useMemo(() => buildColumn(form, steps), [form, steps]);
 	const check = useWorkflowCheck(project, form);
@@ -290,6 +310,21 @@ function LoadedEditor({
 	);
 }
 
+// The frames around a node, and, for a function's step, a call that shows it.
+function listOpeners(form: WorkflowForm, id: string): string[] {
+	const owners = listOwners(form, id);
+	const inFunction = owners.find((owner) => owner.startsWith(FUNCTION_OWNER));
+	if (inFunction === undefined) return owners;
+	const step = `${FUNCTION_STEP}${inFunction.slice(FUNCTION_OWNER.length)}`;
+	const call = listIds(form).find((held) => {
+		const node = findNode(form, held);
+		return node?.kind === "step" && node.step === step;
+	});
+	return call === undefined
+		? owners
+		: [...owners, `call:${call}`, ...listOpeners(form, call)];
+}
+
 // A step that is selected, focused or refused inside a folded frame opens its frames.
 function useUnfoldTo(
 	draftKey: string,
@@ -302,7 +337,7 @@ function useUnfoldTo(
 	formRef.current = form;
 	useEffect(() => {
 		const owners = [selectedId, focusId, refusedId].flatMap((id) =>
-			id === undefined ? [] : listOwners(formRef.current, id),
+			id === undefined ? [] : listOpeners(formRef.current, id),
 		);
 		if (owners.length > 0)
 			useFolds.getState().setFolded(draftKey, owners, false);
@@ -360,10 +395,11 @@ function ConflictBand() {
 				variant="outline"
 				onClick={async () => {
 					const latest = await read();
-					if (latest.workflow != null)
+					const workflow = fromWireForm(latest.workflow);
+					if (workflow != null)
 						useWorkflowDraft
 							.getState()
-							.reset(key, latest.workflow, latest.version.version_id);
+							.reset(key, workflow, latest.version.version_id);
 					useEditorStore.setState({ conflict: false });
 				}}
 			>

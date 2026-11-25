@@ -5,6 +5,7 @@ import type { WorkflowRunGraph } from "@tz-ps-conductor/sdk/generated/model/work
 import type { WorkflowRunNodes } from "@tz-ps-conductor/sdk/generated/model/workflowRunNodes";
 import type { WorkflowRunStep } from "@tz-ps-conductor/sdk/generated/model/workflowRunStep";
 import { useEffect, useMemo, useRef } from "react";
+import { fromWireForm } from "@/features/workflows/functions";
 import {
 	runGraphQueryOptions,
 	runNodesQueryOptions,
@@ -65,7 +66,7 @@ export function useShownRun(
 		() =>
 			form === undefined || graph === undefined
 				? new Map<string, string>()
-				: findStaleSteps(form, graph.workflow),
+				: findStaleSteps(form, fromWireForm(graph.workflow)),
 		[form, graph],
 	);
 	return {

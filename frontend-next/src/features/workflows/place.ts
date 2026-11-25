@@ -3,6 +3,7 @@ import type { ColumnItem } from "@/features/workflows/layout";
 import {
 	buildStepKey,
 	choosePass,
+	enterCall,
 	enterPass,
 	listLoopPasses,
 	type PassPlace,
@@ -23,7 +24,18 @@ export function findPassPlace(
 ): { item: ColumnItem; place: PassPlace; key: string } | undefined {
 	for (const item of items) {
 		if (item.id === id) return { item, place, key: buildStepKey(place, id) };
-		if (item.kind === "step") continue;
+		if (item.kind === "step") {
+			if (item.body === undefined) continue;
+			const found = findPassPlace(
+				item.body.items,
+				id,
+				nodes,
+				picked,
+				enterCall(place, item.id),
+			);
+			if (found !== undefined) return found;
+			continue;
+		}
 		let inner = place;
 		if (item.kind !== "condition") {
 			const loopKey = buildStepKey(place, item.id);

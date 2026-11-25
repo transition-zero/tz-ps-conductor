@@ -2,13 +2,22 @@ import { useLingui } from "@lingui/react/macro";
 import {
 	duplicateNode,
 	type FrameKind,
+	findNode,
 	listIds,
 	moveNode,
 	removeNode,
 	wrapIn,
 } from "@/features/workflows/form";
+import {
+	inlineCall,
+	isFunctionsEnabled,
+	makeFunction,
+	readCalledFunction,
+} from "@/features/workflows/functions";
+import { flattenColumn } from "@/features/workflows/layout";
 import { useEditor } from "@/features/workflows/use-editor";
 import { useEditorStore } from "@/features/workflows/use-editor-store";
+import { useFolds } from "@/features/workflows/use-folds";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
@@ -25,11 +34,13 @@ import {
 	CopyIcon,
 	EllipsisIcon,
 	FlagTriangleRightIcon,
+	FunctionSquareIcon,
 	GitBranchIcon,
 	PanelBottomOpenIcon,
 	Repeat2Icon,
 	SkipForwardIcon,
 	Trash2Icon,
+	UnfoldVerticalIcon,
 } from "@/ui/icons";
 
 /** What a node offers on hover: run to it, run from it, its output, and the edits. */
@@ -45,7 +56,9 @@ export function NodeActions({
 	className?: string;
 }) {
 	const { t } = useLingui();
-	const { edit, form, startRun, shown, isReadOnly } = useEditor();
+	const { edit, form, startRun, shown, isReadOnly, column, draftKey } =
+		useEditor();
+	const isCall = readCalledFunction(form, findNode(form, id)) !== undefined;
 	const selected = useEditorStore((state) => state.selectedId === id);
 	const open = useEditorStore((state) => state.outputs[id]);
 	const run = shown.run;
@@ -166,6 +179,37 @@ export function NodeActions({
 							<GitBranchIcon />
 							{t`Wrap in an If`}
 						</DropdownMenuItem>
+						{isFunctionsEnabled() && (
+							<DropdownMenuItem
+								onClick={() => {
+									const item = flattenColumn(column).find(
+										(held) => held.id === id,
+									);
+									if (item === undefined) return;
+									const made = makeFunction(form, id, item.scope, item.takes);
+									if (made === undefined) return;
+									edit(() => made.form);
+									useFolds
+										.getState()
+										.setFolded(draftKey, [`call:${made.callId}`], true);
+									useEditorStore.setState({
+										focusId: made.callId,
+										selectedId: made.callId,
+									});
+								}}
+							>
+								<FunctionSquareIcon />
+								{t`Make a function`}
+							</DropdownMenuItem>
+						)}
+						{isCall && (
+							<DropdownMenuItem
+								onClick={() => edit((held) => inlineCall(held, id))}
+							>
+								<UnfoldVerticalIcon />
+								{t`Inline this use`}
+							</DropdownMenuItem>
+						)}
 						<DropdownMenuSeparator />
 						<DropdownMenuItem variant="destructive" onClick={remove}>
 							<Trash2Icon />

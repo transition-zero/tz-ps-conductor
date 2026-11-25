@@ -5,7 +5,8 @@ export type Reference =
 	| { kind: "output"; step: string; attributes: string[] }
 	| { kind: "loop_input" }
 	| { kind: "loop_item" }
-	| { kind: "pass_number" };
+	| { kind: "pass_number" }
+	| { kind: "param"; name: string };
 
 export type ChangeOperation = "$set" | "$add" | "$scale";
 
@@ -35,6 +36,8 @@ export function readReference(value: unknown): Reference | undefined {
 	if ("$loop_input" in value) return { kind: "loop_input" };
 	if ("$loop_item" in value) return { kind: "loop_item" };
 	if ("$pass_number" in value) return { kind: "pass_number" };
+	if (typeof value.$param === "string")
+		return { kind: "param", name: value.$param };
 	return undefined;
 }
 
@@ -42,6 +45,8 @@ export function buildReferenceValue(reference: Reference): WorkflowValue {
 	switch (reference.kind) {
 		case "var":
 			return { $var: reference.name };
+		case "param":
+			return { $param: reference.name };
 		case "output":
 			return reference.attributes.length > 0
 				? { $output: reference.step, attributes: reference.attributes }
@@ -125,6 +130,8 @@ export function formatReference(reference: Reference): string {
 			return "item";
 		case "pass_number":
 			return "pass";
+		case "param":
+			return reference.name;
 	}
 }
 

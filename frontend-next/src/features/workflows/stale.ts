@@ -1,6 +1,6 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
-import { hasId, listBlocks } from "@/features/workflows/form";
+import { hasId, listBlocks, readFunctions } from "@/features/workflows/form";
 
 interface Entry {
 	id: string;
@@ -9,16 +9,21 @@ interface Entry {
 
 // A frame's own signature leaves out its insides, which have entries of their own,
 // but keeps a loop's finished-when test, which the canvas draws on the frame.
-function flatten(nodes: readonly WorkflowNode[]): Entry[] {
+// A call's signature holds its function, so an edit inside the function dates it.
+function flatten(nodes: readonly WorkflowNode[], form: WorkflowForm): Entry[] {
 	return nodes.flatMap((node) => {
 		if (!hasId(node)) return [];
 		const own: Record<string, unknown> = { ...node };
+		if (node.kind === "step" && node.step.startsWith("function:"))
+			own.function = readFunctions(form).find(
+				(held) => `function:${held.id}` === node.step,
+			);
 		for (const [branch, inside] of listBlocks(node)) {
 			own[branch] = inside.filter((held) => !hasId(held));
 		}
 		return [
 			{ id: node.id, signature: JSON.stringify(own) },
-			...listBlocks(node).flatMap(([, inside]) => flatten(inside)),
+			...listBlocks(node).flatMap(([, inside]) => flatten(inside, form)),
 		];
 	});
 }
@@ -33,8 +38,8 @@ export function findStaleSteps(
 	draft: WorkflowForm,
 	ran: WorkflowForm,
 ): Map<string, string> {
-	const before = flatten(ran.steps);
-	const after = flatten(draft.steps);
+	const before = flatten(ran.steps, ran);
+	const after = flatten(draft.steps, draft);
 	const ranById = new Map(
 		before.map((entry, index) => [entry.id, { entry, index }]),
 	);

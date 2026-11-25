@@ -7,6 +7,14 @@ import type { WorkflowRunNodes } from "@tz-ps-conductor/sdk/generated/model/work
 import type { WorkflowRunPass } from "@tz-ps-conductor/sdk/generated/model/workflowRunPass";
 import type { WorkflowRunStatus } from "@tz-ps-conductor/sdk/generated/model/workflowRunStatus";
 import type { WorkflowRunStep } from "@tz-ps-conductor/sdk/generated/model/workflowRunStep";
+import {
+	isCall,
+	readResultId,
+	readWireFunctions,
+	substitute,
+	type WireCall,
+	type WireFunction,
+} from "@/test/demo/functions";
 
 // A run of the demo is a plan worked out when it starts: when each step, pass and loop
 // starts and ends, and how. Every read answers the plan as it stands at the moment of
@@ -44,6 +52,8 @@ export interface PlannedEvent {
 	detail: string | null;
 	item: unknown;
 	loopKey?: string;
+	// The key of the step whose output a call gives.
+	resultKey?: string;
 	// The gas generator's capacity in the network the step gave.
 	gasMw?: number;
 }
@@ -69,6 +79,22 @@ interface Clock {
 	gasMw: number;
 	events: PlannedEvent[];
 	skipped: Map<string, string[]>;
+	functions: WireFunction[];
+}
+
+// A call runs its function's steps under its own key, its arguments put in.
+function readCallBody(
+	node: unknown,
+	functions: readonly WireFunction[],
+): { call: WireCall; body: WorkflowNode[]; resultId?: string } | undefined {
+	if (!isCall(node)) return undefined;
+	const held = functions.find((fn) => fn.id === node.function);
+	if (held === undefined) return { call: node, body: [] };
+	return {
+		call: node,
+		body: substitute(held, node),
+		resultId: readResultId(held),
+	};
 }
 
 function durationOf(stepName: string): number {
@@ -129,19 +155,29 @@ function record(
 	return planned;
 }
 
-function listKeys(nodes: readonly WorkflowNode[], prefix: string): string[] {
-	return nodes.flatMap((node) =>
-		node.kind === "finished_when"
+function listKeys(
+	nodes: readonly WorkflowNode[],
+	prefix: string,
+	functions: readonly WireFunction[],
+): string[] {
+	return nodes.flatMap((node) => {
+		const called = readCallBody(node, functions);
+		if (called !== undefined)
+			return [
+				`${prefix}${called.call.id}`,
+				...listKeys(called.body, `${prefix}${called.call.id}/`, functions),
+			];
+		return node.kind === "finished_when"
 			? []
 			: [
 					`${prefix}${node.id}`,
 					...(node.kind === "condition"
-						? listKeys([...node.then, ...node.otherwise], prefix)
+						? listKeys([...node.then, ...node.otherwise], prefix, functions)
 						: node.kind === "step"
 							? []
-							: listKeys(node.body, `${prefix}${node.id}/1/`)),
-				],
-	);
+							: listKeys(node.body, `${prefix}${node.id}/1/`, functions)),
+				];
+	});
 }
 
 function runBlock(
@@ -154,6 +190,35 @@ function runBlock(
 ): boolean {
 	for (const node of nodes) {
 		if (clock.stopped) return false;
+		const called = readCallBody(node, clock.functions);
+		if (called !== undefined) {
+			const key = `${prefix}${called.call.id}`;
+			if (matches(key, clock.from)) clock.reusing = false;
+			const start = clock.at;
+			runBlock(called.body, `${key}/`, passes, clock, inForEach, item);
+			clock.events.push({
+				key,
+				stepId: called.call.id,
+				kind: "step",
+				stepName: `function:${called.call.function}`,
+				passes,
+				start,
+				end: clock.at,
+				status: "succeeded",
+				detail: null,
+				item: null,
+				gasMw: clock.gasMw,
+				resultKey:
+					called.resultId === undefined
+						? undefined
+						: `${key}/${called.resultId}`,
+			});
+			if (key === clock.upTo && !clock.stopped) {
+				clock.stopped = true;
+				clock.stoppedAfter = key;
+			}
+			continue;
+		}
 		if (node.kind === "finished_when") {
 			if (holds(node.condition, prefix, clock)) return true;
 			continue;
@@ -186,7 +251,7 @@ function runBlock(
 			const branch = taken ? node.then : node.otherwise;
 			clock.skipped.set(
 				key,
-				listKeys(taken ? node.otherwise : node.then, prefix),
+				listKeys(taken ? node.otherwise : node.then, prefix, clock.functions),
 			);
 			runBlock(branch, prefix, passes, clock, inForEach, item);
 			clock.events.push({
@@ -303,6 +368,7 @@ export function planRun(
 		gasMw: START_GAS_MW,
 		events: [],
 		skipped: new Map(),
+		functions: readWireFunctions(form),
 	};
 	runBlock(form.steps, "", [], clock, false, null);
 	return {
@@ -346,12 +412,34 @@ export function readNodes(
 		for (const key of keys) skipped.set(key, condition);
 	const nodes: WorkflowRunNode[] = [];
 	const passes: WorkflowRunPass[] = [];
+	const functions = readWireFunctions(form);
 	const visit = (
 		list: readonly WorkflowNode[],
 		prefix: string,
 		around: number[],
 	) => {
 		for (const node of list) {
+			const called = readCallBody(node, functions);
+			if (called !== undefined) {
+				const key = `${prefix}${called.call.id}`;
+				const event = byKey.get(key);
+				let held = statusAt(event, now, cancelledAt);
+				const condition = skipped.get(key);
+				if (
+					condition !== undefined &&
+					(byKey.get(condition)?.start ?? now + 1) <= now
+				)
+					held = "skipped";
+				nodes.push({
+					step_key: key,
+					step_id: called.call.id,
+					passes: around,
+					status: held,
+					detail: null,
+				});
+				visit(called.body, `${key}/`, around);
+				continue;
+			}
 			if (node.kind === "finished_when") continue;
 			const key = `${prefix}${node.id}`;
 			const event = byKey.get(key);
@@ -502,6 +590,10 @@ export function readPreview(
 	const event = plan.events.find((held) => held.key === key);
 	// A loop, a pass and a condition keep no preview of their own.
 	if (event === undefined || event.kind !== "step") return undefined;
+	if (event.resultKey !== undefined) {
+		const result = readPreview(plan, event.resultKey, runId, now, cancelledAt);
+		return result === undefined ? undefined : { ...result, step_key: key };
+	}
 	const held = statusAt(event, now, cancelledAt);
 	if (held !== "succeeded" && held !== "infeasible" && held !== "reused")
 		return undefined;

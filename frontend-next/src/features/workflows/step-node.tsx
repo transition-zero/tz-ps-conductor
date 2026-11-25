@@ -16,6 +16,7 @@ import {
 	STEP_ICONS,
 } from "@/features/workflows/constants";
 import { setArgument } from "@/features/workflows/form";
+import { FunctionFrame } from "@/features/workflows/function-frame";
 import type { ColumnStep } from "@/features/workflows/layout";
 import { NodeActions } from "@/features/workflows/node-actions";
 import { handleNodeKeys } from "@/features/workflows/node-keys";
@@ -40,6 +41,7 @@ import { useChangeWords } from "@/features/workflows/use-change-words";
 import { useEditor, useIsReadOnly } from "@/features/workflows/use-editor";
 import { useEditorStore } from "@/features/workflows/use-editor-store";
 import { useElapsedWords } from "@/features/workflows/use-elapsed-words";
+import { useFolds, useIsFolded } from "@/features/workflows/use-folds";
 import { useKindWords } from "@/features/workflows/use-kind-words";
 import { useNow } from "@/features/workflows/use-now";
 import { useStatusWords } from "@/features/workflows/use-status-words";
@@ -55,7 +57,12 @@ import {
 	readReference,
 } from "@/features/workflows/values";
 import { cn } from "@/lib/utils";
-import { PlusIcon, XIcon } from "@/ui/icons";
+import {
+	ChevronRightIcon,
+	FunctionSquareIcon,
+	PlusIcon,
+	XIcon,
+} from "@/ui/icons";
 
 const HIDDEN_LABELS = new Set(["component_type", "name", "expression", "year"]);
 
@@ -92,13 +99,26 @@ export function StepNode({
 			: undefined;
 	const label = step === undefined ? node.step : stepLabel(step);
 	const flow = readFlowType(item.gives);
-	const Icon = STEP_ICONS[node.step] ?? FLOW_ICONS[flow];
+	const Icon =
+		STEP_ICONS[node.step] ??
+		(item.calls === undefined ? FLOW_ICONS[flow] : FunctionSquareIcon);
+	const isOpen = useIsFolded(editor.draftKey, `call:${node.id}`);
+	const open = (next: boolean) =>
+		useFolds.getState().setFolded(editor.draftKey, [`call:${node.id}`], next);
 
 	const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
 		if (event.target !== event.currentTarget) {
 			// Escape from one of the node's values hands the focus back to the node.
 			if (event.key === "Escape" && !event.defaultPrevented)
 				event.currentTarget.focus();
+			return;
+		}
+		if (
+			item.calls !== undefined &&
+			(event.key === "ArrowLeft" || event.key === "ArrowRight")
+		) {
+			event.preventDefault();
+			open(event.key === "ArrowRight");
 			return;
 		}
 		handleNodeKeys(event, node.id, editor.edit, () => editor.form);
@@ -138,6 +158,28 @@ export function StepNode({
 						status === "skipped" && "opacity-50",
 					)}
 				>
+					{item.calls !== undefined && (
+						<button
+							type="button"
+							aria-expanded={isOpen}
+							aria-label={isOpen ? t`Close ${label}` : t`Open ${label}`}
+							title={
+								isOpen ? t`Close the function (←)` : t`Open the function (→)`
+							}
+							onClick={(event) => {
+								event.stopPropagation();
+								open(!isOpen);
+							}}
+							className="-me-1 grid size-4 shrink-0 place-items-center rounded-sm text-foreground-faint hover:bg-accent hover:text-foreground"
+						>
+							<ChevronRightIcon
+								className={cn(
+									"size-3.5 transition-transform duration-150 motion-reduce:transition-none",
+									isOpen && "rotate-90",
+								)}
+							/>
+						</button>
+					)}
 					<StepGlyph icon={Icon} flow={flow} />
 					<span className="text-sm font-semibold">{label}</span>
 					<StepSentence
@@ -169,6 +211,9 @@ export function StepNode({
 						<RefusalMessage message={refusal.message} />
 					</span>
 				</div>
+			)}
+			{isOpen && item.calls !== undefined && item.body !== undefined && (
+				<FunctionFrame item={item} place={place} />
 			)}
 			<NodeOutput
 				id={node.id}
@@ -261,6 +306,7 @@ function StepSentence({
 		const isShown = isInput
 			? value !== undefined || parameter.type.kind !== "network"
 			: value !== undefined ||
+				item.calls !== undefined ||
 				parameter.is_required ||
 				parameter.type.kind === "enum" ||
 				parameter.type.kind === "boolean" ||

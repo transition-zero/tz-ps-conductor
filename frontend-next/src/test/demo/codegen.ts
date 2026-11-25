@@ -1,5 +1,10 @@
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
+import {
+	isCall,
+	readWireFunctions,
+	type WireFunction,
+} from "@/test/demo/functions";
 
 // An approximation of the module the fluent API writes, close enough to read beside
 // the canvas. The real generator lives in the backend.
@@ -49,6 +54,7 @@ function python(value: unknown): string {
 	if ("$loop_input" in held) return "loop_input";
 	if ("$loop_item" in held) return "item";
 	if ("$pass_number" in held) return "current_pass.number";
+	if (typeof held.$param === "string") return held.$param;
 	if ("$set" in held) return `Set(${python(held.$set)})`;
 	if ("$add" in held) return `Add(${python(held.$add)})`;
 	if ("$scale" in held) return `Scale(${python(held.$scale)})`;
@@ -84,6 +90,7 @@ function call(indent: string, target: string, name: string, args: string[]) {
 interface Writer {
 	functions: string[][];
 	used: Set<string>;
+	calls: WireFunction[];
 }
 
 function writeBlock(
@@ -96,6 +103,31 @@ function writeBlock(
 	const lines: string[] = [];
 	let last = start;
 	for (const node of nodes) {
+		const held: unknown = node;
+		if (isCall(held)) {
+			const called = writer.calls.find((fn) => fn.id === held.function);
+			const first = called?.parameters[0];
+			const input =
+				held.input === undefined || held.input === null
+					? last
+					: python(held.input);
+			const args = [
+				...(first?.type === "Network" ? [input] : []),
+				...Object.entries(held.arguments ?? {}).map(([key, value]) =>
+					keyword(key, value),
+				),
+			];
+			lines.push(
+				...call(
+					indent,
+					`${outputName(held.id)} = `,
+					snake(called?.name ?? held.function),
+					args,
+				),
+			);
+			last = outputName(held.id);
+			continue;
+		}
 		if (node.kind === "step") {
 			const name =
 				FUNCTIONS[node.step] ?? node.step.split(".").at(-1) ?? "step";
@@ -169,8 +201,33 @@ function writeBlock(
 
 /** The Python module for a form, as the fluent API would write it. */
 export function generateCode(form: WorkflowForm): string {
-	const writer: Writer = { functions: [], used: new Set() };
+	const writer: Writer = {
+		functions: [],
+		used: new Set(),
+		calls: readWireFunctions(form),
+	};
 	const main = writeBlock(form.steps, "    ", "None", writer, false);
+	for (const held of writer.calls) {
+		const first = held.parameters[0];
+		const body = writeBlock(
+			held.steps,
+			"    ",
+			first?.type === "Network" ? first.name : "None",
+			writer,
+			false,
+		);
+		const parameters = held.parameters.map((parameter) => {
+			const type = TYPES[parameter.type] ?? parameter.type;
+			return parameter.default === undefined
+				? `${parameter.name}: ${type}`
+				: `${parameter.name}: ${type} = ${python(parameter.default)}`;
+		});
+		writer.functions.unshift([
+			`def ${snake(held.name)}(${parameters.join(", ")}) -> Network:`,
+			...(body.lines.length > 0 ? body.lines : ["    pass"]),
+			`    return ${held.result == null ? body.last : python(held.result)}`,
+		]);
+	}
 	const parameters = form.variables.map((variable) => {
 		const held = TYPES[variable.type] ?? variable.type;
 		const annotated =

@@ -1,3 +1,4 @@
+import type { StoredWorkflow } from "@tz-ps-conductor/sdk/generated/model/storedWorkflow";
 import type { WorkflowRunPage } from "@tz-ps-conductor/sdk/generated/model/workflowRunPage";
 import {
 	getGetWorkflowRunGraphQueryOptions,
@@ -7,10 +8,15 @@ import {
 } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
 import { getGetWorkflowQueryOptions } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import { POLL_MS } from "@/features/workflows/constants";
+import { fromWireForm } from "@/features/workflows/functions";
 import { isRunLive } from "@/features/workflows/statuses";
 
 const hasLiveRun = (page: WorkflowRunPage | undefined) =>
 	page?.items.some(isRunLive) ?? false;
+
+function readStored(stored: StoredWorkflow): StoredWorkflow {
+	return { ...stored, workflow: fromWireForm(stored.workflow) };
+}
 
 /** The stored workflow; one never saved is a draft alone, and is not asked for. */
 export function storedWorkflowQueryOptions(
@@ -19,7 +25,7 @@ export function storedWorkflowQueryOptions(
 	isNew = false,
 ) {
 	return getGetWorkflowQueryOptions(project, name, undefined, {
-		query: { retry: false, enabled: !isNew },
+		query: { retry: false, enabled: !isNew, select: readStored },
 	});
 }
 
@@ -33,7 +39,13 @@ export function workflowVersionQueryOptions(
 		project,
 		name,
 		{ version: versionId },
-		{ query: { enabled: versionId !== undefined, staleTime: Infinity } },
+		{
+			query: {
+				enabled: versionId !== undefined,
+				staleTime: Infinity,
+				select: readStored,
+			},
+		},
 	);
 }
 

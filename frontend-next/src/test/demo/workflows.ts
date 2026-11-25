@@ -171,6 +171,82 @@ export const YEARLY_BUILD: WorkflowForm = {
 	],
 };
 
+// A workflow that calls one function twice: once to give the gas a head start, and
+// again inside the loop, each pass.
+export const TOP_UP_GAS = {
+	name: "top-up-gas",
+	variables: RAISE_GAS.variables,
+	functions: [
+		{
+			id: "add-gas",
+			name: "add-gas",
+			parameters: [
+				{ name: "net", type: "Network" },
+				{ name: "mw", type: "float", default: 10 },
+			],
+			steps: [
+				{
+					kind: "step",
+					id: "add-gas-change",
+					step: "workflow.change",
+					keywords: {
+						component_type: "Generator",
+						name: "gas",
+						p_nom: { $add: { $param: "mw" } },
+					},
+				},
+			],
+			result: { $output: "add-gas-change" },
+		},
+	],
+	steps: [
+		{
+			kind: "step",
+			id: "load",
+			step: "workflow.load",
+			input: { $var: "base" },
+		},
+		{
+			kind: "call",
+			id: "head-start",
+			function: "add-gas",
+			arguments: { mw: 10 },
+		},
+		{
+			kind: "loop_until",
+			id: "top-up-loop",
+			max_passes: 10,
+			on_limit: "stop",
+			body: [
+				{
+					kind: "step",
+					id: "top-up-solve",
+					step: "workflow.solve",
+					keywords: { on_infeasible: "continue" },
+				},
+				{
+					kind: "finished_when",
+					condition: { $output: "top-up-solve", attributes: ["is_feasible"] },
+					value: { $output: "top-up-solve", attributes: ["network"] },
+				},
+				{
+					kind: "call",
+					id: "top-up",
+					function: "add-gas",
+					input: { $loop_input: {} },
+					arguments: { mw: 20 },
+				},
+			],
+		},
+		{
+			kind: "step",
+			id: "save",
+			step: "workflow.save",
+			keywords: { as_new_version_of: { $var: "base" } },
+		},
+	],
+} as unknown as WorkflowForm;
+
 export const DEMO_WORKFLOWS: {
 	form: WorkflowForm;
 	title: string;
@@ -187,5 +263,11 @@ export const DEMO_WORKFLOWS: {
 		title: "Build year by year",
 		description:
 			"Solves each year in turn and carries what it built into the next.",
+	},
+	{
+		form: TOP_UP_GAS,
+		title: "Top up gas with a function",
+		description:
+			"Calls one function twice: for a head start, then in each pass of the loop.",
 	},
 ];

@@ -4,6 +4,7 @@ import type { WorkflowRefusal } from "@tz-ps-conductor/sdk/generated/model/workf
 import { checkWorkflow } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import { useEffect, useState } from "react";
 import { CHECK_PAUSE_MS } from "@/features/workflows/constants";
+import { toWireForm } from "@/features/workflows/functions";
 import { readLocatedStep } from "@/features/workflows/refusals";
 
 export interface WorkflowCheckState {
@@ -47,7 +48,7 @@ export function useWorkflowCheck(
 		queryFn: ({ signal }) =>
 			checkWorkflow(
 				project,
-				{ workflow: JSON.parse(settled ?? "{}") as WorkflowForm },
+				{ workflow: toWireForm(JSON.parse(settled ?? "{}") as WorkflowForm) },
 				{ signal },
 			),
 		enabled: settled !== undefined,

@@ -130,6 +130,15 @@ export class DemoServer {
 				now - 12 * MINUTE,
 			);
 		}
+		const topUp = this.read("top-up-gas");
+		if (topUp !== undefined)
+			this.start(
+				"top-up-gas",
+				topUp.version.version_id,
+				topUp.form,
+				{},
+				now - 8 * MINUTE,
+			);
 	}
 
 	read(name: string) {
