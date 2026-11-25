@@ -1,3 +1,4 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
 import { type KeyboardEvent, useEffect, useRef } from "react";
@@ -5,6 +6,7 @@ import { CanvasBlock } from "@/features/workflows/canvas-block";
 import { ConditionEditor } from "@/features/workflows/condition-editor";
 import { CHIP, FRAME_ICONS } from "@/features/workflows/constants";
 import {
+	countSteps,
 	readFinishedWhen,
 	setFinishedWhen,
 	updateNode,
@@ -28,6 +30,7 @@ import { StepGlyph } from "@/features/workflows/step-glyph";
 import { StepId } from "@/features/workflows/step-id";
 import { useEditor } from "@/features/workflows/use-editor";
 import { useEditorStore } from "@/features/workflows/use-editor-store";
+import { useFolds, useIsFolded } from "@/features/workflows/use-folds";
 import { useFrameWords } from "@/features/workflows/use-frame-words";
 import { useStatusWords } from "@/features/workflows/use-status-words";
 import {
@@ -42,6 +45,7 @@ import {
 	readReference,
 } from "@/features/workflows/values";
 import { cn } from "@/lib/utils";
+import { ChevronRightIcon } from "@/ui/icons";
 
 const INTEGER = { kind: "integer", is_optional: false } as const;
 // What a loop gives is the network its last pass gave.
@@ -86,6 +90,10 @@ export function NodeFrame({
 	const frameLabel = frameWords[node.kind].label;
 	const isStale =
 		editor.shown.stale.has(node.id) && editor.shown.run !== undefined;
+	const isFolded = useIsFolded(editor.draftKey, node.id);
+	const fold = (next: boolean) =>
+		useFolds.getState().setFolded(editor.draftKey, [node.id], next);
+	const stepCount = countSteps(node);
 
 	const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
 		if (event.target !== event.currentTarget) {
@@ -94,13 +102,19 @@ export function NodeFrame({
 				event.currentTarget.focus();
 			return;
 		}
+		if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+			event.preventDefault();
+			fold(event.key === "ArrowLeft");
+			return;
+		}
 		handleNodeKeys(event, node.id, editor.edit, () => editor.form);
 	};
 
 	return (
 		<div
 			className={cn(
-				"group/frame w-full max-w-5xl min-w-0 animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none rounded-2xl border border-border-strong bg-card/55 px-3.5 pb-3 transition-shadow duration-200 motion-reduce:transition-none",
+				"group/frame w-full max-w-5xl min-w-0 animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none rounded-2xl border border-border-strong bg-card/55 px-3.5 transition-shadow duration-200 motion-reduce:transition-none",
+				isFolded ? "w-fit max-w-full bg-card shadow-xs" : "pb-3",
 				selected && "border-brand ring-3 ring-brand-soft",
 				isStale && "border-dashed",
 				refusal !== undefined && "border-destructive",
@@ -132,6 +146,24 @@ export function NodeFrame({
 				>
 					{/* What the frame tests or walks wraps; how a loop stops and what it gives take a line of their own. */}
 					<span className="flex min-h-7 min-w-0 items-start gap-1.5">
+						<button
+							type="button"
+							aria-expanded={!isFolded}
+							aria-label={isFolded ? t`Unfold ${node.id}` : t`Fold ${node.id}`}
+							title={isFolded ? t`Unfold (→)` : t`Fold (←)`}
+							onClick={(event) => {
+								event.stopPropagation();
+								fold(!isFolded);
+							}}
+							className="-me-1 mt-1.5 grid size-4 shrink-0 place-items-center rounded-sm text-foreground-faint hover:bg-accent hover:text-foreground"
+						>
+							<ChevronRightIcon
+								className={cn(
+									"size-3.5 transition-transform duration-150 motion-reduce:transition-none",
+									!isFolded && "rotate-90",
+								)}
+							/>
+						</button>
 						<StepGlyph icon={Icon} flow="neutral" className="mt-0.5" />
 						<b className="shrink-0 text-sm leading-7">{frameLabel}</b>
 						<span className="flex min-h-7 min-w-0 flex-1 flex-wrap items-center gap-1.5">
@@ -140,10 +172,15 @@ export function NodeFrame({
 								part="lead"
 								isRefused={refusal !== undefined}
 							/>
+							{isFolded && (
+								<span className="text-xs text-foreground-faint">
+									{t`· ${plural(stepCount, { one: "# step", other: "# steps" })}`}
+								</span>
+							)}
 						</span>
 					</span>
-					{node.kind === "loop_until" && (
-						<span className="flex min-w-0 flex-wrap items-center gap-1.5 ps-7.5">
+					{node.kind === "loop_until" && !isFolded && (
+						<span className="flex min-w-0 flex-wrap items-center gap-1.5 ps-12">
 							<FrameSentence
 								item={item}
 								part="detail"
@@ -197,7 +234,8 @@ export function NodeFrame({
 					</span>
 				</div>
 			)}
-			{item.blocks.length === 1 && item.blocks[0] !== undefined ? (
+			{isFolded ? null : item.blocks.length === 1 &&
+				item.blocks[0] !== undefined ? (
 				<CanvasBlock
 					items={item.blocks[0].items}
 					block={item.blocks[0].ref}

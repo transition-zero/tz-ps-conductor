@@ -21,6 +21,10 @@ msgstr ".{via} is read for you"
 msgid ".nc file"
 msgstr ".nc file"
 
+#: src/features/workflows/node-frame.tsx
+msgid "· {stepCount, plural, one {# step} other {# steps}}"
+msgstr "· {stepCount, plural, one {# step} other {# steps}}"
+
 #: src/features/workflows/code-pane.tsx
 msgid "· as last checked"
 msgstr "· as last checked"
@@ -1519,6 +1523,10 @@ msgstr "Close toast"
 msgid "Code"
 msgstr "Code"
 
+#: src/features/workflows/editor-toolbar.tsx
+msgid "Collapse all"
+msgstr "Collapse all"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Column"
 msgstr "Column"
@@ -2421,6 +2429,10 @@ msgstr "Exit full view"
 msgid "Exit full view (Esc)"
 msgstr "Exit full view (Esc)"
 
+#: src/features/workflows/editor-toolbar.tsx
+msgid "Expand all"
+msgstr "Expand all"
+
 #: src/features/components/export-menu.tsx
 msgid "Export"
 msgstr "Export"
@@ -2554,6 +2566,19 @@ msgstr "Fix the problem first: {0}"
 #: src/features/workflows/step-browser.tsx
 msgid "Flow"
 msgstr "Flow"
+
+#: src/features/workflows/node-frame.tsx
+msgid "Fold (←)"
+msgstr "Fold (←)"
+
+#. placeholder {0}: node.id
+#: src/features/workflows/node-frame.tsx
+msgid "Fold {0}"
+msgstr "Fold {0}"
+
+#: src/features/workflows/shortcuts-help.tsx
+msgid "Fold or unfold the selected loop or If"
+msgstr "Fold or unfold the selected loop or If"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "for"
@@ -5594,6 +5619,15 @@ msgstr "Undo and redo"
 #: src/features/drafts/draft-header-controls.tsx
 msgid "Undo last edit"
 msgstr "Undo last edit"
+
+#: src/features/workflows/node-frame.tsx
+msgid "Unfold (→)"
+msgstr "Unfold (→)"
+
+#. placeholder {0}: node.id
+#: src/features/workflows/node-frame.tsx
+msgid "Unfold {0}"
+msgstr "Unfold {0}"
 
 #: src/features/history/compare-table.tsx
 msgid "Unit"

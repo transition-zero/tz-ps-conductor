@@ -9,6 +9,7 @@ export function ShortcutsHelp() {
 	const { t } = useLingui();
 	const rows: [string, string][] = [
 		["↑ ↓", t`Move between steps, into and out of loops`],
+		["← →", t`Fold or unfold the selected loop or If`],
 		[t`Enter`, t`Add a step after the selected one`],
 		[t`Tab`, t`Move through a step's values`],
 		[t`Esc`, t`Back to the step from one of its values`],

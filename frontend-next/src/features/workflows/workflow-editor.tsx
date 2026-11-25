@@ -1,10 +1,12 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, notFound } from "@tanstack/react-router";
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import { getListNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { type ReactNode, useEffect, useMemo } from "react";
+import { type ReactNode, useEffect, useMemo, useRef } from "react";
 import { EditorDock } from "@/features/workflows/editor-dock";
 import { EditorToolbar } from "@/features/workflows/editor-toolbar";
+import { listOwners } from "@/features/workflows/form";
 import { buildColumn } from "@/features/workflows/layout";
 import { findPassPlace } from "@/features/workflows/place";
 import { RunAnnouncer } from "@/features/workflows/run-announcer";
@@ -20,6 +22,7 @@ import {
 } from "@/features/workflows/use-editor";
 import { useEditorShortcuts } from "@/features/workflows/use-editor-shortcuts";
 import { useEditorStore } from "@/features/workflows/use-editor-store";
+import { useFolds } from "@/features/workflows/use-folds";
 import {
 	readFollowedStep,
 	useFollowScroll,
@@ -228,6 +231,7 @@ function LoadedEditor({
 		cancelRun: actions.cancel,
 		isStarting: actions.isStarting,
 	};
+	useUnfoldTo(draftKey, form, check.refusal?.step_id ?? undefined);
 	useFollowScroll(
 		readFollowedStep(shown.nodes, shown.isLive),
 		shown.liveRun?.id,
@@ -284,6 +288,25 @@ function LoadedEditor({
 			<RunAnnouncer />
 		</EditorContext>
 	);
+}
+
+// A step that is selected, focused or refused inside a folded frame opens its frames.
+function useUnfoldTo(
+	draftKey: string,
+	form: WorkflowForm,
+	refusedId: string | undefined,
+) {
+	const selectedId = useEditorStore((state) => state.selectedId);
+	const focusId = useEditorStore((state) => state.focusId);
+	const formRef = useRef(form);
+	formRef.current = form;
+	useEffect(() => {
+		const owners = [selectedId, focusId, refusedId].flatMap((id) =>
+			id === undefined ? [] : listOwners(formRef.current, id),
+		);
+		if (owners.length > 0)
+			useFolds.getState().setFolded(draftKey, owners, false);
+	}, [draftKey, selectedId, focusId, refusedId]);
 }
 
 function ReadOnlyBand({ number }: { number: number }) {

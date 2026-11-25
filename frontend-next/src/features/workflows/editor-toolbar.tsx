@@ -1,9 +1,11 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { listFrameIds } from "@/features/workflows/form";
 import { findPassPlace } from "@/features/workflows/place";
 import { ShortcutsHelp } from "@/features/workflows/shortcuts-help";
 import { useEditor } from "@/features/workflows/use-editor";
 import { useEditorStore } from "@/features/workflows/use-editor-store";
+import { useFolds } from "@/features/workflows/use-folds";
 import { useWorkflowDraft } from "@/features/workflows/use-workflow-draft";
 import { WorkflowHistory } from "@/features/workflows/workflow-history";
 import { cn } from "@/lib/utils";
@@ -19,6 +21,8 @@ import {
 import {
 	CheckIcon,
 	ChevronDownIcon,
+	ChevronsDownUpIcon,
+	ChevronsUpDownIcon,
 	CircleAlertIcon,
 	LoaderCircleIcon,
 	PlayIcon,
@@ -64,6 +68,10 @@ export function EditorToolbar({
 			? undefined
 			: findPassPlace(column, selectedId, shown.nodes, picked);
 	const isNew = stored === undefined;
+	const frameIds = listFrameIds(editor.form);
+	const folded = useFolds((state) => state.folds[editor.draftKey]);
+	const isAllFolded =
+		frameIds.length > 0 && frameIds.every((id) => folded?.includes(id));
 	return (
 		<div className="flex h-12 shrink-0 items-center gap-2 border-b bg-card px-3.5">
 			<h1 className="truncate text-sm font-semibold">{name}</h1>
@@ -118,6 +126,23 @@ export function EditorToolbar({
 				<Redo2Icon />
 				<span className="max-xl:sr-only">{t`Redo`}</span>
 			</Button>
+			{frameIds.length > 0 && (
+				<Button
+					variant="ghost"
+					size="sm"
+					onClick={() =>
+						useFolds
+							.getState()
+							.setFolded(editor.draftKey, frameIds, !isAllFolded)
+					}
+					title={isAllFolded ? t`Expand all` : t`Collapse all`}
+				>
+					{isAllFolded ? <ChevronsUpDownIcon /> : <ChevronsDownUpIcon />}
+					<span className="max-xl:sr-only">
+						{isAllFolded ? t`Expand all` : t`Collapse all`}
+					</span>
+				</Button>
+			)}
 			<ShortcutsHelp />
 			<ProblemsBadge />
 			{live !== undefined ? (

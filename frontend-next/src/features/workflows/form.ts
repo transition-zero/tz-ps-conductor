@@ -45,6 +45,19 @@ export function listShown(nodes: readonly WorkflowNode[]): IdNode[] {
 	return nodes.filter(hasId);
 }
 
+/** How many steps a frame holds, its inner frames' steps included. */
+export function countSteps(node: WorkflowNode): number {
+	return listBlocks(node).reduce(
+		(total, [, nodes]) =>
+			total +
+			nodes.reduce(
+				(held, inner) => held + (inner.kind === "step" ? 1 : countSteps(inner)),
+				0,
+			),
+		0,
+	);
+}
+
 export function listBlocks(node: WorkflowNode): [Branch, WorkflowNode[]][] {
 	switch (node.kind) {
 		case "loop_until":
@@ -107,6 +120,23 @@ export function findNode(form: WorkflowForm, id: string): IdNode | undefined {
 		if (hasId(node) && node.id === id) found = node;
 	});
 	return found;
+}
+
+/** The frames around a node, the innermost first. */
+export function listOwners(form: WorkflowForm, id: string): string[] {
+	const owners: string[] = [];
+	for (
+		let owner = findPlace(form, id)?.block.owner;
+		owner != null;
+		owner = findPlace(form, owner)?.block.owner
+	)
+		owners.push(owner);
+	return owners;
+}
+
+/** The ids of every loop, for-each and If in the form. */
+export function listFrameIds(form: WorkflowForm): string[] {
+	return listIds(form).filter((id) => findNode(form, id)?.kind !== "step");
 }
 
 export function findPlace(form: WorkflowForm, id: string): Place | undefined {
