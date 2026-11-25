@@ -38,8 +38,8 @@ class RunReport:
 
     def record_run_ended(self, status: WorkflowRunStatus) -> RecordResult | None:
         """Never raises: the first error of the store reaches the caller of ``ended``.
-        Answers what the store did with the end, and None when the store refused it with an
-        error. APPLIED alone says that this run's end is the one the store holds: a process
+        Answers what the store did with the end, and None when ``record_outcome`` itself
+        raised. APPLIED alone says that this run's end is the one the store holds: a process
         that another took the run from gets CONFLICT."""
         recorded, error = self._record_end(status)
         if error is None:

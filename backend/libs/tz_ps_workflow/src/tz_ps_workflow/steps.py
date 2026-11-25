@@ -246,8 +246,8 @@ async def solve(
         result = await asyncio.to_thread(
             _build_solve_result, run.run_id, outcome, handovers.target, on_infeasible
         )
-    except BaseException:
-        # A step that answers no result records none, so nothing else reaches its target.
+    except SolveFailedError:
+        # Only a failed solve: a replay of any other error reads the target of a solve that ran.
         await asyncio.to_thread(discard_solve_handover, handovers.target, current.object_store)
         raise
     finally:

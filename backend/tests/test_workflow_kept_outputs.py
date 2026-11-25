@@ -7,12 +7,14 @@ from unittest.mock import patch
 
 import pytest
 import tz_ps_pypsa
+from pydantic import BaseModel, ConfigDict
 from tz_ps_models import NetworkRef, ObjectKey, RecordResult, WorkflowRunStatus
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run
 from tz_ps_testing.workflow_steps import append_solve_result
 from tz_ps_workflow import Var, Workflow, WorkflowRun
+from tz_ps_workflow._step_objects import build_handover_keys
 from tz_ps_workflow._step_outputs import StepOutputs
-from tz_ps_workflow.errors import StepOutputNotKeptError
+from tz_ps_workflow.errors import StepOutputNotKeptError, UnsupportedValueError
 from tz_ps_workflow.steps import SolveResult, load, solve
 
 from tests.support.waits import TIMEOUT_SECONDS
@@ -151,6 +153,22 @@ def _build_one_bus_in_memory() -> Network:
     return network
 
 
+def _build_one_bus_with_a_series() -> Network:
+    """A network whose handover holds a parquet object that a read of it opens."""
+    network = _build_one_bus_in_memory()
+    network.add_component("Load", "demand", bus="bus", p_set=[60.0] * _HOURS)
+    return network
+
+
+class _NetworkAndLimit(BaseModel):
+    """A network, and after it a number that JSON cannot hold."""
+
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
+
+    network: Network
+    limit: float
+
+
 def _write_a_report_of_a_replayed_network(run_id: str) -> StepOutputs:
     """A replay reads the network of an earlier step back from its handover, so the network
     that the report answers holds the keys of that step."""
@@ -219,6 +237,72 @@ def test_a_discard_that_raises_for_one_step_leaves_the_networks_of_the_others_go
     assert _list_keys_under("workflow-run/one-refused-step/third/recorded") == [
         "workflow-run/one-refused-step/third/recorded/output.json"
     ]
+
+
+def test_the_end_of_a_run_frees_the_target_of_a_solve_that_ran_under_the_step_s_own_key() -> None:
+    """A step that calls ``solve`` with no id solves into ``<step key>/output/``, and its
+    record names that handover in place of a copy, so the end of the run frees it."""
+    run_id = "a-step-that-solved-into-its-own-prefix"
+    outputs = _build_outputs(run_id)
+    keys = build_handover_keys(f"workflow-run/{run_id}/shape/output")
+    _build_one_bus_in_memory().write_handover(keys)
+    outputs.write_output("shape", Network.load_handover(keys))
+
+    outputs.discard_networks_not_kept()
+
+    assert _list_keys_under(f"workflow-run/{run_id}/shape/output") == []
+
+
+def test_a_record_under_a_loop_s_key_names_its_own_handover_and_not_a_pass_s() -> None:
+    """A loop's key is a prefix of the keys of its passes, so a loop that records a network
+    of a pass must keep a copy of its own: the pass's handover goes when the run ends."""
+    run_id = "a-loop-of-one-pass"
+    outputs = StepOutputs(run_id, get_object_store(), {"shape": Network, "loop": Network})
+    outputs.write_output("loop/1/shape", _build_one_bus_in_memory())
+    replayed = outputs.read_output("loop/1/shape")
+    assert isinstance(replayed, Network)
+    outputs.write_output("loop", replayed)
+
+    outputs.discard_networks("loop/1/shape")
+
+    kept = outputs.read_output("loop")
+    assert isinstance(kept, Network)
+    assert [component.name for component in kept.list_components("Bus")] == ["bus"]
+
+
+def test_a_write_that_cannot_finish_leaves_no_handover_of_its_own() -> None:
+    """A float that JSON cannot hold fails the write after the network went to storage, and
+    no record then names that handover."""
+    run_id = "a-write-that-fails"
+    outputs = StepOutputs(run_id, get_object_store(), {"report": _NetworkAndLimit})
+    output = _NetworkAndLimit(network=_build_one_bus_in_memory(), limit=float("nan"))
+
+    with pytest.raises(UnsupportedValueError):
+        outputs.write_output("report", output)
+
+    assert _list_keys_under(f"workflow-run/{run_id}/report") == []
+
+
+def test_a_discard_that_left_a_topology_without_its_series_reads_as_not_kept() -> None:
+    """The store refuses one object of a handover and takes the other, so the record names a
+    topology whose series is gone. The parquet reader answers for that with an error of its
+    own, which no caller of ``get_step_output`` can read."""
+    run_id = "a-step-of-a-partial-discard"
+    outputs = StepOutputs(run_id, get_object_store(), {"shape": Network})
+    outputs.write_output("shape", _build_one_bus_with_a_series())
+    refused = ObjectKey(f"workflow-run/{run_id}/shape/recorded/value/topology.json")
+    discard = get_object_store().discard
+
+    def _refuse_the_topology(key: ObjectKey) -> None:
+        if key == refused:
+            raise PermissionError("the file is open")
+        discard(key)
+
+    with patch.object(get_object_store(), "discard", _refuse_the_topology):
+        outputs.discard_networks("shape")
+
+    with pytest.raises(StepOutputNotKeptError, match="is gone"):
+        outputs.read_output("shape")
 
 
 def test_a_run_whose_end_another_process_recorded_keeps_every_network(tmp_path: Path) -> None:

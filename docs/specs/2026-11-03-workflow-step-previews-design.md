@@ -489,6 +489,13 @@ stack, #1169).
 **Recommendation:** C, because a solved network is the largest object that a run keeps,
 and C keeps one copy of it with no loss.
 
+**A solve step that reaches no outcome leaves both handovers for the sweep of decision 6.**
+The step frees its input once the solve run has an outcome, and its target when the solve
+failed. Until the run has an outcome, the solve process may still read the input
+(`network.py:1323`), and a replay of the step gets that same solve run through its
+idempotency key and writes neither handover again. So a step that a store error or a cancel
+stops before the outcome must leave both objects rather than delete what a replay needs.
+
 ### 5. What one cache entry is, and what counts as a use: **Decided**
 
 **Decided:** option A. An entry is a run, and the end of the run, a read, a save and the
@@ -827,7 +834,7 @@ then says "#<n>" and not "Closes #<n>". Milestone 2 set that pattern in pull req
 | Sub-issue | Built now | Blocked, and by what |
 | --- | --- | --- |
 | 1 | all of it | nothing |
-| 2 | the end-of-run deletion, the solve's input handover, the shared handover, `StepOutputNotKeptError` | the keep rule for a pass and a loop output, and the run from a step: #1436 |
+| 2 | the end-of-run deletion, the solve's input handover, the shared handover, `StepOutputNotKeptError` | the keep rule for a pass and a loop output, and the run from a step: #1436. A loop records no output yet, so the test of a loop whose pass is not a solve waits for #1436; `_Place.holds` already refuses a handover of a pass. |
 | 3 | the two columns, the revisions, the guarded writes, the port method, the sweep call, the settings | the rule that keeps an earlier run while a later run names it: `StepRecord.reused_from_run_id` of #1436 |
 | 4 | all of it | nothing |
 | 5 | the store read of the saves of one workflow | `list_saved_versions` on a `StoredWorkflow`: #1438 |

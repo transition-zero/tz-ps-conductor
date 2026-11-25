@@ -209,6 +209,26 @@ def test_an_infeasible_solve_that_fails_leaves_no_object_of_its_own(tmp_path: Pa
     assert _list_keys_under(f"workflow-run/{run.run_id}/solve") == []
 
 
+def test_a_solve_whose_result_read_fails_keeps_its_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The solve itself succeeded, and a replay of the step gets that same solve run through
+    its idempotency key and writes no target, so the target is the only copy of the result."""
+    _save_one_bus(gas_mw=200.0)
+
+    def _raise_a_store_error(*arguments: object) -> None:
+        raise OSError("the object store is unreachable")
+
+    monkeypatch.setattr("tz_ps_workflow.steps._build_solve_result", _raise_a_store_error)
+    run = _run(_build_one_solve(), tmp_path / "kept.jsonl")
+
+    assert run.get_status().status is WorkflowRunStatus.FAILED
+    assert _list_keys_under(f"workflow-run/{run.run_id}/solve/output") == [
+        f"workflow-run/{run.run_id}/solve/output/series.parquet",
+        f"workflow-run/{run.run_id}/solve/output/topology.json",
+    ]
+
+
 def test_a_solve_whose_input_discard_fails_still_answers_its_result(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

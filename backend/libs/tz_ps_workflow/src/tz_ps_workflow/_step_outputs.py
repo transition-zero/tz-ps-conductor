@@ -34,6 +34,9 @@ _RECORD_FILE: Final = "output.json"
 
 _VALUE: Final = "value"
 
+# Where a solve of the step writes its target, which the step's record may name.
+_OUTPUT: Final = "output"
+
 _NETWORK: Final = "network"
 
 _MODEL: Final = "model"
@@ -69,12 +72,29 @@ class StepOutputs:
 
     def write_output(self, step_key: str, output: object) -> str:
         """Answers the JSON record that it wrote, which ``load_output`` reads back."""
-        prefix = self._build_prefix(step_key)
-        place = _Place(f"{prefix}/{_VALUE}", build_step_prefix(self._run_id, step_key))
+        place = _Place(
+            f"{self._build_prefix(step_key)}/{_VALUE}",
+            build_step_prefix(self._run_id, step_key),
+            [],
+        )
+        try:
+            return self._write_record(step_key, output, place)
+        except BaseException:
+            # No record names a handover of a write that did not finish, so nothing frees it.
+            self._discard_handovers(place.written)
+            raise
+
+    def _write_record(self, step_key: str, output: object, place: _Place) -> str:
         record = json.dumps({_VALUE: _write_value(output, self._get_output_type(step_key), place)})
-        with self._object_store.open_for_write(ObjectKey(f"{prefix}/{_RECORD_FILE}")) as stream:
+        key = ObjectKey(f"{self._build_prefix(step_key)}/{_RECORD_FILE}")
+        with self._object_store.open_for_write(key) as stream:
             stream.write(record.encode("utf-8"))
         return record
+
+    def _discard_handovers(self, written: list[HandoverKeys]) -> None:
+        for keys in written:
+            self._discard_object(keys.topology)
+            self._discard_object(keys.series)
 
     def read_output(self, step_key: str) -> object:
         """Raises StepOutputNotRecordedError when the step kept no output."""
@@ -82,7 +102,16 @@ class StepOutputs:
 
     def load_output(self, step_key: str, record: str) -> object:
         node = json.loads(record)[_VALUE]
+        self._validate_networks_kept(node)
         return _load_value(node, self._get_output_type(step_key))
+
+    def _validate_networks_kept(self, node: JsonValue) -> None:
+        """A discard the store refuses for one object of a handover leaves the other, and the
+        parquet reader answers for an absent series with an error of its own, not with an
+        absence."""
+        for keys in _iterate_network_keys(node):
+            if not self._object_store.exists(keys.series):
+                raise _build_not_kept_error(keys)
 
     def _get_output_type(self, step_key: str) -> Any:
         # Only a step of this run's workflow keeps an output, and its last key part is its id.
@@ -106,7 +135,6 @@ class StepOutputs:
                 self.discard_networks(step_key)
 
     def _list_recorded_step_keys(self) -> list[str]:
-        """Each step of the run that storage holds a record for."""
         prefix = build_run_prefix(self._run_id)
         suffix = f"/{_RECORDED}/{_RECORD_FILE}"
         keys = self._object_store.iterate_keys_under(ObjectKey(prefix))
@@ -125,11 +153,11 @@ class StepOutputs:
         return any(issubclass(member, FeasibilityReport) for member in members)
 
     def discard_networks(self, step_key: str) -> None:
-        """Discards each handover the step wrote, and leaves the JSON record whole. A
+        """Discards each handover the step owns, and leaves the JSON record whole. A
         handover the step only names stays, because the step that wrote it owns it. Raises
         nothing: one object the store refuses must not keep the handovers of the steps after
         this one."""
-        owned = f"{self._build_prefix(step_key)}/"
+        owned = _build_owned_prefixes(build_step_prefix(self._run_id, step_key))
         for keys in self._list_network_keys(step_key):
             if keys.topology.startswith(owned):
                 self._discard_object(keys.topology)
@@ -159,18 +187,27 @@ class StepOutputs:
 
 @dataclass(frozen=True)
 class _Place:
-    """Where a value's objects go, and the prefix of the step that owns them."""
+    """Where a value's objects go, the prefix of the step that owns them, and the handovers
+    this write wrote, which a write that fails frees."""
 
     prefix: str
     step_prefix: str
+    written: list[HandoverKeys]
 
     def build_inside(self, part: str) -> _Place:
-        return _Place(f"{self.prefix}/{part}", self.step_prefix)
+        return _Place(f"{self.prefix}/{part}", self.step_prefix, self.written)
 
     def holds(self, keys: HandoverKeys) -> bool:
-        """Only a handover of this step: the end of the run deletes the handovers of a step
-        that is not a solve, and keeps every JSON record."""
-        return keys.topology.startswith(f"{self.step_prefix}/")
+        """Only the handovers that ``discard_networks`` deletes for this step. A step key is
+        a prefix of the keys of the steps inside it, so a record under this step must not
+        name a handover of a step that the end of the run frees on its own."""
+        return keys.topology.startswith(_build_owned_prefixes(self.step_prefix))
+
+
+def _build_owned_prefixes(step_prefix: str) -> tuple[str, str]:
+    """The step's own record, and the target of a solve that ran under the step's own key:
+    a step that is not a solve keeps neither once the run ends."""
+    return (f"{step_prefix}/{_RECORDED}/", f"{step_prefix}/{_OUTPUT}/")
 
 
 def _iterate_network_keys(node: JsonValue) -> Iterator[HandoverKeys]:
@@ -215,6 +252,7 @@ def _write_network(network: Network, place: _Place) -> JsonValue:
     if keys is None or not place.holds(keys):
         keys = build_handover_keys(place.prefix)
         network.write_handover(keys)
+        place.written.append(keys)
     dumped: JsonValue = keys.model_dump(mode="json")
     return dumped
 
@@ -301,10 +339,14 @@ def _load_network(keys: HandoverKeys) -> Network:
     try:
         return Network.load_handover(keys)
     except ObjectNotFoundError:
-        raise StepOutputNotKeptError(
-            f"the network at {keys.topology!r} is gone: once a run ends, only a solve keeps "
-            "its network, so save an output you want to keep"
-        ) from None
+        raise _build_not_kept_error(keys) from None
+
+
+def _build_not_kept_error(keys: HandoverKeys) -> StepOutputNotKeptError:
+    return StepOutputNotKeptError(
+        f"the network at {keys.topology!r} is gone: once a run ends, only a solve keeps its "
+        "network, so save an output you want to keep"
+    )
 
 
 def _load_model(node: Mapping[str, JsonValue], output_type: Any) -> BaseModel:
