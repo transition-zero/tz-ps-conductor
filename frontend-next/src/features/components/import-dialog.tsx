@@ -729,7 +729,7 @@ function ImportSummary({
 	);
 }
 
-// By attribute, the series cells of the rows Import does not leave out.
+// By attribute, the series cells of the rows Import writes over, which keep their series.
 function seriesCells(
 	plan: ImportPlan,
 	existing: Existing,
@@ -737,7 +737,7 @@ function seriesCells(
 	const counts = new Map<string, number>();
 	if (existing === "skip") return counts;
 	for (const row of plan.rows) {
-		if (row.state === "left") continue;
+		if (row.state === "left" || row.target === undefined) continue;
 		for (const attribute of row.seriesKept) {
 			counts.set(attribute, (counts.get(attribute) ?? 0) + 1);
 		}

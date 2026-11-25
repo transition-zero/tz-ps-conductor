@@ -625,6 +625,87 @@ test("choosing Rename from the keyboard keeps focus on the choice, so Enter does
 	expect((await stored())?.entries ?? []).toEqual([]);
 });
 
+test("the Existing choice is offered when the only name taken is one the file gives twice, and both rows are refused", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	const dialog = await upload("name,bus,p_nom\nZ1 gas,Z1,1\nZ1 gas,Z2,2\n");
+	await dialog.findByRole("status");
+
+	// Assert
+	expect(dialog.getByRole("button", { name: "Rename" })).toBeVisible();
+	expect(reasons(dialog)).toEqual([
+		"2 rows share a name with another rowLeft out",
+	]);
+
+	// Act
+	await chooseRename(dialog);
+
+	// Assert
+	expect(await dialog.findByText("Nothing to import")).toBeVisible();
+	expect(reasons(dialog)).toEqual([
+		"2 rows share a name with another rowLeft out",
+	]);
+});
+
+test("the Existing choice is not offered for a file whose names are all new", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	const dialog = await upload("name,bus,p_nom\nNew A,Z1,1\nNew B,Z2,2\n");
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent("2 added");
+	expect(dialog.queryByRole("button", { name: "Update" })).toBeNull();
+	expect(dialog.queryByRole("button", { name: "Rename" })).toBeNull();
+});
+
+test("the Existing choice is offered for a file whose only row names a component the draft holds under another entry", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "delete",
+				type: "generators",
+				name: "Ghost",
+				cascade: false,
+				referrers: [],
+			},
+		],
+		series: {},
+	});
+	await open();
+
+	// Act
+	const dialog = await upload("name,bus\nGhost,Z1\n");
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent(
+		"Nothing to import",
+	);
+	expect(dialog.getByRole("button", { name: "Rename" })).toBeVisible();
+});
+
+test("Rename counts no series cell on a copy, which gets no series", async () => {
+	// Arrange
+	await open();
+	const dialog = await upload("name,bus,p_max_pu\nZ1 gas,Z1,series · 24\n");
+	await dialog.findByRole("status");
+	expect(
+		dialog.getByText("p_max_pu: 1 series cell is left as it is."),
+	).toBeVisible();
+
+	// Act
+	await chooseRename(dialog);
+
+	// Assert
+	expect(dialog.getByRole("status")).toHaveTextContent("1 added");
+	expect(dialog.queryByText(/series cell/)).toBeNull();
+});
+
 test("a row naming a generator the draft deletes, or a cell that is not a number, is left out", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
@@ -1755,7 +1836,7 @@ test("trailing blank cells do not count toward the column limit", async () => {
 	expect(dialog.getByText("1 row · 2 columns")).toBeVisible();
 });
 
-test("an export's series label on a row that holds no series is said to be left as it is", async () => {
+test("an export's series label on an added row is not counted, as the row gets no series", async () => {
 	// Arrange
 	await open();
 
@@ -1764,9 +1845,7 @@ test("an export's series label on a row that holds no series is said to be left 
 
 	// Assert
 	expect(await dialog.findByRole("status")).toHaveTextContent("1 added");
-	expect(
-		dialog.getByText("p_max_pu: 1 series cell is left as it is."),
-	).toBeVisible();
+	expect(dialog.queryByText(/series cell/)).toBeNull();
 });
 
 const failListing = (type: "buses" | "carriers") => {

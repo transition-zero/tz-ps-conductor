@@ -8,7 +8,6 @@ import {
 	gridFields,
 	isSet,
 	isStatisticName,
-	nextFreeName,
 	parseValue,
 	stepsOf,
 	type TypeSeries,
@@ -430,6 +429,37 @@ function dropStrandedLeans(planned: PlannedRow[], leans: Lean[][]) {
 }
 
 /**
+ * The names a rename must not land on, indexed by the highest `<base> N` taken so that
+ * `free` agrees with `nextFreeName` without rescanning every name.
+ */
+class TakenNames {
+	// BigInt, as a Number past 2^53 rounds back onto a name already taken.
+	private readonly highest = new Map<string, bigint>();
+
+	constructor(names: Iterable<string>) {
+		for (const name of names) this.add(name);
+	}
+
+	private raise(base: string, number: bigint) {
+		if (number > (this.highest.get(base) ?? 0n)) this.highest.set(base, number);
+	}
+
+	private add(name: string) {
+		this.raise(name, 1n);
+		const suffixed = /^([\s\S]*) (\d+)$/.exec(name);
+		if (suffixed !== null)
+			this.raise(suffixed[1] ?? "", BigInt(suffixed[2] ?? 0));
+	}
+
+	/** Takes and returns the name `nextFreeName` gives for `base`. */
+	free(base: string): string {
+		const name = `${base} ${(this.highest.get(base) ?? 0n) + 1n}`;
+		this.add(name);
+		return name;
+	}
+}
+
+/**
  * Each file row against the type's rows as the draft leaves them: what it adds or
  * changes, or why it is left out. An empty cell keeps what the row holds. A reference
  * may name a component the file adds. Under `rename`, a row naming a live row, or a
@@ -498,7 +528,7 @@ export function planImport(
 	const names = raws.map((raw) => unguardFormula(raw.trim()));
 	const counts = new Map<string, number>();
 	for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
-	const taken = new Set([
+	const taken = new TakenNames([
 		...held,
 		...live.keys(),
 		...deleted,
@@ -521,13 +551,16 @@ export function planImport(
 		}
 		let target = reasons.length > 0 ? undefined : live.get(name);
 		const clash =
-			reasons.length === 0 &&
 			!deleted.has(name) &&
-			(target !== undefined || givenUp.has(name) || held.has(name));
+			(live.has(name) || givenUp.has(name) || held.has(name));
 		// A name held only by another entry, such as a deletion, is refused, not renamed.
-		if (rename && clash && (target !== undefined || givenUp.has(name))) {
-			name = nextFreeName(name, taken);
-			taken.add(name);
+		if (
+			rename &&
+			clash &&
+			reasons.length === 0 &&
+			(target !== undefined || givenUp.has(name))
+		) {
+			name = taken.free(name);
 			target = undefined;
 		}
 		if (reasons.length === 0 && deleted.has(name)) {
