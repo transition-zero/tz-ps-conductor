@@ -43,11 +43,16 @@ const FILL = { height: "calc(100svh - 3rem)" };
 export function WorkflowEditor() {
 	const { project, workflow: name } = routeApi.useParams();
 	const draftKey = buildDraftKey(project, name);
-	const stored = useQuery(storedWorkflowQueryOptions(project, name));
+	const draft = useWorkflowDraft((state) => state.drafts[draftKey]);
+	const stored = useQuery(
+		storedWorkflowQueryOptions(
+			project,
+			name,
+			draft !== undefined && draft.baseVersionId === undefined,
+		),
+	);
 	const stepList = useQuery(stepListQueryOptions());
 	const steps = stepList.data?.items;
-	const draft = useWorkflowDraft((state) => state.drafts[draftKey]);
-
 	useEffect(() => {
 		useEditorStore.getState().enter(draftKey);
 	}, [draftKey]);
@@ -163,7 +168,13 @@ function LoadedEditor({
 	steps: NonNullable<EditorValue["steps"]>;
 }) {
 	const draft = useWorkflowDraft((state) => state.drafts[draftKey]);
-	const stored = useQuery(storedWorkflowQueryOptions(project, name)).data;
+	const stored = useQuery(
+		storedWorkflowQueryOptions(
+			project,
+			name,
+			draft?.baseVersionId === undefined,
+		),
+	).data;
 	const networks = useQuery(getListNetworksQueryOptions(project)).data?.items;
 	const form = draft?.form ?? { name, variables: [], steps: [] };
 	const storedForm = stored?.workflow;

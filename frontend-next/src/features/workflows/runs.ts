@@ -12,9 +12,14 @@ import { isRunLive } from "@/features/workflows/statuses";
 const hasLiveRun = (page: WorkflowRunPage | undefined) =>
 	page?.items.some(isRunLive) ?? false;
 
-export function storedWorkflowQueryOptions(project: string, name: string) {
+/** The stored workflow; one never saved is a draft alone, and is not asked for. */
+export function storedWorkflowQueryOptions(
+	project: string,
+	name: string,
+	isNew = false,
+) {
 	return getGetWorkflowQueryOptions(project, name, undefined, {
-		query: { retry: false },
+		query: { retry: false, enabled: !isNew },
 	});
 }
 
