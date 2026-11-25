@@ -237,6 +237,63 @@ test("a required field an added row leaves empty shows on its cell and blocks Sa
 	expect(within(dialog).getByRole("button", { name: /^Save/ })).toBeDisabled();
 });
 
+function arrangeRequiredDefault() {
+	arrange({
+		fields: {
+			generators: [
+				field("bus", {
+					value_type: "string",
+					required: true,
+					default: "Zq",
+					rank: 1,
+				}),
+				...FIELDS.slice(1),
+			],
+			stores: FIELDS,
+		},
+		rows: { generators: GENERATORS, stores: [] },
+		versionRows: { generators: GENERATORS },
+	});
+	storeCreate({});
+}
+
+test("a sort takes a required field an added row leaves empty as no value, not its default", async () => {
+	// Arrange
+	arrangeRequiredDefault();
+	await open();
+	await screen.findByTestId(gridTestId.cell("G9", "name"));
+	const header = await screen.findByRole("columnheader", { name: /^bus/ });
+
+	// Act
+	await userEvent.click(within(header).getByText("bus"));
+
+	// Assert
+	const at = (row: string) =>
+		Number(
+			cell(row, "name").closest("[role=row]")?.getAttribute("aria-rowindex"),
+		);
+	await waitFor(() => expect(at("G9")).toBeLessThan(at("Z1 gas")));
+});
+
+test("quick search skips the default of a required field an added row leaves empty", async () => {
+	// Arrange
+	arrangeRequiredDefault();
+	await open();
+	await screen.findByTestId(gridTestId.cell("G9", "name"));
+
+	// Act
+	await userEvent.type(
+		screen.getByRole("searchbox", { name: "Filter rows" }),
+		"Zq",
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByTestId(gridTestId.cell("Z1 gas", "name"))).toBeNull(),
+	);
+	expect(screen.queryByTestId(gridTestId.cell("G9", "name"))).toBeNull();
+});
+
 test("filling the required field lets Save through", async () => {
 	// Arrange
 	await open();

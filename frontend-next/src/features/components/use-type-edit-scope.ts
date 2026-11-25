@@ -272,22 +272,31 @@ export function useTypeEditScope({
 								t`It was removed while the components that name it were read.`,
 							);
 						const ours = createRenames.current.get(row.key);
-						if (row.status === "created" && created === undefined)
-							return createId !== undefined ||
-								(ours?.count ?? 0) === renamedBefore ||
-								(ours?.to === to &&
-									findCreate(current, { type, name: to }, undefined) !==
-										undefined)
-								? current
-								: refuse(
-										failed,
-										t`It was renamed again while the components that name it were read.`,
-									);
-						if (current.baseVersion !== startBase)
-							return refuse(
+						const moved = () =>
+							refuse(
 								failed,
 								t`The draft moved to another version while the components that name it were read.`,
 							);
+						if (row.status === "created" && created === undefined) {
+							if (
+								createId !== undefined ||
+								(ours?.count ?? 0) === renamedBefore
+							)
+								return current;
+							if (
+								ours?.to !== to ||
+								findCreate(current, { type, name: to }, undefined) === undefined
+							)
+								return refuse(
+									failed,
+									t`It was renamed again while the components that name it were read.`,
+								);
+							const rest = renamedAlready(current);
+							return rest === current || current.baseVersion === startBase
+								? rest
+								: moved();
+						}
+						if (current.baseVersion !== startBase) return moved();
 						if (created === undefined && deletedBy(current, key) !== undefined)
 							return refuse(
 								failed,

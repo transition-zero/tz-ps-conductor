@@ -122,7 +122,8 @@ export const useDraftUndo = create<{
 			const step = past.at(-1);
 			if (step === undefined) return;
 			undoEdit(project, network, step.edit, step.record);
-			record(project, network, past.slice(0, -1), ++steps);
+			// Steps left before an emptied draft come from a `keepEmptied` edit.
+			record(project, network, past.slice(0, -1), ++steps, true);
 		},
 		undoStep: (project, network, step) => {
 			if (get().histories[draftKey(project, network)]?.step === step) {
