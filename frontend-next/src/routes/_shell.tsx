@@ -34,6 +34,7 @@ export const Route = createFileRoute("/_shell")({
 		<ShellFrame>
 			<ShellNotFound />
 			<NewBlankNetworkDialog />
+			<ImportNetworkDialog />
 			<NewProjectDialog />
 		</ShellFrame>
 	),
