@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 from tz_ps_http.mcp.errors import PathOutsideImportFolderError, TimeAxisError
 from tz_ps_http.mcp.time_axis import (
+    MAX_TIMESTEPS,
     TimeCsv,
     TimeSpan,
     build_span_labels,
@@ -192,3 +193,58 @@ def test_a_csv_outside_the_import_folder_is_refused_before_it_is_read(tmp_path: 
     # Act / Assert
     with pytest.raises(PathOutsideImportFolderError):
         read_timesteps(None, None, escaping, allowed_folder=folder)
+
+
+def test_a_column_chosen_by_its_header_never_reads_the_header_as_a_label(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    file = tmp_path / "axis.csv"
+    file.write_text("axis,value\nt1,10\nt2,20\n", encoding="utf-8")
+
+    # Act
+    labels = read_csv_labels(file, "axis")
+
+    # Assert
+    assert labels == ["t1", "t2"]
+
+
+def test_a_label_holding_a_nul_is_refused_by_its_row(tmp_path: Path) -> None:
+    # Arrange
+    file = tmp_path / "axis.csv"
+    file.write_text("timestep\n2030-01-01\n2030-01-02\x00\n", encoding="utf-8")
+
+    # Act
+    with pytest.raises(TimeAxisError) as refused:
+        read_csv_labels(file, "timestep")
+
+    # Assert
+    assert "Row 3" in str(refused.value)
+
+
+def test_a_csv_with_more_rows_than_an_axis_takes_is_refused_before_it_is_parsed(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    file = tmp_path / "series.csv"
+    file.write_text("x\n" * (MAX_TIMESTEPS + 3), encoding="utf-8")
+
+    # Act
+    with pytest.raises(TimeAxisError) as refused:
+        read_csv_labels(file, 1)
+
+    # Assert
+    assert "more rows" in str(refused.value)
+
+
+def test_a_csv_named_relative_to_the_import_folder_is_read_from_it(tmp_path: Path) -> None:
+    # Arrange
+    folder = tmp_path / "mcp-imports"
+    folder.mkdir()
+    (folder / "axis.csv").write_text("timestep\n2030-01-01 00:00\n", encoding="utf-8")
+
+    # Act
+    labels = read_timesteps(None, None, TimeCsv(path="axis.csv", column=1), allowed_folder=folder)
+
+    # Assert
+    assert labels == ["2030-01-01 00:00"]

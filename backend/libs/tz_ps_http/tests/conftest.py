@@ -56,14 +56,14 @@ def _release_the_ambient_runner() -> Iterator[None]:
 
 @pytest.fixture
 def import_folder(tmp_path: Path) -> Path:
-    folder = tmp_path / "imports"
+    folder = tmp_path / "mcp-imports"
     folder.mkdir()
     return folder
 
 
 @pytest.fixture
 def mcp_settings(import_folder: Path) -> McpSettings:
-    return McpSettings(import_folder=import_folder, max_import_bytes=1 << 30)
+    return McpSettings(import_folder=import_folder)
 
 
 @pytest.fixture

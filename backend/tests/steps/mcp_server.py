@@ -14,7 +14,7 @@ from tz_ps_http.mcp import McpSettings, build_mcp_server
 from tz_ps_conductor import Network, Project
 
 # The read tools these scenarios call never open the import folder.
-_MCP_SETTINGS = McpSettings(import_folder=Path("imports"), max_import_bytes=1 << 20)
+_MCP_SETTINGS = McpSettings(import_folder=Path("mcp-imports"))
 
 
 @dataclass

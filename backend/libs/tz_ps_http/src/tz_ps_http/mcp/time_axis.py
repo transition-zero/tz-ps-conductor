@@ -3,17 +3,21 @@ from __future__ import annotations
 import calendar
 import csv
 import io
+import itertools
 import re
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
+from tz_ps_models import NulCharacterError, validate_storable_text
 
 from tz_ps_http.mcp.errors import TimeAxisError
 from tz_ps_http.mcp.paths import validate_path_in_folder
 
 MAX_TIMESTEPS = 100_000
+# A header row, then a label in each row, then a blank last line.
+_MAX_CSV_LINES = MAX_TIMESTEPS + 2
 _MINUTE_STEPS = frozenset({1, 5, 10, 15, 20, 30})
 _LAST_MOMENT = datetime(9999, 12, 31, 23, 59, 59, 999_000, tzinfo=UTC)
 _LABEL = re.compile(r"^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?$")
@@ -123,6 +127,7 @@ class TimeSpan(BaseModel):
 
 class TimeCsv(BaseModel):
     """Timestep labels read from one column of a CSV file in the import folder.
+    ``path`` is a name relative to that folder, or an absolute path inside it.
 
     ``column`` is that column's header, or its number starting at 1. A first
     cell ``timestep`` or ``timesteps``, or one that is not a date when the next
@@ -170,14 +175,19 @@ def read_csv_labels(file: Path, column: str | int) -> list[str]:
     if not file.is_file():
         raise TimeAxisError(f"no CSV file at {path}")
     try:
-        text = file.read_text(encoding="utf-8-sig")
+        with file.open(encoding="utf-8-sig", newline="") as stream:
+            lines = list(itertools.islice(stream, _MAX_CSV_LINES + 1))
     except UnicodeError as failure:
         raise TimeAxisError(f"Could not read {path} as text.") from failure
-    rows = _parse_csv_rows(text)
+    except PermissionError as failure:
+        raise TimeAxisError(f"This server cannot read {path}.") from failure
+    if len(lines) > _MAX_CSV_LINES:
+        raise TimeAxisError(f"At most {MAX_TIMESTEPS:,} timesteps; the file has more rows.")
+    rows = _parse_csv_rows("".join(lines))
     if not rows:
         raise TimeAxisError("The file holds no labels.")
     index = _get_column_index(rows[0][1], column, max(len(cells) for _, cells in rows))
-    labels = _parse_column_labels(rows, index)
+    labels = _parse_column_labels(rows, index, is_named=not _is_column_number(column))
     if len(labels) > MAX_TIMESTEPS:
         raise TimeAxisError(f"At most {MAX_TIMESTEPS:,} timesteps; the file has {len(labels):,}.")
     return labels
@@ -200,7 +210,7 @@ def _parse_step(span: TimeSpan) -> tuple[int, StepUnit]:
 
 
 def _parse_start(value: str) -> datetime:
-    parsed = _parse_label(value)
+    parsed = _find_label(value)
     if parsed is None:
         raise TimeAxisError("start must be YYYY-MM-DDTHH:MM, as in 2030-01-01T00:00.")
     return parsed
@@ -209,7 +219,7 @@ def _parse_start(value: str) -> datetime:
 def _calculate_exclusive_end(span: TimeSpan, first: datetime, unit: StepUnit) -> datetime:
     if span.connector is Connector.FOR:
         return _calculate_length_end(span, first, unit)
-    until = _parse_until(span.until, unit)
+    until = _find_until(span.until, unit)
     if until is None:
         expected = "YYYY-MM-DDTHH:MM" if _is_under_a_day(unit) else "YYYY-MM-DD"
         raise TimeAxisError(f"until must be {expected}.")
@@ -240,16 +250,16 @@ def _calculate_length_end(span: TimeSpan, first: datetime, unit: StepUnit) -> da
         raise TimeAxisError("The axis would pass the year 9999.") from None
 
 
-def _parse_until(value: str | None, unit: StepUnit) -> datetime | None:
+def _find_until(value: str | None, unit: StepUnit) -> datetime | None:
     if value is None:
         return None
     value = value.strip()
     if _is_under_a_day(unit):
-        return _parse_label(value)
+        return _find_label(value)
     match = _DATE.match(value) or _LABEL.match(value)
     if match is None:
         return None
-    return _build_moment(int(match[1]), int(match[2]), int(match[3]), 0, 0, 0, 0)
+    return _find_moment(int(match[1]), int(match[2]), int(match[3]), 0, 0, 0, 0)
 
 
 def _calculate_count(first: datetime, exclusive: datetime, every: int, unit: StepUnit) -> int:
@@ -324,7 +334,7 @@ def _is_under_a_day(unit: StepUnit) -> bool:
     return unit in (StepUnit.MINUTES, StepUnit.HOURS)
 
 
-def _parse_label(value: str) -> datetime | None:
+def _find_label(value: str) -> datetime | None:
     match = _LABEL.match(value.strip())
     if match is None:
         return None
@@ -333,12 +343,12 @@ def _parse_label(value: str) -> datetime | None:
         return None
     fraction = match[7]
     millisecond = 0 if fraction is None else int(float(f"0.{fraction}") * 1000)
-    return _build_moment(
+    return _find_moment(
         int(match[1]), int(match[2]), int(match[3]), hour, minute, second, millisecond
     )
 
 
-def _build_moment(
+def _find_moment(
     year: int, month: int, day: int, hour: int, minute: int, second: int, millisecond: int
 ) -> datetime | None:
     if not 1 <= month <= 12:
@@ -404,8 +414,12 @@ def _is_number(cell: str, *, semicolon: bool) -> bool:
     return _NUMBER.match(text) is not None or (semicolon and _DECIMAL_COMMA.match(text) is not None)
 
 
+def _is_column_number(column: str | int) -> bool:
+    return isinstance(column, int) or column.isdigit()
+
+
 def _get_column_index(first: list[str], column: str | int, width: int) -> int:
-    if isinstance(column, int) or (isinstance(column, str) and column.isdigit()):
+    if isinstance(column, int) or column.isdigit():
         number = int(column)
         if number < 1 or number > width:
             raise TimeAxisError(f"column {number} is outside the file's {width} columns.")
@@ -419,11 +433,14 @@ def _get_column_index(first: list[str], column: str | int, width: int) -> int:
     return found[0]
 
 
-def _parse_column_labels(rows: list[tuple[int, list[str]]], index: int) -> list[str]:
+def _parse_column_labels(
+    rows: list[tuple[int, list[str]]], index: int, *, is_named: bool
+) -> list[str]:
+    """A column chosen by its header always has that header in row 1."""
     cells = [(number, _parse_cell(row, index)) for number, row in rows]
     first = cells[0][1] if cells else None
     second = cells[1][1] if len(cells) > 1 else None
-    header = first is not None and _is_header(first, second)
+    header = is_named or (first is not None and _is_header(first, second))
     body = cells[1:] if header else cells
     if not body:
         raise TimeAxisError("The file holds no labels.")
@@ -432,8 +449,10 @@ def _parse_column_labels(rows: list[tuple[int, list[str]]], index: int) -> list[
     for number, label in body:
         if label == "":
             raise TimeAxisError(f"Row {number} has no label.")
-        if "\u0000" in label:
-            raise TimeAxisError(f"Row {number} holds a character that cannot be stored.")
+        try:
+            validate_storable_text(label)
+        except NulCharacterError:
+            raise TimeAxisError(f"Row {number} holds a character that cannot be stored.") from None
         earlier = seen.get(label)
         if earlier is not None:
             raise TimeAxisError(f"Row {number} repeats {label} from row {earlier}.")

@@ -98,6 +98,7 @@ from tz_ps_conductor.errors import (
     ExportNotSucceededError,
     NetworkNotSolvedError,
 )
+from tz_ps_conductor.import_staging import IMPORT_STAGING_DIRECTORY
 from tz_ps_conductor.release import get_release
 from tz_ps_conductor.telemetry import (
     TelemetryConfig,
@@ -125,6 +126,7 @@ from tz_ps_http.mcp import (
     McpSettings,
     build_mcp_app,
     log_unserved_mcp,
+    validate_import_folder,
 )
 from tz_ps_http.routes import API_PREFIX, router
 from tz_ps_http.schemas import (
@@ -882,14 +884,12 @@ def build_app(
 
 def _build_mcp_settings() -> McpSettings:
     configured = get_config(McpConfig).import_folder
-    folder = (
-        get_config(StorageConfig).resolved_root_path / IMPORT_FOLDER_NAME
-        if configured is None
-        else Path(configured).expanduser()
-    )
-    return McpSettings(
-        import_folder=folder, max_import_bytes=get_config(HttpServerConfig).max_import_bytes
-    )
+    root = get_config(StorageConfig).resolved_root_path
+    if configured is None:
+        return McpSettings(import_folder=root / IMPORT_FOLDER_NAME)
+    folder = Path(configured).expanduser()
+    validate_import_folder(folder, root / IMPORT_STAGING_DIRECTORY)
+    return McpSettings(import_folder=folder)
 
 
 def _add_mcp(app: FastAPI, settings: McpSettings) -> None:

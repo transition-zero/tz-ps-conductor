@@ -1,13 +1,18 @@
 from __future__ import annotations
 
+import math
 import shutil
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import anyio
 import pytest
 import tz_ps_pypsa  # noqa: F401
+from mcp import Client
 from mcp.types import CallToolResult, TextContent, Tool
+from tz_ps_http.mcp import McpSettings, build_mcp_server
+from tz_ps_http.mcp import server as server_module
 from tz_ps_models import ComponentKey
 from tz_ps_testing.paths import BACKEND
 
@@ -240,3 +245,186 @@ def test_every_tool_declares_its_annotations_and_output_shape(tools: dict[str, T
         if tool.annotations is not None and tool.annotations.read_only_hint
     }
     assert read_only == {"list_networks", "list_projects", "get_network", "get_import"}
+
+
+def test_a_file_name_is_read_from_the_import_folder(
+    call_tool: CallTool, import_folder: Path
+) -> None:
+    # Arrange
+    discover_frameworks()
+    _content(call_tool("create_project", {"name": "iberia"}))
+    shutil.copyfile(_NETCDF, import_folder / "baseline.nc")
+
+    # Act
+    started = _content(
+        call_tool(
+            "import_network_file",
+            {"project": "iberia", "name": "baseline", "path": "baseline.nc", "framework": "PyPSA"},
+        )
+    )
+
+    # Assert
+    assert started["status"] in ("queued", "running", "succeeded")
+
+
+def test_an_unreadable_file_in_the_import_folder_is_a_tool_error_that_names_it(
+    call_tool: CallTool, import_folder: Path
+) -> None:
+    # Arrange
+    discover_frameworks()
+    _content(call_tool("create_project", {"name": "iberia"}))
+    file = import_folder / "baseline.nc"
+    shutil.copyfile(_NETCDF, file)
+    file.chmod(0)
+
+    # Act
+    result = call_tool(
+        "import_network_file",
+        {"project": "iberia", "name": "baseline", "path": "baseline.nc", "framework": "PyPSA"},
+    )
+
+    # Assert
+    assert result.is_error
+    assert "cannot read" in _text(result)
+    assert str(file.resolve()) in _text(result)
+
+
+@pytest.mark.parametrize(
+    ("component", "refusal"),
+    [
+        ({"type": "Bus", "name": "..", "attributes": {}}, "cannot be named"),
+        ({"type": "Bus", "name": "madrid", "attributes": {"v_nom": [1.0, 2.0]}}, "series"),
+        ({"type": "Bus", "name": "madrid", "attributes": {"v_nom": math.inf}}, "finite"),
+    ],
+)
+def test_add_components_refuses_what_the_component_routes_refuse(
+    call_tool: CallTool, component: dict[str, Any], refusal: str
+) -> None:
+    # Arrange
+    _create_network(call_tool)
+
+    # Act
+    result = call_tool(
+        "add_components", {"project": "iberia", "network": "zonal", "components": [component]}
+    )
+
+    # Assert
+    assert result.is_error
+    assert refusal in _text(result)
+    assert Project.get("iberia").get_network_record("zonal").component_counts == {}
+
+
+@pytest.mark.parametrize(
+    ("series", "refusal"),
+    [
+        (
+            [{"type": "Load", "attribute": "p_set", "component": "demand", "values": []}],
+            "no values",
+        ),
+        (
+            [
+                {"type": "Load", "attribute": "p_set", "component": "demand", "values": [1.0] * 3},
+                {"type": "loads", "attribute": "p_set", "component": "demand", "values": [2.0] * 3},
+            ],
+            "more than once",
+        ),
+    ],
+)
+def test_write_series_refuses_an_empty_series_and_a_series_named_twice(
+    call_tool: CallTool, series: list[dict[str, Any]], refusal: str
+) -> None:
+    # Arrange
+    _create_network(call_tool)
+    _content(
+        call_tool(
+            "add_components",
+            {
+                "project": "iberia",
+                "network": "zonal",
+                "components": [
+                    {"type": "Bus", "name": "madrid", "attributes": {}},
+                    {"type": "Load", "name": "demand", "attributes": {"bus": "madrid"}},
+                ],
+            },
+        )
+    )
+    before = Project.get("iberia").get_network_record("zonal").version.version_id
+
+    # Act
+    result = call_tool("write_series", {"project": "iberia", "network": "zonal", "series": series})
+
+    # Assert
+    assert result.is_error
+    assert refusal in _text(result)
+    assert Project.get("iberia").get_network_record("zonal").version.version_id == before
+
+
+def test_create_network_answers_the_framework_as_get_network_does(call_tool: CallTool) -> None:
+    # Arrange
+    _content(call_tool("create_project", {"name": "iberia"}))
+
+    # Act
+    created = _content(
+        call_tool("create_network", {"project": "iberia", "name": "zonal", "framework": "PyPSA"})
+    )
+    read = _content(call_tool("get_network", {"project": "iberia", "network": "zonal"}))
+
+    # Assert
+    assert created["framework"] == read["framework"]
+
+
+def test_get_import_refuses_a_wait_that_is_not_a_number(call_tool: CallTool) -> None:
+    # Act
+    result = call_tool("get_import", {"import_id": "any", "wait_seconds": math.nan})
+
+    # Assert
+    assert result.is_error
+
+
+def test_get_import_sends_progress_while_an_import_is_queued(
+    monkeypatch: pytest.MonkeyPatch, mcp_settings: McpSettings, import_folder: Path
+) -> None:
+    # Arrange
+    discover_frameworks()
+    monkeypatch.setattr(server_module, "get_import_executor", _HeldImports)
+    Project.create("iberia")
+    shutil.copyfile(_NETCDF, import_folder / "baseline.nc")
+    sent: list[float] = []
+
+    async def record(progress: float, total: float | None, message: str | None) -> None:
+        sent.append(progress)
+
+    async def run() -> tuple[Any, Any]:
+        async with Client(build_mcp_server(mcp_settings)) as client:
+            started = await client.call_tool(
+                "import_network_file",
+                {
+                    "project": "iberia",
+                    "name": "baseline",
+                    "path": "baseline.nc",
+                    "framework": "PyPSA",
+                },
+            )
+            assert started.structured_content is not None
+            waited = await client.call_tool(
+                "get_import",
+                {"import_id": started.structured_content["import_id"], "wait_seconds": 1.2},
+                progress_callback=record,
+            )
+            return started, waited
+
+    # Act
+    started, waited = anyio.run(run)
+
+    # Assert
+    assert _content(started)["status"] == "queued"
+    assert _content(waited)["status"] == "queued"
+    assert sent
+
+
+class _HeldImports:
+    """An executor that takes every import and runs none, so each stays queued."""
+
+    def submit_import(self, import_id: str) -> None: ...
+
+    def cancel_import(self, import_id: str) -> None: ...

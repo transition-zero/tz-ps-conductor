@@ -4,7 +4,6 @@ import asyncio
 import hashlib
 import itertools
 import json
-import math
 import mimetypes
 from collections.abc import (
     AsyncIterator,
@@ -15,7 +14,7 @@ from collections.abc import (
     Mapping,
     Sequence,
 )
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import contextmanager
 from functools import partial
 from operator import attrgetter
 from typing import Annotated, Any, Final, TypeVar, override
@@ -164,7 +163,6 @@ from tz_ps_conductor.errors import NetworkNotSolvedError
 from tz_ps_conductor.expression_checks import validate_constraints
 from tz_ps_conductor.measures_backfill import read_measure_status
 from tz_ps_conductor.network_map import get_map_description
-from tz_ps_conductor.numeric_attributes import list_boolean_failures, validate_numeric_attributes
 from tz_ps_conductor.project import run_in_project
 from tz_ps_conductor.release import get_release
 from tz_ps_conductor.series_csv import WideSeriesCsv
@@ -183,6 +181,11 @@ from tz_ps_conductor.version_comparison import (
 )
 from tz_ps_http import schemas
 from tz_ps_http.comparisons import RunReading, build_run_comparison
+from tz_ps_http.component_checks import (
+    validate_component_name,
+    validate_component_numbers,
+    validate_no_series,
+)
 from tz_ps_http.config import HttpServerConfig
 from tz_ps_http.correlation import get_correlation_id
 from tz_ps_http.derived_value_results import (
@@ -1988,13 +1991,13 @@ def create_component(
     projects: ProjectsDep,
     if_match: IfMatch = None,
 ) -> schemas.ComponentWrite:
-    _validate_component_name(body.name)
-    _validate_no_series(body.attributes, f"{body.component_type} {body.name!r}")
+    validate_component_name(body.name)
+    validate_no_series(body.attributes, f"{body.component_type} {body.name!r}")
     network = _get_network_without_series_values(project, name, projects)
     spellings = ComponentTypeSpellings.build_for_framework(network.framework_name)
     declared = _get_path_component_type(spellings, component_type)
     _validate_component_type_matches(declared, body.component_type)
-    with _validate_numeric_attributes(network, declared, body.name, body.attributes):
+    with validate_component_numbers(network, declared, body.name, body.attributes):
         component = _add_component_from_body(network, declared.name, body.name, body.attributes)
     with _validate_if_match(if_match):
         info = network.save(
@@ -2477,7 +2480,7 @@ class _ComponentEdits:
             raise InvalidComponentAttributesError(
                 f"invalid attributes for {declared.name} {component_name!r}: name", (failure,)
             )
-        with _validate_numeric_attributes(self._network, declared, component_name, body.attributes):
+        with validate_component_numbers(self._network, declared, component_name, body.attributes):
             return _add_component_from_body(
                 self._network, declared.name, component_name, body.attributes
             )
@@ -2488,7 +2491,7 @@ class _ComponentEdits:
         held = _get_component(self._network, declared, component_name)
         _validate_no_held_series_named(held, body.attributes)
         changed, cleared = _split_merge_patch(body, held)
-        with _validate_numeric_attributes(self._network, declared, held.name, body.attributes):
+        with validate_component_numbers(self._network, declared, held.name, body.attributes):
             return self._network.update_component(
                 held.component_type, held.name, set=changed, clear=cleared
             )
@@ -2519,13 +2522,13 @@ def _index_components(network: Network) -> dict[tuple[str, str], ComponentModel]
 def _validate_operation_body(operation: schemas.ComponentOperation) -> None:
     """The checks an item route makes before it reads the network."""
     if operation.op is schemas.ComponentOperationKind.CREATE:
-        _validate_component_name(operation.name)
+        validate_component_name(operation.name)
     body = operation.body
     if body is None:
         return
     if body.name is not None:
-        _validate_component_name(body.name)
-    _validate_no_series(body.attributes, f"{operation.type} {operation.name!r}")
+        validate_component_name(body.name)
+    validate_no_series(body.attributes, f"{operation.type} {operation.name!r}")
 
 
 _FIELD_BY_ERROR: tuple[tuple[type[Exception], str], ...] = (
@@ -3447,62 +3450,6 @@ def _validate_component_type_matches(declared: ComponentType, discriminator: str
             f"component_type {discriminator!r} is not the type the path segment "
             f"{declared.url_token!r} addresses, which is {declared.name!r}"
         )
-
-
-_RESERVED_COMPONENT_NAMES = frozenset({".", ".."})
-
-
-def _validate_component_name(component_name: str) -> None:
-    if component_name in _RESERVED_COMPONENT_NAMES:
-        raise ComponentNameReservedError(component_name)
-
-
-def _validate_no_series(attributes: Mapping[str, Any], described: str) -> None:
-    failures = tuple(
-        AttributeFailure(
-            attribute, "a series is not sent in a component body; PATCH the network's series"
-        )
-        for attribute, value in attributes.items()
-        if isinstance(value, list)
-    )
-    if failures:
-        raise InvalidComponentAttributesError(
-            f"invalid attributes for {described}: "
-            + ", ".join(failure.attribute for failure in failures)
-            + " hold a series",
-            failures,
-        )
-
-
-def _validate_numeric_attributes(
-    network: Network, declared: ComponentType, name: str, attributes: Mapping[str, Any]
-) -> AbstractContextManager[None]:
-    """Wraps the model's build of the same attributes, so one error carries every refusal:
-    the model's first, in its order, then these, in the body's order. An attribute the
-    model refuses keeps the model's entry alone."""
-    # The conductor refuses a boolean too, but a refused build of the values never reaches
-    # a curve's breakpoints, so the whole body is checked here.
-    booleans = {
-        failure.attribute: failure
-        for failure in list_boolean_failures(network.model, declared.name, attributes)
-    }
-    refused = [
-        failure
-        for attribute, value in attributes.items()
-        if (failure := booleans.get(attribute) or _find_non_finite_failure(attribute, value))
-    ]
-    return validate_numeric_attributes(declared.name, name, refused)
-
-
-def _find_non_finite_failure(attribute: str, value: object) -> AttributeFailure | None:
-    """A JSON body can carry a raw ``NaN`` or ``Infinity`` token, which the models read as
-    unset or unbounded; a client sends those as the strings ``"NaN"``, ``"Infinity"`` and
-    ``"-Infinity"``. A non-finite value in a curve is left to the model, which refuses it."""
-    if isinstance(value, float) and not math.isfinite(value):
-        return AttributeFailure(
-            attribute, "a number is finite; NaN and the infinities are sent as strings"
-        )
-    return None
 
 
 def _validate_no_held_series_named(held: ComponentModel, attributes: Mapping[str, Any]) -> None:
