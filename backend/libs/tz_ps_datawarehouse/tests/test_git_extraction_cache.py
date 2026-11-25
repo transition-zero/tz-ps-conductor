@@ -3,6 +3,8 @@ its object id, so a second read of it extracts nothing."""
 
 from __future__ import annotations
 
+import os
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -128,7 +130,18 @@ def _read_zoom(warehouse: GitJsonNetworkWarehouse, version_id: VersionId) -> Any
 
 
 def _list_cached(directory: Path) -> dict[Path, int]:
-    return {path: path.stat().st_size for path in directory.iterdir()}
+    """The files the cache holds, not the scratch folders of reads."""
+    return {path: path.stat().st_size for path in directory.iterdir() if path.is_file()}
+
+
+def _stop_half_way(write_git_output: Callable[..., None]) -> Callable[..., None]:
+    def stop(args: list[str], *, cwd: Path, destination: Path) -> None:
+        write_git_output(args, cwd=cwd, destination=destination)
+        written = destination.read_bytes()
+        destination.write_bytes(written[: len(written) // 2])
+        raise RuntimeError("stopped")
+
+    return stop
 
 
 @pytest.fixture()
@@ -254,6 +267,76 @@ class TestTheCacheOverItsLimit:
         _read_zoom(warehouse, second)
         assert len(extracted) == 1
 
+    def test_is_trimmed_to_a_lower_limit_when_reopened(
+        self, tmp_path: Path, sizes: tuple[list[VersionId], int]
+    ) -> None:
+        # Arrange
+        _, limit = sizes
+        populated = tmp_path / "unbounded"
+
+        # Act
+        GitJsonNetworkWarehouse(tmp_path, extraction_cache=ExtractionCache(populated, limit))
+
+        # Assert
+        assert sum(_list_cached(populated).values()) <= limit
+
+
+def test_a_read_that_evicts_never_removes_a_file_another_read_is_writing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two warehouses over one cache directory stand for two processes, under a limit
+    that holds nothing, so every extraction evicts all it can."""
+    # Arrange
+    shared = tmp_path / "shared"
+    writer = _create(tmp_path, ExtractionCache(shared, 1))
+    first, second = _write_versions(writer, 2)
+    evictor = GitJsonNetworkWarehouse(tmp_path, extraction_cache=ExtractionCache(shared, 1))
+    write_git_output = _git.write_git_output
+    evicted: list[Any] = []
+
+    def read_another_once_written(args: list[str], *, cwd: Path, destination: Path) -> None:
+        write_git_output(args, cwd=cwd, destination=destination)
+        if not evicted:
+            evicted.append(None)
+            evicted.append(_read_zoom(evictor, second))
+
+    monkeypatch.setattr(_git, "write_git_output", read_another_once_written)
+
+    # Act
+    grouped = _read_zoom(writer, first)
+
+    # Assert
+    assert grouped.series == (GroupedSeries((0,), _build_series(0.0)),)
+    assert evicted[1].series == (GroupedSeries((0,), _build_series(1000.0)),)
+
+
+def test_a_scratch_a_stopped_read_left_is_removed_and_a_live_read_s_kept(
+    tmp_path: Path,
+) -> None:
+    """A scratch folder holds hard links, which keep an evicted file on disk."""
+    # Arrange
+    directory = tmp_path / "cache"
+    warehouse = _create(tmp_path, ExtractionCache(directory, DEFAULT_EXTRACTION_CACHE_LIMIT_BYTES))
+    (version_id,) = _write_versions(warehouse, 1)
+    _read_zoom(warehouse, version_id)
+    (cached,) = _list_cached(directory)
+    abandoned, live = directory / "tmp-abandoned", directory / "tmp-live"
+    for scratch in (abandoned, live):
+        scratch.mkdir()
+        os.link(cached, scratch / "held.parquet")
+    two_days_ago = time.time_ns() - 2 * 24 * 3600 * 10**9
+    os.utime(abandoned, ns=(two_days_ago, two_days_ago))
+
+    # Act
+    GitJsonNetworkWarehouse(
+        tmp_path,
+        extraction_cache=ExtractionCache(directory, DEFAULT_EXTRACTION_CACHE_LIMIT_BYTES),
+    )
+
+    # Assert
+    assert not abandoned.exists()
+    assert (live / "held.parquet").exists()
+
 
 def test_a_partial_file_a_stopped_extraction_left_is_never_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -261,16 +344,9 @@ def test_a_partial_file_a_stopped_extraction_left_is_never_read(
     # Arrange
     warehouse = _create(tmp_path)
     (version_id,) = _write_versions(warehouse, 1)
-    write_git_output = _git.write_git_output
-
-    def stop_half_way(args: list[str], *, cwd: Path, destination: Path) -> None:
-        write_git_output(args, cwd=cwd, destination=destination)
-        written = destination.read_bytes()
-        destination.write_bytes(written[: len(written) // 2])
-        raise RuntimeError("stopped")
 
     with monkeypatch.context() as stopping:
-        stopping.setattr(_git, "write_git_output", stop_half_way)
+        stopping.setattr(_git, "write_git_output", _stop_half_way(_git.write_git_output))
         with pytest.raises(RuntimeError, match="stopped"):
             _read_zoom(warehouse, version_id)
     extracted = _spy_on_extractions(monkeypatch)
@@ -281,6 +357,23 @@ def test_a_partial_file_a_stopped_extraction_left_is_never_read(
     # Assert
     assert len(extracted) == 1
     assert grouped.series == (GroupedSeries((0,), _build_series(0.0)),)
+
+
+def test_a_stopped_write_keeps_nothing_in_the_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    directory = tmp_path / "cache"
+    warehouse = _create(tmp_path, ExtractionCache(directory, DEFAULT_EXTRACTION_CACHE_LIMIT_BYTES))
+    (version_id,) = _write_versions(warehouse, 1)
+    monkeypatch.setattr(_git, "write_git_output", _stop_half_way(_git.write_git_output))
+
+    # Act
+    with pytest.raises(RuntimeError, match="stopped"):
+        _read_zoom(warehouse, version_id)
+
+    # Assert
+    assert list(directory.iterdir()) == []
 
 
 def test_the_git_backend_keeps_the_cache_under_the_root_within_the_configured_limit(

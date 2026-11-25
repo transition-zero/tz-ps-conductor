@@ -32,8 +32,6 @@ JOBS_DATABASE = "jobs"
 EXTRACTION_CACHE_DIRECTORY = "extraction-cache"
 
 DEFAULT_EXTRACTION_CACHE_LIMIT_BYTES = 2 * 1024**3
-"""2 GiB: several full-year partitions, enough for a tab of charts over one or two
-networks."""
 
 
 class WarehouseKind(StrEnum):

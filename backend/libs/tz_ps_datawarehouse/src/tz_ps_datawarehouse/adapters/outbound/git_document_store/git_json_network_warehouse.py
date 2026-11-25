@@ -499,6 +499,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         self._max_inline_length = max_inline_length
         self._limits = limits or DuckdbLimits.build_default(root)
         self._extraction_cache = extraction_cache or ExtractionCache.build_default(root)
+        self._extraction_cache.discard_least_recent()
         self._mirror = NetworkMirror(root, max_inline_length, self._limits)
         self.write_packed_refs()
         self._reconcile_a_missing_mirror()
