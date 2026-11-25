@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import pytest
@@ -102,6 +103,26 @@ class TestABackendThatAnswersThem:
         assert grouped == GroupedValues(
             (GroupKeyValues("component", ("g1", "g3", "g2", "g5", "g4"), 5, False),),
             (GroupedSeries((), (10.0, 6.0, -4.0, 1.0, None)),),
+        )
+
+    def test_a_component_holding_nan_holds_no_value_and_infinity_is_a_number(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        projects.create(ProjectModel(name=KEY.project))
+        network = NetworkModel(project_name=KEY.project, name=KEY.name, framework_name="pypsa")
+        for component in (
+            _generator("g1", carrier="gas", p_nom=10.0),
+            _generator("g2", carrier="gas", p_nom=math.nan),
+            _generator("g3", carrier="wind", p_nom=math.inf),
+        ):
+            network.add_or_replace(component)
+        networks.add(network, "create network")
+
+        grouped = networks.read_grouped_values(KEY, _query("carrier"))
+
+        assert grouped == GroupedValues(
+            (GroupKeyValues("carrier", ("wind", "gas"), 2, False),),
+            (GroupedSeries((), (math.inf, 10.0)),),
         )
 
     def test_a_series_runs_along_the_first_key_for_each_group_of_the_second(
