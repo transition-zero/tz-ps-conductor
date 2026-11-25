@@ -282,8 +282,9 @@ export function useTypeEditScope({
 									failed,
 									t`It was renamed again while the components that name it were read.`,
 								);
-							return current.baseVersion === startBase
-								? renamedAlready(current)
+							const rest = renamedAlready(current);
+							return rest === current || current.baseVersion === startBase
+								? rest
 								: moved();
 						}
 						if (current.baseVersion !== startBase) return moved();
