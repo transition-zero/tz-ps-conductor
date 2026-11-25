@@ -12,6 +12,7 @@ from tz_ps_models import NetworkRef, ObjectKey, RecordResult, WorkflowRunStatus
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run
 from tz_ps_testing.workflow_steps import append_solve_result
 from tz_ps_workflow import Var, Workflow, WorkflowRun
+from tz_ps_workflow._feasibility import FeasibilityReport
 from tz_ps_workflow._step_objects import build_handover_keys
 from tz_ps_workflow._step_outputs import StepOutputs
 from tz_ps_workflow.errors import StepOutputNotKeptError, UnsupportedValueError
@@ -169,6 +170,19 @@ class _NetworkAndLimit(BaseModel):
     limit: float
 
 
+class _NetworkHolder(BaseModel):
+    """A step output that holds a network and says nothing about a solve."""
+
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
+
+    network: Network
+
+
+class _SolveLikeHolder(_NetworkHolder, FeasibilityReport):
+    """The class a step answers, which is a report of a solve: a step that declares
+    ``_NetworkHolder`` can answer this."""
+
+
 def _write_a_report_of_a_replayed_network(run_id: str) -> StepOutputs:
     """A replay reads the network of an earlier step back from its handover, so the network
     that the report answers holds the keys of that step."""
@@ -281,6 +295,51 @@ def test_a_write_that_cannot_finish_leaves_no_handover_of_its_own() -> None:
         outputs.write_output("report", output)
 
     assert _list_keys_under(f"workflow-run/{run_id}/report") == []
+
+
+def test_the_end_of_a_run_frees_the_network_that_a_step_of_a_union_type_answered() -> None:
+    """A step that declares ``Network | SolveResult`` and answers a plain network is not a
+    solve, whatever the union holds, so the end of the run frees that network."""
+    run_id = "a-step-of-a-union-type"
+    outputs = StepOutputs(run_id, get_object_store(), {"shape": Network | SolveResult})
+    outputs.write_output("shape", _build_one_bus_in_memory())
+
+    outputs.discard_networks_not_kept()
+
+    assert _list_keys_under(f"workflow-run/{run_id}/shape/recorded/value") == []
+
+
+def test_the_end_of_a_run_keeps_the_network_of_a_report_the_declared_type_does_not_name() -> None:
+    """The engine reads the output itself to record a step as infeasible, so the end of the
+    run must read the recorded class too: a step that declares a plain model and answers a
+    ``FeasibilityReport`` is a solve, and keeps its network."""
+    run_id = "a-report-outside-the-declared-type"
+    outputs = StepOutputs(run_id, get_object_store(), {"shape": _NetworkHolder})
+    output = _SolveLikeHolder(is_feasible=True, detail=None, network=_build_one_bus_in_memory())
+    outputs.write_output("shape", output)
+
+    outputs.discard_networks_not_kept()
+
+    kept = outputs.read_output("shape")
+    assert isinstance(kept, _NetworkHolder)
+    assert [component.name for component in kept.network.list_components("Bus")] == ["bus"]
+
+
+def test_a_read_that_fails_while_the_handover_is_whole_keeps_its_own_error() -> None:
+    """Only an absent object reads as a network that is gone. Every other failure of a read,
+    such as a store that cannot be reached, keeps its own error."""
+    run_id = "a-read-that-fails-on-a-whole-handover"
+    outputs = StepOutputs(run_id, get_object_store(), {"shape": Network})
+    outputs.write_output("shape", _build_one_bus_in_memory())
+
+    def _refuse_the_read(keys: object) -> Network:
+        raise PermissionError("the object store is unreachable")
+
+    with (
+        patch.object(Network, "load_handover", _refuse_the_read),
+        pytest.raises(PermissionError),
+    ):
+        outputs.read_output("shape")
 
 
 def test_a_discard_that_left_a_topology_without_its_series_reads_as_not_kept() -> None:

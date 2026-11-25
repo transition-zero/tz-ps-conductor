@@ -102,16 +102,20 @@ class StepOutputs:
 
     def load_output(self, step_key: str, record: str) -> object:
         node = json.loads(record)[_VALUE]
-        self._validate_networks_kept(node)
-        return _load_value(node, self._get_output_type(step_key))
+        try:
+            return _load_value(node, self._get_output_type(step_key))
+        except Exception:
+            self._validate_networks_kept(node)
+            raise
 
     def _validate_networks_kept(self, node: JsonValue) -> None:
-        """A discard the store refuses for one object of a handover leaves the other, and the
-        parquet reader answers for an absent series with an error of its own, not with an
-        absence."""
+        """Asked after a read failed: a discard that took one object of a handover and left
+        the other answers with an error of the parquet reader's own, not with an absence. A
+        handover that is whole leaves the read's own error to the caller."""
         for keys in _iterate_network_keys(node):
-            if not self._object_store.exists(keys.series):
-                raise _build_not_kept_error(keys)
+            for key in (keys.topology, keys.series):
+                if not self._object_store.exists(key):
+                    raise _build_not_kept_error(keys)
 
     def _get_output_type(self, step_key: str) -> Any:
         # Only a step of this run's workflow keeps an output, and its last key part is its id.
@@ -141,16 +145,31 @@ class StepOutputs:
         return sorted(key[len(prefix) + 1 : -len(suffix)] for key in keys if key.endswith(suffix))
 
     def _is_network_kept(self, step_key: str) -> bool:
-        """True for a solve, which keeps its network: a step is a solve when its declared
-        output is a ``FeasibilityReport``. A step that this run's workflow does not declare
-        keeps its network too, for the sweep of decision 6 to take."""
+        """True for a solve, which keeps its network: a step is a solve when the class it
+        recorded is a ``FeasibilityReport``, which is the class the engine reads for the
+        infeasible status. The recorded class and not the declared one, because a declared
+        union or base class names neither what the step answered nor what the engine read. A
+        step whose record or whose class this process cannot read keeps its network too, for
+        the sweep of decision 6 to take."""
         try:
-            output_type = self._get_output_type(step_key)
-        except KeyError:
-            logger.warning("the end of the run left the networks of the step %s", step_key)
+            recorded = self._find_recorded_class(step_key)
+        except Exception:
+            logger.exception("the end of the run left the networks of the step %s", step_key)
             return True
-        members = _list_model_classes(output_type).values()
-        return any(issubclass(member, FeasibilityReport) for member in members)
+        return recorded is not None and issubclass(recorded, FeasibilityReport)
+
+    def _find_recorded_class(self, step_key: str) -> type[BaseModel] | None:
+        """None when the step recorded a network or a plain value, neither of which is a
+        report. Reads no handover."""
+        node = json.loads(self._read_record(step_key))[_VALUE]
+        assert isinstance(node, Mapping)
+        ((kind, held),) = node.items()
+        if kind != _MODEL:
+            return None
+        assert isinstance(held, Mapping)
+        class_name = held[_CLASS]
+        assert isinstance(class_name, str)
+        return _get_model_class(class_name, self._get_output_type(step_key))
 
     def discard_networks(self, step_key: str) -> None:
         """Discards each handover the step owns, and leaves the JSON record whole. A
