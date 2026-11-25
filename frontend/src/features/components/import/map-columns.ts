@@ -1,12 +1,14 @@
 import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model/componentBody";
 import type { ComponentTypeDescription } from "@tz-ps-conductor/sdk/generated/model/componentTypeDescription";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
+import type { PortFamily } from "@tz-ps-conductor/sdk/generated/model/portFamily";
 import { readSeriesHeader } from "#/features/series/csv";
 import { unguardFormula } from "#/lib/formula-guard";
 import {
 	familyMember,
 	gridFields,
-	legacyDisplayName,
+	legacyKey,
+	legacyPort,
 	type TypeSeries,
 } from "../grid/grid-fields";
 
@@ -62,16 +64,7 @@ function matcher(
 			displayed.set(field.display_name, field);
 		}
 	}
-	const byKey = (key: string): Match | undefined => {
-		if (isNameKey(key)) {
-			return NAME;
-		}
-		if (key === "component_type") {
-			return { role: "type" };
-		}
-		if (key === "unmapped") {
-			return { ignored: "unmapped" };
-		}
+	const byField = (key: string): Match | undefined => {
 		const field = description.fields.find(
 			(candidate) => candidate.name === key,
 		);
@@ -84,10 +77,33 @@ function matcher(
 		}
 		return undefined;
 	};
-	// A legacy name is its key title-cased, so the key is found by undoing that.
+	const byKey = (key: string): Match | undefined => {
+		if (isNameKey(key)) {
+			return NAME;
+		}
+		if (key === "component_type") {
+			return { role: "type" };
+		}
+		if (key === "unmapped") {
+			return { ignored: "unmapped" };
+		}
+		return byField(key);
+	};
 	const byLegacy = (text: string): Match | undefined => {
-		const key = text.toLowerCase().replaceAll(" ", "_");
-		return legacyDisplayName(key) === text ? byKey(key) : undefined;
+		const key = legacyKey(text);
+		const found = key === undefined ? undefined : byField(key);
+		if (found !== undefined) {
+			return found;
+		}
+		for (const family of description.port_families) {
+			const port = legacyPort(family, text);
+			const member =
+				port === undefined ? undefined : byField(`${family.name}${port}`);
+			if (member !== undefined) {
+				return member;
+			}
+		}
+		return undefined;
 	};
 	const byDisplay = (text: string): Match | undefined => {
 		const field = displayed.get(text);
@@ -114,13 +130,18 @@ function matcher(
 }
 
 /**
- * The input of `fields` a pasted header names, matched as an import matches a column,
- * so a header in any form an import accepts fills the same field.
+ * The input of `fields`, or of a port family's member `fields` lacks, a pasted header
+ * names, matched as an import matches a column, so a header in any form an import
+ * accepts fills the same field.
  */
 export function fieldMatcher(
 	fields: readonly FieldDescription[],
+	portFamilies: readonly PortFamily[],
 ): (header: string) => FieldDescription | undefined {
-	const match = matcher({ fields: [...fields], port_families: [] }, fields);
+	const match = matcher(
+		{ fields: [...fields], port_families: [...portFamilies] },
+		fields,
+	);
 	return (header) => {
 		const found = match(header);
 		return found !== undefined && "role" in found && found.role === "field"

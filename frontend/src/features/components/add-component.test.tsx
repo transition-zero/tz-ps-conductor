@@ -26,6 +26,7 @@ import {
 	fieldReference,
 	network,
 	networkPage,
+	portFamily,
 	project,
 	projectPage,
 	version,
@@ -2097,6 +2098,44 @@ describe("separate values", () => {
 					type: "generators",
 					name: "G2",
 					body: { bus: "ES2", [field]: 250 },
+				},
+			]);
+		},
+	);
+
+	test.each(["bus2", "Bus2"])(
+		"a table pasted with a %s header fills a port the grid has no column for",
+		async (header) => {
+			// Arrange
+			arrange();
+			server.use(
+				http.get("*/frameworks/:framework/component-types/generators", () =>
+					HttpResponse.json({
+						...DESCRIPTIONS.generators,
+						port_families: [
+							portFamily("bus", "bus", { references: fieldReference("Bus") }),
+						],
+					}),
+				),
+			);
+			await renderComponentGrid();
+			const sheet = await openSheet();
+			await userEvent.clear(sheet.getByRole("textbox", { name: "Name" }));
+
+			// Act
+			await userEvent.paste(`name\tbus\t${header}\nG1\tES1\tES2\n`);
+			await userEvent.click(
+				sheet.getByRole("button", { name: "Add to draft" }),
+			);
+
+			// Assert
+			await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+			expect(storedDraft().entries).toEqual([
+				{
+					op: "create",
+					type: "generators",
+					name: "G1",
+					body: { bus: "ES1", bus2: "ES2" },
 				},
 			]);
 		},

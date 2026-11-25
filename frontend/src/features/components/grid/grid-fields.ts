@@ -3,6 +3,7 @@ import type { ComponentTypeDescription } from "@tz-ps-conductor/sdk/generated/mo
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
 import type { FieldReference } from "@tz-ps-conductor/sdk/generated/model/fieldReference";
 import { ParameterGroup } from "@tz-ps-conductor/sdk/generated/model/parameterGroup";
+import type { PortFamily } from "@tz-ps-conductor/sdk/generated/model/portFamily";
 import type { ReferenceTarget } from "../reference-command";
 
 // attribute -> component name -> number of timesteps
@@ -71,12 +72,9 @@ function memberField(
 	};
 }
 
-/**
- * The name the backend gave field `key` before fields were named by hand: the key
- * title-cased as Python's `str.title()` does it. An import or a paste still accepts it,
- * so a table headed that way keeps matching.
- */
-export function legacyDisplayName(key: string): string {
+// The name the backend gave field `key` before fields were named by hand: the key
+// title-cased as Python's `str.title()` does it.
+function legacyDisplayName(key: string): string {
 	return key
 		.replaceAll("_", " ")
 		.toLowerCase()
@@ -84,6 +82,31 @@ export function legacyDisplayName(key: string): string {
 			/(^|[^a-z])([a-z])/g,
 			(_, before: string, letter: string) => before + letter.toUpperCase(),
 		);
+}
+
+/**
+ * The key whose legacy display name `text` is, so an import or a paste still accepts a
+ * table headed that way. Only a field or a port's key may be looked up by it: `Name` or
+ * `Component Type` is a column of a file's own, not a legacy name.
+ */
+export function legacyKey(text: string): string | undefined {
+	const key = text.toLowerCase().replaceAll(" ", "_");
+	return legacyDisplayName(key) === text ? key : undefined;
+}
+
+/**
+ * The port number of the member of `family` whose legacy display name `text` is: its
+ * base's legacy name with the number in place of a trailing one, else after a space,
+ * as `memberField` names it (`Bus2` for `Bus1`, `Cyclic Delay 2` for `Cyclic Delay`).
+ */
+export function legacyPort(
+	family: PortFamily,
+	text: string,
+): string | undefined {
+	const base = legacyDisplayName(family.base);
+	const stem = /\d$/.test(base) ? base.replace(/\d+$/, "") : `${base} `;
+	const port = text.startsWith(stem) ? text.slice(stem.length) : "";
+	return isPortNumber(port) ? port : undefined;
 }
 
 // The port-family member `key` names, described as its family's base is.

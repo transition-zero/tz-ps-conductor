@@ -8,7 +8,8 @@ import {
 	gridFields,
 	isSet,
 	isStatisticName,
-	legacyDisplayName,
+	legacyKey,
+	legacyPort,
 	parseValue,
 	stepsOf,
 	type TypeSeries,
@@ -116,21 +117,31 @@ function mapColumns(
 	type Match = Column | { ignored: Ignored };
 	const asField = (each: FieldDescription): Match =>
 		each.is_output ? { ignored: "output" } : { role: "field", field: each };
-	const byKey = (key: string): Match | undefined => {
-		if (key === "name" || key === "Name") return { role: "name" };
-		if (key === "component_type") return { role: "type" };
-		if (key === "unmapped") return { ignored: "unmapped" };
-		if (isStatisticName(key)) return { ignored: "statistic" };
+	const byField = (key: string): Match | undefined => {
 		const own = description.fields.find((each) => each.name === key);
 		if (own !== undefined) return asField(own);
 		const member = familyMember(description, key);
 		if (member === undefined) return undefined;
 		return member.input ? asField(member.field) : { ignored: "output" };
 	};
-	// A legacy name is its key title-cased, so the key is found by undoing that.
-	const byLegacy = (text: string) => {
-		const key = text.toLowerCase().replaceAll(" ", "_");
-		return legacyDisplayName(key) === text ? byKey(key) : undefined;
+	const byKey = (key: string): Match | undefined => {
+		if (key === "name" || key === "Name") return { role: "name" };
+		if (key === "component_type") return { role: "type" };
+		if (key === "unmapped") return { ignored: "unmapped" };
+		if (isStatisticName(key)) return { ignored: "statistic" };
+		return byField(key);
+	};
+	const byLegacy = (text: string): Match | undefined => {
+		const key = legacyKey(text);
+		const found = key === undefined ? undefined : byField(key);
+		if (found !== undefined) return found;
+		for (const family of description.port_families) {
+			const port = legacyPort(family, text);
+			const member =
+				port === undefined ? undefined : byField(`${family.name}${port}`);
+			if (member !== undefined) return member;
+		}
+		return undefined;
 	};
 	const byText = (text: string) => {
 		const shown = displayed.get(text);

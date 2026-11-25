@@ -70,6 +70,8 @@ DISPLAY_NAMES: Final[dict[str, str]] = {
     "storage_cap_min": "Min storage capacity",
     "storage_discharge_depth": "Min state of charge",
     "storage_initial": "Initial storage",
+    "storage_intra_cluster_max": "Max virtual intra-cluster stored carrier",
+    "storage_intra_cluster_min": "Min virtual intra-cluster stored carrier",
     "storage_loss": "Storage loss",
     "systemwide_capacity_factor": "System-wide capacity factor",
     "systemwide_levelised_cost": "System-wide levelised cost of energy",

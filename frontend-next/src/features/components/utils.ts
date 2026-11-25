@@ -13,6 +13,7 @@ import {
 	type IncomingReference,
 	type Network,
 	ParameterGroup,
+	type PortFamily,
 	type TypeSection,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
@@ -272,14 +273,9 @@ function memberField(
 	};
 }
 
-/**
- * The name the backend gave field `key` before fields were named by hand: the key
- * title-cased as Python's `str.title()` does it. An import still accepts it, so a file
- * headed that way keeps matching.
- *
- * @example legacyDisplayName("p_nom") // "P Nom"; "co2_emissions" is "Co2 Emissions"
- */
-export function legacyDisplayName(key: string): string {
+// The name the backend gave field `key` before fields were named by hand: the key
+// title-cased as Python's `str.title()` does it.
+function legacyDisplayName(key: string): string {
 	return key
 		.replaceAll("_", " ")
 		.toLowerCase()
@@ -287,6 +283,35 @@ export function legacyDisplayName(key: string): string {
 			/(^|[^a-z])([a-z])/g,
 			(_, before: string, letter: string) => before + letter.toUpperCase(),
 		);
+}
+
+/**
+ * The key whose legacy display name `text` is, so an import still accepts a file headed
+ * that way. Only a field or a port's key may be looked up by it: `Name` or
+ * `Component Type` is a column of a file's own, not a legacy name.
+ *
+ * @example legacyKey("P Nom") // "p_nom"; legacyKey("Co2 Emissions") is "co2_emissions"
+ */
+export function legacyKey(text: string): string | undefined {
+	const key = text.toLowerCase().replaceAll(" ", "_");
+	return legacyDisplayName(key) === text ? key : undefined;
+}
+
+/**
+ * The port number of the member of `family` whose legacy display name `text` is: its
+ * base's legacy name with the number in place of a trailing one, else after a space,
+ * as `memberField` names it.
+ *
+ * @example legacyPort(link.cyclic_delay, "Cyclic Delay 2") // "2"; "Bus2" for bus1's is "2"
+ */
+export function legacyPort(
+	family: PortFamily,
+	text: string,
+): string | undefined {
+	const base = legacyDisplayName(family.base);
+	const stem = /\d$/.test(base) ? base.replace(/\d+$/, "") : `${base} `;
+	const port = text.startsWith(stem) ? text.slice(stem.length) : "";
+	return isPortNumber(port) ? port : undefined;
 }
 
 /**

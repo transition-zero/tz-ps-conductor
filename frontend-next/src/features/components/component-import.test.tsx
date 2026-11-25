@@ -292,6 +292,39 @@ test("a header in a field's legacy display name still names it, beside a header 
 	});
 });
 
+test("a Component Type column of the file's own is ignored, not read as the row's type", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	const dialog = await upload(
+		["name,bus,Component Type", "New A,Z1,thermal"].join("\n"),
+	);
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent("1 added");
+	expect(
+		dialog.getByText("Component Type matches no field and is ignored."),
+	).toBeVisible();
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 1 generator" }),
+	);
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "New A",
+				body: { bus: "Z1" },
+			},
+		],
+	});
+});
+
 const portFamily = (name: string, base: string): PortFamily => ({
 	name,
 	members: `${name}2, ${name}3, …`,
@@ -304,7 +337,7 @@ const portFamily = (name: string, base: string): PortFamily => ({
 const describedAs = (
 	name: string,
 	display: string,
-	value_type: "string" | "float",
+	value_type: "string" | "float" | "bool",
 ) => ({
 	...field(name, { value_type }),
 	display_name: display,
@@ -318,10 +351,14 @@ test.each([
 		fields: [
 			describedAs("bus0", "From bus", "string"),
 			describedAs("bus1", "To bus", "string"),
+			describedAs("cyclic_delay", "Cyclic delay", "bool"),
 		],
-		families: [portFamily("bus", "bus1")],
-		csv: "name,bus0,Bus1,Bus2\nNew chp,Z1,Z2,Z3",
-		body: { bus0: "Z1", bus1: "Z2", bus2: "Z3" },
+		families: [
+			portFamily("bus", "bus1"),
+			portFamily("cyclic_delay", "cyclic_delay"),
+		],
+		csv: "name,bus0,Bus1,Bus2,Cyclic Delay 2\nNew chp,Z1,Z2,Z3,false",
+		body: { bus0: "Z1", bus1: "Z2", bus2: "Z3", cyclic_delay2: false },
 	},
 	{
 		type: "processes",

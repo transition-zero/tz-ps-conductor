@@ -610,6 +610,62 @@ test.each([
 	},
 );
 
+test("a header in a port's legacy display name names it where its base's name ends in no number", async () => {
+	// Arrange
+	arrange({
+		description: componentTypeDescription("Link", "links", {
+			fields: [
+				field("bus0", { display_name: "From bus", value_type: "string" }),
+				field("bus1", { display_name: "To bus", value_type: "string" }),
+				field("cyclic_delay", {
+					display_name: "Cyclic delay",
+					value_type: "bool",
+				}),
+			],
+			port_families: [
+				portFamily("bus", "bus1"),
+				portFamily("cyclic_delay", "cyclic_delay"),
+			],
+		}),
+		rows: [],
+	});
+	const dialog = await importFile(
+		textFile("old.csv", "name,bus0,bus1,Cyclic Delay 2\nchp,gas,ES1,false\n"),
+		"links",
+	);
+	await review(dialog);
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Add 1" }));
+
+	// Assert
+	expect(entries()?.[0]?.body).toEqual({
+		bus0: "gas",
+		bus1: "ES1",
+		cyclic_delay2: false,
+	});
+});
+
+test("a Component Type column of the file's own is ignored, not read as the row's type", async () => {
+	// Arrange
+	arrange();
+	const dialog = await importFile(
+		textFile("typed.csv", "name,bus,Component Type\nG1,ES1,thermal\n"),
+	);
+	await review(dialog);
+	expect(
+		within(dialog).getByText("Component Type matches no field and is ignored."),
+	).toBeInTheDocument();
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Add 1" }));
+
+	// Assert
+	expect(entries()).toEqual([
+		{ op: "create", type: "generators", name: "G1", body: { bus: "ES1" } },
+	]);
+});
+
 describe("export", () => {
 	const downloads = captureDownloads();
 

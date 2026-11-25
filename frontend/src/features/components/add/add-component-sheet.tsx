@@ -2,6 +2,7 @@ import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extende
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import { ParameterGroup } from "@tz-ps-conductor/sdk/generated/model/parameterGroup";
+import type { PortFamily } from "@tz-ps-conductor/sdk/generated/model/portFamily";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { CopySeriesDialog } from "#/features/series/copy-series-dialog";
@@ -77,6 +78,7 @@ export interface AddComponentProps {
 	type: string;
 	componentType: string;
 	fields: readonly FieldDescription[];
+	portFamilies: readonly PortFamily[];
 	shownColumns: ReadonlySet<string>;
 	rows: readonly DraftRow[];
 	targetsOf: (field: FieldDescription) => ReferenceTarget[];
@@ -192,6 +194,39 @@ function listNames(names: readonly string[]): string {
 	);
 }
 
+// `members` are port-family members a paste named that `fields` lacks, each placed after
+// its family's base and the members already there, as the grid places them.
+function withMembers(
+	fields: readonly FieldDescription[],
+	members: readonly FieldDescription[],
+	portFamilies: readonly PortFamily[],
+): readonly FieldDescription[] {
+	if (members.length === 0) {
+		return fields;
+	}
+	const placed = [...fields];
+	for (const member of members) {
+		const family = portFamilies
+			.map((family) => ({ family, pattern: new RegExp(family.pattern) }))
+			.find(({ pattern }) => pattern.test(member.name));
+		let after = placed.length;
+		if (family !== undefined) {
+			const last = [...placed]
+				.reverse()
+				.findIndex(
+					(field) =>
+						field.name === family.family.base ||
+						family.pattern.test(field.name),
+				);
+			if (last >= 0) {
+				after = placed.length - last;
+			}
+		}
+		placed.splice(after, 0, member);
+	}
+	return placed;
+}
+
 function sourceTexts(
 	fields: readonly FieldDescription[],
 	source: SheetSource | undefined,
@@ -289,7 +324,8 @@ function AddComponentForm({
 	baseVersion,
 	type,
 	componentType,
-	fields,
+	fields: given,
+	portFamilies,
 	shownColumns,
 	rows,
 	targetsOf,
@@ -323,6 +359,10 @@ function AddComponentForm({
 		new Set(),
 	);
 	const [focusName, setFocusName] = useState<number>();
+	const [pastedMembers, setPastedMembers] = useState<
+		readonly FieldDescription[]
+	>([]);
+	const fields = withMembers(given, pastedMembers, portFamilies);
 	const series = new Set(source?.series);
 	const heldSeries = fields.filter(
 		(field) => editing !== undefined && series.has(field.name),
@@ -567,17 +607,28 @@ function AddComponentForm({
 		if (nameHeader === undefined) {
 			return false;
 		}
-		const fieldOf = fieldMatcher(fields);
+		const fieldOf = fieldMatcher(fields, portFamilies);
 		const matched = new Map<string, FieldDescription>();
+		const members: FieldDescription[] = [];
 		for (const header of read.headers) {
 			const named = fieldOf(header);
-			const field = inputs.find((input) => input.name === named?.name);
+			const member =
+				named !== undefined &&
+				offered(named) &&
+				!fields.some((field) => field.name === named.name)
+					? named
+					: undefined;
+			const field =
+				inputs.find((input) => input.name === named?.name) ?? member;
 			if (
 				header !== nameHeader &&
 				field !== undefined &&
-				![...matched.values()].includes(field)
+				![...matched.values()].some(({ name }) => name === field.name)
 			) {
 				matched.set(header, field);
+				if (field === member) {
+					members.push(member);
+				}
 			}
 		}
 		const unnamed = read.rows.find(
@@ -616,9 +667,13 @@ function AddComponentForm({
 				);
 			}
 		}
-		if (others.some((field) => field.name in { ...shared, ...split })) {
+		if (
+			members.length > 0 ||
+			others.some((field) => field.name in { ...shared, ...split })
+		) {
 			setShowAll(true);
 		}
+		setPastedMembers((current) => [...current, ...members]);
 		setPasteProblem(undefined);
 		setNames(added);
 		setTexts((current) => ({ ...current, ...shared }));

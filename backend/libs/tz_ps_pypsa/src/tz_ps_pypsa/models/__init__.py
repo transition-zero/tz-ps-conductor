@@ -1402,7 +1402,7 @@ component_types = (
                 name="maintenance_start",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Maintenance Start",
+                display_name="Maintenance start",
                 description=(
                     "Whether a maintenance event begins in the snapshot (1 is yes, 0 "
                     "is no). Only returned if `maintainable=True`."
@@ -1790,7 +1790,7 @@ component_types = (
                 name="g",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Conductance",
+                display_name="Shunt conductance",
                 description="Shunt conductivity. Shunt admittance is $y = g + jb$.",
                 is_output_field=False,
                 kind=AttributeKind.INPUT,
@@ -1820,7 +1820,7 @@ component_types = (
                 name="b",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Susceptance",
+                display_name="Shunt susceptance",
                 description=(
                     "Shunt susceptance. If the line has shunt capacitance $C$ in "
                     "Farads then $b = 2\\\\pi f C$ where $f$ is the frequency in Hertz. "
@@ -3351,7 +3351,7 @@ component_types = (
                 name="maintenance_start",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Maintenance Start",
+                display_name="Maintenance start",
                 description=(
                     "Whether a maintenance event begins in the snapshot (1 is yes, 0 "
                     "is no). Only returned if `maintainable=True`."
@@ -4085,7 +4085,7 @@ component_types = (
                 name="p_min_pu",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Min output",
+                display_name="Min flow",
                 description=(
                     "Minimal dispatch per unit of `p_nom` for the process. Can also "
                     "be negative. A static scalar, or a per-timestep series with one "
@@ -4119,7 +4119,7 @@ component_types = (
                 name="p_max_pu",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Max output",
+                display_name="Max flow",
                 description=(
                     "Maximal dispatch per unit of `p_nom` for the process. Can also "
                     "be negative. A static scalar, or a per-timestep series with one "
@@ -4239,7 +4239,7 @@ component_types = (
                 name="cyclic_delay0",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.BOOL,
-                display_name="Cyclic Delay0",
+                display_name="Cyclic delay at bus 0",
                 description=(
                     "Whether delayed energy wraps cyclically from end to start of the "
                     "optimization period. If False, energy is lost at the tail and "
@@ -4276,7 +4276,7 @@ component_types = (
                 name="cyclic_delay1",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.BOOL,
-                display_name="Cyclic Delay1",
+                display_name="Cyclic delay at bus 1",
                 description=(
                     "Whether delayed energy wraps cyclically from end to start of the "
                     "optimization period. If False, energy is lost at the tail and "
@@ -4585,7 +4585,7 @@ component_types = (
                 name="maintenance_start",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Maintenance Start",
+                display_name="Maintenance start",
                 description=(
                     "Whether a maintenance event begins in the snapshot (1 is yes, 0 "
                     "is no). Only returned if `maintainable=True`."
@@ -6501,7 +6501,7 @@ component_types = (
                 name="g",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Conductance",
+                display_name="Shunt conductance",
                 description=(
                     "Shunt conductivity (per unit, using `s_nom` as base power and "
                     "`v_nom` as base voltage). Ignored if type defined."
@@ -6535,7 +6535,7 @@ component_types = (
                 name="b",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Susceptance",
+                display_name="Shunt susceptance",
                 description=(
                     "Shunt susceptance (per unit, using `s_nom` as base power and "
                     "`v_nom` as base voltage). Ignored if type defined."
