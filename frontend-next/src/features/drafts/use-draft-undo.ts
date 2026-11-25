@@ -100,7 +100,8 @@ export const useDraftUndo = create<{
 				componentPart(after) === componentPart(before) &&
 				seriesPart(after) === seriesPart(before)
 			) {
-				record(project, network, past, held?.step ?? 0);
+				// Nothing changed, so an emptied draft's kept history stays.
+				record(project, network, past, held?.step ?? 0, true);
 				return undefined;
 			}
 			const step = ++steps;

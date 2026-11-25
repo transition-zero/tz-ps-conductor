@@ -1,6 +1,6 @@
 import type { ErrorEvent, MapRef } from "@vis.gl/react-maplibre";
 import type { AJAXError } from "maplibre-gl";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useInspector } from "@/features/inspector/use-inspector";
 import {
 	BASEMAP_STYLE,
@@ -44,6 +44,7 @@ export function MapView({
 	pinned,
 	selected,
 	onSelect,
+	onRefreshRetry,
 }: {
 	network: Network;
 	project: string;
@@ -52,6 +53,8 @@ export function MapView({
 	pinned?: string;
 	selected?: string;
 	onSelect: (selected: string | undefined) => void;
+	// Set while a failed read of a newer map leaves this one drawn.
+	onRefreshRetry?: () => void;
 }) {
 	const [basemap, setBasemap] = useState({
 		attempt: 0,
@@ -146,14 +149,20 @@ export function MapView({
 		useMapTable.setState({ type: next, reveal: null });
 		useMapLayout.setState({ split: true });
 	};
+	// A fly the prompt holds runs on the map drawn when it is confirmed.
+	const latest = useRef(network);
+	useEffect(() => {
+		latest.current = network;
+	}, [network]);
 	const fly = (next: Selection) =>
 		useInspector.getState().guard(() => {
 			useInspector.getState().close();
 			onSelect(`${next.type}/${next.name}`);
+			const drawnNow = latest.current;
 			const buses = new Set(
-				network.ports[next.type].find(({ name }) => name === next.name)?.buses,
+				drawnNow.ports[next.type].find(({ name }) => name === next.name)?.buses,
 			);
-			const points = network.spots
+			const points = drawnNow.spots
 				.filter((spot) => spot.names.some((bus) => buses.has(bus)))
 				.map((spot) => spot.at);
 			const ref = map.current;
@@ -319,6 +328,13 @@ export function MapView({
 				tilesFailed={basemap.failed || basemap.tilesFailed}
 				unplotted={network.hidden}
 				belowChip={Boolean(chip)}
+				onRefreshRetry={
+					onRefreshRetry &&
+					(() => {
+						section.current?.focus();
+						onRefreshRetry();
+					})
+				}
 				onRetry={() => {
 					section.current?.focus();
 					setBasemap((was) => ({

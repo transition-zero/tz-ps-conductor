@@ -1,4 +1,4 @@
-import { t } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import { useQueries } from "@tanstack/react-query";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import { getListFrameworkStandardTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
@@ -44,6 +44,7 @@ export function useReferenceNames(
 	editing: EditScope,
 	fields: readonly FieldDescription[],
 ): ReadonlyMap<string, ReferenceNames> {
+	const { t } = useLingui();
 	const { project, name, framework, base, tokens } = editing;
 	const draft = useDraft(project, name);
 	const targeted = useMemo(
@@ -143,6 +144,6 @@ export function useReferenceNames(
 					] as const;
 				}),
 			),
-		[targeted, types, catalogued, rows, standard, draft],
+		[targeted, types, catalogued, rows, standard, draft, t],
 	);
 }

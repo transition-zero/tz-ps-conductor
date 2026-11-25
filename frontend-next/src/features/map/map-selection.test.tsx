@@ -1,3 +1,5 @@
+import type { QueryClient } from "@tanstack/react-query";
+import { getListComponentsQueryKey } from "@tz-ps-conductor/sdk/generated/components/components";
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBody,
@@ -22,6 +24,7 @@ import {
 import { useInspector } from "@/features/inspector/use-inspector";
 import { HOVER_OPACITY } from "@/features/map/constants";
 import { ABOVE_BUBBLES } from "@/features/map/map-hits";
+import { networkMapQueryOptions } from "@/features/map/network";
 import { useMapLayout } from "@/features/map/use-map-layout";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
@@ -173,6 +176,11 @@ function clickAt() {
 		fireMapEvent("onClick", { point: { x: 200, y: 200 }, features: [] });
 	});
 }
+
+const mapKeyAt = (version: string) =>
+	networkMapQueryOptions("gb", "zonal", version).queryKey;
+const linesKeyAt = (version: string) =>
+	getListComponentsQueryKey("gb", "zonal", "lines", { version });
 
 async function settle() {
 	await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
@@ -3419,6 +3427,105 @@ describe("editing", () => {
 		expect(router.state.location.search).toEqual({ selected: "lines/n-c" });
 	});
 
+	// Serves v2 as SMALL and v3 with North moved, and gives the step to v3.
+	const moveNorthAtV3 = () => {
+		let current = "v2";
+		const moved = networkMap({
+			buses: [
+				{ name: "North", x: 20, y: 60, v_nom: 380 },
+				{ name: "Capital", x: 11, y: 51 },
+				{ name: "South", x: 11.5, y: 48 },
+			],
+			lines: [{ name: "n-c", bus0: "North", bus1: "Capital", s_nom: 500 }],
+		});
+		server.use(
+			getGetNetworkMockHandler(({ params }) =>
+				getGetNetworkResponseMock({
+					name: String(params.name),
+					version_id: current,
+					framework: "pypsa",
+				}),
+			),
+			getGetNetworkMapMockHandler(({ request }) => {
+				const version = new URL(request.url).searchParams.get("version");
+				return version === "v3"
+					? { ...moved, version_id: "v3" }
+					: { ...SMALL, version_id: version ?? "v2" };
+			}),
+		);
+		return async (queryClient: QueryClient) => {
+			current = "v3";
+			await act(() =>
+				queryClient.invalidateQueries({
+					queryKey: getGetNetworkQueryKey("gb", "zonal"),
+				}),
+			);
+			await waitFor(() =>
+				expect(queryClient.getQueryData(mapKeyAt("v3"))).toBeDefined(),
+			);
+			await settle();
+		};
+	};
+
+	test("a fly confirmed after the map moves to a new version flies to the row's place on it", async () => {
+		// Arrange
+		const toV3 = moveNorthAtV3();
+		const { queryClient } = await openMap();
+		const aside = await editLine();
+		await typePower(aside, "700");
+		await userEvent.click(screen.getByRole("button", { name: "Split" }));
+		await userEvent.click(
+			within(screen.getByRole("group", { name: "Component types" })).getByRole(
+				"button",
+				{ name: /^Buses/ },
+			),
+		);
+		const grid = await screen.findByRole("grid", { name: "Buses" });
+		await userEvent.click(
+			await within(grid).findByRole("button", { name: "North" }),
+		);
+		const prompt = await discardPrompt();
+		await toV3(queryClient);
+		mapDouble.ref.fitBounds.mockClear();
+
+		// Act
+		await userEvent.click(
+			within(prompt).getByRole("button", { name: "Discard" }),
+		);
+
+		// Assert
+		expect(mapDouble.ref.fitBounds).toHaveBeenCalledExactlyOnceWith(
+			[
+				[20, 60],
+				[20, 60],
+			],
+			expect.anything(),
+		);
+	});
+
+	test("a component opened after the map moves to a new version opens at that version", async () => {
+		// Arrange
+		const toV3 = moveNorthAtV3();
+		const { queryClient } = await openMap();
+		const aside = await editLine();
+		await typePower(aside, "700");
+		click("buses", named("buses", "Capital"));
+		const prompt = await discardPrompt();
+		await toV3(queryClient);
+
+		// Act
+		await userEvent.click(
+			within(prompt).getByRole("button", { name: "Discard" }),
+		);
+
+		// Assert
+		await inspector("Capital");
+		expect(useInspector.getState().target).toMatchObject({
+			component: "Capital",
+			version: "v3",
+		});
+	});
+
 	test("Select in the map menu with input asks first", async () => {
 		// Arrange
 		const { router } = await openMap();
@@ -3637,6 +3744,9 @@ describe("editing", () => {
 				queryKey: getGetNetworkQueryKey("gb", "zonal"),
 			}),
 		);
+		await waitFor(() =>
+			expect(queryClient.getQueryData(mapKeyAt("v3"))).toBeDefined(),
+		);
 		await settle();
 
 		// Assert
@@ -3673,21 +3783,21 @@ describe("editing", () => {
 					framework: "pypsa",
 				}),
 			),
-			http.get("*/projects/:project/networks/:name/map", ({ request }) => {
+			getGetNetworkMapMockHandler(({ request }) => {
 				const version = new URL(request.url).searchParams.get("version");
-				return version === "v3"
-					? HttpResponse.json(
-							{
-								type: "/problems/version-not-found",
-								title: "Version not found",
-								status: 404,
-							},
-							{
-								status: 404,
-								headers: { "content-type": "application/problem+json" },
-							},
-						)
-					: HttpResponse.json({ ...SMALL, version_id: version ?? "v2" });
+				if (version === "v3")
+					throw HttpResponse.json(
+						{
+							type: "/problems/version-not-found",
+							title: "Version not found",
+							status: 404,
+						},
+						{
+							status: 404,
+							headers: { "content-type": "application/problem+json" },
+						},
+					);
+				return { ...SMALL, version_id: version ?? "v2" };
 			}),
 		);
 		const { queryClient } = await openMap();
@@ -3700,6 +3810,9 @@ describe("editing", () => {
 			queryClient.invalidateQueries({
 				queryKey: getGetNetworkQueryKey("gb", "zonal"),
 			}),
+		);
+		await waitFor(() =>
+			expect(queryClient.getQueryState(mapKeyAt("v3"))?.status).toBe("error"),
 		);
 		await settle();
 
@@ -3730,6 +3843,57 @@ describe("editing", () => {
 		expect(useInspector.getState().target).toBeNull();
 	});
 
+	test("a refresh whose map read fails keeps the map and the input, and offers to read the map again", async () => {
+		// Arrange
+		let current = "v2";
+		let failing = true;
+		server.use(
+			getGetNetworkMockHandler(({ params }) =>
+				getGetNetworkResponseMock({
+					name: String(params.name),
+					version_id: current,
+					framework: "pypsa",
+				}),
+			),
+			getGetNetworkMapMockHandler(({ request }) => {
+				const version = new URL(request.url).searchParams.get("version");
+				if (version === "v3" && failing)
+					throw HttpResponse.json(
+						{ type: "about:blank", title: "Unavailable", status: 503 },
+						{ status: 503 },
+					);
+				return { ...SMALL, version_id: version ?? "v2" };
+			}),
+		);
+		const { queryClient } = await openMap();
+		const aside = await editLine();
+		const power = await typePower(aside, "700");
+		current = "v3";
+		await act(() =>
+			queryClient.invalidateQueries({
+				queryKey: getGetNetworkQueryKey("gb", "zonal"),
+			}),
+		);
+		const retry = await screen.findByRole("button", { name: "Retry" });
+		expect(screen.getByRole("status")).toHaveTextContent(
+			"The map didn't refresh",
+		);
+		failing = false;
+
+		// Act
+		await userEvent.click(retry);
+
+		// Assert
+		await waitFor(() =>
+			expect(queryClient.getQueryData(mapKeyAt("v3"))).toBeDefined(),
+		);
+		await waitFor(() =>
+			expect(screen.queryByRole("button", { name: "Retry" })).toBeNull(),
+		);
+		expect(power).toBeVisible();
+		expect(power).toHaveValue("700");
+	});
+
 	test("Apply waits for the new version's series as well as its rows", async () => {
 		// Arrange
 		let release = () => {};
@@ -3745,12 +3909,11 @@ describe("editing", () => {
 		const { queryClient } = await openMap();
 		const aside = await editLine();
 		await typePower(aside, "700");
-		const read: string[] = [];
+		const seriesAsked: string[] = [];
 		server.use(
 			getListComponentsMockHandler(({ request, params }) => {
 				const version =
 					new URL(request.url).searchParams.get("version") ?? "v2";
-				read.push(`${String(params.type)}@${version}`);
 				const items = ROWS[String(params.type)] ?? [];
 				return {
 					version_id: version,
@@ -3762,6 +3925,7 @@ describe("editing", () => {
 			}),
 			getGetNetworkSeriesIndexMockHandler(async ({ request }) => {
 				const version = new URL(request.url).searchParams.get("version");
+				seriesAsked.push(version ?? "v2");
 				if (version !== "v3")
 					return { version_id: version ?? "v2", series: {} };
 				await held;
@@ -3779,7 +3943,10 @@ describe("editing", () => {
 			);
 		});
 		await settle();
-		await waitFor(() => expect(read).toContain("lines@v3"));
+		await waitFor(() => {
+			expect(queryClient.getQueryData(linesKeyAt("v3"))).toBeDefined();
+			expect(seriesAsked).toContain("v3");
+		});
 		await settle();
 
 		// Assert
@@ -3812,6 +3979,7 @@ describe("editing", () => {
 			})),
 			getGetNetworkSeriesIndexMockHandler(async ({ request }) => {
 				const version = new URL(request.url).searchParams.get("version");
+				seriesAsked.push(version ?? "v2");
 				if (version === "v3") {
 					await held;
 					return { version_id: "v3", series: {} };
@@ -3820,12 +3988,11 @@ describe("editing", () => {
 				return { version_id: version ?? "v2", series };
 			}),
 		);
-		const read: string[] = [];
+		const seriesAsked: string[] = [];
 		server.use(
 			getListComponentsMockHandler(({ request, params }) => {
 				const version =
 					new URL(request.url).searchParams.get("version") ?? "v2";
-				read.push(`${String(params.type)}@${version}`);
 				const items = ROWS[String(params.type)] ?? [];
 				return {
 					version_id: version,
@@ -3850,7 +4017,10 @@ describe("editing", () => {
 			);
 		});
 		await settle();
-		await waitFor(() => expect(read).toContain("lines@v3"));
+		await waitFor(() => {
+			expect(queryClient.getQueryData(linesKeyAt("v3"))).toBeDefined();
+			expect(seriesAsked).toContain("v3");
+		});
 		await settle();
 
 		// Assert

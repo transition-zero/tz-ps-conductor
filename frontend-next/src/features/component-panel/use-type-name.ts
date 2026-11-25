@@ -5,15 +5,15 @@ export function useTypeName(
 	componentType: string | undefined,
 ): string {
 	const { t } = useLingui();
-	const names: Record<string, string> = {
-		buses: t`Bus`,
-		lines: t`Line`,
-		links: t`Link`,
-		transformers: t`Transformer`,
-		generators: t`Generator`,
-		loads: t({ message: "Load", context: "component type" }),
-		storage_units: t`Storage unit`,
-		stores: t({ message: "Store", context: "component type" }),
-	};
-	return names[type] ?? componentType ?? type;
+	const names = new Map([
+		["buses", t`Bus`],
+		["lines", t`Line`],
+		["links", t`Link`],
+		["transformers", t`Transformer`],
+		["generators", t`Generator`],
+		["loads", t({ message: "Load", context: "component type" })],
+		["storage_units", t`Storage unit`],
+		["stores", t({ message: "Store", context: "component type" })],
+	]);
+	return names.get(type) ?? componentType ?? type;
 }
