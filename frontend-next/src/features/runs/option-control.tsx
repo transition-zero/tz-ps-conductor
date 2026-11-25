@@ -4,6 +4,7 @@ import { UNSET_OPTION_VALUE } from "@/features/runs/constants";
 import { ItemsSelect } from "@/features/runs/items-select";
 import { useOptionValueLabel } from "@/features/runs/use-option-value-label";
 import { type ChoiceValue, controlOf } from "@/features/runs/utils";
+import { shownNumber } from "@/lib/format-number";
 import { Input } from "@/ui/input";
 import { Switch } from "@/ui/switch";
 
@@ -24,7 +25,7 @@ export function OptionControl({
 	"aria-invalid": boolean;
 	"aria-describedby": string | undefined;
 }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const valueLabel = useOptionValueLabel();
 	const kind = controlOf(option);
 
@@ -62,11 +63,18 @@ export function OptionControl({
 			/>
 		);
 	}
-	const fallback = option.default == null ? undefined : String(option.default);
+	const defaultText =
+		option.default == null
+			? undefined
+			: typeof option.default === "number"
+				? shownNumber(i18n, option.default)
+				: String(option.default);
 	return (
 		<Input
 			inputMode={kind === "number" ? "decimal" : "text"}
-			placeholder={fallback === undefined ? undefined : t`default ${fallback}`}
+			placeholder={
+				defaultText === undefined ? undefined : t`default ${defaultText}`
+			}
 			value={String(value)}
 			className={className}
 			onChange={(event) => onValueChange(event.target.value)}

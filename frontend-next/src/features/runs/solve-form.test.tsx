@@ -116,7 +116,7 @@ const METHODS = [
 	method("pf", "Power flow", [
 		option("x_tol", "number", {
 			label: "Tolerance",
-			default: 1e-6,
+			default: 1e-7,
 		}),
 		option("distribute_slack", "boolean", {
 			label: "Distribute slack",
@@ -238,6 +238,16 @@ async function openSolve() {
 		await screen.findByRole("dialog", { name: "Solve zonal?" }),
 	);
 	await dialog.findByRole("combobox", { name: "Solver" });
+	return dialog;
+}
+
+async function openSolveWith(field: string) {
+	await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(await screen.findByRole("button", { name: "Solve" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Solve zonal?" }),
+	);
+	await dialog.findByRole("combobox", { name: field });
 	return dialog;
 }
 
@@ -585,7 +595,7 @@ test("a number left at its default shows the default as its placeholder", async 
 	// Assert
 	const tolerance = dialog.getByRole("textbox", { name: "Tolerance" });
 	expect(tolerance).toHaveValue("");
-	expect(tolerance).toHaveAttribute("placeholder", "default 0.000001");
+	expect(tolerance).toHaveAttribute("placeholder", "default 0.0000001");
 });
 
 test("the dialog's Solve opens the Solve page once the run starts", async () => {
@@ -1173,7 +1183,7 @@ test("Solve says which run already solved this version with these options, and c
 	// Assert
 	expect(
 		await dialog.findByText(
-			"Run eeeeeeee already solved this version with these options.",
+			"Run eeeeeeee already solved v5 with these options.",
 		),
 	).toBeVisible();
 	expect(dialog.getByRole("button", { name: "Solve" })).toBeDisabled();
@@ -1207,7 +1217,7 @@ test("a run that solved it since the dialog opened stops the solve on submit", a
 	// Assert
 	expect(
 		await dialog.findByText(
-			"Run ffffffff already solved this version with these options.",
+			"Run ffffffff already solved v5 with these options.",
 		),
 	).toBeVisible();
 	expect(sent).toHaveLength(0);
@@ -1251,4 +1261,54 @@ test("when the runs cannot be read on submit, the solve goes", async () => {
 	// Assert
 	expect(await screen.findByRole("link", { name: "Queued" })).toBeVisible();
 	expect(sent).toHaveLength(1);
+});
+
+test("a method shown whole lists its options of every group", async () => {
+	// Arrange
+	server.use(
+		getListFrameworkMethodsMockHandler({
+			items: [
+				method("mixed", "Mixed", [
+					option("first", "number", { label: "First" }),
+					option("second", "number", {
+						label: "Second",
+						group: { slug: "other", label: "Other" },
+					}),
+				]),
+			],
+		}),
+	);
+
+	// Act
+	const dialog = await openSolveWith("Method");
+
+	// Assert
+	expect(dialog.getByRole("textbox", { name: "First" })).toBeVisible();
+	expect(dialog.getByRole("textbox", { name: "Second" })).toBeVisible();
+});
+
+test("Escape does not close the dialog while the runs are read before the solve is sent", async () => {
+	// Arrange
+	runsAnswer(queued);
+	const dialog = await openSolve();
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getListRunsMockHandler(async ({ request }) => {
+			if (new URL(request.url).searchParams.get("limit") === "200") await held;
+			return { items: listed, total: listed.length, limit: 1, offset: 0 };
+		}),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+	await userEvent.keyboard("{Escape}");
+	await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+
+	// Assert
+	expect(screen.queryByRole("dialog", { name: "Solve zonal?" })).toBeVisible();
+	release();
+	await waitFor(() => expect(sent).toHaveLength(1));
 });

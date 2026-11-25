@@ -22,6 +22,7 @@ import {
 import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
+import { latestRunQueryOptions } from "@/features/runs/utils";
 import { storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
@@ -106,6 +107,7 @@ const CALLIOPE_METHODS = [
 
 let framework: string;
 let versionId: string;
+let allRunsReads: number;
 let listed: Run[];
 let sent: {
 	body: RunCreate | null;
@@ -116,6 +118,7 @@ let sent: {
 beforeEach(() => {
 	framework = "PyPSA";
 	versionId = "id5";
+	allRunsReads = 0;
 	listed = [];
 	sent = [];
 	server.use(
@@ -136,12 +139,13 @@ beforeEach(() => {
 		),
 		getListNetworkVersionsMockHandler({ items: [] }),
 		getGetCapabilitiesMockHandler(),
-		getListRunsMockHandler(() => ({
-			items: listed,
-			total: listed.length,
-			limit: 1,
-			offset: 0,
-		})),
+		getListRunsMockHandler(({ request }) => {
+			const network = new URL(request.url).searchParams.get("network");
+			if (new URL(request.url).searchParams.get("limit") === "200")
+				allRunsReads += 1;
+			const items = listed.filter((run) => run.network?.name === network);
+			return { items, total: items.length, limit: 1, offset: 0 };
+		}),
 		getListFrameworkMethodsMockHandler(({ params }) => ({
 			items: params.framework === "Calliope" ? CALLIOPE_METHODS : PYPSA_METHODS,
 		})),
@@ -262,7 +266,7 @@ test("a repeat of a run is refused with a line under Solve", async () => {
 	// Assert
 	const solve = panel.getByRole("button", { name: "Solve" });
 	const line = await panel.findByText(
-		"Run aaaaaaaa already solved this version with these options.",
+		"Run aaaaaaaa already solved v5 with these options.",
 	);
 	expect(solve).toBeDisabled();
 	expect(solve).toHaveAccessibleDescription(line.textContent ?? "");
@@ -436,4 +440,147 @@ test("with a draft open, the page's Solve opens Save and solve", async () => {
 		await screen.findByRole("dialog", { name: "Save and solve" }),
 	).toBeVisible();
 	expect(sent).toHaveLength(0);
+});
+
+test("Solve reads the network's runs once before it posts", async () => {
+	// Arrange
+	let readsBeforePost = -1;
+	let before = 0;
+	runsAnswer(() => {
+		readsBeforePost = allRunsReads - before;
+		return queued();
+	});
+	const { panel } = await openPage();
+	await waitFor(() => expect(allRunsReads).toBeGreaterThan(0));
+	before = allRunsReads;
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(readsBeforePost).toBe(1);
+});
+
+test("a solve whose answer was lost is claimed, not posted again, once the form has moved to a newer version", async () => {
+	// Arrange
+	runsAnswer(() => {
+		listed = [runOn("r1", "cancelled", "id5")];
+		versionId = "id6";
+		return HttpResponse.error();
+	}, queued);
+	const { panel, queryClient } = await openPage();
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+	await panel.findByRole("alert");
+	await act(() => queryClient.refetchQueries());
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	const solve = () => panel.getByRole("button", { name: /^Solv/ });
+	await waitFor(() =>
+		expect(sent.length > 1 || !solve().hasAttribute("disabled")).toBe(true),
+	);
+	expect(sent).toHaveLength(1);
+	expect(panel.queryByRole("alert")).toBeNull();
+});
+
+test("a method the server refused on one version can be solved once a newer version allows it", async () => {
+	// Arrange
+	runsAnswer(() =>
+		HttpResponse.json(
+			{
+				type: "/problems/method-not-applicable",
+				title: "Not applicable",
+				status: 409,
+				detail: "This version holds no results.",
+			},
+			{ status: 409 },
+		),
+	);
+	const { panel, queryClient } = await openPage();
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+	await panel.findByText("This version holds no results.");
+
+	// Act
+	versionId = "id6";
+	await act(() => queryClient.refetchQueries());
+
+	// Assert
+	await waitFor(() =>
+		expect(panel.queryByText("This version holds no results.")).toBeNull(),
+	);
+	expect(panel.getByRole("button", { name: "Solve" })).toBeEnabled();
+});
+
+test("another network's Solve page starts from that network's latest run, read before", async () => {
+	// Arrange
+	listed = [
+		runOn("r0", "succeeded", "id4", { solve_params: { algorithm: "ipm" } }),
+		getGetRunResponseMock({
+			id: "o1",
+			status: "failed",
+			method: "optimize",
+			solve_params: {},
+			output_version_id: null,
+			network: { project: "gb", name: "other", version_id: "id5" },
+		}) as Run,
+	];
+	const { panel, router, queryClient } = await openPage();
+	await pick(panel, "Algorithm", "Simplex");
+	await queryClient.fetchQuery(latestRunQueryOptions("gb", "other"));
+
+	// Act
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name/solve",
+			params: { project: "gb", name: "other" },
+		}),
+	);
+
+	// Assert
+	expect(await runCard().findByText("Failed")).toBeVisible();
+	const solver = within(screen.getByRole("region", { name: "Solver" }));
+	await waitFor(() =>
+		expect(
+			solver.getByRole("combobox", { name: "Algorithm" }),
+		).toHaveTextContent("Default"),
+	);
+});
+
+test("an invalid option in the group not shown stops Solve and is shown", async () => {
+	// Arrange
+	runsAnswer(queued);
+	const { panel } = await openPage();
+	await userEvent.click(panel.getByRole("button", { name: /^Advanced/ }));
+	await userEvent.type(panel.getByRole("textbox", { name: "Threads" }), "0");
+	await userEvent.click(panel.getByRole("button", { name: "PyPSA" }));
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	expect(await panel.findByText("At least 1.")).toBeVisible();
+	expect(panel.getByRole("button", { name: "HiGHS" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	expect(sent).toHaveLength(0);
+});
+
+test("an option's error is kept while another group is shown", async () => {
+	// Arrange
+	const { panel } = await openPage();
+	await userEvent.click(panel.getByRole("button", { name: /^Advanced/ }));
+	await userEvent.type(panel.getByRole("textbox", { name: "Threads" }), "0");
+	await panel.findByText("At least 1.");
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "PyPSA" }));
+	await userEvent.click(panel.getByRole("button", { name: "HiGHS" }));
+
+	// Assert
+	expect(panel.getByText("At least 1.")).toBeVisible();
+	expect(panel.getByRole("textbox", { name: "Threads" })).toBeInvalid();
 });
