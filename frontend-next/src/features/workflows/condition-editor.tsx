@@ -6,6 +6,7 @@ import { ReferenceMenu } from "@/features/workflows/reference-menu";
 import { Choice, ValueControl } from "@/features/workflows/value-control";
 import {
 	buildReferenceValue,
+	formatReference,
 	isValueObject,
 	readReference,
 } from "@/features/workflows/values";
@@ -215,6 +216,13 @@ function Test({
 				})
 			: undefined;
 	const left = compare === undefined ? inner : compare.left;
+	const leftReference = readReference(left);
+	const previous =
+		compare !== undefined &&
+		isValueObject(compare.right) &&
+		"$previous" in compare.right
+			? readReference(compare.right.$previous)
+			: undefined;
 	const operatorWords: Record<string, string> = {
 		"": t`is true`,
 		"<": "<",
@@ -279,15 +287,41 @@ function Test({
 							: setCompare({ operator }),
 				}))}
 			/>
-			{compare !== undefined && (
-				<ValueControl
-					type={NUMBER}
-					value={compare.right ?? undefined}
-					scope={scope}
-					label={t`What ${label} compares with`}
-					onChange={(next) => setCompare({ right: next ?? 0 })}
-				/>
-			)}
+			{compare !== undefined &&
+				(previous !== undefined ? (
+					<button
+						type="button"
+						aria-label={t`Compare ${label} with a number instead`}
+						onClick={() => setCompare({ right: 0 })}
+						className={cn(CHIP, "border border-border-strong hover:bg-accent")}
+					>
+						<span className="font-mono">{formatReference(previous)}</span>
+						{t`in the pass before`}
+						<XIcon className="size-3 text-foreground-faint" />
+					</button>
+				) : (
+					<>
+						<ValueControl
+							type={NUMBER}
+							value={compare.right ?? undefined}
+							scope={scope}
+							label={t`What ${label} compares with`}
+							onChange={(next) => setCompare({ right: next ?? 0 })}
+						/>
+						{leftReference?.kind === "output" && (
+							<button
+								type="button"
+								onClick={() => setCompare({ right: { $previous: left } })}
+								className={cn(
+									CHIP,
+									"w-0 overflow-hidden px-0 text-foreground-faint group-focus-within/test:w-auto group-focus-within/test:px-1.5 group-hover/test:w-auto group-hover/test:px-1.5 hover:bg-accent",
+								)}
+							>
+								{t`or the pass before`}
+							</button>
+						)}
+					</>
+				))}
 		</span>
 	);
 }

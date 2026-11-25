@@ -53,6 +53,7 @@ function python(value: unknown): string {
 	if ("$add" in held) return `Add(${python(held.$add)})`;
 	if ("$scale" in held) return `Scale(${python(held.$scale)})`;
 	if ("$not" in held) return `Not(${python(held.$not)})`;
+	if ("$previous" in held) return `Previous(${python(held.$previous)})`;
 	if (typeof held.$compare === "object" && held.$compare !== null) {
 		const { left, operator, right } = held.$compare as Record<string, unknown>;
 		return `${python(left)} ${String(operator)} ${python(right)}`;

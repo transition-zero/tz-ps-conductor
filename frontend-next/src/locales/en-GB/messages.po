@@ -1536,6 +1536,10 @@ msgstr "Compare"
 msgid "Compare · v{0}"
 msgstr "Compare · v{0}"
 
+#: src/features/workflows/condition-editor.tsx
+msgid "Compare {label} with a number instead"
+msgstr "Compare {label} with a number instead"
+
 #: src/features/history/compare-versions.tsx
 #: src/features/shell/network-menu.tsx
 msgid "Compare versions"
@@ -2790,6 +2794,10 @@ msgstr "in"
 msgid "In progress"
 msgstr "In progress"
 
+#: src/features/workflows/condition-editor.tsx
+msgid "in the pass before"
+msgstr "in the pass before"
+
 #: src/features/workflows/use-status-words.ts
 msgid "infeasible"
 msgstr "infeasible"
@@ -3806,6 +3814,10 @@ msgstr "or"
 #: src/components/data-grid/locale-text.ts
 msgid "OR"
 msgstr "OR"
+
+#: src/features/workflows/condition-editor.tsx
+msgid "or the pass before"
+msgstr "or the pass before"
 
 #: src/features/components/type-list.tsx
 #: src/features/components/use-group-labels.ts
