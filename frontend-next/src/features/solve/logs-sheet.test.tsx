@@ -144,9 +144,23 @@ test("the sheet names the network, the version the run solved and the run's stat
 	expect(await within(sheet).findByText("v5")).toBeVisible();
 	expect(within(sheet).getByText("Succeeded")).toBeVisible();
 	expect(within(sheet).getByPlaceholderText("Search logs")).toBeVisible();
+});
+
+test("Wrap is on at first, offered as Turn off wrap, and reads Wrap lines once off", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(await pill());
+	const sheet = await screen.findByRole("region", { name: "Solver logs" });
+	const wrap = within(sheet).getByRole("button", { name: "Turn off wrap" });
+	expect(wrap).toHaveAttribute("aria-pressed", "true");
+
+	// Act
+	await userEvent.click(wrap);
+
+	// Assert
 	expect(
 		within(sheet).getByRole("button", { name: "Wrap lines" }),
-	).toHaveAttribute("aria-pressed", "true");
+	).toHaveAttribute("aria-pressed", "false");
 });
 
 test("Escape closes the sheet, and so does its close button", async () => {
@@ -265,4 +279,69 @@ test("a height chosen in an earlier visit opens at that height", async () => {
 	expect(
 		await screen.findByRole("region", { name: "Solver logs" }),
 	).toHaveStyle({ height: "320px" });
+});
+
+test("Escape that cancels a rename elsewhere leaves the sheet open, and Escape inside the sheet closes it", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(await pill());
+	const sheet = await screen.findByRole("region", { name: "Solver logs" });
+	await userEvent.click(await screen.findByRole("button", { name: "zonal" }));
+
+	// Act
+	await userEvent.type(
+		screen.getByRole("textbox", { name: "Network name" }),
+		"{Escape}",
+	);
+
+	// Assert
+	expect(sheet).toBeInTheDocument();
+	await userEvent.click(within(sheet).getByPlaceholderText("Search logs"));
+	await userEvent.keyboard("{Escape}");
+	expect(screen.queryByRole("region", { name: "Solver logs" })).toBeNull();
+});
+
+test("Escape a control inside the sheet handled leaves it open, and Escape that closes it is marked handled", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(await pill());
+	const sheet = await screen.findByRole("region", { name: "Solver logs" });
+	const search = within(sheet).getByPlaceholderText("Search logs");
+	const handled = (event: KeyboardEvent) => event.preventDefault();
+	search.addEventListener("keydown", handled);
+	await userEvent.click(search);
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(sheet).toBeInTheDocument();
+	search.removeEventListener("keydown", handled);
+	let reachedWindowHandled: boolean | undefined;
+	const watch = (event: KeyboardEvent) => {
+		reachedWindowHandled = event.defaultPrevented;
+	};
+	window.addEventListener("keydown", watch);
+	await userEvent.keyboard("{Escape}");
+	window.removeEventListener("keydown", watch);
+	expect(screen.queryByRole("region", { name: "Solver logs" })).toBeNull();
+	expect(reachedWindowHandled).toBe(true);
+});
+
+test("closing the sheet after a solve started returns focus to the pill", async () => {
+	// Arrange
+	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(await pill());
+	const sheet = await screen.findByRole("region", { name: "Solver logs" });
+	runs = [run("running", { id: "r2" }), run("succeeded")];
+	await act(() => queryClient.invalidateQueries());
+	const live = await screen.findByRole("link", { name: /^Running/ });
+
+	// Act
+	await userEvent.click(
+		within(sheet).getByRole("button", { name: "Close the solver logs" }),
+	);
+
+	// Assert
+	expect(live).toHaveFocus();
 });

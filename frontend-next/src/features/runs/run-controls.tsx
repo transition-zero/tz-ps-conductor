@@ -17,6 +17,7 @@ import {
 	recentRunsQueryOptions,
 } from "@/features/runs/utils";
 import { LogsSheet } from "@/features/solve/logs-sheet";
+import { closeOnEscape } from "@/features/solve/utils";
 import { Button, buttonVariants } from "@/ui/button";
 import {
 	DropdownMenu,
@@ -45,7 +46,10 @@ export function RunControls({
 	const [solving, setSolving] = useState(false);
 	const [logsFor, setLogsFor] = useState<string | null>(null);
 	const logsRun = data?.items.find((each) => each.id === logsFor);
-	const pill = useRef<HTMLButtonElement>(null);
+	const pill = useRef<HTMLElement | null>(null);
+	const holdPill = (element: HTMLElement | null) => {
+		pill.current = element;
+	};
 	const closeLogs = () => {
 		setLogsFor(null);
 		pill.current?.focus();
@@ -60,7 +64,7 @@ export function RunControls({
 			{data &&
 				(run && !isInFlight(run) ? (
 					<Button
-						ref={pill}
+						ref={holdPill}
 						variant="ghost"
 						className="rounded-full aria-pressed:bg-accent aria-pressed:text-foreground"
 						aria-pressed={logsFor === run.id}
@@ -70,12 +74,16 @@ export function RunControls({
 								: t`Show the solver log`
 						}
 						onClick={() => setLogsFor(logsFor === run.id ? null : run.id)}
+						onKeyDown={(event) => {
+							if (logsFor === run.id) closeOnEscape(event, closeLogs);
+						}}
 					>
 						<RunStatusDot status={run.status} partly={isPartlyConverged(run)} />
 						<RunStatusLabel run={run} objective />
 					</Button>
 				) : (
 					<Link
+						ref={holdPill}
 						to="/projects/$project/networks/$name/solve"
 						params={{ project, name }}
 						className={buttonVariants({
