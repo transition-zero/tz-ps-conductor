@@ -494,6 +494,30 @@ test.each(MODES)(
 	},
 );
 
+test.each([
+	["view", { kind: "view", row: ROW }],
+	["edit", { kind: "edit", row: ROW }],
+] as [string, PanelMode][])(
+	"in %s, a group holding only a series or curve shows its count, and a group with none stays absent",
+	(_, mode) => {
+		// Arrange
+		const fields = [...FIELDS, field("fuel_cost", { group: "costs", rank: 9 })];
+		const row = { ...ROW, body: { ...BODY, fuel_cost: { "0": 1, "1": 2 } } };
+
+		// Act
+		const panel = show({ ...mode, row } as PanelMode, { fields });
+
+		// Assert
+		expect(panel.getByRole("region", { name: "Operation" })).toHaveTextContent(
+			"Operation1 of 1 set",
+		);
+		expect(panel.getByRole("region", { name: "Costs" })).toHaveTextContent(
+			"Costs1 of 1 set",
+		);
+		expect(panel.queryByRole("region", { name: "Storage" })).toBeNull();
+	},
+);
+
 test("a group's count covers all its fields, so Show all does not change it", async () => {
 	// Arrange
 	const fields = [...FIELDS, field("ramp_limit", { group: "capacity" })];

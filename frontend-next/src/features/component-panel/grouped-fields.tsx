@@ -90,18 +90,19 @@ export function GroupedFields({
 				const inGroup = listed.filter(
 					(each) => each.group === group && !each.required,
 				);
+				const heldHere = unlisted.filter(
+					(each) => each.group === group && !each.required,
+				);
 				const shownHere = inGroup.filter((each) => all || each.usual);
-				if (shownHere.length === 0) return null;
+				if (shownHere.length === 0 && heldHere.length === 0) return null;
 				return (
 					<PanelSection
 						key={group ?? ""}
 						title={group === null ? t`Other` : groupName[group]}
-						count={countOf(
-							inGroup,
-							unlisted.filter((each) => each.group === group && !each.required),
-						)}
+						count={countOf(inGroup, heldHere)}
 						round={reveal?.round ?? 0}
 						opens={holdsInvalid(shownHere)}
+						folds={shownHere.length > 0}
 					>
 						{shownHere.map(renderField)}
 					</PanelSection>
@@ -132,12 +133,15 @@ function PanelSection({
 	count,
 	round = 0,
 	opens = false,
+	folds = true,
 	children,
 }: {
 	title: string;
 	count: { set: number; total: number };
 	round?: number;
 	opens?: boolean;
+	// False for a section with no rows to fold, which is a header and its count.
+	folds?: boolean;
 	children: ReactNode;
 }) {
 	const { t, i18n } = useLingui();
@@ -151,6 +155,20 @@ function PanelSection({
 		setSeen(round);
 		if (opens) setOpen(true);
 	}
+	if (!folds)
+		return (
+			<section
+				aria-labelledby={heading}
+				className="flex h-11 items-center gap-2 border-b px-4 text-sm"
+			>
+				<span id={heading} className="font-medium">
+					{title}
+				</span>
+				<span className="font-normal text-muted-foreground text-xs">
+					{t`${set} of ${total} set`}
+				</span>
+			</section>
+		);
 	return (
 		<Collapsible
 			open={open}
