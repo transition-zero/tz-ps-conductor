@@ -79,9 +79,9 @@ Where Conductor departs from the prototype's palette (`src/features/palette/Comm
 - `LastSolveDot` lifted out of `src/features/networks/last-solve.tsx` into `src/features/networks/last-solve-dot.tsx`, with the colour map (`RUN_STATUS_DOT` plus `invalid` destructive and `infeasible` warning); `LastSolve` uses it. It takes the status to show and does no fetching or polling.
 - The project page's name filter (`name.toLowerCase().includes(q)` in `project-page.tsx`) moves into one helper in `src/features/networks/utils.ts`, used by the project page and the palette.
 
-**Look.** The prototype's: a 720px palette at 14vh (`max-width: calc(100vw - 32px)`), 20px radius; a 48px search box on the background fill with a 20px search icon and an Esc hint; group headings 13px semibold; 40px rows with a 17px icon, label, dot, muted project, and ↵ on the selected row on the accent fill; the list in `ScrollArea`, at most `min(520px, 62vh)`; a footer of ↑↓ navigate, ↵ open, esc close. "No results found." centred. Plain icons, not tiles (the prototype's own default). No match highlighting. Every string through Lingui.
+**Look.** The prototype's: a 720px palette at 14vh (`max-width: calc(100vw - 32px)`), `rounded-2xl` (the `--radius` step nearest the prototype's 20px), the box and rows `rounded-xl` (nearest its 12px); a 48px search box on the background fill with a 20px search icon and an Esc hint; group headings 13px semibold; 40px rows with a 17px icon, label, dot, muted project, and ↵ on the selected row on the accent fill; the list in `ScrollArea`, at most `min(520px, 62vh)`; a footer of ↑↓ navigate, ↵ open, esc close. "No results found." centred. Plain icons, not tiles (the prototype's own default). No match highlighting. Every string through Lingui.
 
-**Top bar.** The pill at the far right, after help and theme: 200px with "Search" and its ⌘K hint; 140px without the hint below a 48rem bar; a 36px icon named "Search" below 32rem. Container queries on the top bar, as the crumbs fold.
+**Top bar.** The pill at the far right, after help and theme: 200px with "Search" and its ⌘K hint; 140px without the hint below a 48rem bar; a 32px icon named "Search" below 32rem; 32px tall, as the icon buttons beside it. Container queries on the top bar, as the crumbs fold.
 
 **Keys**
 
@@ -98,9 +98,9 @@ Where Conductor departs from the prototype's palette (`src/features/palette/Comm
 
 **With a query**
 
-- One 150 ms debounce over the trimmed query feeds both requests; `placeholderData: keepPreviousData` on each.
+- One 150 ms debounce over the trimmed query feeds both requests; each keeps the previous search's rows while it loads only when one query begins with the other (refining, or deleting back), so a new search, as after clearing the box, starts empty.
 - Outside a project: **Networks** from `list_all_networks?search=<q>&sort=-updated_at&limit=8`.
-- Inside one: **In <project>** from the cached `list_networks(project)` through the shared filter, last updated first, up to 8, shown on the first keystroke; then **Other projects** from `list_all_networks?search=<q>&sort=-updated_at&limit=<8 + local matches, at most 200>` with the current project's networks dropped, up to 8.
+- Inside one: **In <project>** from the cached `list_networks(project)` through the shared filter, last updated first, up to 8, shown on the first keystroke; then **Other projects** from `list_all_networks?search=<q>&sort=-updated_at&limit=<8 + local matches, at most 200>` with the current project's networks dropped, up to 8; those dropped that the cached list lacks join "In <project>".
 - **Projects** from `list_projects?search=<q>&sort=-last_updated_at&limit=8`.
 - **Navigate** entries whose label contains the query, filtered on the client.
 - Groups in that order. A group with no rows after its answer is not shown.

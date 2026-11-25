@@ -1,6 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
 import {
-	keepPreviousData,
 	type UseQueryResult,
 	useQueries,
 	useQuery,
@@ -161,6 +160,7 @@ function CommandPaletteBody({
 	const local = useQuery({
 		...getListNetworksQueryOptions(project ?? ""),
 		enabled: project !== undefined,
+		retry: false,
 	});
 	const [recent] = useState(readRecentNetworks);
 	const opened = useQueries({
@@ -211,7 +211,20 @@ function CommandPaletteBody({
 		setAsked({ search: searched, matched });
 	const searchOptions = {
 		enabled: searched !== "",
-		placeholderData: keepPreviousData,
+		// Keeps the rows of a search this one refines, never of one the user abandoned.
+		placeholderData: <T,>(
+			previous: T | undefined,
+			previousQuery?: { queryKey: readonly unknown[] },
+		) => {
+			const before = (
+				(previousQuery?.queryKey[1] as { search?: string } | undefined)
+					?.search ?? ""
+			).toLowerCase();
+			const now = searched.toLowerCase();
+			return before !== "" && (now.startsWith(before) || before.startsWith(now))
+				? previous
+				: undefined;
+		},
 		retry: false,
 	};
 	const networks = useQuery(
@@ -301,9 +314,20 @@ function CommandPaletteBody({
 
 	const localItems = () => {
 		const found = localMatches(needle);
-		return found?.length === 0 && local.isFetching
+		if (found === undefined) return undefined;
+		// The cached list can miss a network created since; the server's answer adds it.
+		const fresh =
+			settled && !networks.isPlaceholderData
+				? (networks.data?.items ?? []).filter(
+						(network) =>
+							network.project === project &&
+							!found.some(({ name }) => name === network.name),
+					)
+				: [];
+		const all: (Network | NetworkSummary)[] = [...found, ...fresh];
+		return all.length === 0 && local.isFetching
 			? undefined
-			: found?.slice(0, LIMIT).map(networkItem);
+			: all.sort(lastUpdatedFirst).slice(0, LIMIT).map(networkItem);
 	};
 
 	const groups: Group[] = [];
@@ -391,8 +415,11 @@ function CommandPaletteBody({
 		.filter(({ rows, failed }) => rows === undefined && !failed)
 		.map(({ heading }) => drawnKey(heading));
 	const loading = waiting.length > 0;
-	// The delay counts from when the search is sent, not from the keystroke.
-	const skeletons = useSpinDelay(loading, settled);
+	// The delay counts from when the search is sent, not from the keystroke, and starts
+	// again when typing begins or ends.
+	const typingSkeletons = useSpinDelay(loading && typing, settled);
+	const idleSkeletons = useSpinDelay(loading && !typing);
+	const skeletons = typing ? typingSkeletons : idleSkeletons;
 	const holding = loading && !skeletons;
 	// Placeholders drawn for the last groups to answer stay for the minimum time; a
 	// group that answers while another still loads drops its placeholders at once.
@@ -419,9 +446,9 @@ function CommandPaletteBody({
 	);
 
 	// cmdk selects its first item on every search and mount, even under a group still
-	// loading above it. While one is, nothing is selected unless the user moved there:
-	// a value no item has, renewed to undo cmdk's own pick, keeps Enter from opening a
-	// row the user has not seen.
+	// loading above it or with the rows unchanged. Any move the user did not make is
+	// undone by renewing `value` (cmdk trims the space), and while a group above is
+	// loading a value no item has keeps Enter from opening a row the user has not seen.
 	const first = (holding ? shown : listed).find(({ failed }) => !failed)
 		?.rows?.[0]?.value;
 	const shape = [
@@ -432,7 +459,7 @@ function CommandPaletteBody({
 	].join("\n");
 	const [picked, setPicked] = useState<{ shape: string; value: string }>();
 	if (picked && picked.shape !== shape) setPicked(undefined);
-	const [refused, setRefused] = useState(0);
+	const [renewed, setRenewed] = useState(false);
 	const moving = useRef(false);
 	const userMoves = () => {
 		moving.current = true;
@@ -440,8 +467,7 @@ function CommandPaletteBody({
 			moving.current = false;
 		});
 	};
-	const selected =
-		picked?.shape === shape ? picked.value : (first ?? `${NOTHING}${refused}`);
+	const selected = picked?.shape === shape ? picked.value : (first ?? NOTHING);
 	const root = useRef<HTMLDivElement>(null);
 	// cmdk scrolls only a selection it makes itself, not one set through `value`.
 	useEffect(() => {
@@ -456,10 +482,10 @@ function CommandPaletteBody({
 			shouldFilter={false}
 			loop
 			vimBindings={false}
-			value={selected}
+			value={renewed ? `${selected} ` : selected}
 			onValueChange={(value) => {
 				if (moving.current) setPicked({ shape, value });
-				else if (first === undefined) setRefused((count) => count + 1);
+				else if (value !== selected) setRenewed((was) => !was);
 			}}
 			onKeyDownCapture={(event) => {
 				if (/^(Arrow|Home$|End$)/.test(event.key)) userMoves();

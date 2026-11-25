@@ -47,7 +47,7 @@ function CommandDialog({
 					<DialogPrimitive.Popup
 						data-slot="command-dialog"
 						className={cn(
-							"w-[720px] max-w-full overflow-hidden rounded-[20px] bg-card text-card-foreground shadow-menu duration-100 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+							"w-[720px] max-w-full overflow-hidden rounded-2xl bg-card text-card-foreground shadow-menu duration-100 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
 							className,
 						)}
 						finalFocus={finalFocus}
@@ -94,7 +94,7 @@ function CommandInput({
 	});
 	return (
 		<div data-slot="command-input-wrapper" className="p-2.5 pb-1">
-			<div className="flex h-12 items-center gap-3 rounded-[12px] bg-background px-4">
+			<div className="flex h-12 items-center gap-3 rounded-xl bg-background px-4">
 				{pending ? (
 					<Loader2Icon className="size-5 shrink-0 animate-spin text-foreground-secondary" />
 				) : (
@@ -189,7 +189,7 @@ function CommandItem({
 		<CommandPrimitive.Item
 			data-slot="command-item"
 			className={cn(
-				"group/command-item relative flex h-10 cursor-default items-center gap-3 rounded-[12px] px-3 text-[15px] outline-hidden select-none data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 data-selected:bg-accent data-selected:text-accent-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-[17px] [&_svg:not([class*='text-'])]:text-muted-foreground [&_svg]:stroke-[1.75]",
+				"group/command-item relative flex h-10 cursor-default items-center gap-3 rounded-xl px-3 text-[15px] outline-hidden select-none data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 data-selected:bg-accent data-selected:text-accent-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-[17px] [&_svg:not([class*='text-'])]:text-muted-foreground [&_svg]:stroke-[1.75]",
 				className,
 			)}
 			{...props}

@@ -2111,3 +2111,158 @@ test("after a pick, the selection returns to the first row when the rows change"
 	await waitFor(() => expect(groupRows("Networks")).toHaveLength(2));
 	expect(selected()).toEqual(["new aSucceededvn"]);
 });
+
+test("inside gb, a gb network the server finds but the cached list lacks shows under In gb", async () => {
+	// Arrange
+	server.use(
+		getListNetworksMockHandler(
+			page([
+				getGetNetworkResponseMock({
+					project: "gb",
+					name: "wind a",
+					status: "not_run",
+					updated_at: minutesAgo(20),
+				}),
+			]),
+		),
+		getListAllNetworksMockHandler(({ request }) =>
+			new URL(request.url).searchParams.has("search")
+				? page([
+						summary("gb", "wind a"),
+						summary("gb", "wind new", "succeeded", null, 5),
+					])
+				: page([]),
+		),
+	);
+
+	// Act
+	await openAndType("/projects/gb", "wind");
+
+	// Assert
+	await waitFor(() =>
+		expect(groupRows("In gb")).toEqual([
+			"wind newSucceededgb",
+			"wind aNot rungb",
+		]),
+	);
+	expect(groups()).toEqual(["In gb"]);
+});
+
+test("after clearing the box, a new search shows none of the rows from before it, and Enter opens nothing", async () => {
+	// Arrange
+	const held = gate();
+	onTestFinished(held.release);
+	server.use(
+		getListAllNetworksMockHandler(async ({ request }) => {
+			const search = new URL(request.url).searchParams.get("search");
+			if (search === null) return page([]);
+			if (search === "2030") return page([summary("gb", "gb 2030")]);
+			await held.opened;
+			return page([summary("gb", "gb wind")]);
+		}),
+	);
+	const { router } = await openAndType("/", "2030");
+	await waitFor(() =>
+		expect(groupRows("Networks")).toEqual(["gb 2030Succeededgb"]),
+	);
+	const box = palette().getByRole("combobox", { name: "Search" });
+
+	// Act
+	await userEvent.clear(box);
+	await userEvent.type(box, "wind");
+	await waitFor(() => expect(spinner()).not.toBeNull());
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(groupRows("Networks")).toEqual([]);
+	expect(queryPalette()).not.toBeNull();
+	expect(router.state.location.pathname).toBe("/");
+});
+
+test("with Recent's placeholders up, typing draws no search placeholders until 150ms after the search is sent", async () => {
+	// Arrange
+	remember("b");
+	const recentHeld = gate();
+	onTestFinished(recentHeld.release);
+	server.use(
+		getGetNetworkMockHandler(async () => {
+			await recentHeld.opened;
+			return getGetNetworkResponseMock({ project: "gb", name: "b" });
+		}),
+	);
+	heldSearch();
+	await renderWithRouter({ initialLocation: "/" });
+	await screen.findByRole("button", { name: "Search" });
+	const opened = await openWithKeys();
+	await waitFor(() => expect(placeholders("Recent")).toBeGreaterThan(0));
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+
+	// Act
+	fireEvent.change(opened.getByRole("combobox", { name: "Search" }), {
+		target: { value: "n" },
+	});
+	await act(() => vi.advanceTimersByTimeAsync(150));
+	await act(() => vi.advanceTimersByTimeAsync(149));
+
+	// Assert
+	expect(palette().queryAllByRole("group", { name: "Networks" })).toEqual([]);
+
+	// Act
+	await act(() => vi.advanceTimersByTimeAsync(2));
+
+	// Assert
+	expect(placeholders("Networks")).toBeGreaterThan(0);
+});
+
+test("a trailing space keeps the row picked with ↓", async () => {
+	// Arrange
+	await openAndType("/", "n");
+	await waitFor(() =>
+		expect(groupRows("Projects")).toEqual(["vn", "GB zonal"]),
+	);
+	await userEvent.keyboard("{ArrowDown}");
+	expect(selected()).toEqual(["GB zonal"]);
+
+	// Act
+	await userEvent.type(
+		palette().getByRole("combobox", { name: "Search" }),
+		" ",
+	);
+
+	// Assert
+	expect(selected()).toEqual(["GB zonal"]);
+	expect(activeOption()).toBe("GB zonal");
+});
+
+test("inside gb, its networks failing to load says so at once even where the app retries", async () => {
+	// Arrange
+	server.use(
+		getListNetworksMockHandler(() => {
+			throw HttpResponse.json(
+				{ type: "about:blank", title: "Boom", status: 500 },
+				{ status: 500 },
+			);
+		}),
+	);
+	const { queryClient } = await renderWithRouter({
+		initialLocation: "/projects/gb/networks/wind%20base/map",
+	});
+	await screen.findByRole("button", { name: "Search" });
+	queryClient.removeQueries({ queryKey: getListNetworksQueryKey("gb") });
+	queryClient.setDefaultOptions({
+		queries: { ...queryClient.getDefaultOptions().queries, retry: 3 },
+	});
+
+	// Act
+	await userEvent.type(
+		(await openWithKeys()).getByRole("combobox", { name: "Search" }),
+		"wind",
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			group("In gb").getByText("Couldn't load this project's networks."),
+		).toBeVisible(),
+	);
+});

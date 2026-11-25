@@ -35,7 +35,6 @@ function update(change: (entries: RecentNetwork[]) => RecentNetwork[]) {
 	} catch {}
 }
 
-/** Empty while storage throws. */
 export function readRecentNetworks(): RecentNetwork[] {
 	try {
 		return parse(localStorage.getItem(KEY)).slice(0, KEPT);

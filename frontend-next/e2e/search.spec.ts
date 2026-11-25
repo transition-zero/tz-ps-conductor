@@ -184,7 +184,7 @@ for (const move of ["ArrowDown", "hover"] as const) {
 for (const [width, size, hint, label] of [
 	[1440, 200, true, true],
 	[600, 140, false, true],
-	[440, 36, false, false],
+	[440, 32, false, false],
 ] as const) {
 	test(`at ${width} px the Search pill is ${size} px wide, ${label ? (hint ? "with its ⌘K hint" : "with no hint") : "an icon"}, and opens the palette`, async ({
 		page,
