@@ -465,6 +465,37 @@ test("Escape closes the dialog a compare's page has open before it goes back", a
 	await waitFor(() => expect(where(router)).toBe(NETWORK));
 });
 
+test("Esc in the command palette closes the palette and leaves the history page open", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(
+		within(await overviewRow(6)).getByRole("link", {
+			name: "Changes in v6, Edit 6",
+		}),
+	);
+	await expectComparing("v5", "v6");
+	await userEvent.keyboard("{Control>}k{/Control}");
+	await screen.findByRole("dialog", { name: "Command palette" });
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Command palette" }),
+		).toBeNull(),
+	);
+	expect(where(router)).toBe(`${NETWORK}/versions`);
+	await expectComparing("v5", "v6");
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() => expect(where(router)).toBe(NETWORK));
+});
+
 // The version switcher
 
 test("a switcher row's Changes opens that version against its parent and goes back to the page", async () => {

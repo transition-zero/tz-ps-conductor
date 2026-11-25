@@ -1,14 +1,17 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useForm, useStore } from "@tanstack/react-form";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import {
 	editComponentsWithFormData,
 	editComponentsWithJson,
+	getListComponentsQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/components/components";
 import type {
 	ComponentBatch,
+	ComponentBody,
+	ComponentTypeDescription,
 	ComponentTypeSummaryPage,
 	Network,
 	Error as Problem,
@@ -33,10 +36,21 @@ import {
 	useState,
 } from "react";
 import {
+	componentTypeQueryOptions,
+	deletedMessage,
+	deletedReferenceIn,
+	gridFields,
+	requiredEmpty,
+	requiredMessage,
+} from "@/features/components/utils";
+import {
+	type CreateEntry,
 	type Draft,
+	deletedBy,
 	type EntryKey,
 	emptyDraft,
 	toBatch,
+	type UpdateEntry,
 } from "@/features/drafts/draft";
 import {
 	afterBatch,
@@ -53,6 +67,7 @@ import {
 	readDraftRecord,
 } from "@/features/drafts/store";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
+import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
 import {
 	type OpenedSave,
 	useSaveVersion,
@@ -64,12 +79,12 @@ import {
 	mapBatchProblem,
 	suggestTitle,
 } from "@/features/drafts/utils";
+import { FloatingField } from "@/features/forms/floating-field";
 import {
 	isStale,
 	typeLabel,
 	typeSingularLabel,
 } from "@/features/networks/utils";
-import { FloatingField } from "@/features/runs/floating-field";
 import { type Post, SolveForm } from "@/features/runs/solve-form";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
@@ -120,6 +135,18 @@ type SavedVersion = { version: string; saved: boolean };
 
 const isOpen = (opened: OpenedSave | null): opened is OpenedSave =>
 	opened !== null && useSaveVersion.getState().network === opened;
+
+// Shared structurally by the query client, so a memo keyed on it holds while no read
+// changes.
+function readsOf<T>(
+	results: readonly { data: T | undefined; isError: boolean }[],
+) {
+	return {
+		data: results.map((each) => each.data),
+		reading: results.map((each) => each.data === undefined && !each.isError),
+		failed: results.map((each) => each.data === undefined && each.isError),
+	};
+}
 
 export function SaveVersionDialog() {
 	const network = useSaveVersion((state) => state.network);
@@ -197,6 +224,22 @@ export function SaveVersionDialog() {
 	);
 }
 
+function emptyRequired(
+	creates: readonly CreateEntry[],
+	described: (type: string) => ComponentTypeDescription | undefined,
+): BatchRefusal[] {
+	return creates.flatMap((entry) =>
+		(described(entry.type)?.fields ?? [])
+			.filter((field) => requiredEmpty(field, entry.body))
+			.map((field) => ({
+				entry: { type: entry.type, name: entry.name },
+				field: field.name,
+				message: requiredMessage(field),
+				part: undefined,
+			})),
+	);
+}
+
 function SaveVersionDialogBody({
 	project,
 	name,
@@ -244,6 +287,200 @@ function SaveVersionDialogBody({
 	);
 	const draft = componentPart(record);
 	const series = seriesPart(record);
+	// A create a cascade takes is not sent, so nothing of it is read or checked.
+	const written = useMemo(
+		() =>
+			draft === undefined
+				? []
+				: draft.entries.filter(
+						(entry): entry is CreateEntry | UpdateEntry =>
+							entry.op !== "delete" && deletedBy(draft, entry) === undefined,
+					),
+		[draft],
+	);
+	const creates = useMemo(
+		() => written.filter((entry) => entry.op === "create"),
+		[written],
+	);
+	const writtenTypes = useMemo(
+		() => [...new Set(written.map((entry) => entry.type))],
+		[written],
+	);
+	const described = useQueries({
+		queries: writtenTypes.map((type) => ({
+			...componentTypeQueryOptions(framework, type),
+			enabled: framework !== "",
+		})),
+		combine: readsOf,
+	});
+	const descriptionOf = useMemo(
+		() => new Map(writtenTypes.map((type, at) => [type, described.data[at]])),
+		[writtenTypes, described.data],
+	);
+	// An update's type is waited on only while the draft deletes something it could
+	// name; a create's always, for its required fields.
+	const deletes =
+		draft?.entries.some((entry) => entry.op === "delete") ?? false;
+	const waited = new Set(
+		(deletes ? written : creates).map((entry) => entry.type),
+	);
+	// Each type's typed required references, a field or a port family, read once.
+	const typedOf = useMemo(
+		() =>
+			new Map(
+				[...descriptionOf].map(([type, description]) => [
+					type,
+					description === undefined
+						? []
+						: [
+								...description.fields.map((field) => ({
+									matches: (attribute: string) => attribute === field.name,
+									references: field.references,
+								})),
+								...description.port_families.map((family) => {
+									const pattern = new RegExp(family.pattern);
+									return {
+										matches: (attribute: string) => pattern.test(attribute),
+										references: family.references,
+									};
+								}),
+							].flatMap(({ matches, references }) =>
+								references?.kind === "component" &&
+								references.strength === "required" &&
+								typeof references.type_from_field === "string"
+									? [{ matches, typeField: references.type_from_field }]
+									: [],
+							),
+				]),
+			),
+		[descriptionOf],
+	);
+	// The saved rows of each update that writes a typed required reference, or the type
+	// field of one: they hold the half of the pair the patch leaves out.
+	const updatedTypes = useMemo(
+		() => [
+			...new Set(
+				written
+					.filter(
+						(entry) =>
+							entry.op === "update" &&
+							(typedOf.get(entry.type) ?? []).some(
+								({ matches, typeField }) =>
+									typeField in entry.patch ||
+									Object.keys(entry.patch).some(matches),
+							),
+					)
+					.map((entry) => entry.type),
+			),
+		],
+		[written, typedOf],
+	);
+	const savedRows = useQueries({
+		queries: updatedTypes.map((type) => ({
+			...getListComponentsQueryOptions(project, name, type, {
+				version: draft?.baseVersion ?? "",
+			}),
+			enabled: deletes && draft !== undefined,
+		})),
+		combine: readsOf,
+	});
+	const savedByKey = useMemo(
+		() =>
+			new Map(
+				updatedTypes.flatMap((type, at) =>
+					(savedRows.data[at]?.items ?? []).map(
+						(body) => [JSON.stringify([type, body.name]), body] as const,
+					),
+				),
+			),
+		[updatedTypes, savedRows.data],
+	);
+	// The check of references to deleted components finds each referenced type through
+	// the type list: without it, nothing would be found deleted.
+	const typeListNeeded =
+		deletes &&
+		[...descriptionOf.values()].some((description) =>
+			[
+				...(description?.fields ?? []),
+				...(description?.port_families ?? []),
+			].some(
+				({ references }) =>
+					references?.kind === "component" &&
+					references.strength === "required",
+			),
+		);
+	const typeListUnread =
+		typeListNeeded && types.data === undefined && types.isError;
+	const typesReading =
+		writtenTypes.some(
+			(type, at) => waited.has(type) && described.reading[at] === true,
+		) ||
+		(deletes && savedRows.reading.some((each) => each)) ||
+		(typeListNeeded && types.data === undefined && !types.isError);
+	const unread = deletes
+		? updatedTypes.filter((_, at) => savedRows.failed[at] === true)
+		: [];
+	const undescribed = writtenTypes.filter(
+		(type, at) => waited.has(type) && described.failed[at] === true,
+	);
+	// A type the draft only changes is told with the rows it changes.
+	const createdTypes = new Set(creates.map((entry) => entry.type));
+	const changedUndescribed = undescribed.filter(
+		(type) => !createdTypes.has(type),
+	);
+	const addedUndescribed = undescribed.filter((type) => createdTypes.has(type));
+	const networkUnread =
+		creates.length > 0 && network.data === undefined && network.isError;
+	const empty = emptyRequired(creates, (type) => descriptionOf.get(type));
+	const tokens = useMemo(
+		() =>
+			new Map(
+				(types.data?.items ?? []).map((each) => [
+					each.component_type,
+					each.url_token,
+				]),
+			),
+		[types.data],
+	);
+	const gone: BatchRefusal[] = useMemo(() => {
+		if (draft === undefined || !deletes) return [];
+		const deletedReference = deletedReferenceIn(tokens, draft);
+		return written.flatMap((entry) => {
+			const own = entry.op === "create" ? entry.body : entry.patch;
+			const values =
+				entry.op === "create"
+					? own
+					: {
+							...savedByKey.get(JSON.stringify([entry.type, entry.name])),
+							...own,
+						};
+			const description = descriptionOf.get(entry.type);
+			// With the port members the entry writes, as the grid lists them.
+			const fields =
+				description === undefined
+					? []
+					: gridFields(description, [values as ComponentBody], {});
+			return fields.flatMap((field) => {
+				const typeField = field.references?.type_from_field;
+				if (
+					!(field.name in own) &&
+					!(typeof typeField === "string" && typeField in own)
+				)
+					return [];
+				const named = deletedReference(field, values);
+				return named === undefined
+					? []
+					: [
+							{
+								entry: { type: entry.type, name: entry.name },
+								field: field.name,
+								message: deletedMessage(i18n, named),
+								part: undefined,
+							},
+						];
+			});
+		});
+	}, [draft, deletes, written, descriptionOf, savedByKey, tokens, i18n]);
 	const form = useForm({
 		defaultValues: { title: undefined as string | undefined, description: "" },
 	});
@@ -272,12 +509,25 @@ function SaveVersionDialogBody({
 	if (landed === undefined && currentId !== liveId) setCurrentId(liveId);
 	const count = landed?.count ?? changeCount(record);
 	const failed = t`Could not save the version. Try again.`;
+	// Rests on another version than the current one; the 412 path covers what this
+	// tab has not seen yet.
+	const stale =
+		record !== undefined &&
+		currentId !== "" &&
+		saved.current === undefined &&
+		!restsOn(record, currentId);
 
 	// A draft another tab discards while the save is sent waits for its answer.
 	useEffect(() => {
 		if (record === undefined && saved.current === undefined && !sending.current)
 			onDone();
 	}, [record, onDone]);
+
+	useEffect(() => {
+		if (!stale || busy || sending.current) return;
+		onDone();
+		useReapplyDraft.getState().open({ project, name });
+	}, [stale, busy, onDone, project, name]);
 
 	const refuse = (
 		error: unknown,
@@ -364,6 +614,20 @@ function SaveVersionDialogBody({
 		});
 	};
 
+	const settle = () => {
+		sending.current = false;
+		useSaveVersion.getState().setSaving(null);
+		onBusyChange(false);
+		return undefined;
+	};
+
+	const refusedStale = () => {
+		void invalidatePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
+		onDone();
+		useReapplyDraft.getState().open({ project, name });
+		return settle();
+	};
+
 	const clearDraft = async (sentRecord: DraftRecord, wrote: boolean) => {
 		if ((await clearSaved(project, name, sentRecord)) !== "refused") return;
 		toast.add({
@@ -387,16 +651,29 @@ function SaveVersionDialogBody({
 	const save = async (toSolve = false): Promise<SavedVersion | undefined> => {
 		if (saved.current !== undefined) return saved.current;
 		if (record === undefined || sending.current) return undefined;
+		if (stale) return undefined;
 		sending.current = true;
 		attempt.current += 1;
 		onBusyChange(true);
+		useSaveVersion.getState().setSaving(draftKey(project, name));
 		// A rename still reading what names it lands in the draft first, so the batch
 		// carries it.
-		await draftsSettled();
+		const flushed = await draftsSettled().then(
+			() => true,
+			() => false,
+		);
+		if (!flushed) {
+			setOutcome({
+				kind: "failed",
+				messages: [
+					t`Could not finish storing your draft. Nothing was saved, and your draft is kept.`,
+				],
+			});
+			return settle();
+		}
 		const settled = readDraftRecord(project, name);
 		if (settled === undefined) {
-			sending.current = false;
-			onBusyChange(false);
+			settle();
 			if (toSolve) return nothingToSave(record.baseVersion);
 			onDone();
 			return undefined;
@@ -406,12 +683,24 @@ function SaveVersionDialogBody({
 			series: seriesPart(settled),
 		};
 		if (parts.draft === undefined && parts.series === undefined) {
-			sending.current = false;
-			onBusyChange(false);
+			settle();
 			if (toSolve) return nothingToSave(settled.baseVersion);
 			onDone();
 			return undefined;
 		}
+		// A create that landed while the save waited was not checked by the rendered gate.
+		const settledCreates = (parts.draft?.entries ?? []).filter(
+			(entry) => entry.op === "create",
+		);
+		const described = (type: string) =>
+			queryClient.getQueryData(
+				componentTypeQueryOptions(framework, type).queryKey,
+			);
+		if (
+			settledCreates.some((entry) => described(entry.type) === undefined) ||
+			emptyRequired(settledCreates, described).length > 0
+		)
+			return settle();
 		const sent = parts.draft ?? emptyDraft(settled.baseVersion);
 		const { batch, sources } = toBatch(
 			sent,
@@ -423,12 +712,8 @@ function SaveVersionDialogBody({
 		);
 		const fail = (messages: string[]) => {
 			setOutcome({ kind: "failed", messages });
-			sending.current = false;
-			onBusyChange(false);
-			return undefined;
+			return settle();
 		};
-		const stale = () =>
-			fail([t`The network version changed. Your draft is kept.`]);
 		const movedOn = async (): Promise<boolean | undefined> => {
 			const latest = await queryClient
 				.fetchQuery({
@@ -440,7 +725,7 @@ function SaveVersionDialogBody({
 		};
 		const unchecked = () =>
 			fail([t`Could not check the latest version. Your draft is kept.`]);
-		if (!restsOn(settled, settled.baseVersion)) return stale();
+		if (!restsOn(settled, settled.baseVersion)) return refusedStale();
 		// Keyed as the draft is, to mark what the save sent; `patch` is keyed as the
 		// batch leaves the components.
 		let sentSeries: SeriesPatch | undefined;
@@ -456,12 +741,12 @@ function SaveVersionDialogBody({
 				);
 			} catch (error) {
 				// A read at a base version that is gone fails as not found.
-				if (isApiNotFound(error) && (await movedOn())) return stale();
+				if (isApiNotFound(error) && (await movedOn())) return refusedStale();
 				return fail([
 					problemOf(error)?.detail || t`Could not read the series to save.`,
 				]);
 			}
-			if ("stale" in built) return stale();
+			if ("stale" in built) return refusedStale();
 			if ("problems" in built) return fail(built.problems);
 			if (Object.keys(built.patch).length > 0) {
 				sentSeries = built.patch;
@@ -491,7 +776,7 @@ function SaveVersionDialogBody({
 			if (write === undefined) {
 				const moved = await movedOn();
 				if (moved === undefined) return unchecked();
-				if (moved) return stale();
+				if (moved) return refusedStale();
 				return await nothingChanged();
 			}
 			const written = await send(write, settled.baseVersion);
@@ -499,7 +784,7 @@ function SaveVersionDialogBody({
 			// a new version means another writer already made this change.
 			if (written.version_id === settled.baseVersion)
 				return await nothingChanged();
-			if (!written.created) return stale();
+			if (!written.created) return refusedStale();
 			saved.current = { version: written.version_id, saved: true };
 			setLanded({ title: batch.title ?? title, count: changeCount(settled) });
 			setOutcome(undefined);
@@ -569,7 +854,7 @@ function SaveVersionDialogBody({
 			);
 			return saved.current;
 		} catch (error) {
-			if (isStale(error)) return stale();
+			if (isStale(error)) return refusedStale();
 			// The series route can refuse a series for a component that a newer version no
 			// longer holds, rather than answer the If-Match as stale.
 			if (
@@ -578,13 +863,12 @@ function SaveVersionDialogBody({
 			) {
 				const moved = await movedOn();
 				if (moved === undefined) return unchecked();
-				if (moved) return stale();
+				if (moved) return refusedStale();
 			}
 			refuse(error, sources, sent, sentSeries, parts);
 			return undefined;
 		} finally {
-			sending.current = false;
-			onBusyChange(false);
+			settle();
 		}
 	};
 
@@ -643,7 +927,17 @@ function SaveVersionDialogBody({
 	const cannotSave =
 		busy ||
 		(landed === undefined &&
-			(blank || unchangedSinceRefusal || record === undefined));
+			(stale ||
+				blank ||
+				unchangedSinceRefusal ||
+				record === undefined ||
+				typesReading ||
+				undescribed.length > 0 ||
+				networkUnread ||
+				unread.length > 0 ||
+				typeListUnread ||
+				empty.length > 0 ||
+				gone.length > 0));
 	const next = current.data?.version_number;
 
 	const fields = (
@@ -661,11 +955,10 @@ function SaveVersionDialogBody({
 				</p>
 			)}
 			<FloatingField
-				id="version-title"
+				htmlFor="version-title"
 				label={t`Title`}
-				help={undefined}
 				invalid={untitled || titleProblem !== undefined}
-				error={
+				below={
 					(untitled || titleProblem !== undefined) && (
 						<FieldError id="version-title-error" className="text-xs">
 							{titleProblem ?? t`A version needs a title.`}
@@ -700,6 +993,93 @@ function SaveVersionDialogBody({
 					{plural(count, { one: "# change", other: "# changes" })}
 				</span>
 			</div>
+			{landed === undefined &&
+				(addedUndescribed.length > 0 || networkUnread) && (
+					<div className="flex items-center gap-3">
+						<p role="alert" className="flex-1 text-destructive text-sm">
+							{t`The fields of the components the draft adds could not be read.`}
+						</p>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							onClick={() => {
+								if (networkUnread) void network.refetch();
+								for (const type of addedUndescribed)
+									void queryClient.refetchQueries({
+										queryKey: componentTypeQueryOptions(framework, type)
+											.queryKey,
+									});
+							}}
+						>
+							{t`Try again`}
+						</Button>
+					</div>
+				)}
+			{landed === undefined &&
+				(unread.length > 0 ||
+					typeListUnread ||
+					changedUndescribed.length > 0) && (
+					<div className="flex items-center gap-3">
+						<p role="alert" className="flex-1 text-destructive text-sm">
+							{t`The components the draft changes could not be read.`}
+						</p>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							onClick={() => {
+								if (typeListUnread) void types.refetch();
+								for (const type of changedUndescribed)
+									void queryClient.refetchQueries({
+										queryKey: componentTypeQueryOptions(framework, type)
+											.queryKey,
+									});
+								for (const type of unread)
+									void queryClient.refetchQueries({
+										queryKey: getListComponentsQueryOptions(
+											project,
+											name,
+											type,
+											{
+												version: draft?.baseVersion ?? "",
+											},
+										).queryKey,
+									});
+							}}
+						>
+							{t`Try again`}
+						</Button>
+					</div>
+				)}
+			{landed === undefined && empty.length > 0 && (
+				<div className="flex flex-col gap-2">
+					<p className="text-destructive text-sm">
+						{t`Fill in the required fields to save.`}
+					</p>
+					<CellList
+						label={t`Required fields left empty`}
+						cells={empty}
+						withField={false}
+						busy={busy}
+						onGoTo={goTo}
+					/>
+				</div>
+			)}
+			{landed === undefined && gone.length > 0 && (
+				<div className="flex flex-col gap-2">
+					<p className="text-destructive text-sm">
+						{t`Point these at a component your draft keeps to save.`}
+					</p>
+					<CellList
+						label={t`References to deleted components`}
+						cells={gone}
+						withField={false}
+						busy={busy}
+						onGoTo={goTo}
+					/>
+				</div>
+			)}
 			{outcome?.kind === "refused" && (
 				<div className="flex flex-col gap-2">
 					<p role="alert" className="text-destructive text-sm">
@@ -709,40 +1089,12 @@ function SaveVersionDialogBody({
 							</span>
 						)) ?? t`Nothing was saved. Your draft is kept.`}
 					</p>
-					<ScrollArea className="max-h-60 min-h-0 rounded-xl border">
-						<ul aria-label={t`Refused changes`} className="divide-y">
-							{unique(outcome.refusals, refusalKey).map((refusal) => (
-								<li
-									key={refusalKey(refusal)}
-									className="flex items-center gap-3 px-3 py-2"
-								>
-									<span className="w-23 shrink-0 truncate text-muted-foreground text-xs">
-										{typeSingularLabel(refusal.entry.type) ??
-											typeLabel(refusal.entry.type)}
-									</span>
-									<span className="min-w-0 flex-1">
-										<span className="block truncate text-foreground text-sm">
-											{refusal.entry.name}
-										</span>
-										<span className="block text-destructive text-xs">
-											{refusal.field === undefined
-												? refusal.message
-												: `${refusal.field}: ${refusal.message}`}
-										</span>
-									</span>
-									<Button
-										type="button"
-										variant="link"
-										size="sm"
-										disabled={busy}
-										onClick={() => goTo(refusal)}
-									>
-										{t`Go to cell`}
-									</Button>
-								</li>
-							))}
-						</ul>
-					</ScrollArea>
+					<CellList
+						label={t`Refused changes`}
+						cells={outcome.refusals}
+						busy={busy}
+						onGoTo={goTo}
+					/>
 				</div>
 			)}
 			{describing ? (
@@ -842,5 +1194,57 @@ function SaveVersionDialogBody({
 				</Button>
 			</DialogFooter>
 		</form>
+	);
+}
+
+function CellList({
+	label,
+	cells,
+	withField = true,
+	busy,
+	onGoTo,
+}: {
+	label: string;
+	cells: readonly BatchRefusal[];
+	withField?: boolean;
+	busy: boolean;
+	onGoTo: (refusal: BatchRefusal) => void;
+}) {
+	const { t } = useLingui();
+	return (
+		<ScrollArea className="max-h-60 min-h-0 rounded-xl border">
+			<ul aria-label={label} className="divide-y">
+				{unique(cells, refusalKey).map((refusal) => (
+					<li
+						key={refusalKey(refusal)}
+						className="flex items-center gap-3 px-3 py-2"
+					>
+						<span className="w-23 shrink-0 truncate text-muted-foreground text-xs">
+							{typeSingularLabel(refusal.entry.type) ??
+								typeLabel(refusal.entry.type)}
+						</span>
+						<span className="min-w-0 flex-1">
+							<span className="block truncate text-foreground text-sm">
+								{refusal.entry.name}
+							</span>
+							<span className="block text-destructive text-xs">
+								{refusal.field === undefined || !withField
+									? refusal.message
+									: `${refusal.field}: ${refusal.message}`}
+							</span>
+						</span>
+						<Button
+							type="button"
+							variant="link"
+							size="sm"
+							disabled={busy}
+							onClick={() => onGoTo(refusal)}
+						>
+							{t`Go to cell`}
+						</Button>
+					</li>
+				))}
+			</ul>
+		</ScrollArea>
 	);
 }

@@ -40,11 +40,40 @@ class Grouped:
         return ")"
 
 
-ConditionCode: TypeAlias = str | Bracketed | Operation | Grouped
-_Group: TypeAlias = Bracketed | Grouped
+@dataclass(frozen=True)
+class Called:
+    """A call of operands, such as ``abs(`` or ``All(``. Split, each operand takes a line of its
+    own with a trailing comma."""
+
+    opening: str
+    operands: tuple[ConditionCode, ...]
+
+    @property
+    def closing(self) -> str:
+        return ")"
+
+
+@dataclass(frozen=True)
+class Deferred:
+    """A condition as ``lambda: a < b``, which a three-valued join runs only when it needs it."""
+
+    inner: ConditionCode
+
+    @property
+    def opening(self) -> str:
+        return f"{_LAMBDA}("
+
+    @property
+    def closing(self) -> str:
+        return ")"
+
+
+ConditionCode: TypeAlias = str | Bracketed | Operation | Grouped | Called | Deferred
+_Group: TypeAlias = Bracketed | Grouped | Called | Deferred
 _Segment: TypeAlias = str | _Group
 
 _BARE_OPENINGS: Final = frozenset({"(", "[", "{"})
+_LAMBDA: Final = "lambda: "
 
 
 def build_if_lines(code: ConditionCode, depth: int) -> list[str]:
@@ -52,7 +81,7 @@ def build_if_lines(code: ConditionCode, depth: int) -> list[str]:
     flat = f"{indent}if {build_condition_text(code)}:"
     if isinstance(code, str) or len(flat) <= LINE_LENGTH:
         return [flat]
-    if isinstance(code, Grouped) or _can_hug(code, depth):
+    if isinstance(code, Grouped | Called) or _can_hug(code, depth):
         return _build_hugged_lines(_list_segments(code), depth)
     return [f"{indent}if (", *_build_operation_lines(code, depth + 1, "", ""), f"{indent}):"]
 
@@ -76,6 +105,11 @@ def build_condition_text(code: ConditionCode) -> str:
         return f" {code.operator} ".join(build_condition_text(operand) for operand in code.operands)
     if isinstance(code, Grouped):
         return f"{code.opening}{build_condition_text(code.inner)}{code.closing}"
+    if isinstance(code, Called):
+        operands = ", ".join(build_condition_text(operand) for operand in code.operands)
+        return f"{code.opening}{operands}{code.closing}"
+    if isinstance(code, Deferred):
+        return f"{_LAMBDA}{build_condition_text(code.inner)}"
     return build_flat_text(code)
 
 
@@ -118,7 +152,7 @@ def _is_hugged_first(code: ConditionCode) -> bool:
 
 
 def _is_group(code: ConditionCode) -> bool:
-    return isinstance(code, Grouped) or (isinstance(code, Bracketed) and bool(code.items))
+    return isinstance(code, Grouped | Called) or (isinstance(code, Bracketed) and bool(code.items))
 
 
 def _list_segments(code: ConditionCode) -> list[_Segment]:
@@ -161,6 +195,9 @@ def _build_rest_text(segments: Sequence[_Segment]) -> str:
 def _build_group_lines(group: _Group, depth: int) -> list[str]:
     if isinstance(group, Bracketed):
         return build_item_lines(group, depth)
+    if isinstance(group, Called):
+        operands = group.operands
+        return [line for code in operands for line in _build_operation_lines(code, depth, "", ",")]
     return _build_operation_lines(group.inner, depth, "", "")
 
 
@@ -172,10 +209,20 @@ def _build_operation_lines(code: ConditionCode, depth: int, prefix: str, suffix:
         return [flat]
     if isinstance(code, Bracketed):
         return build_lines(build_prefixed_code(code, prefix), depth, suffix)
-    if isinstance(code, Grouped):
-        inner = _build_operation_lines(code.inner, depth + 1, "", "")
-        return [f"{indent}{prefix}{code.opening}", *inner, f"{indent}{code.closing}{suffix}"]
+    if isinstance(code, Grouped | Called | Deferred):
+        return _build_split_group_lines(code, depth, prefix, suffix)
     return _build_split_operation_lines(code, depth, prefix, suffix)
+
+
+def _build_split_group_lines(
+    group: Grouped | Called | Deferred, depth: int, prefix: str, suffix: str
+) -> list[str]:
+    """Ruff hugs a call that a lambda gives, and brackets any other condition of a lambda."""
+    if isinstance(group, Deferred) and isinstance(group.inner, Called):
+        return _build_operation_lines(group.inner, depth, f"{prefix}{_LAMBDA}", suffix)
+    indent = INDENT * depth
+    inner = _build_group_lines(group, depth + 1)
+    return [f"{indent}{prefix}{group.opening}", *inner, f"{indent}{group.closing}{suffix}"]
 
 
 def _build_split_operation_lines(

@@ -4,7 +4,9 @@ import type {
 	ComponentBody,
 	ComponentOutputs,
 	ComponentTypeSummary,
+	DerivedValue,
 	FieldDescription,
+	FrameworkMeasures,
 	IncomingReference,
 	NetworkSeriesIndexSeries,
 	NetworkVersion,
@@ -25,6 +27,7 @@ import {
 import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
+	getGetFrameworkMeasuresMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
@@ -123,6 +126,10 @@ export function arrange({
 	series = {},
 	outputs = {},
 	versions = [],
+	measures = { measures: [], built_ins: [] },
+	derivedValues = [],
+	resultsRunId = null,
+	currentVersion = "v7",
 }: {
 	framework?: string;
 	types?: ComponentTypeSummary[];
@@ -139,15 +146,24 @@ export function arrange({
 	// By url token, answered only to a read that asks for them.
 	outputs?: Record<string, ComponentOutputs>;
 	versions?: NetworkVersion[];
+	measures?: FrameworkMeasures;
+	// The network's own, at every version.
+	derivedValues?: DerivedValue[];
+	resultsRunId?: string | null;
+	// The network's current version. The rows stay at v7 whatever it is, so a test can
+	// put the network ahead of them.
+	currentVersion?: string;
 } = {}) {
 	const network = getGetNetworkResponseMock({
 		project: "gb",
 		name: "zonal",
 		framework,
-		version_id: "v7",
+		version_id: currentVersion,
 		status: "not_run",
 		timesteps: [],
 		component_counts: counts,
+		derived_values: derivedValues,
+		results_run_id: resultsRunId,
 	});
 	server.use(
 		getGetNetworkMockHandler(({ request }) => {
@@ -167,6 +183,7 @@ export function arrange({
 		})),
 		getListNetworkVersionsMockHandler({ items: versions }),
 		getListFrameworkComponentTypesMockHandler({ items: types }),
+		getGetFrameworkMeasuresMockHandler(measures),
 		getGetFrameworkComponentTypeMockHandler(({ params }) => {
 			const summary = types.find((each) => each.url_token === params.type);
 			return {
