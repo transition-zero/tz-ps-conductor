@@ -298,12 +298,15 @@ async def _append(
     expected: VersionId,
 ) -> WorkflowRecord:
     """Moves current first, guarded. Only the writer whose UPDATE matched can go on to take
-    the next version number, so the insert below cannot collide."""
+    the next version number, so the insert below cannot collide. The name is in the guard
+    because a rename keeps the version id: without it this writes to the renamed workflow
+    and answers a record under the name the caller asked for."""
     key = WorkflowKey(held.project_name, held.name)
     moved = await connection.execute(
         update(WORKFLOW)
         .where(
             WORKFLOW.c.workflow_id == held.workflow_id,
+            WORKFLOW.c.name == held.name,
             WORKFLOW.c.current_version_id == expected,
         )
         .values(
@@ -312,7 +315,7 @@ async def _append(
         )
     )
     if moved.rowcount == 0:
-        await _validate_current_version(connection, key, held.workflow_id, expected)
+        await _validate_the_append(connection, key, held, expected)
     await _write_version(connection, held.workflow_id, version)
     return WorkflowRecord(
         key=key,
@@ -360,6 +363,16 @@ async def _validate_the_rename(
     the source away, the workflow moved on, or it was deleted meanwhile."""
     if await _find_workflow_id(connection, held.project_id, new_name) is not None:
         raise_logged(logger, WorkflowAlreadyExistsError(WorkflowKey(key.project, new_name)))
+    if await _find_workflow_id(connection, held.project_id, key.name) is None:
+        raise_logged(logger, WorkflowNotFoundError(key))
+    await _validate_current_version(connection, key, held.workflow_id, expected)
+
+
+async def _validate_the_append(
+    connection: AsyncConnection, key: WorkflowKey, held: Row[Any], expected: VersionId
+) -> NoReturn:
+    """The UPDATE matched no row, so a rename moved the workflow away from the name the
+    caller named, the workflow moved on, or it was deleted meanwhile."""
     if await _find_workflow_id(connection, held.project_id, key.name) is None:
         raise_logged(logger, WorkflowNotFoundError(key))
     await _validate_current_version(connection, key, held.workflow_id, expected)

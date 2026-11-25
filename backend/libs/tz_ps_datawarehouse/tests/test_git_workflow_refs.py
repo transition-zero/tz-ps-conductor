@@ -161,3 +161,32 @@ def test_a_rename_leaves_the_old_names_commits_reachable_from_the_new_name(
     moved = _git.find_ref_sha(tmp_path, new_ref)
     assert moved is not None
     assert set(old_commits) <= set(_list_commits_from(tmp_path, moved))
+
+
+def test_a_project_rename_leaves_the_old_projects_commits_reachable_from_the_new_one(
+    tmp_path: Path,
+) -> None:
+    """``update_project`` moves the workflow to a ref the new project has never held, so a
+    commit that takes its own ref as the parent starts a history of its own and ``git log``
+    under the new project loses every version written under the old one."""
+    # Arrange
+    workflows = _open(tmp_path)
+    first = workflows.add(_save("# first\n", "First"))
+    workflows.save(_save("# second\n", "Second"), expected_version_id=first.version.version_id)
+    old_ref = GitJsonWorkflowWarehouse.build_current_ref(
+        encode_project_segment(_KEY.project), encode_segment(_KEY.name)
+    )
+    held = _git.find_ref_sha(tmp_path, old_ref)
+    assert held is not None
+    old_commits = _list_commits_from(tmp_path, held)
+
+    # Act
+    workflows.update_project(_KEY, "Zenith")
+
+    # Assert
+    new_ref = GitJsonWorkflowWarehouse.build_current_ref(
+        encode_project_segment("Zenith"), encode_segment(_KEY.name)
+    )
+    moved = _git.find_ref_sha(tmp_path, new_ref)
+    assert moved is not None
+    assert set(old_commits) <= set(_list_commits_from(tmp_path, moved))

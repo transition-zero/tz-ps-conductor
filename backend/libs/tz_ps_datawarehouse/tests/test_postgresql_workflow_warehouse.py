@@ -301,3 +301,57 @@ def test_a_delete_that_loses_the_row_while_it_waits_refuses(postgresql_url: str)
             return await waiting
 
     assert isinstance(asyncio.run(run()), WorkflowNotFoundError)
+
+
+def test_a_save_that_a_rename_overtakes_writes_no_version_and_refuses(
+    postgresql_url: str,
+) -> None:
+    """A rename keeps the version id, so without the source name in the guard the save's
+    UPDATE still matches the renamed row. The save then writes its version to the workflow
+    under its new name and answers a record under the name the caller gave."""
+
+    async def run() -> tuple[BaseException | None, list[str], int]:
+        async with _open_engine(postgresql_url) as engine:
+            await PostgresqlProjectWarehouse(engine).create(ProjectModel(name=_PROJECT))
+            object_store = InMemoryObjectStore()
+            workflows = PostgresqlWorkflowWarehouse(engine, object_store)
+            first = await workflows.add(_build_save())
+            has_read, renamed = asyncio.Event(), asyncio.Event()
+            append = workflow_warehouse._append
+
+            async def append_once_the_rename_has_committed(*arguments: object) -> object:
+                # The save has read its row by now, so the rename overtakes a save that
+                # already holds the row it means to move on.
+                has_read.set()
+                await renamed.wait()
+                return await append(*arguments)  # type: ignore[arg-type]
+
+            workflow_warehouse._append = append_once_the_rename_has_committed  # type: ignore[assignment]
+            try:
+
+                async def save() -> BaseException | None:
+                    try:
+                        await PostgresqlWorkflowWarehouse(engine, object_store).save(
+                            _build_save(code="# second\n", title="Second"),
+                            expected_version_id=first.version.version_id,
+                        )
+                    except BaseException as refusal:  # noqa: BLE001
+                        return refusal
+                    return None
+
+                saving = asyncio.ensure_future(save())
+                await has_read.wait()
+                await workflows.rename(_KEY, "plan", expected_version_id=first.version.version_id)
+                renamed.set()
+                refusal = await saving
+            finally:
+                workflow_warehouse._append = append
+            moved = WorkflowKey(_PROJECT, "plan")
+            held = [record.key.name for record in await workflows.list(_PROJECT)]
+            return refusal, held, len(await workflows.list_versions(moved))
+
+    refusal, held, version_count = asyncio.run(run())
+
+    assert isinstance(refusal, WorkflowNotFoundError)
+    assert held == ["plan"]
+    assert version_count == 1

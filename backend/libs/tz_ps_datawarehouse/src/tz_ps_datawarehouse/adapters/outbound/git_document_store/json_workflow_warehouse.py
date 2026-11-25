@@ -226,17 +226,17 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
             if new_path.exists():
                 raise_logged(logger, WorkflowAlreadyExistsError(moved))
             self._validate_current(document, expected_version_id)
-            return self._move_record(key, moved, document)
+            return self._rename_the_record(key, moved, document)
 
-    def _move_record(
+    def _rename_the_record(
         self, key: WorkflowKey, moved: WorkflowKey, document: StoredWorkflowDocument
     ) -> WorkflowRecord:
         """Call under ``_build_rename_lock``.
 
         The write goes before the delete: the other order loses the workflow when a stop
-        falls between them. A delete of the source that fails takes the destination back,
-        or the record is readable under both names and a retry meets
-        ``WorkflowAlreadyExistsError`` rather than finishing the move.
+        falls between them. A delete of the source that fails leaves one readable record
+        under one name, rather than the record readable under both names, where a retry
+        would meet ``WorkflowAlreadyExistsError`` rather than finish the move.
         """
         written = document.model_copy(update={"name": moved.name})
         self._copy_code(key, moved, written)
@@ -244,9 +244,25 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
         try:
             self._delete_record(key, self._build_path(key))
         except Exception as failed:
-            self._delete_the_destination(moved, failed)
-            raise
+            self._delete_the_destination_unless_the_source_is_gone(key, moved, failed)
         return written.build_record(written.current)
+
+    def _delete_the_destination_unless_the_source_is_gone(
+        self, key: WorkflowKey, moved: WorkflowKey, failed: Exception
+    ) -> None:
+        """One readable record under one name, whichever name the failed delete left.
+
+        ``_delete_record`` removes the document before the code, so a source document that
+        is gone means the move is complete and only stray code files are left. A source
+        document that is still there means the move did not happen, so the destination goes
+        back and the caller sees the failure. On the git adapter that source can have lost
+        its ref, because the ref goes first; its document still answers every read.
+        """
+        if not self._build_path(key).exists():
+            logger.warning("the rename of %s left its code files behind", key, exc_info=failed)
+            return
+        self._delete_the_destination(moved, failed)
+        raise failed
 
     def _delete_the_destination(self, moved: WorkflowKey, failed: Exception) -> None:
         """A delete that fails raises, chained to the delete of the source that led here:
@@ -414,7 +430,7 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
             # finds the destination there leaves it alone and only clears the source.
             if not self._build_path(WorkflowKey(new_project, key.name)).exists():
                 self._copy_code(key, WorkflowKey(new_project, key.name), moved)
-                self._write_document(moved)
+                self._write_moved_document(moved, moved_from=key)
             self._delete_record(key, old_path)
 
     def _build_path(self, key: WorkflowKey) -> Path:
