@@ -96,7 +96,7 @@ def read_grouped_values(
     is_time_first = query.group_by[0] == TIME_KEY
     keys = [key for key in dict.fromkeys([*query.group_by, *query.filters]) if key != TIME_KEY]
     columns = {key: f"key_{position}" for position, key in enumerate(keys)}
-    window = _build_window(document, query)
+    window = build_window(document, query)
     starts = _build_starts(query, window, is_time_first)
     with _open_connection(limits) as connection:
         _create_component_table(connection, document, query, keys, columns)
@@ -124,7 +124,7 @@ def read_grouped_values(
     )
 
 
-def _build_window(document: Mapping[str, Any], query: ValueQuery) -> _Window:
+def build_window(document: Mapping[str, Any], query: ValueQuery) -> _Window:
     count = len(document.get("timesteps") or ())
     offset = query.time.offset
     end = count if query.time.limit is None else min(offset + query.time.limit, count)
