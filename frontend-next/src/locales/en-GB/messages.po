@@ -977,6 +977,15 @@ msgstr "{name} changed to v{now} while you were editing."
 msgid "{name} created"
 msgstr "{name} created"
 
+#: src/features/runs/solve-form.tsx
+msgid "{name} gained a version just now, so nothing was solved."
+msgstr "{name} gained a version just now, so nothing was solved."
+
+#. placeholder {0}: i18n.number(now)
+#: src/features/runs/solve-form.tsx
+msgid "{name} gained a version just now, so nothing was solved. Solve again to solve v{0}."
+msgstr "{name} gained a version just now, so nothing was solved. Solve again to solve v{0}."
+
 #: src/features/components/utils.ts
 msgid "{name} is a curve"
 msgstr "{name} is a curve"
@@ -4771,7 +4780,12 @@ msgid "Run"
 msgstr "Run"
 
 #. placeholder {0}: shortId(repeated.id)
-#. placeholder {1}: i18n.number(versionNumber)
+#: src/features/runs/solve-form.tsx
+msgid "Run {0} already solved this network's inputs with these options."
+msgstr "Run {0} already solved this network's inputs with these options."
+
+#. placeholder {0}: shortId(repeated.id)
+#. placeholder {1}: i18n.number(solvedNumber)
 #: src/features/runs/solve-form.tsx
 msgid "Run {0} already solved v{1} with these options."
 msgstr "Run {0} already solved v{1} with these options."

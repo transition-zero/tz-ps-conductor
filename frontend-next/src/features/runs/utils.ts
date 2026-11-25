@@ -121,9 +121,13 @@ export function optionGroups(options: readonly SolveOption[]) {
 
 function shownValue(option: SolveOption, sent: unknown): ChoiceValue {
 	const kind = controlOf(option);
-	// A typed value left at its default shows the default as its placeholder.
+	// A typed value at its default, sent or not, shows the default as its placeholder.
 	const value =
-		kind === "text" || kind === "number" ? sent : (sent ?? option.default);
+		kind === "text" || kind === "number"
+			? sent === option.default
+				? undefined
+				: sent
+			: (sent ?? option.default);
 	switch (kind) {
 		case "rows":
 			return value != null && typeof value === "object"
