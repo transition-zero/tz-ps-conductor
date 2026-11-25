@@ -664,7 +664,33 @@ function runsDownWhile(down: () => boolean) {
 	);
 }
 
-test("a solve whose runs could not be read before it was sent, and whose answer was lost, is claimed once they can be", async () => {
+test("a lost solve whose runs could not be read before it was sent is sent again under the same key on the same version", async () => {
+	// Arrange
+	let runsDown = true;
+	runsDownWhile(() => runsDown);
+	runsAnswer(() => {
+		runsDown = false;
+		listed = [
+			runOn("r1", "cancelled", "id5", {
+				submitted_at: new Date().toISOString(),
+			}),
+		];
+		return HttpResponse.error();
+	}, queued);
+	const { panel } = await openPage();
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+	await panel.findByRole("alert");
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(2));
+	expect(sent[1]?.ifMatch).toBe('"id5"');
+	expect(sent[1]?.key).toBe(sent[0]?.key);
+});
+
+test("a lost solve whose runs could not be read before it was sent is reported as not confirmed once the version has moved", async () => {
 	// Arrange
 	let runsDown = true;
 	runsDownWhile(() => runsDown);
@@ -692,12 +718,35 @@ test("a solve whose runs could not be read before it was sent, and whose answer 
 	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
 
 	// Assert
-	const solve = () => panel.getByRole("button", { name: /^Solv/ });
-	await waitFor(() =>
-		expect(sent.length > 1 || !solve().hasAttribute("disabled")).toBe(true),
-	);
-	expect(panel.queryByRole("alert")).toBeNull();
+	expect(
+		await panel.findByText("Whether the solve started could not be confirmed."),
+	).toBeVisible();
 	expect(sent).toHaveLength(1);
+});
+
+test("a lost solve whose runs could not be read before it was sent does not claim an earlier run with the same options", async () => {
+	// Arrange
+	let runsDown = true;
+	runsDownWhile(() => runsDown);
+	listed = [
+		runOn("r0", "cancelled", "id5", {
+			submitted_at: new Date().toISOString(),
+		}),
+	];
+	runsAnswer(() => {
+		runsDown = false;
+		return HttpResponse.error();
+	}, queued);
+	const { panel } = await openPage();
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+	await panel.findByRole("alert");
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(2));
+	expect(sent[1]?.key).toBe(sent[0]?.key);
 });
 
 test("a lost solve does not claim another method's run on the version it was sent to", async () => {
