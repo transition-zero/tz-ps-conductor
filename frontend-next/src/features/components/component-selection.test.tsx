@@ -71,6 +71,12 @@ async function open(at = `${NETWORK}/components/generators`) {
 const cell = (row: string, column: string) =>
 	screen.getByTestId(gridTestId.cell(row, column));
 
+// AG Grid either drops a filtered-out row from the DOM or keeps it hidden.
+const expectGoneOrHidden = (row: string, column: string) => {
+	const shown = screen.queryByTestId(gridTestId.cell(row, column));
+	if (shown) expect(shown).not.toBeVisible();
+};
+
 const tick = async (row: string) =>
 	userEvent.click(screen.getByTestId(gridTestId.selectionColumnCheckbox(row)));
 
@@ -342,7 +348,7 @@ test("a filter that hides every ticked row puts the bar away", async () => {
 	await filter("wind");
 
 	// Assert
-	await waitFor(() => expect(cell("Z1 gas", "name")).not.toBeVisible());
+	await waitFor(() => expectGoneOrHidden("Z1 gas", "name"));
 	expect(noBar()).toBeNull();
 });
 
@@ -643,7 +649,7 @@ describe("the menu's Delete", () => {
 		await tick("Z1 gas");
 		await tick("Z3 solar");
 		await filter("wind");
-		await waitFor(() => expect(cell("Z1 gas", "name")).not.toBeVisible());
+		await waitFor(() => expectGoneOrHidden("Z1 gas", "name"));
 		await user.click(cell("Z2 wind", "p_nom"));
 
 		// Act
@@ -869,7 +875,7 @@ describe("the grid", () => {
 
 		// Act
 		rerender(grid("so", shownTicked));
-		await waitFor(() => expect(cell("Z1 gas", "name")).not.toBeVisible());
+		await waitFor(() => expectGoneOrHidden("Z1 gas", "name"));
 
 		// Assert
 		expect(shownTicked).toHaveBeenCalledTimes(calls);
