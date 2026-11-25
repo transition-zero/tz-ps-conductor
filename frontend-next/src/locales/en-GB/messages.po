@@ -124,6 +124,11 @@ msgstr "{0, plural, one {# more component is deleted with it.} other {# more com
 msgid "{0, plural, one {# more component is deleted with them.} other {# more components are deleted with them.}}"
 msgstr "{0, plural, one {# more component is deleted with them.} other {# more components are deleted with them.}}"
 
+#. placeholder {0}: line.more
+#: src/features/constraints/custom-constraints.tsx
+msgid "{0, plural, one {# more} other {# more}}"
+msgstr "{0, plural, one {# more} other {# more}}"
+
 #. placeholder {0}: project.network_count
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "{0, plural, one {# network} other {# networks}}"
@@ -321,6 +326,11 @@ msgstr "{0} MW"
 msgid "{0} MWh"
 msgstr "{0} MWh"
 
+#. placeholder {0}: i18n.number(result.binds)
+#: src/features/constraints/custom-constraints.tsx
+msgid "{0} of {of}"
+msgstr "{0} of {of}"
+
 #. placeholder {0}: i18n.number(group.removed.length)
 #. placeholder {0}: i18n.number(n)
 #: src/features/history/compare-table.tsx
@@ -400,6 +410,10 @@ msgstr "{changes} on v{draftedOn}"
 msgid "{chosen, plural, one {# set} other {# set}}"
 msgstr "{chosen, plural, one {# set} other {# set}}"
 
+#: src/features/constraints/custom-constraints.tsx
+msgid "{component} · {timestep}"
+msgstr "{component} · {timestep}"
+
 #: src/features/drafts/utils.ts
 msgid "{component} {attribute} has no value at {at}."
 msgstr "{component} {attribute} has no value at {at}."
@@ -452,6 +466,10 @@ msgstr "{count, plural, one {# bus} other {# buses}}"
 #: src/features/components/utils.ts
 msgid "{count, plural, one {# cell not written} other {# cells not written}}"
 msgstr "{count, plural, one {# cell not written} other {# cells not written}}"
+
+#: src/features/constraints/custom-constraints.tsx
+msgid "{count, plural, one {# cell} other {# cells}}"
+msgstr "{count, plural, one {# cell} other {# cells}}"
 
 #: src/features/shell/crumbs.tsx
 msgid "{count, plural, one {# change drafted on an earlier version} other {# changes drafted on an earlier version}}"
@@ -1519,6 +1537,10 @@ msgstr "Begins with"
 msgid "Between"
 msgstr "Between"
 
+#: src/features/constraints/custom-constraints.tsx
+msgid "Binding"
+msgstr "Binding"
+
 #: src/components/data-grid/locale-text.ts
 #: src/features/networks/new-network-dialog.tsx
 msgid "Blank"
@@ -2481,6 +2503,14 @@ msgstr "Drop a network file here, or <0>browse</0>"
 msgid "Drop one file at a time."
 msgstr "Drop one file at a time."
 
+#: src/features/constraints/custom-constraints.tsx
+msgid "Dual"
+msgstr "Dual"
+
+#: src/features/constraints/custom-constraints.tsx
+msgid "Duals not stored"
+msgstr "Duals not stored"
+
 #: src/features/components/components-page.tsx
 #: src/features/constraints/custom-constraints.tsx
 msgid "Duplicate"
@@ -3427,6 +3457,11 @@ msgstr "Mention the page you're on"
 msgid "Method"
 msgstr "Method"
 
+#. placeholder {0}: shownNumber(i18n, least)
+#: src/features/constraints/custom-constraints.tsx
+msgid "min {0}"
+msgstr "min {0}"
+
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
 msgid "Model settings"
@@ -3621,6 +3656,10 @@ msgstr "Newest versions"
 #: src/ui/pagination.tsx
 msgid "Next"
 msgstr "Next"
+
+#: src/features/constraints/custom-constraints.tsx
+msgid "No"
+msgstr "No"
 
 #: src/features/component-panel/form-panel.tsx
 msgid "No {kinds} named {name}; saving will warn, not refuse."
@@ -4420,6 +4459,10 @@ msgstr "Results are for <0>v{solvedNumber}</0>, the last version with results. v
 msgid "Results are for <0>v{solvedNumber}</0>, the last version with results. v{currentNumber} holds no results."
 msgstr "Results are for <0>v{solvedNumber}</0>, the last version with results. v{currentNumber} holds no results."
 
+#: src/features/constraints/custom-constraints.tsx
+msgid "Results could not be read. {failure}"
+msgstr "Results could not be read. {failure}"
+
 #: src/features/map/map-status.tsx
 #: src/features/networks/networks-page.tsx
 #: src/features/projects/projects-page.tsx
@@ -4780,6 +4823,10 @@ msgstr "Show on the map"
 msgid "Show table"
 msgstr "Show table"
 
+#: src/features/constraints/custom-constraints.tsx
+msgid "Show the cells of {name}"
+msgstr "Show the cells of {name}"
+
 #: src/features/components/import-dialog.tsx
 msgid "Showing {shown} of {of}"
 msgstr "Showing {shown} of {of}"
@@ -4821,6 +4868,10 @@ msgstr "Single value for {display}"
 #: src/features/components/import-dialog.tsx
 msgid "Skip"
 msgstr "Skip"
+
+#: src/features/constraints/custom-constraints.tsx
+msgid "Slack"
+msgstr "Slack"
 
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Slice to a range"
@@ -5646,6 +5697,7 @@ msgid "V{staleOn} · Stale"
 msgstr "V{staleOn} · Stale"
 
 #: src/features/components/set-cells-dialog.tsx
+#: src/features/constraints/custom-constraints.tsx
 #: src/features/runs/option-rows.tsx
 msgid "Value"
 msgstr "Value"
@@ -5820,6 +5872,10 @@ msgstr "yearly"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Yearly"
 msgstr "Yearly"
+
+#: src/features/constraints/custom-constraints.tsx
+msgid "Yes"
+msgstr "Yes"
 
 #: src/features/networks/import-network-panel.tsx
 msgid "You can close this. The import carries on and you will be told when it is done."

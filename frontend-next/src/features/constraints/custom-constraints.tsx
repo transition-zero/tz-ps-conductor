@@ -29,6 +29,8 @@ import {
 } from "@/components/data-grid";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
 import { DraftMark } from "@/features/components/draft-mark";
+import { ResultsBanner } from "@/features/components/results-banner";
+import { ResultsSwitch } from "@/features/components/results-switch";
 import { RowMenu, type RowMenuActions } from "@/features/components/row-menu";
 import { SkippedList } from "@/features/components/skipped-list";
 import { TextCellEditor } from "@/features/components/text-cell-editor";
@@ -37,6 +39,7 @@ import {
 	TypeCardHeader,
 	TypeCardSkeleton,
 } from "@/features/components/type-card";
+import { useResultsShown } from "@/features/components/use-results-shown";
 import {
 	exportShown,
 	notWritten,
@@ -68,6 +71,12 @@ import {
 	ConstraintPanel,
 	type ConstraintPanelEditing,
 } from "@/features/constraints/constraint-panel";
+import type {
+	Figures,
+	ResultCell,
+	ShownResult,
+} from "@/features/constraints/constraint-results";
+import { useConstraintResults } from "@/features/constraints/use-constraint-results";
 import { type Draft, type DraftRow, toBatch } from "@/features/drafts/draft";
 import { componentPart, constraintPart } from "@/features/drafts/record";
 import { draftKey, updateConstraints } from "@/features/drafts/store";
@@ -78,11 +87,14 @@ import type { BatchRefusal } from "@/features/drafts/utils";
 import { ExpressionText } from "@/features/expressions/expression-text";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
+import { shownNumber } from "@/lib/format-number";
 import { unguardFormula } from "@/lib/formula-guard";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
 import {
+	ChevronDownIcon,
+	ChevronRightIcon,
 	CopyIcon,
 	Download,
 	PlusIcon,
@@ -94,6 +106,28 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 const NONE: Constraint[] = [];
 const NO_KEYS: readonly string[] = [];
+const NO_CHANGES: readonly string[] = [];
+
+// A cell of a constraint, opened under its row, or the row that opens the rest.
+type Line = { of: string } & ({ cell: ResultCell } | { more: number });
+
+interface GridRow extends DraftRow {
+	// Under Results. A line repeats its constraint's, so a sort or a filter keeps it with
+	// its constraint.
+	result?: ShownResult;
+	line?: Line;
+	open?: boolean;
+}
+
+// The constraint's cells shown before the line that opens the rest.
+const FIRST_CELLS = 4;
+
+const RESULT_FIELDS: readonly ResultField[] = [
+	"value",
+	"slack",
+	"dual",
+	"binding",
+];
 
 function firstOfEachName(rows: readonly DraftRow[]): DraftRow[] {
 	const seen = new Set<string>();
@@ -105,7 +139,69 @@ function firstOfEachName(rows: readonly DraftRow[]): DraftRow[] {
 	});
 }
 const isDeleted = (row: DraftRow) => row.status === "deleted";
-const ROW_CLASSES = { "opacity-50": isDeleted };
+const isLine = (row: GridRow) => row.line !== undefined;
+const isConstraint = (row: GridRow) => row.line === undefined;
+const uncounted = (row: GridRow) => isDeleted(row) || isLine(row);
+const ROW_CLASSES = { "opacity-50": isDeleted, "bg-muted/50": isLine };
+
+type ResultField = keyof Figures;
+
+// Opens or closes a constraint's cells, or opens all of them; read by the cells so the
+// columns are not built again.
+interface Opening {
+	toggle: (key: string) => void;
+	all: (key: string) => void;
+}
+
+const OpeningContext = createContext<Opening | undefined>(undefined);
+
+function figureOf(row: GridRow, field: ResultField) {
+	if (row.line !== undefined)
+		return "cell" in row.line ? row.line.cell.figures[field] : null;
+	return row.result?.kind === "one" ? row.result.figures[field] : null;
+}
+
+function ResultFigure({
+	data,
+	field,
+}: DataGridCellProps<GridRow> & { field: ResultField }) {
+	const { t, i18n } = useLingui();
+	if (data === undefined) return null;
+	const { result, line } = data;
+	if (line !== undefined && !("cell" in line)) return null;
+	const faint = (text: string) => (
+		<span className="text-foreground-faint">{text}</span>
+	);
+	const yesNo = (binds: boolean) =>
+		binds ? <span className="text-brand">{t`Yes`}</span> : t`No`;
+	if (line === undefined && result?.kind === "note")
+		return field === "value" ? (
+			<span title={result.text} className="block min-w-0 truncate text-start">
+				{result.text}
+			</span>
+		) : null;
+	if (line === undefined && result?.kind === "not-stored")
+		return field === "binding" ? faint(t`Duals not stored`) : faint("—");
+	if (line === undefined && result?.kind === "cells") {
+		const count = result.cells.length;
+		const least = field === "slack" ? result.slack : result.dual;
+		const of = i18n.number(count);
+		if (field === "value")
+			return plural(count, { one: "# cell", other: "# cells" });
+		if (field === "binding")
+			return (
+				<span className={cn(result.binds > 0 && "text-brand")}>
+					{t`${i18n.number(result.binds)} of ${of}`}
+				</span>
+			);
+		return least === null ? faint("—") : t`min ${shownNumber(i18n, least)}`;
+	}
+	const figure = figureOf(data, field);
+	if (figure === null) return faint("—");
+	return typeof figure === "boolean"
+		? yesNo(figure)
+		: shownNumber(i18n, figure);
+}
 
 // What a cell writes through; absent on an earlier version.
 interface Editing {
@@ -124,7 +220,7 @@ const RefusalsContext = createContext<readonly BatchRefusal[]>(NO_REFUSALS);
 
 // The server's text, as received, on the cell it refused; a refusal of no field is
 // shown on the name.
-function refused<P extends DataGridCellProps<DraftRow>>(
+function refused<P extends DataGridCellProps<GridRow>>(
 	field: string,
 	Cell: (props: P) => ReactNode,
 ) {
@@ -217,15 +313,64 @@ function Changed({
 	);
 }
 
+function LineName({ line }: { line: Line }) {
+	const { t } = useLingui();
+	const opening = use(OpeningContext);
+	if (!("cell" in line)) {
+		const more = plural(line.more, { one: "# more", other: "# more" });
+		return (
+			<button
+				type="button"
+				tabIndex={-1}
+				onClick={() => opening?.all(line.of)}
+				className="ps-6 text-foreground-secondary outline-none hover:text-foreground hover:underline"
+			>
+				{more}
+			</button>
+		);
+	}
+	const { component, timestep } = line.cell;
+	const label =
+		component !== null && timestep !== null
+			? t`${component} · ${timestep}`
+			: (component ?? timestep ?? "");
+	return <span className="block truncate ps-6 font-normal">{label}</span>;
+}
+
+function OpenCells({ row }: { row: GridRow }) {
+	const { t } = useLingui();
+	const opening = use(OpeningContext);
+	if (opening === undefined) return null;
+	const name = row.key;
+	return (
+		<button
+			type="button"
+			tabIndex={-1}
+			aria-expanded={row.open === true}
+			aria-label={t`Show the cells of ${name}`}
+			onClick={() => opening.toggle(row.key)}
+			className="flex size-4 shrink-0 items-center justify-center text-muted-foreground outline-none hover:text-foreground"
+		>
+			{row.open ? (
+				<ChevronDownIcon className="size-3.5" />
+			) : (
+				<ChevronRightIcon className="size-3.5" />
+			)}
+		</button>
+	);
+}
+
 function NameCell({
 	data,
 	menu,
-}: DataGridCellProps<DraftRow> & { menu: ReactNode }) {
+}: DataGridCellProps<GridRow> & { menu: ReactNode }) {
 	const { t } = useLingui();
 	if (data === undefined) return null;
+	if (data.line !== undefined) return <LineName line={data.line} />;
 	const name = asText(data.body.name);
 	return (
 		<span className="flex w-full min-w-0 items-center gap-1">
+			{data.result?.kind === "cells" && <OpenCells row={data} />}
 			<span className="min-w-0 flex-1">
 				{data.status === "created" ? (
 					<span className="block truncate">
@@ -250,7 +395,7 @@ function NameCell({
 	);
 }
 
-function ExpressionCell({ data }: DataGridCellProps<DraftRow>) {
+function ExpressionCell({ data }: DataGridCellProps<GridRow>) {
 	const { t } = useLingui();
 	if (data === undefined) return null;
 	const expression = asText(data.body.expression);
@@ -270,7 +415,7 @@ function ExpressionCell({ data }: DataGridCellProps<DraftRow>) {
 	);
 }
 
-function DescriptionCell({ data }: DataGridCellProps<DraftRow>) {
+function DescriptionCell({ data }: DataGridCellProps<GridRow>) {
 	const { t } = useLingui();
 	if (data === undefined) return null;
 	const description = asText(data.body.description);
@@ -287,12 +432,7 @@ const RefusedName = refused("name", NameCell);
 const RefusedExpression = refused("expression", ExpressionCell);
 const RefusedDescription = refused("description", DescriptionCell);
 
-function NameEditor({
-	row,
-	close,
-	cell,
-	typed,
-}: DataGridEditorProps<DraftRow>) {
+function NameEditor({ row, close, cell, typed }: DataGridEditorProps<GridRow>) {
 	const { t } = useLingui();
 	const editing = use(EditingContext);
 	const own = asText(row.body.name);
@@ -323,7 +463,7 @@ function DescriptionEditor({
 	close,
 	cell,
 	typed,
-}: DataGridEditorProps<DraftRow>) {
+}: DataGridEditorProps<GridRow>) {
 	const { t } = useLingui();
 	const editing = use(EditingContext);
 	return (
@@ -411,6 +551,66 @@ export function CustomConstraints({
 	const record = useDraftRecord(project, name, version === undefined);
 	const part = constraintPart(record);
 	const rows = useMemo(() => constraintRows(part, saved), [part, saved]);
+	const solved = network.data?.results_run_id != null;
+	const [resultsShown, showResults] = useResultsShown(solved);
+	const { resultOf, failure } = useConstraintResults(
+		network.data,
+		resultsShown,
+	);
+	// Each constraint whose cells are open, and whether all of them are.
+	const [openCells, setOpenCells] = useState<ReadonlyMap<string, boolean>>(
+		() => new Map(),
+	);
+	const opening = useMemo(
+		(): Opening => ({
+			toggle: (key) =>
+				setOpenCells((was) => {
+					const next = new Map(was);
+					if (next.has(key)) next.delete(key);
+					else next.set(key, false);
+					return next;
+				}),
+			all: (key) => setOpenCells((was) => new Map(was).set(key, true)),
+		}),
+		[],
+	);
+	const gridRows = useMemo((): GridRow[] => {
+		if (!resultsShown) return rows;
+		return rows.flatMap((row): GridRow[] => {
+			// A row the draft changes has no results of its own.
+			const result = row.status === undefined ? resultOf(row.key) : undefined;
+			const all = openCells.get(row.key);
+			const open = result?.kind === "cells" && all !== undefined;
+			const own: GridRow = { ...row, result, open };
+			if (!open) return [own];
+			const shown = all ? result.cells : result.cells.slice(0, FIRST_CELLS);
+			const lines = shown.map(
+				(cell, at): GridRow => ({
+					key: `${row.key}/${at}`,
+					body: row.body,
+					changed: NO_CHANGES,
+					result,
+					line: { of: row.key, cell },
+				}),
+			);
+			const rest = result.cells.length - shown.length;
+			return [
+				own,
+				...lines,
+				...(rest > 0
+					? [
+							{
+								key: `${row.key}/more`,
+								body: row.body,
+								changed: NO_CHANGES,
+								result,
+								line: { of: row.key, more: rest },
+							},
+						]
+					: []),
+			];
+		});
+	}, [rows, resultsShown, resultOf, openCells]);
 	const focusCell = useMemo(
 		() =>
 			target === undefined ? focus : { rowId: target.key, colId: target.field },
@@ -616,24 +816,33 @@ export function CustomConstraints({
 		context: "inside a sentence",
 	});
 	const columns = useMemo(
-		(): DataGridColumn<DraftRow>[] => [
+		(): DataGridColumn<GridRow>[] => [
 			{
 				colId: "name",
 				headerName: t`Name`,
 				headerEnd: <Key name="name" />,
 				exportHeader: "name",
 				valueGetter: ({ data }) => data?.body.name,
-				cellRenderer: (props: DataGridCellProps<DraftRow>) => (
+				cellRenderer: (props: DataGridCellProps<GridRow>) => (
 					<RefusedName
 						{...props}
 						menu={
 							editable &&
-							props.data !== undefined && (
+							props.data !== undefined &&
+							isConstraint(props.data) && (
 								<RowMenu row={props.data} actions={actions} />
 							)
 						}
 					/>
 				),
+				exportValue: (row) => {
+					if (row.line === undefined) return asText(row.body.name);
+					if (!("cell" in row.line)) return "";
+					const { component, timestep } = row.line.cell;
+					return component !== null && timestep !== null
+						? t`${component} · ${timestep}`
+						: (component ?? timestep ?? "");
+				},
 				equals: () => false,
 				filter: "text",
 				pinned: "left",
@@ -641,8 +850,10 @@ export function CustomConstraints({
 				minWidth: 160,
 				cellClass: "font-medium",
 				...(editable && {
-					editable: (row: DraftRow) =>
-						!isDeleted(row) && clash.current(row) === undefined,
+					editable: (row: GridRow) =>
+						isConstraint(row) &&
+						!isDeleted(row) &&
+						clash.current(row) === undefined,
 					editor: NameEditor,
 				}),
 			},
@@ -652,16 +863,22 @@ export function CustomConstraints({
 				headerEnd: <Key name="expression" />,
 				exportHeader: "expression",
 				valueGetter: ({ data }) => data?.body.expression,
-				cellRenderer: RefusedExpression,
+				cellRenderer: (props: DataGridCellProps<GridRow>) =>
+					props.data?.line === undefined ? (
+						<RefusedExpression {...props} />
+					) : null,
+				exportValue: (row) => (isLine(row) ? "" : asText(row.body.expression)),
 				equals: () => false,
 				filter: "text",
 				flex: 2,
 				minWidth: 240,
-				onOpen: (row) =>
+				onOpen: (row) => {
+					if (isLine(row)) return;
 					openPanel({
 						mode: editable && !isDeleted(row) ? "edit" : "read",
 						key: tickId(row),
-					}),
+					});
+				},
 			},
 			{
 				colId: "description",
@@ -669,19 +886,67 @@ export function CustomConstraints({
 				headerEnd: <Key name="description" />,
 				exportHeader: "description",
 				valueGetter: ({ data }) => asText(data?.body.description),
-				cellRenderer: RefusedDescription,
+				cellRenderer: (props: DataGridCellProps<GridRow>) =>
+					props.data?.line === undefined ? (
+						<RefusedDescription {...props} />
+					) : null,
+				exportValue: (row) => (isLine(row) ? "" : asText(row.body.description)),
 				equals: () => false,
 				filter: "text",
 				flex: 1,
 				minWidth: 200,
 				...(editable && {
-					editable: (row: DraftRow) =>
-						!isDeleted(row) && clash.current(row) === undefined,
+					editable: (row: GridRow) =>
+						isConstraint(row) &&
+						!isDeleted(row) &&
+						clash.current(row) === undefined,
 					editor: DescriptionEditor,
 				}),
 			},
+			...(resultsShown
+				? RESULT_FIELDS.map(
+						(field): DataGridColumn<GridRow> => ({
+							colId: field,
+							headerName: {
+								value: t`Value`,
+								slack: t`Slack`,
+								dual: t`Dual`,
+								binding: t`Binding`,
+							}[field],
+							headerEnd: <Key name={field} />,
+							exportHeader: field,
+							// A line sorts and filters as its constraint does.
+							valueGetter: ({ data }) => {
+								const figure =
+									data?.result?.kind === "one"
+										? data.result.figures[field]
+										: null;
+								if (typeof figure !== "boolean") return figure;
+								return figure ? t`Yes` : t`No`;
+							},
+							cellRenderer: (props: DataGridCellProps<GridRow>) => (
+								<ResultFigure {...props} field={field} />
+							),
+							exportValue: (row) =>
+								isConstraint(row) && row.result?.kind !== "one"
+									? null
+									: figureOf(row, field),
+							equals: () => false,
+							filter: field === "binding" ? "text" : "number",
+							numeric: field !== "binding",
+							initialWidth: 130,
+							minWidth: 110,
+							cellClass: "text-foreground-secondary",
+							onOpen: (row) => {
+								if (row.line === undefined) {
+									if (row.result?.kind === "cells") opening.toggle(row.key);
+								} else if (!("cell" in row.line)) opening.all(row.line.of);
+							},
+						}),
+					)
+				: []),
 		],
-		[t, editable, openPanel],
+		[t, editable, resultsShown, opening, openPanel],
 	);
 	const byKey = new Map(rows.map((row) => [tickId(row), row]));
 	// Name and Description are written over a range, each name checked as its own cell
@@ -1158,6 +1423,11 @@ export function CustomConstraints({
 					quickFilter={quickFilter}
 					onQuickFilterChange={changeFilter}
 				>
+					<ResultsSwitch
+						shown={resultsShown}
+						disabled={network.data === undefined}
+						onChange={showResults}
+					/>
 					<Button
 						variant="ghost"
 						disabled={network.data === undefined}
@@ -1168,6 +1438,23 @@ export function CustomConstraints({
 					</Button>
 					{version === undefined && addButton}
 				</TypeCardHeader>
+				{version === undefined && network.data !== undefined && (
+					<ResultsBanner
+						project={project}
+						name={name}
+						type={CUSTOM_CONSTRAINTS}
+						current={network.data.version_id}
+						status={network.data.status}
+					/>
+				)}
+				{resultsShown && failure !== undefined && (
+					<p
+						role="alert"
+						className="shrink-0 border-b px-4 py-2 text-sm text-destructive"
+					>
+						{t`Results could not be read. ${failure}`}
+					</p>
+				)}
 				{network.data === undefined && network.isError ? (
 					<ReadFailed
 						title={t`Custom constraints could not be read`}
@@ -1180,46 +1467,51 @@ export function CustomConstraints({
 				) : (
 					<RefusalsContext value={refusals}>
 						<EditingContext value={editing}>
-							<DataGrid<DraftRow>
-								ref={grid}
-								aria-label={t`Custom constraints`}
-								look="sheet"
-								framed={false}
-								columns={columns}
-								rows={rows}
-								rowId={tickId}
-								rowClasses={ROW_CLASSES}
-								uncounted={isDeleted}
-								quickFilter={quickFilter}
-								onShownChange={onShownChange}
-								focusCell={focusCell}
-								onFocusCellUsed={() => {
-									if (target === undefined) setFocus(undefined);
-									else useSaveVersion.getState().consumeFocus();
-								}}
-								cellRange
-								{...(editable && {
-									onSelectionChange: (chosen: DraftRow[]) =>
-										setTicked(chosen.map(tickId)),
-									onShownSelectionChange: (shown: DraftRow[]) =>
-										setShownTicked(shown.map(tickId)),
-									selected: tickedKeys,
-									onCellRangeClear: clear,
-									onCellRangeFillDown: fillDown,
-									onPaste,
-									menuItems,
-								})}
-								noRows={
-									<div className="flex flex-col items-center gap-3 px-6 py-14">
-										<p className="text-center font-medium text-foreground">
-											{t`No custom constraints`}
-										</p>
-										{editable && (
-											<span style={{ pointerEvents: "auto" }}>{addButton}</span>
-										)}
-									</div>
-								}
-							/>
+							<OpeningContext value={resultsShown ? opening : undefined}>
+								<DataGrid<GridRow>
+									ref={grid}
+									aria-label={t`Custom constraints`}
+									look="sheet"
+									framed={false}
+									columns={columns}
+									rows={gridRows}
+									rowId={tickId}
+									rowClasses={ROW_CLASSES}
+									uncounted={uncounted}
+									quickFilter={quickFilter}
+									onShownChange={onShownChange}
+									focusCell={focusCell}
+									onFocusCellUsed={() => {
+										if (target === undefined) setFocus(undefined);
+										else useSaveVersion.getState().consumeFocus();
+									}}
+									cellRange
+									{...(editable && {
+										onSelectionChange: (chosen: GridRow[]) =>
+											setTicked(chosen.map(tickId)),
+										tickable: isConstraint,
+										onShownSelectionChange: (shown: GridRow[]) =>
+											setShownTicked(shown.map(tickId)),
+										selected: tickedKeys,
+										onCellRangeClear: clear,
+										onCellRangeFillDown: fillDown,
+										onPaste,
+										menuItems,
+									})}
+									noRows={
+										<div className="flex flex-col items-center gap-3 px-6 py-14">
+											<p className="text-center font-medium text-foreground">
+												{t`No custom constraints`}
+											</p>
+											{editable && (
+												<span style={{ pointerEvents: "auto" }}>
+													{addButton}
+												</span>
+											)}
+										</div>
+									}
+								/>
+							</OpeningContext>
 						</EditingContext>
 					</RefusalsContext>
 				)}
