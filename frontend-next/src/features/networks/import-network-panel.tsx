@@ -32,6 +32,7 @@ import {
 	NewNetworkFieldsInfo,
 	NewNetworkFieldsProblem,
 } from "@/features/networks/new-network-fields";
+import { useNewNetwork } from "@/features/networks/use-new-network";
 import type { NewNetworkFieldsState } from "@/features/networks/use-new-network-fields";
 import { problemOf } from "@/lib/errors";
 import { cn } from "@/lib/utils";
@@ -505,8 +506,11 @@ function ImportProgress({
 
 	const status = imported?.status;
 	const ended = status === "failed" || status === "cancelled";
+	const isOpen = useNewNetwork((state) => state.isOpen);
 	const handled = useRef(false);
 	useEffect(() => {
+		// Once the dialog closes on a running import, its background watcher owns it.
+		if (!isOpen) handled.current = true;
 		if (!imported || !isSettled(imported) || handled.current) return;
 		handled.current = true;
 		if (imported.status === "succeeded") {
@@ -519,7 +523,7 @@ function ImportProgress({
 		} else if (imported.failure_reason === "network-exists")
 			onNameTaken(imported);
 		else onEnded();
-	}, [imported, onSucceeded, onNameTaken, onEnded, summary, title]);
+	}, [isOpen, imported, onSucceeded, onNameTaken, onEnded, summary, title]);
 
 	const steps = [
 		t`Waiting`,

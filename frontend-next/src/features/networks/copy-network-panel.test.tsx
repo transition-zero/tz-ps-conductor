@@ -244,7 +244,7 @@ test("Copy network waits for a row, and a chosen row shows a tick", async () => 
 	);
 });
 
-test("choosing a network names the copy for it, and Copy network creates the copy in one step", async () => {
+test("choosing a network names the copy for it, and Copy network copies the version shown in one step", async () => {
 	// Arrange
 	const { dialog, router } = await openPicker();
 	await userEvent.click(await dialog.findByRole("button", { name: /Zonal/ }));
@@ -253,6 +253,9 @@ test("choosing a network names the copy for it, and Copy network creates the cop
 			"Copy of Zonal 2030",
 		),
 	);
+	expect(
+		await dialog.findByRole("combobox", { name: "Version to copy" }),
+	).toHaveTextContent("Current");
 
 	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Copy network" }));
@@ -265,7 +268,7 @@ test("choosing a network names the copy for it, and Copy network creates the cop
 	);
 	expect(sent).toEqual({
 		from: "gb/Zonal 2030",
-		data: { project: "gb", name: "Copy of Zonal 2030" },
+		data: { project: "gb", name: "Copy of Zonal 2030", version_id: "id2" },
 	});
 	await waitFor(() =>
 		expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull(),
@@ -557,7 +560,11 @@ test("a copy can go into a new project", async () => {
 	await waitFor(() =>
 		expect(sent).toEqual({
 			from: "gb/Zonal 2030",
-			data: { project: "Project 1", name: "Copy of Zonal 2030" },
+			data: {
+				project: "Project 1",
+				name: "Copy of Zonal 2030",
+				version_id: "id2",
+			},
 		}),
 	);
 	expect(made).toBe("Project 1");

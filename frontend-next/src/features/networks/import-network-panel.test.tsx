@@ -555,6 +555,36 @@ test("Escape during an import closes the dialog and the import carries on", asyn
 	expect(await screen.findByText("Imported scigrid-de 2")).toBeVisible();
 });
 
+test("an import that succeeds as the dialog closes is left to the background", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const { router } = await startImport();
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		getGetImportMockHandler(async () => {
+			await answered;
+			return current;
+		}),
+	);
+	await poll();
+	current = succeeded();
+
+	// Act
+	fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+	answer();
+	await poll();
+
+	// Assert
+	expect(await screen.findByText("Imported scigrid-de 2")).toBeVisible();
+	await poll();
+	expect(screen.getAllByText("Imported scigrid-de 2")).toHaveLength(1);
+	expect(screen.getByRole("button", { name: "Open" })).toBeVisible();
+	expect(pathOf(router)).toBe("/");
+});
+
 test("a description and a new project go with the import", async () => {
 	// Arrange
 	let sent: URLSearchParams | undefined;

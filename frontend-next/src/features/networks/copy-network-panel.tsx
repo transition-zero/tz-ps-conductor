@@ -92,13 +92,18 @@ export function CopyNetworkPanel({
 				const ensured = await destination.ensureProject(setProblem);
 				if (ensured === undefined) return;
 				project = ensured;
+				const shown =
+					version ??
+					queryClient.getQueryData(
+						getGetNetworkQueryOptions(source.project, source.name).queryKey,
+					)?.version_id;
 				const copy = await copyNetwork.mutateAsync({
 					project: source.project,
 					name: source.name,
 					data: {
 						project,
 						name,
-						...(version && { version_id: version }),
+						...(shown && { version_id: shown }),
 						...(description !== "" && { description }),
 					},
 				});
