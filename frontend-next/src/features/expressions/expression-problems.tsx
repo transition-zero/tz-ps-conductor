@@ -1,46 +1,75 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ConstraintCheckProblem } from "@tz-ps-conductor/sdk/generated/model";
+import { spanOf } from "@/features/expressions/utils";
 import { CheckIcon, CircleAlertIcon, TriangleAlertIcon } from "@/ui/icons";
 
-/** The check's verdict under the box: "Checks out", or each problem. Nothing until it has one. */
+// A status, always mounted, so each new verdict is announced once.
 export function ExpressionProblems({
+	id,
+	text,
 	problems,
+	failure,
 }: {
+	id: string;
+	text: string;
 	problems: readonly ConstraintCheckProblem[] | undefined;
+	failure?: { detail: string | undefined };
 }) {
 	const { t } = useLingui();
-	if (problems === undefined) return null;
-	if (problems.length === 0) {
-		return (
-			<p className="flex items-center gap-1.5 text-success text-xs">
-				<CheckIcon aria-hidden className="size-3.5 shrink-0" />
-				{t`Checks out`}
-			</p>
-		);
-	}
+	const lead = (problem: ConstraintCheckProblem) => {
+		const span = spanOf(text, problem);
+		const token = span === undefined ? "" : text.slice(span.start, span.end);
+		if (problem.severity === "error") {
+			return token === "" ? t`Error:` : t`Error at ${token}:`;
+		}
+		return token === "" ? t`Warning:` : t`Warning at ${token}:`;
+	};
 	return (
-		<ul aria-label={t`Problems`} className="flex flex-col gap-1.5 text-xs">
-			{problems.map(({ severity, message, position }) => {
-				const error = severity === "error";
-				const Icon = error ? CircleAlertIcon : TriangleAlertIcon;
-				return (
-					<li
-						key={`${severity}:${position}:${message}`}
-						className="flex items-start gap-1.5"
-					>
-						<Icon
-							aria-hidden
-							className={
-								error
-									? "mt-px size-3.5 shrink-0 text-destructive"
-									: "mt-px size-3.5 shrink-0 text-warning"
-							}
-						/>
-						<span className="sr-only">{`${error ? t`Error` : t`Warning`}: `}</span>
-						<span className="wrap-anywhere">{message}</span>
-					</li>
-				);
-			})}
-		</ul>
+		<div id={id} role="status" className="flex flex-col gap-1.5">
+			{failure !== undefined && <CheckFailure detail={failure.detail} />}
+			{failure === undefined && problems?.length === 0 && (
+				<p className="flex items-center gap-1.5 text-success text-xs">
+					<CheckIcon aria-hidden className="size-3.5 shrink-0" />
+					{t`Checks out`}
+				</p>
+			)}
+			{problems !== undefined && problems.length > 0 && (
+				<ul aria-label={t`Problems`} className="flex flex-col gap-1.5 text-xs">
+					{problems.map((problem) => {
+						const error = problem.severity === "error";
+						const Icon = error ? CircleAlertIcon : TriangleAlertIcon;
+						return (
+							<li
+								key={`${problem.severity}:${problem.position}:${problem.message}`}
+								className="flex items-start gap-1.5"
+							>
+								<Icon
+									aria-hidden
+									className={
+										error
+											? "mt-px size-3.5 shrink-0 text-destructive"
+											: "mt-px size-3.5 shrink-0 text-warning"
+									}
+								/>
+								<span className="sr-only">{`${lead(problem)} `}</span>
+								<span className="wrap-anywhere">{problem.message}</span>
+							</li>
+						);
+					})}
+				</ul>
+			)}
+		</div>
+	);
+}
+
+/** "Couldn't check", with the server's reason, or that it did not answer. */
+export function CheckFailure({ detail }: { detail: string | undefined }) {
+	const { t } = useLingui();
+	const reason = detail ?? t`the server did not answer.`;
+	return (
+		<p className="flex items-center gap-1.5 text-muted-foreground text-xs">
+			<CircleAlertIcon aria-hidden className="size-3.5 shrink-0" />
+			{t`Couldn't check: ${reason}`}
+		</p>
 	);
 }

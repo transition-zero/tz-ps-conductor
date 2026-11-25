@@ -19,8 +19,14 @@ const colourOf = (kind: SyntaxKind | undefined, text: string) => {
 };
 
 const UNDERLINES: Record<ProblemSeverity, string> = {
-	error: "decoration-destructive",
-	warning: "decoration-warning",
+	error: "decoration-wavy decoration-destructive",
+	warning: "decoration-dotted decoration-warning",
+};
+
+// An empty span's mark: drawn under the gap, adding no character the textarea lacks.
+const MARKS: Record<ProblemSeverity, string> = {
+	error: "border-destructive border-b-2",
+	warning: "border-warning border-b-2 border-dotted",
 };
 
 /** A problem's span, in UTF-16 units. */
@@ -36,7 +42,9 @@ interface MarkedSpan extends Span {
 interface Group {
 	owner: number | undefined;
 	spans: MarkedSpan[];
-	at: number;
+	key: string;
+	/** An empty underline's mark, which holds no text. */
+	blank?: true;
 }
 
 /**
@@ -60,16 +68,28 @@ export function ExpressionText({
 	);
 	return (
 		<>
-			{groups.map(({ owner, spans, at }) => {
+			{groups.map(({ owner, spans, key, blank }) => {
 				const severity =
 					owner === undefined ? undefined : underlines[owner]?.severity;
+				if (blank && severity !== undefined) {
+					return (
+						<span key={key} data-severity={severity} className="relative">
+							<span
+								className={cn(
+									"absolute start-0 top-full block w-1.5",
+									MARKS[severity],
+								)}
+							/>
+						</span>
+					);
+				}
 				return (
 					<span
-						key={at}
+						key={key}
 						data-severity={severity}
 						className={cn(
 							severity !== undefined &&
-								"underline decoration-2 decoration-wavy underline-offset-3",
+								"underline decoration-2 underline-offset-3",
 							severity !== undefined && UNDERLINES[severity],
 						)}
 					>
@@ -134,13 +154,18 @@ function groupsOf(
 		if (last !== undefined && last.owner === owner) {
 			last.spans.push(span);
 		} else {
-			out.push({ owner, spans: [span], at: span.at });
+			out.push({ owner, spans: [span], key: `${span.at}` });
 		}
 	};
 	const blanks = (at: number) => {
 		underlines.forEach(({ start, end }, owner) => {
 			if (start === end && start === at) {
-				out.push({ owner, spans: [{ text: " ", at: -1 - at }], at: -1 - at });
+				out.push({
+					owner,
+					spans: [],
+					key: `blank-${owner}-${at}`,
+					blank: true,
+				});
 			}
 		});
 	};

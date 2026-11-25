@@ -9,10 +9,6 @@ import {
 import { ExpressionParser } from "@tz-ps-conductor/sdk/expressions/generated/ExpressionParser";
 import { utf16Offset } from "@tz-ps-conductor/sdk/expressions/position";
 import {
-	underlined,
-	utf16Range,
-} from "@tz-ps-conductor/sdk/expressions/position";
-import {
 	type ExpressionMode,
 	tokenStream,
 } from "@tz-ps-conductor/sdk/expressions/syntax";
@@ -53,6 +49,7 @@ import {
 	fieldOfFilterKey,
 	heldValues,
 	measuresOf,
+	spanOf,
 	targetOf,
 } from "@/features/expressions/utils";
 import { FieldHelp } from "@/features/forms/field-help";
@@ -69,6 +66,8 @@ export type ExpressionNetwork = Pick<
 export interface ExpressionCheck {
 	/** Undefined until the check describes the text the box holds. */
 	problems: readonly ConstraintCheckProblem[] | undefined;
+	/** Set when the check could not be made, with the server's reason if it gave one: the text is unchecked. */
+	failure?: { detail: string | undefined };
 }
 
 const PAIRS: Record<string, string> = { "(": ")", "[": "]", '"': '"' };
@@ -340,8 +339,14 @@ export function ExpressionEditor({
 			}
 			below={
 				<>
-					<ExpressionProblems problems={problems} />
+					<ExpressionProblems
+						id={`${id}-check`}
+						text={value}
+						problems={problems}
+						failure={check?.failure}
+					/>
 					<ExpressionReference
+						id={id}
 						network={network}
 						mode={mode}
 						text={value}
@@ -360,6 +365,7 @@ export function ExpressionEditor({
 					autoComplete="off"
 					aria-required={required}
 					aria-autocomplete="list"
+					aria-describedby={`${id}-check ${id}-cursor ${id}-matches`}
 					aria-controls={showing ? listId : undefined}
 					aria-activedescendant={showing ? `${listId}-${active}` : undefined}
 					aria-invalid={invalid || undefined}
@@ -450,18 +456,10 @@ function underlinesOf(
 	text: string,
 	problems: readonly ConstraintCheckProblem[],
 ): Underline[] {
-	return problems.flatMap(({ position, end, severity }) =>
-		position === null
-			? []
-			: [
-					{
-						...(end === null
-							? underlined(text, position)
-							: utf16Range(text, position, end)),
-						severity,
-					},
-				],
-	);
+	return problems.flatMap((problem) => {
+		const span = spanOf(text, problem);
+		return span === undefined ? [] : [{ ...span, severity: problem.severity }];
+	});
 }
 
 // What the completion at the cursor draws on, read only while it needs it.
