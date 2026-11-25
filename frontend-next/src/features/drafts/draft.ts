@@ -242,6 +242,7 @@ export function editField(
 	);
 }
 
+/** Adds a create entry; returns `draft` itself when an entry already holds the name. */
 export function createComponent(
 	draft: Draft,
 	type: string,

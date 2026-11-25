@@ -371,11 +371,18 @@ export function MapTable({
 		)
 	)
 		throw notFound();
+	// Only the draft's references need the framework's types, and an earlier version
+	// shows no draft.
+	const drafted = pinned === undefined;
 	const error =
-		rows.error ?? description.error ?? types.error ?? seriesIndex.error;
+		rows.error ??
+		description.error ??
+		(drafted ? types.error : null) ??
+		seriesIndex.error;
 	const loading =
 		rows.data === undefined ||
 		description.data === undefined ||
+		(drafted && typeItems === undefined) ||
 		seriesIndex.data === undefined;
 
 	return (

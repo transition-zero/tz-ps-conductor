@@ -52,9 +52,12 @@ import { toast } from "@/ui/toast";
 
 const NO_ROWS: readonly ComponentBody[] = [];
 
-// The draft scope for one component type of a network. None for an earlier version,
-// before `rows` are read, or while they are of a version the network has moved past.
-// `fields` are those the host shows; `rows`, the saved rows it shows and their version.
+/**
+ * The draft scope for one component type of a network. Undefined for an earlier
+ * version, before `rows` are read, or while they are of a version the network has moved
+ * past. `fields` are those the host shows; `rows`, the saved rows it shows and their
+ * version.
+ */
 export function useTypeEditScope({
 	project,
 	name,

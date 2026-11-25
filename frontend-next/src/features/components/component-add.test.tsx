@@ -5,7 +5,7 @@ import type {
 import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getGetNetworkMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
-import { delay, HttpResponse } from "msw";
+import { HttpResponse } from "msw";
 import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
@@ -419,9 +419,19 @@ test("Save waits for the fields of each type the draft adds to", async () => {
 		],
 		series: {},
 	});
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const answered: string[] = [];
+	let storesAsked = false;
 	server.use(
 		getGetFrameworkComponentTypeMockHandler(async ({ params }) => {
-			if (params.type === "stores") await delay("infinite");
+			if (params.type === "stores") {
+				storesAsked = true;
+				await held;
+			}
+			answered.push(String(params.type));
 			const summary = PYPSA.find((each) => each.url_token === params.type);
 			return {
 				component_type: summary?.component_type ?? "Unknown",
@@ -437,9 +447,20 @@ test("Save waits for the fields of each type the draft adds to", async () => {
 
 	// Act
 	const dialog = await openSave();
+	await waitFor(() => {
+		expect(storesAsked).toBe(true);
+		expect(answered).toContain("generators");
+	});
 
 	// Assert
-	expect(dialog.getByRole("button", { name: /^Save/ })).toBeDisabled();
+	const save = dialog.getByRole("button", { name: /^Save/ });
+	expect(save).toBeDisabled();
+
+	// Act
+	release();
+
+	// Assert
+	await waitFor(() => expect(save).toBeEnabled());
 });
 
 test("a failed read of a type's fields blocks Save with the error and Try again", async () => {
