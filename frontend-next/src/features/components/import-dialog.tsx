@@ -4,8 +4,17 @@ import type {
 	ComponentTypeDescription,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import Papa from "papaparse";
 import {
+	type KeyboardEvent,
+	type ReactNode,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
+import {
+	columnReads,
 	type FileProblem,
 	type Ignored,
 	type ImportPlan,
@@ -18,11 +27,18 @@ import {
 	reasonId,
 } from "@/features/components/import-plan";
 import type { EditScope } from "@/features/components/use-edit-scope";
+import { useImportReferenceNames } from "@/features/components/use-import-reference-names";
 import type { TypeNoun } from "@/features/components/use-range-writes";
-import { stepsOf, type TypeSeries } from "@/features/components/utils";
+import {
+	gridFields,
+	stepsOf,
+	type TypeSeries,
+} from "@/features/components/utils";
 import { currentName, type DraftRow } from "@/features/drafts/draft";
 import { useDraft } from "@/features/drafts/use-draft";
-import { shownValue } from "@/features/drafts/utils";
+import { shownValue, singular } from "@/features/drafts/utils";
+import { typeNounOne } from "@/features/networks/utils";
+import { saveFile } from "@/lib/save-file";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
@@ -42,14 +58,23 @@ import {
 } from "@/ui/icons";
 import { ScrollArea } from "@/ui/scroll-area";
 import { toast } from "@/ui/toast";
+import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
 
 const MAX_BYTES = 5_000_000;
 
 const NAMED = 3;
 
+const NO_READS = { fields: [], types: new Set<string>() };
+
+// Files dropped on the window outside a dialog.
+export interface DroppedFiles {
+	files: readonly File[];
+}
+
 export interface ImportDialogProps {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
+	dropped: DroppedFiles | undefined;
 	// Undefined while the rows are read again after the network moves on, until when the
 	// dialog keeps its file but cannot apply it.
 	editing: EditScope | undefined;
@@ -58,6 +83,8 @@ export interface ImportDialogProps {
 	series: TypeSeries;
 	noun: TypeNoun;
 }
+
+type Existing = "update" | "skip";
 
 type Loaded =
 	| { file: File; pending: true }
@@ -95,6 +122,7 @@ export function ImportDialog({
 			{scope !== undefined && (
 				<ImportDialogContent
 					key={opened.count}
+					open={open}
 					{...props}
 					editing={scope}
 					current={editing !== undefined}
@@ -107,6 +135,8 @@ export function ImportDialog({
 }
 
 function ImportDialogContent({
+	open,
+	dropped,
 	editing,
 	description,
 	rows,
@@ -115,7 +145,7 @@ function ImportDialogContent({
 	current,
 	undos,
 	onDone,
-}: Omit<ImportDialogProps, "open" | "onOpenChange" | "editing"> & {
+}: Omit<ImportDialogProps, "onOpenChange" | "editing"> & {
 	editing: EditScope;
 	// Whether `editing` is the scope of the rows now shown.
 	current: boolean;
@@ -126,7 +156,23 @@ function ImportDialogContent({
 	const input = useRef<HTMLInputElement>(null);
 	const [loaded, setLoaded] = useState<Loaded>();
 	const [tooMany, setTooMany] = useState(false);
+	const [existing, setExisting] = useState<Existing>("update");
 	const [over, setOver] = useState(false);
+	const reads = useMemo(
+		() =>
+			loaded !== undefined && "read" in loaded && !("problem" in loaded.read)
+				? columnReads(loaded.read, { description, rows, series })
+				: NO_READS,
+		[loaded, description, rows, series],
+	);
+	const references = useImportReferenceNames(
+		editing,
+		description,
+		reads.fields,
+		reads.types,
+		editing.base,
+		open,
+	);
 	const { one, other } = noun;
 
 	const take = (files: readonly File[]) => {
@@ -159,6 +205,12 @@ function ImportDialogContent({
 		);
 		setLoaded({ file, pending: true });
 	};
+	const seen = useRef<DroppedFiles | undefined>(undefined);
+	useEffect(() => {
+		if (dropped === undefined || dropped === seen.current) return;
+		seen.current = dropped;
+		take(dropped.files);
+	});
 
 	const fileProblem = (problem: FileProblem): string => {
 		switch (problem.kind) {
@@ -211,21 +263,32 @@ function ImportDialogContent({
 		if (applied !== undefined) return undefined;
 		if (loaded === undefined || !("read" in loaded)) return undefined;
 		if ("problem" in loaded.read) return { problem: loaded.read.problem };
-		return planImport(loaded.read, { description, rows, series, held });
-	}, [applied, loaded, description, rows, series, held]);
+		if (references === "failed" || references === undefined) return references;
+		return planImport(loaded.read, {
+			description,
+			rows,
+			series,
+			references,
+			held,
+		});
+	}, [applied, loaded, references, description, rows, series, held]);
 	const plan =
 		applied ??
-		(planned !== undefined && "rows" in planned ? planned : undefined);
+		(planned !== undefined && planned !== "failed" && "rows" in planned
+			? planned
+			: undefined);
 	const problem =
 		loaded !== undefined && "problem" in loaded
 			? loaded.problem
-			: planned !== undefined && "problem" in planned
-				? fileProblem(planned.problem)
-				: undefined;
+			: planned === "failed"
+				? t`Couldn't read the components this type refers to. Close and try again.`
+				: planned !== undefined && "problem" in planned
+					? fileProblem(planned.problem)
+					: undefined;
 	const reading =
 		loaded !== undefined && problem === undefined && plan === undefined;
 
-	const outcome = plan === undefined ? undefined : outcomeOf(plan);
+	const outcome = plan === undefined ? undefined : outcomeOf(plan, existing);
 	const total =
 		outcome === undefined ? 0 : outcome.changed.length + outcome.added.length;
 	const planRows = plural(plan?.rows.length ?? 0, {
@@ -236,6 +299,14 @@ function ImportDialogContent({
 		one: "# column",
 		other: "# columns",
 	});
+	const importButton = useRef<HTMLButtonElement>(null);
+	const focusedFor = useRef<Loaded | undefined>(undefined);
+	const ready = applied === undefined && total > 0 && current;
+	useEffect(() => {
+		if (!ready || focusedFor.current === loaded) return;
+		focusedFor.current = loaded;
+		importButton.current?.focus();
+	}, [ready, loaded]);
 
 	const apply = () => {
 		if (!current || plan === undefined || outcome === undefined || total === 0)
@@ -301,6 +372,23 @@ function ImportDialogContent({
 		onDone();
 	};
 
+	const onKeyDown = (event: KeyboardEvent) => {
+		if (
+			event.key !== "Enter" ||
+			event.metaKey ||
+			event.ctrlKey ||
+			event.altKey ||
+			event.nativeEvent.isComposing ||
+			(event.target as HTMLElement).closest(
+				"button, a, input, select, summary, textarea, [role='menu']",
+			) !== null
+		) {
+			return;
+		}
+		event.preventDefault();
+		apply();
+	};
+
 	const chooser = (
 		<input
 			ref={input}
@@ -314,12 +402,30 @@ function ImportDialogContent({
 		/>
 	);
 	const choose = () => input.current?.click();
+	const template = () =>
+		saveFile(
+			`${editing.type}-template.csv`,
+			new Blob(
+				[
+					Papa.unparse({
+						fields: [
+							"name",
+							...gridFields(description, [], {}).map((each) => each.name),
+						],
+						data: [],
+					}),
+				],
+				{ type: "text/csv" },
+			),
+		);
+
 	return (
 		<DialogContent
 			className={cn(
 				"gap-6",
 				plan === undefined ? "sm:max-w-140" : "sm:max-w-220",
 			)}
+			onKeyDown={onKeyDown}
 			onDragOver={(event) => {
 				if (!event.dataTransfer.types.includes("Files")) return;
 				event.preventDefault();
@@ -380,6 +486,14 @@ function ImportDialogContent({
 						<div className="flex items-center gap-2">
 							<Button
 								type="button"
+								variant="ghost"
+								size="sm"
+								onClick={template}
+							>
+								{t`Download template`}
+							</Button>
+							<Button
+								type="button"
 								variant="outline"
 								size="sm"
 								disabled={reading}
@@ -398,8 +512,14 @@ function ImportDialogContent({
 			)}
 			{plan !== undefined && outcome !== undefined && (
 				<>
-					<ImportSummary plan={plan} outcome={outcome} noun={noun} />
-					<ImportReasons outcome={outcome} />
+					<ImportSummary
+						plan={plan}
+						outcome={outcome}
+						existing={existing}
+						onExistingChange={setExisting}
+						noun={noun}
+					/>
+					<ImportReasons outcome={outcome} tokens={editing.tokens} />
 					{outcome.shown.length > 0 && (
 						<ImportPreview
 							outcome={outcome}
@@ -411,10 +531,22 @@ function ImportDialogContent({
 				</>
 			)}
 			<DialogFooter>
+				{plan !== undefined && (
+					<Button
+						type="button"
+						variant="ghost"
+						size="lg"
+						className="sm:me-auto"
+						onClick={template}
+					>
+						{t`Download template`}
+					</Button>
+				)}
 				<Button type="button" variant="ghost" size="lg" onClick={onDone}>
 					{t`Cancel`}
 				</Button>
 				<Button
+					ref={importButton}
 					type="button"
 					size="lg"
 					disabled={total === 0 || !current}
@@ -436,20 +568,34 @@ interface Outcome {
 	changed: PlannedRow[];
 	added: PlannedRow[];
 	unchanged: number;
+	skipped: number;
+	// Rows naming one already in the table that Update would write or leave out.
+	touched: number;
 	// What Import writes, in file order.
 	shown: PlannedRow[];
 	left: PlannedRow[];
 }
 
-function outcomeOf(plan: ImportPlan): Outcome {
+function outcomeOf(plan: ImportPlan, existing: Existing): Outcome {
 	const outcome: Outcome = {
 		changed: [],
 		added: [],
 		unchanged: 0,
+		skipped: 0,
+		touched: 0,
 		shown: [],
 		left: [],
 	};
 	for (const row of plan.rows) {
+		const writes =
+			row.target !== undefined &&
+			(row.state === "changed" || row.state === "left");
+		if (writes) outcome.touched += 1;
+		if (row.target !== undefined && existing === "skip") {
+			if (writes) outcome.skipped += 1;
+			else outcome.unchanged += 1;
+			continue;
+		}
 		if (row.state === "left") outcome.left.push(row);
 		else if (row.state === "unchanged") outcome.unchanged += 1;
 		else {
@@ -463,18 +609,23 @@ function outcomeOf(plan: ImportPlan): Outcome {
 function ImportSummary({
 	plan,
 	outcome,
+	existing,
+	onExistingChange,
 	noun,
 }: {
 	plan: ImportPlan;
 	outcome: Outcome;
+	existing: Existing;
+	onExistingChange: (existing: Existing) => void;
 	noun: TypeNoun;
 }) {
 	const { t, i18n } = useLingui();
 	const { one, other } = noun;
-	const { changed, added, unchanged, left } = outcome;
+	const { changed, added, unchanged, skipped, left } = outcome;
 	const addedCount = i18n.number(added.length);
 	const total = changed.length + added.length;
-	const matches = total === 0 && left.length === 0 && unchanged > 0;
+	const matches =
+		total === 0 && left.length === 0 && unchanged > 0 && skipped === 0;
 	const summary =
 		[
 			changed.length > 0
@@ -491,6 +642,12 @@ function ImportSummary({
 			? t`Nothing to import. The file matches the table.`
 			: t`Nothing to import`);
 	const rest = [
+		skipped > 0
+			? plural(skipped, {
+					one: `# ${one} already in the table skipped`,
+					other: `# ${other} already in the table skipped`,
+				})
+			: "",
 		unchanged > 0
 			? plural(unchanged, {
 					one: `# ${one} already matches`,
@@ -506,7 +663,7 @@ function ImportSummary({
 	]
 		.filter((each) => each !== "")
 		.join(" · ");
-	const notTaken = useNotTaken(plan);
+	const notTaken = useNotTaken(plan, existing);
 	const warned = outcome.shown.some((row) => row.warnings.length > 0);
 	const clean =
 		total > 0 && left.length === 0 && !warned && notTaken.length === 0;
@@ -517,6 +674,35 @@ function ImportSummary({
 				<span role="status" className="tabular-nums">
 					{summary}
 				</span>
+				{outcome.touched > 0 && (
+					<span className="ms-auto flex items-center gap-2">
+						<span className="text-muted-foreground">{t`Existing`}</span>
+						<ToggleGroup
+							size="xs"
+							aria-label={t`Existing`}
+							value={[existing]}
+							onValueChange={(next) => {
+								const [picked] = next;
+								if (picked === "update" || picked === "skip") {
+									onExistingChange(picked);
+								}
+							}}
+						>
+							<ToggleGroupItem
+								value="update"
+								title={t`Write the file's values over ${other} already in the table`}
+							>
+								{t`Update`}
+							</ToggleGroupItem>
+							<ToggleGroupItem
+								value="skip"
+								title={t`Leave ${other} already in the table as they are`}
+							>
+								{t`Skip`}
+							</ToggleGroupItem>
+						</ToggleGroup>
+					</span>
+				)}
 			</div>
 			{rest !== "" && (
 				<p className="text-muted-foreground tabular-nums">{rest}</p>
@@ -531,8 +717,12 @@ function ImportSummary({
 }
 
 // By attribute, the series cells of the rows Import does not leave out.
-function seriesCells(plan: ImportPlan): Map<string, number> {
+function seriesCells(
+	plan: ImportPlan,
+	existing: Existing,
+): Map<string, number> {
 	const counts = new Map<string, number>();
+	if (existing === "skip") return counts;
 	for (const row of plan.rows) {
 		if (row.state === "left") continue;
 		for (const attribute of row.seriesKept) {
@@ -542,7 +732,7 @@ function seriesCells(plan: ImportPlan): Map<string, number> {
 	return counts;
 }
 
-function useNotTaken(plan: ImportPlan): string[] {
+function useNotTaken(plan: ImportPlan, existing: Existing): string[] {
 	const { t, i18n } = useLingui();
 	const names = (headers: readonly string[]) => {
 		const shown = headers.slice(0, NAMED).join(", ");
@@ -583,7 +773,7 @@ function useNotTaken(plan: ImportPlan): string[] {
 		...(Object.keys(words) as Ignored[])
 			.filter((why) => plan.ignored[why].length > 0)
 			.map((why) => words[why](plan.ignored[why])),
-		...[...seriesCells(plan)].map(([attribute, cells]) =>
+		...[...seriesCells(plan, existing)].map(([attribute, cells]) =>
 			plural(cells, {
 				one: `${attribute}: # series cell is left as it is.`,
 				other: `${attribute}: # series cells are left as they are.`,
@@ -592,7 +782,11 @@ function useNotTaken(plan: ImportPlan): string[] {
 	];
 }
 
-function reasonText(reason: Reason, count: number): ReactNode {
+function reasonText(
+	reason: Reason,
+	count: number,
+	typeLabel: (types: readonly string[]) => string,
+): ReactNode {
 	switch (reason.kind) {
 		case "twice":
 			return plural(count, {
@@ -629,6 +823,14 @@ function reasonText(reason: Reason, count: number): ReactNode {
 			return plural(count, {
 				one: `# row has no ${field}`,
 				other: `# rows have no ${field}`,
+			});
+		}
+		case "reference": {
+			const header = reason.header;
+			const label = typeLabel(reason.types);
+			return plural(count, {
+				one: `${header}: # row names a ${label} this network doesn't have`,
+				other: `${header}: # rows name a ${label} this network doesn't have`,
 			});
 		}
 		case "held":
@@ -692,8 +894,18 @@ function grouped(
 	return [...by.values()].sort((a, b) => b.rows.length - a.rows.length);
 }
 
-function ImportReasons({ outcome }: { outcome: Outcome }) {
+function ImportReasons({
+	outcome,
+	tokens,
+}: {
+	outcome: Outcome;
+	tokens: ReadonlyMap<string, string>;
+}) {
 	const { t } = useLingui();
+	const typeLabel = (types: readonly string[]) =>
+		types
+			.map((type) => typeNounOne(tokens.get(type) ?? "") ?? singular(type))
+			.reduce((list, next) => t`${list} or ${next}`);
 	const lines = [
 		...grouped(outcome.left, (row) => row.reasons).map((each) => ({
 			...each,
@@ -703,7 +915,7 @@ function ImportReasons({ outcome }: { outcome: Outcome }) {
 		...grouped(outcome.shown, (row) => row.warnings).map((each) => ({
 			...each,
 			tone: "warning" as const,
-			note: t`Trimmed`,
+			note: each.reason.kind === "trimmed" ? t`Trimmed` : t`Saving will warn`,
 		})),
 	];
 	if (lines.length === 0) return null;
@@ -715,7 +927,8 @@ function ImportReasons({ outcome }: { outcome: Outcome }) {
 			{lines.map(({ reason, rows, tone, note }) => (
 				<ImportReasonsLine
 					key={`${tone}/${reasonId(reason)}`}
-					text={reasonText(reason, rows.length)}
+					reason={reason}
+					text={reasonText(reason, rows.length, typeLabel)}
 					rows={rows}
 					tone={tone}
 					note={note}
@@ -729,11 +942,13 @@ const PAGE = 200;
 
 // The rows are drawn only while open, a page at a time.
 function ImportReasonsLine({
+	reason,
 	text,
 	rows,
 	tone,
 	note,
 }: {
+	reason: Reason;
 	text: ReactNode;
 	rows: readonly PlannedRow[];
 	tone: "destructive" | "warning";
@@ -742,8 +957,15 @@ function ImportReasonsLine({
 	const { t, i18n } = useLingui();
 	const [open, setOpen] = useState(false);
 	const [count, setCount] = useState(PAGE);
-	const rowLabel = ({ row, name }: PlannedRow) => {
+	const rowLabel = ({ row, name, read, target }: PlannedRow) => {
 		const number = i18n.number(row);
+		const value =
+			reason.kind === "reference"
+				? (read[reason.field] ?? target?.body[reason.field])
+				: undefined;
+		if (typeof value === "string" && value !== "") {
+			return t`Row ${number} · ${name} · ${value}`;
+		}
 		return name === "" ? t`Row ${number}` : t`Row ${number} · ${name}`;
 	};
 	const more = i18n.number(Math.min(PAGE, rows.length - count));

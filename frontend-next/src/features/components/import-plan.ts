@@ -174,6 +174,62 @@ function mapColumns(
 	return { columns, ignored };
 }
 
+/**
+ * What an import's references need read: the fields its columns write, and the
+ * component types its typed references can name, lower-cased. Those are the values of
+ * the file's cells for the field that names the type, and of the rows' own. Both are
+ * empty for a file whose columns cannot be mapped.
+ */
+export function columnReads(
+	file: ComponentFile,
+	{
+		description,
+		rows,
+		series,
+	}: Pick<ImportTarget, "description" | "rows" | "series">,
+): { fields: FieldDescription[]; types: ReadonlySet<string> } {
+	const mapped = mapColumns(
+		description,
+		file.headers,
+		rows.map((row) => row.body),
+		series,
+	);
+	if ("problem" in mapped) return { fields: [], types: new Set() };
+	const columns = [...mapped.columns];
+	const fields = columns.flatMap(([, column]) =>
+		column.role === "field" ? [column.field] : [],
+	);
+	const written = new Set(fields.map((each) => each.name));
+	const siblings = new Set(
+		description.fields.flatMap((each) => {
+			const sibling = each.references?.type_from_field;
+			return !each.is_output &&
+				each.references?.strength != null &&
+				sibling != null &&
+				(written.has(each.name) || written.has(sibling))
+				? [sibling]
+				: [];
+		}),
+	);
+	const types = new Set<string>();
+	const take = (value: unknown) => {
+		if (typeof value !== "string") return;
+		const named = unguardFormula(value.trim()).trim().toLowerCase();
+		if (named !== "") types.add(named);
+	};
+	for (const sibling of siblings) {
+		const header = columns.find(
+			([, column]) => column.role === "field" && column.field.name === sibling,
+		)?.[0];
+		const at = header === undefined ? undefined : file.columns.get(header);
+		if (at !== undefined) {
+			for (const { cells } of file.rows) take(cells[at]);
+		}
+		for (const row of rows) take(row.body[sibling]);
+	}
+	return { fields, types };
+}
+
 export type CellError = "number" | "whole" | "bool" | "series" | "curve";
 
 // Why a row is left out, or warned about. `header` is the file's column.
@@ -186,6 +242,8 @@ export type Reason =
 	| { kind: "renamed" }
 	| { kind: "cell"; header: string; error: CellError }
 	| { kind: "required"; field: string }
+	// `types` are the component types the value may name.
+	| { kind: "reference"; header: string; field: string; types: string[] }
 	| { kind: "held" }
 	| { kind: "trimmed" };
 
@@ -222,11 +280,20 @@ export interface ImportPlan {
 	missing: number;
 }
 
+// By component type, the names a reference may take: the components as the draft
+// leaves them, and the standard types the framework ships. A reference to a type in
+// neither map is not checked.
+export interface ImportReferences {
+	components: ReadonlyMap<string, ReadonlySet<string>>;
+	standard: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
 export interface ImportTarget {
 	description: ComponentTypeDescription;
 	// The type's rows with the draft laid over them.
 	rows: readonly DraftRow[];
 	series: TypeSeries;
+	references: ImportReferences;
 	// Every name the draft holds for the type, under any entry, which a new row may not
 	// take.
 	held: ReadonlySet<string>;
@@ -282,13 +349,86 @@ function readCell(
 	}
 }
 
+interface Allowed {
+	names: ReadonlySet<string>[];
+	// Whether a component the file creates may be named, as the reference reaches this
+	// type.
+	ownType: boolean;
+	types: string[];
+	required: boolean;
+}
+
+// A reference met only by a component the file itself creates.
+interface Lean {
+	name: string;
+	reason: Reason;
+	required: boolean;
+}
+
+// A reference whose type another field names has no fixed set here; planImport checks
+// it against the type that field holds.
+function allowedFor(
+	description: ComponentTypeDescription,
+	references: ImportReferences,
+	field: FieldDescription,
+): Allowed | undefined {
+	const reference = field.references;
+	if (
+		reference?.kind !== "component" ||
+		reference.strength === null ||
+		reference.type_from_field != null
+	) {
+		return undefined;
+	}
+	const types = reference.component_types;
+	const names = [
+		...types.map((each) => references.components.get(each)),
+		...(reference.also_catalogue
+			? types.map((each) => references.standard.get(each))
+			: []),
+	];
+	if (types.length === 0 || names.includes(undefined)) return undefined;
+	return {
+		names: names.filter((each) => each !== undefined),
+		ownType: types.includes(description.component_type),
+		types,
+		required: reference.strength === "required",
+	};
+}
+
+// A reference to a name the file creates holds only while that row is still added,
+// and leaving one row out can strand another that named it.
+function dropStrandedLeans(planned: PlannedRow[], leans: Lean[][]) {
+	let stranded = true;
+	while (stranded) {
+		stranded = false;
+		const created = new Set(
+			planned.filter((row) => row.state === "added").map((row) => row.name),
+		);
+		for (const [index, row] of planned.entries()) {
+			const own = leans[index] ?? [];
+			const lost = own.filter((lean) => !created.has(lean.name));
+			if (row.state === "left" || lost.length === 0) continue;
+			leans[index] = own.filter((lean) => created.has(lean.name));
+			for (const lean of lost) {
+				(lean.required ? row.reasons : row.warnings).push(lean.reason);
+			}
+			if (lost.some((lean) => lean.required)) {
+				planned[index] = { ...row, state: "left", values: {} };
+				stranded = true;
+			}
+		}
+	}
+}
+
 /**
  * Each file row against the type's rows as the draft leaves them: what it adds or
- * changes, or why it is left out. An empty cell keeps what the row holds.
+ * changes, or why it is left out. An empty cell keeps what the row holds. A reference
+ * may name a component the file adds.
  */
 export function planImport(
 	file: ComponentFile,
-	{ description, rows, series, held }: ImportTarget,
+	{ description, rows, series, references, held }: ImportTarget,
 ): ImportPlan | { problem: FileProblem } {
 	const mapped = mapColumns(
 		description,
@@ -315,6 +455,21 @@ export function planImport(
 			each.series_support !== "required" &&
 			each.name !== "name",
 	);
+	const typed = description.fields.filter(
+		(each) => !each.is_output && each.references?.type_from_field != null,
+	);
+	const headerOfField = new Map(
+		fields.map(({ header, field }) => [field.name, header]),
+	);
+	// Type names match trimmed and lowercased, as the server matches them.
+	const byLowerType = new Map(
+		[...references.components.keys()].map((type) => [
+			type.trim().toLowerCase(),
+			type,
+		]),
+	);
+	const typeNamed = (text: string) =>
+		byLowerType.get(text.trim().toLowerCase());
 	const live = new Map<string, DraftRow>();
 	const deleted = new Set<string>();
 	const givenUp = new Set<string>();
@@ -359,12 +514,22 @@ export function planImport(
 		}
 		return { fileRow, name, target, reasons, warnings };
 	});
+	const created = new Set(
+		landed
+			.filter(
+				({ target, reasons }) => reasons.length === 0 && target === undefined,
+			)
+			.map(({ name }) => name),
+	);
+	const leans: Lean[][] = [];
 	const planned = landed.map(
 		({ fileRow, name, target, reasons, warnings }): PlannedRow => {
 			const values: Record<string, unknown> = {};
 			const read: Record<string, unknown> = {};
 			const seriesKept: string[] = [];
 			const row = fileRow.row;
+			const own: Lean[] = [];
+			leans.push(own);
 			if (reasons.length > 0) {
 				return {
 					row,
@@ -408,6 +573,71 @@ export function planImport(
 							(target !== undefined || each.required !== true);
 				if (unchanged) continue;
 				values[each.name] = value;
+				const allowed =
+					typeof value === "string"
+						? allowedFor(description, references, each)
+						: undefined;
+				if (
+					allowed === undefined ||
+					allowed.names.some((known) => known.has(value as string))
+				) {
+					continue;
+				}
+				const reason: Reason = {
+					kind: "reference",
+					header,
+					field: each.name,
+					types: allowed.types,
+				};
+				if (allowed.ownType && created.has(value as string)) {
+					own.push({
+						name: value as string,
+						reason,
+						required: allowed.required,
+					});
+				} else if (allowed.required) {
+					reasons.push(reason);
+					refused.add(each.name);
+				} else {
+					warnings.push(reason);
+				}
+			}
+			for (const each of typed) {
+				const sibling = each.references?.type_from_field;
+				if (sibling == null || each.references?.strength == null) continue;
+				const retyped = values[sibling] !== undefined;
+				const value =
+					values[each.name] ??
+					(retyped ? (read[each.name] ?? target?.body[each.name]) : undefined);
+				if (typeof value !== "string" || value === "") continue;
+				const named = read[sibling] ?? target?.body[sibling];
+				if (typeof named !== "string" || named.trim() === "") continue;
+				const type = typeNamed(named);
+				const known =
+					type === undefined ? undefined : references.components.get(type);
+				if (known?.has(value)) continue;
+				if (
+					type !== undefined &&
+					each.references?.also_catalogue &&
+					references.standard.get(type)?.has(value)
+				) {
+					continue;
+				}
+				const reason: Reason = {
+					kind: "reference",
+					header: headerOfField.get(each.name) ?? each.name,
+					field: each.name,
+					types: [type ?? named.trim()],
+				};
+				const strong = each.references?.strength === "required";
+				if (type === description.component_type && created.has(value)) {
+					own.push({ name: value, reason, required: strong });
+				} else if (strong) {
+					reasons.push(reason);
+					refused.add(each.name);
+				} else {
+					warnings.push(reason);
+				}
 			}
 			if (target === undefined) {
 				for (const each of required) {
@@ -437,6 +667,7 @@ export function planImport(
 			};
 		},
 	);
+	dropStrandedLeans(planned, leans);
 	const inFile = new Set(names);
 	return {
 		rows: planned,

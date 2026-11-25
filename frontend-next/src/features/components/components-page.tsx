@@ -32,7 +32,10 @@ import { ColumnChooser } from "@/features/components/column-chooser";
 import { ComponentGrid } from "@/features/components/component-grid";
 import { DeleteDialog } from "@/features/components/delete-dialog";
 import { ExportMenu } from "@/features/components/export-menu";
-import { ImportDialog } from "@/features/components/import-dialog";
+import {
+	type DroppedFiles,
+	ImportDialog,
+} from "@/features/components/import-dialog";
 import { ResultsBanner } from "@/features/components/results-banner";
 import { ResultsSwitch } from "@/features/components/results-switch";
 import { TypeList } from "@/features/components/type-list";
@@ -45,6 +48,7 @@ import { useResultsShown } from "@/features/components/use-results-shown";
 import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
 import { useTypeList } from "@/features/components/use-type-list";
 import { useTypeReferences } from "@/features/components/use-type-references";
+import { useWindowFileDrop } from "@/features/components/use-window-file-drop";
 import {
 	carrierColours,
 	componentRowsQueryOptions,
@@ -778,7 +782,36 @@ export function ComponentsPageCard({
 	});
 	const way = useAddWay((state) => state.way);
 	const [importing, setImporting] = useState(false);
+	const [dropped, setDropped] = useState<DroppedFiles>();
 	const canImport = showsGrid && description.data !== undefined;
+	const canDrop = canImport && editing !== undefined;
+	useWindowFileDrop((files) => {
+		if (version !== undefined) return;
+		if (!canDrop) {
+			if (error) return;
+			toast.add({
+				title: t`Wait for the table to load, then drop the file again.`,
+				type: "warning",
+			});
+			return;
+		}
+		const [file] = files;
+		if (
+			files.length === 1 &&
+			file !== undefined &&
+			!file.name.toLowerCase().endsWith(".csv")
+		) {
+			const refused = file.name;
+			toast.add({
+				title: t`Couldn't import ${refused}.`,
+				description: t`It isn't a .csv file.`,
+				type: "error",
+			});
+			return;
+		}
+		setDropped({ files });
+		setImporting(true);
+	});
 	const openRow = (mode: PanelSource["mode"]) => (row: DraftRow) =>
 		requestPanel({ source: { mode, row } });
 	const duplicating = liveTicked.length === 1 ? liveTicked[0] : undefined;
@@ -928,7 +961,10 @@ export function ComponentsPageCard({
 								onRepeat={way === "panel" ? () => requestPanel({}) : addRow}
 								onAddRow={addRow}
 								onAddInPanel={() => requestPanel({})}
-								onImport={() => setImporting(true)}
+								onImport={() => {
+									setDropped(undefined);
+									setImporting(true);
+								}}
 							/>
 						)}
 					</div>
@@ -1075,6 +1111,7 @@ export function ComponentsPageCard({
 			{canImport && (
 				<ImportDialog
 					open={importing}
+					dropped={dropped}
 					onOpenChange={setImporting}
 					editing={editing}
 					description={description.data}

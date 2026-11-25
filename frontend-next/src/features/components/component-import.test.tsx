@@ -7,10 +7,13 @@ import type {
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListFrameworkStandardTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
+import { captureDownloads } from "@/test/download";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
@@ -23,6 +26,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { toast } from "@/ui/toast";
 
 const KEY = draftKey("gb", "zonal");
 
@@ -65,6 +69,23 @@ const named = (componentType: string, names: string[]) =>
 		(name) => ({ component_type: componentType, name }) as ComponentBody,
 	);
 
+// What the table lists for each type `arrange` sets up.
+const listing = (type: string, version = "v7") => {
+	const items =
+		type === "generators"
+			? GENERATORS
+			: type === "buses"
+				? named("Bus", ["Z1", "Z2", "Z3"])
+				: named("Carrier", ["gas", "wind"]);
+	return {
+		version_id: version,
+		items,
+		total: items.length,
+		limit: null,
+		offset: 0,
+	};
+};
+
 const CSV = [
 	"name,bus,carrier,p_nom,p_max_pu,colour",
 	"Z1 gas,Z1,gas,1800,,red",
@@ -72,6 +93,8 @@ const CSV = [
 	"New A,Z1,gas,500,,",
 	"New C,Z2,wind,200,,",
 ].join("\n");
+
+const downloads = captureDownloads();
 
 beforeEach(() => {
 	localStorage.clear();
@@ -115,6 +138,15 @@ async function upload(text: string, name?: string) {
 	if (input === null) throw new Error("No file input");
 	await userEvent.upload(input, csv(text, name));
 	return dialog;
+}
+
+function dropOnWindow(files: File[]) {
+	const dataTransfer = { files, types: ["Files"], dropEffect: "none" };
+	const over = createEvent.dragOver(document.body, { dataTransfer });
+	fireEvent(document.body, over);
+	const drop = createEvent.drop(document.body, { dataTransfer });
+	fireEvent(document.body, drop);
+	return { over, drop };
 }
 
 async function stored() {
@@ -250,6 +282,40 @@ test("Undo import takes the whole import back", async () => {
 	expect((await stored())?.entries ?? []).toEqual([]);
 });
 
+test("Skip leaves the generators already in the table as they are", async () => {
+	// Arrange
+	await open();
+	const dialog = await upload(CSV);
+	await dialog.findByRole("status");
+	expect(
+		dialog.getByText("p_max_pu: 1 series cell is left as it is."),
+	).toBeVisible();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Skip" }));
+
+	// Assert
+	expect(dialog.getByRole("status")).toHaveTextContent("2 added");
+	expect(dialog.queryByText(/series cell/)).toBeNull();
+	expect(
+		dialog.getByText(
+			"1 generator already in the table skipped · 1 generator already matches · 1 generator in the table isn't in the file and stays as it is",
+		),
+	).toBeVisible();
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 2 generators" }),
+	);
+
+	// Assert
+	const draft = await stored();
+	expect(draft?.entries.map((each) => [each.op, each.name])).toEqual([
+		["create", "New A"],
+		["create", "New C"],
+	]);
+});
+
 test("a row naming a generator the draft deletes, or a cell that is not a number, is left out", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
@@ -321,6 +387,145 @@ test("a file with no name column is refused, and Change takes another", async ()
 	expect(dialog.getByRole("status")).toHaveTextContent("1 generator changed");
 });
 
+test("Download template writes the name column and a column for each input field", async () => {
+	// Arrange
+	await open();
+	const dialog = await openImport();
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Download template" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect(downloads[0]?.fileName).toBe("generators-template.csv");
+	expect((await downloads[0]?.text)?.trim()).toBe(
+		"name,bus,carrier,p_nom,p_max_pu",
+	);
+});
+
+test("dropping a .csv on the window opens the import with it, and the window does not follow the file", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	const { over, drop } = dropOnWindow([csv(CSV)]);
+
+	// Assert
+	expect(over.defaultPrevented).toBe(true);
+	expect(drop.defaultPrevented).toBe(true);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Import generators" }),
+	);
+	expect(await dialog.findByRole("status")).toHaveTextContent(
+		"1 generator changed · 2 added",
+	);
+});
+
+test("a file of another kind dropped on the window is refused with a toast", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	const { drop } = dropOnWindow([new File(["x"], "network.nc")]);
+
+	// Assert
+	expect(drop.defaultPrevented).toBe(true);
+	expect(await screen.findByText("Couldn't import network.nc.")).toBeVisible();
+	expect(
+		screen.queryByRole("dialog", { name: "Import generators" }),
+	).toBeNull();
+});
+
+test("once the file is planned the focus is on Import, so Enter imports", async () => {
+	// Arrange
+	await open();
+	const dialog = await upload(CSV);
+	await dialog.findByRole("status");
+	await waitFor(() =>
+		expect(
+			dialog.getByRole("button", { name: "Import 3 generators" }),
+		).toHaveFocus(),
+	);
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.cell("New A", "name")),
+	).toBeVisible();
+	expect(
+		screen.queryByRole("dialog", { name: "Import generators" }),
+	).toBeNull();
+});
+
+test("Enter pressed on the dialog outside a control imports the planned rows", async () => {
+	// Arrange
+	await open();
+	const dialog = await upload(CSV);
+	await dialog.findByRole("status");
+
+	// Act
+	fireEvent.keyDown(
+		dialog.getByRole("heading", { name: "Import generators" }),
+		{ key: "Enter" },
+	);
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.cell("New A", "name")),
+	).toBeVisible();
+	expect(
+		screen.queryByRole("dialog", { name: "Import generators" }),
+	).toBeNull();
+});
+
+test("a row naming a bus the network doesn't have is left out, and a carrier it doesn't have only warns", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	const dialog = await upload(
+		["name,bus,carrier,p_nom", "New B,Z9,gas,300", "New C,Z2,hydro,200"].join(
+			"\n",
+		),
+	);
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent("1 added");
+	expect(reasons(dialog)).toEqual([
+		"bus: 1 row names a bus this network doesn't haveLeft out",
+		"carrier: 1 row names a carrier this network doesn't haveSaving will warn",
+	]);
+	expect(
+		await rowsOf(dialog, "bus: 1 row names a bus this network doesn't have"),
+	).toEqual(["Row 2 · New B · Z9"]);
+	expect(
+		await rowsOf(
+			dialog,
+			"carrier: 1 row names a carrier this network doesn't have",
+		),
+	).toEqual(["Row 3 · New C · hydro"]);
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 1 generator" }),
+	);
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			{
+				op: "create",
+				name: "New C",
+				body: { bus: "Z2", carrier: "hydro", p_nom: 200 },
+			},
+		],
+	});
+});
+
 test("a file dropped on the dialog is read as one chosen, and two at once are refused", async () => {
 	// Arrange
 	await open();
@@ -345,6 +550,32 @@ test("a file dropped on the dialog is read as one chosen, and two at once are re
 	expect(drop.defaultPrevented).toBe(true);
 	expect(await dialog.findByRole("status")).toHaveTextContent(
 		"1 generator changed · 2 added",
+	);
+});
+
+test("a .csv dropped on the window while the last import's toast shows opens the import again", async () => {
+	// Arrange
+	await open();
+	const dialog = await upload(CSV);
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Import 3 generators" }),
+	);
+	await screen.findByText("3 generators in your draft");
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Import generators" }),
+		).toBeNull(),
+	);
+
+	// Act
+	dropOnWindow([csv("name,p_nom\nZ3 solar,350\n")]);
+
+	// Assert
+	const again = within(
+		await screen.findByRole("dialog", { name: "Import generators" }),
+	);
+	expect(await again.findByRole("status")).toHaveTextContent(
+		"1 generator changed",
 	);
 });
 
@@ -580,19 +811,7 @@ test("the dialog keeps its file while the network moves past the rows, and Impor
 	server.use(
 		getListComponentsMockHandler(async ({ params }) => {
 			if (params.type === "generators") await held;
-			const items =
-				params.type === "generators"
-					? GENERATORS
-					: params.type === "buses"
-						? named("Bus", ["Z1", "Z2", "Z3"])
-						: named("Carrier", ["gas", "wind"]);
-			return {
-				version_id: "v8",
-				items,
-				total: items.length,
-				limit: null,
-				offset: 0,
-			};
+			return listing(params.type, "v8");
 		}),
 	);
 
@@ -715,6 +934,411 @@ test("blank lines before the header are skipped", async () => {
 	);
 });
 
+test("Download template stays in the footer while a file is reviewed", async () => {
+	// Arrange
+	await open();
+	const dialog = await upload(CSV);
+	await dialog.findByRole("status");
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Download template" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+});
+
+test("a .csv dropped while the table loads is not opened by the window, and says to wait", async () => {
+	// Arrange
+	server.use(
+		getListComponentsMockHandler(async ({ params }) => {
+			if (params.type === "generators") await delay("infinite");
+			return listing(params.type);
+		}),
+	);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByRole("heading", { name: /Generators/ });
+
+	// Act
+	const { over, drop } = dropOnWindow([csv(CSV)]);
+
+	// Assert
+	expect(over.defaultPrevented).toBe(true);
+	expect(drop.defaultPrevented).toBe(true);
+	expect(
+		await screen.findByText(
+			"Wait for the table to load, then drop the file again.",
+		),
+	).toBeVisible();
+});
+
+test("a drop on the window is ignored while a modal dialog is open, though the window still does not follow it", async () => {
+	// Arrange
+	await open();
+	const dialog = await openImport();
+
+	// Act
+	const file = csv(CSV);
+	const read = vi.spyOn(file, "text");
+	const { drop } = dropOnWindow([file]);
+
+	// Assert
+	expect(drop.defaultPrevented).toBe(true);
+	expect(read).not.toHaveBeenCalled();
+	expect(dialog.getByText("Drop a .csv file here")).toBeVisible();
+	expect(dialog.queryByRole("status")).toBeNull();
+});
+
+test("a .csv dropped while a cell's editor is open still opens the import", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(
+		screen.getByTestId(gridTestId.cell("Z1 gas", "bus")),
+	);
+	await screen.findByRole("dialog");
+
+	// Act
+	dropOnWindow([csv(CSV)]);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Import generators" }),
+	).toBeVisible();
+});
+
+test("references are checked against the components of the version the table shows", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: FIELDS },
+		rows: {
+			generators: GENERATORS,
+			buses: named("Bus", ["Z1", "Z2", "Z3"]),
+			carriers: named("Carrier", ["gas", "wind"]),
+		},
+		versionRows: {
+			generators: GENERATORS,
+			buses: named("Bus", ["Z1"]),
+			carriers: named("Carrier", ["gas", "wind"]),
+		},
+	});
+	await open();
+
+	// Act
+	const dialog = await upload("name,bus\nNew D,Z2\n");
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent(
+		"Nothing to import",
+	);
+	expect(reasons(dialog)).toEqual([
+		"bus: 1 row names a bus this network doesn't haveLeft out",
+	]);
+});
+
+test("a reference whose type another field names is checked against that type", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			generators: [
+				...FIELDS,
+				field("target_type", { value_type: "string" }),
+				{
+					...field("target", { value_type: "string" }),
+					references: {
+						...reference("Bus", "advisory"),
+						component_types: [],
+						type_from_field: "target_type",
+					},
+				},
+			],
+		},
+		rows: {
+			generators: GENERATORS,
+			buses: named("Bus", ["Z1", "Z2", "Z3"]),
+			carriers: named("Carrier", ["gas", "wind"]),
+		},
+	});
+	await open();
+
+	// Act
+	const dialog = await upload(
+		"name,bus,target_type,target\nNew A,Z1,Bus,Z9\nNew B,Z1,Bus,Z2\n",
+	);
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent("2 added");
+	expect(reasons(dialog)).toEqual([
+		"target: 1 row names a bus this network doesn't haveSaving will warn",
+	]);
+	expect(
+		await rowsOf(dialog, "target: 1 row names a bus this network doesn't have"),
+	).toEqual(["Row 2 · New A · Z9"]);
+});
+
+const PARENT_FIELDS: FieldDescription[] = [
+	...FIELDS,
+	{
+		...field("parent", { value_type: "string" }),
+		references: reference("Generator", "required"),
+	},
+];
+
+test("a reference may name a generator the same file adds, and leaving that one out leaves out the row that names it", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: PARENT_FIELDS },
+		rows: {
+			generators: GENERATORS,
+			buses: named("Bus", ["Z1", "Z2", "Z3"]),
+			carriers: named("Carrier", ["gas", "wind"]),
+		},
+	});
+	await open();
+
+	// Act
+	const dialog = await upload("name,bus,parent\nNew A,Z1,New B\nNew B,Z1,\n");
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent("2 added");
+	expect(dialog.queryByRole("list", { name: "Problems" })).toBeNull();
+
+	// Act
+	const input = document.querySelector<HTMLInputElement>('input[type="file"]');
+	if (input === null) throw new Error("No file input");
+	await userEvent.upload(
+		input,
+		csv("name,bus,parent\nNew A,Z1,New B\nNew B,Z9,\n"),
+	);
+
+	// Assert
+	expect(await dialog.findByText("Nothing to import")).toBeVisible();
+	expect(reasons(dialog)).toEqual([
+		"parent: 1 row names a generator this network doesn't haveLeft out",
+		"bus: 1 row names a bus this network doesn't haveLeft out",
+	]);
+});
+
+test("a reference read that fails says so in place of the review", async () => {
+	// Arrange
+	server.use(
+		http.get("*/components/buses", () =>
+			HttpResponse.json({ title: "Broken" }, { status: 500 }),
+		),
+	);
+	await open();
+
+	// Act
+	const dialog = await upload(CSV);
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"Couldn't read the components this type refers to. Close and try again.",
+		),
+	).toBeVisible();
+});
+
+test("a reference read that fails again after it answered keeps the review", async () => {
+	// Arrange
+	const { queryClient } = await open();
+	const dialog = await upload(CSV);
+	await dialog.findByRole("status");
+	server.use(
+		http.get("*/components/buses", () =>
+			HttpResponse.json({ title: "Broken" }, { status: 500 }),
+		),
+	);
+
+	// Act
+	await act(() =>
+		queryClient.refetchQueries({
+			predicate: ({ queryKey: [key] }) =>
+				typeof key === "string" && key.endsWith("/components/buses"),
+		}),
+	);
+
+	// Assert
+	expect(dialog.getByRole("status")).toHaveTextContent(
+		"1 generator changed · 2 added",
+	);
+	expect(dialog.queryByRole("alert")).toBeNull();
+});
+
+test("Enter on a reason's summary opens it rather than importing", async () => {
+	// Arrange
+	await open();
+	const dialog = await upload("name,bus,p_nom\nNew A,Z1,500\nNew B,,5\n");
+	const summary = (await dialog.findByText("1 row has no bus")).closest(
+		"summary",
+	);
+	if (summary === null) throw new Error("No summary");
+	summary.focus();
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(
+		screen.getByRole("dialog", { name: "Import generators" }),
+	).toBeVisible();
+	expect(screen.queryByText("1 generator in your draft")).toBeNull();
+});
+
+test("reference listings are read only while the import is open, and only for the types its columns name", async () => {
+	// Arrange
+	const asked: string[] = [];
+	server.use(
+		http.get("*/components/:type", ({ params, request }) => {
+			const type = String(params.type);
+			if (type === "generators") return undefined;
+			asked.push(`${type}?${new URL(request.url).searchParams}`);
+			return HttpResponse.json({ title: "Broken" }, { status: 500 });
+		}),
+	);
+	await open();
+
+	// Act
+	const dialog = await upload("name,p_nom\nZ1 gas,1700\n");
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent(
+		"1 generator changed",
+	);
+	expect(asked).toEqual([]);
+
+	// Act
+	const input = document.querySelector<HTMLInputElement>('input[type="file"]');
+	if (input === null) throw new Error("No file input");
+	await userEvent.upload(input, csv("name,bus,p_nom\nNew A,Z1,5\n"));
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"Couldn't read the components this type refers to. Close and try again.",
+		),
+	).toBeVisible();
+	expect(asked).toEqual(["buses?version=v7"]);
+});
+
+const TYPED_FIELDS: FieldDescription[] = [
+	...FIELDS,
+	field("target_type", { value_type: "string" }),
+	{
+		...field("target", { value_type: "string" }),
+		references: {
+			...reference("Bus", "advisory"),
+			component_types: [],
+			type_from_field: "target_type",
+		},
+	},
+];
+
+function arrangeTyped(generators = GENERATORS, fields = TYPED_FIELDS) {
+	arrange({
+		fields: { generators: fields },
+		rows: {
+			generators,
+			buses: named("Bus", ["Z1", "Z2", "Z3"]),
+			carriers: named("Carrier", ["gas", "wind"]),
+		},
+	});
+}
+
+test("retyping a row checks the reference it keeps against the new type", async () => {
+	// Arrange
+	arrangeTyped(
+		GENERATORS.map((each) =>
+			each.name === "Z1 gas"
+				? ({ ...each, target_type: "Bus", target: "Z1" } as ComponentBody)
+				: each,
+		),
+	);
+	await open();
+
+	// Act
+	const dialog = await upload("name,target_type\nZ1 gas,Carrier\n");
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent(
+		"1 generator changed",
+	);
+	expect(reasons(dialog)).toEqual([
+		"target: 1 row names a carrier this network doesn't haveSaving will warn",
+	]);
+	expect(
+		await rowsOf(
+			dialog,
+			"target: 1 row names a carrier this network doesn't have",
+		),
+	).toEqual(["Row 2 · Z1 gas · Z1"]);
+});
+
+test("a typed reference reads its type as the server does, and may name a component the file adds", async () => {
+	// Arrange
+	arrangeTyped();
+	await open();
+
+	// Act
+	const dialog = await upload(
+		"name,bus,target_type,target\nNew A,Z1,bus ,Z9\nNew B,Z1,Generator,New C\nNew C,Z1,,\n",
+	);
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent("3 added");
+	expect(reasons(dialog)).toEqual([
+		"target: 1 row names a bus this network doesn't haveSaving will warn",
+	]);
+});
+
+test("a typed reference is checked against the type its sibling names, not the types it also lists", async () => {
+	// Arrange
+	arrangeTyped(GENERATORS, [
+		...FIELDS,
+		field("target_type", { value_type: "string" }),
+		{
+			...field("target", { value_type: "string" }),
+			references: {
+				...reference("Carrier", "required"),
+				type_from_field: "target_type",
+			},
+		},
+	]);
+	await open();
+
+	// Act
+	const dialog = await upload("name,bus,target_type,target\nNew A,Z1,Bus,Z2\n");
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent("1 added");
+	expect(dialog.queryByRole("list", { name: "Problems" })).toBeNull();
+});
+
+test("a .csv dropped where the table could not be read is not opened, and no toast says to wait", async () => {
+	// Arrange
+	server.use(
+		http.get("*/components/generators", () =>
+			HttpResponse.json({ title: "Broken" }, { status: 500 }),
+		),
+	);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByText("Generators could not be read");
+
+	// Act
+	const added = vi.spyOn(toast, "add");
+	const { drop } = dropOnWindow([csv(CSV)]);
+
+	// Assert
+	expect(drop.defaultPrevented).toBe(true);
+	expect(added).not.toHaveBeenCalled();
+	expect(screen.queryByRole("dialog")).toBeNull();
+	added.mockRestore();
+});
+
 test("a curve's export label is read as text in a field that holds only series", async () => {
 	// Arrange
 	await open();
@@ -816,4 +1440,156 @@ test("an export's series label on a row that holds no series is said to be left 
 	expect(
 		dialog.getByText("p_max_pu: 1 series cell is left as it is."),
 	).toBeVisible();
+});
+
+const failListing = (type: "buses" | "carriers") => {
+	const asked: string[] = [];
+	server.use(
+		http.get(`*/components/${type}`, ({ request }) => {
+			asked.push(new URL(request.url).search);
+			return HttpResponse.json({ title: "Broken" }, { status: 500 });
+		}),
+	);
+	return asked;
+};
+
+test("a typed reference reads only the types its rows name, so another type's failed listing does not block the review", async () => {
+	// Arrange
+	arrangeTyped();
+	const asked = failListing("buses");
+	await open();
+
+	// Act
+	const dialog = await upload(
+		"name,target_type,target\nZ1 gas,Carrier,gas\nZ2 wind,Carrier,coal\n",
+	);
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent(
+		"2 generators changed",
+	);
+	expect(reasons(dialog)).toEqual([
+		"target: 1 row names a carrier this network doesn't haveSaving will warn",
+	]);
+	expect(asked).toEqual([]);
+});
+
+test("a typed reference with no type column in the file reads the type its rows hold", async () => {
+	// Arrange
+	arrangeTyped(
+		GENERATORS.map((each) =>
+			each.name === "Z1 gas"
+				? ({ ...each, target_type: "Bus", target: "Z1" } as ComponentBody)
+				: each,
+		),
+	);
+	const asked = failListing("carriers");
+	await open();
+
+	// Act
+	const dialog = await upload("name,target\nZ1 gas,Z2\n");
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent(
+		"1 generator changed",
+	);
+	expect(dialog.queryByRole("list", { name: "Problems" })).toBeNull();
+	expect(asked).toEqual([]);
+});
+
+test("a typed reference to a type the framework lacks is warned about", async () => {
+	// Arrange
+	arrangeTyped();
+	await open();
+
+	// Act
+	const dialog = await upload("name,bus,target_type,target\nNew A,Z1,Bsu,Z1\n");
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent("1 added");
+	expect(reasons(dialog)).toEqual([
+		"target: 1 row names a bsu this network doesn't haveSaving will warn",
+	]);
+});
+
+test("a typed reference of no strength is not checked", async () => {
+	// Arrange
+	arrangeTyped(
+		GENERATORS,
+		TYPED_FIELDS.map((each) =>
+			each.name === "target" && each.references !== null
+				? { ...each, references: { ...each.references, strength: null } }
+				: each,
+		),
+	);
+	await open();
+
+	// Act
+	const dialog = await upload("name,bus,target_type,target\nNew A,Z1,Bus,Z9\n");
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent("1 added");
+	expect(dialog.queryByRole("list", { name: "Problems" })).toBeNull();
+});
+
+test("a typed reference that also takes the catalogue accepts a catalogue name for its type", async () => {
+	// Arrange
+	arrangeTyped(
+		GENERATORS,
+		TYPED_FIELDS.map((each) =>
+			each.name === "target" && each.references !== null
+				? {
+						...each,
+						references: {
+							...each.references,
+							strength: "required" as const,
+							also_catalogue: true,
+						},
+					}
+				: each,
+		),
+	);
+	server.use(
+		getListFrameworkStandardTypesMockHandler(({ params }) => ({
+			items:
+				params.type === "buses" ? [{ name: "Z9 shipped", values: {} }] : [],
+		})),
+	);
+	await open();
+
+	// Act
+	const dialog = await upload(
+		"name,bus,target_type,target\nNew A,Z1,Bus,Z9 shipped\nNew B,Z1,Bus,Z8\n",
+	);
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent("1 added");
+	expect(reasons(dialog)).toEqual([
+		"target: 1 row names a bus this network doesn't haveLeft out",
+	]);
+	expect(
+		await rowsOf(dialog, "target: 1 row names a bus this network doesn't have"),
+	).toEqual(["Row 3 · New B · Z8"]);
+});
+
+test("a closed import keeps its plan and asks for no reference listing", async () => {
+	// Arrange
+	let asked = 0;
+	server.use(
+		getListComponentsMockHandler(({ params }) => {
+			if (params.type === "buses") asked += 1;
+			return listing(params.type);
+		}),
+	);
+	const { queryClient } = await open();
+	const dialog = await upload("name,bus,p_nom\nNew A,Z1,5\n");
+	expect(await dialog.findByRole("status")).toHaveTextContent("1 added");
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+	const before = asked;
+
+	// Act
+	await act(() => queryClient.invalidateQueries());
+
+	// Assert
+	expect(asked).toBe(before);
 });
