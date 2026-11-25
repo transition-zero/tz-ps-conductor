@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -8,24 +9,34 @@ import anyio
 import pytest
 import tz_ps_pypsa
 from mcp import Client
+from mcp.types import CallToolResult, TextContent
 from pytest_bdd import given, parsers, then, when
 from tz_ps_http.mcp import McpSettings, build_mcp_server
+from tz_ps_testing.paths import BACKEND
+from tz_ps_testing.three_node import THREE_NODE_TIMESTEPS, build_three_node_components
 
+from tests.steps.api_client import get, network_url, poll_until_terminal, post
+from tests.steps.api_lifecycle import LifecycleContext, _client
 from tz_ps_conductor import Network, Project
+from tz_ps_conductor.dependencies import discover_frameworks
 
-# The read tools these scenarios call never open the import folder.
-_MCP_SETTINGS = McpSettings(import_folder=Path("mcp-imports"))
+_NETCDF = BACKEND / "tests" / "fixtures" / "example_3.nc"
+_ENDED_IMPORTS = ("succeeded", "failed", "cancelled")
 
 
 @dataclass
 class McpContext:
+    settings: McpSettings
     tools: dict[str, Any] = field(default_factory=dict)
     answer: dict[str, Any] = field(default_factory=dict)
+    refusal: str = ""
 
 
 @pytest.fixture
-def mcp_context() -> McpContext:
-    return McpContext()
+def mcp_context(tmp_path: Path) -> McpContext:
+    folder = tmp_path / "mcp-imports"
+    folder.mkdir()
+    return McpContext(McpSettings(import_folder=folder))
 
 
 @given(parsers.parse('the MCP storage holds project "{project}" with network "{network}"'))
@@ -41,10 +52,23 @@ def _(project: str) -> None:
     Project.create(project)
 
 
+@given(parsers.parse('the MCP import folder holds the network file "{file_name}"'))
+def _(mcp_context: McpContext, file_name: str) -> None:
+    discover_frameworks()
+    shutil.copyfile(_NETCDF, mcp_context.settings.import_folder / file_name)
+
+
+@given("a network file beside the MCP import folder that cannot be read")
+def _(mcp_context: McpContext) -> None:
+    outside = mcp_context.settings.import_folder.parent / "outside.nc"
+    shutil.copyfile(_NETCDF, outside)
+    outside.chmod(0)
+
+
 @when("an MCP client lists the tools")
 def _(mcp_context: McpContext) -> None:
     async def read() -> dict[str, Any]:
-        async with Client(build_mcp_server(_MCP_SETTINGS)) as client:
+        async with Client(build_mcp_server(mcp_context.settings)) as client:
             return {tool.name: tool for tool in (await client.list_tools()).tools}
 
     mcp_context.tools = anyio.run(read)
@@ -52,20 +76,77 @@ def _(mcp_context: McpContext) -> None:
 
 @when(parsers.parse('an MCP client calls "{tool}"'))
 def _(mcp_context: McpContext, tool: str) -> None:
-    mcp_context.answer = _call(tool, {})
+    mcp_context.answer = _call(mcp_context, tool, {})
 
 
 @when(parsers.parse('an MCP client calls "{tool}" for network "{network}" of "{project}"'))
 def _(mcp_context: McpContext, tool: str, network: str, project: str) -> None:
-    mcp_context.answer = _call(tool, {"project": project, "network": network})
+    mcp_context.answer = _call(mcp_context, tool, {"project": project, "network": network})
+
+
+@when(
+    parsers.parse('an MCP client builds the three-node network "{network}" in project "{project}"')
+)
+def _(mcp_context: McpContext, network: str, project: str) -> None:
+    components, series = _split_three_node()
+    _call(mcp_context, "create_project", {"name": project})
+    _call(
+        mcp_context,
+        "create_network",
+        {
+            "project": project,
+            "name": network,
+            "framework": "PyPSA",
+            "timesteps": list(THREE_NODE_TIMESTEPS),
+        },
+    )
+    _call(
+        mcp_context,
+        "add_components",
+        {"project": project, "network": network, "components": components},
+    )
+    _call(mcp_context, "write_series", {"project": project, "network": network, "series": series})
+
+
+@when(
+    parsers.parse(
+        'an MCP client imports "{path}" as network "{network}" of "{project}" and waits for it'
+    )
+)
+def _(mcp_context: McpContext, path: str, network: str, project: str) -> None:
+    started = _call(mcp_context, "import_network_file", _import_arguments(path, network, project))
+    answer = started
+    while answer["status"] not in _ENDED_IMPORTS:
+        answer = _call(
+            mcp_context, "get_import", {"import_id": started["import_id"], "wait_seconds": 30}
+        )
+    mcp_context.answer = answer
+
+
+@when(parsers.parse('an MCP client imports "{path}" as network "{network}" of "{project}"'))
+def _(mcp_context: McpContext, path: str, network: str, project: str) -> None:
+    result = _call_tool(
+        mcp_context, "import_network_file", _import_arguments(path, network, project)
+    )
+    assert result.is_error, result.structured_content
+    mcp_context.refusal = " ".join(
+        block.text for block in result.content if isinstance(block, TextContent)
+    )
+
+
+@then(parsers.parse('the MCP tools are "{names}"'))
+def _(mcp_context: McpContext, names: str) -> None:
+    assert sorted(mcp_context.tools) == names.split(", ")
 
 
 @then(parsers.parse('the MCP tools "{names}" are read-only and publish their output shape'))
 def _(mcp_context: McpContext, names: str) -> None:
-    for name in names.split(", "):
-        tool = mcp_context.tools[name]
-        assert tool.annotations.read_only_hint is True, name
-        assert tool.output_schema is not None, name
+    read_only = {
+        name for name, tool in mcp_context.tools.items() if tool.annotations.read_only_hint
+    }
+    assert read_only == set(names.split(", "))
+    for name in read_only:
+        assert mcp_context.tools[name].output_schema is not None, name
 
 
 @then(parsers.parse('the MCP answer lists projects "{names}"'))
@@ -84,12 +165,77 @@ def _(mcp_context: McpContext, network: str, project: str) -> None:
     assert (mcp_context.answer["project"], mcp_context.answer["name"]) == (project, network)
 
 
-def _call(tool: str, arguments: dict[str, str]) -> dict[str, Any]:
-    async def call() -> dict[str, Any]:
-        async with Client(build_mcp_server(_MCP_SETTINGS)) as client:
-            result = await client.call_tool(tool, arguments)
-            assert not result.is_error, result.content
-            answer: dict[str, Any] = result.structured_content
-            return answer
+@then(parsers.parse('the API reads network "{network}" of "{project}" with {count:d} components'))
+def _(lifecycle_context: LifecycleContext, network: str, project: str, count: int) -> None:
+    response = get(_client(lifecycle_context), network_url(project, network))
+    assert response.status_code == 200, response.json()
+    assert sum(response.json()["component_counts"].values()) == count
+
+
+@then(parsers.parse('a solve of network "{network}" of "{project}" through the API succeeds'))
+def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
+    client = _client(lifecycle_context)
+    started = post(client, f"{network_url(project, network)}/runs", None)
+    assert started.status_code == 202, started.json()
+    finished = poll_until_terminal(client, started.json()["id"])
+    assert finished.json()["status"] == "succeeded", finished.json()
+
+
+@then("the MCP import has succeeded")
+def _(mcp_context: McpContext) -> None:
+    assert mcp_context.answer["status"] == "succeeded", mcp_context.answer["detail"]
+
+
+@then(parsers.parse('network "{network}" of "{project}" is at version {number:d}'))
+def _(network: str, project: str, number: int) -> None:
+    record = Project.get(project).get_network_record(network)
+    assert record.version.version_number == number
+
+
+@then(parsers.parse('the MCP call is refused because the file "{reason}"'))
+def _(mcp_context: McpContext, reason: str) -> None:
+    assert reason in mcp_context.refusal
+
+
+@then(parsers.parse('the MCP storage holds no network "{network}" in project "{project}"'))
+def _(network: str, project: str) -> None:
+    assert not Project.get(project).has_network(network)
+
+
+def _split_three_node() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """A component holds no series, so each goes to write_series once it exists."""
+    components: list[dict[str, Any]] = []
+    series: list[dict[str, Any]] = []
+    for component in build_three_node_components():
+        type_name, name = component["component_type"], component["name"]
+        attributes = {}
+        for attribute, value in component.items():
+            if attribute in ("component_type", "name"):
+                continue
+            if isinstance(value, list):
+                series.append(
+                    {"type": type_name, "attribute": attribute, "component": name, "values": value}
+                )
+            else:
+                attributes[attribute] = value
+        components.append({"type": type_name, "name": name, "attributes": attributes})
+    return components, series
+
+
+def _import_arguments(path: str, network: str, project: str) -> dict[str, str]:
+    return {"project": project, "name": network, "path": path, "framework": "PyPSA"}
+
+
+def _call(mcp_context: McpContext, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    result = _call_tool(mcp_context, tool, arguments)
+    assert not result.is_error, result.content
+    answer: dict[str, Any] = result.structured_content or {}
+    return answer
+
+
+def _call_tool(mcp_context: McpContext, tool: str, arguments: dict[str, Any]) -> CallToolResult:
+    async def call() -> CallToolResult:
+        async with Client(build_mcp_server(mcp_context.settings)) as client:
+            return await client.call_tool(tool, arguments)
 
     return anyio.run(call)
