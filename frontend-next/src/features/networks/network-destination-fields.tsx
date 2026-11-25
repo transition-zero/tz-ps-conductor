@@ -61,7 +61,7 @@ export function NetworkDestinationFields({
 					)}
 				</form.Field>
 			)}
-			<div className={isNewProject ? "grid grid-cols-2 gap-4" : "grid"}>
+			<div className="grid grid-cols-2 gap-4">
 				<form.Field name="project">
 					{(field) => (
 						<div className="grid gap-1.5">

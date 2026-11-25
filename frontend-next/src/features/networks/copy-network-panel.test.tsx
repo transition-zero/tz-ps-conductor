@@ -12,6 +12,10 @@ import {
 	getGetProjectResponseMock,
 	getListProjectsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
+import {
+	getGetFrameworkResponseMock,
+	getListFrameworksMockHandler,
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
@@ -90,6 +94,9 @@ beforeEach(() => {
 			limit: 1,
 			offset: 0,
 		}),
+		getListFrameworksMockHandler({
+			items: [getGetFrameworkResponseMock({ name: "pypsa" })],
+		}),
 		holding(NETWORKS),
 		getListNetworkVersionsMockHandler({
 			items: [
@@ -121,19 +128,21 @@ beforeEach(() => {
 async function openPicker() {
 	const rendered = await renderWithRouter({ initialLocation: "/" });
 	await userEvent.click(
-		await screen.findByRole("button", { name: "More ways to make a network" }),
+		await screen.findByRole("button", {
+			name: "More ways to create a network",
+		}),
 	);
 	await userEvent.click(
 		await screen.findByRole("menuitem", { name: "Copy a network…" }),
 	);
 	const dialog = within(
-		await screen.findByRole("dialog", { name: "Copy a network" }),
+		await screen.findByRole("dialog", { name: "New network" }),
 	);
 	return { ...rendered, dialog };
 }
 
 const rowNames = (dialog: ReturnType<typeof within>) =>
-	within(dialog.getByRole("group", { name: "Networks" }))
+	within(dialog.getByRole("group", { name: "Network to copy" }))
 		.queryAllByRole("button")
 		.map((row) => row.firstElementChild?.textContent);
 
@@ -217,49 +226,99 @@ test("a network on a later page is found", async () => {
 	).toBeVisible();
 });
 
-test("Next waits for a row, and a chosen row shows a tick", async () => {
+test("Copy network waits for a row, and a chosen row shows a tick", async () => {
 	// Arrange
 	const { dialog } = await openPicker();
-	const next = dialog.getByRole("button", { name: "Next" });
-	expect(next).toBeDisabled();
+	const copy = dialog.getByRole("button", { name: "Copy network" });
+	expect(copy).toBeDisabled();
 
 	// Act
 	await userEvent.click(await dialog.findByRole("button", { name: /Zonal/ }));
 
 	// Assert
-	expect(next).toBeEnabled();
+	await waitFor(() => expect(copy).toBeEnabled());
 	expect(dialog.getByRole("button", { name: /Zonal/ })).toHaveAttribute(
 		"aria-pressed",
 		"true",
 	);
 });
 
-test("Next opens Make a copy for the chosen network, and Make a copy creates the copy", async () => {
+test("choosing a network names the copy for it, and Copy network creates the copy in one step", async () => {
 	// Arrange
 	const { dialog, router } = await openPicker();
 	await userEvent.click(await dialog.findByRole("button", { name: /Zonal/ }));
+	await waitFor(() =>
+		expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue(
+			"Copy of Zonal 2030",
+		),
+	);
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Next" }));
-	const copy = within(
-		await screen.findByRole("dialog", { name: "Make a copy" }),
-	);
-	await userEvent.click(
-		await copy.findByRole("button", { name: "Make a copy" }),
-	);
+	await userEvent.click(dialog.getByRole("button", { name: "Copy network" }));
 
 	// Assert
 	await waitFor(() =>
 		expect(router.history.location.pathname).toBe(
-			"/projects/gb/networks/Zonal%202030%20%C2%B7%20copy",
+			"/projects/gb/networks/Copy%20of%20Zonal%202030",
 		),
 	);
 	expect(sent).toEqual({
 		from: "gb/Zonal 2030",
-		data: { project: "gb", name: "Zonal 2030 · copy", version_id: "id2" },
+		data: { project: "gb", name: "Copy of Zonal 2030" },
 	});
 	await waitFor(() =>
-		expect(screen.queryByRole("dialog", { name: "Copy a network" })).toBeNull(),
+		expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull(),
+	);
+});
+
+test("a description and an earlier version are sent with the copy", async () => {
+	// Arrange
+	server.use(
+		getListNetworkVersionsMockHandler({
+			items: [
+				getGetNetworkVersionResponseMock({
+					version_id: "id2",
+					version_number: 2,
+					title: "Cheaper gas",
+				}),
+				getGetNetworkVersionResponseMock({
+					version_id: "id1",
+					version_number: 1,
+					title: "First",
+				}),
+			],
+		}),
+	);
+	const { dialog } = await openPicker();
+	await userEvent.click(await dialog.findByRole("button", { name: /Zonal/ }));
+
+	// Act
+	await userEvent.click(
+		await dialog.findByRole("combobox", { name: "Version to copy" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("option", { name: "v1 · First" }),
+	);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Add description" }),
+	);
+	await userEvent.type(
+		dialog.getByRole("textbox", { name: "Description (optional)" }),
+		"  For the review  ",
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Copy network" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(sent).toEqual({
+			from: "gb/Zonal 2030",
+			data: {
+				project: "gb",
+				name: "Copy of Zonal 2030",
+				version_id: "id1",
+				description: "For the review",
+			},
+		}),
 	);
 });
 
@@ -270,7 +329,9 @@ test("the menu leaves out Copy a network when there are no networks", async () =
 
 	// Act
 	await userEvent.click(
-		await screen.findByRole("button", { name: "More ways to make a network" }),
+		await screen.findByRole("button", {
+			name: "More ways to create a network",
+		}),
 	);
 
 	// Assert
@@ -295,12 +356,11 @@ test("while the networks load, the list is busy and holds no rows", async () => 
 
 	// Assert
 	const dialog = within(
-		await screen.findByRole("dialog", { name: "Copy a network" }),
+		await screen.findByRole("dialog", { name: "New network" }),
 	);
-	expect(dialog.getByRole("group", { name: "Networks" })).toHaveAttribute(
-		"aria-busy",
-		"true",
-	);
+	expect(
+		dialog.getByRole("group", { name: "Network to copy" }),
+	).toHaveAttribute("aria-busy", "true");
 	expect(rowNames(dialog)).toEqual([]);
 });
 
@@ -343,7 +403,7 @@ test("a failed later page shows the problem's detail and keeps the rows already 
 	expect(dialog.getByRole("button", { name: /Network 199/ })).toBeVisible();
 }, 15_000);
 
-test("Next stays disabled once the search hides the chosen network", async () => {
+test("the chosen network stays chosen once the search hides it", async () => {
 	// Arrange
 	const { dialog } = await openPicker();
 	await userEvent.click(await dialog.findByRole("button", { name: /Zonal/ }));
@@ -356,7 +416,12 @@ test("Next stays disabled once the search hides the chosen network", async () =>
 
 	// Assert
 	expect(rowNames(dialog)).toEqual(["Base case"]);
-	expect(dialog.getByRole("button", { name: "Next" })).toBeDisabled();
+	expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue(
+		"Copy of Zonal 2030",
+	);
+	await waitFor(() =>
+		expect(dialog.getByRole("button", { name: "Copy network" })).toBeEnabled(),
+	);
 });
 
 test("a network that two pages both return is listed once", async () => {
@@ -376,10 +441,9 @@ test("a network that two pages both return is listed once", async () => {
 	// Act
 	const { dialog } = await openPicker();
 	await waitFor(() =>
-		expect(dialog.getByRole("group", { name: "Networks" })).not.toHaveAttribute(
-			"aria-busy",
-			"true",
-		),
+		expect(
+			dialog.getByRole("group", { name: "Network to copy" }),
+		).not.toHaveAttribute("aria-busy", "true"),
 	);
 
 	// Assert
@@ -398,13 +462,12 @@ test("an empty search with no networks does not say nothing matches", async () =
 
 	// Assert
 	const dialog = within(
-		await screen.findByRole("dialog", { name: "Copy a network" }),
+		await screen.findByRole("dialog", { name: "New network" }),
 	);
 	await waitFor(() =>
-		expect(dialog.getByRole("group", { name: "Networks" })).not.toHaveAttribute(
-			"aria-busy",
-			"true",
-		),
+		expect(
+			dialog.getByRole("group", { name: "Network to copy" }),
+		).not.toHaveAttribute("aria-busy", "true"),
 	);
 	expect(dialog.queryByText(/No networks match/)).toBeNull();
 });

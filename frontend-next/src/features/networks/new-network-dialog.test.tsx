@@ -103,6 +103,10 @@ afterEach(() => {
 });
 
 beforeEach(() => {
+	useNewNetwork.setState(useNewNetwork.getInitialState());
+});
+
+beforeEach(() => {
 	server.use(
 		getListRunsMockHandler(empty),
 		listNetworksOf(),
@@ -124,7 +128,7 @@ async function openDialog() {
 		await screen.findByRole("button", { name: "New network" }),
 	);
 	const dialog = within(
-		await screen.findByRole("dialog", { name: "New blank network" }),
+		await screen.findByRole("dialog", { name: "New network" }),
 	);
 	await waitFor(() =>
 		expect(dialog.getByRole("combobox", { name: "Project" })).toBeEnabled(),
@@ -211,9 +215,7 @@ test("Create sends the network, opens its Overview with no toast, and refreshes 
 		data: { name: "Zonal 2030", framework: "pypsa" },
 	});
 	await waitFor(() =>
-		expect(
-			screen.queryByRole("dialog", { name: "New blank network" }),
-		).toBeNull(),
+		expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull(),
 	);
 	expect(screen.queryByRole("button", { name: "Close toast" })).toBeNull();
 	await waitFor(() => expect(projectReads).toBeGreaterThan(projectsBefore));
@@ -293,12 +295,14 @@ test("a description is added from the link and sent trimmed", async () => {
 		}),
 	);
 	const { dialog, router } = await openDialog();
-	expect(dialog.queryByRole("textbox", { name: "Description" })).toBeNull();
+	expect(
+		dialog.queryByRole("textbox", { name: "Description (optional)" }),
+	).toBeNull();
 	await userEvent.click(
 		dialog.getByRole("button", { name: "Add description" }),
 	);
 	await userEvent.type(
-		dialog.getByRole("textbox", { name: "Description" }),
+		dialog.getByRole("textbox", { name: "Description (optional)" }),
 		" Coal exit ",
 	);
 
@@ -536,7 +540,7 @@ test("a 409 on Create shows under Name and keeps what was typed", async () => {
 		dialog.getByRole("button", { name: "Add description" }),
 	);
 	await userEvent.type(
-		dialog.getByRole("textbox", { name: "Description" }),
+		dialog.getByRole("textbox", { name: "Description (optional)" }),
 		"x",
 	);
 
@@ -549,7 +553,9 @@ test("a 409 on Create shows under Name and keeps what was typed", async () => {
 	);
 	expect(nameOf(dialog)).toBeInvalid();
 	expect(nameOf(dialog)).toHaveValue("Zonal");
-	expect(dialog.getByRole("textbox", { name: "Description" })).toHaveValue("x");
+	expect(
+		dialog.getByRole("textbox", { name: "Description (optional)" }),
+	).toHaveValue("x");
 	expect(router.history.location.pathname).toBe("/");
 });
 
@@ -835,7 +841,7 @@ test("Project is disabled while the projects load", async () => {
 		await screen.findByRole("button", { name: "New network" }),
 	);
 	const dialog = within(
-		await screen.findByRole("dialog", { name: "New blank network" }),
+		await screen.findByRole("dialog", { name: "New network" }),
 	);
 
 	// Assert
@@ -879,9 +885,7 @@ test("while Create is in flight the dialog stays open and one request is sent", 
 
 	// Assert
 	expect(dialog.getByRole("button", { name: "Create network" })).toBeDisabled();
-	expect(
-		screen.getByRole("dialog", { name: "New blank network" }),
-	).toBeVisible();
+	expect(screen.getByRole("dialog", { name: "New network" })).toBeVisible();
 	release();
 	await waitFor(() =>
 		expect(pathOf(router)).toContain("/projects/vn/networks/"),
@@ -895,9 +899,7 @@ test("Cancel discards what was typed, so the dialog opens fresh", async () => {
 	await userEvent.type(nameOf(dialog), "{Control>}a{/Control}Zonal");
 	await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
 	await waitFor(() =>
-		expect(
-			screen.queryByRole("dialog", { name: "New blank network" }),
-		).toBeNull(),
+		expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull(),
 	);
 
 	// Act
@@ -905,7 +907,7 @@ test("Cancel discards what was typed, so the dialog opens fresh", async () => {
 
 	// Assert
 	const reopened = within(
-		await screen.findByRole("dialog", { name: "New blank network" }),
+		await screen.findByRole("dialog", { name: "New network" }),
 	);
 	await waitFor(() => expect(nameOf(reopened)).toHaveValue("Network 4"));
 });
@@ -914,7 +916,9 @@ test("the Blank network menu item opens the dialog", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: "/" });
 	await userEvent.click(
-		await screen.findByRole("button", { name: "More ways to make a network" }),
+		await screen.findByRole("button", {
+			name: "More ways to create a network",
+		}),
 	);
 
 	// Act
@@ -924,7 +928,7 @@ test("the Blank network menu item opens the dialog", async () => {
 
 	// Assert
 	expect(
-		await screen.findByRole("dialog", { name: "New blank network" }),
+		await screen.findByRole("dialog", { name: "New network" }),
 	).toBeVisible();
 });
 
@@ -940,7 +944,7 @@ test("on a first visit the Blank network card opens the dialog", async () => {
 
 	// Assert
 	const dialog = within(
-		await screen.findByRole("dialog", { name: "New blank network" }),
+		await screen.findByRole("dialog", { name: "New network" }),
 	);
 	await waitFor(() =>
 		expect(dialog.getByRole("textbox", { name: "Project name" })).toHaveValue(
@@ -958,11 +962,166 @@ test("opened with a project, the dialog preselects it", async () => {
 
 	// Assert
 	const dialog = within(
-		await screen.findByRole("dialog", { name: "New blank network" }),
+		await screen.findByRole("dialog", { name: "New network" }),
 	);
 	await waitFor(() =>
 		expect(dialog.getByRole("combobox", { name: "Project" })).toHaveTextContent(
 			"gb",
 		),
 	);
+});
+
+const fileInput = () => {
+	const input = document.querySelector<HTMLInputElement>('input[type="file"]');
+	if (!input) throw new Error("No file input");
+	return input;
+};
+
+const tab = (dialog: ReturnType<typeof within>, name: string) =>
+	dialog.getByRole("tab", { name });
+
+// The panel left behind hides once its exit transition ends.
+async function switchTab(dialog: ReturnType<typeof within>, name: string) {
+	await userEvent.click(tab(dialog, name));
+	await waitFor(() => expect(dialog.getAllByRole("tabpanel")).toHaveLength(1));
+}
+
+test("the dialog opens on Blank, with Import file and Copy existing beside it", async () => {
+	// Act
+	const { dialog } = await openDialog();
+
+	// Assert
+	expect(dialog.getAllByRole("tab").map((item) => item.textContent)).toEqual([
+		"Blank",
+		"Import file",
+		"Copy existing",
+	]);
+	expect(tab(dialog, "Blank")).toHaveAttribute("aria-selected", "true");
+	expect(dialog.getByRole("button", { name: "Create network" })).toBeVisible();
+});
+
+test("switching tabs keeps the typed name, description and project", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+	await userEvent.type(nameOf(dialog), "{Control>}a{/Control}Zonal");
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Add description" }),
+	);
+	await userEvent.type(
+		dialog.getByRole("textbox", { name: "Description (optional)" }),
+		"For the review",
+	);
+	await chooseProject(dialog, "gb");
+
+	// Act
+	await switchTab(dialog, "Import file");
+
+	// Assert
+	expect(nameOf(dialog)).toHaveValue("Zonal");
+	expect(
+		dialog.getByRole("textbox", { name: "Description (optional)" }),
+	).toHaveValue("For the review");
+	expect(dialog.getByRole("combobox", { name: "Project" })).toHaveTextContent(
+		"gb",
+	);
+	expect(dialog.getByRole("button", { name: "Import network" })).toBeDisabled();
+});
+
+test("the suggested name follows the tab until it is edited", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+	await waitFor(() => expect(nameOf(dialog)).toHaveValue("Network 4"));
+	await switchTab(dialog, "Import file");
+	expect(nameOf(dialog)).toHaveValue("Network 4");
+
+	// Act
+	await userEvent.upload(fileInput(), new File(["netcdf"], "scigrid-de.nc"));
+
+	// Assert
+	await waitFor(() => expect(nameOf(dialog)).toHaveValue("scigrid-de"));
+	await switchTab(dialog, "Blank");
+	await waitFor(() => expect(nameOf(dialog)).toHaveValue("Network 4"));
+	await userEvent.type(nameOf(dialog), "{Control>}a{/Control}Zonal");
+	await switchTab(dialog, "Import file");
+	await waitFor(() => expect(nameOf(dialog)).toHaveValue("Zonal"));
+});
+
+test("a chosen file and the time axis survive switching away and back", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+	await userEvent.click(dialog.getByRole("button", { name: "Define" }));
+	await switchTab(dialog, "Import file");
+	await userEvent.upload(fileInput(), new File(["netcdf"], "scigrid-de.nc"));
+
+	// Act
+	await switchTab(dialog, "Blank");
+	const defined = dialog.getByRole("button", { name: "Define" });
+	await switchTab(dialog, "Import file");
+
+	// Assert
+	expect(defined).toHaveAttribute("aria-pressed", "true");
+	await waitFor(() => expect(defined).not.toBeVisible());
+	expect(dialog.getByText("scigrid-de.nc")).toBeVisible();
+	expect(dialog.getByRole("button", { name: "Replace" })).toBeVisible();
+});
+
+test("a refusal is cleared when the tab changes", async () => {
+	// Arrange
+	server.use(
+		getCreateNetworkMockHandler(() => {
+			throw problem(422, "invalid-timesteps", "Timesteps must be distinct.");
+		}),
+	);
+	const { dialog } = await openDialog();
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
+	await dialog.findByRole("alert");
+
+	// Act
+	await switchTab(dialog, "Import file");
+	await switchTab(dialog, "Blank");
+
+	// Assert
+	expect(dialog.queryByRole("alert")).toBeNull();
+});
+
+test("each menu item opens its tab, and the main button opens the tab used last", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: "/" });
+	await userEvent.click(
+		await screen.findByRole("button", {
+			name: "More ways to create a network",
+		}),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Import a file…" }),
+	);
+	const first = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	expect(tab(first, "Import file")).toHaveAttribute("aria-selected", "true");
+	await userEvent.click(first.getByRole("button", { name: "Cancel" }));
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull(),
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "New network" }));
+
+	// Assert
+	const reopened = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	expect(tab(reopened, "Import file")).toHaveAttribute("aria-selected", "true");
+});
+
+test("the arrow keys move between the tabs", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+	tab(dialog, "Blank").focus();
+
+	// Act
+	await userEvent.keyboard("{ArrowRight}");
+
+	// Assert
+	expect(tab(dialog, "Import file")).toHaveFocus();
 });

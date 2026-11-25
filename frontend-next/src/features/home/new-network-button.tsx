@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import { useNewNetwork } from "@/features/networks/use-new-network";
 import { Button } from "@/ui/button";
 import {
 	DropdownMenu,
@@ -8,27 +9,22 @@ import {
 } from "@/ui/dropdown-menu";
 import { ChevronDownIcon, CopyIcon, FileUpIcon, PlusIcon } from "@/ui/icons";
 
-type Select = () => void;
-
 export function NewNetworkButton({
-	onBlank,
-	onImport,
-	onCopy,
+	project,
+	canCopy = true,
 	size = "default",
 }: {
-	onBlank?: Select;
-	onImport?: Select;
-	onCopy?: Select;
+	project?: string;
+	canCopy?: boolean;
 	size?: "default" | "lg";
 }) {
 	const { t } = useLingui();
-	const disabled = !onBlank && !onImport && !onCopy;
+	const open = useNewNetwork((state) => state.open);
 	return (
 		<span className="inline-flex shrink-0 items-stretch">
 			<Button
 				size={size}
-				disabled={!onBlank}
-				onClick={onBlank}
+				onClick={() => open(undefined, project)}
 				className="rounded-e-none"
 			>
 				<PlusIcon />
@@ -36,30 +32,41 @@ export function NewNetworkButton({
 			</Button>
 			<DropdownMenu>
 				<DropdownMenuTrigger
-					disabled={disabled}
 					render={
 						<Button
 							size={size === "lg" ? "icon-lg" : "icon"}
-							aria-label={t`More ways to make a network`}
+							aria-label={t`More ways to create a network`}
 							className="rounded-s-none border-s-primary-foreground/25"
 						/>
 					}
 				>
 					<ChevronDownIcon />
 				</DropdownMenuTrigger>
-				<DropdownMenuContent align="end" className="w-70">
-					<DropdownMenuItem disabled={!onImport} onClick={onImport}>
-						<FileUpIcon />
-						{t`Import a network…`}
-					</DropdownMenuItem>
-					<DropdownMenuItem disabled={!onBlank} onClick={onBlank}>
+				<DropdownMenuContent align="end" className="w-75">
+					<DropdownMenuItem onClick={() => open("blank", project)}>
 						<PlusIcon />
-						{t`Blank network`}
+						<span className="flex-1">{t`Blank network`}</span>
+						<span
+							aria-hidden
+							className="text-xs text-foreground-secondary"
+						>{t`Blank tab`}</span>
 					</DropdownMenuItem>
-					{onCopy && (
-						<DropdownMenuItem onClick={onCopy}>
+					<DropdownMenuItem onClick={() => open("import", project)}>
+						<FileUpIcon />
+						<span className="flex-1">{t`Import a file…`}</span>
+						<span
+							aria-hidden
+							className="text-xs text-foreground-secondary"
+						>{t`Import tab`}</span>
+					</DropdownMenuItem>
+					{canCopy && (
+						<DropdownMenuItem onClick={() => open("copy", project)}>
 							<CopyIcon />
-							{t`Copy a network…`}
+							<span className="flex-1">{t`Copy a network…`}</span>
+							<span
+								aria-hidden
+								className="text-xs text-foreground-secondary"
+							>{t`Copy tab`}</span>
 						</DropdownMenuItem>
 					)}
 				</DropdownMenuContent>
