@@ -17,6 +17,9 @@ export const useSaveVersion = create<{
 	network: OpenedSave | null;
 	refused: Readonly<Record<string, readonly BatchRefusal[]>>;
 	focus: CellTarget | null;
+	// The draft key of a save in flight, which its own new version does not make stale.
+	saving: string | null;
+	setSaving: (key: string | null) => void;
 	open: (network: Network, solve: boolean) => void;
 	// Closes only the dialog given, so a save that settles late leaves a later one open.
 	close: (opened: OpenedSave) => void;
@@ -28,6 +31,11 @@ export const useSaveVersion = create<{
 		name: string,
 		field?: string,
 	) => void;
+	clearRefusals: (
+		key: string,
+		type: string,
+		cells: readonly { name: string; field: string }[],
+	) => void;
 	goTo: (target: CellTarget) => void;
 	// Once the grid has focused the cell, so a later visit does not.
 	consumeFocus: () => void;
@@ -35,6 +43,8 @@ export const useSaveVersion = create<{
 	network: null,
 	refused: {},
 	focus: null,
+	saving: null,
+	setSaving: (saving) => set({ saving }),
 	open: (network, solve) => set({ network: { ...network, solve } }),
 	close: (opened) =>
 		set((state) => (state.network === opened ? { network: null } : {})),
@@ -52,6 +62,26 @@ export const useSaveVersion = create<{
 							refusal.entry.type !== type ||
 							refusal.entry.name !== name ||
 							(field !== undefined && (refusal.field ?? "name") !== field),
+					),
+				},
+			};
+		}),
+	clearRefusals: (key, type, cells) =>
+		set(({ refused }) => {
+			const held = refused[key];
+			if (held === undefined || cells.length === 0) return {};
+			const fields = new Map<string, Set<string>>();
+			for (const { name, field } of cells) {
+				fields.set(name, (fields.get(name) ?? new Set()).add(field));
+			}
+			return {
+				refused: {
+					...refused,
+					[key]: held.filter(
+						(refusal) =>
+							refusal.entry.type !== type ||
+							fields.get(refusal.entry.name)?.has(refusal.field ?? "name") !==
+								true,
 					),
 				},
 			};

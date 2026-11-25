@@ -30,6 +30,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_wareh
 from tz_ps_models import (
     ComponentModel,
     GroupedSeries,
+    GroupedTime,
     MeasureFailure,
     NetworkKey,
     NetworkModel,
@@ -42,7 +43,9 @@ from tz_ps_models import (
     RunValueKind,
     RunValueName,
     RunValuesQuery,
+    TimeReducedBy,
     ValueQuery,
+    ValueTimeQuery,
     VersionId,
 )
 
@@ -223,6 +226,34 @@ def test_the_names_and_failures_are_read_without_extracting_a_partition(
     assert failures == [failure]
     assert partitions
     assert not partitions.keys() & set(extracted)
+
+
+def test_a_window_past_the_time_axis_extracts_no_series(
+    warehouse: GitJsonNetworkWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    extracted: list[object] = []
+    extract_series = _git.extract_series
+
+    def record(*args: Any, **kwargs: Any) -> Any:
+        extracted.append(args)
+        return extract_series(*args, **kwargs)
+
+    monkeypatch.setattr(_git, "extract_series", record)
+    query = ValueQuery(
+        "Generator",
+        QueriedValue(QueriedValueKind.ATTRIBUTE, "p_max_pu"),
+        ("time",),
+        time=ValueTimeQuery(offset=3),
+        varies_over_time=True,
+    )
+
+    # Act
+    grouped = warehouse.read_grouped_values(KEY, query)
+
+    # Assert
+    assert grouped.time == GroupedTime(3, 0, TimeReducedBy.MEAN, ())
+    assert extracted == []
 
 
 def test_run_values_added_later_are_held_by_kind_and_name(

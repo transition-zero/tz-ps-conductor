@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from typing import Any
 
@@ -38,7 +39,7 @@ KEY = NetworkKey(project="acme", name="baseline")
 P_NOM = QueriedValue(QueriedValueKind.ATTRIBUTE, "p_nom")
 
 
-def _generator(name: str, **held: Any) -> ComponentModel:
+def _build_generator(name: str, **held: Any) -> ComponentModel:
     return ComponentModel(name=name, component_type="Generator", **held)
 
 
@@ -54,18 +55,18 @@ def stored(networks: NetworkWarehouse, projects: ProjectWarehouse) -> NetworkWar
     network = NetworkModel(project_name=KEY.project, name=KEY.name, framework_name="pypsa")
     for component in (
         ComponentModel(name="north", component_type="Bus"),
-        _generator("g1", carrier="gas", bus="north", p_nom=10.0, committable=True),
-        _generator("g2", carrier="gas", bus="south", p_nom=-4.0),
-        _generator("g3", carrier="wind", bus="north", p_nom=6.0),
-        _generator("g4", carrier="wind", bus="north"),
-        _generator("g5", bus="south", p_nom=1.0),
+        _build_generator("g1", carrier="gas", bus="north", p_nom=10.0, committable=True),
+        _build_generator("g2", carrier="gas", bus="south", p_nom=-4.0),
+        _build_generator("g3", carrier="wind", bus="north", p_nom=6.0),
+        _build_generator("g4", carrier="wind", bus="north"),
+        _build_generator("g5", bus="south", p_nom=1.0),
     ):
         network.add_or_replace(component)
     networks.add(network, "create network")
     return networks
 
 
-def _query(*group_by: str, **settings: Any) -> ValueQuery:
+def _build_query(*group_by: str, **settings: Any) -> ValueQuery:
     return ValueQuery("Generator", P_NOM, group_by, **settings)
 
 
@@ -85,31 +86,51 @@ class TestAnAttribute:
     def test_the_components_of_each_group_combine_by_the_aggregate(
         self, stored: NetworkWarehouse, aggregate: ValueAggregate, values: tuple[float, ...]
     ) -> None:
-        grouped = stored.read_grouped_values(KEY, _query("carrier", aggregate=aggregate))
+        grouped = stored.read_grouped_values(KEY, _build_query("carrier", aggregate=aggregate))
 
         assert grouped == GroupedValues((CARRIERS,), (GroupedSeries((), values),))
 
     def test_a_component_that_states_no_value_holds_the_default(
         self, stored: NetworkWarehouse
     ) -> None:
-        grouped = stored.read_grouped_values(KEY, _query("carrier", default=2.0))
+        grouped = stored.read_grouped_values(KEY, _build_query("carrier", default=2.0))
 
         assert grouped.series == (GroupedSeries((), (6.0, 8.0, 1.0)),)
 
     def test_a_group_of_components_that_hold_no_value_answers_none(
         self, stored: NetworkWarehouse
     ) -> None:
-        grouped = stored.read_grouped_values(KEY, _query("component"))
+        grouped = stored.read_grouped_values(KEY, _build_query("component"))
 
         assert grouped == GroupedValues(
             (GroupKeyValues("component", ("g1", "g3", "g2", "g5", "g4"), 5, False),),
             (GroupedSeries((), (10.0, 6.0, -4.0, 1.0, None)),),
         )
 
+    def test_a_component_holding_nan_holds_no_value_and_infinity_is_a_number(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        projects.create(ProjectModel(name=KEY.project))
+        network = NetworkModel(project_name=KEY.project, name=KEY.name, framework_name="pypsa")
+        for component in (
+            _build_generator("g1", carrier="gas", p_nom=10.0),
+            _build_generator("g2", carrier="gas", p_nom=math.nan),
+            _build_generator("g3", carrier="wind", p_nom=math.inf),
+        ):
+            network.add_or_replace(component)
+        networks.add(network, "create network")
+
+        grouped = networks.read_grouped_values(KEY, _build_query("carrier"))
+
+        assert grouped == GroupedValues(
+            (GroupKeyValues("carrier", ("wind", "gas"), 2, False),),
+            (GroupedSeries((), (math.inf, 10.0)),),
+        )
+
     def test_a_series_runs_along_the_first_key_for_each_group_of_the_second(
         self, stored: NetworkWarehouse
     ) -> None:
-        grouped = stored.read_grouped_values(KEY, _query("carrier", "bus"))
+        grouped = stored.read_grouped_values(KEY, _build_query("carrier", "bus"))
 
         assert grouped == GroupedValues(
             (CARRIERS, GroupKeyValues("bus", ("north", "south"), 2, False)),
@@ -124,7 +145,8 @@ class TestAnAttribute:
     ) -> None:
         """A component that states no key takes its default; carrier has none."""
         grouped = stored.read_grouped_values(
-            KEY, _query("bus", "carrier", "committable", key_defaults={"committable": "false"})
+            KEY,
+            _build_query("bus", "carrier", "committable", key_defaults={"committable": "false"}),
         )
 
         assert grouped == GroupedValues(
@@ -145,7 +167,7 @@ class TestAnAttribute:
         self, stored: NetworkWarehouse
     ) -> None:
         grouped = stored.read_grouped_values(
-            KEY, _query("carrier", limits={"carrier": GroupLimit(1, other=True)})
+            KEY, _build_query("carrier", limits={"carrier": GroupLimit(1, other=True)})
         )
 
         assert grouped == GroupedValues(
@@ -158,7 +180,7 @@ class TestAnAttribute:
     ) -> None:
         grouped = stored.read_grouped_values(
             KEY,
-            _query("component", "carrier", limits={"carrier": GroupLimit(1, other=True)}),
+            _build_query("component", "carrier", limits={"carrier": GroupLimit(1, other=True)}),
         )
 
         assert grouped == GroupedValues(
@@ -176,7 +198,7 @@ class TestAnAttribute:
         self, stored: NetworkWarehouse
     ) -> None:
         grouped = stored.read_grouped_values(
-            KEY, _query("carrier", "bus", limits={"bus": GroupLimit(1)})
+            KEY, _build_query("carrier", "bus", limits={"bus": GroupLimit(1)})
         )
 
         assert grouped == GroupedValues(
@@ -187,7 +209,7 @@ class TestAnAttribute:
     def test_split_by_sign_answers_the_positive_and_negative_parts_apart(
         self, stored: NetworkWarehouse
     ) -> None:
-        grouped = stored.read_grouped_values(KEY, _query("carrier", split_by_sign=True))
+        grouped = stored.read_grouped_values(KEY, _build_query("carrier", split_by_sign=True))
 
         assert grouped.series == (GroupedSeries((), (10.0, 6.0, 1.0), (-4.0, 0.0, 0.0)),)
 
@@ -195,7 +217,7 @@ class TestAnAttribute:
         self, stored: NetworkWarehouse
     ) -> None:
         grouped = stored.read_grouped_values(
-            KEY, _query("bus", filters={"carrier": frozenset({"gas"})})
+            KEY, _build_query("bus", filters={"carrier": frozenset({"gas"})})
         )
 
         assert grouped == GroupedValues(
@@ -244,8 +266,8 @@ def over_time(
         framework_name="pypsa",
         timesteps=_build_timesteps(length),
     )
-    network.add_or_replace(_generator("steady", p_max_pu=0.5))
-    swing = _generator("swing")
+    network.add_or_replace(_build_generator("steady", p_max_pu=0.5))
+    swing = _build_generator("swing")
     swing.set_parameter(
         Parameter(attribute="p_max_pu", values=_build_series(length)),
         capable=frozenset({"p_max_pu"}),

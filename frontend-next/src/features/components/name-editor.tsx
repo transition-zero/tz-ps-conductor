@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { DataGridEditorProps } from "@/components/data-grid";
 import { TextCellEditor } from "@/features/components/text-cell-editor";
 import { useEditScope } from "@/features/components/use-edit-scope";
+import { nameProblem } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
 
 export function NameEditor({
@@ -20,13 +21,8 @@ export function NameEditor({
 			typed={typed}
 			cell={cell}
 			check={(text) => {
-				const name = text.trim();
-				if (name === "") return { error: t`A name is required.` };
-				if (name === "." || name === "..")
-					return { error: t`A component cannot be named ${name}.` };
-				if (name !== own && namesInUse(row.key).has(name))
-					return { error: t`${name} is already in use.` };
-				return { value: name };
+				const error = nameProblem(text, own, namesInUse(row.key));
+				return error === undefined ? { value: text.trim() } : { error };
 			}}
 			onCommit={(name) => {
 				if (name === own) retry();

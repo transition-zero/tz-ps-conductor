@@ -55,7 +55,10 @@ function leafColumns() {
 	return screen
 		.getAllByRole("columnheader")
 		.map((header) => header.getAttribute("col-id") ?? "")
-		.filter((id) => !id.startsWith("group:"));
+		.filter(
+			(id) =>
+				!id.startsWith("group:") && !id.includes("ag-Grid-SelectionColumn"),
+		);
 }
 
 function bands() {
@@ -71,11 +74,7 @@ function cell(row: string, column: string) {
 
 async function show(token: string, row: string) {
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/${token}` });
-	await screen.findByTestId(
-		gridTestId.cell(row, "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell(row, "name"));
 }
 
 async function open(outputs?: ComponentOutputs) {
@@ -220,11 +219,7 @@ test("a type with no output fields has no Results switch", async () => {
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell("Z1 wind", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("Z1 wind", "name"));
 
 	// Assert
 	expect(screen.queryByRole("switch", { name: "Results" })).toBeNull();
@@ -270,11 +265,7 @@ test("a type that ranks none of its outputs shows each one whose input shows", a
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell("Z1 wind", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("Z1 wind", "name"));
 
 	// Assert
 	expect(leafColumns()).toContain("p_nom_opt");

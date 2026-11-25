@@ -194,8 +194,8 @@ gh release download vX.Y.Z --repo transition-zero/tz-ps-composer --pattern '*.Ap
   xattr -dr com.apple.quarantine "/Applications/Conductor.app"
   ```
 
-- **Linux.** Make the file executable and run it: `chmod +x tz-ps-composer-*.AppImage`,
-  then `./tz-ps-composer-X.Y.Z-linux-x64.AppImage`. An AppImage needs FUSE 2; if it will
+- **Linux.** Make the file executable and run it: `chmod +x tz-ps-conductor-*.AppImage`,
+  then `./tz-ps-conductor-X.Y.Z-linux-x64.AppImage`. An AppImage needs FUSE 2; if it will
   not start, install your distribution's `libfuse2` package.
 
 **Upgrading from TZ Power System Composer.** The desktop app was renamed Conductor. Quit
@@ -477,9 +477,9 @@ keeps as the artifact `desktop-app-<OS>`:
 
 | OS | Installer | Blockmap | Update metadata |
 | --- | --- | --- | --- |
-| Windows | `tz-ps-composer-X.Y.Z-win-x64.exe` | `….exe.blockmap` | `latest.yml` |
-| Linux | `tz-ps-composer-X.Y.Z-linux-x64.AppImage` | inside the AppImage | `latest-linux.yml` |
-| macOS | `tz-ps-composer-X.Y.Z-mac-arm64.dmg` | `….dmg.blockmap` | `latest-mac.yml` |
+| Windows | `tz-ps-conductor-X.Y.Z-win-x64.exe` | `….exe.blockmap` | `latest.yml` |
+| Linux | `tz-ps-conductor-X.Y.Z-linux-x64.AppImage` | inside the AppImage | `latest-linux.yml` |
+| macOS | `tz-ps-conductor-X.Y.Z-mac-arm64.dmg` | `….dmg.blockmap` | `latest-mac.yml` |
 
 The updater in the app reads these files, so the release is the update feed. A
 pre-release carries its label's names instead (`rc.yml`, `beta-linux.yml`,
