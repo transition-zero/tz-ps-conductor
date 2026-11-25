@@ -581,6 +581,10 @@ export function ComponentGrid({
 			row === undefined
 				? ({ kind: "none" } as const)
 				: shownOf(field, row.body, row.key, seriesOf(field, row), i18n, words);
+		// A row the draft adds shows a dash, not the default, in a required field it
+		// leaves empty.
+		const missing = (field: FieldDescription, row: DraftRow | undefined) =>
+			row?.status === "created" && requiredEmpty(field, row.body);
 		const savedText = (field: FieldDescription, row: DraftRow) => {
 			const text = shownOrEmpty(i18n, row.saved?.[field.name]);
 			return t`Draft · saved value ${text}`;
@@ -600,6 +604,7 @@ export function ComponentGrid({
 				// text any other shows; a series, a dash or a numeric field's curve is no
 				// value, as a text among the numbers would break the sort.
 				valueGetter: ({ data }) => {
+					if (missing(field, data)) return null;
 					const cell = shown(field, data);
 					if (cell.kind === "none" || cell.kind === "series") return null;
 					if (isNumeric(field)) {
@@ -612,6 +617,7 @@ export function ComponentGrid({
 				},
 				// Matches "1500" as well as the "1,500" the cell shows.
 				getQuickFilterText: ({ data }) => {
+					if (missing(field, data)) return "";
 					const cell = shown(field, data);
 					if (cell.kind === "none") return "";
 					return cell.kind !== "series" && typeof cell.value === "number"
@@ -620,7 +626,7 @@ export function ComponentGrid({
 				},
 				cellRenderer: ({ data }: DataGridCellProps<DraftRow>) => {
 					if (data === undefined) return null;
-					if (data.status === "created" && requiredEmpty(field, data.body))
+					if (missing(field, data))
 						return (
 							<Refused refusals={refusals} row={data.key} field={field.name}>
 								<Missing
