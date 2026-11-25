@@ -548,14 +548,28 @@ class Project:
         )
 
     def read_reference_preview(
-        self, name: str, reference: str, *, mode: ExpressionMode, limit: int
+        self,
+        name: str,
+        reference: str,
+        *,
+        mode: ExpressionMode,
+        limit: int,
+        draft: NetworkWithoutSeriesValues | None = None,
     ) -> ReferencePreview:
         """The components the first reference in ``reference`` matches on this network,
         and the first ``limit`` of its components' values over the first ``limit``
         timesteps, as ``mode`` reads them: a constraint reads an input's values only, and
         a derived value also an output's, from the version ``get_results`` answers where
         there is one. A reference the mode refuses answers its problem. Raises what
-        ``get_network`` raises."""
+        ``get_network`` raises.
+
+        ``draft``, this network read without its series' values and edited since, is read
+        in place of a stored version: its components, the series of the version it was read
+        at that it still holds, and no result."""
+        if draft is not None:
+            return self._read_draft_reference_preview(
+                name, draft, reference, mode=mode, limit=limit
+            )
         version_id = None
         if mode is ExpressionMode.DERIVED and self.has_results(name):
             version_id = self._find_results_info(
@@ -566,6 +580,48 @@ class Project:
         record = stored.record
         matched, components, cells, problem = build_reference_preview(
             reference, mode, self._build_version_values(stored), record.framework_name, limit
+        )
+        return ReferencePreview(
+            record, matched, components, min(limit, len(record.timesteps)), cells, problem
+        )
+
+    def _read_draft_reference_preview(
+        self,
+        name: str,
+        draft: NetworkWithoutSeriesValues,
+        reference: str,
+        *,
+        mode: ExpressionMode,
+        limit: int,
+    ) -> ReferencePreview:
+        assert draft.version is not None  # read from storage, so it was read at a version
+        record = self.get_network_record(name, version_id=VersionId(draft.version))
+        sources = draft.list_series_sources()
+
+        def read_series(selection: SeriesSelection) -> dict[SeriesIdentity, FloatArray]:
+            wanted = {
+                held: source for held, source in sources.items() if selection.is_selected(held)
+            }
+            if not wanted:
+                return {}
+            read = self._read_result_series(
+                record,
+                SeriesSelection(
+                    component_types=frozenset(source.component_type for source in wanted.values()),
+                    attributes=frozenset(source.attribute for source in wanted.values()),
+                    component_names=frozenset(source.component_name for source in wanted.values()),
+                ),
+            )
+            return {held: read[source] for held, source in wanted.items() if source in read}
+
+        values = build_version_values(
+            draft.model.serialize_with_series_lengths(),
+            read_series,
+            lambda query: self.read_run_values(name, query, version_id=record.version.version_id),
+            is_solved=False,
+        )
+        matched, components, cells, problem = build_reference_preview(
+            reference, mode, values, record.framework_name, limit
         )
         return ReferencePreview(
             record, matched, components, min(limit, len(record.timesteps)), cells, problem

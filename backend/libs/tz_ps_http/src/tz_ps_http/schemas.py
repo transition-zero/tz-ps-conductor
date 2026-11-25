@@ -15,6 +15,7 @@ from pydantic import (
     JsonValue,
     RootModel,
     ValidationError,
+    ValidationInfo,
     field_validator,
     model_validator,
 )
@@ -257,6 +258,9 @@ def _validate_distinct_constraints(constraints: list[Constraint]) -> list[Constr
     return constraints
 
 
+ConstraintList = Annotated[list[Constraint], AfterValidator(_validate_distinct_constraints)]
+
+
 class DerivedValue(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -331,7 +335,7 @@ class NetworkSnapshotWeightings(BaseModel):
 class NetworkConstraints(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    constraints: Annotated[list[Constraint], AfterValidator(_validate_distinct_constraints)]
+    constraints: ConstraintList
     title: VersionTitle | None = None
 
 
@@ -613,9 +617,32 @@ VersionTitle = Annotated[
 
 
 class ComponentBatch(BaseModel):
-    operations: list[ComponentOperation] = Field(min_length=1)
+    constraints: ConstraintList | None = None
+    """Ahead of ``operations``, whose check reads it."""
+    operations: list[ComponentOperation]
     title: VersionTitle | None = None
     description: StorableText | None = None
+
+    @field_validator("operations")
+    @classmethod
+    def _validate_operations_or_constraints(
+        cls, operations: list[ComponentOperation], info: ValidationInfo
+    ) -> list[ComponentOperation]:
+        # A list that failed its own check is absent from `info.data`, and refused already.
+        if not operations and "constraints" in info.data and info.data["constraints"] is None:
+            raise ValueError("a batch without constraints holds at least one operation")
+        return operations
+
+
+class ComponentDraft(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version_id: Annotated[str, Field(min_length=1)]
+    operations: list[ComponentOperation]
+
+
+class ConstraintCheckRequest(NetworkConstraints):
+    draft: ComponentDraft | None = None
 
 
 class VersionRestore(BaseModel):
@@ -1411,6 +1438,7 @@ class ExpressionPreviewRequest(BaseModel):
     mode: ExpressionMode
     reference: Annotated[StorableText, Field(min_length=1)]
     limit: Annotated[int, Field(ge=1, le=100)] = 5
+    draft: ComponentDraft | None = None
 
 
 class PreviewedComponent(BaseModel):

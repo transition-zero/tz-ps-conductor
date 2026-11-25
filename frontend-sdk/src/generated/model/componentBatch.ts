@@ -53,12 +53,20 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { ComponentOperation } from './componentOperation.ts';
+import type { Constraint } from './constraint.ts';
 
 export interface ComponentBatch {
-  /** @minItems 1 */
+  /**
+     * The network's custom constraints in the version the batch saves,
+     * replacing every one it holds, as `PUT …/constraints` takes them.
+     * Checked against the network the operations leave. Left out, the
+     * version keeps the constraints it holds; empty removes them all.
+     */
+  constraints?: Constraint[];
+  /** At least one, unless `constraints` is sent. */
   operations: ComponentOperation[];
   /**
-     * The saved version's title. A blank title, or one with a line break, is rejected with 422, since a version keeps only its title's first line. Left out, the title counts the operations, as `edit 3 components`.
+     * The saved version's title. A blank title, or one with a line break, is rejected with 422, since a version keeps only its title's first line. Left out, the title counts the operations, as `edit 3 components`, followed by ` and replace constraints` when `constraints` is sent; with no operation it is `replace constraints`.
      * @minLength 1
      * @pattern ^[^\r\n]*$
      */

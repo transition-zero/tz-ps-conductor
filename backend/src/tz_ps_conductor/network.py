@@ -40,6 +40,7 @@ from tz_ps_models import (
     ComponentModel,
     ComponentModelType,
     ComponentType,
+    ConstraintCheck,
     CustomConstraint,
     DerivedValue,
     Framework,
@@ -111,6 +112,7 @@ from tz_ps_conductor.errors import (
     TimestepsHaveSeriesError,
 )
 from tz_ps_conductor.expression_checks import (
+    build_constraint_check,
     has_result_reference,
     remove_refused_constraints,
     validate_constraints,
@@ -393,6 +395,12 @@ class Network:
         self._model.validate_snapshot_weightings()
         validate_constraints(self._model)
         validate_derived_values(self._model)
+
+    def check_constraints(self, constraints: Sequence[CustomConstraint]) -> ConstraintCheck:
+        """Check ``constraints`` against this network as it stands, as a save would, warnings
+        included, and write nothing. No series is read. Raises ConstraintsNotSupportedError
+        for a framework that takes none."""
+        return build_constraint_check(self._model, constraints)
 
     def save(
         self, *, title: str, description: str = "", expected_version_id: VersionId | None = None

@@ -1360,6 +1360,7 @@ components:
           maximum: 100
           default: 5
           description: How many components, and how many timesteps, to show.
+        draft: {$ref: '#/components/schemas/ComponentDraft'}
 
     ExpressionPreview:
       type: object
@@ -1729,6 +1730,42 @@ components:
             The saved version's title. A blank title, or one with a line break, is
             rejected with 422, since a version keeps only its title's first line.
             Left out, the title is `replace derived values`.
+
+    ComponentDraft:
+      type: object
+      additionalProperties: false
+      required: [version_id, operations]
+      description: |
+        Component edits not yet saved: a batch's operations and the version they
+        were made on. A check or a preview given one reads the operations applied
+        to that version, as `POST …/components:batch` would apply them, and writes
+        nothing.
+      properties:
+        version_id:
+          type: string
+          minLength: 1
+          description: The version the operations were made on.
+        operations:
+          type: array
+          items: {$ref: '#/components/schemas/ComponentOperation'}
+
+    ConstraintCheckRequest:
+      type: object
+      additionalProperties: false
+      required: [constraints]
+      properties:
+        constraints:
+          type: array
+          items: {$ref: '#/components/schemas/Constraint'}
+          description: |
+            The constraints to check, in the order the answer gives them. Their
+            names must be distinct, ignoring case.
+        title:
+          type: string
+          minLength: 1
+          pattern: '^[^\r\n]*$'
+          description: Read as `PUT …/constraints` reads it, and unused.
+        draft: {$ref: '#/components/schemas/ComponentDraft'}
 
     ConstraintCheck:
       type: object
@@ -2291,10 +2328,19 @@ components:
       type: object
       required: [operations]
       properties:
+        constraints:
+          type: array
+          items: {$ref: '#/components/schemas/Constraint'}
+          description: |
+            The network's custom constraints in the version the batch saves,
+            replacing every one it holds, as `PUT …/constraints` takes them.
+            Checked against the network the operations leave. Left out, the
+            version keeps the constraints it holds; empty removes them all.
         operations:
           type: array
-          minItems: 1
           items: {$ref: '#/components/schemas/ComponentOperation'}
+          description: >-
+            At least one, unless `constraints` is sent.
         title:
           type: string
           minLength: 1
@@ -2302,7 +2348,9 @@ components:
           description: >-
             The saved version's title. A blank title, or one with a line break, is
             rejected with 422, since a version keeps only its title's first line.
-            Left out, the title counts the operations, as `edit 3 components`.
+            Left out, the title counts the operations, as `edit 3 components`,
+            followed by ` and replace constraints` when `constraints` is sent;
+            with no operation it is `replace constraints`.
         description:
           type: string
           description: >-
@@ -5565,11 +5613,16 @@ paths:
         positions, and how many components each of its quantities matches. A save
         refuses a constraint holding an error and keeps one holding only warnings.
         Nothing is written.
+
+        With a `draft`, the constraints are checked against the draft's operations
+        applied to the version it names, so a component the draft adds is matched.
+        A draft whose operations no longer apply to that version is refused as its
+        batch would be, located at `operations[<n>]`.
       requestBody:
         required: true
         content:
           application/json:
-            schema: {$ref: '#/components/schemas/NetworkConstraints'}
+            schema: {$ref: '#/components/schemas/ConstraintCheckRequest'}
       responses:
         '200':
           description: The check of each constraint, in the order sent.
@@ -5577,7 +5630,19 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/ConstraintCheck'}
         '404':
-          description: Project or network not found (`project-not-found`, `network-not-found`).
+          description: >-
+            Project or network not found (`project-not-found`, `network-not-found`),
+            the draft's version not found (`version-not-found`), or a draft's
+            operation names a component the version does not hold
+            (`component-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            A draft's operation creates or renames onto a component the version
+            already holds (`/problems/component-exists`), or deletes one still
+            required (`/problems/component-has-referrers`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -5587,7 +5652,8 @@ paths:
             (`/problems/constraints-not-supported`). Or a validation error
             (`validation-failed`): the body names no constraints, or names another
             field, a name is blank or repeated, an expression is empty, or a
-            constraint names another field.
+            constraint names another field. A draft's operation that its batch
+            would refuse with 422 is refused here the same way.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -5665,6 +5731,12 @@ paths:
         constraint reads an input's values; a derived value also reads an output's,
         from the version holding the latest results. A reference the mode refuses
         answers its problem. Writes nothing.
+
+        With a `draft`, the preview reads the draft's operations applied to the
+        version it names, and `version_id` names that version. It reads the
+        version's saved input series, following a component the draft renames, and
+        no result, as an edit drops them. A draft whose operations no longer apply
+        to that version is refused as its batch would be.
       requestBody:
         required: true
         content:
@@ -5677,12 +5749,25 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/ExpressionPreview'}
         '404':
-          description: Project or network not found.
+          description: >-
+            Project or network not found, the draft's version not found
+            (`version-not-found`), or a draft's operation names a component the
+            version does not hold (`component-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            A draft's operation creates or renames onto a component the version
+            already holds (`/problems/component-exists`), or deletes one still
+            required (`/problems/component-has-referrers`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
-          description: The body is not valid.
+          description: >-
+            The body is not valid, or a draft's operation is one its batch would
+            refuse with 422.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -6659,7 +6744,10 @@ paths:
       description: |
         Applies the operations in order to the network as it stands, and saves
         them as one version titled `edit {n} components` (`edit 1 component` for
-        one): all of them or none. With a stale `If-Match`, an operation the
+        one): all of them or none. `constraints`, when sent, replaces the
+        network's custom constraints in the same version, checked after the
+        last operation as `PUT /projects/{project}/networks/{name}/constraints`
+        checks them. With a stale `If-Match`, an operation the
         network refuses, or a delete still required, is answered 412, so the
         client re-reads first. An invalid name or a series in a body, and a
         required reference left naming no component, are answered 422 whatever
@@ -6701,7 +6789,8 @@ paths:
         `null` `name` is refused.
 
         A batch that leaves the network as it was, including one whose
-        operations undo each other, writes nothing, and the body reports the
+        operations undo each other and whose `constraints` are those it holds,
+        writes nothing, and the body reports the
         current version, whatever `If-Match` names. On a file-backed
         warehouse, which keeps one version, a batch is one write.
 
@@ -6712,9 +6801,9 @@ paths:
         the batch leaves it: by its new name after a rename, and a series of
         a component the batch creates is written with it; a series of a
         component the batch deletes, or under a name the batch renames away
-        from, is refused. A refused operation is located as above, and a
-        refused series as `PATCH /projects/{project}/networks/{name}/series`
-        locates it. A form whose operations and series change nothing writes
+        from, is refused. A refused operation is located as above, a refused
+        constraint as below, and a refused series as
+        `PATCH /projects/{project}/networks/{name}/series` locates it. A form whose operations and series change nothing writes
         nothing, and the body reports the current version. Each part may be
         sent as a field or as a file; any other part is skipped.
       parameters:
@@ -6766,8 +6855,8 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: |
-            The body is not a list of at least one operation, a delete carries a
-            body, a create or update carries `cascade: true`, or the `If-Match`
+            The body holds no operation and no `constraints`, its constraints
+            are not a list of distinct names, a delete carries a body, a create or update carries `cascade: true`, or the `If-Match`
             is not one strong entity-tag
             (`validation-failed`). An operation would be refused by its item
             route: an unknown `type` (`unknown-component-type`), a body whose
@@ -6781,6 +6870,14 @@ paths:
             an operation wrote is located at `operations[n].<attribute>`, for
             the last operation that wrote it; every other problem keeps its
             own `<component_type>.<name>.<attribute>` location.
+
+            A constraint with an error is `/problems/invalid-constraints`, with
+            one `errors` entry per error located at
+            `body.constraints.<n>.expression` with its `position` and `end`, as
+            `PUT …/constraints` answers it, and a framework that takes no
+            custom constraints answers `/problems/constraints-not-supported`
+            for a batch that sends any. With a stale `If-Match`, either is
+            answered 412, as a refused operation is.
 
             A form with no `batch` part, a `series` part before it, or a
             `batch` part that is not a batch is `validation-failed`, located
