@@ -75,6 +75,8 @@ def test_a_rename_answers_200_with_the_renamed_component_and_the_version(
     ] == [("Bus", "north")]
     assert body["warnings"] == []
     assert response.headers["etag"] == f'"{body["version_id"]}"'
+    current = network.client.get(network.path)
+    assert current.json()["version_id"] == body["version_id"]
 
 
 def test_a_rename_onto_a_taken_name_answers_409_component_exists(network: _Network) -> None:

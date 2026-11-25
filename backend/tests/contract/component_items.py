@@ -175,8 +175,10 @@ def test_a_create_answers_201_with_the_component_its_version_and_no_warnings(
     assert response.status_code == httpx.codes.CREATED, response.text
     assert response.headers["content-type"] == _JSON
     body = response.json()
+    assert set(body) == {"version_id", "component", "warnings", "removed"}, body
     assert (body["component"]["component_type"], body["component"]["name"]) == ("Bus", "zone_1")
     assert body["warnings"] == []
+    assert body["removed"] == []
     assert response.headers["etag"] == f'"{body["version_id"]}"'
     assert body["version_id"] == network.read_version_id()
 

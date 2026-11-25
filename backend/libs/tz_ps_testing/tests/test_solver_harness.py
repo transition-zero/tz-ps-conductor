@@ -16,6 +16,7 @@ from tz_ps_ports import (
     MeasuresWriter,
     NetworkHandover,
     SolveCancelledError,
+    SolveError,
     SolveOptionsBuilder,
     SolveRequest,
 )
@@ -254,6 +255,26 @@ def test_a_run_told_to_solve_until_cancelled_ends_when_it_is_cancelled(tmp_path:
     # Assert
     assert cancellation.asked == 2
     assert wrapped.solved == []
+
+
+class _NeverCancelled:
+    def is_cancelled(self) -> bool:
+        return False
+
+
+def test_a_run_told_to_solve_until_cancelled_fails_once_nothing_cancels_it_in_time(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    harness = SolverHarness(_WrappedSolver(), tmp_path, give_up_after_seconds=0.0)
+    write_next_run_instruction(tmp_path, SolveUntilCancelled())
+    request = replace(
+        _build_request(InMemoryObjectStore(), "run-1"), cancellation=_NeverCancelled()
+    )
+
+    # Act
+    with pytest.raises(SolveError, match="no cancel"):
+        harness.solve(request)
 
 
 def test_the_harness_forwards_what_the_wrapped_solver_offers(tmp_path: Path) -> None:
