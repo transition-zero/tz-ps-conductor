@@ -100,7 +100,7 @@ export function SolverLog({
 	run: Run;
 	ref?: Ref<HTMLDivElement>;
 }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const { lines, hidden, restartedAs, loaded, complete, failed, retry } =
 		useSolverLog(run.id);
 	const [level, setLevel] = useState<Level | "all">("all");
@@ -265,7 +265,7 @@ export function SolverLog({
 							)}
 							{restartedAs !== undefined && (
 								<SolverLogMarker>
-									{t`Run restarted on a new worker (attempt ${restartedAs})`}
+									{t`Run restarted on a new worker (attempt ${i18n.number(restartedAs)})`}
 								</SolverLogMarker>
 							)}
 							{empty !== undefined && (

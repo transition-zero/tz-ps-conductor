@@ -4457,9 +4457,10 @@ msgstr "Run {0} already solved this network's inputs with these options."
 msgid "Run {0} already solved v{1} with these options."
 msgstr "Run {0} already solved v{1} with these options."
 
+#. placeholder {0}: i18n.number(restartedAs)
 #: src/features/solve/solver-log.tsx
-msgid "Run restarted on a new worker (attempt {restartedAs})"
-msgstr "Run restarted on a new worker (attempt {restartedAs})"
+msgid "Run restarted on a new worker (attempt {0})"
+msgstr "Run restarted on a new worker (attempt {0})"
 
 #: src/features/networks/use-last-solve-words.ts
 #: src/features/runs/run-status-label.tsx
