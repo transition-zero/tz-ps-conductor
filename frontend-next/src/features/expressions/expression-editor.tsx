@@ -1,0 +1,462 @@
+import { useLingui } from "@lingui/react/macro";
+import { useQuery } from "@tanstack/react-query";
+import { bracketPairAt } from "@tz-ps-conductor/sdk/expressions/brackets";
+import {
+	accept,
+	type Completion,
+	completionAt,
+} from "@tz-ps-conductor/sdk/expressions/completion";
+import type { ExpressionMode } from "@tz-ps-conductor/sdk/expressions/syntax";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model";
+import {
+	getGetFrameworkConstraintVocabularyQueryOptions,
+	getGetFrameworkMeasuresQueryOptions,
+	getListFrameworkComponentTypesQueryOptions,
+} from "@tz-ps-conductor/sdk/generated/registry/registry";
+import {
+	type KeyboardEvent,
+	useEffect,
+	useId,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
+import {
+	componentTypeQueryOptions,
+	referenceRowsQueryOptions,
+} from "@/features/components/utils";
+import { ExpressionText } from "@/features/expressions/expression-text";
+import { type Offer, offersOf } from "@/features/expressions/offers";
+import {
+	fieldOfFilterKey,
+	heldValues,
+	measuresOf,
+	targetOf,
+} from "@/features/expressions/utils";
+import { FieldHelp } from "@/features/forms/field-help";
+import { FloatingField } from "@/features/forms/floating-field";
+import { cn } from "@/lib/utils";
+import { ScrollArea } from "@/ui/scroll-area";
+
+/** The network an expression is written for: its framework names what completes, and its rows the values. */
+export type ExpressionNetwork = Pick<
+	Network,
+	"project" | "name" | "framework" | "version_id"
+>;
+
+const PAIRS: Record<string, string> = { "(": ")", "[": "]", '"': '"' };
+const STEPPED_OVER = new Set([")", "]", '"']);
+const WORD = /[\p{L}\p{N}_]/u;
+
+// The overlay repeats the textarea's box, so its text lands on the characters it colours.
+const BOX =
+	"col-start-1 row-start-1 min-h-11.5 w-full rounded-lg border px-3 py-3 font-mono text-sm leading-5 whitespace-pre-wrap break-words";
+
+const EXAMPLES: Record<string, Record<ExpressionMode, string>> = {
+	pypsa: {
+		constraint: "sum(Generator.p_nom) <= 200",
+		derived: "mean(Bus.marginal_price, over=time)",
+	},
+	calliope: {
+		constraint: "sum(Tech.flow_out) <= 60000",
+		derived: "sum(TechNode.flow_cap_max)",
+	},
+};
+
+/**
+ * An expression box: coloured by token, with completions from the framework's registry
+ * as it is typed and on Ctrl+Space or Alt+Space.
+ */
+export function ExpressionEditor({
+	network,
+	mode,
+	label,
+	attribute,
+	required = false,
+	value,
+	onChange,
+	onBlur,
+}: {
+	network: ExpressionNetwork;
+	mode: ExpressionMode;
+	label: string;
+	/** The key shown at the field's top right. */
+	attribute?: string;
+	required?: boolean;
+	value: string;
+	onChange: (value: string) => void;
+	onBlur?: () => void;
+}) {
+	const { t } = useLingui();
+	const id = useId();
+	const listId = useId();
+	const box = useRef<HTMLTextAreaElement>(null);
+	const pendingCursor = useRef<number | undefined>(undefined);
+	const [cursor, setCursor] = useState(value.length);
+	const [open, setOpen] = useState(false);
+	const [focused, setFocused] = useState(false);
+	const [selected, setSelected] = useState(0);
+	const { framework } = network;
+	const example = EXAMPLES[framework.toLowerCase()]?.[mode];
+
+	const completion = useMemo(
+		() => (open ? completionAt(value, cursor) : undefined),
+		[open, value, cursor],
+	);
+	const sources = useOfferSources(network, mode, completion);
+	const words = useMemo(
+		() => ({
+			function: t`function`,
+			kinds: { input: t`input`, variable: t`variable`, result: t`result` },
+		}),
+		[t],
+	);
+	const offers = useMemo(
+		() => offersOf(completion, { ...sources, mode, words }),
+		[completion, sources, mode, words],
+	);
+	const paired = useMemo(
+		() => (focused ? bracketPairAt(value, cursor) : []),
+		[focused, value, cursor],
+	);
+	const showing = completion !== undefined && offers.length > 0;
+	const active = Math.min(selected, offers.length - 1);
+
+	useEffect(() => {
+		if (showing) {
+			document
+				.getElementById(`${listId}-${active}`)
+				?.scrollIntoView({ block: "nearest" });
+		}
+	}, [showing, active, listId]);
+
+	useLayoutEffect(() => {
+		if (pendingCursor.current !== undefined && box.current !== null) {
+			box.current.setSelectionRange(
+				pendingCursor.current,
+				pendingCursor.current,
+			);
+			pendingCursor.current = undefined;
+		}
+	});
+
+	const write = (from: number, to: number, inserted: string, next: string) => {
+		if (!insertNatively(box.current, from, to, inserted)) {
+			onChange(next);
+		}
+	};
+
+	const pick = (offer: Offer | undefined) => {
+		if (completion === undefined || offer === undefined) {
+			return;
+		}
+		const next = accept(value, cursor, completion, offer.insert ?? offer.text);
+		if (offer.call) {
+			if (next.text[next.cursor] !== "(") {
+				next.text = `${next.text.slice(0, next.cursor)}()${next.text.slice(next.cursor)}`;
+			}
+			next.cursor += 1;
+		}
+		pendingCursor.current = next.cursor;
+		const [from, to, inserted] = changeBetween(value, next.text);
+		write(from, to, inserted, next.text);
+		setCursor(next.cursor);
+		setOpen(false);
+	};
+
+	const autoPair = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+		const area = event.currentTarget;
+		const at = area.selectionStart;
+		if (
+			at !== area.selectionEnd ||
+			event.ctrlKey ||
+			event.metaKey ||
+			event.altKey ||
+			event.nativeEvent.isComposing
+		) {
+			return false;
+		}
+		if (STEPPED_OVER.has(event.key) && value[at] === event.key) {
+			event.preventDefault();
+			area.setSelectionRange(at + 1, at + 1);
+			setCursor(at + 1);
+			return true;
+		}
+		const closer = PAIRS[event.key];
+		const before = value[at - 1] ?? "";
+		const after = value[at] ?? "";
+		if (
+			closer === undefined ||
+			WORD.test(after) ||
+			(event.key === '"' && (WORD.test(before) || before === '"'))
+		) {
+			return false;
+		}
+		event.preventDefault();
+		write(
+			at,
+			at,
+			event.key + closer,
+			value.slice(0, at) + event.key + closer + value.slice(at),
+		);
+		pendingCursor.current = at + 1;
+		setCursor(at + 1);
+		setSelected(0);
+		setOpen(true);
+		return true;
+	};
+
+	const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+		if ((event.ctrlKey || event.altKey) && event.code === "Space") {
+			event.preventDefault();
+			setCursor(event.currentTarget.selectionStart);
+			setSelected(0);
+			setOpen(true);
+			return;
+		}
+		if (autoPair(event) || !showing) {
+			return;
+		}
+		if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+			event.preventDefault();
+			const step = event.key === "ArrowDown" ? 1 : -1;
+			setSelected((active + step + offers.length) % offers.length);
+		} else if (event.key === "Enter" || event.key === "Tab") {
+			event.preventDefault();
+			pick(offers[active]);
+		} else if (event.key === "Escape") {
+			// A panel or dialog closes on an Escape that reaches it; this one closes only the list.
+			event.stopPropagation();
+			event.preventDefault();
+			setOpen(false);
+		}
+	};
+
+	const help =
+		mode === "constraint"
+			? t`A quantity, a comparison, then a number or another quantity.`
+			: t`A quantity, or a reading of one over time or over components.`;
+	const shown = example === undefined ? undefined : `\`${example}\``;
+	const keys = t`Ctrl+Space or Alt+Space lists the names you can use.`;
+	return (
+		<FloatingField
+			label={label}
+			htmlFor={id}
+			required={required}
+			invalid={false}
+			end={
+				<>
+					{attribute !== undefined && (
+						<span className="truncate font-mono text-foreground-faint text-xs">
+							{attribute}
+						</span>
+					)}
+					<FieldHelp
+						label={label}
+						description={[
+							help,
+							shown === undefined ? undefined : t`For example ${shown}.`,
+							keys,
+						]
+							.filter(Boolean)
+							.join(" ")}
+					/>
+				</>
+			}
+		>
+			<div className="relative grid">
+				<textarea
+					ref={box}
+					id={id}
+					rows={1}
+					spellCheck={false}
+					autoComplete="off"
+					role="combobox"
+					aria-autocomplete="list"
+					aria-expanded={showing}
+					aria-controls={showing ? listId : undefined}
+					aria-activedescendant={showing ? `${listId}-${active}` : undefined}
+					className={cn(
+						BOX,
+						"field-sizing-content resize-none border-input bg-card text-transparent caret-foreground outline-none transition-colors placeholder:text-foreground-faint hover:border-foreground-faint focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25",
+					)}
+					placeholder={example === undefined ? undefined : t`e.g. ${example}`}
+					value={value}
+					onChange={(event) => {
+						setCursor(event.target.selectionStart);
+						setSelected(0);
+						setOpen(true);
+						onChange(event.target.value);
+					}}
+					onSelect={(event) => setCursor(event.currentTarget.selectionStart)}
+					onKeyDown={onKeyDown}
+					onFocus={() => setFocused(true)}
+					onBlur={() => {
+						setOpen(false);
+						setFocused(false);
+						onBlur?.();
+					}}
+				/>
+				<div
+					aria-hidden
+					className={cn(
+						BOX,
+						"pointer-events-none border-transparent text-foreground",
+					)}
+				>
+					<ExpressionText text={value} marked={paired} />
+					{value.endsWith("\n") && " "}
+				</div>
+				{showing && (
+					<div className="absolute inset-x-0 top-full z-30 mt-1 rounded-lg bg-popover text-popover-foreground shadow-menu">
+						<ScrollArea viewportClassName="max-h-60">
+							<div
+								id={listId}
+								role="listbox"
+								aria-label={t`Completions`}
+								className="p-1"
+							>
+								{offers.map((offer, index) => (
+									<div
+										key={offer.text}
+										id={`${listId}-${index}`}
+										role="option"
+										tabIndex={-1}
+										aria-selected={index === active}
+										className={cn(
+											"flex cursor-default items-baseline gap-3 rounded-md px-2 py-1.5 text-sm",
+											index === active && "bg-brand-soft",
+										)}
+										onMouseDown={(event) => {
+											event.preventDefault();
+											pick(offer);
+										}}
+									>
+										<span className="font-mono">{offer.text}</span>
+										{offer.label !== undefined && <span>{offer.label}</span>}
+										{offer.hint !== undefined && offer.hint !== "" && (
+											<span className="ms-auto text-foreground-faint text-xs">
+												{offer.hint}
+											</span>
+										)}
+									</div>
+								))}
+							</div>
+						</ScrollArea>
+					</div>
+				)}
+			</div>
+		</FloatingField>
+	);
+}
+
+// What the completion at the cursor draws on, read only while it needs it.
+function useOfferSources(
+	network: ExpressionNetwork,
+	mode: ExpressionMode,
+	completion: Completion | undefined,
+) {
+	const { framework } = network;
+	const open = completion !== undefined;
+	const types = useQuery({
+		...getListFrameworkComponentTypesQueryOptions(framework),
+		enabled: open,
+	}).data?.items;
+	const tokenOf = (type: string | undefined) =>
+		types?.find(({ component_type }) => component_type === type)?.url_token;
+	const vocabulary = useQuery({
+		...getGetFrameworkConstraintVocabularyQueryOptions(framework),
+		enabled: open && mode === "constraint",
+	}).data?.quantities;
+	const measures = useQuery({
+		...getGetFrameworkMeasuresQueryOptions(framework),
+		enabled: open && mode === "derived",
+	}).data;
+	const completedType =
+		completion !== undefined && "type" in completion
+			? completion.type
+			: undefined;
+	const token = tokenOf(completedType);
+	const fields = useQuery({
+		...componentTypeQueryOptions(framework, token ?? ""),
+		enabled: token !== undefined,
+	}).data?.fields;
+	const step =
+		completion?.kind === "attribute" || completion?.kind === "key"
+			? completion.step
+			: undefined;
+	const stepField =
+		completion?.kind === "key"
+			? fieldOfFilterKey(fields ?? [], step ?? "")
+			: fields?.find(({ name }) => name === step);
+	const target = step === undefined ? undefined : targetOf(stepField);
+	const targetToken = tokenOf(target);
+	const targetFields = useQuery({
+		...componentTypeQueryOptions(framework, targetToken ?? ""),
+		enabled: targetToken !== undefined,
+	}).data?.fields;
+	const valueToken = completion?.kind === "value" ? token : undefined;
+	const rows = useQuery({
+		...referenceRowsQueryOptions(
+			network.project,
+			network.name,
+			valueToken ?? "",
+			network.version_id ?? undefined,
+		),
+		enabled: valueToken !== undefined,
+	}).data?.items;
+	const key = completion?.kind === "value" ? completion.key : undefined;
+	return useMemo(
+		() => ({
+			types: types?.map(({ component_type }) => component_type) ?? [],
+			vocabulary: vocabulary ?? [],
+			measures: measuresOf(measures),
+			values:
+				key === undefined || rows === undefined ? [] : heldValues(rows, key),
+			fields: fields ?? [],
+			target,
+			targetFields: targetFields ?? [],
+		}),
+		[types, vocabulary, measures, key, rows, fields, target, targetFields],
+	);
+}
+
+// Where the browser has `execCommand`, the edit goes through it, so that Undo takes back
+// this change alone; a value set through React drops the step from the undo stack.
+function insertNatively(
+	box: HTMLTextAreaElement | null,
+	from: number,
+	to: number,
+	inserted: string,
+): boolean {
+	if (box === null || typeof document.execCommand !== "function") {
+		return false;
+	}
+	box.setSelectionRange(from, to);
+	return document.execCommand("insertText", false, inserted);
+}
+
+// The range of `before` that `after` replaces, and what it is replaced with.
+function changeBetween(
+	before: string,
+	after: string,
+): [number, number, string] {
+	let head = 0;
+	while (
+		head < before.length &&
+		head < after.length &&
+		before[head] === after[head]
+	) {
+		head += 1;
+	}
+	let tail = 0;
+	while (
+		tail < before.length - head &&
+		tail < after.length - head &&
+		before[before.length - 1 - tail] === after[after.length - 1 - tail]
+	) {
+		tail += 1;
+	}
+	return [head, before.length - tail, after.slice(head, after.length - tail)];
+}
