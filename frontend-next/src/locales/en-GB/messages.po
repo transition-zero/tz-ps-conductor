@@ -5218,6 +5218,10 @@ msgstr "The solve had finished, so it was not cancelled."
 msgid "The solve is writing its results, so it was not cancelled."
 msgstr "The solve is writing its results, so it was not cancelled."
 
+#: src/features/workflows/step-pane.tsx
+msgid "the step above"
+msgstr "the step above"
+
 #: src/features/workflows/workflow-editor.tsx
 msgid "The version an earlier run ran. Your draft is kept."
 msgstr "The version an earlier run ran. Your draft is kept."

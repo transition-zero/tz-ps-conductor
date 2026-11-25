@@ -314,7 +314,7 @@ function FixedControl({
 						isRefused && "border-destructive text-destructive",
 					)}
 				>
-					{t`choose a network`}
+					{placeholder ?? t`choose a network`}
 				</ReferenceMenu>
 			);
 		case "model":

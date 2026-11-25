@@ -183,10 +183,12 @@ export function StepPane() {
 										label={parameter.name}
 										isRefused={isRefused}
 										placeholder={
-											parameter.default !== undefined &&
-											parameter.default !== null
-												? String(parameter.default)
-												: undefined
+											isInput && value === undefined
+												? t`the step above`
+												: parameter.default !== undefined &&
+														parameter.default !== null
+													? String(parameter.default)
+													: undefined
 										}
 									/>
 								</span>

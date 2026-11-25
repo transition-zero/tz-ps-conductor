@@ -537,7 +537,7 @@ export function readPreview(
 				value: {
 					project: "Demo",
 					name: "short-of-supply",
-					version_id: "5e42533c67a5",
+					version_id: `5e${runId.slice(-6)}${Math.floor(seeded(key, 29) * 0xffff).toString(16)}`,
 				},
 				tables: [],
 			};
