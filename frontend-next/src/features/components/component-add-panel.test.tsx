@@ -1675,17 +1675,18 @@ test("Apply writes its field changes when the grid already made its rename", asy
 
 test("a field whose column is hidden after its text was typed keeps its check", async () => {
 	// Arrange
-	arrange({
-		fields: { generators: FIELDS },
-		rows: {
-			generators: [
-				{ ...GENERATORS[0], efficiency: 0.9 },
-				GENERATORS[1],
-			] as ComponentBody[],
-			buses: BUSES,
-		},
-	});
 	await open();
+	const toggleEfficiency = async () => {
+		await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+		const chooser = within(
+			await screen.findByRole("dialog", { name: "Columns" }),
+		);
+		await userEvent.click(
+			chooser.getByRole("checkbox", { name: "Show Efficiency" }),
+		);
+		await userEvent.keyboard("{Escape}");
+	};
+	await toggleEfficiency();
 	await userEvent.click(
 		(await rangeMenu("Z1 gas", "p_nom")).getByRole("menuitem", {
 			name: "Edit…",
@@ -1695,14 +1696,10 @@ test("a field whose column is hidden after its text was typed keeps its check", 
 		await screen.findByRole("form", { name: "Edit Z1 gas" }),
 	);
 	await setText(panel, "Efficiency", "abc");
-	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
-	const chooser = within(
-		await screen.findByRole("dialog", { name: "Columns" }),
-	);
-	await userEvent.click(
-		chooser.getByRole("checkbox", { name: "Show Efficiency" }),
-	);
-	await userEvent.keyboard("{Escape}");
+	await toggleEfficiency();
+	expect(
+		screen.queryByRole("columnheader", { name: /^efficiency/ }),
+	).toBeNull();
 
 	// Act
 	await userEvent.click(panel.getByRole("button", { name: "Apply to draft" }));

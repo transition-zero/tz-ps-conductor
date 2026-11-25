@@ -34,12 +34,15 @@ export interface ReferenceNames {
 	names: ReadonlySet<string> | undefined;
 	failed: boolean;
 	retry: () => void;
+	// The names read so far, to suggest; only `names` can refuse one.
 	sorted: readonly string[];
 }
 
-// Each reference field's names to pick from: the saved components of its target types
-// at the draft's base version and the drafted ones, not deleted, and the framework's
-// standard types where it lists them.
+/**
+ * Each reference field's names to pick from: the saved components of its target types
+ * at the draft's base version and the drafted ones, not deleted, and the framework's
+ * standard types where it lists them.
+ */
 export function useReferenceNames(
 	editing: EditScope,
 	fields: readonly FieldDescription[],
