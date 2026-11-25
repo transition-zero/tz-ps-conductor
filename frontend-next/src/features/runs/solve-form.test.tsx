@@ -1443,7 +1443,7 @@ test("the repeat line waits for the version the run solved, rather than first re
 	).toBeVisible();
 });
 
-test("a retry refused as stale after a lost answer, whose runs cannot then be read, says the solve could not be confirmed", async () => {
+test("a retry refused as stale after a lost answer, whose runs cannot then be read, is reported once and the next Solve solves the version the network now has", async () => {
 	// Arrange
 	let runsDown = false;
 	server.use(
@@ -1456,26 +1456,30 @@ test("a retry refused as stale after a lost answer, whose runs cannot then be re
 				: undefined,
 		),
 	);
-	runsAnswer(noAnswer, () => {
-		runsDown = true;
-		return refused("/problems/precondition-failed", 412)();
-	});
+	runsAnswer(
+		noAnswer,
+		() => {
+			runsDown = true;
+			versionId = "id6";
+			return refused("/problems/precondition-failed", 412)();
+		},
+		queued,
+	);
 	const dialog = await openSolve();
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
 	await dialog.findByRole("alert");
-
-	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
-
-	// Assert
 	await waitFor(() => expect(sent).toHaveLength(2));
 	expect(await dialog.findByRole("alert")).toHaveTextContent(
 		"Whether the solve started could not be confirmed.",
 	);
 	expect(sent[1]?.key).toBe(sent[0]?.key);
+
+	// Act
 	runsDown = false;
-	listed = [solved("r1", "id5", { status: "cancelled" })];
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-	expect(sent).toHaveLength(2);
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(3));
+	expect(sent[2]?.ifMatch).toBe('"id6"');
 });
