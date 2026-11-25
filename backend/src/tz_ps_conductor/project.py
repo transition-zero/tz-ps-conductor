@@ -526,8 +526,9 @@ class Project:
         """One value of one component type, grouped as ``query`` says, at ``version_id``
         or the current version. Raises what ``get_network_record`` raises, what
         ``build_queried_value_facts`` raises, RunValuesNotKeptError for a measure where the
-        warehouse keeps none, and ValuesQueryNotSupportedError for a value this server
-        cannot group yet."""
+        warehouse keeps none, QueriedValueHeldAsCurveError where a component the query
+        reads holds the value as a curve, and ValuesQueryNotSupportedError for a value
+        this server cannot group yet."""
         key = NetworkKey(project=self.name, name=name)
         networks = self._warehouse.networks
         record = networks.get_record(key, version_id=version_id)

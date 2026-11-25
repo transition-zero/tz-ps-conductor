@@ -888,8 +888,10 @@ class NetworkWarehouse(Protocol):
         The caller has checked the query against the framework and filled ``default`` and
         ``key_defaults`` from its registry. An implementer applies them and looks nothing
         up, so a query without them counts a component that states nothing as holding
-        nothing. Raises NetworkNotFoundError, VersionNotFoundError, and
-        ValuesQueryNotSupportedError where the backend cannot answer the value yet.
+        nothing. Raises NetworkNotFoundError, VersionNotFoundError,
+        QueriedValueHeldAsCurveError where a component the query reads holds the value as a
+        curve, and ValuesQueryNotSupportedError where the backend cannot answer the value
+        yet.
         """
         ...
 

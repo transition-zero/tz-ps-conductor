@@ -31,6 +31,7 @@ def version_id(client: TestClient) -> str:
         bus="north",
         carrier="gas",
         p_nom=10.0,
+        capital_cost=30.0,
         committable=True,
         p_nom_max=float("inf"),
         p_nom_set=5.0,
@@ -103,7 +104,6 @@ def test_a_library_query_spelling_the_type_in_another_case_reads_its_components(
         ({"value": {"kind": "attribute", "name": "p_nom_max_x"}}, "query-value-unknown"),
         ({"value": {"kind": "measure", "name": "no_such_measure"}}, "query-value-unknown"),
         ({"value": {"kind": "attribute", "name": "carrier"}}, "query-value-not-numeric"),
-        ({"value": {"kind": "attribute", "name": "capital_cost"}}, "query-value-not-numeric"),
         ({"group_by": ["marginal_cost"]}, "query-key-unknown"),
         ({"group_by": ["carrier"], "filters": {"no_such_key": ["a"]}}, "query-key-unknown"),
         ({"group_by": ["time", "carrier"]}, "query-time-not-available"),
@@ -113,7 +113,6 @@ def test_a_library_query_spelling_the_type_in_another_case_reads_its_components(
         "unknown-attribute",
         "unknown-measure",
         "text-value",
-        "a-value-that-can-hold-a-curve",
         "number-key",
         "unknown-filter-key",
         "time-of-a-constant",
@@ -199,6 +198,36 @@ def test_a_version_the_network_does_not_hold_is_not_found(
 
     assert response.status_code == 404, response.text
     assert response.json()["type"] == "/problems/version-not-found"
+
+
+@pytest.mark.usefixtures("answered")
+def test_a_value_that_can_hold_a_curve_charts_where_each_component_holds_a_number(
+    client: TestClient, version_id: str
+) -> None:
+    response = _query(client, value={"kind": "attribute", "name": "capital_cost"})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["series"][0]["values"] == [30.0, 0.0]
+
+
+@pytest.mark.usefixtures("answered")
+def test_a_value_a_read_component_holds_as_a_curve_is_refused_as_not_numeric(
+    client: TestClient, version_id: str
+) -> None:
+    # Arrange
+    network = Network("baseline", "pypsa")
+    network.add_component("Bus", "north")
+    network.add_component("Generator", "gas", bus="north", carrier="gas", capital_cost=30.0)
+    network.add_component("Generator", "wind", bus="north", carrier="wind")
+    network.get_component_handle("Generator", "wind").set_curve(capital_cost={0.0: 10.0, 1.0: 20.0})
+    Project.get("acme").save_network_version(network, title="v2")
+
+    # Act
+    response = _query(client, value={"kind": "attribute", "name": "capital_cost"})
+
+    # Assert
+    assert response.status_code == 422, response.text
+    assert response.json()["type"] == "/problems/query-value-not-numeric"
 
 
 @pytest.mark.usefixtures("answered")

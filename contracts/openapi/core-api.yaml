@@ -7160,9 +7160,9 @@ paths:
             The body is not valid (`validation-failed`), or `component_type` names no
             type the framework declares (`unknown-component-type`), or
             `/problems/query-value-unknown`, `query-value-not-numeric`,
-            `query-key-unknown`, `query-time-not-available` or `query-too-large`. An
-            attribute that can hold a curve is `query-value-not-numeric`, even where no
-            component holds one.
+            `query-key-unknown`, `query-time-not-available` or `query-too-large`. A
+            value that a component the query reads holds as a curve is
+            `query-value-not-numeric`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
