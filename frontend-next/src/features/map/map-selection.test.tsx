@@ -12,9 +12,12 @@ import {
 	getGetNetworkResponseMock,
 	getGetNetworkSeriesIndexMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
-import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import {
+	getGetFrameworkComponentTypeMockHandler,
+	getListFrameworkComponentTypesMockHandler,
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import {
 	DRAFT_STORE,
 	draftKey,
@@ -26,6 +29,7 @@ import { HOVER_OPACITY } from "@/features/map/constants";
 import { ABOVE_BUBBLES } from "@/features/map/map-hits";
 import { networkMapQueryOptions } from "@/features/map/network";
 import { useMapLayout } from "@/features/map/use-map-layout";
+import { PYPSA } from "@/test/components";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
 	click,
@@ -2906,6 +2910,105 @@ describe("the draft", () => {
 		).toBeVisible();
 	});
 
+	function serveBus0Renamed() {
+		serveNetwork({
+			fields: {
+				...FIELDS,
+				lines: (FIELDS.lines ?? []).map((each) =>
+					each.name === "bus0"
+						? {
+								...each,
+								references: {
+									kind: "component",
+									component_types: ["Bus"],
+									type_from_field: null,
+									component_type: null,
+									strength: null,
+									also_catalogue: false,
+								},
+							}
+						: each,
+				),
+			},
+			rows: {
+				...ROWS,
+				lines: [{ component_type: "Line", name: "n-c", bus0: "North" }],
+			},
+		});
+		seed([
+			{
+				op: "update",
+				type: "buses",
+				name: "North",
+				patch: { name: "North2" },
+				before: { name: "North" },
+			},
+		]);
+	}
+
+	test("a rename elsewhere in the draft shows in the fields that name it from their first draw, the fields waiting for the framework's types", async () => {
+		// Arrange
+		serveBus0Renamed();
+		let release = () => {};
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		onTestFinished(release);
+		let asked = false;
+		server.use(
+			getListFrameworkComponentTypesMockHandler(async () => {
+				asked = true;
+				await held;
+				return { items: PYPSA };
+			}),
+		);
+		await openMap();
+		click("branch-lines", named("branches", "n-c"));
+		const panel = within(await inspector("n-c"));
+		await waitFor(() => expect(asked).toBe(true));
+		await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+
+		// Assert
+		expect(panel.queryByRole("textbox", { name: /Bus 0/ })).toBeNull();
+
+		// Act
+		release();
+
+		// Assert
+		expect(await panel.findByRole("textbox", { name: /Bus 0/ })).toHaveValue(
+			"North2",
+		);
+	});
+
+	test("a failed read of the framework's types offers Try again, after which a field that names a renamed component shows the rename", async () => {
+		// Arrange
+		serveBus0Renamed();
+		let failing = true;
+		server.use(
+			getListFrameworkComponentTypesMockHandler(() => {
+				if (failing)
+					throw HttpResponse.json(
+						{ type: "about:blank", title: "Boom", status: 500 },
+						{ status: 500 },
+					);
+				return { items: PYPSA };
+			}),
+		);
+		await openMap();
+		click("branch-lines", named("branches", "n-c"));
+		const panel = within(await inspector("n-c"));
+		const retry = await panel.findByRole("button", { name: "Try again" });
+		failing = false;
+
+		// Act
+		await userEvent.click(retry);
+
+		// Assert
+		expect(await panel.findByRole("textbox", { name: /Bus 0/ })).toHaveValue(
+			"North2",
+		);
+	});
+
 	test("a component the draft renames shows its draft name, with Saved as", async () => {
 		// Arrange
 		seed([
@@ -3874,7 +3977,9 @@ describe("editing", () => {
 				queryKey: getGetNetworkQueryKey("gb", "zonal"),
 			}),
 		);
-		const retry = await screen.findByRole("button", { name: "Retry" });
+		const retry = await screen.findByRole("button", {
+			name: "Retry the map refresh",
+		});
 		expect(screen.getByRole("status")).toHaveTextContent(
 			"The map didn't refresh",
 		);
@@ -3888,7 +3993,9 @@ describe("editing", () => {
 			expect(queryClient.getQueryData(mapKeyAt("v3"))).toBeDefined(),
 		);
 		await waitFor(() =>
-			expect(screen.queryByRole("button", { name: "Retry" })).toBeNull(),
+			expect(
+				screen.queryByRole("button", { name: "Retry the map refresh" }),
+			).toBeNull(),
 		);
 		expect(power).toBeVisible();
 		expect(power).toHaveValue("700");

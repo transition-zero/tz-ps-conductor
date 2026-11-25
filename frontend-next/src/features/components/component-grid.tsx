@@ -704,9 +704,11 @@ export function ComponentGrid({
 						onSpace: (row: DraftRow) => {
 							const edit = scope.current?.edit;
 							if (edit === undefined || !canEdit(row)) return false;
-							const value = isSet(row.body, field.name)
-								? row.body[field.name]
-								: field.default;
+							const value = missing(field, row)
+								? undefined
+								: isSet(row.body, field.name)
+									? row.body[field.name]
+									: field.default;
 							edit(row, field.name, value !== true);
 							return true;
 						},

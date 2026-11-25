@@ -1439,8 +1439,9 @@ test("a failed read of a reference's names shows the error and Try again", async
 	// Act
 	await userEvent.click(panel.getByRole("button", { name: "Try again" }));
 	await waitFor(() =>
-		expect(panel.queryByText("The bus names could not be read.")).toBeNull(),
+		expect(panel.queryByText("Reading the bus names…")).toBeNull(),
 	);
+	expect(panel.queryByText("The bus names could not be read.")).toBeNull();
 	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
 
 	// Assert
@@ -1711,6 +1712,7 @@ test("a field whose column is hidden after its text was typed keeps its check", 
 
 test("a panel add that lands after the panel was replaced still records the way", async () => {
 	// Arrange
+	act(() => useAddWay.setState({ way: "row" }));
 	await open();
 	const panel = await openPanel();
 	await pickBus(panel, "Z1");
@@ -2039,7 +2041,7 @@ test("an Edit keeps its change to a port member that leaves the grid mid-edit", 
 		}));
 	});
 	await waitFor(() =>
-		expect(screen.queryByTestId(gridTestId.cell("L9", "name"))).toBeNull(),
+		expect(screen.queryByRole("columnheader", { name: /^bus3/ })).toBeNull(),
 	);
 
 	// Act
@@ -2195,16 +2197,25 @@ test("an Edit refuses a typed value whose field a refresh gave a series, and kee
 		panel.getByRole("button", { name: `Show all ${FIELDS_COUNT} fields` }),
 	);
 	await setText(panel, "P max pu", "0.5");
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	onTestFinished(release);
 	server.use(
 		getListComponentsMockHandler(({ params }) => rowsPage(params.type, "v8")),
-		getGetNetworkSeriesIndexMockHandler(({ request }) => ({
-			version_id: new URL(request.url).searchParams.get("version") ?? "v8",
-			series: { generators: { p_max_pu: { "Z1 gas": 24, "Z2 wind": 24 } } },
-		})),
+		getGetNetworkSeriesIndexMockHandler(async ({ request }) => {
+			await held;
+			return {
+				version_id: new URL(request.url).searchParams.get("version") ?? "v8",
+				series: { generators: { p_max_pu: { "Z1 gas": 24, "Z2 wind": 24 } } },
+			};
+		}),
 	);
 	moveNetworkTo(queryClient, "v8");
 	const apply = await screen.findByRole("button", { name: "Apply to draft" });
 	await screen.findByText("Updating…");
+	release();
 	await waitFor(() => expect(apply).toBeEnabled());
 
 	// Act
@@ -3024,8 +3035,9 @@ describe("separate values", () => {
 
 		// Assert
 		await waitFor(() =>
-			expect(panel.queryByText("The bus names could not be read.")).toBeNull(),
+			expect(panel.queryByText("Reading the bus names…")).toBeNull(),
 		);
+		expect(panel.queryByText("The bus names could not be read.")).toBeNull();
 		await submit(panel, 2);
 		expect(await storedBodies()).toEqual([{ bus: "Z1" }, { bus: "Z2" }]);
 	});
@@ -3256,6 +3268,36 @@ describe("separate values", () => {
 				.getAllByRole("textbox", { name: /^P nom for / })
 				.map((input) => input.getAttribute("aria-label")),
 		).toEqual(["P nom for Name 2 (Name 1)", "P nom for Name 2"]);
+	});
+
+	test("a name that reads as another cell's numbered label is numbered too", async () => {
+		// Arrange
+		const panel = await panelWithNames(3);
+		await separate(panel, "P nom");
+
+		// Act
+		await userEvent.clear(panel.getByRole("textbox", { name: "Name 1" }));
+		await userEvent.type(
+			panel.getByRole("textbox", { name: "Name 1" }),
+			"Name 2",
+		);
+		await userEvent.clear(panel.getByRole("textbox", { name: "Name 2" }));
+		await userEvent.clear(panel.getByRole("textbox", { name: "Name 3" }));
+		await userEvent.type(
+			panel.getByRole("textbox", { name: "Name 3" }),
+			"Name 2 (Name 1)",
+		);
+
+		// Assert
+		expect(
+			panel
+				.getAllByRole("textbox", { name: /^P nom for / })
+				.map((input) => input.getAttribute("aria-label")),
+		).toEqual([
+			"P nom for Name 2 (Name 1)",
+			"P nom for Name 2",
+			"P nom for Name 2 (Name 1) (Name 3)",
+		]);
 	});
 
 	test("separate values sit in a group named for their field", async () => {
