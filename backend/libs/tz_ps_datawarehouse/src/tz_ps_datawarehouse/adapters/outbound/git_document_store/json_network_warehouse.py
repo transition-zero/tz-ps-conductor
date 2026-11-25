@@ -470,7 +470,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         authoring_step: AuthoringStep | None = None,
     ) -> VersionInfo:
         validate_version_text(title, description)
-        self._finish_any_pending_rename_naming(network.project_name)
+        self.rename_every_pending_project(network.project_name)
         self.rename_every_pending_network(network.project_name)
         with project_lock(self._root, network.project_name):
             if not has_json_project(self._root, network.project_name):
@@ -482,7 +482,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 authors=_FirstVersionAuthors(authoring_import_id, authoring_step),
             )
 
-    def _finish_any_pending_rename_naming(self, project: str) -> None:
+    def rename_every_pending_project(self, project: str) -> None:
         """Building the project warehouse finishes every pending rename. Call with no
         lock held: finishing takes the project locks first."""
         intents = _json_rename.list_intents(self._root)
@@ -490,7 +490,11 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             JsonProjectWarehouse(
                 self._root,
                 self,
-                JsonWorkflowWarehouse(self._root, partial(has_json_project, self._root)),
+                # The finisher is a no-op: this is the roll-forward, so a write of its
+                # own that finished the renames again would recurse.
+                JsonWorkflowWarehouse(
+                    self._root, partial(has_json_project, self._root), lambda project: None
+                ),
             )
 
     def _create_the_first_version(
@@ -925,7 +929,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def rename(
         self, key: NetworkKey, new_name: str, *, expected_version_id: VersionId | None = None
     ) -> NetworkRecord:
-        self._finish_any_pending_rename_naming(key.project)
+        self.rename_every_pending_project(key.project)
         self.rename_every_pending_network(key.project)
         if not self.exists(key):
             raise_logged(logger, NetworkNotFoundError(key))
