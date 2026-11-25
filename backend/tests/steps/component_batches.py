@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 import pytest
-from httpx import Response
+from httpx2 import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import NetworkWarehouse, Warehouse
 from tz_ps_http.routes import get_warehouse_dependency

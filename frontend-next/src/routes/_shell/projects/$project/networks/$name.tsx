@@ -1,5 +1,13 @@
-import { createFileRoute, notFound, Outlet } from "@tanstack/react-router";
+import {
+	createFileRoute,
+	notFound,
+	Outlet,
+	useLocation,
+} from "@tanstack/react-router";
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { StaleDraftBand } from "@/features/drafts/stale-draft-band";
+import { loadDraft } from "@/features/drafts/store";
+import { useRememberNetwork } from "@/features/palette/use-remember-network";
 import { NetworkTabs } from "@/features/shell/network-tabs";
 import { isApiNotFound } from "@/lib/errors";
 
@@ -18,13 +26,30 @@ export const Route = createFileRoute(
 			throw error;
 		}
 	},
+	loader: ({ params, location }) => {
+		// An earlier version shows no draft, so it never waits on the draft database.
+		if (isEarlierVersion(location.pathname)) return;
+		return loadDraft(params.project, params.name);
+	},
 	component: NetworkLayout,
 });
 
+// /projects/$project/networks/$name/versions/$version/…, whether or not the version loads.
+function isEarlierVersion(pathname: string) {
+	const [, , , , , versions, version] = pathname.split("/");
+	return versions === "versions" && Boolean(version);
+}
+
 function NetworkLayout() {
+	const { project, name } = Route.useParams();
+	useRememberNetwork(project, name);
+	const earlier = useLocation({
+		select: ({ pathname }) => isEarlierVersion(pathname),
+	});
 	return (
 		<>
 			<NetworkTabs />
+			{!earlier && <StaleDraftBand project={project} name={name} />}
 			<Outlet />
 		</>
 	);

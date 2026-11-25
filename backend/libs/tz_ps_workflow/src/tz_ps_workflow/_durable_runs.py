@@ -7,7 +7,7 @@ from tz_ps_datawarehouse import WorkflowRunStore
 from tz_ps_models import WorkflowRunRecord, WorkflowRunStatus
 from tz_ps_ports import ObjectStore, StepNotRecordedError, StepRecorder
 
-from tz_ps_workflow._engine import EngineRun, run_to_end
+from tz_ps_workflow._engine import EngineModule, EngineRun, run_to_end
 from tz_ps_workflow._registry import discover_steps
 from tz_ps_workflow._run_ends import set_run_end
 from tz_ps_workflow._run_report import RunReport
@@ -71,7 +71,7 @@ def _run_stored(
     report = RunReport(run_id, stored.record.executor_id, store)
     outputs = stored.build_outputs(object_store)
     previews = stored.build_previews(object_store)
-    entry = stored.load_entry_function()
+    module = EngineModule(stored.load_entry_function(), stored.build_condition_names())
     run_to_end(
         EngineRun(
             run_id,
@@ -79,7 +79,7 @@ def _run_stored(
             report,
             outputs,
             previews,
-            entry,
+            module,
             stored.values,
             stored.solve_params,
             object_store,

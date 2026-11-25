@@ -4,6 +4,7 @@ import {
 	ColumnApiModule,
 	ColumnAutoSizeModule,
 	CsvExportModule,
+	CustomEditorModule,
 	DateFilterModule,
 	ExternalFilterModule,
 	LocaleModule,
@@ -15,6 +16,7 @@ import {
 	RowAutoHeightModule,
 	RowSelectionModule,
 	RowStyleModule,
+	ScrollApiModule,
 	TextFilterModule,
 } from "ag-grid-community";
 
@@ -42,12 +44,14 @@ export async function loadGridEdition(): Promise<GridEdition> {
 			QuickFilterModule,
 			ExternalFilterModule,
 			CsvExportModule,
+			CustomEditorModule,
 			CellStyleModule,
 			RenderApiModule,
 			RowApiModule,
 			RowAutoHeightModule,
 			RowSelectionModule,
 			RowStyleModule,
+			ScrollApiModule,
 			LocaleModule,
 		],
 	};

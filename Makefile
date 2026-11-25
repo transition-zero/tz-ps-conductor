@@ -12,6 +12,7 @@ install:
 	$(MAKE) -C desktop install
 
 # The dev servers: backend on :8080, frontend on :3000 and frontend-next on :5173.
+# The backend also serves /api/mcp when the config's mcp.enabled is true.
 # Each frontend proxies the API's paths to the backend, so use :3000 or :5173;
 # :8080 serves no app. `kill 0` takes down the whole process group, so Ctrl-C stops
 # all three.
