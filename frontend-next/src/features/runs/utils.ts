@@ -17,7 +17,11 @@ import {
 	getListRunsQueryKey,
 	listRuns,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
-import { RUN_POLL_MS, UNSET_OPTION_VALUE } from "@/features/runs/constants";
+import {
+	RECENT_RUNS,
+	RUN_POLL_MS,
+	UNSET_OPTION_VALUE,
+} from "@/features/runs/constants";
 import { isClientError, problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
 
@@ -41,8 +45,12 @@ export const hasSettled = (was: readonly Run[] = [], now: readonly Run[]) =>
 			!now.some((each) => each.id === run.id && isInFlight(each)),
 	);
 
-export const latestRunQueryOptions = (project: string, network: string) => {
-	const params = { project, network, limit: 1 };
+export const latestRunQueryOptions = (
+	project: string,
+	network: string,
+	limit = 1,
+) => {
+	const params = { project, network, limit };
 	return queryOptions({
 		queryKey: getListRunsQueryKey(params),
 		queryFn: async ({ client, queryKey, signal }) => {
@@ -54,11 +62,19 @@ export const latestRunQueryOptions = (project: string, network: string) => {
 			return page;
 		},
 		refetchInterval: ({ state }) =>
-			isInFlight(state.data?.items[0]) && !isClientError(state.error)
+			state.data?.items.some(isInFlight) === true && !isClientError(state.error)
 				? RUN_POLL_MS
 				: false,
 	});
 };
+
+/** The network's newest runs, read often enough to find one still live among them. */
+export const recentRunsQueryOptions = (project: string, network: string) =>
+	latestRunQueryOptions(project, network, RECENT_RUNS);
+
+// Runs may overlap, and the list is newest first.
+export const liveOrLatest = (runs: readonly Run[] = []) =>
+	runs.find(isInFlight) ?? runs[0];
 
 export const frameworkMethodsQueryOptions = (framework: string) =>
 	getListFrameworkMethodsQueryOptions(framework, { descriptions: true });
@@ -358,10 +374,14 @@ export function formatObjective(value: ExtendedFloat, i18n: I18n): string {
 	return i18n.number(value, { maximumSignificantDigits: 6 }).replace("-", "−");
 }
 
+/** An objective with every digit the number holds, and no more. */
 export function fullObjective(value: ExtendedFloat, i18n: I18n): string {
-	return typeof value === "string"
-		? nonFinite(value, i18n)
-		: i18n.number(value, { maximumFractionDigits: 20 });
+	if (typeof value === "string") return nonFinite(value, i18n);
+	// The shortest exponent form that reads back as the same number.
+	const digits = value.toExponential().split("e")[0]?.replace(/\D/g, "") ?? "";
+	return i18n.number(value, {
+		maximumSignificantDigits: Math.max(1, digits.length),
+	});
 }
 
 const RUNS_PER_PAGE = 200;

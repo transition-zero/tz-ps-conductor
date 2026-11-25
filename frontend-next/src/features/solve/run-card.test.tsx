@@ -21,6 +21,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test, vi } from "vitest";
+import { useCancelSolve } from "@/features/runs/use-cancel-solve";
 import {
 	act,
 	renderWithRouter,
@@ -163,13 +164,12 @@ async function openCard() {
 	return within(card);
 }
 
-const status = (card: ReturnType<typeof within>) =>
-	card.getByRole("heading", { name: "Run" }).nextElementSibling?.textContent;
+const runRegion = () => screen.getByRole("region", { name: "Run" });
 
 const optionsLine = (card: ReturnType<typeof within>) =>
 	card.getByText(
 		(_: string, element: Element | null) =>
-			element?.tagName === "P" && /^Optimise/.test(element.textContent ?? ""),
+			element?.tagName === "DIV" && /^Optimise/.test(element.textContent ?? ""),
 	).textContent;
 
 const steps = (card: ReturnType<typeof within>) =>
@@ -185,7 +185,7 @@ test("a succeeded run's header names its status, its id, its method, its solver 
 	const card = await openCard();
 
 	// Assert
-	expect(status(card)).toBe("Succeeded");
+	expect(runRegion()).toHaveAccessibleDescription("Succeeded");
 	expect(card.getByText("4f2a9c1e")).toBeVisible();
 	expect(optionsLine(card)).toBe("Optimise·HiGHS·Solve options: Defaults");
 	expect(card.getByRole("link", { name: "View results" })).toHaveAttribute(
@@ -202,7 +202,7 @@ test("a succeeded run that wrote no version offers no View results", async () =>
 	const card = await openCard();
 
 	// Assert
-	expect(status(card)).toBe("Succeeded");
+	expect(runRegion()).toHaveAccessibleDescription("Succeeded");
 	expect(card.queryByRole("link", { name: "View results" })).toBeNull();
 });
 
@@ -322,7 +322,7 @@ test("a queued run waits on the Queued step, with Cancel solve as its one action
 	const card = await openCard();
 
 	// Assert
-	expect(status(card)).toBe("Queued");
+	expect(runRegion()).toHaveAccessibleDescription("Queued");
 	expect(steps(card).map((step) => step?.replace(/\d+:\d+:\d+/, "t"))).toEqual([
 		"tSubmitted",
 		"0s so farQueued",
@@ -347,7 +347,7 @@ test("a running run shows its elapsed time and runs on the Running step", async 
 	const card = await openCard();
 
 	// Assert
-	expect(status(card)).toMatch(/^Running · 1m \ds$/);
+	expect(runRegion()).toHaveAccessibleDescription(/^Running · 1m \ds$/);
 	expect(steps(card)[2]).toMatch(/^1m \ds so farRunning$/);
 });
 
@@ -376,7 +376,7 @@ test("a cancelled run ends on Cancelled and offers no action", async () => {
 	const card = await openCard();
 
 	// Assert
-	expect(status(card)).toBe("Cancelled");
+	expect(runRegion()).toHaveAccessibleDescription("Cancelled");
 	expect(steps(card)[2]).toBe("15:20:03 · 2sCancelled");
 	expect(card.queryByRole("button")?.textContent).not.toMatch(
 		/Cancel solve|View log/,
@@ -396,14 +396,14 @@ test("an infeasible run's failure card names the reason, says what it means and 
 			error: "pypsa solve warning: infeasible",
 		}),
 	];
-	const card = await openCard();
+	await openCard();
 	const failure = within(screen.getByRole("region", { name: "Infeasible" }));
 
 	// Act
 	await user.click(failure.getByRole("button", { name: "Copy the error" }));
 
 	// Assert
-	expect(status(card)).toBe("Failed · infeasible");
+	expect(runRegion()).toHaveAccessibleDescription("Failed · infeasible");
 	expect(
 		failure.getByText(
 			"The solver found no dispatch that meets every constraint.",
@@ -506,7 +506,9 @@ test("while the runs are read, the page draws its panels' titles over skeletons"
 	).toBeVisible();
 	release();
 	await rendering;
-	await waitFor(() => expect(status(within(card))).toBe("Succeeded"));
+	await waitFor(() =>
+		expect(runRegion()).toHaveAccessibleDescription("Succeeded"),
+	);
 });
 
 test("a run read that failed says so in the card, and Try again reads it again", async () => {
@@ -528,7 +530,9 @@ test("a run read that failed says so in the card, and Try again reads it again",
 	await userEvent.click(card.getByRole("button", { name: "Try again" }));
 
 	// Assert
-	await waitFor(() => expect(status(card)).toBe("Succeeded"));
+	await waitFor(() =>
+		expect(runRegion()).toHaveAccessibleDescription("Succeeded"),
+	);
 });
 
 test("a status that could not be refreshed keeps the last answer and says so", async () => {
@@ -536,7 +540,9 @@ test("a status that could not be refreshed keeps the last answer and says so", a
 	listed = [run("succeeded")];
 	const { queryClient } = await renderWithRouter({ initialLocation: SOLVE });
 	const card = within(await screen.findByRole("region", { name: "Run" }));
-	await waitFor(() => expect(status(card)).toBe("Succeeded"));
+	await waitFor(() =>
+		expect(runRegion()).toHaveAccessibleDescription("Succeeded"),
+	);
 
 	// Act
 	runsAnswer = () => HttpResponse.error();
@@ -548,7 +554,7 @@ test("a status that could not be refreshed keeps the last answer and says so", a
 			"The status could not be refreshed. It shows the last answer.",
 		),
 	).toBeVisible();
-	expect(status(card)).toBe("Succeeded");
+	expect(runRegion()).toHaveAccessibleDescription("Succeeded");
 });
 
 test("Cancel solve from the card cancels the run it was opened for", async () => {
@@ -576,7 +582,9 @@ test("Cancel solve from the card cancels the run it was opened for", async () =>
 		expect(screen.queryByRole("dialog", { name: "Cancel solve" })).toBeNull(),
 	);
 	expect(cancelled).toEqual(["4f2a9c1e-0000-4000-8000-000000000001"]);
-	await waitFor(() => expect(status(card)).toBe("Cancelled"));
+	await waitFor(() =>
+		expect(runRegion()).toHaveAccessibleDescription("Cancelled"),
+	);
 });
 
 test("Cancel solve closes when its run settles, and the next live run does not open it again", async () => {
@@ -597,6 +605,122 @@ test("Cancel solve closes when its run settles, and the next live run does not o
 	await act(() => queryClient.refetchQueries());
 
 	// Assert
-	await waitFor(() => expect(status(card)).toBe("Queued"));
+	await waitFor(() =>
+		expect(runRegion()).toHaveAccessibleDescription("Queued"),
+	);
 	expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("on storage that keeps no history, results a later edit replaced offer no View results", async () => {
+	// Arrange
+	keepsHistory = false;
+	currentVersion = "id6";
+	listed = [run("succeeded", { output_version_id: "id5" })];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	await card.findByText("A later edit replaced this version.");
+	expect(card.queryByRole("link", { name: "View results" })).toBeNull();
+});
+
+test("a live run is shown over a newer one that has finished, with Cancel solve", async () => {
+	// Arrange
+	const cancelled: string[] = [];
+	server.use(
+		getCancelRunMockHandler(({ params }) => {
+			cancelled.push(String(params.id));
+			return run("cancelled");
+		}),
+	);
+	listed = [
+		{ ...run("failed", { failure_reason: "solver_error" }), id: "newer" },
+		run("running"),
+	];
+
+	// Act
+	const card = await openCard();
+	await userEvent.click(card.getByRole("button", { name: "Cancel solve" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Cancel solve" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel solve" }));
+
+	// Assert
+	expect(runRegion()).toHaveAccessibleDescription(/^Running/);
+	expect(screen.queryByRole("region", { name: "Solver error" })).toBeNull();
+	await waitFor(() =>
+		expect(cancelled).toEqual(["4f2a9c1e-0000-4000-8000-000000000001"]),
+	);
+});
+
+test("a chosen solver stays among the chips while the methods cannot say it is the solver", async () => {
+	// Arrange
+	server.use(getListFrameworkMethodsMockHandler({ items: [] }));
+	listed = [run("succeeded", { solve_params: { solver: "gurobi" } })];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	const chips = card.getByRole("list", { name: "Solve options" });
+	expect(
+		within(chips)
+			.getAllByRole("listitem")
+			.map((chip) => chip.textContent),
+	).toEqual(["solver gurobi"]);
+	expect(chips.closest("p")).toBeNull();
+});
+
+test("a failed refresh over no runs keeps No runs yet and says the status could not be refreshed", async () => {
+	// Arrange
+	const { queryClient } = await renderWithRouter({ initialLocation: SOLVE });
+	const card = within(await screen.findByRole("region", { name: "Run" }));
+	await card.findByText("No runs yet");
+
+	// Act
+	runsAnswer = () => HttpResponse.error();
+	await act(() => queryClient.refetchQueries());
+
+	// Assert
+	expect(
+		await card.findByText(
+			"The status could not be refreshed. It shows the last answer.",
+		),
+	).toBeVisible();
+	expect(card.getByText("No runs yet")).toBeVisible();
+});
+
+test("an objective's full value on hover keeps every digit, however small", async () => {
+	// Arrange
+	listed = [run("succeeded", { objective: 1.25e-21 })];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	const outcome = within(card.getByRole("region", { name: "Outcome" }));
+	expect(outcome.getByText("1.25 × 10⁻²¹")).toHaveAttribute(
+		"title",
+		"0.00000000000000000000125",
+	);
+});
+
+test("Cancel solve lets go of its run once that run settles", async () => {
+	// Arrange
+	listed = [run("running")];
+	const { queryClient } = await renderWithRouter({ initialLocation: SOLVE });
+	const card = within(await screen.findByRole("region", { name: "Run" }));
+	await userEvent.click(
+		await card.findByRole("button", { name: "Cancel solve" }),
+	);
+	await screen.findByRole("dialog", { name: "Cancel solve" });
+
+	// Act
+	listed = [run("succeeded")];
+	await act(() => queryClient.refetchQueries());
+
+	// Assert
+	await waitFor(() => expect(useCancelSolve.getState().target).toBeNull());
 });

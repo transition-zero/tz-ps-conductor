@@ -13,7 +13,8 @@ import { useOptionValueLabel } from "@/features/runs/use-option-value-label";
 import {
 	frameworkMethodsQueryOptions,
 	isInFlight,
-	latestRunQueryOptions,
+	liveOrLatest,
+	recentRunsQueryOptions,
 	shortId,
 } from "@/features/runs/utils";
 import { tabLinks } from "@/features/shell/tab-links";
@@ -21,6 +22,7 @@ import { CopyButton } from "@/features/solve/copy-button";
 import { FailureCard } from "@/features/solve/failure-card";
 import { RunOutcome } from "@/features/solve/run-outcome";
 import { RunTimeline } from "@/features/solve/run-timeline";
+import { useResultsReplaced } from "@/features/solve/use-results-replaced";
 import { Button, buttonVariants } from "@/ui/button";
 import {
 	Empty,
@@ -83,14 +85,15 @@ function RunCardOptions({
 	}).data?.items.find((each) => each.name === run.method);
 	const valueLabel = useOptionValueLabel();
 	const solver = method?.options.find((option) => option.name === "solver");
-	const chosen = Object.entries(run.solve_params).filter(
-		([key]) => key !== "solver",
-	);
 	const solverValue = run.solve_params.solver ?? solver?.default;
+	const namesSolver = solver !== undefined && solverValue != null;
+	const chosen = Object.entries(run.solve_params).filter(
+		([key]) => !namesSolver || key !== "solver",
+	);
 	return (
-		<p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted-foreground">
+		<div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted-foreground">
 			<span>{method?.label ?? run.method}</span>
-			{solver && solverValue != null && (
+			{namesSolver && (
 				<>
 					<span aria-hidden>·</span>
 					<span>{valueLabel(String(solverValue))}</span>
@@ -113,6 +116,16 @@ function RunCardOptions({
 					))}
 				</ul>
 			)}
+		</div>
+	);
+}
+
+function RunCardStale() {
+	const { t } = useLingui();
+	return (
+		<p className="flex items-center gap-2 text-sm text-warning-text">
+			<TriangleAlertIcon className="size-4" />
+			{t`The status could not be refreshed. It shows the last answer.`}
 		</p>
 	);
 }
@@ -131,6 +144,7 @@ function RunCardBody({
 	const { t } = useLingui();
 	const failureWords = useFailureWords();
 	const logSlot = useRef<HTMLDivElement>(null);
+	const replaced = useResultsReplaced(run, project, name);
 	const failed = run.status === "failed";
 	return (
 		<>
@@ -141,7 +155,7 @@ function RunCardBody({
 					</h2>
 					<span className="flex items-center gap-1.5 text-sm font-medium text-foreground-secondary">
 						<RunStatusDot status={run.status} />
-						<span>
+						<span id="run-card-status">
 							<RunStatusLabel run={run} />
 							{failed && run.failure_reason != null && (
 								<> · {failureWords[run.failure_reason].short}</>
@@ -157,13 +171,14 @@ function RunCardBody({
 							variant="outline"
 							size="sm"
 							onClick={() =>
-								useCancelSolve.getState().open({ project, name, run })
+								useCancelSolve.getState().open({ project, name, runId: run.id })
 							}
 						>
 							{t`Cancel solve`}
 						</Button>
 					) : run.status === "succeeded" ? (
-						run.output_version_id != null && (
+						run.output_version_id != null &&
+						!replaced && (
 							<Link
 								{...tabLinks(project, name, run.output_version_id).components}
 								className={buttonVariants()}
@@ -189,14 +204,14 @@ function RunCardBody({
 				</div>
 				<RunCardOptions run={run} project={project} name={name} />
 			</div>
-			{stale && (
-				<p className="flex items-center gap-2 text-sm text-warning-text">
-					<TriangleAlertIcon className="size-4" />
-					{t`The status could not be refreshed. It shows the last answer.`}
-				</p>
-			)}
+			{stale && <RunCardStale />}
 			{run.status === "succeeded" && (
-				<RunOutcome run={run} project={project} name={name} />
+				<RunOutcome
+					run={run}
+					project={project}
+					name={name}
+					replaced={replaced}
+				/>
 			)}
 			<RunTimeline run={run} />
 			<div ref={logSlot} data-slot="run-log" />
@@ -206,8 +221,8 @@ function RunCardBody({
 
 export function RunCard({ project, name }: { project: string; name: string }) {
 	const { t } = useLingui();
-	const latest = useQuery(latestRunQueryOptions(project, name));
-	const run = latest.data?.items[0];
+	const latest = useQuery(recentRunsQueryOptions(project, name));
+	const run = liveOrLatest(latest.data?.items);
 	const title = (
 		<h2 id="run-card-title" className="flex min-h-8 items-center font-semibold">
 			{t`Run`}
@@ -217,8 +232,9 @@ export function RunCard({ project, name }: { project: string; name: string }) {
 		return (
 			<section
 				aria-label={t`Run`}
-				className="rounded-xl border bg-card px-4 py-16"
+				className="flex flex-col gap-4 rounded-xl border bg-card px-4 py-16"
 			>
+				{latest.isRefetchError && <RunCardStale />}
 				<Empty className="p-0">
 					<EmptyHeader>
 						<EmptyMedia variant="icon">
@@ -236,6 +252,7 @@ export function RunCard({ project, name }: { project: string; name: string }) {
 		<div className="flex flex-col gap-6">
 			<section
 				aria-labelledby="run-card-title"
+				aria-describedby={run === undefined ? undefined : "run-card-status"}
 				aria-busy={latest.isPending || undefined}
 				className="flex flex-col gap-4 rounded-xl border bg-card px-4 pt-3.5 pb-4"
 			>

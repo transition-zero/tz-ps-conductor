@@ -93,7 +93,9 @@ export function RunControls({
 			) : isInFlight(run) ? (
 				<Button
 					variant="outline"
-					onClick={() => useCancelSolve.getState().open({ project, name, run })}
+					onClick={() =>
+						useCancelSolve.getState().open({ project, name, runId: run.id })
+					}
 				>
 					{t`Cancel solve`}
 				</Button>

@@ -5,10 +5,10 @@ import {
 	getListRunsQueryKey,
 	useCancelRun,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { RunStatusLabel } from "@/features/runs/run-status-label";
 import { useCancelSolve } from "@/features/runs/use-cancel-solve";
-import { isInFlight, latestRunQueryOptions } from "@/features/runs/utils";
+import { isInFlight, recentRunsQueryOptions } from "@/features/runs/utils";
 import { problemOf } from "@/lib/errors";
 import { Button } from "@/ui/button";
 import {
@@ -28,15 +28,14 @@ export function CancelSolve() {
 	const close = useCancelSolve((state) => state.close);
 	const project = target?.project ?? "";
 	const name = target?.name ?? "";
-	const latest = useQuery({
-		...latestRunQueryOptions(project, name),
+	// Read afresh on open, since only an answer read after it can show the run settled.
+	const recent = useQuery({
+		...recentRunsQueryOptions(project, name),
 		enabled: target !== null,
-	}).data?.items[0];
-	const live =
-		latest !== undefined && latest.id === target?.run.id && isInFlight(latest)
-			? latest
-			: undefined;
-	const run = live ?? target?.run;
+		staleTime: 0,
+	});
+	const run = recent.data?.items.find((each) => each.id === target?.runId);
+	const live = isInFlight(run) ? run : undefined;
 	const versionId = run?.network?.version_id ?? "";
 	const version = useQuery({
 		...getGetNetworkVersionQueryOptions(project, name, versionId),
@@ -65,6 +64,14 @@ export function CancelSolve() {
 	});
 	const number = version.data?.version_number;
 	const open = target !== null && (cancel.isPending || live !== undefined);
+	const settled =
+		target !== null &&
+		!cancel.isPending &&
+		live === undefined &&
+		recent.dataUpdatedAt >= target.at;
+	useEffect(() => {
+		if (settled) close();
+	}, [settled, close]);
 
 	return (
 		<Dialog
@@ -100,7 +107,8 @@ export function CancelSolve() {
 						className="me-auto"
 						disabled={cancel.isPending}
 						onClick={() => {
-							if (run) cancel.mutate({ id: run.id }, { onSettled: close });
+							if (target)
+								cancel.mutate({ id: target.runId }, { onSettled: close });
 						}}
 					>
 						{t`Cancel solve`}

@@ -213,9 +213,7 @@ async function openPage() {
 
 const runCard = () => within(screen.getByRole("region", { name: "Run" }));
 
-const runStatus = () =>
-	runCard().getByRole("heading", { name: "Run" }).nextElementSibling
-		?.textContent ?? "";
+const runRegion = () => screen.getByRole("region", { name: "Run" });
 
 async function pick(
 	panel: ReturnType<typeof within>,
@@ -238,7 +236,9 @@ test("the page is titled Solve and starts a run at once on the version shown, wi
 	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
 
 	// Assert
-	await waitFor(() => expect(runStatus()).toBe("Queued"));
+	await waitFor(() =>
+		expect(runRegion()).toHaveAccessibleDescription("Queued"),
+	);
 	expect(panel.getByRole("button", { name: "Solving…" })).toBeDisabled();
 	expect(screen.queryByRole("dialog")).toBeNull();
 	expect(sent).toHaveLength(1);
@@ -349,7 +349,7 @@ test("a solve whose answer was lost, refused on retry as the network moved on, c
 		expect(panel.getByRole("button", { name: "Solve" })).toBeEnabled(),
 	);
 	expect(panel.queryByRole("alert")).toBeNull();
-	expect(runStatus()).toBe("Cancelled");
+	expect(runRegion()).toHaveAccessibleDescription("Cancelled");
 	expect(sent[1]?.key).toBe(sent[0]?.key);
 });
 
@@ -388,7 +388,9 @@ test("the form starts from the latest run's options and keeps an edit when a new
 	await act(() => queryClient.refetchQueries());
 
 	// Assert
-	await waitFor(() => expect(runStatus()).toMatch(/^Failed/));
+	await waitFor(() =>
+		expect(runRegion()).toHaveAccessibleDescription(/^Failed/),
+	);
 	expect(algorithm()).toHaveTextContent("Simplex");
 });
 
@@ -555,7 +557,7 @@ test("another network's Solve page opens on that network's latest run, read befo
 	expect(solver.getByRole("combobox", { name: "Algorithm" })).toHaveTextContent(
 		"Default",
 	);
-	expect(runStatus()).toMatch(/^Failed/);
+	expect(runRegion()).toHaveAccessibleDescription(/^Failed/);
 });
 
 test("an invalid option in the group not shown stops Solve and is shown", async () => {
@@ -836,7 +838,9 @@ test("switching method and back takes the options of the run the page opened on,
 		runOn("r2", "failed", "id5", { solve_params: { algorithm: "simplex" } }),
 	];
 	await act(() => queryClient.refetchQueries());
-	await waitFor(() => expect(runStatus()).toMatch(/^Failed/));
+	await waitFor(() =>
+		expect(runRegion()).toHaveAccessibleDescription(/^Failed/),
+	);
 
 	// Act
 	await pick(panel, "Method", "Optimise");

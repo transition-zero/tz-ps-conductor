@@ -3,6 +3,7 @@ import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networ
 import {
 	frameworkMethodsQueryOptions,
 	latestRunQueryOptions,
+	recentRunsQueryOptions,
 } from "@/features/runs/utils";
 import { SolvePage } from "@/features/solve/solve-page";
 
@@ -18,6 +19,7 @@ export const Route = createFileRoute(
 		});
 		await Promise.allSettled([
 			queryClient.query(latestRunQueryOptions(params.project, params.name)),
+			queryClient.query(recentRunsQueryOptions(params.project, params.name)),
 			queryClient.query(frameworkMethodsQueryOptions(network.framework)),
 		]);
 	},

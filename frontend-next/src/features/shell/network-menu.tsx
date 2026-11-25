@@ -205,7 +205,7 @@ export function NetworkMenu() {
 									onClick={() =>
 										useCancelSolve
 											.getState()
-											.open({ run: latest, project, name })
+											.open({ runId: latest.id, project, name })
 									}
 								>
 									<CircleStopIcon />

@@ -1,7 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import type { Run } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkQueryOptions,
@@ -13,7 +12,6 @@ import {
 	formatSolveTime,
 	fullObjective,
 } from "@/features/runs/utils";
-import { keepsNetworkHistory } from "@/features/shell/keeps-history";
 import { tabLinks } from "@/features/shell/tab-links";
 import { ArrowRightIcon } from "@/ui/icons";
 
@@ -69,22 +67,14 @@ export function RunOutcome({
 	run,
 	project,
 	name,
+	replaced,
 }: {
 	run: Run;
 	project: string;
 	name: string;
+	replaced: boolean;
 }) {
 	const { t, i18n } = useLingui();
-	const keepsHistory = keepsNetworkHistory(
-		useQuery(getGetCapabilitiesQueryOptions()).data,
-	);
-	const current = useQuery(getGetNetworkQueryOptions(project, name)).data
-		?.version_id;
-	const replaced =
-		!keepsHistory &&
-		run.output_version_id != null &&
-		current !== undefined &&
-		current !== run.output_version_id;
 	return (
 		<section
 			aria-label={t`Outcome`}
