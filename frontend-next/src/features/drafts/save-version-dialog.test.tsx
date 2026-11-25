@@ -1929,24 +1929,31 @@ test("the description is locked once the save lands", async () => {
 test("a retry refused as stale after a solve whose answer was lost goes to the run that started", async () => {
 	// Arrange
 	saves();
-	let landed: Run | undefined;
+	const landed = getGetRunResponseMock({
+		id: "r1",
+		status: "queued",
+		method: "optimize",
+		solve_params: {},
+		network: { project: "gb", name: "zonal", version_id: "v8" },
+	}) as Run;
+	// Listed only from the retry on, so no read of the runs can claim it before then.
+	let shown = false;
+	const posts: { key: string | null; status: number }[] = [];
 	server.use(
-		getCreateRunMockHandler(() => {
-			if (landed === undefined) {
-				landed = getGetRunResponseMock({
-					id: "r1",
-					status: "queued",
-					method: "optimize",
-					solve_params: {},
-					network: { project: "gb", name: "zonal", version_id: "v8" },
-				}) as Run;
+		getCreateRunMockHandler(({ request }) => {
+			const key = request.headers.get("Idempotency-Key");
+			if (posts.length === 0) {
+				posts.push({ key, status: 0 });
 				throw HttpResponse.error();
 			}
+			shown = true;
 			current = "v9";
-			throw stale();
+			const refusal = stale();
+			posts.push({ key, status: refusal.status });
+			throw refusal;
 		}),
 		getListRunsMockHandler(() => {
-			const items = landed === undefined ? [] : [landed];
+			const items = shown ? [landed] : [];
 			return { items, total: items.length, limit: 200, offset: 0 };
 		}),
 	);
@@ -1968,6 +1975,8 @@ test("a retry refused as stale after a solve whose answer was lost goes to the r
 		expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull(),
 	);
 	expect(batches).toHaveLength(1);
+	expect(posts.map((each) => each.status)).toEqual([0, 412]);
+	expect(posts[1]?.key).toBe(posts[0]?.key);
 });
 
 test("a retry with another solve option, refused as stale after a solve whose answer was lost, does not claim the run the first option started", async () => {
@@ -3901,24 +3910,31 @@ test("Save and solve whose component edits settle away solves the base version w
 test("a retry refused as stale after a solve whose answer was lost goes to the run that started although the network cannot be read", async () => {
 	// Arrange
 	saves();
-	let landed: Run | undefined;
+	const landed = getGetRunResponseMock({
+		id: "r1",
+		status: "queued",
+		method: "optimize",
+		solve_params: {},
+		network: { project: "gb", name: "zonal", version_id: "v8" },
+	}) as Run;
+	// Listed only from the retry on, so no read of the runs can claim it before then.
+	let shown = false;
+	const posts: { key: string | null; status: number }[] = [];
 	server.use(
-		getCreateRunMockHandler(() => {
-			if (landed === undefined) {
-				landed = getGetRunResponseMock({
-					id: "r1",
-					status: "queued",
-					method: "optimize",
-					solve_params: {},
-					network: { project: "gb", name: "zonal", version_id: "v8" },
-				}) as Run;
+		getCreateRunMockHandler(({ request }) => {
+			const key = request.headers.get("Idempotency-Key");
+			if (posts.length === 0) {
+				posts.push({ key, status: 0 });
 				throw HttpResponse.error();
 			}
+			shown = true;
 			current = "v9";
-			throw stale();
+			const refusal = stale();
+			posts.push({ key, status: refusal.status });
+			throw refusal;
 		}),
 		getListRunsMockHandler(() => {
-			const items = landed === undefined ? [] : [landed];
+			const items = shown ? [landed] : [];
 			return { items, total: items.length, limit: 200, offset: 0 };
 		}),
 	);
@@ -3940,6 +3956,8 @@ test("a retry refused as stale after a solve whose answer was lost goes to the r
 		expect(router.state.location.pathname).toBe(`${NETWORK}/solve`),
 	);
 	expect(batches).toHaveLength(1);
+	expect(posts.map((each) => each.status)).toEqual([0, 412]);
+	expect(posts[1]?.key).toBe(posts[0]?.key);
 });
 
 test("Save only is offered while the solve options load, and saves without them", async () => {
