@@ -71,16 +71,16 @@ export function GroupedFields({
 				</PanelSection>
 			)}
 			{GROUPS.map((group) => {
-				const shownHere = listed.filter(
-					(each) =>
-						each.group === group && !each.required && (all || each.usual),
+				const inGroup = listed.filter(
+					(each) => each.group === group && !each.required,
 				);
+				const shownHere = inGroup.filter((each) => all || each.usual);
 				if (shownHere.length === 0) return null;
 				return (
 					<PanelSection
 						key={group ?? ""}
 						title={group === null ? t`Other` : groupName[group]}
-						count={countOf(shownHere)}
+						count={countOf(inGroup)}
 						round={reveal?.round ?? 0}
 						opens={holdsInvalid(shownHere)}
 					>

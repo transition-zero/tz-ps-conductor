@@ -436,6 +436,37 @@ test("an unbounded value sorts above every number, not as no value", async () =>
 	await waitFor(() => expect(shownNames()).toEqual(["D", "C", "A", "B"]));
 });
 
+test("an unbounded number reads ∞ in its cell, and a text field's Infinity stays as typed", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			generators: [
+				field("p_nom_max", { group: "capacity", default: "Infinity", rank: 1 }),
+				field("carrier", { value_type: "string", rank: 2 }),
+			],
+		},
+		rows: {
+			generators: [
+				generator("A", { p_nom_max: "Infinity", carrier: "Infinity" }),
+				generator("B", { p_nom_max: "-Infinity" }),
+				generator("C", {}),
+			],
+		},
+	});
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(gridTestId.cell("A", "name"));
+
+	// Assert
+	expect(cell("A", "p_nom_max")).toHaveTextContent(/^∞$/);
+	expect(cell("B", "p_nom_max")).toHaveTextContent(/^-∞$/);
+	expect(cell("C", "p_nom_max")).toHaveTextContent(/^∞$/);
+	expect(cell("A", "carrier")).toHaveTextContent(/^Infinity$/);
+});
+
 test("a curve sorts as no value, leaving the numbers around it in order", async () => {
 	// Arrange
 	arrange({
@@ -1246,6 +1277,43 @@ describe("Export", () => {
 		expect((await downloads[0]?.text)?.split(/\r?\n/)[1]).toContain(
 			'"curve · 2 points"',
 		);
+	});
+
+	test("an unbounded number still exports as Infinity", async () => {
+		// Arrange
+		arrange({
+			fields: {
+				generators: [
+					field("p_nom_max", {
+						group: "capacity",
+						default: "Infinity",
+						rank: 1,
+					}),
+				],
+			},
+			rows: {
+				generators: [
+					generator("A", { p_nom_max: "Infinity" }),
+					generator("B", { p_nom_max: "-Infinity" }),
+				],
+			},
+		});
+		await renderWithRouter({
+			initialLocation: `${NETWORK}/components/generators`,
+		});
+		await screen.findByTestId(gridTestId.cell("A", "name"));
+
+		// Act
+		await exportAs(/^CSV \(shown columns\)/);
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		const lines = (await downloads[0]?.text)?.split(/\r?\n/) ?? [];
+		expect(lines.slice(0, 3)).toEqual([
+			'"name","p_nom_max"',
+			'"A","Infinity"',
+			'"B","\'-Infinity"',
+		]);
 	});
 
 	test("CSV of all columns adds the hidden ones", async () => {

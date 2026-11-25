@@ -51,8 +51,6 @@ export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	groupBy?: boolean;
 	numeric?: boolean;
 	cellClass?: string | ((row: TRow | undefined) => string | undefined);
-	// Shown after the name in the header, in smaller, fainter type.
-	headerUnit?: string;
 	// The header's tooltip.
 	headerHint?: string;
 	// Shown beside the name in the header.
@@ -166,7 +164,6 @@ export function toColDef<TRow>(
 		groupBy,
 		numeric,
 		cellClass,
-		headerUnit,
 		headerHint,
 		headerEnd,
 		exportValue: _exportValue,
@@ -229,15 +226,12 @@ export function toColDef<TRow>(
 			? {}
 			: { filter: filter === false ? false : FILTERS[filter][edition] }),
 		...(groupBy && edition === "enterprise" ? { rowGroup: true } : {}),
-		...(headerUnit === undefined &&
-		headerHint === undefined &&
-		headerEnd === undefined
+		...(headerHint === undefined && headerEnd === undefined
 			? {}
 			: {
 					headerComponentParams: {
 						innerHeaderComponent: ColumnHeader,
 						innerHeaderComponentParams: {
-							unit: headerUnit,
 							hint: headerHint,
 							end: headerEnd,
 						},

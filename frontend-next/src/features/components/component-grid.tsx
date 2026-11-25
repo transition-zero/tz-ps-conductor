@@ -58,6 +58,7 @@ import {
 	shownValue,
 } from "@/features/drafts/utils";
 import { FieldHelp } from "@/features/forms/field-help";
+import { unboundedAsNumber } from "@/lib/format-number";
 import { cn } from "@/lib/utils";
 import { Undo2Icon } from "@/ui/icons";
 
@@ -262,7 +263,7 @@ function shownOf(
 	if (hasNoValue(field, value)) return { kind: "none" };
 	return {
 		kind: own ? "value" : "default",
-		text: shownValue(i18n, value),
+		text: shownValue(i18n, isNumeric(field) ? unboundedAsNumber(value) : value),
 		value,
 	};
 }

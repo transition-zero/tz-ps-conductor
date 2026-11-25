@@ -344,6 +344,14 @@ test.each([
 		"Infinity",
 		{},
 	],
+	[
+		"∞, where the default is not finite",
+		"p_nom_max",
+		"P nom max",
+		"∞",
+		"Infinity",
+		{},
+	],
 ])("a number cell takes %s", async (_, column, label, text, value, before) => {
 	// Arrange
 	await open();

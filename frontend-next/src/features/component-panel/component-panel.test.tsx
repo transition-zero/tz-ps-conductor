@@ -117,14 +117,14 @@ function stubScope(): EditScope {
 
 function show(
 	mode: PanelMode,
-	{ withAdd = true, closable = true, onCancel = vi.fn() } = {},
+	{ withAdd = true, closable = true, onCancel = vi.fn(), fields = FIELDS } = {},
 ) {
-	const editing = stubScope();
+	const editing = { ...stubScope(), fields };
 	renderWithQuery(
 		<ComponentPanel
 			mode={mode}
-			description={DESCRIPTION}
-			fields={FIELDS}
+			description={{ ...DESCRIPTION, fields }}
+			fields={fields}
 			series={SERIES}
 			colours={COLOURS}
 			headingId="panel-heading"
@@ -368,7 +368,7 @@ test.each(MODES)(
 	},
 );
 
-test("a group's header counts the fields it shows that are set", async () => {
+test("a group's header counts its set fields", async () => {
 	// Arrange
 	const view = show({ kind: "view", row: ROW });
 
@@ -390,6 +390,37 @@ test("a group's header counts the fields it shows that are set", async () => {
 
 	// Assert
 	expect(capacity).toHaveTextContent("Capacity1 of 2 set");
+});
+
+test("an editable field's placeholder reads an unbounded default as ∞", () => {
+	// Arrange
+	const fields = [
+		...FIELDS,
+		field("p_nom_max", { group: "capacity", default: "Infinity", rank: 6 }),
+	];
+
+	// Act
+	const panel = show({ kind: "add" }, { fields });
+
+	// Assert
+	expect(panel.getByRole("textbox", { name: "P nom max" })).toHaveAttribute(
+		"placeholder",
+		"default ∞",
+	);
+});
+
+test("a group's count covers all its fields, so Show all does not change it", async () => {
+	// Arrange
+	const fields = [...FIELDS, field("ramp_limit", { group: "capacity" })];
+	const panel = show({ kind: "add" }, { fields });
+	const capacity = panel.getByRole("button", { name: "Capacity" });
+	expect(capacity).toHaveTextContent("Capacity0 of 3 set");
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: /^Show all/ }));
+
+	// Assert
+	expect(capacity).toHaveTextContent("Capacity0 of 3 set");
 });
 
 test("an editable field's placeholder names its default as the default", () => {

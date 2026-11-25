@@ -3,11 +3,9 @@ import type { ReactNode } from "react";
 
 export function ColumnHeader({
 	displayName,
-	unit,
 	hint,
 	end,
 }: CustomInnerHeaderProps & {
-	unit?: string;
 	hint?: string;
 	end?: ReactNode;
 }) {
@@ -16,11 +14,6 @@ export function ColumnHeader({
 			<span className="truncate" title={hint}>
 				{displayName}
 			</span>
-			{unit !== undefined && (
-				<span className="shrink-0 text-xs font-normal text-foreground-faint">
-					{unit}
-				</span>
-			)}
 			{end}
 		</span>
 	);

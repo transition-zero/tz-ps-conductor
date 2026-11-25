@@ -38,6 +38,7 @@ import {
 import { shownValue } from "@/features/drafts/utils";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import { isApiNotFound, problemOf } from "@/lib/errors";
+import { unboundedAsNumber } from "@/lib/format-number";
 
 export function componentRowsQueryOptions(
 	project: string,
@@ -760,7 +761,10 @@ export function shownDefault(
 	const fallback = field.default;
 	return fallback === null || fallback === "" || fallback === "NaN"
 		? undefined
-		: shownValue(i18n, fallback);
+		: shownValue(
+				i18n,
+				field.value_type === "float" ? unboundedAsNumber(fallback) : fallback,
+			);
 }
 
 export function resetLabel(i18n: I18n, field: FieldDescription): string {
@@ -799,8 +803,9 @@ export function parseValue(
 				: { error: t`That number is too large to keep exactly.` };
 		}
 		case "float": {
-			if (takesNonFinite(field) && NON_FINITE.includes(trimmed)) {
-				return { value: trimmed };
+			const word = trimmed.replace(/^([+-]?)∞$/, "$1Infinity");
+			if (takesNonFinite(field) && NON_FINITE.includes(word)) {
+				return { value: word };
 			}
 			const digits = withoutGrouping(trimmed);
 			const number =
