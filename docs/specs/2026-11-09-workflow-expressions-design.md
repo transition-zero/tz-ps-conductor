@@ -116,7 +116,7 @@ Out of scope, and the milestone that adds it:
 - the editor: milestone 8. It adds the steps, references and variables of this milestone;
 - an expression that gives a series or a value for each component, and an hourly series as a
   step output: milestone 6. This milestone takes one number only (decision 3);
-- the CFE steps of the 24/7 study: milestone 6;
+- the supply steps of the hourly supply study: milestone 6;
 - damping in a loop: "Later" in #817;
 - arithmetic in a condition other than `-`, `/` and `abs` (decision 6c);
 - a step that makes a network from no network, such as a file import. The rule for its
