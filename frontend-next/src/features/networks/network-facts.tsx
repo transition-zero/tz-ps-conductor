@@ -28,7 +28,7 @@ import {
 } from "@/features/networks/utils";
 import { RUN_STATUS_DOT } from "@/features/runs/run-status-dot";
 import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";
-import { latestRunQueryOptions } from "@/features/runs/utils";
+import { recentRunsQueryOptions } from "@/features/runs/utils";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
 import { componentTypeLink, tabLinks } from "@/features/shell/tab-links";
 import { isApiNotFound } from "@/lib/errors";
@@ -305,7 +305,7 @@ function LastSolveRow({
 	const { t } = useLingui();
 	const { project, name } = network;
 	const latest = useQuery({
-		...latestRunQueryOptions(project, name),
+		...recentRunsQueryOptions(project, name),
 		enabled: version === undefined,
 	});
 	const failed = version === undefined && latest.isError;

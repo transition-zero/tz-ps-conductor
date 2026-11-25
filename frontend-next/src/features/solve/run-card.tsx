@@ -3,18 +3,21 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { Run } from "@tz-ps-conductor/sdk/generated/model";
-import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import {
+	getGetNetworkQueryOptions,
+	getGetNetworkVersionQueryOptions,
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useRef } from "react";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { RunStatusDot } from "@/features/runs/run-status-dot";
 import { RunStatusLabel } from "@/features/runs/run-status-label";
 import { useCancelSolve } from "@/features/runs/use-cancel-solve";
-import { useFailureWords } from "@/features/runs/use-failure-words";
 import { useOptionValueLabel } from "@/features/runs/use-option-value-label";
+import { useRunMethod } from "@/features/runs/use-run-method";
 import {
-	frameworkMethodsQueryOptions,
 	fullNumber,
 	isInFlight,
+	isPartlyConverged,
 	liveOrLatest,
 	recentRunsQueryOptions,
 	shortId,
@@ -22,10 +25,11 @@ import {
 import { tabLinks } from "@/features/shell/tab-links";
 import { CopyButton } from "@/features/solve/copy-button";
 import { FailureCard } from "@/features/solve/failure-card";
+import { PowerFlowConvergence } from "@/features/solve/power-flow-convergence";
 import { RunOutcome } from "@/features/solve/run-outcome";
 import { RunTimeline } from "@/features/solve/run-timeline";
 import { SolverLog } from "@/features/solve/solver-log";
-import { useResultsReplaced } from "@/features/solve/use-results-replaced";
+import { useRunNextStep } from "@/features/solve/use-run-next-step";
 import { Button, buttonVariants } from "@/ui/button";
 import {
 	Empty,
@@ -35,6 +39,7 @@ import {
 	EmptyTitle,
 } from "@/ui/empty";
 import {
+	ArrowRightIcon,
 	CustomResults,
 	PlayIcon,
 	ScrollTextIcon,
@@ -82,12 +87,7 @@ function RunCardOptions({
 	name: string;
 }) {
 	const { t, i18n } = useLingui();
-	const framework = useQuery(getGetNetworkQueryOptions(project, name)).data
-		?.framework;
-	const method = useQuery({
-		...frameworkMethodsQueryOptions(framework ?? ""),
-		enabled: framework !== undefined,
-	}).data?.items.find((each) => each.name === run.method);
+	const method = useRunMethod(run, project, name);
 	const valueLabel = useOptionValueLabel();
 	const solver = method?.options.find((option) => option.name === "solver");
 	const solverValue = run.solve_params.solver ?? solver?.default;
@@ -146,10 +146,15 @@ function RunCardBody({
 	name: string;
 	stale: boolean;
 }) {
-	const { t } = useLingui();
-	const failureWords = useFailureWords();
+	const { t, i18n } = useLingui();
 	const logSlot = useRef<HTMLDivElement>(null);
-	const replaced = useResultsReplaced(run, project, name);
+	const { method, replaced, next } = useRunNextStep(run, project, name);
+	const current = useQuery(getGetNetworkQueryOptions(project, name)).data
+		?.version_id;
+	const written = useQuery({
+		...getGetNetworkVersionQueryOptions(project, name, next?.versionId ?? ""),
+		enabled: next?.writesInputs === true,
+	}).data?.version_number;
 	const failed = run.status === "failed";
 	return (
 		<>
@@ -159,12 +164,9 @@ function RunCardBody({
 						{t`Run`}
 					</h2>
 					<span className="flex items-center gap-1.5 text-sm font-medium text-foreground-secondary">
-						<RunStatusDot status={run.status} />
+						<RunStatusDot status={run.status} partly={isPartlyConverged(run)} />
 						<span id="run-card-status">
 							<RunStatusLabel run={run} />
-							{failed && run.failure_reason != null && (
-								<> · {failureWords[run.failure_reason].short}</>
-							)}
 						</span>
 					</span>
 					<span className="ms-auto flex items-center gap-1 text-sm text-muted-foreground tabular-nums">
@@ -181,17 +183,28 @@ function RunCardBody({
 						>
 							{t`Cancel solve`}
 						</Button>
-					) : run.status === "succeeded" ? (
-						run.output_version_id != null &&
-						!replaced && (
+					) : next?.writesInputs ? (
+						written !== undefined && (
 							<Link
-								{...tabLinks(project, name, run.output_version_id).components}
+								{...tabLinks(
+									project,
+									name,
+									next.versionId === current ? null : next.versionId,
+								).overview}
 								className={buttonVariants()}
 							>
-								<CustomResults />
-								{t`View results`}
+								{t`Open v${i18n.number(written)}`}
+								<ArrowRightIcon aria-hidden />
 							</Link>
 						)
+					) : next !== undefined ? (
+						<Link
+							{...tabLinks(project, name, next.versionId).components}
+							className={buttonVariants()}
+						>
+							<CustomResults />
+							{t`View results`}
+						</Link>
 					) : failed ? (
 						<Button
 							variant="outline"
@@ -210,12 +223,14 @@ function RunCardBody({
 				<RunCardOptions run={run} project={project} name={name} />
 			</div>
 			{stale && <RunCardStale />}
+			<PowerFlowConvergence run={run} project={project} name={name} />
 			{run.status === "succeeded" && (
 				<RunOutcome
 					run={run}
 					project={project}
 					name={name}
 					replaced={replaced}
+					method={method}
 				/>
 			)}
 			<RunTimeline run={run} />

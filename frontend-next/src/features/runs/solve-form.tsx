@@ -35,6 +35,7 @@ import {
 	isInFlight,
 	latestRunQueryOptions,
 	layOutOptions,
+	liveOrLatest,
 	networkRunsQueryOptions,
 	optionGroups,
 	problemOfChoice,
@@ -46,6 +47,7 @@ import {
 	solveParams,
 	solveRefusal,
 } from "@/features/runs/utils";
+import { useRunNextStep } from "@/features/solve/use-run-next-step";
 import { problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
@@ -724,6 +726,12 @@ function OptionsForm({
 					solveParams(options, values.params),
 				);
 	const live = isInFlight(last) || recent.data?.items.some(isInFlight) === true;
+	// Solve gives way to the card's next step, as the page's primary.
+	const cardNext = useRunNextStep(
+		onPage === undefined ? undefined : liveOrLatest(recent.data?.items),
+		project,
+		name,
+	).next;
 	// A POST left unanswered: Solve claims its run, which may be the repeat's.
 	const recovering = post.unconfirmed === true;
 	const cannotSolve =
@@ -975,7 +983,7 @@ function OptionsForm({
 					<Button
 						type="submit"
 						size="lg"
-						variant={last?.status === "succeeded" ? "outline" : "default"}
+						variant={cardNext === undefined ? "default" : "outline"}
 						className="w-full"
 						disabled={submitting || live || cannotSolve}
 						aria-describedby={repeatedBy}

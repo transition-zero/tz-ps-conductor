@@ -608,6 +608,10 @@ msgstr "{count} columns match no field and are ignored: {listed}."
 msgid "{count} columns name units other than their fields' and are ignored: {listed}."
 msgstr "{count} columns name units other than their fields' and are ignored: {listed}."
 
+#: src/features/solve/power-flow-convergence.tsx
+msgid "{count} of {total} timesteps converged"
+msgstr "{count} of {total} timesteps converged"
+
 #: src/features/components/column-chooser.tsx
 msgid "{counted} of {of}"
 msgstr "{counted} of {of}"
@@ -680,6 +684,10 @@ msgstr "{from} to {to}, {0, plural, one {# value} other {# values}}"
 #: src/components/list-pager.tsx
 msgid "{from}–{to} of {count}"
 msgstr "{from}–{to} of {count}"
+
+#: src/features/solve/power-flow-convergence.tsx
+msgid "{full} MW"
+msgstr "{full} MW"
 
 #: src/components/elapsed.tsx
 #: src/features/runs/utils.ts
@@ -3099,6 +3107,10 @@ msgstr "Labels differ"
 msgid "lane {place}"
 msgstr "lane {place}"
 
+#: src/features/solve/power-flow-convergence.tsx
+msgid "Largest error where converged: {error} MW"
+msgstr "Largest error where converged: {error} MW"
+
 #: src/features/networks/import-tray.tsx
 msgid "Last seen reading the file, {ago}"
 msgstr "Last seen reading the file, {ago}"
@@ -3763,6 +3775,10 @@ msgstr "none"
 msgid "None"
 msgstr "None"
 
+#: src/features/solve/run-outcome.tsx
+msgid "None for this method"
+msgstr "None for this method"
+
 #: src/features/runs/utils.ts
 msgid "not a number"
 msgstr "not a number"
@@ -3781,6 +3797,7 @@ msgstr "Not picked"
 
 #: src/features/networks/use-network-status-labels.ts
 #: src/features/projects/project-details.tsx
+#: src/features/runs/run-controls.tsx
 msgid "Not run"
 msgstr "Not run"
 
@@ -3882,6 +3899,7 @@ msgstr "Only {onlyCount} {lower}"
 #: src/features/networks/import-tray.tsx
 #: src/features/networks/quick-look.tsx
 #: src/features/palette/command-palette.tsx
+#: src/features/runs/use-landing-toast.ts
 msgid "Open"
 msgstr "Open"
 
@@ -3947,6 +3965,11 @@ msgstr "Open table for {label}"
 #: src/features/networks/network-card.tsx
 msgid "Open the map"
 msgstr "Open the map"
+
+#. placeholder {0}: i18n.number(written)
+#: src/features/solve/run-card.tsx
+msgid "Open v{0}"
+msgstr "Open v{0}"
 
 #: src/features/components/results-banner.tsx
 msgid "Open v{solvedNumber}"
@@ -4026,6 +4049,10 @@ msgstr "Page not found"
 #: src/ui/pagination.tsx
 msgid "Pagination"
 msgstr "Pagination"
+
+#: src/features/runs/run-status-label.tsx
+msgid "partly converged"
+msgstr "partly converged"
 
 #: src/components/data-grid/range-menu.tsx
 msgid "Paste"
@@ -4834,8 +4861,29 @@ msgid "Solve {name}?"
 msgstr "Solve {name}?"
 
 #: src/features/runs/cancel-solve.tsx
+#: src/features/runs/use-landing-toast.ts
 msgid "Solve cancelled."
 msgstr "Solve cancelled."
+
+#: src/features/runs/use-landing-toast.ts
+msgid "Solve failed"
+msgstr "Solve failed"
+
+#: src/features/runs/use-landing-toast.ts
+msgid "Solve failed · {reason}"
+msgstr "Solve failed · {reason}"
+
+#: src/features/runs/use-landing-toast.ts
+msgid "Solve finished"
+msgstr "Solve finished"
+
+#: src/features/runs/use-landing-toast.ts
+msgid "Solve finished · objective {objective}"
+msgstr "Solve finished · objective {objective}"
+
+#: src/features/runs/use-landing-toast.ts
+msgid "Solve finished · partly converged"
+msgstr "Solve finished · partly converged"
 
 #: src/features/runs/solve-form.tsx
 #: src/features/solve/run-card.tsx
@@ -5959,6 +6007,10 @@ msgstr "Workspace"
 #: src/features/components/import-dialog.tsx
 msgid "Write the file's values over {other} already in the table"
 msgstr "Write the file's values over {other} already in the table"
+
+#: src/features/solve/run-outcome.tsx
+msgid "Wrote inputs to"
+msgstr "Wrote inputs to"
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "yearly"

@@ -13,32 +13,41 @@ import { keepsNetworkHistory } from "@/features/shell/keeps-history";
 // are gone once another version replaces the one it wrote. Only a network read after
 // the run settled can say so: one read before still holds the version the run solved.
 // Both times are the browser's; the server's `finished_at` is on another clock.
-export function useResultsReplaced(run: Run, project: string, name: string) {
+export function useResultsReplaced(
+	run: Run | undefined,
+	project: string,
+	name: string,
+) {
 	const queryClient = useQueryClient();
 	const keepsHistory = keepsNetworkHistory(
 		useQuery(getGetCapabilitiesQueryOptions()).data,
 	);
 	const network = useQuery(getGetNetworkQueryOptions(project, name));
 	const [settled, setSettled] = useState<{ id: string; at: number }>();
+	const id = run?.id;
 	const asks =
-		!keepsHistory && !isInFlight(run) && run.output_version_id != null;
-	const settledAt = settled?.id === run.id ? settled.at : undefined;
+		!keepsHistory &&
+		run !== undefined &&
+		!isInFlight(run) &&
+		run.output_version_id != null;
+	const settledAt =
+		settled !== undefined && settled.id === id ? settled.at : undefined;
 
 	useEffect(() => {
-		if (!asks || settledAt !== undefined) return;
-		setSettled({ id: run.id, at: Date.now() });
+		if (!asks || id === undefined || settledAt !== undefined) return;
+		setSettled({ id, at: Date.now() });
 		void queryClient.refetchQueries({
 			queryKey: getGetNetworkQueryKey(project, name),
 			exact: true,
 		});
-	}, [asks, settledAt, run.id, queryClient, project, name]);
+	}, [asks, settledAt, id, queryClient, project, name]);
 
 	const current = network.data?.version_id;
 	return (
 		asks &&
 		settledAt !== undefined &&
 		current !== undefined &&
-		current !== run.output_version_id &&
+		current !== run?.output_version_id &&
 		network.dataUpdatedAt > settledAt
 	);
 }

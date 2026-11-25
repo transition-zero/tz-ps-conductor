@@ -9,8 +9,14 @@ import { RunStatusDot } from "@/features/runs/run-status-dot";
 import { RunStatusLabel } from "@/features/runs/run-status-label";
 import { SolveDialog } from "@/features/runs/solve-dialog";
 import { useCancelSolve } from "@/features/runs/use-cancel-solve";
+import { useLandingToast } from "@/features/runs/use-landing-toast";
 import { useSolveGate } from "@/features/runs/use-solve-gate";
-import { isInFlight, latestRunQueryOptions } from "@/features/runs/utils";
+import {
+	isInFlight,
+	isPartlyConverged,
+	liveOrLatest,
+	recentRunsQueryOptions,
+} from "@/features/runs/utils";
 import { Button, buttonVariants } from "@/ui/button";
 import {
 	DropdownMenu,
@@ -34,8 +40,9 @@ export function RunControls({
 	name: string;
 }) {
 	const { t } = useLingui();
-	const { data } = useQuery(latestRunQueryOptions(project, name));
-	const run = data?.items[0];
+	const { data } = useQuery(recentRunsQueryOptions(project, name));
+	const run = liveOrLatest(data?.items);
+	useLandingToast(project, name, data?.items);
 	const [solving, setSolving] = useState(false);
 	const { drafted, stale, openSave } = useSolveGate(project, name);
 	useSaveShortcut(
@@ -44,7 +51,7 @@ export function RunControls({
 	);
 	return (
 		<>
-			{run && (
+			{data && (
 				<Link
 					to="/projects/$project/networks/$name/solve"
 					params={{ project, name }}
@@ -53,8 +60,23 @@ export function RunControls({
 						className: "rounded-full",
 					})}
 				>
-					<RunStatusDot status={run.status} />
-					<RunStatusLabel run={run} />
+					{run ? (
+						<>
+							<RunStatusDot
+								status={run.status}
+								partly={isPartlyConverged(run)}
+							/>
+							<RunStatusLabel run={run} objective />
+						</>
+					) : (
+						<>
+							<span
+								aria-hidden
+								className="size-2 shrink-0 rounded-full bg-foreground-faint"
+							/>
+							{t`Not run`}
+						</>
+					)}
 				</Link>
 			)}
 			{stale ? null : drafted ? (

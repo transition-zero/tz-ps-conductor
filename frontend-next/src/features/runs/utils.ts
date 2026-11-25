@@ -15,6 +15,7 @@ import { getListProjectsQueryKey } from "@tz-ps-conductor/sdk/generated/projects
 import { getListFrameworkMethodsQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
 	getListRunsQueryKey,
+	getListRunsQueryOptions,
 	listRuns,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import {
@@ -31,6 +32,13 @@ export function isInFlight(
 	return run?.status === "queued" || run?.status === "running";
 }
 
+export const isPartlyConverged = (run: Run) =>
+	run.status === "succeeded" &&
+	run.warnings.some(({ type }) => type === "pf-not-converged");
+
+/** The one toast a run's ending shows, however many places announce it. */
+export const solveToastId = (runId: string) => `solve-${runId}`;
+
 export const refreshAfterRun = (queryClient: QueryClient) =>
 	Promise.all(
 		[getListProjectsQueryKey()[0], getListAllNetworksQueryKey()[0]].map(
@@ -45,12 +53,27 @@ export const hasSettled = (was: readonly Run[] = [], now: readonly Run[]) =>
 			!now.some((each) => each.id === run.id && isInFlight(each)),
 	);
 
-export const latestRunQueryOptions = (
-	project: string,
-	network: string,
-	limit = 1,
-) => {
-	const params = { project, network, limit };
+const runsRefetchInterval = ({
+	state,
+}: {
+	state: { data?: RunPage; error: unknown };
+}) =>
+	state.data?.items.some(isInFlight) === true && !isClientError(state.error)
+		? RUN_POLL_MS
+		: false;
+
+export const latestRunQueryOptions = (project: string, network: string) =>
+	queryOptions({
+		...getListRunsQueryOptions({ project, network, limit: 1 }),
+		refetchInterval: runsRefetchInterval,
+	});
+
+/**
+ * The network's newest runs, read often enough to find one still live among them.
+ * Only this read refreshes what a landing changed, so it does so once.
+ */
+export const recentRunsQueryOptions = (project: string, network: string) => {
+	const params = { project, network, limit: RECENT_RUNS };
 	return queryOptions({
 		queryKey: getListRunsQueryKey(params),
 		queryFn: async ({ client, queryKey, signal }) => {
@@ -61,16 +84,9 @@ export const latestRunQueryOptions = (
 			}
 			return page;
 		},
-		refetchInterval: ({ state }) =>
-			state.data?.items.some(isInFlight) === true && !isClientError(state.error)
-				? RUN_POLL_MS
-				: false,
+		refetchInterval: runsRefetchInterval,
 	});
 };
-
-/** The network's newest runs, read often enough to find one still live among them. */
-export const recentRunsQueryOptions = (project: string, network: string) =>
-	latestRunQueryOptions(project, network, RECENT_RUNS);
 
 // Runs may overlap, and the list is newest first.
 export const liveOrLatest = (runs: readonly Run[] = []) =>

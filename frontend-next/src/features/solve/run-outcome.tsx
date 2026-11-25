@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { Run } from "@tz-ps-conductor/sdk/generated/model";
+import type { Run, RunMethod } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkQueryOptions,
 	getGetNetworkVersionQueryOptions,
@@ -35,11 +35,13 @@ function VersionLink({
 	name,
 	versionId,
 	results = false,
+	arrow = results,
 }: {
 	project: string;
 	name: string;
 	versionId: string | null | undefined;
 	results?: boolean;
+	arrow?: boolean;
 }) {
 	const { t, i18n } = useLingui();
 	const current = useQuery(getGetNetworkQueryOptions(project, name)).data
@@ -58,7 +60,7 @@ function VersionLink({
 			className="inline-flex items-center gap-1 text-primary hover:underline"
 		>
 			{t`v${i18n.number(number)}`}
-			{results && <ArrowRightIcon aria-hidden className="size-3.5" />}
+			{arrow && <ArrowRightIcon aria-hidden className="size-3.5" />}
 		</Link>
 	);
 }
@@ -68,20 +70,27 @@ export function RunOutcome({
 	project,
 	name,
 	replaced,
+	method,
 }: {
 	run: Run;
 	project: string;
 	name: string;
 	replaced: boolean;
+	method: RunMethod | undefined;
 }) {
 	const { t, i18n } = useLingui();
+	const noObjective = method?.has_objective === false;
+	const writesInputs = method?.writes === "inputs";
+	const none = <span className="font-normal">{t`None for this method`}</span>;
 	return (
 		<section
 			aria-label={t`Outcome`}
 			className="flex flex-wrap gap-x-6 gap-y-2 rounded-lg border px-4 py-2.5"
 		>
 			<RunOutcomeCell label={t`Objective`}>
-				{run.objective == null ? (
+				{noObjective ? (
+					none
+				) : run.objective == null ? (
 					"—"
 				) : (
 					<span title={fullObjective(run.objective, i18n)}>
@@ -90,9 +99,11 @@ export function RunOutcome({
 				)}
 			</RunOutcomeCell>
 			<RunOutcomeCell label={t`Solve time`}>
-				{run.solve_seconds == null
-					? "—"
-					: formatSolveTime(run.solve_seconds, i18n)}
+				{run.solve_seconds != null
+					? formatSolveTime(run.solve_seconds, i18n)
+					: noObjective
+						? none
+						: "—"}
 			</RunOutcomeCell>
 			<RunOutcomeCell label={t`Solved`}>
 				<VersionLink
@@ -101,7 +112,7 @@ export function RunOutcome({
 					versionId={run.network?.version_id}
 				/>
 			</RunOutcomeCell>
-			<RunOutcomeCell label={t`Results in`}>
+			<RunOutcomeCell label={writesInputs ? t`Wrote inputs to` : t`Results in`}>
 				{replaced ? (
 					<span className="font-normal text-muted-foreground">
 						{t`A later edit replaced this version.`}
@@ -111,7 +122,8 @@ export function RunOutcome({
 						project={project}
 						name={name}
 						versionId={run.output_version_id}
-						results
+						results={!writesInputs}
+						arrow
 					/>
 				)}
 			</RunOutcomeCell>

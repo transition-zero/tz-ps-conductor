@@ -8,7 +8,11 @@ import {
 import { useEffect, useRef } from "react";
 import { RunStatusLabel } from "@/features/runs/run-status-label";
 import { useCancelSolve } from "@/features/runs/use-cancel-solve";
-import { isInFlight, recentRunsQueryOptions } from "@/features/runs/utils";
+import {
+	isInFlight,
+	recentRunsQueryOptions,
+	solveToastId,
+} from "@/features/runs/utils";
 import { problemOf } from "@/lib/errors";
 import { Button } from "@/ui/button";
 import {
@@ -47,7 +51,8 @@ export function CancelSolve() {
 	};
 	const cancel = useCancelRun({
 		mutation: {
-			onSuccess: () => toast.add({ title: t`Solve cancelled.` }),
+			onSuccess: (_, { id }) =>
+				toast.add({ id: solveToastId(id), title: t`Solve cancelled.` }),
 			onError: (error) => {
 				const problem = problemOf(error);
 				toast.add({
