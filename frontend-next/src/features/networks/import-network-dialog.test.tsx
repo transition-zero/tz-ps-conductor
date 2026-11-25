@@ -25,6 +25,7 @@ import {
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { useNewNetwork } from "@/features/networks/use-new-network";
 import {
 	act,
 	fireEvent,
@@ -946,4 +947,45 @@ test("Open in the tray shows the Imported tile when the import is no longer cach
 	// Assert
 	const tile = within(await importedTile());
 	expect(tile.getByText("Carrier: no name")).toBeVisible();
+});
+
+test("Choose another file after a retry that reopened with a file starts from the drop zone", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	await renderWithRouter({ initialLocation: "/" });
+	act(() => useNewNetwork.getState().open("import", "vn", ncFile()));
+	const opened = within(
+		await screen.findByRole("dialog", { name: "Import a network" }),
+	);
+	expect(opened.getByText("scigrid-de.nc")).toBeVisible();
+	await waitFor(() =>
+		expect(
+			opened.getByRole("button", { name: "Import network" }),
+		).toBeEnabled(),
+	);
+	await userEvent.click(opened.getByRole("button", { name: "Import network" }));
+	await screen.findByRole("dialog", { name: "Importing scigrid-de 2" });
+	current = anImport({
+		status: "failed",
+		started_at: new Date().toISOString(),
+		finished_at: new Date().toISOString(),
+		failure_reason: "network-file-unreadable",
+		error: "scigrid-de.nc is not a network PyPSA can read.",
+	});
+	await poll();
+	const failed = within(
+		await screen.findByRole("dialog", {
+			name: "Could not import scigrid-de 2",
+		}),
+	);
+
+	// Act
+	await userEvent.click(
+		failed.getByRole("button", { name: "Choose another file" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Import a network" }),
+	).toHaveTextContent("Drop a .nc file here");
 });

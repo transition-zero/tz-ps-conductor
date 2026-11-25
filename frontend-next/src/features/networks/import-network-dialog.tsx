@@ -70,6 +70,9 @@ declare module "@tanstack/react-router" {
 const POLL_MS = 1_000;
 // How often the tray asks after an import it cannot reach.
 const LOST_POLL_MS = 30_000;
+// The dialog and the tray poll one query, so both ask alike: each failed poll counts at
+// once (decision 8), and offline too, where a paused fetch would never fail.
+const POLL_OPTIONS = { retry: false, networkMode: "always" } as const;
 
 const isSettled = (imported: Pick<NetworkImport, "status"> | undefined) =>
 	imported !== undefined && isFinished(imported.status);
@@ -78,6 +81,7 @@ function useImport(id: string) {
 	return useQuery(
 		getGetImportQueryOptions(id, {
 			query: {
+				...POLL_OPTIONS,
 				refetchInterval: (query) =>
 					isSettled(query.state.data) ? false : POLL_MS,
 			},
@@ -205,10 +209,7 @@ function TrackedImport({
 	const poll = useQuery(
 		getGetImportQueryOptions(entry.id, {
 			query: {
-				// Each failed poll counts at once, as decision 8 counts them, and while
-				// offline too.
-				retry: false,
-				networkMode: "always",
+				...POLL_OPTIONS,
 				refetchInterval: (query) =>
 					isSettled(query.state.data)
 						? false
@@ -513,7 +514,7 @@ function ImportNetworkForm({
 				}}
 				onEnded={() => onRunningChange(undefined)}
 				onChooseAnother={() => {
-					form.reset({ file: null, name: "" });
+					form.reset({ file: null, name: "" }, { keepDefaultValues: true });
 					setImportId(undefined);
 				}}
 				onClose={onDone}

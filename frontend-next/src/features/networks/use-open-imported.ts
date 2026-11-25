@@ -16,10 +16,12 @@ export function useOpenImported() {
 		known?: NetworkImport,
 	) => {
 		const { forget, setOpen } = useImportTray.getState();
+		const options = getGetImportQueryOptions(entry.id);
 		const imported =
 			known ??
+			queryClient.getQueryData(options.queryKey) ??
 			(await queryClient
-				.fetchQuery(getGetImportQueryOptions(entry.id))
+				.fetchQuery({ ...options, retry: false, networkMode: "always" })
 				.catch(() => undefined));
 		forget(entry.id);
 		setOpen(false);
