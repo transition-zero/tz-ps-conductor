@@ -4394,10 +4394,12 @@ name = "tz-ps-testing"
 version = "0.1.0"
 source = { editable = "libs/tz_ps_testing" }
 dependencies = [
+    { name = "alembic" },
     { name = "duckdb" },
     { name = "embedded-postgres" },
     { name = "psutil" },
     { name = "pytest" },
+    { name = "sqlalchemy" },
     { name = "tz-ps-calliope" },
     { name = "tz-ps-conductor-backend" },
     { name = "tz-ps-datawarehouse", extra = ["postgresql", "sqlite"] },
@@ -4412,10 +4414,12 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "alembic", specifier = ">=1.19.1" },
     { name = "duckdb", specifier = ">=1.1,<2" },
     { name = "embedded-postgres", specifier = ">=18.6.3" },
     { name = "psutil", specifier = ">=7" },
     { name = "pytest", specifier = ">=8" },
+    { name = "sqlalchemy", specifier = ">=2" },
     { name = "tz-ps-calliope", editable = "libs/tz_ps_calliope" },
     { name = "tz-ps-conductor-backend", editable = "." },
     { name = "tz-ps-datawarehouse", extras = ["sqlite", "postgresql"], editable = "libs/tz_ps_datawarehouse" },
