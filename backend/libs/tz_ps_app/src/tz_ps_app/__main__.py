@@ -4,6 +4,7 @@ import argparse
 import json
 import logging
 import os
+import signal
 import socket
 import sys
 import threading
@@ -181,6 +182,10 @@ def serve(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
         threading.Thread(
             target=_stop_when_stdin_closes, args=(server, watched), daemon=True
         ).start()
+    if sys.platform == "win32":
+        # uvicorn re-raises SIGBREAK after shutdown. Its default action ends the process
+        # without Python's exit, and DuckDB crashes on that exit with an access violation.
+        signal.signal(signal.SIGBREAK, signal.default_int_handler)
     server.run()
     if not server.started:
         sys.exit(STARTUP_FAILURE)
