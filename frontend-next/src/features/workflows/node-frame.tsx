@@ -97,7 +97,7 @@ export function NodeFrame({
 	return (
 		<div
 			className={cn(
-				"group/frame w-full max-w-4xl min-w-0 animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none rounded-2xl border border-border-strong bg-card/55 px-3.5 pb-3 transition-shadow duration-200 motion-reduce:transition-none",
+				"group/frame w-full max-w-5xl min-w-0 animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none rounded-2xl border border-border-strong bg-card/55 px-3.5 pb-3 transition-shadow duration-200 motion-reduce:transition-none",
 				selected && "border-brand ring-3 ring-brand-soft",
 				isStale && "border-dashed",
 				refusal !== undefined && "border-destructive",

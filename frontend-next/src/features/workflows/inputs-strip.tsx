@@ -1,11 +1,14 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
+import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import type { WorkflowVariable } from "@tz-ps-conductor/sdk/generated/model/workflowVariable";
 import { getListWorkflowVariableTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { CHIP } from "@/features/workflows/constants";
+import { findNode, listIds } from "@/features/workflows/form";
 import { useEditor } from "@/features/workflows/use-editor";
 import { InlineInput, ValueControl } from "@/features/workflows/value-control";
+import { isValueObject } from "@/features/workflows/values";
 import { cn } from "@/lib/utils";
 import {
 	DropdownMenu,
@@ -13,7 +16,7 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu";
-import { PlusIcon, XIcon } from "@/ui/icons";
+import { PlusIcon, RefreshCwIcon, XIcon } from "@/ui/icons";
 
 const NAME = /^[a-z_][a-z0-9_]*$/;
 
@@ -32,10 +35,28 @@ function readVariableType(variable: WorkflowVariable): WorkflowStepValueType {
 	return { kind, is_optional: true };
 }
 
+// The network inputs a Save writes a new version of: a run reads the network's newest
+// version, so the next run starts from what this one saved.
+function readSavedOver(form: WorkflowForm): Set<string> {
+	const names = new Set<string>();
+	for (const id of listIds(form)) {
+		const node = findNode(form, id);
+		const target =
+			node?.kind === "step" && node.step === "workflow.save"
+				? node.keywords?.as_new_version_of
+				: undefined;
+		if (isValueObject(target) && typeof target.$var === "string")
+			names.add(target.$var);
+	}
+	return names;
+}
+
 /** The workflow's variables, each with its default, at the top of the column. */
 export function InputsStrip() {
 	const { t } = useLingui();
-	const { form, edit } = useEditor();
+	const { form, edit, shown } = useEditor();
+	const savedOver = readSavedOver(form);
+	const hasRun = shown.runs?.some((run) => run.status === "succeeded") ?? false;
 	const types = useQuery({
 		...getListWorkflowVariableTypesQueryOptions(),
 		staleTime: Number.POSITIVE_INFINITY,
@@ -95,6 +116,15 @@ export function InputsStrip() {
 							);
 						}}
 					/>
+					{hasRun && savedOver.has(variable.name) && (
+						<span
+							title={t`A Save writes a new version of ${variable.name}, and a run reads its newest version, so the next run starts from what the last one saved. To start from the version you began with, restore it on the network's History tab.`}
+							className={cn(CHIP, "gap-1 bg-warning/10 text-warning")}
+						>
+							<RefreshCwIcon className="size-3" />
+							{t`next run reads the last run's save`}
+						</span>
+					)}
 					<button
 						type="button"
 						aria-label={t`Remove the input ${variable.name}`}

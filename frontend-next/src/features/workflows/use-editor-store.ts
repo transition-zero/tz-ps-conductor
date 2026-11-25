@@ -31,6 +31,8 @@ interface EditorState {
 	clipboard: IdNode | undefined;
 	// The node being dragged to a new place.
 	dragId: string | undefined;
+	// An earlier saved version the canvas shows read only, in place of the draft.
+	viewing: { versionId: string; number: number } | undefined;
 	enter: (key: string) => void;
 	select: (id: string | undefined, tab?: DockTab) => void;
 	choosePass: (loopKey: string, pass: number) => void;
@@ -50,6 +52,7 @@ export const useEditorStore = create<EditorState>()((set) => ({
 	conflict: false,
 	clipboard: undefined,
 	dragId: undefined,
+	viewing: undefined,
 	enter: (key) =>
 		set((state) =>
 			state.key === key
@@ -65,6 +68,7 @@ export const useEditorStore = create<EditorState>()((set) => ({
 						browser: undefined,
 						runRequest: undefined,
 						conflict: false,
+						viewing: undefined,
 					},
 		),
 	select: (id, tab) =>

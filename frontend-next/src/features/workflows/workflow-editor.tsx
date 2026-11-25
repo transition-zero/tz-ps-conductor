@@ -9,7 +9,10 @@ import { buildColumn } from "@/features/workflows/layout";
 import { findPassPlace } from "@/features/workflows/place";
 import { RunAnnouncer } from "@/features/workflows/run-announcer";
 import { RunValuesDialog } from "@/features/workflows/run-values-dialog";
-import { storedWorkflowQueryOptions } from "@/features/workflows/runs";
+import {
+	storedWorkflowQueryOptions,
+	workflowVersionQueryOptions,
+} from "@/features/workflows/runs";
 import { stepListQueryOptions } from "@/features/workflows/steps";
 import {
 	EditorContext,
@@ -176,7 +179,16 @@ function LoadedEditor({
 		),
 	).data;
 	const networks = useQuery(getListNetworksQueryOptions(project)).data?.items;
-	const form = draft?.form ?? { name, variables: [], steps: [] };
+	const viewing = useEditorStore((state) => state.viewing);
+	const viewed = useQuery(
+		workflowVersionQueryOptions(project, name, viewing?.versionId),
+	).data?.workflow;
+	const isReadOnly = viewing !== undefined && viewed != null;
+	const form = (isReadOnly ? viewed : draft?.form) ?? {
+		name,
+		variables: [],
+		steps: [],
+	};
 	const storedForm = stored?.workflow;
 	const isDirty = useMemo(
 		() =>
@@ -201,14 +213,17 @@ function LoadedEditor({
 		draftKey,
 		stored,
 		form,
-		isDirty,
+		isDirty: isDirty && !isReadOnly,
+		isReadOnly,
 		steps,
 		column,
 		check,
 		shown,
 		networks: (networks ?? []).map((network) => network.name),
-		edit: (change, coalesce) =>
-			useWorkflowDraft.getState().edit(draftKey, change, coalesce),
+		edit: (change, coalesce) => {
+			if (!isReadOnly)
+				useWorkflowDraft.getState().edit(draftKey, change, coalesce);
+		},
 		startRun: actions.start,
 		cancelRun: actions.cancel,
 		isStarting: actions.isStarting,
@@ -218,11 +233,17 @@ function LoadedEditor({
 		shown.liveRun?.id,
 	);
 	useEditorShortcuts({
-		undo: () => useWorkflowDraft.getState().undo(draftKey),
-		redo: () => useWorkflowDraft.getState().redo(draftKey),
-		save: actions.save,
+		undo: () => {
+			if (!isReadOnly) useWorkflowDraft.getState().undo(draftKey);
+		},
+		redo: () => {
+			if (!isReadOnly) useWorkflowDraft.getState().redo(draftKey);
+		},
+		save: () => {
+			if (!isReadOnly) actions.save();
+		},
 		run: () => {
-			if (shown.liveRun === undefined) actions.start({});
+			if (shown.liveRun === undefined && !isReadOnly) actions.start({});
 		},
 		runToSelected: () => {
 			const { selectedId, passes } = useEditorStore.getState();
@@ -230,7 +251,7 @@ function LoadedEditor({
 				selectedId === undefined
 					? undefined
 					: findPassPlace(column, selectedId, shown.nodes, passes);
-			if (found !== undefined && shown.liveRun === undefined)
+			if (found !== undefined && shown.liveRun === undefined && !isReadOnly)
 				actions.start({ upTo: found.key });
 		},
 		deselect: () => useEditorStore.getState().select(undefined),
@@ -245,6 +266,9 @@ function LoadedEditor({
 					isCancelling={actions.isCancelling}
 				/>
 				<ConflictBand />
+				{isReadOnly && viewing !== undefined && (
+					<ReadOnlyBand number={viewing.number} />
+				)}
 				<div className="flex min-h-0 flex-1">
 					<ScrollArea
 						data-workflow-canvas
@@ -258,6 +282,26 @@ function LoadedEditor({
 			<RunValuesDialog />
 			<RunAnnouncer />
 		</EditorContext>
+	);
+}
+
+function ReadOnlyBand({ number }: { number: number }) {
+	const { t } = useLingui();
+	return (
+		<div
+			role="status"
+			className="flex shrink-0 items-center gap-3 border-b border-brand/30 bg-brand-soft px-3.5 py-2 text-sm"
+		>
+			<span className="font-medium">{t`Showing v${number}, read only`}</span>
+			<span className="text-foreground-secondary">{t`The version an earlier run ran. Your draft is kept.`}</span>
+			<span className="grow" />
+			<Button
+				size="sm"
+				onClick={() => useEditorStore.setState({ viewing: undefined })}
+			>
+				{t`Back to the draft`}
+			</Button>
+		</div>
 	);
 }
 

@@ -42,8 +42,17 @@ export function EditorToolbar({
 }) {
 	const { t } = useLingui();
 	const editor = useEditor();
-	const { name, stored, isDirty, check, shown, startRun, isStarting, column } =
-		editor;
+	const {
+		name,
+		stored,
+		isDirty,
+		check,
+		shown,
+		startRun,
+		isStarting,
+		column,
+		isReadOnly,
+	} = editor;
 	const draft = useWorkflowDraft((state) => state.drafts[editor.draftKey]);
 	const selectedId = useEditorStore((state) => state.selectedId);
 	const picked = useEditorStore((state) => state.passes);
@@ -92,7 +101,7 @@ export function EditorToolbar({
 			<Button
 				variant="ghost"
 				size="sm"
-				disabled={(draft?.past.length ?? 0) === 0}
+				disabled={isReadOnly || (draft?.past.length ?? 0) === 0}
 				onClick={() => useWorkflowDraft.getState().undo(editor.draftKey)}
 				title={t`Undo (⌘Z)`}
 			>
@@ -102,7 +111,7 @@ export function EditorToolbar({
 			<Button
 				variant="ghost"
 				size="sm"
-				disabled={(draft?.future.length ?? 0) === 0}
+				disabled={isReadOnly || (draft?.future.length ?? 0) === 0}
 				onClick={() => useWorkflowDraft.getState().redo(editor.draftKey)}
 				title={t`Redo (⇧⌘Z)`}
 			>
@@ -125,7 +134,12 @@ export function EditorToolbar({
 				<Button
 					variant="outline"
 					size="sm"
-					disabled={(!isDirty && !isNew) || refusal !== undefined || isSaving}
+					disabled={
+						isReadOnly ||
+						(!isDirty && !isNew) ||
+						refusal !== undefined ||
+						isSaving
+					}
 					onClick={onSave}
 				>
 					{isSaving && <LoaderCircleIcon className="animate-spin" />}
@@ -136,7 +150,12 @@ export function EditorToolbar({
 				<Button
 					size="sm"
 					className="rounded-e-none"
-					disabled={live !== undefined || refusal !== undefined || isStarting}
+					disabled={
+						isReadOnly ||
+						live !== undefined ||
+						refusal !== undefined ||
+						isStarting
+					}
 					onClick={() => startRun({})}
 					title={
 						refusal !== undefined
@@ -154,7 +173,7 @@ export function EditorToolbar({
 				<DropdownMenu>
 					<DropdownMenuTrigger
 						aria-label={t`More ways to run`}
-						disabled={live !== undefined || refusal !== undefined}
+						disabled={isReadOnly || live !== undefined || refusal !== undefined}
 						render={
 							<Button
 								size="icon-sm"

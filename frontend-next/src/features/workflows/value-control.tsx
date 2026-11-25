@@ -358,6 +358,31 @@ function FixedControl({
 					onOpenDetail={onOpenDetail}
 				/>
 			);
+		case "mapping":
+			if (
+				value === undefined ||
+				value === null ||
+				(isValueObject(value) &&
+					readReference(value) === undefined &&
+					Object.values(value).every(isScalar))
+			)
+				return (
+					<MappingChips
+						label={label}
+						entries={isValueObject(value) ? value : {}}
+						onChange={(next) =>
+							onChange(Object.keys(next).length === 0 ? undefined : next)
+						}
+					/>
+				);
+			return (
+				<JsonChip
+					label={label}
+					value={value}
+					isRefused={isRefused}
+					onOpenDetail={onOpenDetail}
+				/>
+			);
 		default:
 			return (
 				<JsonChip
@@ -617,6 +642,88 @@ export function ListChips({
 						}
 					}}
 					className="h-5.5 w-10 min-w-10 rounded-md bg-transparent px-1 text-xs outline-none field-sizing-content placeholder:text-foreground-faint focus:bg-card focus:ring-2 focus:ring-ring/60"
+				/>
+			</span>
+		</span>
+	);
+}
+
+function isScalar(value: unknown): boolean {
+	return ["string", "number", "boolean"].includes(typeof value);
+}
+
+function readScalar(text: string): string | number | boolean {
+	if (text === "true" || text === "false") return text === "true";
+	const number = Number(text);
+	return text !== "" && Number.isFinite(number) ? number : text;
+}
+
+/** A mapping of plain values as `key = value` chips, with a field that takes `key=value`. */
+export function MappingChips({
+	label,
+	entries,
+	onChange,
+}: {
+	label: string;
+	entries: Record<string, unknown>;
+	onChange: (entries: Record<string, WorkflowValue>) => void;
+}) {
+	const { t } = useLingui();
+	const [adding, setAdding] = useState("");
+	const held = entries as Record<string, WorkflowValue>;
+	const commit = () => {
+		const [key, ...rest] = adding.split("=");
+		const name = key?.trim() ?? "";
+		if (name === "" || rest.length === 0) return;
+		onChange({ ...held, [name]: readScalar(rest.join("=").trim()) });
+		setAdding("");
+	};
+	return (
+		<span className="inline-flex flex-wrap items-center gap-1">
+			{Object.entries(held).map(([key, item]) => (
+				<span
+					key={key}
+					className={cn(PICK, "group/item gap-1 pe-0.5 font-mono")}
+				>
+					<span className="text-foreground-secondary">{key}</span>
+					{"="}
+					<InlineInput
+						label={t`${label}, ${key}`}
+						text={formatValue(item)}
+						isCode
+						isDeferred
+						onText={(text) => onChange({ ...held, [key]: readScalar(text) })}
+						className="bg-transparent"
+					/>
+					<button
+						type="button"
+						aria-label={t`Remove ${key} from ${label}`}
+						onClick={() => {
+							const { [key]: _, ...rest } = held;
+							onChange(rest);
+						}}
+						className="grid size-4 place-items-center rounded-sm text-foreground-faint opacity-50 hover:bg-card hover:text-foreground group-hover/item:opacity-100"
+					>
+						<XIcon className="size-2.5" />
+					</button>
+				</span>
+			))}
+			<span className="inline-flex items-center gap-0.5 text-foreground-faint">
+				<PlusIcon className="size-3" />
+				<input
+					aria-label={t`Add to ${label}`}
+					value={adding}
+					placeholder={t`name=value`}
+					spellCheck={false}
+					onChange={(event) => setAdding(event.target.value)}
+					onBlur={commit}
+					onKeyDown={(event) => {
+						if (event.key === "Enter") {
+							event.preventDefault();
+							commit();
+						}
+					}}
+					className="h-5.5 w-20 min-w-20 rounded-md bg-transparent px-1 font-mono text-xs outline-none field-sizing-content placeholder:text-foreground-faint focus:bg-card focus:ring-2 focus:ring-ring/60"
 				/>
 			</span>
 		</span>

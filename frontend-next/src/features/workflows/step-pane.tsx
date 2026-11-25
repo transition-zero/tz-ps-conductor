@@ -14,10 +14,23 @@ import { findInputParameter, stepLabel } from "@/features/workflows/steps";
 import { useEditor } from "@/features/workflows/use-editor";
 import { useEditorStore } from "@/features/workflows/use-editor-store";
 import { ValueControl } from "@/features/workflows/value-control";
+import { isValueObject, readReference } from "@/features/workflows/values";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { Trash2Icon } from "@/ui/icons";
 import { Textarea } from "@/ui/textarea";
+
+// A mapping of plain values takes rows; one holding anything else stays JSON.
+function isPlainMapping(value: unknown): boolean {
+	return (
+		value == null ||
+		(isValueObject(value) &&
+			readReference(value) === undefined &&
+			Object.values(value).every((held) =>
+				["string", "number", "boolean"].includes(typeof held),
+			))
+	);
+}
 
 const IN_SENTENCE = new Set([
 	"network",
@@ -159,7 +172,8 @@ export function StepPane() {
 									</span>
 								)}
 							</span>
-							{IN_SENTENCE.has(parameter.type.kind) ? (
+							{IN_SENTENCE.has(parameter.type.kind) ||
+							(parameter.type.kind === "mapping" && isPlainMapping(value)) ? (
 								<span>
 									<ValueControl
 										type={parameter.type}

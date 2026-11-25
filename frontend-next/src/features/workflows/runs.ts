@@ -23,6 +23,20 @@ export function storedWorkflowQueryOptions(
 	});
 }
 
+/** One saved version of a workflow, as a run of it ran it. */
+export function workflowVersionQueryOptions(
+	project: string,
+	name: string,
+	versionId: string | undefined,
+) {
+	return getGetWorkflowQueryOptions(
+		project,
+		name,
+		{ version: versionId },
+		{ query: { enabled: versionId !== undefined, staleTime: Infinity } },
+	);
+}
+
 /** The runs of one workflow, newest first, read again while one of them is live. */
 export function workflowRunsQueryOptions(project: string, name: string) {
 	return getListWorkflowRunsQueryOptions(

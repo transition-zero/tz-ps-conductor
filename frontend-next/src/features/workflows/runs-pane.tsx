@@ -152,8 +152,26 @@ export function RunsPane() {
 							);
 							const number = version?.version_number;
 							const isShown = run.id === shown.run?.id;
+							const isEarlier =
+								version !== undefined &&
+								number !== undefined &&
+								version.version_id !== stored?.version.version_id;
 							return (
-								<li key={run.id}>
+								<li key={run.id} className="group/run relative">
+									{isEarlier && (
+										<button
+											type="button"
+											onClick={() => {
+												useEditorStore.getState().showRun(run.id);
+												useEditorStore.setState({
+													viewing: { versionId: version.version_id, number },
+												});
+											}}
+											className="absolute end-16 top-1 hidden rounded-md border border-border-strong bg-popover px-1.5 py-0.5 text-xs text-foreground-secondary group-focus-within/run:block group-hover/run:block hover:text-foreground"
+										>
+											{t`Open v${number}`}
+										</button>
+									)}
 									<button
 										type="button"
 										aria-pressed={isShown}

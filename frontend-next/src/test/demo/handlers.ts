@@ -162,9 +162,12 @@ export class DemoServer {
 		return this.toStored(form.name);
 	}
 
-	toStored(name: string): StoredWorkflow {
+	toStored(name: string, versionId?: string): StoredWorkflow {
 		const entry = this.stored.get(name);
-		const last = entry?.versions.at(-1);
+		const last =
+			versionId === undefined
+				? entry?.versions.at(-1)
+				: entry?.versions.find((held) => held.version.version_id === versionId);
 		if (entry === undefined || last === undefined) throw new Error(name);
 		return {
 			project: DEMO_PROJECT,
@@ -345,21 +348,27 @@ export function buildDemoHandlers(server = new DemoServer()) {
 						?.versions.map((held) => held.version) ?? [],
 			}),
 		),
-		http.get("*/projects/:project/workflows/:name", async ({ params }) => {
-			await delay(LATENCY_MS);
-			const name = String(params.name);
-			if (!server.stored.has(name))
-				return problem(
-					404,
-					"workflow-not-found",
-					"Workflow not found",
-					`No workflow '${name}'.`,
+		http.get(
+			"*/projects/:project/workflows/:name",
+			async ({ params, request }) => {
+				await delay(LATENCY_MS);
+				const name = String(params.name);
+				if (!server.stored.has(name))
+					return problem(
+						404,
+						"workflow-not-found",
+						"Workflow not found",
+						`No workflow '${name}'.`,
+					);
+				const stored = server.toStored(
+					name,
+					new URL(request.url).searchParams.get("version") ?? undefined,
 				);
-			const stored = server.toStored(name);
-			return HttpResponse.json(stored, {
-				headers: { ETag: `"${stored.version.version_id}"` },
-			});
-		}),
+				return HttpResponse.json(stored, {
+					headers: { ETag: `"${stored.version.version_id}"` },
+				});
+			},
+		),
 		http.put(
 			"*/projects/:project/workflows/:name",
 			async ({ params, request }) => {

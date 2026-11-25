@@ -581,6 +581,10 @@ msgid "{label}, {0}"
 msgstr "{label}, {0}"
 
 #: src/features/workflows/value-control.tsx
+msgid "{label}, {key}"
+msgstr "{label}, {key}"
+
+#: src/features/workflows/value-control.tsx
 msgid "{label}, by"
 msgstr "{label}, by"
 
@@ -951,6 +955,11 @@ msgstr "a record"
 msgid "A run of this workflow is in progress"
 msgstr "A run of this workflow is in progress"
 
+#. placeholder {0}: variable.name
+#: src/features/workflows/inputs-strip.tsx
+msgid "A Save writes a new version of {0}, and a run reads its newest version, so the next run starts from what the last one saved. To start from the version you began with, restore it on the network's History tab."
+msgstr "A Save writes a new version of {0}, and a run reads its newest version, so the next run starts from what the last one saved. To start from the version you began with, restore it on the network's History tab."
+
 #: src/features/workflows/use-kind-words.ts
 msgid "a saved network"
 msgstr "a saved network"
@@ -1179,6 +1188,10 @@ msgstr "Avg load"
 #: src/features/shell/feedback-form.tsx
 msgid "Back"
 msgstr "Back"
+
+#: src/features/workflows/workflow-editor.tsx
+msgid "Back to the draft"
+msgstr "Back to the draft"
 
 #: src/features/workflows/shortcuts-help.tsx
 msgid "Back to the step from one of its values"
@@ -3277,6 +3290,10 @@ msgstr "Name each option once."
 msgid "Name each option."
 msgstr "Name each option."
 
+#: src/features/workflows/value-control.tsx
+msgid "name=value"
+msgstr "name=value"
+
 #: src/features/workflows/node-frame.tsx
 msgid "needs a list: choose a step that gives one"
 msgstr "needs a list: choose a step that gives one"
@@ -3371,6 +3388,10 @@ msgstr "Newest versions"
 #: src/ui/pagination.tsx
 msgid "Next"
 msgstr "Next"
+
+#: src/features/workflows/inputs-strip.tsx
+msgid "next run reads the last run's save"
+msgstr "next run reads the last run's save"
 
 #: src/features/workflows/value-control.tsx
 msgid "no"
@@ -3785,6 +3806,10 @@ msgstr "Open table"
 msgid "Open table for {label}"
 msgstr "Open table for {label}"
 
+#: src/features/workflows/runs-pane.tsx
+msgid "Open v{number}"
+msgstr "Open v{number}"
+
 #: src/features/components/results-banner.tsx
 msgid "Open v{solvedNumber}"
 msgstr "Open v{solvedNumber}"
@@ -4121,6 +4146,10 @@ msgstr "Reload"
 #: src/features/workflows/value-control.tsx
 msgid "Remove {0} from {label}"
 msgstr "Remove {0} from {label}"
+
+#: src/features/workflows/value-control.tsx
+msgid "Remove {key} from {label}"
+msgstr "Remove {key} from {label}"
 
 #: src/features/runs/option-rows.tsx
 msgid "Remove option {number}"
@@ -4699,6 +4728,10 @@ msgstr "Show table"
 msgid "Show the newest"
 msgstr "Show the newest"
 
+#: src/features/workflows/workflow-editor.tsx
+msgid "Showing v{number}, read only"
+msgstr "Showing v{number}, read only"
+
 #: src/features/workflows/output-pane.tsx
 msgid "Shown as it was. Run to here to see the new one."
 msgstr "Shown as it was. Run to here to see the new one."
@@ -5184,6 +5217,10 @@ msgstr "The solve had finished, so it was not cancelled."
 #: src/features/runs/cancel-solve.tsx
 msgid "The solve is writing its results, so it was not cancelled."
 msgstr "The solve is writing its results, so it was not cancelled."
+
+#: src/features/workflows/workflow-editor.tsx
+msgid "The version an earlier run ran. Your draft is kept."
+msgstr "The version an earlier run ran. Your draft is kept."
 
 #: src/features/drafts/save-version-dialog.tsx
 msgid "The version saved, but this browser kept the old draft. Discard it if it comes back."

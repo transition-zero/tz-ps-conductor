@@ -14,6 +14,8 @@ export interface EditorValue {
 	stored: StoredWorkflow | undefined;
 	form: WorkflowForm;
 	isDirty: boolean;
+	// An earlier version shown in place of the draft: nothing edits, saves or runs it.
+	isReadOnly: boolean;
 	steps: WorkflowStepDescription[];
 	column: ColumnItem[];
 	check: WorkflowCheckState;
