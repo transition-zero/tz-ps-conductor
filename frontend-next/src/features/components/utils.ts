@@ -273,6 +273,23 @@ function memberField(
 }
 
 /**
+ * The name the backend gave field `key` before fields were named by hand: the key
+ * title-cased as Python's `str.title()` does it. An import still accepts it, so a file
+ * headed that way keeps matching.
+ *
+ * @example legacyDisplayName("p_nom") // "P Nom"; "co2_emissions" is "Co2 Emissions"
+ */
+export function legacyDisplayName(key: string): string {
+	return key
+		.replaceAll("_", " ")
+		.toLowerCase()
+		.replace(
+			/(^|[^a-z])([a-z])/g,
+			(_, before: string, letter: string) => before + letter.toUpperCase(),
+		);
+}
+
+/**
  * The port-family member `key` names, whether or not a row holds it; `input` is false
  * for a member of an output family.
  */

@@ -8,6 +8,7 @@ import {
 	gridFields,
 	isSet,
 	isStatisticName,
+	legacyDisplayName,
 	parseValue,
 	stepsOf,
 	type TypeSeries,
@@ -94,7 +95,8 @@ export type Ignored = "unknown" | "output" | "statistic" | "unmapped" | "unit";
 const UNIT_HEADER = /^(.*\S)\s*\[([^\]]*)\]$/;
 
 // A header names an attribute, then a port family's member, then a display name the
-// grid shows, then any of those as `name [unit]` in the field's unit.
+// grid shows, then a field's legacy display name, then any of those as `name [unit]` in
+// the field's unit.
 function mapColumns(
 	description: ComponentTypeDescription,
 	headers: readonly string[],
@@ -111,6 +113,9 @@ function mapColumns(
 		if (!displayed.has(each.display_name))
 			displayed.set(each.display_name, each);
 	}
+	const legacy = new Map(
+		description.fields.map((each) => [legacyDisplayName(each.name), each]),
+	);
 	type Match = Column | { ignored: Ignored };
 	const asField = (each: FieldDescription): Match =>
 		each.is_output ? { ignored: "output" } : { role: "field", field: each };
@@ -126,7 +131,7 @@ function mapColumns(
 		return member.input ? asField(member.field) : { ignored: "output" };
 	};
 	const byText = (text: string) => {
-		const shown = displayed.get(text);
+		const shown = displayed.get(text) ?? legacy.get(text);
 		return byKey(text) ?? (shown === undefined ? undefined : asField(shown));
 	};
 	const match = (header: string): Match => {

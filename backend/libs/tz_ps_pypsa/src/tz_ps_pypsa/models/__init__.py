@@ -243,7 +243,7 @@ component_types = (
                 name="v_mag_pu_min",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Min voltage",
+                display_name="Min voltage magnitude",
                 description=(
                     "Minimum desired voltage, per unit of `v_nom`. Placeholder "
                     "attribute not currently used by any functions."
@@ -259,7 +259,7 @@ component_types = (
                 name="v_mag_pu_max",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Max voltage",
+                display_name="Max voltage magnitude",
                 description=(
                     "Maximum desired voltage, per unit of `v_nom`.  Placeholder "
                     "attribute not currently used by any functions."
@@ -317,7 +317,7 @@ component_types = (
                 name="p",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Power",
+                display_name="Active power",
                 description="active power at bus (positive if net generation at bus)",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
@@ -391,7 +391,7 @@ component_types = (
                 name="nice_name",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.STRING,
-                display_name="Nice name",
+                display_name="Display name",
                 description=(
                     "Descriptive name for statistics and visualisations (e.g. "
                     '"Natural Gas" for carrier `gas`)'
@@ -567,7 +567,7 @@ component_types = (
                 name="q_set",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Reactive power set",
+                display_name="Set reactive power",
                 description=(
                     "Reactive power set point (for power flow) A static scalar, or a "
                     "per-timestep series with one value per timestep."
@@ -949,7 +949,7 @@ component_types = (
                 name="p",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Power",
+                display_name="Active power",
                 description="Active power at bus (positive if net generation)",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
@@ -1356,7 +1356,7 @@ component_types = (
                 name="maintenance_pu",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Output during maintenance",
+                display_name="Capacity unavailable during maintenance",
                 description=(
                     "Fraction of capacity unavailable during maintenance (0-1). Only "
                     "if `maintainable=True`."
@@ -2843,7 +2843,7 @@ component_types = (
                 name="p",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Power",
+                display_name="Active power",
                 description="Internal power (positive if link is withdrawing from `bus0`).",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
@@ -3305,7 +3305,7 @@ component_types = (
                 name="maintenance_pu",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Output during maintenance",
+                display_name="Capacity unavailable during maintenance",
                 description=(
                     "Fraction of capacity unavailable during maintenance (0-1). Only "
                     "if `maintainable=True`."
@@ -3532,7 +3532,7 @@ component_types = (
                 name="p",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Power",
+                display_name="Active power",
                 description="Active power at bus (positive if net load)",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
@@ -3604,7 +3604,7 @@ component_types = (
                 name="bus0",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.STRING,
-                display_name="From bus",
+                display_name="Bus 0",
                 description="Name of first bus to which process is attached.",
                 is_output_field=False,
                 kind=AttributeKind.INPUT,
@@ -3621,7 +3621,7 @@ component_types = (
                 name="bus1",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.STRING,
-                display_name="To bus",
+                display_name="Bus 1",
                 description=(
                     "Name of second bus to which process is attached. Further buses "
                     "(`bus2`, `bus3`, etc.) are automatically expanded as needed."
@@ -3978,7 +3978,7 @@ component_types = (
                 name="rate0",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Rate 0",
+                display_name="Transfer rate at bus 0",
                 description=(
                     "Rate of energy transfer at `bus0` relative to internal power "
                     "`p`. Can be time-dependent (e.g. to represent "
@@ -4001,7 +4001,7 @@ component_types = (
                 name="rate1",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Rate 1",
+                display_name="Transfer rate at bus 1",
                 description=(
                     "Rate of energy transfer at `bus1` relative to internal power "
                     "`p`. Can be time-dependent (e.g. to represent "
@@ -4041,7 +4041,7 @@ component_types = (
                 name="p",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Power",
+                display_name="Active power",
                 description="Power in component.",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
@@ -4539,7 +4539,7 @@ component_types = (
                 name="maintenance_pu",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Output during maintenance",
+                display_name="Capacity unavailable during maintenance",
                 description=(
                     "Fraction of capacity unavailable during maintenance (0-1). Only "
                     "if `maintainable=True`."
@@ -4808,7 +4808,7 @@ component_types = (
                 name="p",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Power",
+                display_name="Active power",
                 description="Active power at bus (positive if net load)",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
@@ -4937,7 +4937,7 @@ component_types = (
                 name="q_set",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Reactive power set",
+                display_name="Set reactive power",
                 description=(
                     "Reactive power set point (for power flow only) A static scalar, "
                     "or a per-timestep series with one value per timestep."
@@ -5055,7 +5055,7 @@ component_types = (
                 name="p_nom_set",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Fixed capacity",
+                display_name="Fixed power",
                 description="If `p_nom_extendable=True`, set the value of `p_nom_opt`.",
                 is_output_field=False,
                 kind=AttributeKind.INPUT,
@@ -5362,7 +5362,7 @@ component_types = (
                 name="p",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Power",
+                display_name="Net power",
                 description="Active power at bus (positive if net generation)",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
@@ -5427,7 +5427,7 @@ component_types = (
                 name="p_store",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Charging",
+                display_name="Charging power",
                 description="Active power charging at bus",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
@@ -5737,7 +5737,7 @@ component_types = (
                 name="q_set",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Reactive power set",
+                display_name="Set reactive power",
                 description=(
                     "Reactive power set point (for power flow only) A static scalar, "
                     "or a per-timestep series with one value per timestep."
@@ -5786,7 +5786,7 @@ component_types = (
                 name="e_nom_opt",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Optimised energy",
+                display_name="Optimised energy capacity",
                 description="Optimised nominal energy capacity outputed by optimisation.",
                 is_output_field=True,
                 kind=AttributeKind.RESULT,
@@ -6063,7 +6063,7 @@ component_types = (
                 name="p",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Power",
+                display_name="Active power",
                 description="Power at bus (positive if net supply)",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,

@@ -74,6 +74,20 @@ def test_every_curated_display_name_names_a_registry_entry() -> None:
     assert sorted(DISPLAY_NAMES.keys() - load_registry().entries.keys()) == []
 
 
+def test_no_two_fields_of_a_type_share_a_display_name() -> None:
+    shared = {
+        (component_type.name, parameter_type.display_name)
+        for component_type in _types().values()
+        for parameter_type in component_type.parameter_types
+        if [each.display_name for each in component_type.parameter_types].count(
+            parameter_type.display_name
+        )
+        > 1
+    }
+
+    assert sorted(shared) == []
+
+
 @pytest.mark.parametrize(
     ("attribute", "holders"),
     [

@@ -71,6 +71,21 @@ function memberField(
 	};
 }
 
+/**
+ * The name the backend gave field `key` before fields were named by hand: the key
+ * title-cased as Python's `str.title()` does it. An import or a paste still accepts it,
+ * so a table headed that way keeps matching.
+ */
+export function legacyDisplayName(key: string): string {
+	return key
+		.replaceAll("_", " ")
+		.toLowerCase()
+		.replace(
+			/(^|[^a-z])([a-z])/g,
+			(_, before: string, letter: string) => before + letter.toUpperCase(),
+		);
+}
+
 // The port-family member `key` names, described as its family's base is.
 export function familyMember(
 	description: ComponentTypeDescription,

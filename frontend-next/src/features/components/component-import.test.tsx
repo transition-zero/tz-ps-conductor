@@ -261,6 +261,36 @@ test("Import plans what the file adds and changes, and skips a series cell", asy
 	).toBeVisible();
 });
 
+test("a header in a field's legacy display name still names it, beside a header naming a key", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	const dialog = await upload(
+		["name,bus,P Nom [MW]", "New A,Z1,500"].join("\n"),
+	);
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent("1 added");
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 1 generator" }),
+	);
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "New A",
+				body: { bus: "Z1", p_nom: 500 },
+			},
+		],
+	});
+});
+
 test("Undo import takes the whole import back", async () => {
 	// Arrange
 	await open();

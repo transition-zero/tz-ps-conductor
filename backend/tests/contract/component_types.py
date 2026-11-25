@@ -24,7 +24,7 @@ def test_a_pypsa_field_answers_its_curated_name_or_its_key_title_cased(
 
 
 @pytest.mark.calliope
-def test_a_calliope_field_answers_its_curated_name_or_its_schema_title(
+def test_a_calliope_field_answers_its_curated_name_its_schema_title_or_its_key(
     client: httpx.Client,
 ) -> None:
     # Act
@@ -32,5 +32,6 @@ def test_a_calliope_field_answers_its_curated_name_or_its_schema_title(
 
     # Assert
     assert techs["flow_cap_max"] == "Max flow capacity"
-    assert techs["carrier_in"] == "Carrier in"
+    assert techs["carrier_in"] == "Input carrier"
     assert techs["source_cap_equals_flow_cap"] == "Source capacity equals flow capacity"
+    assert techs["timestep_cluster"] == "Timestep cluster"

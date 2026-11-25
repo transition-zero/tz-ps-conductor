@@ -247,7 +247,7 @@ def _find_display_name(entry: Entry) -> str:
         return named
     if entry.title:
         return entry.title.removesuffix(".")
-    return entry.name.replace("_", " ").capitalize()
+    return entry.name[:1].upper() + entry.name[1:].replace("_", " ")
 
 
 def _find_series_support(entry: Entry, is_output: bool) -> SeriesSupport:

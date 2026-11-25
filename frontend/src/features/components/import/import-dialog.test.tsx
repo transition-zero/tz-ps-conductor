@@ -198,6 +198,35 @@ test("a CSV of three new generators reviews as three new rows, and Apply adds th
 	).toBeInTheDocument();
 });
 
+test("a header in a field's legacy display name still names it, beside a header naming a key", async () => {
+	// Arrange
+	arrange({
+		description: {
+			...GENERATOR,
+			fields: GENERATOR.fields.map((each) =>
+				each.name === "p_nom" ? { ...each, display_name: "Capacity" } : each,
+			),
+		},
+	});
+	const dialog = await importFile(
+		textFile("old.csv", "name,bus,P Nom [MW]\nG1,ES1,10\n"),
+	);
+	await review(dialog);
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Add 1" }));
+
+	// Assert
+	expect(entries()).toEqual([
+		{
+			op: "create",
+			type: "generators",
+			name: "G1",
+			body: { bus: "ES1", p_nom: 10 },
+		},
+	]);
+});
+
 test("the review shows the values each new or changed row will write", async () => {
 	// Arrange
 	arrange();

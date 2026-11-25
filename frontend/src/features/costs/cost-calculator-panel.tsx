@@ -779,7 +779,7 @@ function Calculator({
 						<Line
 							label={
 								many !== undefined && rowDependent
-									? `${field.display_name}${perKm && lengthLabel !== undefined ? " per km" : ""}${usesMaxHours ? ` at ${maxHoursLabel ?? "Max Hours"} 1` : ""}`
+									? `${field.display_name}${perKm && lengthLabel !== undefined ? " per km" : ""}${usesMaxHours ? " for one hour of storage" : ""}`
 									: field.display_name
 							}
 							strong

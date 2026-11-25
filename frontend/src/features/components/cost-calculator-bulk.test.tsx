@@ -422,6 +422,7 @@ test("a per kWh x Max Hours part writes each selected storage unit its own Max H
 	await typeInto(inverter, "Overnight cost", "10");
 	await userEvent.click(inverter.getByRole("button", { name: "kW" }));
 	await typeInto(inverter, "Lifetime", "1");
+	expect(panel.getByText("Capital Cost for one hour of storage")).toBeVisible();
 
 	// Act
 	const skipped = panel.getByRole("list", { name: "Not written" });

@@ -2040,6 +2040,48 @@ describe("separate values", () => {
 		},
 	);
 
+	test("a table pasted with a header in a field's legacy display name fills that field", async () => {
+		// Arrange
+		arrange();
+		const generators = DESCRIPTIONS.generators;
+		server.use(
+			http.get("*/frameworks/:framework/component-types/generators", () =>
+				HttpResponse.json({
+					...generators,
+					fields: generators?.fields.map((each) =>
+						each.name === "p_nom"
+							? { ...each, display_name: "Capacity" }
+							: each,
+					),
+				}),
+			),
+		);
+		await renderComponentGrid();
+		const sheet = await openSheet();
+		await userEvent.clear(sheet.getByRole("textbox", { name: "Name" }));
+
+		// Act
+		await userEvent.paste("name\tbus\tP Nom\nG1\tES2\t100\nG2\tES2\t250\n");
+		await submit(sheet, 2);
+
+		// Assert
+		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+		expect(storedDraft().entries).toEqual([
+			{
+				op: "create",
+				type: "generators",
+				name: "G1",
+				body: { bus: "ES2", p_nom: 100 },
+			},
+			{
+				op: "create",
+				type: "generators",
+				name: "G2",
+				body: { bus: "ES2", p_nom: 250 },
+			},
+		]);
+	});
+
 	test("a table pasted into a name shows an otherwise hidden field it fills", async () => {
 		// Arrange
 		arrange();

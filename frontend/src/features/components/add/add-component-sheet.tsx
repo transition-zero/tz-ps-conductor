@@ -43,6 +43,7 @@ import {
 import { editSeriesDraft, updateDraft } from "../draft/store";
 import { useComponentsEditor } from "../editor-context";
 import { type FieldHelper, helpersFor } from "../field-helper";
+import { legacyDisplayName } from "../grid/grid-fields";
 import {
 	nameProblem,
 	namesInUse,
@@ -569,10 +570,12 @@ function AddComponentForm({
 		}
 		const matched = new Map<string, FieldDescription>();
 		for (const field of inputs) {
-			const header = read.headers.find(
-				(candidate) =>
-					candidate === field.name || candidate === field.display_name,
-			);
+			const header =
+				read.headers.find((candidate) => candidate === field.name) ??
+				read.headers.find((candidate) => candidate === field.display_name) ??
+				read.headers.find(
+					(candidate) => candidate === legacyDisplayName(field.name),
+				);
 			if (header !== undefined) {
 				matched.set(header, field);
 			}

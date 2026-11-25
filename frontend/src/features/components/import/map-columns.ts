@@ -3,7 +3,12 @@ import type { ComponentTypeDescription } from "@tz-ps-conductor/sdk/generated/mo
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
 import { readSeriesHeader } from "#/features/series/csv";
 import { unguardFormula } from "#/lib/formula-guard";
-import { familyMember, gridFields, type TypeSeries } from "../grid/grid-fields";
+import {
+	familyMember,
+	gridFields,
+	legacyDisplayName,
+	type TypeSeries,
+} from "../grid/grid-fields";
 
 export type Column =
 	| { role: "name" }
@@ -57,6 +62,9 @@ function matcher(
 			displayed.set(field.display_name, field);
 		}
 	}
+	const legacy = new Map(
+		description.fields.map((field) => [legacyDisplayName(field.name), field]),
+	);
 	const byKey = (key: string): Match | undefined => {
 		if (isNameKey(key)) {
 			return NAME;
@@ -80,7 +88,7 @@ function matcher(
 		return undefined;
 	};
 	const byDisplay = (text: string): Match | undefined => {
-		const field = displayed.get(text);
+		const field = displayed.get(text) ?? legacy.get(text);
 		return field === undefined ? undefined : asField(field);
 	};
 	return (header) => {
@@ -105,7 +113,8 @@ function matcher(
 
 /**
  * A header matches an attribute name, then a port family's pattern, then a display
- * name the grid shows, then any of those as `name [unit]` in the field's unit. `rows`
+ * name the grid shows, then a field's legacy display name, then any of those as
+ * `name [unit]` in the field's unit. `rows`
  * and `series` give the port-family members the grid shows, whose display names an
  * export writes.
  */

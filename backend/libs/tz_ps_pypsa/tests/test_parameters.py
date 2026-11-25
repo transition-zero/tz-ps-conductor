@@ -115,6 +115,20 @@ def test_every_curated_display_name_names_a_declared_attribute() -> None:
     assert sorted(DISPLAY_NAMES.keys() - {name for _, name in declared}) == []
 
 
+def test_no_two_fields_of_a_type_share_a_display_name() -> None:
+    shared = {
+        (component_type.name, parameter_type.display_name)
+        for component_type in component_types
+        for parameter_type in component_type.parameter_types
+        if [each.display_name for each in component_type.parameter_types].count(
+            parameter_type.display_name
+        )
+        > 1
+    }
+
+    assert sorted(shared) == []
+
+
 def test_description_carries_through_from_the_model_field() -> None:
     fw = PyPSAFramework()
     bus_by_name = {p.name: p for p in fw.list_parameter_types(fw.get_component_type("Bus"))}
