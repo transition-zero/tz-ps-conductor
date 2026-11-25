@@ -9,7 +9,7 @@ import math
 from collections.abc import Iterable, Iterator, Mapping
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from tz_ps_models.errors import InvalidSolveParamsError, SolveParamFailure
 
@@ -36,6 +36,23 @@ class SolveOptionCondition(BaseModel):
     values: tuple[JsonScalar, ...]
 
 
+class SolveOptionGroupSlug(StrEnum):
+    HIGHS = "highs"
+    PYPSA = "pypsa"
+    CALLIOPE = "calliope"
+    OTHER = "other"
+
+
+class SolveOptionGroup(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    slug: SolveOptionGroupSlug
+    label: str
+
+
+_OTHER_GROUP = SolveOptionGroup(slug=SolveOptionGroupSlug.OTHER, label="Other")
+
+
 class SolveOption(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -56,6 +73,10 @@ class SolveOption(BaseModel):
     unchecked, and some write files on the server."""
 
     applies_when: tuple[SolveOptionCondition, ...] = ()
+    group: SolveOptionGroup = Field(
+        default=_OTHER_GROUP,
+        description="A framework plug-in that names no group lists the option under other",
+    )
 
 
 class SolveOptions(BaseModel):

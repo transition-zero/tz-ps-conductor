@@ -1,7 +1,7 @@
 import pytest
 from tz_ps_calliope import CalliopeFramework
 from tz_ps_calliope.solve_options import ACCEPTED_PARAMETERS
-from tz_ps_models import InvalidSolveParamsError
+from tz_ps_models import InvalidSolveParamsError, SolveOptionGroup, SolveOptionGroupSlug
 
 
 def test_every_accepted_parameter_is_declared() -> None:
@@ -37,3 +37,13 @@ def test_a_solver_choice_is_refused_naming_it(name: str) -> None:
     assert name not in ACCEPTED_PARAMETERS
     with pytest.raises(InvalidSolveParamsError, match=name):
         CalliopeFramework().solve_options.validate_params({name: "glpk"})
+
+
+def test_every_option_of_every_method_is_in_the_calliope_group() -> None:
+    # Act
+    groups = {
+        option.group for method in CalliopeFramework().methods for option in method.options.options
+    }
+
+    # Assert
+    assert groups == {SolveOptionGroup(slug=SolveOptionGroupSlug.CALLIOPE, label="Calliope")}

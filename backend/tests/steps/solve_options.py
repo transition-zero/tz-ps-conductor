@@ -121,6 +121,15 @@ def _(lifecycle_context: LifecycleContext, datatable: list[list[str]]) -> None:
     assert {name: labels[name] for name, _ in datatable[1:]} == dict(datatable[1:]), labels
 
 
+@then("the options are grouped as follows")
+def _(lifecycle_context: LifecycleContext, datatable: list[list[str]]) -> None:
+    grouped = [
+        [option["name"], option["group"]["slug"], option["group"]["label"]]
+        for option in _body(lifecycle_context)["items"]
+    ]
+    assert grouped == datatable[1:], grouped
+
+
 @when(
     parsers.parse('a run is submitted for "{project}"/"{network}" with solve params \'{params}\'')
 )

@@ -7,6 +7,8 @@ from tz_ps_models import (
     InvalidSolveParamsError,
     SolveOption,
     SolveOptionCondition,
+    SolveOptionGroup,
+    SolveOptionGroupSlug,
     SolveOptions,
     SolveOptionType,
 )
@@ -168,3 +170,11 @@ def test_merged_params_take_each_default_the_chosen_params_leave_out(
     defaults: dict[str, Any], chosen: dict[str, Any], merged: dict[str, Any]
 ) -> None:
     assert _OPTIONS.build_merged_params(defaults, chosen) == merged
+
+
+def test_an_option_built_without_a_group_is_listed_under_other() -> None:
+    # Act
+    option = SolveOption(name="threads", value_type=SolveOptionType.INTEGER, description="Threads.")
+
+    # Assert
+    assert option.group == SolveOptionGroup(slug=SolveOptionGroupSlug.OTHER, label="Other")

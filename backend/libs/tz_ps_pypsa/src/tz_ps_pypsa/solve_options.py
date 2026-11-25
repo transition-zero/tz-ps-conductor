@@ -1,6 +1,13 @@
 from collections.abc import Iterable
 
-from tz_ps_models import SolveOption, SolveOptionCondition, SolveOptions, SolveOptionType
+from tz_ps_models import (
+    SolveOption,
+    SolveOptionCondition,
+    SolveOptionGroup,
+    SolveOptionGroupSlug,
+    SolveOptions,
+    SolveOptionType,
+)
 
 HIGHS = "highs"
 
@@ -68,6 +75,9 @@ def build_algorithm_description(offered: Iterable[str]) -> str:
 
 _WITH_HIGHS = (SolveOptionCondition(option=SOLVER, values=(HIGHS,)),)
 
+_HIGHS_GROUP = SolveOptionGroup(slug=SolveOptionGroupSlug.HIGHS, label="HiGHS")
+_PYPSA_GROUP = SolveOptionGroup(slug=SolveOptionGroupSlug.PYPSA, label="PyPSA")
+
 
 def _build_highs_option(
     name: str, label: str, value_type: SolveOptionType, description: str, **declared: object
@@ -79,6 +89,7 @@ def _build_highs_option(
             "value_type": value_type,
             "description": description,
             "applies_when": _WITH_HIGHS,
+            "group": _HIGHS_GROUP,
             **declared,
         }
     )
@@ -91,6 +102,7 @@ def _build_flag(name: str, label: str, description: str, *, default: bool = Fals
         value_type=SolveOptionType.BOOLEAN,
         default=default,
         description=description,
+        group=_PYPSA_GROUP,
     )
 
 
@@ -101,6 +113,7 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
     options=(
         SolveOption(
             name=SOLVER,
+            group=_PYPSA_GROUP,
             label="Solver",
             value_type=SolveOptionType.STRING,
             default=HIGHS,
@@ -194,6 +207,7 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
         ),
         SolveOption(
             name="transmission_losses",
+            group=_PYPSA_GROUP,
             label="Transmission losses",
             value_type=SolveOptionType.INTEGER,
             default=0,
@@ -234,6 +248,7 @@ PF_SOLVE_OPTIONS = SolveOptions(
     options=(
         SolveOption(
             name=X_TOL,
+            group=_PYPSA_GROUP,
             label="Tolerance",
             value_type=SolveOptionType.NUMBER,
             default=1e-6,
@@ -256,6 +271,7 @@ PF_SOLVE_OPTIONS = SolveOptions(
         ),
         SolveOption(
             name=SLACK_WEIGHTS,
+            group=_PYPSA_GROUP,
             label="Slack weights",
             value_type=SolveOptionType.STRING,
             default="p_set",

@@ -60,6 +60,28 @@ Feature: Choosing how a run is solved
       | mip_gap                    | MIP gap                    |
       | linearized_unit_commitment | Linearised unit commitment |
 
+  Scenario: Each option of a framework names the group a client lists it under
+    Given a running API against an empty warehouse
+    When the solve options of framework "pypsa" are read
+    Then the API answers 200
+    And the options are grouped as follows
+      | name                       | slug  | label |
+      | solver                     | pypsa | PyPSA |
+      | algorithm                  | highs | HiGHS |
+      | threads                    | highs | HiGHS |
+      | crossover                  | highs | HiGHS |
+      | time_limit                 | highs | HiGHS |
+      | mip_gap                    | highs | HiGHS |
+      | solver_options             | highs | HiGHS |
+      | pass_names_to_solver       | highs | HiGHS |
+      | limits_as_bounds           | highs | HiGHS |
+      | sparse_kirchhoff           | highs | HiGHS |
+      | include_objective_constant | pypsa | PyPSA |
+      | linearized_unit_commitment | pypsa | PyPSA |
+      | transmission_losses        | pypsa | PyPSA |
+      | assign_all_duals           | pypsa | PyPSA |
+      | compute_infeasibilities    | pypsa | PyPSA |
+
   Scenario: The solve options are revalidated before reuse, and answer 304 while current
     Given a running API against an empty warehouse
     When the solve options of framework "pypsa" are read
