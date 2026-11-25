@@ -126,6 +126,9 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _git_rename,
     _json_network_rename,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._extraction_cache import (
+    ExtractionCache,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_mirror import (
     NetworkMirror,
     ProjectMirror,
@@ -480,6 +483,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         max_inline_length: int | None = None,
         limits: DuckdbLimits | None = None,
         index_path: Path | None = None,
+        extraction_cache: ExtractionCache | None = None,
     ) -> None:
         _git.validate_git_installed()
         self._root = root
@@ -494,6 +498,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         self._records = RecordCache()
         self._max_inline_length = max_inline_length
         self._limits = limits or DuckdbLimits.build_default(root)
+        self._extraction_cache = extraction_cache or ExtractionCache.build_default(root)
         self._mirror = NetworkMirror(root, max_inline_length, self._limits)
         self.write_packed_refs()
         self._reconcile_a_missing_mirror()
@@ -1397,13 +1402,14 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         document = self._read_document_at_commit(name, commit_sha)
         record = self._build_record_at_commit(name, commit_sha, document)
         selected = select(document)
-        with TemporaryDirectory() as scratch:
+        with self._extraction_cache.open_scratch() as scratch:
             stored = _git.extract_series(
                 self._root,
                 commit_sha,
                 Path(scratch),
                 self._limits,
                 wanted=parse_partition_pairs(selected),
+                cache=self._extraction_cache,
             )
             write_selected_series(target, selected, stored, self._limits)
         return record if record.key == key else record.model_copy(update={"key": key})
@@ -1637,7 +1643,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     ) -> GroupedValues:
         _, name = _build_segments(key)
         commit_sha = self._get_commit_sha(key, version_id)
-        with TemporaryDirectory() as scratch:
+        with self._extraction_cache.open_scratch() as scratch:
             series_files: list[Path] = []
             run_values = None
             if query.value.kind is QueriedValueKind.MEASURE:
@@ -1646,6 +1652,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                     commit_sha,
                     Path(scratch),
                     {(RunValueKind.MEASURE.value, query.value.name)},
+                    self._extraction_cache,
                 )
             elif query.varies_over_time:
                 series_files = _git.extract_series(
@@ -1654,6 +1661,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                     Path(scratch),
                     self._limits,
                     {(query.component_type, query.value.name)},
+                    self._extraction_cache,
                 ).list_files()
             grouped = read_grouped_values(
                 self._read_document_at_commit(name, commit_sha),
@@ -1670,13 +1678,14 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     ) -> RunValueTable:
         _, name = _build_segments(key)
         commit_sha = self._get_commit_sha(key, version_id)
-        with TemporaryDirectory() as scratch:
+        with self._extraction_cache.open_scratch() as scratch:
             table = read_run_value_table(
                 _git.find_run_values(
                     self._root,
                     commit_sha,
                     Path(scratch),
                     {(query.kind.value, held) for held in query.names} or None,
+                    self._extraction_cache,
                 ),
                 self._read_document_at_commit(name, commit_sha),
                 query,

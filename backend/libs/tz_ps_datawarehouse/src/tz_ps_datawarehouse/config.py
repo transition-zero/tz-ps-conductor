@@ -29,6 +29,11 @@ DEFAULT_ROOT_PATH = "~/tz-ps-conductor"
 STATE_DIRECTORY = "state"
 OBJECT_STORE_DIRECTORY = "objects"
 JOBS_DATABASE = "jobs"
+EXTRACTION_CACHE_DIRECTORY = "extraction-cache"
+
+DEFAULT_EXTRACTION_CACHE_LIMIT_BYTES = 2 * 1024**3
+"""2 GiB: several full-year partitions, enough for a tab of charts over one or two
+networks."""
 
 
 class WarehouseKind(StrEnum):
@@ -70,6 +75,10 @@ class StorageConfig(Config):
     duckdb_threads: int = Field(default=DEFAULT_DUCKDB_THREADS, ge=1)
     """How many threads each query over a version's parquet may run. Raise it on a
     machine that serves one request at a time."""
+
+    extraction_cache_limit_bytes: int = Field(default=DEFAULT_EXTRACTION_CACHE_LIMIT_BYTES, ge=0)
+    """How much disk the partitions a git warehouse keeps for its reads may take, under
+    the root's ``extraction-cache`` folder. The least recently read are removed first."""
 
     @model_validator(mode="before")
     @classmethod

@@ -9,7 +9,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.settings import (
     GitSettings,
     NonVersionedSettings,
 )
-from tz_ps_datawarehouse.config import WarehouseKind
+from tz_ps_datawarehouse.config import EXTRACTION_CACHE_DIRECTORY, WarehouseKind
 from tz_ps_datawarehouse.persistence import Persistence
 from tz_ps_datawarehouse.warehouse import AsyncWarehouse, Warehouse
 
@@ -134,6 +134,9 @@ class GitBackend(_FileWarehouseBackend):
             git_json_network_warehouse,
             git_json_project_warehouse,
         )
+        from tz_ps_datawarehouse.adapters.outbound.git_document_store._extraction_cache import (
+            ExtractionCache,
+        )
 
         _git.configure_git(storage.get_warehouse_settings(GitSettings).git_path)
         root = storage.resolved_root_path
@@ -142,6 +145,9 @@ class GitBackend(_FileWarehouseBackend):
             storage.max_inline_series_length,
             storage.duckdb_limits,
             index_path=storage.state_path / _network_index.INDEX_FILE_NAME,
+            extraction_cache=ExtractionCache(
+                root / EXTRACTION_CACHE_DIRECTORY, storage.extraction_cache_limit_bytes
+            ),
         )
         warehouse = Warehouse(
             networks=networks,

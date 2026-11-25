@@ -111,9 +111,13 @@ def _solve(warehouse: GitJsonNetworkWarehouse, build_solved_handover: Callable[.
 
 
 def _list_held_partitions(root: Path, tree_ish: str) -> set[tuple[str, str]]:
+    return set(_map_held_partitions(root, tree_ish).values())
+
+
+def _map_held_partitions(root: Path, tree_ish: str) -> dict[str, tuple[str, str]]:
     return {
-        parse_run_value_partition(path)
-        for path, _ in _git.list_blobs(root, tree_ish)
+        blob_sha: parse_run_value_partition(path)
+        for path, blob_sha in _git.list_blobs(root, tree_ish)
         if path.endswith(".parquet")
     }
 
@@ -161,12 +165,13 @@ class TestASolveSRunValues:
         assert table.groups == SUPPLY_TOTAL
 
 
-def _spy_on_extracted(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
-    extracted: list[Path] = []
+def _spy_on_extracted(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The id of each object extracted, which ``cat-file -p`` takes last."""
+    extracted: list[str] = []
     write_git_output = _git.write_git_output
 
     def record(args: list[str], *, cwd: Path, destination: Path) -> None:
-        extracted.append(destination)
+        extracted.append(args[-1])
         write_git_output(args, cwd=cwd, destination=destination)
 
     monkeypatch.setattr(_git, "write_git_output", record)
@@ -175,13 +180,15 @@ def _spy_on_extracted(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
 
 @pytest.mark.parametrize("read", READS)
 def test_a_read_of_one_measure_extracts_its_partition_alone(
+    tmp_path: Path,
     warehouse: GitJsonNetworkWarehouse,
     build_solved_handover: Callable[..., Any],
     monkeypatch: pytest.MonkeyPatch,
     read: str,
 ) -> None:
     # Arrange
-    _solve(warehouse, build_solved_handover)
+    info, _ = _solve(warehouse, build_solved_handover)
+    partitions = _map_held_partitions(tmp_path, f"{info.version_id}:{RUN_VALUES_DIRECTORY}")
     extracted = _spy_on_extracted(monkeypatch)
 
     # Act
@@ -189,14 +196,11 @@ def test_a_read_of_one_measure_extracts_its_partition_alone(
 
     # Assert
     assert answered == ANSWERS[read]
-    assert {
-        parse_run_value_partition(path.as_posix())
-        for path in extracted
-        if path.suffix == ".parquet"
-    } == {("measure", "supply")}
+    assert {partitions[sha] for sha in extracted if sha in partitions} == {("measure", "supply")}
 
 
 def test_the_names_and_failures_are_read_without_extracting_a_partition(
+    tmp_path: Path,
     warehouse: GitJsonNetworkWarehouse,
     build_solved_handover: Callable[..., Any],
     monkeypatch: pytest.MonkeyPatch,
@@ -205,6 +209,9 @@ def test_the_names_and_failures_are_read_without_extracting_a_partition(
     info, _ = _solve(warehouse, build_solved_handover)
     failure = MeasureFailure(measure="emissions", reason="boom", application_version="1")
     warehouse.record_measure_failures(KEY, [failure], version_id=info.version_id)
+    ref_sha = _git.find_ref_sha(tmp_path, _git.build_run_values_ref(str(info.version_id)))
+    assert ref_sha is not None
+    partitions = _map_held_partitions(tmp_path, ref_sha)
     extracted = _spy_on_extracted(monkeypatch)
 
     # Act
@@ -214,7 +221,8 @@ def test_the_names_and_failures_are_read_without_extracting_a_partition(
     # Assert
     assert names == sorted([*NAMES, RunValueName(RunValueKind.MEASURE, "cost")])
     assert failures == [failure]
-    assert [path for path in extracted if path.suffix == ".parquet"] == []
+    assert partitions
+    assert not partitions.keys() & set(extracted)
 
 
 def test_run_values_added_later_are_held_by_kind_and_name(

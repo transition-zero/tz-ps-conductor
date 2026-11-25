@@ -33,7 +33,7 @@ from collections import OrderedDict
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -67,6 +67,9 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     parse_stored_network,
 )
 from tz_ps_datawarehouse.adapters.outbound._stored_project import StoredProject
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._extraction_cache import (
+    ExtractionCache,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_run_values_path,
     encode_project_segment,
@@ -1017,6 +1020,7 @@ def extract_series(
     scratch: Path,
     limits: DuckdbLimits,
     wanted: Collection[tuple[str, str]] | None = None,
+    cache: ExtractionCache | None = None,
 ) -> StoredSeries:
     """Whatever this commit holds under the series directory, as files.
 
@@ -1029,12 +1033,25 @@ def extract_series(
     superset is safe and a subset is not.
     """
     dataset = StoredSeries(scratch / SERIES_DIRECTORY, limits)
-    for path in list_paths_under(root, commit_sha, SERIES_DIRECTORY):
+    for path, blob_sha in list_blobs_under(root, commit_sha, SERIES_DIRECTORY):
         relative = path[len(SERIES_DIRECTORY) + 1 :]
         if wanted is not None and parse_partition_pair(relative) not in wanted:
             continue
-        extract_blob(root, commit_sha, path, dataset.build_path(relative))
+        _extract_blob(root, blob_sha, dataset.build_path(relative), cache)
     return dataset
+
+
+def _extract_blob(
+    root: Path, blob_sha: str, destination: Path, cache: ExtractionCache | None
+) -> None:
+    if cache is None:
+        _write_blob(root, blob_sha, destination)
+    else:
+        cache.extract(blob_sha, destination, partial(_write_blob, root, blob_sha))
+
+
+def _write_blob(root: Path, blob_sha: str, destination: Path) -> None:
+    write_git_output(["cat-file", "-p", blob_sha], cwd=root, destination=destination)
 
 
 def find_run_values(
@@ -1042,6 +1059,7 @@ def find_run_values(
     commit_sha: str,
     scratch: Path,
     wanted: Collection[tuple[str, str]] | None = None,
+    cache: ExtractionCache | None = None,
 ) -> Path | None:
     """The version's run values, extracted into ``scratch``, or None when the version
     holds none: one file when it was written before they were split by ``(kind, name)``,
@@ -1053,7 +1071,7 @@ def find_run_values(
         return None
     if held.kind == "blob":
         destination = scratch / RUN_VALUES_FILE
-        write_git_output(["cat-file", "-p", held.sha], cwd=root, destination=destination)
+        _extract_blob(root, held.sha, destination, cache)
         return destination
     directory = scratch / RUN_VALUES_DIRECTORY
     directory.mkdir(parents=True, exist_ok=True)
@@ -1064,7 +1082,7 @@ def find_run_values(
             or not path.endswith(".parquet")
             or (parse_run_value_partition(path) in wanted)
         ):
-            write_git_output(["cat-file", "-p", blob_sha], cwd=root, destination=directory / path)
+            _extract_blob(root, blob_sha, directory / path, cache)
     return directory
 
 
@@ -1279,12 +1297,6 @@ def read_stored_project(reads: CachedReads, segment: str, commit_sha: str) -> St
         ),
         created_at=reads.read_root_commit_date(commit_sha),
         updated_at=reads.read_commit_metadata(commit_sha).created_at,
-    )
-
-
-def extract_blob(root: Path, commit_sha: str, entry_name: str, destination: Path) -> None:
-    write_git_output(
-        ["cat-file", "-p", f"{commit_sha}:{entry_name}"], cwd=root, destination=destination
     )
 
 
