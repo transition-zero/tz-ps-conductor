@@ -288,6 +288,10 @@ def _build_process_group_options() -> dict[str, Any]:
     return {}
 
 
+# STATUS_CONTROL_C_EXIT: how Windows reports a process an interrupt ended.
+_INTERRUPTED_STATUS = 0xC000013A if sys.platform == "win32" else -signal.SIGINT
+
+
 def _interrupt(process: subprocess.Popen[bytes]) -> None:
     # CTRL_BREAK_EVENT is the one console signal Windows delivers to a process group,
     # and uvicorn shuts down gracefully on its SIGBREAK.
@@ -420,7 +424,7 @@ def test_an_open_request_does_not_hold_shutdown_while_mcp_is_served(
 
     # Assert
     # uvicorn re-raises the interrupt once shutdown has finished, so the status is the signal.
-    assert returncode == -signal.SIGINT
+    assert returncode == _INTERRUPTED_STATUS
     written = _read_log_file(root)
     assert "timeout graceful shutdown exceeded" in written
     assert "Application shutdown complete." in written
