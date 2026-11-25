@@ -20,6 +20,7 @@ import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/network
 import {
 	getListAllNetworksQueryKey,
 	getListNetworksQueryKey,
+	getListNetworksQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetProjectQueryKey,
@@ -27,11 +28,24 @@ import {
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { useEffect, useRef, useState } from "react";
 import { nameInUse, nameRefusal, nextNewName } from "@/features/forms/names";
-import { MAX_IMPORT_BYTES } from "@/features/networks/constants";
+import {
+	CANT_CHECK_AFTER,
+	MAX_IMPORT_BYTES,
+} from "@/features/networks/constants";
 import { NetworkDestinationFields } from "@/features/networks/network-destination-fields";
+import { useImportFailureAction } from "@/features/networks/use-import-failure-action";
+import {
+	countsOf,
+	rememberUpload,
+	type TrayEntry,
+	useImportTray,
+} from "@/features/networks/use-import-tray";
+import { useImportedSummary } from "@/features/networks/use-imported-summary";
 import { useNetworkDestination } from "@/features/networks/use-network-destination";
 import { useNewNetwork } from "@/features/networks/use-new-network";
-import { problemOf } from "@/lib/errors";
+import { useOpenImported } from "@/features/networks/use-open-imported";
+import { RUN_POLL_MS } from "@/features/runs/constants";
+import { isApiNotFound, problemOf } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
@@ -54,8 +68,10 @@ declare module "@tanstack/react-router" {
 }
 
 const POLL_MS = 1_000;
+// How often the tray asks after an import it cannot reach.
+const LOST_POLL_MS = 30_000;
 
-const isSettled = (imported: NetworkImport | undefined) =>
+const isSettled = (imported: Pick<NetworkImport, "status"> | undefined) =>
 	imported !== undefined &&
 	imported.status !== "queued" &&
 	imported.status !== "running";
@@ -98,37 +114,37 @@ function useImportedTitle() {
 	};
 }
 
-function useImportedSummary() {
-	const { t } = useLingui();
-	return (imported: NetworkImport) => {
-		const network = imported.network;
-		if (!network) return undefined;
-		const buses = network.component_counts?.buses ?? 0;
-		const lines = network.component_counts?.lines ?? 0;
-		const snapshots = network.timesteps?.length ?? 0;
-		return [
-			t`${plural(buses, { one: "# bus", other: "# buses" })}`,
-			t`${plural(lines, { one: "# line", other: "# lines" })}`,
-			t`${plural(snapshots, { one: "# snapshot", other: "# snapshots" })}`,
-		].join(" · ");
-	};
-}
-
 export function ImportNetworkDialog() {
+	const { t } = useLingui();
 	const open = useNewNetwork((state) => state.dialog === "import");
 	const project = useNewNetwork((state) => state.project);
 	const close = useNewNetwork((state) => state.close);
+	const entries = useImportTray((state) => state.entries);
+	const watching = useImportTray((state) => state.watching);
+	const watch = useImportTray((state) => state.watch);
+	const setTrayOpen = useImportTray((state) => state.setOpen);
 	const [uploading, setUploading] = useState(false);
 	const [running, setRunning] = useState<string>();
-	const [background, setBackground] = useState<string[]>([]);
 
 	const toBackground = (id: string) => {
-		setBackground((ids) => [...ids, id]);
+		const name = entries.find((entry) => entry.id === id)?.name ?? "";
+		const shown = toast.add({
+			title: t`Importing ${name}`,
+			actionProps: {
+				children: t`Show`,
+				onClick: () => {
+					toast.close(shown);
+					setTrayOpen(true);
+				},
+			},
+		});
 		setRunning(undefined);
+		watch(undefined);
 		close();
 	};
 	const done = () => {
 		setRunning(undefined);
+		watch(undefined);
 		close();
 	};
 
@@ -152,65 +168,123 @@ export function ImportNetworkDialog() {
 					/>
 				</DialogContent>
 			</Dialog>
-			{background.map((id) => (
-				<BackgroundImport
-					key={id}
-					id={id}
-					onSettled={() =>
-						setBackground((ids) => ids.filter((held) => held !== id))
-					}
-				/>
-			))}
+			{entries
+				.filter((entry) => !isSettled(entry))
+				.map((entry) => (
+					<TrackedImport
+						key={entry.id}
+						entry={entry}
+						watched={entry.id === watching}
+					/>
+				))}
 		</>
 	);
 }
 
-function BackgroundImport({
-	id,
-	onSettled,
+// Polls an import the tray lists, and reports how it ends unless the dialog shows it.
+function TrackedImport({
+	entry,
+	watched,
 }: {
-	id: string;
-	onSettled: () => void;
+	entry: TrayEntry;
+	watched: boolean;
 }) {
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
-	const navigate = useNavigate();
 	const summary = useImportedSummary();
 	const title = useImportedTitle();
-	const imported = useImport(id).data;
-	const settled = isSettled(imported);
+	const failureAction = useImportFailureAction();
+	const openImported = useOpenImported();
+	const lost = entry.failedPolls >= CANT_CHECK_AFTER;
+	const poll = useQuery(
+		getGetImportQueryOptions(entry.id, {
+			query: {
+				refetchInterval: (query) =>
+					isSettled(query.state.data)
+						? false
+						: lost
+							? LOST_POLL_MS
+							: RUN_POLL_MS,
+			},
+		}),
+	);
+	const { id } = entry;
+	const { data: imported, error, errorUpdatedAt } = poll;
 	const told = useRef(false);
 
 	useEffect(() => {
-		if (!settled || !imported || told.current) return;
+		if (errorUpdatedAt === 0) return;
+		const { forget, pollFailed } = useImportTray.getState();
+		if (isApiNotFound(error)) forget(id);
+		else pollFailed(id);
+	}, [id, error, errorUpdatedAt]);
+
+	useEffect(() => {
+		if (imported && !isSettled(imported))
+			useImportTray.getState().update(imported);
+	}, [imported]);
+
+	useEffect(() => {
+		if (!imported || !isSettled(imported) || told.current) return;
 		told.current = true;
+		const { forget, update } = useImportTray.getState();
+		if (watched) {
+			forget(imported.id);
+			return;
+		}
+		update(imported);
+		const name = imported.name;
 		if (imported.status === "succeeded") {
 			landImported(queryClient, imported);
 			const shown = toast.add({
 				title: title(imported),
-				description: summary(imported),
+				description: summary(countsOf(imported)),
 				type: "success",
 				actionProps: {
 					children: t`Open`,
 					onClick: () => {
 						toast.close(shown);
-						void navigate({
-							to: "/projects/$project/networks/$name",
-							params: { project: imported.project, name: imported.name },
-							state: (previous) => ({ ...previous, imported }),
-						});
+						openImported(imported);
 					},
 				},
 			});
 		} else if (imported.status === "failed") {
-			toast.add({
-				title: t`Could not import ${imported.name}`,
-				description: imported.error ?? undefined,
-				type: "error",
-			});
+			void queryClient
+				.fetchQuery(getListNetworksQueryOptions(imported.project))
+				.then(
+					(networks) => networks.items.map((network) => network.name),
+					() => [],
+				)
+				.then((names) => {
+					const action = failureAction(
+						{ ...entry, failure_reason: imported.failure_reason ?? null },
+						names,
+					);
+					const shown = toast.add({
+						title: t`Couldn't import ${name}`,
+						description: imported.error ?? undefined,
+						type: "error",
+						actionProps: {
+							children: action.label,
+							onClick: () => {
+								toast.close(shown);
+								action.onClick();
+							},
+						},
+					});
+				});
 		}
-		onSettled();
-	}, [settled, imported, queryClient, navigate, summary, title, onSettled, t]);
+	}, [
+		imported,
+		watched,
+		entry,
+		queryClient,
+		summary,
+		title,
+		failureAction,
+		openImported,
+		t,
+	]);
 
 	return null;
 }
@@ -286,6 +360,10 @@ function ImportNetworkForm({
 					params: { name, format },
 				});
 				queryClient.setQueryData(getGetImportQueryKey(accepted.id), accepted);
+				rememberUpload(accepted.id, value.file, format);
+				const tray = useImportTray.getState();
+				tray.track(accepted);
+				tray.watch(accepted.id);
 				setImportId(accepted.id);
 				onRunningChange(accepted.id);
 			} catch (error) {
@@ -583,7 +661,7 @@ function ImportProgress({
 			onSucceeded(imported);
 			toast.add({
 				title: title(imported),
-				description: summary(imported),
+				description: summary(countsOf(imported)),
 				type: "success",
 			});
 		} else if (imported.failure_reason === "network-exists")

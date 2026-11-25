@@ -225,6 +225,7 @@ const currentStep = (dialog: ReturnType<typeof within>) =>
 	dialog.getByRole("listitem", { current: "step" });
 
 const poll = () => act(() => vi.advanceTimersByTimeAsync(1_000));
+const trayPoll = () => act(() => vi.advanceTimersByTimeAsync(5_000));
 
 const pathOf = (router: { history: { location: { pathname: string } } }) =>
 	decodeURIComponent(router.history.location.pathname);
@@ -498,10 +499,10 @@ test("Continue in background closes the dialog, and success then toasts with Ope
 		screen.getByRole("button", { name: "Continue in background" }),
 	);
 	expect(
-		screen.queryByRole("dialog", { name: "Importing scigrid-de 2" }),
+		screen.queryByRole("button", { name: "Continue in background" }),
 	).toBeNull();
 	current = succeeded();
-	await poll();
+	await trayPoll();
 
 	// Assert
 	expect(await screen.findByText("Imported scigrid-de 2")).toBeVisible();
@@ -528,7 +529,7 @@ test("a count of one reads in the singular", async () => {
 
 	// Act
 	current = succeeded({ buses: 1, lines: 1, snapshots: 1 });
-	await poll();
+	await trayPoll();
 
 	// Assert
 	expect(await screen.findByText("1 bus · 1 line · 1 snapshot")).toBeVisible();
@@ -677,7 +678,7 @@ test("a background import that left values out says how many in its toast", asyn
 		warnings: leftOut(2),
 		dropped_warnings: 3,
 	});
-	await poll();
+	await trayPoll();
 
 	// Assert
 	expect(
@@ -767,7 +768,7 @@ test("an import opened from the background toast shows the Imported tile", async
 		screen.getByRole("button", { name: "Continue in background" }),
 	);
 	current = importedWithWarnings();
-	await poll();
+	await trayPoll();
 
 	// Act
 	await userEvent.click(await screen.findByRole("button", { name: "Open" }));
@@ -862,7 +863,7 @@ test("the toast's Open is used once, so it cannot bring back a dismissed tile", 
 		screen.getByRole("button", { name: "Continue in background" }),
 	);
 	current = importedWithWarnings();
-	await poll();
+	await trayPoll();
 	await userEvent.click(await screen.findByRole("button", { name: "Open" }));
 	await importedTile();
 

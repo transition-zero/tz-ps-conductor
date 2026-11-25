@@ -1,0 +1,231 @@
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import {
+	getCancelImportMockHandler,
+	getGetImportMockHandler,
+	getGetImportResponseMock,
+} from "@tz-ps-conductor/sdk/generated/imports/imports.msw";
+import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
+import { getListNetworksMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
+import { HttpResponse, http } from "msw";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { useImportTray } from "@/features/networks/use-import-tray";
+import {
+	act,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
+import { server } from "@/test/server";
+
+const empty = { items: [], total: 0, limit: 0, offset: 0 };
+
+function anImport(overrides: Partial<NetworkImport> = {}): NetworkImport {
+	return getGetImportResponseMock({
+		id: "imp-1",
+		project: "vn",
+		name: "SciGRID 2035",
+		file_name: "scigrid_de.nc",
+		status: "running",
+		phase: "saving",
+		submitted_at: new Date().toISOString(),
+		started_at: new Date().toISOString(),
+		finished_at: null,
+		error: null,
+		failure_reason: null,
+		network: null,
+		warnings: [],
+		dropped_warnings: 0,
+		...overrides,
+	});
+}
+
+function problem(status: number, slug: string, detail: string) {
+	return HttpResponse.json(
+		{ type: `/problems/${slug}`, status, detail },
+		{ status, headers: { "content-type": "application/problem+json" } },
+	);
+}
+
+let current: NetworkImport;
+
+beforeEach(() => {
+	current = anImport();
+	server.use(
+		getGetCapabilitiesMockHandler(),
+		getListRunsMockHandler(empty),
+		http.get("*/networks", () => HttpResponse.json(empty)),
+		http.get("*/projects", () => HttpResponse.json(empty)),
+		getListNetworksMockHandler(empty),
+		getGetImportMockHandler(() => current),
+	);
+});
+
+afterEach(() => {
+	vi.useRealTimers();
+});
+
+async function showTray(...imports: NetworkImport[]) {
+	for (const imported of imports) useImportTray.getState().track(imported);
+	await renderWithRouter({ initialLocation: "/" });
+}
+
+const trayPoll = () => act(() => vi.advanceTimersByTimeAsync(5_000));
+
+async function openTray(name: RegExp | string) {
+	await userEvent.click(await screen.findByRole("button", { name }));
+	return within(await screen.findByRole("dialog", { name: "Imports" }));
+}
+
+test("a running import shows in the top bar, and the popover names its step", async () => {
+	// Arrange
+	await showTray(anImport());
+
+	// Act
+	const tray = await openTray("Imports: 1 running");
+
+	// Assert
+	expect(
+		screen.getByRole("button", { name: "Imports: 1 running" }),
+	).toHaveTextContent("Importing 1");
+	expect(tray.getByText("SciGRID 2035")).toBeVisible();
+	expect(tray.getByText(/Saving components/)).toBeVisible();
+	expect(tray.getByText("into vn")).toBeVisible();
+});
+
+test("Cancel cancels the import and drops it from the tray", async () => {
+	// Arrange
+	server.use(
+		getCancelImportMockHandler(() => anImport({ status: "cancelled" })),
+	);
+	await showTray(anImport());
+	const tray = await openTray("Imports: 1 running");
+
+	// Act
+	await userEvent.click(tray.getByRole("button", { name: "Cancel" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("button", { name: /^Imports/ })).toBeNull(),
+	);
+});
+
+test("a cancel refused as import-finished shows the import as it ended", async () => {
+	// Arrange
+	server.use(
+		http.post("*/imports/:id\\:cancel", () =>
+			problem(409, "import-finished", "The import has finished."),
+		),
+	);
+	await showTray(anImport());
+	const tray = await openTray("Imports: 1 running");
+	current = anImport({
+		status: "failed",
+		error: "The file holds values a network cannot take.",
+	});
+
+	// Act
+	await userEvent.click(tray.getByRole("button", { name: "Cancel" }));
+
+	// Assert
+	expect(
+		await tray.findByText("The file holds values a network cannot take."),
+	).toBeVisible();
+	expect(tray.getByRole("button", { name: "Try another file" })).toBeVisible();
+});
+
+test("only failed and finished imports leave an icon button, and a failure toasts", async () => {
+	// Arrange
+	vi.useFakeTimers({
+		shouldAdvanceTime: true,
+		toFake: ["setInterval", "clearInterval"],
+	});
+	await showTray(anImport());
+	current = anImport({
+		status: "failed",
+		failure_reason: "network-file-unreadable",
+		error: "Not a PyPSA file.",
+	});
+
+	// Act
+	await trayPoll();
+
+	// Assert
+	expect(await screen.findByText("Couldn't import SciGRID 2035")).toBeVisible();
+	const button = screen.getByRole("button", { name: "Imports: 1 failed" });
+	expect(button).not.toHaveTextContent("Importing");
+	const tray = await openTray("Imports: 1 failed");
+	expect(tray.getByRole("button", { name: "Choose format" })).toBeVisible();
+	await userEvent.click(tray.getByRole("button", { name: "Dismiss" }));
+	await waitFor(() =>
+		expect(screen.queryByRole("button", { name: /^Imports/ })).toBeNull(),
+	);
+});
+
+test("a success stays in the tray until opened", async () => {
+	// Arrange
+	vi.useFakeTimers({
+		shouldAdvanceTime: true,
+		toFake: ["setInterval", "clearInterval"],
+	});
+	await showTray(anImport());
+	current = anImport({
+		status: "succeeded",
+		finished_at: new Date().toISOString(),
+	});
+	await trayPoll();
+
+	// Act
+	const tray = await openTray("Imports");
+
+	// Assert
+	expect(tray.getByText("Imported SciGRID 2035")).toBeVisible();
+	expect(tray.getByRole("button", { name: "Open" })).toBeVisible();
+});
+
+test("after three failed checks the entry says it cannot check, and Stop following drops it", async () => {
+	// Arrange
+	vi.useFakeTimers({
+		shouldAdvanceTime: true,
+		toFake: ["setInterval", "clearInterval"],
+	});
+	server.use(
+		http.get("*/imports/:id", () => new HttpResponse(null, { status: 503 })),
+	);
+	await showTray(anImport());
+
+	// Act
+	await trayPoll();
+	await trayPoll();
+	await trayPoll();
+
+	// Assert
+	const tray = await openTray("Imports: 1 running");
+	expect(
+		tray.getByText("Can't check on this import. Trying again."),
+	).toBeVisible();
+	expect(tray.getByText(/^Last seen saving components/)).toBeVisible();
+	await userEvent.click(tray.getByRole("button", { name: "Stop following" }));
+	await waitFor(() =>
+		expect(screen.queryByRole("button", { name: /^Imports/ })).toBeNull(),
+	);
+});
+
+test("an import the server no longer knows is dropped", async () => {
+	// Arrange
+	server.use(
+		http.get("*/imports/:id", () =>
+			problem(404, "import-not-found", "No such import."),
+		),
+	);
+
+	// Act
+	await showTray(anImport());
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("button", { name: /^Imports/ })).toBeNull(),
+	);
+});
