@@ -138,6 +138,9 @@ class _InlineExecutor:
         # After construction, because a Runner builds its worker and needs the executor to.
         self._worker = worker
 
+    def discard_solve(self, job_id: str) -> None:
+        pass
+
     def cancel_solve(self, job_id: str) -> None:
         return None
 

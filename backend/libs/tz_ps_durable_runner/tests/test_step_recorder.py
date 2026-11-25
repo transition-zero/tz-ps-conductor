@@ -9,6 +9,7 @@ import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from datetime import datetime
 from typing import Any
 
 import pytest
@@ -25,7 +26,7 @@ from tz_ps_durable_runner import (
 )
 from tz_ps_durable_runner.errors import WorkflowRunsNotBoundError
 from tz_ps_durable_runner.runtime import build_run_workflow_id
-from tz_ps_models import NewVersionTarget, StoredVersionInput
+from tz_ps_models import NewVersionTarget, RunRetention, StoredVersionInput
 from tz_ps_ports import StepNotRecordedError, StepRecorder
 
 _TIMEOUT_SECONDS = 30.0
@@ -69,6 +70,9 @@ class _RecordingWorkflowRuns:
     def run(self, run_id: str, recorder: StepRecorder) -> None:
         self.recorders.append(recorder)
         recorder.run_step("load", _call, run_id)
+
+    def discard_expired_runs(self, retention: RunRetention, now: datetime) -> list[str]:
+        return []
 
     def find_missing_step_package(self, run_id: str) -> str | None:
         return None

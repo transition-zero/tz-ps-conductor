@@ -65,6 +65,9 @@ class _RecordingExecutor:
         self._store = store
         self._lock = threading.Lock()
 
+    def discard_solve(self, job_id: str) -> None:
+        pass
+
     def cancel_solve(self, job_id: str) -> None:
         return None
 

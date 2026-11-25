@@ -29,6 +29,9 @@ class _NoExecutor:
     def submit_solve(self, job_id: str, input: RunInput, target: RunTarget, params: object) -> None:
         raise AssertionError("this process submits nothing")
 
+    def discard_solve(self, job_id: str) -> None:
+        pass
+
     def cancel_solve(self, job_id: str) -> None:
         return None
 

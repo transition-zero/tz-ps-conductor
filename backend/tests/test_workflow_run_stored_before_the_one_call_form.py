@@ -6,7 +6,7 @@ import pytest
 from pydantic import JsonValue
 from tz_ps_models import StepStatus, WorkflowRunRecord, WorkflowRunRequest, WorkflowRunStatus
 from tz_ps_ports import InProcessStepRecorder
-from tz_ps_testing.workflow_runs import write_run_code
+from tz_ps_testing.workflow_runs import NO_DELETIONS, write_run_code
 from tz_ps_workflow._durable_runs import WorkflowEngine
 from tz_ps_workflow.graph import read_run_graph
 
@@ -65,7 +65,7 @@ def test_a_run_stored_before_the_one_call_form_recovers_and_runs_to_its_end() ->
     record = _store_run_before_the_one_call_form()
 
     # Act
-    WorkflowEngine(get_workflow_run_store(), get_object_store()).run(
+    WorkflowEngine(get_workflow_run_store(), get_object_store(), NO_DELETIONS).run(
         record.run_id, InProcessStepRecorder()
     )
 

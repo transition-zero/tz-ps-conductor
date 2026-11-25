@@ -624,6 +624,9 @@ class _InlineExecutor:
     def bind(self, worker: LocalSolveWorker) -> None:
         self._worker = worker
 
+    def discard_solve(self, job_id: str) -> None:
+        pass
+
     def cancel_solve(self, job_id: str) -> None:
         return None
 

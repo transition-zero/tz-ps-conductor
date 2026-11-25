@@ -47,6 +47,7 @@ from tz_ps_ports import (
     ObjectStore,
     ScheduledJobs,
     SolverDependencies,
+    WorkflowRunDeletions,
     WorkflowRunExecutor,
     WorkflowRuns,
 )
@@ -91,6 +92,7 @@ from tz_ps_conductor.run_history import RETENTION_BY_PLAN, RunHistoryConfig
 from tz_ps_conductor.series_patch import SeriesStagingSpace
 from tz_ps_conductor.telemetry import stop_telemetry
 from tz_ps_conductor.visible_memory import read_visible_memory_bytes
+from tz_ps_conductor.workflow_run_deletions import RunnerWorkflowRunDeletions
 
 if TYPE_CHECKING:
     from tz_ps_conductor.network_exports import NetworkExports
@@ -115,6 +117,7 @@ _runner: Runner | None = None
 _persistence: Persistence | None = None
 _object_store: ObjectStore | None = None
 _root_lock: RootLock | None = None
+_workflow_runs: WorkflowRuns | None = None
 # Logged once logging is configured, which happens only after the config is read.
 _root_move: RootMove | None = None
 _network_file_formats: tuple[NetworkFileFormat, ...] | None = None
@@ -183,12 +186,14 @@ def _register_installed_frameworks() -> None:
 
 
 def discover_workflow_runs(
-    workflow_run_store: WorkflowRunStore, object_store: ObjectStore
+    workflow_run_store: WorkflowRunStore,
+    object_store: ObjectStore,
+    deletions: WorkflowRunDeletions,
 ) -> WorkflowRuns | None:
     """The workflow engine, which ``tz_ps_workflow`` announces because this package may not
-    import it. The entry point names a callable that takes the two stores and answers the
-    engine. ``None`` when no package announces one, or when it fails to load; a run that
-    reaches a runtime with none then fails."""
+    import it. The entry point names a callable that takes the two stores and the deletions,
+    and answers the engine. ``None`` when no package announces one, or when it fails to
+    load; a run that reaches a runtime with none then fails."""
     found = sorted(
         importlib.metadata.entry_points(group=WORKFLOW_RUNS_ENTRY_POINT_GROUP),
         key=lambda entry_point: entry_point.name,
@@ -202,16 +207,17 @@ def discover_workflow_runs(
         )
     if not found:
         return None
-    return _load_workflow_runs(found[0], workflow_run_store, object_store)
+    return _load_workflow_runs(found[0], workflow_run_store, object_store, deletions)
 
 
 def _load_workflow_runs(
     entry_point: importlib.metadata.EntryPoint,
     workflow_run_store: WorkflowRunStore,
     object_store: ObjectStore,
+    deletions: WorkflowRunDeletions,
 ) -> WorkflowRuns | None:
     try:
-        return cast(WorkflowRuns, entry_point.load()(workflow_run_store, object_store))
+        return cast(WorkflowRuns, entry_point.load()(workflow_run_store, object_store, deletions))
     except Exception:
         logger.exception("skipping the workflow engine %r", entry_point.value)
         return None
@@ -376,7 +382,8 @@ def get_export_space() -> ExportSpace:
 
 def clear_dependencies() -> None:
     """For tests: the config file is read once, so point the env var then call this."""
-    global _sections, _object_store, _frameworks_discovered, _network_file_formats, _root_move
+    global _sections, _object_store, _frameworks_discovered, _workflow_runs
+    global _network_file_formats, _root_move
     with _lock:
         try:
             stop_runner()
@@ -391,6 +398,7 @@ def clear_dependencies() -> None:
                 _sections = None
                 _root_move = None
                 _object_store = None
+                _workflow_runs = None
 
 
 def build_logging_config() -> LoggingConfig:
@@ -482,11 +490,25 @@ def _build_durable_runner_dependencies(
         exports=build_network_exports(DbosExportExecutor(get_export_store())),
         export_store=get_export_store(),
         export_space=get_export_space(),
-        workflow_runs=discover_workflow_runs(get_workflow_run_store(), object_store),
+        workflow_runs=get_workflow_runs(),
         workflow_run_store=get_workflow_run_store(),
         heartbeats=get_persistence().heartbeat_store,
         scheduled_jobs=_find_scheduled_jobs(),
     )
+
+
+def get_workflow_runs() -> WorkflowRuns | None:
+    """``None`` when no package announces an engine, so a run that reaches this process
+    fails and a sweep deletes nothing."""
+    global _workflow_runs
+    with _lock:
+        if _workflow_runs is None:
+            _workflow_runs = discover_workflow_runs(
+                get_workflow_run_store(),
+                get_object_store(),
+                RunnerWorkflowRunDeletions(get_runner, get_workflow_run_executor),
+            )
+        return _workflow_runs
 
 
 def _find_scheduled_jobs() -> ScheduledJobs | None:

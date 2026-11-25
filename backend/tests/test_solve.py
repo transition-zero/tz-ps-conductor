@@ -54,6 +54,9 @@ class _Solver:
 
 
 class _RaisingExecutor:
+    def discard_solve(self, job_id: str) -> None:
+        pass
+
     def cancel_solve(self, job_id: str) -> None:
         return None
 

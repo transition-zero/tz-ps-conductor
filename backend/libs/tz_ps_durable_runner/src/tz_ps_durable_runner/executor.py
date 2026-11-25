@@ -22,7 +22,9 @@ from tz_ps_durable_runner.runtime import (
     IMPORT_QUEUE_NAME,
     MEASURES_QUEUE_NAME,
     QUEUE_NAME,
+    build_run_workflow_id,
     build_workflow_id,
+    delete_workflows,
     export_durably,
     import_durably,
     solve_durably,
@@ -67,6 +69,12 @@ class DbosExecutor(Executor):
             DBOS.cancel_workflow, self._dispatches.get_job(job_id).workflow_id
         )
 
+    def discard_solve(self, job_id: str) -> None:
+        workflow_id = self._dispatches.get_job(job_id).workflow_id
+        if workflow_id is None:
+            return
+        delete_workflows([workflow_id])
+
 
 class DbosImportExecutor(ImportExecutor):
     def __init__(self, dispatches: ImportStore) -> None:
@@ -107,6 +115,9 @@ class DbosWorkflowRunExecutor(WorkflowRunExecutor):
 
     def submit_workflow_run(self, run_id: str) -> None:
         submit_workflow_run(run_id)
+
+    def discard_workflow_run(self, run_id: str) -> None:
+        delete_workflows([build_run_workflow_id(run_id)])
 
 
 def _cancel_off_the_event_loop(cancel: Callable[[str], None], workflow_id: str | None) -> None:

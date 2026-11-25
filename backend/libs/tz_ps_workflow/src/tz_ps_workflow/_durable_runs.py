@@ -1,16 +1,23 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from typing import Final
 
 from tz_ps_datawarehouse import WorkflowRunStore
-from tz_ps_models import WorkflowRunRecord, WorkflowRunStatus
-from tz_ps_ports import ObjectStore, StepNotRecordedError, StepRecorder
+from tz_ps_models import ObjectKey, RunRetention, WorkflowRunRecord, WorkflowRunStatus
+from tz_ps_ports import (
+    ObjectStore,
+    StepNotRecordedError,
+    StepRecorder,
+    WorkflowRunDeletions,
+)
 
 from tz_ps_workflow._engine import EngineModule, EngineRun, run_to_end
 from tz_ps_workflow._registry import discover_steps
 from tz_ps_workflow._run_ends import set_run_end
 from tz_ps_workflow._run_report import RunReport
+from tz_ps_workflow._step_objects import build_run_prefix
 from tz_ps_workflow._stored_runs import StoredRun, load_stored_run
 from tz_ps_workflow.errors import (
     NotGeneratedCodeError,
@@ -31,9 +38,15 @@ class WorkflowEngine:
     """The engine that the ``tz_ps_conductor.workflow_runs`` entry point announces. It reads
     each run from storage, so a run continues in any process after a restart."""
 
-    def __init__(self, workflow_run_store: WorkflowRunStore, object_store: ObjectStore) -> None:
+    def __init__(
+        self,
+        workflow_run_store: WorkflowRunStore,
+        object_store: ObjectStore,
+        deletions: WorkflowRunDeletions,
+    ) -> None:
         self._store = workflow_run_store
         self._object_store = object_store
+        self._deletions = deletions
 
     def run(self, run_id: str, recorder: StepRecorder) -> None:
         store = self._store
@@ -48,6 +61,38 @@ class WorkflowEngine:
         except Exception as fault:
             # An escape would leave the run queued or running for good.
             _record_fault(store, record, fault)
+
+    def discard_expired_runs(self, retention: RunRetention, now: datetime) -> list[str]:
+        discarded = [
+            run_id
+            for run_id in self._store.list_expired_runs(retention, now)
+            if self._discard_unless_a_solve_runs(run_id)
+        ]
+        if discarded:
+            logger.info("deleted %d expired workflow runs", len(discarded))
+        return discarded
+
+    def _discard_unless_a_solve_runs(self, run_id: str) -> bool:
+        """Answers whether the run went. A run that a solve still writes to is left for
+        the next sweep."""
+        if self._deletions.has_live_solves(run_id):
+            logger.info("keeping expired workflow run %r while a solve of it runs", run_id)
+            return False
+        self._discard_run(run_id)
+        return True
+
+    def _discard_run(self, run_id: str) -> None:
+        """The record goes last, so a crash leaves the next sweep to finish the run."""
+        self._deletions.delete_solves_of(run_id)
+        self._deletions.discard_workflow_run(run_id)
+        self._discard_objects_of(run_id)
+        self._store.delete(run_id)
+
+    def _discard_objects_of(self, run_id: str) -> None:
+        # Read the listing whole first: the loop deletes what the iterator walks.
+        prefix = ObjectKey(build_run_prefix(run_id))
+        for key in list(self._object_store.iterate_keys_under(prefix)):
+            self._object_store.discard(key)
 
     def find_missing_step_package(self, run_id: str) -> str | None:
         registry = discover_steps()

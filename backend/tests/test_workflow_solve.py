@@ -31,7 +31,12 @@ from tz_ps_ports import (
 )
 from tz_ps_runner import SolverRegistry
 from tz_ps_testing.handover_keys import build_handover_keys, build_handover_keys_with_run_values
-from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run, list_step_keys_and_statuses
+from tz_ps_testing.workflow_runs import (
+    NO_DELETIONS,
+    RUN_PROJECT,
+    get_finished_run,
+    list_step_keys_and_statuses,
+)
 from tz_ps_testing.workflow_steps import append_solve_result
 from tz_ps_workflow import Var, Workflow, WorkflowRun, get_workflow_run
 from tz_ps_workflow._durable_runs import WorkflowEngine
@@ -381,7 +386,7 @@ def test_a_run_that_the_engine_reads_from_the_store_solves_with_its_stored_solve
     store.create(recovered, store.get(started.run_id).request, executor_id=executor_id)
 
     # Act
-    WorkflowEngine(store, get_object_store()).run(recovered, InProcessStepRecorder())
+    WorkflowEngine(store, get_object_store(), NO_DELETIONS).run(recovered, InProcessStepRecorder())
 
     # Assert
     _, line = kept.read_text(encoding="utf-8").splitlines()
@@ -418,7 +423,7 @@ def test_a_solve_step_that_meets_a_run_submitted_before_targets_named_run_values
     submitted_before = _submit_the_solve_before_targets_named_run_values(recovered)
 
     # Act
-    WorkflowEngine(store, get_object_store()).run(recovered, InProcessStepRecorder())
+    WorkflowEngine(store, get_object_store(), NO_DELETIONS).run(recovered, InProcessStepRecorder())
 
     # Assert
     assert store.get(recovered).status is WorkflowRunStatus.SUCCEEDED
