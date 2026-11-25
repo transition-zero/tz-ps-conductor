@@ -1,5 +1,34 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import {
+	createJSONStorage,
+	persist,
+	type StateStorage,
+} from "zustand/middleware";
+
+// A browser that refuses a write (a full quota) still keeps the way in memory.
+const bestEffort: StateStorage = {
+	getItem: (name) => {
+		try {
+			return localStorage.getItem(name);
+		} catch {
+			return null;
+		}
+	},
+	setItem: (name, value) => {
+		try {
+			localStorage.setItem(name, value);
+		} catch {
+			// Kept in memory only.
+		}
+	},
+	removeItem: (name) => {
+		try {
+			localStorage.removeItem(name);
+		} catch {
+			// Kept in memory only.
+		}
+	},
+};
 
 // Import CSV… is never remembered.
 export type AddWay = "row" | "panel";
@@ -26,6 +55,10 @@ export const useAddWay = create<{
 				};
 			},
 		}),
-		{ name: "conductor:add-way", partialize: ({ way }) => ({ way }) },
+		{
+			name: "conductor:add-way",
+			storage: createJSONStorage(() => bestEffort),
+			partialize: ({ way }) => ({ way }),
+		},
 	),
 );

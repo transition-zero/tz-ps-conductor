@@ -1018,7 +1018,7 @@ function ImportReasonsLine({
 }
 
 const HEAD =
-	"sticky top-0 z-1 h-8.5 border-e border-b bg-background px-2.5 text-start text-xs font-semibold whitespace-nowrap text-muted-foreground last:border-e-0";
+	"sticky top-0 z-1 h-8.5 border-e border-b bg-card px-2.5 text-start text-xs font-semibold whitespace-nowrap text-muted-foreground last:border-e-0";
 const CELL = "h-8.5 border-e border-b px-2.5 whitespace-nowrap last:border-e-0";
 
 const isNumber = (field: FieldDescription) =>

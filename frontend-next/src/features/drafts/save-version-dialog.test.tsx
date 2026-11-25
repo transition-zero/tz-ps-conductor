@@ -32,7 +32,7 @@ import {
 import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
-import { editField } from "@/features/drafts/draft";
+import { createEntry, editField } from "@/features/drafts/draft";
 import {
 	DRAFT_STORE,
 	draftKey,
@@ -4320,6 +4320,55 @@ test("Save and solve of a draft that settles away entirely solves the base versi
 	await waitFor(() => expect(solves).toHaveLength(1));
 	expect(solves[0]?.ifMatch).toBe('"v7"');
 	expect(batches).toHaveLength(0);
+});
+
+test("a create that lands while the save waits on the store, with a required field empty, is held, not sent", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			generators: [
+				field("bus", { value_type: "string", required: true, rank: 0 }),
+				...FIELDS,
+			],
+		},
+		rows: { generators: GENERATORS },
+	});
+	saves();
+	await open();
+	const dialog = await openSave();
+	let release = () => {};
+	gate.hold = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	onTestFinished(() => {
+		gate.hold = undefined;
+		release();
+	});
+	fireEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Keep editing" })).toBeDisabled(),
+	);
+	updateDraft("gb", "zonal", "v7", (draft) => ({
+		...draft,
+		entries: [
+			...draft.entries,
+			createEntry({ type: "generators", name: "G9" }, {}),
+		],
+	}));
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+	// Act
+	release();
+
+	// Assert
+	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+	expect(batches).toEqual([]);
+	expect(
+		within(
+			dialog.getByRole("list", { name: "Required fields left empty" }),
+		).getByText("G9"),
+	).toBeVisible();
+	expect(dialog.getByRole("button", { name: "Save v4" })).toBeDisabled();
 });
 
 test("a solve that fails after the draft settled away can be tried again, on the base version", async () => {

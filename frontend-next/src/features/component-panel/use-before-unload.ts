@@ -1,6 +1,5 @@
 import { useEffect } from "react";
 
-// The browser's own Leave site? prompt while `active`.
 export function useBeforeUnload(active: boolean): void {
 	useEffect(() => {
 		if (!active) return;

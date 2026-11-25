@@ -4379,6 +4379,22 @@ describe("editing", () => {
 		});
 	});
 
+	test("Escape with focus on the panel's frame, not a control, returns to view mode", async () => {
+		// Arrange
+		await openMap();
+		const aside = await editLine();
+		aside.focus();
+
+		// Act
+		await userEvent.keyboard("{Escape}");
+
+		// Assert
+		expect(
+			await within(aside).findByRole("heading", { name: "n-c" }),
+		).toBeVisible();
+		expect(screen.getByRole("complementary")).toBe(aside);
+	});
+
 	test("Escape in view mode closes the drawer", async () => {
 		// Arrange
 		const { router } = await openMap();
