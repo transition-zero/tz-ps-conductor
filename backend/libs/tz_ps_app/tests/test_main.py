@@ -530,6 +530,7 @@ def start_serve(tmp_path: Path) -> Iterator[Callable[..., _Process]]:
                 stdin=subprocess.PIPE,
                 stdout=out,
                 stderr=err,
+                **_build_process_group_options(),
             )
         started.append(_Process(process, stdout, stderr))
         return started[-1]
