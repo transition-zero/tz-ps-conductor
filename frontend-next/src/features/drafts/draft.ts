@@ -916,8 +916,10 @@ export function deletedBy(
 	return indexOf(draft).deletes.get(key.type)?.get(key.name);
 }
 
-// Whether `name` names a component of `type` the draft deletes, under its saved name or
-// the one the draft gives it.
+/**
+ * Whether `name` names a component of `type` the draft deletes, under its saved name or
+ * the one the draft gives it.
+ */
 export function deletedNamed(
 	draft: Draft,
 	type: string,
@@ -930,8 +932,10 @@ export function deletedNamed(
 	return renamed !== undefined && deletedBy(draft, renamed) !== undefined;
 }
 
-// Takes back every delete that takes the component, its own and each cascade that
-// holds it, so what shows again is what Save keeps, and each delete restored with them.
+/**
+ * Takes back every delete that takes the component, its own and each cascade that
+ * holds it, so what shows again is what Save keeps, and each delete restored with them.
+ */
 export function restoreComponent(draft: Draft, key: EntryKey): Draft {
 	let entries = draft.entries.filter(
 		(entry) =>

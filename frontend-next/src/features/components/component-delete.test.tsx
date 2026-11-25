@@ -4266,3 +4266,163 @@ test("a create a cascade strikes is still marked as added in the draft", async (
 		within(cell("G9", "name")).getByText("Added in your draft"),
 	).toBeInTheDocument();
 });
+
+test("a delete in a draft of only series changes reads what refers to the bus at the draft's version", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v6",
+		entries: [],
+		series: { buses: { v_mag_pu_set: { Z1_1: { "0": "1.02" } } } },
+	});
+	const versions: (string | null)[] = [];
+	server.use(
+		getGetComponentReferrersMockHandler(({ request }) => {
+			versions.push(new URL(request.url).searchParams.get("version"));
+			return { ...NONE, version_id: "v6" };
+		}),
+	);
+	await open();
+
+	// Act
+	await deleteTicked("Z1_3");
+
+	// Assert
+	await waitFor(() => expect(versions).not.toEqual([]));
+	expect(versions).toEqual(["v6"]);
+});
+
+test("a listed line an edit points at the bus through another field while the confirm reads run is listed again, and the delete waits for another confirm", async () => {
+	// Arrange
+	const release = holdDescription("stores");
+	await open();
+	await deleteTicked("Z1_3");
+	await screen.findByRole("dialog", { name: "Delete bus Z1_3?" });
+	act(() => {
+		updateDraft("gb", "zonal", "v7", (current) => ({
+			...current,
+			entries: [
+				...current.entries,
+				{
+					op: "delete",
+					type: "stores",
+					name: "S1",
+					cascade: false,
+					referrers: [],
+				},
+			],
+		}));
+	});
+	await confirm();
+	const swapped = line("Z1_3-Z1_2", "Z1_3", "Z1_2");
+	act(() => {
+		updateDraft("gb", "zonal", "v7", (current) =>
+			editField(
+				editField(
+					current,
+					{ type: "lines", name: "Z1_3-Z1_2" },
+					"bus0",
+					"Z1_2",
+					swapped,
+				),
+				{ type: "lines", name: "Z1_3-Z1_2" },
+				"bus1",
+				"Z1_3",
+				swapped,
+			),
+		);
+	});
+
+	// Act
+	release();
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Delete bus Z1_3?" }),
+	);
+	const listed = dialog
+		.getByRole("list", { name: "Deleted with it" })
+		.querySelectorAll("li");
+	expect([...listed].map((each) => each.textContent)).toContain(
+		"Z1_3-Z1_2Line · bus1",
+	);
+	expect(
+		((await stored())?.entries ?? []).filter(
+			(entry) => (entry as DraftEntry).type === "buses",
+		),
+	).toEqual([]);
+});
+
+test("a Save refusal of a field that points at a deleted component is the cell's hover text", async () => {
+	// Arrange
+	storeDraft([
+		{
+			op: "update",
+			type: "generators",
+			name: "G1",
+			patch: { bus: "Z1_3" },
+			before: { bus: "Z2_1" },
+		},
+		{
+			op: "delete",
+			type: "buses",
+			name: "Z1_3",
+			cascade: false,
+			referrers: [],
+		},
+	]);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await waitFor(() =>
+		expect(
+			within(cell("G1", "bus")).getByText("Z1_3 is deleted in your draft."),
+		).toBeInTheDocument(),
+	);
+
+	// Act
+	act(() =>
+		useSaveVersion.getState().refuse(KEY, [
+			{
+				entry: { type: "generators", name: "G1" },
+				field: "bus",
+				message: "Bus Z1_3 does not exist.",
+				part: "components",
+				sentOp: "update",
+			},
+		]),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			within(cell("G1", "bus")).getByText("Z1_3").closest("[title]"),
+		).toHaveAttribute("title", "Bus Z1_3 does not exist."),
+	);
+	expect(
+		within(cell("G1", "bus")).getByText("Z1_3 is deleted in your draft."),
+	).toBeInTheDocument();
+});
+
+test("a slow quiet delete leaves focus on the filter the user moved to while it was read", async () => {
+	// Arrange
+	storeDraft([
+		{ op: "create", type: "buses", name: "Z9", id: "z9", body: {} },
+		{ op: "create", type: "buses", name: "Z8", id: "z8", body: {} },
+	]);
+	const release = holdDescription("generators");
+	await open();
+	await screen.findByTestId(gridTestId.cell("Z9", "name"));
+	await deleteTicked("Z9");
+	const filter = screen.getByRole("searchbox", { name: "Filter rows" });
+	await userEvent.click(filter);
+
+	// Act
+	release();
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByTestId(gridTestId.cell("Z9", "name"))).toBeNull(),
+	);
+	await act(() => draftsSettled());
+	expect(filter).toHaveFocus();
+});

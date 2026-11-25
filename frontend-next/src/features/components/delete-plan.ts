@@ -302,8 +302,10 @@ const existingDeletes = (draft: Draft): Node[] =>
 			: [],
 	);
 
-// The types whose rows a plan of `roots` needs to know what refers to each component it
-// takes.
+/**
+ * The types whose rows a plan of `roots` needs to know what refers to each component it
+ * takes.
+ */
 export function takenTypes(
 	draft: Draft,
 	roots: readonly DeleteRoot[],
@@ -323,14 +325,16 @@ export function takenTypes(
 	return types;
 }
 
-// A chosen root a draft change has since taken away is left out. A create leaves the
-// draft with every create that requires it; a saved row that requires it becomes a
-// root of its own, unless another delete already takes it, when only its end naming the
-// create goes back. A saved root a held delete's cascade takes once the root's own
-// edits go joins that delete, as the server's cascade would take it first. A saved root
-// inside another's cascade joins only through it. A component already deleted stays
-// among a new cascade's referrers, so a Restore of the other delete leaves it deleted,
-// but is not listed again.
+/**
+ * A chosen root a draft change has since taken away is left out. A create leaves the
+ * draft with every create that requires it; a saved row that requires it becomes a
+ * root of its own, unless another delete already takes it, when only its end naming the
+ * create goes back. A saved root a held delete's cascade takes once the root's own
+ * edits go joins that delete, as the server's cascade would take it first. A saved root
+ * inside another's cascade joins only through it. A component already deleted stays
+ * among a new cascade's referrers, so a Restore of the other delete leaves it deleted,
+ * but is not listed again.
+ */
 export function planDeletes(
 	draft: Draft,
 	roots: readonly DeleteRoot[],
@@ -360,22 +364,48 @@ export function planDeletes(
 			(each) => !removed.has(id(each.key)),
 		),
 	});
-	// A closure absorbs any kept root its cascade takes, other than one in `own`; that
-	// root's own cascade is inside the absorbing one, so `taken` never needs to shrink.
+	// A closure absorbs any root its cascade takes, other than one in `own`, with that
+	// root's cascade: a root's draft name can reach rows that its saved name, which the
+	// absorbing cascade follows, does not.
 	const keep = (closures: Closure[], own?: ReadonlySet<string>) => {
-		const kept = new Map<string, Closure>();
-		const taken = new Set<string>();
+		const kept = new Map<string, Closure & { ids: Set<string> }>();
+		const takenBy = new Map<string, string>();
+		const absorbedInto = new Map<string, string>();
+		const holder = (root: string) => {
+			let at = root;
+			for (let next = absorbedInto.get(at); next !== undefined; ) {
+				at = next;
+				next = absorbedInto.get(at);
+			}
+			return at;
+		};
 		for (const closure of closures) {
 			const root = id(closure.node.key);
-			if (taken.has(root) && !own?.has(root)) continue;
-			for (const each of closure.cascade) {
-				const at = id(each.key);
-				if (!own?.has(at)) kept.delete(at);
-				taken.add(at);
+			const by = own?.has(root) ? undefined : takenBy.get(root);
+			const into = (by === undefined ? undefined : kept.get(holder(by))) ?? {
+				node: closure.node,
+				cascade: [],
+				ids: new Set<string>(),
+			};
+			const intoRoot = id(into.node.key);
+			const queue = [...closure.cascade];
+			for (let at = 0; at < queue.length; at += 1) {
+				const each = queue[at];
+				if (each === undefined) continue;
+				const row = id(each.key);
+				if (row === intoRoot || into.ids.has(row)) continue;
+				into.ids.add(row);
+				into.cascade.push(each);
+				takenBy.set(row, intoRoot);
+				const absorbed = own?.has(row) ? undefined : kept.get(row);
+				if (absorbed === undefined) continue;
+				kept.delete(row);
+				absorbedInto.set(row, intoRoot);
+				queue.push(...absorbed.cascade);
 			}
-			kept.set(root, closure);
+			kept.set(intoRoot, into);
 		}
-		return [...kept.values()];
+		return [...kept.values()].map(({ node, cascade }) => ({ node, cascade }));
 	};
 	const chosenSaved = chosen
 		.filter((each) => !each.created)
@@ -872,17 +902,21 @@ function applyChanges(
 	};
 }
 
-// Asks nothing: it removes only the creates it was given, and leaves nothing naming
-// nothing.
+/**
+ * Asks nothing: it removes only the creates it was given, and leaves nothing naming
+ * nothing.
+ */
 export const isQuiet = (plan: DeletePlan) =>
 	plan.deletes.length === 0 &&
 	plan.widened.length === 0 &&
 	plan.rows.every((row) => row.target || row.unsaved) &&
 	plan.advisory.length === 0;
 
-// `revertName` takes back a rename of a saved root, with its references, before the
-// delete replaces its entry; the delete is sent under the saved name. A plan that
-// changes no entry answers `draft` itself, so writing it records no Undo step.
+/**
+ * `revertName` takes back a rename of a saved root, with its references, before the
+ * delete replaces its entry; the delete is sent under the saved name. A plan that
+ * changes no entry answers `draft` itself, so writing it records no Undo step.
+ */
 export function applyDeletePlan(
 	draft: Draft,
 	plan: DeletePlan,

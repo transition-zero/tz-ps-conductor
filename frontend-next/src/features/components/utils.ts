@@ -359,8 +359,11 @@ export const requiredEmpty = (field: FieldDescription, body: Attributes) =>
 		body[field.name] === null ||
 		body[field.name] === "");
 
-// For a required reference, the name `values` holds when the draft deletes what it
-// names. `tokens` maps a component_type to its url token.
+/**
+ * For a required reference, the name `values` holds when the draft deletes what it
+ * names. `tokens` maps a component_type to its url token. An untyped reference whose
+ * field allows several types matches a delete of any of them with that name.
+ */
 export function deletedReferenceIn(
 	tokens: ReadonlyMap<string, string>,
 	draft: Draft,
