@@ -62,6 +62,7 @@ function method(name: string, label: string, options: SolveOption[]) {
 }
 
 const HIGHS = [{ option: "solver", values: ["highs"] }];
+const IN_HIGHS = { group: { slug: "highs", label: "HiGHS" } } as const;
 const METHODS = [
 	method("optimize", "Optimize", [
 		option("solver", "string", {
@@ -74,30 +75,38 @@ const METHODS = [
 			label: "Algorithm",
 			allowed_values: ["simplex", "ipm", "pdlp"],
 			applies_when: HIGHS,
+			description: "The method HiGHS uses to solve the linear programme.",
+			...IN_HIGHS,
 		}),
 		option("threads", "integer", {
 			label: "Threads",
 			minimum: 1,
 			applies_when: HIGHS,
+			description: "How many threads HiGHS may use.",
+			...IN_HIGHS,
 		}),
 		option("crossover", "boolean", {
 			label: "Crossover",
 			applies_when: HIGHS,
+			...IN_HIGHS,
 		}),
-		option("time_limit", "number", { applies_when: HIGHS }),
+		option("time_limit", "number", { applies_when: HIGHS, ...IN_HIGHS }),
 		option("mip_gap", "number", {
 			label: "MIP gap",
 			applies_when: HIGHS,
+			...IN_HIGHS,
 		}),
 		option("solver_options", "mapping", {
 			label: "Solver options",
 			applies_when: HIGHS,
 			allowed_keys: ["presolve", "parallel"],
+			...IN_HIGHS,
 		}),
 		option("pass_names_to_solver", "boolean", {
 			label: "Pass names to solver",
 			default: false,
 			applies_when: HIGHS,
+			...IN_HIGHS,
 		}),
 		option("include_objective_constant", "boolean", {
 			label: "Include objective constant",
@@ -134,6 +143,7 @@ let networkReads: number;
 let runReads: number;
 let listed: Run[];
 let opened: QueryClient;
+let route: Awaited<ReturnType<typeof renderWithRouter>>["router"];
 
 beforeEach(() => {
 	versionId = "id5";
@@ -218,8 +228,11 @@ function refused(type: string, status: number, extra: object = {}) {
 }
 
 async function openSolve() {
-	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
+	const { queryClient, router } = await renderWithRouter({
+		initialLocation: NETWORK,
+	});
 	opened = queryClient;
+	route = router;
 	await userEvent.click(await screen.findByRole("button", { name: "Solve" }));
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Solve zonal?" }),
@@ -252,7 +265,7 @@ test("Solve asks which version it solves, and solving with the defaults sends no
 	expect(await screen.findByRole("link", { name: "Queued" })).toBeVisible();
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 	await waitFor(() =>
-		expect(screen.getByRole("button", { name: "Cancel solve" })).toHaveFocus(),
+		expect(document.activeElement).toHaveAccessibleName("Cancel solve"),
 	);
 	expect(sent).toHaveLength(1);
 	expect(sent[0]?.body).toBeNull();
@@ -514,22 +527,110 @@ test("a network that cannot be read again after it changed says so", async () =>
 	);
 });
 
-test("Advanced holds every option but the solver's choices, in one list with the solver's own options last", async () => {
+test("Advanced holds every option but the solver's choices, HiGHS's first with its solver options last, and switches to PyPSA's", async () => {
+	// Arrange
+	const dialog = await openSolve();
+	await userEvent.click(dialog.getByRole("button", { name: /^Advanced/ }));
+	const highs = dialog.getByRole("button", { name: "HiGHS" });
+	const threads = dialog.getByRole("textbox", { name: "Threads" });
+	const add = dialog.getByRole("button", { name: "Add option" });
+	const constant = () =>
+		dialog.queryByRole("switch", { name: "Include objective constant" });
+	expect(highs).toHaveAttribute("aria-pressed", "true");
+	expect(
+		threads.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING,
+	).toBeTruthy();
+	expect(constant()).toBeNull();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "PyPSA" }));
+
+	// Assert
+	expect(constant()).toBeVisible();
+	expect(dialog.queryByRole("textbox", { name: "Threads" })).toBeNull();
+});
+
+test("an option's help opens on click and shows its name, key and description", async () => {
+	// Arrange
+	const dialog = await openSolve();
+	await userEvent.click(dialog.getByRole("button", { name: /^Advanced/ }));
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "About Algorithm" }),
+	);
+	const top = await screen.findByRole("dialog", { name: "Algorithm" });
+	await userEvent.keyboard("{Escape}");
+	dialog.getByRole("button", { name: "About Threads" }).focus();
+	await userEvent.keyboard("{Enter}");
+	const row = await screen.findByRole("dialog", { name: "Threads" });
+
+	// Assert
+	expect(top).toHaveTextContent("algorithm");
+	expect(top).toHaveTextContent(
+		"The method HiGHS uses to solve the linear programme.",
+	);
+	expect(row).toHaveTextContent("threads");
+	expect(row).toHaveTextContent("How many threads HiGHS may use.");
+	expect(screen.getByRole("dialog", { name: "Solve zonal?" })).toBeVisible();
+});
+
+test("a number left at its default shows the default as its placeholder", async () => {
 	// Arrange
 	const dialog = await openSolve();
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: /^Advanced/ }));
+	await pick(dialog, "Method", "Power flow");
 
 	// Assert
-	expect(dialog.getByRole("textbox", { name: "Threads" })).toBeVisible();
-	const constant = dialog.getByRole("switch", {
-		name: "Include objective constant",
-	});
-	const add = dialog.getByRole("button", { name: "Add option" });
+	const tolerance = dialog.getByRole("textbox", { name: "Tolerance" });
+	expect(tolerance).toHaveValue("");
+	expect(tolerance).toHaveAttribute("placeholder", "default 0.000001");
+});
+
+test("the dialog's Solve opens the Solve page once the run starts", async () => {
+	// Arrange
+	runsAnswer(queued);
+	const dialog = await openSolve();
+	const at = route;
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+
+	// Assert
 	expect(
-		constant.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING,
-	).toBeTruthy();
+		await screen.findByRole("region", { name: "Solver" }),
+	).toBeInTheDocument();
+	expect(at.state.location.pathname).toBe(`${NETWORK}/solve`);
+});
+
+test("a solve whose answer was lost, refused on retry as the network moved on, closes on the run it started", async () => {
+	// Arrange
+	runsAnswer(
+		() => {
+			listed = [
+				getGetRunResponseMock({
+					id: "r1",
+					status: "queued",
+					network: { project: "gb", name: "zonal", version_id: "id5" },
+				}) as Run,
+			];
+			versionId = "id6";
+			return HttpResponse.error();
+		},
+		refused("/problems/precondition-failed", 412),
+	);
+	const dialog = await openSolve();
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+	await dialog.findByRole("alert");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(sent).toHaveLength(2);
+	expect(sent[1]?.key).toBe(sent[0]?.key);
 });
 
 test("an option shows the label the server gave it, and its name where it gave none", async () => {
@@ -710,20 +811,21 @@ test("a run that is answered already finished refreshes the network", async () =
 	await waitFor(() => expect(networkReads).toBeGreaterThan(before));
 });
 
-test("why an option is disabled shows in its help", async () => {
+test("why an option is disabled shows under it", async () => {
 	// Arrange
 	const dialog = await openSolve();
+
+	// Act
 	await pick(dialog, "Solver", "Gurobi");
 	await userEvent.click(dialog.getByRole("button", { name: /^Advanced/ }));
 
-	// Act
-	await userEvent.click(
-		dialog.getByRole("button", { name: "About Crossover" }),
-	);
-
 	// Assert
-	const help = within(await screen.findByRole("dialog", { name: "Crossover" }));
-	expect(help.getByText("Applies only when Solver is HiGHS.")).toBeVisible();
+	expect(
+		dialog.getByRole("combobox", { name: "Algorithm" }),
+	).toHaveAccessibleDescription("Applies only when Solver is HiGHS.");
+	expect(
+		dialog.getByRole("combobox", { name: "Crossover" }),
+	).toHaveAccessibleDescription("Applies only when Solver is HiGHS.");
 });
 
 test("Enter on an option's ⓘ opens its help card", async () => {
@@ -776,8 +878,11 @@ test("when the solve options cannot be read, Solve still solves with the default
 			),
 		),
 	);
-	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
+	const { queryClient, router } = await renderWithRouter({
+		initialLocation: NETWORK,
+	});
 	opened = queryClient;
+	route = router;
 	await userEvent.click(await screen.findByRole("button", { name: "Solve" }));
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Solve zonal?" }),
@@ -808,8 +913,11 @@ test("solve options read after a failed read still solve with the defaults", asy
 			),
 		),
 	);
-	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
+	const { queryClient, router } = await renderWithRouter({
+		initialLocation: NETWORK,
+	});
 	opened = queryClient;
+	route = router;
 	await userEvent.click(await screen.findByRole("button", { name: "Solve" }));
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Solve zonal?" }),
@@ -946,7 +1054,8 @@ test("a run answered already failed is solved again under a new key", async () =
 	);
 
 	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Solve" }));
+	const [header] = screen.getAllByRole("button", { name: "Solve" });
+	await userEvent.click(header as HTMLElement);
 	const again = within(
 		await screen.findByRole("dialog", { name: "Solve zonal?" }),
 	);
@@ -1026,17 +1135,14 @@ test("an option that waits on a switch says the switch must be on", async () => 
 	await pick(dialog, "Method", "Power flow");
 
 	// Act
-	await userEvent.click(
-		await dialog.findByRole("button", { name: "About Slack weights" }),
-	);
+	const weights = await dialog.findByRole("combobox", {
+		name: "Slack weights",
+	});
 
 	// Assert
-	const help = within(
-		await screen.findByRole("dialog", { name: "Slack weights" }),
+	expect(weights).toHaveAccessibleDescription(
+		"Applies only when Distribute slack is on.",
 	);
-	expect(
-		help.getByText("Applies only when Distribute slack is on."),
-	).toBeVisible();
 });
 
 function solved(id: string, on: string, extra: Partial<Run> = {}) {

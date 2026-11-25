@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 
-type Page = "projects" | "visualisation" | "history" | "solve";
+type Page = "projects" | "visualisation" | "history";
 
 export function Placeholder({
 	page,
@@ -15,7 +15,6 @@ export function Placeholder({
 		projects: t`Projects`,
 		visualisation: t`Visualisation`,
 		history: t`History`,
-		solve: t`Solve`,
 	};
 	return (
 		<section className="flex flex-col gap-2 p-6">

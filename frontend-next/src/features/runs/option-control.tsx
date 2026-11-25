@@ -62,10 +62,11 @@ export function OptionControl({
 			/>
 		);
 	}
+	const fallback = option.default == null ? undefined : String(option.default);
 	return (
 		<Input
 			inputMode={kind === "number" ? "decimal" : "text"}
-			placeholder={t`Default`}
+			placeholder={fallback === undefined ? undefined : t`default ${fallback}`}
 			value={String(value)}
 			className={className}
 			onChange={(event) => onValueChange(event.target.value)}
