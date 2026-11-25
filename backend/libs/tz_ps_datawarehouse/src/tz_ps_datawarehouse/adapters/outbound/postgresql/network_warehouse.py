@@ -1238,10 +1238,11 @@ def _read_grouped_values(
     query: ValueQuery,
     series: Sequence[int],
 ) -> GroupedValues:
-    if not (query.varies_over_time and series):
-        return read_grouped_values(document, query, attachment.limits)
     offset = query.time.offset
-    end = None if query.time.limit is None else offset + query.time.limit
+    count = len(document.get("timesteps") or ())
+    end = count if query.time.limit is None else min(offset + query.time.limit, count)
+    if not (query.varies_over_time and series and offset < end):
+        return read_grouped_values(document, query, attachment.limits)
     attachment.limits.temp_directory.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=attachment.limits.temp_directory) as scratch:
         staged = Path(scratch) / "series.parquet"
