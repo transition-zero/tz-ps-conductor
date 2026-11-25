@@ -400,8 +400,8 @@ def _build_without_invalid_values(
                         component_type,
                         name,
                         field,
-                        f"{show_value(metadata[field])} is not valid, and the {component_type} "
-                        f"needs one: {invalid[field]}",
+                        f"The value {show_value(metadata[field])} is not valid, and the "
+                        f"component cannot be built without it: {invalid[field]}",
                     )
                     for field in missing
                 )

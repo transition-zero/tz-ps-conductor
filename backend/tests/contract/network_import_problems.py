@@ -112,8 +112,10 @@ def test_a_refused_required_value_answers_one_problem_for_each_refused_value(
             ("value-required", "Link", "l0", "bus1"),
         ]
         assert [problem["message"] for problem in imported["problems"]] == [
-            f"5 is not valid, and the Link needs one: Input should be a valid string. {_REMEDY}",
-            f"6 is not valid, and the Link needs one: Input should be a valid string. {_REMEDY}",
+            f"The value 5 is not valid, and the component cannot be built without it: Input "
+            f"should be a valid string. {_REMEDY}",
+            f"The value 6 is not valid, and the component cannot be built without it: Input "
+            f"should be a valid string. {_REMEDY}",
         ]
 
 

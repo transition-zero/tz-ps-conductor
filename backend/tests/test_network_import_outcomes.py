@@ -507,7 +507,7 @@ def test_a_refused_required_value_keeps_the_slug_the_translate_step_gave_it(
         component_type="Link",
         name="l0",
         attribute="bus0",
-        message="5 is not valid, and the Link needs one.",
+        message="The value 5 is not valid, and the component cannot be built without it.",
     )
 
     def refuse() -> None:

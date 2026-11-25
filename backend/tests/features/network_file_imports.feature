@@ -83,7 +83,7 @@ Feature: Running a network file import
     Then the import reads "failed" for network "iberia" of "acme" from file "numbers-for-buses.nc"
     And the import failed as "invalid-network-values" with no load failure
     And the import's problems are located at "Link.l0.bus0, Link.l0.bus1"
-    And every problem says "is not valid, and the Link needs one" and then what to do next
+    And every problem says "is not valid, and the component cannot be built without it" and then what to do next
     And project "acme" holds no network "iberia"
 
   Scenario: A row the reader skips is reported as a warning located at its type

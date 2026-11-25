@@ -96,7 +96,11 @@ class LocatedMessage(BaseModel):
     """One message about one place in a network file: a problem that failed the job, or a
     warning that did not. ``type`` is a free slug a client matches on, and says which list
     the message belongs to. ``component_type``, ``name`` and ``attribute`` are each null
-    when the file names no such thing."""
+    when the file names no such thing.
+
+    The three fields carry the place, so ``message`` must not name the component type, the
+    name or the attribute again: a client renders the place and then the message. The
+    message reads as a sentence of its own, because a client also renders it alone."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -130,9 +134,15 @@ def build_message_text(diagnosis: str, remedy: str) -> str:
     return f"{said}{stop} {remedy}"
 
 
+def _build_sentence(diagnosis: str) -> str:
+    """One diagnosis as a sentence of its own. A diagnosis that opens with a value the
+    file holds keeps that value as the file wrote it."""
+    return diagnosis[:1].upper() + diagnosis[1:]
+
+
 _REFUSED_ATTRIBUTE = "attribute-refused"
 _UNMAPPED_FIELD = "unmapped"
-_NO_KIND_FITS = "the value in the file is not one this attribute can hold"
+_NO_KIND_FITS = "The value in the file is not one this attribute can hold"
 _CORRECT_THE_VALUE = "Correct the value in the file, or leave it out, then import it again."
 # Pydantic prefixes a validator's own message, and a message may render a type as the
 # Python class it is.
@@ -177,7 +187,7 @@ def _find_refused_attribute(location: tuple[int | str, ...]) -> str | None:
 def _build_refusal_message(reasons: Sequence[str]) -> str:
     # An attribute typed as a union answers one reason for each member, each naming a kind
     # the file never used, so no one of them states a fact about the file.
-    diagnosis = build_diagnosis(reasons[0]) if len(reasons) == 1 else _NO_KIND_FITS
+    diagnosis = _build_sentence(build_diagnosis(reasons[0])) if len(reasons) == 1 else _NO_KIND_FITS
     return build_message_text(diagnosis, _CORRECT_THE_VALUE)
 
 
@@ -192,6 +202,9 @@ _MISALIGNED_SERIES = "series-misaligned"
 _MISSING_COMPONENT = "component-missing"
 _STRUCTURED_TIMESTEPS = "structured-timesteps"
 _MORE_PROBLEMS = "more-problems"
+
+_SERIES_IS_MISALIGNED = "The series is written over rows that are not the network's own timesteps"
+_NO_SUCH_COMPONENT = "The file holds this series, but it holds no such component"
 
 _CORRECT_THE_REQUIRED_VALUE = "Correct the value in the file, then import it again."
 _ALIGN_THE_SERIES = (
@@ -218,35 +231,33 @@ def build_required_value_problems(
             component_type=problem.component_type,
             name=problem.name,
             attribute=problem.attribute,
-            message=build_message_text(problem.message, _CORRECT_THE_REQUIRED_VALUE),
+            message=build_message_text(
+                _build_sentence(problem.message), _CORRECT_THE_REQUIRED_VALUE
+            ),
         )
         for problem in refused
     )
 
 
-def build_misaligned_series_problem(
-    component_type: str, attribute: str, diagnosis: str
-) -> LocatedMessage:
+def build_misaligned_series_problem(component_type: str, attribute: str) -> LocatedMessage:
     """A series whose rows do not match the file's timesteps. It names no component,
     because one frame holds the series of every component of its type."""
     return LocatedMessage(
         type=_MISALIGNED_SERIES,
         component_type=component_type,
         attribute=attribute,
-        message=build_message_text(diagnosis, _ALIGN_THE_SERIES),
+        message=build_message_text(_SERIES_IS_MISALIGNED, _ALIGN_THE_SERIES),
     )
 
 
-def build_missing_component_problem(
-    key: ComponentKey, attribute: str, diagnosis: str
-) -> LocatedMessage:
+def build_missing_component_problem(key: ComponentKey, attribute: str) -> LocatedMessage:
     """A series the file holds for a component it does not hold."""
     return LocatedMessage(
         type=_MISSING_COMPONENT,
         component_type=key.component_type,
         name=key.name,
         attribute=attribute,
-        message=build_message_text(diagnosis, _ADD_THE_COMPONENT),
+        message=build_message_text(_NO_SUCH_COMPONENT, _ADD_THE_COMPONENT),
     )
 
 
@@ -255,7 +266,7 @@ def build_structured_timesteps_problem(diagnosis: str) -> LocatedMessage:
     because the axis belongs to the whole network."""
     return LocatedMessage(
         type=_STRUCTURED_TIMESTEPS,
-        message=build_message_text(diagnosis, _FLATTEN_THE_TIME_AXIS),
+        message=build_message_text(_build_sentence(diagnosis), _FLATTEN_THE_TIME_AXIS),
     )
 
 
@@ -303,7 +314,7 @@ class KeptProblems:
         return LocatedMessage(
             type=_MORE_PROBLEMS,
             message=build_message_text(
-                f"the file holds {count} more problem{'' if count == 1 else 's'} than this "
+                f"The file holds {count} more problem{'' if count == 1 else 's'} than this "
                 "list shows",
                 _CORRECT_THESE_FIRST,
             ),

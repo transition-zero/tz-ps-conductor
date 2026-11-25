@@ -8,6 +8,7 @@ every series, so a file holds neither a refused name nor a misaligned series.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 
@@ -184,8 +185,8 @@ class TestARefusedRequiredValue:
 
         # Assert
         assert problem.message == (
-            "5 is not valid, and the Generator needs one: Input should be a valid string. "
-            "Correct the value in the file, then import it again."
+            "The value 5 is not valid, and the component cannot be built without it: Input "
+            "should be a valid string. Correct the value in the file, then import it again."
         )
 
     def test_the_problem_holds_no_pydantic_prefix(self) -> None:
@@ -235,7 +236,7 @@ class TestAMisalignedSeries:
 
         # Assert
         assert problem.message.startswith(
-            "the 'p_max_pu' series of a 'Generator' is written over rows"
+            "The series is written over rows that are not the network's own timesteps."
         )
         assert problem.message.endswith(
             "Write the series over the file's own timesteps, or leave it out, then import "
@@ -320,7 +321,7 @@ class TestTheWordsOfAStructuredTimeAxis:
 
         # Assert
         assert problem.message.startswith(
-            "the time axis holds (2030, 2030-01-01 00:00:00), which is several labels"
+            "The time axis holds (2030, 2030-01-01 00:00:00), which is several labels"
         )
 
     def test_the_problem_keeps_the_file_s_own_words(self) -> None:
@@ -448,7 +449,7 @@ class TestASeriesNamingNoComponent:
 
         # Assert
         assert problem.message.startswith(
-            "a 'p_max_pu' series names Generator 'ghost', which the file does not hold."
+            "The file holds this series, but it holds no such component."
         )
         assert problem.message.endswith(
             "Add the component to the file, or take the series out, then import it again."
@@ -671,3 +672,99 @@ class TestAnUntypedFaultCarriesItsOwnText:
 class _RaisesAnAttributeError:
     def __len__(self) -> int:
         raise AttributeError("a defect in the reader, not a fault in the file")
+
+
+def _build_network_with_a_refused_name() -> SimpleNamespace:
+    return _build_network([_build_generators({_NUL_IN_A_NAME: {"bus": "z1"}})])
+
+
+def _build_network_with_a_refused_required_value() -> SimpleNamespace:
+    return _build_network([_build_generators({"solar": {"bus": 5}})])
+
+
+def _build_network_with_a_misaligned_series() -> SimpleNamespace:
+    return _build_network(
+        [
+            _build_generators(
+                {"solar": {"bus": "z1"}},
+                {"p_max_pu": _build_frame({"solar": [0.1, 0.2]}, pd.Index(["s0", "s1"]))},
+            )
+        ]
+    )
+
+
+def _build_network_with_a_series_naming_no_component() -> SimpleNamespace:
+    return _build_network(
+        [
+            _build_generators(
+                {"solar": {"bus": "z1"}},
+                {"p_max_pu": _build_frame({"ghost": [0.1, 0.2, 0.3]})},
+            )
+        ]
+    )
+
+
+def _build_network_with_a_structured_time_axis() -> SimpleNamespace:
+    pairs = pd.MultiIndex.from_product([[2030], pd.to_datetime(["2030-01-01"])])
+    return _build_network([_build_generators({"solar": {"bus": "z1"}})], snapshots=pairs)
+
+
+def _build_network_past_the_cap() -> SimpleNamespace:
+    rows = {f"g{position}": {"bus": 5} for position in range(MAX_KEPT_PROBLEMS + 2)}
+    return _build_network([_build_generators(rows)])
+
+
+# One network for each slug this reader raises, so a new message cannot bring the place
+# back into the words. The spec's slug table lists them.
+_NETWORK_BY_SLUG: dict[str, Callable[[], SimpleNamespace]] = {
+    "attribute-refused": _build_network_with_a_refused_name,
+    "value-required": _build_network_with_a_refused_required_value,
+    "series-misaligned": _build_network_with_a_misaligned_series,
+    "component-missing": _build_network_with_a_series_naming_no_component,
+    "structured-timesteps": _build_network_with_a_structured_time_axis,
+    "more-problems": _build_network_past_the_cap,
+}
+
+
+class TestWhatEveryMessageOfThisReaderHolds:
+    """The three fields carry the place, and the message says what is wrong with it."""
+
+    @pytest.mark.parametrize("slug", sorted(_NETWORK_BY_SLUG))
+    def test_each_network_raises_the_slug_it_stands_for(self, slug: str) -> None:
+        # Act
+        problems = _catch_problems(_NETWORK_BY_SLUG[slug]())
+
+        # Assert
+        assert slug in {problem.type for problem in problems}
+
+    def test_these_networks_raise_every_slug_this_reader_has(self) -> None:
+        # Act
+        raised = {
+            problem.type
+            for build_network in _NETWORK_BY_SLUG.values()
+            for problem in _catch_problems(build_network())
+        }
+
+        # Assert
+        assert raised == set(_NETWORK_BY_SLUG)
+
+    @pytest.mark.parametrize("slug", sorted(_NETWORK_BY_SLUG))
+    def test_no_message_holds_the_type_the_name_or_the_attribute_of_its_own_problem(
+        self, slug: str
+    ) -> None:
+        # Act
+        problems = _catch_problems(_NETWORK_BY_SLUG[slug]())
+
+        # Assert
+        for problem in problems:
+            for part in (problem.component_type, problem.name, problem.attribute):
+                assert part is None or part not in problem.message, problem
+
+    @pytest.mark.parametrize("slug", sorted(_NETWORK_BY_SLUG))
+    def test_no_message_opens_with_a_lower_case_letter(self, slug: str) -> None:
+        # Act
+        problems = _catch_problems(_NETWORK_BY_SLUG[slug]())
+
+        # Assert
+        for problem in problems:
+            assert not problem.message[:1].islower(), problem

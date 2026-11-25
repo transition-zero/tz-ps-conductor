@@ -197,8 +197,10 @@ class InvalidNetworkFileError(ModelsError):
         return f"the file holds {count} problem{'' if count == 1 else 's'}"
 
     def _build_listing(self) -> str:
+        # Each message is a sentence of its own, so a colon holds the place apart from it.
         listed = "; ".join(
-            f"{problem.location} {problem.message}".strip() for problem in self.problems
+            f"{problem.location}: {problem.message}" if problem.location else problem.message
+            for problem in self.problems
         )
         return f"{self.summary}: {listed}"
 

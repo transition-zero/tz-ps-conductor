@@ -95,7 +95,7 @@ def test_an_invalid_network_file_error_names_each_problem_and_its_location() -> 
     message = str(_build_file_error())
 
     assert message.startswith("the file holds 2 problems")
-    assert "Generator.g0.p_nom 'lots' is not a valid number" in message
+    assert "Generator.g0.p_nom: 'lots' is not a valid number" in message
     assert "and 3 more problems" in message
 
 

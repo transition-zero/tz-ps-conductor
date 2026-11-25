@@ -169,20 +169,6 @@ def _build_file_names(components: Any) -> frozenset[str]:
     return frozenset() if index is None else frozenset(str(name) for name in index)
 
 
-def _build_missing_component_text(key: ComponentKey, attribute: str) -> str:
-    return (
-        f"a {attribute!r} series names {key.component_type} {key.name!r}, which the file "
-        "does not hold"
-    )
-
-
-def _build_misalignment_text(component_type: str, attribute: str) -> str:
-    return (
-        f"the {attribute!r} series of a {component_type!r} is written over rows that are not "
-        "the network's own timesteps"
-    )
-
-
 @dataclass(frozen=True)
 class _SeriesTarget:
     """Where the series pass writes, and the rows the file holds for the type it is
@@ -221,13 +207,7 @@ def _set_series(
     if frame.columns.empty:
         return PassOutcome(kept)
     if not frame.index.equals(target.timesteps):
-        kept.add(
-            (
-                build_misaligned_series_problem(
-                    component_type, attribute, _build_misalignment_text(component_type, attribute)
-                ),
-            )
-        )
+        kept.add((build_misaligned_series_problem(component_type, attribute),))
         return PassOutcome(kept)
     try:
         for component_name in frame.columns:
@@ -252,13 +232,7 @@ def _set_series(
             if component is None:
                 if key.name in target.file_names:
                     continue
-                kept.add(
-                    (
-                        build_missing_component_problem(
-                            key, attribute, _build_missing_component_text(key, attribute)
-                        ),
-                    )
-                )
+                kept.add((build_missing_component_problem(key, attribute),))
                 continue
             values = column.to_numpy()
             try:

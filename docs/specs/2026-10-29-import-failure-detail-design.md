@@ -101,6 +101,13 @@ The problem `type` slugs. The contract does not list them (decision 18), so this
 | `reference-unresolved` | an `UnresolvedReference` from the save check |
 | `more-problems` | the last item after the cap, per decision 6 |
 
+A problem's `message` says what is wrong and what to do next, and nothing more. The three
+fields carry the place, so the message never names the component type, the name or the
+attribute again: a client renders the place and then the message, and a message that
+names its own place says it twice. The message reads as a sentence and opens with a
+capital, because a client also renders it alone. A diagnosis that opens with a value the
+file holds keeps that value as the file wrote it.
+
 ## Test plan
 
 The scenarios go in `backend/tests/features/`, the old suite, and #2172 of epic #1303 converts them with the rest (decision 15).
