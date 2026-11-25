@@ -219,6 +219,7 @@ export function NetworksTable({
 			{
 				...PLAIN,
 				colId: "actions",
+				resizable: false,
 				headerName: "",
 				width: 48,
 				minWidth: 48,

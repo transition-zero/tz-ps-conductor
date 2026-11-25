@@ -241,14 +241,27 @@ test("a 950 px window keeps the Name column wide enough to read a long name", as
 	await expect(header).toBeVisible();
 	expect((await header.boundingBox())?.width).toBeGreaterThanOrEqual(180);
 
+	const handle = header.locator(".ag-header-cell-resize");
+	await expect(handle).toBeVisible();
+	const bar = () =>
+		handle.evaluate(
+			(grip) => getComputedStyle(grip, "::after").backgroundColor,
+		);
+	expect(await bar()).toBe("rgba(0, 0, 0, 0)");
 	await header.hover();
-	const edge = await header.evaluate((cell) => {
-		const handle = cell.querySelector(".ag-header-cell-resize");
-		return handle === null
-			? null
-			: getComputedStyle(handle, "::after").backgroundColor;
-	});
-	expect(edge).not.toBe("rgba(0, 0, 0, 0)");
+	const drawn = await bar();
+	expect(drawn).not.toBe("rgba(0, 0, 0, 0)");
+	// The token reads as a hex string, so resolve it to the rgb() the bar reports.
+	expect(drawn).toBe(
+		await header.evaluate((cell) => {
+			const probe = document.createElement("span");
+			probe.style.color = "var(--border-strong)";
+			cell.append(probe);
+			const colour = getComputedStyle(probe).color;
+			probe.remove();
+			return colour;
+		}),
+	);
 
 	// The name's own tooltip then covers the header, so this hover comes last.
 	await page.getByRole("link", { name: network }).hover();

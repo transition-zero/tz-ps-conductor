@@ -164,6 +164,7 @@ export function ProjectsTable({
 			{
 				...PLAIN,
 				colId: "actions",
+				resizable: false,
 				headerName: "",
 				sortable: false,
 				width: 48,
