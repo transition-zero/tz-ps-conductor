@@ -1489,6 +1489,8 @@ test("a replaced panel's late add leaves the next panel's focus and filter alone
 		await screen.findByRole("form", { name: "Duplicate Z1 gas" }),
 	);
 	const names = next.getByRole("textbox", { name: "Name" });
+	const filter = screen.getByRole("searchbox", { name: "Filter rows" });
+	await userEvent.type(filter, "gas");
 	await userEvent.click(names);
 
 	// Act
@@ -1497,6 +1499,7 @@ test("a replaced panel's late add leaves the next panel's focus and filter alone
 
 	// Assert
 	expect(names).toHaveFocus();
+	expect(filter).toHaveValue("gas");
 });
 
 test("the panel takes no input while its add is pending", async () => {
@@ -1848,6 +1851,7 @@ test("Apply writes its field changes when a grid rename lands while Apply waits"
 	await userEvent.clear(editor);
 	await userEvent.type(editor, "Z7{Enter}");
 	await userEvent.click(panel.getByRole("button", { name: "Apply to draft" }));
+	expect(screen.getByRole("form", { name: "Edit Z1" })).toBeVisible();
 
 	// Act
 	release();
@@ -1865,6 +1869,10 @@ test("Apply writes its field changes when a grid rename lands while Apply waits"
 			]),
 		}),
 	);
+	await waitFor(() =>
+		expect(screen.queryByRole("form", { name: "Edit Z1" })).toBeNull(),
+	);
+	expect(screen.queryByText("Couldn't rename Z1.")).toBeNull();
 });
 
 test("Edit accepts an untouched reference to a component the draft renamed", async () => {
