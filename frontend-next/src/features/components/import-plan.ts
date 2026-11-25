@@ -8,6 +8,7 @@ import {
 	gridFields,
 	isSet,
 	isStatisticName,
+	nextFreeName,
 	parseValue,
 	stepsOf,
 	type TypeSeries,
@@ -257,7 +258,9 @@ export type RowState = "added" | "changed" | "unchanged" | "left";
 export interface PlannedRow {
 	// The file's record number, counted from 1.
 	row: number;
+	// The name the row lands under, which differs from `fileName` only under Rename.
 	name: string;
+	fileName: string;
 	state: RowState;
 	// The row the file names, as the draft leaves it; undefined for a new one.
 	target: DraftRow | undefined;
@@ -427,11 +430,14 @@ function dropStrandedLeans(planned: PlannedRow[], leans: Lean[][]) {
 /**
  * Each file row against the type's rows as the draft leaves them: what it adds or
  * changes, or why it is left out. An empty cell keeps what the row holds. A reference
- * may name a component the file adds.
+ * may name a component the file adds. Under `rename`, a row whose name is taken is
+ * added under the next free name, and a reference keeps naming what it names in the
+ * file.
  */
 export function planImport(
 	file: ComponentFile,
 	{ description, rows, series, references, held }: ImportTarget,
+	rename = false,
 ): ImportPlan | { problem: FileProblem } {
 	const mapped = mapColumns(
 		description,
@@ -490,8 +496,10 @@ export function planImport(
 	const names = raws.map((raw) => unguardFormula(raw.trim()));
 	const counts = new Map<string, number>();
 	for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+	const taken = new Set([...held, ...live.keys(), ...names]);
 	const landed = file.rows.map((fileRow, index) => {
-		const name = names[index] ?? "";
+		const fileName = names[index] ?? "";
+		let name = fileName;
 		const raw = raws[index] ?? "";
 		const reasons: Reason[] = [];
 		const warnings: Reason[] =
@@ -503,7 +511,17 @@ export function planImport(
 		if (named !== "" && named !== description.component_type) {
 			reasons.push({ kind: "other-type" });
 		}
-		const target = reasons.length > 0 ? undefined : live.get(name);
+		let target = reasons.length > 0 ? undefined : live.get(name);
+		if (
+			rename &&
+			reasons.length === 0 &&
+			!deleted.has(name) &&
+			(target !== undefined || givenUp.has(name) || held.has(name))
+		) {
+			name = nextFreeName(name, taken);
+			taken.add(name);
+			target = undefined;
+		}
 		if (reasons.length === 0 && deleted.has(name)) {
 			reasons.push({ kind: "deleted" });
 		} else if (
@@ -515,7 +533,7 @@ export function planImport(
 		} else if (target === undefined && reasons.length === 0 && held.has(name)) {
 			reasons.push({ kind: "held" });
 		}
-		return { fileRow, name, target, reasons, warnings };
+		return { fileRow, name, fileName, target, reasons, warnings };
 	});
 	const created = new Set(
 		landed
@@ -526,7 +544,7 @@ export function planImport(
 	);
 	const leans: Lean[][] = [];
 	const planned = landed.map(
-		({ fileRow, name, target, reasons, warnings }): PlannedRow => {
+		({ fileRow, name, fileName, target, reasons, warnings }): PlannedRow => {
 			const values: Record<string, unknown> = {};
 			const read: Record<string, unknown> = {};
 			const seriesKept: string[] = [];
@@ -537,6 +555,7 @@ export function planImport(
 				return {
 					row,
 					name,
+					fileName,
 					state: "left",
 					target,
 					values,
@@ -660,6 +679,7 @@ export function planImport(
 			return {
 				row,
 				name,
+				fileName,
 				state,
 				target,
 				values: state === "left" ? {} : values,

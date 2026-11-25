@@ -316,6 +316,204 @@ test("Skip leaves the generators already in the table as they are", async () => 
 	]);
 });
 
+const RENAME_CSV = [
+	"name,bus,carrier,p_nom",
+	"Z1 gas,Z2,gas,1800",
+	"New A,Z1,gas,500",
+].join("\n");
+
+async function chooseRename(dialog: ReturnType<typeof within>) {
+	await userEvent.click(await dialog.findByRole("button", { name: "Rename" }));
+}
+
+test("Rename adds a generator already in the table under the next free name, not as an update", async () => {
+	// Arrange
+	await open();
+	const dialog = await upload(RENAME_CSV);
+	await dialog.findByRole("status");
+
+	// Act
+	await chooseRename(dialog);
+
+	// Assert
+	expect(dialog.getByRole("status")).toHaveTextContent("2 added");
+	expect(
+		dialog.getByText("Renamed from Z1 gas", { exact: false }),
+	).toBeVisible();
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 2 generators" }),
+	);
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "Z1 gas 2",
+				body: { bus: "Z2", carrier: "gas", p_nom: 1800 },
+			},
+			{ op: "create", type: "generators", name: "New A" },
+		],
+	});
+	const toast = within(await screen.findByText("2 generators in your draft"))
+		.getByText("2 generators in your draft")
+		.closest('[data-slot="toast"]');
+	expect(toast).toHaveTextContent("2 added");
+	expect(toast).not.toHaveTextContent("changed");
+	expect(
+		await screen.findByTestId(gridTestId.cell("Z1 gas 2", "name")),
+	).toBeVisible();
+	expect(
+		screen.getByTestId(gridTestId.cell("Z1 gas", "p_nom")),
+	).toHaveTextContent("1,600");
+});
+
+test("Undo import takes the renamed generators back out", async () => {
+	// Arrange
+	await open();
+	const dialog = await upload(RENAME_CSV);
+	await chooseRename(dialog);
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Import 2 generators" }),
+	);
+	await screen.findByTestId(gridTestId.cell("Z1 gas 2", "name"));
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Undo import" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByTestId(gridTestId.cell("Z1 gas 2", "name")),
+		).toBeNull(),
+	);
+	expect(screen.queryByTestId(gridTestId.cell("New A", "name"))).toBeNull();
+	expect((await stored())?.entries ?? []).toEqual([]);
+});
+
+test("Rename is offered for a file that matches the table, and adds a copy", async () => {
+	// Arrange
+	await open();
+	const dialog = await upload("name,bus,p_nom\nZ3 solar,Z3,300\n");
+	expect(
+		await dialog.findByText("Nothing to import. The file matches the table."),
+	).toBeVisible();
+
+	// Act
+	await chooseRename(dialog);
+
+	// Assert
+	expect(dialog.getByRole("status")).toHaveTextContent("1 added");
+	expect(
+		within(dialog.getByRole("table", { name: "Rows to import" })).getByText(
+			"Z3 solar 2",
+		),
+	).toBeVisible();
+});
+
+test("Rename gives each generator that needs a name a distinct one, past the names the file holds", async () => {
+	// Arrange
+	await open();
+	const dialog = await upload(
+		"name,bus,p_nom\nZ1 gas,Z1,1\nZ2 wind,Z2,2\nZ1 gas 2,Z3,3\n",
+	);
+	await dialog.findByRole("status");
+
+	// Act
+	await chooseRename(dialog);
+	await userEvent.click(
+		await dialog.findByRole("button", { name: "Import 3 generators" }),
+	);
+
+	// Assert
+	const draft = await stored();
+	expect(draft?.entries.map((each) => [each.op, each.name])).toEqual([
+		["create", "Z1 gas 3"],
+		["create", "Z2 wind 2"],
+		["create", "Z1 gas 2"],
+	]);
+});
+
+test("Rename keeps a reference to a name in the table on the generator already there, and a reference to the new name on the renamed row", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: PARENT_FIELDS },
+		rows: {
+			generators: GENERATORS,
+			buses: named("Bus", ["Z1", "Z2", "Z3"]),
+			carriers: named("Carrier", ["gas", "wind"]),
+		},
+	});
+	await open();
+	const dialog = await upload(
+		"name,bus,parent\nZ1 gas,Z1,\nNew A,Z1,Z1 gas\nNew B,Z1,Z1 gas 2\n",
+	);
+	await dialog.findByRole("status");
+
+	// Act
+	await chooseRename(dialog);
+
+	// Assert
+	expect(dialog.getByRole("status")).toHaveTextContent("3 added");
+	expect(dialog.queryByRole("list", { name: "Problems" })).toBeNull();
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 3 generators" }),
+	);
+
+	// Assert
+	const draft = await stored();
+	expect(
+		draft?.entries.map((each) => [
+			each.name,
+			(each as { body?: { parent?: string } }).body?.parent,
+		]),
+	).toEqual([
+		["Z1 gas 2", undefined],
+		["New A", "Z1 gas"],
+		["New B", "Z1 gas 2"],
+	]);
+});
+
+test("Rename leaves out a row that names the new name of a renamed row that is itself left out", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: PARENT_FIELDS },
+		rows: {
+			generators: GENERATORS,
+			buses: named("Bus", ["Z1", "Z2", "Z3"]),
+			carriers: named("Carrier", ["gas", "wind"]),
+		},
+	});
+	await open();
+	const dialog = await upload(
+		"name,bus,parent\nZ1 gas,Z9,\nNew B,Z1,Z1 gas 2\n",
+	);
+	await dialog.findByRole("status");
+
+	// Act
+	await chooseRename(dialog);
+
+	// Assert
+	expect(await dialog.findByText("Nothing to import")).toBeVisible();
+	expect(reasons(dialog)).toEqual([
+		"bus: 1 row names a bus this network doesn't haveLeft out",
+		"parent: 1 row names a generator this network doesn't haveLeft out",
+	]);
+	expect(
+		await rowsOf(
+			dialog,
+			"parent: 1 row names a generator this network doesn't have",
+		),
+	).toEqual(["Row 3 · New B · Z1 gas 2"]);
+});
+
 test("a row naming a generator the draft deletes, or a cell that is not a number, is left out", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {

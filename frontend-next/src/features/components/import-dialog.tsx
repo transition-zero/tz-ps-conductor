@@ -84,7 +84,7 @@ export interface ImportDialogProps {
 	noun: TypeNoun;
 }
 
-type Existing = "update" | "skip";
+type Existing = "update" | "skip" | "rename";
 
 type Loaded =
 	| { file: File; pending: true }
@@ -259,19 +259,18 @@ function ImportDialogContent({
 	// Once applied, the plan stays as it was written, whatever the draft does next.
 	const [applied, setApplied] = useState<ImportPlan>();
 	const writing = useRef(false);
+	const renaming = existing === "rename";
 	const planned = useMemo(() => {
 		if (applied !== undefined) return undefined;
 		if (loaded === undefined || !("read" in loaded)) return undefined;
 		if ("problem" in loaded.read) return { problem: loaded.read.problem };
 		if (references === "failed" || references === undefined) return references;
-		return planImport(loaded.read, {
-			description,
-			rows,
-			series,
-			references,
-			held,
-		});
-	}, [applied, loaded, references, description, rows, series, held]);
+		return planImport(
+			loaded.read,
+			{ description, rows, series, references, held },
+			renaming,
+		);
+	}, [applied, loaded, references, description, rows, series, held, renaming]);
 	const plan =
 		applied ??
 		(planned !== undefined && planned !== "failed" && "rows" in planned
@@ -569,7 +568,7 @@ interface Outcome {
 	added: PlannedRow[];
 	unchanged: number;
 	skipped: number;
-	// Rows naming one already in the table that Update would write or leave out.
+	// Rows naming one already in the table, which Rename adds under a new name.
 	touched: number;
 	// What Import writes, in file order.
 	shown: PlannedRow[];
@@ -590,7 +589,9 @@ function outcomeOf(plan: ImportPlan, existing: Existing): Outcome {
 		const writes =
 			row.target !== undefined &&
 			(row.state === "changed" || row.state === "left");
-		if (writes) outcome.touched += 1;
+		if (row.target !== undefined || row.name !== row.fileName) {
+			outcome.touched += 1;
+		}
 		if (row.target !== undefined && existing === "skip") {
 			if (writes) outcome.skipped += 1;
 			else outcome.unchanged += 1;
@@ -683,7 +684,11 @@ function ImportSummary({
 							value={[existing]}
 							onValueChange={(next) => {
 								const [picked] = next;
-								if (picked === "update" || picked === "skip") {
+								if (
+									picked === "update" ||
+									picked === "skip" ||
+									picked === "rename"
+								) {
 									onExistingChange(picked);
 								}
 							}}
@@ -699,6 +704,12 @@ function ImportSummary({
 								title={t`Leave ${other} already in the table as they are`}
 							>
 								{t`Skip`}
+							</ToggleGroupItem>
+							<ToggleGroupItem
+								value="rename"
+								title={t`Add each as a new ${one} under the next free name`}
+							>
+								{t`Rename`}
 							</ToggleGroupItem>
 						</ToggleGroup>
 					</span>
@@ -964,7 +975,7 @@ function ImportReasonsLine({
 	const { t, i18n } = useLingui();
 	const [open, setOpen] = useState(false);
 	const [count, setCount] = useState(PAGE);
-	const rowLabel = ({ row, name, read, target }: PlannedRow) => {
+	const rowLabel = ({ row, fileName: name, read, target }: PlannedRow) => {
 		const number = i18n.number(row);
 		const value =
 			reason.kind === "reference"
@@ -1098,6 +1109,11 @@ function ImportPreview({
 									className={cn(CELL, "sticky start-0 z-1 bg-card font-medium")}
 								>
 									<span>{row.name}</span>
+									{row.name !== row.fileName && (
+										<span className="ms-2 text-xs font-normal text-muted-foreground">
+											{t`Renamed from ${row.fileName}`}
+										</span>
+									)}
 									{row.state === "added" && (
 										<Badge
 											variant="secondary"
