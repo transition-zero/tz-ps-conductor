@@ -47,7 +47,11 @@ class NetworkFileWarning(BaseModel):
     """What a file reader could not carry into the network. A reader reports one by logging
     at WARNING or above with ``extra=NetworkFileWarning.build_log_extra(...)``; a record
     logged without it is not reported to the import. ``value_left_out`` marks a value the
-    framework refused, which the network holds unset for a person to put right."""
+    framework refused, which the network holds unset for a person to put right.
+
+    ``message`` follows the rule ``LocatedMessage.message`` follows, because a client
+    renders both lists alike: the three fields carry the place, and the message says only
+    what is wrong with it, as a sentence of its own."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 

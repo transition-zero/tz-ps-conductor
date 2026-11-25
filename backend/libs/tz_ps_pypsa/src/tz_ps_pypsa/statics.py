@@ -118,13 +118,9 @@ def _log_case_clashes(
         if declared_spelling is None:
             continue
         logger.warning(
-            "%s carries %r and %r, which differ only by case: %r is what the registry "
-            "declares and is stored as an attribute, and %r is kept in `unmapped`",
-            component_type,
+            "The registry declares %r, which differs from this spelling only by case. The "
+            "declared spelling is stored as an attribute, and this one is kept in `unmapped`",
             declared_spelling,
-            column,
-            declared_spelling,
-            column,
             extra=NetworkFileWarning.build_log_extra(component_type, attribute=column),
         )
 
@@ -156,10 +152,7 @@ def _build_unmapped_values(
             # to fail validation, because the generic fallback validates this field too
             # and would raise from inside its own handler, failing the whole file.
             logger.warning(
-                "%r on %s %r is a %s, which a component cannot hold, so it was not imported",
-                column,
-                component_type,
-                component_name,
+                "The value is a %s, which a component cannot hold, so it was not imported",
                 type(value).__name__,
                 extra=NetworkFileWarning.build_log_extra(
                     component_type, str(component_name), column
@@ -200,8 +193,8 @@ def _log_unnamed_row(
         logger.info("skipped a %s row with no name; it held no values of its own", component_type)
         return
     logger.warning(
-        "skipped a %s row with no name, losing the %s it held: a component needs a name",
-        component_type,
+        "The file holds a row with no name, so it was skipped, losing the %s it held: a "
+        "component needs a name",
         ", ".join(repr(field) for field in carried),
         extra=NetworkFileWarning.build_log_extra(component_type),
     )
@@ -271,6 +264,8 @@ def build_type_names_to_keep(
 
 # Which owning component's `type` column references which type component.
 _TYPE_REFERENCE_SOURCES = {"Line": "LineType", "Transformer": "TransformerType"}
+# What pydantic calls a discriminated union tag it does not declare.
+_NO_SUCH_COMPONENT_TYPE = "union_tag_invalid"
 # The type components themselves, derived so there is one source of truth. Public
 # because the file readers need the same pair: PyPSA ships these two tables populated
 # in every network, so their presence says nothing about what a file actually holds.
@@ -424,6 +419,18 @@ def _build_without_invalid_values(
     return built
 
 
+def _build_registry_refusal(refused: ValidationError) -> str:
+    """Why the registry refused the row. A tag the registry does not know is said in the
+    reader's own words, because pydantic's text names the type and lists every type it
+    declares."""
+    if any(error["type"] == _NO_SUCH_COMPONENT_TYPE for error in refused.errors()):
+        return "the registry declares no component type of this name"
+    return "; ".join(
+        f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}"
+        for error in refused.errors()
+    )
+
+
 def _build_generic_component(
     metadata: dict[str, Any], refused: ValidationError, component_type: str
 ) -> _BuiltComponent:
@@ -440,13 +447,9 @@ def _build_generic_component(
     # after the fact, and this is the only signal anyone importing a file in earnest
     # would see.
     logger.warning(
-        "%s %r did not validate against the registry and was stored as a generic component: %s",
-        component_type,
-        name,
-        "; ".join(
-            f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}"
-            for error in refused.errors()
-        ),
+        "The component did not validate against the registry and was stored as a generic "
+        "component: %s",
+        _build_registry_refusal(refused),
         extra=NetworkFileWarning.build_log_extra(component_type, name),
     )
     return _BuiltComponent(component=component)

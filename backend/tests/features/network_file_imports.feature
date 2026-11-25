@@ -100,7 +100,7 @@ Feature: Running a network file import
     When "whitespace-in-a-name.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
     And the import is polled until it ends
     Then the import reads "succeeded" for network "iberia" of "acme" from file "whitespace-in-a-name.nc"
-    And the import's only warning is located at "Generator.g" and names "'g\xa0'"
+    And the import's only warning is located at "Generator.g" and names "whitespace at its start or end"
     And network "iberia" of "acme" holds a "p_max_pu" series for generator "g" alone
 
   Scenario: A component whose name is another's once stripped is left out and reported
@@ -109,7 +109,7 @@ Feature: Running a network file import
     When "names-the-same-once-stripped.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
     And the import is polled until it ends
     Then the import reads "succeeded" for network "iberia" of "acme" from file "names-the-same-once-stripped.nc"
-    And the import's only warning is located at "Generator.g0" and names "'g0\xa0' was not imported"
+    And the import's only warning is located at "Generator.g0" and names "this row was not imported"
     And generator "g0" of network "iberia" of "acme" holds no "p_max_pu" and p_nom 100
 
   Scenario: An import replayed after its save still reports the file's warnings

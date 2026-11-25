@@ -9,13 +9,19 @@ every series, so a file holds neither a refused name nor a misaligned series.
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import suppress
 from types import SimpleNamespace
 from typing import Any
 
 import pandas as pd
 import pytest
 from pydantic import ValidationError
-from tz_ps_models import ComponentModel, InvalidNetworkFileError, LocatedMessage
+from tz_ps_models import (
+    ComponentModel,
+    InvalidNetworkFileError,
+    LocatedMessage,
+    NetworkFileWarning,
+)
 from tz_ps_models.network_import import MAX_KEPT_PROBLEMS, build_refused_component_problems
 from tz_ps_pypsa.invalid_values import find_invalid_fields
 from tz_ps_pypsa.models import parse_component
@@ -768,3 +774,203 @@ class TestWhatEveryMessageOfThisReaderHolds:
         # Assert
         for problem in problems:
             assert not problem.message[:1].islower(), problem
+
+
+def _build_group_with_extra_columns(
+    rows: dict[str, dict[str, Any]], extra: dict[str, Any]
+) -> SimpleNamespace:
+    """A group whose file holds columns the registry declares nothing about, so the
+    component pass reads them into ``unmapped``."""
+    defaults = {**_GENERATOR_DEFAULTS, **extra}
+    static = pd.DataFrame.from_dict(
+        {
+            name: {
+                attribute: overrides.get(attribute, default)
+                for attribute, default in defaults.items()
+            }
+            for name, overrides in rows.items()
+        },
+        orient="index",
+    )
+    group = _build_generators(rows)
+    group.static = static
+    return group
+
+
+def _build_curve(name: str, attribute: str, breakpoints: list[list[float]]) -> pd.DataFrame:
+    return pd.DataFrame(
+        breakpoints,
+        columns=pd.MultiIndex.from_tuples(
+            [(name, "p_nom"), (name, attribute)], names=["name", "attribute"]
+        ),
+    )
+
+
+def _build_network_with_a_value_left_out() -> SimpleNamespace:
+    return _build_network([_build_generators({"solar": {"bus": "z1", "p_nom": "lots"}})])
+
+
+def _build_network_with_a_series_left_out() -> SimpleNamespace:
+    return _build_network(
+        [
+            _build_generators(
+                {"solar": {"bus": "z1"}}, {"p_max_pu": _build_frame({"solar": ["a", "b", "c"]})}
+            )
+        ]
+    )
+
+
+def _build_network_with_two_spellings_of_one_attribute() -> SimpleNamespace:
+    return _build_network(
+        [_build_group_with_extra_columns({"solar": {"bus": "z1"}}, {"P_nom": 0.0})]
+    )
+
+
+def _build_network_with_a_value_no_component_holds() -> SimpleNamespace:
+    return _build_network(
+        [_build_group_with_extra_columns({"solar": {"bus": "z1", "notes": {}}}, {"notes": None})]
+    )
+
+
+def _build_network_with_an_unnamed_row() -> SimpleNamespace:
+    return _build_network([_build_generators({"": {"bus": "z1"}})])
+
+
+def _build_network_with_a_negative_capacity() -> SimpleNamespace:
+    return _build_network([_build_generators({"solar": {"bus": "z1", "p_nom": -1.0}})])
+
+
+def _build_network_with_whitespace_in_a_name() -> SimpleNamespace:
+    return _build_network([_build_generators({" solar ": {"bus": "z1"}})])
+
+
+def _build_network_with_two_names_that_differ_by_whitespace() -> SimpleNamespace:
+    return _build_network([_build_generators({" solar ": {"bus": "z1"}, "solar": {"bus": "z2"}})])
+
+
+def _build_network_with_a_curve_of_one_breakpoint() -> SimpleNamespace:
+    curve = _build_curve("solar", "marginal_cost", [[0.0, 1.0]])
+    return _build_network(
+        [_build_generators({"solar": {"bus": "z1"}}, piecewise={"marginal_cost": curve})]
+    )
+
+
+def _build_network_with_a_curve_naming_no_component() -> SimpleNamespace:
+    curve = _build_curve("ghost", "marginal_cost", [[0.0, 1.0], [10.0, 2.0]])
+    return _build_network(
+        [_build_generators({"solar": {"bus": "z1"}}, piecewise={"marginal_cost": curve})]
+    )
+
+
+def _build_network_with_a_curve_the_component_does_not_take() -> SimpleNamespace:
+    curve = _build_curve("solar", "p_max_pu", [[0.0, 1.0], [10.0, 2.0]])
+    return _build_network(
+        [_build_generators({"solar": {"bus": "z1"}}, piecewise={"p_max_pu": curve})]
+    )
+
+
+def _build_network_with_a_curve_the_parameter_refuses() -> SimpleNamespace:
+    curve = _build_curve("solar", "marginal_cost", [[10.0, 1.0], [0.0, 2.0]])
+    return _build_network(
+        [_build_generators({"solar": {"bus": "z1"}}, piecewise={"marginal_cost": curve})]
+    )
+
+
+def _build_network_with_an_undeclared_series_of_text() -> SimpleNamespace:
+    return _build_network(
+        [
+            _build_generators(
+                {"solar": {"bus": "z1"}}, {"notes": _build_frame({"solar": ["a", "b", "c"]})}
+            )
+        ]
+    )
+
+
+def _build_network_of_a_type_the_registry_does_not_know() -> SimpleNamespace:
+    group = _build_generators(
+        {"solar": {"bus": "z1"}}, {"p_max_pu": _build_frame({"solar": [0.1, 0.2, 0.3]})}
+    )
+    group.name = "Widget"
+    return _build_network([group])
+
+
+def _build_network_with_a_weighting_left_out() -> SimpleNamespace:
+    network = _build_network([])
+    network.snapshot_weightings = pd.DataFrame({"objective": [3.0, -1.0, 3.0]}, index=SNAPSHOTS)
+    return network
+
+
+def _build_network_with_two_weightings_of_one_name() -> SimpleNamespace:
+    network = _build_network([])
+    network.snapshot_weightings = pd.DataFrame(
+        [[3.0, 3.0], [3.0, 3.0], [3.0, 3.0]], index=SNAPSHOTS, columns=["objective", "objective"]
+    )
+    return network
+
+
+# One network for each warning this reader logs about a component or a snapshot weighting.
+# A warning located at a part of the file, such as `constraints` or `meta`, quotes that
+# part's own key in its words, so it is no repeat of its place and is not driven here.
+_NETWORK_BY_WARNING: dict[str, Callable[[], SimpleNamespace]] = {
+    "a value left out": _build_network_with_a_value_left_out,
+    "a series left out": _build_network_with_a_series_left_out,
+    "two spellings of one attribute": _build_network_with_two_spellings_of_one_attribute,
+    "a value no component holds": _build_network_with_a_value_no_component_holds,
+    "an unnamed row": _build_network_with_an_unnamed_row,
+    "a negative capacity": _build_network_with_a_negative_capacity,
+    "whitespace in a name": _build_network_with_whitespace_in_a_name,
+    "two names that differ by whitespace": _build_network_with_two_names_that_differ_by_whitespace,
+    "a curve of one breakpoint": _build_network_with_a_curve_of_one_breakpoint,
+    "a curve naming no component": _build_network_with_a_curve_naming_no_component,
+    "a curve the component does not take": _build_network_with_a_curve_the_component_does_not_take,
+    "a curve the parameter refuses": _build_network_with_a_curve_the_parameter_refuses,
+    "an undeclared series of text": _build_network_with_an_undeclared_series_of_text,
+    "a type the registry does not know": _build_network_of_a_type_the_registry_does_not_know,
+    "a weighting left out": _build_network_with_a_weighting_left_out,
+    "two weightings of one name": _build_network_with_two_weightings_of_one_name,
+}
+
+
+def _catch_warnings(network: Any, caplog: pytest.LogCaptureFixture) -> list[NetworkFileWarning]:
+    with caplog.at_level("WARNING"), suppress(InvalidNetworkFileError):
+        import_pypsa_network(network)
+    found = [NetworkFileWarning.find_in_log_record(record) for record in caplog.records]
+    return [warning for warning in found if warning is not None]
+
+
+class TestWhatEveryWarningOfThisReaderHolds:
+    """A warning carries the same three location fields as a problem, and a client renders
+    both lists alike, so a warning follows the rule a problem follows."""
+
+    @pytest.mark.parametrize("driven", sorted(_NETWORK_BY_WARNING))
+    def test_each_network_logs_at_least_one_warning(
+        self, driven: str, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # Act
+        warnings = _catch_warnings(_NETWORK_BY_WARNING[driven](), caplog)
+
+        # Assert
+        assert warnings
+
+    @pytest.mark.parametrize("driven", sorted(_NETWORK_BY_WARNING))
+    def test_no_message_holds_the_type_the_name_or_the_attribute_of_its_own_warning(
+        self, driven: str, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # Act
+        warnings = _catch_warnings(_NETWORK_BY_WARNING[driven](), caplog)
+
+        # Assert
+        for warning in warnings:
+            for part in (warning.component_type, warning.name, warning.attribute):
+                assert part is None or part not in warning.message, warning
+
+    @pytest.mark.parametrize("driven", sorted(_NETWORK_BY_WARNING))
+    def test_no_message_opens_with_a_lower_case_letter(
+        self, driven: str, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # Act
+        warnings = _catch_warnings(_NETWORK_BY_WARNING[driven](), caplog)
+
+        # Assert
+        for warning in warnings:
+            assert not warning.message[:1].islower(), warning

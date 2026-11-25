@@ -20,6 +20,8 @@ import numpy.typing as npt
 from tz_ps_models import ComponentKey, ComponentModel, NetworkFileWarning, NetworkModel, Parameter
 from tz_ps_models.parameter import ValueKind
 
+from tz_ps_pypsa.invalid_values import build_refusal_reason
+
 logger = logging.getLogger(__name__)
 
 
@@ -59,11 +61,10 @@ def _list_curves(
         if len(values) < 2:
             # One point describes no line, so there is nothing to hold.
             logger.warning(
-                "%r carries a curve for %r with %d usable breakpoints, which is "
-                "too few to describe a line; it is not imported",
-                str(name),
-                attribute,
+                "The curve has %d usable breakpoint%s, which is too few to describe a line, "
+                "so it was not imported",
                 len(values),
+                "" if len(values) == 1 else "s",
                 extra=NetworkFileWarning.build_log_extra(component_type, str(name), attribute),
             )
             continue
@@ -97,10 +98,7 @@ def _set_curve(
         # The static pass skips a row with no name, so a curve can name a
         # component that is not in the model.
         logger.warning(
-            "%s %r carries a curve for %r but is not in the imported network",
-            key.component_type,
-            key.name,
-            attribute,
+            "The file holds this curve, but the component is not in the imported network",
             extra=NetworkFileWarning.build_log_extra(key.component_type, key.name, attribute),
         )
         return
@@ -111,10 +109,7 @@ def _set_curve(
         # can carry a curve on an attribute our models do not take. Attached, it
         # would save and then fail to export.
         logger.warning(
-            "%s %r carries a curve for %r, which this component does not take; it is not imported",
-            key.component_type,
-            key.name,
-            attribute,
+            "This component does not take a curve on this attribute, so the curve was not imported",
             extra=NetworkFileWarning.build_log_extra(key.component_type, key.name, attribute),
         )
         return
@@ -136,10 +131,7 @@ def _set_curve(
         # invariants refuse. One of those must not fail a whole network import,
         # which is how the static pass treats the same class of failure.
         logger.warning(
-            "%s %r carries a curve for %r that was not imported: %s",
-            key.component_type,
-            key.name,
-            attribute,
-            refused,
+            "The curve was not imported, because %s",
+            build_refusal_reason(attribute, refused),
             extra=NetworkFileWarning.build_log_extra(key.component_type, key.name, attribute),
         )

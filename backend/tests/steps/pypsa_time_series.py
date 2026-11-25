@@ -16,6 +16,7 @@ from tz_ps_models import (
     ComponentModel,
     ComponentType,
     InvalidNetworkFileError,
+    NetworkFileWarning,
     SeriesSupport,
 )
 from tz_ps_pypsa import FRAMEWORK_NAME
@@ -374,9 +375,14 @@ def then_imported_and_carries_no_series(series_context: SeriesContext, name: str
     assert _series_for(network, name, component_type) == []
 
 
+def _list_located_warnings(series_context: SeriesContext) -> list[NetworkFileWarning]:
+    found = [NetworkFileWarning.find_in_log_record(record) for record in series_context.log_records]
+    return [warning for warning in found if warning is not None]
+
+
 @then(parsers.parse('the import reports "{column}" as a column it could not carry'))
 def then_reports_uncarryable_column(series_context: SeriesContext, column: str) -> None:
-    assert any(f"{column!r}" in record.getMessage() for record in series_context.log_records)
+    assert column in [warning.attribute for warning in _list_located_warnings(series_context)]
 
 
 @given(parsers.parse('generator "{name}" has a populated {attribute} series of {kind}'))
@@ -410,14 +416,16 @@ def given_a_series_of_kind(
 
 @then(parsers.parse('the import reports "{bad}" and does not report "{good}"'))
 def then_reports_bad_not_good(series_context: SeriesContext, bad: str, good: str) -> None:
-    messages = [record.getMessage() for record in series_context.log_records]
-    assert any(bad in message for message in messages)
-    assert not any(f"'{good}'" in message for message in messages)
+    named = [warning.name for warning in _list_located_warnings(series_context)]
+    assert bad in named
+    assert good not in named
 
 
 @then(parsers.parse('the import reports "{type_name}" as a type it could not attach a series to'))
 def then_reports_unattachable_type(series_context: SeriesContext, type_name: str) -> None:
-    assert any(type_name in record.getMessage() for record in series_context.log_records)
+    assert type_name in [
+        warning.component_type for warning in _list_located_warnings(series_context)
+    ]
 
 
 @then("the report names the version the registry was generated from")

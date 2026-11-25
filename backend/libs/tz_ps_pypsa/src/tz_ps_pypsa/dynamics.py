@@ -218,10 +218,8 @@ def _set_series(
             column = frame[component_name]
             if undeclared and not _holds_only_numbers(column):
                 logger.warning(
-                    "%r on %s %r is not numeric, so this undeclared series was not imported",
-                    attribute,
-                    component_type,
-                    str(component_name),
+                    "The framework declares nothing about this attribute, and the series is "
+                    "not numeric, so it was not imported",
                     extra=NetworkFileWarning.build_log_extra(
                         component_type, str(component_name), attribute
                     ),
@@ -296,9 +294,8 @@ def import_dynamics(
                 # than drop it silently.
                 if _has_populated_series(components):
                     logger.warning(
-                        "component type %r is not in the %r registry, generated from pypsa "
-                        "%s; its per-timestep series were not imported",
-                        component_type,
+                        "This component type is not in the %r registry, generated from pypsa "
+                        "%s, so its per-timestep series were not imported",
                         base_model.framework_name,
                         read_registry_version(),
                         extra=NetworkFileWarning.build_log_extra(component_type),

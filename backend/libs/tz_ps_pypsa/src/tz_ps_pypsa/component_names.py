@@ -59,22 +59,16 @@ def find_name_changes(network_components: Iterable[Any]) -> dict[str, NameChange
 
 def log_name_changes(changes: dict[str, NameChanges]) -> None:
     for component_type, found in changes.items():
-        for name, new_name in found.renamed.items():
+        for new_name in found.renamed.values():
             logger.warning(
-                "%s %r has whitespace at its start or end, so it was imported as %r",
-                component_type,
-                name,
-                new_name,
+                "The name in the file has whitespace at its start or end, so the component "
+                "was imported without it",
                 extra=NetworkFileWarning.build_log_extra(component_type, new_name),
             )
-        for name, kept_name in found.left_out.items():
+        for kept_name in found.left_out.values():
             logger.warning(
-                "%s %r was not imported: without the whitespace at its start or end it is "
-                "%r, the name of another %s",
-                component_type,
-                name,
-                kept_name,
-                component_type,
+                "Another row already holds this name, and this row differs from it only by "
+                "whitespace at its start or end, so this row was not imported",
                 extra=NetworkFileWarning.build_log_extra(component_type, kept_name),
             )
 

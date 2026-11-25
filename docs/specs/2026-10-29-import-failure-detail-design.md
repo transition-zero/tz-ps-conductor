@@ -108,6 +108,18 @@ names its own place says it twice. The message reads as a sentence and opens wit
 capital, because a client also renders it alone. A diagnosis that opens with a value the
 file holds keeps that value as the file wrote it.
 
+**A warning follows the same rule.** Decision 16 gives a warning the same three fields,
+and decision 8 shows both lists in one view, so a warning that names its own place says
+it twice as a problem did. Two kinds of word are not a repeat of the place:
+
+- a value the file holds, which the message quotes as the file wrote it;
+- a key of the file, where a warning is located at a part of the file rather than at a
+  component. `constraints` and `meta` are those parts, and their words name the key the
+  reader read.
+
+A reason a library wrote, such as a `Parameter` refusal, opens with the attribute. The
+reader takes that opening off, because the location carries it.
+
 ## Test plan
 
 The scenarios go in `backend/tests/features/`, the old suite, and #2172 of epic #1303 converts them with the rest (decision 15).
