@@ -457,12 +457,31 @@ def test_a_refused_required_value_becomes_one_problem_for_each_refused_value(
 
     # Assert
     assert outcome.failure_reason is ImportFailureReason.INVALID_NETWORK_VALUES
+    # The translate step and the save check both raise InvalidNetworkValuesError, and
+    # neither durable step tells them apart, so a refused required value takes this error
+    # type's own slug until sub-issue 2533 raises InvalidNetworkFileError for it.
     assert [
         (problem.type, problem.component_type, problem.name, problem.attribute)
         for problem in outcome.problems
     ] == [
         ("value-inconsistent", "Link", "l0", "bus0"),
         ("value-inconsistent", "Link", "l0", "bus1"),
+    ]
+
+
+def test_a_refused_value_s_problem_says_what_to_do_next(build_imports: BuildImports) -> None:
+    # Arrange
+    imports = build_imports(_refuse_two_required_values)
+
+    # Act
+    outcome = _import(imports, "import-1")
+
+    # Assert
+    assert [problem.message for problem in outcome.problems] == [
+        "5 is not valid, and the Link needs one. Correct the value in the file, then "
+        "import it again.",
+        "6 is not valid, and the Link needs one. Correct the value in the file, then "
+        "import it again.",
     ]
 
 
@@ -485,6 +504,10 @@ def test_an_unresolved_reference_becomes_a_problem_of_its_own_type(
     # Assert
     assert [(problem.type, problem.attribute) for problem in outcome.problems] == [
         ("reference-unresolved", "bus")
+    ]
+    assert [problem.message for problem in outcome.problems] == [
+        "names Bus 'ghost', which the network does not hold. Add the component it names "
+        "to the file, or point the value at one the file holds. Then import it again."
     ]
 
 
@@ -537,8 +560,32 @@ def test_a_pydantic_refusal_is_recorded_without_its_url_or_its_input(
     assert outcome.problems == ()
 
 
+_REMEDY_BY_LOAD_FAILURE = {
+    LoadFailureReason.FILE_NOT_FOUND: (
+        "The server lost the file before it read it. Upload the file again."
+    ),
+    LoadFailureReason.PERMISSION_DENIED: (
+        "The server could not open the file it staged. Upload the file again."
+    ),
+    LoadFailureReason.NOT_A_FILE: (
+        "The upload did not reach the server as a file. Upload the file again."
+    ),
+    LoadFailureReason.UNREADABLE_CONTENT: (
+        "Check that the file holds a network in this format. Then upload it again."
+    ),
+    LoadFailureReason.LOAD_FAILED: (
+        "Check that the file is a whole, undamaged network file. Then upload it again."
+    ),
+}
+
+
+def test_every_load_failure_reason_has_a_remedy_of_its_own() -> None:
+    assert set(_REMEDY_BY_LOAD_FAILURE) == set(LoadFailureReason)
+    assert len(set(_REMEDY_BY_LOAD_FAILURE.values())) == len(LoadFailureReason)
+
+
 @pytest.mark.parametrize("reason", list(LoadFailureReason))
-def test_a_file_the_reader_cannot_open_is_recorded_with_a_remedy_and_no_problems(
+def test_a_file_the_reader_cannot_open_is_recorded_with_its_own_remedy_and_no_problems(
     build_imports: BuildImports, reason: LoadFailureReason
 ) -> None:
     # Arrange
@@ -551,8 +598,5 @@ def test_a_file_the_reader_cannot_open_is_recorded_with_a_remedy_and_no_problems
     outcome = _import(imports, "import-1")
 
     # Assert
-    assert outcome.detail is not None
     assert (outcome.load_failure_reason, outcome.problems) == (reason.value, ())
-    assert outcome.detail.startswith("the reader would not open it")
-    assert outcome.detail != "the reader would not open it"
-    assert outcome.detail.endswith(".")
+    assert outcome.detail == (f"the reader would not open it {_REMEDY_BY_LOAD_FAILURE[reason]}")

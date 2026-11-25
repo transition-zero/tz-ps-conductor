@@ -154,7 +154,7 @@ The design is `docs/specs/2026-10-07-postgresql-warehouse-design.md`.
   `PostgresqlImportStore` in a `POSTGRESQL` warehouse's database, and `SqliteImportStore`
   in `jobs.sqlite` for every other kind. Both read their statements from
   `_import_statements.ImportStatements` and build their models in `_import_records`. On
-  PostgreSQL its `warnings` column is JSON text, as on SQLite.
+  PostgreSQL its `warnings` and `problems` columns are JSON text, as on SQLite.
   The export store follows the same shape (`_export_statements`, `_export_records`), and
   both statement classes take their claim, start and guard from
   `_job_statements.JobStatements`.

@@ -87,6 +87,7 @@ function anImport(overrides: Partial<NetworkImport>): NetworkImport {
 		error: null,
 		failure_reason: null,
 		network: null,
+		problems: [],
 		warnings: [],
 		dropped_warnings: 0,
 		...overrides,

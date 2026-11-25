@@ -91,11 +91,6 @@ def test_an_invalid_network_file_error_survives_a_pickle_round_trip() -> None:
     assert str(rebuilt) == str(error)
 
 
-def test_an_invalid_network_file_error_refuses_an_empty_list_of_problems() -> None:
-    with pytest.raises(ValueError, match="at least one problem"):
-        InvalidNetworkFileError([])
-
-
 def test_an_invalid_network_file_error_names_each_problem_and_its_location() -> None:
     message = str(_build_file_error())
 

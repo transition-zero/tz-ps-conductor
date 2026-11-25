@@ -178,12 +178,10 @@ class InvalidNetworkValuesError(ModelsError):
 
 class InvalidNetworkFileError(ModelsError):
     """A file read, and its content was refused. Each problem carries its own ``type``
-    slug, so one error serves every refusal a translate step can make."""
+    slug."""
 
     def __init__(self, problems: Iterable[LocatedMessage]) -> None:
         self.problems = tuple(problems)
-        if not self.problems:
-            raise ValueError("an InvalidNetworkFileError needs at least one problem")
         listed = "; ".join(
             f"{problem.location} {problem.message}".strip() for problem in self.problems
         )

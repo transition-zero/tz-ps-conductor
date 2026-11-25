@@ -28,10 +28,10 @@ from tz_ps_models import (
     NetworkImport,
     NetworkKey,
     RecordResult,
+    UnresolvedReference,
     VersionId,
     VersionInfo,
 )
-from tz_ps_models.references import UnresolvedReference
 from tz_ps_models.validation_summary import build_validation_summary
 from tz_ps_ports import (
     ImportExecutor,
@@ -72,7 +72,14 @@ MAX_KEPT_WARNINGS = 500
 _INCONSISTENT_VALUE = "value-inconsistent"
 _UNRESOLVED_REFERENCE = "reference-unresolved"
 
-# The server writes every word a client shows, so no frontend turns a reason into words.
+# The server writes every word a client shows, so no frontend turns a slug or a reason
+# into words.
+_REMEDY_BY_PROBLEM = {
+    _INCONSISTENT_VALUE: "Correct the value in the file, then import it again.",
+    _UNRESOLVED_REFERENCE: "Add the component it names to the file, or point the value at "
+    "one the file holds. Then import it again.",
+}
+
 _REMEDY_BY_LOAD_FAILURE: dict[LoadFailureReason, str] = {
     LoadFailureReason.FILE_NOT_FOUND: "The server lost the file before it read it. "
     "Upload the file again.",
@@ -415,25 +422,26 @@ def _build_problems(failure: Exception) -> tuple[LocatedMessage, ...]:
 
 def _build_problem(problem: UnresolvedReference | Inconsistency) -> LocatedMessage:
     is_unresolved = isinstance(problem, UnresolvedReference)
+    slug = _UNRESOLVED_REFERENCE if is_unresolved else _INCONSISTENT_VALUE
     return LocatedMessage(
-        type=_UNRESOLVED_REFERENCE if is_unresolved else _INCONSISTENT_VALUE,
+        type=slug,
         component_type=problem.component_type,
         name=problem.name,
         attribute=problem.attribute,
-        message=problem.message,
+        message=f"{problem.message}. {_REMEDY_BY_PROBLEM[slug]}",
     )
 
 
 def _build_detail(failure: Exception, request: ImportRequest, path: Path) -> str:
     """Names the file as it was uploaded: the staged path is the server's own business."""
-    text = _describe_failure(failure)
+    text = _build_failure_text(failure)
     # An OSError's str() holds repr(filename), which doubles each backslash.
     for rendering in dict.fromkeys((repr(str(path))[1:-1], str(path), path.as_posix())):
         text = text.replace(rendering, request.file_name)
     return text
 
 
-def _describe_failure(failure: Exception) -> str:
+def _build_failure_text(failure: Exception) -> str:
     if isinstance(failure, ValidationError):
         return build_validation_summary(failure)
     if isinstance(failure, NetworkLoadError):

@@ -3,7 +3,6 @@ its error."""
 
 from __future__ import annotations
 
-import time
 from contextlib import ExitStack
 from typing import Any
 
@@ -13,7 +12,7 @@ from starlette.testclient import TestClient
 
 from tests.steps.api_client import build_client_on, create_project, get
 from tests.steps.network_file_uploads import NETCDF_MEDIA_TYPE, PYPSA_NETCDF, read_upload
-from tests.support.waits import TIMEOUT_SECONDS
+from tests.support.waits import wait_until
 
 _PROJECT = "acme"
 _NETWORK = "iberia"
@@ -30,14 +29,17 @@ def _import_file(client: TestClient, file_name: str) -> dict[str, Any]:
     return _poll_until_it_ends(client, response.json()["id"])
 
 
+def _read_import(client: TestClient, import_id: str) -> dict[str, Any]:
+    imported: dict[str, Any] = get(client, f"/api/imports/{import_id}").json()
+    return imported
+
+
 def _poll_until_it_ends(client: TestClient, import_id: str) -> dict[str, Any]:
-    deadline = time.monotonic() + TIMEOUT_SECONDS
-    while time.monotonic() < deadline:
-        imported: dict[str, Any] = get(client, f"/api/imports/{import_id}").json()
-        if imported["status"] in _TERMINAL_STATUSES:
-            return imported
-        time.sleep(0.02)
-    raise AssertionError(f"the import never ended: {import_id}")
+    wait_until(
+        lambda: _read_import(client, import_id)["status"] in _TERMINAL_STATUSES,
+        f"import {import_id} ending",
+    )
+    return _read_import(client, import_id)
 
 
 def _run_import(
@@ -61,11 +63,20 @@ def test_a_refused_required_value_answers_one_problem_for_each_refused_value(
 
         # Assert
         assert imported["failure_reason"] == "invalid-network-values"
+        # The slug stays `value-inconsistent` until sub-issue 2533 raises
+        # InvalidNetworkFileError for a refused required value, which carries
+        # `value-required`.
         assert [
-            (problem["component_type"], problem["name"], problem["attribute"])
+            (problem["type"], problem["component_type"], problem["name"], problem["attribute"])
             for problem in imported["problems"]
-        ] == [("Link", "l0", "bus0"), ("Link", "l0", "bus1")]
-        assert all(problem["message"] for problem in imported["problems"])
+        ] == [
+            ("value-inconsistent", "Link", "l0", "bus0"),
+            ("value-inconsistent", "Link", "l0", "bus1"),
+        ]
+        assert all(
+            problem["message"].endswith("Correct the value in the file, then import it again.")
+            for problem in imported["problems"]
+        )
 
 
 class _Row(BaseModel):

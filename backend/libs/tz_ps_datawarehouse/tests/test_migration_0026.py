@@ -22,8 +22,6 @@ INSERT INTO imports (
 )
 """
 
-_SELECT_PROBLEMS_COLUMN = "SELECT problems FROM imports"
-
 
 def _configuration(database_url: str) -> Config:
     configuration = build_migration_config()

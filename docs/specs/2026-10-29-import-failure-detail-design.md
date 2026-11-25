@@ -4,6 +4,10 @@ The design of epic #1298. The sections below are its Goal and scope, Why this is
 trivial, Changes by package and Test plan, as the epic wrote them. The `## Decisions`
 section stays on the epic.
 
+One correction: `main` took SQLite migration 0025 and PostgreSQL migration 0019 while
+the epic was open. The import's migrations are 0026 and 0020, and the export's are 0027
+and 0021.
+
 ## Goal and scope
 
 When a network import fails, the app must tell the user why, in enough detail to fix the file. The user must see:
@@ -48,8 +52,8 @@ That example is out of date: #1028 fixed the whitespace case on 2026-10-21. But 
 
 - `NetworkImport` is in the published contract. A new field is a contract change, and both frontends depend on the SDK that `frontend-sdk/` generates from it.
 - `ImportOutcome` is the result of a DBOS step. A change to it needs a bump of `APPLICATION_VERSION`, now `"24"` (`backend/libs/tz_ps_durable_runner/src/tz_ps_durable_runner/runtime.py:112`).
-- The SQLite import store keeps the outcome in columns. A new field needs SQLite migration 0025 (the last is `0024_record_a_network_export.py`).
-- The PostgreSQL import store keeps the same columns in the warehouse's database. A new field needs PostgreSQL migration 0019 (the last is `0018_record_a_network_export.py`).
+- The SQLite import store keeps the outcome in columns. A new field needs SQLite migration 0026 (the last is `0025_keep_the_run_values_key_of_a_run_s_handovers.py`).
+- The PostgreSQL import store keeps the same columns in the warehouse's database. A new field needs PostgreSQL migration 0020 (the last is `0019_keep_the_run_values_key_of_a_run_s_handovers.py`).
 
 ## Changes by package
 
@@ -73,9 +77,9 @@ These follow the decisions.
 - `tz_ps_testing`: a translate-step contract class, which feeds a framework bad files and checks that it raises only `InvalidNetworkFileError` or `InvalidNetworkValuesError`. Its name does not start with `Test`, so pytest collects nothing there and each framework's own suite subclasses it, as `object_store_contract.py:1-5` says. That also keeps the Calliope subclass in a path that names Calliope, which `backend/conftest.py:24-26` marks for the one shard that installs Calliope.
 - `tz_ps_conductor.network_imports`: `_build_failure` maps `InvalidNetworkFileError` to `invalid-network-values`, and turns both typed errors into problems. Both durable steps, `read_staged_file` and `save_read_network`, reach it already. A `ValidationError` writes `error` in the stripped form. The logging does not change.
 - `tz_ps_durable_runner`: `APPLICATION_VERSION` to `"25"`.
-- `tz_ps_datawarehouse`: SQLite migration 0025 and PostgreSQL migration 0019 add a `problems` column, JSON text as `warnings` is (`sqlite/_migrations/versions/0008_record_an_imports_warnings.py:20`), serialized by a `TypeAdapter` as `serialize_warnings` does (`_import_records.py:27-31`); `_import_statements` and `_import_records` read and write it. The list is capped and read only, so no child table: a join on every import read buys nothing.
+- `tz_ps_datawarehouse`: SQLite migration 0026 and PostgreSQL migration 0020 add a `problems` column, JSON text as `warnings` is (`sqlite/_migrations/versions/0008_record_an_imports_warnings.py:20`), serialized by a `TypeAdapter` as `serialize_warnings` does (`_import_records.py:27-31`); `_import_statements` and `_import_records` read and write it. The list is capped and read only, so no child table: a join on every import read buys nothing.
 - `tz_ps_http`: `schemas.NetworkImport` (`backend/libs/tz_ps_http/src/tz_ps_http/schemas.py:1045`) and `_build_import_resource` (`routes.py:3840`) answer `problems`, and answer each warning's three fields instead of joining them into `location` (`routes.py:3862-3869`). The `location` property on `NetworkFileWarning` (`network_import.py:56-62`) stays, because the component write and the timesteps slice still use `WriteWarning`.
-- `tz_ps_conductor.network_exports` and its stores, in sub-issue 4: `ExportOutcome.problems`, the writer's refusals as located problems, SQLite migration 0026, PostgreSQL migration 0020, a second `APPLICATION_VERSION` bump, and the export's own failure view. It reuses the item schema and the accumulator (decision 12).
+- `tz_ps_conductor.network_exports` and its stores, in sub-issue 4: `ExportOutcome.problems`, the writer's refusals as located problems, SQLite migration 0027, PostgreSQL migration 0021, a second `APPLICATION_VERSION` bump, and the export's own failure view. It reuses the item schema and the accumulator (decision 12).
 - `frontend-sdk`: regenerate from the contract with `make -C frontend-sdk api`, then `make refresh`, and commit both apps' lockfiles. `make check` at the root runs `frontend-sdk drift` (`Makefile:45`), so a contract change with no regeneration fails the gate.
 - `frontend/src/features/networks`:
   - an `ImportFailureDetail` view: each problem with its type, name, attribute and the server's message; the kept warnings in a closed part; the technical detail with Copy, only when `problems[]` is empty;
@@ -116,7 +120,7 @@ A check that names a route, a status code, a media type, a JSON body or a proble
 | The failure reason of a typed failure is `invalid-network-values` | Contract test in `backend/tests/contract/`, because it names a slug |
 | A file the reader cannot open answers `load_failure_reason`, no problems, and a remedy the server wrote | Contract test, because it names two fields (decision 14) |
 | The raw text holds no pydantic URL or input | Contract test reading `error` on `GET /imports/{id}` |
-| A failed import recorded before the change still reads, with no problems | `tests/test_migration_0025.py` and `tests/test_postgresql_migration_0019.py` in `tz_ps_datawarehouse`, as `test_migration_0023.py` is written |
+| A failed import recorded before the change still reads, with no problems | `tests/test_migration_0026.py` and `tests/test_postgresql_migration_0020.py` in `tz_ps_datawarehouse`, as `test_migration_0023.py` is written |
 | The served OpenAPI matches the contract | `backend/tests/features/api_contract_conformance.feature` |
 | The dialog shows each problem with its type, name, attribute and message | Vitest of `ImportFailureDetail` |
 | The technical detail shows only when there are no problems | Vitest of `ImportFailureDetail` |

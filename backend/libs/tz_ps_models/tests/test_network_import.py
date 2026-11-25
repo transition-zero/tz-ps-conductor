@@ -1,21 +1,27 @@
 from __future__ import annotations
 
+import pytest
 from pydantic import ValidationError
-from pydantic_core import InitErrorDetails
-from tz_ps_models import ImportFailureReason, ImportOutcome, LocatedMessage, NetworkFileWarning
+from tz_ps_models import (
+    ComponentModel,
+    ImportFailureReason,
+    ImportOutcome,
+    LocatedMessage,
+    NetworkFileWarning,
+)
 from tz_ps_models.network_import import build_refused_component_problems
 
 _REFUSED_ATTRIBUTE = "attribute-refused"
 
+# Each kind pydantic names for a member of the `unmapped` value union, none of which a
+# file that holds a list ever used.
+_UNION_MEMBER_KINDS = ("boolean", "integer", "number", "string")
 
-def _build_refusal(*errors: InitErrorDetails) -> ValidationError:
-    return ValidationError.from_exception_data("ComponentModel", list(errors))
 
-
-def _build_error(location: tuple[str, ...], message: str) -> InitErrorDetails:
-    return InitErrorDetails(
-        type="value_error", loc=location, input="x", ctx={"error": ValueError(message)}
-    )
+def _refuse(**values: object) -> ValidationError:
+    with pytest.raises(ValidationError) as refused:
+        ComponentModel(**values)  # type: ignore[arg-type]
+    return refused.value
 
 
 class TestAnOutcomeKeepsItsProblems:
@@ -80,44 +86,83 @@ class TestALocatedMessageNamesWhatItCan:
 
 class TestTheReaderOfTheUntaggedComponentErrors:
     def test_a_refused_attribute_becomes_one_problem_that_names_the_component(self) -> None:
-        refused = _build_refusal(_build_error(("name",), "holds whitespace at its end"))
+        # Arrange
+        refused = _refuse(component_type="Bus", name="b0", p_nom=object())
 
-        problems = build_refused_component_problems(refused, "Generator", "g0\xa0")
+        # Act
+        problems = build_refused_component_problems(refused, "Generator", "g0")
 
+        # Assert
         assert [
             (problem.type, problem.component_type, problem.name, problem.attribute)
             for problem in problems
-        ] == [(_REFUSED_ATTRIBUTE, "Generator", "g0\xa0", "name")]
+        ] == [(_REFUSED_ATTRIBUTE, "Generator", "g0", "p_nom")]
 
-    def test_one_refused_attribute_answers_one_problem_not_one_for_each_union_member(self) -> None:
-        # A series-capable attribute is a union, so pydantic raises one error for each
-        # member, and three of these four name a type the file never used.
-        refused = _build_refusal(
-            _build_error(("efficiency", "float"), "is not a valid number"),
-            _build_error(("efficiency", "str"), "is not a valid string"),
-            _build_error(("efficiency", "list[float]"), "is not a valid list"),
-            _build_error(("efficiency", "dict"), "is not a valid object"),
-        )
+    def test_a_refused_value_under_unmapped_is_located_at_its_own_key(self) -> None:
+        # Arrange
+        refused = _refuse(component_type="Bus", name="b0", unmapped={"first": []})
 
-        problems = build_refused_component_problems(refused, "Link", "l1")
+        # Act
+        problems = build_refused_component_problems(refused, "Bus", "b0")
 
-        assert [(problem.attribute, problem.message) for problem in problems] == [
-            ("efficiency", "Value error, is not a valid number")
-        ]
+        # Assert
+        assert [problem.attribute for problem in problems] == ["first"]
 
-    def test_two_refused_attributes_become_two_problems(self) -> None:
-        refused = _build_refusal(
-            _build_error(("p_nom",), "is not a valid number"),
-            _build_error(("bus",), "is not a valid string"),
-        )
+    def test_two_refused_values_under_unmapped_become_two_problems(self) -> None:
+        # Arrange
+        refused = _refuse(component_type="Bus", name="b0", unmapped={"first": [], "second": {}})
 
-        problems = build_refused_component_problems(refused, "Generator", "g0")
+        # Act
+        problems = build_refused_component_problems(refused, "Bus", "b0")
 
-        assert [problem.attribute for problem in problems] == ["p_nom", "bus"]
+        # Assert
+        assert [problem.attribute for problem in problems] == ["first", "second"]
 
-    def test_an_error_about_the_whole_component_names_no_attribute(self) -> None:
-        refused = _build_refusal(_build_error((), "needs a bus"))
+    def test_a_value_the_union_wholly_refuses_names_no_kind_the_file_never_used(self) -> None:
+        # Arrange
+        # Pydantic answers one error for each member of the union, in member order, so the
+        # first names a kind the file never used.
+        refused = _refuse(component_type="Bus", name="b0", unmapped={"first": []})
 
-        problems = build_refused_component_problems(refused, "Generator", "g0")
+        # Act
+        [problem] = build_refused_component_problems(refused, "Bus", "b0")
 
+        # Assert
+        assert not [kind for kind in _UNION_MEMBER_KINDS if kind in problem.message]
+
+    def test_a_refusal_about_the_whole_component_names_no_attribute(self) -> None:
+        # Arrange
+        with pytest.raises(ValidationError) as refused:
+            ComponentModel.model_validate("not a component")
+
+        # Act
+        problems = build_refused_component_problems(refused.value, "Generator", "g0")
+
+        # Assert
         assert [(problem.name, problem.attribute) for problem in problems] == [("g0", None)]
+
+    def test_every_problem_says_what_to_do_next(self) -> None:
+        # Arrange
+        refused = _refuse(component_type="Bus", name="b0", unmapped={"first": [], "second": {}})
+
+        # Act
+        problems = build_refused_component_problems(refused, "Bus", "b0")
+
+        # Assert
+        assert len(problems) == 2
+        assert all(
+            problem.message.endswith(
+                ". Correct the value in the file, or leave it out, then import it again."
+            )
+            for problem in problems
+        )
+
+    def test_a_reason_that_ends_in_a_full_stop_does_not_gain_a_second(self) -> None:
+        # Arrange
+        refused = _refuse(component_type="Bus", name="b0", p_nom=object())
+
+        # Act
+        [problem] = build_refused_component_problems(refused, "Bus", "b0")
+
+        # Assert
+        assert ".." not in problem.message

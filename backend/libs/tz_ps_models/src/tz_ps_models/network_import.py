@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from datetime import datetime
 from enum import StrEnum
 from typing import Annotated
@@ -114,30 +115,50 @@ def build_location(
 
 
 _REFUSED_ATTRIBUTE = "attribute-refused"
+_UNMAPPED_FIELD = "unmapped"
+_NO_KIND_FITS = "the value in the file is not one this attribute can hold"
+_CORRECT_THE_VALUE = "Correct the value in the file, or leave it out, then import it again."
 
 
 def build_refused_component_problems(
     refused: ValidationError, component_type: str, name: str
 ) -> tuple[LocatedMessage, ...]:
-    """One problem for each attribute of the untagged ``ComponentModel`` the build refused,
-    never one for each pydantic error: an attribute typed as a union raises one error for
-    each member, and only the first names the type the file used. An error about the whole
-    component names no attribute."""
-    first_message_by_attribute: dict[str | None, str] = {}
+    """One problem for each attribute of the untagged ``ComponentModel`` the build
+    refused, never one for each pydantic error."""
+    reasons_by_attribute: dict[str | None, list[str]] = {}
     for error in refused.errors():
-        location = error["loc"]
-        attribute = str(location[0]) if location else None
-        first_message_by_attribute.setdefault(attribute, error["msg"])
+        attribute = _find_refused_attribute(error["loc"])
+        reasons_by_attribute.setdefault(attribute, []).append(error["msg"])
     return tuple(
         LocatedMessage(
             type=_REFUSED_ATTRIBUTE,
             component_type=component_type,
             name=name,
             attribute=attribute,
-            message=message,
+            message=_build_refusal_message(reasons),
         )
-        for attribute, message in first_message_by_attribute.items()
+        for attribute, reasons in reasons_by_attribute.items()
     )
+
+
+def _find_refused_attribute(location: tuple[int | str, ...]) -> str | None:
+    """A value the framework declares nothing about is located at its own key inside
+    ``unmapped``, never at the field that holds them all. Anything past the attribute is
+    a union member's own tag."""
+    if not location:
+        return None
+    if location[0] == _UNMAPPED_FIELD:
+        return str(location[1]) if len(location) > 1 else None
+    return str(location[0])
+
+
+def _build_refusal_message(reasons: Sequence[str]) -> str:
+    # An attribute typed as a union answers one reason for each member, each naming a kind
+    # the file never used, so no one of them states a fact about the file.
+    fact = reasons[0] if len(reasons) == 1 else _NO_KIND_FITS
+    # Pydantic's own message may end in a full stop, and a second one would show.
+    stop = "" if fact.endswith(".") else "."
+    return f"{fact}{stop} {_CORRECT_THE_VALUE}"
 
 
 class ImportOutcome(BaseModel):
