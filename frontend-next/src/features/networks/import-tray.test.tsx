@@ -7,8 +7,10 @@ import {
 import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import {
 	getGetNetworkResponseMock,
+	getListAllNetworksMockHandler,
 	getListNetworksMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkResponseMock,
 	getListFrameworksMockHandler,
@@ -66,8 +68,8 @@ beforeEach(() => {
 	server.use(
 		getGetCapabilitiesMockHandler(),
 		getListRunsMockHandler(empty),
-		http.get("*/networks", () => HttpResponse.json(empty)),
-		http.get("*/projects", () => HttpResponse.json(empty)),
+		getListAllNetworksMockHandler(empty),
+		getListProjectsMockHandler(empty),
 		getListNetworksMockHandler(empty),
 		getGetImportMockHandler(() => current),
 	);

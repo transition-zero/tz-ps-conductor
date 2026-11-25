@@ -50,17 +50,18 @@ export function readStoredImports(now = Date.now()): TrayEntry[] {
 	return readStored(now) ?? [];
 }
 
-// Undefined where storage holds no list or cannot be read, so memory stands in.
+// Undefined where storage cannot be read, so memory stands in.
 function readStored(now = Date.now()): TrayEntry[] | undefined {
 	try {
 		const raw = localStorage.getItem(STORAGE_KEY);
-		if (raw === null) return undefined;
+		if (raw === null) return [];
 		const parsed: unknown = JSON.parse(raw);
 		if (!Array.isArray(parsed)) return [];
 		return parsed.filter(
 			(entry): entry is TrayEntry =>
 				typeof entry?.id === "string" &&
 				typeof entry.status === "string" &&
+				(entry.counts === null || typeof entry.counts === "object") &&
 				!(
 					isFinished(entry.status) &&
 					now - Date.parse(entry.finished_at ?? entry.submitted_at) >

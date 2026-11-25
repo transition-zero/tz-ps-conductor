@@ -66,7 +66,13 @@ test("a finished import older than a week is dropped on load, and a running one 
 		"conductor.imports",
 		JSON.stringify([
 			{ id: "old", status: "succeeded", submitted_at: old, finished_at: old },
-			{ id: "slow", status: "running", submitted_at: old, finished_at: null },
+			{
+				id: "slow",
+				status: "running",
+				submitted_at: old,
+				finished_at: null,
+				counts: null,
+			},
 		]),
 	);
 
@@ -94,6 +100,7 @@ test("a change another tab stores reaches this tab", () => {
 				id: "elsewhere",
 				status: "queued",
 				submitted_at: new Date().toISOString(),
+				counts: null,
 			},
 		]),
 	);
@@ -254,4 +261,37 @@ test("Clear finished releases the files of the imports it removes", () => {
 	// Assert
 	expect(uploadOf("done")).toBeUndefined();
 	expect(uploadOf("failed")).toBeDefined();
+});
+
+test("another tab clearing storage empties the tray", () => {
+	// Arrange
+	useImportTray.getState().track(anImport());
+	localStorage.clear();
+
+	// Act
+	window.dispatchEvent(new StorageEvent("storage", { key: null }));
+
+	// Assert
+	expect(useImportTray.getState().entries).toEqual([]);
+});
+
+test("a stored entry without counts is dropped", () => {
+	// Arrange
+	localStorage.setItem(
+		"conductor.imports",
+		JSON.stringify([
+			{
+				id: "edited",
+				status: "succeeded",
+				submitted_at: new Date().toISOString(),
+				finished_at: new Date().toISOString(),
+			},
+		]),
+	);
+
+	// Act
+	const entries = readStoredImports();
+
+	// Assert
+	expect(entries).toEqual([]);
 });
