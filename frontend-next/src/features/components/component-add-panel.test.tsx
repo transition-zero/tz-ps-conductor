@@ -1675,17 +1675,18 @@ test("Apply writes its field changes when the grid already made its rename", asy
 
 test("a field whose column is hidden after its text was typed keeps its check", async () => {
 	// Arrange
-	arrange({
-		fields: { generators: FIELDS },
-		rows: {
-			generators: [
-				{ ...GENERATORS[0], efficiency: 0.9 },
-				GENERATORS[1],
-			] as ComponentBody[],
-			buses: BUSES,
-		},
-	});
 	await open();
+	const toggleEfficiency = async () => {
+		await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+		const chooser = within(
+			await screen.findByRole("dialog", { name: "Columns" }),
+		);
+		await userEvent.click(
+			chooser.getByRole("checkbox", { name: "Show Efficiency" }),
+		);
+		await userEvent.keyboard("{Escape}");
+	};
+	await toggleEfficiency();
 	await userEvent.click(
 		(await rangeMenu("Z1 gas", "p_nom")).getByRole("menuitem", {
 			name: "Edit…",
@@ -1695,14 +1696,10 @@ test("a field whose column is hidden after its text was typed keeps its check", 
 		await screen.findByRole("form", { name: "Edit Z1 gas" }),
 	);
 	await setText(panel, "Efficiency", "abc");
-	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
-	const chooser = within(
-		await screen.findByRole("dialog", { name: "Columns" }),
-	);
-	await userEvent.click(
-		chooser.getByRole("checkbox", { name: "Show Efficiency" }),
-	);
-	await userEvent.keyboard("{Escape}");
+	await toggleEfficiency();
+	expect(
+		screen.queryByRole("columnheader", { name: /^efficiency/ }),
+	).toBeNull();
 
 	// Act
 	await userEvent.click(panel.getByRole("button", { name: "Apply to draft" }));
@@ -1873,6 +1870,82 @@ test("Apply writes its field changes when a grid rename lands while Apply waits"
 		expect(screen.queryByRole("form", { name: "Edit Z1" })).toBeNull(),
 	);
 	expect(screen.queryByText("Couldn't rename Z1.")).toBeNull();
+});
+
+test("Apply writes its field changes when a grid rename of a `frontend/` add with no id lands while Apply waits", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const fields = {
+		generators: FIELDS,
+		buses: [field("v_nom", { default: 1, rank: 1 })],
+	};
+	const referencedBy: Record<string, IncomingReference[]> = {
+		buses: [{ component_type: "Generator", field: "bus", pattern: null }],
+	};
+	arrange({
+		fields,
+		referencedBy,
+		rows: { generators: GENERATORS, buses: BUSES },
+	});
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{ op: "create", type: "buses", name: "Z8", body: {} },
+			{
+				op: "create",
+				type: "generators",
+				name: "G9",
+				id: "g9",
+				body: { bus: "Z8" },
+			},
+		],
+		series: {},
+	});
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(async ({ params }) => {
+			if (params.type === "generators") await held;
+			return described(params.type, fields, referencedBy);
+		}),
+	);
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/buses` });
+	await screen.findByTestId(gridTestId.cell("Z8", "name"));
+	await userEvent.click(
+		(await rangeMenu("Z8", "v_nom")).getByRole("menuitem", { name: "Edit…" }),
+	);
+	const panel = within(await screen.findByRole("form", { name: "Edit Z8" }));
+	await setText(panel, "Name", "Z7");
+	await setText(panel, "V nom", "2");
+	await userEvent.dblClick(cell("Z8", "name"));
+	const editor = await waitFor(() => {
+		const outside = screen
+			.getAllByRole("textbox", { name: "Name" })
+			.find((each) => each.closest("form") === null);
+		if (outside === undefined) throw new Error("No name editor");
+		return outside;
+	});
+	await userEvent.clear(editor);
+	await userEvent.type(editor, "Z7{Enter}");
+	await userEvent.click(panel.getByRole("button", { name: "Apply to draft" }));
+	expect(screen.getByRole("form", { name: "Edit Z8" })).toBeVisible();
+
+	// Act
+	release();
+
+	// Assert
+	await waitFor(async () =>
+		expect(await stored()).toMatchObject({
+			entries: expect.arrayContaining([
+				{ op: "create", type: "buses", name: "Z7", body: { v_nom: 2 } },
+			]),
+		}),
+	);
+	await waitFor(() =>
+		expect(screen.queryByRole("form", { name: "Edit Z8" })).toBeNull(),
+	);
+	expect(screen.queryByText("Couldn't rename Z8.")).toBeNull();
 });
 
 test("Edit accepts an untouched reference to a component the draft renamed", async () => {
@@ -3162,6 +3235,27 @@ describe("separate values", () => {
 			"P nom for Name 2",
 			"P nom for G1 (Name 3)",
 		]);
+	});
+
+	test("a name that reads as another cell's number is numbered too", async () => {
+		// Arrange
+		const panel = await panelWithNames(2);
+		await separate(panel, "P nom");
+
+		// Act
+		await userEvent.clear(panel.getByRole("textbox", { name: "Name 1" }));
+		await userEvent.type(
+			panel.getByRole("textbox", { name: "Name 1" }),
+			"Name 2",
+		);
+		await userEvent.clear(panel.getByRole("textbox", { name: "Name 2" }));
+
+		// Assert
+		expect(
+			panel
+				.getAllByRole("textbox", { name: /^P nom for / })
+				.map((input) => input.getAttribute("aria-label")),
+		).toEqual(["P nom for Name 2 (Name 1)", "P nom for Name 2"]);
 	});
 
 	test("separate values sit in a group named for their field", async () => {
