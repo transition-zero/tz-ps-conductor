@@ -109,6 +109,7 @@ function arrange({
 				componentTypeSummary("Carrier", "carriers"),
 				componentTypeSummary("Generator", "generators"),
 				componentTypeSummary("Link", "links"),
+				componentTypeSummary("Process", "processes"),
 			]),
 		),
 		getGetFrameworkComponentTypeMockHandler(description),
@@ -564,6 +565,50 @@ test("a bus2 header on links maps to the port family", async () => {
 	// Assert
 	expect(entries()?.[0]?.patch).toEqual({ bus2: "heat" });
 });
+
+test.each([
+	{
+		type: "links",
+		description: componentTypeDescription("Link", "links", {
+			fields: [
+				field("bus0", { display_name: "From bus", value_type: "string" }),
+				field("bus1", { display_name: "To bus", value_type: "string" }),
+			],
+			port_families: [portFamily("bus", "bus1")],
+		}),
+		csv: "name,bus0,Bus1,Bus2\nchp,gas,ES1,heat\n",
+		body: { bus0: "gas", bus1: "ES1", bus2: "heat" },
+	},
+	{
+		type: "processes",
+		description: componentTypeDescription("Process", "processes", {
+			fields: [
+				field("bus0", { display_name: "Bus 0", value_type: "string" }),
+				field("bus1", { display_name: "Bus 1", value_type: "string" }),
+				field("rate1", { display_name: "Transfer rate at bus 1" }),
+			],
+			port_families: [portFamily("bus", "bus1"), portFamily("rate", "rate1")],
+		}),
+		csv: "name,bus0,Bus2,Rate2\nelectrolyser,ES1,h2,0.7\n",
+		body: { bus0: "ES1", bus2: "h2", rate2: 0.7 },
+	},
+])(
+	"a header in a port's legacy display name still names it on $type",
+	async ({ type, description, csv, body }) => {
+		// Arrange
+		arrange({ description, rows: [] });
+		const dialog = await importFile(textFile("old.csv", csv), type);
+		await review(dialog);
+
+		// Act
+		await userEvent.click(
+			within(dialog).getByRole("button", { name: "Add 1" }),
+		);
+
+		// Assert
+		expect(entries()?.[0]?.body).toEqual(body);
+	},
+);
 
 describe("export", () => {
 	const downloads = captureDownloads();

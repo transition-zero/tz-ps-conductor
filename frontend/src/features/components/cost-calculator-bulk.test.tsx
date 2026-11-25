@@ -56,7 +56,7 @@ const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 	}),
 	storage_units: componentTypeDescription("StorageUnit", "storage_units", {
 		fields: [
-			field("max_hours", { display_name: "Max Hours", unit: "h", default: 1 }),
+			field("max_hours", { display_name: "Duration", unit: "h", default: 1 }),
 			CAPITAL_COST,
 		],
 	}),
@@ -407,14 +407,14 @@ test("the action is absent for a type with no capital cost", async () => {
 	).not.toBeInTheDocument();
 });
 
-test("a per kWh x Max Hours part writes each selected storage unit its own Max Hours' cost", async () => {
+test("a per kWh x Duration part writes each selected storage unit its own Duration's cost", async () => {
 	// Arrange
 	arrange();
 	await renderComponentGrid("storage_units");
 	await select("S2", "S4", "S0");
 	const panel = await openCalculator();
 	await typeInto(panel, "Overnight cost", "150");
-	await userEvent.click(panel.getByRole("button", { name: "kWh × Max Hours" }));
+	await userEvent.click(panel.getByRole("button", { name: "kWh × Duration" }));
 	await typeInto(panel, "Discount rate (per unit)", "0");
 	await typeInto(panel, "Lifetime", "1");
 	await userEvent.click(panel.getByRole("button", { name: "Add a part" }));
@@ -432,7 +432,7 @@ test("a per kWh x Max Hours part writes each selected storage unit its own Max H
 
 	// Assert
 	expect(within(skipped).getByText("S0").closest("li")).toHaveTextContent(
-		"Max Hours is 0",
+		"Duration is 0",
 	);
 	await waitFor(() =>
 		expect(patches()).toEqual({

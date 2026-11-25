@@ -5,6 +5,7 @@ import type {
 	FieldDescription,
 	FieldReference,
 	Network,
+	PortFamily,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListFrameworkStandardTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
@@ -290,6 +291,102 @@ test("a header in a field's legacy display name still names it, beside a header 
 		],
 	});
 });
+
+const portFamily = (name: string, base: string): PortFamily => ({
+	name,
+	members: `${name}2, ${name}3, …`,
+	pattern: `^${name}(?:[2-9]|[1-9]\\d+)(?![\\s\\S])`,
+	base,
+	input: true,
+	references: null,
+});
+
+const describedAs = (
+	name: string,
+	display: string,
+	value_type: "string" | "float",
+) => ({
+	...field(name, { value_type }),
+	display_name: display,
+});
+
+test.each([
+	{
+		type: "links",
+		plural: "links",
+		componentType: "Link",
+		fields: [
+			describedAs("bus0", "From bus", "string"),
+			describedAs("bus1", "To bus", "string"),
+		],
+		families: [portFamily("bus", "bus1")],
+		csv: "name,bus0,Bus1,Bus2\nNew chp,Z1,Z2,Z3",
+		body: { bus0: "Z1", bus1: "Z2", bus2: "Z3" },
+	},
+	{
+		type: "processes",
+		plural: "processes",
+		componentType: "Process",
+		fields: [
+			describedAs("bus0", "Bus 0", "string"),
+			describedAs("bus1", "Bus 1", "string"),
+			describedAs("rate1", "Transfer rate at bus 1", "float"),
+		],
+		families: [portFamily("bus", "bus1"), portFamily("rate", "rate1")],
+		csv: "name,bus0,Bus2,Rate2\nNew electrolyser,Z1,Z3,0.7",
+		body: { bus0: "Z1", bus2: "Z3", rate2: 0.7 },
+	},
+])(
+	"a header in a port's legacy display name still names it on $type",
+	async ({
+		type,
+		plural,
+		componentType,
+		fields,
+		families,
+		csv: text,
+		body,
+	}) => {
+		// Arrange
+		arrange({
+			counts: { [type]: 1 },
+			fields: { [type]: fields },
+			families: { [type]: families },
+			rows: {
+				[type]: [
+					{ component_type: componentType, name: "Old" } as ComponentBody,
+				],
+			},
+		});
+		await renderWithRouter({
+			initialLocation: `${NETWORK}/components/${type}`,
+		});
+		await screen.findByTestId(gridTestId.cell("Old", "name"));
+		await userEvent.click(
+			screen.getByRole("button", { name: `More ways to add ${plural}` }),
+		);
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Import CSV…" }),
+		);
+		const dialog = within(
+			await screen.findByRole("dialog", { name: `Import ${plural}` }),
+		);
+		const input =
+			document.querySelector<HTMLInputElement>('input[type="file"]');
+		if (input === null) throw new Error("No file input");
+
+		// Act
+		await userEvent.upload(input, csv(text));
+		await userEvent.click(
+			await dialog.findByRole("button", { name: /^Import 1 / }),
+		);
+
+		// Assert
+		expect(await stored()).toMatchObject({
+			entries: [{ op: "create", type, body }],
+		});
+	},
+);
 
 test("Undo import takes the whole import back", async () => {
 	// Arrange

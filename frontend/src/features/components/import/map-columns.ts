@@ -51,7 +51,7 @@ const IGNORED_WORDS: Record<Ignored, [one: string, many: string]> = {
 };
 
 function matcher(
-	description: ComponentTypeDescription,
+	description: Pick<ComponentTypeDescription, "fields" | "port_families">,
 	shown: readonly FieldDescription[],
 ): (header: string) => Match | undefined {
 	const asField = (field: FieldDescription): Match =>
@@ -62,9 +62,6 @@ function matcher(
 			displayed.set(field.display_name, field);
 		}
 	}
-	const legacy = new Map(
-		description.fields.map((field) => [legacyDisplayName(field.name), field]),
-	);
 	const byKey = (key: string): Match | undefined => {
 		if (isNameKey(key)) {
 			return NAME;
@@ -87,9 +84,14 @@ function matcher(
 		}
 		return undefined;
 	};
+	// A legacy name is its key title-cased, so the key is found by undoing that.
+	const byLegacy = (text: string): Match | undefined => {
+		const key = text.toLowerCase().replaceAll(" ", "_");
+		return legacyDisplayName(key) === text ? byKey(key) : undefined;
+	};
 	const byDisplay = (text: string): Match | undefined => {
-		const field = displayed.get(text) ?? legacy.get(text);
-		return field === undefined ? undefined : asField(field);
+		const field = displayed.get(text);
+		return field === undefined ? byLegacy(text) : asField(field);
 	};
 	return (header) => {
 		const text = unguardFormula(header);
@@ -112,11 +114,26 @@ function matcher(
 }
 
 /**
+ * The input of `fields` a pasted header names, matched as an import matches a column,
+ * so a header in any form an import accepts fills the same field.
+ */
+export function fieldMatcher(
+	fields: readonly FieldDescription[],
+): (header: string) => FieldDescription | undefined {
+	const match = matcher({ fields: [...fields], port_families: [] }, fields);
+	return (header) => {
+		const found = match(header);
+		return found !== undefined && "role" in found && found.role === "field"
+			? found.field
+			: undefined;
+	};
+}
+
+/**
  * A header matches an attribute name, then a port family's pattern, then a display
- * name the grid shows, then a field's legacy display name, then any of those as
- * `name [unit]` in the field's unit. `rows`
- * and `series` give the port-family members the grid shows, whose display names an
- * export writes.
+ * name the grid shows, then a field's or port's legacy display name, then any of those
+ * as `name [unit]` in the field's unit. `rows` and `series` give the port-family members
+ * the grid shows, whose display names an export writes.
  */
 export function mapColumns(
 	description: ComponentTypeDescription,

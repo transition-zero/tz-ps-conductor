@@ -129,6 +129,21 @@ def test_no_two_fields_of_a_type_share_a_display_name() -> None:
     assert sorted(shared) == []
 
 
+def test_no_field_is_named_what_another_field_was_named_before() -> None:
+    # A CSV import matches a current name before a legacy one, so such a header would
+    # silently move to the other field.
+    moved = {
+        (component_type.name, parameter_type.name)
+        for component_type in component_types
+        for parameter_type in component_type.parameter_types
+        for other in component_type.parameter_types
+        if other.name != parameter_type.name
+        and other.display_name == parameter_type.name.replace("_", " ").title()
+    }
+
+    assert sorted(moved) == []
+
+
 def test_description_carries_through_from_the_model_field() -> None:
     fw = PyPSAFramework()
     bus_by_name = {p.name: p for p in fw.list_parameter_types(fw.get_component_type("Bus"))}

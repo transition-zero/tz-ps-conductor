@@ -88,7 +88,7 @@ export function legacyDisplayName(key: string): string {
 
 // The port-family member `key` names, described as its family's base is.
 export function familyMember(
-	description: ComponentTypeDescription,
+	description: Pick<ComponentTypeDescription, "fields" | "port_families">,
 	key: string,
 ): { field: FieldDescription; input: boolean } | undefined {
 	for (const family of description.port_families) {

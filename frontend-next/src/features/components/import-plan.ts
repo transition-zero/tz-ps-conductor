@@ -95,8 +95,8 @@ export type Ignored = "unknown" | "output" | "statistic" | "unmapped" | "unit";
 const UNIT_HEADER = /^(.*\S)\s*\[([^\]]*)\]$/;
 
 // A header names an attribute, then a port family's member, then a display name the
-// grid shows, then a field's legacy display name, then any of those as `name [unit]` in
-// the field's unit.
+// grid shows, then a field's or port's legacy display name, then any of those as
+// `name [unit]` in the field's unit.
 function mapColumns(
 	description: ComponentTypeDescription,
 	headers: readonly string[],
@@ -113,9 +113,6 @@ function mapColumns(
 		if (!displayed.has(each.display_name))
 			displayed.set(each.display_name, each);
 	}
-	const legacy = new Map(
-		description.fields.map((each) => [legacyDisplayName(each.name), each]),
-	);
 	type Match = Column | { ignored: Ignored };
 	const asField = (each: FieldDescription): Match =>
 		each.is_output ? { ignored: "output" } : { role: "field", field: each };
@@ -130,9 +127,16 @@ function mapColumns(
 		if (member === undefined) return undefined;
 		return member.input ? asField(member.field) : { ignored: "output" };
 	};
+	// A legacy name is its key title-cased, so the key is found by undoing that.
+	const byLegacy = (text: string) => {
+		const key = text.toLowerCase().replaceAll(" ", "_");
+		return legacyDisplayName(key) === text ? byKey(key) : undefined;
+	};
 	const byText = (text: string) => {
-		const shown = displayed.get(text) ?? legacy.get(text);
-		return byKey(text) ?? (shown === undefined ? undefined : asField(shown));
+		const shown = displayed.get(text);
+		return (
+			byKey(text) ?? (shown === undefined ? byLegacy(text) : asField(shown))
+		);
 	};
 	const match = (header: string): Match => {
 		const text = unguardFormula(header);

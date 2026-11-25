@@ -1,7 +1,7 @@
 """Hand-kept, because the registry names an attribute only by its key.
 
 A name holds no unit. An attribute named in neither table keeps its key, title-cased. A
-port family's base name ends in its port number (`Power at bus 1`, `Bus 1`).
+port family's base name ends in its port number (`Active power at bus 1`, `Bus 1`).
 """
 
 from typing import Final
@@ -27,6 +27,8 @@ DISPLAY_NAMES: Final[dict[str, str]] = {
     "cyclic_delay": "Cyclic delay",
     "cyclic_state_of_charge": "Cyclic state of charge",
     "delay": "Delay",
+    "delay0": "Delay at bus 0",
+    "delay1": "Delay at bus 1",
     "discount_rate": "Discount rate",
     "down_time_before": "Down time before",
     "e": "Stored energy",
@@ -79,10 +81,10 @@ DISPLAY_NAMES: Final[dict[str, str]] = {
     "num_parallel": "Parallel circuits",
     "overnight_cost": "Overnight cost",
     "p": "Active power",
-    "p0": "Power at bus 0",
-    "p1": "Power at bus 1",
-    "p_dispatch": "Dispatch",
-    "p_dispatch_set": "Set dispatch",
+    "p0": "Active power at bus 0",
+    "p1": "Active power at bus 1",
+    "p_dispatch": "Discharging power",
+    "p_dispatch_set": "Set discharging",
     "p_init": "Initial output",
     "p_max_pu": "Max output",
     "p_min_pu": "Min output",
@@ -108,8 +110,8 @@ DISPLAY_NAMES: Final[dict[str, str]] = {
     "r": "Resistance",
     "r_per_length": "Resistance per length",
     "ramp_limit_down": "Ramp limit down",
-    "ramp_limit_shut_down": "Shut-down ramp limit",
-    "ramp_limit_start_up": "Start-up ramp limit",
+    "ramp_limit_shut_down": "Ramp limit shut-down",
+    "ramp_limit_start_up": "Ramp limit start-up",
     "ramp_limit_up": "Ramp limit up",
     "rate0": "Transfer rate at bus 0",
     "rate1": "Transfer rate at bus 1",
@@ -150,7 +152,7 @@ DISPLAY_NAMES: Final[dict[str, str]] = {
     "v_mag_pu": "Voltage magnitude",
     "v_mag_pu_max": "Max voltage magnitude",
     "v_mag_pu_min": "Min voltage magnitude",
-    "v_mag_pu_set": "Voltage set point",
+    "v_mag_pu_set": "Set voltage magnitude",
     "v_nom": "Nominal voltage",
     "v_nom_0": "HV nominal voltage",
     "v_nom_1": "LV nominal voltage",
@@ -169,12 +171,14 @@ DISPLAY_NAME_OVERRIDES: Final[dict[tuple[str, str], str]] = {
     ("Line", "s_nom"): "Thermal rating",
     ("Line", "type"): "Line type",
     ("Line", "x"): "Series reactance",
+    ("Link", "p"): "Internal power",
     ("Link", "p_max_pu"): "Max flow",
     ("Link", "p_min_pu"): "Min flow",
     ("Load", "p_set"): "Demand",
     ("Load", "q_set"): "Reactive demand",
     ("Process", "bus0"): "Bus 0",
     ("Process", "bus1"): "Bus 1",
+    ("Process", "p"): "Internal power",
     ("StorageUnit", "p"): "Net power",
     ("StorageUnit", "p_nom"): "Power",
     ("StorageUnit", "p_nom_max"): "Max power",

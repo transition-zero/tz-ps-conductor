@@ -43,7 +43,6 @@ import {
 import { editSeriesDraft, updateDraft } from "../draft/store";
 import { useComponentsEditor } from "../editor-context";
 import { type FieldHelper, helpersFor } from "../field-helper";
-import { legacyDisplayName } from "../grid/grid-fields";
 import {
 	nameProblem,
 	namesInUse,
@@ -51,7 +50,7 @@ import {
 	type Parsed,
 	parseValue,
 } from "../grid/values";
-import { isNameKey } from "../import/map-columns";
+import { fieldMatcher, isNameKey } from "../import/map-columns";
 import { readComponents } from "../import/read-components";
 import type { NetworkScope, ReferenceTarget } from "../reference-command";
 import { singular, typeLabel } from "../type-label";
@@ -568,15 +567,16 @@ function AddComponentForm({
 		if (nameHeader === undefined) {
 			return false;
 		}
+		const fieldOf = fieldMatcher(fields);
 		const matched = new Map<string, FieldDescription>();
-		for (const field of inputs) {
-			const header =
-				read.headers.find((candidate) => candidate === field.name) ??
-				read.headers.find((candidate) => candidate === field.display_name) ??
-				read.headers.find(
-					(candidate) => candidate === legacyDisplayName(field.name),
-				);
-			if (header !== undefined) {
+		for (const header of read.headers) {
+			const named = fieldOf(header);
+			const field = inputs.find((input) => input.name === named?.name);
+			if (
+				header !== nameHeader &&
+				field !== undefined &&
+				![...matched.values()].includes(field)
+			) {
 				matched.set(header, field);
 			}
 		}

@@ -211,7 +211,7 @@ component_types = (
                 name="v_mag_pu_set",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Voltage set point",
+                display_name="Set voltage magnitude",
                 description=(
                     "Voltage magnitude set point, per unit of `v_nom`. A static "
                     "scalar, or a per-timestep series with one value per timestep."
@@ -1247,7 +1247,7 @@ component_types = (
                 name="ramp_limit_start_up",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Start-up ramp limit",
+                display_name="Ramp limit start-up",
                 description=(
                     "Maximum active power increase at start up, per unit of the "
                     "nominal power. Only used if `committable=True`. Ignored if NaN."
@@ -1263,7 +1263,7 @@ component_types = (
                 name="ramp_limit_shut_down",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Shut-down ramp limit",
+                display_name="Ramp limit shut-down",
                 description=(
                     "Maximum active power decrease at shut down, per unit of the "
                     "nominal power. Only used if `committable=True`. Ignored if NaN."
@@ -2184,7 +2184,7 @@ component_types = (
                 name="p0",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Power at bus 0",
+                display_name="Active power at bus 0",
                 description=(
                     "Active power at `bus0` (positive if branch is withdrawing power from `bus0`)."
                 ),
@@ -2218,7 +2218,7 @@ component_types = (
                 name="p1",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Power at bus 1",
+                display_name="Active power at bus 1",
                 description=(
                     "Active power at `bus1` (positive if branch is withdrawing power from `bus1`)."
                 ),
@@ -2843,7 +2843,7 @@ component_types = (
                 name="p",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Active power",
+                display_name="Internal power",
                 description="Internal power (positive if link is withdrawing from `bus0`).",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
@@ -3196,7 +3196,7 @@ component_types = (
                 name="ramp_limit_start_up",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Start-up ramp limit",
+                display_name="Ramp limit start-up",
                 description=(
                     "Maximum increase at start up, per unit of `p_nom`. Only used if "
                     "`committable=True`. Ignored if NaN."
@@ -3212,7 +3212,7 @@ component_types = (
                 name="ramp_limit_shut_down",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Shut-down ramp limit",
+                display_name="Ramp limit shut-down",
                 description=(
                     "Maximum decrease at shut down, per unit of `p_nom`. Only used if "
                     "`committable=True`. Ignored if NaN."
@@ -3367,7 +3367,7 @@ component_types = (
                 name="p0",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Power at bus 0",
+                display_name="Active power at bus 0",
                 description=("Power at `bus0` (positive if link is withdrawing from `bus0`)."),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
@@ -3382,7 +3382,7 @@ component_types = (
                 name="p1",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Power at bus 1",
+                display_name="Active power at bus 1",
                 description=("Power at `bus1` (positive if link is withdrawing from `bus1`)."),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
@@ -4041,7 +4041,7 @@ component_types = (
                 name="p",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Active power",
+                display_name="Internal power",
                 description="Power in component.",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
@@ -4220,7 +4220,7 @@ component_types = (
                 name="delay0",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.INT,
-                display_name="Delay0",
+                display_name="Delay at bus 0",
                 description=(
                     "Delay of energy delivery to `bus0` in units of "
                     "`n.snapshot_weightings.generators`. Energy withdrawn at snapshot "
@@ -4257,7 +4257,7 @@ component_types = (
                 name="delay1",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.INT,
-                display_name="Delay1",
+                display_name="Delay at bus 1",
                 description=(
                     "Delay of energy delivery to `bus1` in units of "
                     "`n.snapshot_weightings.generators`. Energy withdrawn at snapshot "
@@ -4430,7 +4430,7 @@ component_types = (
                 name="ramp_limit_start_up",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Start-up ramp limit",
+                display_name="Ramp limit start-up",
                 description=(
                     "Maximum increase at start up, per unit of `p_nom`. Only used if "
                     "`committable=True`. Ignored if NaN."
@@ -4446,7 +4446,7 @@ component_types = (
                 name="ramp_limit_shut_down",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Shut-down ramp limit",
+                display_name="Ramp limit shut-down",
                 description=(
                     "Maximum decrease at shut down, per unit of `p_nom`. Only used if "
                     "`committable=True`. Ignored if NaN."
@@ -4601,7 +4601,7 @@ component_types = (
                 name="p0",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Power at bus 0",
+                display_name="Active power at bus 0",
                 description=("Power at `bus0` (positive if process is withdrawing from `bus0`)."),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
@@ -4616,7 +4616,7 @@ component_types = (
                 name="p1",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Power at bus 1",
+                display_name="Active power at bus 1",
                 description=("Power at `bus1` (positive if process is withdrawing from `bus1`)."),
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
@@ -5378,7 +5378,7 @@ component_types = (
                 name="p_dispatch_set",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Set dispatch",
+                display_name="Set discharging",
                 description=(
                     "Active power dispatch set point (for optimisation only) A static "
                     "scalar, or a per-timestep series with one value per timestep."
@@ -5395,7 +5395,7 @@ component_types = (
                 name="p_dispatch",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Dispatch",
+                display_name="Discharging power",
                 description="Active power dispatch at bus",
                 series_support=SeriesSupport.REQUIRED,
                 is_output_field=True,
@@ -6995,7 +6995,7 @@ component_types = (
                 name="p0",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Power at bus 0",
+                display_name="Active power at bus 0",
                 description=(
                     "Active power at `bus0` (positive if branch is withdrawing power from `bus0`)."
                 ),
@@ -7029,7 +7029,7 @@ component_types = (
                 name="p1",
                 framework_name=FRAMEWORK_NAME,
                 value_type=ValueType.FLOAT,
-                display_name="Power at bus 1",
+                display_name="Active power at bus 1",
                 description=(
                     "Active power at `bus1` (positive if branch is withdrawing power from `bus1`)."
                 ),

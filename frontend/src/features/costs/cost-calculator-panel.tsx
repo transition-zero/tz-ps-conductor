@@ -64,7 +64,7 @@ export interface CostCalculatorProps extends SharedProps {
 	overnightCostSet: boolean;
 	// Present when the type has a length field; `km` is its value, typed or default.
 	length?: { label: string; km: number };
-	// Present when the type has a Max Hours field; `hours` is its value, typed or default.
+	// Present when the type has a `max_hours` field; `hours` is its value, typed or default.
 	maxHours?: { label: string; hours: number };
 	onUse: (value: number) => void;
 }
