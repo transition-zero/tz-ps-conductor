@@ -63,10 +63,11 @@ class PythonNetworkObjectDriver:
         self._refusals: list[Exception] = []
         self._held_before: ComponentModel | None = None
         self._target: tuple[str, str] | None = None
+        self._handle_target: tuple[str, str] | None = None
 
     def get_handle(self, project: str, network: str, component_type: str, name: str) -> None:
         self._start_call()
-        self._target = (component_type, name)
+        self._target = self._handle_target = (component_type, name)
         try:
             self._handle = self._get_network(project, network).get_component_handle(
                 component_type, name
@@ -77,6 +78,7 @@ class PythonNetworkObjectDriver:
     def update_through_handle(self, edits: Sequence[HandleEdit]) -> None:
         self._start_call()
         target = self._get_handle()
+        self._target = self._handle_target
         try:
             for edit in edits:
                 answer = _call(target, edit)
