@@ -75,7 +75,7 @@ export function NetworkDestinationFields({
 								]}
 								onValueChange={(value) => value && field.handleChange(value)}
 							>
-								<SelectTrigger id={`${id}-project`}>
+								<SelectTrigger id={`${id}-project`} className="w-full">
 									<SelectValue />
 								</SelectTrigger>
 								<SelectContent>
