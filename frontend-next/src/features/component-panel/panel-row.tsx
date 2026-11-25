@@ -91,8 +91,12 @@ export function PanelRow({
 			)}
 			{error !== undefined && (
 				<FieldError id={`${id}-error`} className="text-xs">
-					{error.split("\n").map((line) => (
-						<p key={line}>{line}</p>
+					{error.split("\n").map((line, index, lines) => (
+						<p
+							key={`${line}#${lines.slice(0, index).filter((each) => each === line).length}`}
+						>
+							{line}
+						</p>
 					))}
 					{retry !== undefined && (
 						<Button

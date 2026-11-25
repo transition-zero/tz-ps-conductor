@@ -4746,6 +4746,10 @@ msgstr "The hours each snapshot stands for in a solve. A value here applies to e
 msgid "The import failed."
 msgstr "The import failed."
 
+#: src/features/map/map-status.tsx
+msgid "The map didn't refresh"
+msgstr "The map didn't refresh"
+
 #: src/features/inspector/component-inspector.tsx
 msgid "The map shows the saved version until you save."
 msgstr "The map shows the saved version until you save."

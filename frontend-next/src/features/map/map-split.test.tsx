@@ -1802,4 +1802,89 @@ describe("the draft", () => {
 			expect(await cell("wind", "bus")).toHaveTextContent("North2"),
 		);
 	});
+
+	test("a saved reference shows the draft's rename from its first draw, the rows waiting for the framework's types", async () => {
+		// Arrange
+		serveNetwork({
+			fields: {
+				...FIELDS,
+				generators: [
+					field("bus", {
+						value_type: "string",
+						references: {
+							kind: "component",
+							component_types: ["Bus"],
+							type_from_field: null,
+							component_type: null,
+							strength: "required",
+							also_catalogue: false,
+						},
+					}),
+					...(FIELDS.generators ?? []),
+				],
+			},
+			rows: ROWS,
+			ports: PORTS,
+		});
+		let release = () => {};
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		let asked = false;
+		server.use(
+			getListFrameworkComponentTypesMockHandler(async () => {
+				asked = true;
+				await held;
+				return { items: PYPSA };
+			}),
+		);
+		seed([
+			{
+				op: "update",
+				type: "buses",
+				name: "North",
+				patch: { name: "North2" },
+				before: { name: "North" },
+			},
+		]);
+		await openSplit();
+		await userEvent.click(tab(/^Generators/));
+		await waitFor(() => expect(asked).toBe(true));
+		await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+
+		// Assert
+		expect(
+			screen.queryByTestId(gridTestId.cell("wind", "bus")),
+		).not.toBeInTheDocument();
+
+		// Act
+		release();
+
+		// Assert
+		await waitFor(async () =>
+			expect(await cell("wind", "bus")).toHaveTextContent("North2"),
+		);
+	});
+});
+
+test("an earlier version's table shows its rows when the framework's types cannot be read", async () => {
+	// Arrange
+	server.use(
+		getListFrameworkComponentTypesMockHandler(() => {
+			throw HttpResponse.json(
+				{ type: "about:blank", title: "Boom", status: 500 },
+				{ status: 500 },
+			);
+		}),
+	);
+	await openSplit(`${NETWORK}/versions/v1/map`);
+
+	// Act
+	await userEvent.click(tab(/^Lines/));
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.cell("n-c", "s_nom")),
+	).toBeVisible();
+	expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
 });

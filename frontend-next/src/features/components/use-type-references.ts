@@ -7,9 +7,11 @@ import {
 	typeTokens,
 } from "@/features/components/utils";
 
-// The framework's types and one type's description, with what names a component of
-// that type: `tokens` maps component_type to url token, and `incoming` lists the
-// fields of other types that refer to it, empty until the types are read.
+/**
+ * The framework's types and one type's description, with what names a component of
+ * that type: `tokens` maps component_type to url token, and `incoming` lists the fields
+ * of other types that refer to it, empty until the types are read.
+ */
 export function useTypeReferences(framework: string, type: string) {
 	const types = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(framework),

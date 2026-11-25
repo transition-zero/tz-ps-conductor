@@ -74,9 +74,9 @@ export function MapPage({
 			last.version !== drawable.version)
 	)
 		setLast(drawable);
-	// While the inspector holds input, a refresh that leaves nothing to draw, or whose
-	// version is not found, keeps the last map, so the input stays; Apply waits, the rows
-	// being of a version passed.
+	// While the inspector holds input, a refresh that leaves nothing to draw, whose
+	// version is not found or whose read fails keeps the last map, so the input stays;
+	// Apply waits, the rows being of a version passed.
 	const unsaved = useInspector((state) => state.unsaved);
 	const kept = drawable === null && unsaved && last?.view === view;
 	const shown = drawable ?? (kept ? last : undefined);
@@ -92,6 +92,9 @@ export function MapPage({
 				pinned={version}
 				selected={selected}
 				onSelect={onSelect}
+				onRefreshRetry={
+					kept && map.error !== null ? () => void map.refetch() : undefined
+				}
 			/>
 		);
 	if (version === undefined && network.data === undefined) {
