@@ -7,6 +7,7 @@ from pydantic import ValidationError
 from tz_ps_calliope import CalliopeFramework
 from tz_ps_calliope.component_types import DERIVED_INPUTS, NODE_ONLY_INPUTS, TECH_ONLY_INPUTS
 from tz_ps_calliope.registry import load_registry
+from tz_ps_calliope.registry.field_names import DISPLAY_NAMES
 from tz_ps_models import ComponentType, SeriesSupport, TypeGlyph, TypeVisibility
 from tz_ps_testing.type_sections import list_section_problems
 
@@ -67,6 +68,10 @@ def test_every_level_exception_names_a_registry_entry() -> None:
     named = DERIVED_INPUTS | NODE_ONLY_INPUTS | TECH_ONLY_INPUTS
 
     assert sorted(named - load_registry().entries.keys()) == []
+
+
+def test_every_curated_display_name_names_a_registry_entry() -> None:
+    assert sorted(DISPLAY_NAMES.keys() - load_registry().entries.keys()) == []
 
 
 @pytest.mark.parametrize(
