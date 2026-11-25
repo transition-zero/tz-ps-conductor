@@ -177,26 +177,60 @@ function mapColumns(
 	return { columns, ignored };
 }
 
-// The fields the file's columns write, for reading only what their references need;
-// none for a file whose columns cannot be mapped.
-export function columnFields(
+/**
+ * What an import's references need read: the fields its columns write, and the
+ * component types its typed references can name, lower-cased. Those are the values of
+ * the file's cells for the field that names the type, and of the rows' own. Both are
+ * empty for a file whose columns cannot be mapped.
+ */
+export function columnReads(
 	file: ComponentFile,
 	{
 		description,
 		rows,
 		series,
 	}: Pick<ImportTarget, "description" | "rows" | "series">,
-): FieldDescription[] {
+): { fields: FieldDescription[]; types: ReadonlySet<string> } {
 	const mapped = mapColumns(
 		description,
 		file.headers,
 		rows.map((row) => row.body),
 		series,
 	);
-	if ("problem" in mapped) return [];
-	return [...mapped.columns.values()].flatMap((column) =>
+	if ("problem" in mapped) return { fields: [], types: new Set() };
+	const columns = [...mapped.columns];
+	const fields = columns.flatMap(([, column]) =>
 		column.role === "field" ? [column.field] : [],
 	);
+	const written = new Set(fields.map((each) => each.name));
+	const siblings = new Set(
+		description.fields.flatMap((each) => {
+			const sibling = each.references?.type_from_field;
+			return !each.is_output &&
+				each.references?.strength != null &&
+				sibling != null &&
+				(written.has(each.name) || written.has(sibling))
+				? [sibling]
+				: [];
+		}),
+	);
+	const types = new Set<string>();
+	const take = (value: unknown) => {
+		if (typeof value !== "string") return;
+		const named = unguardFormula(value.trim()).trim().toLowerCase();
+		if (named !== "") types.add(named);
+	};
+	for (const sibling of siblings) {
+		const header = columns.find(
+			([, column]) => column.role === "field" && column.field.name === sibling,
+		)?.[0];
+		const at = header === undefined ? undefined : file.columns.get(header);
+		if (at !== undefined) {
+			for (const { cells } of file.rows) take(cells[at]);
+		}
+		for (const row of rows) take(row.body[sibling]);
+	}
+	return { fields, types };
 }
 
 export type CellError = "number" | "whole" | "bool" | "series" | "curve";
@@ -251,7 +285,7 @@ export interface ImportPlan {
 // By component type, the names a reference may take: the components as the draft
 // leaves them, and the standard types the framework ships. A reference to a type in
 // neither map is not checked.
-export interface ReferenceNames {
+export interface ImportReferences {
 	components: ReadonlyMap<string, ReadonlySet<string>>;
 	standard: ReadonlyMap<string, ReadonlySet<string>>;
 }
@@ -261,7 +295,7 @@ export interface ImportTarget {
 	// The type's rows with the draft laid over them.
 	rows: readonly DraftRow[];
 	series: TypeSeries;
-	references: ReferenceNames;
+	references: ImportReferences;
 	// Every name the draft holds for the type, under any entry, which a new row may not
 	// take.
 	held: ReadonlySet<string>;
@@ -334,7 +368,7 @@ interface Lean {
 // it against the type that field holds.
 function allowedFor(
 	description: ComponentTypeDescription,
-	references: ReferenceNames,
+	references: ImportReferences,
 	field: FieldDescription,
 ): Allowed | undefined {
 	const reference = field.references;

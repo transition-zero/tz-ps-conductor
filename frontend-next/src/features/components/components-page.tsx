@@ -784,7 +784,7 @@ export function ComponentsPageCard({
 	const [importing, setImporting] = useState(false);
 	const [dropped, setDropped] = useState<DroppedFiles>();
 	const canImport = showsGrid && description.data !== undefined;
-	const canDrop = canImport && editing !== undefined && base !== undefined;
+	const canDrop = canImport && editing !== undefined;
 	useWindowFileDrop((files) => {
 		if (version !== undefined) return;
 		if (!canDrop) {
@@ -1114,7 +1114,6 @@ export function ComponentsPageCard({
 					dropped={dropped}
 					onOpenChange={setImporting}
 					editing={editing}
-					version={base}
 					description={description.data}
 					rows={draftRows}
 					series={series}
