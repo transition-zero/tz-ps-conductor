@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from tz_ps_datawarehouse import (
     CorruptRecordError,
     ProjectNotFoundError,
+    WorkflowAlreadyExistsError,
     WorkflowChangedError,
     WorkflowNotFoundError,
 )
@@ -129,6 +130,53 @@ def test_two_renames_that_overlap_leave_one_name_and_one_refusal(postgresql_url:
     assert [type(found) for found in outcomes].count(WorkflowNotFoundError) == 1
     assert len(held) == 1
     assert held[0] in ("alpha", "beta")
+
+
+def test_two_renames_onto_one_free_name_leave_one_workflow_and_a_typed_refusal(
+    postgresql_url: str,
+) -> None:
+    """Each call reads the destination name as free before either commits, so the unique
+    index is what refuses the second. Its error must be this package's own."""
+
+    async def run() -> tuple[list[BaseException | None], list[str]]:
+        async with _open_engine(postgresql_url) as engine:
+            await PostgresqlProjectWarehouse(engine).create(ProjectModel(name=_PROJECT))
+            object_store = InMemoryObjectStore()
+            workflows = PostgresqlWorkflowWarehouse(engine, object_store)
+            held = {}
+            for name in ("raise-gas", "raise-coal"):
+                key = WorkflowKey(_PROJECT, name)
+                record = await workflows.add(WorkflowSave(key=key, code=_FIRST_CODE, title=name))
+                held[name] = record.version.version_id
+            barrier = asyncio.Barrier(2)
+            rename_the_row = workflow_warehouse._rename_the_row
+
+            async def rename_once_both_have_read(*arguments: object) -> None:
+                await barrier.wait()
+                await rename_the_row(*arguments)  # type: ignore[arg-type]
+
+            workflow_warehouse._rename_the_row = rename_once_both_have_read  # type: ignore[assignment]
+            try:
+
+                async def rename(name: str) -> BaseException | None:
+                    try:
+                        await PostgresqlWorkflowWarehouse(engine, object_store).rename(
+                            WorkflowKey(_PROJECT, name), "plan", expected_version_id=held[name]
+                        )
+                    except BaseException as refusal:  # noqa: BLE001
+                        return refusal
+                    return None
+
+                outcomes = list(await asyncio.gather(rename("raise-gas"), rename("raise-coal")))
+            finally:
+                workflow_warehouse._rename_the_row = rename_the_row
+            listed = [record.key.name for record in await workflows.list(_PROJECT)]
+            return outcomes, listed
+
+    outcomes, listed = asyncio.run(run())
+
+    assert [type(found) for found in outcomes].count(WorkflowAlreadyExistsError) == 1
+    assert sorted(listed) in (["plan", "raise-coal"], ["plan", "raise-gas"])
 
 
 def test_an_add_holds_the_project_row_against_a_delete(postgresql_url: str) -> None:

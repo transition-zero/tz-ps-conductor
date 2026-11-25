@@ -25,6 +25,7 @@ from typing import Any, NoReturn
 
 from sqlalchemy import Row, Select, delete, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as insert_or_ignore
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from tz_ps_models import (
     VersionId,
@@ -41,7 +42,9 @@ from tz_ps_ports import ObjectNotFoundError, ObjectStore
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound.postgresql._records import (
     BYTE_ORDER,
+    UNIQUE_VIOLATION,
     find_project_id,
+    is_violation,
     share_project_row,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
@@ -212,6 +215,20 @@ class PostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
 
     async def rename(
         self, key: WorkflowKey, new_name: str, *, expected_version_id: VersionId
+    ) -> WorkflowRecord:
+        try:
+            return await self._rename_in_one_transaction(key, new_name, expected_version_id)
+        except IntegrityError as taken:
+            if not is_violation(taken, UNIQUE_VIOLATION):
+                raise
+            # Two renames onto one free name: each read the name as free before either
+            # committed, so the unique index is what refuses the second.
+            raise_logged(
+                logger, WorkflowAlreadyExistsError(WorkflowKey(key.project, new_name)), taken
+            )
+
+    async def _rename_in_one_transaction(
+        self, key: WorkflowKey, new_name: str, expected_version_id: VersionId
     ) -> WorkflowRecord:
         async with self._engine.begin() as connection:
             held = await _read(connection, key)

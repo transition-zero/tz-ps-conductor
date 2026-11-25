@@ -226,13 +226,35 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
             if new_path.exists():
                 raise_logged(logger, WorkflowAlreadyExistsError(moved))
             self._validate_current(document, expected_version_id)
-            written = document.model_copy(update={"name": moved.name})
-            # The write goes before the delete: the other order loses the workflow when a
-            # stop falls between them.
-            self._copy_code(key, moved, written)
-            self._write_document(written)
-            self._delete_record(key, old_path)
-            return written.build_record(written.current)
+            return self._move_record(key, moved, document)
+
+    def _move_record(
+        self, key: WorkflowKey, moved: WorkflowKey, document: StoredWorkflowDocument
+    ) -> WorkflowRecord:
+        """Call under ``_build_rename_lock``.
+
+        The write goes before the delete: the other order loses the workflow when a stop
+        falls between them. A delete of the source that fails takes the destination back,
+        or the record is readable under both names and a retry meets
+        ``WorkflowAlreadyExistsError`` rather than finishing the move.
+        """
+        written = document.model_copy(update={"name": moved.name})
+        self._copy_code(key, moved, written)
+        self._write_moved_document(written, moved_from=key)
+        try:
+            self._delete_record(key, self._build_path(key))
+        except Exception as failed:
+            self._delete_the_destination(moved, failed)
+            raise
+        return written.build_record(written.current)
+
+    def _delete_the_destination(self, moved: WorkflowKey, failed: Exception) -> None:
+        """A delete that fails raises, chained to the delete of the source that led here:
+        the record is then readable under both names, which a person has to settle."""
+        try:
+            self._delete_record(moved, self._build_path(moved))
+        except Exception as unrecovered:
+            raise unrecovered from failed
 
     def restore_version(
         self,
@@ -328,6 +350,14 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
         if hash_workflow_code(code) != code_hash:
             raise_logged(logger, CorruptRecordError(path))
         return code
+
+    def _write_moved_document(
+        self, document: StoredWorkflowDocument, *, moved_from: WorkflowKey
+    ) -> None:
+        """The document under its new name. The git adapter overrides this to continue the
+        history that the old name's ref holds."""
+        del moved_from
+        self._write_document(document)
 
     def _write_document(self, document: StoredWorkflowDocument) -> None:
         """The git adapter overrides this to commit the document as well as writing it."""

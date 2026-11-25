@@ -233,3 +233,32 @@ def test_an_add_whose_document_write_fails_leaves_no_module_beside_the_absent_do
         workflows.add(_build_save())
 
     assert not build_workflow_code_path(tmp_path, *_STORED).exists()
+
+
+def test_a_rename_whose_source_delete_fails_leaves_the_workflow_under_its_old_name(
+    tmp_path: Path, workflows: JsonWorkflowWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The destination is published before the source goes. A delete that fails there
+    would leave the record under both names, and the retry would then be refused."""
+    # Arrange
+    moved = WorkflowKey(_STORED.project, "plan")
+    first = workflows.add(_build_save())
+    delete_record = JsonWorkflowWarehouse._delete_record
+
+    def refuse_the_source(self: JsonWorkflowWarehouse, key: WorkflowKey, path: Path) -> None:
+        if key == _STORED:
+            raise OSError("the process stopped here")
+        delete_record(self, key, path)
+
+    # Act
+    monkeypatch.setattr(JsonWorkflowWarehouse, "_delete_record", refuse_the_source)
+    with pytest.raises(OSError):
+        workflows.rename(_STORED, moved.name, expected_version_id=first.version.version_id)
+    monkeypatch.undo()
+
+    # Assert
+    assert workflows.exists(_STORED)
+    assert not workflows.exists(moved)
+    retried = workflows.rename(_STORED, moved.name, expected_version_id=first.version.version_id)
+    assert retried.key == moved
+    assert [version.title for version in workflows.list_versions(moved)] == ["First"]

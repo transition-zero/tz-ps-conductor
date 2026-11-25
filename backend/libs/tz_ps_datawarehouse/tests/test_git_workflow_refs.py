@@ -122,3 +122,42 @@ def test_a_rename_moves_a_workflows_ref_to_the_new_name(tmp_path: Path) -> None:
     # Assert
     assert _git.find_ref_sha(tmp_path, old_ref) is None
     assert _git.find_ref_sha(tmp_path, new_ref) is not None
+
+
+def _list_commits_from(root: Path, head: str) -> list[str]:
+    held = []
+    commit: str | None = head
+    while commit is not None:
+        held.append(commit)
+        commit = _git.read_commit_metadata(root, commit).parent_sha
+    return held
+
+
+def test_a_rename_leaves_the_old_names_commits_reachable_from_the_new_name(
+    tmp_path: Path,
+) -> None:
+    """The new name's ref is unborn before the move, so a commit that takes its own ref as
+    the parent starts a history of its own and ``git log`` on the new name loses every
+    version written under the old name."""
+    # Arrange
+    workflows = _open(tmp_path)
+    first = workflows.add(_save("# first\n", "First"))
+    workflows.save(_save("# second\n", "Second"), expected_version_id=first.version.version_id)
+    old_ref = GitJsonWorkflowWarehouse.build_current_ref(
+        encode_project_segment(_KEY.project), encode_segment(_KEY.name)
+    )
+    held = _git.find_ref_sha(tmp_path, old_ref)
+    assert held is not None
+    old_commits = _list_commits_from(tmp_path, held)
+
+    # Act
+    second = workflows.get(_KEY)
+    workflows.rename(_KEY, "raise-gas-fast", expected_version_id=second.version.version_id)
+
+    # Assert
+    new_ref = GitJsonWorkflowWarehouse.build_current_ref(
+        encode_project_segment(_KEY.project), encode_segment("raise-gas-fast")
+    )
+    moved = _git.find_ref_sha(tmp_path, new_ref)
+    assert moved is not None
+    assert set(old_commits) <= set(_list_commits_from(tmp_path, moved))

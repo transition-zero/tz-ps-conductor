@@ -204,16 +204,23 @@ def test_a_version_saved_while_a_stopped_project_rename_is_pending_survives_the_
         patch.setattr(JsonWorkflowWarehouse, "_delete_record", _stop)
         with pytest.raises(OSError):
             projects.rename(OLD.project, NEW.project)
-    first = workflows.get(new_key)
-    workflows.save(
+    # Through a warehouse that finishes no rename, or the save would finish this one and
+    # leave the reopen nothing to roll forward.
+    pending = JsonWorkflowWarehouse(
+        tmp_path, partial(has_json_project, tmp_path), lambda project: None
+    )
+    first = pending.get(new_key)
+    pending.save(
         _save(new_key, "# second\n", "Second"), expected_version_id=first.version.version_id
     )
+    assert _json_rename.list_intents(tmp_path) != []
 
     # Act
     _open(tmp_path)
 
     # Assert
     assert [version.title for version in workflows.list_versions(new_key)] == ["First", "Second"]
+    assert _json_rename.list_intents(tmp_path) == []
 
 
 def test_a_save_under_the_old_project_name_while_a_rename_is_pending_loses_no_version(

@@ -70,13 +70,27 @@ class GitJsonWorkflowWarehouse(JsonWorkflowWarehouse):
         self._commit(document)
         super()._write_document(document)
 
-    def _commit(self, document: StoredWorkflowDocument) -> None:
+    def _write_moved_document(
+        self, document: StoredWorkflowDocument, *, moved_from: WorkflowKey
+    ) -> None:
+        """The old name's head is the commit's parent, so ``git log`` on the new name still
+        holds the versions written under the old one. The new name's own ref is unborn, so
+        the lookup in ``_commit`` would start a history of its own."""
+        self._commit(document, old_head=_git.find_ref_sha(self._root, self._build_ref(moved_from)))
+        super()._write_document(document)
+
+    def _commit(self, document: StoredWorkflowDocument, *, old_head: str | None = None) -> None:
         """One commit for each version, so ``git log`` on the ref is the workflow's
         history. The record lock is held by the caller, so the ref cannot move between
-        the read and this update."""
+        the read and this update.
+
+        ``old_head`` is the head of the ref a rename moves from, which the commit takes as
+        its parent. The ref this writes is still compared against its own state.
+        """
         root = self._root
         ref = self._build_ref(WorkflowKey(document.project, document.name))
-        parent = _git.find_ref_sha(root, ref)
+        held = _git.find_ref_sha(root, ref)
+        parent = held if old_head is None else old_head
         tree = _git.write_tree(root, self._build_entries(document, parent))
         current = document.current
         commit = _git.commit_tree(
@@ -88,7 +102,7 @@ class GitJsonWorkflowWarehouse(JsonWorkflowWarehouse):
             current.version_number,
             restored_from=current.restored_from,
         )
-        _git.update_refs(root, [_git.RefUpdate(ref, commit, parent or _git.UNBORN)])
+        _git.update_refs(root, [_git.RefUpdate(ref, commit, held or _git.UNBORN)])
 
     def _build_entries(
         self, document: StoredWorkflowDocument, parent: str | None
