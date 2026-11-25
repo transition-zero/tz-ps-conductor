@@ -9,6 +9,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/components/components";
 import type {
 	ComponentBatch,
+	ComponentTypeDescription,
 	ComponentTypeSummaryPage,
 	Network,
 	Error as Problem,
@@ -38,6 +39,7 @@ import {
 	requiredMessage,
 } from "@/features/components/utils";
 import {
+	type CreateEntry,
 	type Draft,
 	type EntryKey,
 	emptyDraft,
@@ -203,6 +205,22 @@ export function SaveVersionDialog() {
 	);
 }
 
+function emptyRequired(
+	creates: readonly CreateEntry[],
+	described: (type: string) => ComponentTypeDescription | undefined,
+): BatchRefusal[] {
+	return creates.flatMap((entry) =>
+		(described(entry.type)?.fields ?? [])
+			.filter((field) => requiredEmpty(field, entry.body))
+			.map((field) => ({
+				entry: { type: entry.type, name: entry.name },
+				field: field.name,
+				message: requiredMessage(field),
+				part: undefined,
+			})),
+	);
+}
+
 function SaveVersionDialogBody({
 	project,
 	name,
@@ -264,21 +282,15 @@ function SaveVersionDialogBody({
 		(each) => each.data === undefined && !each.isError,
 	);
 	const undescribed = [
-		...(network.data === undefined && network.isError ? [network] : []),
+		...(creates.length > 0 && network.data === undefined && network.isError
+			? [network]
+			: []),
 		...described.filter((each) => each.data === undefined && each.isError),
 	];
-	const empty: BatchRefusal[] = creates.flatMap((entry) => {
-		const fields = described.find((each) => each.data?.url_token === entry.type)
-			?.data?.fields;
-		return (fields ?? [])
-			.filter((field) => requiredEmpty(field, entry.body))
-			.map((field) => ({
-				entry: { type: entry.type, name: entry.name },
-				field: field.name,
-				message: requiredMessage(field),
-				part: undefined,
-			}));
-	});
+	const empty = emptyRequired(
+		creates,
+		(type) => described.find((each) => each.data?.url_token === type)?.data,
+	);
 	const form = useForm({
 		defaultValues: { title: undefined as string | undefined, description: "" },
 	});
@@ -486,6 +498,19 @@ function SaveVersionDialogBody({
 			onDone();
 			return undefined;
 		}
+		// A create that landed while the save waited was not checked by the rendered gate.
+		const settledCreates = (parts.draft?.entries ?? []).filter(
+			(entry) => entry.op === "create",
+		);
+		const described = (type: string) =>
+			queryClient.getQueryData(
+				componentTypeQueryOptions(framework, type).queryKey,
+			);
+		if (
+			settledCreates.some((entry) => described(entry.type) === undefined) ||
+			emptyRequired(settledCreates, described).length > 0
+		)
+			return settle();
 		const sent = parts.draft ?? emptyDraft(settled.baseVersion);
 		const { batch, sources } = toBatch(
 			sent,

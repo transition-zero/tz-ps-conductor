@@ -6,7 +6,7 @@ import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/n
 import { getGetNetworkMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse } from "msw";
-import { beforeEach, expect, onTestFinished, test } from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
@@ -177,6 +177,27 @@ test("the Add menu offers Add a row, Add in a panel… and Import CSV…, and Ad
 		"Add in a panel…",
 		"Import CSV…",
 	]);
+	expect(await stored()).toMatchObject({ entries: [ADDED] });
+	await waitFor(() => expect(cell("New generator 2", "name")).toHaveFocus());
+});
+
+test("Add a row lands and takes focus when the browser refuses to store the way", async () => {
+	// Arrange
+	const setItem = Storage.prototype.setItem;
+	const spy = vi
+		.spyOn(Storage.prototype, "setItem")
+		.mockImplementation(function (this: Storage, key, value) {
+			if (key === "conductor:add-way")
+				throw new DOMException("The quota is exceeded.", "QuotaExceededError");
+			return setItem.call(this, key, value);
+		});
+	onTestFinished(() => spy.mockRestore());
+	await open();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Add generator" }));
+
+	// Assert
 	expect(await stored()).toMatchObject({ entries: [ADDED] });
 	await waitFor(() => expect(cell("New generator 2", "name")).toHaveFocus());
 });
@@ -635,6 +656,53 @@ test("a refused cell an added row leaves empty shows the server's words on hover
 			),
 		).toEqual(["No bus named Z9."]),
 	);
+});
+
+test("a failed read of the network leaves Save enabled for a draft that adds nothing", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "Z1 gas",
+				patch: { p_nom: 2000 },
+				before: { p_nom: 1600 },
+			},
+		],
+		series: {},
+	});
+	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "More ways to save" });
+	server.use(
+		getGetNetworkMockHandler(() => {
+			throw HttpResponse.json(
+				{ type: "about:blank", title: "Boom", status: 500 },
+				{ status: 500 },
+			);
+		}),
+	);
+	queryClient.removeQueries({
+		queryKey: getGetNetworkQueryKey("gb", "zonal"),
+		exact: true,
+	});
+
+	// Act
+	const dialog = await openSave();
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			queryClient.getQueryState(getGetNetworkQueryKey("gb", "zonal"))?.status,
+		).toBe("error"),
+	);
+	expect(
+		dialog.queryByText(
+			"The fields of the components the draft adds could not be read.",
+		),
+	).toBeNull();
+	expect(dialog.getByRole("button", { name: /^Save/ })).toBeEnabled();
 });
 
 test("a failed read of the network blocks Save with the error and Try again", async () => {

@@ -144,7 +144,7 @@ A field is **usual** when it has a default rank, holds a value or a series, is a
 - The panel sends one body per name in one add. The add is one write and one Undo step.
 - An Apply that empties the draft keeps its Undo step and the earlier ones, so its Undo puts back what the draft held. Any other edit that empties the draft clears the history.
 
-This part builds view mode, add and edit, with separate values for each name. Editing from the map comes in a later part.
+The panel has view, add and edit modes, with separate values for each name. The map's inspector is the same panel: view mode, and edit mode on the latest version (see `2026-11-23-shared-component-panel-design.md`).
 
 ## Screenshots
 
