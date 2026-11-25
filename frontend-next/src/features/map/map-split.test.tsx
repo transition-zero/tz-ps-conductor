@@ -280,9 +280,9 @@ test("Split docks the table under the map, reading the drawn version's rows", as
 	expect(await within(grid).findByText("North")).toBeInTheDocument();
 	expect(within(grid).getByText("380")).toBeInTheDocument();
 	expect(within(grid).getByText("9.522576")).toBeInTheDocument();
-	expect(
-		within(grid).getByRole("columnheader", { name: /^v_nom.*kV/ }),
-	).toBeInTheDocument();
+	const vNom = within(grid).getByRole("columnheader", { name: /^v_nom/ });
+	await userEvent.click(within(vNom).getByRole("button", { name: /^About/ }));
+	expect(await screen.findByText("kV")).toBeInTheDocument();
 	expect(within(grid).queryByText("marginal_price")).not.toBeInTheDocument();
 	expect(
 		listed.map((url) => [url.pathname.split("/").at(-1), url.search]),
