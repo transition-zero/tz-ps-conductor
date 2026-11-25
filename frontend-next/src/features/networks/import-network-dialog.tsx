@@ -205,6 +205,10 @@ function TrackedImport({
 	const poll = useQuery(
 		getGetImportQueryOptions(entry.id, {
 			query: {
+				// Each failed poll counts at once, as decision 8 counts them, and while
+				// offline too.
+				retry: false,
+				networkMode: "always",
 				refetchInterval: (query) =>
 					isSettled(query.state.data)
 						? false
@@ -270,7 +274,7 @@ function TrackedImport({
 					children: t`Open`,
 					onClick: () => {
 						toast.close(shown);
-						openImported(imported, imported);
+						void openImported(imported, imported);
 					},
 				},
 			});
@@ -509,7 +513,7 @@ function ImportNetworkForm({
 				}}
 				onEnded={() => onRunningChange(undefined)}
 				onChooseAnother={() => {
-					form.reset();
+					form.reset({ file: null, name: "" });
 					setImportId(undefined);
 				}}
 				onClose={onDone}

@@ -275,12 +275,10 @@ function FailedRow({ entry }: { entry: TrayEntry }) {
 			entry.failure_reason === "network-exists" &&
 			uploadOf(entry.id) !== undefined,
 	});
+	// The name taken is the likeliest clash until the list loads; Import as checks again.
 	const action = failureAction(
-		// Until the names load, offer no free name rather than a wrong one.
-		names.data || entry.failure_reason !== "network-exists"
-			? entry
-			: { ...entry, failure_reason: null },
-		names.data?.items.map((network) => network.name) ?? [],
+		entry,
+		names.data?.items.map((network) => network.name) ?? [entry.name],
 	);
 	const name = entry.name;
 	return (
@@ -296,7 +294,8 @@ function FailedRow({ entry }: { entry: TrayEntry }) {
 			<div className="mt-1 flex gap-3">
 				<button
 					type="button"
-					className="font-semibold underline underline-offset-2"
+					className="font-semibold underline underline-offset-2 disabled:opacity-50"
+					disabled={names.isFetching}
 					onClick={action.onClick}
 				>
 					{action.label}
@@ -324,7 +323,7 @@ function SucceededRow({ entry }: { entry: TrayEntry }) {
 			icon={<CircleCheckIcon className="text-success" />}
 			title={t`Imported ${name}`}
 			action={
-				<Button size="sm" onClick={() => open(entry)}>
+				<Button size="sm" onClick={() => void open(entry)}>
 					{t`Open`}
 				</Button>
 			}

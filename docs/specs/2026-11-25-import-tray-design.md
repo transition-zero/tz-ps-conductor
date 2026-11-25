@@ -37,7 +37,7 @@ another person never appears.
      tabs.
    - Not IndexedDB: drafts use it for size. A handful of ~300-byte records does not
      need that, and it would add an async open and a BroadcastChannel.
-4. **One module owns the list**, e.g. `features/networks/import-tray-store.ts`. Every
+4. **One module owns the list**, `features/networks/use-import-tray.ts`. Every
    import goes through it: the Import dialog, from every place that opens it, and the
    window `.nc` drop (#2538).
 5. **An entry joins the list when the server accepts the import** (`202`), whether or
@@ -94,8 +94,7 @@ another person never appears.
       percentage (D424).
     - Elapsed time counts from `started_at`, or from `submitted_at` while queued. It
       ticks every second and stops when the popover is closed. It reuses the runs
-      `Elapsed` formatter in `features/runs/run-status-label.tsx`, moved where both can
-      import it.
+      `Elapsed` formatter, moved to `components/elapsed.tsx` so both can import it.
 16. **Order.** Running first, then waiting, failed and finished, newest first within
     each group. The header reads "Imports · 2 running · 1 failed" with
     **Clear finished**, which removes succeeded and cancelled entries but keeps failed

@@ -1,5 +1,6 @@
 import { File as NodeFile } from "node:buffer";
 import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import { getGetImportQueryKey } from "@tz-ps-conductor/sdk/generated/imports/imports";
 import {
 	getCancelImportMockHandler,
 	getGetImportMockHandler,
@@ -924,4 +925,25 @@ test("a failure the dialog shows stays in the tray once the dialog closes", asyn
 		await screen.findByRole("button", { name: "Imports: 1 failed" }),
 	).toBeVisible();
 	expect(screen.queryByText("Couldn't import scigrid-de 2")).toBeNull();
+});
+
+test("Open in the tray shows the Imported tile when the import is no longer cached", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const { queryClient } = await startImport();
+	await userEvent.click(
+		screen.getByRole("button", { name: "Continue in background" }),
+	);
+	current = importedWithWarnings();
+	await trayPoll();
+	queryClient.removeQueries({ queryKey: getGetImportQueryKey("imp-1") });
+
+	// Act
+	await userEvent.click(await screen.findByRole("button", { name: "Imports" }));
+	const tray = within(await screen.findByRole("dialog", { name: "Imports" }));
+	await userEvent.click(tray.getByRole("button", { name: "Open" }));
+
+	// Assert
+	const tile = within(await importedTile());
+	expect(tile.getByText("Carrier: no name")).toBeVisible();
 });
