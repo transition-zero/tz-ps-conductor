@@ -460,6 +460,27 @@ test("once the file is planned the focus is on Import, so Enter imports", async 
 	).toBeNull();
 });
 
+test("Enter pressed on the dialog outside a control imports the planned rows", async () => {
+	// Arrange
+	await open();
+	const dialog = await upload(CSV);
+	await dialog.findByRole("status");
+
+	// Act
+	fireEvent.keyDown(
+		dialog.getByRole("heading", { name: "Import generators" }),
+		{ key: "Enter" },
+	);
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.cell("New A", "name")),
+	).toBeVisible();
+	expect(
+		screen.queryByRole("dialog", { name: "Import generators" }),
+	).toBeNull();
+});
+
 test("a row naming a bus the network doesn't have is left out, and a carrier it doesn't have only warns", async () => {
 	// Arrange
 	await open();
@@ -1268,6 +1289,29 @@ test("a typed reference reads its type as the server does, and may name a compon
 	expect(reasons(dialog)).toEqual([
 		"target: 1 row names a bus this network doesn't haveSaving will warn",
 	]);
+});
+
+test("a typed reference is checked against the type its sibling names, not the types it also lists", async () => {
+	// Arrange
+	arrangeTyped(GENERATORS, [
+		...FIELDS,
+		field("target_type", { value_type: "string" }),
+		{
+			...field("target", { value_type: "string" }),
+			references: {
+				...reference("Carrier", "required"),
+				type_from_field: "target_type",
+			},
+		},
+	]);
+	await open();
+
+	// Act
+	const dialog = await upload("name,bus,target_type,target\nNew A,Z1,Bus,Z2\n");
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent("1 added");
+	expect(dialog.queryByRole("list", { name: "Problems" })).toBeNull();
 });
 
 test("a .csv dropped where the table could not be read is not opened, and no toast says to wait", async () => {
