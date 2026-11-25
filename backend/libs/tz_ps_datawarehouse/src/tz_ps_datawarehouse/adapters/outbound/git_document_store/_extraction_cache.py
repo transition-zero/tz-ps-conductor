@@ -71,8 +71,11 @@ class ExtractionCache:
         if destination.stat().st_size > self.limit_bytes:
             return
         _update_read_time(destination)
-        # Another read published it first, or a filesystem with no hard links.
+        # Synced first, or a power cut can keep the link but not the data. The link fails
+        # when another read published it first, or on a filesystem with no hard links.
         with suppress(OSError):
+            with destination.open("r+b") as written:
+                os.fsync(written.fileno())
             os.link(destination, cached)
 
     def discard_least_recent(self) -> None:
@@ -127,13 +130,13 @@ def _discard_scratch(scratch: Path) -> None:
             else:
                 with suppress(OSError):
                     child.unlink()
-        if [child.name for child in scratch.iterdir()] != [_LOCK_FILE]:
+        if [child.name for child in scratch.iterdir()] not in ([], [_LOCK_FILE]):
             return
-    except FileNotFoundError:
-        # Another read's sweep removed it first.
+    except OSError:
+        # Another read's sweep removed it first, or, on Windows, is removing it.
         return
     with suppress(OSError):
-        (scratch / _LOCK_FILE).unlink()
+        (scratch / _LOCK_FILE).unlink(missing_ok=True)
         scratch.rmdir()
 
 

@@ -3,6 +3,7 @@ its object id, so a second read of it extracts nothing."""
 
 from __future__ import annotations
 
+import errno
 import os
 import shutil
 import subprocess
@@ -75,10 +76,15 @@ READS: dict[str, Callable[[GitJsonNetworkWarehouse], object]] = {
     "measures-query": lambda warehouse: warehouse.read_run_values(
         KEY, RunValuesQuery(names=frozenset({"supply"}), group_by=())
     ),
-    "series-read": lambda warehouse: warehouse.write_input_series(
-        KEY, StoredObject(InMemoryObjectStore(), ObjectKey("staged/series.parquet"))
-    ),
+    "series-read": lambda warehouse: _write_series(warehouse.write_input_series),
 }
+
+
+def _write_series(write: Callable[[NetworkKey, StoredObject], object]) -> tuple[object, bytes]:
+    store = InMemoryObjectStore()
+    key = ObjectKey("staged/series.parquet")
+    record = write(KEY, StoredObject(store, key))
+    return record, store.open_for_read_seekable(key).read()
 
 
 @pytest.fixture(autouse=True)
@@ -405,26 +411,90 @@ def test_a_read_ends_whole_when_its_scratch_cannot_be_removed_and_a_later_read_s
     assert [path for path in directory.iterdir() if path.is_dir()] == []
 
 
-def test_a_read_ends_whole_when_another_sweep_removed_its_scratch_first(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("removal", ["finished", "under-way-on-windows"])
+def test_a_read_ends_whole_and_trims_the_cache_when_another_sweep_removes_its_scratch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, removal: str
 ) -> None:
-    """A read lets its lock go before its own cleanup, so a sweep can take the folder."""
+    """A read lets its lock go before its own cleanup, so a sweep can take the folder.
+    Windows denies access to a folder while it is being deleted."""
     # Arrange
-    warehouse, directory, (first, _) = _create_with_one_read(tmp_path)
+    _, directory, (_, second) = _create_with_one_read(tmp_path)
+    limit = max(_list_cached(directory).values())
+    warehouse = GitJsonNetworkWarehouse(
+        tmp_path, extraction_cache=ExtractionCache(directory, limit)
+    )
     iterdir = Path.iterdir
 
     def remove_the_scratch_first(path: Path) -> Any:
         if path.parent == directory:
+            if removal == "under-way-on-windows":
+                raise PermissionError(path)
             shutil.rmtree(path, ignore_errors=True)
         return iterdir(path)
 
     monkeypatch.setattr(Path, "iterdir", remove_the_scratch_first)
 
     # Act
-    grouped = _read_zoom(warehouse, first)
+    grouped = _read_zoom(warehouse, second)
 
     # Assert
-    assert grouped.series == (GroupedSeries((0,), _build_series(0.0)),)
+    assert grouped.series == (GroupedSeries((0,), _build_series(1000.0)),)
+    assert sum(_list_cached(directory).values()) <= limit
+
+
+def test_a_read_that_cannot_open_its_lock_leaves_no_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    warehouse, directory, (first, _) = _create_with_one_read(tmp_path)
+    open_path = Path.open
+
+    def refuse_the_lock(path: Path, *args: Any, **kwargs: Any) -> Any:
+        if path.name == ".lock":
+            raise OSError(errno.EMFILE, "Too many open files")
+        return open_path(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", refuse_the_lock)
+
+    # Act
+    with pytest.raises(OSError, match="Too many open files"):
+        _read_zoom(warehouse, first)
+
+    # Assert
+    assert [path for path in directory.iterdir() if path.is_dir()] == []
+
+
+def test_a_partition_reaches_the_disk_before_the_cache_publishes_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A power cut could otherwise keep the link but not the data, and the id would name
+    a broken file for good."""
+    # Arrange
+    directory = tmp_path / "cache"
+    warehouse = _create(tmp_path, ExtractionCache(directory, DEFAULT_EXTRACTION_CACHE_LIMIT_BYTES))
+    (version_id,) = _write_versions(warehouse, 1)
+    synced: set[int] = set()
+    unsynced: list[Path] = []
+    fsync, link = os.fsync, os.link
+
+    def record_the_sync(descriptor: int) -> None:
+        synced.add(os.fstat(descriptor).st_ino)
+        fsync(descriptor)
+
+    def check_the_sync(source: Any, destination: Any, *args: Any, **kwargs: Any) -> None:
+        if Path(destination).parent == directory and os.stat(source).st_ino not in synced:
+            unsynced.append(Path(destination))
+        link(source, destination, *args, **kwargs)
+
+    monkeypatch.setattr(os, "fsync", record_the_sync)
+    monkeypatch.setattr(os, "link", check_the_sync)
+
+    # Act
+    _read_zoom(warehouse, version_id)
+
+    # Assert
+    assert _list_cached(directory)
+    assert unsynced == []
 
 
 def test_two_refused_queries_leave_the_cache_within_its_limit(
