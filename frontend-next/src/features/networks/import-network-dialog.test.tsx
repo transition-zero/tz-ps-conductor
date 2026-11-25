@@ -37,6 +37,12 @@ import { server } from "@/test/server";
 
 const empty = { items: [], total: 0, limit: 0, offset: 0 };
 
+// What the server writes as an import's `error` for a file the reader could not open.
+// `_DIAGNOSIS_BY_LOAD_FAILURE` and `_REMEDY_BY_LOAD_FAILURE`, in
+// `backend/src/tz_ps_conductor/network_imports.py`, hold the two halves.
+const UNREADABLE_WORDS =
+	"The server could not read this file as a file in this format. Check that the file is complete and that you chose the correct format. Then upload the file again.";
+
 function listProjects(names: string[]) {
 	return http.get("*/projects", () => {
 		const items = names.map((name, i) =>
@@ -402,7 +408,7 @@ test("a failed import shows its reason as received, and Choose another file star
 		started_at: new Date().toISOString(),
 		finished_at: new Date().toISOString(),
 		failure_reason: "network-file-unreadable",
-		error: "scigrid-de.nc is not a network PyPSA can read.",
+		error: UNREADABLE_WORDS,
 	});
 	await poll();
 
@@ -412,9 +418,7 @@ test("a failed import shows its reason as received, and Choose another file star
 			name: "Could not import scigrid-de 2",
 		}),
 	);
-	expect(dialog.getByRole("alert")).toHaveTextContent(
-		"scigrid-de.nc is not a network PyPSA can read.",
-	);
+	expect(dialog.getByRole("alert")).toHaveTextContent(UNREADABLE_WORDS);
 	await userEvent.click(
 		dialog.getByRole("button", { name: "Choose another file" }),
 	);
@@ -433,7 +437,7 @@ test("a name taken while the import waited returns to the file with the message 
 		status: "failed",
 		finished_at: new Date().toISOString(),
 		failure_reason: "network-exists",
-		error: "A network named scigrid-de 2 already exists.",
+		error: "network already exists for project 'vn', name 'scigrid-de 2'",
 	});
 	await poll();
 
@@ -548,7 +552,7 @@ test("a name taken while the import waited stays as submitted when the listing t
 		status: "failed",
 		finished_at: new Date().toISOString(),
 		failure_reason: "network-exists",
-		error: "A network named scigrid-de 2 already exists.",
+		error: "network already exists for project 'vn', name 'scigrid-de 2'",
 	});
 	await poll();
 
@@ -929,7 +933,8 @@ const refusedContent = (
 		started_at: new Date().toISOString(),
 		finished_at: new Date().toISOString(),
 		failure_reason: "invalid-network-values",
-		error: "the file holds 1 problem: Generator 'gas 1' p_nom",
+		error:
+			"the file holds 1 problem: Generator.gas 1.p_nom p_nom is 'a lot', which is not a number. Put a number in the file, then import it again.",
 		problems,
 		...overrides,
 	});
@@ -1048,7 +1053,7 @@ test("a failed import's text can be copied, and shows no fold of its own", async
 		finished_at: new Date().toISOString(),
 		failure_reason: "network-file-unreadable",
 		load_failure_reason: "unreadable_content",
-		error: "scigrid-de.nc is not a network PyPSA can read. Upload it again.",
+		error: UNREADABLE_WORDS,
 	});
 	await poll();
 	const dialog = within(
@@ -1059,9 +1064,7 @@ test("a failed import's text can be copied, and shows no fold of its own", async
 	await userEvent.click(dialog.getByRole("button", { name: "Copy" }));
 
 	// Assert
-	expect(written).toEqual([
-		"scigrid-de.nc is not a network PyPSA can read. Upload it again.",
-	]);
+	expect(written).toEqual([UNREADABLE_WORDS]);
 	expect(await screen.findByText("Copied.")).toBeVisible();
 });
 

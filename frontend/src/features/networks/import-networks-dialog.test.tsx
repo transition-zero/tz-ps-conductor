@@ -25,6 +25,7 @@ import {
 	networkPage,
 	project,
 	projectPage,
+	UNREADABLE_WORDS,
 } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
 import {
@@ -996,8 +997,7 @@ test("a failed row shows why, sorts first once every import ends, and Retry send
 					status: "failed",
 					failure_reason: "network-file-unreadable",
 					load_failure_reason: "unreadable_content",
-					error:
-						"Could not read z.nc. Check that the file holds a network in this format. Then upload it again.",
+					error: UNREADABLE_WORDS,
 				}
 			: succeeded(name),
 	);
@@ -1021,11 +1021,7 @@ test("a failed row shows why, sorts first once every import ends, and Retry send
 	);
 	expect(rowNames()).toEqual(["z", "a"]);
 	expect(statusOf("z").getByText("Failed")).toBeInTheDocument();
-	expect(
-		statusOf("z").getByText(
-			"Could not read z.nc. Check that the file holds a network in this format. Then upload it again.",
-		),
-	).toBeInTheDocument();
+	expect(statusOf("z").getByText(UNREADABLE_WORDS)).toBeInTheDocument();
 
 	// Act
 	await userEvent.click(statusOf("z").getByRole("button", { name: "Retry z" }));
@@ -1282,7 +1278,8 @@ test("a failed row opens the import's detail, which lists each place in the file
 		status: "failed",
 		file_name: "a.nc",
 		failure_reason: "invalid-network-values",
-		error: "the file holds 1 problem: Generator 'gas 1' p_nom",
+		error:
+			"the file holds 1 problem: Generator.gas 1.p_nom p_nom is 'a lot', which is not a number. Put a number in the file, then import it again.",
 		problems: [
 			{
 				type: "attribute-refused",

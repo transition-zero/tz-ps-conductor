@@ -1010,3 +1010,17 @@ export function capabilitiesWithFormats(
 ): Capabilities {
 	return { ...capabilities(), network_files: networkFiles(formats) };
 }
+
+// What the server writes as an import's `error` for a file the reader could not open.
+// `_DIAGNOSIS_BY_LOAD_FAILURE` and `_REMEDY_BY_LOAD_FAILURE`, in
+// `backend/src/tz_ps_conductor/network_imports.py`, hold the two halves; the reader's
+// own words go between them when it gave any.
+export const UNREADABLE_WORDS =
+	"The server could not read this file as a file in this format. Check that the file is complete and that you chose the correct format. Then upload the file again.";
+
+export const NO_NETWORK_WORDS =
+	"The server read the file, but it found no network of this format in it. Choose the format that matches the file, or upload a file that holds a network.";
+
+// A pydantic refusal the reader did not type, as `build_validation_summary` strips it.
+export const STRIPPED_REFUSAL =
+	"name: Input should be a valid string; component_type: Input should be a valid string";

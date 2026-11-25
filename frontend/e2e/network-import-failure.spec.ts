@@ -54,7 +54,14 @@ test("a dropped file the reader cannot open says why in the server's own words",
 	await expect(page.getByText("Could not import broken.nc.")).toBeVisible({
 		timeout: 30_000,
 	});
-	await expect(page.getByText(/upload it again\./)).toBeVisible();
+	// Anchored at the start: a slug such as `not_pypsa`, or the reader library's own
+	// first words, must never lead what the user reads.
+	await expect(
+		page.getByText(
+			/^The server could not read this file as a file in this format\./,
+		),
+	).toBeVisible();
+	await expect(page.getByText(/Then upload the file again\.$/)).toBeVisible();
 	await expect(page.getByRole("button", { name: "Show details" })).toBeHidden();
 });
 

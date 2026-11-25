@@ -25,6 +25,8 @@ import {
 	networkPage,
 	project,
 	projectPage,
+	STRIPPED_REFUSAL,
+	UNREADABLE_WORDS,
 } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
 import {
@@ -716,8 +718,7 @@ test("a failed import is shown in the dialog in plain words, and can be tried ag
 			finished_at: "2026-10-09T09:00:02Z",
 			failure_reason: "network-file-unreadable",
 			load_failure_reason: "unreadable_content",
-			error:
-				"Could not read example_3.nc: NetCDF: Unknown file format. Check that the file holds a network in this format. Then upload it again.",
+			error: UNREADABLE_WORDS,
 		}),
 	);
 	const dialog = await openLoadDialog();
@@ -730,10 +731,7 @@ test("a failed import is shown in the dialog in plain words, and can be tried ag
 	// Assert
 	const failure = await within(dialog).findByRole("alert");
 	expect(failure).toHaveTextContent("Could not import example_3.nc");
-	expect(failure).toHaveTextContent(
-		"Check that the file holds a network in this format.",
-	);
-	expect(failure).toHaveTextContent("NetCDF: Unknown file format");
+	expect(failure).toHaveTextContent(UNREADABLE_WORDS);
 	expect(screen.getByRole("dialog", { name: "New network" })).toBe(dialog);
 
 	// Act
@@ -752,7 +750,7 @@ test("an import that could not be started is shown without polling", async () =>
 				networkImport("i-1", {
 					status: "failed",
 					failure_reason: "dispatch-error",
-					error: "The import could not be queued.",
+					error: "the import could not be queued to run",
 				}),
 				{ status: 202 },
 			),
@@ -790,7 +788,7 @@ test("a name taken while the import waited is shown on the name field with anoth
 					status: "failed",
 					failure_reason: "network-exists",
 					name: "seville",
-					error: "A network named seville already exists.",
+					error: "network already exists for project 'Sandbox', name 'seville'",
 				}),
 			),
 		),
@@ -864,8 +862,7 @@ test("an import that fails after the dialog is closed says so", async () => {
 			status: "failed",
 			failure_reason: "network-file-unreadable",
 			load_failure_reason: "unreadable_content",
-			error:
-				"NetCDF: Unknown file format. Check that the file holds a network in this format. Then upload it again.",
+			error: UNREADABLE_WORDS,
 		}),
 	);
 	const dialog = await openLoadDialog();
@@ -883,11 +880,7 @@ test("an import that fails after the dialog is closed says so", async () => {
 	expect(
 		await screen.findByText("Could not import example_3.nc."),
 	).toBeInTheDocument();
-	expect(
-		screen.getByText(
-			"NetCDF: Unknown file format. Check that the file holds a network in this format. Then upload it again.",
-		),
-	).toBeInTheDocument();
+	expect(screen.getByText(UNREADABLE_WORDS)).toBeInTheDocument();
 });
 
 test("a name taken while a closed dialog's import waited offers Import as the next free name, which imports again with its description", async () => {
@@ -915,7 +908,7 @@ test("a name taken while a closed dialog's import waited offers Import as the ne
 					status: "failed",
 					failure_reason: "network-exists",
 					name: "seville",
-					error: "A network named seville already exists.",
+					error: "network already exists for project 'Sandbox', name 'seville'",
 				}),
 			),
 		),
@@ -976,7 +969,7 @@ const TAKEN = networkImport("i-1", {
 	status: "failed",
 	failure_reason: "network-exists",
 	name: "seville",
-	error: "A network named seville already exists.",
+	error: "network already exists for project 'Sandbox', name 'seville'",
 });
 
 // Answers the upload with an import whose name was taken while it waited, and
@@ -1368,7 +1361,7 @@ test("a failed import sends network_imported once, failed, with its reason", asy
 			finished_at: "2026-10-09T09:00:02Z",
 			failure_reason: "network-file-unreadable",
 			load_failure_reason: "unreadable_content",
-			error: "Could not read example_3.nc: NetCDF: Unknown file format",
+			error: UNREADABLE_WORDS,
 		}),
 	);
 	const dialog = await openLoadDialog();
@@ -1429,7 +1422,8 @@ function refusedContent(problems: NetworkImport["problems"]): NetworkImport {
 		started_at: "2026-10-09T09:00:01Z",
 		finished_at: "2026-10-09T09:00:02Z",
 		failure_reason: "invalid-network-values",
-		error: "the file holds 1 problem: Generator 'gas 1' p_nom",
+		error:
+			"the file holds 1 problem: Generator.gas 1.p_nom p_nom is 'a lot', which is not a number. Put a number in the file, then import it again.",
 		problems,
 	});
 }
@@ -1440,8 +1434,7 @@ const UNREADABLE = networkImport("i-1", {
 	finished_at: "2026-10-09T09:00:02Z",
 	failure_reason: "network-file-unreadable",
 	load_failure_reason: "unreadable_content",
-	error:
-		"Could not read example_3.nc: NetCDF: Unknown file format. Check that the file holds a network in this format. Then upload it again.",
+	error: UNREADABLE_WORDS,
 });
 
 async function failImportInDialog(failed: NetworkImport) {
@@ -1556,13 +1549,11 @@ test("an import with no problems holds its technical detail in a closed part, wh
 		networkImport("i-1", {
 			status: "failed",
 			finished_at: "2026-10-09T09:00:02Z",
-			failure_reason: "unknown",
-			error: "ComponentModel: name Input should be a valid string",
+			failure_reason: "network-file-unreadable",
+			error: STRIPPED_REFUSAL,
 		}),
 	);
-	expect(
-		failure.queryByText("ComponentModel: name Input should be a valid string"),
-	).not.toBeInTheDocument();
+	expect(failure.queryByText(STRIPPED_REFUSAL)).not.toBeInTheDocument();
 
 	// Act
 	await userEvent.click(
@@ -1570,17 +1561,13 @@ test("an import with no problems holds its technical detail in a closed part, wh
 	);
 
 	// Assert
-	expect(
-		failure.getByText("ComponentModel: name Input should be a valid string"),
-	).toBeInTheDocument();
+	expect(failure.getByText(STRIPPED_REFUSAL)).toBeInTheDocument();
 
 	// Act
 	await userEvent.click(failure.getByRole("button", { name: "Copy" }));
 
 	// Assert
-	expect(copied).toEqual([
-		"ComponentModel: name Input should be a valid string",
-	]);
+	expect(copied).toEqual([STRIPPED_REFUSAL]);
 });
 
 test("a file the reader could not open shows the server's words, and no sentence of the app's own", async () => {
@@ -1589,11 +1576,7 @@ test("a file the reader could not open shows the server's words, and no sentence
 	const failure = await failImportInDialog(UNREADABLE);
 
 	// Assert
-	expect(
-		failure.getByText(
-			"Could not read example_3.nc: NetCDF: Unknown file format. Check that the file holds a network in this format. Then upload it again.",
-		),
-	).toBeInTheDocument();
+	expect(failure.getByText(UNREADABLE_WORDS)).toBeInTheDocument();
 	expect(
 		failure.queryByText("The file is not a network PyPSA can read."),
 	).not.toBeInTheDocument();
@@ -1605,11 +1588,7 @@ test("the technical detail is left out when the failure's words are already the 
 	const failure = await failImportInDialog(UNREADABLE);
 
 	// Assert
-	expect(
-		failure.getAllByText(
-			"Could not read example_3.nc: NetCDF: Unknown file format. Check that the file holds a network in this format. Then upload it again.",
-		),
-	).toHaveLength(1);
+	expect(failure.getAllByText(UNREADABLE_WORDS)).toHaveLength(1);
 	expect(
 		failure.queryByRole("button", { name: "Technical detail" }),
 	).not.toBeInTheDocument();
