@@ -138,7 +138,11 @@ export function EditorToolbar({
 					className="rounded-e-none"
 					disabled={live !== undefined || refusal !== undefined || isStarting}
 					onClick={() => startRun({})}
-					title={t`Save and run (⌘↵)`}
+					title={
+						refusal !== undefined
+							? t`Fix the problem first: ${refusal.message}`
+							: t`Save and run (⌘↵)`
+					}
 				>
 					{isStarting ? (
 						<LoaderCircleIcon className="animate-spin" />

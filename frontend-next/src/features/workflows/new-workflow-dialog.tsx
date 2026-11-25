@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { useForm } from "@tanstack/react-form";
 import { useNavigate } from "@tanstack/react-router";
+import { toWorkflowName, WORKFLOW_NAME } from "@/features/workflows/names";
 import {
 	buildDraftKey,
 	useWorkflowDraft,
@@ -16,8 +17,6 @@ import {
 } from "@/ui/dialog";
 import { Input } from "@/ui/input";
 import { Label } from "@/ui/label";
-
-const NAME = /^[a-z][a-z0-9-]*$/;
 
 /** Names a new workflow, which stays a draft until its first save. */
 export function NewWorkflowDialog({
@@ -97,7 +96,7 @@ function NewWorkflowForm({
 				name="name"
 				validators={{
 					onChange: ({ value }) =>
-						!NAME.test(value.trim())
+						!WORKFLOW_NAME.test(value.trim())
 							? t`Use lower-case letters, digits and hyphens, starting with a letter.`
 							: taken.includes(value.trim())
 								? t`The project already has a workflow of that name.`
@@ -112,7 +111,9 @@ function NewWorkflowForm({
 							value={field.state.value}
 							className="font-mono"
 							aria-invalid={field.state.meta.errors.length > 0 || undefined}
-							onChange={(event) => field.handleChange(event.target.value)}
+							onChange={(event) =>
+								field.handleChange(toWorkflowName(event.target.value))
+							}
 							onBlur={field.handleBlur}
 						/>
 						{field.state.meta.errors.length > 0 && (

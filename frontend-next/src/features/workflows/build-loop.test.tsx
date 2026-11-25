@@ -5,7 +5,7 @@ import { renderWithRouter, screen, userEvent, within } from "@/test/render";
 import { server } from "@/test/server";
 
 describe("building a loop in the editor", () => {
-	it("adds a loop, a step in its body and its until-test, all from the canvas", async () => {
+	it("adds a loop and a Solve in its body, which gives the loop its until-test", async () => {
 		server.use(...buildDemoHandlers());
 		useWorkflowDraft
 			.getState()
@@ -43,19 +43,14 @@ describe("building a loop in the editor", () => {
 		await user.keyboard("{Enter}");
 		await screen.findByRole("treeitem", { name: "Solve step solve" });
 
-		await user.click(
-			within(loop).getByRole("button", { name: "Finished when" }),
-		);
-		await user.click(
-			await screen.findByRole("menuitem", { name: "solve.is_feasible" }),
-		);
-
 		const form = useWorkflowDraft.getState().drafts["Demo/built"]?.form;
 		const body =
 			form?.steps[0]?.kind === "loop_until" ? form.steps[0].body : [];
 		expect(body.map((node) => node.kind)).toEqual(["step", "finished_when"]);
 		expect(body[1]).toMatchObject({
 			condition: { $output: "solve", attributes: ["is_feasible"] },
+			value: { $output: "solve", attributes: ["network"] },
 		});
+		expect(body[0]).toMatchObject({ keywords: { on_infeasible: "continue" } });
 	});
 });

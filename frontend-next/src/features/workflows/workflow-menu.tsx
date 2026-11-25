@@ -8,6 +8,7 @@ import {
 	saveWorkflow,
 } from "@tz-ps-conductor/sdk/generated/workflows/workflows";
 import { useState } from "react";
+import { toWorkflowName, WORKFLOW_NAME } from "@/features/workflows/names";
 import {
 	buildDraftKey,
 	useWorkflowDraft,
@@ -38,8 +39,6 @@ import {
 import { Input } from "@/ui/input";
 import { Label } from "@/ui/label";
 import { toast } from "@/ui/toast";
-
-const NAME = /^[a-z][a-z0-9-]*$/;
 
 type Open = "copy" | "rename" | "history" | undefined;
 
@@ -205,7 +204,7 @@ function NameForm({
 				name="name"
 				validators={{
 					onChange: ({ value }) =>
-						!NAME.test(value.trim())
+						!WORKFLOW_NAME.test(value.trim())
 							? t`Use lower-case letters, digits and hyphens, starting with a letter.`
 							: taken.includes(value.trim())
 								? t`The project already has a workflow of that name.`
@@ -220,7 +219,9 @@ function NameForm({
 							className="font-mono"
 							value={field.state.value}
 							aria-invalid={field.state.meta.errors.length > 0 || undefined}
-							onChange={(event) => field.handleChange(event.target.value)}
+							onChange={(event) =>
+								field.handleChange(toWorkflowName(event.target.value))
+							}
 						/>
 						{field.state.meta.errors.length > 0 && (
 							<span role="alert" className="text-xs text-destructive">

@@ -2505,6 +2505,11 @@ msgstr "Fit to network"
 msgid "Fix the problem before you run"
 msgstr "Fix the problem before you run"
 
+#. placeholder {0}: refusal.message
+#: src/features/workflows/editor-toolbar.tsx
+msgid "Fix the problem first: {0}"
+msgstr "Fix the problem first: {0}"
+
 #: src/features/workflows/step-browser.tsx
 msgid "Flow"
 msgstr "Flow"

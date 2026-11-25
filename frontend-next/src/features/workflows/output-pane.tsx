@@ -26,7 +26,8 @@ export function OutputPane() {
 	// With no step picked, a live run's output follows the step it is on.
 	const followed =
 		selectedId === undefined
-			? readFollowedStep(shown.nodes, shown.isLive)
+			? // After a run, the last step that gave an output stays on show.
+				readFollowedStep(shown.nodes, true)
 			: undefined;
 	const wanted = selectedId ?? followed?.id;
 	const placed =

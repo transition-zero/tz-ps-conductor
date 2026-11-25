@@ -57,7 +57,7 @@ export function useRunActions({
 	const noAnswer = t`The server did not answer. Your draft is kept in this browser.`;
 
 	const save = useMutation({
-		mutationFn: async (): Promise<StoredWorkflow> => {
+		mutationFn: async (): Promise<{ saved: StoredWorkflow; sent: string }> => {
 			const draft = useWorkflowDraft.getState().drafts[draftKey];
 			if (draft === undefined) throw new Error("No draft to save.");
 			const body = {
@@ -66,18 +66,20 @@ export function useRunActions({
 				workflow: draft.form,
 			};
 			try {
-				return draft.baseVersionId === undefined
-					? await createWorkflow(project, body)
-					: await saveWorkflow(project, name, body, {
-							headers: { "If-Match": `"${draft.baseVersionId}"` },
-						});
+				const saved =
+					draft.baseVersionId === undefined
+						? await createWorkflow(project, body)
+						: await saveWorkflow(project, name, body, {
+								headers: { "If-Match": `"${draft.baseVersionId}"` },
+							});
+				return { saved, sent: JSON.stringify(draft.form) };
 			} catch (error) {
 				if (error instanceof ApiError && error.status === 412)
 					throw new SaveConflictError();
 				throw error;
 			}
 		},
-		onSuccess: (saved) => {
+		onSuccess: ({ saved, sent }) => {
 			queryClient.setQueryData(
 				getGetWorkflowQueryKey(project, saved.name),
 				saved,
@@ -91,10 +93,8 @@ export function useRunActions({
 			const held = useWorkflowDraft.getState();
 			const draft = held.drafts[draftKey];
 			// An edit made while the save was in flight stays a draft on the new version.
-			if (
-				draft !== undefined &&
-				JSON.stringify(draft.form) !== JSON.stringify(saved.workflow)
-			)
+			// Compared with what was sent: the server normalises what it stores.
+			if (draft !== undefined && JSON.stringify(draft.form) !== sent)
 				held.rebase(draftKey, saved.version.version_id);
 			else if (draft !== undefined && saved.workflow != null)
 				held.markSaved(draftKey, saved.workflow, saved.version.version_id);
@@ -124,7 +124,9 @@ export function useRunActions({
 			request: RunRequest & { values?: Record<string, unknown> },
 		) => {
 			const saved =
-				isDirty || stored === undefined ? await save.mutateAsync() : stored;
+				isDirty || stored === undefined
+					? (await save.mutateAsync()).saved
+					: stored;
 			const missing = (saved.workflow?.variables ?? []).filter(
 				(variable) =>
 					variable.default === undefined &&

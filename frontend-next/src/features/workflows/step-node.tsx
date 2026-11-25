@@ -280,6 +280,7 @@ function StepSentence({
 					label={words}
 					isRefused={refusedParameter === parameter.name}
 					refusal={refusalText}
+					pinsNetwork={parameter.name !== "as_new_network"}
 					expressionMode={
 						node.step === "workflow.add_constraint" &&
 						parameter.name === "expression"
@@ -343,6 +344,7 @@ function OneOf({
 			/>
 			<ValueControl
 				type={chosen.type}
+				pinsNetwork={chosen.name !== "as_new_network"}
 				value={keywords[chosen.name] ?? undefined}
 				onChange={(value) => onSet(chosen.name, value)}
 				scope={item.scope}

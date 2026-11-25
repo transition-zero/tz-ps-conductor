@@ -43,7 +43,11 @@ export function PassScrubber({
 			return { passes: next };
 		});
 	if (passes.length === 0) return null;
-	const rest = Math.max(0, Math.min(12, (limit ?? 0) - passes.length));
+	// The passes left to the limit show only while it runs: after, they crowd the header.
+	const rest =
+		newest?.status === "running"
+			? Math.max(0, Math.min(12, (limit ?? 0) - passes.length))
+			: 0;
 	if (isForEach)
 		return (
 			<fieldset

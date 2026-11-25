@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowStepDescription } from "@tz-ps-conductor/sdk/generated/model/workflowStepDescription";
+import type { WorkflowStepNode } from "@tz-ps-conductor/sdk/generated/model/workflowStepNode";
 import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import { type ReactNode, type RefObject, useMemo, useState } from "react";
 import {
@@ -13,12 +14,15 @@ import {
 	buildFrameNode,
 	buildNodeId,
 	type FrameKind,
+	findNode,
 	getBlock,
 	type IdNode,
 	insertNode,
 	listShown,
 	type Place,
+	readFinishedWhen,
 	setArgument,
+	setFinishedWhen,
 } from "@/features/workflows/form";
 import { StepGlyph } from "@/features/workflows/step-glyph";
 import {
@@ -103,8 +107,21 @@ export function StepBrowser({
 			)
 				found.push({ kind: "frame", key: frame, frame, group: flowGroup });
 		}
+		// An empty workflow almost always starts with a Load, so it comes first.
+		if (form.steps.length === 0) {
+			const load = found.findIndex((entry) => entry.key === "workflow.load");
+			if (load > 0) found.unshift(...found.splice(load, 1));
+		}
 		return found;
-	}, [steps, query, filtering, takes, frameWords, flowGroup]);
+	}, [
+		steps,
+		query,
+		filtering,
+		takes,
+		frameWords,
+		flowGroup,
+		form.steps.length,
+	]);
 	const current = entries[Math.min(active, entries.length - 1)];
 
 	const add = (entry: Entry | undefined) => {
@@ -121,11 +138,33 @@ export function StepBrowser({
 					after !== undefined && {
 						input: { $output: after, attributes: [via] },
 					}),
+				...buildDefaults(form, step.name, isInLoopUntil(form, place)),
 			};
 		}
-		edit((held) =>
-			keepLowerInput(insertNode(held, place, node), held, place, node, after),
-		);
+		edit((held) => {
+			const added = keepLowerInput(
+				insertNode(held, place, node),
+				held,
+				place,
+				node,
+				after,
+			);
+			// A Solve put in a loop that has no test yet gives the loop its usual test.
+			if (
+				node.kind === "step" &&
+				node.step === "workflow.solve" &&
+				place.block.owner !== null &&
+				isInLoopUntil(held, place)
+			) {
+				const loop = findNode(added, place.block.owner);
+				if (loop !== undefined && readFinishedWhen(loop)?.condition == null)
+					return setFinishedWhen(added, loop.id, {
+						condition: { $output: node.id, attributes: ["is_feasible"] },
+						value: { $output: node.id, attributes: ["network"] },
+					});
+			}
+			return added;
+		});
 		useEditorStore.setState({
 			selectedId: node.id,
 			focusId: node.id,
@@ -297,6 +336,34 @@ function useKeepLowerInput() {
 			? inserted
 			: setArgument(inserted, lower.id, "", read, true);
 	};
+}
+
+function isInLoopUntil(form: WorkflowForm, place: Place): boolean {
+	return (
+		place.block.owner !== null &&
+		findNode(form, place.block.owner)?.kind === "loop_until"
+	);
+}
+
+/**
+ * What a new step starts with: Load reads the workflow's network input, Save writes a
+ * new version of it, and a Solve in a loop carries on past an infeasible pass.
+ */
+function buildDefaults(
+	form: WorkflowForm,
+	stepName: string,
+	inLoop: boolean,
+): Partial<WorkflowStepNode> {
+	const network = form.variables.find(
+		(variable) => variable.type === "NetworkRef",
+	);
+	if (stepName === "workflow.load" && network !== undefined)
+		return { input: { $var: network.name } };
+	if (stepName === "workflow.save" && network !== undefined)
+		return { keywords: { as_new_version_of: { $var: network.name } } };
+	if (stepName === "workflow.solve" && inLoop)
+		return { keywords: { on_infeasible: "continue" } };
+	return {};
 }
 
 function EntryGlyph({ entry }: { entry: Entry }) {

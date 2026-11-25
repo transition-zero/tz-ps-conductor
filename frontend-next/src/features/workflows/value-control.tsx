@@ -45,6 +45,8 @@ export interface ValueControlProps {
 	expressionMode?: ExpressionMode;
 	// The server's refusal of the value, which an expression marks where it points.
 	refusal?: string;
+	// A network picked from the project becomes a network input, which a run pins.
+	pinsNetwork?: boolean;
 }
 
 /** One value on the node: the control its type calls for, or a chip for what it reads. */
@@ -160,9 +162,10 @@ function FixedControl({
 	onOpenDetail,
 	expressionMode,
 	refusal,
+	pinsNetwork = false,
 }: ValueControlProps) {
 	const { t, i18n } = useLingui();
-	const { form, networks, project } = useEditor();
+	const { form, networks, project, edit } = useEditor();
 	if (type.kind === "expression" || (type.kind === "string" && expressionMode))
 		return (
 			<ExpressionValue
@@ -248,7 +251,32 @@ function FixedControl({
 						...networks.map((name) => ({
 							key: name,
 							label: name,
-							onSelect: () => onChange({ project, name }),
+							onSelect: () => {
+								if (!pinsNetwork) return onChange({ project, name });
+								// A run pins a network input's version when it starts; a network
+								// named in place is read unpinned and refused, so it becomes an input.
+								const held = form.variables.find(
+									(variable) =>
+										variable.type === "NetworkRef" &&
+										isValueObject(variable.default) &&
+										variable.default.name === name,
+								);
+								const variable = held?.name ?? nextInputName(form.variables);
+								if (held === undefined)
+									edit((current) => ({
+										...current,
+										variables: [
+											...current.variables,
+											{
+												name: variable,
+												type: "NetworkRef",
+												framework: "pypsa",
+												default: { project, name },
+											},
+										],
+									}));
+								onChange({ $var: variable });
+							},
 						})),
 					]}
 				/>
@@ -606,4 +634,11 @@ function keyItems(items: readonly unknown[]) {
 		keyed.push({ item, key: `${text}#${count}`, at: keyed.length });
 	}
 	return keyed;
+}
+
+function nextInputName(variables: readonly { name: string }[]): string {
+	const taken = new Set(variables.map((variable) => variable.name));
+	let name = "base";
+	for (let count = 2; taken.has(name); count += 1) name = `base_${count}`;
+	return name;
 }
