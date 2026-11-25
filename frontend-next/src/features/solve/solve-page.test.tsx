@@ -1,0 +1,439 @@
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import type {
+	Run,
+	RunCreate,
+	RunMethod,
+	SolveOption,
+	SolveOptionGroup,
+} from "@tz-ps-conductor/sdk/generated/model";
+import {
+	getGetNetworkMockHandler,
+	getGetNetworkResponseMock,
+	getGetNetworkVersionMockHandler,
+	getGetNetworkVersionResponseMock,
+	getListNetworkVersionsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListFrameworkMethodsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import {
+	getGetRunResponseMock,
+	getListNetworkMethodsMockHandler,
+	getListRunsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
+import { HttpResponse, http } from "msw";
+import { beforeEach, expect, test } from "vitest";
+import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
+import { storeInIndexedDb } from "@/test/indexed-db";
+import {
+	act,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
+import { server } from "@/test/server";
+
+const SOLVE = "/projects/gb/networks/zonal/solve";
+const HIGHS: SolveOptionGroup = { slug: "highs", label: "HiGHS" };
+const PYPSA: SolveOptionGroup = { slug: "pypsa", label: "PyPSA" };
+const CALLIOPE: SolveOptionGroup = { slug: "calliope", label: "Calliope" };
+const WITH_HIGHS = [{ option: "solver", values: ["highs"] }];
+
+function option(
+	name: string,
+	label: string,
+	value_type: SolveOption["value_type"],
+	group: SolveOptionGroup,
+	extra: Partial<SolveOption> = {},
+): SolveOption {
+	return { name, label, value_type, default: null, group, ...extra };
+}
+
+function method(name: string, label: string, options: SolveOption[]) {
+	return {
+		name,
+		label,
+		description: `${label} the network.`,
+		preconditions: [],
+		writes: "results",
+		has_objective: true,
+		options,
+	} as RunMethod;
+}
+
+const PYPSA_METHODS = [
+	method("optimize", "Optimise", [
+		option("solver", "Solver", "string", PYPSA, {
+			default: "highs",
+			allowed_values: ["highs", "gurobi"],
+		}),
+		option("algorithm", "Algorithm", "string", HIGHS, {
+			allowed_values: ["simplex", "ipm"],
+			applies_when: WITH_HIGHS,
+		}),
+		option("threads", "Threads", "integer", HIGHS, {
+			minimum: 1,
+			applies_when: WITH_HIGHS,
+		}),
+		option(
+			"include_objective_constant",
+			"Include objective constant",
+			"boolean",
+			PYPSA,
+			{
+				default: false,
+			},
+		),
+	]),
+	method("pf", "Power flow", [
+		option("x_tol", "Tolerance", "number", PYPSA, { default: 1e-6 }),
+	]),
+];
+
+const CALLIOPE_METHODS = [
+	method("plan", "Plan", [
+		option("backend", "Backend", "string", CALLIOPE, {
+			default: "pyomo",
+			allowed_values: ["pyomo", "gurobi"],
+		}),
+		option("zero_threshold", "Zero threshold", "number", CALLIOPE),
+		option("postprocessing_active", "Postprocessing", "boolean", CALLIOPE, {
+			default: true,
+		}),
+	]),
+	method("operate", "Operate", []),
+];
+
+let framework: string;
+let versionId: string;
+let listed: Run[];
+let sent: {
+	body: RunCreate | null;
+	ifMatch: string | null;
+	key: string | null;
+}[];
+
+beforeEach(() => {
+	framework = "PyPSA";
+	versionId = "id5";
+	listed = [];
+	sent = [];
+	server.use(
+		getGetNetworkMockHandler(({ params }) =>
+			getGetNetworkResponseMock({
+				project: "gb",
+				name: String(params.name),
+				framework,
+				version_id: versionId,
+				results_run_id: null,
+			}),
+		),
+		getGetNetworkVersionMockHandler(({ params }) =>
+			getGetNetworkVersionResponseMock({
+				version_id: String(params.versionId),
+				version_number: Number(String(params.versionId).slice(2)),
+			}),
+		),
+		getListNetworkVersionsMockHandler({ items: [] }),
+		getGetCapabilitiesMockHandler(),
+		getListRunsMockHandler(() => ({
+			items: listed,
+			total: listed.length,
+			limit: 1,
+			offset: 0,
+		})),
+		getListFrameworkMethodsMockHandler(({ params }) => ({
+			items: params.framework === "Calliope" ? CALLIOPE_METHODS : PYPSA_METHODS,
+		})),
+		getListNetworkMethodsMockHandler(() => ({
+			version_id: versionId,
+			items: [...PYPSA_METHODS, ...CALLIOPE_METHODS].map(({ name }) => ({
+				name,
+				is_available: true,
+				reason: null,
+				detail: "This method can run on this version.",
+			})),
+		})),
+	);
+});
+
+function runOn(
+	id: string,
+	status: Run["status"],
+	on: string,
+	extra: Partial<Run> = {},
+) {
+	return getGetRunResponseMock({
+		id,
+		status,
+		method: "optimize",
+		solve_params: {},
+		output_version_id: null,
+		...extra,
+		network: { project: "gb", name: "zonal", version_id: on },
+	}) as Run;
+}
+
+function runsAnswer(...answers: (() => Response)[]) {
+	server.use(
+		http.post(
+			"*/projects/:project/networks/:name/runs",
+			async ({ request }) => {
+				const text = await request.text();
+				sent.push({
+					body: text === "" ? null : (JSON.parse(text) as RunCreate),
+					ifMatch: request.headers.get("If-Match"),
+					key: request.headers.get("Idempotency-Key"),
+				});
+				const answer = answers[Math.min(sent.length, answers.length) - 1];
+				return (answer as () => Response)();
+			},
+		),
+	);
+}
+
+function queued() {
+	const run = runOn("r1", "queued", versionId);
+	listed = [run];
+	return HttpResponse.json(run, { status: 202 });
+}
+
+async function openPage() {
+	const rendered = await renderWithRouter({ initialLocation: SOLVE });
+	const panel = within(await screen.findByRole("region", { name: "Solver" }));
+	await panel.findByRole("combobox", { name: "Method" });
+	return { ...rendered, panel };
+}
+
+const runCard = () => within(screen.getByRole("region", { name: "Run" }));
+
+async function pick(
+	panel: ReturnType<typeof within>,
+	field: string,
+	value: string,
+) {
+	await userEvent.click(panel.getByRole("combobox", { name: field }));
+	await userEvent.click(await screen.findByRole("option", { name: value }));
+}
+
+test("the page is titled Solve and starts a run at once on the version shown, with If-Match and a key", async () => {
+	// Arrange
+	runsAnswer(queued);
+	const { panel } = await openPage();
+	expect(
+		screen.getByRole("heading", { level: 1, name: "Solve" }),
+	).toBeVisible();
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	expect(await runCard().findByText("Queued")).toBeVisible();
+	expect(panel.getByRole("button", { name: "Solving…" })).toBeDisabled();
+	expect(screen.queryByRole("dialog")).toBeNull();
+	expect(sent).toHaveLength(1);
+	expect(sent[0]?.body).toBeNull();
+	expect(sent[0]?.ifMatch).toBe('"id5"');
+	expect(sent[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
+});
+
+test("the page solves the network's current version once a newer one is saved", async () => {
+	// Arrange
+	runsAnswer(queued);
+	const { panel, queryClient } = await openPage();
+	versionId = "id6";
+	await act(() => queryClient.refetchQueries());
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]?.ifMatch).toBe('"id6"');
+});
+
+test("a repeat of a run is refused with a line under Solve", async () => {
+	// Arrange
+	listed = [runOn("aaaaaaaa-0000", "succeeded", "id5")];
+
+	// Act
+	const { panel } = await openPage();
+
+	// Assert
+	const solve = panel.getByRole("button", { name: "Solve" });
+	const line = await panel.findByText(
+		"Run aaaaaaaa already solved this version with these options.",
+	);
+	expect(solve).toBeDisabled();
+	expect(solve).toHaveAccessibleDescription(line.textContent ?? "");
+	expect(
+		solve.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING,
+	).toBeTruthy();
+});
+
+test("the server's refusal of an option opens Advanced on that option's group", async () => {
+	// Arrange
+	runsAnswer(() =>
+		HttpResponse.json(
+			{
+				type: "/problems/invalid-solve-params",
+				title: "Refused",
+				status: 422,
+				detail: "Refused.",
+				errors: [
+					{
+						location: "body.solve_params.include_objective_constant",
+						message: "Not with this network.",
+					},
+				],
+			},
+			{ status: 422 },
+		),
+	);
+	const { panel } = await openPage();
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	expect(await panel.findByText("Not with this network.")).toBeVisible();
+	expect(panel.getByRole("button", { name: "PyPSA" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	expect(
+		panel.getByRole("switch", { name: "Include objective constant" }),
+	).toBeVisible();
+});
+
+test("a solve whose answer was lost, refused on retry as the network moved on, claims the run it started", async () => {
+	// Arrange
+	runsAnswer(
+		() => {
+			listed = [runOn("r1", "cancelled", "id5")];
+			versionId = "id6";
+			return HttpResponse.error();
+		},
+		() =>
+			HttpResponse.json(
+				{
+					type: "/problems/precondition-failed",
+					title: "Precondition failed",
+					status: 412,
+					detail: "The network has a newer version.",
+				},
+				{ status: 412 },
+			),
+	);
+	const { panel } = await openPage();
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+	await panel.findByRole("alert");
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(2));
+	await waitFor(() =>
+		expect(panel.getByRole("button", { name: "Solve" })).toBeEnabled(),
+	);
+	expect(panel.queryByRole("alert")).toBeNull();
+	expect(runCard().getByText("Cancelled")).toBeVisible();
+	expect(sent[1]?.key).toBe(sent[0]?.key);
+});
+
+test("a Calliope network is offered Calliope's methods, with its backend on top and Advanced in one group", async () => {
+	// Arrange
+	framework = "Calliope";
+	const { panel } = await openPage();
+
+	// Act
+	await userEvent.click(panel.getByRole("combobox", { name: "Method" }));
+	const methods = await screen.findAllByRole("option");
+	await userEvent.keyboard("{Escape}");
+	await userEvent.click(panel.getByRole("button", { name: /^Advanced/ }));
+
+	// Assert
+	expect(methods.map((each) => each.textContent)).toEqual(["Plan", "Operate"]);
+	expect(panel.getByRole("combobox", { name: "Backend" })).toHaveTextContent(
+		"pyomo",
+	);
+	expect(panel.getByRole("textbox", { name: "Zero threshold" })).toBeVisible();
+	expect(panel.queryByRole("button", { name: "Calliope" })).toBeNull();
+});
+
+test("the form starts from the latest run's options and keeps an edit when a newer run lands", async () => {
+	// Arrange
+	listed = [
+		runOn("r0", "succeeded", "id4", { solve_params: { algorithm: "ipm" } }),
+	];
+	const { panel, queryClient } = await openPage();
+	const algorithm = () => panel.getByRole("combobox", { name: "Algorithm" });
+	expect(algorithm()).toHaveTextContent("Interior point (ipm)");
+
+	// Act
+	await pick(panel, "Algorithm", "Simplex");
+	listed = [runOn("r2", "failed", "id5", { solve_params: { threads: 2 } })];
+	await act(() => queryClient.refetchQueries());
+
+	// Assert
+	expect(await runCard().findByText("Failed")).toBeVisible();
+	expect(algorithm()).toHaveTextContent("Simplex");
+});
+
+test("the latest run's card offers View results once it succeeded", async () => {
+	// Arrange
+	listed = [runOn("r0", "succeeded", "id4", { output_version_id: "id5" })];
+
+	// Act
+	await openPage();
+
+	// Assert
+	expect(runCard().getByRole("link", { name: "View results" })).toHaveAttribute(
+		"href",
+		"/projects/gb/networks/zonal/components",
+	);
+});
+
+test("a live run's card offers Cancel solve", async () => {
+	// Arrange
+	listed = [runOn("r1", "running", "id5")];
+	await openPage();
+
+	// Act
+	await userEvent.click(
+		runCard().getByRole("button", { name: "Cancel solve" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Cancel solve" }),
+	).toBeVisible();
+});
+
+test("with a draft open, the page's Solve opens Save and solve", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+		baseVersion: "id5",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "Z1 gas",
+				patch: { p_nom: 2000 },
+				before: { p_nom: 1600 },
+			},
+		],
+		series: {},
+	});
+	const { panel } = await openPage();
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Save and solve" }),
+	).toBeVisible();
+	expect(sent).toHaveLength(0);
+});

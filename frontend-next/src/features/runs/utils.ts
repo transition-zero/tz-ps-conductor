@@ -11,6 +11,7 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getListAllNetworksQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListProjectsQueryKey } from "@tz-ps-conductor/sdk/generated/projects/projects";
+import { getListFrameworkMethodsQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
 	getListRunsQueryKey,
 	listRuns,
@@ -58,6 +59,9 @@ export const latestRunQueryOptions = (project: string, network: string) => {
 	});
 };
 
+export const frameworkMethodsQueryOptions = (framework: string) =>
+	getListFrameworkMethodsQueryOptions(framework, { descriptions: true });
+
 export interface RawRow {
 	id: string;
 	key: string;
@@ -86,12 +90,15 @@ export function controlOf(option: SolveOption): Control {
 
 const SHOWN_WHOLE = 6;
 
+// Drawn above Advanced by name: their groups are the framework's and HiGHS's, like the
+// options under it.
+const TOP_OPTIONS = ["solver", "algorithm", "backend"];
+
 export function layOutOptions(options: readonly SolveOption[]) {
-	if (options.length <= SHOWN_WHOLE) {
+	const isTop = (option: SolveOption) => TOP_OPTIONS.includes(option.name);
+	if (!options.some(isTop) && options.length <= SHOWN_WHOLE) {
 		return { top: [], rest: [...options], advanced: false };
 	}
-	const isTop = (option: SolveOption) =>
-		option.name === "solver" || option.name === "algorithm";
 	const rest = options.filter((option) => !isTop(option));
 	const isRows = (option: SolveOption) => controlOf(option) === "rows";
 	return {
@@ -101,9 +108,23 @@ export function layOutOptions(options: readonly SolveOption[]) {
 	};
 }
 
+/**
+ * The groups the options are listed under, in the order they first appear.
+ */
+export function optionGroups(options: readonly SolveOption[]) {
+	return [
+		...new Map(
+			options.map((option) => [option.group.slug, option.group]),
+		).values(),
+	];
+}
+
 function shownValue(option: SolveOption, sent: unknown): ChoiceValue {
-	const value = sent ?? option.default;
-	switch (controlOf(option)) {
+	const kind = controlOf(option);
+	// A typed value left at its default shows the default as its placeholder.
+	const value =
+		kind === "text" || kind === "number" ? sent : (sent ?? option.default);
+	switch (kind) {
 		case "rows":
 			return value != null && typeof value === "object"
 				? Object.entries(value).map(([key, each]) => ({
