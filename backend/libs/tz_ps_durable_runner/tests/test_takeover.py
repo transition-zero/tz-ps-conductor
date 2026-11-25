@@ -142,7 +142,7 @@ def test_a_slow_sweep_does_not_hold_the_cycle_that_beats_the_heartbeat(
         assert sweep.is_running() is True
     finally:
         swept.release.set()
-        sweep.wait(timeout=5.0)
+        assert sweep.has_finished(timeout=5.0) is True
 
 
 def test_a_cycle_starts_no_second_sweep_while_one_still_runs(
@@ -161,7 +161,7 @@ def test_a_cycle_starts_no_second_sweep_while_one_still_runs(
         assert len(swept.limits) == 1
     finally:
         swept.release.set()
-        sweep.wait(timeout=5.0)
+        assert sweep.has_finished(timeout=5.0) is True
 
 
 def test_the_cycle_sweeps_unused_step_outputs_once_in_each_interval(
@@ -175,7 +175,9 @@ def test_the_cycle_sweeps_unused_step_outputs_once_in_each_interval(
 
     # Act
     take_over.run_cycle()
+    assert sweep.has_finished(timeout=5.0) is True
     take_over.run_cycle()
+    assert sweep.has_finished(timeout=5.0) is True
 
     # Assert
     assert len(swept.limits) == 1
@@ -191,7 +193,9 @@ def test_a_cycle_after_the_interval_sweeps_again(monkeypatch: pytest.MonkeyPatch
 
     # Act
     take_over.run_cycle()
+    assert sweep.has_finished(timeout=5.0) is True
     take_over.run_cycle()
+    assert sweep.has_finished(timeout=5.0) is True
 
     # Assert
     assert len(swept.limits) == 2

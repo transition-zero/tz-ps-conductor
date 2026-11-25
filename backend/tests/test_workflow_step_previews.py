@@ -9,6 +9,7 @@ from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run
 from tz_ps_testing.workflow_steps import (
     add_unmapped_name,
     build_estimate,
+    build_limit_group,
     list_component_names,
     list_limits,
 )
@@ -58,6 +59,8 @@ def _run_preview_workflow(base: NetworkRef) -> WorkflowRun:
         .add_step("names", list_component_names, Output("load"), "Generator")
         .add_step("limits", list_limits, Output("load"))
         .add_step("estimate", build_estimate, Output("load"))
+        .add_step("hourly", build_limit_group, Output("load"), "HOURLY")
+        .add_step("unbounded", build_limit_group, Output("load"), "UNBOUNDED")
     )
     return get_finished_run(workflow.run(project=RUN_PROJECT, base=base))
 
@@ -136,6 +139,25 @@ def test_a_list_of_more_than_ten_items_is_cut_and_marked() -> None:
 
     assert cut.is_cut is True
     assert whole.is_cut is False
+
+
+def test_a_preview_cuts_the_sequence_that_an_enum_member_holds() -> None:
+    """An Enum member is a plain value whose own value carries the rows, so the preview must
+    reach inside the member."""
+    run = _run_preview_workflow(_save_wide_network())
+
+    preview = run.get_step_preview("hourly")
+
+    assert preview.value == [float(hour) for hour in range(_PREVIEW_ROWS)]
+    assert preview.is_cut is True
+
+
+def test_a_preview_spells_the_number_that_an_enum_member_holds() -> None:
+    run = _run_preview_workflow(_save_wide_network())
+
+    preview = run.get_step_preview("unbounded")
+
+    assert preview.value == "Infinity"
 
 
 def test_a_model_previews_its_plain_fields_and_the_tables_of_its_network() -> None:

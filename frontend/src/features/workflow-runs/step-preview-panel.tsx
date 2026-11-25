@@ -3,7 +3,7 @@ import type { PreviewTable } from "@tz-ps-conductor/sdk/generated/model/previewT
 import type { StepPreview } from "@tz-ps-conductor/sdk/generated/model/stepPreview";
 import type { WorkflowRunNodes } from "@tz-ps-conductor/sdk/generated/model/workflowRunNodes";
 import { getGetWorkflowRunStepPreviewQueryOptions } from "@tz-ps-conductor/sdk/generated/workflow-runs/workflow-runs";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { formatCount, plural } from "#/lib/format-number";
 import { Button } from "#/ui/components/button";
@@ -17,6 +17,9 @@ const EXPIRED = "step-output-expired";
 const NOT_FOUND = "step-preview-not-found";
 
 const NOT_KEPT = "step-output-not-kept";
+
+// A solve that ends infeasible writes an output, as a step that succeeds does.
+const ENDS_WITH_AN_OUTPUT = ["succeeded", "infeasible"];
 
 // Why a step has no preview, by the problem the read answers.
 const NO_PREVIEW: Record<string, string> = {
@@ -64,20 +67,35 @@ function StepOutput({
 	);
 	const status = nodes.nodes.find((each) => each.step_key === stepKey)?.status;
 	const { isError, refetch } = read;
+	const hasNoPreview = read.data === undefined;
+	const runStep = `${runId}/${stepKey}`;
+	const retriedRunStep = useRef<string | undefined>(undefined);
 	// A step that had not started answers 404, and nothing invalidates this key when the
-	// step ends, so the panel would hold that refusal beside a step that has succeeded.
+	// step ends, so the panel would hold that refusal beside a step that has an output.
+	// One retry for each run and step: a refetch of a query that holds no data goes back
+	// to pending, which clears `isError`, so an unguarded effect reads the next failure
+	// as a fresh one and asks again without end.
 	useEffect(() => {
-		if (isError && status === "succeeded") {
+		if (
+			isError &&
+			hasNoPreview &&
+			status !== undefined &&
+			ENDS_WITH_AN_OUTPUT.includes(status) &&
+			retriedRunStep.current !== runStep
+		) {
+			retriedRunStep.current = runStep;
 			void refetch();
 		}
-	}, [isError, status, refetch]);
+	}, [isError, hasNoPreview, status, refetch, runStep]);
 	if (read.isPending) {
 		return <Skeleton className="h-24 w-full" />;
 	}
-	if (read.isError) {
-		return <NoPreview error={read.error} stepKey={stepKey} nodes={nodes} />;
+	// A refresh that fails keeps the data it read before. The preview stays, because
+	// dropping it here unmounts the save dialog while it submits.
+	if (read.data !== undefined) {
+		return <Preview runId={runId} stepKey={stepKey} preview={read.data} />;
 	}
-	return <Preview runId={runId} stepKey={stepKey} preview={read.data} />;
+	return <NoPreview error={read.error} stepKey={stepKey} nodes={nodes} />;
 }
 
 function NoPreview({
@@ -131,6 +149,11 @@ function Preview({
 				</Button>
 			</div>
 			<PreviewValue preview={preview} />
+			{preview.is_cut && (
+				<p className="text-muted-foreground text-sm">
+					This value is shortened.
+				</p>
+			)}
 			{preview.tables.map((table) => (
 				<PreviewTableView key={table.name} table={table} />
 			))}

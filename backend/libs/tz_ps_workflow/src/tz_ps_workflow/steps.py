@@ -20,7 +20,6 @@ from tz_ps_models import (
     UnpinnedNetworkError,
 )
 from tz_ps_models.values import is_series_value
-from tz_ps_ports import ObjectStore
 
 from tz_ps_conductor import ComponentHandle, Network, Project
 from tz_ps_conductor.dependencies import get_workflow_run_store
@@ -35,7 +34,7 @@ from tz_ps_workflow._constraints import (
 from tz_ps_workflow._engine import get_current_step
 from tz_ps_workflow._feasibility import FeasibilityReport
 from tz_ps_workflow._run_solve_params import build_step_solve_params
-from tz_ps_workflow._solve_handovers import build_solve_handovers, discard_solve_input
+from tz_ps_workflow._solve_handovers import build_solve_handovers, discard_solve_handover
 from tz_ps_workflow._step import step
 from tz_ps_workflow._step_definition import Recovery
 from tz_ps_workflow._step_saves import SaveTarget, save_step_network
@@ -244,21 +243,17 @@ async def solve(
     # Awaiting a run returns once it has an outcome.
     assert outcome is not None
     try:
-        return await asyncio.to_thread(
+        result = await asyncio.to_thread(
             _build_solve_result, run.run_id, outcome, handovers.target, on_infeasible
         )
+    except SolveFailedError:
+        # Only a failed solve: a replay of any other error reads the target of a solve that ran.
+        await asyncio.to_thread(discard_solve_handover, handovers.target, current.object_store)
+        raise
     finally:
-        await asyncio.to_thread(_free_solve_input, handovers.input, current.object_store)
-
-
-def _free_solve_input(keys: HandoverKeys, object_store: ObjectStore) -> None:
-    """The solve has its outcome, and the engine's sweep reaches an input only through a
-    recorded output, so a step that fails frees its own input. A store that cannot free it
-    must not change the outcome."""
-    try:
-        discard_solve_input(keys, object_store)
-    except Exception as error:
-        logger.warning("the input of a solve was not discarded: %s", error)
+        # A replay gets the same solve run through the idempotency key, so it needs no input.
+        await asyncio.to_thread(discard_solve_handover, handovers.input, current.object_store)
+    return result
 
 
 @step(

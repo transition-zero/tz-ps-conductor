@@ -62,6 +62,7 @@ from tz_ps_datawarehouse.adapters.outbound.sqlite._schema import (
     RUN_LOG_RESTARTS,
     RUNS,
 )
+from tz_ps_datawarehouse.adapters.outbound.sqlite._times import serialize_time
 from tz_ps_datawarehouse.errors import (
     EmptyIdempotencyKeyError,
     IdempotencyConflictError,
@@ -74,11 +75,7 @@ from tz_ps_datawarehouse.run_store import DurableRunStore, RunFilter, RunRequest
 logger = logging.getLogger(__name__)
 
 
-def _serialize_time(at: datetime) -> str:
-    return at.astimezone(UTC).isoformat()
-
-
-_STATEMENTS = RunStatements(RUNS, JOBS, _serialize_time)
+_STATEMENTS = RunStatements(RUNS, JOBS, serialize_time)
 
 _DEFAULT_LOG_CAP = LogCap()
 
@@ -234,7 +231,7 @@ class SqliteRunStore(DurableRunStore):
         values = {
             "status": outcome.status.value,
             "outcome_json": serialize_model(outcome),
-            "finished_at": _serialize_time(datetime.now(UTC)),
+            "finished_at": serialize_time(datetime.now(UTC)),
         }
         with self._engine.begin() as connection:
             if not _update_live_job(connection, job_id, values):
