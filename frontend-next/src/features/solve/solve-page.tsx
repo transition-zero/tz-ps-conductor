@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { useNavigate } from "@tanstack/react-router";
+import { useMatchRoute, useNavigate } from "@tanstack/react-router";
 import { useRef } from "react";
 import {
 	type Post,
@@ -26,6 +26,7 @@ export function SolvePage({
 }) {
 	const { t } = useLingui();
 	const navigate = useNavigate();
+	const matchRoute = useMatchRoute();
 	const post = useRef<Post>({ key: crypto.randomUUID() });
 	const { count, drafted, stale, openSave } = useSolveGate(project, name);
 	const shown = useShownRun(project, name, runId);
@@ -53,11 +54,13 @@ export function SolvePage({
 							onStarted={
 								runId === undefined
 									? undefined
-									: () =>
-											void navigate({
+									: () => {
+											const solve = {
 												to: "/projects/$project/networks/$name/solve",
 												params: { project, name },
-											})
+											} as const;
+											if (matchRoute(solve)) void navigate(solve);
+										}
 							}
 							onPage={{
 								draft: drafted || stale ? { count, stale } : undefined,

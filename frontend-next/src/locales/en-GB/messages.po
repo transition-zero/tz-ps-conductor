@@ -1993,6 +1993,10 @@ msgstr "Could not read the latest run."
 msgid "Could not read the network. Try again."
 msgstr "Could not read the network. Try again."
 
+#: src/features/solve/run-card.tsx
+msgid "Could not read the run."
+msgstr "Could not read the run."
+
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Could not read the series to save."
 msgstr "Could not read the series to save."

@@ -12,13 +12,15 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getListFrameworkMethodsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
+	getCancelRunMockHandler,
 	getGetRunMockHandler,
 	getGetRunResponseMock,
 	getListNetworkMethodsMockHandler,
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
+import { RUN_POLL_MS } from "@/features/runs/constants";
 import {
 	renderWithRouter,
 	screen,
@@ -264,4 +266,135 @@ test("Solve on an earlier run's page shows the run it started, as the page with 
 	expect(posted).toBe(true);
 	await waitFor(() => expect(runCard()).toHaveAccessibleDescription("Queued"));
 	expect(router.state.location.href).toBe(SOLVE);
+});
+
+test("a run submitted before its network was renamed shows on the network's page under its new name", async () => {
+	// Arrange
+	listed = [
+		LATEST,
+		run("renamed-run", "id4", {
+			network: { project: "gb", name: "zonal-before", version_id: "id4" },
+		}),
+	];
+
+	// Act
+	await openRun("renamed-run");
+
+	// Assert
+	expect(runCard()).toHaveAccessibleDescription("Succeeded");
+});
+
+test("?run= of a run of the network that had this name before a rename is not found", async () => {
+	// Arrange
+	server.use(getGetRunMockHandler(run("before-rename", "id1")));
+
+	// Act
+	await renderWithRouter({ initialLocation: `${SOLVE}?run=before-rename` });
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Page not found" }),
+	).toBeVisible();
+});
+
+test("a run that could not be read says so in the card, and Try again reads it again", async () => {
+	// Arrange
+	let down = true;
+	server.use(
+		http.get("*/runs/:id", ({ params }) =>
+			down
+				? HttpResponse.json(
+						{ type: "/problems/unavailable", title: "Down", status: 503 },
+						{ status: 503 },
+					)
+				: HttpResponse.json(listed.find((each) => each.id === params.id)),
+		),
+	);
+	await renderWithRouter({ initialLocation: `${SOLVE}?run=earlier-run` });
+	const card = within(await screen.findByRole("region", { name: "Run" }));
+	expect(await card.findByText("Could not read the run.")).toBeVisible();
+	down = false;
+
+	// Act
+	await userEvent.click(card.getByRole("button", { name: "Try again" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(runCard()).toHaveAccessibleDescription("Failed · infeasible"),
+	);
+});
+
+test("Solve on an earlier run's page leaves the user where they went while it was sent", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		http.post("*/projects/:project/networks/:name/runs", async () => {
+			await answered;
+			posted = true;
+			const started = run("started-run", "id6", { status: "queued" });
+			listed = [started, ...listed];
+			return HttpResponse.json(started, { status: 202 });
+		}),
+	);
+	const { router } = await openRun("earlier-run");
+	const panel = within(screen.getByRole("region", { name: "Solver" }));
+	await panel.findByRole("combobox", { name: "Method" });
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+	await router.navigate({
+		to: "/projects/$project/networks/$name/map",
+		params: { project: "gb", name: "zonal" },
+	});
+
+	// Act
+	answer();
+	await waitFor(() => expect(posted).toBe(true));
+	await delay(100);
+
+	// Assert
+	expect(router.state.location.pathname).toBe(
+		"/projects/gb/networks/zonal/map",
+	);
+});
+
+test("a run cancelled from its own ?run= page is read again at once, not at its next poll", async () => {
+	// Arrange
+	const live = run("live-run", "id4", {
+		status: "running",
+		finished_at: null,
+	});
+	listed = [LATEST, live];
+	let cancelledAt = Number.NaN;
+	let readAfterCancel = Number.NaN;
+	server.use(
+		getCancelRunMockHandler(() => {
+			const cancelled = { ...live, status: "cancelled" as const };
+			listed = [LATEST, cancelled];
+			cancelledAt = performance.now();
+			return cancelled;
+		}),
+		getGetRunMockHandler(({ params }) => {
+			if (Number.isNaN(readAfterCancel) && !Number.isNaN(cancelledAt))
+				readAfterCancel = performance.now();
+			return listed.find((each) => each.id === params.id) as Run;
+		}),
+	);
+	await openRun("live-run");
+	await userEvent.click(
+		within(runCard()).getByRole("button", { name: "Cancel solve" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Cancel solve" }),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel solve" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(runCard()).toHaveAccessibleDescription("Cancelled"),
+	);
+	expect(readAfterCancel - cancelledAt).toBeLessThan(RUN_POLL_MS / 2);
 });

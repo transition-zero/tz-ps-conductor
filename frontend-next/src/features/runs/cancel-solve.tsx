@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getGetNetworkVersionQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
+	getGetRunQueryKey,
 	getListRunsQueryKey,
 	useCancelRun,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
@@ -73,8 +74,11 @@ export function CancelSolve() {
 					type: "error",
 				});
 			},
-			onSettled: () =>
-				queryClient.invalidateQueries({ queryKey: getListRunsQueryKey() }),
+			onSettled: (_, __, { id }) =>
+				Promise.all([
+					queryClient.invalidateQueries({ queryKey: getListRunsQueryKey() }),
+					queryClient.invalidateQueries({ queryKey: getGetRunQueryKey(id) }),
+				]),
 		},
 	});
 	const number = version.data?.version_number;

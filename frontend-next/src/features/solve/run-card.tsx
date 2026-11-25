@@ -230,7 +230,7 @@ export function RunCard({
 	project,
 	name,
 	step,
-	shown: { run, read, none },
+	shown: { run, read, none, named },
 }: {
 	project: string;
 	name: string;
@@ -283,7 +283,11 @@ export function RunCard({
 					<>
 						{title}
 						<ReadFailed
-							title={t`Could not read the latest run.`}
+							title={
+								named
+									? t`Could not read the run.`
+									: t`Could not read the latest run.`
+							}
 							error={read.error}
 							onRetry={() => void read.refetch()}
 						/>

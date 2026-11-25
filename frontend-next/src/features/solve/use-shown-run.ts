@@ -14,12 +14,13 @@ export function useShownRun(project: string, name: string, runId?: string) {
 	});
 	const latest = liveOrLatest(recent.data?.items);
 	if (runId !== undefined)
-		return { run: named.data, read: named, latest, none: false };
+		return { run: named.data, read: named, latest, none: false, named: true };
 	return {
 		run: latest,
 		read: recent,
 		latest,
 		none: recent.data !== undefined && latest === undefined,
+		named: false,
 	};
 }
 

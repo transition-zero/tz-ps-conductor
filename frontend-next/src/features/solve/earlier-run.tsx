@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { Run } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkVersionQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { cn } from "@/lib/utils";
 import { buttonVariants } from "@/ui/button";
 
 function useVersionNumber(project: string, name: string, run: Run) {
@@ -38,7 +37,7 @@ export function EarlierRun({
 			<Link
 				to="/projects/$project/networks/$name/solve"
 				params={{ project, name }}
-				className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+				className={buttonVariants({ variant: "outline", size: "sm" })}
 			>
 				{t`Show the latest run`}
 			</Link>

@@ -3,6 +3,7 @@ import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networ
 import {
 	frameworkMethodsQueryOptions,
 	latestRunQueryOptions,
+	networkRunsQueryOptions,
 	recentRunsQueryOptions,
 } from "@/features/runs/utils";
 import { SolvePage } from "@/features/solve/solve-page";
@@ -15,18 +16,20 @@ export const Route = createFileRoute(
 	codeSplitGroupings: [["component", "pendingComponent"]],
 	validateSearch: readSolveSearch,
 	beforeLoad: async ({ context: { queryClient }, params, search }) => {
-		if (search.run === undefined) return;
-		try {
-			const { network } = await queryClient.query({
-				...runQueryOptions(search.run),
-				staleTime: "static",
-			});
-			if (network?.project === params.project && network.name === params.name)
-				return;
-		} catch (error) {
-			if (!isApiNotFound(error)) throw error;
-		}
-		throw notFound();
+		const id = search.run;
+		if (id === undefined) return;
+		const [named, ofNetwork] = await Promise.allSettled([
+			queryClient.query({ ...runQueryOptions(id), staleTime: "static" }),
+			queryClient.query(networkRunsQueryOptions(params.project, params.name)),
+		]);
+		// A run keeps the names it was submitted under, but is listed under its network's
+		// current names. Any other failed read leaves the card to say so.
+		if (
+			(ofNetwork.status === "fulfilled" &&
+				!ofNetwork.value.some((run) => run.id === id)) ||
+			(named.status === "rejected" && isApiNotFound(named.reason))
+		)
+			throw notFound();
 	},
 	// No guard on `cause`: another network's page is a "stay" of this route.
 	loader: async ({ context: { queryClient }, params }) => {
