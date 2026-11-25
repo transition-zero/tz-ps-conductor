@@ -415,6 +415,28 @@ test("an editable field's placeholder reads an unbounded default as ∞", () => 
 	);
 });
 
+test.each([
+	["view", { kind: "view", row: ROW } as PanelMode],
+	["add", { kind: "add" } as PanelMode],
+])("in %s, a NaN default is no default", (_, mode) => {
+	// Arrange
+	const fields = [
+		...FIELDS,
+		field("ramp_limit_start_up", {
+			group: "capacity",
+			default: "NaN",
+			rank: 6,
+		}),
+	];
+
+	// Act
+	const panel = show(mode, { fields });
+
+	// Assert
+	const input = panel.getByRole("textbox", { name: "Ramp limit start up" });
+	expect(input.getAttribute("placeholder") ?? "").not.toContain("NaN");
+});
+
 test("a group's count covers all its fields, so Show all does not change it", async () => {
 	// Arrange
 	const fields = [...FIELDS, field("ramp_limit", { group: "capacity" })];

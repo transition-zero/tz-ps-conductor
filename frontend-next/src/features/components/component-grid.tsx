@@ -615,10 +615,8 @@ export function ComponentGrid({
 					const cell = shown(field, data);
 					if (cell.kind === "none" || cell.kind === "series") return null;
 					if (isNumeric(field)) {
-						if (typeof cell.value === "number") return cell.value;
-						return cell.value === "Infinity" || cell.value === "-Infinity"
-							? Number(cell.value)
-							: null;
+						const value = unboundedAsNumber(cell.value);
+						return typeof value === "number" ? value : null;
 					}
 					return cell.text;
 				},

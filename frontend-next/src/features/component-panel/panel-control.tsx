@@ -3,7 +3,11 @@ import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import { useRef } from "react";
 import type { ReferenceNames } from "@/features/component-panel/use-reference-names";
 import { useShownValue } from "@/features/component-panel/use-shown-value";
-import { resetLabel, shownDefault } from "@/features/components/utils";
+import {
+	hasNoValue,
+	resetLabel,
+	shownDefault,
+} from "@/features/components/utils";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
@@ -158,7 +162,7 @@ export function PanelControl({
 	// a value already typed.
 	const defaultText = !readOnly
 		? shownDefault(i18n, field)
-		: field.default === null || field.default === undefined
+		: hasNoValue(field, field.default)
 			? undefined
 			: shown(field.default, measure);
 	const fallback =

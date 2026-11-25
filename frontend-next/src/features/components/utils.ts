@@ -796,7 +796,7 @@ export function parseTyped(
 	return parseValue(
 		field,
 		field.value_type === "float"
-			? text.trim().replace(/^([+-]?)∞$/, "$1Infinity")
+			? text.trim().replace(/^(-?)∞$/, "$1Infinity")
 			: text,
 	);
 }

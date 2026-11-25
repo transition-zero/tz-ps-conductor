@@ -48,7 +48,7 @@ export function FloatingField({
 	// Coloured while the control has focus, not while `end`'s ⓘ does.
 	const start = cn(
 		NOTCH,
-		"gap-0.5 text-xs font-normal text-muted-foreground group-has-[:is(input:focus,[role=switch]:focus-visible)]/float:text-brand",
+		"gap-0.5 text-xs font-normal text-muted-foreground group-has-[:is(input:focus,[role=switch]:focus-visible,[role=combobox]:focus-visible)]/float:text-brand",
 	);
 	return (
 		<Field data-invalid={invalid} data-disabled={disabled}>

@@ -4,7 +4,11 @@ import type { DataGridEditorProps } from "@/components/data-grid";
 import { TextCellEditor } from "@/features/components/text-cell-editor";
 import { useEditScope } from "@/features/components/use-edit-scope";
 import { SetCellsContext } from "@/features/components/use-range-writes";
-import { parseTyped, shownDefault } from "@/features/components/utils";
+import {
+	parseTyped,
+	shownDefault,
+	unboundedAsGlyph,
+} from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
 
 export function ValueEditor({
@@ -27,7 +31,11 @@ export function ValueEditor({
 	return (
 		<TextCellEditor
 			label={t`${label} of ${component}`}
-			initial={value === null || value === undefined ? "" : String(value)}
+			initial={
+				value === null || value === undefined
+					? ""
+					: unboundedAsGlyph(field, String(value))
+			}
 			typed={typed}
 			placeholder={
 				defaultText === undefined ? undefined : t`default ${defaultText}`
