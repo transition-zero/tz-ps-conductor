@@ -212,15 +212,16 @@ export function FormPanel({
 	// A blank name is numbered, and so is a name another cell's label shares, so each
 	// cell stays distinct.
 	const cellName = (names: readonly NameEntry[], index: number) => {
-		const numbered = (at: number) => {
+		const numberAt = (at: number) => {
 			const number = i18n.number(at + 1);
 			return t`Name ${number}`;
 		};
-		const plain = (at: number) => names[at]?.text.trim() || numbered(at);
+		const plain = (at: number) => names[at]?.text.trim() || numberAt(at);
 		const name = names[index]?.text.trim() ?? "";
-		if (name === "") return numbered(index);
+		const numbered = numberAt(index);
+		if (name === "") return numbered;
 		return names.some((_, at) => at !== index && plain(at) === name)
-			? t`${name} (${numbered(index)})`
+			? t`${name} (${numbered})`
 			: name;
 	};
 	const firstNameError = (names: readonly NameEntry[]) =>
