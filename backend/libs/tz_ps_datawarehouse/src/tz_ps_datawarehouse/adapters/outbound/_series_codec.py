@@ -260,7 +260,7 @@ def _validate_kept_timesteps(kept: Sequence[int], count: int) -> None:
         raise ValueError(f"the kept timestep indexes run outside the {count} timestep(s) held")
 
 
-def parse_partition_pair(relative: str, keys: tuple[str, str] = _PARTITION_BY) -> tuple[str, str]:
+def parse_partition_pair(relative: str) -> tuple[str, str]:
     """``component_type=Generator/attribute=p/part-0.parquet`` names one pair. A layout
     that stops being hive-partitioned answers empty strings and so matches nothing.
     DuckDB's ``PARTITION_BY`` percent-encodes each value, so ``p max/pu`` is held as
@@ -271,7 +271,7 @@ def parse_partition_pair(relative: str, keys: tuple[str, str] = _PARTITION_BY) -
             segment.split("=", 1) for segment in PurePosixPath(relative).parts if "=" in segment
         )
     }
-    return held.get(keys[0], ""), held.get(keys[1], "")
+    return held.get("component_type", ""), held.get("attribute", "")
 
 
 def parse_partition_pairs(document: dict[str, Any]) -> set[tuple[str, str]]:
@@ -468,9 +468,7 @@ def _open_connection(
     import duckdb
 
     limits.temp_directory.mkdir(parents=True, exist_ok=True)
-    connection = duckdb.connect()
-    for setting, value in limits.settings:
-        connection.execute(f"SET {setting}={encode_sql_literal(value)}")
+    connection = duckdb.connect(config=dict(limits.settings))
     if parquet is not None:
         connection.register_filesystem(StoredObjectFileSystem(series=parquet, named=named))
     return connection

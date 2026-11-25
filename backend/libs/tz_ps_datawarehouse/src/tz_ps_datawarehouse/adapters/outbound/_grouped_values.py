@@ -17,6 +17,7 @@ from tz_ps_models import (
     GroupedValues,
     GroupKeyValues,
     GroupLimit,
+    NamedModel,
     QueriedValueKind,
     RunValueKind,
     TimeReducedBy,
@@ -31,7 +32,7 @@ from tz_ps_datawarehouse.adapters.outbound._run_values import _build_held_source
 from tz_ps_datawarehouse.adapters.outbound._series_codec import _open_connection
 from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
-from tz_ps_datawarehouse.errors import QueryTooLargeError
+from tz_ps_datawarehouse.errors import QueriedValueHeldAsCurveError, QueryTooLargeError
 
 if TYPE_CHECKING:
     import duckdb
@@ -103,6 +104,7 @@ def read_grouped_values(
         _create_component_table(connection, document, query, keys, columns)
         _create_held_values(connection, document, query, window, series_files, run_values)
         rows, parameters = _build_rows_source(query, columns)
+        _validate_no_curve_read(connection, query, columns, parameters)
         described = [
             _build_described_key(connection, key, columns[key], rows, parameters, query.limits)
             for key in query.group_by
@@ -149,36 +151,56 @@ def _create_component_table(
     keys: Sequence[str],
     columns: Mapping[str, str],
 ) -> None:
-    held = [
-        component
-        for component in document.get("components") or ()
-        if component.get("component_type") == query.component_type
+    held = _list_held_components(document, query.component_type)
+    named = [
+        parameter
+        for parameter in document.get("parameters") or ()
+        if parameter["attribute"] == query.value.name
     ]
+    constants = {
+        (parameter["component_type"], parameter["component_name"]): parameter["values"][0]
+        for parameter in named
+        if parameter.get("value_kind") == ValueKind.CONSTANT
+    }
+    curves = {
+        (parameter["component_type"], parameter["component_name"])
+        for parameter in named
+        if parameter.get("value_kind") == ValueKind.CURVE
+    }
     texts = [
         [_read_key_text(component, key, query.key_defaults.get(key)) for component in held]
         for key in keys
     ]
     is_attribute = query.value.kind is QueriedValueKind.ATTRIBUTE
-    constants = _read_constants(document, query)
     values = [
-        constants.get(
-            str(component.get("name")), _read_number(component, query.value.name, query.default)
-        )
-        if is_attribute
-        else None
-        for component in held
+        _read_value(component, query, constants) if is_attribute else None for component in held
     ]
+    holds_curve = [(component["component_type"], component["name"]) in curves for component in held]
     selected = ", ".join(
         [
             "unnest(?::VARCHAR[]) AS component_name",
             *(f"unnest(?::VARCHAR[]) AS {columns[key]}" for key in keys),
             "unnest(?::DOUBLE[]) AS value",
+            "unnest(?::BOOLEAN[]) AS holds_curve",
         ]
     )
     connection.execute(
         f"CREATE TABLE {_COMPONENTS} AS SELECT {selected}",
-        [[str(component.get("name")) for component in held], *texts, values],
+        [[str(component.get("name")) for component in held], *texts, values, holds_curve],
     )
+
+
+def _list_held_components(
+    document: Mapping[str, Any], component_type: str
+) -> list[Mapping[str, Any]]:
+    wanted = NamedModel.normalise_name(component_type)
+    held: dict[str, Mapping[str, Any]] = {}
+    for component in document.get("components") or ():
+        if NamedModel.normalise_name(component["component_type"]) != wanted:
+            continue
+        if component["name"] not in held or component["component_type"] == component_type:
+            held[component["name"]] = component
+    return list(held.values())
 
 
 def _list_parameters(document: Mapping[str, Any], query: ValueQuery) -> list[Mapping[str, Any]]:
@@ -190,14 +212,18 @@ def _list_parameters(document: Mapping[str, Any], query: ValueQuery) -> list[Map
     ]
 
 
-def _read_constants(document: Mapping[str, Any], query: ValueQuery) -> dict[str, float | None]:
-    """A solve writes a constant output, such as ``p_nom_opt``, as a parameter rather than
-    in its component's body."""
-    return {
-        str(parameter.get("component_name")): _parse_number((parameter.get("values") or [None])[0])
-        for parameter in _list_parameters(document, query)
-        if parameter.get("value_kind") == ValueKind.CONSTANT.value
-    }
+def _validate_no_curve_read(
+    connection: duckdb.DuckDBPyConnection,
+    query: ValueQuery,
+    columns: Mapping[str, str],
+    parameters: list[Any],
+) -> None:
+    row = connection.execute(
+        f"SELECT bool_or(holds_curve) FROM {_COMPONENTS}{_build_filters(query, columns)}",
+        parameters,
+    ).fetchone()
+    if row is not None and row[0]:
+        raise QueriedValueHeldAsCurveError(query.value.name)
 
 
 def _read_key_text(component: Mapping[str, Any], key: str, default: str | None) -> str | None:
@@ -210,12 +236,17 @@ def _read_key_text(component: Mapping[str, Any], key: str, default: str | None) 
     return held if isinstance(held, str) else None
 
 
-def _read_number(
-    component: Mapping[str, Any], attribute: str, default: float | None
+def _read_value(
+    component: Mapping[str, Any],
+    query: ValueQuery,
+    constants: Mapping[tuple[str, str], Any],
 ) -> float | None:
-    if attribute not in component:
-        return default
-    return _parse_number(component[attribute])
+    constant = (component["component_type"], component["name"])
+    if constant in constants:
+        return _parse_number(constants[constant])
+    if query.value.name not in component:
+        return query.default
+    return _parse_number(component[query.value.name])
 
 
 def _parse_number(held: object) -> float | None:

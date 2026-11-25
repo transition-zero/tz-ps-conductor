@@ -25,6 +25,7 @@ from tz_ps_datawarehouse import (
     NetworkRenameNotSupportedError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
+    QueriedValueHeldAsCurveError,
     QueryTooLargeError,
     RunNotFoundError,
     RunValuesNotKeptError,
@@ -652,6 +653,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ),
     UnknownQueriedValueError: Problem(422, "query-value-unknown", "Unknown value"),
     QueriedValueNotNumericError: Problem(422, "query-value-not-numeric", "Value is not a number"),
+    QueriedValueHeldAsCurveError: Problem(422, "query-value-not-numeric", "Value is not a number"),
     UnknownGroupKeyError: Problem(422, "query-key-unknown", "Unknown key"),
     QueryTimeNotAvailableError: Problem(
         422, "query-time-not-available", "Value does not vary over time"

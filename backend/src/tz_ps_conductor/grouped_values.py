@@ -85,10 +85,6 @@ def _build_facts(
         raise QueriedValueNotNumericError(
             f"{component_type.name}'s {name!r} holds {parameter.value_type.value}, not a number"
         )
-    if parameter.curve is not None:
-        raise QueriedValueNotNumericError(
-            f"{component_type.name}'s {name!r} can hold a curve, not only a number"
-        )
     return QueriedValueFacts(
         parameter.unit,
         parameter.series_support is not SeriesSupport.NONE,

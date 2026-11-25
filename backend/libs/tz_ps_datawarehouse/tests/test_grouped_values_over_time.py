@@ -14,7 +14,7 @@ import pytest
 from tz_ps_datawarehouse.adapters.outbound import _grouped_values
 from tz_ps_datawarehouse.adapters.outbound._grouped_values import read_grouped_values
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
-from tz_ps_datawarehouse.errors import QueryTooLargeError
+from tz_ps_datawarehouse.errors import QueriedValueHeldAsCurveError, QueryTooLargeError
 from tz_ps_models import (
     GroupedSeries,
     GroupedTime,
@@ -377,3 +377,33 @@ def test_a_snapshot_that_weighs_nothing_adds_nothing_to_its_bucket(tmp_path: Pat
     grouped = read_grouped_values(document, query, DuckdbLimits.build_default(tmp_path))
 
     assert grouped.series == (GroupedSeries((), (7.0,)),)
+
+
+def test_a_curve_a_read_component_holds_is_refused_and_one_filtered_out_is_not(
+    tmp_path: Path,
+) -> None:
+    document = {
+        "timesteps": ["t0", "t1"],
+        "components": [
+            {"component_type": "Generator", "name": "c1", "carrier": "gas", "p_max_pu": 0.5},
+            {"component_type": "Generator", "name": "c2", "carrier": "wind"},
+        ],
+        "parameters": [
+            {
+                "component_type": "Generator",
+                "component_name": "c2",
+                "attribute": "p_max_pu",
+                "value_kind": "curve",
+                "x_values": [0.0, 1.0],
+                "values": [7.0, 8.0],
+            }
+        ],
+    }
+
+    def read(**filters: frozenset[str]) -> Any:
+        query = ValueQuery("Generator", P_MAX_PU, ("time",), varies_over_time=True, filters=filters)
+        return read_grouped_values(document, query, DuckdbLimits.build_default(tmp_path))
+
+    with pytest.raises(QueriedValueHeldAsCurveError):
+        read()
+    assert read(carrier=frozenset({"gas"})).series == (GroupedSeries((), (0.5, 0.5)),)

@@ -49,7 +49,9 @@ def build_prepared_export(
         target=StoredObject(object_store, record.file_key),
         path=directory / f"{_FILE_STEM}{writer.file_extension}",
         limits=DuckdbLimits(
-            build_memory_limits().memory_limit_bytes, directory / _QUERY_SPILL_DIRECTORY
+            build_memory_limits().memory_limit_bytes,
+            directory / _QUERY_SPILL_DIRECTORY,
+            storage.duckdb_threads,
         ),
     )
     return PreparedExport(write.run, record)
