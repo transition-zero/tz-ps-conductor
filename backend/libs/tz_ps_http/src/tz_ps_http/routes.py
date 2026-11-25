@@ -73,6 +73,7 @@ from tz_ps_models import (
     JobStatus,
     NetworkExport,
     NetworkImport,
+    NetworkKey,
     NetworkNoSeries,
     NetworkOrder,
     NetworkRecord,
@@ -1029,14 +1030,14 @@ def preview_network_expression(
 def _build_draft_network(
     holder: Project, name: str, draft: schemas.ComponentDraft
 ) -> NetworkWithoutSeriesValues:
-    """Refused as the draft's batch would be refused, the network's own custom constraints
-    left unchecked."""
+    """Refused as the draft's batch would be refused, but for the custom constraints, which
+    the caller checks or reads itself."""
     _validate_operation_bodies(draft.operations)
     network = holder.get_network_without_series_values(name, version_id=VersionId(draft.version_id))
     edits = _build_edits(network, draft.operations, None)
     if edits.has_changed:
         with _locate_network_values_problems(edits.written_by):
-            network.model.validate_values()
+            network.validate_except_constraints()
     return network
 
 
@@ -2356,8 +2357,21 @@ def _write_batch_form(
             expected_version_id=_build_expected_version_id(network, batch, if_match),
             components_change=network.build_components_change(),
         )
+        _validate_no_change_at_read_version(network, batch, written)
     version_id = written.version.version_id
     return version_id, _build_batch_write(network, edits, version_id)
+
+
+def _validate_no_change_at_read_version(
+    network: Network, batch: schemas.ComponentBatch, written: SeriesWriteSummary
+) -> None:
+    """A write that changes nothing answers the current version whatever it is guarded on,
+    so a form that sends constraints checks here that nothing moved since its read."""
+    read = VersionId(_get_version_id(network))
+    found = written.version.version_id
+    if batch.constraints is not None and not written.created and found != read:
+        key = NetworkKey(project=network.project_name, name=network.name)
+        raise VersionConflictError(key, read, VersionId(found))
 
 
 def _parse_batch_part(content: bytes) -> schemas.ComponentBatch:

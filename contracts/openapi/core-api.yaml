@@ -2331,6 +2331,10 @@ components:
     ComponentBatch:
       type: object
       required: [operations]
+      anyOf:
+        - required: [constraints]
+        - properties:
+            operations: {minItems: 1}
       properties:
         constraints:
           type: array
@@ -2339,7 +2343,8 @@ components:
             The network's custom constraints in the version the batch saves,
             replacing every one it holds, as `PUT …/constraints` takes them.
             Checked against the network the operations leave. Left out, the
-            version keeps the constraints it holds; empty removes them all.
+            version keeps the constraints it holds; empty removes them all;
+            `null` is refused with 422.
         operations:
           type: array
           items: {$ref: '#/components/schemas/ComponentOperation'}
@@ -6811,9 +6816,13 @@ paths:
         component the batch deletes, or under a name the batch renames away
         from, is refused. A refused operation is located as above, a refused
         constraint as below, and a refused series as
-        `PATCH /projects/{project}/networks/{name}/series` locates it. A form whose operations and series change nothing writes
-        nothing, and the body reports the current version. Each part may be
-        sent as a field or as a file; any other part is skipped.
+        `PATCH /projects/{project}/networks/{name}/series` locates it. A form
+        whose operations, constraints and series change nothing writes
+        nothing, and the body reports the current version; one that sends
+        `constraints` reports the version it read, or answers 409
+        `version-conflict` (412 with an `If-Match`) when another save has
+        landed since. Each part may be sent as a field or as a file; any other
+        part is skipped.
       parameters:
         - $ref: '#/components/parameters/IfMatch'
       requestBody:

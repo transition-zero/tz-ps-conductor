@@ -616,12 +616,36 @@ VersionTitle = Annotated[
 """One line, because a version keeps only the first line of its title."""
 
 
+def _remove_null_choice(schema: dict[str, Any]) -> None:
+    (choice,) = [held for held in schema.pop("anyOf") if held.get("type") != "null"]
+    schema.update(choice)
+    schema.pop("default", None)
+
+
 class ComponentBatch(BaseModel):
-    constraints: ConstraintList | None = None
-    """Ahead of ``operations``, whose check reads it."""
+    model_config = ConfigDict(
+        json_schema_extra={
+            "anyOf": [
+                {"required": ["constraints"]},
+                {"properties": {"operations": {"minItems": 1}}},
+            ]
+        }
+    )
+
+    constraints: Annotated[ConstraintList | None, Field(json_schema_extra=_remove_null_choice)] = (
+        None
+    )
+    """Ahead of ``operations``, whose check reads it. May be left out, never sent as null."""
     operations: list[ComponentOperation]
     title: VersionTitle | None = None
     description: StorableText | None = None
+
+    @field_validator("constraints", mode="before")
+    @classmethod
+    def _validate_constraints_not_null(cls, constraints: object) -> object:
+        if constraints is None:
+            raise ValueError("constraints may be left out, but not sent as null")
+        return constraints
 
     @field_validator("operations")
     @classmethod

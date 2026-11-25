@@ -396,6 +396,12 @@ class Network:
         validate_constraints(self._model)
         validate_derived_values(self._model)
 
+    def validate_except_constraints(self) -> None:
+        """What ``validate`` checks, in its order, but the custom constraints."""
+        self._model.validate_values()
+        self._model.validate_snapshot_weightings()
+        validate_derived_values(self._model)
+
     def check_constraints(self, constraints: Sequence[CustomConstraint]) -> ConstraintCheck:
         """Check ``constraints`` against this network as it stands, as a save would, warnings
         included, and write nothing. No series is read. Raises ConstraintsNotSupportedError

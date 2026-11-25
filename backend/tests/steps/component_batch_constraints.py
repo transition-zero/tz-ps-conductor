@@ -4,20 +4,20 @@ import json
 from typing import Any
 
 import pytest
-from pytest_bdd import given, parsers
+from pytest_bdd import given, parsers, when
 from tz_ps_models import CustomConstraint
 
 from tz_ps_conductor import Project
 
-
-@given(
-    parsers.re(
-        r'the constraints of "(?P<project>[^"]+)"/"(?P<network>[^"]+)" become '
-        r"(?P<constraints>\[.*\]) just before the next batch writes$"
-    )
+_LANDS_BEFORE_THE_BATCH = parsers.re(
+    r'the constraints of "(?P<project>[^"]+)"/"(?P<network>[^"]+)" become '
+    r"(?P<constraints>\[.*\]) just before the next batch writes$"
 )
+
+
+@given(_LANDS_BEFORE_THE_BATCH)
+@when(_LANDS_BEFORE_THE_BATCH)
 def _(monkeypatch: pytest.MonkeyPatch, project: str, network: str, constraints: str) -> None:
-    """Another save lands between the batch's read of the network and its write."""
     theirs = [CustomConstraint.model_validate(held) for held in json.loads(constraints)]
     pending = [True]
 

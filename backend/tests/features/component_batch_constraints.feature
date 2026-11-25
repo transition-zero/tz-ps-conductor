@@ -96,6 +96,32 @@ Feature: Custom constraints in a component batch
     And version "batched" of network "baseline" of "acme" is read
     Then the version body is titled "edit 1 component"
 
+  # A constraint that reads a generator's carrier is refused while the generator names a
+  # carrier the network does not hold.
+  Scenario: The constraints are checked against the network the operations leave
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When {"operations": [], "constraints": [{"name": "co2", "expression": "Generator[\"gas\"].carrier.co2_emissions >= 0"}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 422
+    And the problem is a "invalid-constraints"
+    When {"operations": [{"op": "create", "type": "carriers", "name": "gas"}, {"op": "update", "type": "generators", "name": "gas", "body": {"carrier": "gas"}}], "constraints": [{"name": "co2", "expression": "Generator[\"gas\"].carrier.co2_emissions >= 0"}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 200
+    When network "baseline" of "acme" is fetched
+    Then the network reports the constraints [{"name": "co2", "expression": "Generator[\"gas\"].carrier.co2_emissions >= 0", "description": ""}]
+    When "generators/gas" of "acme"/"baseline" is looked up in its type's list
+    Then the listed component carries "carrier" as "gas"
+
+  Scenario: A batch whose operations leave a constraint naming nothing is refused at the constraint
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When {"operations": [{"op": "create", "type": "carriers", "name": "gas"}, {"op": "update", "type": "generators", "name": "gas", "body": {"carrier": "gas"}}], "constraints": [{"name": "co2", "expression": "Generator[\"gas\"].carrier.co2_emissions >= 0"}]} is sent as a batch to "acme"/"baseline"
+    And the network's current version is remembered
+    And {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"carrier": null}}], "constraints": [{"name": "co2", "expression": "Generator[\"gas\"].carrier.co2_emissions >= 0"}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 422
+    And the problem is a "invalid-constraints"
+    And the refusal locates "body.constraints.0.expression" from 17 to 24
+    And the network is still at the version that was remembered
+
   Scenario Outline: A batch's constraints lose to a save that lands while the batch is applied, on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
     And project "acme" holds network "baseline" over 2 timesteps
@@ -120,6 +146,20 @@ Feature: Custom constraints in a component batch
     And the problem is a "version-conflict"
     When network "baseline" of "acme" is fetched
     Then the network reports the constraints [{"name": "theirs", "expression": "sum(Generator.p_nom) <= 400", "description": ""}]
+
+    Examples:
+      | backend     |
+      | versioned   |
+      | unversioned |
+
+  Scenario Outline: A batch sent with the series and constraints it read loses to a save of the constraints that lands meanwhile, on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When a p_max_pu of 0.25 then 0.75 is uploaded for generator "gas"
+    And the constraints of "acme"/"baseline" become [{"name": "theirs", "expression": "sum(Generator.p_nom) <= 400"}] just before the next batch writes
+    And {"operations": [], "constraints": []} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": [0.25, 0.75]}}}
+    Then the API answers 409
+    And the problem is a "version-conflict"
 
     Examples:
       | backend     |
@@ -174,7 +214,8 @@ Feature: Custom constraints in a component batch
       | case                     | body                                                                                                                                   | location                     |
       | a name repeated in case  | {"operations": [], "constraints": [{"name": "cap", "expression": "sum(Generator.p_nom) <= 5"}, {"name": "CAP", "expression": "sum(Load.p_set) >= 1"}]} | body.constraints             |
       | a blank expression       | {"operations": [], "constraints": [{"name": "cap", "expression": ""}]}                                                                 | body.constraints.0.expression |
-      | no operation, null list  | {"operations": [], "constraints": null}                                                                                                | body.operations              |
+      | no operation, null list  | {"operations": [], "constraints": null}                                                                                                | body.constraints             |
+      | an operation, null list  | {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"marginal_cost": 40.0}}], "constraints": null}          | body.constraints             |
 
   Scenario Outline: Components, their series and constraints land as one write on a <backend> warehouse
     Given a running API against an empty <backend> warehouse

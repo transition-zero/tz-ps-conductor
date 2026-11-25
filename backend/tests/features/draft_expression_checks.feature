@@ -58,6 +58,32 @@ Feature: Check and preview an expression against a draft
       | a component it holds     | [{"op": "create", "type": "generators", "name": "gas", "body": {"bus": "zone_1"}}] | 409 | component-exists    | operations[0].name |
       | a bus it lacks           | [{"op": "create", "type": "generators", "name": "g", "body": {"bus": "nowhere"}}] | 422 | invalid-network-values | operations[0].bus |
 
+  # A derived value that reads a generator's carrier is refused while the generator names
+  # no carrier.
+  Scenario: A draft that leaves a saved derived value naming nothing is refused for a check as its save is
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When {"operations": [{"op": "create", "type": "carriers", "name": "gas"}, {"op": "update", "type": "generators", "name": "gas", "body": {"carrier": "gas"}}]} is sent as a batch to "acme"/"baseline"
+    And the derived values of the network are replaced with [{"name": "co2", "expression": "sum(Generator[\"gas\"].carrier.co2_emissions)"}]
+    Then the API answers 200
+    When the current version of network "baseline" of "acme" is remembered as "base"
+    And {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"carrier": null}}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 422
+    And the problem is a "invalid-derived-values"
+    When the constraints [{"name": "cap", "expression": "sum(Generator.p_nom) >= 0"}] are checked against the draft [{"op": "update", "type": "generators", "name": "gas", "body": {"carrier": null}}] on version "base"
+    Then the API answers 422
+    And the problem is a "invalid-derived-values"
+
+  Scenario: A draft that leaves a saved derived value naming nothing is refused for a preview as its save is
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When {"operations": [{"op": "create", "type": "carriers", "name": "gas"}, {"op": "update", "type": "generators", "name": "gas", "body": {"carrier": "gas"}}]} is sent as a batch to "acme"/"baseline"
+    And the derived values of the network are replaced with [{"name": "co2", "expression": "sum(Generator[\"gas\"].carrier.co2_emissions)"}]
+    And the current version of network "baseline" of "acme" is remembered as "base"
+    And "Generator.p_nom" is previewed as a constraint in the draft [{"op": "update", "type": "generators", "name": "gas", "body": {"carrier": null}}] on version "base"
+    Then the API answers 422
+    And the problem is a "invalid-derived-values"
+
   Scenario: A draft names a stored version, never the latest
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" over 2 timesteps

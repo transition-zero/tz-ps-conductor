@@ -55,12 +55,13 @@
 import type { ComponentOperation } from './componentOperation.ts';
 import type { Constraint } from './constraint.ts';
 
-export interface ComponentBatch {
+export type ComponentBatch = (unknown & {
   /**
      * The network's custom constraints in the version the batch saves,
      * replacing every one it holds, as `PUT …/constraints` takes them.
      * Checked against the network the operations leave. Left out, the
-     * version keeps the constraints it holds; empty removes them all.
+     * version keeps the constraints it holds; empty removes them all;
+     * `null` is refused with 422.
      */
   constraints?: Constraint[];
   /** At least one, unless `constraints` is sent. */
@@ -73,4 +74,26 @@ export interface ComponentBatch {
   title?: string;
   /** The saved version's description. Left out or blank, the description is the request's note, `request urn:uuid:<id>`. */
   description?: string;
-}
+}) | ({
+  /** @minItems 1 */
+  operations?: unknown;
+} & {
+  /**
+     * The network's custom constraints in the version the batch saves,
+     * replacing every one it holds, as `PUT …/constraints` takes them.
+     * Checked against the network the operations leave. Left out, the
+     * version keeps the constraints it holds; empty removes them all;
+     * `null` is refused with 422.
+     */
+  constraints?: Constraint[];
+  /** At least one, unless `constraints` is sent. */
+  operations: ComponentOperation[];
+  /**
+     * The saved version's title. A blank title, or one with a line break, is rejected with 422, since a version keeps only its title's first line. Left out, the title counts the operations, as `edit 3 components`, followed by ` and replace constraints` when `constraints` changes the network's list; with no operation it is `replace constraints`, or `update series` for a form whose constraints change nothing.
+     * @minLength 1
+     * @pattern ^[^\r\n]*$
+     */
+  title?: string;
+  /** The saved version's description. Left out or blank, the description is the request's note, `request urn:uuid:<id>`. */
+  description?: string;
+});

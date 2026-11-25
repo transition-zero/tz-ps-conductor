@@ -483,9 +483,13 @@ export const getEditComponentsWithJsonUrl = (project: string,
  * component the batch deletes, or under a name the batch renames away
  * from, is refused. A refused operation is located as above, a refused
  * constraint as below, and a refused series as
- * `PATCH /projects/{project}/networks/{name}/series` locates it. A form whose operations and series change nothing writes
- * nothing, and the body reports the current version. Each part may be
- * sent as a field or as a file; any other part is skipped.
+ * `PATCH /projects/{project}/networks/{name}/series` locates it. A form
+ * whose operations, constraints and series change nothing writes
+ * nothing, and the body reports the current version; one that sends
+ * `constraints` reports the version it read, or answers 409
+ * `version-conflict` (412 with an `If-Match`) when another save has
+ * landed since. Each part may be sent as a field or as a file; any other
+ * part is skipped.
  * @summary Create, change and delete several components in one version.
  */
 export const editComponentsWithJson = async (project: string,
@@ -604,9 +608,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * component the batch deletes, or under a name the batch renames away
  * from, is refused. A refused operation is located as above, a refused
  * constraint as below, and a refused series as
- * `PATCH /projects/{project}/networks/{name}/series` locates it. A form whose operations and series change nothing writes
- * nothing, and the body reports the current version. Each part may be
- * sent as a field or as a file; any other part is skipped.
+ * `PATCH /projects/{project}/networks/{name}/series` locates it. A form
+ * whose operations, constraints and series change nothing writes
+ * nothing, and the body reports the current version; one that sends
+ * `constraints` reports the version it read, or answers 409
+ * `version-conflict` (412 with an `If-Match`) when another save has
+ * landed since. Each part may be sent as a field or as a file; any other
+ * part is skipped.
  * @summary Create, change and delete several components in one version.
  */
 export const useEditComponentsWithJson = <TError = ErrorType<Error>,
@@ -693,9 +701,13 @@ export const useEditComponentsWithJson = <TError = ErrorType<Error>,
  * component the batch deletes, or under a name the batch renames away
  * from, is refused. A refused operation is located as above, a refused
  * constraint as below, and a refused series as
- * `PATCH /projects/{project}/networks/{name}/series` locates it. A form whose operations and series change nothing writes
- * nothing, and the body reports the current version. Each part may be
- * sent as a field or as a file; any other part is skipped.
+ * `PATCH /projects/{project}/networks/{name}/series` locates it. A form
+ * whose operations, constraints and series change nothing writes
+ * nothing, and the body reports the current version; one that sends
+ * `constraints` reports the version it read, or answers 409
+ * `version-conflict` (412 with an `If-Match`) when another save has
+ * landed since. Each part may be sent as a field or as a file; any other
+ * part is skipped.
  * @summary Create, change and delete several components in one version.
  */
 export const editComponentsWithFormData = async (project: string,
@@ -814,9 +826,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * component the batch deletes, or under a name the batch renames away
  * from, is refused. A refused operation is located as above, a refused
  * constraint as below, and a refused series as
- * `PATCH /projects/{project}/networks/{name}/series` locates it. A form whose operations and series change nothing writes
- * nothing, and the body reports the current version. Each part may be
- * sent as a field or as a file; any other part is skipped.
+ * `PATCH /projects/{project}/networks/{name}/series` locates it. A form
+ * whose operations, constraints and series change nothing writes
+ * nothing, and the body reports the current version; one that sends
+ * `constraints` reports the version it read, or answers 409
+ * `version-conflict` (412 with an `If-Match`) when another save has
+ * landed since. Each part may be sent as a field or as a file; any other
+ * part is skipped.
  * @summary Create, change and delete several components in one version.
  */
 export const useEditComponentsWithFormData = <TError = ErrorType<Error>,
