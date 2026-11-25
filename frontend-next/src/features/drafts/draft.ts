@@ -33,6 +33,9 @@ export interface DeleteEntry extends EntryKey {
 	op: "delete";
 	cascade: boolean;
 	referrers: readonly EntryKey[];
+	// The components whose deletes made this one, for a row a cascade reached only
+	// through a create it strikes: a Restore takes it back once none of them is deleted.
+	restoredWith?: readonly EntryKey[];
 }
 
 export type DraftEntry = UpdateEntry | CreateEntry | DeleteEntry;
@@ -58,6 +61,8 @@ type ByKey<T> = Map<string, Map<string, T>>;
 interface DraftIndex {
 	entries: ByKey<DraftEntry>;
 	deletes: ByKey<DeleteEntry>;
+	// Each update that renames, under the name it renames to.
+	renamedTo: ByKey<UpdateEntry>;
 }
 
 // Built once per entries array, which an edit replaces rather than changes, so a save
@@ -73,10 +78,20 @@ function addFirst<T>(into: ByKey<T>, { type, name }: EntryKey, value: T) {
 function indexOf(draft: Draft): DraftIndex {
 	const known = indexes.get(draft.entries);
 	if (known !== undefined) return known;
-	const index: DraftIndex = { entries: new Map(), deletes: new Map() };
+	const index: DraftIndex = {
+		entries: new Map(),
+		deletes: new Map(),
+		renamedTo: new Map(),
+	};
 	for (const entry of draft.entries) {
 		addFirst(index.entries, entry, entry);
 		if (entry.op === "delete") addFirst(index.deletes, entry, entry);
+		if (entry.op === "update" && typeof entry.patch.name === "string")
+			addFirst(
+				index.renamedTo,
+				{ type: entry.type, name: entry.patch.name },
+				entry,
+			);
 	}
 	// Cascades second: a component's own delete wins over a cascade that also takes it.
 	for (const entry of draft.entries) {
@@ -882,6 +897,52 @@ export function deletedBy(
 	return indexOf(draft).deletes.get(key.type)?.get(key.name);
 }
 
+/**
+ * Whether `name` names a component of `type` the draft deletes, under its saved name or
+ * the one the draft gives it.
+ */
+export function deletedNamed(
+	draft: Draft,
+	type: string,
+	name: string,
+): boolean {
+	const index = indexOf(draft);
+	if (index.deletes.size === 0) return false;
+	if (deletedBy(draft, { type, name }) !== undefined) return true;
+	const renamed = index.renamedTo.get(type)?.get(name);
+	return renamed !== undefined && deletedBy(draft, renamed) !== undefined;
+}
+
+/**
+ * Takes back every delete that takes the component, its own and each cascade that
+ * holds it, so what shows again is what Save keeps, and each delete restored with them.
+ */
+export function restoreComponent(draft: Draft, key: EntryKey): Draft {
+	let entries = draft.entries.filter(
+		(entry) =>
+			entry.op !== "delete" ||
+			!(
+				sameKey(entry, key) ||
+				(entry.cascade &&
+					entry.referrers.some((referrer) => sameKey(referrer, key)))
+			),
+	);
+	for (;;) {
+		const after = { ...draft, entries };
+		const kept = entries.filter(
+			(entry) =>
+				entry.op !== "delete" ||
+				entry.restoredWith === undefined ||
+				entry.restoredWith.some((each) => deletedBy(after, each) !== undefined),
+		);
+		if (kept.length === entries.length) break;
+		entries = kept;
+	}
+	return entries.length === draft.entries.length
+		? draft
+		: { ...draft, entries };
+}
+
 const unchanged = (body: ComponentBody): DraftRow => ({
 	key: body.name,
 	changed: [],
@@ -984,17 +1045,18 @@ export function overlayRows(
 		}
 	}
 	const overlaid = saved.map((body): DraftRow => {
+		const entry = updates.get(body.name);
+		const followed = follow(body, entry?.patch ?? {});
+		// A referrer a cascade takes keeps its edits, a rename among them, and shows them.
 		if (deleted.has(body.name)) {
 			return {
 				key: body.name,
 				status: "deleted",
-				changed: [],
-				body,
+				changed: entry === undefined ? [] : Object.keys(entry.patch),
+				body: { ...body, ...followed, ...entry?.patch } as ComponentBody,
 				saved: body,
 			};
 		}
-		const entry = updates.get(body.name);
-		const followed = follow(body, entry?.patch ?? {});
 		const fields = followed === undefined ? [] : Object.keys(followed);
 		if (entry !== undefined) {
 			return {
@@ -1015,7 +1077,12 @@ export function overlayRows(
 			saved: body,
 		};
 	});
-	return [...overlaid, ...created];
+	// A create a cascade takes is struck, as a saved row is; the batch leaves it out.
+	const struck = created.map(
+		(row): DraftRow =>
+			deleted.has(row.key) ? { ...row, status: "deleted" } : row,
+	);
+	return [...overlaid, ...struck];
 }
 
 export function typeCounts(draft: Draft | undefined): Map<string, number> {
@@ -1064,6 +1131,9 @@ export function toBatch(
 		})),
 		...draft.entries.flatMap((entry) => {
 			if (entry.op === "delete") return [];
+			// The server's cascade would take it, and its fields need not be complete.
+			if (entry.op === "create" && deletedBy(draft, entry) !== undefined)
+				return [];
 			if (!isRename(entry)) return [{ entry, operation: toOperation(entry) }];
 			const { name: renamedTo, ...rest } = (entry as UpdateEntry).patch;
 			return Object.keys(rest).length === 0

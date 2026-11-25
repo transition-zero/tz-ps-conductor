@@ -48,6 +48,16 @@ msgstr "{0, plural, one {{inUse} is already in use, so nothing was added.} other
 msgid "{0, plural, one {# component added} other {# components added}}"
 msgstr "{0, plural, one {# component added} other {# components added}}"
 
+#. placeholder {0}: referrers.length
+#: src/features/components/delete-dialog.tsx
+msgid "{0, plural, one {# component refers to {component}. It is deleted with it.} other {# components refer to {component}. They are deleted with it.}}"
+msgstr "{0, plural, one {# component refers to {component}. It is deleted with it.} other {# components refer to {component}. They are deleted with it.}}"
+
+#. placeholder {0}: referrers.length
+#: src/features/components/delete-dialog.tsx
+msgid "{0, plural, one {# component refers to them. It is deleted with them.} other {# components refer to them. They are deleted with them.}}"
+msgstr "{0, plural, one {# component refers to them. It is deleted with them.} other {# components refer to them. They are deleted with them.}}"
+
 #. placeholder {0}: group.removed.length
 #: src/features/history/compare-table.tsx
 msgid "{0, plural, one {# component removed} other {# components removed}}"
@@ -74,6 +84,16 @@ msgstr "{0, plural, one {# line} other {# lines}} · {1}"
 #: src/features/map/map-tooltip.tsx
 msgid "{0, plural, one {# link} other {# links}} · {1}"
 msgstr "{0, plural, one {# link} other {# links}} · {1}"
+
+#. placeholder {0}: referrers.length
+#: src/features/components/delete-dialog.tsx
+msgid "{0, plural, one {# more component is deleted with it.} other {# more components are deleted with it.}}"
+msgstr "{0, plural, one {# more component is deleted with it.} other {# more components are deleted with it.}}"
+
+#. placeholder {0}: referrers.length
+#: src/features/components/delete-dialog.tsx
+msgid "{0, plural, one {# more component is deleted with them.} other {# more components are deleted with them.}}"
+msgstr "{0, plural, one {# more component is deleted with them.} other {# more components are deleted with them.}}"
 
 #. placeholder {0}: project.network_count
 #: src/features/projects/delete-projects-dialog.tsx
@@ -107,7 +127,17 @@ msgstr "{0, plural, one {Added # {one} to your draft.} other {Added # {other} to
 msgid "{0, plural, one {Delete # {item}} other {Delete # {items}}}"
 msgstr "{0, plural, one {Delete # {item}} other {Delete # {items}}}"
 
-#. placeholder {0}: shownTicked.length
+#. placeholder {0}: targets.length
+#: src/features/components/delete-dialog.tsx
+msgid "{0, plural, one {Delete # {one}?} other {Delete # {many}?}}"
+msgstr "{0, plural, one {Delete # {one}?} other {Delete # {many}?}}"
+
+#. placeholder {0}: plan.rows.length
+#: src/features/components/delete-dialog.tsx
+msgid "{0, plural, one {Delete # component} other {Delete # components}}"
+msgstr "{0, plural, one {Delete # component} other {Delete # components}}"
+
+#. placeholder {0}: liveTicked.length
 #: src/features/components/components-page.tsx
 msgid "{0, plural, one {Exported # selected row as CSV} other {Exported # selected rows as CSV}}"
 msgstr "{0, plural, one {Exported # selected row as CSV} other {Exported # selected rows as CSV}}"
@@ -513,6 +543,10 @@ msgstr "{head} and {last}"
 msgid "{hours}h ago"
 msgstr "{hours}h ago"
 
+#: src/features/components/delete-dialog.tsx
+msgid "{kind} {name}'s {attribute} will name nothing."
+msgstr "{kind} {name}'s {attribute} will name nothing."
+
 #. placeholder {0}: number(members.length)
 #: src/features/map/map-tooltip.tsx
 msgid "{label} · {0}"
@@ -654,6 +688,10 @@ msgstr "{name} is already in use."
 msgid "{name} is back to how v{from} was. v{latest} stays in History."
 msgstr "{name} is back to how v{from} was. v{latest} stays in History."
 
+#: src/features/components/utils.ts
+msgid "{name} is deleted in your draft."
+msgstr "{name} is deleted in your draft."
+
 #: src/features/component-panel/form-panel.tsx
 msgid "{name} is listed twice."
 msgstr "{name} is listed twice."
@@ -674,6 +712,7 @@ msgstr "{name} is required"
 msgid "{name} now has a newer version, so nothing was solved."
 msgstr "{name} now has a newer version, so nothing was solved."
 
+#: src/features/components/row-menu.tsx
 #: src/features/map/map-table.tsx
 msgid "{name} row actions"
 msgstr "{name} row actions"
@@ -962,6 +1001,7 @@ msgid "Added in the draft; edit it in Components"
 msgstr "Added in the draft; edit it in Components"
 
 #: src/features/components/component-grid.tsx
+#: src/features/components/delete-dialog.tsx
 #: src/features/map/map-table.tsx
 msgid "Added in your draft"
 msgstr "Added in your draft"
@@ -1168,6 +1208,7 @@ msgstr "Buses"
 #: src/components/confirm-delete-dialog.tsx
 #: src/components/rename-dialog.tsx
 #: src/features/component-panel/form-panel.tsx
+#: src/features/components/delete-dialog.tsx
 #: src/features/components/set-cells-dialog.tsx
 #: src/features/drafts/reapply-draft-dialog.tsx
 #: src/features/networks/copy-network-picker.tsx
@@ -1652,6 +1693,10 @@ msgstr "Couldn't put back the name of {component}."
 msgid "Couldn't read the clipboard. Use Ctrl/⌘V to paste."
 msgstr "Couldn't read the clipboard. Use Ctrl/⌘V to paste."
 
+#: src/features/components/use-delete-components.ts
+msgid "Couldn't read what refers to {label}."
+msgstr "Couldn't read what refers to {label}."
+
 #: src/features/components/use-type-edit-scope.ts
 msgid "Couldn't rename {from}."
 msgstr "Couldn't rename {from}."
@@ -1764,6 +1809,7 @@ msgstr "Define"
 #: src/components/confirm-delete-dialog.tsx
 #: src/components/data-grid/range-menu.tsx
 #: src/features/components/components-page.tsx
+#: src/features/components/row-menu.tsx
 #: src/features/networks/delete-networks-dialog.tsx
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "Delete"
@@ -1780,6 +1826,10 @@ msgstr "Delete {count, plural, one {# project} other {# projects}}"
 #: src/components/confirm-delete-dialog.tsx
 msgid "Delete {name}?"
 msgstr "Delete {name}?"
+
+#: src/features/components/delete-dialog.tsx
+msgid "Delete {one} {component}?"
+msgstr "Delete {one} {component}?"
 
 #: src/features/drafts/utils.ts
 msgid "delete {parts}"
@@ -1813,6 +1863,14 @@ msgstr "Deleted {name}"
 #: src/features/inspector/component-inspector.tsx
 msgid "Deleted in the draft"
 msgstr "Deleted in the draft"
+
+#: src/features/components/delete-dialog.tsx
+msgid "Deleted with it"
+msgstr "Deleted with it"
+
+#: src/features/components/delete-dialog.tsx
+msgid "Deleted with them"
+msgstr "Deleted with them"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "deleted with what it refers to"
@@ -1940,6 +1998,7 @@ msgstr "Duplicate"
 msgid "Duplicate {0}"
 msgstr "Duplicate {0}"
 
+#: src/features/components/row-menu.tsx
 #: src/features/components/use-range-writes.tsx
 msgid "Duplicate…"
 msgstr "Duplicate…"
@@ -1986,6 +2045,7 @@ msgstr "Edit snapshot weightings"
 msgid "Edit time axis"
 msgstr "Edit time axis"
 
+#: src/features/components/row-menu.tsx
 #: src/features/components/use-range-writes.tsx
 msgid "Edit…"
 msgstr "Edit…"
@@ -3379,6 +3439,10 @@ msgstr "Pick two"
 msgid "Pick two versions to compare"
 msgstr "Pick two versions to compare"
 
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Point these at a component your draft keeps to save."
+msgstr "Point these at a component your draft keeps to save."
+
 #: src/features/map/map-tooltip.tsx
 msgid "Power"
 msgstr "Power"
@@ -3534,6 +3598,10 @@ msgstr "Reading the file"
 msgid "Reading the file."
 msgstr "Reading the file."
 
+#: src/features/components/use-delete-components.ts
+msgid "Reading what refers to {label}…"
+msgstr "Reading what refers to {label}…"
+
 #: src/features/palette/command-palette.tsx
 #: src/features/shell/crumbs.tsx
 msgid "Recent"
@@ -3542,6 +3610,14 @@ msgstr "Recent"
 #: src/features/home/recent-runs.tsx
 msgid "Recent runs"
 msgstr "Recent runs"
+
+#: src/features/drafts/save-version-dialog.tsx
+msgid "References to deleted components"
+msgstr "References to deleted components"
+
+#: src/features/components/delete-dialog.tsx
+msgid "refers to {name}"
+msgstr "refers to {name}"
 
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Refused changes"
@@ -3630,6 +3706,10 @@ msgstr "Resize table"
 #: src/features/shell/restore-version.tsx
 msgid "Restore"
 msgstr "Restore"
+
+#: src/features/components/row-menu.tsx
+msgid "Restore row"
+msgstr "Restore row"
 
 #: src/features/shell/restore-version.tsx
 msgid "Restore this version…"
@@ -4272,6 +4352,26 @@ msgstr "The component types could not be read."
 msgid "The components that name it could not be read."
 msgstr "The components that name it could not be read."
 
+#: src/features/drafts/save-version-dialog.tsx
+msgid "The components the draft changes could not be read."
+msgstr "The components the draft changes could not be read."
+
+#: src/features/components/delete-dialog.tsx
+msgid "The delete goes to your draft. Undo brings it back."
+msgstr "The delete goes to your draft. Undo brings it back."
+
+#: src/features/components/delete-dialog.tsx
+msgid "The delete goes to your draft. Undo or Discard brings it back."
+msgstr "The delete goes to your draft. Undo or Discard brings it back."
+
+#: src/features/components/delete-dialog.tsx
+msgid "The deletes go to your draft. Undo brings them back."
+msgstr "The deletes go to your draft. Undo brings them back."
+
+#: src/features/components/delete-dialog.tsx
+msgid "The deletes go to your draft. Undo or Discard brings them back."
+msgstr "The deletes go to your draft. Undo or Discard brings them back."
+
 #: src/features/component-panel/form-panel.tsx
 msgid "The draft changed before this was added, so nothing was added."
 msgstr "The draft changed before this was added, so nothing was added."
@@ -4291,6 +4391,10 @@ msgstr "The draft kept changing while the components that name it were read."
 #: src/features/components/use-type-edit-scope.ts
 msgid "The draft moved to another version while the components that name it were read."
 msgstr "The draft moved to another version while the components that name it were read."
+
+#: src/features/components/use-delete-components.ts
+msgid "The draft moved to another version while the delete was read. Delete again."
+msgstr "The draft moved to another version while the delete was read. Delete again."
 
 #: src/features/drafts/save-version-dialog.tsx
 msgid "The draft was not cleared."
@@ -4344,6 +4448,10 @@ msgstr "The map didn't refresh"
 #: src/features/inspector/component-inspector.tsx
 msgid "The map shows the saved version until you save."
 msgstr "The map shows the saved version until you save."
+
+#: src/features/components/use-delete-components.ts
+msgid "The network moved to another version while the delete was read. Delete again."
+msgstr "The network moved to another version while the delete was read. Delete again."
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "the new version"
@@ -4404,6 +4512,10 @@ msgstr "Their {networks, plural, one {# network is} other {# networks are}} dele
 #: src/components/theme-toggle.tsx
 msgid "Theme"
 msgstr "Theme"
+
+#: src/features/components/use-delete-components.ts
+msgid "these components"
+msgstr "these components"
 
 #: src/features/component-panel/form-panel.tsx
 msgid "These now hold a series, which the panel does not edit: {names}. Put back their values to apply the rest."
