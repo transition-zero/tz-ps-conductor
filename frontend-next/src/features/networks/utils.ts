@@ -188,6 +188,90 @@ export function typeNoun(token: string): string {
 	return known[token] ?? token.replaceAll("_", " ");
 }
 
+// One component of a type as it reads inside a sentence, "Delete 1 generator"; undefined
+// for a type it does not know.
+export function typeNounOne(token: string): string | undefined {
+	const known: Record<string, string> = {
+		buses: t({
+			message: "bus",
+			context: "a single component of a type, inside a sentence",
+		}),
+		lines: t({
+			message: "line",
+			context: "a single component of a type, inside a sentence",
+		}),
+		links: t({
+			message: "link",
+			context: "a single component of a type, inside a sentence",
+		}),
+		transformers: t({
+			message: "transformer",
+			context: "a single component of a type, inside a sentence",
+		}),
+		generators: t({
+			message: "generator",
+			context: "a single component of a type, inside a sentence",
+		}),
+		loads: t({
+			message: "load",
+			context: "a single component of a type, inside a sentence",
+		}),
+		storage_units: t({
+			message: "storage unit",
+			context: "a single component of a type, inside a sentence",
+		}),
+		stores: t({
+			message: "store",
+			context: "a single component of a type, inside a sentence",
+		}),
+		nodes: t({
+			message: "node",
+			context: "a single component of a type, inside a sentence",
+		}),
+		techs: t({
+			message: "tech",
+			context: "a single component of a type, inside a sentence",
+		}),
+		tech_nodes: t({
+			message: "tech node",
+			context: "a single component of a type, inside a sentence",
+		}),
+		shunt_impedances: t({
+			message: "shunt impedance",
+			context: "a single component of a type, inside a sentence",
+		}),
+		line_types: t({
+			message: "line type",
+			context: "a single component of a type, inside a sentence",
+		}),
+		processes: t({
+			message: "process",
+			context: "a single component of a type, inside a sentence",
+		}),
+		transformer_types: t({
+			message: "transformer type",
+			context: "a single component of a type, inside a sentence",
+		}),
+		carriers: t({
+			message: "carrier",
+			context: "a single component of a type, inside a sentence",
+		}),
+		global_constraints: t({
+			message: "global constraint",
+			context: "a single component of a type, inside a sentence",
+		}),
+		shapes: t({
+			message: "shape",
+			context: "a single component of a type, inside a sentence",
+		}),
+		globals: t({
+			message: "global",
+			context: "a single component of a type, inside a sentence",
+		}),
+	};
+	return known[token];
+}
+
 export function weightingLabel(name: string): string {
 	const known: Record<string, string> = {
 		objective: t({ message: "Objective", context: "snapshot weighting" }),
@@ -414,6 +498,22 @@ export const networkRow = (network: Network): NetworkSummary => ({
 	component_counts: network.component_counts ?? {},
 	snapshot_count: network.timesteps?.length ?? 0,
 });
+
+/** Keeps the rows whose name contains `search` anywhere, in any case. */
+export function filterByName<T extends { name: string }>(
+	rows: readonly T[],
+	search: string | undefined,
+): T[] {
+	const wanted = search?.toLowerCase();
+	return wanted
+		? rows.filter((row) => row.name.toLowerCase().includes(wanted))
+		: [...rows];
+}
+
+export const lastUpdatedFirst = (
+	a: { updated_at: string },
+	b: { updated_at: string },
+) => Date.parse(b.updated_at) - Date.parse(a.updated_at);
 
 export type NetworksSearch = {
 	search?: string;

@@ -1,6 +1,6 @@
 appId: org.transitionzero.conductor
 productName: Conductor
-artifactName: tz-ps-composer-${version}-${os}-${arch}.${ext}
+artifactName: tz-ps-conductor-${version}-${os}-${arch}.${ext}
 
 directories:
   output: release

@@ -15,8 +15,10 @@ import {
 	draftsSettled,
 	forgetLoadedDrafts,
 	loadDraft,
+	moveDraft,
 	readDraft,
 	readDraftRecord,
+	replaceDraft,
 	subscribeDrafts,
 	undoEdit,
 	updateDraft,
@@ -1375,4 +1377,157 @@ test("a rename replayed over another tab's record never moves a different create
 	expect(namesIn(stored)).toEqual(["B", "g3"]);
 	expect(stored.entries[0]).toMatchObject({ id: a.id });
 	expect(stored.series).toEqual(seriesAt({ B: "0.1" }));
+});
+
+test("an edit after a Re-apply that left nothing to save keeps its Undo step", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: edited.entries,
+		series: {},
+		stamp: "another tab",
+	});
+	await loadDraft("p", "n");
+	const planned = readDraftRecord("p", "n");
+	if (planned === undefined) throw new Error("No draft loaded");
+	expect(await replaceDraft("p", "n", planned, undefined)).toBe("stored");
+
+	// Act
+	useDraftUndo
+		.getState()
+		.undoable("p", "n", () =>
+			updateDraft("p", "n", "v8", (draft) =>
+				editField(draft, G2, "p_nom", 6, undefined),
+			),
+		);
+	await draftsSettled();
+
+	// Assert
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		entries: editField(emptyDraft("v8"), G2, "p_nom", 6, undefined).entries,
+	});
+	expect(renderHook(() => useCanUndo("p", "n")).result.current).toBe(true);
+});
+
+test("a rename after an Undo the browser would not store leaves no undone edit under the old name", async () => {
+	// Arrange
+	vi.spyOn(toast, "add");
+	await loadDraft("p", "n");
+	const before = readDraftRecord("p", "n");
+	const edit = updateDraft("p", "n", "v7", (draft) =>
+		editField(draft, G1, "p_nom", 20, undefined),
+	);
+	await draftsSettled();
+	const stop = abortIndexedDbCommits();
+	undoEdit("p", "n", edit, before);
+	await draftsSettled();
+	stop();
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		entries: edited.entries,
+	});
+	expect(readDraft("p", "n")).toBeUndefined();
+
+	// Act
+	const moved = await moveDraft("p", "n", "m");
+	await draftsSettled();
+
+	// Assert
+	expect(moved).toBe("none");
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toBeUndefined();
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/m")).toBeUndefined();
+	forgetLoadedDrafts();
+	await loadDraft("p", "n");
+	expect(readDraft("p", "n")).toBeUndefined();
+});
+
+test("a rename from a network with no draft onto one that has a draft does not warn", async () => {
+	// Arrange
+	const add = vi.spyOn(toast, "add");
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/m", {
+		baseVersion: "v7",
+		entries: edited.entries,
+		series: {},
+		stamp: "elsewhere",
+	});
+
+	// Act
+	const moved = await moveDraft("p", "n", "m");
+	await draftsSettled();
+
+	// Assert
+	expect(moved).toBe("none");
+	expect(add).not.toHaveBeenCalled();
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/m")).toMatchObject({
+		entries: edited.entries,
+	});
+});
+
+test("an edit that changes nothing keeps the Undo of an edit that emptied the draft", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: edited.entries,
+		series: {},
+	});
+	await loadDraft("p", "n");
+	useDraftUndo
+		.getState()
+		.undoable(
+			"p",
+			"n",
+			() => updateDraft("p", "n", "v7", (draft) => ({ ...draft, entries: [] })),
+			true,
+		);
+	await draftsSettled();
+	expect(readDraftRecord("p", "n")).toBeUndefined();
+
+	// Act
+	useDraftUndo
+		.getState()
+		.undoable("p", "n", () => updateDraft("p", "n", "v7", (draft) => draft));
+	await draftsSettled();
+
+	// Assert
+	expect(renderHook(() => useCanUndo("p", "n")).result.current).toBe(true);
+	useDraftUndo.getState().undo("p", "n");
+	await draftsSettled();
+	expect(readDraftRecord("p", "n")?.entries).toEqual(edited.entries);
+});
+
+test("an Undo back to an emptied draft keeps the Undo of the edit that emptied it", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: edited.entries,
+		series: {},
+	});
+	await loadDraft("p", "n");
+	useDraftUndo
+		.getState()
+		.undoable(
+			"p",
+			"n",
+			() => updateDraft("p", "n", "v7", (draft) => ({ ...draft, entries: [] })),
+			true,
+		);
+	await draftsSettled();
+	useDraftUndo
+		.getState()
+		.undoable("p", "n", () =>
+			updateDraft("p", "n", "v7", (draft) =>
+				editField(draft, G1, "p_nom", 30, undefined),
+			),
+		);
+	await draftsSettled();
+
+	// Act
+	useDraftUndo.getState().undo("p", "n");
+	await draftsSettled();
+
+	// Assert
+	expect(readDraftRecord("p", "n")).toBeUndefined();
+	expect(renderHook(() => useCanUndo("p", "n")).result.current).toBe(true);
+	useDraftUndo.getState().undo("p", "n");
+	await draftsSettled();
+	expect(readDraftRecord("p", "n")?.entries).toEqual(edited.entries);
 });

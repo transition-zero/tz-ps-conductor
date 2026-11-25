@@ -22,10 +22,62 @@ export type SeriesValues = Record<
 // component a save renamed while the series stayed on that base.
 export type BaseNames = Record<string, Record<string, string>>;
 
+// `digest` covers every label in order. Without it, the count and the ends cannot tell
+// two axes of one span apart.
 export interface AxisFingerprint {
 	count: number;
 	first: string;
 	last: string;
+	digest?: string;
+}
+
+// cyrb53: a 53-bit hash, enough to tell two axes apart without storing either.
+function digestOf(labels: readonly string[]): string {
+	let h1 = 0xdeadbeef;
+	let h2 = 0x41c6ce57;
+	const mix = (code: number) => {
+		h1 = Math.imul(h1 ^ code, 2654435761);
+		h2 = Math.imul(h2 ^ code, 1597334677);
+	};
+	for (const label of labels) {
+		// Its length first, so ["ab", "c"] and ["a", "bc"] differ whatever a label holds.
+		mix(label.length);
+		for (let index = 0; index < label.length; index += 1) {
+			mix(label.charCodeAt(index));
+		}
+	}
+	h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507);
+	h1 ^= Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+	h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507);
+	h2 ^= Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+	return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+}
+
+export const axisFingerprint = (
+	labels: readonly string[],
+): AxisFingerprint => ({
+	count: labels.length,
+	first: labels[0] ?? "",
+	last: labels.at(-1) ?? "",
+	digest: digestOf(labels),
+});
+
+export type AxisMatch = "same" | "changed" | "unverified";
+
+export function matchAxis(
+	kept: AxisFingerprint | undefined,
+	target: AxisFingerprint,
+): AxisMatch {
+	// With no digest the axis cannot be checked, whatever its count and ends say.
+	if (kept?.digest === undefined) return "unverified";
+	if (
+		kept.count !== target.count ||
+		kept.first !== target.first ||
+		kept.last !== target.last
+	) {
+		return "changed";
+	}
+	return kept.digest === target.digest ? "same" : "changed";
 }
 
 export interface SeriesDraft {
@@ -135,7 +187,8 @@ export const isAxisFingerprint = (value: unknown): value is AxisFingerprint =>
 	isRecord(value) &&
 	typeof value.count === "number" &&
 	typeof value.first === "string" &&
-	typeof value.last === "string";
+	typeof value.last === "string" &&
+	(value.digest === undefined || typeof value.digest === "string");
 
 export const isBaseNames = (value: unknown): value is BaseNames =>
 	nested(value, 2, (name) => typeof name === "string");
