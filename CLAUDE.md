@@ -191,6 +191,31 @@ shape of another response or from the config.
   `CLAUDE.md` if it is stack-specific) so the next change applies it instead of
   re-deciding.
 
+### Solver runtimes
+
+A solver runtime is the program a solver starts, outside Composer's process, to do a
+solve (`GLOSSARY.md`). Sienna's Julia project is the first. The Sienna design
+(`docs/specs/2026-10-20-sienna-framework-design.md`) holds the protocol.
+
+- **A solver runtime runs as a subprocess, everywhere.** The solver starts it inside the
+  solve process that runs the solver, in that process's group on POSIX and its job object
+  on Windows, on a laptop, in CI and in the image, and talks to it only through files in a
+  run directory and its exit status. The solve process ends the runtime with itself. It
+  never runs in Composer's process, so there is no juliacall: a crash in the runtime must
+  not take the worker down. Nothing starts it with `docker run` or as a sidecar, because
+  Cloud Run gives a container no Docker socket.
+  `tz-ps-composer provision <framework>` installs it under
+  `~/tz-ps-composer/runtimes/<framework>/`, and a `julia` on PATH with the project
+  instantiated also counts as provisioned. A run never provisions. The image bakes the
+  runtime in.
+- **The licence boundary is that process boundary.** Composer is Apache-2.0. Composer never
+  imports or links runtime code, and the import-linter contracts enforce that. A runtime
+  whose licence allows it may live in `backend/runtimes/<framework>/`. A runtime whose
+  licence is incompatible with Apache-2.0, such as GenX.jl's GPL-2.0, lives in its own
+  repository and reaches the image as a built artefact. Whether a GPL runtime baked into an
+  image is aggregation is open with counsel; record the answer here before such a runtime is
+  baked in.
+
 ## Git workflow
 
 - Once tests/lint pass for a completed piece of work, stage the relevant files,

@@ -34,6 +34,10 @@ _Avoid_: Model, engine, backend
 The part of Conductor that solves a network for one framework.
 _Avoid_: Engine, optimiser
 
+**Solver runtime**:
+The program a solver starts, outside Composer's process, to do a solve, for example the Julia project that solves a Sienna network.
+_Avoid_: Engine, sidecar
+
 **Component registry**:
 The list of each component type of a framework, with the attributes, units and defaults of each.
 _Avoid_: Schema, catalogue
@@ -229,6 +233,10 @@ _Avoid_: Cost, score
 The outcome of a solve whose constraints have no solution.
 _Avoid_: Unsolvable, impossible
 
+**Solve preflight problem**:
+A reason a network cannot be solved as it stands, reported when a run is submitted, for example a network with no time axis. It does not stop a save or a write, except that an irregular time axis also refuses a write.
+_Avoid_: Validation error, invalid network
+
 **Solver log**:
 The text that the solver writes during an attempt.
 _Avoid_: Console, output, stdout
@@ -240,7 +248,7 @@ _Avoid_: Export, payload, transfer
 ### Imports
 
 **Network file**:
-A file in the format of a framework that holds a network, for example a PyPSA NetCDF (`.nc`) file.
+One or more files in the format of a framework that together hold a network, for example a PyPSA NetCDF (`.nc`) file, or a Sienna system document with the HDF5 file that holds its series.
 _Avoid_: Upload
 
 **Import**:
@@ -251,8 +259,20 @@ _Avoid_: Upload, load
 A part of a network file that an import could not carry over into the network.
 _Avoid_: Load error, skipped value
 
+**Carried data**:
+The parts of a network file that Composer keeps but does not model, and writes back unchanged. Carried data is not an import warning, because nothing is lost.
+_Avoid_: Pass-through, opaque components
+
+**Write**:
+The process that turns a version of a network into a network file.
+_Avoid_: Export, dump
+
 ### Storage
 
 **Warehouse**:
 The store that holds every project, network and version.
 _Avoid_: Database, repository, data store
+
+**Attachment**:
+A named byte blob that belongs to one version of a network and is saved and versioned with it, for example the carried data of a Sienna network.
+_Avoid_: Blob, sidecar, extra file
