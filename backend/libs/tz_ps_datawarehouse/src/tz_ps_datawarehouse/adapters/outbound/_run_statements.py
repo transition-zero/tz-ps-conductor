@@ -9,12 +9,14 @@ from typing import Any, NamedTuple
 
 from sqlalchemy import (
     ColumnElement,
+    Delete,
     Insert,
     ScalarSelect,
     Select,
     Table,
     Update,
     and_,
+    delete,
     false,
     func,
     or_,
@@ -86,6 +88,15 @@ class RunStatements:
             finished_at=None,
             workflow_id=None,
         )
+
+    def build_run_delete(self, run_id: str) -> Delete:
+        return delete(self._runs).where(self._runs.c.run_id == run_id)
+
+    def build_jobs_delete(self, run_id: str) -> Delete:
+        return delete(self._jobs).where(self._jobs.c.run_id == run_id)
+
+    def build_job_ids_query(self, run_id: str) -> Select[Any]:
+        return select(self._jobs.c.job_id).where(self._jobs.c.run_id == run_id)
 
     def build_claimed_run_query(self, idempotency_key: str) -> Select[Any]:
         return select(self._runs).where(self._runs.c.idempotency_key == idempotency_key)

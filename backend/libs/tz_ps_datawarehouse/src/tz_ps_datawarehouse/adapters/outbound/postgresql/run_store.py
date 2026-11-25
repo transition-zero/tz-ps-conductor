@@ -162,7 +162,11 @@ class PostgresqlRunStore(AsyncDurableRunStore):
             if build_run_request(row) != request:
                 raise_logged(logger, IdempotencyConflictError(idempotency_key))
             first_job = await connection.execute(_STATEMENTS.build_first_job_id_query(row.run_id))
-            job_id: str = first_job.scalar_one()
+            # one_or_none: a delete between the two reads leaves the key free, and a fresh
+            # submission is the right answer.
+            job_id: str | None = first_job.scalar_one_or_none()
+            if job_id is None:
+                return None
         with set_log_context(run=row.run_id, job=job_id):
             logger.info("run %r answered a replayed idempotency key", row.run_id)
         return RunSubmission(run_id=row.run_id, job_id=job_id, is_new=False)
@@ -377,6 +381,23 @@ class PostgresqlRunStore(AsyncDurableRunStore):
         async with self._engine.connect() as connection:
             counted = await connection.execute(_STATEMENTS.build_run_count_query(filter))
             return int(counted.scalar_one())
+
+    async def delete(self, run_id: str) -> None:
+        async with self._engine.begin() as connection:
+            if (await connection.execute(_STATEMENTS.build_run_id_query(run_id))).one_or_none():
+                # Locked, so an append_log that is writing a line finishes before the
+                # lines go, and the next one finds no job.
+                found = await connection.execute(
+                    _STATEMENTS.build_job_ids_query(run_id).with_for_update()
+                )
+                job_ids = list(found.scalars())
+                await connection.execute(_LOG_STATEMENTS.build_restarts_delete(job_ids))
+                await connection.execute(_LOG_STATEMENTS.build_run_lines_delete(run_id))
+                await connection.execute(_STATEMENTS.build_jobs_delete(run_id))
+                await connection.execute(_STATEMENTS.build_run_delete(run_id))
+            else:
+                raise_logged(logger, RunNotFoundError(run_id))
+        logger.info("deleted run %r", run_id)
 
 
 async def _get_job(connection: AsyncConnection, job_id: str) -> Job:

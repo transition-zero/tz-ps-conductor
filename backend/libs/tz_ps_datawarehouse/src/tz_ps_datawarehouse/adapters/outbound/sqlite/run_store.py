@@ -137,9 +137,13 @@ class SqliteRunStore(DurableRunStore):
                 return None
             if build_run_request(row) != request:
                 raise_logged(logger, IdempotencyConflictError(idempotency_key))
-            job_id: str = connection.execute(
+            # one_or_none: a delete between the two reads leaves the key free, and a fresh
+            # submission is the right answer.
+            job_id: str | None = connection.execute(
                 _STATEMENTS.build_first_job_id_query(row.run_id)
-            ).scalar_one()
+            ).scalar_one_or_none()
+            if job_id is None:
+                return None
         with set_log_context(run=row.run_id, job=job_id):
             logger.info("run %r answered a replayed idempotency key", row.run_id)
         return RunSubmission(run_id=row.run_id, job_id=job_id, is_new=False)
@@ -336,6 +340,16 @@ class SqliteRunStore(DurableRunStore):
         statement = _STATEMENTS.build_run_count_query(filter)
         with self._engine.connect() as connection:
             return int(connection.execute(statement).scalar_one())
+
+    def delete(self, run_id: str) -> None:
+        with self._engine.begin() as connection:
+            self._get_run(connection, run_id)
+            job_ids = list(connection.execute(_STATEMENTS.build_job_ids_query(run_id)).scalars())
+            connection.execute(_LOG_STATEMENTS.build_restarts_delete(job_ids))
+            connection.execute(_LOG_STATEMENTS.build_run_lines_delete(run_id))
+            connection.execute(_STATEMENTS.build_jobs_delete(run_id))
+            connection.execute(_STATEMENTS.build_run_delete(run_id))
+        logger.info("deleted run %r", run_id)
 
     def _get_run(self, connection: Connection, run_id: str) -> Run:
         row = connection.execute(_STATEMENTS.build_run_query(run_id)).one_or_none()
