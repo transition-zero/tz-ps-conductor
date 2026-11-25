@@ -14,9 +14,13 @@ line diff of the module.
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Final
 
+from tz_ps_models import WorkflowKey
+
+from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     WORKFLOW_CODE_DIRECTORY,
@@ -32,6 +36,9 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_ware
     ProjectExists,
     StoredWorkflowDocument,
 )
+from tz_ps_datawarehouse.errors import CorruptRecordError
+
+logger = logging.getLogger(__name__)
 
 _REF_PREFIX: Final = f"{_git.REF_ROOT}/workflows"
 
@@ -44,6 +51,15 @@ class GitJsonWorkflowWarehouse(JsonWorkflowWarehouse):
     @classmethod
     def build_current_ref(cls, project_segment: str, name_segment: str) -> str:
         return f"{_REF_PREFIX}/{project_segment}/{name_segment}/current"
+
+    def _validate_no_stored_history(self, key: WorkflowKey) -> None:
+        """A ref that outlived its document still holds the old versions, and
+        ``_commit`` takes the ref's tip as the parent, so a new version 1 would sit
+        above a higher version number and ``git log`` would no longer run in one line.
+        A person settles this by removing the ref."""
+        ref = self.build_current_ref(encode_project_segment(key.project), encode_segment(key.name))
+        if _git.find_ref_sha(self._root, ref) is not None:
+            raise_logged(logger, CorruptRecordError(self._build_path(key)))
 
     def _write_document(self, document: StoredWorkflowDocument) -> None:
         """The commit goes first. The document is what every read answers, so a git write
