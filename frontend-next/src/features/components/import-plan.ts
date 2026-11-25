@@ -572,6 +572,13 @@ export function planImport(
 				const known =
 					type === undefined ? undefined : references.components.get(type);
 				if (known?.has(value)) continue;
+				if (
+					type !== undefined &&
+					each.references?.also_catalogue &&
+					references.standard.get(type)?.has(value)
+				) {
+					continue;
+				}
 				const reason: Reason = {
 					kind: "reference",
 					header: headerOfField.get(each.name) ?? each.name,

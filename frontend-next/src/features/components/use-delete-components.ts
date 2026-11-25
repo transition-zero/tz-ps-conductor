@@ -33,7 +33,11 @@ import {
 	restoreComponent,
 	revertName,
 } from "@/features/drafts/draft";
-import { readDraft, updateDraft } from "@/features/drafts/store";
+import {
+	readDraft,
+	readDraftRecord,
+	updateDraft,
+} from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
 import { useDraftUndo } from "@/features/drafts/use-draft-undo";
 import { problemOf } from "@/lib/errors";
@@ -349,7 +353,7 @@ export function useDeleteComponents({
 	// Says so when the draft or the network left `version` while the delete was read.
 	const movedFrom = (version: string) => {
 		const shown = versions.current;
-		const drafted = readDraft(project, name)?.baseVersion;
+		const drafted = readDraftRecord(project, name)?.baseVersion;
 		if (
 			(drafted ?? shown.base) === version &&
 			(shown.current === undefined || shown.current === shown.base)
@@ -405,7 +409,7 @@ export function useDeleteComponents({
 		void run(
 			label,
 			async (announce) => {
-				const version = readDraft(project, name)?.baseVersion ?? base;
+				const version = readDraftRecord(project, name)?.baseVersion ?? base;
 				// One root of each type: the reads only seed which types to read, and
 				// `extendGraph` reaches every type a cascade takes.
 				const readings = await Promise.all(
@@ -471,9 +475,12 @@ export function useDeleteComponents({
 			return true;
 		};
 		if (moved()) return;
-		// What the dialog listed: the rows it removes and the fields left naming nothing.
+		// What the dialog listed: the rows it removes, with the fields it shows for each, and
+		// the fields left naming nothing.
 		const listedIds = (planned: DeletePlan) => [
-			...planned.rows.map((row) => keyId(row)),
+			...planned.rows.map((row) =>
+				JSON.stringify([keyId(row), row.attributes, row.refersTo ?? []]),
+			),
 			...planned.advisory.map(({ type, name, attribute }) =>
 				JSON.stringify([type, name, attribute]),
 			),

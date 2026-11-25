@@ -165,14 +165,16 @@ const DeletedReferenceContext = createContext<DeletedReference | undefined>(
 );
 
 // A live row whose required reference names a component the draft deletes, which Save
-// waits on.
+// waits on. It takes no title under a refusal, whose own title is the server's words.
 function Gone({
 	field,
 	row,
+	titled,
 	children,
 }: {
 	field: FieldDescription;
 	row: DraftRow;
+	titled: boolean;
 	children: ReactNode;
 }) {
 	const { i18n } = useLingui();
@@ -182,7 +184,7 @@ function Gone({
 	const message = deletedMessage(i18n, named);
 	return (
 		<span
-			title={message}
+			title={titled ? message : undefined}
 			className="flex w-full min-w-0 items-center text-destructive"
 		>
 			<span
@@ -653,7 +655,11 @@ export function ComponentGrid({
 							field={field.name}
 							numeric={isNumeric(field)}
 						>
-							<Gone field={field} row={data}>
+							<Gone
+								field={field}
+								row={data}
+								titled={refusalAt(refusals, data.key, field.name) === undefined}
+							>
 								{plain}
 							</Gone>
 						</Refused>

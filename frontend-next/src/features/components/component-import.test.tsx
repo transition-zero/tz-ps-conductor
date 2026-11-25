@@ -7,6 +7,7 @@ import type {
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListFrameworkStandardTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
@@ -66,6 +67,23 @@ const named = (componentType: string, names: string[]) =>
 	names.map(
 		(name) => ({ component_type: componentType, name }) as ComponentBody,
 	);
+
+// What the table lists for each type `arrange` sets up.
+const listing = (type: string, version = "v7") => {
+	const items =
+		type === "generators"
+			? GENERATORS
+			: type === "buses"
+				? named("Bus", ["Z1", "Z2", "Z3"])
+				: named("Carrier", ["gas", "wind"]);
+	return {
+		version_id: version,
+		items,
+		total: items.length,
+		limit: null,
+		offset: 0,
+	};
+};
 
 const CSV = [
 	"name,bus,carrier,p_nom,p_max_pu,colour",
@@ -789,19 +807,7 @@ test("the dialog keeps its file while the network moves past the rows, and Impor
 	server.use(
 		getListComponentsMockHandler(async ({ params }) => {
 			if (params.type === "generators") await held;
-			const items =
-				params.type === "generators"
-					? GENERATORS
-					: params.type === "buses"
-						? named("Bus", ["Z1", "Z2", "Z3"])
-						: named("Carrier", ["gas", "wind"]);
-			return {
-				version_id: "v8",
-				items,
-				total: items.length,
-				limit: null,
-				offset: 0,
-			};
+			return listing(params.type, "v8");
 		}),
 	);
 
@@ -942,9 +948,9 @@ test("Download template stays in the footer while a file is reviewed", async () 
 test("a .csv dropped while the table loads is not opened by the window, and says to wait", async () => {
 	// Arrange
 	server.use(
-		http.get("*/components/generators", async () => {
-			await delay("infinite");
-			return HttpResponse.json({});
+		getListComponentsMockHandler(async ({ params }) => {
+			if (params.type === "generators") await delay("infinite");
+			return listing(params.type);
 		}),
 	);
 	await renderWithRouter({
@@ -1356,13 +1362,53 @@ test("a typed reference of no strength is not checked", async () => {
 	expect(dialog.queryByRole("list", { name: "Problems" })).toBeNull();
 });
 
+test("a typed reference that also takes the catalogue accepts a catalogue name for its type", async () => {
+	// Arrange
+	arrangeTyped(
+		GENERATORS,
+		TYPED_FIELDS.map((each) =>
+			each.name === "target" && each.references !== null
+				? {
+						...each,
+						references: {
+							...each.references,
+							strength: "required" as const,
+							also_catalogue: true,
+						},
+					}
+				: each,
+		),
+	);
+	server.use(
+		getListFrameworkStandardTypesMockHandler(({ params }) => ({
+			items:
+				params.type === "buses" ? [{ name: "Z9 shipped", values: {} }] : [],
+		})),
+	);
+	await open();
+
+	// Act
+	const dialog = await upload(
+		"name,bus,target_type,target\nNew A,Z1,Bus,Z9 shipped\nNew B,Z1,Bus,Z8\n",
+	);
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent("1 added");
+	expect(reasons(dialog)).toEqual([
+		"target: 1 row names a bus this network doesn't haveLeft out",
+	]);
+	expect(
+		await rowsOf(dialog, "target: 1 row names a bus this network doesn't have"),
+	).toEqual(["Row 3 · New B · Z8"]);
+});
+
 test("a closed import keeps its plan and asks for no reference listing", async () => {
 	// Arrange
 	let asked = 0;
 	server.use(
-		http.get("*/components/buses", () => {
-			asked += 1;
-			return undefined;
+		getListComponentsMockHandler(({ params }) => {
+			if (params.type === "buses") asked += 1;
+			return listing(params.type);
 		}),
 	);
 	const { queryClient } = await open();
