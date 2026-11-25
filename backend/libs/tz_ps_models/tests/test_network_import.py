@@ -9,7 +9,10 @@ from tz_ps_models import (
     LocatedMessage,
     NetworkFileWarning,
 )
-from tz_ps_models.network_import import build_refused_component_problems
+from tz_ps_models.network_import import (
+    build_message_text,
+    build_refused_component_problems,
+)
 
 _REFUSED_ATTRIBUTE = "attribute-refused"
 
@@ -182,10 +185,32 @@ class TestTheReaderOfTheUntaggedComponentErrors:
         assert "<class" not in problem.message
 
 
+class TestAMessageJoinsADiagnosisToARemedy:
+    def test_a_diagnosis_with_no_full_stop_gains_one(self) -> None:
+        assert build_message_text("the value is not valid", "Try again.") == (
+            "the value is not valid. Try again."
+        )
+
+    def test_a_diagnosis_that_ends_in_a_full_stop_gains_no_second(self) -> None:
+        assert build_message_text("the value is not valid.", "Try again.") == (
+            "the value is not valid. Try again."
+        )
+
+    def test_a_diagnosis_that_ends_in_whitespace_keeps_its_stop_beside_its_words(self) -> None:
+        assert build_message_text("the value is not valid.\n", "Try again.") == (
+            "the value is not valid. Try again."
+        )
+
+    def test_a_diagnosis_that_ends_in_whitespace_without_a_stop_gains_one(self) -> None:
+        assert build_message_text("the value is not valid \n ", "Try again.") == (
+            "the value is not valid. Try again."
+        )
+
+
 class TestALocatedMessageKeepsNoNulCharacter:
     def test_each_text_of_a_message_replaces_the_nul_character(self) -> None:
         problem = LocatedMessage(
-            type=_REFUSED_ATTRIBUTE,
+            type="attribute\x00refused",
             component_type="Gen\x00erator",
             name="g\x000",
             attribute="p_\x00nom",
@@ -193,6 +218,11 @@ class TestALocatedMessageKeepsNoNulCharacter:
         )
 
         assert "\x00" not in "".join(
-            (problem.component_type or "", problem.name or "", problem.attribute or "")
+            (
+                problem.type,
+                problem.component_type or "",
+                problem.name or "",
+                problem.attribute or "",
+            )
         )
         assert problem.message == "'x\ufffdy' is not valid"

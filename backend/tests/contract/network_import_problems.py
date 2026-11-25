@@ -60,6 +60,19 @@ def _run_import(
     return _import_file(client, file_name)
 
 
+def _read_kinds(schema: dict[str, Any]) -> set[str]:
+    """What a property takes, whichever way a document spells a nullable one: the app
+    serves `anyOf`, and the contract a list of types."""
+    if "anyOf" in schema:
+        return {kind for member in schema["anyOf"] for kind in _read_kinds(member)}
+    declared = schema["type"]
+    return set(declared) if isinstance(declared, list) else {str(declared)}
+
+
+def _read_kinds_by_property(schema: dict[str, Any]) -> dict[str, set[str]]:
+    return {name: _read_kinds(held) for name, held in schema["properties"].items()}
+
+
 def test_the_served_item_schema_matches_the_contract() -> None:
     # Arrange
     published = yaml.safe_load(CONTRACT.read_text())["components"]["schemas"]
@@ -70,8 +83,15 @@ def test_the_served_item_schema_matches_the_contract() -> None:
 
     # Assert
     assert sorted(item["required"]) == sorted(published["LocatedMessage"]["required"])
-    assert sorted(item["properties"]) == sorted(published["LocatedMessage"]["properties"])
     assert sorted(item["required"]) == ["attribute", "component_type", "message", "name", "type"]
+    assert _read_kinds_by_property(item) == _read_kinds_by_property(published["LocatedMessage"])
+    assert _read_kinds_by_property(item) == {
+        "type": {"string"},
+        "component_type": {"string", "null"},
+        "name": {"string", "null"},
+        "attribute": {"string", "null"},
+        "message": {"string"},
+    }
 
 
 def test_a_refused_required_value_answers_one_problem_for_each_refused_value(

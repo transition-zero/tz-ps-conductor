@@ -2205,8 +2205,7 @@ components:
       type: object
       description: >-
         One message about one place in a network file: a problem that failed the job, or a
-        warning that did not. It is named for the item, not for the resource, because more
-        than one resource carries it.
+        warning that did not. More than one resource carries it.
       required: [type, component_type, name, attribute, message]
       properties:
         type:
@@ -3409,8 +3408,10 @@ components:
         error:
           type: [string, 'null']
           description: >-
-            Why the import failed, in words; it names the file as it was uploaded. Null
-            unless `status` is `failed`.
+            Why the import failed, in words; it names the file as it was uploaded. For a
+            file the reader could not open, which `load_failure_reason` names, it ends
+            with a remedy the server wrote, so a client adds none of its own. Null unless
+            `status` is `failed`.
         failure_reason:
           oneOf:
             - $ref: '#/components/schemas/ImportFailureReason'
@@ -3568,7 +3569,9 @@ components:
         `network-file-unreadable` a file that is not a network the framework can read or
         model. `invalid-network-values` is a file that read, and whose content was then
         refused: it covers both the values a saved network cannot hold and a file the
-        translate step refused, and `problems` lists every place it was refused at.
+        translate step refused. `problems` then lists every place it was refused at,
+        except on an import this server recorded before it kept them, which answers an
+        empty list.
         `dispatch-error` is an import nothing would queue; `unknown` is anything else,
         which the server log explains.
       enum:

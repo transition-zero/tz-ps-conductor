@@ -98,7 +98,7 @@ class LocatedMessage(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    type: str
+    type: _QuotedText
     component_type: _QuotedText | None = None
     name: _QuotedText | None = None
     attribute: _QuotedText | None = None
@@ -122,8 +122,10 @@ def build_location(
 
 def build_message_text(diagnosis: str, remedy: str) -> str:
     """What is wrong and what to do next, as one text with one full stop between them."""
-    stop = "" if diagnosis.endswith(".") else "."
-    return f"{diagnosis}{stop} {remedy}"
+    # A reason may end in a newline, which would leave the stop on a line of its own.
+    said = diagnosis.rstrip()
+    stop = "" if said.endswith(".") else "."
+    return f"{said}{stop} {remedy}"
 
 
 _REFUSED_ATTRIBUTE = "attribute-refused"

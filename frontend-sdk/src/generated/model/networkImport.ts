@@ -89,7 +89,7 @@ export interface NetworkImport {
      */
   finished_at?: string | null;
   /**
-     * Why the import failed, in words; it names the file as it was uploaded. Null unless `status` is `failed`.
+     * Why the import failed, in words; it names the file as it was uploaded. For a file the reader could not open, which `load_failure_reason` names, it ends with a remedy the server wrote, so a client adds none of its own. Null unless `status` is `failed`.
      * @nullable
      */
   error?: string | null;
