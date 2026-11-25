@@ -1,7 +1,7 @@
 // Seeds a running server with what the workflow editor's raise-gas example needs: a
 // project "Demo" and the network "short-of-supply", whose one gas generator is 70 MW
 // short of a 100 MW load. Raising the gas by 20 MW a pass solves on the fifth pass.
-// `--with-workflow` also stores the raise-gas workflow reading that network, for trying
+// `--with-workflow` also stores the raise-gas and top-up-gas workflows reading that network, for trying
 // runs without building it in the editor first; one stored before is pointed at it. Writes nothing that is already there, so it is safe
 // against a server whose start-up already seeded a Demo project of its own.
 //
@@ -138,23 +138,107 @@ if (process.argv.includes("--with-workflow")) {
 			],
 		},
 	};
-	const stored = await call("POST", `/projects/${PROJECT}/workflows`, body);
-	expect(stored, 201, 409);
-	if (stored.status === 409) {
-		// A raise-gas stored before reads the network it was given then, which a run has
-		// since made feasible: point its input at this one, as a new version.
-		const current = expect(
-			await call("GET", `/projects/${PROJECT}/workflows/raise-gas`),
-			200,
-		);
-		expect(
-			await call("PUT", `/projects/${PROJECT}/workflows/raise-gas`, body, {
-				"If-Match": `"${(current.body as { version: { version_id: string } }).version.version_id}"`,
-			}),
-			200,
-		);
+	const topUp = {
+		title: "Top up gas with a function",
+		description:
+			"Calls one function twice: for a head start, then in each pass of the loop.",
+		workflow: {
+			name: "top-up-gas",
+			variables: body.workflow.variables,
+			functions: [
+				{
+					id: "add-gas",
+					name: "add-gas",
+					parameters: [
+						{ name: "net", type: "Network" },
+						{ name: "mw", type: "float", default: 10 },
+					],
+					steps: [
+						{
+							kind: "step",
+							id: "add-gas-change",
+							step: "workflow.change",
+							keywords: {
+								component_type: "Generator",
+								name: "gas",
+								p_nom: { $add: { $param: "mw" } },
+							},
+						},
+					],
+					result: { $output: "add-gas-change" },
+				},
+			],
+			steps: [
+				{
+					kind: "step",
+					id: "load",
+					step: "workflow.load",
+					input: { $var: "base" },
+				},
+				{
+					kind: "call",
+					id: "head-start",
+					function: "add-gas",
+					arguments: { mw: 10 },
+				},
+				{
+					kind: "loop_until",
+					id: "top-up-loop",
+					max_passes: 10,
+					on_limit: "stop",
+					body: [
+						{
+							kind: "step",
+							id: "top-up-solve",
+							step: "workflow.solve",
+							keywords: { on_infeasible: "continue" },
+						},
+						{
+							kind: "finished_when",
+							condition: {
+								$output: "top-up-solve",
+								attributes: ["is_feasible"],
+							},
+							value: { $output: "top-up-solve", attributes: ["network"] },
+						},
+						{
+							kind: "call",
+							id: "top-up",
+							function: "add-gas",
+							input: { $loop_input: {} },
+							arguments: { mw: 20 },
+						},
+					],
+				},
+				{
+					kind: "step",
+					id: "save",
+					step: "workflow.save",
+					keywords: { as_new_version_of: { $var: "base" } },
+				},
+			],
+		},
+	};
+	for (const seed of [body, topUp]) {
+		const name = seed.workflow.name;
+		const stored = await call("POST", `/projects/${PROJECT}/workflows`, seed);
+		expect(stored, 201, 409);
+		if (stored.status === 409) {
+			// One stored before reads the network it was given then, which a run has since
+			// made feasible: point its input at this one, as a new version.
+			const current = expect(
+				await call("GET", `/projects/${PROJECT}/workflows/${name}`),
+				200,
+			);
+			expect(
+				await call("PUT", `/projects/${PROJECT}/workflows/${name}`, seed, {
+					"If-Match": `"${(current.body as { version: { version_id: string } }).version.version_id}"`,
+				}),
+				200,
+			);
+		}
+		console.log(`workflow ${name}, reading ${NETWORK}`);
 	}
-	console.log(`workflow raise-gas, reading ${NETWORK}`);
 }
 
 export {};

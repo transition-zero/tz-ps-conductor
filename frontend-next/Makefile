@@ -19,7 +19,7 @@ demo: node-version
 	pnpm dev:demo
 
 # Seeds a running server (API=http://127.0.0.1:8080/api) with the raise-gas example's
-# project and network; ARGS=--with-workflow stores the workflow too.
+# project and network; ARGS=--with-workflow stores its workflows too.
 seed-demo: node-version
 	node scripts/seed-demo.ts $(ARGS)
 

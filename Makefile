@@ -25,7 +25,7 @@ dev:
 
 # The workflow editor against a real server, from this checkout: the backend as
 # `make -C backend serve` starts it (its sync drops the dev group, as `make dev` does),
-# storing under .context/; a fresh short-of-supply network and the raise-gas workflow
+# storing under .context/; a fresh short-of-supply network and the raise-gas and top-up-gas workflows
 # that reads it; and frontend-next pointed at it. Each takes the first free port from
 # :8080 and :5173. Ctrl-C stops both.
 try-workflows:

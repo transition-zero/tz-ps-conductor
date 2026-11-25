@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { ExpressionMode } from "@tz-ps-conductor/sdk/expressions/syntax";
 import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import type { WorkflowValue } from "@tz-ps-conductor/sdk/generated/model/workflowValue";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { CHIP, FLOW_CLASSES, PICK } from "@/features/workflows/constants";
 import { ExpressionValue } from "@/features/workflows/expression-value";
 import type { Scope } from "@/features/workflows/layout";
@@ -456,6 +456,7 @@ export function InlineInput({
 	onText,
 	isDeferred,
 	className,
+	isAsked,
 }: {
 	label: string;
 	text: string;
@@ -467,14 +468,24 @@ export function InlineInput({
 	// Reports the text only when the field is left, as a rename does.
 	isDeferred?: boolean;
 	className?: string;
+	// Takes the focus, its text selected, when it first draws: a name the user is asked for.
+	isAsked?: boolean;
 }) {
 	const [draft, setDraft] = useState(text);
+	const asked = useRef<HTMLInputElement>(null);
+	useEffect(() => {
+		if (isAsked) {
+			asked.current?.focus();
+			asked.current?.select();
+		}
+	}, [isAsked]);
 	const [focused, setFocused] = useState(false);
 	useEffect(() => {
 		if (!focused) setDraft(text);
 	}, [text, focused]);
 	return (
 		<input
+			ref={asked}
 			aria-label={label}
 			aria-invalid={isRefused || undefined}
 			value={draft}

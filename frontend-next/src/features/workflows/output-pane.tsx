@@ -22,6 +22,7 @@ export function OutputPane() {
 	const { t } = useLingui();
 	const { column, shown, startRun } = useEditor();
 	const selectedId = useEditorStore((state) => state.selectedId);
+	const selectedKey = useEditorStore((state) => state.selectedKey);
 	const picked = useEditorStore((state) => state.passes);
 	const words = useStatusWords();
 	const frameWords = useFrameWords();
@@ -36,7 +37,14 @@ export function OutputPane() {
 	const placed =
 		wanted === undefined
 			? undefined
-			: findPassPlace(column, wanted, shown.nodes, picked);
+			: findPassPlace(
+					column,
+					wanted,
+					shown.nodes,
+					picked,
+					undefined,
+					selectedKey,
+				);
 	const found =
 		placed === undefined || followed === undefined
 			? placed

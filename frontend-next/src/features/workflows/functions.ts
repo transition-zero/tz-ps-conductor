@@ -9,6 +9,7 @@ import {
 	findNode,
 	findPlace,
 	getBlock,
+	hasId,
 	insertNode,
 	listIds,
 	listShown,
@@ -29,14 +30,6 @@ import {
 } from "@/features/workflows/values";
 
 export const FUNCTION_STEP = "function:";
-
-/**
- * Whether the editor offers functions: only against the demo's mock server, since no
- * real server has a node that calls one.
- */
-export function isFunctionsEnabled(): boolean {
-	return import.meta.env.VITE_WORKFLOW_DEMO === "true";
-}
 
 export function readCalledFunction(
 	form: WorkflowForm,
@@ -169,6 +162,19 @@ function mapCalls(
 	return next;
 }
 
+/** Renames a function, whose id is its name, and points every call of it at the new one. */
+export function renameFunction(
+	form: WorkflowForm,
+	id: string,
+	to: string,
+): WorkflowForm {
+	const renamed = mapCalls(form, id, (node) => ({
+		...node,
+		step: `${FUNCTION_STEP}${to}`,
+	}));
+	return changeFunction(renamed, id, (held) => ({ ...held, id: to, name: to }));
+}
+
 /** Renames a parameter, in the function's steps and in every call of it. */
 export function renameParameter(
 	form: WorkflowForm,
@@ -222,14 +228,17 @@ function slug(text: string): string {
 }
 
 function nameParameter(reference: Reference, taken: Set<string>): string {
-	const base =
+	const word =
 		slug(
 			reference.kind === "output"
 				? [reference.step, ...reference.attributes].join("_")
 				: reference.kind === "var"
 					? reference.name
-					: reference.kind,
+					: reference.kind === "loop_input"
+						? "net"
+						: reference.kind,
 		) || "value";
+	const base = isParameterName(word) ? word : `${word}_value`;
 	let name = base;
 	for (let count = 2; taken.has(name); count += 1) name = `${base}_${count}`;
 	taken.add(name);
@@ -300,10 +309,48 @@ function collectIds(node: WorkflowNode): Set<string> {
 	return ids;
 }
 
+const PYTHON_KEYWORDS = new Set(
+	"False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield".split(
+		" ",
+	),
+);
+
+const FUNCTION_NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+const PARAMETER_NAME = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/;
+
+/** Whether the server takes this as a function's name: hyphenated, and no Python keyword. */
+export function isFunctionName(name: string): boolean {
+	return (
+		FUNCTION_NAME.test(name) && !PYTHON_KEYWORDS.has(name.replaceAll("-", "_"))
+	);
+}
+
+/** Whether the server takes this as a parameter's name; `id` is the call's own keyword. */
+export function isParameterName(name: string): boolean {
+	return (
+		PARAMETER_NAME.test(name) && name !== "id" && !PYTHON_KEYWORDS.has(name)
+	);
+}
+
+// A step's id and what it changes, as `raise-gas`; a frame's id alone.
+function suggestFunctionName(form: WorkflowForm, node: WorkflowNode): string {
+	const target =
+		node.kind === "step" && typeof node.keywords?.name === "string"
+			? slug(node.keywords.name).replaceAll("_", "-")
+			: "";
+	const id = hasId(node) ? node.id : "function";
+	const base = target === "" || id.endsWith(target) ? id : `${id}-${target}`;
+	const taken = new Set(readFunctions(form).map((held) => held.id));
+	let name = isFunctionName(base) ? base : `${base}-steps`;
+	for (let count = 2; taken.has(name); count += 1) name = `${base}-${count}`;
+	return name;
+}
+
 /**
- * Turns a step or a frame into a function and puts a call of it in its place. What it
- * read from outside becomes a parameter typed from what it read, the one above it the
- * first, and its own output the result.
+ * Turns a step or a frame into a function and puts a call of it in its place, under the
+ * node's own id so what read the node reads the call. What it read from outside becomes
+ * a parameter typed from what it read, the one above it the first, and its output the
+ * result.
  */
 export function makeFunction(
 	form: WorkflowForm,
@@ -350,20 +397,22 @@ export function makeFunction(
 		}
 		return { $param: name };
 	}) as WorkflowNode;
-	const functions = readFunctions(form);
-	const functionId = buildNodeId(
-		{ ...form, steps: [] },
-		node.id,
-		new Set(functions.map((held) => held.id)),
-	);
+	const functionId = suggestFunctionName(form, node);
+	const word =
+		node.kind === "step"
+			? (node.step.split(".").at(-1) ?? "step")
+			: node.kind === "condition"
+				? "if"
+				: "loop";
+	const innerId = buildNodeId(form, `${functionId}-${word}`);
 	const made: WorkflowFunction = {
 		id: functionId,
 		name: functionId,
 		parameters,
-		steps: [body],
-		result: { $output: node.id },
+		steps: [{ ...body, id: innerId } as WorkflowNode],
+		result: { $output: innerId },
 	};
-	const callId = buildNodeId(form, `${node.id}-call`);
+	const callId = node.id;
 	// A first parameter that is a network is the call's input, as a step's first is.
 	const first = parameters[0];
 	const input =
@@ -376,14 +425,9 @@ export function makeFunction(
 		...(input !== undefined && { input }),
 		...(Object.keys(args).length > 0 && { keywords: args }),
 	};
-	const removed = removeNode(form, id);
-	const withCall = insertNode(removed, place, call);
-	const pointed = {
-		...withCall,
-		steps: renameOutputReads(withCall.steps, node.id, callId),
-	};
+	const withCall = insertNode(removeNode(form, id), place, call);
 	return {
-		form: withFunctions(pointed, [...readFunctions(pointed), made]),
+		form: withFunctions(withCall, [...readFunctions(withCall), made]),
 		callId,
 		functionId,
 	};

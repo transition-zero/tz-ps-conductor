@@ -51,10 +51,18 @@ export function StepPane() {
 	const { t } = useLingui();
 	const { column, form, edit, shown, check } = useEditor();
 	const selectedId = useEditorStore((state) => state.selectedId);
+	const selectedKey = useEditorStore((state) => state.selectedKey);
 	const found =
 		selectedId === undefined
 			? undefined
-			: findPassPlace(column, selectedId, shown.nodes, {});
+			: findPassPlace(
+					column,
+					selectedId,
+					shown.nodes,
+					{},
+					undefined,
+					selectedKey,
+				);
 	if (found === undefined)
 		return (
 			<p className="text-sm text-foreground-faint">{t`Select a step to see all of its values.`}</p>

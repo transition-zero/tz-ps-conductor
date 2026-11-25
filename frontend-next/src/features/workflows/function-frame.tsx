@@ -1,5 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { useState } from "react";
 import { CanvasBlock } from "@/features/workflows/canvas-block";
 import { CHIP, EDIT_ONLY } from "@/features/workflows/constants";
 import { readFunctions } from "@/features/workflows/form";
@@ -7,9 +8,12 @@ import {
 	buildFunctionScope,
 	changeFunction,
 	countUses,
+	isFunctionName,
+	isParameterName,
 	PARAMETER_TYPES,
 	readParameterType,
 	removeParameter,
+	renameFunction,
 	renameParameter,
 } from "@/features/workflows/functions";
 import type {
@@ -20,6 +24,7 @@ import type {
 import { ReferenceMenu } from "@/features/workflows/reference-menu";
 import { enterCall, type PassPlace } from "@/features/workflows/statuses";
 import { useEditor } from "@/features/workflows/use-editor";
+import { useEditorStore } from "@/features/workflows/use-editor-store";
 import {
 	Choice,
 	InlineInput,
@@ -32,8 +37,6 @@ import {
 } from "@/features/workflows/values";
 import { cn } from "@/lib/utils";
 import { FunctionSquareIcon, PlusIcon, XIcon } from "@/ui/icons";
-
-const PARAMETER_NAME = /^[a-z_][a-z0-9_]*$/;
 
 function listBodyOutputs(items: readonly ColumnItem[]): Scope["outputs"] {
 	return items.flatMap((item) => [
@@ -54,6 +57,10 @@ export function FunctionFrame({
 }) {
 	const { t } = useLingui();
 	const { form, edit } = useEditor();
+	const [refused, setRefused] = useState<string>();
+	const isAsked = useEditorStore(
+		(state) => state.namingFunction === item.calls,
+	);
 	const held = readFunctions(form).find((fn) => fn.id === item.calls);
 	if (held === undefined || item.body === undefined) return null;
 	const uses = countUses(form, held.id);
@@ -78,10 +85,23 @@ export function FunctionFrame({
 					label={t`Function name`}
 					text={held.name}
 					isDeferred
+					isAsked={isAsked}
+					isCode
 					className="font-semibold"
-					onText={(name) => {
-						if (name.trim() !== "")
-							change((fn) => ({ ...fn, name: name.trim() }));
+					onText={(typed) => {
+						if (isAsked) useEditorStore.setState({ namingFunction: undefined });
+						const name = typed.trim();
+						if (name === held.name) return;
+						if (!isFunctionName(name))
+							return setRefused(
+								t`A function's name is lower-case words joined by hyphens, as raise-gas, and no Python keyword.`,
+							);
+						if (readFunctions(form).some((other) => other.id === name))
+							return setRefused(
+								t`The workflow already has a function ${name}.`,
+							);
+						setRefused(undefined);
+						edit((current) => renameFunction(current, held.id, name));
 					}}
 				/>
 				{glue(t`takes`)}
@@ -98,13 +118,23 @@ export function FunctionFrame({
 							isDeferred
 							className="bg-transparent"
 							onText={(name) => {
-								if (
-									PARAMETER_NAME.test(name) &&
-									!held.parameters.some((other) => other.name === name)
-								)
-									edit((current) =>
-										renameParameter(current, held.id, parameter.name, name),
+								if (name === parameter.name) return;
+								if (name === "id")
+									return setRefused(
+										t`A parameter cannot be named id: every call already passes its own id.`,
 									);
+								if (!isParameterName(name))
+									return setRefused(
+										t`A parameter's name is lower-case words joined by underscores, as step_mw, and no Python keyword.`,
+									);
+								if (held.parameters.some((other) => other.name === name))
+									return setRefused(
+										t`The function already has a parameter ${name}.`,
+									);
+								setRefused(undefined);
+								edit((current) =>
+									renameParameter(current, held.id, parameter.name, name),
+								);
 							}}
 						/>
 						<Choice
@@ -173,10 +203,16 @@ export function FunctionFrame({
 							let name = "value";
 							for (let count = 2; taken.has(name); count += 1)
 								name = `value_${count}`;
-							return {
-								...fn,
-								parameters: [...fn.parameters, { name, type: "float" }],
-							};
+							// One with no default goes before those with one, as Python asks.
+							const at = fn.parameters.findIndex(
+								(other) => other.default !== undefined,
+							);
+							const parameters = [...fn.parameters];
+							parameters.splice(at === -1 ? parameters.length : at, 0, {
+								name,
+								type: "float",
+							});
+							return { ...fn, parameters };
 						})
 					}
 					className={cn(
@@ -214,6 +250,11 @@ export function FunctionFrame({
 					</ReferenceMenu>
 				)}
 			</div>
+			{refused !== undefined && (
+				<p role="alert" className="mb-2 text-xs text-destructive">
+					{refused}
+				</p>
+			)}
 			{uses > 1 && (
 				<p className="mb-2 text-xs text-foreground-faint">
 					{t`${plural(uses, {

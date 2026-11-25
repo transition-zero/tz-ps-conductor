@@ -5,8 +5,11 @@ import {
 	countUses,
 	fromWireForm,
 	inlineCall,
+	isFunctionName,
+	isParameterName,
 	makeFunction,
 	removeParameter,
+	renameFunction,
 	renameParameter,
 	toWireForm,
 } from "@/features/workflows/functions";
@@ -67,15 +70,58 @@ describe("making a function", () => {
 			{ name: "net", type: "Network" },
 			{ name: "calc", type: "float" },
 		]);
+		expect(made.functionId).toBe("raise-gas");
 		expect(held?.steps[0]).toMatchObject({
+			id: "raise-gas-change",
 			keywords: { p_nom: { $add: { $param: "calc" } } },
 		});
-		expect(findNode(made.form, made.callId)).toMatchObject({
-			step: `function:${made.functionId}`,
+		expect(held?.result).toEqual({ $output: "raise-gas-change" });
+		expect(findNode(made.form, "raise")).toMatchObject({
+			step: "function:raise-gas",
 			keywords: { calc: { $output: "calc" } },
 		});
 		expect(findNode(made.form, "save")).toMatchObject({
-			input: { $output: made.callId },
+			input: { $output: "raise" },
+		});
+	});
+
+	it("makes a step that reads the loop input take it as its network, net", () => {
+		// Arrange
+		const inLoop: WorkflowForm = {
+			...form,
+			steps: [
+				{
+					kind: "loop_until",
+					id: "loop",
+					max_passes: 3,
+					on_limit: "stop",
+					body: [
+						{
+							kind: "step",
+							id: "raise",
+							step: "workflow.change",
+							input: { $loop_input: {} },
+							keywords: { component_type: "Generator", name: "gas" },
+						},
+					],
+				},
+			],
+		};
+
+		// Act
+		const made = makeFunction(
+			inLoop,
+			"raise",
+			{ outputs: [], loops: [] },
+			NETWORK,
+		);
+
+		// Assert
+		expect(readFunctions(made?.form ?? inLoop)[0]?.parameters).toEqual([
+			{ name: "net", type: "Network" },
+		]);
+		expect(findNode(made?.form ?? inLoop, "raise")).toMatchObject({
+			input: { $loop_input: {} },
 		});
 	});
 
@@ -121,6 +167,28 @@ describe("a function's parameters", () => {
 		});
 	});
 
+	it("renames a function, whose id is its name, and every call of it", () => {
+		// Act
+		const renamed = renameFunction(editable, "add-gas", "top-up-by");
+
+		// Assert
+		expect(readFunctions(renamed)[0]).toMatchObject({
+			id: "top-up-by",
+			name: "top-up-by",
+		});
+		expect(findNode(renamed, "top-up")).toMatchObject({
+			step: "function:top-up-by",
+		});
+	});
+
+	it("takes the names the server takes", () => {
+		// Assert
+		expect(isParameterName("step_mw")).toBe(true);
+		expect(isParameterName("id")).toBe(false);
+		expect(isFunctionName("raise-gas")).toBe(true);
+		expect(isFunctionName("raise")).toBe(false);
+	});
+
 	it("removes a parameter from every call", () => {
 		// Act
 		const removed = removeParameter(editable, "add-gas", "mw");
@@ -143,8 +211,12 @@ describe("the demo server's functions", () => {
 		// Assert
 		expect(wire).toEqual(TOP_UP_GAS);
 		expect(checkForm(wire)).toBeUndefined();
-		expect(generateCode(wire)).toContain(
-			"def add_gas(net: Network, mw: float = 10) -> Network:",
+		const code = generateCode(wire);
+		expect(code).toContain(
+			"def add_gas(net: Network, mw: float = 10.0) -> Network:",
+		);
+		expect(code).toContain(
+			'head_start_output = run_function(add_gas, load_output, mw=10.0, id="head-start")',
 		);
 		expect(nodes.nodes.map((node) => node.step_key)).toContain(
 			"top-up-loop/1/top-up/add-gas-change",

@@ -10,7 +10,6 @@ import {
 } from "@/features/workflows/form";
 import {
 	inlineCall,
-	isFunctionsEnabled,
 	makeFunction,
 	readCalledFunction,
 } from "@/features/workflows/functions";
@@ -179,29 +178,27 @@ export function NodeActions({
 							<GitBranchIcon />
 							{t`Wrap in an If`}
 						</DropdownMenuItem>
-						{isFunctionsEnabled() && (
-							<DropdownMenuItem
-								onClick={() => {
-									const item = flattenColumn(column).find(
-										(held) => held.id === id,
-									);
-									if (item === undefined) return;
-									const made = makeFunction(form, id, item.scope, item.takes);
-									if (made === undefined) return;
-									edit(() => made.form);
-									useFolds
-										.getState()
-										.setFolded(draftKey, [`call:${made.callId}`], true);
-									useEditorStore.setState({
-										focusId: made.callId,
-										selectedId: made.callId,
-									});
-								}}
-							>
-								<FunctionSquareIcon />
-								{t`Make a function`}
-							</DropdownMenuItem>
-						)}
+						<DropdownMenuItem
+							onClick={() => {
+								const item = flattenColumn(column).find(
+									(held) => held.id === id,
+								);
+								if (item === undefined) return;
+								const made = makeFunction(form, id, item.scope, item.takes);
+								if (made === undefined) return;
+								edit(() => made.form);
+								useFolds
+									.getState()
+									.setFolded(draftKey, [`call:${made.callId}`], true);
+								useEditorStore.setState({
+									selectedId: made.callId,
+									namingFunction: made.functionId,
+								});
+							}}
+						>
+							<FunctionSquareIcon />
+							{t`Make a function`}
+						</DropdownMenuItem>
 						{isCall && (
 							<DropdownMenuItem
 								onClick={() => edit((held) => inlineCall(held, id))}

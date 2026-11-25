@@ -31,10 +31,14 @@ interface EditorState {
 	clipboard: IdNode | undefined;
 	// The node being dragged to a new place.
 	dragId: string | undefined;
+	// A function just made, whose name the canvas asks for.
+	namingFunction: string | undefined;
+	// The step key of the node selected, which tells apart two open calls of a function.
+	selectedKey: string | undefined;
 	// An earlier saved version the canvas shows read only, in place of the draft.
 	viewing: { versionId: string; number: number } | undefined;
 	enter: (key: string) => void;
-	select: (id: string | undefined, tab?: DockTab) => void;
+	select: (id: string | undefined, tab?: DockTab, key?: string) => void;
 	choosePass: (loopKey: string, pass: number) => void;
 	showRun: (runId: string | undefined) => void;
 }
@@ -53,6 +57,8 @@ export const useEditorStore = create<EditorState>()((set) => ({
 	clipboard: undefined,
 	dragId: undefined,
 	viewing: undefined,
+	namingFunction: undefined,
+	selectedKey: undefined,
 	enter: (key) =>
 		set((state) =>
 			state.key === key
@@ -71,8 +77,12 @@ export const useEditorStore = create<EditorState>()((set) => ({
 						viewing: undefined,
 					},
 		),
-	select: (id, tab) =>
-		set((state) => ({ selectedId: id, dockTab: tab ?? state.dockTab })),
+	select: (id, tab, key) =>
+		set((state) => ({
+			selectedId: id,
+			selectedKey: key,
+			dockTab: tab ?? state.dockTab,
+		})),
 	choosePass: (loopKey, pass) =>
 		set((state) => ({ passes: { ...state.passes, [loopKey]: pass } })),
 	showRun: (runId) => set({ shownRunId: runId, passes: {} }),

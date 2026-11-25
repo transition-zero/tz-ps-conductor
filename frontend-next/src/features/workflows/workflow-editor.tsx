@@ -16,7 +16,6 @@ import {
 	describeFunctions,
 	FUNCTION_STEP,
 	fromWireForm,
-	isFunctionsEnabled,
 } from "@/features/workflows/functions";
 import { buildColumn } from "@/features/workflows/layout";
 import { findPassPlace } from "@/features/workflows/place";
@@ -212,10 +211,7 @@ function LoadedEditor({
 	const { t } = useLingui();
 	const functionGroup = t`This workflow`;
 	const steps = useMemo(
-		() =>
-			isFunctionsEnabled()
-				? [...catalogue, ...describeFunctions(form, catalogue, functionGroup)]
-				: catalogue,
+		() => [...catalogue, ...describeFunctions(form, catalogue, functionGroup)],
 		[catalogue, form, functionGroup],
 	);
 	const column = useMemo(() => buildColumn(form, steps), [form, steps]);
@@ -270,11 +266,18 @@ function LoadedEditor({
 			if (shown.liveRun === undefined && !isReadOnly) actions.start({});
 		},
 		runToSelected: () => {
-			const { selectedId, passes } = useEditorStore.getState();
+			const { selectedId, selectedKey, passes } = useEditorStore.getState();
 			const found =
 				selectedId === undefined
 					? undefined
-					: findPassPlace(column, selectedId, shown.nodes, passes);
+					: findPassPlace(
+							column,
+							selectedId,
+							shown.nodes,
+							passes,
+							undefined,
+							selectedKey,
+						);
 			if (found !== undefined && shown.liveRun === undefined && !isReadOnly)
 				actions.start({ upTo: found.key });
 		},

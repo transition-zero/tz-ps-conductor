@@ -22,6 +22,7 @@ export function RunsPane() {
 	const { t } = useLingui();
 	const { shown, startRun, project, name, column, stored } = useEditor();
 	const selectedId = useEditorStore((state) => state.selectedId);
+	const selectedKey = useEditorStore((state) => state.selectedKey);
 	const shownRunId = useEditorStore((state) => state.shownRunId);
 	const picked = useEditorStore((state) => state.passes);
 	const relative = useRelativeTime();
@@ -33,7 +34,14 @@ export function RunsPane() {
 	const selected =
 		selectedId === undefined
 			? undefined
-			: findPassPlace(column, selectedId, shown.nodes, picked);
+			: findPassPlace(
+					column,
+					selectedId,
+					shown.nodes,
+					picked,
+					undefined,
+					selectedKey,
+				);
 	const isBusy = shown.liveRun !== undefined;
 	// What stopped the shown run, or the loop that ran out of passes, read from its nodes.
 	const problem = shown.nodes?.nodes.find(

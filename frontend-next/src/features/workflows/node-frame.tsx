@@ -129,10 +129,12 @@ export function NodeFrame({
 					aria-selected={selected}
 					data-node-id={node.id}
 					aria-label={t`${frameLabel} ${node.id}`}
-					onClick={() => useEditorStore.getState().select(node.id)}
+					onClick={() =>
+						useEditorStore.getState().select(node.id, undefined, key)
+					}
 					onFocus={(event) => {
 						if (event.target === event.currentTarget)
-							useEditorStore.getState().select(node.id);
+							useEditorStore.getState().select(node.id, undefined, key);
 					}}
 					onKeyDown={onKeyDown}
 					draggable={!editor.isReadOnly}

@@ -134,10 +134,12 @@ export function StepNode({
 					role="treeitem"
 					aria-label={t`${label} step ${node.id}`}
 					aria-selected={selected}
-					onClick={() => useEditorStore.getState().select(node.id)}
+					onClick={() =>
+						useEditorStore.getState().select(node.id, undefined, key)
+					}
 					onFocus={(event) => {
 						if (event.target === event.currentTarget)
-							useEditorStore.getState().select(node.id);
+							useEditorStore.getState().select(node.id, undefined, key);
 					}}
 					onKeyDown={onKeyDown}
 					draggable={!editor.isReadOnly}

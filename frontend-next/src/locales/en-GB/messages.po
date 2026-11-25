@@ -909,6 +909,10 @@ msgstr "A constraint: two sides and a sense, such as <="
 msgid "A copy you can change without touching the original."
 msgstr "A copy you can change without touching the original."
 
+#: src/features/workflows/function-frame.tsx
+msgid "A function's name is lower-case words joined by hyphens, as raise-gas, and no Python keyword."
+msgstr "A function's name is lower-case words joined by hyphens, as raise-gas, and no Python keyword."
+
 #: src/features/drafts/store.ts
 msgid "A larger draft can slow this tab. Save it soon."
 msgstr "A larger draft can slow this tab. Save it soon."
@@ -957,6 +961,14 @@ msgstr "a number"
 #: src/features/workflows/expression-value.tsx
 msgid "A number worked out over the solved network"
 msgstr "A number worked out over the solved network"
+
+#: src/features/workflows/function-frame.tsx
+msgid "A parameter cannot be named id: every call already passes its own id."
+msgstr "A parameter cannot be named id: every call already passes its own id."
+
+#: src/features/workflows/function-frame.tsx
+msgid "A parameter's name is lower-case words joined by underscores, as step_mw, and no Python keyword."
+msgstr "A parameter's name is lower-case words joined by underscores, as step_mw, and no Python keyword."
 
 #: src/features/projects/projects-page.tsx
 msgid "A project holds your networks and their versions."
@@ -5300,6 +5312,10 @@ msgstr "The file is larger than 1 GiB, the most the server takes."
 msgid "The file is over {megabytes} MB; at most {0} rows."
 msgstr "The file is over {megabytes} MB; at most {0} rows."
 
+#: src/features/workflows/function-frame.tsx
+msgid "The function already has a parameter {name}."
+msgstr "The function already has a parameter {name}."
+
 #: src/features/networks/edit-weightings-dialog.tsx
 msgid "The hours each snapshot stands for in a solve. A value here applies to every snapshot."
 msgstr "The hours each snapshot stands for in a solve. A value here applies to every snapshot."
@@ -5413,6 +5429,10 @@ msgstr "The version was saved, but {name} now has a newer version, so nothing wa
 #: src/features/runs/solve-form.tsx
 msgid "The version was saved, but whether the solve started could not be confirmed."
 msgstr "The version was saved, but whether the solve started could not be confirmed."
+
+#: src/features/workflows/function-frame.tsx
+msgid "The workflow already has a function {name}."
+msgstr "The workflow already has a function {name}."
 
 #: src/features/workflows/workflow-menu.tsx
 msgid "The workflow keeps its history under the new name."

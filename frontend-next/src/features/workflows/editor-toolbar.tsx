@@ -59,6 +59,7 @@ export function EditorToolbar({
 	} = editor;
 	const draft = useWorkflowDraft((state) => state.drafts[editor.draftKey]);
 	const selectedId = useEditorStore((state) => state.selectedId);
+	const selectedKey = useEditorStore((state) => state.selectedKey);
 	const picked = useEditorStore((state) => state.passes);
 	const live = shown.liveRun;
 	const edits = draft?.edits ?? 0;
@@ -66,7 +67,14 @@ export function EditorToolbar({
 	const selected =
 		selectedId === undefined
 			? undefined
-			: findPassPlace(column, selectedId, shown.nodes, picked);
+			: findPassPlace(
+					column,
+					selectedId,
+					shown.nodes,
+					picked,
+					undefined,
+					selectedKey,
+				);
 	const isNew = stored === undefined;
 	const frameIds = listFrameIds(editor.form);
 	const folded = useFolds((state) => state.folds[editor.draftKey]);

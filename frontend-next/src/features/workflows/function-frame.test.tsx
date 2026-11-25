@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { useFolds } from "@/features/workflows/use-folds";
 import { buildDemoHandlers } from "@/test/demo/handlers";
 import { renderWithRouter, screen, userEvent, within } from "@/test/render";
@@ -6,11 +6,7 @@ import { server } from "@/test/server";
 
 describe("a function in the editor", () => {
 	beforeEach(() => {
-		vi.stubEnv("VITE_WORKFLOW_DEMO", "true");
 		useFolds.setState({ folds: {} });
-	});
-	afterEach(() => {
-		vi.unstubAllEnvs();
 	});
 
 	it("opens a call in place, shared by every use, and offers the function as a step", async () => {
@@ -52,27 +48,5 @@ describe("a function in the editor", () => {
 			await screen.findByRole("option", { name: /add-gas/ }),
 		).toBeInTheDocument();
 		expect(screen.getByText("This workflow")).toBeInTheDocument();
-	});
-
-	it("is not offered against a real server", async () => {
-		// Arrange
-		vi.stubEnv("VITE_WORKFLOW_DEMO", "");
-		server.use(...buildDemoHandlers());
-		const user = userEvent.setup();
-		await renderWithRouter({
-			initialLocation: "/projects/Demo/workflows/raise-gas",
-		});
-		const node = await screen.findByRole("treeitem", {
-			name: "Solve step solve",
-		});
-
-		// Act
-		await user.hover(node);
-		await user.click(screen.getByRole("button", { name: "More for solve" }));
-
-		// Assert
-		expect(
-			screen.queryByRole("menuitem", { name: "Make a function" }),
-		).toBeNull();
 	});
 });

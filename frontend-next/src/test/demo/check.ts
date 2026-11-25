@@ -330,6 +330,24 @@ export function checkForm(form: WorkflowForm): WorkflowRefusal | undefined {
 		);
 	const functions = readWireFunctions(form);
 	for (const [at, held] of functions.entries()) {
+		let withDefault: string | undefined;
+		for (const parameter of held.parameters) {
+			if (parameter.name === "id")
+				return refuse(
+					"the parameter name 'id' is the keyword that run_function takes",
+					null,
+					null,
+					`functions.${at}`,
+				);
+			if (withDefault !== undefined && parameter.default === undefined)
+				return refuse(
+					`the parameter '${parameter.name}' has no default, so it must come before '${withDefault}', which has one`,
+					null,
+					null,
+					`functions.${at}`,
+				);
+			if (parameter.default !== undefined) withDefault ??= parameter.name;
+		}
 		const refused = checkNodes(
 			held.steps,
 			{

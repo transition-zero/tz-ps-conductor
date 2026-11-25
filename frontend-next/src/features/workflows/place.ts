@@ -21,17 +21,22 @@ export function findPassPlace(
 	nodes: WorkflowRunNodes | undefined,
 	picked: Readonly<Record<string, number>>,
 	place: PassPlace = TOP,
+	// The key of the use selected, where a function's step shows under more than one call.
+	within?: string,
 ): { item: ColumnItem; place: PassPlace; key: string } | undefined {
 	for (const item of items) {
 		if (item.id === id) return { item, place, key: buildStepKey(place, id) };
 		if (item.kind === "step") {
 			if (item.body === undefined) continue;
+			if (within !== undefined && !within.split("/").includes(item.id))
+				continue;
 			const found = findPassPlace(
 				item.body.items,
 				id,
 				nodes,
 				picked,
 				enterCall(place, item.id),
+				within,
 			);
 			if (found !== undefined) return found;
 			continue;
@@ -43,7 +48,14 @@ export function findPassPlace(
 			inner = enterPass(place, item.id, pass);
 		}
 		for (const block of item.blocks) {
-			const found = findPassPlace(block.items, id, nodes, picked, inner);
+			const found = findPassPlace(
+				block.items,
+				id,
+				nodes,
+				picked,
+				inner,
+				within,
+			);
 			if (found !== undefined) return found;
 		}
 	}
