@@ -12,7 +12,6 @@ from tests.steps.api_client import (
     add_components,
     create_network,
     create_project,
-    get,
     network_url,
     patch_bytes,
 )
@@ -27,8 +26,6 @@ _READ_COMPONENTS: tuple[dict[str, Any], ...] = (
     {"component_type": "Load", "name": "demand", "bus": "zone_1"},
     {"component_type": "Load", "name": "spare", "bus": "zone_1"},
 )
-
-_KIND_TOKENS = {"load": "loads", "generator": "generators"}
 
 
 @dataclass
@@ -96,45 +93,6 @@ def _(lifecycle_context: LifecycleContext, series_read_context: SeriesReadContex
     )
 
 
-@when("the series of the read network are read")
-def _(lifecycle_context: LifecycleContext) -> None:
-    lifecycle_context.response = get(_client(lifecycle_context), _series_url())
-
-
-@when(parsers.parse('the series of network "{network}" of "{project}" are read'))
-def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
-    lifecycle_context.response = get(_client(lifecycle_context), _series_url(project, network))
-
-
-def _list_held(series: SeriesByToken) -> set[str]:
-    return {
-        f"{token}.{attribute}.{name}"
-        for token, attributes in series.items()
-        for attribute, components in attributes.items()
-        for name in components
-    }
-
-
 @then("the read holds every series as written")
 def _(lifecycle_context: LifecycleContext, series_read_context: SeriesReadContext) -> None:
     assert _body(lifecycle_context)["series"] == series_read_context.written
-
-
-@then(parsers.re(r'the read holds exactly "(?P<held>[^"]*)"'))
-def _(lifecycle_context: LifecycleContext, held: str) -> None:
-    expected = {identity.strip() for identity in held.split(",") if identity.strip()}
-    assert _list_held(_body(lifecycle_context)["series"]) == expected, _body(lifecycle_context)
-
-
-def _find_values(context: LifecycleContext, kind: str, name: str, attribute: str) -> list[Any]:
-    held: list[Any] = _body(context)["series"][_KIND_TOKENS[kind]][attribute][name]
-    return held
-
-
-@then("the read names the remembered version, in its body and its ETag")
-def _(lifecycle_context: LifecycleContext) -> None:
-    assert lifecycle_context.version_id, "no version was remembered"
-    assert lifecycle_context.response is not None
-    version_id = lifecycle_context.version_id
-    assert _body(lifecycle_context)["version_id"] == version_id, _body(lifecycle_context)
-    assert lifecycle_context.response.headers["ETag"] == f'"{version_id}"'

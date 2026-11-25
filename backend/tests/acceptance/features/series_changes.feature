@@ -27,6 +27,7 @@ Feature: Changing a network's series
     Then the run succeeds
     When the modeller changes the series, setting the p_set of load "demand" to 30, 20
     Then the network is not run
+    And the network names no run as the source of its results
 
   Scenario: A series change that changes nothing keeps the results of the solve before it
     Given a project with the "two-snapshot dispatch" network

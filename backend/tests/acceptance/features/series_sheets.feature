@@ -6,13 +6,13 @@ Feature: Downloading one value's series across components as a sheet
 
   Scenario: A sheet has a column for each component that holds the series, in the order asked for
     Given a project with a PyPSA network over the snapshots "t0", "t1", "t2"
-    And the network holds generator "plain" on bus "electricity"
-    And the network holds generator "idle" on bus "electricity"
     And the network holds generator "+plus" on bus "electricity"
-    And the network's generator "plain" holds a p_max_pu series
+    And the network holds generator "idle" on bus "electricity"
+    And the network holds generator "plain" on bus "electricity"
     And the network's generator "+plus" holds a p_max_pu series
-    When the modeller downloads the p_max_pu series of generators "+plus", "idle" and "plain" as a sheet
-    Then the sheet has a column for generators "+plus" and "plain", in that order
+    And the network's generator "plain" holds a p_max_pu series
+    When the modeller downloads the p_max_pu series of generators "plain", "idle" and "+plus" as a sheet
+    Then the sheet has a column for generators "plain" and "+plus", in that order
     And the sheet holds each one's series as set, over the snapshots "t0", "t1", "t2"
 
   Scenario: A name and a snapshot a spreadsheet would run as a formula are guarded

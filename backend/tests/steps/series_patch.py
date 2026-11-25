@@ -10,7 +10,7 @@ import json
 from typing import Any
 
 from pytest_bdd import given, parsers, then, when
-from tz_ps_models import ObjectKey, SeriesIdentity
+from tz_ps_models import SeriesIdentity
 
 from tests.acceptance.dsl.templates import SINGLE_SNAPSHOT_DISPATCH
 from tests.steps.api_client import (
@@ -25,8 +25,6 @@ from tests.steps.api_client import (
     patch_bytes,
 )
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
-from tz_ps_conductor.dependencies import get_object_store
-from tz_ps_conductor.series_patch import STAGING_KEY_PREFIX
 
 TWO_TIMESTEPS = ("t0", "t1")
 
@@ -117,12 +115,6 @@ def _(lifecycle_context: LifecycleContext, wording: str) -> None:
 def _(lifecycle_context: LifecycleContext) -> None:
     assert lifecycle_context.version_id, "no version was remembered"
     assert _fetch_network(lifecycle_context)["version_id"] == lifecycle_context.version_id
-
-
-@then("the object store holds no staged object")
-def _(lifecycle_context: LifecycleContext) -> None:
-    held = list(get_object_store().iterate_keys_under(ObjectKey(STAGING_KEY_PREFIX)))
-    assert held == [], held
 
 
 @then(parsers.parse('the network reports status "{status}"'))

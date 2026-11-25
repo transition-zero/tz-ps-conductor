@@ -52,8 +52,3 @@ def _(
     lifecycle_context.response = response
     lifecycle_context.run_id = response.json()["id"]
     lifecycle_context.run_ids.append(lifecycle_context.run_id)
-
-
-@then(parsers.parse('the run reads method "{method}"'))
-def _(lifecycle_context: LifecycleContext, method: str) -> None:
-    assert _body(lifecycle_context)["method"] == method, _body(lifecycle_context)

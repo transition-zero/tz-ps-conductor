@@ -222,13 +222,18 @@ def test_the_log_of_a_cancelled_run_is_complete(
     # Arrange
     path = _create_network(client, aliases)
     write_next_run_instruction(conductor_server.solver_harness, SolveUntilCancelled())
-    run_id = _submit(client, path)
-    wait_until(
-        lambda: is_run_instruction_claimed(conductor_server.solver_harness, run_id),
-        f"the solver to start the run {run_id!r}",
-    )
-    cancelled = client.post(f"/runs/{run_id}/cancel")
-    _wait_until_ended(client, run_id)
+    run_id: str | None = None
+    try:
+        run_id = _submit(client, path)
+        wait_until(
+            lambda: is_run_instruction_claimed(conductor_server.solver_harness, run_id),
+            f"the solver to start the run {run_id!r}",
+        )
+    finally:
+        write_next_run_instruction(conductor_server.solver_harness, None)
+        if run_id is not None:
+            cancelled = client.post(f"/runs/{run_id}/cancel")
+            _wait_until_ended(client, run_id)
 
     # Act
     page = _read_log(client, run_id)
