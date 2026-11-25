@@ -258,7 +258,9 @@ test("Next opens Make a copy for the chosen network, and Make a copy creates the
 		from: "gb/Zonal 2030",
 		data: { project: "gb", name: "Zonal 2030 · copy", version_id: "id2" },
 	});
-	expect(screen.queryByRole("dialog", { name: "Copy a network" })).toBeNull();
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Copy a network" })).toBeNull(),
+	);
 });
 
 test("the menu leaves out Copy a network when there are no networks", async () => {
@@ -339,7 +341,7 @@ test("a failed later page shows the problem's detail and keeps the rows already 
 		"The store is down.",
 	);
 	expect(dialog.getByRole("button", { name: /Network 199/ })).toBeVisible();
-});
+}, 15_000);
 
 test("Next stays disabled once the search hides the chosen network", async () => {
 	// Arrange

@@ -14,6 +14,8 @@ import {
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
+import { storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
 	renderWithRouter,
@@ -435,4 +437,174 @@ test("the ⋯ menu lists the network's actions, with Move to project… and Expo
 		"true",
 		null,
 	]);
+});
+
+test("with a draft, Save and solve keeps the slot while a run is in flight, and Cancel solve moves to the ⋯ menu", async () => {
+	// Arrange
+	runs = [run("running", 121)];
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+		baseVersion: "id5",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "Z1 gas",
+				patch: { p_nom: 2000 },
+				before: { p_nom: 1600 },
+			},
+		],
+		series: {},
+	});
+	await renderWithRouter({ initialLocation: NETWORK });
+	expect(
+		await screen.findByRole("button", { name: "Save and solve" }),
+	).toBeVisible();
+	expect(screen.queryByRole("button", { name: "Cancel solve" })).toBeNull();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Network menu" }));
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Cancel solve" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Cancel solve" }),
+	).toBeVisible();
+});
+
+test("a stale draft keeps Cancel solve in the ⋯ menu while a run is in flight", async () => {
+	// Arrange
+	runs = [run("running", 121)];
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+		baseVersion: "id4",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "Z1 gas",
+				patch: { p_nom: 2000 },
+				before: { p_nom: 1600 },
+			},
+		],
+		series: {},
+	});
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("region", { name: "Stale draft" });
+	expect(screen.queryByRole("button", { name: "Cancel solve" })).toBeNull();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Network menu" }));
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Cancel solve" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Cancel solve" }),
+	).toBeVisible();
+});
+
+test("the ⋯ menu's Cancel solve keeps naming the network it was opened for after the route moves to another", async () => {
+	// Arrange
+	runs = [run("running", 121)];
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+		baseVersion: "id5",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "Z1 gas",
+				patch: { p_nom: 2000 },
+				before: { p_nom: 1600 },
+			},
+		],
+		series: {},
+	});
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Network menu" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Cancel solve" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Cancel solve" }),
+	);
+
+	// Act
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name",
+			params: { project: "gb", name: "other" },
+		}),
+	);
+
+	// Assert
+	expect(dialog.getByText(/zonal/)).toBeVisible();
+	expect(dialog.queryByText(/other/)).toBeNull();
+});
+
+test("the ⋯ menu's Cancel solve cancels the run it was opened for, though another run takes the slot", async () => {
+	// Arrange
+	server.use(
+		getCancelRunMockHandler(({ params }) => {
+			cancelled.push(String(params.id));
+			return run("cancelled");
+		}),
+	);
+	runs = [run("running", 121)];
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+		baseVersion: "id5",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "Z1 gas",
+				patch: { p_nom: 2000 },
+				before: { p_nom: 1600 },
+			},
+		],
+		series: {},
+	});
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "Save and solve" });
+	await userEvent.click(screen.getByRole("button", { name: "Network menu" }));
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Cancel solve" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Cancel solve" }),
+	);
+	runs = [{ ...run("queued"), id: "r2" }];
+	await act(() => vi.advanceTimersByTimeAsync(5000));
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel solve" }));
+
+	// Assert
+	await waitFor(() => expect(cancelled).toEqual(["r1"]));
+});
+
+test("a draft of series alone takes the slot from Cancel solve, which moves to the ⋯ menu", async () => {
+	// Arrange
+	runs = [run("running", 121)];
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+		baseVersion: "id5",
+		entries: [],
+		series: { generators: { p_max_pu: { "Z2 wind": { "0": "0.5" } } } },
+	});
+	await renderWithRouter({ initialLocation: NETWORK });
+	expect(
+		await screen.findByRole("button", { name: "Save and solve" }),
+	).toBeVisible();
+	expect(screen.queryByRole("button", { name: "Cancel solve" })).toBeNull();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Network menu" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("menuitem", { name: "Cancel solve" }),
+	).toBeVisible();
 });

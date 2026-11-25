@@ -56,6 +56,7 @@ function DropdownMenuContent({
 	side = "bottom",
 	sideOffset = 4,
 	variant,
+	container,
 	className,
 	children,
 	...props
@@ -64,9 +65,10 @@ function DropdownMenuContent({
 		MenuPrimitive.Positioner.Props,
 		"align" | "alignOffset" | "side" | "sideOffset"
 	> &
+	Pick<MenuPrimitive.Portal.Props, "container"> &
 	VariantProps<typeof contentVariants>) {
 	return (
-		<MenuPrimitive.Portal>
+		<MenuPrimitive.Portal container={container}>
 			<MenuPrimitive.Positioner
 				className="isolate z-50 outline-none"
 				align={align}

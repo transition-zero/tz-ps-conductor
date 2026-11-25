@@ -404,7 +404,11 @@ A step can return a `Network`, a plain value, or a frozen Pydantic model of thes
   its 8760 hours. The reads that the HTTP API has today use the same cut: a page of
   components (`contracts/openapi/core-api.yaml:4161-4200`) and a window of timesteps
   (`contracts/openapi/core-api.yaml:3115-3140`). A network with 10,000 components in one
-  series table gives a wide preview, because only the rows are cut.
+  series table gives a wide preview, because only the rows are cut. A series table names its
+  first column `timestep` and each later column for a component, so a component named
+  `timestep` gives the table two columns of that name. A reader of a `PreviewTable`, the HTTP
+  route of sub-issue 6 and the side panel of sub-issue 8 included, therefore reads a cell by
+  its column index, never by its column name.
 - **Option B: the component tables only, with no series.** Consequences: the preview is
   small. A modeller does not see a load profile or a dispatch, which is the main output of
   a solve.

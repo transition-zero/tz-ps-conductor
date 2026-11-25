@@ -18,9 +18,11 @@ import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getGetNetworkSnapshotWeightingsMockHandler,
+	getGetNetworkVersionMockHandler,
 	getListAllNetworksMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
+	getUpdateNetworkMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetProjectQueryKey } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import {
@@ -39,7 +41,10 @@ import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs
 import { HttpResponse } from "msw";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
+import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { NETWORKS_SORTS } from "@/features/networks/constants";
+import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
+import { queryObserversNotified } from "@/test/query";
 import {
 	act,
 	fireEvent,
@@ -552,6 +557,154 @@ test("renaming from the ⋯ moves the page to the new name, keeping its search a
 	expect(
 		afterRename.filter((path) => /\/projects\/Aurelia(\/|$)/.test(path)),
 	).toEqual([]);
+});
+
+test("renaming a project takes the drafts of its networks to the new name", async () => {
+	// Arrange
+	const drafted = (name: string) => ({
+		baseVersion: "v1",
+		entries: [
+			{
+				op: "update",
+				type: "buses",
+				name,
+				patch: { v_nom: 400 },
+				before: { v_nom: 220 },
+			},
+		],
+		series: {},
+	});
+	const stored = (project: string, name: string) =>
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey(project, name));
+	storeInIndexedDb(
+		"conductor",
+		DRAFT_STORE,
+		draftKey("Aurelia", "A"),
+		drafted("a1"),
+	);
+	storeInIndexedDb(
+		"conductor",
+		DRAFT_STORE,
+		draftKey("Aurelia", "B"),
+		drafted("b1"),
+	);
+	storeInIndexedDb(
+		"conductor",
+		DRAFT_STORE,
+		draftKey("Taken", "C"),
+		drafted("t1"),
+	);
+	acceptRenames();
+	server.use(
+		getGetNetworkMockHandler(({ params }) =>
+			network(String(params.name), 1, {
+				project: String(params.project),
+				version_id: "v1",
+			}),
+		),
+		getGetNetworkVersionMockHandler(({ params }) => ({
+			version_id: String(params.versionId),
+			version_number: 1,
+			title: "Edit 1",
+			created_at: "2026-11-01T09:30:00Z",
+			copied_from: null,
+			parent_version_id: null,
+			status: "not_run",
+		})),
+	);
+	const { router } = await openPage();
+
+	// Act
+	await renameTo("Aurelia v2");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.history.location.pathname).toBe("/projects/Aurelia%20v2"),
+	);
+	await act(() => draftsSettled());
+	expect(stored("Aurelia v2", "A")).toMatchObject(drafted("a1"));
+	expect(stored("Aurelia v2", "B")).toMatchObject(drafted("b1"));
+	expect(stored("Aurelia", "A")).toBeUndefined();
+	expect(stored("Aurelia", "B")).toBeUndefined();
+	expect(stored("Taken", "C")).toEqual(drafted("t1"));
+	expect(stored("Aurelia v2", "C")).toBeUndefined();
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name",
+			params: { project: "Aurelia v2", name: "A" },
+		}),
+	);
+	expect(
+		await screen.findByRole("button", {
+			name: "Version 1, draft with 1 change, open versions",
+		}),
+	).toBeVisible();
+});
+
+test("a project rename tells the person of each network's draft that stayed under the old name", async () => {
+	// Arrange
+	const drafted = (name: string) => ({
+		baseVersion: "v1",
+		entries: [
+			{
+				op: "update",
+				type: "buses",
+				name,
+				patch: { v_nom: 400 },
+				before: { v_nom: 220 },
+			},
+		],
+		series: {},
+	});
+	const unreadable = { baseVersion: "v1", entries: "from a later build" };
+	const stored = (project: string, name: string) =>
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey(project, name));
+	storeInIndexedDb(
+		"conductor",
+		DRAFT_STORE,
+		draftKey("Aurelia", "A"),
+		drafted("a1"),
+	);
+	storeInIndexedDb(
+		"conductor",
+		DRAFT_STORE,
+		draftKey("Aurelia v2", "A"),
+		drafted("theirs"),
+	);
+	storeInIndexedDb(
+		"conductor",
+		DRAFT_STORE,
+		draftKey("Aurelia", "B"),
+		unreadable,
+	);
+	acceptRenames();
+	const { router } = await openPage();
+
+	// Act
+	await renameTo("Aurelia v2");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"A in Aurelia v2 already had a draft in this browser, so the draft made in Aurelia was not moved.",
+		),
+	).toBeVisible();
+	expect(
+		await screen.findByText(
+			"This browser would not move your draft of B to Aurelia v2.",
+		),
+	).toBeVisible();
+	expect(
+		screen.getByText("It stays in this browser under the old name, Aurelia."),
+	).toBeVisible();
+	await waitFor(() =>
+		expect(router.history.location.pathname).toBe("/projects/Aurelia%20v2"),
+	);
+	await act(() => draftsSettled());
+	expect(stored("Aurelia", "A")).toEqual(drafted("a1"));
+	expect(stored("Aurelia v2", "A")).toEqual(drafted("theirs"));
+	expect(stored("Aurelia", "B")).toEqual(unreadable);
+	expect(stored("Aurelia v2", "B")).toBeUndefined();
 });
 
 test("a name already taken from the ⋯ keeps the title's editor open with the server's word", async () => {
@@ -1226,6 +1379,7 @@ test("a network imported into an empty project goes with it when the project is 
 		getGetCapabilitiesMockHandler({
 			network_history: available,
 			run_measures: available,
+			mcp_server: available,
 			network_files: {
 				...available,
 				formats: [
@@ -1920,12 +2074,13 @@ test("a read that lands while every network is being deleted does not bring them
 	await screen.findByRole("button", { name: "Import a network" });
 
 	// Act
-	await act(() => queryClient.refetchQueries());
+	await act(async () => {
+		await queryClient.refetchQueries();
+		await queryObserversNotified();
+	});
 
 	// Assert
-	await expect(
-		screen.findByRole("grid", { name: "Networks" }, { timeout: 300 }),
-	).rejects.toThrow();
+	expect(screen.queryByRole("grid", { name: "Networks" })).toBeNull();
 	expect(
 		screen.getByRole("button", { name: "Import a network" }),
 	).toBeVisible();
@@ -2088,4 +2243,56 @@ test("while the networks load, placeholder rows stand in for the table", async (
 	expect(
 		await screen.findByRole("grid", { name: "Networks" }),
 	).toBeInTheDocument();
+});
+
+test("renaming a network from its row's ⋯ moves its draft to the new name", async () => {
+	// Arrange
+	const draft = {
+		baseVersion: "v1",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "g1",
+				patch: { p_nom: 20 },
+				before: { p_nom: 10 },
+			},
+		],
+		series: {},
+	};
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("Aurelia", "A"), draft);
+	server.use(
+		getUpdateNetworkMockHandler(async ({ request }) => {
+			const { name } = (await request.json()) as { name: string };
+			networks = networks.map((each) =>
+				each.name === "A" ? { ...each, name } : each,
+			);
+			return network(name, 0);
+		}),
+	);
+	await openPage();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Actions for A" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Rename…" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Rename network" }),
+	);
+	const input = dialog.getByLabelText("Name");
+	await userEvent.clear(input);
+
+	// Act
+	await userEvent.type(input, "A 2030{Enter}");
+
+	// Assert
+	expect(await screen.findByText("Renamed to A 2030")).toBeVisible();
+	await act(() => draftsSettled());
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("Aurelia", "A 2030")),
+	).toMatchObject({ baseVersion: "v1", entries: draft.entries });
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("Aurelia", "A")),
+	).toBeUndefined();
 });

@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import { TabLink } from "@/components/tab-link";
+import { DraftHeaderControls } from "@/features/drafts/draft-header-controls";
 import { RunControls } from "@/features/runs/run-controls";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
 import { NetworkMenu } from "@/features/shell/network-menu";
@@ -51,6 +52,7 @@ export function NetworkTabs() {
 				))}
 			</nav>
 			<div className="flex shrink-0 items-center gap-2">
+				{!readOnly && <DraftHeaderControls project={project} name={name} />}
 				<NetworkMenu />
 				{(!readOnly || keepsHistory) && (
 					<span aria-hidden className="mx-1 h-5 w-px bg-border" />

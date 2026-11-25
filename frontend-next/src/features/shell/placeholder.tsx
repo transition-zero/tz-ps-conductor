@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 
-type Page = "projects" | "map" | "visualisation" | "history" | "solve";
+type Page = "projects" | "visualisation" | "history" | "solve";
 
 export function Placeholder({
 	page,
@@ -13,7 +13,6 @@ export function Placeholder({
 	const { t } = useLingui();
 	const titles: Record<Page, string> = {
 		projects: t`Projects`,
-		map: t`Map`,
 		visualisation: t`Visualisation`,
 		history: t`History`,
 		solve: t`Solve`,

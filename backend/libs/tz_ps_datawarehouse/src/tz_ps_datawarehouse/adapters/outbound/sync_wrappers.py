@@ -5,6 +5,7 @@ from datetime import datetime
 
 from tz_ps_models import (
     AuthoringStep,
+    ColumnSelection,
     ComponentSelection,
     CopiedFrom,
     ExportOutcome,
@@ -252,7 +253,7 @@ class SyncNetworkWarehouse:
         key: NetworkKey,
         *,
         version_id: VersionId | None = None,
-        components: ComponentSelection | None = None,
+        components: ComponentSelection | ColumnSelection | None = None,
     ) -> NetworkDocument:
         return self._loop_thread.run_until_complete(
             self._networks.get_document(key, version_id=version_id, components=components)

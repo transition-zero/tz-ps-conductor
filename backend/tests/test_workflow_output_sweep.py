@@ -217,15 +217,15 @@ def test_a_read_of_an_output_that_the_sweep_takes_mid_read_raises_step_output_ex
 
 def test_a_read_of_a_preview_that_the_sweep_takes_mid_read_raises_step_output_expired() -> None:
     run = _run_load(_save_one_bus())
-    contents = run._get_contents()  # noqa: SLF001
-    read_preview = contents.previews.read_preview
+    previews = run._previews  # noqa: SLF001
+    read_preview = previews.read_preview
 
     def _sweep_then_read(step_key: str) -> StepPreview:
         _sweep_during(run)
         return read_preview(step_key)
 
     with (
-        patch.object(contents.previews, "read_preview", _sweep_then_read),
+        patch.object(previews, "read_preview", _sweep_then_read),
         pytest.raises(StepOutputExpiredError, match="were deleted"),
     ):
         run.get_step_preview("names")
