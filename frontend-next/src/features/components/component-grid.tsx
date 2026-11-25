@@ -24,6 +24,7 @@ import {
 } from "@/components/data-grid";
 import { BoolEditor } from "@/features/components/bool-editor";
 import { GREY_BAND, GROUP_BANDS } from "@/features/components/constants";
+import { DraftMark } from "@/features/components/draft-mark";
 import { FieldEditor } from "@/features/components/field-editor";
 import { NameEditor } from "@/features/components/name-editor";
 import {
@@ -40,6 +41,8 @@ import {
 	isSet,
 	isTrueFalse,
 	type OutputValues,
+	requiredEmpty,
+	requiredMessage,
 	stepsOf,
 	type TypeSeries,
 	tickId,
@@ -79,6 +82,9 @@ export interface ComponentGridProps
 	onShownTickedChange?: (keys: string[]) => void;
 	// Names a type in the range menu's messages; a grid that edits nothing has none.
 	noun?: TypeNoun;
+	// The range menu's Edit… and Duplicate…, on a range of one row.
+	onEditRow?: (row: DraftRow) => void;
+	onDuplicateRow?: (row: DraftRow) => void;
 	focusCell?: { rowId: string; colId: string };
 	onFocusCellUsed?: () => void;
 	// The Identity group's columns, in place of the locked name.
@@ -131,6 +137,24 @@ function Refused({
 			/>
 			{children}
 			<span className="sr-only">{t`Refused: ${refusal.message}`}</span>
+		</span>
+	);
+}
+
+// A row the draft adds that leaves a required field empty, which Save waits on. It
+// takes no title under a refusal, whose own title is the server's words.
+function Missing({ message, titled }: { message: string; titled: boolean }) {
+	return (
+		<span
+			title={titled ? message : undefined}
+			className="flex w-full min-w-0 items-center text-destructive"
+		>
+			<span
+				aria-hidden
+				className="pointer-events-none absolute inset-y-0 start-0 w-0.5 bg-destructive"
+			/>
+			<span className="text-foreground-faint">—</span>
+			<span className="sr-only">{message}</span>
 		</span>
 	);
 }
@@ -225,19 +249,6 @@ function headerWidth(field: FieldDescription): number {
 	return (field.name.length + (field.unit?.length ?? 0)) * 7.5 + 72;
 }
 
-function DraftMark({ label }: { label: string }) {
-	return (
-		<>
-			<span
-				aria-hidden
-				data-drafted=""
-				className="pointer-events-none absolute end-0 top-0 size-0 border-s-7 border-t-7 border-s-transparent border-t-draft-mark"
-			/>
-			<span className="sr-only">{label}</span>
-		</>
-	);
-}
-
 function DraftedCell({
 	row,
 	field,
@@ -321,6 +332,8 @@ export function ComponentGrid({
 	shownTicked = NO_TICKS,
 	onShownTickedChange,
 	noun = NO_NOUN,
+	onEditRow,
+	onDuplicateRow,
 	focusCell,
 	onFocusCellUsed,
 	identity,
@@ -354,6 +367,8 @@ export function ComponentGrid({
 		ticked,
 		shownTicked,
 		noun,
+		onEditRow,
+		onDuplicateRow,
 	});
 	const onSelectionChange = useMemo(
 		() =>
@@ -424,6 +439,10 @@ export function ComponentGrid({
 			row === undefined
 				? ({ kind: "none" } as const)
 				: shownOf(field, row.body, row.key, seriesOf(field, row), i18n, words);
+		// A row the draft adds shows a dash, not the default, in a required field it
+		// leaves empty.
+		const missing = (field: FieldDescription, row: DraftRow | undefined) =>
+			row?.status === "created" && requiredEmpty(field, row.body);
 		const savedText = (field: FieldDescription, row: DraftRow) => {
 			const text = shownOrEmpty(i18n, row.saved?.[field.name]);
 			return t`Draft · saved value ${text}`;
@@ -440,6 +459,7 @@ export function ComponentGrid({
 				// text any other shows; a series, a dash or a numeric field's curve is no
 				// value, as a text among the numbers would break the sort.
 				valueGetter: ({ data }) => {
+					if (missing(field, data)) return null;
 					const cell = shown(field, data);
 					if (cell.kind === "none" || cell.kind === "series") return null;
 					if (isNumeric(field)) {
@@ -452,6 +472,7 @@ export function ComponentGrid({
 				},
 				// Matches "1500" as well as the "1,500" the cell shows.
 				getQuickFilterText: ({ data }) => {
+					if (missing(field, data)) return "";
 					const cell = shown(field, data);
 					if (cell.kind === "none") return "";
 					return cell.kind !== "series" && typeof cell.value === "number"
@@ -460,6 +481,17 @@ export function ComponentGrid({
 				},
 				cellRenderer: ({ data }: DataGridCellProps<DraftRow>) => {
 					if (data === undefined) return null;
+					if (missing(field, data))
+						return (
+							<Refused refusals={refusals} row={data.key} field={field.name}>
+								<Missing
+									message={requiredMessage(field)}
+									titled={
+										refusalAt(refusals, data.key, field.name) === undefined
+									}
+								/>
+							</Refused>
+						);
 					const cell = shown(field, data);
 					const changed = data.changed.includes(field.name);
 					const plain =
@@ -520,9 +552,11 @@ export function ComponentGrid({
 						onSpace: (row: DraftRow) => {
 							const edit = scope.current?.edit;
 							if (edit === undefined || !canEdit(row)) return false;
-							const value = isSet(row.body, field.name)
-								? row.body[field.name]
-								: field.default;
+							const value = missing(field, row)
+								? undefined
+								: isSet(row.body, field.name)
+									? row.body[field.name]
+									: field.default;
 							edit(row, field.name, value !== true);
 							return true;
 						},

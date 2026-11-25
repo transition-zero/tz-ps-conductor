@@ -11,12 +11,18 @@ import {
 	getGetNetworkResponseMock,
 	getGetNetworkSeriesIndexMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
-import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import {
+	getGetFrameworkComponentTypeMockHandler,
+	getListFrameworkComponentTypesMockHandler,
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
-import { beforeEach, expect, test } from "vitest";
-import { watchScroll } from "@/components/data-grid/testing";
+import { beforeEach, describe, expect, test } from "vitest";
+import { gridTestId, watchScroll } from "@/components/data-grid/testing";
+import { DRAFT_STORE, draftKey, loadDraft } from "@/features/drafts/store";
 import { useInspector } from "@/features/inspector/use-inspector";
 import { useMapLayout } from "@/features/map/use-map-layout";
+import { PYPSA } from "@/test/components";
+import { storeInIndexedDb } from "@/test/indexed-db";
 import {
 	click,
 	type DrawnFeature,
@@ -167,7 +173,7 @@ async function openSplit(path?: string) {
 
 const types = () => screen.getByRole("group", { name: "Component types" });
 const tab = (name: RegExp) => within(types()).getByRole("button", { name });
-const row = async (grid: string, name: string) => {
+const row = async (grid: string, name: string | RegExp) => {
 	const cell = await within(
 		await screen.findByRole("grid", { name: grid }),
 	).findByRole("gridcell", { name });
@@ -1414,4 +1420,423 @@ test("Show in table from Map view opens the Buses tab with the bus's row highlig
 	expect(await row("Buses", "South")).toHaveAttribute("aria-selected", "true");
 	expect(router.state.location.search).toEqual({ selected: "buses/South" });
 	expect(screen.getAllByText("South bus")).toHaveLength(2);
+});
+
+describe("the draft", () => {
+	const seed = (entries: unknown[]) =>
+		storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+			baseVersion: "v2",
+			entries,
+			series: {},
+		});
+
+	const cell = (name: string, column: string) =>
+		screen.findByTestId(gridTestId.cell(name, column));
+
+	test("the Split table shows a drafted value, marked as changed, and its cells stay read-only", async () => {
+		// Arrange
+		seed([
+			{
+				op: "update",
+				type: "lines",
+				name: "n-c",
+				patch: { s_nom: 700 },
+				before: { s_nom: 1490.4 },
+			},
+		]);
+		await openSplit();
+		await userEvent.click(tab(/^Lines/));
+
+		// Act
+		const power = await cell("n-c", "s_nom");
+		await userEvent.dblClick(power);
+
+		// Assert
+		await waitFor(() => expect(power).toHaveTextContent("700"));
+		expect(power.querySelector("[data-drafted]")).not.toBeNull();
+		expect(
+			(await cell("l00", "s_nom")).querySelector("[data-drafted]"),
+		).toBeNull();
+		expect(screen.queryByRole("textbox")).toBeNull();
+	});
+
+	test("an unfiltered table shows a row added in the draft, whose name does not fly and whose ⋯ opens it view only", async () => {
+		// Arrange
+		seed([
+			{
+				op: "create",
+				type: "generators",
+				name: "G9",
+				body: { bus: "North", p_nom: 50 },
+			},
+		]);
+		const { router } = await openSplit();
+		await userEvent.click(tab(/^Generators/));
+		const added = await row("Generators", /^G9/);
+
+		// Act
+		await userEvent.click(within(added).getByText("G9"));
+
+		// Assert
+		expect(within(added).queryByRole("button", { name: "G9" })).toBeNull();
+		expect(added.querySelector("[data-drafted]")).not.toBeNull();
+		expect(mapDouble.ref.fitBounds).not.toHaveBeenCalled();
+		expect(tab(/^Generators/)).toHaveTextContent("Generators1");
+
+		// Act
+		within(added).getByRole("button", { name: "G9 row actions" }).focus();
+		await userEvent.keyboard("{Enter}");
+		await userEvent.click(
+			within(await screen.findByRole("menu")).getByRole("menuitem", {
+				name: "Open in inspector",
+			}),
+		);
+
+		// Assert
+		const panel = within(
+			await screen.findByRole("complementary", { name: "G9" }),
+		);
+		expect(router.state.location.search).toEqual({
+			selected: "generators/G9",
+		});
+		expect(
+			await panel.findByText("Added in the draft; edit it in Components"),
+		).toBeVisible();
+		expect(panel.queryByRole("button", { name: "Edit" })).toBeNull();
+	});
+
+	test("a bus filter shows the saved rows at that bus with their draft values, and leaves out added rows", async () => {
+		// Arrange
+		seed([
+			{
+				op: "update",
+				type: "generators",
+				name: "wind",
+				patch: { p_nom: 120 },
+				before: { p_nom: 100 },
+			},
+			{
+				op: "create",
+				type: "generators",
+				name: "G9",
+				body: { bus: "North", p_nom: 50 },
+			},
+		]);
+		await openMap();
+		rightClick("buses", named("buses", "North"));
+		await userEvent.click(
+			within(await screen.findByRole("menu")).getByRole("menuitem", {
+				name: "Show in table",
+			}),
+		);
+
+		// Act
+		await userEvent.click(tab(/^Generators/));
+
+		// Assert
+		await waitFor(async () =>
+			expect(await cell("wind", "p_nom")).toHaveTextContent("120"),
+		);
+		expect(tab(/^Generators/)).toHaveTextContent("Generators1");
+		expect(
+			within(screen.getByRole("grid", { name: "Generators" })).queryByText(
+				"G9",
+			),
+		).toBeNull();
+	});
+
+	test("a row the draft renames shows its draft name, marked, and flies and selects by its saved name", async () => {
+		// Arrange
+		seed([
+			{
+				op: "update",
+				type: "lines",
+				name: "n-c",
+				patch: { name: "n-c2" },
+				before: { name: "n-c" },
+			},
+		]);
+		const { router } = await openSplit();
+		await userEvent.click(tab(/^Lines/));
+		const renamed = await row("Lines", /^n-c2/);
+
+		// Act
+		await userEvent.click(
+			within(renamed).getByRole("button", { name: "n-c2" }),
+		);
+
+		// Assert
+		expect(renamed.querySelector("[data-drafted]")).not.toBeNull();
+		expect(mapDouble.ref.fitBounds).toHaveBeenCalledExactlyOnceWith(
+			[
+				[10, 51],
+				[11, 54],
+			],
+			expect.anything(),
+		);
+		expect(router.state.location.search).toEqual({ selected: "lines/n-c" });
+		expect(renamed).toHaveAttribute("aria-selected", "true");
+	});
+
+	test("a renamed row's ⋯ names its draft name, and opens the row by its saved name", async () => {
+		// Arrange
+		seed([
+			{
+				op: "update",
+				type: "lines",
+				name: "n-c",
+				patch: { name: "n-c2" },
+				before: { name: "n-c" },
+			},
+		]);
+		const { router } = await openSplit();
+		await userEvent.click(tab(/^Lines/));
+		const renamed = await row("Lines", /^n-c2/);
+
+		// Act
+		within(renamed).getByRole("button", { name: "n-c2 row actions" }).focus();
+		await userEvent.keyboard("{Enter}");
+		await userEvent.click(
+			within(await screen.findByRole("menu")).getByRole("menuitem", {
+				name: "Open in inspector",
+			}),
+		);
+
+		// Assert
+		expect(
+			await screen.findByRole("complementary", { name: "n-c2" }),
+		).toBeVisible();
+		expect(router.state.location.search).toEqual({ selected: "lines/n-c" });
+	});
+
+	test("a row deleted in the draft shows the deleted marker", async () => {
+		// Arrange
+		seed([
+			{
+				op: "delete",
+				type: "lines",
+				name: "n-c",
+				cascade: false,
+				referrers: [],
+			},
+		]);
+		await openSplit();
+
+		// Act
+		await userEvent.click(tab(/^Lines/));
+
+		// Assert
+		const deleted = await row("Lines", "n-c");
+		await waitFor(() =>
+			expect(within(deleted).getByText("n-c")).toHaveClass("line-through"),
+		);
+		expect(within(await row("Lines", "l00")).getByText("l00")).not.toHaveClass(
+			"line-through",
+		);
+	});
+
+	test("an earlier version's table shows no draft", async () => {
+		// Arrange
+		seed([
+			{
+				op: "update",
+				type: "lines",
+				name: "n-c",
+				patch: { s_nom: 700 },
+				before: { s_nom: 1490.4 },
+			},
+		]);
+		// Read already, as after a visit to the latest version.
+		await loadDraft("gb", "zonal");
+		await openSplit(`${NETWORK}/versions/v1/map`);
+
+		// Act
+		await userEvent.click(tab(/^Lines/));
+
+		// Assert
+		const power = await cell("n-c", "s_nom");
+		expect(power).toHaveTextContent("1,490.4");
+		expect(power.querySelector("[data-drafted]")).toBeNull();
+	});
+
+	test("a port the draft alone sets gets a column, under a bus filter too", async () => {
+		// Arrange
+		seed([
+			{
+				op: "update",
+				type: "links",
+				name: "hvdc",
+				patch: { bus3: "Capital" },
+				before: { bus3: null },
+			},
+		]);
+		server.use(
+			getGetNetworkMapMockHandler(
+				networkMap({
+					buses: [
+						{ name: "North", x: 10, y: 54 },
+						{ name: "South", x: 11.5, y: 48 },
+					],
+					links: [{ name: "hvdc", bus0: "North", bus1: "South" }],
+				}),
+			),
+		);
+		await openMap();
+		rightClick("buses", named("buses", "North"));
+		await userEvent.click(
+			within(await screen.findByRole("menu")).getByRole("menuitem", {
+				name: "Show in table",
+			}),
+		);
+
+		// Act
+		await userEvent.click(tab(/^Links/));
+
+		// Assert
+		const port = await cell("hvdc", "bus3");
+		expect(port).toHaveTextContent("Capital");
+		expect(port.querySelector("[data-drafted]")).not.toBeNull();
+	});
+
+	test("a failed read of the framework's types offers Try again, after which a saved reference shows the draft's rename", async () => {
+		// Arrange
+		serveNetwork({
+			fields: {
+				...FIELDS,
+				generators: [
+					field("bus", {
+						value_type: "string",
+						references: {
+							kind: "component",
+							component_types: ["Bus"],
+							type_from_field: null,
+							component_type: null,
+							strength: "required",
+							also_catalogue: false,
+						},
+					}),
+					...(FIELDS.generators ?? []),
+				],
+			},
+			rows: ROWS,
+			ports: PORTS,
+		});
+		let failing = true;
+		server.use(
+			getListFrameworkComponentTypesMockHandler(() => {
+				if (failing)
+					throw HttpResponse.json(
+						{ type: "about:blank", title: "Boom", status: 500 },
+						{ status: 500 },
+					);
+				return { items: PYPSA };
+			}),
+		);
+		seed([
+			{
+				op: "update",
+				type: "buses",
+				name: "North",
+				patch: { name: "North2" },
+				before: { name: "North" },
+			},
+		]);
+		await openSplit();
+		await userEvent.click(tab(/^Generators/));
+		const retry = await screen.findByRole("button", { name: "Try again" });
+		failing = false;
+
+		// Act
+		await userEvent.click(retry);
+
+		// Assert
+		await waitFor(async () =>
+			expect(await cell("wind", "bus")).toHaveTextContent("North2"),
+		);
+	});
+
+	test("a saved reference shows the draft's rename from its first draw, the rows waiting for the framework's types", async () => {
+		// Arrange
+		serveNetwork({
+			fields: {
+				...FIELDS,
+				generators: [
+					field("bus", {
+						value_type: "string",
+						references: {
+							kind: "component",
+							component_types: ["Bus"],
+							type_from_field: null,
+							component_type: null,
+							strength: "required",
+							also_catalogue: false,
+						},
+					}),
+					...(FIELDS.generators ?? []),
+				],
+			},
+			rows: ROWS,
+			ports: PORTS,
+		});
+		let release = () => {};
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		let asked = false;
+		server.use(
+			getListFrameworkComponentTypesMockHandler(async () => {
+				asked = true;
+				await held;
+				return { items: PYPSA };
+			}),
+		);
+		seed([
+			{
+				op: "update",
+				type: "buses",
+				name: "North",
+				patch: { name: "North2" },
+				before: { name: "North" },
+			},
+		]);
+		await openSplit();
+		await userEvent.click(tab(/^Generators/));
+		await waitFor(() => expect(asked).toBe(true));
+		await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+
+		// Assert
+		expect(
+			screen.queryByTestId(gridTestId.cell("wind", "bus")),
+		).not.toBeInTheDocument();
+
+		// Act
+		release();
+
+		// Assert
+		await waitFor(async () =>
+			expect(await cell("wind", "bus")).toHaveTextContent("North2"),
+		);
+	});
+});
+
+test("an earlier version's table shows its rows when the framework's types cannot be read", async () => {
+	// Arrange
+	server.use(
+		getListFrameworkComponentTypesMockHandler(() => {
+			throw HttpResponse.json(
+				{ type: "about:blank", title: "Boom", status: 500 },
+				{ status: 500 },
+			);
+		}),
+	);
+	await openSplit(`${NETWORK}/versions/v1/map`);
+
+	// Act
+	await userEvent.click(tab(/^Lines/));
+
+	// Assert
+	expect(
+		await screen.findByTestId(gridTestId.cell("n-c", "s_nom")),
+	).toBeVisible();
+	expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
 });

@@ -80,7 +80,7 @@ The owner put renaming from the name cell into #2400 part 3 ([#2396, comment](ht
 
   The rename reads a referrer's saved row, at the draft's base version, only for a drafted update that holds a typed reference without its type field, as S-bus `{idx: Z3}` does: the saved row then gives the type.
 - **A rename waits only on what the draft makes it need.** The page reads each referring type's description when it opens on the current version, never on an earlier one, which renames nothing. A rename waits on that read only where a draft entry holds the old name in that type's referring field, so a rename no entry refers to writes at once, even while the read is slow.
-- **A rename that waits on that read applies only to the draft it began on:** the same base, not discarded or replaced since, in any tab, and the component still under the name its cell showed, so a waiting rename or name Revert never overwrites another tab's rename. An edit that empties the draft, an Undo among them, does not replace it in the tab that made it; a Discard, here or in another tab, or another tab's new draft does. One whose component already holds the name it aimed for, as another tab's same rename or Revert leaves it, settles quietly. Otherwise it is refused with its reason; when only the rows or descriptions it needs changed, it reads them again once, but not after an Undo has taken it out. Closing or reloading the page asks first while it waits; moving elsewhere in the app does not, and the rename goes on there, applying or refused as above. An emptied draft stays the same draft only in the tab that emptied it: the stored record keeps `frontend/`'s format (the epic's decision 5), where an empty draft is no record at all, so another tab reads it as discarded and refuses a rename waiting there, safely, with its toast.
+- **A rename that waits on that read applies only to the draft it began on:** the same base, not discarded or replaced since, in any tab, and the component still under the name its cell showed, so a waiting rename or name Revert never overwrites another tab's rename. An edit that empties the draft, an Undo among them, does not replace it in the tab that made it; a Discard, here or in another tab, or another tab's new draft does. One whose component already holds the name it aimed for, as another tab's same rename or Revert leaves it, settles quietly. Otherwise it is refused with its reason; when only the rows or descriptions it needs changed, it reads them again once, but not after an Undo has taken it out, nor once a panel's Apply has answered a write the browser refused: a later write that finds them changed refuses it, with its toast. Closing or reloading the page asks first while it waits; moving elsewhere in the app does not, and the rename goes on there, applying or refused as above. An emptied draft stays the same draft only in the tab that emptied it: the stored record keeps `frontend/`'s format (the epic's decision 5), where an empty draft is no record at all, so another tab reads it as discarded and refuses a rename waiting there, safely, with its toast.
   - **Its toast mentions saving** (the owner's decision, 23 Nov): "The draft was saved, discarded or replaced while the components that name it were read.", since a Save that clears the draft refuses a rename still waiting with it.
 - **Renaming waits for the framework's types;** other edits and a field's Revert do not.
 - **A row the draft creates carries an optional `id`** (the owner's decision, [#2396, comment](https://github.com/transition-zero/tz-ps-composer/issues/2396#issuecomment-7063792626)): a random UUID that `createEntry` gives it and every rename keeps. `frontend/` ignores the field, and a create it wrote has none.
@@ -95,6 +95,56 @@ The owner put renaming from the name cell into #2400 part 3 ([#2396, comment](ht
 2. A reference whose target types the framework does not list opens the text editor, as `frontend/` does.
 
 **Re-apply's rename choices** (the owner's decision, 23 Nov, [#2433, Needs decision, item 14](https://github.com/transition-zero/tz-ps-conductor/pull/2433)): when a drafted rename lands on a name the new version holds, Re-apply offers three choices: Keep the old name, Use the next free name, and Drop. A created row whose name the new version holds is offered two: Use the next free name, and Drop (owner's decision, 23 Nov, [#2433, Needs decision, item 17](https://github.com/transition-zero/tz-ps-conductor/pull/2433)); the create is re-applied under the free name, and the draft's references to it follow. The free name is `frontend/`'s `nextFreeName`: the taken name with the next number after any that the new version or the draft uses, or another row's free name claims ("south 2" beside `south`). References follow the free name as they follow a rename. Keep the old name and Drop take them back to the old name only for a rename whose source the new version still holds, and Re-apply applies all the choices together, so each such reference ends on the component it named at the draft's base, also where the renames chain (the draft renames B to C, then A to B). Dropping a create has no old name to restore, and dropping a rename whose source the new version removed cannot restore that source: a reference to the name then names the new version's component of that name, or nothing, and Re-apply says which.
+
+**Where an added row shows** (the owner's decision, 24 Nov, [#2441, Needs decision 1](https://github.com/transition-zero/tz-ps-conductor/pull/2441)): a component added in the draft shows at the foot of the Components grid, as the design draws it, after the saved rows and in the order added, and Add a row scrolls the grid to it and focuses its name. (The design's entry bar under the grid is #2475.)
+
+## Adding and editing in the panel
+
+Add, Duplicate and Edit open the **shared component panel**, the one panel that the map's inspector also is (see `2026-11-23-shared-component-panel-design.md`). The panel has three modes:
+- **view**: every field is read-only. The map's inspector uses it.
+- **add**: a new component. Duplicate is add with the values filled in from a row.
+- **edit**: a row's own values.
+
+The panel's body is the same in every mode. In add and edit mode it has the same header, close button, fields and controls as in view mode, and Apply to draft or Add to draft as its button. The Components tab shows it as a card beside the grid.
+
+**Grouping** is the same in every mode:
+1. A **Required** section, with every required field.
+2. The parameter groups, each with its usual fields.
+3. A "Show all N fields" link, which shows every field.
+
+A field is **usual** when it has a default rank, holds a value or a series, is a port member, or is a shown column of the grid.
+
+**Controls:**
+- A number or text field is an input with its unit. In add and edit mode its placeholder is the framework default.
+- A true/false field is a switch. A field that is not required also has a "Reset to default (…)" link while it holds a value. A required field shows the default position with "Not set" until the user touches it.
+- A series or curve is not edited in the panel. It shows as a note.
+
+**Several names** (add mode only):
+- The panel starts with one "Name" input, with the next free name filled in.
+- "Add another name" puts a new name after the last one. Enter in a name input puts a new name after that one, and does not submit the form.
+- The new name counts on from the name above, past names already in use: G1 gives G2, and G09 gives G10.
+- The new name copies the separate values of the name above.
+- With two or more names, the label reads "Names". Each name has an × button, "Remove name N".
+- Removing down to one name returns the single form. That name keeps its values.
+- Pasting text with newlines or tabs into a name input replaces it with one name per line. A comma never splits names.
+- The limit is 100 names. Past it, a note asks the user to split the names into smaller lists.
+- Each name is checked on its own. A name listed twice shows an error.
+- Edit mode has one Name input.
+
+**Separate values** (add mode, two or more names):
+- Each field row has a "Separate values" link. It reads "Single value" while the field is separate.
+- A field that the Duplicate source holds as a series has no link.
+- Switching to separate copies the shared value to every name. Switching back takes the first name's value.
+- A separate field shows one line per name: the name, then its input.
+- Each cell is checked on its own, and an error shows on that cell.
+
+**Submit:**
+- The button reads "Add N {other} to draft", for example "Add 3 generators to draft".
+- Above it, a line lists the names: "Adds G1, G2 and G3." With more than five names, it lists the first four and "N more".
+- The panel sends one body per name in one add. The add is one write and one Undo step.
+- An Apply that empties the draft keeps its Undo step and the earlier ones, so its Undo puts back what the draft held. Any other edit that empties the draft clears the history.
+
+The panel has view, add and edit modes, with separate values for each name. The map's inspector is the same panel: view mode, and edit mode on the latest version (see `2026-11-23-shared-component-panel-design.md`).
 
 ## Screenshots
 

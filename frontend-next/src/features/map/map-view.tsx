@@ -1,6 +1,6 @@
 import type { ErrorEvent, MapRef } from "@vis.gl/react-maplibre";
 import type { AJAXError } from "maplibre-gl";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useInspector } from "@/features/inspector/use-inspector";
 import {
 	BASEMAP_STYLE,
@@ -44,6 +44,7 @@ export function MapView({
 	pinned,
 	selected,
 	onSelect,
+	onRefreshRetry,
 }: {
 	network: Network;
 	project: string;
@@ -52,6 +53,8 @@ export function MapView({
 	pinned?: string;
 	selected?: string;
 	onSelect: (selected: string | undefined) => void;
+	// Set while a failed read of a newer map leaves this one drawn.
+	onRefreshRetry?: () => void;
 }) {
 	const [basemap, setBasemap] = useState({
 		attempt: 0,
@@ -109,13 +112,14 @@ export function MapView({
 		),
 		maxZoom: FIT_MAX_ZOOM,
 	});
-	const pick = (next: Selection) => {
-		const encoded = `${next.type}/${next.name}`;
-		if (bus !== null && !filtered?.get(next.type)?.has(next.name))
-			setFilter(null);
-		revealSelection(encoded, tableAt({ project, name, version: pinned }));
-		if (encoded !== selected) onSelect(encoded);
-	};
+	const pick = (next: Selection) =>
+		useInspector.getState().guard(() => {
+			const encoded = `${next.type}/${next.name}`;
+			if (bus !== null && !filtered?.get(next.type)?.has(next.name))
+				setFilter(null);
+			revealSelection(encoded, tableAt({ project, name, version: pinned }));
+			if (encoded !== selected) onSelect(encoded);
+		});
 	const pointer = useMapPointer({
 		map,
 		pane,
@@ -145,31 +149,38 @@ export function MapView({
 		useMapTable.setState({ type: next, reveal: null });
 		useMapLayout.setState({ split: true });
 	};
-	const fly = (next: Selection) => {
-		useInspector.getState().close();
-		onSelect(`${next.type}/${next.name}`);
-		const buses = new Set(
-			network.ports[next.type].find(({ name }) => name === next.name)?.buses,
-		);
-		const points = network.spots
-			.filter((spot) => spot.names.some((bus) => buses.has(bus)))
-			.map((spot) => spot.at);
-		const ref = map.current;
-		if (ref === null || points.length === 0) return;
-		const xs = points.map(([x]) => x);
-		const ys = points.map(([, y]) => y);
-		ref.fitBounds(
-			[
-				[Math.min(...xs), Math.min(...ys)],
-				[Math.max(...xs), Math.max(...ys)],
-			],
-			{
-				...fitOptions(),
-				maxZoom: Math.max(FIT_MAX_ZOOM, ref.getZoom()),
-				duration: FLY_DURATION_MS,
-			},
-		);
-	};
+	// A fly the prompt holds runs on the map drawn when it is confirmed.
+	const latest = useRef(network);
+	useEffect(() => {
+		latest.current = network;
+	}, [network]);
+	const fly = (next: Selection) =>
+		useInspector.getState().guard(() => {
+			useInspector.getState().close();
+			onSelect(`${next.type}/${next.name}`);
+			const drawnNow = latest.current;
+			const buses = new Set(
+				drawnNow.ports[next.type].find(({ name }) => name === next.name)?.buses,
+			);
+			const points = drawnNow.spots
+				.filter((spot) => spot.names.some((bus) => buses.has(bus)))
+				.map((spot) => spot.at);
+			const ref = map.current;
+			if (ref === null || points.length === 0) return;
+			const xs = points.map(([x]) => x);
+			const ys = points.map(([, y]) => y);
+			ref.fitBounds(
+				[
+					[Math.min(...xs), Math.min(...ys)],
+					[Math.max(...xs), Math.max(...ys)],
+				],
+				{
+					...fitOptions(),
+					maxZoom: Math.max(FIT_MAX_ZOOM, ref.getZoom()),
+					duration: FLY_DURATION_MS,
+				},
+			);
+		});
 	const mapTable = (open: boolean) => (
 		<MapTable
 			count={(each) => filtered?.get(each)?.size ?? network.counts[each]}
@@ -276,16 +287,20 @@ export function MapView({
 					name={name}
 					pinned={pinned}
 					onInspect={inspect}
-					onShowInTable={(bus) => {
-						pick({ type: "buses", name: bus });
-						setFilter(bus);
-						useMapLayout.setState({ split: true });
-					}}
-					onSelect={(next) => {
-						useInspector.getState().close();
-						if (split) pick(next);
-						else onSelect(`${next.type}/${next.name}`);
-					}}
+					onShowInTable={(bus) =>
+						useInspector.getState().guard(() => {
+							pick({ type: "buses", name: bus });
+							setFilter(bus);
+							useMapLayout.setState({ split: true });
+						})
+					}
+					onSelect={(next) =>
+						useInspector.getState().guard(() => {
+							useInspector.getState().close();
+							if (split) pick(next);
+							else onSelect(`${next.type}/${next.name}`);
+						})
+					}
 				/>
 			</ContextMenu>
 			{pointer.live && (
@@ -313,6 +328,13 @@ export function MapView({
 				tilesFailed={basemap.failed || basemap.tilesFailed}
 				unplotted={network.hidden}
 				belowChip={Boolean(chip)}
+				onRefreshRetry={
+					onRefreshRetry &&
+					(() => {
+						section.current?.focus();
+						onRefreshRetry();
+					})
+				}
 				onRetry={() => {
 					section.current?.focus();
 					setBasemap((was) => ({

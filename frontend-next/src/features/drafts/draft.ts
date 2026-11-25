@@ -242,6 +242,16 @@ export function editField(
 	);
 }
 
+/** Adds a create entry; returns `draft` itself when an entry already holds the name. */
+export function createComponent(
+	draft: Draft,
+	type: string,
+	{ name, ...body }: Attributes & { name: string },
+): Draft {
+	if (findEntry(draft, { type, name }) !== undefined) return draft;
+	return replaceEntry(draft, { type, name }, createEntry({ type, name }, body));
+}
+
 export interface FieldEdit {
 	name: string;
 	field: string;
@@ -1005,7 +1015,7 @@ export function overlayRows(
 			saved: body,
 		};
 	});
-	return [...created, ...overlaid];
+	return [...overlaid, ...created];
 }
 
 export function typeCounts(draft: Draft | undefined): Map<string, number> {

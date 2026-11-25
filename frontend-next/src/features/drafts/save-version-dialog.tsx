@@ -1,7 +1,7 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useForm, useStore } from "@tanstack/react-form";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import {
 	editComponentsWithFormData,
@@ -9,6 +9,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/components/components";
 import type {
 	ComponentBatch,
+	ComponentTypeDescription,
 	ComponentTypeSummaryPage,
 	Network,
 	Error as Problem,
@@ -33,6 +34,12 @@ import {
 	useState,
 } from "react";
 import {
+	componentTypeQueryOptions,
+	requiredEmpty,
+	requiredMessage,
+} from "@/features/components/utils";
+import {
+	type CreateEntry,
 	type Draft,
 	type EntryKey,
 	emptyDraft,
@@ -198,6 +205,22 @@ export function SaveVersionDialog() {
 	);
 }
 
+function emptyRequired(
+	creates: readonly CreateEntry[],
+	described: (type: string) => ComponentTypeDescription | undefined,
+): BatchRefusal[] {
+	return creates.flatMap((entry) =>
+		(described(entry.type)?.fields ?? [])
+			.filter((field) => requiredEmpty(field, entry.body))
+			.map((field) => ({
+				entry: { type: entry.type, name: entry.name },
+				field: field.name,
+				message: requiredMessage(field),
+				part: undefined,
+			})),
+	);
+}
+
 function SaveVersionDialogBody({
 	project,
 	name,
@@ -245,6 +268,29 @@ function SaveVersionDialogBody({
 	);
 	const draft = componentPart(record);
 	const series = seriesPart(record);
+	const creates = useMemo(
+		() => (draft?.entries ?? []).filter((entry) => entry.op === "create"),
+		[draft],
+	);
+	const described = useQueries({
+		queries: [...new Set(creates.map((entry) => entry.type))].map((type) => ({
+			...componentTypeQueryOptions(framework, type),
+			enabled: framework !== "",
+		})),
+	});
+	const typesReading = described.some(
+		(each) => each.data === undefined && !each.isError,
+	);
+	const undescribed = [
+		...(creates.length > 0 && network.data === undefined && network.isError
+			? [network]
+			: []),
+		...described.filter((each) => each.data === undefined && each.isError),
+	];
+	const empty = emptyRequired(
+		creates,
+		(type) => described.find((each) => each.data?.url_token === type)?.data,
+	);
 	const form = useForm({
 		defaultValues: { title: undefined as string | undefined, description: "" },
 	});
@@ -452,6 +498,19 @@ function SaveVersionDialogBody({
 			onDone();
 			return undefined;
 		}
+		// A create that landed while the save waited was not checked by the rendered gate.
+		const settledCreates = (parts.draft?.entries ?? []).filter(
+			(entry) => entry.op === "create",
+		);
+		const described = (type: string) =>
+			queryClient.getQueryData(
+				componentTypeQueryOptions(framework, type).queryKey,
+			);
+		if (
+			settledCreates.some((entry) => described(entry.type) === undefined) ||
+			emptyRequired(settledCreates, described).length > 0
+		)
+			return settle();
 		const sent = parts.draft ?? emptyDraft(settled.baseVersion);
 		const { batch, sources } = toBatch(
 			sent,
@@ -678,7 +737,13 @@ function SaveVersionDialogBody({
 	const cannotSave =
 		busy ||
 		(landed === undefined &&
-			(stale || blank || unchangedSinceRefusal || record === undefined));
+			(stale ||
+				blank ||
+				unchangedSinceRefusal ||
+				record === undefined ||
+				typesReading ||
+				undescribed.length > 0 ||
+				empty.length > 0));
 	const next = current.data?.version_number;
 
 	const fields = (
@@ -735,6 +800,37 @@ function SaveVersionDialogBody({
 					{plural(count, { one: "# change", other: "# changes" })}
 				</span>
 			</div>
+			{landed === undefined && undescribed.length > 0 && (
+				<div className="flex items-center gap-3">
+					<p role="alert" className="flex-1 text-destructive text-sm">
+						{t`The fields of the components the draft adds could not be read.`}
+					</p>
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						onClick={() => {
+							for (const each of undescribed) void each.refetch();
+						}}
+					>
+						{t`Try again`}
+					</Button>
+				</div>
+			)}
+			{landed === undefined && empty.length > 0 && (
+				<div className="flex flex-col gap-2">
+					<p className="text-destructive text-sm">
+						{t`Fill in the required fields to save.`}
+					</p>
+					<CellList
+						label={t`Required fields left empty`}
+						cells={empty}
+						withField={false}
+						busy={busy}
+						onGoTo={goTo}
+					/>
+				</div>
+			)}
 			{outcome?.kind === "refused" && (
 				<div className="flex flex-col gap-2">
 					<p role="alert" className="text-destructive text-sm">
@@ -744,40 +840,12 @@ function SaveVersionDialogBody({
 							</span>
 						)) ?? t`Nothing was saved. Your draft is kept.`}
 					</p>
-					<ScrollArea className="max-h-60 min-h-0 rounded-xl border">
-						<ul aria-label={t`Refused changes`} className="divide-y">
-							{unique(outcome.refusals, refusalKey).map((refusal) => (
-								<li
-									key={refusalKey(refusal)}
-									className="flex items-center gap-3 px-3 py-2"
-								>
-									<span className="w-23 shrink-0 truncate text-muted-foreground text-xs">
-										{typeSingularLabel(refusal.entry.type) ??
-											typeLabel(refusal.entry.type)}
-									</span>
-									<span className="min-w-0 flex-1">
-										<span className="block truncate text-foreground text-sm">
-											{refusal.entry.name}
-										</span>
-										<span className="block text-destructive text-xs">
-											{refusal.field === undefined
-												? refusal.message
-												: `${refusal.field}: ${refusal.message}`}
-										</span>
-									</span>
-									<Button
-										type="button"
-										variant="link"
-										size="sm"
-										disabled={busy}
-										onClick={() => goTo(refusal)}
-									>
-										{t`Go to cell`}
-									</Button>
-								</li>
-							))}
-						</ul>
-					</ScrollArea>
+					<CellList
+						label={t`Refused changes`}
+						cells={outcome.refusals}
+						busy={busy}
+						onGoTo={goTo}
+					/>
 				</div>
 			)}
 			{describing ? (
@@ -877,5 +945,57 @@ function SaveVersionDialogBody({
 				</Button>
 			</DialogFooter>
 		</form>
+	);
+}
+
+function CellList({
+	label,
+	cells,
+	withField = true,
+	busy,
+	onGoTo,
+}: {
+	label: string;
+	cells: readonly BatchRefusal[];
+	withField?: boolean;
+	busy: boolean;
+	onGoTo: (refusal: BatchRefusal) => void;
+}) {
+	const { t } = useLingui();
+	return (
+		<ScrollArea className="max-h-60 min-h-0 rounded-xl border">
+			<ul aria-label={label} className="divide-y">
+				{unique(cells, refusalKey).map((refusal) => (
+					<li
+						key={refusalKey(refusal)}
+						className="flex items-center gap-3 px-3 py-2"
+					>
+						<span className="w-23 shrink-0 truncate text-muted-foreground text-xs">
+							{typeSingularLabel(refusal.entry.type) ??
+								typeLabel(refusal.entry.type)}
+						</span>
+						<span className="min-w-0 flex-1">
+							<span className="block truncate text-foreground text-sm">
+								{refusal.entry.name}
+							</span>
+							<span className="block text-destructive text-xs">
+								{refusal.field === undefined || !withField
+									? refusal.message
+									: `${refusal.field}: ${refusal.message}`}
+							</span>
+						</span>
+						<Button
+							type="button"
+							variant="link"
+							size="sm"
+							disabled={busy}
+							onClick={() => onGoTo(refusal)}
+						>
+							{t`Go to cell`}
+						</Button>
+					</li>
+				))}
+			</ul>
+		</ScrollArea>
 	);
 }

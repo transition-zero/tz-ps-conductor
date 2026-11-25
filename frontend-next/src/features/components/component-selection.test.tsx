@@ -181,7 +181,7 @@ test("a ticked row tints its name cell and no other", async () => {
 	await waitFor(() => expect(ticked("Z2 wind", "name")).toBe(false));
 });
 
-test("Duplicate and Delete in the bar wait for the rungs that write them", async () => {
+test("Delete in the bar waits for the rung that writes it", async () => {
 	// Arrange
 	await open();
 
@@ -189,7 +189,7 @@ test("Duplicate and Delete in the bar wait for the rungs that write them", async
 	await tick("Z1 gas");
 
 	// Assert
-	expect(bar().getByRole("button", { name: "Duplicate" })).toBeDisabled();
+	expect(bar().getByRole("button", { name: "Duplicate" })).toBeEnabled();
 	expect(bar().getByRole("button", { name: "Delete" })).toBeDisabled();
 	expect(bar().getByRole("button", { name: "Export selected" })).toBeEnabled();
 });
@@ -760,6 +760,7 @@ const EDITING: EditScope = {
 	project: "gb",
 	name: "zonal",
 	framework: "pypsa",
+	base: "v7",
 	type: "generators",
 	tokens: new Map(),
 	fields: FIELDS,
@@ -771,6 +772,9 @@ const EDITING: EditScope = {
 	retry: () => {},
 	rename: () => {},
 	namesInUse: () => new Set(),
+	addRow: () => undefined,
+	addComponents: async () => "stored",
+	applyEdit: async () => "dropped" as const,
 };
 
 function Held({

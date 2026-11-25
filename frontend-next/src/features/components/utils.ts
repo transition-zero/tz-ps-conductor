@@ -22,11 +22,13 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import type { CellRange } from "@/components/data-grid";
 import {
+	type Attributes,
 	type Draft,
 	type DraftRow,
 	type EntryKey,
 	fieldsNaming,
 	type IncomingField,
+	overlayRows,
 	type ReferenceField,
 	type RenameScope,
 	sameValue,
@@ -62,6 +64,10 @@ export function referenceRowsQueryOptions(
 		version === undefined ? undefined : { version },
 	);
 }
+
+/** Each type's url token, keyed by its component_type. */
+export const typeTokens = (items: readonly ComponentTypeSummary[]) =>
+	new Map(items.map((each) => [each.component_type, each.url_token]));
 
 export function componentTypeQueryOptions(framework: string, type: string) {
 	return getGetFrameworkComponentTypeQueryOptions(framework, type, {
@@ -318,6 +324,123 @@ export function gridFields(
 
 export const isSet = (row: ComponentBody, key: string) =>
 	row[key] !== undefined && row[key] !== null;
+
+/**
+ * A field only a series can fill is left to the server, which a draft cannot satisfy
+ * until series are edited.
+ */
+export const requiredEmpty = (field: FieldDescription, body: Attributes) =>
+	field.required === true &&
+	!field.is_output &&
+	field.series_support !== "required" &&
+	field.name !== "name" &&
+	(body[field.name] === undefined ||
+		body[field.name] === null ||
+		body[field.name] === "");
+
+export const requiredMessage = (field: FieldDescription) => {
+	const label = field.display_name;
+	return t`${label} is required.`;
+};
+
+/**
+ * Why `text` cannot name a component, by `frontend/`'s rules; `own` is the name the
+ * component already holds.
+ */
+export function nameProblem(
+	text: string,
+	own: string,
+	inUse: ReadonlySet<string>,
+): string | undefined {
+	const name = text.trim();
+	if (name === "") return t`A name is required.`;
+	if (name === "." || name === "..")
+		return t`A component cannot be named ${name}.`;
+	if (name !== own && inUse.has(name)) return t`${name} is already in use.`;
+	return undefined;
+}
+
+/**
+ * A warning for a GlobalConstraint left at PyPSA's default sense `==`, which holds a
+ * primary-energy total at the constant rather than capping it.
+ */
+export function senseWarning(
+	componentType: string,
+	fields: readonly FieldDescription[],
+	texts: Readonly<Record<string, string>>,
+): string | undefined {
+	if (componentType !== "GlobalConstraint") return undefined;
+	const effective = (name: string) => {
+		const text = texts[name]?.trim() ?? "";
+		return text !== ""
+			? text
+			: fields.find((field) => field.name === name)?.default;
+	};
+	return effective("type") === "primary_energy" && effective("sense") === "=="
+		? t`With == the total is held at the constant; a cap needs <=.`
+		: undefined;
+}
+
+/** Each carrier's colour as the draft leaves it, null for one with none. */
+export const carrierColours = (
+	draft: Draft | undefined,
+	carriers: readonly ComponentBody[],
+): ReadonlyMap<string, string | null> =>
+	new Map(
+		overlayRows(draft, "carriers", "Carrier", carriers).flatMap((row) =>
+			row.status === "deleted"
+				? []
+				: [
+						[
+							row.body.name,
+							typeof row.body.color === "string" ? row.body.color : null,
+						] as const,
+					],
+		),
+	);
+
+/**
+ * One past the highest `<base> N` taken, never a gap below it.
+ *
+ * @example nextFreeName("G1", ["G1", "G1 3"]) // "G1 4"
+ */
+export function nextFreeName(base: string, names: Iterable<string>): string {
+	// BigInt, as a Number past 2^53 rounds back onto a name already taken.
+	let highest = 0n;
+	for (const name of names) {
+		const rest = name === base ? "1" : name.slice(base.length + 1);
+		if (
+			(name === base || name.startsWith(`${base} `)) &&
+			/^\d+$/.test(rest) &&
+			BigInt(rest) > highest
+		)
+			highest = BigInt(rest);
+	}
+	return `${base} ${highest + 1n}`;
+}
+
+/**
+ * The name to put after `above`, counting on from its trailing number, padded to its
+ * width, past the names in `taken`. A name with no trailing number, or none at all,
+ * gives `nextFreeName` of it or of `base`.
+ *
+ * @example nameAfter("G09", new Set(["G10"]), "New generator") // "G11"
+ */
+export function nameAfter(
+	above: string,
+	taken: ReadonlySet<string>,
+	base: string,
+): string {
+	const numbered = /^(.*?)(\d+)$/.exec(above);
+	if (numbered === null)
+		return nextFreeName(above === "" ? base : above, taken);
+	const [, prefix = "", digits = ""] = numbered;
+	// BigInt, as a Number past 2^53 rounds back onto a name already taken.
+	for (let next = BigInt(digits) + 1n; ; next++) {
+		const name = `${prefix}${String(next).padStart(digits.length, "0")}`;
+		if (!taken.has(name)) return name;
+	}
+}
 
 // Ranked and required fields, a field a row sets, one a series holds, and the
 // unit-commitment inputs where a row is committable. `frontend/` reads the same stored
@@ -587,9 +710,8 @@ export function parseValue(
 ): { value: unknown } | { error: string } {
 	const trimmed = text.trim();
 	if (trimmed === "") {
-		const label = field.display_name;
 		return field.required === true
-			? { error: t`${label} is required.` }
+			? { error: requiredMessage(field) }
 			: { value: null };
 	}
 	switch (field.value_type) {
