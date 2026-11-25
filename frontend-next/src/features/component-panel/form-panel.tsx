@@ -184,6 +184,20 @@ export function FormPanel({
 			shownColumns,
 		),
 	);
+	// Edit leaves a series or curve to its own editor, but its group still counts it.
+	const [heldFields] = useState(() =>
+		editRow === undefined
+			? []
+			: panelFields(
+					description,
+					opened.filter(
+						(field) => heldSeries.includes(field) || curves.includes(field),
+					),
+					row?.body,
+					new Set(),
+					shownColumns,
+				),
+	);
 	const [all, setAll] = useState(false);
 	const [problem, setProblem] = useState<string>();
 	const [reveal, setReveal] = useState<Reveal>({
@@ -863,6 +877,7 @@ export function FormPanel({
 						renderField={renderField}
 						lead={names}
 						leadSet={values.names.some((entry) => entry.text.trim() !== "")}
+						unlisted={heldFields}
 						isSet={({ field }) => {
 							const cells = values.separate[keyOf(field.name)];
 							const set = (text: string | undefined) =>

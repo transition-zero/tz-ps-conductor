@@ -25,6 +25,7 @@ export function GroupedFields({
 	lead,
 	leadSet = false,
 	isSet,
+	unlisted = [],
 	reveal,
 	all,
 	onShowAll,
@@ -36,6 +37,8 @@ export function GroupedFields({
 	// Whether `lead` holds a value, for Required's count.
 	leadSet?: boolean;
 	isSet: (each: PanelField) => boolean;
+	// Fields with a value the panel holds but does not list, counted as set.
+	unlisted?: readonly PanelField[];
 	reveal?: Reveal;
 	all: boolean;
 	onShowAll: () => void;
@@ -43,9 +46,14 @@ export function GroupedFields({
 	const { t } = useLingui();
 	const groupName = useGroupNames();
 	const required = listed.filter((each) => each.required);
-	const countOf = (fields: readonly PanelField[], extra = 0, extraSet = 0) => ({
-		set: fields.filter(isSet).length + extraSet,
-		total: fields.length + extra,
+	const countOf = (
+		fields: readonly PanelField[],
+		hidden: readonly PanelField[],
+		extra = 0,
+		extraSet = 0,
+	) => ({
+		set: fields.filter(isSet).length + hidden.length + extraSet,
+		total: fields.length + hidden.length + extra,
 	});
 	const holdsInvalid = (fields: readonly PanelField[]) =>
 		reveal !== undefined &&
@@ -57,8 +65,16 @@ export function GroupedFields({
 					title={t`Required`}
 					count={
 						lead === undefined
-							? countOf(required)
-							: countOf(required, 1, leadSet ? 1 : 0)
+							? countOf(
+									required,
+									unlisted.filter((each) => each.required),
+								)
+							: countOf(
+									required,
+									unlisted.filter((each) => each.required),
+									1,
+									leadSet ? 1 : 0,
+								)
 					}
 					round={reveal?.round ?? 0}
 					opens={
@@ -80,7 +96,10 @@ export function GroupedFields({
 					<PanelSection
 						key={group ?? ""}
 						title={group === null ? t`Other` : groupName[group]}
-						count={countOf(inGroup)}
+						count={countOf(
+							inGroup,
+							unlisted.filter((each) => each.group === group && !each.required),
+						)}
 						round={reveal?.round ?? 0}
 						opens={holdsInvalid(shownHere)}
 					>

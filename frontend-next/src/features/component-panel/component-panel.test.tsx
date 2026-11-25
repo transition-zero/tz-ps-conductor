@@ -415,10 +415,7 @@ test("an editable field's placeholder reads an unbounded default as ∞", () => 
 	);
 });
 
-test.each([
-	["view", { kind: "view", row: ROW } as PanelMode],
-	["add", { kind: "add" } as PanelMode],
-])("in %s, a NaN default is no default", (_, mode) => {
+test.each(MODES)("in %s, a number's NaN default is no default", (_, mode) => {
 	// Arrange
 	const fields = [
 		...FIELDS,
@@ -427,15 +424,75 @@ test.each([
 			default: "NaN",
 			rank: 6,
 		}),
+		field("ramp_limit_shut_down", {
+			group: "capacity",
+			default: Number.NaN,
+			rank: 7,
+		}),
 	];
 
 	// Act
 	const panel = show(mode, { fields });
 
 	// Assert
-	const input = panel.getByRole("textbox", { name: "Ramp limit start up" });
-	expect(input.getAttribute("placeholder") ?? "").not.toContain("NaN");
+	for (const name of ["Ramp limit start up", "Ramp limit shut down"]) {
+		const input = panel.getByRole("textbox", { name });
+		expect(input.getAttribute("placeholder") ?? "").not.toContain("NaN");
+	}
 });
+
+test.each(MODES)(
+	"in %s, a text field's NaN default is a default",
+	(_, mode) => {
+		// Arrange
+		const fields = [
+			...FIELDS,
+			field("note", {
+				group: "capacity",
+				value_type: "string",
+				default: "NaN",
+				rank: 6,
+			}),
+		];
+
+		// Act
+		const panel = show(mode, { fields });
+
+		// Assert
+		expect(panel.getByRole("textbox", { name: "Note" })).toHaveAttribute(
+			"placeholder",
+			"default NaN",
+		);
+	},
+);
+
+test.each(MODES)(
+	"in %s, a group's count includes the series and curves it holds",
+	(_, mode) => {
+		// Arrange
+		const fields = [
+			...FIELDS,
+			field("p_set", { group: "operation", rank: 7 }),
+			field("ramp_limit_up", { group: "operation", rank: 8 }),
+		];
+		const row = { ...ROW, body: { ...BODY, p_set: { "0": 1, "1": 2 } } };
+
+		// Act
+		const panel = show(
+			mode.kind === "view"
+				? { kind: "view", row }
+				: mode.kind === "edit"
+					? { kind: "edit", row }
+					: mode,
+			{ fields },
+		);
+
+		// Assert
+		expect(panel.getByRole("button", { name: "Operation" })).toHaveTextContent(
+			mode.kind === "add" ? "Operation0 of 3 set" : "Operation2 of 3 set",
+		);
+	},
+);
 
 test("a group's count covers all its fields, so Show all does not change it", async () => {
 	// Arrange

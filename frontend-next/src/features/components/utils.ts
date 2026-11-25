@@ -764,18 +764,16 @@ export function takesNonFinite(field: FieldDescription): boolean {
 	);
 }
 
-// A default of NaN reads as no default, as `frontend/` shows it.
 export function shownDefault(
 	i18n: I18n,
 	field: FieldDescription,
 ): string | undefined {
+	if (hasNoValue(field, field.default)) return undefined;
 	const fallback = field.default;
-	return fallback === null || fallback === "" || fallback === "NaN"
-		? undefined
-		: shownValue(
-				i18n,
-				field.value_type === "float" ? unboundedAsNumber(fallback) : fallback,
-			);
+	return shownValue(
+		i18n,
+		field.value_type === "float" ? unboundedAsNumber(fallback) : fallback,
+	);
 }
 
 export function resetLabel(i18n: I18n, field: FieldDescription): string {
