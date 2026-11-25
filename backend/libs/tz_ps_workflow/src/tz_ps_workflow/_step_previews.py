@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from enum import Enum
 from typing import Any, Final
 
 from pydantic import BaseModel, JsonValue, TypeAdapter
@@ -110,6 +111,9 @@ def _build_cut_fields(model: BaseModel) -> _Cut:
 
 
 def _build_cut_plain(value: object) -> _Cut:
+    if isinstance(value, Enum):
+        # An Enum member holds any plain value, and the cut applies to that value.
+        return _build_cut_plain(value.value)
     if isinstance(value, Mapping):
         return _build_cut_entries({str(key): held for key, held in value.items()})
     if isinstance(value, tuple | list):

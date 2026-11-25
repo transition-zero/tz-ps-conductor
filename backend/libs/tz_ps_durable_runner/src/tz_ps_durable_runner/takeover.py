@@ -50,9 +50,13 @@ class OutputSweep:
         self.thread = threading.Thread(target=sweep, name="output-sweep", daemon=True)
         self.thread.start()
 
-    def wait(self, timeout: float) -> None:
-        if self.thread is not None:
-            self.thread.join(timeout)
+    def has_finished(self, timeout: float) -> bool:
+        """Waits up to ``timeout`` for the sweep to end, and answers whether it did. True
+        when no sweep ever started."""
+        if self.thread is None:
+            return True
+        self.thread.join(timeout)
+        return not self.thread.is_alive()
 
 
 @dataclass(frozen=True)
@@ -80,10 +84,10 @@ class TakeOver:
         self._submit_workflows_of_stopped_executors(since)
         self._submit_unowned_runs(since)
         self._submit_stranded_runs()
-        self._discard_unused_outputs(now)
+        self._start_unused_output_sweep(now)
         self.heartbeats.discard_beats_before(since)
 
-    def _discard_unused_outputs(self, now: float) -> None:
+    def _start_unused_output_sweep(self, now: float) -> None:
         """A step output is deleted by a clock, once its run has ended. A handover is not:
         ``tz_ps_runner.handover.discard_orphan_handovers`` says why."""
         if self.workflow_runs is None or not self.output_sweep.is_due(now):
@@ -91,9 +95,9 @@ class TakeOver:
         if self.output_sweep.is_running():
             return
         self.output_sweep.swept_at = now
-        self.output_sweep.start(self._sweep_unused_outputs)
+        self.output_sweep.start(self._discard_unused_outputs)
 
-    def _sweep_unused_outputs(self) -> None:
+    def _discard_unused_outputs(self) -> None:
         runs = self.workflow_runs
         if runs is None:
             return
@@ -213,7 +217,8 @@ class TakeOverLoop:
     def stop(self) -> None:
         self._stopped.set()
         self._thread.join(timeout=_STOP_SECONDS)
-        self._output_sweep.wait(_STOP_SECONDS)
+        if not self._output_sweep.has_finished(_STOP_SECONDS):
+            logger.warning("a sweep of unused step outputs was still running at the stop")
 
     def _run(self) -> None:
         while not self._stopped.is_set():
