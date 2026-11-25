@@ -197,6 +197,9 @@ function useReferenceNames(
 			if (reference.type_from_field !== null) {
 				for (const [componentType, token] of tokens) {
 					components.set(componentType, token);
+					if (reference.also_catalogue) {
+						standard.set(componentType, token);
+					}
 				}
 			}
 			for (const target of referenceTargets(reference, tokens)) {
