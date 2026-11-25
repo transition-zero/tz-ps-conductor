@@ -11,11 +11,14 @@ import {
 export function useOpenImported() {
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
-	return (entry: Pick<TrayEntry, "id" | "project" | "name">) => {
+	return (
+		entry: Pick<TrayEntry, "id" | "project" | "name">,
+		known?: NetworkImport,
+	) => {
 		const { forget, setOpen } = useImportTray.getState();
-		const imported = queryClient.getQueryData<NetworkImport>(
-			getGetImportQueryKey(entry.id),
-		);
+		const imported =
+			known ??
+			queryClient.getQueryData<NetworkImport>(getGetImportQueryKey(entry.id));
 		forget(entry.id);
 		setOpen(false);
 		void navigate({

@@ -1788,7 +1788,6 @@ msgid "Could not finish storing your draft. Nothing was saved, and your draft is
 msgstr "Could not finish storing your draft. Nothing was saved, and your draft is kept."
 
 #: src/features/networks/import-network-dialog.tsx
-#: src/features/networks/use-import-failure-action.ts
 msgid "Could not import {name}"
 msgstr "Could not import {name}"
 
@@ -1883,6 +1882,7 @@ msgstr "Could not start the solve. Try again."
 
 #: src/features/networks/import-network-dialog.tsx
 #: src/features/networks/import-tray.tsx
+#: src/features/networks/use-import-failure-action.ts
 msgid "Couldn't import {name}"
 msgstr "Couldn't import {name}"
 

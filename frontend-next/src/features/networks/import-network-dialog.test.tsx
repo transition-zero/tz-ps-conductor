@@ -878,3 +878,50 @@ test("the toast's Open is used once, so it cannot bring back a dismissed tile", 
 		screen.queryByRole("status", { name: "Imported scigrid-de.nc" }),
 	).toBeNull();
 });
+
+test("Show in the Importing toast opens the tray, and Open there goes to the network and drops the entry", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const { router } = await startImport();
+	await userEvent.click(
+		screen.getByRole("button", { name: "Continue in background" }),
+	);
+
+	// Act
+	await userEvent.click(await screen.findByRole("button", { name: "Show" }));
+	const tray = within(await screen.findByRole("dialog", { name: "Imports" }));
+	expect(tray.getByText("scigrid-de 2")).toBeVisible();
+	current = succeeded();
+	await trayPoll();
+	await userEvent.click(await tray.findByRole("button", { name: "Open" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(pathOf(router)).toBe("/projects/vn/networks/scigrid-de 2"),
+	);
+	expect(screen.queryByRole("button", { name: /^Imports/ })).toBeNull();
+});
+
+test("a failure the dialog shows stays in the tray once the dialog closes", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	await startImport();
+	current = anImport({
+		status: "failed",
+		started_at: new Date().toISOString(),
+		finished_at: new Date().toISOString(),
+		failure_reason: "network-file-unreadable",
+		error: "scigrid-de.nc is not a network PyPSA can read.",
+	});
+	await poll();
+	await screen.findByRole("dialog", { name: "Could not import scigrid-de 2" });
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Imports: 1 failed" }),
+	).toBeVisible();
+	expect(screen.queryByText("Couldn't import scigrid-de 2")).toBeNull();
+});

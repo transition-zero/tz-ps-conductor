@@ -10,12 +10,12 @@ import { Elapsed } from "@/components/elapsed";
 import { CANT_CHECK_AFTER } from "@/features/networks/constants";
 import { useImportFailureAction } from "@/features/networks/use-import-failure-action";
 import {
-	isFinished,
 	type TrayEntry,
 	useImportTray,
 } from "@/features/networks/use-import-tray";
 import { useImportedSummary } from "@/features/networks/use-imported-summary";
 import { useOpenImported } from "@/features/networks/use-open-imported";
+import { isFinished } from "@/features/networks/utils";
 import { problemOf } from "@/lib/errors";
 import { useRelativeTime } from "@/lib/relative-time";
 import { cn } from "@/lib/utils";
@@ -268,7 +268,10 @@ function FailedRow({ entry }: { entry: TrayEntry }) {
 	const { t } = useLingui();
 	const forget = useImportTray((state) => state.forget);
 	const failureAction = useImportFailureAction();
-	const names = useQuery(getListNetworksQueryOptions(entry.project));
+	const names = useQuery({
+		...getListNetworksQueryOptions(entry.project),
+		enabled: entry.failure_reason === "network-exists",
+	});
 	const action = failureAction(
 		entry,
 		names.data?.items.map((network) => network.name) ?? [],

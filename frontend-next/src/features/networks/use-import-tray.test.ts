@@ -121,3 +121,35 @@ test("storage that refuses writes keeps the list in memory", () => {
 		"imp-1",
 	]);
 });
+
+test("the popover closes once its last entry goes, so the next import does not open it", () => {
+	// Arrange
+	const tray = useImportTray.getState();
+	tray.track(anImport());
+	tray.setOpen(true);
+
+	// Act
+	tray.forget("imp-1");
+
+	// Assert
+	expect(useImportTray.getState().open).toBe(false);
+});
+
+test("a change starts from the list another tab stored, not this tab's copy", () => {
+	// Arrange
+	useImportTray.getState().track(anImport({ id: "mine" }));
+	const theirs = JSON.parse(localStorage.getItem("conductor.imports") ?? "[]");
+	localStorage.setItem(
+		"conductor.imports",
+		JSON.stringify([{ ...theirs[0], id: "theirs" }, ...theirs]),
+	);
+
+	// Act
+	useImportTray.getState().update(anImport({ id: "mine", phase: "saving" }));
+
+	// Assert
+	expect(stored().map((entry: { id: string }) => entry.id)).toEqual([
+		"theirs",
+		"mine",
+	]);
+});

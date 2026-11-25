@@ -35,7 +35,6 @@ import {
 import { NetworkDestinationFields } from "@/features/networks/network-destination-fields";
 import { useImportFailureAction } from "@/features/networks/use-import-failure-action";
 import {
-	countsOf,
 	rememberUpload,
 	type TrayEntry,
 	useImportTray,
@@ -44,6 +43,7 @@ import { useImportedSummary } from "@/features/networks/use-imported-summary";
 import { useNetworkDestination } from "@/features/networks/use-network-destination";
 import { useNewNetwork } from "@/features/networks/use-new-network";
 import { useOpenImported } from "@/features/networks/use-open-imported";
+import { countsOf, isFinished } from "@/features/networks/utils";
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { cn } from "@/lib/utils";
@@ -72,9 +72,7 @@ const POLL_MS = 1_000;
 const LOST_POLL_MS = 30_000;
 
 const isSettled = (imported: Pick<NetworkImport, "status"> | undefined) =>
-	imported !== undefined &&
-	imported.status !== "queued" &&
-	imported.status !== "running";
+	imported !== undefined && isFinished(imported.status);
 
 function useImport(id: string) {
 	return useQuery(
@@ -119,15 +117,16 @@ export function ImportNetworkDialog() {
 	const open = useNewNetwork((state) => state.dialog === "import");
 	const project = useNewNetwork((state) => state.project);
 	const close = useNewNetwork((state) => state.close);
-	const entries = useImportTray((state) => state.entries);
-	const watching = useImportTray((state) => state.watching);
+	const file = useNewNetwork((state) => state.file);
 	const watch = useImportTray((state) => state.watch);
 	const setTrayOpen = useImportTray((state) => state.setOpen);
 	const [uploading, setUploading] = useState(false);
 	const [running, setRunning] = useState<string>();
 
 	const toBackground = (id: string) => {
-		const name = entries.find((entry) => entry.id === id)?.name ?? "";
+		const name =
+			useImportTray.getState().entries.find((entry) => entry.id === id)?.name ??
+			"";
 		const shown = toast.add({
 			title: t`Importing ${name}`,
 			actionProps: {
@@ -161,6 +160,7 @@ export function ImportNetworkDialog() {
 				<DialogContent className="sm:max-w-130" showCloseButton={!uploading}>
 					<ImportNetworkForm
 						initialProject={project}
+						initialFile={file}
 						onUploadingChange={setUploading}
 						onRunningChange={setRunning}
 						onBackground={toBackground}
@@ -168,17 +168,23 @@ export function ImportNetworkDialog() {
 					/>
 				</DialogContent>
 			</Dialog>
-			{entries
-				.filter((entry) => !isSettled(entry))
-				.map((entry) => (
-					<TrackedImport
-						key={entry.id}
-						entry={entry}
-						watched={entry.id === watching}
-					/>
-				))}
+			<ImportTrackers />
 		</>
 	);
+}
+
+function ImportTrackers() {
+	const entries = useImportTray((state) => state.entries);
+	const watching = useImportTray((state) => state.watching);
+	return entries
+		.filter((entry) => !isSettled(entry))
+		.map((entry) => (
+			<TrackedImport
+				key={entry.id}
+				entry={entry}
+				watched={entry.id === watching}
+			/>
+		));
 }
 
 // Polls an import the tray lists, and reports how it ends unless the dialog shows it.
@@ -209,27 +215,38 @@ function TrackedImport({
 		}),
 	);
 	const { id } = entry;
-	const { data: imported, error, errorUpdatedAt } = poll;
+	const { data: imported, dataUpdatedAt, error, errorUpdateCount } = poll;
 	const told = useRef(false);
+	const countedErrors = useRef(errorUpdateCount);
 
 	useEffect(() => {
-		if (errorUpdatedAt === 0) return;
+		const failures = errorUpdateCount - countedErrors.current;
+		if (failures <= 0) return;
+		countedErrors.current = errorUpdateCount;
 		const { forget, pollFailed } = useImportTray.getState();
 		if (isApiNotFound(error)) forget(id);
-		else pollFailed(id);
-	}, [id, error, errorUpdatedAt]);
+		else for (let i = 0; i < failures; i++) pollFailed(id);
+	}, [id, error, errorUpdateCount]);
 
+	// Every answered poll, even one that returns the same import, resets the count.
 	useEffect(() => {
-		if (imported && !isSettled(imported))
+		if (dataUpdatedAt > 0 && imported && !isSettled(imported))
 			useImportTray.getState().update(imported);
-	}, [imported]);
+	}, [imported, dataUpdatedAt]);
 
 	useEffect(() => {
 		if (!imported || !isSettled(imported) || told.current) return;
 		told.current = true;
 		const { forget, update } = useImportTray.getState();
+		// The dialog reports what it shows; a failure it shows stays listed, except a
+		// taken name, which the dialog takes back to the form to rename.
 		if (watched) {
-			forget(imported.id);
+			if (
+				imported.status === "failed" &&
+				imported.failure_reason !== "network-exists"
+			)
+				update(imported);
+			else forget(imported.id);
 			return;
 		}
 		update(imported);
@@ -244,35 +261,41 @@ function TrackedImport({
 					children: t`Open`,
 					onClick: () => {
 						toast.close(shown);
-						openImported(imported);
+						openImported(imported, imported);
 					},
 				},
 			});
 		} else if (imported.status === "failed") {
-			void queryClient
-				.fetchQuery(getListNetworksQueryOptions(imported.project))
-				.then(
-					(networks) => networks.items.map((network) => network.name),
-					() => [],
-				)
-				.then((names) => {
-					const action = failureAction(
-						{ ...entry, failure_reason: imported.failure_reason ?? null },
-						names,
-					);
-					const shown = toast.add({
-						title: t`Couldn't import ${name}`,
-						description: imported.error ?? undefined,
-						type: "error",
-						actionProps: {
-							children: action.label,
-							onClick: () => {
-								toast.close(shown);
-								action.onClick();
-							},
+			const names: Promise<string[]> =
+				imported.failure_reason === "network-exists"
+					? queryClient
+							.fetchQuery({
+								...getListNetworksQueryOptions(imported.project),
+								staleTime: 0,
+							})
+							.then(
+								(networks) => networks.items.map((network) => network.name),
+								() => [],
+							)
+					: Promise.resolve([]);
+			void names.then((names) => {
+				const action = failureAction(
+					{ ...entry, failure_reason: imported.failure_reason ?? null },
+					names,
+				);
+				const shown = toast.add({
+					title: t`Couldn't import ${name}`,
+					description: imported.error ?? undefined,
+					type: "error",
+					actionProps: {
+						children: action.label,
+						onClick: () => {
+							toast.close(shown);
+							action.onClick();
 						},
-					});
+					},
 				});
+			});
 		}
 	}, [
 		imported,
@@ -305,12 +328,14 @@ function findImportFormat(
 
 function ImportNetworkForm({
 	initialProject,
+	initialFile,
 	onUploadingChange,
 	onRunningChange,
 	onBackground,
 	onDone,
 }: {
 	initialProject?: string;
+	initialFile?: File;
 	onUploadingChange: (uploading: boolean) => void;
 	onRunningChange: (id: string | undefined) => void;
 	onBackground: (id: string) => void;
@@ -333,7 +358,7 @@ function ImportNetworkForm({
 	const [importId, setImportId] = useState<string>();
 
 	const form = useForm({
-		defaultValues: { file: null as File | null, name: "" },
+		defaultValues: { file: initialFile ?? null, name: "" },
 		onSubmit: async ({ value }) => {
 			if (!value.file) return;
 			setProblem(undefined);
@@ -360,7 +385,7 @@ function ImportNetworkForm({
 					params: { name, format },
 				});
 				queryClient.setQueryData(getGetImportQueryKey(accepted.id), accepted);
-				rememberUpload(accepted.id, value.file, format);
+				rememberUpload(accepted.id, { file: value.file, format });
 				const tray = useImportTray.getState();
 				tray.track(accepted);
 				tray.watch(accepted.id);

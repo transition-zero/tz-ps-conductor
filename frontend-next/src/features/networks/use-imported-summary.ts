@@ -1,6 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { ImportedCounts } from "@/features/networks/use-import-tray";
+import type { ImportedCounts } from "@/features/networks/utils";
 
 export function useImportedSummary() {
 	const { t } = useLingui();

@@ -5,11 +5,17 @@ import {
 	getGetImportResponseMock,
 } from "@tz-ps-conductor/sdk/generated/imports/imports.msw";
 import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
-import { getListNetworksMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import {
+	getGetNetworkResponseMock,
+	getListNetworksMockHandler,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { useImportTray } from "@/features/networks/use-import-tray";
+import {
+	rememberUpload,
+	useImportTray,
+} from "@/features/networks/use-import-tray";
 import {
 	act,
 	renderWithRouter,
@@ -204,7 +210,7 @@ test("after three failed checks the entry says it cannot check, and Stop followi
 	// Assert
 	const tray = await openTray("Imports: 1 running");
 	expect(
-		tray.getByText("Can't check on this import. Trying again."),
+		await tray.findByText("Can't check on this import. Trying again."),
 	).toBeVisible();
 	expect(tray.getByText(/^Last seen saving components/)).toBeVisible();
 	await userEvent.click(tray.getByRole("button", { name: "Stop following" }));
@@ -228,4 +234,79 @@ test("an import the server no longer knows is dropped", async () => {
 	await waitFor(() =>
 		expect(screen.queryByRole("button", { name: /^Imports/ })).toBeNull(),
 	);
+});
+
+test("a check that answers again after failures clears Can't check", async () => {
+	// Arrange
+	vi.useFakeTimers({
+		shouldAdvanceTime: true,
+		toFake: ["setInterval", "clearInterval"],
+	});
+	let failing = true;
+	server.use(
+		http.get("*/imports/:id", () =>
+			failing
+				? new HttpResponse(null, { status: 503 })
+				: HttpResponse.json(current),
+		),
+	);
+	await showTray(anImport());
+	await trayPoll();
+	await trayPoll();
+	await trayPoll();
+	const tray = await openTray("Imports: 1 running");
+	await tray.findByText("Can't check on this import. Trying again.");
+
+	// Act
+	failing = false;
+	await act(() => vi.advanceTimersByTimeAsync(30_000));
+
+	// Assert
+	expect(await tray.findByText(/Saving components/)).toBeVisible();
+	expect(
+		tray.queryByText("Can't check on this import. Trying again."),
+	).toBeNull();
+});
+
+test("Import as sends the file again under a free name and follows the new import", async () => {
+	// Arrange
+	let sent: URLSearchParams | undefined;
+	server.use(
+		getListNetworksMockHandler({
+			...empty,
+			items: [
+				getGetNetworkResponseMock({ project: "vn", name: "SciGRID 2035" }),
+			],
+		}),
+		http.post("*/projects/:project/networks\\:import", ({ request }) => {
+			sent = new URL(request.url).searchParams;
+			return HttpResponse.json(
+				anImport({ id: "imp-2", name: "SciGRID 2035 2", status: "queued" }),
+				{ status: 202 },
+			);
+		}),
+	);
+	const failed = anImport({
+		status: "failed",
+		failure_reason: "network-exists",
+		error: "A network called SciGRID 2035 already exists.",
+	});
+	rememberUpload(failed.id, {
+		file: new File(["netcdf"], "scigrid_de.nc"),
+		format: "pypsa-netcdf",
+	});
+	await showTray(failed);
+	const tray = await openTray("Imports: 1 failed");
+
+	// Act
+	await userEvent.click(
+		await tray.findByRole("button", { name: "Import as SciGRID 2035 2" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Imports: 1 running" }),
+	).toBeVisible();
+	expect(sent?.get("name")).toBe("SciGRID 2035 2");
+	expect(sent?.get("format")).toBe("pypsa-netcdf");
 });

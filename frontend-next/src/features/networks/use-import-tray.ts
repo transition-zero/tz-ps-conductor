@@ -1,5 +1,10 @@
 import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import { create } from "zustand";
+import {
+	countsOf,
+	type ImportedCounts,
+	isFinished,
+} from "@/features/networks/utils";
 
 const STORAGE_KEY = "conductor.imports";
 const KEEP_FINISHED_MS = 7 * 24 * 60 * 60 * 1000;
@@ -23,24 +28,6 @@ export type TrayEntry = Pick<
 	failedPolls: number;
 };
 
-export type ImportedCounts = {
-	buses: number;
-	lines: number;
-	snapshots: number;
-};
-
-export const countsOf = (imported: NetworkImport): ImportedCounts | null =>
-	imported.network
-		? {
-				buses: imported.network.component_counts?.buses ?? 0,
-				lines: imported.network.component_counts?.lines ?? 0,
-				snapshots: imported.network.timesteps?.length ?? 0,
-			}
-		: null;
-
-export const isFinished = (status: NetworkImport["status"]) =>
-	status !== "queued" && status !== "running";
-
 const entryOf = (imported: NetworkImport): TrayEntry => ({
 	id: imported.id,
 	project: imported.project,
@@ -60,10 +47,15 @@ const entryOf = (imported: NetworkImport): TrayEntry => ({
 
 /** Reads the stored list, dropping what is unreadable and any finished entry older than a week. */
 export function readStoredImports(now = Date.now()): TrayEntry[] {
+	return readStored(now) ?? [];
+}
+
+// Undefined where storage holds no list or cannot be read, so memory stands in.
+function readStored(now = Date.now()): TrayEntry[] | undefined {
 	try {
-		const parsed: unknown = JSON.parse(
-			localStorage.getItem(STORAGE_KEY) ?? "[]",
-		);
+		const raw = localStorage.getItem(STORAGE_KEY);
+		if (raw === null) return undefined;
+		const parsed: unknown = JSON.parse(raw);
 		if (!Array.isArray(parsed)) return [];
 		return parsed.filter(
 			(entry): entry is TrayEntry =>
@@ -89,10 +81,17 @@ function writeStoredImports(entries: TrayEntry[]) {
 }
 
 // The file stays in memory only, so Import as works until a reload.
-const uploads = new Map<string, { file: File; format: string }>();
-export const rememberUpload = (id: string, file: File, format: string) =>
-	uploads.set(id, { file, format });
+type Upload = { file: File; format: string };
+const uploads = new Map<string, Upload>();
+export const rememberUpload = (id: string, upload: Upload) =>
+	uploads.set(id, upload);
 export const uploadOf = (id: string) => uploads.get(id);
+/** Takes an import's file for one retry, so a second click finds none. */
+export function takeUpload(id: string) {
+	const upload = uploads.get(id);
+	uploads.delete(id);
+	return upload;
+}
 
 type ImportTray = {
 	entries: TrayEntry[];
@@ -108,6 +107,10 @@ type ImportTray = {
 	clearFinished: () => void;
 };
 
+// Each change starts from the stored list, so a tab does not write back one it has
+// not yet heard another tab change.
+const latest = (entries: TrayEntry[]) => readStored() ?? entries;
+
 export const useImportTray = create<ImportTray>((set) => ({
 	entries: readStoredImports(),
 	open: false,
@@ -117,37 +120,42 @@ export const useImportTray = create<ImportTray>((set) => ({
 		set(({ entries }) => ({
 			entries: [
 				entryOf(imported),
-				...entries.filter((entry) => entry.id !== imported.id),
+				...latest(entries).filter((entry) => entry.id !== imported.id),
 			],
 		})),
 	update: (imported) =>
 		set(({ entries }) => ({
-			entries: entries.map((entry) =>
+			entries: latest(entries).map((entry) =>
 				entry.id === imported.id ? entryOf(imported) : entry,
 			),
 		})),
 	pollFailed: (id) =>
 		set(({ entries }) => ({
-			entries: entries.map((entry) =>
+			entries: latest(entries).map((entry) =>
 				entry.id === id
 					? { ...entry, failedPolls: entry.failedPolls + 1 }
 					: entry,
 			),
 		})),
-	forget: (id) =>
+	forget: (id) => {
+		uploads.delete(id);
 		set(({ entries }) => ({
-			entries: entries.filter((entry) => entry.id !== id),
-		})),
+			entries: latest(entries).filter((entry) => entry.id !== id),
+		}));
+	},
 	clearFinished: () =>
 		set(({ entries }) => ({
-			entries: entries.filter(
+			entries: latest(entries).filter(
 				(entry) => !isFinished(entry.status) || entry.status === "failed",
 			),
 		})),
 }));
 
 useImportTray.subscribe((state, previous) => {
-	if (state.entries !== previous.entries) writeStoredImports(state.entries);
+	if (state.entries === previous.entries) return;
+	writeStoredImports(state.entries);
+	if (state.open && state.entries.length === 0)
+		useImportTray.setState({ open: false });
 });
 
 if (typeof window !== "undefined")
