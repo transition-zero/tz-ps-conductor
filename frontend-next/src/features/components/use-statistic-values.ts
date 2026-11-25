@@ -272,17 +272,22 @@ export function useStatisticValues({
 		((custom.data !== undefined && custom.data.startedAt < doneAt) ||
 			(custom.error !== null &&
 				(failedFrom.get(custom.error) ?? custom.errorUpdatedAt) < doneAt));
-	// Versions of one run share its `doneAt`, and each has its own custom read.
-	const rereadKey = `${versionId}:${doneAt}`;
-	const [rereadFor, setRereadFor] = useState<string>();
+	// Due while the version's latest attempt started before `doneAt`; a failed re-read
+	// leaves the data read before it beside its error.
+	const lastStartedAt =
+		custom.error !== null
+			? (failedFrom.get(custom.error) ?? custom.errorUpdatedAt)
+			: custom.data?.startedAt;
+	const rereadDue =
+		customStale &&
+		doneAt !== undefined &&
+		lastStartedAt !== undefined &&
+		lastStartedAt < doneAt;
 	const { refetch, isFetching } = custom;
 	useEffect(() => {
-		if (customStale && rereadKey !== rereadFor && !isFetching) {
-			setRereadFor(rereadKey);
-			void refetch();
-		}
-	}, [customStale, rereadKey, rereadFor, isFetching, refetch]);
-	const rereading = customStale && (rereadKey !== rereadFor || isFetching);
+		if (rereadDue && !isFetching) void refetch();
+	}, [rereadDue, isFetching, refetch]);
+	const rereading = customStale && (rereadDue || isFetching);
 	const loading =
 		measured.loading ||
 		shownComputing ||
@@ -312,7 +317,10 @@ export function useStatisticValues({
 			detail: problemOf(custom.error)?.detail ?? undefined,
 		});
 	const customData =
-		customWanted && !customStale && !runComputing
+		customWanted &&
+		!customStale &&
+		!runComputing &&
+		!isClientError(custom.error)
 			? custom.data?.read
 			: undefined;
 	for (const statistic of customData?.derived_values ?? []) {

@@ -2072,6 +2072,106 @@ test("each version of the run read before the backfill ended is read again once 
 	expect(reads).toEqual(["v7", "v8", "v7", "v8"]);
 });
 
+test("a version whose re-read failed is read once more, not twice, when it is the rows' version again", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	choose(["statistic:wind_share"]);
+	let rowsAt = "v7";
+	let busy = true;
+	const reads: (string | null)[] = [];
+	server.use(
+		getListComponentsMockHandler(({ request }) => ({
+			version_id: new URL(request.url).searchParams.get("version") ?? rowsAt,
+			items: ROWS,
+			total: ROWS.length,
+			limit: null,
+			offset: 0,
+			outputs: SOLVED,
+		})),
+		getQueryRunMeasuresMockHandler(() => {
+			if (busy) throw problem(503, "/problems/unavailable", "Busy.");
+			return RUN_MEASURES;
+		}),
+		getGetNetworkDerivedValueResultsMockHandler(({ request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			reads.push(version);
+			if (version === "v7" && reads.length > 1)
+				throw problem(503, "/problems/unavailable", "Not now.");
+			return derived(version === "v8" ? 0.8 : 0.7);
+		}),
+	);
+	const { queryClient } = await open();
+	const moveRowsTo = (version: string) => {
+		rowsAt = version;
+		return act(() =>
+			queryClient.invalidateQueries({
+				predicate: ({ queryKey }) =>
+					String(queryKey[0]).endsWith("/components/generators"),
+			}),
+		);
+	};
+	await waitFor(() => expect(reads).toEqual(["v7"]));
+	await moveRowsTo("v8");
+	await waitFor(() => expect(reads).toEqual(["v7", "v8"]));
+	await moveRowsTo("v7");
+	busy = false;
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+	expect(await screen.findByText("Not now.")).toBeVisible();
+	await moveRowsTo("v8");
+	await waitFor(() =>
+		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.8"),
+	);
+
+	// Act
+	await moveRowsTo("v7");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Export" })).toBeEnabled(),
+	);
+	await act(() => vi.advanceTimersByTimeAsync(2_000));
+	expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("—");
+	expect(reads).toEqual(["v7", "v8", "v7", "v8", "v7"]);
+});
+
+test("a custom read refused after it answered shows its values no more", async () => {
+	// Arrange
+	choose(["statistic:wind_share"]);
+	let expired = false;
+	server.use(
+		getGetNetworkDerivedValueResultsMockHandler(() => {
+			if (expired)
+				throw problem(
+					409,
+					"/problems/results-expired",
+					"The version's results are gone.",
+				);
+			return derived(0.6);
+		}),
+	);
+	const { queryClient } = await open();
+	await waitFor(() =>
+		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.6"),
+	);
+
+	// Act
+	expired = true;
+	await act(() =>
+		queryClient.invalidateQueries({
+			predicate: ({ queryKey }) =>
+				String(queryKey[0]).endsWith("/results/derived-values"),
+		}),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText("The version's results are gone."),
+	).toBeVisible();
+	await waitFor(() =>
+		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("—"),
+	);
+});
+
 test("a measure read refused after it answered shows its values no more", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
