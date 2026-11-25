@@ -38,6 +38,7 @@ import {
 import { shownValue } from "@/features/drafts/utils";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import { isApiNotFound, problemOf } from "@/lib/errors";
+import { unboundedAsNumber } from "@/lib/format-number";
 
 export function componentRowsQueryOptions(
 	project: string,
@@ -264,8 +265,8 @@ function memberField(
 			isPortNumber(suffix) && /\d+$/.test(base.display_name)
 				? base.display_name.replace(/\d+$/, suffix)
 				: `${base.display_name} ${suffix}`,
-		// The base's text names the base's port, as `bus1`'s calls it the first bus.
-		description: undefined,
+		// A port's text names the base's port, as `bus1`'s calls it the first bus.
+		description: isPortNumber(suffix) ? undefined : base.description,
 		required: false,
 		default_rank: null,
 	};
@@ -343,6 +344,17 @@ export function gridFields(
 			.sort((a, b) => rank(a) - rank(b))
 			.flatMap((each) => [each, ...(members.get(each.name) ?? [])]),
 	);
+}
+
+/**
+ * Whether a value is no value: a number field's "NaN" is the framework's word for one,
+ * while a text field's "NaN" is text and its empty string is no value.
+ */
+export function hasNoValue(field: FieldDescription, value: unknown): boolean {
+	if (value === null || value === undefined) return true;
+	return field.value_type === "float" || field.value_type === "int"
+		? value === "NaN" || (typeof value === "number" && Number.isNaN(value))
+		: value === "";
 }
 
 export const isSet = (row: ComponentBody, key: string) =>
@@ -752,15 +764,16 @@ export function takesNonFinite(field: FieldDescription): boolean {
 	);
 }
 
-// A default of NaN reads as no default, as `frontend/` shows it.
 export function shownDefault(
 	i18n: I18n,
 	field: FieldDescription,
 ): string | undefined {
+	if (hasNoValue(field, field.default)) return undefined;
 	const fallback = field.default;
-	return fallback === null || fallback === "" || fallback === "NaN"
-		? undefined
-		: shownValue(i18n, fallback);
+	return shownValue(
+		i18n,
+		field.value_type === "float" ? unboundedAsNumber(fallback) : fallback,
+	);
 }
 
 export function resetLabel(i18n: I18n, field: FieldDescription): string {
@@ -768,6 +781,33 @@ export function resetLabel(i18n: I18n, field: FieldDescription): string {
 	return shown === undefined
 		? t`Reset to default`
 		: t`Reset to default (${shown})`;
+}
+
+/**
+ * `parseValue` for text a person types into a cell or the panel, which also takes the
+ * ∞ and -∞ an unbounded number is shown as.
+ */
+export function parseTyped(
+	field: FieldDescription,
+	text: string,
+): { value: unknown } | { error: string } {
+	return parseValue(
+		field,
+		field.value_type === "float"
+			? text.trim().replace(/^(-?)∞$/, "$1Infinity")
+			: text,
+	);
+}
+
+/** A float's saved "Infinity" or "-Infinity" as the ∞ or -∞ the panel shows; any other text as it is. */
+export function unboundedAsGlyph(
+	field: FieldDescription,
+	text: string,
+): string {
+	return field.value_type === "float" &&
+		(text === "Infinity" || text === "-Infinity")
+		? text.replace("Infinity", "∞")
+		: text;
 }
 
 // Text left empty resets the field to its default, which a required field refuses.
@@ -810,7 +850,7 @@ export function parseValue(
 			if (Number.isFinite(number)) return { value: number };
 			return {
 				error: takesNonFinite(field)
-					? t`Enter a number, Infinity, -Infinity or NaN.`
+					? t`Enter a number, ∞, -∞ or NaN.`
 					: t`Enter a number.`,
 			};
 		}
@@ -944,7 +984,7 @@ export function planCells(
 		} else {
 			const parsed =
 				"text" in cell
-					? parseValue(field, cell.text)
+					? parseTyped(field, cell.text)
 					: { value: cell.value ?? null };
 			if ("error" in parsed) {
 				const { error } = parsed;

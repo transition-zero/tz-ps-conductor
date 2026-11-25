@@ -1196,14 +1196,13 @@ describe("a sheet", () => {
 					colId: "capacity",
 					field: "capacity",
 					headerName: "capacity",
-					headerUnit: "MW",
 					numeric: true,
 				},
 			],
 		},
 	];
 
-	test("draws a band over each group of columns and a column's unit beside its name", async () => {
+	test("draws a band over each group of columns", async () => {
 		// Act
 		render(
 			<DataGrid
@@ -1219,9 +1218,6 @@ describe("a sheet", () => {
 		await screen.findByText("Cestas");
 		const capacity = screen.getByRole("columnheader", { name: "Capacity" });
 		expect(capacity.getAttribute("style")).toContain("var(--color-brand)");
-		expect(
-			await screen.findByRole("columnheader", { name: /^capacity/ }),
-		).toHaveTextContent("capacityMW");
 	});
 
 	test("an empty cell in the first group's band sits over the tick column", async () => {

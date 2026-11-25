@@ -6,7 +6,7 @@ import {
 	useId,
 	useRef,
 } from "react";
-import { MOST_NAMES } from "@/features/component-panel/constants";
+import { BOXED, MOST_NAMES } from "@/features/component-panel/constants";
 import { PanelRow } from "@/features/component-panel/panel-row";
 import { Button } from "@/ui/button";
 import { FieldError } from "@/ui/field";
@@ -114,9 +114,10 @@ export function NamesField({
 		return (
 			<div className="flex flex-col gap-1.5">
 				<PanelRow id={inputId(first)} label={t`Name`} required error={error}>
-					<InputGroup>
+					<InputGroup className={BOXED}>
 						<InputGroupInput
 							{...inputProps(first, 0, error)}
+							className="px-3"
 							autoFocus
 							onFocus={(event) => {
 								if (selected.current) return;
@@ -138,7 +139,7 @@ export function NamesField({
 					const number = i18n.number(index + 1);
 					return (
 						<div key={entry.id} className="flex flex-col gap-1">
-							<InputGroup>
+							<InputGroup variant="filled">
 								<InputGroupInput
 									{...inputProps(entry, index, error)}
 									aria-label={t`Name ${number}`}
@@ -161,8 +162,8 @@ export function NamesField({
 						</div>
 					);
 				})}
+				{after}
 			</PanelRow>
-			{after}
 		</div>
 	);
 }

@@ -10,7 +10,7 @@ import type {
 	ComponentPanelProps,
 	PanelMode,
 } from "@/features/component-panel/component-panel";
-import { MOST_NAMES } from "@/features/component-panel/constants";
+import { BOXED, MOST_NAMES } from "@/features/component-panel/constants";
 import {
 	GroupedFields,
 	type Reveal,
@@ -34,12 +34,14 @@ import {
 import type { EditScope } from "@/features/components/use-edit-scope";
 import type { TypeNoun } from "@/features/components/use-range-writes";
 import {
+	hasNoValue,
 	nameAfter,
 	nameProblem,
 	nextFreeName,
-	parseValue,
+	parseTyped,
 	senseWarning,
 	stepsOf,
+	unboundedAsGlyph,
 } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
 import { Button } from "@/ui/button";
@@ -92,7 +94,7 @@ function textsOf(
 				keyOf(field.name),
 				value === null || value === undefined || isCurve(value)
 					? ""
-					: String(value),
+					: unboundedAsGlyph(field, String(value)),
 			];
 		}),
 	);
@@ -182,6 +184,20 @@ export function FormPanel({
 			shownColumns,
 		),
 	);
+	// Edit leaves a series or curve to its own editor, but its group still counts it.
+	const [heldFields] = useState(() =>
+		editRow === undefined
+			? []
+			: panelFields(
+					description,
+					opened.filter(
+						(field) => heldSeries.includes(field) || curves.includes(field),
+					),
+					row?.body,
+					new Set(),
+					shownColumns,
+				),
+	);
 	const [all, setAll] = useState(false);
 	const [problem, setProblem] = useState<string>();
 	const [reveal, setReveal] = useState<Reveal>({
@@ -247,7 +263,7 @@ export function FormPanel({
 			: undefined;
 	};
 	const valueError = (field: FieldDescription, text: string) => {
-		const parsed = parseValue(field, text);
+		const parsed = parseTyped(field, text);
 		if ("error" in parsed) return parsed.error;
 		const listed = references.get(field.name);
 		// An untouched reference in an Edit may name a saved component the draft
@@ -282,7 +298,7 @@ export function FormPanel({
 			? valueError(field, text)
 			: undefined;
 	const parsedValue = (field: FieldDescription, text: string) => {
-		const parsed = parseValue(field, text);
+		const parsed = parseTyped(field, text);
 		return "value" in parsed ? parsed.value : null;
 	};
 
@@ -594,6 +610,8 @@ export function FormPanel({
 							id={id}
 							label={display}
 							attribute={field.name}
+							description={field.description}
+							unit={field.unit}
 							required={field.required === true}
 							action={action}
 							warning={field.name === "sense" ? sense : undefined}
@@ -641,6 +659,8 @@ export function FormPanel({
 						id={id}
 						label={display}
 						attribute={field.name}
+						description={field.description}
+						unit={field.unit}
 						required={field.required === true}
 						action={action}
 						error={typeof error === "string" ? error : undefined}
@@ -689,9 +709,10 @@ export function FormPanel({
 					const error = attempted ? errors[0] : undefined;
 					return (
 						<PanelRow id={id} label={t`Name`} required error={error}>
-							<InputGroup>
+							<InputGroup className={BOXED}>
 								<InputGroupInput
 									id={id}
+									className="px-3"
 									autoFocus
 									value={entries[0]?.text ?? ""}
 									aria-required
@@ -855,9 +876,20 @@ export function FormPanel({
 						listed={listed}
 						renderField={renderField}
 						lead={names}
+						leadSet={values.names.some((entry) => entry.text.trim() !== "")}
+						unlisted={heldFields}
+						isSet={({ field }) => {
+							const cells = values.separate[keyOf(field.name)];
+							const set = (text: string | undefined) =>
+								!hasNoValue(field, text?.trim() || null);
+							return cells === undefined
+								? set(values.values[keyOf(field.name)])
+								: Object.values(cells).some(set);
+						}}
 						reveal={reveal}
 						all={all}
 						onShowAll={() => setAll(true)}
+						searchable
 					/>
 				</fieldset>
 			</ScrollArea>
@@ -866,7 +898,7 @@ export function FormPanel({
 					{problem}
 				</p>
 			)}
-			<div className="flex shrink-0 flex-wrap justify-end gap-2 border-t p-3">
+			<div className="flex shrink-0 flex-wrap justify-end gap-2 border-t px-5 py-3">
 				{count > 1 && list !== undefined && (
 					<p className="basis-full text-muted-foreground text-sm">
 						{t`Adds ${list}.`}
@@ -874,13 +906,14 @@ export function FormPanel({
 				)}
 				<Button
 					type="button"
-					variant="ghost"
+					variant="outline"
+					size="lg"
 					disabled={submitting}
 					onClick={onCancel}
 				>
 					{t`Cancel`}
 				</Button>
-				<Button type="submit" disabled={submitting || !writable}>
+				<Button type="submit" size="lg" disabled={submitting || !writable}>
 					{submitting
 						? editRow !== undefined
 							? t`Applying to draft…`
@@ -949,6 +982,7 @@ function SeparateCell({
 						disabled={disabled}
 						invalid={error !== undefined}
 						onText={onText}
+						compact
 						colour={
 							colours?.has(typed) ? (colours.get(typed) ?? null) : undefined
 						}

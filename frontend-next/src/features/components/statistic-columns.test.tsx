@@ -305,7 +305,7 @@ test("Columns lists the framework's measures under Statistics and the network's 
 	expect(header).toBeVisible();
 	expect(header.querySelector("[title]")).toHaveAttribute(
 		"title",
-		"Energy available but not used.",
+		"Curtailment",
 	);
 });
 

@@ -22,7 +22,12 @@ import type {
 	EditScope,
 } from "@/features/components/use-edit-scope";
 import type { TypeNoun } from "@/features/components/use-range-writes";
-import { isSet, stepsOf, type TypeSeries } from "@/features/components/utils";
+import {
+	hasNoValue,
+	isSet,
+	stepsOf,
+	type TypeSeries,
+} from "@/features/components/utils";
 import type { Attributes, DraftRow } from "@/features/drafts/draft";
 import { Button } from "@/ui/button";
 import { ScrollArea } from "@/ui/scroll-area";
@@ -158,11 +163,16 @@ export function ComponentPanel(props: ComponentPanelProps) {
 				</div>
 			</ScrollArea>
 			{footer !== undefined && (
-				<div className="shrink-0 border-t p-3">{footer}</div>
+				<div className="shrink-0 border-t px-5 py-3">{footer}</div>
 			)}
 			{mode.kind === "view" && mode.onEdit !== undefined && (
-				<div className="flex shrink-0 justify-end border-t p-3">
-					<Button type="button" variant="outline" onClick={mode.onEdit}>
+				<div className="flex shrink-0 justify-end border-t px-5 py-3">
+					<Button
+						type="button"
+						variant="outline"
+						size="lg"
+						onClick={mode.onEdit}
+					>
 						{t`Edit`}
 					</Button>
 				</div>
@@ -213,6 +223,8 @@ function ViewBody({
 				id={id}
 				label={field.display_name}
 				attribute={field.name}
+				description={field.description}
+				unit={field.unit}
 				plain={held.has(field.name)}
 				required={field.required === true}
 			>
@@ -263,6 +275,9 @@ function ViewBody({
 			<GroupedFields
 				listed={listed}
 				renderField={renderField}
+				isSet={({ field }) =>
+					!hasNoValue(field, row.body[field.name]) || held.has(field.name)
+				}
 				all={all}
 				onShowAll={onShowAll}
 			/>
