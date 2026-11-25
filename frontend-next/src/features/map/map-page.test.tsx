@@ -917,9 +917,7 @@ test("a new version mid-visit swaps in its map without closing Full view or refi
 	);
 
 	// Assert
-	await vi.waitFor(() =>
-		expect(sourceNames("buses")).toEqual(["North", "East"]),
-	);
+	await waitFor(() => expect(sourceNames("buses")).toEqual(["North", "East"]));
 	expect(mapDouble.mounts).toBe(mounts);
 	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
 });
@@ -1017,7 +1015,7 @@ test("the current map of a network without a version id is read again once stale
 	await act(() => router.navigate({ href: `${NETWORK}/map` }));
 
 	// Assert
-	await vi.waitFor(() =>
+	await waitFor(() =>
 		expect(
 			requested.filter((url) => !url.searchParams.has("version")),
 		).toHaveLength(2),
@@ -1047,7 +1045,7 @@ test("another network opens fitted to its own buses, not the last one's", async 
 	await act(() => router.navigate({ href: "/projects/gb/networks/other/map" }));
 
 	// Assert
-	await vi.waitFor(() => expect(sourceNames("buses")).toEqual(["West", "Far"]));
+	await waitFor(() => expect(sourceNames("buses")).toEqual(["West", "Far"]));
 	expect(mapDouble.built?.initialViewState?.bounds).toEqual([
 		[-3, 40],
 		[-1, 42],
@@ -1107,7 +1105,7 @@ test("each earlier version opens fitted to its own buses, cached or not", async 
 	await act(() => router.navigate({ href: `${NETWORK}/versions/v0/map` }));
 
 	// Assert
-	await vi.waitFor(() => expect(sourceNames("buses")).toEqual(["West", "Far"]));
+	await waitFor(() => expect(sourceNames("buses")).toEqual(["West", "Far"]));
 	expect(mapDouble.built?.initialViewState?.bounds).toEqual([
 		[-3, 40],
 		[-1, 42],
@@ -1117,7 +1115,7 @@ test("each earlier version opens fitted to its own buses, cached or not", async 
 	await act(() => router.navigate({ href: `${NETWORK}/versions/v1/map` }));
 
 	// Assert
-	await vi.waitFor(() =>
+	await waitFor(() =>
 		expect(sourceNames("buses")).toEqual(["North", "Capital", "South"]),
 	);
 	expect(mapDouble.built?.initialViewState?.bounds).toEqual([
@@ -2089,7 +2087,7 @@ test("a new version drawn under a still pointer takes the tooltip away", async (
 	);
 
 	// Assert
-	await vi.waitFor(() => expect(sourceNames("buses")).toEqual(["North"]));
+	await waitFor(() => expect(sourceNames("buses")).toEqual(["North"]));
 	expect(screen.queryByRole("tooltip")).toBeNull();
 });
 
@@ -2139,7 +2137,7 @@ test("a bubble or merged line still drawn from the last version shows no tooltip
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),
 	);
-	await vi.waitFor(() => expect(features("merged")).toEqual([]));
+	await waitFor(() => expect(features("merged")).toEqual([]));
 
 	// Act
 	await hover("bubbles", oldBubble);
@@ -3023,6 +3021,56 @@ test("the Legend ranks the carriers in use by capacity, shows six, and Show all 
 	// Assert
 	expect(legendRows(legend, "Carriers")).toHaveLength(6);
 	expect(legend.queryByRole("searchbox")).toBeNull();
+});
+
+test("with the cursor in the Legend's search, Ctrl+K opens the palette with its box focused, and Esc closes only the palette", async () => {
+	// Arrange
+	const legend = await openLegend(CARRIERS);
+	await userEvent.click(legend.getByRole("button", { name: "Show all 9" }));
+	const search = legend.getByRole("searchbox", { name: "Search carriers" });
+	await userEvent.type(search, "wind");
+
+	// Act
+	await userEvent.keyboard("{Control>}k{/Control}");
+
+	// Assert
+	const palette = within(
+		await screen.findByRole("dialog", { name: "Command palette" }),
+	);
+	expect(palette.getByRole("combobox", { name: "Search" })).toHaveFocus();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Command palette" }),
+		).toBeNull(),
+	);
+	expect(screen.getByRole("dialog", { name: "Legend" })).toBeVisible();
+	expect(search).toHaveValue("wind");
+	await waitFor(() => expect(search).toHaveFocus());
+	expect(screen.getByRole("link", { name: "Map" })).toHaveAttribute(
+		"aria-current",
+		"page",
+	);
+});
+
+test("Ctrl+K in Full view opens no palette and leaves Full view open", async () => {
+	// Arrange
+	serveMap(AURELIA);
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Full view" }),
+	);
+
+	// Act
+	await userEvent.keyboard("{Control>}k{/Control}");
+
+	// Assert
+	expect(screen.queryByRole("dialog", { name: "Command palette" })).toBeNull();
+	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
 });
 
 test("the Legend paints no carrier colour that refers to a variable", async () => {

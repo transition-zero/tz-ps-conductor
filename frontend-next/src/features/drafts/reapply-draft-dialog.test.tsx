@@ -146,11 +146,7 @@ async function open() {
 	const rendered = await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell("Z1 gas", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
 	return rendered;
 }
 
@@ -2310,11 +2306,7 @@ test("Apply shows the new version's rows of the type on screen, one the draft do
 	const { queryClient } = await renderWithRouter({
 		initialLocation: `${NETWORK}/components/buses`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell("gone", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("gone", "name"));
 	current = "v8";
 	await act(() =>
 		queryClient.invalidateQueries({
@@ -2383,7 +2375,7 @@ test("after Re-apply a reference picker offers no name the new version removed, 
 	await userEvent.dblClick(
 		screen.getByTestId(gridTestId.cell("Z1 gas", "bus")),
 	);
-	await screen.findByRole("option", { name: "gone" }, { timeout: 5000 });
+	await screen.findByRole("option", { name: "gone" });
 	await userEvent.keyboard("{Escape}");
 	await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
 	current = "v8";
@@ -2963,11 +2955,7 @@ test("an Apply that read the new version without its results leaves the grid's r
 		initialLocation: `${NETWORK}/components/generators`,
 	});
 	expect(
-		await screen.findByTestId(
-			gridTestId.cell("Z1 gas", "p_nom_opt"),
-			{},
-			{ timeout: 5000 },
-		),
+		await screen.findByTestId(gridTestId.cell("Z1 gas", "p_nom_opt")),
 	).toHaveTextContent("850");
 	current = "v8";
 	await act(() =>

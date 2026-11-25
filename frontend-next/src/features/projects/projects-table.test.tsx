@@ -38,11 +38,7 @@ test("Space on a name cell ticks the row", async () => {
 	useProjectsView.setState({ view: "table" });
 	const user = userEvent.setup();
 	await renderWithRouter({ initialLocation: "/projects" });
-	const name = await screen.findByTestId(
-		gridTestId.cell("alpha", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	const name = await screen.findByTestId(gridTestId.cell("alpha", "name"));
 	act(() => name.focus());
 
 	// Act

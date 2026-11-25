@@ -4,7 +4,7 @@ import random
 import sys
 import warnings
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pytest
@@ -51,10 +51,19 @@ from tz_ps_workflow import (
     Var,
     Workflow,
 )
+from tz_ps_workflow._arguments import build_written_call
 from tz_ps_workflow._comparisons import Condition
 from tz_ps_workflow._generator import build_module_text
 from tz_ps_workflow._module_parser import parse_module_text
 from tz_ps_workflow._references import Reference
+from tz_ps_workflow.graph import (
+    ConditionStep,
+    FinishCheck,
+    LoopStep,
+    Step,
+    StepCall,
+    WorkflowGraph,
+)
 from tz_ps_workflow.steps import (
     Add,
     ComponentId,
@@ -107,8 +116,8 @@ def _build_raise_gas_loop(max_passes: int = 10) -> Workflow:
                     "raise",
                     update_component,
                     LoopInput(),
-                    "Generator",
-                    "gas",
+                    component_type="Generator",
+                    name="gas",
                     p_nom=Add(Var("step_mw")),
                 )
             ),
@@ -228,7 +237,9 @@ def _build_nested_conditions() -> Workflow:
         .add_condition(
             "if-many",
             Output("if-loose").objective < 3.0,
-            then=Branch().add_step("first", calculate_component_count, Output("load"), "Generator"),
+            then=Branch().add_step(
+                "first", calculate_component_count, Output("load"), component_type="Generator"
+            ),
             otherwise=two_steps,
         )
     )
@@ -406,20 +417,20 @@ def _build_retire_coal() -> Workflow:
             set_component_values,
             component_type="Generator",
             name="gas-plant-1",
-            marginal_cost=Var("gas_cost_per_mwh"),
             carrier=Var("fuel"),
+            marginal_cost=Var("gas_cost_per_mwh"),
         )
-        .add_step("count", calculate_component_count, Output("load"), "Generator")
+        .add_step("count", calculate_component_count, Output("load"), component_type="Generator")
         .add_step(
             "change",
             update_component,
             Output("raise-gas"),
-            "Generator",
-            "gas-plant-2",
-            p_nom=Set(None),
+            component_type="Generator",
+            name="gas-plant-2",
             carrier=Set(Var("title")),
-            p_max_pu=Scale(0.5),
             marginal_cost=Add(-5.0),
+            p_max_pu=Scale(0.5),
+            p_nom=Set(None),
         )
         .add_step("save", save, as_new_version_of=Var("base"), title=Var("title"))
     )
@@ -524,6 +535,37 @@ def test_every_construct_of_the_grammar_reads_back_to_an_equal_file(
     assert second == first
 
 
+def _build_written_graph(graph: WorkflowGraph) -> WorkflowGraph:
+    """The graph with each call in the one form that the generator writes, because the text
+    cannot carry which arguments the fluent call gave by position."""
+    return replace(graph, steps=_build_written_steps(graph.steps))
+
+
+def _build_written_steps(steps: tuple[Step, ...]) -> tuple[Step, ...]:
+    return tuple(_build_written_step(step) for step in steps)
+
+
+def _build_written_body(body: tuple[Step | FinishCheck, ...]) -> tuple[Step | FinishCheck, ...]:
+    return tuple(
+        item if isinstance(item, FinishCheck) else _build_written_step(item) for item in body
+    )
+
+
+def _build_written_step(step: Step) -> Step:
+    if isinstance(step, StepCall):
+        written = build_written_call(step)
+        return replace(step, arguments=written.positional, keywords=written.keywords)
+    if isinstance(step, ConditionStep):
+        return replace(
+            step,
+            then=_build_written_steps(step.then),
+            otherwise=_build_written_steps(step.otherwise),
+        )
+    if isinstance(step, LoopStep):
+        return replace(step, body=_build_written_body(step.body))
+    return step
+
+
 @pytest.mark.parametrize("file_name", sorted(_SAMPLES))
 def test_every_construct_of_the_grammar_reads_back_to_the_graph_that_it_was_written_from(
     file_name: str,
@@ -534,7 +576,7 @@ def test_every_construct_of_the_grammar_reads_back_to_the_graph_that_it_was_writ
 
     parsed = parse_module_text(build_module_text(graph, file_name))
 
-    assert parsed.graph == graph
+    assert parsed.graph == _build_written_graph(graph)
 
 
 _FLAGS = (Var("is_strict"), Var("is_late"), Output("estimate").is_feasible)

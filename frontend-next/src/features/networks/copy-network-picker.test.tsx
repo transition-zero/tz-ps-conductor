@@ -258,7 +258,9 @@ test("Next opens Make a copy for the chosen network, and Make a copy creates the
 		from: "gb/Zonal 2030",
 		data: { project: "gb", name: "Zonal 2030 · copy", version_id: "id2" },
 	});
-	expect(screen.queryByRole("dialog", { name: "Copy a network" })).toBeNull();
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Copy a network" })).toBeNull(),
+	);
 });
 
 test("the menu leaves out Copy a network when there are no networks", async () => {
