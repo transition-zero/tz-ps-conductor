@@ -9,6 +9,10 @@ import {
 	getGetNetworkResponseMock,
 	getListNetworksMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import {
+	getGetFrameworkResponseMock,
+	getListFrameworksMockHandler,
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -309,4 +313,34 @@ test("Import as sends the file again under a free name and follows the new impor
 	).toBeVisible();
 	expect(sent?.get("name")).toBe("SciGRID 2035 2");
 	expect(sent?.get("format")).toBe("pypsa-netcdf");
+});
+
+test("Choose format reopens the Import dialog with the same file", async () => {
+	// Arrange
+	const failed = anImport({
+		status: "failed",
+		failure_reason: "network-file-unreadable",
+		error: "Not a PyPSA file.",
+	});
+	rememberUpload(failed.id, {
+		file: new File(["netcdf"], "scigrid_de.nc"),
+		format: "pypsa-netcdf",
+	});
+	server.use(
+		getListFrameworksMockHandler({
+			items: [getGetFrameworkResponseMock({ name: "pypsa" })],
+		}),
+	);
+	await showTray(failed);
+	const tray = await openTray("Imports: 1 failed");
+
+	// Act
+	await userEvent.click(tray.getByRole("button", { name: "Choose format" }));
+
+	// Assert
+	const dialog = await screen.findByRole("dialog", {
+		name: "Import a network",
+	});
+	expect(within(dialog).getByText("scigrid_de.nc")).toBeVisible();
+	expect(screen.queryByRole("button", { name: /^Imports/ })).toBeNull();
 });

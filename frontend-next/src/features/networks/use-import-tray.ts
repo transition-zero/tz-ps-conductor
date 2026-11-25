@@ -68,14 +68,19 @@ function readStored(now = Date.now()): TrayEntry[] | undefined {
 				),
 		);
 	} catch {
-		return [];
+		return undefined;
 	}
 }
+
+// Set while the last write failed, so the stored list is behind this tab's memory.
+let storedIsStale = false;
 
 function writeStoredImports(entries: TrayEntry[]) {
 	try {
 		localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+		storedIsStale = false;
 	} catch {
+		storedIsStale = true;
 		// Blocked or full storage keeps the list in this tab's memory only.
 	}
 }
@@ -109,12 +114,14 @@ type ImportTray = {
 
 // Each change starts from the stored list, so a tab does not write back one it has
 // not yet heard another tab change.
-const latest = (entries: TrayEntry[]) => readStored() ?? entries;
+const latest = (entries: TrayEntry[]) =>
+	(storedIsStale ? undefined : readStored()) ?? entries;
 
 export const useImportTray = create<ImportTray>((set) => ({
 	entries: readStoredImports(),
 	open: false,
-	setOpen: (open) => set({ open }),
+	setOpen: (open) =>
+		set(({ entries }) => ({ open: open && entries.length > 0 })),
 	watch: (watching) => set({ watching }),
 	track: (imported) =>
 		set(({ entries }) => ({
@@ -126,7 +133,11 @@ export const useImportTray = create<ImportTray>((set) => ({
 	update: (imported) =>
 		set(({ entries }) => ({
 			entries: latest(entries).map((entry) =>
-				entry.id === imported.id ? entryOf(imported) : entry,
+				entry.id !== imported.id ||
+				// A late poll does not take back an end another tab stored.
+				(isFinished(entry.status) && !isFinished(imported.status))
+					? entry
+					: entryOf(imported),
 			),
 		})),
 	pollFailed: (id) =>

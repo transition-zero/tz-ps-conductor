@@ -153,3 +153,64 @@ test("a change starts from the list another tab stored, not this tab's copy", ()
 		"mine",
 	]);
 });
+
+test("storage that cannot be read keeps the list in memory through later changes", () => {
+	// Arrange
+	vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+		throw new DOMException("blocked", "SecurityError");
+	});
+	const tray = useImportTray.getState();
+
+	// Act
+	tray.track(anImport());
+	tray.update(anImport({ phase: "saving" }));
+	tray.track(anImport({ id: "imp-2" }));
+
+	// Assert
+	expect(useImportTray.getState().entries.map((entry) => entry.id)).toEqual([
+		"imp-2",
+		"imp-1",
+	]);
+});
+
+test("storage that refuses a write keeps later changes in memory, not the stored list", () => {
+	// Arrange
+	useImportTray.getState().track(anImport({ id: "stored" }));
+	vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+		throw new DOMException("full", "QuotaExceededError");
+	});
+
+	// Act
+	useImportTray.getState().track(anImport({ id: "new" }));
+	useImportTray.getState().update(anImport({ id: "stored", phase: "saving" }));
+
+	// Assert
+	expect(useImportTray.getState().entries.map((entry) => entry.id)).toEqual([
+		"new",
+		"stored",
+	]);
+});
+
+test("Show on an empty list does not leave the popover to open on the next import", () => {
+	// Arrange
+	const tray = useImportTray.getState();
+
+	// Act
+	tray.setOpen(true);
+	tray.track(anImport());
+
+	// Assert
+	expect(useImportTray.getState().open).toBe(false);
+});
+
+test("a late running answer does not take back an end another tab stored", () => {
+	// Arrange
+	const tray = useImportTray.getState();
+	tray.track(anImport({ status: "succeeded" }));
+
+	// Act
+	tray.update(anImport({ status: "running" }));
+
+	// Assert
+	expect(useImportTray.getState().entries[0]?.status).toBe("succeeded");
+});

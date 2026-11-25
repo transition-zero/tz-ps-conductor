@@ -11,6 +11,7 @@ import { CANT_CHECK_AFTER } from "@/features/networks/constants";
 import { useImportFailureAction } from "@/features/networks/use-import-failure-action";
 import {
 	type TrayEntry,
+	uploadOf,
 	useImportTray,
 } from "@/features/networks/use-import-tray";
 import { useImportedSummary } from "@/features/networks/use-imported-summary";
@@ -270,10 +271,15 @@ function FailedRow({ entry }: { entry: TrayEntry }) {
 	const failureAction = useImportFailureAction();
 	const names = useQuery({
 		...getListNetworksQueryOptions(entry.project),
-		enabled: entry.failure_reason === "network-exists",
+		enabled:
+			entry.failure_reason === "network-exists" &&
+			uploadOf(entry.id) !== undefined,
 	});
 	const action = failureAction(
-		entry,
+		// Until the names load, offer no free name rather than a wrong one.
+		names.data || entry.failure_reason !== "network-exists"
+			? entry
+			: { ...entry, failure_reason: null },
 		names.data?.items.map((network) => network.name) ?? [],
 	);
 	const name = entry.name;

@@ -228,10 +228,19 @@ function TrackedImport({
 		else for (let i = 0; i < failures; i++) pollFailed(id);
 	}, [id, error, errorUpdateCount]);
 
-	// Every answered poll, even one that returns the same import, resets the count.
+	// Every answered poll, even one that returns the same import, resets the count. An
+	// unchanged answer is stored at most every RUN_POLL_MS, though the dialog asks every
+	// second.
 	useEffect(() => {
-		if (dataUpdatedAt > 0 && imported && !isSettled(imported))
-			useImportTray.getState().update(imported);
+		if (dataUpdatedAt === 0 || !imported || isSettled(imported)) return;
+		const { entries, update } = useImportTray.getState();
+		const held = entries.find((entry) => entry.id === imported.id);
+		const unchanged =
+			held?.status === imported.status &&
+			held.phase === (imported.phase ?? null) &&
+			held.failedPolls === 0 &&
+			dataUpdatedAt - Date.parse(held.seenAt) < RUN_POLL_MS;
+		if (!unchanged) update(imported);
 	}, [imported, dataUpdatedAt]);
 
 	useEffect(() => {
@@ -681,6 +690,9 @@ function ImportProgress({
 	const handled = useRef(false);
 	useEffect(() => {
 		if (!imported || !isSettled(imported) || handled.current) return;
+		// Once the dialog lets the import go, even while it animates closed, the tray
+		// reports how it ends.
+		if (useImportTray.getState().watching !== id) return;
 		handled.current = true;
 		if (imported.status === "succeeded") {
 			onSucceeded(imported);
@@ -692,7 +704,7 @@ function ImportProgress({
 		} else if (imported.failure_reason === "network-exists")
 			onNameTaken(imported);
 		else onEnded();
-	}, [imported, onSucceeded, onNameTaken, onEnded, summary, title]);
+	}, [id, imported, onSucceeded, onNameTaken, onEnded, summary, title]);
 
 	const steps = [
 		t`Waiting`,

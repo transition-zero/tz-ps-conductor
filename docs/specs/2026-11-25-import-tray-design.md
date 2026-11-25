@@ -32,6 +32,7 @@ another person never appears.
    and write is wrapped in try/catch. Where storage is unavailable or throws (private
    modes, blocked site data), the list is kept in memory, which behaves like today: no
    recovery after a reload.
+   - A failed write keeps later changes in memory until a write succeeds again.
    - Not sessionStorage: it does not survive closing the tab and is not shared between
      tabs.
    - Not IndexedDB: drafts use it for size. A handful of ~300-byte records does not
@@ -116,6 +117,9 @@ another person never appears.
     - Failed: it stays until dismissed.
     - Cancelled from this tray: it disappears at once.
     - Cancelled elsewhere, e.g. in another tab: it shows "Cancelled" until dismissed.
+    - An ending the open dialog shows gets no toast. A failure it shows stays in the
+      tray, except a taken name, which the dialog takes back to the form to rename. A
+      success or cancel it shows removes the entry.
 19. **Cancel acts immediately, with no confirmation.** A `409 import-finished` means the
     import already ended, so the entry updates to its final state.
 20. **The footer reads:** "Imports started in this browser. They carry on if you close
@@ -147,3 +151,7 @@ another person never appears.
 - **Dismissing on the server.** Dismiss and Clear finished only forget an entry in this
   browser.
 - **Electing one tab to poll for the others.**
+- **A cross-tab lock.** Each change starts from the stored list, so a tab rarely writes
+  back a stale one, but two writes in the same instant can still lose one.
+- **Telling other tabs which import the dialog shows.** Another open tab treats it as a
+  background import and may toast its ending too.
