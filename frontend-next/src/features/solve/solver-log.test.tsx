@@ -104,10 +104,13 @@ class FakeLog {
 				? this.lines.slice(-limit)
 				: this.lines.filter((line) => line.seq > Number(after)).slice(0, limit);
 		const last = lines.at(-1)?.seq;
+		const reached = last ?? (after === null ? undefined : Number(after));
 		return {
 			lines,
 			next_after: last ?? (after === null ? null : Number(after)),
-			complete: this.ended && last === this.lines.at(-1)?.seq,
+			complete:
+				this.ended &&
+				(this.lines.length === 0 || reached === this.lines.at(-1)?.seq),
 			attempt: this.attempt,
 		};
 	}
@@ -548,6 +551,124 @@ test("a poll refused after lines showed says so, and its Try again reads on and 
 	await tick(2_000);
 	await waitFor(() => expect(shownLines()).toEqual(["one", "two", "three"]));
 });
+
+test("a log whose last line was read before the run ended completes on the next poll", async () => {
+	// Arrange
+	shown = run("running");
+	const fake = new FakeLog().serve();
+	fake.numbered(1, 3);
+	await openPage();
+	await waitFor(() => expect(shownLines()).toHaveLength(3));
+
+	// Act
+	fake.ended = true;
+	shown = run("succeeded");
+	await tick(2_000);
+	await waitFor(() => expect(fake.reads.at(-1)?.get("after")).toBe("3"));
+	const reads = fake.reads.length;
+	await tick(20_000);
+
+	// Assert
+	expect(fake.reads).toHaveLength(reads);
+	expect(shownLines()).toEqual(["line 1", "line 2", "line 3"]);
+});
+
+test("a finished run whose log is not yet complete waits for output", async () => {
+	// Arrange
+	new FakeLog().serve();
+
+	// Act
+	await openPage();
+
+	// Assert
+	expect(await card().findByText("Waiting for output…")).toBeVisible();
+	expect(card().queryByText("The solver wrote no output.")).toBeNull();
+});
+
+test("a complete log stops following once its last lines are in", async () => {
+	// Arrange
+	shown = run("running");
+	const fake = new FakeLog().serve();
+	fake.numbered(1, 3);
+	await openPage();
+	await waitFor(() => expect(shownLines()).toHaveLength(3));
+	const box = viewport();
+	let height = 300;
+	Object.defineProperty(box, "clientHeight", { value: 100 });
+	Object.defineProperty(box, "scrollHeight", { get: () => height });
+	fake.numbered(4, 6);
+	fake.ended = true;
+	height = 600;
+	await tick(2_000);
+	await waitFor(() => expect(shownLines()).toHaveLength(6));
+	expect(box.scrollTop).toBe(600);
+
+	// Act
+	height = 900;
+	await userEvent.type(
+		card().getByRole("searchbox", { name: "Search log" }),
+		"line 2",
+	);
+	box.scrollTop = 100;
+	fireEvent.scroll(box);
+
+	// Assert
+	expect(shownLines()).toEqual(["line 2"]);
+	expect(card().queryByRole("button", { name: "Jump to latest" })).toBeNull();
+});
+
+// Each poll writes one line, so every page the log keeps holds one line.
+async function onePagePerLine(fake: FakeLog, from: number, to: number) {
+	for (let line = from; line <= to; line += 1) {
+		fake.numbered(line, line);
+		await tick(2_000);
+	}
+}
+
+test("a log of 2,000 one-line pages keeps its first line through an empty poll and its end", async () => {
+	// Arrange
+	shown = run("running");
+	const fake = new FakeLog().serve();
+	fake.numbered(1, 1);
+	await openPage();
+	await waitFor(() => expect(shownLines()).toHaveLength(1));
+	await onePagePerLine(fake, 2, 2_000);
+	await waitFor(() => expect(shownLines()).toHaveLength(2_000));
+	const reads = fake.reads.length;
+
+	// Act
+	await tick(2_000);
+	fake.ended = true;
+	await tick(2_000);
+
+	// Assert
+	await waitFor(() =>
+		expect(fake.reads.length).toBeGreaterThanOrEqual(reads + 2),
+	);
+	expect(shownLines()[0]).toBe("line 1");
+	expect(card().queryByText(/Earlier lines are hidden/)).toBeNull();
+}, 300_000);
+
+test("a restart after a long attempt shows its one line without saying earlier ones are hidden", async () => {
+	// Arrange
+	shown = run("running");
+	const fake = new FakeLog().serve();
+	fake.numbered(1, 1);
+	await openPage();
+	await waitFor(() => expect(shownLines()).toHaveLength(1));
+	await onePagePerLine(fake, 2, 2_010);
+	await waitFor(() => expect(shownLines().at(-1)).toBe("line 2010"));
+	expect(card().getByText(/Earlier lines are hidden/)).toBeVisible();
+
+	// Act
+	fake.newAttempt({ job_id: "j1", attempt: 1, restart: 1 });
+	fake.write(["again"]);
+	await tick(2_000);
+
+	// Assert
+	await waitFor(() => expect(shownLines()).toEqual(["again"]));
+	expect(card().queryByText(/Earlier lines are hidden/)).toBeNull();
+}, 300_000);
 
 test("a queued run's log waits for the solver to start", async () => {
 	// Arrange

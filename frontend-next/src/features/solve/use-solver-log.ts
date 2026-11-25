@@ -16,9 +16,9 @@ const LOG_LINES = 2_000;
 // One line more than is shown, so a log that fits is told from one that was cut.
 const LOG_READ = { limit: LOG_LINES + 1 };
 const LOG_POLL_MS = 2_000;
-// An empty poll's page is dropped, so each page kept holds a line and this many
-// always hold the last LOG_LINES.
-const LOG_MAX_PAGES = LOG_LINES;
+// An empty poll's page is dropped once it lands, after this cap is applied, so the
+// cap leaves room for it: the LOG_LINES pages before it each hold a line.
+const LOG_MAX_PAGES = LOG_LINES + 1;
 
 // When the attempt changes between pages, or restarts, the lines read before are gone.
 function latestAttempt(pages: readonly RunLogPage[]) {
@@ -96,9 +96,14 @@ export function useSolverLog(id: string) {
 	}, [complete, refused, hasNextPage, fetchNextPage, refetch]);
 
 	const { attempt, lines, attempts } = latestAttempt(pages);
+	// Only a dropped page of the latest attempt hides its lines.
+	const first = pages[0];
 	const hidden =
 		lines.length > LOG_LINES ||
-		(data !== undefined && data.pageParams[0] !== undefined);
+		(data !== undefined &&
+			data.pageParams[0] !== undefined &&
+			first !== undefined &&
+			attemptKey(first.attempt) === attemptKey(attempt));
 	const attemptNumber =
 		attempt === null ? 1 : Math.max(attempt.attempt, attempts);
 	return {

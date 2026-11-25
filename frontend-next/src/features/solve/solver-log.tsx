@@ -78,7 +78,7 @@ function SolverLogLine({
 				LEVEL_TEXT[levelOf(line.text)],
 			)}
 		>
-			<span className="min-w-12 shrink-0 text-foreground-faint tabular-nums">
+			<span className="w-17 shrink-0 text-foreground-faint tabular-nums">
 				{seconds === undefined ? "" : t`${seconds}s`}
 			</span>
 			<span
@@ -151,9 +151,9 @@ export function SolverLog({
 	const emptyText = () => {
 		if (lines.length > 0)
 			return visible.length === 0 ? t`No lines match` : undefined;
+		if (complete) return t`The solver wrote no output.`;
 		if (run.status === "queued") return t`Waiting for the solver to start.`;
-		if (run.status === "running") return t`Waiting for output…`;
-		return t`The solver wrote no output.`;
+		return t`Waiting for output…`;
 	};
 	const empty = emptyText();
 
