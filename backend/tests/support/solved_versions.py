@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from tz_ps_datawarehouse import RunRequest, SolveResult
 from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
+    RESULTS_RUN_ID,
     NetworkKey,
     NetworkRef,
     NewVersionTarget,
@@ -59,7 +60,12 @@ def write_solved_version(
         topology=ObjectKey("handover/job-1/0/output/topology.json"),
         series=ObjectKey("handover/job-1/0/output/series.parquet"),
     )
-    write_solved_handover(handover, timesteps=tuple(timesteps), metadata=metadata)
+    run_id = record_run(key)
+    write_solved_handover(
+        handover,
+        timesteps=tuple(timesteps),
+        metadata={**(metadata or {}), RESULTS_RUN_ID: run_id},
+    )
     with duckdb.connect() as connection:
         connection.register_filesystem(StoredObjectFileSystem(series=handover.series))
         connection.execute("CREATE TABLE names (component_name VARCHAR)")
@@ -80,7 +86,7 @@ def write_solved_version(
         SolveResult(
             # An attempt that has authored a version authors no second one, so each
             # network takes its own.
-            RunAttempt(run_id=record_run(key), attempt_id=f"job-{key.name}"),
+            RunAttempt(run_id=run_id, attempt_id=f"job-{key.name}"),
             handover,
         ),
         "results",

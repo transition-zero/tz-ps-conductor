@@ -443,3 +443,151 @@ def test_components_combine_in_each_snapshot_before_time_reduces(client: TestCli
     # Assert
     assert response.status_code == 200, response.text
     assert response.json()["series"][0]["values"] == [1.0]
+
+
+def test_a_value_stated_as_unset_adds_nothing_to_its_group(
+    monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object]
+) -> None:
+    """A series of more than two values is held apart, in parquet, which keeps NaN as a
+    number where a value in the document reaches DuckDB as null."""
+    with ExitStack() as stack:
+        # Arrange
+        client = build_client_on(
+            stack, monkeypatch, {**default_storage, "max_inline_series_length": 2}
+        )
+        unset = float("nan")
+        network = Network("baseline", "pypsa")
+        network.set_timesteps(["t0", "t1", "t2", "t3"])
+        network.add_component("Bus", "north")
+        network.add_component(
+            "Generator", "gas", bus="north", carrier="gas", p_nom=10.0, p_max_pu=[0.2] * 4
+        )
+        network.add_component(
+            "Generator",
+            "unset",
+            bus="north",
+            carrier="gas",
+            p_nom=unset,
+            p_max_pu=[unset, 0.5, unset, 0.5],
+        )
+        network.add_component(
+            "Generator", "spare", bus="north", carrier="spare", p_nom=unset, p_max_pu=[unset] * 4
+        )
+        Project.create("acme").save_network(network, title="v1")
+
+        # Act
+        split = _query(client, split_by_sign=True)
+        over_time = _query(
+            client,
+            value={"kind": "attribute", "name": "p_max_pu"},
+            group_by=["time", "carrier"],
+            split_by_sign=True,
+        )
+
+    # Assert
+    assert split.status_code == 200, split.text
+    assert split.json()["keys"][0]["values"] == ["gas", "spare"]
+    assert split.json()["series"][0]["values"] == [10.0, None]
+    assert split.json()["series"][0]["negative"] == [0.0, None]
+    assert over_time.status_code == 200, over_time.text
+    assert over_time.json()["keys"][0]["values"] == ["gas", "spare"]
+    gas, spare = over_time.json()["series"]
+    assert gas["values"] == pytest.approx([0.2, 0.7, 0.2, 0.7])
+    assert spare["values"] == [None, None, None, None]
+
+
+def test_an_m4_of_more_columns_than_snapshots_keeps_every_snapshot(
+    client: TestClient, version_id: str
+) -> None:
+    response = _query(
+        client,
+        value={"kind": "attribute", "name": "p_max_pu"},
+        group_by=["time", "carrier"],
+        filters={"carrier": ["gas"]},
+        time={"reduce": "m4", "max_points": 2**32},
+    )
+
+    assert response.status_code == 200, response.text
+    series = response.json()["series"][0]
+    assert (series["values"], series["at"]) == ([0.2, 0.4, 0.6, 0.8], [0, 1, 2, 3])
+
+
+def test_an_m4_of_one_column_per_snapshot_over_a_long_window_keeps_every_snapshot(
+    client: TestClient,
+) -> None:
+    """50,000 snapshots: a snapshot's index times the column count passes INT32's
+    largest value."""
+    # Arrange
+    count = 50_000
+    network = Network("long", "pypsa")
+    network.set_timesteps([f"t{index}" for index in range(count)])
+    network.add_component("Bus", "north")
+    network.add_component("Generator", "a", bus="north")
+    Project.create("acme").save_network(network, title="v1")
+
+    # Act
+    response = post(
+        client,
+        f"{network_url(network='long')}/values:query",
+        {
+            "component_type": "generators",
+            "value": {"kind": "attribute", "name": "p_max_pu"},
+            "group_by": ["time"],
+            "time": {"reduce": "m4", "max_points": count},
+        },
+    )
+
+    # Assert
+    assert response.status_code == 200, response.text
+    assert response.json()["series"][0]["at"] == list(range(count))
+
+
+def test_a_bucket_whose_snapshots_weigh_nothing_is_a_gap(client: TestClient) -> None:
+    # Arrange
+    network = Network("weightless", "pypsa")
+    network.set_timesteps(["t0", "t1", "t2", "t3"])
+    network.snapshot_weightings = {"generators": [0.0, 0.0, 1.0, 1.0]}
+    network.add_component("Bus", "north")
+    network.add_component("Generator", "a", bus="north", p_max_pu=[0.1, 0.2, 0.3, 0.4])
+    Project.create("acme").save_network(network, title="v1")
+
+    # Act
+    response = post(
+        client,
+        f"{network_url(network='weightless')}/values:query",
+        {
+            "component_type": "generators",
+            "value": {"kind": "attribute", "name": "p_max_pu"},
+            "group_by": ["time"],
+            "time": {"bucket_starts": [0, 2]},
+        },
+    )
+
+    # Assert
+    assert response.status_code == 200, response.text
+    assert response.json()["series"][0]["values"] == [None, pytest.approx(0.35)]
+
+
+def test_a_change_of_the_derived_values_keeps_the_run_whose_results_are_read(
+    client: TestClient, version_id: str
+) -> None:
+    # Arrange
+    solved = write_solved_version(
+        NetworkKey(project="acme", name="baseline"), ["gas", "wind"], ["t0", "t1", "t2", "t3"], 3.0
+    )
+    kept = Project.get("acme").update_derived_values(
+        "baseline",
+        [DerivedValue(name="mean", expression="mean(Generator.p, over=time)")],
+        title="a derived value",
+    )
+
+    # Act
+    response = _query(client, value={"kind": "attribute", "name": "p"})
+
+    # Assert
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["version_id"], body["results_run_id"]) == (
+        kept.version_id,
+        solved.authoring_run_id,
+    )

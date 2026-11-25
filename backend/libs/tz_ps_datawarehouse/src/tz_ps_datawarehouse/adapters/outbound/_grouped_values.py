@@ -237,7 +237,8 @@ def _build_measure_source(
         else "timestep_index IS NULL"
     )
     return (
-        f"SELECT component_name, timestep_index, sum(value) AS value FROM {held} "
+        f"SELECT component_name, timestep_index, sum(nullif(value, 'NaN'::DOUBLE)) AS value "
+        f"FROM {held} "
         f"WHERE kind = {encode_sql_literal(RunValueKind.MEASURE.value)} "
         f"AND name = {encode_sql_literal(query.value.name)} "
         f"AND component_type = {encode_sql_literal(query.component_type)} AND {over_time} "
@@ -281,7 +282,7 @@ def _build_series_source(
     )
     sources = [
         f"SELECT component_name, range::INTEGER AS timestep_index, value FROM {_COMPONENTS}, "
-        f"range({window.offset}, {window.end}) "
+        f"{f'range({window.offset}, {window.end})' if window.length else 'range(0)'} "
         "WHERE component_name NOT IN (SELECT component_name FROM held_apart)",
         "SELECT component_name, timestep_index, value FROM inline_values",
     ]
@@ -306,7 +307,7 @@ def _build_rows_source(query: ValueQuery, columns: Mapping[str, str]) -> tuple[s
     where = _build_filters(query, columns)
     return (
         f"(SELECT {_COMPONENTS}.* EXCLUDE (value), {_HELD_VALUES}.timestep_index, "
-        f"{_HELD_VALUES}.value FROM {_COMPONENTS} "
+        f"nullif({_HELD_VALUES}.value, 'NaN'::DOUBLE) AS value FROM {_COMPONENTS} "
         f"JOIN {_HELD_VALUES} USING (component_name){where})",
         [sorted(kept) for kept in query.filters.values()],
     )
@@ -374,7 +375,8 @@ def _validate_answer_size(
         labels, joins, kept = _build_labelling(described)
         (series,) = connection.execute(
             f"SELECT count(*) FROM (SELECT DISTINCT {listed} FROM (SELECT held.*{labels} "
-            f"FROM (SELECT * FROM {_COMPONENTS}{_build_filters(query, columns)}) AS held "
+            f"FROM (SELECT * FROM {_COMPONENTS} SEMI JOIN {_HELD_VALUES} USING (component_name)"
+            f"{_build_filters(query, columns)}) AS held "
             f"{joins}{f' WHERE {kept}' if kept else ''}))",
             parameters,
         ).fetchone() or (0,)
@@ -477,9 +479,10 @@ def _build_over_time(
         return f"SELECT {position}{other_columns}, value, negative FROM across"
     if query.time.reduce is TimeReduction.M4 and is_time_first:
         listed = "".join(f"{group}, " for group in groups)
+        columns = min(query.time.max_points or 0, window.length)
         return (
-            f", columned AS (SELECT *, floor((timestep_index - {window.offset}) * "
-            f"{query.time.max_points} / {max(window.length, 1)})::INTEGER AS column_index "
+            f", columned AS (SELECT *, floor((timestep_index - {window.offset})::BIGINT * "
+            f"{columns} / {max(window.length, 1)})::INTEGER AS column_index "
             "FROM across), "
             f"picked AS (SELECT {listed}column_index, min(timestep_index) AS first, "
             "max(timestep_index) AS last, arg_min(timestep_index, value) AS lowest, "
@@ -492,8 +495,8 @@ def _build_over_time(
     reduce = (
         "sum({part})"
         if query.is_weighted
-        else "sum({part} * weight) FILTER (WHERE {part} IS NOT NULL) / "
-        "sum(weight) FILTER (WHERE {part} IS NOT NULL)"
+        else "sum({part} * weight) FILTER (WHERE {part} IS NOT NULL AND weight <> 0) / "
+        "nullif(sum(weight) FILTER (WHERE {part} IS NOT NULL), 0)"
     )
     return (
         f"SELECT {position}{other_columns}, {reduce.format(part='value')}, "

@@ -58,7 +58,7 @@ export interface GroupedTime {
   /** @minimum 0 */
   offset: number;
   /**
-     * The window's length after it was cut to the time axis; 0 when `offset` is at or past the last snapshot.
+     * The window's length after it was cut to the time axis; 0 when `offset` is greater than or equal to the snapshot count.
      * @minimum 0
      */
   limit: number;
