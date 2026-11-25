@@ -625,6 +625,18 @@ test("Edit shows a saved unbounded value as ∞ and leaves it alone untouched", 
 	]);
 });
 
+test("a field that takes an unbounded value names ∞ and -∞ when it refuses one", async () => {
+	// Arrange
+	const panel = show({ kind: "add" }, { fields: UNBOUNDED });
+
+	// Act
+	await userEvent.type(panel.getByRole("textbox", { name: "P nom max" }), "x");
+	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
+
+	// Assert
+	expect(await panel.findByText("Enter a number, ∞, -∞ or NaN.")).toBeVisible();
+});
+
 test("Edit saves a typed -∞ as -Infinity", async () => {
 	// Arrange
 	const scope = stubScope();
@@ -689,3 +701,123 @@ test.each([
 		);
 	},
 );
+
+const SEARCHED = [
+	...FIELDS,
+	{
+		...field("ramp_limit_up", { group: "capacity", unit: "MW/h" }),
+		description: "Maximum increase in output per snapshot.",
+	},
+];
+
+const SEARCH_MODES: [string, PanelMode][] = [
+	["add", { kind: "add" }],
+	["duplicate", { kind: "add", source: ROW }],
+	["edit", { kind: "edit", row: ROW }],
+];
+
+test.each(SEARCH_MODES)(
+	"in %s, Add a field shows only the fields whose name or key matches, a hidden one too",
+	async (_, mode) => {
+		// Arrange
+		const panel = show(mode, { fields: SEARCHED });
+		const search = panel.getByRole("searchbox", { name: "Add a field" });
+		expect(panel.queryByRole("textbox", { name: "Ramp limit up" })).toBeNull();
+
+		// Act
+		await userEvent.type(search, "ramp");
+
+		// Assert
+		expect(panel.getByRole("textbox", { name: "Ramp limit up" })).toBeVisible();
+		expect(panel.queryByRole("textbox", { name: "P nom" })).toBeNull();
+		expect(panel.queryByRole("textbox", { name: "Marginal cost" })).toBeNull();
+		expect(panel.queryByRole("button", { name: /^Show all/ })).toBeNull();
+
+		// Act
+		await userEvent.clear(search);
+		await userEvent.type(search, "marginal_cost");
+
+		// Assert
+		expect(panel.getByRole("textbox", { name: "Marginal cost" })).toBeVisible();
+		expect(panel.queryByRole("textbox", { name: "Ramp limit up" })).toBeNull();
+		expect(panel.queryByRole("textbox", { name: "P nom" })).toBeNull();
+	},
+);
+
+test.each(SEARCH_MODES)(
+	"in %s, a query no field matches says so, and clearing it brings back the usual fields",
+	async (_, mode) => {
+		// Arrange
+		const panel = show(mode, { fields: SEARCHED });
+		const search = panel.getByRole("searchbox", { name: "Add a field" });
+
+		// Act
+		await userEvent.type(search, "zzz");
+
+		// Assert
+		expect(panel.getByText("No other field matches “zzz”.")).toBeVisible();
+		expect(panel.queryByRole("textbox", { name: "P nom" })).toBeNull();
+
+		// Act
+		await userEvent.clear(search);
+
+		// Assert
+		expect(panel.queryByText(/No other field matches/)).toBeNull();
+		expect(panel.getByRole("textbox", { name: "P nom" })).toBeVisible();
+		expect(panel.queryByRole("textbox", { name: "Ramp limit up" })).toBeNull();
+		expect(panel.getByRole("button", { name: /^Show all/ })).toBeVisible();
+	},
+);
+
+test("Add a field is reached with Tab, Tab leads on through its matches, and a match given a value stays once the search is cleared", async () => {
+	// Arrange
+	const panel = show({ kind: "add" }, { fields: SEARCHED });
+	const search = panel.getByRole("searchbox", { name: "Add a field" });
+	panel.getByRole("button", { name: "Basics" }).focus();
+
+	// Act
+	await userEvent.tab({ shift: true });
+
+	// Assert
+	expect(search).toHaveFocus();
+
+	// Act
+	await userEvent.keyboard("ramp");
+	await userEvent.tab();
+	expect(panel.getByRole("button", { name: "Capacity" })).toHaveFocus();
+	await userEvent.tab();
+	expect(panel.getByRole("textbox", { name: "Ramp limit up" })).toHaveFocus();
+	await userEvent.keyboard("5");
+	await userEvent.clear(search);
+
+	// Assert
+	expect(panel.getByRole("textbox", { name: "Ramp limit up" })).toHaveValue(
+		"5",
+	);
+	expect(panel.getByRole("textbox", { name: "P nom" })).toBeVisible();
+});
+
+test("in Add a field, Enter does not submit and Escape clears the query, leaving the panel open", async () => {
+	// Arrange
+	const onCancel = vi.fn();
+	const scope = stubScope();
+	const panel = show({ kind: "add" }, { fields: SEARCHED, onCancel, scope });
+	const search = panel.getByRole("searchbox", { name: "Add a field" });
+
+	// Act
+	await userEvent.type(search, "ramp{Enter}{Escape}");
+
+	// Assert
+	expect(search).toHaveValue("");
+	expect(scope.addComponents).not.toHaveBeenCalled();
+	expect(onCancel).not.toHaveBeenCalled();
+	expect(panel.getByRole("textbox", { name: "P nom" })).toBeVisible();
+});
+
+test("view mode has no Add a field", () => {
+	// Act
+	const panel = show({ kind: "view", row: ROW }, { fields: SEARCHED });
+
+	// Assert
+	expect(panel.queryByRole("searchbox")).toBeNull();
+});

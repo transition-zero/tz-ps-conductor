@@ -10,7 +10,7 @@ import type {
 	ComponentPanelProps,
 	PanelMode,
 } from "@/features/component-panel/component-panel";
-import { MOST_NAMES } from "@/features/component-panel/constants";
+import { BOXED, MOST_NAMES } from "@/features/component-panel/constants";
 import {
 	GroupedFields,
 	type Reveal,
@@ -709,7 +709,7 @@ export function FormPanel({
 					const error = attempted ? errors[0] : undefined;
 					return (
 						<PanelRow id={id} label={t`Name`} required error={error}>
-							<InputGroup className="h-11.5 rounded-lg">
+							<InputGroup className={BOXED}>
 								<InputGroupInput
 									id={id}
 									className="px-3"
@@ -889,6 +889,7 @@ export function FormPanel({
 						reveal={reveal}
 						all={all}
 						onShowAll={() => setAll(true)}
+						searchable
 					/>
 				</fieldset>
 			</ScrollArea>
@@ -897,7 +898,7 @@ export function FormPanel({
 					{problem}
 				</p>
 			)}
-			<div className="flex shrink-0 flex-wrap justify-end gap-2 border-t p-4">
+			<div className="flex shrink-0 flex-wrap justify-end gap-2 border-t px-5 py-3">
 				{count > 1 && list !== undefined && (
 					<p className="basis-full text-muted-foreground text-sm">
 						{t`Adds ${list}.`}

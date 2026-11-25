@@ -163,10 +163,10 @@ export function ComponentPanel(props: ComponentPanelProps) {
 				</div>
 			</ScrollArea>
 			{footer !== undefined && (
-				<div className="shrink-0 border-t p-4">{footer}</div>
+				<div className="shrink-0 border-t px-5 py-3">{footer}</div>
 			)}
 			{mode.kind === "view" && mode.onEdit !== undefined && (
-				<div className="flex shrink-0 justify-end border-t p-4">
+				<div className="flex shrink-0 justify-end border-t px-5 py-3">
 					<Button
 						type="button"
 						variant="outline"

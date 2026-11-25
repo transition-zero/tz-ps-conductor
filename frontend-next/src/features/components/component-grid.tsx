@@ -593,9 +593,7 @@ export function ComponentGrid({
 			return {
 				colId: field.name,
 				headerName: headerOf(field),
-				...(isStatisticName(field.name)
-					? field.description !== undefined && { headerHint: field.description }
-					: { headerHint: field.display_name }),
+				headerHint: field.display_name,
 				exportHeader: field.name,
 				...(hasFieldHelp(field) && {
 					headerEnd: (

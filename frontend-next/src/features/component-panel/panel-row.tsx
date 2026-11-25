@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 import { FieldHelp } from "@/features/forms/field-help";
 import { FloatingField } from "@/features/forms/floating-field";
+import { hasFieldHelp } from "@/features/forms/utils";
 import { Button } from "@/ui/button";
 import { FieldError, FieldDescription as FieldNote } from "@/ui/field";
 
@@ -50,19 +51,21 @@ export function PanelRow({
 			required={required}
 			invalid={error !== undefined}
 			end={
-				<>
-					{keyed && (
-						<span className="truncate font-mono text-foreground-faint text-xs">
-							{attribute}
-						</span>
-					)}
-					<FieldHelp
-						label={label}
-						attribute={attribute}
-						unit={unit}
-						description={description}
-					/>
-				</>
+				keyed || hasFieldHelp({ description, unit }) ? (
+					<>
+						{keyed && (
+							<span className="truncate font-mono text-foreground-faint text-xs">
+								{attribute}
+							</span>
+						)}
+						<FieldHelp
+							label={label}
+							attribute={attribute}
+							unit={unit}
+							description={description}
+						/>
+					</>
+				) : undefined
 			}
 			below={
 				<>

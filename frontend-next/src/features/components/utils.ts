@@ -265,8 +265,8 @@ function memberField(
 			isPortNumber(suffix) && /\d+$/.test(base.display_name)
 				? base.display_name.replace(/\d+$/, suffix)
 				: `${base.display_name} ${suffix}`,
-		// The base's text names the base's port, as `bus1`'s calls it the first bus.
-		description: undefined,
+		// A port's text names the base's port, as `bus1`'s calls it the first bus.
+		description: isPortNumber(suffix) ? undefined : base.description,
 		required: false,
 		default_rank: null,
 	};
@@ -850,7 +850,7 @@ export function parseValue(
 			if (Number.isFinite(number)) return { value: number };
 			return {
 				error: takesNonFinite(field)
-					? t`Enter a number, Infinity, -Infinity or NaN.`
+					? t`Enter a number, ∞, -∞ or NaN.`
 					: t`Enter a number.`,
 			};
 		}

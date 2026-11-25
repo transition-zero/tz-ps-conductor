@@ -222,6 +222,25 @@ test("the table's icon buttons name themselves in a tooltip instead of a title",
 	).not.toHaveAttribute("title");
 });
 
+test("a column's help opens inside Full view", async () => {
+	// Arrange
+	await openSplit();
+	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
+	const dialog = screen.getByRole("dialog", { name: "Map, full view" });
+	const grid = await within(dialog).findByRole("grid", { name: "Buses" });
+	const vNom = await within(grid).findByRole("columnheader", {
+		name: /^v_nom/,
+	});
+
+	// Act
+	await userEvent.click(within(vNom).getByRole("button", { name: /^About/ }));
+
+	// Assert
+	const card = (await screen.findByText("kV")).closest('[role="dialog"]');
+	expect(card).not.toBeNull();
+	expect(dialog).toContainElement(card as HTMLElement);
+});
+
 test("switching to Split refits the map to the network once the pane has shrunk", async () => {
 	// Arrange
 	await openMap();

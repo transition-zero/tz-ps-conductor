@@ -4,7 +4,7 @@ import { Field, FieldLabel } from "@/ui/field";
 import { AsteriskIcon } from "@/ui/icons";
 
 // A piece of the outline's top edge, whose background breaks the border behind it.
-const NOTCH = "pointer-events-auto flex min-w-10 items-center bg-card px-1.5";
+const NOTCH = "pointer-events-auto flex items-center bg-card px-1.5";
 
 /**
  * A control with its label in the top-left of its outline and `end` in the top-right.
@@ -48,7 +48,7 @@ export function FloatingField({
 	// Coloured while the control has focus, not while `end`'s ⓘ does.
 	const start = cn(
 		NOTCH,
-		"gap-0.5 text-xs font-normal text-muted-foreground group-has-[:is(input:focus,[role=switch]:focus,[role=combobox]:focus)]/float:text-brand",
+		"min-w-10 gap-0.5 text-xs font-normal text-muted-foreground group-has-[:is(input:focus,[role=switch]:focus,[role=combobox]:focus)]/float:text-brand",
 	);
 	return (
 		<Field data-invalid={invalid} data-disabled={disabled}>

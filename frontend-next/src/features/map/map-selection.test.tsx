@@ -1361,6 +1361,22 @@ async function inspectInFullView() {
 	return panel;
 }
 
+test("a field's help opens inside Full view", async () => {
+	// Arrange
+	const panel = await inspectInFullView();
+
+	// Act
+	await userEvent.click(
+		within(panel).getByRole("button", { name: "About Nominal voltage" }),
+	);
+
+	// Assert
+	const card = await screen.findByRole("dialog", { name: "Nominal voltage" });
+	expect(
+		screen.getByRole("dialog", { name: "Map, full view" }),
+	).toContainElement(card);
+});
+
 test("closing the inspector returns focus to the map, so a second Esc leaves Full view", async () => {
 	// Arrange
 	await inspectInFullView();

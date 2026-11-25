@@ -1,5 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
-import type { ReactNode } from "react";
+import {
+	type ComponentProps,
+	createContext,
+	type ReactNode,
+	useContext,
+} from "react";
 import { hasFieldHelp } from "@/features/forms/utils";
 import { InfoIcon } from "@/ui/icons";
 import {
@@ -40,6 +45,13 @@ function DescriptionText({ text }: { text: string }) {
 }
 
 /**
+ * Where a FieldHelp inside it portals its card: a modal that is not a Base UI dialog,
+ * outside which assistive technology cannot reach the card.
+ */
+export const FieldHelpContainer =
+	createContext<ComponentProps<typeof PopoverContent>["container"]>(undefined);
+
+/**
  * The ⓘ that opens a field's help on click: its name, attribute, unit and description.
  * Renders nothing when there is neither a description nor a unit to show.
  */
@@ -55,6 +67,7 @@ export function FieldHelp({
 	description?: string | null;
 }) {
 	const { t } = useLingui();
+	const container = useContext(FieldHelpContainer);
 	if (!hasFieldHelp({ description, unit })) return null;
 	return (
 		<Popover>
@@ -72,7 +85,7 @@ export function FieldHelp({
 			>
 				<InfoIcon className="size-3.5" />
 			</PopoverTrigger>
-			<PopoverContent align="end" className="gap-0 p-0">
+			<PopoverContent container={container} align="end" className="gap-0 p-0">
 				<ScrollArea className="flex max-h-80 min-h-0 flex-col">
 					<div className="flex flex-col gap-1.5 p-3">
 						<div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">

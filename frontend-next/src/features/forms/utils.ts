@@ -1,4 +1,3 @@
-/** Whether a field has help for its ⓘ to open: a description or a unit. */
 export const hasFieldHelp = ({
 	description,
 	unit,

@@ -10,7 +10,8 @@ import {
 	CollapsibleContent,
 	CollapsibleTrigger,
 } from "@/ui/collapsible";
-import { ChevronUpIcon } from "@/ui/icons";
+import { ChevronUpIcon, SearchIcon } from "@/ui/icons";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
 
 // The fields a failed submit found invalid; each round opens the sections holding them.
 export interface Reveal {
@@ -29,12 +30,12 @@ export function GroupedFields({
 	reveal,
 	all,
 	onShowAll,
+	searchable = false,
 }: {
 	listed: readonly PanelField[];
 	renderField: (each: PanelField) => ReactNode;
 	// Rows at the head of Required, ahead of the required fields.
 	lead?: ReactNode;
-	// Whether `lead` holds a value, for Required's count.
 	leadSet?: boolean;
 	isSet: (each: PanelField) => boolean;
 	// Fields with a value the panel holds but does not list, counted as set.
@@ -42,10 +43,44 @@ export function GroupedFields({
 	reveal?: Reveal;
 	all: boolean;
 	onShowAll: () => void;
+	// Shows the Add a field search between Required and the groups.
+	searchable?: boolean;
 }) {
 	const { t } = useLingui();
 	const groupName = useGroupNames();
+	const [query, setQuery] = useState("");
+	// Matches given a value during a search, which stay shown once it is cleared.
+	const [kept, setKept] = useState<ReadonlySet<string>>(new Set());
+	const needle = query.trim().toLowerCase();
+	const matches = (each: PanelField) =>
+		each.field.name.toLowerCase().includes(needle) ||
+		each.field.display_name.toLowerCase().includes(needle) ||
+		(each.field.description ?? "").toLowerCase().includes(needle) ||
+		(each.field.unit ?? "").toLowerCase() === needle;
+	const searching = needle !== "";
 	const required = listed.filter((each) => each.required);
+	const optional = listed.filter((each) => !each.required);
+	const found = searching ? optional.filter(matches) : [];
+	const search = (next: string) => {
+		const given = found.filter(isSet).map((each) => each.field.name);
+		if (given.some((name) => !kept.has(name)))
+			setKept(new Set([...kept, ...given]));
+		setQuery(next);
+	};
+	const [seen, setSeen] = useState(reveal?.round ?? 0);
+	if ((reveal?.round ?? 0) !== seen) {
+		setSeen(reveal?.round ?? 0);
+		search("");
+	}
+	const renderShown = (each: PanelField) => (
+		<div
+			key={each.field.name}
+			hidden={searching && !matches(each)}
+			className="contents"
+		>
+			{renderField(each)}
+		</div>
+	);
 	const countOf = (
 		fields: readonly PanelField[],
 		hidden: readonly PanelField[],
@@ -86,6 +121,35 @@ export function GroupedFields({
 					{required.map(renderField)}
 				</PanelSection>
 			)}
+			{searchable && optional.length > 0 && (
+				<div className="border-b px-4 py-3">
+					<InputGroup className="h-10 rounded-lg border-dashed">
+						<InputGroupAddon className="ps-3">
+							<SearchIcon />
+						</InputGroupAddon>
+						<InputGroupInput
+							type="search"
+							value={query}
+							onChange={(event) => search(event.target.value)}
+							onKeyDown={(event) => {
+								if (event.key === "Enter") event.preventDefault();
+								if (event.key === "Escape" && query !== "") {
+									event.preventDefault();
+									search("");
+								}
+							}}
+							placeholder={t`Add a field, e.g. ramp, reactance, MW`}
+							aria-label={t`Add a field`}
+							className="text-sm"
+						/>
+					</InputGroup>
+					{searching && found.length === 0 && (
+						<p role="status" className="pt-2 text-muted-foreground text-sm">
+							{t`No other field matches “${query.trim()}”.`}
+						</p>
+					)}
+				</div>
+			)}
 			{GROUPS.map((group) => {
 				const inGroup = listed.filter(
 					(each) => each.group === group && !each.required,
@@ -93,7 +157,14 @@ export function GroupedFields({
 				const heldHere = unlisted.filter(
 					(each) => each.group === group && !each.required,
 				);
-				const shownHere = inGroup.filter((each) => all || each.usual);
+				const shownHere = inGroup.filter(
+					(each) =>
+						all ||
+						each.usual ||
+						kept.has(each.field.name) ||
+						(searching && matches(each)),
+				);
+				if (searching && !shownHere.some(matches)) return null;
 				if (shownHere.length === 0 && heldHere.length === 0) return null;
 				return (
 					<PanelSection
@@ -103,27 +174,30 @@ export function GroupedFields({
 						round={reveal?.round ?? 0}
 						opens={holdsInvalid(shownHere)}
 						folds={shownHere.length > 0}
+						held={searching}
 					>
-						{shownHere.map(renderField)}
+						{shownHere.map(renderShown)}
 					</PanelSection>
 				);
 			})}
-			{!all && listed.some((each) => !each.required && !each.usual) && (
-				<div className="px-4 py-3">
-					<Button
-						type="button"
-						variant="outline"
-						size="lg"
-						className="w-full border-dashed text-primary hover:text-primary"
-						onClick={onShowAll}
-					>
-						{t`${plural(listed.length, {
-							one: "Show all # field",
-							other: "Show all # fields",
-						})}`}
-					</Button>
-				</div>
-			)}
+			{!all &&
+				!searching &&
+				optional.some((each) => !each.usual && !kept.has(each.field.name)) && (
+					<div className="px-4 py-3">
+						<Button
+							type="button"
+							variant="outline"
+							size="lg"
+							className="w-full border-dashed text-primary hover:text-primary"
+							onClick={onShowAll}
+						>
+							{t`${plural(listed.length, {
+								one: "Show all # field",
+								other: "Show all # fields",
+							})}`}
+						</Button>
+					</div>
+				)}
 		</>
 	);
 }
@@ -134,6 +208,7 @@ function PanelSection({
 	round = 0,
 	opens = false,
 	folds = true,
+	held = false,
 	children,
 }: {
 	title: string;
@@ -142,6 +217,8 @@ function PanelSection({
 	opens?: boolean;
 	// False for a section with no rows to fold, which is a header and its count.
 	folds?: boolean;
+	// Held open whatever the user last chose, as while a search shows matches.
+	held?: boolean;
 	children: ReactNode;
 }) {
 	const { t, i18n } = useLingui();
@@ -171,7 +248,7 @@ function PanelSection({
 		);
 	return (
 		<Collapsible
-			open={open}
+			open={held || open}
 			onOpenChange={setOpen}
 			render={<section aria-labelledby={heading} className="border-b px-4" />}
 		>

@@ -1147,6 +1147,14 @@ msgstr "add {parts}"
 msgid "Add a description"
 msgstr "Add a description"
 
+#: src/features/component-panel/grouped-fields.tsx
+msgid "Add a field"
+msgstr "Add a field"
+
+#: src/features/component-panel/grouped-fields.tsx
+msgid "Add a field, e.g. ramp, reactance, MW"
+msgstr "Add a field, e.g. ramp, reactance, MW"
+
 #: src/features/components/add-menu.tsx
 #: src/features/components/components-page.tsx
 msgid "Add a row"
@@ -2335,8 +2343,8 @@ msgid "Enter a number of 0 or more."
 msgstr "Enter a number of 0 or more."
 
 #: src/features/components/utils.ts
-msgid "Enter a number, Infinity, -Infinity or NaN."
-msgstr "Enter a number, Infinity, -Infinity or NaN."
+msgid "Enter a number, ∞, -∞ or NaN."
+msgstr "Enter a number, ∞, -∞ or NaN."
 
 #: src/features/components/utils.ts
 #: src/features/runs/utils.ts
@@ -3383,6 +3391,11 @@ msgstr "No networks match “{0}”"
 #: src/features/networks/networks-page.tsx
 msgid "No networks yet"
 msgstr "No networks yet"
+
+#. placeholder {0}: query.trim()
+#: src/features/component-panel/grouped-fields.tsx
+msgid "No other field matches “{0}”."
+msgstr "No other field matches “{0}”."
 
 #: src/features/projects/projects-page.tsx
 msgid "No projects found"

@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import { useRef } from "react";
+import { BOXED } from "@/features/component-panel/constants";
 import type { ReferenceNames } from "@/features/component-panel/use-reference-names";
 import { useShownValue } from "@/features/component-panel/use-shown-value";
 import {
@@ -46,9 +47,6 @@ export interface PanelControlProps {
 	// The plain size, for a control among several in one outline.
 	compact?: boolean;
 }
-
-// The size of a control drawn with its name in its outline.
-const BOXED = "h-11.5 rounded-lg";
 
 const numericOf = (field: FieldDescription) =>
 	field.value_type === "float" || field.value_type === "int";

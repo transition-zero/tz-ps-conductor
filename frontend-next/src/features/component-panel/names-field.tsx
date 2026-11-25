@@ -6,7 +6,7 @@ import {
 	useId,
 	useRef,
 } from "react";
-import { MOST_NAMES } from "@/features/component-panel/constants";
+import { BOXED, MOST_NAMES } from "@/features/component-panel/constants";
 import { PanelRow } from "@/features/component-panel/panel-row";
 import { Button } from "@/ui/button";
 import { FieldError } from "@/ui/field";
@@ -114,7 +114,7 @@ export function NamesField({
 		return (
 			<div className="flex flex-col gap-1.5">
 				<PanelRow id={inputId(first)} label={t`Name`} required error={error}>
-					<InputGroup className="h-11.5 rounded-lg">
+					<InputGroup className={BOXED}>
 						<InputGroupInput
 							{...inputProps(first, 0, error)}
 							className="px-3"
