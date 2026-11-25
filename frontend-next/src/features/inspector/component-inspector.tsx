@@ -328,8 +328,10 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 				}
 				if (event.key !== "Escape") return;
 				event.stopPropagation();
-				// The form's own Escape returns to view mode.
 				if (mode.kind !== "edit") target.onClose();
+				// The form's own Escape returns to view mode; focus outside the form has none.
+				else if (!(event.target as HTMLElement).closest("form"))
+					useInspector.getState().guard(() => setEditRow(undefined));
 			}}
 			className="flex min-h-0 flex-1 flex-col outline-none"
 		>

@@ -610,20 +610,6 @@ export function planDeletes(
 					.map((each) => id(each.key)),
 			),
 		);
-		const removedBy = new Map<string, number>();
-		const mergedInto = new Map<number, number>();
-		ops.forEach((op, at) => {
-			const by = removedBy.get(id(op.node.key));
-			if (by !== undefined) {
-				mergedInto.set(at, by);
-				return;
-			}
-			removedBy.set(id(op.node.key), at);
-			if (!op.cascade) return;
-			for (const each of cascadeOf(op.node, server, removedBy)) {
-				removedBy.set(id(each.key), at);
-			}
-		});
 		const listed = new Map<string, Candidate>();
 		const listedBy = new Map<string, EntryKey[]>();
 		const list = (each: Candidate, by: EntryKey) => {
@@ -637,6 +623,30 @@ export function planDeletes(
 			for (const each of cascade) list(each, node.key);
 		for (const { key, added } of widened)
 			for (const each of added) list(each, key);
+		const removedBy = new Map<string, number>();
+		const mergedInto = new Map<number, number>();
+		ops.forEach((op, at) => {
+			const by = removedBy.get(id(op.node.key));
+			if (by !== undefined) {
+				mergedInto.set(at, by);
+				return;
+			}
+			removedBy.set(id(op.node.key), at);
+			if (!op.cascade) return;
+			// A held delete runs only through rows it holds or the plan lists: one an
+			// earlier edit pointed back at it can move off again, and must not merge
+			// another delete into it.
+			const holds =
+				op.stored === undefined ? undefined : new Set(op.referrers.map(id));
+			const passed = {
+				has: (row: string) =>
+					removedBy.has(row) ||
+					(holds !== undefined && !holds.has(row) && !listed.has(row)),
+			};
+			for (const each of cascadeOf(op.node, server, passed)) {
+				removedBy.set(id(each.key), at);
+			}
+		});
 		// Beside each list, its ids: a cascade of thousands checks each row once.
 		const recorded = ops.map((op) => ({
 			keys: [...op.referrers],
@@ -788,13 +798,13 @@ export function planDeletes(
 		...strandedRoots(),
 	];
 	for (const candidate of taken) {
+		const at = id(candidate.key);
 		if (
-			listed.has(id(candidate.key)) ||
-			deletedBy(draft, candidate.key) !== undefined
+			listed.has(at) ||
+			(deletedBy(draft, candidate.key) !== undefined && !removed.has(at))
 		) {
 			continue;
 		}
-		const at = id(candidate.key);
 		listed.add(at);
 		const refersTo = [...(held.get(at) ?? [])].map(([name, attributes]) => ({
 			name,
@@ -930,13 +940,23 @@ export function applyDeletePlan(
 	);
 	const gone = new Set(roots.map(id));
 	const merged = new Set(plan.merged.map(id));
+	// A create the plan removes leaves every delete that struck it, so a later row of its
+	// name is not born struck.
+	const created = new Set(plan.created.map(id));
 	const kept = next.entries.flatMap((entry): DraftEntry[] => {
 		if (entry.op !== "delete") return gone.has(id(entry)) ? [] : [entry];
 		if (merged.has(id(entry))) return [];
-		const referrers = widened.get(id(entry));
-		return referrers === undefined
-			? [entry]
-			: [{ ...entry, cascade: true, referrers }];
+		const referrers = widened.get(id(entry)) ?? entry.referrers;
+		const left = referrers.filter((each) => !created.has(id(each)));
+		if (left.length === entry.referrers.length && !widened.has(id(entry)))
+			return [entry];
+		return [
+			{
+				...entry,
+				cascade: entry.cascade || widened.has(id(entry)),
+				referrers: left,
+			},
+		];
 	});
 	const made = (ahead: boolean) =>
 		plan.deletes

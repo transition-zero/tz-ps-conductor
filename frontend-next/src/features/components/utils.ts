@@ -271,8 +271,10 @@ function memberField(
 	};
 }
 
-// The port-family member `key` names, whether or not a row holds it; `input` is false
-// for a member of an output family.
+/**
+ * The port-family member `key` names, whether or not a row holds it; `input` is false
+ * for a member of an output family.
+ */
 export function familyMember(
 	description: ComponentTypeDescription,
 	key: string,
@@ -738,8 +740,10 @@ function withoutGrouping(text: string): string | undefined {
 	return GROUPED.test(text) ? text.replaceAll(",", "") : undefined;
 }
 
-// A float takes "Infinity", "-Infinity" and "NaN" when its default is one of them,
-// which is how the contract marks an ExtendedFloat.
+/**
+ * A float takes "Infinity", "-Infinity" and "NaN" when its default is one of them,
+ * which is how the contract marks an ExtendedFloat.
+ */
 export function takesNonFinite(field: FieldDescription): boolean {
 	return (
 		field.value_type === "float" &&

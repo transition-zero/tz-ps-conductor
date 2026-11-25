@@ -267,7 +267,7 @@ export function createComponent(
 	return replaceEntry(draft, { type, name }, createEntry({ type, name }, body));
 }
 
-// As `createComponent` for each body in turn, copying the entries once.
+/** As `createComponent` for each body in turn, copying the entries once. */
 export function createComponents(
 	draft: Draft,
 	type: string,

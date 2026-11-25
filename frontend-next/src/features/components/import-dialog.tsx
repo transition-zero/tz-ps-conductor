@@ -1,11 +1,9 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useQueries } from "@tanstack/react-query";
 import type {
 	ComponentTypeDescription,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { getListFrameworkStandardTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import Papa from "papaparse";
 import {
 	type KeyboardEvent,
@@ -16,7 +14,7 @@ import {
 	useState,
 } from "react";
 import {
-	columnFields,
+	columnReads,
 	type FileProblem,
 	type Ignored,
 	type ImportPlan,
@@ -25,24 +23,18 @@ import {
 	type PlannedRow,
 	planImport,
 	type Reason,
-	type ReferenceNames,
 	readComponentFile,
 	reasonId,
 } from "@/features/components/import-plan";
 import type { EditScope } from "@/features/components/use-edit-scope";
+import { useImportReferenceNames } from "@/features/components/use-import-reference-names";
 import type { TypeNoun } from "@/features/components/use-range-writes";
 import {
 	gridFields,
-	referenceRowsQueryOptions,
-	referenceTargets,
 	stepsOf,
 	type TypeSeries,
 } from "@/features/components/utils";
-import {
-	currentName,
-	type DraftRow,
-	overlayRows,
-} from "@/features/drafts/draft";
+import { currentName, type DraftRow } from "@/features/drafts/draft";
 import { useDraft } from "@/features/drafts/use-draft";
 import { shownValue, singular } from "@/features/drafts/utils";
 import { typeNounOne } from "@/features/networks/utils";
@@ -72,7 +64,7 @@ const MAX_BYTES = 5_000_000;
 
 const NAMED = 3;
 
-const NO_FIELDS: FieldDescription[] = [];
+const NO_READS = { fields: [], types: new Set<string>() };
 
 // Files dropped on the window outside a dialog.
 export interface DroppedFiles {
@@ -86,8 +78,6 @@ export interface ImportDialogProps {
 	// Undefined while the rows are read again after the network moves on, until when the
 	// dialog keeps its file but cannot apply it.
 	editing: EditScope | undefined;
-	// The version the table shows; undefined with `editing`.
-	version: string | undefined;
 	description: ComponentTypeDescription;
 	rows: readonly DraftRow[];
 	series: TypeSeries;
@@ -105,7 +95,6 @@ export function ImportDialog({
 	open,
 	onOpenChange,
 	editing,
-	version,
 	...props
 }: ImportDialogProps) {
 	// A toast's Undo would take back a change on a page the person has left.
@@ -128,18 +117,14 @@ export function ImportDialog({
 	const [last, setLast] = useState(editing);
 	if (editing !== undefined && editing !== last) setLast(editing);
 	const scope = editing ?? last;
-	const [lastVersion, setLastVersion] = useState(version);
-	if (version !== undefined && version !== lastVersion) setLastVersion(version);
-	const shownVersion = version ?? lastVersion;
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			{scope !== undefined && shownVersion !== undefined && (
+			{scope !== undefined && (
 				<ImportDialogContent
 					key={opened.count}
 					open={open}
 					{...props}
 					editing={scope}
-					version={shownVersion}
 					current={editing !== undefined}
 					undos={undos.current}
 					onDone={() => onOpenChange(false)}
@@ -149,115 +134,10 @@ export function ImportDialog({
 	);
 }
 
-interface ReadPages<T> {
-	data: (T | undefined)[];
-	failed: boolean;
-	pending: boolean;
-}
-
-// A read that failed again after it answered keeps its answer.
-function readPages<T>(
-	results: readonly { data: T | undefined; isError: boolean }[],
-): ReadPages<T> {
-	return {
-		data: results.map((result) => result.data),
-		failed: results.some(
-			(result) => result.isError && result.data === undefined,
-		),
-		pending: results.some((result) => result.data === undefined),
-	};
-}
-
-// Only for the fields the file writes, read at `version`, the one the table shows. A
-// reference whose type another field names may name any type, so every type is read
-// for it, as it is when the file writes that other field. Fetched only while
-// `enabled`, so a closed dialog keeps what it read and asks for nothing.
-function useReferenceNames(
-	editing: EditScope,
-	description: ComponentTypeDescription,
-	written: readonly FieldDescription[],
-	version: string,
-	enabled: boolean,
-): ReferenceNames | "failed" | undefined {
-	const { project, name, framework, tokens } = editing;
-	const draft = useDraft(project, name);
-	const { components, standard } = useMemo(() => {
-		const components = new Map<string, string>();
-		const standard = new Map<string, string>();
-		const names = new Set(written.map((each) => each.name));
-		const retyped = description.fields.filter((each) => {
-			const sibling = each.references?.type_from_field;
-			return sibling != null && names.has(sibling);
-		});
-		const references = [...written, ...retyped]
-			.filter((each) => !each.is_output)
-			.map((each) => each.references);
-		for (const reference of references) {
-			if (reference?.strength == null) continue;
-			if (reference.type_from_field !== null) {
-				for (const [componentType, token] of tokens) {
-					components.set(componentType, token);
-					if (reference.also_catalogue) {
-						standard.set(componentType, token);
-					}
-				}
-			}
-			for (const target of referenceTargets(reference, tokens)) {
-				components.set(target.componentType, target.token);
-				if (reference.also_catalogue) {
-					standard.set(target.componentType, target.token);
-				}
-			}
-		}
-		return { components: [...components], standard: [...standard] };
-	}, [description, written, tokens]);
-	const rows = useQueries({
-		queries: components.map(([, token]) => ({
-			...referenceRowsQueryOptions(project, name, token, version),
-			enabled,
-		})),
-		combine: readPages,
-	});
-	const catalogue = useQueries({
-		queries: standard.map(([, token]) => ({
-			...getListFrameworkStandardTypesQueryOptions(framework, token),
-			enabled,
-		})),
-		combine: readPages,
-	});
-	const failed = rows.failed || catalogue.failed;
-	const pending = rows.pending || catalogue.pending;
-	const pages = rows.data;
-	const shipped = catalogue.data;
-	return useMemo(() => {
-		if (failed) return "failed";
-		if (pending) return undefined;
-		return {
-			components: new Map(
-				components.map(([componentType, token], index) => [
-					componentType,
-					new Set(
-						overlayRows(draft, token, componentType, pages[index]?.items ?? [])
-							.filter((row) => row.status !== "deleted")
-							.map((row) => row.body.name),
-					),
-				]),
-			),
-			standard: new Map(
-				standard.map(([componentType], index) => [
-					componentType,
-					new Set((shipped[index]?.items ?? []).map((item) => item.name)),
-				]),
-			),
-		};
-	}, [failed, pending, components, standard, draft, pages, shipped]);
-}
-
 function ImportDialogContent({
 	open,
 	dropped,
 	editing,
-	version,
 	description,
 	rows,
 	series,
@@ -265,9 +145,8 @@ function ImportDialogContent({
 	current,
 	undos,
 	onDone,
-}: Omit<ImportDialogProps, "onOpenChange" | "editing" | "version"> & {
+}: Omit<ImportDialogProps, "onOpenChange" | "editing"> & {
 	editing: EditScope;
-	version: string;
 	// Whether `editing` is the scope of the rows now shown.
 	current: boolean;
 	undos: Map<string, () => void>;
@@ -279,18 +158,19 @@ function ImportDialogContent({
 	const [tooMany, setTooMany] = useState(false);
 	const [existing, setExisting] = useState<Existing>("update");
 	const [over, setOver] = useState(false);
-	const written = useMemo(
+	const reads = useMemo(
 		() =>
 			loaded !== undefined && "read" in loaded && !("problem" in loaded.read)
-				? columnFields(loaded.read, { description, rows, series })
-				: NO_FIELDS,
+				? columnReads(loaded.read, { description, rows, series })
+				: NO_READS,
 		[loaded, description, rows, series],
 	);
-	const references = useReferenceNames(
+	const references = useImportReferenceNames(
 		editing,
 		description,
-		written,
-		version,
+		reads.fields,
+		reads.types,
+		editing.base,
 		open,
 	);
 	const { one, other } = noun;
@@ -1145,7 +1025,7 @@ function ImportReasonsLine({
 }
 
 const HEAD =
-	"sticky top-0 z-1 h-8.5 border-e border-b bg-background px-2.5 text-start text-xs font-semibold whitespace-nowrap text-muted-foreground last:border-e-0";
+	"sticky top-0 z-1 h-8.5 border-e border-b bg-card px-2.5 text-start text-xs font-semibold whitespace-nowrap text-muted-foreground last:border-e-0";
 const CELL = "h-8.5 border-e border-b px-2.5 whitespace-nowrap last:border-e-0";
 
 const isNumber = (field: FieldDescription) =>

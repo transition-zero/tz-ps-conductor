@@ -26,6 +26,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { toast } from "@/ui/toast";
 
 const KEY = draftKey("gb", "zonal");
 
@@ -998,11 +999,13 @@ test("a drop on the window is ignored while a modal dialog is open, though the w
 	const dialog = await openImport();
 
 	// Act
-	const { drop } = dropOnWindow([csv(CSV)]);
-	await act(() => new Promise((settled) => setTimeout(settled, 300)));
+	const file = csv(CSV);
+	const read = vi.spyOn(file, "text");
+	const { drop } = dropOnWindow([file]);
 
 	// Assert
 	expect(drop.defaultPrevented).toBe(true);
+	expect(read).not.toHaveBeenCalled();
 	expect(dialog.getByText("Drop a .csv file here")).toBeVisible();
 	expect(dialog.queryByRole("status")).toBeNull();
 });
@@ -1174,7 +1177,6 @@ test("a reference read that fails again after it answered keeps the review", asy
 				typeof key === "string" && key.endsWith("/components/buses"),
 		}),
 	);
-	await act(() => new Promise((settled) => setTimeout(settled, 300)));
 
 	// Assert
 	expect(dialog.getByRole("status")).toHaveTextContent(
@@ -1345,14 +1347,14 @@ test("a .csv dropped where the table could not be read is not opened, and no toa
 	await screen.findByText("Generators could not be read");
 
 	// Act
+	const added = vi.spyOn(toast, "add");
 	const { drop } = dropOnWindow([csv(CSV)]);
-	await act(() => new Promise((settled) => setTimeout(settled, 100)));
 
 	// Assert
 	expect(drop.defaultPrevented).toBe(true);
-	expect(
-		screen.queryByText("Wait for the table to load, then drop the file again."),
-	).toBeNull();
+	expect(added).not.toHaveBeenCalled();
+	expect(screen.queryByRole("dialog")).toBeNull();
+	added.mockRestore();
 });
 
 test("a curve's export label is read as text in a field that holds only series", async () => {
@@ -1369,6 +1371,148 @@ test("a curve's export label is read as text in a field that holds only series",
 	expect(reasons(dialog)).toEqual([
 		"1 row has a p_max_pu that isn't a numberLeft out",
 	]);
+});
+
+test("rows that would land on the wrong component are left out, and the others still import", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "Z3 solar",
+				patch: { name: "Z3 solar 2" },
+				before: { name: "Z3 solar" },
+			},
+		],
+		series: {},
+	});
+	await open();
+
+	// Act
+	const dialog = await upload(
+		[
+			"name,component_type,p_nom",
+			"Z1 gas,Generator,1",
+			"Z1 gas,Generator,2",
+			".,Generator,3",
+			"..,Generator,3",
+			"Z3 solar,Generator,4",
+			"New A,Bus,5",
+			"Z2 wind,,950",
+		].join("\n"),
+	);
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent(
+		"1 generator changed",
+	);
+	expect(reasons(dialog)).toEqual([
+		"2 rows share a name with another rowLeft out",
+		"2 rows have a name a component can't takeLeft out",
+		"1 row names a component your draft renamesLeft out",
+		"1 row names another component typeLeft out",
+	]);
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 1 generator" }),
+	);
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			{ op: "update", name: "Z3 solar" },
+			{ op: "update", name: "Z2 wind", patch: { p_nom: 950 } },
+		],
+	});
+});
+
+test("trailing blank cells do not count toward the column limit", async () => {
+	// Arrange
+	await open();
+	const blanks = ",".repeat(1100);
+
+	// Act
+	const dialog = await upload(
+		[`name,p_nom${blanks}`, `Z1 gas,1700${blanks}`].join("\n"),
+	);
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent(
+		"1 generator changed",
+	);
+	expect(dialog.getByText("1 row · 2 columns")).toBeVisible();
+});
+
+test("an export's series label on a row that holds no series is said to be left as it is", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	const dialog = await upload("name,bus,p_max_pu\nNew A,Z1,series · 24\n");
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent("1 added");
+	expect(
+		dialog.getByText("p_max_pu: 1 series cell is left as it is."),
+	).toBeVisible();
+});
+
+const failListing = (type: "buses" | "carriers") => {
+	const asked: string[] = [];
+	server.use(
+		http.get(`*/components/${type}`, ({ request }) => {
+			asked.push(new URL(request.url).search);
+			return HttpResponse.json({ title: "Broken" }, { status: 500 });
+		}),
+	);
+	return asked;
+};
+
+test("a typed reference reads only the types its rows name, so another type's failed listing does not block the review", async () => {
+	// Arrange
+	arrangeTyped();
+	const asked = failListing("buses");
+	await open();
+
+	// Act
+	const dialog = await upload(
+		"name,target_type,target\nZ1 gas,Carrier,gas\nZ2 wind,Carrier,coal\n",
+	);
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent(
+		"2 generators changed",
+	);
+	expect(reasons(dialog)).toEqual([
+		"target: 1 row names a carrier this network doesn't haveSaving will warn",
+	]);
+	expect(asked).toEqual([]);
+});
+
+test("a typed reference with no type column in the file reads the type its rows hold", async () => {
+	// Arrange
+	arrangeTyped(
+		GENERATORS.map((each) =>
+			each.name === "Z1 gas"
+				? ({ ...each, target_type: "Bus", target: "Z1" } as ComponentBody)
+				: each,
+		),
+	);
+	const asked = failListing("carriers");
+	await open();
+
+	// Act
+	const dialog = await upload("name,target\nZ1 gas,Z2\n");
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent(
+		"1 generator changed",
+	);
+	expect(dialog.queryByRole("list", { name: "Problems" })).toBeNull();
+	expect(asked).toEqual([]);
 });
 
 test("a typed reference to a type the framework lacks is warned about", async () => {
@@ -1463,7 +1607,6 @@ test("a closed import keeps its plan and asks for no reference listing", async (
 
 	// Act
 	await act(() => queryClient.invalidateQueries());
-	await act(() => new Promise((settled) => setTimeout(settled, 300)));
 
 	// Assert
 	expect(asked).toBe(before);

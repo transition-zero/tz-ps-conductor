@@ -81,7 +81,6 @@ export interface DataGridHandle {
 	}) => void;
 	// Each column back to its definition's width, as before a person dragged it.
 	resetColumnWidths: () => void;
-	// Whether the row is shown, past every filter.
 	isShown: (rowId: string) => boolean;
 	hasShownRows: () => boolean;
 }

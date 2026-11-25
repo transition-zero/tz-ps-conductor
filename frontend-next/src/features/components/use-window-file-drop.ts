@@ -3,9 +3,11 @@ import { useEffect, useRef } from "react";
 const holdsFiles = (event: DragEvent) =>
 	event.dataTransfer?.types.includes("Files") === true;
 
-// Takes every file dragged onto the window, so neither the browser
-// nor the desktop window opens the file, and hands a drop to `onFiles` unless a modal
-// dialog is open: one that takes files takes its own drops.
+/**
+ * Takes every file dragged onto the window, so neither the browser
+ * nor the desktop window opens the file, and hands a drop to `onFiles` unless a modal
+ * dialog is open: one that takes files takes its own drops.
+ */
 export function useWindowFileDrop(onFiles: (files: File[]) => void) {
 	const latest = useRef(onFiles);
 	useEffect(() => {

@@ -57,10 +57,7 @@ export function readComponentFile(
 	if (rows.length > MAX_ROWS) {
 		return { problem: { kind: "too-many", rows: rows.length } };
 	}
-	const width = rows.reduce(
-		(widest, row) => Math.max(widest, row.cells.length),
-		first.cells.length,
-	);
+	const width = table.columns;
 	if (width > MAX_COLUMNS) {
 		return { problem: { kind: "too-wide", columns: width } };
 	}
@@ -180,26 +177,60 @@ function mapColumns(
 	return { columns, ignored };
 }
 
-// The fields the file's columns write, for reading only what their references need;
-// none for a file whose columns cannot be mapped.
-export function columnFields(
+/**
+ * What an import's references need read: the fields its columns write, and the
+ * component types its typed references can name, lower-cased. Those are the values of
+ * the file's cells for the field that names the type, and of the rows' own. Both are
+ * empty for a file whose columns cannot be mapped.
+ */
+export function columnReads(
 	file: ComponentFile,
 	{
 		description,
 		rows,
 		series,
 	}: Pick<ImportTarget, "description" | "rows" | "series">,
-): FieldDescription[] {
+): { fields: FieldDescription[]; types: ReadonlySet<string> } {
 	const mapped = mapColumns(
 		description,
 		file.headers,
 		rows.map((row) => row.body),
 		series,
 	);
-	if ("problem" in mapped) return [];
-	return [...mapped.columns.values()].flatMap((column) =>
+	if ("problem" in mapped) return { fields: [], types: new Set() };
+	const columns = [...mapped.columns];
+	const fields = columns.flatMap(([, column]) =>
 		column.role === "field" ? [column.field] : [],
 	);
+	const written = new Set(fields.map((each) => each.name));
+	const siblings = new Set(
+		description.fields.flatMap((each) => {
+			const sibling = each.references?.type_from_field;
+			return !each.is_output &&
+				each.references?.strength != null &&
+				sibling != null &&
+				(written.has(each.name) || written.has(sibling))
+				? [sibling]
+				: [];
+		}),
+	);
+	const types = new Set<string>();
+	const take = (value: unknown) => {
+		if (typeof value !== "string") return;
+		const named = unguardFormula(value.trim()).trim().toLowerCase();
+		if (named !== "") types.add(named);
+	};
+	for (const sibling of siblings) {
+		const header = columns.find(
+			([, column]) => column.role === "field" && column.field.name === sibling,
+		)?.[0];
+		const at = header === undefined ? undefined : file.columns.get(header);
+		if (at !== undefined) {
+			for (const { cells } of file.rows) take(cells[at]);
+		}
+		for (const row of rows) take(row.body[sibling]);
+	}
+	return { fields, types };
 }
 
 export type CellError = "number" | "whole" | "bool" | "series" | "curve";
@@ -236,7 +267,8 @@ export interface PlannedRow {
 	read: Readonly<Record<string, unknown>>;
 	reasons: Reason[];
 	warnings: Reason[];
-	// The attributes whose cells the row skips because it holds a series there.
+	// The attributes whose cells the row skips because they hold a series, or an export's
+	// label for one.
 	seriesKept: string[];
 }
 
@@ -254,7 +286,7 @@ export interface ImportPlan {
 // By component type, the names a reference may take: the components as the draft
 // leaves them, and the standard types the framework ships. A reference to a type in
 // neither map is not checked.
-export interface ReferenceNames {
+export interface ImportReferences {
 	components: ReadonlyMap<string, ReadonlySet<string>>;
 	standard: ReadonlyMap<string, ReadonlySet<string>>;
 }
@@ -264,7 +296,7 @@ export interface ImportTarget {
 	// The type's rows with the draft laid over them.
 	rows: readonly DraftRow[];
 	series: TypeSeries;
-	references: ReferenceNames;
+	references: ImportReferences;
 	// Every name the draft holds for the type, under any entry, which a new row may not
 	// take.
 	held: ReadonlySet<string>;
@@ -273,12 +305,13 @@ export interface ImportTarget {
 const TRUE = new Set(["true", "1", "yes"]);
 const FALSE = new Set(["false", "0", "no"]);
 
-// What a grid export writes for a series or a curve, which reads back as no change.
+// What a grid export writes for a series or a curve. A series label counts as a series
+// cell left as it is; a curve label reads back as no change.
 const SERIES_LABEL = /^series · \S+$/i;
 
 const CURVE_LABEL = /^curve · \d+ points?$/i;
 
-type Cell = "skip" | { value: unknown } | { error: CellError };
+type Cell = "skip" | "series" | { value: unknown } | { error: CellError };
 
 function readCell(
 	field: FieldDescription,
@@ -287,7 +320,9 @@ function readCell(
 ): Cell {
 	const text = unguardFormula(raw.trim());
 	if (text === "") return "skip";
-	if (field.series_support !== "none" && SERIES_LABEL.test(text)) return "skip";
+	if (field.series_support !== "none" && SERIES_LABEL.test(text)) {
+		return "series";
+	}
 	if (field.curve !== null && CURVE_LABEL.test(text)) return "skip";
 	if (field.curve !== null && text.startsWith("{")) return { error: "curve" };
 	if (field.series_support !== "none" && text.startsWith("[")) {
@@ -337,7 +372,7 @@ interface Lean {
 // it against the type that field holds.
 function allowedFor(
 	description: ComponentTypeDescription,
-	references: ReferenceNames,
+	references: ImportReferences,
 	field: FieldDescription,
 ): Allowed | undefined {
 	const reference = field.references;
@@ -389,9 +424,11 @@ function dropStrandedLeans(planned: PlannedRow[], leans: Lean[][]) {
 	}
 }
 
-// Each file row against the type's rows as the draft leaves them: what it adds or
-// changes, or why it is left out. An empty cell keeps what the row holds. A reference
-// may name a component the file adds.
+/**
+ * Each file row against the type's rows as the draft leaves them: what it adds or
+ * changes, or why it is left out. An empty cell keeps what the row holds. A reference
+ * may name a component the file adds.
+ */
 export function planImport(
 	file: ComponentFile,
 	{ description, rows, series, references, held }: ImportTarget,
@@ -513,6 +550,10 @@ export function planImport(
 			for (const { header, field: each, index } of fields) {
 				const cell = readCell(each, fileRow.cells[index] ?? "", file.delimiter);
 				if (cell === "skip") continue;
+				if (cell === "series") {
+					seriesKept.push(each.name);
+					continue;
+				}
 				if (
 					target !== undefined &&
 					stepsOf(series, each.name, target.key) !== undefined
