@@ -20,6 +20,7 @@ from tz_ps_models.network_import import (
     build_required_value_problems,
     build_structured_timesteps_problem,
 )
+from tz_ps_models.validation_summary import build_validation_summary
 
 from tz_ps_pypsa._constants import FRAMEWORK_NAME
 from tz_ps_pypsa.component_names import (
@@ -302,9 +303,9 @@ class _BuiltComponent(NamedTuple):
     problems: tuple[LocatedMessage, ...] = ()
 
 
-class _ImportedGroup(NamedTuple):
-    """The series pass and the curve pass skip a refused row, which has no component to
-    attach to and whose problem is already answered."""
+class _StaticRows(NamedTuple):
+    """The curve pass skips a refused row, whose refusal is answered already and which
+    has no component to carry a curve."""
 
     kept: KeptProblems
     refused_components: frozenset[ComponentKey]
@@ -317,7 +318,7 @@ def _import_statics(
     declared: frozenset[str],
     component_type: str,
     names_to_keep: set[str] | None,
-) -> _ImportedGroup:
+) -> _StaticRows:
     """Build a component per selected static row, add it to the model, and answer the
     problems of each row the framework refused.
 
@@ -358,7 +359,7 @@ def _import_statics(
             refused.add(ComponentKey(name=str(component_name), component_type=component_type))
             continue
         base_model.add_or_replace(built.component)
-    return _ImportedGroup(kept, frozenset(refused))
+    return _StaticRows(kept, frozenset(refused))
 
 
 def _build_component(metadata: dict[str, Any], component_type: str) -> _BuiltComponent:
@@ -485,7 +486,7 @@ def _import_one_component_group(
     components: Any,
     component_type: str,
     referenced: dict[str, set[str]],
-) -> _ImportedGroup:
+) -> KeptProblems:
     defaults = _build_component_defaults(components, component_type)
     declared = _build_declared_attributes(components, component_type)
     statics = _get_dataframe(components, "static", component_type)
@@ -499,25 +500,20 @@ def _import_one_component_group(
             referenced.get(component_type, set()),
         )
 
-    imported = _import_statics(
-        base_model, statics, defaults, declared, component_type, names_to_keep
-    )
-    import_curves(base_model, components, component_type, imported.refused_components)
-    return imported
+    rows = _import_statics(base_model, statics, defaults, declared, component_type, names_to_keep)
+    import_curves(base_model, components, component_type, rows.refused_components)
+    return rows.kept
 
 
 def _import_series(
-    base_model: NetworkModel,
-    pypsa_network: Any,
-    network_components: tuple[Any, ...],
-    refused_components: frozenset[ComponentKey],
+    base_model: NetworkModel, pypsa_network: Any, network_components: tuple[Any, ...]
 ) -> KeptProblems:
     # Attach per-timestep series after the statics exist (a parameter is
     # rejected unless its component is already present). Imported lazily to
     # keep dynamics.py's import of this module one-directional.
     from tz_ps_pypsa.dynamics import import_dynamics
 
-    kept = import_dynamics(base_model, pypsa_network, network_components, refused_components)
+    kept = import_dynamics(base_model, pypsa_network, network_components)
     import_snapshot_weightings(base_model, pypsa_network)
     return kept
 
@@ -525,17 +521,19 @@ def _import_series(
 def _build_untyped_refusal(
     problems: list[LocatedMessage], failure: Exception
 ) -> InvalidNetworkFileError:
-    """The problems already found are the only words the user has about this file, so an
-    error no pass typed must not throw them away: without this the import answers
-    ``network-file-unreadable`` and an empty list. The log keeps the cause, which the
-    error itself no longer carries."""
+    """The problems already found, and the words of the fault that stopped the step. A
+    pydantic refusal is written in the stripped form, because its own text carries a URL
+    and the value it refused."""
+    detail = (
+        build_validation_summary(failure) if isinstance(failure, ValidationError) else str(failure)
+    )
     logger.warning(
         "the PyPSA import stopped at an error it reports as no problem of its own, after "
         "finding %d problem(s)",
         len(problems),
         exc_info=failure,
     )
-    return InvalidNetworkFileError(problems)
+    return InvalidNetworkFileError(problems, detail)
 
 
 def import_pypsa_network(pypsa_network: Any, *, name: str | None = None) -> NetworkModel:
@@ -546,26 +544,24 @@ def import_pypsa_network(pypsa_network: Any, *, name: str | None = None) -> Netw
     referenced = _build_referenced_type_names(network_components)
 
     kept = KeptProblems()
-    refused: set[ComponentKey] = set()
     try:
         for components in network_components:
             component_type = _find_imported_component_type(components)
             if component_type is None:
                 continue
-            imported = _import_one_component_group(
-                base_model, components, component_type, referenced
+            kept.add_kept(
+                _import_one_component_group(base_model, components, component_type, referenced)
             )
-            kept.add_kept(imported.kept)
-            refused |= imported.refused_components
-        kept.add_kept(
-            _import_series(base_model, pypsa_network, network_components, frozenset(refused))
-        )
+        kept.add_kept(_import_series(base_model, pypsa_network, network_components))
     except StructuredTimestepsError as structured:
         # Every series would look misaligned against a time axis the network could not
         # take, so the step stops here with the problems it already found.
-        kept.add((build_structured_timesteps_problem(str(structured)),))
+        kept.add_first(build_structured_timesteps_problem(str(structured)))
         raise InvalidNetworkFileError(kept.list_problems()) from structured
-    except Exception as failure:
+    except (ValueError, TypeError) as failure:
+        # Only the types the import job already reads as a file fault. Anything else is a
+        # defect in this reader, which the job records as unknown and logs with its
+        # traceback.
         problems = kept.list_problems()
         if not problems:
             raise

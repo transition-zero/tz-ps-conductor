@@ -18,6 +18,7 @@ from tz_ps_models import InvalidNetworkFileError, LocatedMessage
 from tz_ps_models.network_import import MAX_KEPT_PROBLEMS
 from tz_ps_pypsa.invalid_values import find_invalid_fields
 from tz_ps_pypsa.models import parse_component
+from tz_ps_pypsa.registry import build_standard_type_table
 from tz_ps_pypsa.statics import import_pypsa_network
 
 SNAPSHOTS = pd.Index(["s0", "s1", "s2"])
@@ -56,6 +57,24 @@ def _build_generators(
         static=static,
         dynamic=dynamic or {},
         piecewise=piecewise or {},
+    )
+
+
+_STANDARD_LINE_TYPE = "NAYY 4x50 SE"
+
+
+def _build_unchanged_catalogue_line_type(dynamic: dict[str, pd.DataFrame]) -> SimpleNamespace:
+    """A standard LineType the file holds unchanged, which the component pass leaves out
+    because nothing references it."""
+    standard = build_standard_type_table("LineType").loc[[_STANDARD_LINE_TYPE]]
+    defaults = dict.fromkeys(standard.columns, 0.0)
+    return SimpleNamespace(
+        empty=False,
+        name="LineType",
+        defaults=pd.DataFrame({"default": defaults}),
+        static=standard,
+        dynamic=dynamic,
+        piecewise={},
     )
 
 
@@ -245,7 +264,7 @@ class TestAStructuredTimeAxis:
         # Assert
         assert [problem.type for problem in problems] == ["structured-timesteps"]
 
-    def test_it_keeps_the_problems_the_component_pass_found(self) -> None:
+    def test_it_keeps_the_problems_the_component_pass_found_behind_its_own(self) -> None:
         # Arrange
         pairs = pd.MultiIndex.from_product([[2030, 2040], ["s0", "s1"]])
         network = _build_network([_build_generators({"solar": {"bus": 5}})], snapshots=pairs)
@@ -255,8 +274,8 @@ class TestAStructuredTimeAxis:
 
         # Assert
         assert [problem.type for problem in problems] == [
-            "value-required",
             "structured-timesteps",
+            "value-required",
         ]
 
 
@@ -465,3 +484,93 @@ class TestACurveOnARefusedComponent:
             for record in caplog.records
             if "is not in the imported network" in record.getMessage()
         ]
+
+
+class TestAStructuredTimeAxisPastTheCap:
+    def _build_network(self) -> SimpleNamespace:
+        rows = {f"g{position}": {"bus": 5} for position in range(MAX_KEPT_PROBLEMS + 1)}
+        pairs = pd.MultiIndex.from_product([[2030, 2040], ["s0", "s1"]])
+        return _build_network([_build_generators(rows)], snapshots=pairs)
+
+    def test_the_time_axis_answers_its_problem_ahead_of_the_rest(self) -> None:
+        # Act
+        problems = _catch_problems(self._build_network())
+
+        # Assert
+        assert problems[0].type == "structured-timesteps"
+
+    def test_the_list_still_keeps_the_cap_and_counts_the_rest(self) -> None:
+        # Act
+        problems = _catch_problems(self._build_network())
+
+        # Assert
+        assert len(problems) == MAX_KEPT_PROBLEMS + 1
+        assert problems[-1].type == "more-problems"
+
+
+class TestASeriesOnARowTheComponentPassLeftOut:
+    def test_a_row_the_file_holds_answers_no_problem(self) -> None:
+        # Arrange
+        # The component pass drops an unchanged catalogue type on purpose, so its series
+        # has nothing to attach to and nothing to report: the file holds the row.
+        network = _build_network(
+            [
+                _build_unchanged_catalogue_line_type(
+                    {"r_custom": _build_frame({_STANDARD_LINE_TYPE: [0.1, 0.2, 0.3]})}
+                )
+            ]
+        )
+
+        # Act
+        model = import_pypsa_network(network)
+
+        # Assert
+        assert [component.name for component in model.components] == []
+
+
+class TestOneFrameOfSeriesNamingNoComponent:
+    def test_the_problems_of_one_frame_keep_the_cap(self) -> None:
+        # Arrange
+        ghosts = {f"ghost{position}": [0.1, 0.2, 0.3] for position in range(MAX_KEPT_PROBLEMS + 10)}
+        network = _build_network(
+            [_build_generators({"solar": {"bus": "z1"}}, {"p_max_pu": _build_frame(ghosts)})]
+        )
+
+        # Act
+        problems = _catch_problems(network)
+
+        # Assert
+        assert len(problems) == MAX_KEPT_PROBLEMS + 1
+        assert problems[-1].type == "more-problems"
+
+
+class TestAnUntypedFaultCarriesItsOwnText:
+    def test_the_error_holds_the_reason_the_import_stopped(self) -> None:
+        # Arrange
+        network = _build_network(
+            [_build_generators({"solar": {"bus": 5}})], snapshots=pd.Index(["s0", "s0", "s1"])
+        )
+
+        # Act
+        with pytest.raises(InvalidNetworkFileError) as refused:
+            import_pypsa_network(network)
+
+        # Assert
+        assert "not unique after canonicalisation" in str(refused.value)
+        assert [problem.type for problem in refused.value.problems] == ["value-required"]
+
+    def test_a_fault_that_is_no_file_fault_reaches_the_caller_as_it_is(self) -> None:
+        # Arrange
+        # An AttributeError is a defect in this reader, not a fault in the file, so the
+        # import job must still record it as unknown and log it as one.
+        network = _build_network([_build_generators({"solar": {"bus": 5}})])
+        network.snapshots = _RaisesAnAttributeError()
+
+        # Act, Assert
+        with pytest.raises(AttributeError):
+            import_pypsa_network(network)
+
+
+class _RaisesAnAttributeError:
+    def __len__(self) -> int:
+        raise AttributeError("a defect in the reader, not a fault in the file")

@@ -183,8 +183,7 @@ def _build_refusal_message(reasons: Sequence[str]) -> str:
 
 def build_diagnosis(reason: str) -> str:
     """One pydantic message as a reader's own words, with the prefix and a Python class
-    repr taken off. Called where a pydantic message enters, so nothing downstream has to
-    tell a library's wording from the file's own."""
+    repr taken off. A reader calls it where a pydantic message enters."""
     return _PYTHON_CLASS.sub("", reason.removeprefix(_PYDANTIC_PREFIX))
 
 
@@ -264,10 +263,9 @@ class KeptProblems:
     """The problems one pass or one whole translate step found: the first ``max_kept``,
     and then one item saying how many more there are.
 
-    Each pass keeps its own problems in one of these and answers it, so the cap bounds
-    every buffer a file fills and not only the last one. A file of a million refused rows
-    therefore holds ``max_kept`` problems for the pass, ``max_kept`` for the step that
-    took them in, and a count of the rest.
+    Each pass keeps its own problems in one of these and answers it, so a file of a
+    million refused rows holds ``max_kept`` problems for the pass, ``max_kept`` for the
+    step that took them in, and a count of the rest.
     """
 
     def __init__(self, max_kept: int = MAX_KEPT_PROBLEMS) -> None:
@@ -286,6 +284,14 @@ class KeptProblems:
         """Take in what one pass kept, and the count it dropped under its own cap."""
         self.add(found._kept)
         self._beyond_the_cap += found._beyond_the_cap
+
+    def add_first(self, problem: LocatedMessage) -> None:
+        """Keep one problem ahead of the others and under the cap, because it explains
+        them: a full list gives up its last kept problem to make the room."""
+        if len(self._kept) >= self._max_kept:
+            self._kept.pop()
+            self._beyond_the_cap += 1
+        self._kept.insert(0, problem)
 
     def list_problems(self) -> list[LocatedMessage]:
         if not self._beyond_the_cap:

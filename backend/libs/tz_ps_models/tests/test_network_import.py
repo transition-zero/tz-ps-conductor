@@ -403,6 +403,31 @@ class TestTheProblemsOneTranslateStepKeeps:
         assert len(kept.list_problems()) == MAX_KEPT_PROBLEMS
         assert {problem.type for problem in kept.list_problems()} == {_REFUSED_ATTRIBUTE}
 
+    def test_a_problem_kept_first_leads_the_list(self) -> None:
+        # Arrange
+        kept = KeptProblems()
+        kept.add(_build_problems(2))
+
+        # Act
+        kept.add_first(LocatedMessage(type="structured-timesteps", message="the axis"))
+
+        # Assert
+        assert [problem.type for problem in kept.list_problems()][0] == "structured-timesteps"
+
+    def test_a_full_list_gives_up_its_last_problem_to_keep_one_first(self) -> None:
+        # Arrange
+        kept = KeptProblems()
+        kept.add(_build_problems(MAX_KEPT_PROBLEMS))
+
+        # Act
+        kept.add_first(LocatedMessage(type="structured-timesteps", message="the axis"))
+
+        # Assert
+        problems = kept.list_problems()
+        assert len(problems) == MAX_KEPT_PROBLEMS + 1
+        assert problems[0].type == "structured-timesteps"
+        assert problems[-1].message.startswith("the file holds 1 more problem ")
+
     def test_the_cap_is_one_hundred(self) -> None:
         assert MAX_KEPT_PROBLEMS == 100
 

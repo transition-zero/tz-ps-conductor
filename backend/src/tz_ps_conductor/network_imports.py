@@ -52,8 +52,8 @@ from tz_ps_conductor.project import Project, ProjectFactory, run_in_project
 logger = logging.getLogger(__name__)
 
 # First match wins, so a typed error sits above the ValueError it may descend from. A
-# ValueError or TypeError left over is a file that reads but that the framework cannot
-# model, such as one whose snapshots are a MultiIndex.
+# ValueError or TypeError left over is a file that read and then stopped the reader at a
+# fault it reports as no problem of its own.
 _REASON_BY_ERROR: tuple[
     tuple[type[Exception] | tuple[type[Exception], ...], ImportFailureReason], ...
 ] = (

@@ -33,6 +33,23 @@ def _build_a_tech_level_value_that_differs_by_node() -> ReadModel:
     )
 
 
+def _build_an_attribute_name_of_no_family() -> ReadModel:
+    # A bracketed name the component class refuses, which reaches the translate step
+    # whether or not the file reader read it.
+    return ReadModel(
+        name="model",
+        timesteps=_TIMESTEPS,
+        inputs={
+            "base_tech": pd.Series(["supply"], index=pd.Index(["ccgt"], name="techs")),
+            "flow_cap_max[nope]": pd.Series([1.0], index=pd.Index(["ccgt"], name="techs")),
+        },
+        active_pairs=(("region1", "ccgt"),),
+        settings={"mode": "base"},
+        math={},
+        custom_parameters=frozenset(),
+    )
+
+
 class TestTheCalliopeTranslateStep(TranslateStepContract):
     @pytest.fixture()
     def framework(self) -> Framework:
@@ -44,4 +61,5 @@ class TestTheCalliopeTranslateStep(TranslateStepContract):
             "a tech-level value that differs by node": (
                 _build_a_tech_level_value_that_differs_by_node()
             ),
+            "an attribute name of no declared family": _build_an_attribute_name_of_no_family(),
         }

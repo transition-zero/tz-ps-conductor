@@ -24,7 +24,6 @@ from pydantic import ValidationError
 from tz_ps_models import (
     ComponentKey,
     ComponentType,
-    LocatedMessage,
     NamedModel,
     NetworkFileWarning,
     NetworkModel,
@@ -163,6 +162,12 @@ def _holds_only_numbers(column: pd.Series) -> bool:
     return others.empty or infer_dtype(others, skipna=False) in _NUMBER_KINDS
 
 
+def _build_file_names(components: Any) -> frozenset[str]:
+    """Every row the file holds for this type, whatever the component pass did with it."""
+    index = getattr(getattr(components, "static", None), "index", None)
+    return frozenset() if index is None else frozenset(str(name) for name in index)
+
+
 def _build_missing_component_text(key: ComponentKey, attribute: str) -> str:
     return (
         f"a {attribute!r} series names {key.component_type} {key.name!r}, which the file "
@@ -179,15 +184,17 @@ def _build_misalignment_text(component_type: str, attribute: str) -> str:
 
 @dataclass(frozen=True)
 class _SeriesTarget:
-    """Where the series pass writes, and the components it must write nothing for.
+    """Where the series pass writes, and the rows the file holds for the type it is
+    writing.
 
-    ``refused_components`` holds the rows the static pass refused, so their columns are
-    skipped rather than reported as naming a component the network does not hold.
+    A column naming a row the file holds has no component only because the component pass
+    refused that row or left it out, and either way said so already. A column naming no
+    row of the file is the file's own fault, and answers a problem.
     """
 
     base_model: NetworkModel
     timesteps: Any
-    refused_components: frozenset[ComponentKey] = frozenset()
+    file_names: frozenset[str] = frozenset()
 
 
 def _set_series(
@@ -196,7 +203,7 @@ def _set_series(
     attribute: str,
     frame: pd.DataFrame,
     undeclared: bool = False,
-) -> tuple[LocatedMessage, ...]:
+) -> KeptProblems:
     """Set one Parameter per populated column of a single dynamic frame, and answer the
     problem of a frame it could not read.
 
@@ -209,15 +216,18 @@ def _set_series(
     because a parameter holds numbers and anything else would either fail the whole
     import or arrive changed. A declared attribute is typed by the registry already.
     """
+    kept = KeptProblems()
     if frame.columns.empty:
-        return ()
+        return kept
     if not frame.index.equals(target.timesteps):
-        return (
-            build_misaligned_series_problem(
-                component_type, attribute, _build_misalignment_text(component_type, attribute)
-            ),
+        kept.add(
+            (
+                build_misaligned_series_problem(
+                    component_type, attribute, _build_misalignment_text(component_type, attribute)
+                ),
+            )
         )
-    problems: list[LocatedMessage] = []
+        return kept
     for component_name in frame.columns:
         if _has_no_name(component_name):
             # The static pass skips a row with no name, so its column here has no
@@ -236,15 +246,15 @@ def _set_series(
             )
             continue
         key = ComponentKey(name=str(component_name), component_type=component_type)
-        if key in target.refused_components:
-            # The static pass refused this row and answered its problem, so the column it
-            # kept has no component to attach to.
-            continue
         component = target.base_model.find_component(key)
         if component is None:
-            problems.append(
-                build_missing_component_problem(
-                    key, attribute, _build_missing_component_text(key, attribute)
+            if key.name in target.file_names:
+                continue
+            kept.add(
+                (
+                    build_missing_component_problem(
+                        key, attribute, _build_missing_component_text(key, attribute)
+                    ),
                 )
             )
             continue
@@ -262,14 +272,13 @@ def _set_series(
         # the component check again would reject exactly those, and would also fail for
         # a generic component of a case-variant type.
         component.set_parameter(parameter, check_capability=False)
-    return tuple(problems)
+    return kept
 
 
 def import_dynamics(
     base_model: NetworkModel,
     pypsa_network: Any,
     network_components: Any,
-    refused_components: frozenset[ComponentKey] = frozenset(),
 ) -> KeptProblems:
     """Import per-timestep series from a PyPSA network into ``base_model``, and answer the
     problems of the frames it could not read.
@@ -284,7 +293,6 @@ def import_dynamics(
     if timesteps is None:
         return kept
     base_model.timesteps = timesteps
-    target = _SeriesTarget(base_model, timesteps, refused_components)
 
     series_fields = _build_series_fields_by_type(base_model.framework_name)
     declared_fields = _build_declared_by_type(base_model.framework_name)
@@ -310,9 +318,10 @@ def import_dynamics(
             continue
         capable = series_fields[normalised]
         declared = declared_fields[normalised]
+        target = _SeriesTarget(base_model, timesteps, _build_file_names(components))
         for attribute, frame in _build_dynamic_frames(components).items():
             undeclared = attribute not in capable
             if undeclared and not _can_still_import(declared, attribute):
                 continue
-            kept.add(_set_series(target, component_type, attribute, frame, undeclared))
+            kept.add_kept(_set_series(target, component_type, attribute, frame, undeclared))
     return kept

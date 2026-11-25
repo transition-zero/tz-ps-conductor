@@ -55,3 +55,40 @@ def test_a_tech_level_value_that_differs_by_node_raises_the_typed_error() -> Non
 
     assert refused.value.problems == ()
     assert "base_tech" in str(refused.value)
+
+
+def _build_read_model_whose_attribute_name_is_refused() -> ReadModel:
+    # A bracketed name of no declared family, which the component class refuses as a
+    # synthesised pydantic error.
+    return ReadModel(
+        name="model",
+        timesteps=_TIMESTEPS,
+        inputs={
+            "base_tech": pd.Series(["supply"], index=pd.Index(["ccgt"], name="techs")),
+            "flow_cap_max[nope]": pd.Series([1.0], index=pd.Index(["ccgt"], name="techs")),
+        },
+        active_pairs=(("region1", "ccgt"),),
+        settings={"mode": "base"},
+        math={},
+        custom_parameters=frozenset(),
+    )
+
+
+def test_a_refused_attribute_name_raises_the_typed_error() -> None:
+    read = _build_read_model_whose_attribute_name_is_refused()
+
+    with pytest.raises(InvalidNetworkFileError) as refused:
+        CalliopeFramework().import_network(read)
+
+    assert refused.value.problems == ()
+    assert "flow_cap_max[nope]" in str(refused.value)
+
+
+def test_a_refused_attribute_name_keeps_no_pydantic_url_or_input() -> None:
+    read = _build_read_model_whose_attribute_name_is_refused()
+
+    with pytest.raises(InvalidNetworkFileError) as refused:
+        CalliopeFramework().import_network(read)
+
+    assert "errors.pydantic.dev" not in str(refused.value)
+    assert "input_value" not in str(refused.value)

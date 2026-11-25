@@ -173,10 +173,16 @@ _NOT_ONE_TIMESTEP = "rather than one timestep"
 
 
 def _build_label_part(part: Any) -> str:
+    """One part of a structured label, in the words one timestep takes. A part that is no
+    timestep is named for what it is instead."""
+    if part is None:
+        return "nothing"
     try:
         return normalise_timestep(part)
+    except StructuredTimestepsError:
+        return "another label of several parts"
     except ValueError:
-        return "a part of several labels"
+        return "a part no timestep can hold"
 
 
 def _build_structured_label_text(label: tuple[Any, ...]) -> str:

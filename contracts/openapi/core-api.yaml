@@ -3566,7 +3566,9 @@ components:
       description: >-
         Why an import failed. The names match the problem slugs a refusal at upload
         uses: `network-exists` is a name another write took while the import waited, and
-        `network-file-unreadable` a file the framework cannot read as a network.
+        `network-file-unreadable` a file the framework cannot read as a network, or one
+        that read and then stopped the reader at a fault it reports as no problem of its
+        own.
         `invalid-network-values` is a file that read, and whose content was then
         refused: it covers both the values a saved network cannot hold and a file the
         translate step refused. `problems` then lists each place it was refused at, and
