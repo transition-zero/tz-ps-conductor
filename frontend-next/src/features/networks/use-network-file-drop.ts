@@ -14,6 +14,8 @@ export function useNetworkFileDrop() {
 	const capability = useQuery(getGetCapabilitiesQueryOptions()).data
 		?.network_files;
 	const available = capability?.is_available !== false;
+	// Only once known: the overlay is read on dragenter and would outlive a late "no".
+	const guides = capability?.is_available === true;
 
 	const drop = ({ files, entries }: FileDrop) => {
 		if (!available) {
@@ -41,5 +43,5 @@ export function useNetworkFileDrop() {
 		else store.open("import", project, file);
 	};
 
-	return { available, project, drop };
+	return { guides, project, drop };
 }

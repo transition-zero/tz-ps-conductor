@@ -11,9 +11,9 @@ import { FolderIcon } from "@/ui/icons";
 
 /** Takes a `.nc` dropped on any page that registers no handler of its own. */
 export function NetworkFileDrop() {
-	const { available, project, drop } = useNetworkFileDrop();
+	const { guides, project, drop } = useNetworkFileDrop();
 	useWindowDropHandler({
-		label: available ? (
+		label: guides ? (
 			<NetworkFileDropLabel
 				place={project === undefined ? { kind: "anywhere" } : { project }}
 			/>

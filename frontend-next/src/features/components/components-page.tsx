@@ -800,11 +800,15 @@ export function ComponentsPageCard({
 					label: (
 						<ComponentsPageDropLabel
 							table={label}
-							project={networkFile.available ? project : undefined}
+							project={networkFile.guides ? project : undefined}
 						/>
 					),
 					accept: [".csv"],
-					onDrop: ({ files }) => {
+					onDrop: (drop) => {
+						if (drop.entries.some((entry) => entry.isDirectory)) {
+							networkFile.drop(drop);
+							return;
+						}
 						if (!canDrop) {
 							if (error) return;
 							toast.add({
@@ -813,7 +817,7 @@ export function ComponentsPageCard({
 							});
 							return;
 						}
-						setDropped({ files });
+						setDropped({ files: drop.files });
 						setImporting(true);
 					},
 				},

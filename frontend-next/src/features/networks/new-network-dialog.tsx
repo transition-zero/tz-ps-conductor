@@ -94,7 +94,7 @@ function NewNetworkDialogBody({
 	const [importing, setImporting] = useState(false);
 	const networkFile = useNetworkFileDrop();
 	useWindowDropHandler({
-		label: networkFile.available ? (
+		label: networkFile.guides ? (
 			<NetworkFileDropLabel place={{ kind: "dialog" }} />
 		) : undefined,
 		accept: [".nc"],

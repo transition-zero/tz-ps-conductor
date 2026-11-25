@@ -445,6 +445,28 @@ test("a file of another kind dropped on the window is refused with a toast", asy
 	).toBeNull();
 });
 
+test("a folder dropped on the window is refused, even one named as a .csv, and opens no import", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	const folder = new File([""], "generators.csv");
+	fireEvent.drop(document.body, {
+		dataTransfer: {
+			files: [folder],
+			types: ["Files"],
+			items: [{ webkitGetAsEntry: () => ({ isDirectory: true }) }],
+		},
+	});
+
+	// Assert
+	expect(await screen.findByText("Couldn't import 1 file.")).toBeVisible();
+	expect(screen.getByText("Drop one .nc file at a time.")).toBeVisible();
+	expect(
+		screen.queryByRole("dialog", { name: "Import generators" }),
+	).toBeNull();
+});
+
 test("dragging files over the table says a .csv adds rows to it and a .nc becomes a new network", async () => {
 	// Arrange
 	await open();

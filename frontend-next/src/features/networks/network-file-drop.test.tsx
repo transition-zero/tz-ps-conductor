@@ -21,6 +21,7 @@ import {
 	getGetFrameworkResponseMock,
 	getListFrameworksMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { delay, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { useNewProject } from "@/features/projects/use-new-project";
 import {
@@ -391,6 +392,22 @@ test("a file of another kind, several files or a folder are refused with a toast
 	expect(screen.getByText("Couldn't import 1 file.")).toBeVisible();
 	expect(screen.getAllByText("Drop one .nc file at a time.")).toHaveLength(2);
 	expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull();
+});
+
+test("a drag while the server's capabilities load shows no overlay", async () => {
+	// Arrange
+	server.use(
+		http.get("*/capabilities", async () => {
+			await delay("infinite");
+		}),
+	);
+	await openOn("/projects/vn", "vn");
+
+	// Act
+	dragFiles();
+
+	// Assert
+	expect(screen.queryByText("Drop to import a network")).toBeNull();
 });
 
 test("where the server cannot read network files there is no overlay, and a drop says why", async () => {
