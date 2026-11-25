@@ -28,6 +28,7 @@ from tz_ps_models import (
 from tz_ps_ports import ObjectNotFoundError, StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
+    _PARTITION_FLUSH_ROWS,
     _open_connection,
     parse_partition_pair,
 )
@@ -424,6 +425,7 @@ def write_run_value_partitions(held: Path, directory: Path, limits: DuckdbLimits
         # On a disk that ignores case, two names differing only by case share one folder
         # and one partition is lost: constraint names are distinct ignoring case
         # (tz_ps_models.constraints) and measure names come from code.
+        connection.execute(f"SET partitioned_write_flush_threshold = {_PARTITION_FLUSH_ROWS}")
         connection.execute(
             f"COPY (SELECT {', '.join(RUN_VALUES_COLUMNS)} FROM "
             f"{_build_held_source(connection, held)}) "
