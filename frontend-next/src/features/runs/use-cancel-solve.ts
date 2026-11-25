@@ -4,8 +4,8 @@ type Target = { project: string; name: string; runId: string };
 
 type Opened = Target & { at: number };
 
-// The dialog lets go of its target once the run is read as no longer live, so the
-// next live run never reopens it.
+// The dialog clears its target once the run is read as no longer live, which stops its
+// read of that network's recent runs.
 export const useCancelSolve = create<{
 	target: Opened | null;
 	open: (target: Target) => void;

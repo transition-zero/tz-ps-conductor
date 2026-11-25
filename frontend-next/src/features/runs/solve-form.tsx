@@ -710,7 +710,8 @@ function OptionsForm({
 		saveFirst?.disabled === true ||
 		versionId === "" ||
 		((unavailable !== undefined || repeated !== undefined) && !recovering) ||
-		runs.isPending;
+		runs.isPending ||
+		(onPage !== undefined && recent.isPending);
 	const solvedVersion = repeated?.network?.version_id ?? "";
 	const solved = useQuery({
 		...getGetNetworkVersionQueryOptions(project, name, solvedVersion),

@@ -783,3 +783,29 @@ test("a run Solve starts shows in the card though the runs cannot be read again"
 		expect(runRegion()).toHaveAccessibleDescription("Queued"),
 	);
 });
+
+test("Solve waits for the recent runs, since an older one among them may be live", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		http.get("*/runs", async ({ request }) => {
+			if (new URL(request.url).searchParams.get("limit") === "10") await held;
+			return HttpResponse.json({ items: [], total: 0, limit: 1, offset: 0 });
+		}),
+	);
+
+	// Act
+	const rendering = renderWithRouter({ initialLocation: SOLVE });
+
+	// Assert
+	const panel = within(await screen.findByRole("region", { name: "Solver" }));
+	expect(await panel.findByRole("button", { name: "Solve" })).toBeDisabled();
+	release();
+	await rendering;
+	await waitFor(() =>
+		expect(panel.getByRole("button", { name: "Solve" })).toBeEnabled(),
+	);
+});
