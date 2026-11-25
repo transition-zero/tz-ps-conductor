@@ -1,8 +1,8 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
+import type { LocatedMessage } from "@tz-ps-conductor/sdk/generated/model/locatedMessage";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
-import type { WriteWarning } from "@tz-ps-conductor/sdk/generated/model/writeWarning";
 import { useId } from "react";
 import { timestepLabel } from "@/features/networks/time-axis/timesteps";
 import { Button } from "@/ui/button";
@@ -31,11 +31,21 @@ function useSummaryLine() {
 	};
 }
 
+// An attribute with no name keeps the empty name part, so `Carrier..co2` does not read
+// as a component called `co2`.
+function located({ component_type, name, attribute }: LocatedMessage) {
+	const parts =
+		attribute === null
+			? [component_type, name]
+			: [component_type ?? "", name ?? "", attribute];
+	return parts.filter((part) => part !== null).join(".");
+}
+
 // Two warnings can read the same.
-function keyed(warnings: readonly WriteWarning[]) {
+function keyed(warnings: readonly LocatedMessage[]) {
 	const seen = new Map<string, number>();
 	return warnings.map((warning) => {
-		const text = `${warning.location}: ${warning.message}`;
+		const text = `${located(warning)}: ${warning.message}`;
 		const n = seen.get(text) ?? 0;
 		seen.set(text, n + 1);
 		return { key: `${text}#${n}`, warning };
@@ -89,7 +99,7 @@ export function ImportedTile({ network }: { network: Network }) {
 						<ul className="flex flex-col gap-0.5 text-warning">
 							{keyed(warnings).map(({ key, warning }) => (
 								<li key={key} className="wrap-anywhere whitespace-pre-wrap">
-									{warning.location}: {warning.message}
+									{located(warning)}: {warning.message}
 								</li>
 							))}
 						</ul>

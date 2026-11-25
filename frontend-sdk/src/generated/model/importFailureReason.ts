@@ -54,7 +54,7 @@
  */
 
 /**
- * Why an import failed. The names match the problem slugs a refusal at upload uses: `network-exists` is a name another write took while the import waited, and `network-file-unreadable` a file that is not a network the framework can read or model. `dispatch-error` is an import nothing would queue; `unknown` is anything else, which the server log explains.
+ * Why an import failed. The names match the problem slugs a refusal at upload uses: `network-exists` is a name another write took while the import waited, and `network-file-unreadable` a file that is not a network the framework can read or model. `invalid-network-values` is a file that read, and whose content was then refused: it covers both the values a saved network cannot hold and a file the translate step refused, and `problems` lists every place it was refused at. `dispatch-error` is an import nothing would queue; `unknown` is anything else, which the server log explains.
  */
 export type ImportFailureReason = typeof ImportFailureReason[keyof typeof ImportFailureReason];
 

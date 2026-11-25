@@ -113,7 +113,9 @@ const succeeded = (
 const leftOut = (n: number) =>
 	Array.from({ length: n }, (_, i) => ({
 		type: "network-file-value-left-out",
-		location: `Generator.g${i}.p_nom`,
+		component_type: "Generator",
+		name: `g${i}`,
+		attribute: "p_nom",
 		message: "refused",
 	}));
 
@@ -694,7 +696,13 @@ test("a foreground import that left one value out says so in its toast", async (
 	current = succeeded(undefined, {
 		warnings: [
 			...leftOut(1),
-			{ type: "network-file-warning", location: "Carrier", message: "no name" },
+			{
+				type: "network-file-warning",
+				component_type: "Carrier",
+				name: null,
+				attribute: null,
+				message: "no name",
+			},
 		],
 	});
 	await poll();
@@ -721,7 +729,13 @@ const importedWithWarnings = () =>
 		}),
 		warnings: [
 			...leftOut(2),
-			{ type: "network-file-warning", location: "Carrier", message: "no name" },
+			{
+				type: "network-file-warning",
+				component_type: "Carrier",
+				name: null,
+				attribute: null,
+				message: "no name",
+			},
 		],
 		dropped_warnings: 3,
 	});

@@ -542,6 +542,7 @@ export function networkImport(
 		failure_reason: null,
 		load_failure_reason: null,
 		network: null,
+		problems: [],
 		warnings: [],
 		dropped_warnings: 0,
 		...overrides,

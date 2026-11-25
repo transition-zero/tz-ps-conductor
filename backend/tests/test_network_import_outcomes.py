@@ -13,12 +13,20 @@ import pandas as pd
 import pypsa
 import pytest
 import tz_ps_solver_pypsa  # noqa: F401  (registers the framework)
+from pydantic import BaseModel
 from tz_ps_models import (
     ImportFailureReason,
     ImportOutcome,
     ImportRequest,
+    Inconsistency,
+    InvalidNetworkFileError,
+    InvalidNetworkValuesError,
+    LocatedMessage,
     NetworkFileWarning,
 )
+from tz_ps_models.parameter import ReferenceStrength
+from tz_ps_models.references import UnresolvedReference
+from tz_ps_ports import LoadFailureReason, NetworkLoadError
 
 import tz_ps_conductor.network as network_module
 import tz_ps_conductor.network_imports as network_imports_module
@@ -67,11 +75,13 @@ def build_imports(monkeypatch: pytest.MonkeyPatch) -> BuildImports:
             name="iberia",
             framework="PyPSA",
             format="pypsa-netcdf",
-            file_name="f.nc",
-            staged_file="s",
+            file_name="iberia.nc",
+            staged_file="0123.nc",
         )
         store = SimpleNamespace(get=lambda _: SimpleNamespace(request=request))
-        staging = SimpleNamespace(build_path=lambda _: Path("s"))
+        # A staged path of one character would make the detail's path replacement rewrite
+        # every other use of that character.
+        staging = SimpleNamespace(build_path=lambda _: Path("/staged/0123.nc"))
         projects = SimpleNamespace(get=lambda _: _Project())
         return NetworkImports(
             projects=projects,  # type: ignore[arg-type]
@@ -425,3 +435,124 @@ def test_an_imported_file_whose_investment_periods_are_weighted_warns_they_are_l
     assert outcome.failure_reason is None
     [warning] = [w for w in outcome.warnings if w.location == "investment_periods_objective"]
     assert "1.0 on 1 period, 0.5 on 1 period" in warning.message
+
+
+def _refuse_two_required_values() -> None:
+    raise InvalidNetworkValuesError(
+        [
+            Inconsistency("Link", "l0", "bus0", "5 is not valid, and the Link needs one"),
+            Inconsistency("Link", "l0", "bus1", "6 is not valid, and the Link needs one"),
+        ]
+    )
+
+
+def test_a_refused_required_value_becomes_one_problem_for_each_refused_value(
+    build_imports: BuildImports,
+) -> None:
+    # Arrange
+    imports = build_imports(_refuse_two_required_values)
+
+    # Act
+    outcome = _import(imports, "import-1")
+
+    # Assert
+    assert outcome.failure_reason is ImportFailureReason.INVALID_NETWORK_VALUES
+    assert [
+        (problem.type, problem.component_type, problem.name, problem.attribute)
+        for problem in outcome.problems
+    ] == [
+        ("value-inconsistent", "Link", "l0", "bus0"),
+        ("value-inconsistent", "Link", "l0", "bus1"),
+    ]
+
+
+def test_an_unresolved_reference_becomes_a_problem_of_its_own_type(
+    build_imports: BuildImports,
+) -> None:
+    # Arrange
+    reference = UnresolvedReference(
+        "Generator", "wind", "bus", "ghost", ("Bus",), ReferenceStrength.REQUIRED
+    )
+
+    def refuse() -> None:
+        raise InvalidNetworkValuesError([reference])
+
+    imports = build_imports(refuse)
+
+    # Act
+    outcome = _import(imports, "import-1")
+
+    # Assert
+    assert [(problem.type, problem.attribute) for problem in outcome.problems] == [
+        ("reference-unresolved", "bus")
+    ]
+
+
+def test_a_refused_file_keeps_each_problem_s_own_type(build_imports: BuildImports) -> None:
+    # Arrange
+    problems = (
+        LocatedMessage(
+            type="series-misaligned",
+            component_type="Generator",
+            name="g0",
+            attribute="p_max_pu",
+            message="holds 2 values, but the file has 3 timesteps; give it 3.",
+        ),
+        LocatedMessage(type="more-problems", message="and 3 more problems"),
+    )
+
+    def refuse() -> None:
+        raise InvalidNetworkFileError(problems)
+
+    imports = build_imports(refuse)
+
+    # Act
+    outcome = _import(imports, "import-1")
+
+    # Assert
+    assert outcome.failure_reason is ImportFailureReason.INVALID_NETWORK_VALUES
+    assert outcome.problems == problems
+
+
+def test_a_pydantic_refusal_is_recorded_without_its_url_or_its_input(
+    build_imports: BuildImports,
+) -> None:
+    # Arrange
+    class _Row(BaseModel):
+        count: int
+
+    def refuse() -> None:
+        _Row(count="lots")  # type: ignore[arg-type]
+
+    imports = build_imports(refuse)
+
+    # Act
+    outcome = _import(imports, "import-1")
+
+    # Assert
+    assert outcome.detail is not None
+    assert outcome.detail.startswith("count: Input should be a valid integer")
+    assert "errors.pydantic.dev" not in outcome.detail
+    assert "lots" not in outcome.detail
+    assert outcome.problems == ()
+
+
+@pytest.mark.parametrize("reason", list(LoadFailureReason))
+def test_a_file_the_reader_cannot_open_is_recorded_with_a_remedy_and_no_problems(
+    build_imports: BuildImports, reason: LoadFailureReason
+) -> None:
+    # Arrange
+    def refuse() -> None:
+        raise NetworkLoadError(reason, "the reader would not open it")
+
+    imports = build_imports(refuse)
+
+    # Act
+    outcome = _import(imports, "import-1")
+
+    # Assert
+    assert outcome.detail is not None
+    assert (outcome.load_failure_reason, outcome.problems) == (reason.value, ())
+    assert outcome.detail.startswith("the reader would not open it")
+    assert outcome.detail != "the reader would not open it"
+    assert outcome.detail.endswith(".")

@@ -73,6 +73,17 @@ Feature: Running a network file import
     And the import failed as "network-file-unreadable" with no load failure
     And project "acme" holds no network "iberia"
 
+  Scenario: A file holding a refused required value fails and lists each refused value
+    Given a running API against an empty warehouse
+    And project "acme" exists for uploads
+    When "numbers-for-buses.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
+    And the import is polled until it ends
+    Then the import reads "failed" for network "iberia" of "acme" from file "numbers-for-buses.nc"
+    And the import failed as "invalid-network-values" with no load failure
+    And the import's problems are located at "Link.l0.bus0, Link.l0.bus1"
+    And every problem says what is wrong
+    And project "acme" holds no network "iberia"
+
   Scenario: A row the reader skips is reported as a warning located at its type
     Given a running API against an empty warehouse
     And project "acme" exists for uploads

@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
     from tz_ps_models.constraints import ConstraintProblem
+    from tz_ps_models.network_import import LocatedMessage
     from tz_ps_models.references import UnresolvedReference
     from tz_ps_models.run_method import MethodPrecondition
     from tz_ps_models.snapshot_weightings import WeightingProblem
@@ -172,6 +173,32 @@ class InvalidNetworkValuesError(ModelsError):
         type[InvalidNetworkValuesError],
         tuple[tuple[UnresolvedReference | Inconsistency, ...]],
     ]:
+        return (type(self), (self.problems,))
+
+
+class InvalidNetworkFileError(ModelsError):
+    """A file read, and its content was refused. Each problem carries its own ``type``
+    slug, so one error serves every refusal a translate step can make."""
+
+    def __init__(self, problems: Iterable[LocatedMessage]) -> None:
+        self.problems = tuple(problems)
+        if not self.problems:
+            raise ValueError("an InvalidNetworkFileError needs at least one problem")
+        listed = "; ".join(
+            f"{problem.location} {problem.message}".strip() for problem in self.problems
+        )
+        super().__init__(f"{self.summary}: {listed}")
+
+    @property
+    def summary(self) -> str:
+        count = len(self.problems)
+        return f"the file holds {count} problem{'' if count == 1 else 's'}"
+
+    # Exception rebuilds itself from ``args``, which holds the message, not the list the
+    # constructor takes.
+    def __reduce__(
+        self,
+    ) -> tuple[type[InvalidNetworkFileError], tuple[tuple[LocatedMessage, ...]]]:
         return (type(self), (self.problems,))
 
 

@@ -9,7 +9,10 @@ from typing import Any
 from sqlalchemy import Insert, Select, Table, Update, func, select
 from tz_ps_models import ImportOutcome, ImportPhase, ImportStatus, NetworkImport
 
-from tz_ps_datawarehouse.adapters.outbound._import_records import serialize_warnings
+from tz_ps_datawarehouse.adapters.outbound._import_records import (
+    serialize_problems,
+    serialize_warnings,
+)
 from tz_ps_datawarehouse.adapters.outbound._job_statements import JobStatements
 
 
@@ -105,6 +108,7 @@ class ImportStatements(JobStatements):
                 "failure_reason": None if failure_reason is None else failure_reason.value,
                 "failure_detail": outcome.detail,
                 "load_failure_reason": outcome.load_failure_reason,
+                "problems": serialize_problems(outcome.problems),
                 "warnings": serialize_warnings(outcome.warnings),
                 "dropped_warnings": outcome.dropped_warnings,
             },

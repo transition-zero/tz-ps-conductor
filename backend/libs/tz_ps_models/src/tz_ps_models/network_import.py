@@ -5,7 +5,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 
 from tz_ps_models.types import StorableText, normalise_storable_text
 from tz_ps_models.version import VersionId
@@ -55,12 +55,7 @@ class NetworkFileWarning(BaseModel):
 
     @property
     def location(self) -> str:
-        # An attribute without a name keeps the empty name part, so `Carrier..co2` does
-        # not read as a component called `co2`.
-        if self.attribute is not None:
-            return ".".join((self.component_type, self.name or "", self.attribute))
-        parts = (self.component_type, self.name)
-        return ".".join(part for part in parts if part is not None)
+        return build_location(self.component_type, self.name, self.attribute)
 
     @staticmethod
     def build_log_extra(
@@ -88,6 +83,63 @@ class NetworkFileWarning(BaseModel):
         )
 
 
+class LocatedMessage(BaseModel):
+    """One message about one place in a network file: a problem that failed the job, or a
+    warning that did not. ``type`` is a free slug a client matches on, and says which list
+    the message belongs to. ``component_type``, ``name`` and ``attribute`` are each null
+    when the file names no such thing."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    type: str
+    component_type: str | None = None
+    name: str | None = None
+    attribute: str | None = None
+    message: str
+
+    @property
+    def location(self) -> str:
+        return build_location(self.component_type, self.name, self.attribute)
+
+
+def build_location(
+    component_type: str | None, name: str | None, attribute: str | None = None
+) -> str:
+    # An attribute without a name keeps the empty name part, so `Carrier..co2` does not
+    # read as a component called `co2`.
+    if attribute is not None:
+        return ".".join((component_type or "", name or "", attribute))
+    parts = (component_type, name)
+    return ".".join(part for part in parts if part is not None)
+
+
+_REFUSED_ATTRIBUTE = "attribute-refused"
+
+
+def build_refused_component_problems(
+    refused: ValidationError, component_type: str, name: str
+) -> tuple[LocatedMessage, ...]:
+    """One problem for each attribute of the untagged ``ComponentModel`` the build refused,
+    never one for each pydantic error: an attribute typed as a union raises one error for
+    each member, and only the first names the type the file used. An error about the whole
+    component names no attribute."""
+    first_message_by_attribute: dict[str | None, str] = {}
+    for error in refused.errors():
+        location = error["loc"]
+        attribute = str(location[0]) if location else None
+        first_message_by_attribute.setdefault(attribute, error["msg"])
+    return tuple(
+        LocatedMessage(
+            type=_REFUSED_ATTRIBUTE,
+            component_type=component_type,
+            name=name,
+            attribute=attribute,
+            message=message,
+        )
+        for attribute, message in first_message_by_attribute.items()
+    )
+
+
 class ImportOutcome(BaseModel):
     """``load_failure_reason`` holds a ``tz_ps_ports.LoadFailureReason`` value, as text
     because that vocabulary sits above this package. ``dropped_warnings`` counts the
@@ -100,6 +152,7 @@ class ImportOutcome(BaseModel):
     # Not StorableText: a refused detail, which can quote the file, would lose the outcome.
     detail: Annotated[str, AfterValidator(normalise_storable_text)] | None = None
     load_failure_reason: str | None = None
+    problems: tuple[LocatedMessage, ...] = ()
     warnings: tuple[NetworkFileWarning, ...] = ()
     dropped_warnings: int = Field(default=0, ge=0)
 
@@ -120,6 +173,7 @@ class ImportOutcome(BaseModel):
         detail: str,
         *,
         load_failure_reason: str | None = None,
+        problems: tuple[LocatedMessage, ...] = (),
         warnings: tuple[NetworkFileWarning, ...] = (),
         dropped_warnings: int = 0,
     ) -> ImportOutcome:
@@ -127,6 +181,7 @@ class ImportOutcome(BaseModel):
             failure_reason=failure_reason,
             detail=detail,
             load_failure_reason=load_failure_reason,
+            problems=problems,
             warnings=warnings,
             dropped_warnings=dropped_warnings,
         )

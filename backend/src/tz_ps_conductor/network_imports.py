@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
 
+from pydantic import ValidationError
 from tz_ps_datawarehouse import (
     ImportStore,
     NetworkAlreadyExistsError,
@@ -19,7 +20,10 @@ from tz_ps_models import (
     ImportOutcome,
     ImportRequest,
     ImportStatus,
+    Inconsistency,
+    InvalidNetworkFileError,
     InvalidNetworkValuesError,
+    LocatedMessage,
     NetworkFileWarning,
     NetworkImport,
     NetworkKey,
@@ -27,7 +31,14 @@ from tz_ps_models import (
     VersionId,
     VersionInfo,
 )
-from tz_ps_ports import ImportExecutor, NetworkFileFormat, NetworkLoadError
+from tz_ps_models.references import UnresolvedReference
+from tz_ps_models.validation_summary import build_validation_summary
+from tz_ps_ports import (
+    ImportExecutor,
+    LoadFailureReason,
+    NetworkFileFormat,
+    NetworkLoadError,
+)
 
 from tz_ps_conductor.dependencies import get_network_file_formats
 from tz_ps_conductor.errors import ImportFinishedError, UnsupportedImportFileError
@@ -48,12 +59,32 @@ _REASON_BY_ERROR: tuple[
     (NetworkLoadError, ImportFailureReason.NETWORK_FILE_UNREADABLE),
     (NetworkAlreadyExistsError, ImportFailureReason.NETWORK_EXISTS),
     (ProjectNotFoundError, ImportFailureReason.PROJECT_NOT_FOUND),
-    (InvalidNetworkValuesError, ImportFailureReason.INVALID_NETWORK_VALUES),
+    (
+        (InvalidNetworkValuesError, InvalidNetworkFileError),
+        ImportFailureReason.INVALID_NETWORK_VALUES,
+    ),
     ((ValueError, TypeError), ImportFailureReason.NETWORK_FILE_UNREADABLE),
 )
 _UNEXPECTED_DETAIL = "the import failed unexpectedly; the server log holds the cause"
 _DISPATCH_DETAIL = "the import could not be queued to run"
 MAX_KEPT_WARNINGS = 500
+
+_INCONSISTENT_VALUE = "value-inconsistent"
+_UNRESOLVED_REFERENCE = "reference-unresolved"
+
+# The server writes every word a client shows, so no frontend turns a reason into words.
+_REMEDY_BY_LOAD_FAILURE: dict[LoadFailureReason, str] = {
+    LoadFailureReason.FILE_NOT_FOUND: "The server lost the file before it read it. "
+    "Upload the file again.",
+    LoadFailureReason.PERMISSION_DENIED: "The server could not open the file it staged. "
+    "Upload the file again.",
+    LoadFailureReason.NOT_A_FILE: "The upload did not reach the server as a file. "
+    "Upload the file again.",
+    LoadFailureReason.UNREADABLE_CONTENT: "Check that the file holds a network in this format. "
+    "Then upload it again.",
+    LoadFailureReason.LOAD_FAILED: "Check that the file is a whole, undamaged network file. "
+    "Then upload it again.",
+}
 
 
 @dataclass
@@ -361,6 +392,7 @@ def _build_failure(
                 reason,
                 _build_detail(failure, request, path),
                 load_failure_reason=_find_load_failure_reason(failure),
+                problems=_build_problems(failure),
                 warnings=warnings,
                 dropped_warnings=dropped_warnings,
             )
@@ -373,14 +405,41 @@ def _build_failure(
     )
 
 
+def _build_problems(failure: Exception) -> tuple[LocatedMessage, ...]:
+    if isinstance(failure, InvalidNetworkFileError):
+        return failure.problems
+    if isinstance(failure, InvalidNetworkValuesError):
+        return tuple(_build_problem(problem) for problem in failure.problems)
+    return ()
+
+
+def _build_problem(problem: UnresolvedReference | Inconsistency) -> LocatedMessage:
+    is_unresolved = isinstance(problem, UnresolvedReference)
+    return LocatedMessage(
+        type=_UNRESOLVED_REFERENCE if is_unresolved else _INCONSISTENT_VALUE,
+        component_type=problem.component_type,
+        name=problem.name,
+        attribute=problem.attribute,
+        message=problem.message,
+    )
+
+
 def _build_detail(failure: Exception, request: ImportRequest, path: Path) -> str:
     """Names the file as it was uploaded: the staged path is the server's own business."""
-    # A KeyError's str() is the repr of its message.
-    text = str(failure.args[0]) if isinstance(failure, KeyError) and failure.args else str(failure)
+    text = _describe_failure(failure)
     # An OSError's str() holds repr(filename), which doubles each backslash.
     for rendering in dict.fromkeys((repr(str(path))[1:-1], str(path), path.as_posix())):
         text = text.replace(rendering, request.file_name)
     return text
+
+
+def _describe_failure(failure: Exception) -> str:
+    if isinstance(failure, ValidationError):
+        return build_validation_summary(failure)
+    if isinstance(failure, NetworkLoadError):
+        return f"{failure} {_REMEDY_BY_LOAD_FAILURE.get(failure.reason, '')}".strip()
+    # A KeyError's str() is the repr of its message.
+    return str(failure.args[0]) if isinstance(failure, KeyError) and failure.args else str(failure)
 
 
 def _find_load_failure_reason(failure: Exception) -> str | None:

@@ -1,6 +1,7 @@
 import { CheckCircleIcon } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
+import type { LocatedMessage } from "@tz-ps-conductor/sdk/generated/model/locatedMessage";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useId, useRef } from "react";
@@ -16,6 +17,16 @@ import { Button } from "#/ui/components/button";
 
 // The slug the API gives a value the framework refused, which the import left out.
 const VALUE_LEFT_OUT = "network-file-value-left-out";
+
+// An attribute with no name keeps the empty name part, so `Carrier..co2` does not read as
+// a component called `co2`.
+function located({ component_type, name, attribute }: LocatedMessage): string {
+	const parts =
+		attribute === null
+			? [component_type, name]
+			: [component_type ?? "", name ?? "", attribute];
+	return parts.filter((part) => part !== null).join(".");
+}
 
 function axisLine(timesteps: readonly string[]): string {
 	return timesteps.length === 0
@@ -109,8 +120,8 @@ export function ImportedSummary({ network }: { network: Network }) {
 							className="list-disc ps-4"
 						>
 							{warnings.map((warning) => (
-								<li key={`${warning.location}-${warning.message}`}>
-									{warning.location}: {warning.message}
+								<li key={`${located(warning)}-${warning.message}`}>
+									{located(warning)}: {warning.message}
 								</li>
 							))}
 						</ul>

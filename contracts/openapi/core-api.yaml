@@ -2201,6 +2201,39 @@ components:
           description: The value the warning is about.
         message: {type: string}
 
+    LocatedMessage:
+      type: object
+      description: >-
+        One message about one place in a network file: a problem that failed the job, or a
+        warning that did not. It is named for the item, not for the resource, because more
+        than one resource carries it.
+      required: [type, component_type, name, attribute, message]
+      properties:
+        type:
+          type: string
+          description: >-
+            What the message is about, as a slug to match on. It also says which list the
+            message belongs to, so `problems` and `warnings` hold no slug in common.
+        component_type:
+          type: [string, 'null']
+          description: >-
+            The component type the message is about, as the framework spells it
+            (`Generator`). Null when the file names no component type.
+        name:
+          type: [string, 'null']
+          description: >-
+            The component the message is about. Null when the file names no component. Read
+            this field rather than splitting a dotted path, because a name may hold a `.`.
+        attribute:
+          type: [string, 'null']
+          description: >-
+            The attribute the message is about. Null when the file names no attribute.
+        message:
+          type: string
+          description: >-
+            What is wrong, in words, and what to do next. The server writes both, so a
+            client shows this text as it is.
+
     RemovedComponent:
       type: object
       required: [type, name]
@@ -3330,7 +3363,9 @@ components:
       type: object
       description: >-
         An upload waiting to become version 1 of a new network, or one that has.
-      required: [id, status, project, name, framework, format, file_name, submitted_at, warnings, dropped_warnings]
+      required:
+        [id, status, project, name, framework, format, file_name, submitted_at, problems,
+         warnings, dropped_warnings]
       properties:
         id: {type: string}
         status: {$ref: '#/components/schemas/ImportStatus'}
@@ -3396,19 +3431,27 @@ components:
             The network at the version the import wrote, with its component counts and
             time axis. Null until the import succeeds, and once that version, or the
             network, is gone or renamed.
+        problems:
+          type: array
+          items: {$ref: '#/components/schemas/LocatedMessage'}
+          description: >-
+            Why the import failed, one message for each place in the file that it was
+            refused at. Empty until the import ends, and empty unless `failure_reason` is
+            `invalid-network-values`: every other failure is about the file as a whole,
+            and `error` holds its words. Each `type` is a slug this list alone uses.
         warnings:
           type: array
-          items: {$ref: '#/components/schemas/WriteWarning'}
+          items: {$ref: '#/components/schemas/LocatedMessage'}
           description: >-
             What the file reader could not carry into the network, such as a row with no
-            name. Each has a location of the component type, then its name and attribute
-            where known (`Carrier`, `Generator.gen1.p_nom`). A value the framework
-            refuses, or a series holding one, is left out of the network and reported
-            with type `network-file-value-left-out`, its message naming the value and
-            the reason; every other warning has type `network-file-warning`. Empty until
-            the import ends; a failed import keeps those raised before it failed. At
-            most 500 are kept, the first in the order the reader logged them; the server
-            log holds every one.
+            name. Each names the component type, then its name and attribute where the
+            file names them. A value the framework refuses, or a series holding one, is
+            left out of the network and reported with type
+            `network-file-value-left-out`, its message naming the value and the reason;
+            every other warning has type `network-file-warning`. Empty until the import
+            ends; a failed import keeps those raised before it failed. At most 500 are
+            kept, the first in the order the reader logged them; the server log holds
+            every one.
         dropped_warnings:
           type: integer
           minimum: 0
@@ -3522,8 +3565,11 @@ components:
         Why an import failed. The names match the problem slugs a refusal at upload
         uses: `network-exists` is a name another write took while the import waited, and
         `network-file-unreadable` a file that is not a network the framework can read or
-        model. `dispatch-error` is an import nothing would queue; `unknown` is anything
-        else, which the server log explains.
+        model. `invalid-network-values` is a file that read, and whose content was then
+        refused: it covers both the values a saved network cannot hold and a file the
+        translate step refused, and `problems` lists every place it was refused at.
+        `dispatch-error` is an import nothing would queue; `unknown` is anything else,
+        which the server log explains.
       enum:
         - network-file-unreadable
         - network-exists

@@ -57,7 +57,9 @@ const SUCCEEDED = networkImport("i-1", {
 	warnings: [
 		{
 			type: "network-file-warning",
-			location: "Carrier",
+			component_type: "Carrier",
+			name: null,
+			attribute: null,
 			message: "A row with no name was skipped.",
 		},
 	],
@@ -1131,12 +1133,16 @@ test("an import that left invalid values out counts them and leads to its warnin
 			...SUCCEEDED.warnings,
 			{
 				type: "network-file-value-left-out",
-				location: "Generator.g0.p_nom",
+				component_type: "Generator",
+				name: "g0",
+				attribute: "p_nom",
 				message: "'lots' is not a valid p_nom, so it was left unset.",
 			},
 			{
 				type: "network-file-value-left-out",
-				location: "Generator.g1.p_max_pu",
+				component_type: "Generator",
+				name: "g1",
+				attribute: "p_max_pu",
 				message: "the series holds 'a', which is not valid.",
 			},
 		],
@@ -1193,12 +1199,16 @@ test("an import that dropped warnings counts its invalid values as at least thos
 		warnings: [
 			{
 				type: "network-file-value-left-out",
-				location: "Generator.g0.p_nom",
+				component_type: "Generator",
+				name: "g0",
+				attribute: "p_nom",
 				message: "'lots' is not a valid p_nom, so it was left unset.",
 			},
 			{
 				type: "network-file-value-left-out",
-				location: "Generator.g1.p_nom",
+				component_type: "Generator",
+				name: "g1",
+				attribute: "p_nom",
 				message: "'many' is not a valid p_nom, so it was left unset.",
 			},
 		],

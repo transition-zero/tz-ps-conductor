@@ -748,6 +748,14 @@ class WriteWarning(BaseModel):
     message: str
 
 
+class LocatedMessage(BaseModel):
+    type: str
+    component_type: str | None
+    name: str | None
+    attribute: str | None
+    message: str
+
+
 class TimestepsSliceWrite(NetworkVersion):
     warnings: list[WriteWarning]
 
@@ -1059,7 +1067,8 @@ class NetworkImport(BaseModel):
     failure_reason: ImportFailureReason | None = None
     load_failure_reason: LoadFailureReason | None = None
     network: Network | None = None
-    warnings: list[WriteWarning]
+    problems: list[LocatedMessage]
+    warnings: list[LocatedMessage]
     dropped_warnings: int
 
 
