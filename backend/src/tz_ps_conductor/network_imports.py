@@ -81,17 +81,27 @@ _REMEDY_BY_PROBLEM = {
     "one the file holds. Then import it again.",
 }
 
+_DIAGNOSIS_BY_LOAD_FAILURE: dict[LoadFailureReason, str] = {
+    LoadFailureReason.FILE_NOT_FOUND: "The server no longer has the file that you uploaded.",
+    LoadFailureReason.PERMISSION_DENIED: "The server has the file that you uploaded, "
+    "but it cannot open it.",
+    LoadFailureReason.NOT_A_FILE: "The upload did not reach the server as one file.",
+    LoadFailureReason.UNREADABLE_CONTENT: "The server could not read this file as a file "
+    "in this format.",
+    LoadFailureReason.LOAD_FAILED: "The server read the file, but it found no network "
+    "of this format in it.",
+}
+
 _REMEDY_BY_LOAD_FAILURE: dict[LoadFailureReason, str] = {
-    LoadFailureReason.FILE_NOT_FOUND: "The server lost the file before it read it. "
-    "Upload the file again.",
-    LoadFailureReason.PERMISSION_DENIED: "The server could not open the file it staged. "
-    "Upload the file again.",
-    LoadFailureReason.NOT_A_FILE: "The upload did not reach the server as a file. "
-    "Upload the file again.",
-    LoadFailureReason.UNREADABLE_CONTENT: "Check that the file holds a network in this format. "
-    "Then upload it again.",
-    LoadFailureReason.LOAD_FAILED: "Check that the file is a whole, undamaged network file. "
-    "Then upload it again.",
+    LoadFailureReason.FILE_NOT_FOUND: "Upload the file again.",
+    LoadFailureReason.PERMISSION_DENIED: "Upload the file again. If the next import also "
+    "fails, tell your administrator.",
+    LoadFailureReason.NOT_A_FILE: "Upload one network file. Do not upload a folder or a "
+    "web address.",
+    LoadFailureReason.UNREADABLE_CONTENT: "Check that the file is complete and that you "
+    "chose the correct format. Then upload the file again.",
+    LoadFailureReason.LOAD_FAILED: "Choose the format that matches the file, or upload a "
+    "file that holds a network.",
 }
 
 
@@ -446,10 +456,24 @@ def _build_failure_text(failure: Exception) -> str:
     if isinstance(failure, ValidationError):
         return build_validation_summary(failure)
     if isinstance(failure, NetworkLoadError):
-        remedy = _REMEDY_BY_LOAD_FAILURE.get(failure.reason)
-        return build_message_text(str(failure), remedy) if remedy else str(failure)
+        return _build_load_failure_text(failure)
     # A KeyError's str() is the repr of its message.
     return str(failure.args[0]) if isinstance(failure, KeyError) and failure.args else str(failure)
+
+
+def _build_load_failure_text(failure: NetworkLoadError) -> str:
+    diagnosis = _DIAGNOSIS_BY_LOAD_FAILURE[failure.reason]
+    said = _find_detail_in_words(failure.detail)
+    if said:
+        diagnosis = build_message_text(diagnosis, said)
+    return build_message_text(diagnosis, _REMEDY_BY_LOAD_FAILURE[failure.reason])
+
+
+def _find_detail_in_words(detail: str | None) -> str | None:
+    """A detail of one word is a token a caller branches on, such as ``not_pypsa`` or an
+    errno name, and never words for a user."""
+    said = (detail or "").strip()
+    return said if " " in said else None
 
 
 def _find_load_failure_reason(failure: Exception) -> str | None:
