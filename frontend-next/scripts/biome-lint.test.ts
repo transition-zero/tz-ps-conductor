@@ -135,6 +135,37 @@ test.each([
 	expect(categories).toEqual(["lint/style/noRestrictedImports"]);
 });
 
+test.each([
+	["src/features/expressions/x.tsx", "@/features/constraints/y"],
+	["src/features/expressions/x.tsx", "@/features/statistics/y"],
+	["src/features/expressions/x.test.tsx", "@/features/constraints/y"],
+	["src/features/expressions/x.tsx", "@/routes/__root"],
+	["src/features/expressions/x.tsx", "msw"],
+])("%s importing %s fails", (file, path) => {
+	// Act
+	const categories = lint(
+		file,
+		`import { x } from "${path}";\nexport const Fixture = x;`,
+	);
+
+	// Assert
+	expect(categories).toEqual(["lint/style/noRestrictedImports"]);
+});
+
+test.each([
+	["src/features/expressions/x.tsx", "@/features/forms/y"],
+	["src/features/expressions/x.test.tsx", "msw"],
+])("%s importing %s passes", (file, path) => {
+	// Act
+	const categories = lint(
+		file,
+		`import { x } from "${path}";\nexport const Fixture = x;`,
+	);
+
+	// Assert
+	expect(categories).toEqual([]);
+});
+
 test("src/ui importing @/lib/utils passes", () => {
 	// Arrange
 	const file = "src/ui/fixture.tsx";

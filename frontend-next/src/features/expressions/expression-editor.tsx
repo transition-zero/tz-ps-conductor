@@ -26,6 +26,7 @@ import {
 	componentTypeQueryOptions,
 	referenceRowsQueryOptions,
 } from "@/features/components/utils";
+import { ON_MAC } from "@/features/expressions/constants";
 import { ExpressionText } from "@/features/expressions/expression-text";
 import { type Offer, offersOf } from "@/features/expressions/offers";
 import {
@@ -93,6 +94,7 @@ export function ExpressionEditor({
 	const listId = useId();
 	const box = useRef<HTMLTextAreaElement>(null);
 	const pendingCursor = useRef<number | undefined>(undefined);
+	const pressed = useRef<number | undefined>(undefined);
 	const [cursor, setCursor] = useState(value.length);
 	const [open, setOpen] = useState(false);
 	const [focused, setFocused] = useState(false);
@@ -107,8 +109,12 @@ export function ExpressionEditor({
 	const sources = useOfferSources(network, mode, completion);
 	const words = useMemo(
 		() => ({
-			function: t`function`,
-			kinds: { input: t`input`, variable: t`variable`, result: t`result` },
+			function: t({ message: "function", context: "a completion's kind" }),
+			kinds: {
+				input: t({ message: "input", context: "an attribute's kind" }),
+				variable: t({ message: "variable", context: "an attribute's kind" }),
+				result: t({ message: "result", context: "an attribute's kind" }),
+			},
 		}),
 		[t],
 	);
@@ -151,7 +157,15 @@ export function ExpressionEditor({
 		if (completion === undefined || offer === undefined) {
 			return;
 		}
-		const next = accept(value, cursor, completion, offer.insert ?? offer.text);
+		// At a quoted value's opening quote, the whole quoted value is replaced.
+		const quote = value[cursor];
+		const atQuote =
+			completion.kind === "value" &&
+			completion.quote === undefined &&
+			(quote === '"' || quote === "'");
+		const next = atQuote
+			? accept(value, cursor + 1, { ...completion, quote }, offer.text)
+			: accept(value, cursor, completion, offer.insert ?? offer.text);
 		if (offer.call) {
 			if (next.text[next.cursor] !== "(") {
 				next.text = `${next.text.slice(0, next.cursor)}()${next.text.slice(next.cursor)}`;
@@ -215,6 +229,9 @@ export function ExpressionEditor({
 			setOpen(true);
 			return;
 		}
+		if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+			return;
+		}
 		if (autoPair(event) || !showing) {
 			return;
 		}
@@ -222,7 +239,10 @@ export function ExpressionEditor({
 			event.preventDefault();
 			const step = event.key === "ArrowDown" ? 1 : -1;
 			setSelected((active + step + offers.length) % offers.length);
-		} else if (event.key === "Enter" || event.key === "Tab") {
+		} else if (
+			event.key === "Enter" ||
+			(event.key === "Tab" && !event.shiftKey)
+		) {
 			event.preventDefault();
 			pick(offers[active]);
 		} else if (event.key === "Escape") {
@@ -238,7 +258,9 @@ export function ExpressionEditor({
 			? t`A quantity, a comparison, then a number or another quantity.`
 			: t`A quantity, or a reading of one over time or over components.`;
 	const shown = example === undefined ? undefined : `\`${example}\``;
-	const keys = t`Ctrl+Space or Alt+Space lists the names you can use.`;
+	const keys = ON_MAC
+		? t`⌃Space or ⌥Space lists the names you can use.`
+		: t`Ctrl+Space or Alt+Space lists the names you can use.`;
 	return (
 		<FloatingField
 			label={label}
@@ -254,6 +276,7 @@ export function ExpressionEditor({
 					)}
 					<FieldHelp
 						label={label}
+						attribute={attribute}
 						description={[
 							help,
 							shown === undefined ? undefined : t`For example ${shown}.`,
@@ -272,9 +295,8 @@ export function ExpressionEditor({
 					rows={1}
 					spellCheck={false}
 					autoComplete="off"
-					role="combobox"
+					aria-required={required}
 					aria-autocomplete="list"
-					aria-expanded={showing}
 					aria-controls={showing ? listId : undefined}
 					aria-activedescendant={showing ? `${listId}-${active}` : undefined}
 					className={cn(
@@ -309,14 +331,18 @@ export function ExpressionEditor({
 					{value.endsWith("\n") && " "}
 				</div>
 				{showing && (
-					<div className="absolute inset-x-0 top-full z-30 mt-1 rounded-lg bg-popover text-popover-foreground shadow-menu">
+					<div
+						id={listId}
+						role="listbox"
+						aria-label={t`Completions`}
+						className="absolute inset-x-0 top-full z-30 mt-1 rounded-lg bg-popover text-popover-foreground shadow-menu"
+						// The list never takes the focus: a press on it would blur the box and close it.
+						onMouseDown={(event) => {
+							if (event.button === 0) event.preventDefault();
+						}}
+					>
 						<ScrollArea viewportClassName="max-h-60">
-							<div
-								id={listId}
-								role="listbox"
-								aria-label={t`Completions`}
-								className="p-1"
-							>
+							<div className="p-1">
 								{offers.map((offer, index) => (
 									<div
 										key={offer.text}
@@ -328,9 +354,15 @@ export function ExpressionEditor({
 											"flex cursor-default items-baseline gap-3 rounded-md px-2 py-1.5 text-sm",
 											index === active && "bg-brand-soft",
 										)}
+										// A click: the primary button pressed and released on the one option.
 										onMouseDown={(event) => {
-											event.preventDefault();
-											pick(offer);
+											pressed.current = event.button === 0 ? index : undefined;
+										}}
+										onMouseUp={(event) => {
+											if (event.button === 0 && pressed.current === index) {
+												pick(offer);
+											}
+											pressed.current = undefined;
 										}}
 									>
 										<span className="font-mono">{offer.text}</span>
@@ -414,9 +446,9 @@ function useOfferSources(
 			measures: measuresOf(measures),
 			values:
 				key === undefined || rows === undefined ? [] : heldValues(rows, key),
-			fields: fields ?? [],
+			fields,
 			target,
-			targetFields: targetFields ?? [],
+			targetFields,
 		}),
 		[types, vocabulary, measures, key, rows, fields, target, targetFields],
 	);

@@ -35,11 +35,11 @@ export interface OfferSources {
 	measures: readonly MeasureDescription[];
 	/** The values held for the filter key being completed. */
 	values: readonly string[];
-	/** The completed type's fields. */
-	fields: readonly FieldDescription[];
-	/** The type a step names, and its fields. */
+	/** The completed type's fields; undefined while they load. */
+	fields: readonly FieldDescription[] | undefined;
+	/** The type a step names, and its fields; undefined while they load. */
 	target: string | undefined;
-	targetFields: readonly FieldDescription[];
+	targetFields: readonly FieldDescription[] | undefined;
 	words: { function: string; kinds: Record<AttributeKind, string> };
 }
 
@@ -53,7 +53,8 @@ export function offersOf(
 	if (completion === undefined) {
 		return [];
 	}
-	const { mode, vocabulary, fields, words } = sources;
+	const { mode, vocabulary, words } = sources;
+	const fields = sources.fields ?? [];
 	const quantities = vocabulary.map((quantity) => {
 		const [type = "", attribute = ""] = quantity.name.split(".");
 		return { ...quantity, type, attribute };
@@ -95,13 +96,17 @@ export function offersOf(
 		return offersFor(completion, DIMENSIONS).map((text) => ({ text }));
 	}
 	if (completion.kind === "attribute") {
+		// An attribute is offered only with its label and unit.
 		if (completion.step !== undefined) {
-			return sources.target === undefined
+			return sources.target === undefined || sources.targetFields === undefined
 				? []
 				: attributeOffers(completion, sources.target, {
 						...sources,
 						fields: sources.targetFields,
 					});
+		}
+		if (sources.fields === undefined) {
+			return [];
 		}
 		const steps = fields
 			.map((field) => ({ field, target: targetOf(field) }))
@@ -119,7 +124,7 @@ export function offersOf(
 	}
 	if (completion.kind === "key") {
 		if (completion.step !== undefined) {
-			const inputs = sources.targetFields
+			const inputs = (sources.targetFields ?? [])
 				.filter(({ kind }) => kind === "input")
 				.map(({ name }) => name);
 			return offersFor(completion, inputs).map((text) => ({ text }));
@@ -157,7 +162,7 @@ function keywordOffers(
 function attributeOffers(
 	completion: Completion,
 	type: string,
-	{ mode, vocabulary, fields, words }: OfferSources,
+	{ mode, vocabulary, fields = [], words }: OfferSources,
 ): Offer[] {
 	const kinds = new Map<string, AttributeKind>(
 		mode === "derived"

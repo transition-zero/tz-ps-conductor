@@ -1065,6 +1065,10 @@ msgstr "{word}, current version, {date}"
 msgid "+{0} more"
 msgstr "+{0} more"
 
+#: src/features/expressions/expression-editor.tsx
+msgid "⌃Space or ⌥Space lists the names you can use."
+msgstr "⌃Space or ⌥Space lists the names you can use."
+
 #: src/features/runs/run-controls.tsx
 msgid "⌘S"
 msgstr "⌘S"
@@ -2648,6 +2652,7 @@ msgid "Full view"
 msgstr "Full view"
 
 #: src/features/expressions/expression-editor.tsx
+msgctxt "a completion's kind"
 msgid "function"
 msgstr "function"
 
@@ -2899,6 +2904,7 @@ msgid "Infeasible"
 msgstr "Infeasible"
 
 #: src/features/expressions/expression-editor.tsx
+msgctxt "an attribute's kind"
 msgid "input"
 msgstr "input"
 
@@ -4207,6 +4213,7 @@ msgid "restored from {from}"
 msgstr "restored from {from}"
 
 #: src/features/expressions/expression-editor.tsx
+msgctxt "an attribute's kind"
 msgid "result"
 msgstr "result"
 
@@ -5459,6 +5466,7 @@ msgid "Values differ"
 msgstr "Values differ"
 
 #: src/features/expressions/expression-editor.tsx
+msgctxt "an attribute's kind"
 msgid "variable"
 msgstr "variable"
 
