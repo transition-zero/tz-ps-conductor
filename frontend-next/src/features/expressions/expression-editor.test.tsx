@@ -15,6 +15,7 @@ import { ExpressionEditor } from "@/features/expressions/expression-editor";
 import { field, GRID, NODES, SUPPLY, type } from "@/test/components";
 import { queryObserversNotified } from "@/test/query";
 import {
+	fireEvent,
 	renderWithQuery,
 	screen,
 	userEvent,
@@ -172,6 +173,25 @@ function Editor({ initial = "", mode = "constraint", reached }: EditorProps) {
 	);
 }
 
+function serveRows() {
+	server.use(
+		getListComponentsMockHandler(({ params }) => ({
+			version_id: "v-7",
+			items:
+				params.type === "generators"
+					? [
+							{ component_type: "Generator", name: "Z1 wind", carrier: "wind" },
+							{ component_type: "Generator", name: "Z1 gas", carrier: "gas" },
+							{ component_type: "Generator", name: "Z2 wind", carrier: "wind" },
+						]
+					: [],
+			total: 3,
+			limit: null,
+			offset: 0,
+		})),
+	);
+}
+
 function renderEditor(props: EditorProps = {}) {
 	serveRegistry();
 	const rendered = renderWithQuery(<Editor {...props} />);
@@ -246,22 +266,7 @@ test("a term's start offers the vocabulary's types and the functions a constrain
 
 test("a filter's value offers the values the type's components hold", async () => {
 	// Arrange
-	server.use(
-		getListComponentsMockHandler(({ params }) => ({
-			version_id: "v-7",
-			items:
-				params.type === "generators"
-					? [
-							{ component_type: "Generator", name: "Z1 wind", carrier: "wind" },
-							{ component_type: "Generator", name: "Z1 gas", carrier: "gas" },
-							{ component_type: "Generator", name: "Z2 wind", carrier: "wind" },
-						]
-					: [],
-			total: 3,
-			limit: null,
-			offset: 0,
-		})),
-	);
+	serveRows();
 	const { box } = renderEditor({ initial: "sum(Generator[carrier=" });
 	await userEvent.click(box);
 
@@ -270,7 +275,20 @@ test("a filter's value offers the values the type's components hold", async () =
 
 	// Assert
 	await waitFor(() => expect(offered()).toEqual(["gas", "wind"]));
+});
+
+test("picking a filter's value writes it quoted", async () => {
+	// Arrange
+	serveRows();
+	const { box } = renderEditor({ initial: "sum(Generator[carrier=" });
+	await userEvent.click(box);
+	await userEvent.keyboard("{Control>} {/Control}");
+	await waitFor(() => expect(offered()).toEqual(["gas", "wind"]));
+
+	// Act
 	await userEvent.keyboard("{ArrowDown}{Enter}");
+
+	// Assert
 	expect(box).toHaveValue('sum(Generator[carrier="wind"');
 });
 
@@ -309,7 +327,7 @@ test("the expression is coloured by token", async () => {
 	expect(coloured("value")).toEqual(['"gas"', "10"]);
 });
 
-test("an opening bracket writes its closer, marks the pair, and typing the closer steps over it", async () => {
+test("an opening bracket writes its closer and marks the pair", async () => {
 	// Arrange
 	const { box, container } = renderEditor();
 
@@ -323,7 +341,18 @@ test("an opening bracket writes its closer, marks the pair, and typing the close
 			(span) => span.textContent,
 		),
 	).toEqual(["(", ")"]);
-	await userEvent.keyboard("{Escape})");
+});
+
+test("typing a closing bracket before its own closer steps over it", async () => {
+	// Arrange
+	const { box } = renderEditor();
+	await userEvent.type(box, "sum(");
+	await userEvent.keyboard("{Escape}");
+
+	// Act
+	await userEvent.keyboard(")");
+
+	// Assert
 	expect(box).toHaveValue("sum()");
 });
 
@@ -540,23 +569,70 @@ test("pressing an option and releasing off it writes nothing", async () => {
 	expect(box).toHaveValue("sum(Gen)");
 });
 
-test("a right-click on an option writes nothing; a click writes it", async () => {
+test("a right-click on an option writes nothing and leaves the list open", async () => {
 	// Arrange
 	const { box } = renderEditor();
 	await userEvent.type(box, "sum(Gen");
 	const option = await screen.findByRole("option", { name: "Generator" });
 
 	// Act
-	await userEvent.pointer({ keys: "[MouseRight]", target: option });
+	fireEvent.mouseDown(option, { button: 2 });
+	fireEvent.mouseUp(option, { button: 2 });
+	fireEvent.contextMenu(option, { button: 2 });
 
 	// Assert
 	expect(box).toHaveValue("sum(Gen)");
-	await userEvent.click(box);
-	await userEvent.keyboard("{ArrowLeft}{Control>} {/Control}");
-	await userEvent.click(
-		await screen.findByRole("option", { name: "Generator" }),
-	);
+	expect(option).toBeInTheDocument();
+});
+
+test("a click on an option writes it", async () => {
+	// Arrange
+	const { box } = renderEditor();
+	await userEvent.type(box, "sum(Gen");
+	const option = await screen.findByRole("option", { name: "Generator" });
+
+	// Act
+	await userEvent.click(option);
+
+	// Assert
 	expect(box).toHaveValue("sum(Generator)");
+});
+
+test("a press left over from a drag off an option does not let a later release write it", async () => {
+	// Arrange
+	const { box } = renderEditor();
+	await userEvent.type(box, "sum(Gen");
+	const option = await screen.findByRole("option", { name: "Generator" });
+
+	// Act
+	await userEvent.pointer([
+		{ keys: "[MouseLeft>]", target: option },
+		{ target: box },
+		{ keys: "[/MouseLeft]", target: box },
+		{ keys: "[MouseLeft>]", target: box },
+		{ target: option },
+		{ keys: "[/MouseLeft]", target: option },
+	]);
+
+	// Assert
+	expect(box).toHaveValue("sum(Gen)");
+});
+
+test.each([
+	["right", "[MouseRight]"],
+	["middle", "[MouseMiddle]"],
+])("a %s press on the list keeps the focus in the box", async (_, keys) => {
+	// Arrange
+	const { box } = renderEditor();
+	await userEvent.type(box, "sum(Gen");
+	const option = await screen.findByRole("option", { name: "Generator" });
+
+	// Act
+	await userEvent.pointer({ keys, target: option });
+
+	// Assert
+	expect(box).toHaveFocus();
+	expect(option).toBeInTheDocument();
 });
 
 test("a click on the list's padding keeps the focus in the box and the list open", async () => {
@@ -611,5 +687,76 @@ test("after a step through a reference, the referenced type's quantities are off
 	// Assert
 	await waitFor(() =>
 		expect(offered()).toEqual(["v_nom | V nom | input · kV"]),
+	);
+});
+
+test("accepting a value whose quote is not closed keeps the rest of the expression", async () => {
+	// Arrange
+	serveRows();
+	const text = 'sum(Generator[carrier="ga].p) <= 100';
+	const { box } = renderEditor({ initial: text });
+	await userEvent.click(box);
+	await userEvent.keyboard(
+		`{Home}{ArrowRight>${text.indexOf("ga") + 2}/}{Control>} {/Control}`,
+	);
+	await waitFor(() => expect(offered()).toEqual(["gas"]));
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(box).toHaveValue('sum(Generator[carrier="gas"].p) <= 100');
+});
+
+test.each([
+	["isComposing", { isComposing: true }],
+	["keyCode 229", { keyCode: 229 }],
+])(
+	"Enter while an input method composes (%s) leaves the list alone",
+	async (_, init) => {
+		// Arrange
+		const { box } = renderEditor();
+		await userEvent.type(box, "sum(Gen");
+		await waitFor(() => expect(offered()).toEqual(["Generator"]));
+
+		// Act
+		fireEvent.keyDown(box, { key: "Enter", ...init });
+
+		// Assert
+		expect(box).toHaveValue("sum(Gen)");
+		expect(screen.getByRole("listbox", { name: "Completions" })).toBeVisible();
+	},
+);
+
+test("Shift+Down extends the selection rather than moving through the list", async () => {
+	// Arrange
+	const { box } = renderEditor();
+	await userEvent.type(box, "s");
+	await waitFor(() => expect(offered().length).toBeGreaterThan(1));
+	const first = box.getAttribute("aria-activedescendant");
+
+	// Act
+	await userEvent.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+	// Assert
+	expect(box).toHaveAttribute("aria-activedescendant", first ?? "");
+});
+
+test("a keyword before a space adds no second space", async () => {
+	// Arrange
+	const text = "where(Bus.v_nom > 1 a Bus.v_nom < 2, Bus.v_nom, 0)";
+	const { box } = renderEditor({ initial: text, mode: "derived" });
+	await userEvent.click(box);
+	await userEvent.keyboard(
+		`{Home}{ArrowRight>${text.indexOf(" a ") + 2}/}{Control>} {/Control}`,
+	);
+	await waitFor(() => expect(offered()).toContain("and"));
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(box).toHaveValue(
+		"where(Bus.v_nom > 1 and Bus.v_nom < 2, Bus.v_nom, 0)",
 	);
 });
