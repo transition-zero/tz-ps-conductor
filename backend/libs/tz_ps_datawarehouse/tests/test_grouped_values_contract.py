@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -9,21 +10,27 @@ from tz_ps_datawarehouse import (
     NetworkWarehouse,
     ProjectWarehouse,
     RunValuesNotKeptError,
-    ValuesQueryNotSupportedError,
+    SolveResult,
 )
+from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_models import (
     ComponentModel,
     GroupedSeries,
+    GroupedTime,
     GroupedValues,
     GroupKeyValues,
     GroupLimit,
     NetworkKey,
     NetworkModel,
+    Parameter,
     ProjectModel,
     QueriedValue,
     QueriedValueKind,
+    RunAttempt,
+    TimeReducedBy,
     ValueAggregate,
     ValueQuery,
+    ValueTimeQuery,
 )
 
 KEY = NetworkKey(project="acme", name="baseline")
@@ -65,12 +72,7 @@ def _query(*group_by: str, **settings: Any) -> ValueQuery:
 CARRIERS = GroupKeyValues("carrier", ("gas", "wind", None), 3, False)
 
 
-class TestABackendThatAnswersThem:
-    @pytest.fixture(autouse=True)
-    def _only_where_answered(self, networks: NetworkWarehouse) -> None:
-        if not networks.keeps_run_values:
-            pytest.skip("this backend answers no grouped values yet")
-
+class TestAnAttribute:
     @pytest.mark.parametrize(
         ("aggregate", "values"),
         [
@@ -202,20 +204,105 @@ class TestABackendThatAnswersThem:
         )
 
 
-class TestABackendThatAnswersNone:
-    @pytest.fixture(autouse=True)
-    def _only_where_refused(self, networks: NetworkWarehouse) -> None:
-        if networks.keeps_run_values:
-            pytest.skip("this backend answers grouped values")
+def test_a_measure_is_refused_where_no_run_values_are_kept(
+    stored: NetworkWarehouse,
+) -> None:
+    if stored.keeps_run_values:
+        pytest.skip("this backend keeps run values")
+    query = ValueQuery("Generator", QueriedValue(QueriedValueKind.MEASURE, "supply"), ("carrier",))
 
-    def test_an_attribute_is_refused(self, stored: NetworkWarehouse) -> None:
-        with pytest.raises(ValuesQueryNotSupportedError):
-            stored.read_grouped_values(KEY, _query("carrier"))
+    with pytest.raises(RunValuesNotKeptError):
+        stored.read_grouped_values(KEY, query)
 
-    def test_a_measure_is_refused_as_not_kept(self, stored: NetworkWarehouse) -> None:
-        query = ValueQuery(
-            "Generator", QueriedValue(QueriedValueKind.MEASURE, "supply"), ("carrier",)
+
+LONG = DEFAULT_MAX_INLINE_SERIES_LENGTH + 1
+
+
+@pytest.fixture(params=[3, LONG], ids=["short", "long"])
+def length(request: pytest.FixtureRequest) -> int:
+    held: int = request.param
+    return held
+
+
+def _build_series(length: int) -> tuple[float, ...]:
+    return tuple(10.0 + index for index in range(length))
+
+
+def _build_timesteps(length: int) -> tuple[str, ...]:
+    return tuple(f"t{index}" for index in range(length))
+
+
+@pytest.fixture()
+def over_time(
+    networks: NetworkWarehouse, projects: ProjectWarehouse, length: int
+) -> NetworkWarehouse:
+    """steady holds a constant ``p_max_pu``, swing a series of it."""
+    projects.create(ProjectModel(name=KEY.project))
+    network = NetworkModel(
+        project_name=KEY.project,
+        name=KEY.name,
+        framework_name="pypsa",
+        timesteps=_build_timesteps(length),
+    )
+    network.add_or_replace(_generator("steady", p_max_pu=0.5))
+    swing = _generator("swing")
+    swing.set_parameter(
+        Parameter(attribute="p_max_pu", values=_build_series(length)),
+        capable=frozenset({"p_max_pu"}),
+    )
+    network.add_or_replace(swing)
+    networks.add(network, "create network")
+    return networks
+
+
+def _query_the_last_two(length: int, value: QueriedValue) -> ValueQuery:
+    return ValueQuery(
+        "Generator",
+        value,
+        ("time", "component"),
+        varies_over_time=True,
+        time=ValueTimeQuery(offset=length - 2, limit=2),
+    )
+
+
+@pytest.mark.usefixtures("needs_series")
+class TestAValueOverTime:
+    def test_a_constant_and_a_series_of_one_attribute_answer_the_window(
+        self, over_time: NetworkWarehouse, length: int
+    ) -> None:
+        grouped = over_time.read_grouped_values(
+            KEY, _query_the_last_two(length, QueriedValue(QueriedValueKind.ATTRIBUTE, "p_max_pu"))
         )
 
-        with pytest.raises(RunValuesNotKeptError):
-            stored.read_grouped_values(KEY, query)
+        assert grouped == GroupedValues(
+            (GroupKeyValues("component", ("swing", "steady"), 2, False),),
+            (
+                GroupedSeries((0,), _build_series(length)[-2:]),
+                GroupedSeries((1,), (0.5, 0.5)),
+            ),
+            GroupedTime(length - 2, 2, TimeReducedBy.MEAN, (length - 2, length - 1)),
+        )
+
+    def test_a_series_a_solve_wrote_answers_the_window(
+        self,
+        over_time: NetworkWarehouse,
+        length: int,
+        record_run: Callable[[str], None],
+        build_solved_handover: Callable[..., Any],
+    ) -> None:
+        record_run("run-1")
+        solved = build_solved_handover(
+            {"p": _build_series(length)}, component="swing", timesteps=_build_timesteps(length)
+        )
+        over_time.update(
+            KEY,
+            SolveResult(RunAttempt(run_id="run-1", attempt_id="job-1"), solved.handover),
+            "results",
+            parent_version_id=over_time.get_record(KEY).version.version_id,
+        )
+
+        grouped = over_time.read_grouped_values(
+            KEY, _query_the_last_two(length, QueriedValue(QueriedValueKind.ATTRIBUTE, "p"))
+        )
+
+        assert grouped.series[0] == GroupedSeries((0,), _build_series(length)[-2:])

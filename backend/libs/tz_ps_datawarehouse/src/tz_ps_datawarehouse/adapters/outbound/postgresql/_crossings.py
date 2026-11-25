@@ -10,6 +10,7 @@ import json
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.engine import URL
@@ -110,23 +111,51 @@ def copy_series(
         )
 
 
-def _build_series_rows_query(row_ids: Sequence[int]) -> str:
-    """Each row id is an int, so the list it makes is safe inside the literal."""
-    held = (
-        'SELECT component_type, component_name, attribute, "values" FROM value '
-        f"WHERE row_id = ANY('{{{','.join(str(int(row_id)) for row_id in row_ids)}}}'::bigint[])"
-    )
+def copy_series_window(
+    attachment: PostgresqlAttachment,
+    target: Path,
+    row_ids: Sequence[int],
+    offset: int,
+    end: int | None,
+) -> None:
+    """As ``copy_series``, to a local file, keeping the snapshots from ``offset`` to ``end``
+    alone. PostgreSQL slices each array, so no other snapshot leaves it."""
+    with _open_attached(attachment) as connection:
+        connection.execute(
+            f"COPY ({_build_series_rows_query(row_ids, offset, end)}) "
+            f"TO {encode_sql_literal(target.as_posix())} ({PARQUET_COPY_OPTIONS})"
+        )
+
+
+def _build_series_rows_query(
+    row_ids: Sequence[int], offset: int = 0, end: int | None = None
+) -> str:
+    held = _build_held_series_query(row_ids, offset, end)
     return (
         "SELECT component_type, component_name, attribute, "
-        'CAST(unnest(range(len("values"))) AS INTEGER) AS timestep_index, '
+        f'CAST(unnest(range(len("values"))) + {int(offset)} AS INTEGER) AS timestep_index, '
         'unnest("values") AS value '
         f"FROM postgres_query({encode_sql_literal(ATTACHED)}, {encode_sql_literal(held)})"
     )
 
 
+def _build_held_series_query(row_ids: Sequence[int], offset: int, end: int | None) -> str:
+    """Each row id and bound is an int, so what it makes is safe inside the literal. An
+    array slice counts from 1 and keeps both its ends."""
+    values = (
+        '"values"'
+        if offset == 0 and end is None
+        else f'"values"[{int(offset) + 1}:{"" if end is None else int(end)}]'
+    )
+    return (
+        f'SELECT component_type, component_name, attribute, {values} AS "values" FROM value '
+        f"WHERE row_id = ANY('{{{','.join(str(int(row_id)) for row_id in row_ids)}}}'::bigint[])"
+    )
+
+
 @contextmanager
 def _open_attached(
-    attachment: PostgresqlAttachment, parquet: StoredObject
+    attachment: PostgresqlAttachment, parquet: StoredObject | None = None
 ) -> Iterator[duckdb.DuckDBPyConnection]:
     with _open_connection(attachment.limits, parquet) as connection:
         load_postgres(connection)

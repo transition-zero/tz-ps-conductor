@@ -31,7 +31,6 @@ from tz_ps_datawarehouse import (
     SeriesChangeRefusedError,
     StorageUnwritableError,
     UnknownResultError,
-    ValuesQueryNotSupportedError,
     VersionConflictError,
     WorkflowRunNotFoundError,
 )
@@ -647,9 +646,6 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         501, "network-rename-not-supported", "This server cannot rename a network"
     ),
     RunValuesNotKeptError: Problem(501, "measures-not-kept", "This server keeps no measures"),
-    ValuesQueryNotSupportedError: Problem(
-        501, "values-query-not-supported", "This server cannot group this value yet"
-    ),
     UnknownQueriedValueError: Problem(422, "query-value-unknown", "Unknown value"),
     QueriedValueNotNumericError: Problem(422, "query-value-not-numeric", "Value is not a number"),
     UnknownGroupKeyError: Problem(422, "query-key-unknown", "Unknown key"),

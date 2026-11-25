@@ -29,15 +29,6 @@ class NetworkRenameNotSupportedError(RuntimeError):
         self.key = key
 
 
-class ValuesQueryNotSupportedError(RuntimeError):
-    def __init__(self, key: NetworkKey, reason: str) -> None:
-        super().__init__(
-            f"this server cannot read grouped values of network {key.name!r} in project "
-            f"{key.project!r}: {reason}"
-        )
-        self.key = key
-
-
 class QueryTooLargeError(RuntimeError):
     def __init__(self, numbers: int, limit: int) -> None:
         super().__init__(f"the answer holds {numbers} numbers, more than the {limit} allowed")

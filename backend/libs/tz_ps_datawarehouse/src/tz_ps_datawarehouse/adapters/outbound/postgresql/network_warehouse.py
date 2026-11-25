@@ -8,6 +8,8 @@ from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, NamedTuple, NoReturn
 
 from sqlalchemy import Row, Select, insert, select
@@ -42,6 +44,7 @@ from tz_ps_models import (
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
+    TypeColumns,
     ValueQuery,
     VersionId,
     VersionInfo,
@@ -52,6 +55,7 @@ from tz_ps_ports import NetworkHandover, StoredObject
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._components_change import holds_changes
 from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
+from tz_ps_datawarehouse.adapters.outbound._grouped_values import read_grouped_values
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import HANDOVER_INLINE_LIMIT
 from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
@@ -87,6 +91,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._changes import (
 from tz_ps_datawarehouse.adapters.outbound.postgresql._crossings import (
     PostgresqlAttachment,
     copy_series,
+    copy_series_window,
     write_handover_objects,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._deleted_networks import (
@@ -162,7 +167,6 @@ from tz_ps_datawarehouse.errors import (
     ProjectNotFoundError,
     RunNotFoundError,
     RunValuesNotKeptError,
-    ValuesQueryNotSupportedError,
     VersionConflictError,
     VersionNotFoundError,
 )
@@ -740,10 +744,21 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     ) -> GroupedValues:
         if query.value.kind is QueriedValueKind.MEASURE:
             raise_logged(logger, RunValuesNotKeptError(key))
-        raise_logged(
-            logger,
-            ValuesQueryNotSupportedError(key, "PostgreSQL storage reads no attribute this way yet"),
+        attributes = frozenset({query.value.name, *query.group_by, *query.filters})
+        rows = await self._read_columns_without_series(
+            key, version_id, ColumnSelection((TypeColumns(query.component_type, attributes),))
         )
+        series = [
+            row.row_id
+            for row in rows.parameters
+            if row.value_kind == SERIES and row.length and row.attribute == query.value.name
+        ]
+        grouped = await asyncio.to_thread(
+            _read_grouped_values, self._attachment, rows.build_document(key), query, series
+        )
+        await self._validate_still_held(key, rows.found)
+        logger.debug("read grouped values of network %r (project %r)", key.name, key.project)
+        return grouped
 
     async def read_run_values(
         self, key: NetworkKey, query: RunValuesQuery, *, version_id: VersionId | None = None
@@ -1209,3 +1224,19 @@ async def _create_first_version(
         .returning(*VERSION.c)
     )
     return (await connection.execute(statement)).one()
+
+
+def _read_grouped_values(
+    attachment: PostgresqlAttachment,
+    document: dict[str, Any],
+    query: ValueQuery,
+    series: Sequence[int],
+) -> GroupedValues:
+    if not (query.varies_over_time and series):
+        return read_grouped_values(document, query, attachment.limits)
+    offset = query.time.offset
+    end = None if query.time.limit is None else offset + query.time.limit
+    with TemporaryDirectory() as scratch:
+        staged = Path(scratch) / "series.parquet"
+        copy_series_window(attachment, staged, series, offset, end)
+        return read_grouped_values(document, query, attachment.limits, series_files=[staged])

@@ -7168,8 +7168,7 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '501':
           description: |
-            The server's storage keeps no measures (`/problems/measures-not-kept`),
-            or cannot group this value yet (`/problems/values-query-not-supported`).
+            The server's storage keeps no measures (`/problems/measures-not-kept`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

@@ -8,14 +8,36 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from tz_ps_datawarehouse import SolveResult
+from tz_ps_datawarehouse import RunRequest, SolveResult
 from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL, StoredObjectFileSystem
-from tz_ps_models import NetworkKey, ObjectKey, RunAttempt, VersionInfo
+from tz_ps_models import (
+    NetworkKey,
+    NetworkRef,
+    NewVersionTarget,
+    ObjectKey,
+    RunAttempt,
+    StoredVersionInput,
+    VersionInfo,
+)
 from tz_ps_ports import NetworkHandover
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solved_handover import write_solved_handover
 
-from tz_ps_conductor.dependencies import get_warehouse
+from tz_ps_conductor.dependencies import get_persistence, get_warehouse
+
+
+def record_run(key: NetworkKey) -> str:
+    """A run of ``key``'s current version in the configured run store, which on PostgreSQL
+    a run's version must name."""
+    version_id = get_warehouse().networks.get_record(key).version.version_id
+    request = RunRequest(
+        method="optimize",
+        input=StoredVersionInput(
+            network=NetworkRef(project=key.project, name=key.name, version_id=version_id)
+        ),
+        target=NewVersionTarget(),
+    )
+    return get_persistence().run_store.submit(request).run_id
 
 
 def write_solved_version(
@@ -58,7 +80,7 @@ def write_solved_version(
         SolveResult(
             # An attempt that has authored a version authors no second one, so each
             # network takes its own.
-            RunAttempt(run_id=f"run-{key.name}", attempt_id=f"job-{key.name}"),
+            RunAttempt(run_id=record_run(key), attempt_id=f"job-{key.name}"),
             handover,
         ),
         "results",

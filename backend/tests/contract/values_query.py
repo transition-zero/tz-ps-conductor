@@ -24,7 +24,7 @@ from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solved_handover import write_solved_handover
 
 from tests.steps.api_client import build_client_on, network_url, post
-from tests.support.solved_versions import write_solved_version
+from tests.support.solved_versions import record_run, write_solved_version
 from tz_ps_conductor import Network, Project
 from tz_ps_conductor.dependencies import get_warehouse
 
@@ -231,7 +231,10 @@ def test_results_are_read_from_the_version_asked_for(client: TestClient, version
     assert current.status_code == 409, current.text
     assert asked_for.status_code == 200, asked_for.text
     body = asked_for.json()
-    assert (body["version_id"], body["results_run_id"]) == (solved.version_id, "run-baseline")
+    assert (body["version_id"], body["results_run_id"]) == (
+        solved.version_id,
+        solved.authoring_run_id,
+    )
     assert body["series"][0]["values"] == [3.0, 3.0]
 
 
@@ -385,7 +388,7 @@ def test_a_later_failed_run_changes_nothing_the_solved_version_answers(
     write_solved_handover(handover, status=NetworkStatus.FAILED)
     failed = get_warehouse().networks.update(
         key,
-        SolveResult(RunAttempt(run_id="run-failed", attempt_id="job-failed"), handover),
+        SolveResult(RunAttempt(run_id=record_run(key), attempt_id="job-failed"), handover),
         "a failed run",
         parent_version_id=solved.version_id,
     )
@@ -403,7 +406,7 @@ def test_a_later_failed_run_changes_nothing_the_solved_version_answers(
     assert asked_for.status_code == 200, asked_for.text
     answered = asked_for.json()
     assert (answered["results_run_id"], answered["series"][0]["values"]) == (
-        "run-baseline",
+        solved.authoring_run_id,
         [3.0, 3.0],
     )
     assert failed.version_id != solved.version_id
