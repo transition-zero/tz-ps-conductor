@@ -62,7 +62,7 @@ export function FloatingField({
 					</FieldLabel>
 				)}
 				{end !== undefined && (
-					<span className={cn(NOTCH, "end-2.5 max-w-2/5 gap-1")}>{end}</span>
+					<span className={cn(NOTCH, "end-2.5 max-w-1/2 gap-1")}>{end}</span>
 				)}
 			</div>
 			{below}
