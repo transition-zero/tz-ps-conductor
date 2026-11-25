@@ -75,7 +75,7 @@ For "Generation by carrier, daily" on the 2019 zonal network (2,643 generators, 
 
 Steps 2 to 6 are one DuckDB statement over the files that already exist. Nothing about solving changes.
 
-**Measured** (Thomas King, 24 November 2026), on a synthetic network of 2019 size in the layout the warehouse stores, each figure the median of three runs in a fresh process, about 20 per cent either way. The statement answers the example's 4,380 numbers in 0.264 s over parquet, and git adds 0.294 s to extract one partition. The response is about 79 KB. End to end, for a typical card (one value over a year, by carrier, daily, 12 entries):
+**Measured** (an engineering review, 24 November 2026), on a synthetic network of 2019 size in the layout the warehouse stores, each figure the median of three runs in a fresh process, about 20 per cent either way. The statement answers the example's 4,380 numbers in 0.264 s over parquet, and git adds 0.294 s to extract one partition. The response is about 79 KB. End to end, for a typical card (one value over a year, by carrier, daily, 12 entries):
 
 | One request | git today | git with the thread cap and the single insert | JSON storage | PostgreSQL |
 | --- | --- | --- | --- | --- |
@@ -112,7 +112,7 @@ Add a few tens of milliseconds for the route, the version resolve and the respon
 - `DW` is `backend/libs/tz_ps_datawarehouse/src/tz_ps_datawarehouse`, and `HTTP` is `backend/libs/tz_ps_http/src/tz_ps_http`.
 - Where a sub-issue and a **Decided** decision differ, the decision wins. Raise the difference on the epic.
 - A step marked **Check** is something nobody has verified yet.
-- Every decision is **Decided**. Decisions 51 to 58, added on 25 November 2026, bind sub-issue 3 (#2570) only. On 24 November 2026 the owner took every amendment from Thomas King's review (the comments on this issue): decisions 31 and 37 changed from their earlier recommendation, and the sub-issues carry his performance changes.
+- Every decision is **Decided**. Decisions 51 to 58, added on 25 November 2026, bind sub-issue 3 (#2570) only. On 24 November 2026 the owner took every amendment from an engineering review (the comments on this issue): decisions 31 and 37 changed from their earlier recommendation, and the sub-issues carry its performance changes.
 
 ## Why this is not trivial
 
