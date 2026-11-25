@@ -17,24 +17,24 @@ _KEPT_DAYS: Final = 30
 _DEFAULT_SWEEP_SECONDS: Final = 3600.0
 
 
-class Plan(StrEnum):
-    FREE = "free"
-    PAID = "paid"
+class KeptRuns(StrEnum):
+    LATEST = "latest"
+    EVERY = "every"
 
 
 class RunHistoryConfig(Config):
-    """A server with no ``run_history`` key has the free plan, so a key an operator forgets
-    never gives more than the free plan keeps."""
+    """A server with no ``run_history`` key keeps only the latest run of each workflow, so
+    a key an operator forgets never keeps more runs than that."""
 
     key: ClassVar[str] = "run_history"
 
-    plan: Plan = Plan.FREE
+    kept_runs: KeptRuns = KeptRuns.LATEST
     sweep_seconds: float = Field(default=_DEFAULT_SWEEP_SECONDS, gt=0.0)
 
 
-RETENTION_BY_PLAN: Final[Mapping[Plan, RunRetention]] = {
-    Plan.FREE: RunRetention(kept_for=timedelta(days=_KEPT_DAYS), keeps_earlier_runs=False),
-    Plan.PAID: RunRetention(kept_for=timedelta(days=_KEPT_DAYS), keeps_earlier_runs=True),
+RETENTION_BY_KEPT_RUNS: Final[Mapping[KeptRuns, RunRetention]] = {
+    KeptRuns.LATEST: RunRetention(kept_for=timedelta(days=_KEPT_DAYS), keeps_earlier_runs=False),
+    KeptRuns.EVERY: RunRetention(kept_for=timedelta(days=_KEPT_DAYS), keeps_earlier_runs=True),
 }
 
 

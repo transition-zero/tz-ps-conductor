@@ -88,7 +88,11 @@ from tz_ps_conductor.root_move import (
     migrate_default_root,
     validate_config_file_stays,
 )
-from tz_ps_conductor.run_history import RETENTION_BY_PLAN, RunHistoryConfig, RunHistorySweep
+from tz_ps_conductor.run_history import (
+    RETENTION_BY_KEPT_RUNS,
+    RunHistoryConfig,
+    RunHistorySweep,
+)
 from tz_ps_conductor.series_patch import SeriesStagingSpace
 from tz_ps_conductor.telemetry import stop_telemetry
 from tz_ps_conductor.visible_memory import read_visible_memory_bytes
@@ -605,12 +609,12 @@ def build_capabilities(*, serves_mcp: bool = False) -> Capabilities:
 
 
 def get_run_retention() -> RunRetention:
-    return RETENTION_BY_PLAN[get_config(RunHistoryConfig).plan]
+    return RETENTION_BY_KEPT_RUNS[get_config(RunHistoryConfig).kept_runs]
 
 
 def start_run_history_sweep() -> None:
     """Only the process that holds the storage root sweeps: a notebook must not delete a
-    run record with the plan of its own config. The engine is built here and not in the
+    run record under its own config. The engine is built here and not in the
     first sweep, so opening the storage cannot outlast a shutdown that waits on the
     thread. Nothing starts where no package announces an engine."""
     global _run_history_sweep
