@@ -957,6 +957,12 @@ export function capabilities(
 			reason: "configured",
 			detail: "This storage keeps the measures each run computes.",
 		},
+		run_history: {
+			is_available: false,
+			reason: "latest-run-only",
+			detail:
+				"The free plan keeps only the latest run of each workflow, for 30 days.",
+		},
 		network_files: networkFiles([
 			fileFormat("pypsa-netcdf", { can_export: true }),
 		]),

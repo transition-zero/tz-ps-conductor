@@ -624,7 +624,7 @@ components:
 
     Capabilities:
       type: object
-      required: [network_history, run_measures, network_files, mcp_server]
+      required: [network_history, run_measures, run_history, network_files, mcp_server]
       description: >-
         What a user can do on this server. Each capability is named for what
         the user can do, not for the storage or service behind it, so a new
@@ -644,6 +644,13 @@ components:
             component's supply or capex. When it does not, a solve still
             succeeds, and its measures and per-cell constraint duals cannot be
             read.
+        run_history:
+          $ref: '#/components/schemas/Capability'
+          description: >-
+            Whether this server keeps the earlier runs of a workflow.
+            `latest-run-only` keeps only the latest run of each workflow;
+            `every-run` keeps the earlier runs. Either way the server keeps a
+            run for a fixed number of days, which the `detail` gives.
         network_files:
           $ref: '#/components/schemas/NetworkFilesCapability'
           description: >-
@@ -759,14 +766,21 @@ components:
         is_available: {type: boolean}
         reason:
           type: string
-          enum: [configured, git-not-installed, storage-keeps-no-measures]
+          enum:
+            - configured
+            - git-not-installed
+            - storage-keeps-no-measures
+            - latest-run-only
+            - every-run
           description: >-
             Why the capability is or is not available, as a fixed slug to match
             on. `configured`: the server's configuration chose it.
             `git-not-installed`: the configuration named no storage kind and git
             is not on the path, so the server keeps one version of each network.
             `storage-keeps-no-measures`: the storage the server runs on has
-            nowhere to keep a run's measures yet.
+            nowhere to keep a run's measures yet. `latest-run-only`: this
+            server keeps only the latest run of each workflow. `every-run`:
+            this server keeps the earlier runs of each workflow.
         detail:
           type: string
           description: >-

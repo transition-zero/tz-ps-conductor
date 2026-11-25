@@ -85,6 +85,25 @@ Feature: What this server can do
     Then the API answers 200
     And network history is not available, because "configured"
 
+  Scenario: A server whose config names no plan keeps only the latest run of each workflow
+    Given a running API against an empty versioned warehouse
+    When the capabilities are read
+    Then the API answers 200
+    And run history is not available, because "latest-run-only"
+    And the run history detail is "Only the latest run of each workflow is kept, for 30 days."
+
+  Scenario: A server on the paid plan keeps the earlier runs of each workflow
+    Given a running API on the "paid" plan
+    When the capabilities are read
+    Then the API answers 200
+    And run history is available, because "every-run"
+    And the run history detail is "Every run of each workflow is kept, for 30 days."
+
+  Scenario: A server whose config names a plan nobody offers does not start
+    Given a config that names the "gold" plan
+    When the API starts
+    Then the start fails, naming the "run_history" config
+
   Scenario: The server lists the network file formats that the installed file packages advertise
     Given a running API against an empty versioned warehouse
     When the capabilities are read

@@ -857,6 +857,7 @@ class NetworkFilesCapability(Capability):
 class Capabilities(BaseModel):
     network_history: Capability
     run_measures: Capability
+    run_history: Capability
     network_files: NetworkFilesCapability
     mcp_server: Capability
 

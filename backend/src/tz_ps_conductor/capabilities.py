@@ -4,6 +4,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 
+from tz_ps_models import RunRetention
 from tz_ps_ports import NetworkFileFormat
 
 from tz_ps_conductor.network_file_formats import can_export, can_import_over_http
@@ -15,6 +16,8 @@ class CapabilityReason(StrEnum):
     CONFIGURED = "configured"
     GIT_NOT_INSTALLED = "git-not-installed"
     STORAGE_KEEPS_NO_MEASURES = "storage-keeps-no-measures"
+    LATEST_RUN_ONLY = "latest-run-only"
+    EVERY_RUN = "every-run"
 
 
 @dataclass(frozen=True)
@@ -45,6 +48,7 @@ class Capabilities:
 
     network_history: Capability
     run_measures: Capability
+    run_history: Capability
     network_files: NetworkFilesCapability
     mcp_server: Capability
 
@@ -66,6 +70,21 @@ def build_network_history(keeps_history: bool, reason: CapabilityReason) -> Capa
         False,
         CapabilityReason.CONFIGURED,
         "This storage keeps only the current version of each network.",
+    )
+
+
+def build_run_history(retention: RunRetention) -> Capability:
+    days = retention.kept_for.days
+    if retention.keeps_earlier_runs:
+        return Capability(
+            True,
+            CapabilityReason.EVERY_RUN,
+            f"Every run of each workflow is kept, for {days} days.",
+        )
+    return Capability(
+        False,
+        CapabilityReason.LATEST_RUN_ONLY,
+        f"Only the latest run of each workflow is kept, for {days} days.",
     )
 
 

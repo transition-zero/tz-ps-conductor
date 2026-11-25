@@ -63,6 +63,8 @@ export interface Capabilities {
   network_history: Capability;
   /** Whether the server keeps the measures each run computes, such as a component's supply or capex. When it does not, a solve still succeeds, and its measures and per-cell constraint duals cannot be read. */
   run_measures: Capability;
+  /** Whether this server keeps the earlier runs of a workflow. `latest-run-only` keeps only the latest run of each workflow; `every-run` keeps the earlier runs. Either way the server keeps a run for a fixed number of days, which the `detail` gives. */
+  run_history: Capability;
   /** Which network file formats the server can import or export. A format comes from an installed file package, so a server without that package does not list it. */
   network_files: NetworkFilesCapability;
   /** Whether this server mounts an MCP endpoint at `/api/mcp`. It does so only when `mcp.enabled` is true and the server listens on a loopback host. When it does not, `is_available` is false and `reason` is `configured`. */

@@ -21,7 +21,7 @@ from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import WarehouseKind
 from tz_ps_ports import NETWORK_FILE_FORMAT_ENTRY_POINT_GROUP
 
-from tests.steps.api_client import build_client, build_client_on
+from tests.steps.api_client import build_client, build_client_on, build_config
 from tests.steps.api_lifecycle import LifecycleContext, _body, _start
 from tests.steps.framework_description import FrameworkReadContext, _first_etag, _send
 from tests.support.stand_in_mac import MAC_STUB_GIT, pretend_to_be_a_mac
@@ -169,6 +169,16 @@ def _(file_format_package_context: FileFormatPackageContext) -> None:
     importlib.invalidate_caches()
 
 
+@dataclass
+class RunHistoryContext:
+    failure: Exception | None = None
+
+
+@pytest.fixture
+def run_history_context() -> RunHistoryContext:
+    return RunHistoryContext()
+
+
 @given("a running API whose config names no warehouse kind, on a machine without git")
 def _(lifecycle_context: LifecycleContext, monkeypatch: pytest.MonkeyPatch) -> None:
     which = shutil.which
@@ -279,6 +289,64 @@ def _(lifecycle_context: LifecycleContext, reason: str) -> None:
 @then(parsers.parse('the run measures detail is "{detail}"'))
 def _(lifecycle_context: LifecycleContext, detail: str) -> None:
     assert _body(lifecycle_context)["run_measures"]["detail"] == detail
+
+
+@given(parsers.parse('a running API on the "{plan}" plan'))
+def _(
+    lifecycle_context: LifecycleContext,
+    monkeypatch: pytest.MonkeyPatch,
+    default_storage: dict[str, object],
+    plan: str,
+) -> None:
+    config = build_config(default_storage, {"run_history": {"plan": plan}})
+    monkeypatch.setenv(ENV_VAR, json.dumps(config))
+    clear_dependencies()
+    _start(lifecycle_context, build_client(lifecycle_context.stack))
+
+
+@given(parsers.parse('a config that names the "{plan}" plan'))
+def _(
+    run_history_context: RunHistoryContext,
+    monkeypatch: pytest.MonkeyPatch,
+    default_storage: dict[str, object],
+    plan: str,
+) -> None:
+    config = build_config(default_storage, {"run_history": {"plan": plan}})
+    monkeypatch.setenv(ENV_VAR, json.dumps(config))
+    clear_dependencies()
+    run_history_context.failure = None
+
+
+@when("the API starts")
+def _(run_history_context: RunHistoryContext, lifecycle_context: LifecycleContext) -> None:
+    try:
+        _start(lifecycle_context, build_client(lifecycle_context.stack))
+    except Exception as error:  # noqa: BLE001
+        run_history_context.failure = error
+
+
+@then(parsers.parse('the start fails, naming the "{key}" config'))
+def _(run_history_context: RunHistoryContext, key: str) -> None:
+    failure = run_history_context.failure
+    assert failure is not None, "the API started"
+    assert key in str(failure), str(failure)
+
+
+@then(parsers.parse('run history is available, because "{reason}"'))
+def _(lifecycle_context: LifecycleContext, reason: str) -> None:
+    history = _body(lifecycle_context)["run_history"]
+    assert (history["is_available"], history["reason"]) == (True, reason), history
+
+
+@then(parsers.parse('run history is not available, because "{reason}"'))
+def _(lifecycle_context: LifecycleContext, reason: str) -> None:
+    history = _body(lifecycle_context)["run_history"]
+    assert (history["is_available"], history["reason"]) == (False, reason), history
+
+
+@then(parsers.parse('the run history detail is "{detail}"'))
+def _(lifecycle_context: LifecycleContext, detail: str) -> None:
+    assert _body(lifecycle_context)["run_history"]["detail"] == detail
 
 
 @then(parsers.parse('network files are available, because "{reason}"'))

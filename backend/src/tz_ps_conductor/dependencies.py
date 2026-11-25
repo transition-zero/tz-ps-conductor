@@ -36,7 +36,7 @@ from tz_ps_durable_runner import (
     submit_measures_backfill,
 )
 from tz_ps_local_objectstore import LocalObjectStore
-from tz_ps_models import Config
+from tz_ps_models import Config, RunRetention
 from tz_ps_models.framework import Framework
 from tz_ps_ports import (
     ExportExecutor,
@@ -65,6 +65,7 @@ from tz_ps_conductor.capabilities import (
     build_mcp_server_capability,
     build_network_files,
     build_network_history,
+    build_run_history,
     build_run_measures,
 )
 from tz_ps_conductor.compute_config import SOLVE_PROCESS_DIRECTORY, ComputeConfig, MemoryLimits
@@ -86,6 +87,7 @@ from tz_ps_conductor.root_move import (
     migrate_default_root,
     validate_config_file_stays,
 )
+from tz_ps_conductor.run_history import RETENTION_BY_PLAN, RunHistoryConfig
 from tz_ps_conductor.series_patch import SeriesStagingSpace
 from tz_ps_conductor.telemetry import stop_telemetry
 from tz_ps_conductor.visible_memory import read_visible_memory_bytes
@@ -568,9 +570,14 @@ def build_capabilities(*, serves_mcp: bool = False) -> Capabilities:
     return Capabilities(
         network_history=build_network_history(networks.keeps_history, reason),
         run_measures=build_run_measures(networks.keeps_run_values),
+        run_history=build_run_history(get_run_retention()),
         network_files=build_network_files(get_network_file_formats()),
         mcp_server=build_mcp_server_capability(serves_mcp),
     )
+
+
+def get_run_retention() -> RunRetention:
+    return RETENTION_BY_PLAN[get_config(RunHistoryConfig).plan]
 
 
 def load_config() -> RootMove | None:
