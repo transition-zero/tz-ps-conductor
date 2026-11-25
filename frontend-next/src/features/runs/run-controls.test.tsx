@@ -608,3 +608,41 @@ test("a draft of series alone takes the slot from Cancel solve, which moves to t
 		await screen.findByRole("menuitem", { name: "Cancel solve" }),
 	).toBeVisible();
 });
+
+test("Cancel solve says so when it cannot read the solve's status, and does not open later", async () => {
+	// Arrange
+	runs = [run("running", 121)];
+	let failing = true;
+	server.use(
+		http.get("*/runs", ({ request }) => {
+			const limit = new URL(request.url).searchParams.get("limit");
+			if (limit !== "1" && failing)
+				return HttpResponse.json(
+					{ type: "/problems/unavailable", title: "Down", status: 503 },
+					{ status: 503 },
+				);
+			return HttpResponse.json({
+				items: runs,
+				total: runs.length,
+				limit: Number(limit),
+				offset: 0,
+			});
+		}),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Cancel solve" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Could not read the solve's status, so nothing was cancelled. Try again.",
+		),
+	).toBeVisible();
+	failing = false;
+	await act(() => vi.advanceTimersByTimeAsync(10_000));
+	expect(screen.queryByRole("dialog", { name: "Cancel solve" })).toBeNull();
+});

@@ -1952,6 +1952,10 @@ msgstr "Could not read the series to save."
 msgid "Could not read the solve options. Solve with the defaults."
 msgstr "Could not read the solve options. Solve with the defaults."
 
+#: src/features/runs/cancel-solve.tsx
+msgid "Could not read the solve's status, so nothing was cancelled. Try again."
+msgstr "Could not read the solve's status, so nothing was cancelled. Try again."
+
 #: src/features/networks/network-menu.tsx
 #: src/features/networks/overview-header.tsx
 msgid "Could not rename the network. Try again."

@@ -23,6 +23,7 @@ import {
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { FieldHelp } from "@/features/forms/field-help";
 import { FloatingField } from "@/features/forms/floating-field";
+import { RECENT_RUNS } from "@/features/runs/constants";
 import { ItemsSelect } from "@/features/runs/items-select";
 import { SolveAdvanced } from "@/features/runs/solve-advanced";
 import { SolveOptionField } from "@/features/runs/solve-option-field";
@@ -37,6 +38,7 @@ import {
 	networkRunsQueryOptions,
 	optionGroups,
 	problemOfChoice,
+	recentRunsQueryOptions,
 	repeatedRun,
 	type SolveChoice,
 	sameParams,
@@ -252,6 +254,11 @@ function OptionsForm({
 		staleTime: 0,
 	});
 	const runs = useQuery(networkRunsQueryOptions(project, name));
+	// The page's Run card shows any live run among the recent ones, not only the newest.
+	const recent = useQuery({
+		...recentRunsQueryOptions(project, name),
+		enabled: onPage !== undefined,
+	});
 	const [alert, setAlert] = useState<string>();
 	const [refused, setRefused] = useState<{
 		method: string;
@@ -278,6 +285,20 @@ function OptionsForm({
 			total: 1,
 			limit: 1,
 			offset: 0,
+		});
+		const recentKey = recentRunsQueryOptions(project, name).queryKey;
+		await queryClient.cancelQueries({ queryKey: recentKey });
+		queryClient.setQueryData(recentKey, (was) => {
+			const others = (was?.items ?? []).filter((each) => each.id !== run.id);
+			return {
+				items: [run, ...others].slice(0, RECENT_RUNS),
+				total:
+					was === undefined
+						? 1
+						: was.total + (others.length < was.items.length ? 0 : 1),
+				limit: RECENT_RUNS,
+				offset: 0,
+			};
 		});
 		void queryClient.invalidateQueries({ queryKey: getListRunsQueryKey() });
 		if (!isInFlight(run))
@@ -681,7 +702,7 @@ function OptionsForm({
 					method,
 					solveParams(options, values.params),
 				);
-	const live = isInFlight(last);
+	const live = isInFlight(last) || recent.data?.items.some(isInFlight) === true;
 	// A POST left unanswered: Solve claims its run, which may be the repeat's.
 	const recovering = post.unconfirmed === true;
 	const cannotSolve =

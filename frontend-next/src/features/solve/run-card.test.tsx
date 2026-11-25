@@ -21,7 +21,6 @@ import {
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test, vi } from "vitest";
-import { useCancelSolve } from "@/features/runs/use-cancel-solve";
 import {
 	act,
 	renderWithRouter,
@@ -707,20 +706,80 @@ test("an objective's full value on hover keeps every digit, however small", asyn
 	);
 });
 
-test("Cancel solve lets go of its run once that run settles", async () => {
+test("on storage that keeps no history, a run that lands while the page is open is not read as replaced before the network is read again", async () => {
 	// Arrange
+	keepsHistory = false;
+	currentVersion = "id4";
 	listed = [run("running")];
 	const { queryClient } = await renderWithRouter({ initialLocation: SOLVE });
 	const card = within(await screen.findByRole("region", { name: "Run" }));
-	await userEvent.click(
-		await card.findByRole("button", { name: "Cancel solve" }),
+	await card.findByRole("button", { name: "Cancel solve" });
+	server.use(
+		http.get("*/projects/:project/networks/:name", () =>
+			HttpResponse.json(
+				{ type: "/problems/unavailable", title: "Down", status: 503 },
+				{ status: 503 },
+			),
+		),
 	);
-	await screen.findByRole("dialog", { name: "Cancel solve" });
 
 	// Act
-	listed = [run("succeeded")];
+	listed = [
+		run("succeeded", {
+			output_version_id: "id5",
+			finished_at: new Date(Date.now() + 1000).toISOString(),
+		}),
+	];
 	await act(() => queryClient.refetchQueries());
 
 	// Assert
-	await waitFor(() => expect(useCancelSolve.getState().target).toBeNull());
+	expect(await card.findByRole("link", { name: "View results" })).toBeVisible();
+	expect(card.queryByText("A later edit replaced this version.")).toBeNull();
+});
+
+test("the Solver panel reads Solving… while the card shows a live run under a newer finished one", async () => {
+	// Arrange
+	listed = [
+		{ ...run("failed", { failure_reason: "solver_error" }), id: "newer" },
+		run("running"),
+	];
+
+	// Act
+	await openCard();
+
+	// Assert
+	const panel = within(screen.getByRole("region", { name: "Solver" }));
+	expect(await panel.findByRole("button", { name: "Solving…" })).toBeDisabled();
+});
+
+test("a run Solve starts shows in the card though the runs cannot be read again", async () => {
+	// Arrange
+	let posted = false;
+	server.use(
+		http.post("*/projects/:project/networks/:name/runs", () => {
+			posted = true;
+			return HttpResponse.json(
+				{ ...run("queued"), id: "started" },
+				{ status: 202 },
+			);
+		}),
+	);
+	runsAnswer = () =>
+		posted
+			? HttpResponse.json(
+					{ type: "/problems/unavailable", title: "Down", status: 503 },
+					{ status: 503 },
+				)
+			: undefined;
+	await openCard();
+	const panel = within(screen.getByRole("region", { name: "Solver" }));
+	await panel.findByRole("combobox", { name: "Method" });
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(runRegion()).toHaveAccessibleDescription("Queued"),
+	);
 });

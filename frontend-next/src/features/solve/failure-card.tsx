@@ -27,7 +27,7 @@ export function FailureCard({ run }: { run: Run }) {
 			)}
 			{error !== "" && (
 				<div className="relative mt-1">
-					<pre className="overflow-x-auto rounded-lg border border-destructive/25 bg-destructive/5 py-2 ps-3 pe-10 font-mono text-sm whitespace-pre-wrap text-destructive">
+					<pre className="rounded-lg border border-destructive/25 bg-destructive/5 py-2 ps-3 pe-10 font-mono text-sm wrap-anywhere whitespace-pre-wrap text-destructive">
 						{error}
 					</pre>
 					<CopyButton

@@ -72,6 +72,20 @@ export function CancelSolve() {
 	useEffect(() => {
 		if (settled) close();
 	}, [settled, close]);
+	const unread =
+		target !== null &&
+		!cancel.isPending &&
+		run === undefined &&
+		recent.isError &&
+		recent.errorUpdatedAt >= target.at;
+	useEffect(() => {
+		if (!unread) return;
+		close();
+		toast.add({
+			title: t`Could not read the solve's status, so nothing was cancelled. Try again.`,
+			type: "error",
+		});
+	}, [unread, close, t]);
 
 	return (
 		<Dialog
