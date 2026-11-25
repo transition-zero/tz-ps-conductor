@@ -7,12 +7,19 @@ import pytest
 from tests.acceptance.drivers.http.run import HttpRunDriver
 
 _PROBLEM_JSON = "application/problem+json"
+_NETWORK = "/projects/acme/networks/baseline"
+
+
+def _read_network(request: httpx.Request) -> httpx.Response:
+    return httpx.Response(httpx.codes.OK, json={"version_id": "v1"}, request=request)
 
 
 def _build_driver_answering(problem: dict[str, Any], solver_harness: Path) -> HttpRunDriver:
     driver = HttpRunDriver("http://127.0.0.1:1/", solver_harness)
 
     def send(method: str, path: str, **arguments: Any) -> httpx.Response:
+        if method == "GET" and path == _NETWORK:
+            return _read_network(httpx.Request(method, f"http://127.0.0.1:1/api{path}"))
         return httpx.Response(
             httpx.codes.UNPROCESSABLE_ENTITY,
             json=problem,
@@ -41,7 +48,7 @@ def test_a_refused_snapshot_weighting_is_kept_as_the_refusal(tmp_path: Path) -> 
     driver.confirm_solve_refused("objective[1]", "2030-01-01T01:00:00")
 
 
-def test_another_422_fails_the_solve_with_its_problem_body(tmp_path: Path) -> None:
+def test_another_422_fails_the_next_check_with_its_problem_body(tmp_path: Path) -> None:
     # Arrange
     driver = _build_driver_answering(
         {"type": "/problems/invalid-solve-params", "detail": "the solve params hold 1 problem"},
@@ -49,11 +56,13 @@ def test_another_422_fails_the_solve_with_its_problem_body(tmp_path: Path) -> No
     )
 
     # Act
-    with pytest.raises(AssertionError) as failed:
-        driver.solve("acme", "baseline", "PyPSA", {"solver_name": "nope"})
+    driver.solve("acme", "baseline", "PyPSA", {"solver_name": "nope"})
 
     # Assert
-    assert "/problems/invalid-solve-params" in str(failed.value)
+    with pytest.raises(AssertionError, match="/problems/invalid-solve-params"):
+        driver.confirm_succeeded()
+    with pytest.raises(AssertionError, match="/problems/invalid-solve-params"):
+        driver.confirm_solve_refused("objective[1]", "01:00")
 
 
 def test_a_refused_submission_leaves_no_instruction_for_the_next_run(tmp_path: Path) -> None:
@@ -66,15 +75,15 @@ def test_a_refused_submission_leaves_no_instruction_for_the_next_run(tmp_path: P
     driver.has_solver_solving_until_cancelled()
 
     # Act
-    with pytest.raises(AssertionError) as failed:
-        driver.submit("acme", "baseline", "PyPSA", {})
+    driver.submit("acme", "baseline", "PyPSA", {})
 
     # Assert
-    assert "/problems/invalid-solve-params" in str(failed.value)
     assert list(solver_harness.iterdir()) == []
+    with pytest.raises(AssertionError, match="/problems/invalid-solve-params"):
+        driver.confirm_succeeded()
 
 
-def test_a_submission_refused_for_its_snapshot_weightings_fails_naming_the_refusal(
+def test_a_submission_refused_for_its_snapshot_weightings_fails_a_check_naming_the_refusal(
     tmp_path: Path,
 ) -> None:
     # Arrange
@@ -85,12 +94,12 @@ def test_a_submission_refused_for_its_snapshot_weightings_fails_naming_the_refus
     driver.has_solver_solving_until_cancelled()
 
     # Act
-    with pytest.raises(AssertionError) as failed:
-        driver.submit("acme", "baseline", "PyPSA", {})
+    driver.submit("acme", "baseline", "PyPSA", {})
 
     # Assert
-    assert "/problems/invalid-snapshot-weightings" in str(failed.value)
     assert list(solver_harness.iterdir()) == []
+    with pytest.raises(AssertionError, match="/problems/invalid-snapshot-weightings"):
+        driver.confirm_succeeded()
 
 
 def test_a_second_submission_reads_its_own_run(tmp_path: Path) -> None:
@@ -145,6 +154,8 @@ def _build_accepting_driver(solver_harness: Path, events: list[str]) -> HttpRunD
 
     def send(method: str, path: str, **arguments: Any) -> httpx.Response:
         request = httpx.Request(method, f"http://127.0.0.1:1/api{path}")
+        if method == "GET" and path == _NETWORK:
+            return _read_network(request)
         if path.endswith("/cancel"):
             events.append("cancelled")
         return httpx.Response(httpx.codes.ACCEPTED, json={"id": "run-2"}, request=request)

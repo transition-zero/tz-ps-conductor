@@ -13,6 +13,7 @@ from tests.steps.api_client import (
     create_project,
     network_url,
     patch,
+    put,
 )
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 
@@ -137,6 +138,15 @@ def _(lifecycle_context: LifecycleContext, project: str, network: str, emissions
     series = {"generators": {"p_max_pu": {"es-wind": list(IBERIAN_WIND_PROFILE)}}}
     response = patch(client, f"{network_url(project, network)}/series", series)
     assert response.status_code == 200, response.text
+
+
+@when(parsers.re(r'the series item "(?P<path>[^"]+)" is put as (?P<values>\[.*\])'))
+def _(lifecycle_context: LifecycleContext, path: str, values: str) -> None:
+    lifecycle_context.response = put(
+        _client(lifecycle_context),
+        f"{network_url()}/series/{path}",
+        {"values": json.loads(values)},
+    )
 
 
 @when(parsers.parse('the two-generator components are added to "{project}"/"{network}"'))

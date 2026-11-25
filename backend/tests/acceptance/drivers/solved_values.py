@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 TOLERANCE = 1e-6
 
@@ -93,8 +94,41 @@ def confirm_delay(
         )
 
 
-def _match(found: Sequence[float], expected: Sequence[float]) -> bool:
+def confirm_groups(
+    described: str,
+    found: Mapping[tuple[str | None, ...], Sequence[float | None]],
+    expected: Mapping[tuple[str, ...], Sequence[float]],
+) -> None:
+    """Each group holds its total alone, or its value at each snapshot. A key a component
+    lacks is None in ``found``, as is a snapshot a group holds no value for."""
+    if set(found) != set(expected) or not all(
+        _match(found[group], values) for group, values in expected.items()
+    ):
+        raise AssertionError(
+            f"expected the {described} {_format_groups(expected)}, found {_format_groups(found)}"
+        )
+
+
+def _format_groups(groups: Mapping[Any, Sequence[float | None]]) -> dict[str, Any]:
+    return {
+        ", ".join(str(key) for key in group): list(values)
+        for group, values in sorted(groups.items(), key=lambda held: str(held[0]))
+    }
+
+
+def confirm_no_values_per_snapshot(
+    described: str, found: Mapping[tuple[str | None, ...], Sequence[float | None] | None]
+) -> None:
+    held = {group: values for group, values in found.items() if values is not None}
+    if not found or held:
+        raise AssertionError(
+            f"expected every group of the {described} to hold no value at each snapshot, "
+            f"found {dict(found)}"
+        )
+
+
+def _match(found: Sequence[float | None], expected: Sequence[float]) -> bool:
     return len(found) == len(expected) and all(
-        math.isclose(left, right, rel_tol=TOLERANCE, abs_tol=TOLERANCE)
+        left is not None and math.isclose(left, right, rel_tol=TOLERANCE, abs_tol=TOLERANCE)
         for left, right in zip(found, expected, strict=True)
     )

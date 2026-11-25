@@ -83,6 +83,10 @@ class NetworkDsl:
     def _driver(self) -> NetworkDriver:
         return self._root.drivers.network
 
+    @property
+    def snapshots(self) -> Sequence[str]:
+        return self._snapshots
+
     def hold_snapshots(self, snapshots: Sequence[str]) -> None:
         self._snapshots = snapshots
 
@@ -199,6 +203,10 @@ class NetworkDsl:
 
     def note_version(self) -> None:
         self._driver.note_version()
+        self._root.series.note_version()
+
+    def set_derived_value(self, name: str, expression: str) -> None:
+        self._driver.set_derived_values({name: expression})
 
     def compare(self, from_version: str, to_version: str) -> None:
         self._driver.compare(_VERSIONS[from_version], _VERSIONS[to_version])
@@ -270,6 +278,9 @@ class NetworkDsl:
 
     def confirm_not_run(self) -> None:
         self._driver.confirm_not_run()
+
+    def confirm_results_name_no_run(self) -> None:
+        self._driver.confirm_results_name_no_run()
 
     def confirm_results_unreadable(self, version: str | None = None) -> None:
         self._driver.confirm_results_unreadable(None if version is None else _VERSIONS[version])

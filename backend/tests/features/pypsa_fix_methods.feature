@@ -1,6 +1,6 @@
 # Bound to tests/steps/pypsa_fix_methods.py, with wordings from api_lifecycle.py,
-# frameworks_methods.py, method_preconditions.py, network_results_run.py, run_submission.py
-# and solve_options.py, and run by tests/test_features.py.
+# frameworks_methods.py, method_preconditions.py, run_submission.py and solve_options.py,
+# and run by tests/test_features.py.
 
 Feature: PyPSA fixes the optimal capacities or dispatch of a solved version
 

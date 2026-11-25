@@ -4,20 +4,45 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+import pandas as pd
 from tz_ps_models import ComponentModel, NetworkStatus, ValueCountError, ValueShapeError
 from tz_ps_pypsa import models
 
+from tests.acceptance.drivers.interfaces import GivenSeries
 from tests.acceptance.drivers.python_api.project import get_project
-from tz_ps_conductor import ComponentNotFoundError, DuplicateComponentError
+from tz_ps_conductor import (
+    ComponentNotFoundError,
+    DuplicateComponentError,
+    InvalidComponentAttributesError,
+)
 from tz_ps_conductor.dependencies import discover_frameworks
 
 if TYPE_CHECKING:
-    from tests.acceptance.drivers.interfaces import Curve, HandleEdit
+    from tests.acceptance.drivers.interfaces import Curve, HandleEdit, ValueRefusal
     from tz_ps_conductor import Network
     from tz_ps_conductor.component_handle import ComponentHandle
 
 _EDITS_ANSWERING_THE_HANDLE = ("set", "set curve", "clear")
-_REFUSALS = (ComponentNotFoundError, DuplicateComponentError, ValueCountError, ValueShapeError)
+_REFUSALS = (
+    ComponentNotFoundError,
+    DuplicateComponentError,
+    InvalidComponentAttributesError,
+    ValueCountError,
+    ValueShapeError,
+)
+# The words each cause of a refused value puts in its failure's message.
+_MESSAGE_BY_CAUSE = {
+    "index": "has an index label",
+    "no snapshots": "timesteps set first",
+    "not one series": "is not a one-dimensional series",
+    "not snapshots": "not a timestep",
+    "not series-capable": "series-capable",
+    "unknown": "is not an attribute",
+    "curve": "set_curve",
+    "not a number": "valid number",
+}
+# A refusal for what a value is, not for its length or index, names neither.
+_SHAPE_CAUSES = ("not series-capable", "unknown", "framework")
 
 
 _FOREIGN_TYPE = "Technology"
@@ -37,9 +62,12 @@ class PythonNetworkObjectDriver:
         self._answers: list[object] = []
         self._refusals: list[Exception] = []
         self._held_before: ComponentModel | None = None
+        self._target: tuple[str, str] | None = None
+        self._handle_target: tuple[str, str] | None = None
 
     def get_handle(self, project: str, network: str, component_type: str, name: str) -> None:
         self._start_call()
+        self._target = self._handle_target = (component_type, name)
         try:
             self._handle = self._get_network(project, network).get_component_handle(
                 component_type, name
@@ -50,6 +78,7 @@ class PythonNetworkObjectDriver:
     def update_through_handle(self, edits: Sequence[HandleEdit]) -> None:
         self._start_call()
         target = self._get_handle()
+        self._target = self._handle_target
         try:
             for edit in edits:
                 answer = _call(target, edit)
@@ -70,14 +99,14 @@ class PythonNetworkObjectDriver:
         replace: bool = False,
     ) -> None:
         self._start_call()
+        self._target = (component_type, name)
         held = self._get_network(project, network)
+        given = {attribute: _build_given(value) for attribute, value in attributes.items()}
         try:
             if replace:
-                self._answers.append(
-                    held.add_or_replace_component(component_type, name, **attributes)
-                )
+                self._answers.append(held.add_or_replace_component(component_type, name, **given))
             else:
-                self._answers.append(held.add_component(component_type, name, **attributes))
+                self._answers.append(held.add_component(component_type, name, **given))
         except _REFUSALS as refusal:
             self._refusals.append(refusal)
 
@@ -113,6 +142,7 @@ class PythonNetworkObjectDriver:
         replace: bool = False,
     ) -> None:
         self._start_call()
+        self._target = (component_type, name)
         held = self._get_network(project, network)
         component = _build_component(component_type, name, attributes)
         try:
@@ -277,6 +307,43 @@ class PythonNetworkObjectDriver:
         if found is not None:
             raise AssertionError(f"expected nothing, found {found!r}")
 
+    def set_hourly_snapshots(self, project: str, network: str, first: str, count: int) -> None:
+        self._start_call()
+        self._get_network(project, network).set_timesteps(
+            pd.date_range(first, periods=count, freq="h")
+        )
+
+    def confirm_landed(self) -> None:
+        self._confirm_landed()
+
+    def confirm_refused_because(self, refusals: Sequence[ValueRefusal]) -> None:
+        refusal = self._get_refusal()
+        expected = _find_refusal_class(refusals)
+        if type(refusal) is not expected:
+            raise AssertionError(f"expected {expected.__name__}, found {refusal!r}")
+        _confirm_failures(refusal, refusals)
+        self._confirm_names_target(refusal)
+        if any(expected_refusal.cause in _SHAPE_CAUSES for expected_refusal in refusals):
+            for word in ("timestep", "index"):
+                if word in str(refusal):
+                    raise AssertionError(f"expected the refusal not to name the {word}: {refusal}")
+
+    def confirm_holds_values(
+        self, component_type: str, name: str, attribute: str, values: Sequence[float] | None
+    ) -> None:
+        found = _normalise(self._get_component(component_type, name).find_value(attribute))
+        expected = None if values is None else list(values)
+        if found != expected:
+            raise AssertionError(
+                f"expected {component_type} {name!r} to hold {expected!r} in {attribute}, "
+                f"found {found!r}"
+            )
+
+    def confirm_snapshots(self, labels: Sequence[str]) -> None:
+        found = list(self._get_held().timesteps)
+        if found != list(labels):
+            raise AssertionError(f"expected the snapshots {list(labels)}, found {found}")
+
     def _get_network(self, project: str, network: str) -> Network:
         if self._held is None:
             self._held = get_project(project).get_network(network)
@@ -312,13 +379,22 @@ class PythonNetworkObjectDriver:
         if self._refusals:
             raise AssertionError(f"expected the call to land, found {self._refusals}")
 
+    def _confirm_names_target(self, refusal: Exception) -> None:
+        if self._target is None:
+            raise AssertionError("no call named a component")
+        for word in self._target:
+            if word not in str(refusal):
+                raise AssertionError(f"expected the refusal to name {word!r}: {refusal}")
+
     def _start_call(self) -> None:
         self._answers = []
         self._refusals = []
 
 
 def _call(handle: ComponentHandle[ComponentModel], edit: HandleEdit) -> Any:
-    values: dict[str, Any] = dict(edit.values)
+    values: dict[str, Any] = {
+        attribute: _build_given(value) for attribute, value in edit.values.items()
+    }
     if edit.kind == "set":
         return handle.set(**values)
     if edit.kind == "set curve":
@@ -369,3 +445,62 @@ def _confirm_of_class(
             f"expected {component_type} {name!r} to hold {value!r} in {attribute}, "
             f"found {getattr(found, attribute)!r}"
         )
+
+
+def _build_given(value: object) -> object:
+    if not isinstance(value, GivenSeries):
+        return value
+    index = _build_index(value)
+    if value.is_table:
+        return pd.DataFrame({"value": list(value.values)}, index=index)
+    return pd.Series(list(value.values), index=index)
+
+
+def _build_index(given: GivenSeries) -> pd.Index | list[str] | None:
+    count = len(given.values)
+    if given.index == "hours":
+        return pd.date_range(given.labels[0], periods=count, freq="h")
+    if given.index == "pairs":
+        return pd.MultiIndex.from_tuples([("a", position + 1) for position in range(count)])
+    if given.index == "labels":
+        return list(given.labels)
+    return None
+
+
+def _find_refusal_class(refusals: Sequence[ValueRefusal]) -> type[Exception]:
+    if any(refusal.cause == "framework" for refusal in refusals):
+        return InvalidComponentAttributesError
+    if all(refusal.cause == "count" for refusal in refusals):
+        return ValueCountError
+    return ValueShapeError
+
+
+def _confirm_failures(refusal: Exception, refusals: Sequence[ValueRefusal]) -> None:
+    found = getattr(refusal, "failures", ())
+    expected_attributes = sorted(expected.attribute for expected in refusals)
+    if sorted(failure.attribute for failure in found) != expected_attributes:
+        raise AssertionError(f"expected refusals at {expected_attributes}, found {refusal!r}")
+    failures = {failure.attribute: failure.message for failure in found}
+    for expected in refusals:
+        if expected.cause == "framework":
+            continue
+        words = _build_refusal_words(expected)
+        if words not in failures[expected.attribute]:
+            raise AssertionError(
+                f"expected the {expected.attribute} refused for {words!r}, found "
+                f"{failures[expected.attribute]!r}"
+            )
+
+
+def _build_refusal_words(refusal: ValueRefusal) -> str:
+    if refusal.counts is not None:
+        values, snapshots = refusal.counts
+        return f"{_build_count(values, 'value')} for {_build_count(snapshots, 'timestep')}"
+    if refusal.label is not None:
+        label, position, snapshot = refusal.label
+        return f"{label!r} at position {position}, where the network's timestep is {snapshot!r}"
+    return _MESSAGE_BY_CAUSE[refusal.cause]
+
+
+def _build_count(number: int, noun: str) -> str:
+    return f"{number} {noun}" if number == 1 else f"{number} {noun}s"

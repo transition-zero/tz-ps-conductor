@@ -16,10 +16,17 @@ from tz_ps_testing.solver_harness import (
 )
 
 from tests.acceptance.drivers.http.api import HttpDriver, expect
+from tests.acceptance.drivers.interfaces import (
+    CancelRefusal,
+    ResultsRefusal,
+    SubmissionRefusal,
+)
 from tests.acceptance.drivers.solved_values import (
     TOLERANCE,
     confirm_delay,
+    confirm_groups,
     confirm_idle_snapshots,
+    confirm_no_values_per_snapshot,
     confirm_not_share,
     confirm_share,
     confirm_sums_to_total,
@@ -37,6 +44,22 @@ _RUN_ENDED = {"succeeded", "failed", "cancelled"}
 _PROBLEM_JSON = "application/problem+json"
 _REFUSED_WEIGHTING = "/problems/invalid-snapshot-weightings"
 _REFUSED_DERIVED_VALUES = "/problems/invalid-derived-values"
+_REFUSED_SOLVE_PARAMS = "/problems/invalid-solve-params"
+_SUBMISSION_REFUSALS: Mapping[SubmissionRefusal, tuple[int, str]] = {
+    "unknown method": (httpx.codes.UNPROCESSABLE_ENTITY, "/problems/unknown-method"),
+    "no project": (httpx.codes.NOT_FOUND, "/problems/project-not-found"),
+    "no network": (httpx.codes.NOT_FOUND, "/problems/network-not-found"),
+    "key used": (httpx.codes.CONFLICT, "/problems/idempotency-conflict"),
+    "no results": (httpx.codes.CONFLICT, "/problems/method-not-applicable"),
+}
+_UNMET_PRECONDITIONS: Mapping[SubmissionRefusal, str] = {"no results": "has_results"}
+_RESULTS_REFUSALS: Mapping[ResultsRefusal, str] = {
+    "not succeeded": "/problems/run-unfinished",
+    "inputs changed": "/problems/run-wrote-no-results",
+    "cancelled": "/problems/run-cancelled",
+}
+_CANCEL_REFUSALS: Mapping[CancelRefusal, str] = {"finished": "/problems/run-finished"}
+_WHOLE_LOG = 10_000
 
 
 class HttpRunDriver(HttpDriver):
@@ -51,6 +74,9 @@ class HttpRunDriver(HttpDriver):
         self._results: dict[str, Any] | None = None
         self._network_path = ""
         self._run_ids: list[str] = []
+        self._submitted: dict[str, Any] | None = None
+        self._cancel_refusal: httpx.Response | None = None
+        self._cancels: list[httpx.Response] = []
 
     def has_solver_reporting(self, outputs: Mapping[SeriesKey, Sequence[float]]) -> None:
         self._instruction = build_report(outputs)
@@ -66,16 +92,25 @@ class HttpRunDriver(HttpDriver):
             self._get_run()
 
     def submit(
-        self, project: str, network: str, framework: str, params: Mapping[str, JsonValue]
+        self,
+        project: str,
+        network: str,
+        framework: str,
+        params: Mapping[str, JsonValue],
+        *,
+        method: str | None = None,
+        idempotency_key: str | None = None,
     ) -> None:
-        self._send_run(project, network, framework, params)
-        if self._refusal is not None:
-            raise AssertionError(
-                f"expected the run submitted, found it refused: {self._refusal.json()}"
-            )
+        self._send_run(project, network, framework, params, method, idempotency_key)
 
     def _send_run(
-        self, project: str, network: str, framework: str, params: Mapping[str, JsonValue]
+        self,
+        project: str,
+        network: str,
+        framework: str,
+        params: Mapping[str, JsonValue],
+        method: str | None = None,
+        idempotency_key: str | None = None,
     ) -> None:
         self._run_path = None
         self._run_instruction = None
@@ -84,14 +119,20 @@ class HttpRunDriver(HttpDriver):
         self._refusal = None
         self._framework = framework
         self._network_path = f"/projects/{project}/networks/{network}"
+        self._submitted = self._read_submitted_network(project, network)
+        body: dict[str, JsonValue] = {"solve_params": dict(params)}
+        if method is not None:
+            body["method"] = method
+        headers = {} if idempotency_key is None else {"Idempotency-Key": idempotency_key}
         write_next_run_instruction(self._solver_harness, self._instruction)
         try:
             response = self._send(
                 "POST",
                 f"/projects/{project}/networks/{network}/runs",
-                json={"solve_params": dict(params)},
+                json=body,
+                headers=headers,
             )
-            if _is_refused_weighting(response):
+            if response.headers.get("content-type") == _PROBLEM_JSON:
                 self._refusal = response
             else:
                 expect(response, httpx.codes.ACCEPTED)
@@ -102,6 +143,175 @@ class HttpRunDriver(HttpDriver):
                 write_next_run_instruction(self._solver_harness, None)
         if self._run_path is not None:
             self._run_instruction, self._instruction = self._instruction, None
+
+    def _read_submitted_network(self, project: str, network: str) -> dict[str, Any] | None:
+        """The network as the run should name it, or None where the network is absent."""
+        response = self._send("GET", f"/projects/{project}/networks/{network}")
+        if response.status_code == httpx.codes.NOT_FOUND:
+            return None
+        expect(response, httpx.codes.OK)
+        held = response.json()
+        return {"project": project, "name": network, "version_id": held["version_id"]}
+
+    def confirm_names_submitted_version(self) -> None:
+        self._wait_until_every_run_ended()
+        found = self._get_run()["network"]
+        if found != self._submitted:
+            raise AssertionError(f"expected the run to name {self._submitted}, found {found}")
+
+    def confirm_method(self, method: str) -> None:
+        self._wait_until_every_run_ended()
+        found = self._get_run()["method"]
+        if found != method:
+            raise AssertionError(
+                f"expected the run to solve with method {method!r}, found {found!r}"
+            )
+
+    def confirm_submission_refused(self, reason: SubmissionRefusal) -> None:
+        self._wait_until_every_run_ended()
+        expected_status, expected_type = _SUBMISSION_REFUSALS[reason]
+        _confirm_problem(
+            f"the submission refused as {reason}", self._refusal, expected_status, expected_type
+        )
+        unmet = _UNMET_PRECONDITIONS.get(reason)
+        assert self._refusal is not None
+        found = self._refusal.json().get("reason")
+        if unmet is not None and found != unmet:
+            raise AssertionError(
+                f"expected the submission refused for precondition {unmet!r}, found {found!r}"
+            )
+
+    def confirm_results_refused(self, reason: ResultsRefusal) -> None:
+        response = self._send("GET", f"{self._get_run_path()}/results")
+        _confirm_problem(
+            f"the results refused as {reason}",
+            response,
+            httpx.codes.CONFLICT,
+            _RESULTS_REFUSALS[reason],
+        )
+
+    def confirm_failed(self, reason: str) -> None:
+        run = self._get_run()
+        if run["status"] != "failed" or run["failure_reason"] != reason:
+            raise AssertionError(f"expected the run to fail as {reason!r}, found {run}")
+
+    def confirm_times_in_order(self) -> None:
+        run = self._get_run()
+        times = [run[name] for name in ("submitted_at", "started_at", "finished_at")]
+        if None in times:
+            raise AssertionError(
+                f"expected the run to be submitted, started and finished, found {run}"
+            )
+        parsed = [datetime.fromisoformat(time) for time in times]
+        if parsed != sorted(parsed):
+            raise AssertionError(f"expected the run's times in order, found {times}")
+
+    def confirm_measurements(self, objective: float) -> None:
+        run = self._get_run()
+        found, seconds = run["objective"], run["solve_seconds"]
+        if not isinstance(found, float | int) or not math.isclose(
+            found, objective, rel_tol=TOLERANCE
+        ):
+            raise AssertionError(f"expected the objective {objective!r}, found {run}")
+        if not isinstance(seconds, float | int) or seconds < 0:
+            raise AssertionError(f"expected a solve time, found {run}")
+
+    def confirm_no_measurements(self) -> None:
+        run = self._get_run()
+        if (run["objective"], run["solve_seconds"]) != (None, None):
+            raise AssertionError(f"expected no objective and no solve time, found {run}")
+
+    def confirm_no_failure(self) -> None:
+        run = self._get_run()
+        if (run["failure_reason"], run["error"]) != (None, None):
+            raise AssertionError(f"expected no failure, found {run}")
+
+    def confirm_second_is_first(self) -> None:
+        first, second = self._get_run_id(0), self._get_run_id(1)
+        if second != first:
+            raise AssertionError(
+                f"expected the second submission to be run {first}, found {second}"
+            )
+
+    def confirm_second_is_new(self) -> None:
+        self._wait_until_every_run_ended()
+        first, second = self._get_run_id(0), self._get_run_id(1)
+        if second == first:
+            raise AssertionError(
+                f"expected the second submission to be a run of its own, found {first} twice"
+            )
+
+    def confirm_solve_params(self, params: Mapping[str, JsonValue]) -> None:
+        found = self._get_run()["solve_params"]
+        if found != params:
+            raise AssertionError(f"expected the run to keep solve params {params}, found {found}")
+
+    def confirm_solve_params_refused(self, params: Sequence[str]) -> None:
+        _confirm_problem(
+            f"the solve params refused at {list(params)}",
+            self._refusal,
+            httpx.codes.UNPROCESSABLE_ENTITY,
+            _REFUSED_SOLVE_PARAMS,
+        )
+        assert self._refusal is not None
+        found = [error["location"] for error in self._refusal.json()["errors"]]
+        expected = [f"body.solve_params.{param}" for param in params]
+        if found != expected:
+            raise AssertionError(f"expected the refusal to locate {expected}, found {found}")
+
+    def confirm_output_reported(self, component_type: str, component: str, attribute: str) -> None:
+        reported = self._read_outputs_of(component_type).get(attribute, {})
+        if component not in reported:
+            raise AssertionError(
+                f"expected {component_type} {component!r} to report {attribute!r}, found "
+                f"{attribute!r} for {sorted(reported)}"
+            )
+
+    def confirm_no_output(self, component_type: str, attribute: str) -> None:
+        reported = self._read_outputs_of(component_type)
+        if attribute in reported:
+            raise AssertionError(
+                f"expected no {component_type} to report {attribute!r}, found {reported[attribute]}"
+            )
+
+    def confirm_second_solved_version_first_saved(self) -> None:
+        first, second = (self._read_ended_run(position) for position in (0, 1))
+        if second["network"]["version_id"] != first["output_version_id"]:
+            raise AssertionError(
+                f"expected the second run to solve version {first['output_version_id']!r}, "
+                f"found {second['network']}"
+            )
+
+    def confirm_each_run_saved_own_results(self) -> None:
+        saved = []
+        for position in range(len(self._run_ids)):
+            run = self._read_ended_run(position)
+            response = self._send(
+                "GET",
+                f"{self._network_path}/results",
+                params={"version": run["output_version_id"]},
+            )
+            expect(response, httpx.codes.OK)
+            author = response.json()["authoring_run_id"]
+            if author != run["id"]:
+                raise AssertionError(
+                    f"expected version {run['output_version_id']!r} to name run "
+                    f"{run['id']!r} as its author, found {author!r}"
+                )
+            saved.append(run["output_version_id"])
+        if len(set(saved)) != len(saved):
+            raise AssertionError(f"expected each run to save a version of its own, found {saved}")
+
+    def _read_ended_run(self, position: int) -> dict[str, Any]:
+        return self._wait_until_ended(f"/runs/{self._get_run_id(position)}")
+
+    def _read_outputs_of(self, component_type: str) -> dict[str, Any]:
+        outputs: dict[str, Any] = self._get_results()["outputs"]
+        return dict(outputs.get(self._get_url_token(component_type), {}))
+
+    def _wait_until_every_run_ended(self) -> None:
+        for run_id in dict.fromkeys(self._run_ids):
+            self._wait_until_ended(f"/runs/{run_id}")
 
     def solve_with_unsaved_component(
         self,
@@ -125,6 +335,11 @@ class HttpRunDriver(HttpDriver):
                 f"the solver to start the run {run_id!r}",
             )
         response = self._send("POST", f"{path}/cancel")
+        self._cancels.append(response)
+        if response.headers.get("content-type") == _PROBLEM_JSON:
+            self._cancel_refusal = response
+            return
+        self._cancel_refusal = None
         expect(response, httpx.codes.ACCEPTED)
 
     def confirm_succeeded(self) -> None:
@@ -173,6 +388,70 @@ class HttpRunDriver(HttpDriver):
         confirm_sums_to_total(
             f"{measure} of {component_type} {component!r}", row["values"], row["total"]
         )
+
+    def confirm_measure_groups(
+        self,
+        measure: str,
+        filters: Mapping[str, str],
+        group_by: Sequence[str],
+        groups: Mapping[tuple[str, ...], float],
+    ) -> None:
+        rows = self._query_groups(measure, filters, group_by, over_time=False)
+        confirm_groups(
+            f"{measure} by {list(group_by)}",
+            {group: [row["total"]] for group, row in rows.items()},
+            {group: [total] for group, total in groups.items()},
+        )
+
+    def confirm_measure_groups_over_time(
+        self,
+        measure: str,
+        filters: Mapping[str, str],
+        group_by: Sequence[str],
+        groups: Mapping[tuple[str, ...], Sequence[float]],
+    ) -> None:
+        rows = self._query_groups(measure, filters, group_by, over_time=True)
+        confirm_groups(
+            f"{measure} by {list(group_by)} at each snapshot",
+            {group: row["values"] or [] for group, row in rows.items()},
+            groups,
+        )
+
+    def confirm_measure_not_over_time(self, measure: str) -> None:
+        rows = self._query_groups(measure, {}, (), over_time=True)
+        confirm_no_values_per_snapshot(
+            measure, {group: row["values"] for group, row in rows.items()}
+        )
+
+    def confirm_results_name_run(self) -> None:
+        expected = self._get_run()["id"]
+        response = self._send("GET", self._network_path)
+        expect(response, httpx.codes.OK)
+        found = response.json()["results_run_id"]
+        if found != expected:
+            raise AssertionError(f"expected the network to name run {expected!r}, found {found!r}")
+
+    def _query_groups(
+        self,
+        measure: str,
+        filters: Mapping[str, str],
+        group_by: Sequence[str],
+        *,
+        over_time: bool,
+    ) -> dict[tuple[str | None, ...], dict[str, Any]]:
+        response = self._send(
+            "POST",
+            f"/runs/{self._get_run()['id']}/measures:query",
+            json={
+                "measures": [measure],
+                "filters": {key: [value] for key, value in filters.items()},
+                "group_by": list(group_by),
+                "over_time": over_time,
+            },
+        )
+        expect(response, httpx.codes.OK)
+        (answered,) = response.json()["measures"]
+        return {tuple(row["group"][key] for key in group_by): row for row in answered["rows"]}
 
     def confirm_derived_value_matches(self, expression: str, values: Sequence[float]) -> None:
         confirm_values(repr(expression), self._calculate_derived_value(expression), values)
@@ -261,7 +540,8 @@ class HttpRunDriver(HttpDriver):
 
     def _get_run_path(self) -> str:
         if self._run_path is None:
-            raise AssertionError("expected a run of the network, found none")
+            refusal = None if self._refusal is None else self._refusal.json()
+            raise AssertionError(f"expected a run of the network, found the refusal {refusal}")
         return self._run_path
 
     def _get_run(self) -> dict[str, Any]:
@@ -346,6 +626,67 @@ class HttpRunDriver(HttpDriver):
                 f"found {values!r}"
             )
         return [float(value) for value in values]
+
+    def confirm_cancel_refused(self, reason: CancelRefusal) -> None:
+        _confirm_problem(
+            f"the cancel refused as {reason}",
+            self._cancel_refusal,
+            httpx.codes.CONFLICT,
+            _CANCEL_REFUSALS[reason],
+        )
+
+    def confirm_every_cancel_accepted(self) -> None:
+        if not self._cancels:
+            raise AssertionError("expected a cancel of the run, found none")
+        refused = [
+            (response.status_code, response.text)
+            for response in self._cancels
+            if response.status_code != httpx.codes.ACCEPTED
+        ]
+        if refused:
+            raise AssertionError(f"expected every cancel accepted, found refusals {refused}")
+
+    def confirm_results_readable(self) -> None:
+        self._get_results()
+
+    def confirm_every_run_succeeded(self) -> None:
+        runs = [self._read_ended_run(position) for position in range(len(self._run_ids))]
+        failed = [run for run in runs if run["status"] != "succeeded"]
+        if not runs or failed:
+            raise AssertionError(f"expected every run to succeed, found {runs}")
+
+    def confirm_log_contains(self, text: str) -> None:
+        response = self._send(
+            "GET", f"/runs/{self._get_run()['id']}/log", params={"limit": _WHOLE_LOG}
+        )
+        expect(response, httpx.codes.OK)
+        lines: list[dict[str, Any]] = response.json()["lines"]
+        if not any(line["source"] == "solver" and text in line["text"] for line in lines):
+            found = [line["text"] for line in lines if line["source"] == "solver"]
+            raise AssertionError(f"expected a line from the solver holding {text!r}, found {found}")
+
+    def confirm_method_available(self, project: str, network: str, method: str) -> None:
+        found = self._find_method_availability(project, network, method)
+        if found["is_available"] is not True or found["reason"] is not None:
+            raise AssertionError(f"expected method {method!r} to run, found {found}")
+
+    def confirm_method_unavailable(
+        self, project: str, network: str, method: str, precondition: str
+    ) -> None:
+        found = self._find_method_availability(project, network, method)
+        if found["is_available"] is not False or found["reason"] != precondition:
+            raise AssertionError(
+                f"expected method {method!r} not to run, for {precondition!r}, found {found}"
+            )
+
+    def _find_method_availability(self, project: str, network: str, method: str) -> dict[str, Any]:
+        response = self._send("GET", f"/projects/{project}/networks/{network}/methods")
+        expect(response, httpx.codes.OK)
+        items: list[dict[str, Any]] = response.json()["items"]
+        matching = [item for item in items if item["name"] == method]
+        if len(matching) != 1:
+            raise AssertionError(f"expected the network to list method {method!r}, found {items}")
+        return matching[0]
 
     def cancel_first(self) -> None:
         response = self._send("POST", f"/runs/{self._get_run_id(0)}/cancel")
@@ -456,9 +797,14 @@ class HttpRunDriver(HttpDriver):
         return versions
 
 
-def _is_refused_weighting(response: httpx.Response) -> bool:
-    return (
-        response.status_code == httpx.codes.UNPROCESSABLE_ENTITY
-        and response.headers.get("content-type") == _PROBLEM_JSON
-        and response.json().get("type") == _REFUSED_WEIGHTING
-    )
+def _confirm_problem(
+    expected: str, response: httpx.Response | None, status: int, problem_type: str
+) -> None:
+    if response is None:
+        raise AssertionError(f"expected {expected}, found no refusal")
+    problem = response.json()
+    if response.status_code != status or problem.get("type") != problem_type:
+        raise AssertionError(
+            f"expected {expected}, a {status} {problem_type}, found {response.status_code}: "
+            f"{problem}"
+        )

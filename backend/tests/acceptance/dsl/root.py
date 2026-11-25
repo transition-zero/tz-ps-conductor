@@ -11,6 +11,7 @@ from tests.acceptance.dsl.network import NetworkDsl
 from tests.acceptance.dsl.network_object import NetworkObjectDsl
 from tests.acceptance.dsl.project import ProjectDsl
 from tests.acceptance.dsl.run import RunDsl
+from tests.acceptance.dsl.series import SeriesDsl
 from tests.acceptance.support.alias import Aliases
 from tests.acceptance.support.warehouses import WarehouseFromBefore
 
@@ -42,6 +43,7 @@ class Dsl:
         self.network_object = NetworkObjectDsl(self)
         self.import_ = ImportDsl(self)
         self.run = RunDsl(self)
+        self.series = SeriesDsl(self)
 
     @property
     def drivers(self) -> Drivers:

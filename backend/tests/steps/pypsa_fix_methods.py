@@ -11,7 +11,7 @@ from tests.steps.api_client import (
     create_project,
     get,
 )
-from tests.steps.api_lifecycle import LifecycleContext, _client
+from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 
 
 @given(parsers.parse('project "{project}" holds network "{network}" with the expansion components'))
@@ -35,3 +35,8 @@ def _(
     (body,) = [item for item in listing.json()["items"] if item["name"] == name]
     assert body["p_nom"] == p_nom, body
     assert body["p_nom_extendable"] is False, body
+
+
+@then("the network names no run as the source of its results")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert _body(lifecycle_context)["results_run_id"] is None
