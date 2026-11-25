@@ -178,6 +178,9 @@ function buildBlock(
 				isMismatched,
 				...(body !== undefined && { body, calls: called?.id }),
 			};
+		} else if (node.kind === "call") {
+			// The editor turns each call into a step before it lays the workflow out.
+			return;
 		} else {
 			// A loop over a list may name what its first pass reads, apart from the list.
 			const start =

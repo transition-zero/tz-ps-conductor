@@ -191,7 +191,7 @@ function writeBlock(
 				`${indent}    ${outputName(node.id)} = ${otherwise.last}`,
 			);
 			last = outputName(node.id);
-		} else if (inPass) {
+		} else if (inPass && node.kind === "finished_when") {
 			lines.push(`${indent}if ${python(node.condition)}:`);
 			lines.push(`${indent}    return Finished(${python(node.value)})`);
 		}

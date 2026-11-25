@@ -258,6 +258,7 @@ function checkNodes(
 		}
 		walk.seen.add(node.id);
 		const before = walk.flowing;
+		if (node.kind === "call") continue;
 		if (node.kind === "condition") {
 			const refused =
 				checkReads(node.condition, walk, node.id, "condition", location) ??

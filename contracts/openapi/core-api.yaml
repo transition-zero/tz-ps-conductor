@@ -3995,10 +3995,58 @@ components:
         variables:
           type: array
           items: {$ref: '#/components/schemas/WorkflowVariable'}
+        functions:
+          type: array
+          description: >-
+            The functions that a `call` node runs. Absent when the workflow defines none.
+            A function may call another, and none may call itself, directly or through
+            another.
+          items: {$ref: '#/components/schemas/WorkflowFunction'}
         steps:
           type: array
           description: The nodes of the workflow, in the order that they run.
           items: {$ref: '#/components/schemas/WorkflowNode'}
+
+    WorkflowFunction:
+      type: object
+      description: >-
+        Steps that run once at each call, with typed parameters and a result. A step of
+        a function reads a parameter with `$param`, the outputs of the steps before it in
+        the function, and nothing of the workflow. Each step id is unique across the
+        workflow and every function. A step of a function runs under the key of its call,
+        as `top-up-loop/1/top-up/add-gas-change`.
+      required: [id, name, parameters, steps, result]
+      properties:
+        id:
+          type: string
+          description: The same text as `name`.
+        name: {type: string}
+        parameters:
+          type: array
+          items: {$ref: '#/components/schemas/WorkflowFunctionParameter'}
+        steps:
+          type: array
+          description: >-
+            The nodes of the function. A first step that names no input reads the first
+            parameter when that parameter is a `Network`.
+          items: {$ref: '#/components/schemas/WorkflowNode'}
+        result:
+          $ref: '#/components/schemas/WorkflowValue'
+          description: What a call gives, a reference to a step's output or a parameter.
+
+    WorkflowFunctionParameter:
+      type: object
+      required: [name, type]
+      properties:
+        name: {type: string}
+        type:
+          type: string
+          description: >-
+            `Network`, or the name of a type a variable takes: `bool`, `int`, `float`,
+            `str`, or an Enum of a step package.
+        default:
+          $ref: '#/components/schemas/WorkflowValue'
+          description: The value a call that leaves the parameter out gives it.
 
     WorkflowVariable:
       type: object
@@ -4021,12 +4069,13 @@ components:
 
     WorkflowNode:
       description: >-
-        One node of a workflow. `kind` tells the five kinds apart.
+        One node of a workflow. `kind` tells the six kinds apart.
       oneOf:
         - $ref: '#/components/schemas/WorkflowStepNode'
         - $ref: '#/components/schemas/WorkflowConditionNode'
         - $ref: '#/components/schemas/WorkflowLoopUntilNode'
         - $ref: '#/components/schemas/WorkflowForEachNode'
+        - $ref: '#/components/schemas/WorkflowCallNode'
         - $ref: '#/components/schemas/WorkflowFinishedWhenNode'
       discriminator:
         propertyName: kind
@@ -4035,7 +4084,33 @@ components:
           condition: '#/components/schemas/WorkflowConditionNode'
           loop_until: '#/components/schemas/WorkflowLoopUntilNode'
           for_each: '#/components/schemas/WorkflowForEachNode'
+          call: '#/components/schemas/WorkflowCallNode'
           finished_when: '#/components/schemas/WorkflowFinishedWhenNode'
+
+    WorkflowCallNode:
+      type: object
+      description: >-
+        A use of one of the workflow's functions. The call has a node status of its own,
+        and each step of the function has one at the call's key.
+      required: [kind, id, function]
+      properties:
+        kind: {type: string, const: call}
+        id: {type: string}
+        function:
+          type: string
+          description: The `name` of a function of the workflow.
+        input:
+          $ref: '#/components/schemas/WorkflowValue'
+          description: >-
+            A reference to what the function's first parameter reads when that parameter
+            is a `Network`. Absent when it reads the output of the node before the call,
+            and for a function whose first parameter is not a `Network`.
+        arguments:
+          type: object
+          description: >-
+            The value of each other parameter, by its name. A parameter with a default
+            may be left out.
+          additionalProperties: {$ref: '#/components/schemas/WorkflowValue'}
 
     WorkflowStepNode:
       type: object
@@ -4156,6 +4231,7 @@ components:
         with `$`. Every other value is an object with one key that starts with `$`:
 
           * `{"$var": <name>}`: the value of a variable.
+          * `{"$param": <name>}`: the value of a parameter, in a step of a function.
           * `{"$output": <step id>, "attributes": [<name>, ...]}`: the output of a
             step, or a field of it.
           * `{"$loop_input": {}}`: the input of the current pass of a loop.

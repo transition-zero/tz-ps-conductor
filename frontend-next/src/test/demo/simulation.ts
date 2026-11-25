@@ -173,7 +173,7 @@ function listKeys(
 					`${prefix}${node.id}`,
 					...(node.kind === "condition"
 						? listKeys([...node.then, ...node.otherwise], prefix, functions)
-						: node.kind === "step"
+						: node.kind === "step" || node.kind === "call"
 							? []
 							: listKeys(node.body, `${prefix}${node.id}/1/`, functions)),
 				];
@@ -265,7 +265,7 @@ function runBlock(
 				detail: null,
 				item: null,
 			});
-		} else {
+		} else if (node.kind !== "call") {
 			const start = clock.at;
 			const items =
 				node.kind === "for_each"
@@ -465,7 +465,7 @@ export function readNodes(
 			});
 			if (node.kind === "condition") {
 				visit([...node.then, ...node.otherwise], prefix, around);
-			} else if (node.kind !== "step") {
+			} else if (node.kind !== "step" && node.kind !== "call") {
 				const started = plan.events.filter(
 					(planned) =>
 						planned.kind === "pass" &&

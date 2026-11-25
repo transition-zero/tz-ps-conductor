@@ -52,6 +52,7 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { WorkflowFunction } from './workflowFunction.ts';
 import type { WorkflowNode } from './workflowNode.ts';
 import type { WorkflowVariable } from './workflowVariable.ts';
 
@@ -61,6 +62,8 @@ import type { WorkflowVariable } from './workflowVariable.ts';
 export interface WorkflowForm {
   name: string;
   variables: WorkflowVariable[];
+  /** The functions that a `call` node runs. Absent when the workflow defines none. A function may call another, and none may call itself, directly or through another. */
+  functions?: WorkflowFunction[];
   /** The nodes of the workflow, in the order that they run. */
   steps: WorkflowNode[];
 }

@@ -1,3 +1,4 @@
+import type { WorkflowCallNode } from "@tz-ps-conductor/sdk/generated/model/workflowCallNode";
 import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflowForm";
 import type { WorkflowNode } from "@tz-ps-conductor/sdk/generated/model/workflowNode";
 
@@ -17,13 +18,7 @@ export interface WireFunction {
 	result: unknown;
 }
 
-export interface WireCall {
-	kind: "call";
-	id: string;
-	function: string;
-	input?: unknown;
-	arguments?: Record<string, unknown>;
-}
+export type WireCall = WorkflowCallNode;
 
 export function readWireFunctions(form: WorkflowForm): WireFunction[] {
 	return (form as { functions?: WireFunction[] }).functions ?? [];
