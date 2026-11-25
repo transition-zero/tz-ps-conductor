@@ -67,11 +67,7 @@ function arrangeBanner({
 
 async function show(path = `${NETWORK}/components/generators`) {
 	const rendered = await renderWithRouter({ initialLocation: path });
-	await screen.findByTestId(
-		gridTestId.cell("Z1 wind", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("Z1 wind", "name"));
 	return rendered;
 }
 
@@ -154,11 +150,7 @@ test("a type with no outputs shows the banner, though it has no Results switch",
 	const { queryClient } = await renderWithRouter({
 		initialLocation: `${NETWORK}/components/carriers`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell("gas", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("gas", "name"));
 	await settled(queryClient);
 
 	// Assert

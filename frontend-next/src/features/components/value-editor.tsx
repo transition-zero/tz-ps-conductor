@@ -1,8 +1,14 @@
 import { useLingui } from "@lingui/react/macro";
+import { use } from "react";
 import type { DataGridEditorProps } from "@/components/data-grid";
 import { TextCellEditor } from "@/features/components/text-cell-editor";
 import { useEditScope } from "@/features/components/use-edit-scope";
-import { parseValue, shownDefault } from "@/features/components/utils";
+import { SetCellsContext } from "@/features/components/use-range-writes";
+import {
+	parseTyped,
+	shownDefault,
+	unboundedAsGlyph,
+} from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
 
 export function ValueEditor({
@@ -10,26 +16,39 @@ export function ValueEditor({
 	colId,
 	close,
 	cell,
+	range,
 	typed,
 }: DataGridEditorProps<DraftRow>) {
 	const { t, i18n } = useLingui();
 	const { fields, edit } = useEditScope();
+	const setCells = use(SetCellsContext);
 	const field = fields.find((each) => each.name === colId);
 	if (field === undefined) return null;
 	const value = row.body[colId];
-	const shown = shownDefault(i18n, field);
+	const defaultText = shownDefault(i18n, field);
 	const label = field.display_name;
 	const component = row.key;
 	return (
 		<TextCellEditor
 			label={t`${label} of ${component}`}
-			initial={value === null || value === undefined ? "" : String(value)}
+			initial={
+				value === null || value === undefined
+					? ""
+					: unboundedAsGlyph(field, String(value))
+			}
 			typed={typed}
-			placeholder={shown === undefined ? undefined : t`default ${shown}`}
+			placeholder={
+				defaultText === undefined ? undefined : t`default ${defaultText}`
+			}
 			numeric={field.value_type === "float" || field.value_type === "int"}
 			cell={cell}
-			check={(text) => parseValue(field, text)}
+			check={(text) => parseTyped(field, text)}
 			onCommit={(parsed) => edit(row, field.name, parsed)}
+			onCommitRange={
+				range === undefined || setCells === undefined
+					? undefined
+					: (text) => setCells(range, text)
+			}
 			onKeep={() => edit(row, field.name, value ?? null)}
 			close={close}
 		/>

@@ -10,11 +10,13 @@ export function MapStatus({
 	unplotted,
 	belowChip,
 	onRetry,
+	onRefreshRetry,
 }: {
 	tilesFailed: boolean;
 	unplotted: number;
 	belowChip: boolean;
 	onRetry: () => void;
+	onRefreshRetry?: () => void;
 }) {
 	const { t } = useLingui();
 	return (
@@ -26,7 +28,22 @@ export function MapStatus({
 		>
 			<p role="status" className="sr-only">
 				{tilesFailed && t`Map tiles didn't load`}
+				{onRefreshRetry && t`The map didn't refresh`}
 			</p>
+			{onRefreshRetry && (
+				<span className={cn(PILL, "ps-3.5 pe-1.5")}>
+					<span aria-hidden>{t`The map didn't refresh`}</span>
+					<Button
+						variant="ghost"
+						size="sm"
+						className="rounded-full"
+						aria-label={t`Retry the map refresh`}
+						onClick={onRefreshRetry}
+					>
+						{t`Retry`}
+					</Button>
+				</span>
+			)}
 			{tilesFailed && (
 				<span className={cn(PILL, "ps-3.5 pe-1.5")}>
 					<span aria-hidden>{t`Map tiles didn't load`}</span>
