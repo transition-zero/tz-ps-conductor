@@ -29,6 +29,8 @@ export const Route = createFileRoute("/_shell")({
 	notFoundComponent: () => (
 		<ShellFrame>
 			<ShellNotFound />
+			<NewNetworkDialog />
+			<NewProjectDialog />
 		</ShellFrame>
 	),
 });
