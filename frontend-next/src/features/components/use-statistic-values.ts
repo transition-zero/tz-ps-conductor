@@ -101,8 +101,14 @@ function put(
 	}
 }
 
-// When each failed custom read started, which its error is stamped with when it ends.
-const failedFrom = new WeakMap<object, number>();
+// When a custom read started, and whether the backfill was still unknown then.
+interface Attempt {
+	startedAt: number;
+	provisional: boolean;
+}
+
+// Each failed custom read's attempt, which its error is stamped with when it ends.
+const failedFrom = new WeakMap<object, Attempt>();
 
 export interface StatisticReads {
 	// The run that wrote the rows' version's results; undefined when it holds none.
@@ -111,7 +117,6 @@ export interface StatisticReads {
 	solved: boolean;
 	// Failed reads of what the statistics are read against, told as theirs.
 	sourceErrors: readonly unknown[];
-	// The version the grid's rows are of.
 	versionId: string | undefined;
 	network: { project: string; name: string };
 	componentType: string;
@@ -125,7 +130,6 @@ export interface StatisticReads {
 
 export interface StatisticValues {
 	values: OutputValues;
-	// While true, a shown statistic's cells are not all read yet.
 	loading: boolean;
 }
 
@@ -192,8 +196,9 @@ export function useStatisticValues({
 	// The backfill state comes from the watched read alone, which polls the whole run.
 	// `doneAt` is its first answer of "none computing" for the run, moved on only by a
 	// later one after it saw computing again; an answer from before `doneAt` is history.
-	// Custom statistics are not read, nor shown, while it computes, and one read before
-	// `doneAt` is read again once for that `doneAt`, and never retried.
+	// Custom statistics are not read, nor shown, while it computes. A read before
+	// `doneAt` is read again once for that `doneAt`, and never retried, when it was
+	// provisional or this mount saw the backfill compute before `doneAt`.
 	const watched = watching && queried.length > 0 ? 0 : undefined;
 	const statusKnown =
 		!watching ||
@@ -209,11 +214,11 @@ export function useStatisticValues({
 		run: string;
 		doneAt: number | undefined;
 		sawComputing: boolean;
+		endSeen: boolean;
 	}>();
-	const doneAt =
-		backfill !== undefined && backfill.run === runId
-			? backfill.doneAt
-			: undefined;
+	const mineNow = backfill !== undefined && backfill.run === runId;
+	const doneAt = mineNow ? backfill.doneAt : undefined;
+	const endSeen = mineNow && backfill.endSeen;
 	// While its latest attempt failed, the backfill is unknown: custom statistics are
 	// read provisionally and the watched read keeps polling.
 	const watchedFailed =
@@ -229,14 +234,30 @@ export function useStatisticValues({
 			const mine =
 				was?.run === runId
 					? was
-					: { run: runId, doneAt: undefined, sawComputing: false };
+					: {
+							run: runId,
+							doneAt: undefined,
+							sawComputing: false,
+							endSeen: false,
+						};
 			if (runComputing)
 				return mine.sawComputing ? mine : { ...mine, sawComputing: true };
 			if (mine.doneAt === undefined || mine.sawComputing)
-				return { run: runId, doneAt: watchedAt, sawComputing: false };
+				return {
+					run: runId,
+					doneAt: watchedAt,
+					sawComputing: false,
+					endSeen: mine.sawComputing,
+				};
 			return mine;
 		});
 	}, [runId, runComputing, watchedAt, watchedFailed]);
+	const settled =
+		watching &&
+		watched !== undefined &&
+		measured.data[watched] !== undefined &&
+		!watchedFailed &&
+		!runComputing;
 	const versionParams = { version: versionId };
 	const custom = useQuery({
 		queryKey: [
@@ -248,7 +269,10 @@ export function useStatisticValues({
 			"stamped",
 		],
 		queryFn: async ({ signal }) => {
-			const startedAt = Date.now();
+			const attempt: Attempt = {
+				startedAt: Date.now(),
+				provisional: !settled,
+			};
 			try {
 				const read = await getNetworkDerivedValueResults(
 					network.project,
@@ -256,33 +280,33 @@ export function useStatisticValues({
 					versionParams,
 					{ signal },
 				);
-				return { startedAt, read };
+				return { ...attempt, read };
 			} catch (error) {
 				if (typeof error === "object" && error !== null)
-					failedFrom.set(error, startedAt);
+					failedFrom.set(error, attempt);
 				throw error;
 			}
 		},
 		enabled: customWanted && statusKnown && !runComputing,
 		retry: false,
 	});
-	const customStale =
-		customWanted &&
+	const outdated = (attempt: Attempt | undefined) =>
+		attempt !== undefined &&
 		doneAt !== undefined &&
-		((custom.data !== undefined && custom.data.startedAt < doneAt) ||
-			(custom.error !== null &&
-				(failedFrom.get(custom.error) ?? custom.errorUpdatedAt) < doneAt));
-	// Due while the version's latest attempt started before `doneAt`; a failed re-read
-	// leaves the data read before it beside its error.
-	const lastStartedAt =
+		attempt.startedAt < doneAt &&
+		(endSeen || attempt.provisional);
+	const failedAttempt =
 		custom.error !== null
-			? (failedFrom.get(custom.error) ?? custom.errorUpdatedAt)
-			: custom.data?.startedAt;
-	const rereadDue =
-		customStale &&
-		doneAt !== undefined &&
-		lastStartedAt !== undefined &&
-		lastStartedAt < doneAt;
+			? (failedFrom.get(custom.error) ?? {
+					startedAt: custom.errorUpdatedAt,
+					provisional: true,
+				})
+			: undefined;
+	const customStale =
+		customWanted && (outdated(custom.data) || outdated(failedAttempt));
+	// Due while the version's latest attempt is outdated; a failed re-read leaves the
+	// data read before it beside its error.
+	const rereadDue = customStale && outdated(failedAttempt ?? custom.data);
 	const { refetch, isFetching } = custom;
 	useEffect(() => {
 		if (rereadDue && !isFetching) void refetch();

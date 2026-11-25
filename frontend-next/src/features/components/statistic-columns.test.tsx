@@ -1692,6 +1692,49 @@ test("ticking a measure whose cached answer predates the backfill's end does not
 	expect(custom.reads).toBe(1);
 });
 
+test("opening another type after the backfill ended does not read the custom statistics again", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	arrange({
+		fields: { generators: FIELDS, buses: [field("v_nom", { unit: "kV" })] },
+		rows: {
+			generators: ROWS,
+			buses: [
+				{ component_type: "Bus", name: "Z1", v_nom: 400 },
+			] as ComponentBody[],
+		},
+		outputs: { generators: SOLVED, buses: { ...SOLVED, values: {} } },
+		measures: MEASURES,
+		derivedValues: [{ name: "wind_share", expression: "x", unit: "%" }],
+		resultsRunId: "run-1",
+	});
+	choose(["statistic:wind_share"]);
+	localStorage.setItem(
+		"conductor.columns.pypsa/buses",
+		JSON.stringify(["v_nom", "statistic:wind_share"]),
+	);
+	const probes = computingThen({ computing: [] });
+	const custom = countCustomReads();
+	await open();
+	await waitFor(() =>
+		expect(cell("Z1 wind", "statistic:wind_share")).toHaveTextContent("0.25"),
+	);
+	const list = within(
+		screen.getByRole("navigation", { name: "Component types" }),
+	);
+	const before = probes.length;
+
+	// Act
+	await userEvent.click(list.getByRole("link", { name: /Buses/ }));
+	await screen.findByTestId(gridTestId.cell("Z1", "v_nom"));
+	await waitFor(() => expect(probes.length).toBeGreaterThan(before));
+	await settle();
+
+	// Assert
+	expect(custom.reads).toBe(1);
+	expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
+});
+
 test("a refused backfill read is told and not polled", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
