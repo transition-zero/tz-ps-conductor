@@ -6,6 +6,11 @@ fixtures.
 
 An import reports a refusal to the user through its problems, and only these two errors
 carry them.
+
+**The claim is bounded by the networks each framework names.** This checks the content a
+subclass feeds, not every file a framework can be given: a bare raise no fixture reaches
+stays untyped, and the import then answers that text with no problems. Widen a
+framework's fixtures to widen the claim.
 """
 
 from __future__ import annotations

@@ -14,8 +14,8 @@ from typing import Any
 import pandas as pd
 import pytest
 from pydantic import ValidationError
-from tz_ps_models import InvalidNetworkFileError, LocatedMessage
-from tz_ps_models.network_import import MAX_KEPT_PROBLEMS
+from tz_ps_models import ComponentModel, InvalidNetworkFileError, LocatedMessage
+from tz_ps_models.network_import import MAX_KEPT_PROBLEMS, build_refused_component_problems
 from tz_ps_pypsa.invalid_values import find_invalid_fields
 from tz_ps_pypsa.models import parse_component
 from tz_ps_pypsa.registry import build_standard_type_table
@@ -119,6 +119,28 @@ class TestARefusedComponent:
 
         # Assert
         assert len(problems) == 1
+
+    def test_a_value_its_union_refuses_answers_one_problem_and_not_one_for_each_member(
+        self,
+    ) -> None:
+        # Arrange
+        # An `unmapped` value is typed as a union of the scalars a component can hold, so
+        # pydantic answers one error for each member, each naming a kind the file never
+        # used. No PyPSA file reaches this: the reader drops a value that is no scalar
+        # before the model sees it, so the reader's own call is the boundary to check.
+        with pytest.raises(ValidationError) as refused:
+            ComponentModel(
+                component_type="Generator",
+                name="g0",
+                unmapped={"first": []},  # type: ignore[dict-item]
+            )
+
+        # Act
+        problems = build_refused_component_problems(refused.value, "Generator", "g0")
+
+        # Assert
+        assert len(refused.value.errors()) > 1
+        assert [problem.attribute for problem in problems] == ["first"]
 
     def test_the_problem_says_what_is_wrong_and_then_what_to_do_next(self) -> None:
         # Arrange

@@ -187,12 +187,12 @@ def _build_label_part(part: Any) -> str:
 
 def _build_structured_label_text(label: tuple[Any, ...]) -> str:
     written = ", ".join(_build_label_part(part) for part in label)
-    return f"the time axis holds ({written}), which is several labels {_NOT_ONE_TIMESTEP}"
+    return f"({written}), which is several labels {_NOT_ONE_TIMESTEP}"
 
 
 def _build_unwritable_label_text() -> str:
     # A list, a mapping, a set or an array has no order this can write one part at a time.
-    return f"the time axis holds a label of several parts {_NOT_ONE_TIMESTEP}"
+    return f"a label of several parts {_NOT_ONE_TIMESTEP}"
 
 
 def normalise_timestep(item: Any) -> str:

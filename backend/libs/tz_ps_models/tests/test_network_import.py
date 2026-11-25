@@ -427,6 +427,10 @@ class TestTheProblemsOneTranslateStepKeeps:
         assert len(problems) == MAX_KEPT_PROBLEMS + 1
         assert problems[0].type == "structured-timesteps"
         assert problems[-1].message.startswith("the file holds 1 more problem ")
+        # The cap keeps the problems the reader found first, as the warnings cap does, so
+        # the last one gives up its place and the earliest ones stay.
+        kept_names = [problem.name for problem in problems[1:-1]]
+        assert kept_names == [f"b{position}" for position in range(MAX_KEPT_PROBLEMS - 1)]
 
     def test_the_cap_is_one_hundred(self) -> None:
         assert MAX_KEPT_PROBLEMS == 100

@@ -274,7 +274,7 @@ def _build_refused_component_or_raise(
     references: Mapping[str, str],
 ) -> ComponentModel:
     """A component class refuses a bracketed attribute name inside a pydantic validator,
-    which pydantic answers as a ``ValidationError`` however the validator raised, so the
+    and pydantic answers a ``ValueError`` raised there as a ``ValidationError``, so the
     translate step types it here instead."""
     try:
         return build_component(_build_body(key, held, references))
