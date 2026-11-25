@@ -2,6 +2,10 @@ import { useLingui } from "@lingui/react/macro";
 import { useEffect, useMemo, useRef } from "react";
 import { findStepLines } from "@/features/workflows/code-lines";
 import { listIds } from "@/features/workflows/form";
+import {
+	listPythonTokens,
+	type PythonTokenKind,
+} from "@/features/workflows/python-tokens";
 import { useEditor } from "@/features/workflows/use-editor";
 import { useEditorStore } from "@/features/workflows/use-editor-store";
 import { cn } from "@/lib/utils";
@@ -59,7 +63,7 @@ export function CodePane() {
 					);
 					return owner === undefined ? (
 						<div key={key} className={className}>
-							{line}
+							<PythonLine line={line} />
 						</div>
 					) : (
 						<button
@@ -71,7 +75,7 @@ export function CodePane() {
 								useEditorStore.setState({ selectedId: owner, focusId: owner })
 							}
 						>
-							{line}
+							<PythonLine line={line} />
 						</button>
 					);
 				})}
@@ -83,6 +87,30 @@ export function CodePane() {
 			)}
 		</div>
 	);
+}
+
+const TOKEN_CLASS: Record<PythonTokenKind, string | undefined> = {
+	comment: "text-foreground-faint italic",
+	string: "text-syntax-value",
+	number: "text-syntax-value",
+	keyword: "text-syntax-keyword",
+	type: "text-syntax-type",
+	function: "text-syntax-function",
+	attribute: "text-syntax-attribute",
+	plain: undefined,
+};
+
+function PythonLine({ line }: { line: string }) {
+	let offset = 0;
+	return listPythonTokens(line).map((token) => {
+		const key = offset;
+		offset += token.text.length;
+		return (
+			<span key={key} className={TOKEN_CLASS[token.kind]}>
+				{token.text}
+			</span>
+		);
+	});
 }
 
 // Two lines may read the same, so each copy is keyed by its text and its count.
