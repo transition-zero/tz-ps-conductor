@@ -87,6 +87,11 @@ msgstr "{0, plural, one {# component refers to them. It is deleted with them.} o
 msgid "{0, plural, one {# component removed} other {# components removed}}"
 msgstr "{0, plural, one {# component removed} other {# components removed}}"
 
+#. placeholder {0}: shown.matched
+#: src/features/expressions/expression-reference.tsx
+msgid "{0, plural, one {# component} other {# components}}"
+msgstr "{0, plural, one {# component} other {# components}}"
+
 #. placeholder {0}: fields.length
 #: src/features/drafts/draft-change-list.tsx
 msgid "{0, plural, one {# field: {listed}…} other {# fields: {listed}…}}"
@@ -883,6 +888,10 @@ msgstr "{name} row actions"
 msgid "{name}: {error}"
 msgstr "{name}: {error}"
 
+#: src/features/expressions/expression-reference.tsx
+msgid "{names} and {count} more"
+msgstr "{names} and {count} more"
+
 #: src/features/drafts/move-on-rename.ts
 msgid "{network} in {to} already had a draft in this browser, so the draft made in {from} was not moved."
 msgstr "{network} in {to} already had a draft in this browser, so the draft made in {from} was not moved."
@@ -1333,6 +1342,10 @@ msgstr "At most {0} steps."
 msgid "At most {0} timesteps; the file has {1}."
 msgstr "At most {0} timesteps; the file has {1}."
 
+#: src/features/expressions/expression-reference.tsx
+msgid "At the cursor"
+msgstr "At the cursor"
+
 #: src/features/map/map-tooltip.tsx
 msgid "Avg load"
 msgstr "Avg load"
@@ -1522,6 +1535,10 @@ msgstr "Changes to discard"
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Changes to re-apply"
 msgstr "Changes to re-apply"
+
+#: src/features/expressions/expression-problems.tsx
+msgid "Checks out"
+msgstr "Checks out"
 
 #: src/features/component-panel/panel-control.tsx
 msgid "Choose a {kinds}"
@@ -2449,6 +2466,10 @@ msgstr "Enter true or false."
 msgid "Equals"
 msgstr "Equals"
 
+#: src/features/expressions/expression-problems.tsx
+msgid "Error"
+msgstr "Error"
+
 #: src/features/palette/command-palette.tsx
 msgid "Esc"
 msgstr "Esc"
@@ -3170,6 +3191,14 @@ msgstr "Maps are available for PyPSA networks"
 msgid "Market value"
 msgstr "Market value"
 
+#: src/features/expressions/expression-reference.tsx
+msgid "Matches"
+msgstr "Matches"
+
+#: src/features/expressions/expression-reference.tsx
+msgid "Matches nothing"
+msgstr "Matches nothing"
+
 #: src/features/shell/feedback-form.tsx
 msgid "Mention the page you're on"
 msgstr "Mention the page you're on"
@@ -3865,6 +3894,7 @@ msgid "Previous"
 msgstr "Previous"
 
 #: src/features/components/import-dialog.tsx
+#: src/features/expressions/expression-problems.tsx
 msgid "Problems"
 msgstr "Problems"
 
@@ -5446,6 +5476,10 @@ msgstr "Wait for the table to load, then drop the file again."
 #: src/features/networks/import-network-panel.tsx
 msgid "Waiting"
 msgstr "Waiting"
+
+#: src/features/expressions/expression-problems.tsx
+msgid "Warning"
+msgstr "Warning"
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "weekly"

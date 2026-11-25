@@ -8,10 +8,17 @@ import {
 } from "@tz-ps-conductor/sdk/expressions/completion";
 import { ExpressionParser } from "@tz-ps-conductor/sdk/expressions/generated/ExpressionParser";
 import {
+	underlined,
+	utf16Range,
+} from "@tz-ps-conductor/sdk/expressions/position";
+import {
 	type ExpressionMode,
 	tokenStream,
 } from "@tz-ps-conductor/sdk/expressions/syntax";
-import type { Network } from "@tz-ps-conductor/sdk/generated/model";
+import type {
+	ConstraintCheckProblem,
+	Network,
+} from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetFrameworkConstraintVocabularyQueryOptions,
 	getGetFrameworkMeasuresQueryOptions,
@@ -31,7 +38,15 @@ import {
 	referenceRowsQueryOptions,
 } from "@/features/components/utils";
 import { ON_MAC } from "@/features/drafts/constants";
-import { ExpressionText } from "@/features/expressions/expression-text";
+import { ExpressionProblems } from "@/features/expressions/expression-problems";
+import {
+	type ExpressionPreviewSource,
+	ExpressionReference,
+} from "@/features/expressions/expression-reference";
+import {
+	ExpressionText,
+	type Underline,
+} from "@/features/expressions/expression-text";
 import { type Offer, offersOf } from "@/features/expressions/offers";
 import {
 	fieldOfFilterKey,
@@ -49,6 +64,11 @@ export type ExpressionNetwork = Pick<
 	Network,
 	"project" | "name" | "framework" | "version_id"
 >;
+
+export interface ExpressionCheck {
+	/** Undefined until the check describes the text the box holds. */
+	problems: readonly ConstraintCheckProblem[] | undefined;
+}
 
 const PAIRS: Record<string, string> = { "(": ")", "[": "]", '"': '"' };
 const STEPPED_OVER = new Set([")", "]", '"']);
@@ -84,6 +104,8 @@ export function ExpressionEditor({
 	value: given,
 	onChange,
 	onBlur,
+	check,
+	preview,
 }: {
 	network: ExpressionNetwork;
 	mode: ExpressionMode;
@@ -94,6 +116,10 @@ export function ExpressionEditor({
 	value: string;
 	onChange: (value: string) => void;
 	onBlur?: () => void;
+	/** The check of `value`; none for an expression that is only read. */
+	check?: ExpressionCheck;
+	/** What "Matches" previews a reference with; none hides it. */
+	preview?: ExpressionPreviewSource;
 }) {
 	const { t } = useLingui();
 	// A textarea holds and counts its text with LF line endings alone.
@@ -134,6 +160,13 @@ export function ExpressionEditor({
 		() => (focused ? bracketPairAt(value, cursor) : []),
 		[focused, value, cursor],
 	);
+	const problems = check?.problems;
+	const underlines = useMemo(
+		() => underlinesOf(value, problems ?? []),
+		[value, problems],
+	);
+	const invalid =
+		problems?.some(({ severity }) => severity === "error") ?? false;
 	const showing = completion !== undefined && offers.length > 0;
 	const active = Math.max(
 		0,
@@ -283,7 +316,7 @@ export function ExpressionEditor({
 			label={label}
 			htmlFor={id}
 			required={required}
-			invalid={false}
+			invalid={invalid}
 			end={
 				<>
 					{attribute !== undefined && (
@@ -304,6 +337,18 @@ export function ExpressionEditor({
 					/>
 				</>
 			}
+			below={
+				<>
+					<ExpressionProblems problems={problems} />
+					<ExpressionReference
+						network={network}
+						mode={mode}
+						text={value}
+						cursor={cursor}
+						preview={preview}
+					/>
+				</>
+			}
 		>
 			<div className="relative grid">
 				<textarea
@@ -316,9 +361,10 @@ export function ExpressionEditor({
 					aria-autocomplete="list"
 					aria-controls={showing ? listId : undefined}
 					aria-activedescendant={showing ? `${listId}-${active}` : undefined}
+					aria-invalid={invalid || undefined}
 					className={cn(
 						BOX,
-						"field-sizing-content resize-none border-input bg-card text-transparent caret-foreground outline-none transition-colors placeholder:text-foreground-faint hover:border-foreground-faint focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25",
+						"field-sizing-content resize-none border-input aria-invalid:border-destructive bg-card text-transparent caret-foreground outline-none transition-colors placeholder:text-foreground-faint hover:border-foreground-faint focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25",
 					)}
 					placeholder={example === undefined ? undefined : t`e.g. ${example}`}
 					value={value}
@@ -344,7 +390,11 @@ export function ExpressionEditor({
 						"pointer-events-none border-transparent text-foreground",
 					)}
 				>
-					<ExpressionText text={value} marked={paired} />
+					<ExpressionText
+						text={value}
+						marked={paired}
+						underlines={underlines}
+					/>
 					{value.endsWith("\n") && " "}
 				</div>
 				{showing && (
@@ -391,6 +441,25 @@ export function ExpressionEditor({
 				)}
 			</div>
 		</FloatingField>
+	);
+}
+
+// The problems' spans, from code points to the textarea's UTF-16 units.
+function underlinesOf(
+	text: string,
+	problems: readonly ConstraintCheckProblem[],
+): Underline[] {
+	return problems.flatMap(({ position, end, severity }) =>
+		position === null
+			? []
+			: [
+					{
+						...(end === null
+							? underlined(text, position)
+							: utf16Range(text, position, end)),
+						severity,
+					},
+				],
 	);
 }
 

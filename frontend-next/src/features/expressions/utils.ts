@@ -1,3 +1,4 @@
+import type { AttributeWords } from "@tz-ps-conductor/sdk/expressions/reference";
 import type {
 	ComponentBody,
 	FieldDescription,
@@ -59,4 +60,20 @@ export function heldValues(
 		return typeof value === "string" && value !== "" ? [value] : [];
 	});
 	return [...new Set(held)].sort((a, b) => a.localeCompare(b));
+}
+
+/** What "At the cursor" says of a field. */
+export function wordsOf(
+	field: FieldDescription | undefined,
+): AttributeWords | undefined {
+	if (field === undefined) {
+		return undefined;
+	}
+	return {
+		label: field.display_name,
+		unit: field.unit,
+		kind: field.kind,
+		overTime: field.series_support !== "none",
+		references: targetOf(field),
+	};
 }
