@@ -3,6 +3,8 @@ import {
 	type Span,
 	type SyntaxKind,
 } from "@tz-ps-conductor/sdk/expressions/highlight";
+import type { Range } from "@tz-ps-conductor/sdk/expressions/position";
+import type { ProblemSeverity } from "@tz-ps-conductor/sdk/generated/model";
 import { useMemo } from "react";
 import { cn } from "@/lib/utils";
 
@@ -16,42 +18,77 @@ const colourOf = (kind: SyntaxKind | undefined, text: string) => {
 	return undefined;
 };
 
+const UNDERLINES: Record<ProblemSeverity, string> = {
+	error: "decoration-destructive",
+	warning: "decoration-warning",
+};
+
+/** A problem's span, in UTF-16 units. */
+export interface Underline extends Range {
+	severity: ProblemSeverity;
+}
+
 interface MarkedSpan extends Span {
 	marked?: boolean;
 	at: number;
 }
 
+interface Group {
+	owner: number | undefined;
+	spans: MarkedSpan[];
+	at: number;
+}
+
 /**
  * An expression coloured by token, as spans with no wrapper. `marked` are the offsets,
- * in UTF-16 units, of single characters drawn highlighted.
+ * in UTF-16 units, of single characters drawn highlighted. An empty underline draws a
+ * blank at its start; where two overlap, the error, then the earlier, is drawn.
  */
 export function ExpressionText({
 	text,
 	marked = [],
+	underlines = [],
 }: {
 	text: string;
 	marked?: readonly number[];
+	underlines?: readonly Underline[];
 }) {
 	const highlighted = useMemo(() => highlight(text), [text]);
-	const spans = useMemo(
-		() => markSpans(highlighted, marked),
-		[highlighted, marked],
+	const groups = useMemo(
+		() => groupsOf(markSpans(highlighted, marked), underlines),
+		[highlighted, marked, underlines],
 	);
 	return (
 		<>
-			{spans.map(({ text: part, kind, marked: isMarked, at }) => (
-				<span
-					key={at}
-					data-syntax={kind}
-					data-bracket-match={isMarked || undefined}
-					className={cn(
-						colourOf(kind, part),
-						isMarked && "rounded-xs bg-foreground/20",
-					)}
-				>
-					{part}
-				</span>
-			))}
+			{groups.map(({ owner, spans, at }) => {
+				const severity =
+					owner === undefined ? undefined : underlines[owner]?.severity;
+				return (
+					<span
+						key={at}
+						data-severity={severity}
+						className={cn(
+							severity !== undefined &&
+								"underline decoration-2 decoration-wavy underline-offset-3",
+							severity !== undefined && UNDERLINES[severity],
+						)}
+					>
+						{spans.map(({ text: part, kind, marked: isMarked, at: from }) => (
+							<span
+								key={from}
+								data-syntax={kind}
+								data-bracket-match={isMarked || undefined}
+								className={cn(
+									colourOf(kind, part),
+									isMarked && "rounded-xs bg-foreground/20",
+								)}
+							>
+								{part}
+							</span>
+						))}
+					</span>
+				);
+			})}
 		</>
 	);
 }
@@ -83,5 +120,65 @@ function markSpans(spans: Span[], marked: readonly number[]): MarkedSpan[] {
 		}
 		at += text.length;
 	}
+	return out;
+}
+
+// Cuts every span at the underlines' edges, then joins neighbours the same underline owns.
+function groupsOf(
+	spans: MarkedSpan[],
+	underlines: readonly Underline[],
+): Group[] {
+	const out: Group[] = [];
+	const add = (owner: number | undefined, span: MarkedSpan) => {
+		const last = out.at(-1);
+		if (last !== undefined && last.owner === owner) {
+			last.spans.push(span);
+		} else {
+			out.push({ owner, spans: [span], at: span.at });
+		}
+	};
+	const blanks = (at: number) => {
+		underlines.forEach(({ start, end }, owner) => {
+			if (start === end && start === at) {
+				out.push({ owner, spans: [{ text: " ", at: -1 - at }], at: -1 - at });
+			}
+		});
+	};
+	const ownerAt = (at: number) => {
+		let found: number | undefined;
+		underlines.forEach(({ start, end, severity }, owner) => {
+			if (start <= at && at < end) {
+				const held = found === undefined ? undefined : underlines[found];
+				if (
+					held === undefined ||
+					(held.severity === "warning" && severity === "error")
+				) {
+					found = owner;
+				}
+			}
+		});
+		return found;
+	};
+	const edges = [
+		...new Set(underlines.flatMap(({ start, end }) => [start, end])),
+	];
+	for (const span of spans) {
+		const { text, at } = span;
+		const cuts = edges
+			.map((edge) => edge - at)
+			.filter((cut) => cut > 0 && cut < text.length)
+			.sort((a, b) => a - b);
+		let from = 0;
+		for (const to of [...cuts, text.length]) {
+			blanks(at + from);
+			add(ownerAt(at + from), {
+				...span,
+				text: text.slice(from, to),
+				at: at + from,
+			});
+			from = to;
+		}
+	}
+	blanks(spans.reduce((length, { text }) => length + text.length, 0));
 	return out;
 }
