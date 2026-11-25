@@ -392,16 +392,14 @@ def _validate_answer_size(
     listed = ", ".join(
         f"group_{position}" for position in range(0 if is_time_first else 1, len(described))
     )
-    series = 1
-    if listed:
-        labels, joins, kept = _build_labelling(described)
-        (series,) = connection.execute(
-            f"SELECT count(*) FROM (SELECT DISTINCT {listed} FROM (SELECT held.*{labels} "
-            f"FROM (SELECT * FROM {_COMPONENTS} SEMI JOIN {_HELD_VALUES} USING (component_name)"
-            f"{_build_filters(query, columns)}) AS held "
-            f"{joins}{f' WHERE {kept}' if kept else ''}))",
-            parameters,
-        ).fetchone() or (0,)
+    labels, joins, kept = _build_labelling(described)
+    (series,) = connection.execute(
+        f"SELECT count(*) FROM (SELECT DISTINCT {listed or 'true'} FROM (SELECT held.*{labels} "
+        f"FROM (SELECT * FROM {_COMPONENTS} SEMI JOIN {_HELD_VALUES} USING (component_name)"
+        f"{_build_filters(query, columns)}) AS held "
+        f"{joins}{f' WHERE {kept}' if kept else ''}))",
+        parameters,
+    ).fetchone() or (0,)
     doubled = query.split_by_sign or query.time.reduce is TimeReduction.M4 and is_time_first
     numbers = series * positions * (2 if doubled else 1)
     if numbers > MAX_ANSWER_NUMBERS:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from contextlib import ExitStack
 from typing import Any
@@ -23,7 +24,15 @@ from tz_ps_ports import NetworkHandover
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solved_handover import write_solved_handover
 
-from tests.steps.api_client import build_client_on, network_url, post
+from tests.steps.api_client import (
+    add_components,
+    build_client_on,
+    create_network,
+    create_project,
+    network_url,
+    patch_bytes,
+    post,
+)
 from tests.support.solved_versions import write_solved_version
 from tz_ps_conductor import Network, Project
 from tz_ps_conductor.dependencies import get_warehouse
@@ -639,3 +648,115 @@ def test_a_constant_of_a_value_over_time_holds_at_every_snapshot(
         [7.0, 7.0, 7.0, 7.0],
         [3.0, 3.0, 3.0, 3.0],
     ]
+
+
+def test_a_filter_that_keeps_no_component_answers_no_series_however_long_the_window(
+    client: TestClient, version_id: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_grouped_values, "MAX_ANSWER_NUMBERS", 3)
+
+    response = _query(
+        client,
+        value={"kind": "attribute", "name": "p_max_pu"},
+        group_by=["time"],
+        filters={"carrier": ["nuclear"]},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["series"] == []
+
+
+def test_a_constant_an_inline_series_and_a_parquet_series_are_read_together(
+    monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object]
+) -> None:
+    # Arrange
+    with ExitStack() as stack:
+        client = build_client_on(
+            stack, monkeypatch, {**default_storage, "max_inline_series_length": 2}
+        )
+        create_project(client)
+        create_network(client, timesteps=("t0", "t1", "t2", "t3"))
+        add_components(
+            client,
+            (
+                {"name": "north", "component_type": "Bus"},
+                {"name": "g1", "component_type": "Generator", "bus": "north", "carrier": "a"},
+                {
+                    "name": "g2",
+                    "component_type": "Generator",
+                    "bus": "north",
+                    "carrier": "b",
+                    "p_max_pu": 0.5,
+                },
+                {"name": "g3", "component_type": "Generator", "bus": "north", "carrier": "c"},
+            ),
+        )
+        _patch_series(client, {"g1": [0.1, 0.2, 0.3, 0.4]})
+        # The slice leaves g1 in parquet at two values; g3, written after it, stays inline.
+        sliced = post(client, f"{network_url()}/timesteps:slice", {"keep": ["t0", "t1"]})
+        assert sliced.is_success, sliced.text
+        _patch_series(client, {"g3": [0.3, 0.4]})
+
+        # Act
+        response = _query(
+            client, value={"kind": "attribute", "name": "p_max_pu"}, group_by=["time", "carrier"]
+        )
+
+    # Assert
+    assert response.status_code == 200, response.text
+    body = response.json()
+    by_carrier = {
+        body["keys"][0]["values"][series["groups"][0]]: series["values"]
+        for series in body["series"]
+    }
+    assert by_carrier == {
+        "a": pytest.approx([0.1, 0.2]),
+        "b": pytest.approx([0.5, 0.5]),
+        "c": pytest.approx([0.3, 0.4]),
+    }
+
+
+def _patch_series(client: TestClient, by_generator: dict[str, list[float]]) -> None:
+    response = patch_bytes(
+        client,
+        f"{network_url()}/series",
+        json.dumps({"generators": {"p_max_pu": by_generator}}).encode("utf-8"),
+        "application/json",
+    )
+    assert response.is_success, response.text
+
+
+def test_a_year_of_a_2019_size_network_in_daily_buckets_answers_inside_the_size_limit(
+    client: TestClient,
+) -> None:
+    # Arrange
+    generators, snapshots = 2643, 8760
+    network = Network("baseline", "pypsa")
+    network.set_timesteps([f"t{index}" for index in range(snapshots)])
+    network.add_component("Bus", "north")
+    for index in range(generators):
+        network.add_component(
+            "Generator", f"g{index}", bus="north", carrier=f"carrier_{index % 12}"
+        )
+    Project.create("acme").save_network(network, title="v1")
+    write_solved_version(
+        NetworkKey(project="acme", name="baseline"),
+        [f"g{index}" for index in range(generators)],
+        network.timesteps,
+        1.0,
+    )
+
+    # Act
+    response = _query(
+        client,
+        value={"kind": "attribute", "name": "p"},
+        group_by=["time", "carrier"],
+        time={"bucket_starts": list(range(0, snapshots, 24))},
+    )
+
+    # Assert
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["keys"][0]["total"] == 12
+    assert [len(series["values"]) for series in body["series"]] == [365] * 12
+    assert {value for series in body["series"] for value in series["values"]} == {220.0, 221.0}
