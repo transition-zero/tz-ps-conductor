@@ -167,3 +167,32 @@ def test_the_window_is_staged_under_the_configured_temp_directory(
 
     # Assert
     assert [target.is_relative_to(tmp_path / DUCKDB_TEMP_DIRECTORY) for target in staged] == [True]
+
+
+@pytest.mark.parametrize(
+    ("time", "expected"),
+    [
+        (ValueTimeQuery(offset=46, limit=2**31), [(92.0, 94.0)]),
+        (ValueTimeQuery(offset=2**31), []),
+    ],
+)
+def test_a_window_past_a_postgresql_array_index_answers_only_the_stored_snapshots(
+    warehouse: Warehouse, time: ValueTimeQuery, expected: list[tuple[float, ...]]
+) -> None:
+    # Arrange
+    _store(warehouse)
+    query = ValueQuery(
+        "Generator",
+        QueriedValue(QueriedValueKind.ATTRIBUTE, "p_max_pu"),
+        ("time",),
+        varies_over_time=True,
+        time=time,
+    )
+
+    # Act
+    grouped = warehouse.networks.read_grouped_values(KEY, query)
+
+    # Assert
+    assert [series.values for series in grouped.series] == expected
+    assert grouped.time is not None
+    assert grouped.time.offset == time.offset
