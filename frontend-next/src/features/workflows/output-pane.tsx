@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import { FrameSummary } from "@/features/workflows/frame-summary";
 import { OutputView } from "@/features/workflows/output-view";
 import { findPassPlace } from "@/features/workflows/place";
 import { StatusDot } from "@/features/workflows/status-dot";
@@ -7,6 +8,7 @@ import { stepLabel } from "@/features/workflows/steps";
 import { useEditor } from "@/features/workflows/use-editor";
 import { useEditorStore } from "@/features/workflows/use-editor-store";
 import { readFollowedStep } from "@/features/workflows/use-followed-step";
+import { useFrameWords } from "@/features/workflows/use-frame-words";
 import { useStatusWords } from "@/features/workflows/use-status-words";
 import { useStepPreview } from "@/features/workflows/use-step-preview";
 import { useRelativeTime } from "@/lib/relative-time";
@@ -22,6 +24,7 @@ export function OutputPane() {
 	const selectedId = useEditorStore((state) => state.selectedId);
 	const picked = useEditorStore((state) => state.passes);
 	const words = useStatusWords();
+	const frameWords = useFrameWords();
 	const relative = useRelativeTime();
 	// With no step picked, a live run's output follows the step it is on.
 	const followed =
@@ -41,7 +44,11 @@ export function OutputPane() {
 	const runNode = shown.nodes?.nodes.find(
 		(node) => node.step_key === found?.key,
 	);
-	const preview = useStepPreview(found?.key ?? "", runNode?.status);
+	const isFrame = found !== undefined && found.item.kind !== "step";
+	const preview = useStepPreview(
+		isFrame ? "" : (found?.key ?? ""),
+		isFrame ? undefined : runNode?.status,
+	);
 	if (found === undefined)
 		return (
 			<p className="text-sm text-foreground-faint">
@@ -53,7 +60,7 @@ export function OutputPane() {
 			? found.item.step === undefined
 				? found.item.node.step
 				: stepLabel(found.item.step)
-			: found.item.kind;
+			: frameWords[found.item.kind].label;
 	const run = shown.run;
 	const staleFrom = shown.stale.get(found.item.id);
 	const runShort = run?.id.slice(0, 6) ?? "";
@@ -111,7 +118,9 @@ export function OutputPane() {
 					{runNode.detail}
 				</div>
 			)}
-			{preview.isLoading ? (
+			{found.item.kind !== "step" ? (
+				<FrameSummary frame={found.item} stepKey={found.key} />
+			) : preview.isLoading ? (
 				<div className="grid gap-2">
 					<Skeleton className="h-4 w-40" />
 					<Skeleton className="h-24 w-full" />

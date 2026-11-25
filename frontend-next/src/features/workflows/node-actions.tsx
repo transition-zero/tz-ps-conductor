@@ -45,7 +45,7 @@ export function NodeActions({
 	className?: string;
 }) {
 	const { t } = useLingui();
-	const { edit, form, startRun, shown } = useEditor();
+	const { edit, form, startRun, shown, isReadOnly } = useEditor();
 	const selected = useEditorStore((state) => state.selectedId === id);
 	const open = useEditorStore((state) => state.outputs[id]);
 	const run = shown.run;
@@ -60,6 +60,7 @@ export function NodeActions({
 		edit((held) => removeNode(held, id));
 		useEditorStore.setState({ focusId: next, selectedId: next });
 	};
+	if (isReadOnly && !hasOutput) return null;
 	return (
 		<div
 			className={cn(
@@ -69,28 +70,32 @@ export function NodeActions({
 				className,
 			)}
 		>
-			<Button
-				variant="ghost"
-				size="xs"
-				title={t`Save, then run the workflow as far as this step`}
-				onClick={() => startRun({ upTo: stepKey })}
-			>
-				<FlagTriangleRightIcon />
-				{t`Run to here`}
-			</Button>
-			<Button
-				variant="ghost"
-				size="xs"
-				disabled={run === undefined || shown.isLive}
-				title={t`Reuse what the shown run recorded above this step, and run from it`}
-				onClick={() =>
-					run !== undefined &&
-					startRun({ fromStepKey: stepKey, fromRunId: run.id })
-				}
-			>
-				<SkipForwardIcon />
-				{t`Run from here`}
-			</Button>
+			{!isReadOnly && (
+				<>
+					<Button
+						variant="ghost"
+						size="xs"
+						title={t`Save, then run the workflow as far as this step`}
+						onClick={() => startRun({ upTo: stepKey })}
+					>
+						<FlagTriangleRightIcon />
+						{t`Run to here`}
+					</Button>
+					<Button
+						variant="ghost"
+						size="xs"
+						disabled={run === undefined || shown.isLive}
+						title={t`Reuse what the shown run recorded above this step, and run from it`}
+						onClick={() =>
+							run !== undefined &&
+							startRun({ fromStepKey: stepKey, fromRunId: run.id })
+						}
+					>
+						<SkipForwardIcon />
+						{t`Run from here`}
+					</Button>
+				</>
+			)}
 			{hasOutput && (
 				<Button
 					variant="ghost"
@@ -110,64 +115,66 @@ export function NodeActions({
 					{t`Output`}
 				</Button>
 			)}
-			<DropdownMenu>
-				<DropdownMenuTrigger
-					aria-label={t`More for ${id}`}
-					render={<Button variant="ghost" size="icon-xs" />}
-				>
-					<EllipsisIcon />
-				</DropdownMenuTrigger>
-				<DropdownMenuContent className="w-52">
-					<DropdownMenuItem
-						onClick={() => {
-							const result = duplicateNode(form, id);
-							edit(() => result.form);
-							useEditorStore.setState({
-								focusId: result.id,
-								selectedId: result.id,
-							});
-						}}
+			{!isReadOnly && (
+				<DropdownMenu>
+					<DropdownMenuTrigger
+						aria-label={t`More for ${id}`}
+						render={<Button variant="ghost" size="icon-xs" />}
 					>
-						<CopyIcon />
-						{t`Duplicate`}
-						<DropdownMenuShortcut>{"⌘D"}</DropdownMenuShortcut>
-					</DropdownMenuItem>
-					<DropdownMenuItem
-						onClick={() => {
-							edit((held) => moveNode(held, id, -1));
-							useEditorStore.setState({ focusId: id });
-						}}
-					>
-						<ArrowUpIcon />
-						{t`Move up`}
-						<DropdownMenuShortcut>{"⌥↑"}</DropdownMenuShortcut>
-					</DropdownMenuItem>
-					<DropdownMenuItem
-						onClick={() => {
-							edit((held) => moveNode(held, id, 1));
-							useEditorStore.setState({ focusId: id });
-						}}
-					>
-						<ArrowDownIcon />
-						{t`Move down`}
-						<DropdownMenuShortcut>{"⌥↓"}</DropdownMenuShortcut>
-					</DropdownMenuItem>
-					<DropdownMenuItem onClick={() => wrap("loop_until")}>
-						<Repeat2Icon />
-						{t`Wrap in a loop`}
-					</DropdownMenuItem>
-					<DropdownMenuItem onClick={() => wrap("condition")}>
-						<GitBranchIcon />
-						{t`Wrap in an If`}
-					</DropdownMenuItem>
-					<DropdownMenuSeparator />
-					<DropdownMenuItem variant="destructive" onClick={remove}>
-						<Trash2Icon />
-						{t`Delete`}
-						<DropdownMenuShortcut>{"⌫"}</DropdownMenuShortcut>
-					</DropdownMenuItem>
-				</DropdownMenuContent>
-			</DropdownMenu>
+						<EllipsisIcon />
+					</DropdownMenuTrigger>
+					<DropdownMenuContent className="w-52">
+						<DropdownMenuItem
+							onClick={() => {
+								const result = duplicateNode(form, id);
+								edit(() => result.form);
+								useEditorStore.setState({
+									focusId: result.id,
+									selectedId: result.id,
+								});
+							}}
+						>
+							<CopyIcon />
+							{t`Duplicate`}
+							<DropdownMenuShortcut>{"⌘D"}</DropdownMenuShortcut>
+						</DropdownMenuItem>
+						<DropdownMenuItem
+							onClick={() => {
+								edit((held) => moveNode(held, id, -1));
+								useEditorStore.setState({ focusId: id });
+							}}
+						>
+							<ArrowUpIcon />
+							{t`Move up`}
+							<DropdownMenuShortcut>{"⌥↑"}</DropdownMenuShortcut>
+						</DropdownMenuItem>
+						<DropdownMenuItem
+							onClick={() => {
+								edit((held) => moveNode(held, id, 1));
+								useEditorStore.setState({ focusId: id });
+							}}
+						>
+							<ArrowDownIcon />
+							{t`Move down`}
+							<DropdownMenuShortcut>{"⌥↓"}</DropdownMenuShortcut>
+						</DropdownMenuItem>
+						<DropdownMenuItem onClick={() => wrap("loop_until")}>
+							<Repeat2Icon />
+							{t`Wrap in a loop`}
+						</DropdownMenuItem>
+						<DropdownMenuItem onClick={() => wrap("condition")}>
+							<GitBranchIcon />
+							{t`Wrap in an If`}
+						</DropdownMenuItem>
+						<DropdownMenuSeparator />
+						<DropdownMenuItem variant="destructive" onClick={remove}>
+							<Trash2Icon />
+							{t`Delete`}
+							<DropdownMenuShortcut>{"⌫"}</DropdownMenuShortcut>
+						</DropdownMenuItem>
+					</DropdownMenuContent>
+				</DropdownMenu>
+			)}
 		</div>
 	);
 }

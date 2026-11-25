@@ -32,7 +32,7 @@ export function AddGap({
 	const { t } = useLingui();
 	const open = useEditorStore((state) => state.browser?.at === at);
 	const dragId = useEditorStore((state) => state.dragId);
-	const { edit } = useEditor();
+	const { edit, isReadOnly } = useEditor();
 	const [over, setOver] = useState(false);
 	const input = useRef<HTMLInputElement>(null);
 	const setOpen = (next: boolean) =>
@@ -78,6 +78,17 @@ export function AddGap({
 			});
 		},
 	};
+	if (isReadOnly)
+		return isEnd ? null : (
+			<div className="h-5 w-40">
+				<div
+					className={cn(
+						"ms-4 h-full w-0.5",
+						FLOW_CLASSES[wire ?? "neutral"].wire,
+					)}
+				/>
+			</div>
+		);
 	const dropMark = over && (
 		<div className="ms-1.5 h-1.5 w-40 rounded-full bg-brand animate-in fade-in-0" />
 	);

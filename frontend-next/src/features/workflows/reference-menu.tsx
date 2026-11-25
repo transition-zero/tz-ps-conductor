@@ -65,7 +65,7 @@ export function ReferenceMenu({
 	onClear?: () => void;
 }) {
 	const { t } = useLingui();
-	const { form } = useEditor();
+	const { form, isReadOnly } = useEditor();
 	const [showsAll, setShowsAll] = useState(false);
 	const fits = (type: WorkflowStepValueType | undefined) =>
 		showsAll || wants === undefined || isFitting(type, wants);
@@ -102,6 +102,10 @@ export function ReferenceMenu({
 		form.variables.length -
 		variables.length;
 	const innermost = scope.loops.at(-1);
+	if (isReadOnly)
+		return (
+			<span className={cn(className, "pointer-events-none")}>{children}</span>
+		);
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger aria-label={label} className={className}>

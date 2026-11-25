@@ -26,10 +26,6 @@ msgid "· as last checked"
 msgstr "· as last checked"
 
 #: src/features/workflows/node-frame.tsx
-msgid "· at most"
-msgstr "· at most"
-
-#: src/features/workflows/node-frame.tsx
 msgid "· gives"
 msgstr "· gives"
 
@@ -167,17 +163,17 @@ msgstr "{0} · {1} kV"
 msgid "{0} · copy"
 msgstr "{0} · copy"
 
-#. placeholder {0}: node.kind
-#. placeholder {1}: node.id
-#: src/features/workflows/node-frame.tsx
-msgid "{0} {1}"
-msgstr "{0} {1}"
-
 #. placeholder {0}: i18n.number(group.added.length)
 #. placeholder {0}: i18n.number(n)
 #: src/features/history/compare-table.tsx
 msgid "{0} added"
 msgstr "{0} added"
+
+#. placeholder {0}: words(runNode.status)
+#. placeholder {1}: passes.length
+#: src/features/workflows/frame-summary.tsx
+msgid "{0} after {1} passes."
+msgstr "{0} after {1} passes."
 
 #. placeholder {0}: power(only.value)
 #: src/features/map/map-tooltip.tsx
@@ -286,6 +282,12 @@ msgstr "{0} row actions"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "{0} to {1}"
 msgstr "{0} to {1}"
+
+#. placeholder {0}: words(runNode.status)
+#. placeholder {1}: passes.length
+#: src/features/workflows/frame-summary.tsx
+msgid "{0}: {1} items."
+msgstr "{0}: {1} items."
 
 #: src/features/workflows/output-view.tsx
 msgid "{all} rows"
@@ -517,6 +519,11 @@ msgstr "{field}: {before} → {mine} · {on} has {theirs}"
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "{field}: {mine} (kept) · {on} has {theirs}"
 msgstr "{field}: {mine} (kept) · {on} has {theirs}"
+
+#. placeholder {0}: node.id
+#: src/features/workflows/node-frame.tsx
+msgid "{frameLabel} {0}"
+msgstr "{frameLabel} {0}"
 
 #. placeholder {0}: distinct.size
 #: src/features/networks/utils.ts
@@ -1161,6 +1168,10 @@ msgstr "At each bus"
 msgid "At least {minimum}."
 msgstr "At least {minimum}."
 
+#: src/features/workflows/node-frame.tsx
+msgid "at most"
+msgstr "at most"
+
 #. placeholder {0}: i18n.number(MAX_TIMESTEPS)
 #: src/features/networks/time-axis/timesteps.ts
 msgid "At most {0} steps."
@@ -1537,6 +1548,10 @@ msgstr "Columns"
 #: src/features/shell/placeholder.tsx
 msgid "Coming soon"
 msgstr "Coming soon"
+
+#: src/features/workflows/condition-editor.tsx
+msgid "compare"
+msgstr "compare"
 
 #: src/features/history/compare-table.tsx
 #: src/features/history/compare-versions.tsx
@@ -2109,6 +2124,10 @@ msgstr "Derived values removed"
 msgid "Description"
 msgstr "Description"
 
+#: src/features/workflows/frame-summary.tsx
+msgid "did not hold"
+msgstr "did not hold"
+
 #: src/features/networks/network-facts.tsx
 msgid "Differ by kind"
 msgstr "Differ by kind"
@@ -2492,6 +2511,11 @@ msgstr "Find a step"
 msgid "Find a step that takes {0}"
 msgstr "Find a step that takes {0}"
 
+#. placeholder {0}: readPassNumber(finished)
+#: src/features/workflows/frame-summary.tsx
+msgid "Finished on pass {0}."
+msgstr "Finished on pass {0}."
+
 #: src/features/workflows/node-frame.tsx
 msgid "Finished when"
 msgstr "Finished when"
@@ -2535,8 +2559,7 @@ msgstr "Flow"
 msgid "for"
 msgstr "for"
 
-#: src/features/workflows/node-frame.tsx
-#: src/features/workflows/step-browser.tsx
+#: src/features/workflows/use-frame-words.ts
 msgid "For each"
 msgstr "For each"
 
@@ -2686,6 +2709,10 @@ msgstr "GW installed"
 msgid "header “{0}” skipped"
 msgstr "header “{0}” skipped"
 
+#: src/features/workflows/frame-summary.tsx
+msgid "held"
+msgstr "held"
+
 #: src/features/shell/help-menu.tsx
 msgid "Help and feedback"
 msgstr "Help and feedback"
@@ -2728,6 +2755,10 @@ msgstr "History…"
 msgid "hit its pass limit"
 msgstr "hit its pass limit"
 
+#: src/features/workflows/condition-editor.tsx
+msgid "Holds when this pass's value compares so with the value of the pass before; in pass 1 there is none, so it does not hold."
+msgstr "Holds when this pass's value compares so with the value of the pass before; in pass 1 there is none, so it does not hold."
+
 #: src/features/home/home-page.tsx
 #: src/features/shell/workspace-tabs.tsx
 msgid "Home"
@@ -2761,8 +2792,7 @@ msgstr "Idea opened on GitHub"
 msgid "Identity"
 msgstr "Identity"
 
-#: src/features/workflows/node-frame.tsx
-#: src/features/workflows/step-browser.tsx
+#: src/features/workflows/use-frame-words.ts
 msgid "If"
 msgstr "If"
 
@@ -2807,10 +2837,6 @@ msgstr "in"
 msgid "In progress"
 msgstr "In progress"
 
-#: src/features/workflows/condition-editor.tsx
-msgid "in the pass before"
-msgstr "in the pass before"
-
 #: src/features/workflows/use-status-words.ts
 msgid "infeasible"
 msgstr "infeasible"
@@ -2845,12 +2871,24 @@ msgid "Invalid"
 msgstr "Invalid"
 
 #: src/features/workflows/condition-editor.tsx
+msgid "is false"
+msgstr "is false"
+
+#: src/features/workflows/condition-editor.tsx
 msgid "is true"
 msgstr "is true"
 
 #: src/features/workflows/output-pane.tsx
 msgid "It failed in run {runShort}, so it has no output."
 msgstr "It failed in run {runShort}, so it has no output."
+
+#: src/features/workflows/frame-summary.tsx
+msgid "It gave"
+msgstr "It gave"
+
+#: src/features/workflows/frame-summary.tsx
+msgid "It has not run in the shown run."
+msgstr "It has not run in the shown run."
 
 #: src/features/drafts/store.ts
 msgid "It is kept in this tab only and will be lost if the page reloads. Save it soon."
@@ -2880,6 +2918,10 @@ msgstr "It was skipped in run {runShort}: the condition took the other side."
 msgid "item"
 msgstr "item"
 
+#: src/features/workflows/frame-summary.tsx
+msgid "Item"
+msgstr "Item"
+
 #: src/features/workflows/node-frame.tsx
 msgid "Items"
 msgstr "Items"
@@ -2887,6 +2929,10 @@ msgstr "Items"
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "Its {networks, plural, one {# network is} other {# networks are}} deleted with it, with every version. This cannot be undone."
 msgstr "Its {networks, plural, one {# network is} other {# networks are}} deleted with it, with every version. This cannot be undone."
+
+#: src/features/workflows/condition-editor.tsx
+msgid "its value in the pass before"
+msgstr "its value in the pass before"
 
 #: src/features/workflows/condition-editor.tsx
 msgid "Join the tests of {label}"
@@ -3125,8 +3171,7 @@ msgstr "Loads"
 msgid "Loads at their bus"
 msgstr "Loads at their bus"
 
-#: src/features/workflows/node-frame.tsx
-#: src/features/workflows/step-browser.tsx
+#: src/features/workflows/use-frame-words.ts
 msgid "Loop until"
 msgstr "Loop until"
 
@@ -3301,6 +3346,10 @@ msgstr "needs a list: choose a step that gives one"
 #: src/features/workflows/node-frame.tsx
 msgid "needs a test: choose one"
 msgstr "needs a test: choose one"
+
+#: src/features/workflows/frame-summary.tsx
+msgid "Neither side had a step to run."
+msgstr "Neither side had a step to run."
 
 #: src/features/components/type-list.tsx
 #: src/features/networks/network-card.tsx
@@ -3694,6 +3743,11 @@ msgctxt "snapshot weighting"
 msgid "Objective"
 msgstr "Objective"
 
+#. placeholder {0}: readPassNumber(finished)
+#: src/features/workflows/frame-summary.tsx
+msgid "of pass {0}."
+msgstr "of pass {0}."
+
 #: src/features/runs/solve-form.tsx
 msgid "off"
 msgstr "off"
@@ -3841,8 +3895,8 @@ msgid "OR"
 msgstr "OR"
 
 #: src/features/workflows/condition-editor.tsx
-msgid "or the pass before"
-msgstr "or the pass before"
+msgid "or with its value in the pass before"
+msgstr "or with its value in the pass before"
 
 #: src/features/components/type-list.tsx
 #: src/features/components/use-group-labels.ts
@@ -3887,6 +3941,7 @@ msgstr "Page not found"
 msgid "Pagination"
 msgstr "Pagination"
 
+#: src/features/workflows/frame-summary.tsx
 #: src/features/workflows/pass-scrubber.tsx
 msgid "Pass"
 msgstr "Pass"
@@ -4413,15 +4468,15 @@ msgstr "Running · {0}"
 msgid "Runs"
 msgstr "Runs"
 
-#: src/features/workflows/step-browser.tsx
+#: src/features/workflows/use-frame-words.ts
 msgid "Runs its steps again, pass after pass, until a test holds or it reaches its pass limit."
 msgstr "Runs its steps again, pass after pass, until a test holds or it reaches its pass limit."
 
-#: src/features/workflows/step-browser.tsx
+#: src/features/workflows/use-frame-words.ts
 msgid "Runs its steps once for each item of a list, each pass reading the output of the one before."
 msgstr "Runs its steps once for each item of a list, each pass reading the output of the one before."
 
-#: src/features/workflows/step-browser.tsx
+#: src/features/workflows/use-frame-words.ts
 msgid "Runs one list of steps when a test holds, and another when it does not."
 msgstr "Runs one list of steps when a test holds, and another when it does not."
 
@@ -4847,6 +4902,10 @@ msgstr "Start"
 msgid "Starts"
 msgstr "Starts"
 
+#: src/features/workflows/frame-summary.tsx
+msgid "Status"
+msgstr "Status"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 #: src/features/workflows/editor-dock.tsx
 msgid "Step"
@@ -5026,6 +5085,10 @@ msgstr "techs"
 #: src/features/networks/utils.ts
 msgid "Techs"
 msgstr "Techs"
+
+#: src/features/workflows/frame-summary.tsx
+msgid "Test"
+msgstr "Test"
 
 #: src/features/workflows/value-control.tsx
 msgid "text"
@@ -5221,6 +5284,14 @@ msgstr "The solve is writing its results, so it was not cancelled."
 #: src/features/workflows/step-pane.tsx
 msgid "the step above"
 msgstr "the step above"
+
+#: src/features/workflows/frame-summary.tsx
+msgid "The test did not hold, so Otherwise ran."
+msgstr "The test did not hold, so Otherwise ran."
+
+#: src/features/workflows/frame-summary.tsx
+msgid "The test held, so Then ran."
+msgstr "The test held, so Then ran."
 
 #: src/features/workflows/workflow-editor.tsx
 msgid "The version an earlier run ran. Your draft is kept."
@@ -5419,6 +5490,10 @@ msgstr "to {0}"
 #: src/features/map/map-canvas.tsx
 msgid "Toggle attribution"
 msgstr "Toggle attribution"
+
+#: src/features/workflows/frame-summary.tsx
+msgid "Took"
+msgstr "Took"
 
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"

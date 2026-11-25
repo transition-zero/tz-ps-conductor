@@ -28,6 +28,7 @@ import { StepGlyph } from "@/features/workflows/step-glyph";
 import { StepId } from "@/features/workflows/step-id";
 import { useEditor } from "@/features/workflows/use-editor";
 import { useEditorStore } from "@/features/workflows/use-editor-store";
+import { useFrameWords } from "@/features/workflows/use-frame-words";
 import { useStatusWords } from "@/features/workflows/use-status-words";
 import {
 	Choice,
@@ -58,6 +59,7 @@ export function NodeFrame({
 	const { t } = useLingui();
 	const editor = useEditor();
 	const words = useStatusWords();
+	const frameWords = useFrameWords();
 	const { node } = item;
 	const selected = useEditorStore((state) => state.selectedId === node.id);
 	const focusId = useEditorStore((state) => state.focusId);
@@ -81,6 +83,7 @@ export function NodeFrame({
 			? editor.check.refusal
 			: undefined;
 	const Icon = FRAME_ICONS[node.kind];
+	const frameLabel = frameWords[node.kind].label;
 	const isStale =
 		editor.shown.stale.has(node.id) && editor.shown.run !== undefined;
 
@@ -104,66 +107,83 @@ export function NodeFrame({
 				runNode?.status === "skipped" && "opacity-50",
 			)}
 		>
-			<div className="group/node relative -ms-2 flex items-center gap-3 py-2">
+			<div className="group/node relative -ms-2 flex items-start gap-3 py-2">
 				<div
 					ref={header}
 					tabIndex={0}
 					role="treeitem"
 					aria-selected={selected}
 					data-node-id={node.id}
-					aria-label={t`${node.kind} ${node.id}`}
+					aria-label={t`${frameLabel} ${node.id}`}
 					onClick={() => useEditorStore.getState().select(node.id)}
 					onFocus={(event) => {
 						if (event.target === event.currentTarget)
 							useEditorStore.getState().select(node.id);
 					}}
 					onKeyDown={onKeyDown}
-					draggable
+					draggable={!editor.isReadOnly}
 					onDragStart={(event) => {
 						event.dataTransfer.effectAllowed = "move";
 						event.dataTransfer.setData("text/plain", node.id);
 						useEditorStore.setState({ dragId: node.id });
 					}}
 					onDragEnd={() => useEditorStore.setState({ dragId: undefined })}
-					className="flex min-w-0 flex-1 items-center gap-1.5 rounded-xl py-0.5 ps-0.5 pe-1.5 outline-none focus-visible:ring-2 focus-visible:ring-brand"
+					className="grid min-w-0 flex-1 gap-0.5 rounded-xl py-0.5 ps-0.5 pe-1.5 outline-none focus-visible:ring-2 focus-visible:ring-brand"
 				>
-					<StepGlyph icon={Icon} flow="neutral" />
-					{/* A long sentence scrolls; the id, status and pass dots never move. */}
-					<span className="no-scrollbar flex min-w-0 scroll-fade-x items-center gap-1.5 overflow-x-auto whitespace-nowrap">
-						<FrameSentence item={item} isRefused={refusal !== undefined} />
+					{/* What the frame tests or walks wraps; how a loop stops and what it gives take a line of their own. */}
+					<span className="flex min-h-7 min-w-0 items-start gap-1.5">
+						<StepGlyph icon={Icon} flow="neutral" className="mt-0.5" />
+						<b className="shrink-0 text-sm leading-7">{frameLabel}</b>
+						<span className="flex min-h-7 min-w-0 flex-1 flex-wrap items-center gap-1.5">
+							<FrameSentence
+								item={item}
+								part="lead"
+								isRefused={refusal !== undefined}
+							/>
+						</span>
 					</span>
-					<span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
-						<StepId id={node.id} />
-						{runNode !== undefined && runNode.status !== "not_started" && (
-							<span className="inline-flex items-center gap-1.5 text-xs text-foreground-faint">
-								<StatusDot status={runNode.status} />
-								{runNode.status !== "succeeded" && words(runNode.status)}
-							</span>
-						)}
-					</span>
+					{node.kind === "loop_until" && (
+						<span className="flex min-w-0 flex-wrap items-center gap-1.5 ps-7.5">
+							<FrameSentence
+								item={item}
+								part="detail"
+								isRefused={refusal !== undefined}
+							/>
+						</span>
+					)}
 				</div>
-				{node.kind !== "condition" && (
-					<PassScrubber
-						loopKey={key}
-						passes={passes}
-						shown={shownPass}
-						limit={
-							node.kind === "loop_until"
-								? typeof node.max_passes === "number"
-									? node.max_passes
-									: undefined
-								: Array.isArray(node.items)
-									? node.items.length
-									: undefined
-						}
-						isForEach={node.kind === "for_each"}
-					/>
-				)}
+				<span className="flex h-8 min-w-0 shrink-0 items-center gap-2 whitespace-nowrap">
+					<StepId id={node.id} />
+					{runNode !== undefined && runNode.status !== "not_started" && (
+						<span className="inline-flex items-center gap-1.5 text-xs text-foreground-faint">
+							<StatusDot status={runNode.status} />
+							{runNode.status !== "succeeded" && words(runNode.status)}
+						</span>
+					)}
+					{node.kind !== "condition" && (
+						<PassScrubber
+							loopKey={key}
+							passes={passes}
+							shown={shownPass}
+							limit={
+								node.kind === "loop_until"
+									? typeof node.max_passes === "number"
+										? node.max_passes
+										: undefined
+									: Array.isArray(node.items)
+										? node.items.length
+										: undefined
+							}
+							isForEach={node.kind === "for_each"}
+						/>
+					)}
+				</span>
+				{/* Above the frame's corner, clear of the header's own controls. */}
 				<NodeActions
 					id={node.id}
 					stepKey={key}
 					hasOutput={false}
-					className="end-0 -top-4"
+					className="end-2 bottom-full -mb-px"
 				/>
 			</div>
 			{refusal !== undefined && (
@@ -209,9 +229,11 @@ export function NodeFrame({
 
 function FrameSentence({
 	item,
+	part,
 	isRefused,
 }: {
 	item: ColumnFrame;
+	part: "lead" | "detail";
 	isRefused: boolean;
 }) {
 	const { t } = useLingui();
@@ -230,22 +252,27 @@ function FrameSentence({
 				),
 			coalesce,
 		);
+	if (part === "detail" && node.kind !== "loop_until") return null;
+	if (node.kind === "loop_until" && part === "lead") {
+		const test = readFinishedWhen(node);
+		return (
+			<ConditionEditor
+				value={test?.condition ?? null}
+				scope={buildBodyScope(item)}
+				isRefused={isRefused && (test?.condition ?? null) === null}
+				label={t`Finished when`}
+				placeholder={t`needs a test: choose one`}
+				onChange={(value) =>
+					edit((form) => setFinishedWhen(form, node.id, { condition: value }))
+				}
+			/>
+		);
+	}
 	if (node.kind === "loop_until") {
 		const test = readFinishedWhen(node);
 		return (
 			<>
-				<b className="text-sm">{t`Loop until`}</b>
-				<ConditionEditor
-					value={test?.condition ?? null}
-					scope={buildBodyScope(item)}
-					isRefused={isRefused && (test?.condition ?? null) === null}
-					label={t`Finished when`}
-					placeholder={t`needs a test: choose one`}
-					onChange={(value) =>
-						edit((form) => setFinishedWhen(form, node.id, { condition: value }))
-					}
-				/>
-				{glue(t`· at most`)}
+				{glue(t`at most`)}
 				<ValueControl
 					type={INTEGER}
 					value={node.max_passes ?? undefined}
@@ -291,7 +318,6 @@ function FrameSentence({
 		const reference = readReference(node.items);
 		return (
 			<>
-				<b className="text-sm">{t`For each`}</b>
 				<span
 					className={cn(CHIP, "border border-border-strong font-mono")}
 				>{t`item`}</span>
@@ -330,17 +356,14 @@ function FrameSentence({
 		);
 	}
 	return (
-		<>
-			<b className="text-sm">{t`If`}</b>
-			<ConditionEditor
-				value={node.condition}
-				scope={item.scope}
-				isRefused={isRefused}
-				label={t`Condition`}
-				placeholder={t`needs a test: choose one`}
-				onChange={(value) => change({ condition: value })}
-			/>
-		</>
+		<ConditionEditor
+			value={node.condition}
+			scope={item.scope}
+			isRefused={isRefused}
+			label={t`Condition`}
+			placeholder={t`needs a test: choose one`}
+			onChange={(value) => change({ condition: value })}
+		/>
 	);
 }
 

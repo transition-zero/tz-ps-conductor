@@ -26,7 +26,7 @@ describe("building a loop in the editor", () => {
 		);
 		await user.keyboard("{Enter}");
 		const loop = await screen.findByRole("treeitem", {
-			name: "loop_until loop",
+			name: "Loop until loop",
 		});
 		expect(
 			within(loop).getByRole("button", { name: "Finished when" }),

@@ -48,7 +48,9 @@ describe("a loop's test", () => {
 
 		// Act
 		await user.click(
-			await screen.findByRole("button", { name: "or the pass before" }),
+			await screen.findByRole("button", {
+				name: "or with its value in the pass before",
+			}),
 		);
 
 		// Assert
@@ -63,6 +65,6 @@ describe("a loop's test", () => {
 			screen.getByRole("button", {
 				name: "Compare Finished when with a number instead",
 			}),
-		).toHaveTextContent(/^calc\s*in the pass before$/);
+		).toHaveTextContent("its value in the pass before");
 	});
 });

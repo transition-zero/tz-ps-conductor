@@ -34,6 +34,11 @@ export interface EditorValue {
 
 export const EditorContext = createContext<EditorValue | null>(null);
 
+/** Whether the editor shows an earlier version read only; false outside the editor. */
+export function useIsReadOnly(): boolean {
+	return useContext(EditorContext)?.isReadOnly ?? false;
+}
+
 /** The editor's draft, catalogue, check and shown run, for any part of the editor. */
 export function useEditor(): EditorValue {
 	const held = useContext(EditorContext);

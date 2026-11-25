@@ -4,7 +4,7 @@ import type { WorkflowForm } from "@tz-ps-conductor/sdk/generated/model/workflow
 import type { WorkflowStepValueType } from "@tz-ps-conductor/sdk/generated/model/workflowStepValueType";
 import type { WorkflowVariable } from "@tz-ps-conductor/sdk/generated/model/workflowVariable";
 import { getListWorkflowVariableTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import { CHIP } from "@/features/workflows/constants";
+import { CHIP, EDIT_ONLY } from "@/features/workflows/constants";
 import { findNode, listIds } from "@/features/workflows/form";
 import { useEditor } from "@/features/workflows/use-editor";
 import { InlineInput, ValueControl } from "@/features/workflows/value-control";
@@ -54,7 +54,7 @@ function readSavedOver(form: WorkflowForm): Set<string> {
 /** The workflow's variables, each with its default, at the top of the column. */
 export function InputsStrip() {
 	const { t } = useLingui();
-	const { form, edit, shown } = useEditor();
+	const { form, edit, shown, isReadOnly } = useEditor();
 	const savedOver = readSavedOver(form);
 	const hasRun = shown.runs?.some((run) => run.status === "succeeded") ?? false;
 	const types = useQuery({
@@ -86,20 +86,26 @@ export function InputsStrip() {
 					key={variable.name}
 					className="group/input inline-flex items-center gap-1"
 				>
-					<InlineInput
-						label={t`Input name`}
-						text={variable.name}
-						isCode
-						isDeferred
-						className="border border-border-strong bg-transparent"
-						onText={(name) => {
-							if (
-								NAME.test(name) &&
-								!form.variables.some((held) => held.name === name)
-							)
-								change(index, { ...variable, name });
-						}}
-					/>
+					{isReadOnly ? (
+						<span className={cn(CHIP, "border border-border font-mono")}>
+							{variable.name}
+						</span>
+					) : (
+						<InlineInput
+							label={t`Input name`}
+							text={variable.name}
+							isCode
+							isDeferred
+							className="border border-border-strong bg-transparent"
+							onText={(name) => {
+								if (
+									NAME.test(name) &&
+									!form.variables.some((held) => held.name === name)
+								)
+									change(index, { ...variable, name });
+							}}
+						/>
+					)}
 					<ValueControl
 						type={readVariableType(variable)}
 						value={variable.default ?? undefined}
@@ -129,7 +135,7 @@ export function InputsStrip() {
 						type="button"
 						aria-label={t`Remove the input ${variable.name}`}
 						onClick={() => change(index, undefined)}
-						className="grid size-4 place-items-center rounded-sm text-foreground-faint opacity-0 group-focus-within/input:opacity-100 group-hover/input:opacity-100 hover:text-foreground"
+						className="group-data-read-only/canvas:hidden grid size-4 place-items-center rounded-sm text-foreground-faint opacity-0 group-focus-within/input:opacity-100 group-hover/input:opacity-100 hover:text-foreground"
 					>
 						<XIcon className="size-3" />
 					</button>
@@ -139,6 +145,7 @@ export function InputsStrip() {
 				<DropdownMenuTrigger
 					className={cn(
 						CHIP,
+						EDIT_ONLY,
 						"text-foreground-faint hover:bg-accent hover:text-foreground",
 					)}
 				>

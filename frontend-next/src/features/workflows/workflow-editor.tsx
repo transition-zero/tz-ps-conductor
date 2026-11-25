@@ -272,7 +272,8 @@ function LoadedEditor({
 				<div className="flex min-h-0 flex-1">
 					<ScrollArea
 						data-workflow-canvas
-						className="canvas-dots min-h-0 min-w-0 flex-1"
+						data-read-only={isReadOnly || undefined}
+						className="group/canvas canvas-dots min-h-0 min-w-0 flex-1"
 					>
 						<WorkflowCanvas />
 					</ScrollArea>

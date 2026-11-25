@@ -35,6 +35,7 @@ import {
 } from "@/features/workflows/steps";
 import { useEditor } from "@/features/workflows/use-editor";
 import { useEditorStore } from "@/features/workflows/use-editor-store";
+import { useFrameWords } from "@/features/workflows/use-frame-words";
 import { useKindWords } from "@/features/workflows/use-kind-words";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
@@ -45,24 +46,6 @@ import { ScrollArea } from "@/ui/scroll-area";
 type Entry =
 	| { kind: "step"; key: string; match: StepMatch; group: string }
 	| { kind: "frame"; key: string; frame: FrameKind; group: string };
-
-function useFrameWords() {
-	const { t } = useLingui();
-	return {
-		loop_until: {
-			label: t`Loop until`,
-			description: t`Runs its steps again, pass after pass, until a test holds or it reaches its pass limit.`,
-		},
-		for_each: {
-			label: t`For each`,
-			description: t`Runs its steps once for each item of a list, each pass reading the output of the one before.`,
-		},
-		condition: {
-			label: t`If`,
-			description: t`Runs one list of steps when a test holds, and another when it does not.`,
-		},
-	} satisfies Record<FrameKind, { label: string; description: string }>;
-}
 
 /** The list of steps to add at a place: searched, filtered to what fits, described beside it. */
 export function StepBrowser({

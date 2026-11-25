@@ -106,6 +106,9 @@ export const POLL_MS = 1000;
 // A value whose JSON is longer than this opens under its node only on request.
 export const SMALL_VALUE_CHARS = 240;
 
+// A control that only edits, hidden while the canvas shows an earlier version read only.
+export const EDIT_ONLY = "group-data-read-only/canvas:hidden";
+
 export const CHIP =
 	"inline-flex h-5.5 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs whitespace-nowrap outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/60";
 

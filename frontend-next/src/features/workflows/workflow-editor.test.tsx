@@ -31,6 +31,23 @@ describe("the workflow editor", () => {
 		expect(passes.at(-1)).toHaveAttribute("aria-pressed", "true");
 	});
 
+	it("shows a loop's passes in the dock when the loop is selected", async () => {
+		server.use(...buildDemoHandlers());
+		const user = userEvent.setup();
+		await renderWithRouter({
+			initialLocation: "/projects/Demo/workflows/raise-gas",
+		});
+
+		await user.click(
+			await screen.findByRole("treeitem", { name: "Loop until raise-loop" }),
+		);
+
+		expect(await screen.findByText("Finished on pass 5.")).toBeVisible();
+		const rows = within(screen.getByRole("table")).getAllByRole("row");
+		expect(rows).toHaveLength(6);
+		expect(rows.at(-1)).toHaveTextContent("held");
+	});
+
 	it("shows the check's refusal on the value it names", async () => {
 		server.use(...buildDemoHandlers());
 		const user = userEvent.setup();

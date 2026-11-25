@@ -9,7 +9,12 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { CHIP, FLOW_ICONS, STEP_ICONS } from "@/features/workflows/constants";
+import {
+	CHIP,
+	EDIT_ONLY,
+	FLOW_ICONS,
+	STEP_ICONS,
+} from "@/features/workflows/constants";
 import { setArgument } from "@/features/workflows/form";
 import type { ColumnStep } from "@/features/workflows/layout";
 import { NodeActions } from "@/features/workflows/node-actions";
@@ -32,7 +37,7 @@ import {
 	stepLabel,
 } from "@/features/workflows/steps";
 import { useChangeWords } from "@/features/workflows/use-change-words";
-import { useEditor } from "@/features/workflows/use-editor";
+import { useEditor, useIsReadOnly } from "@/features/workflows/use-editor";
 import { useEditorStore } from "@/features/workflows/use-editor-store";
 import { useElapsedWords } from "@/features/workflows/use-elapsed-words";
 import { useKindWords } from "@/features/workflows/use-kind-words";
@@ -115,7 +120,7 @@ export function StepNode({
 							useEditorStore.getState().select(node.id);
 					}}
 					onKeyDown={onKeyDown}
-					draggable
+					draggable={!editor.isReadOnly}
 					onDragStart={(event) => {
 						event.dataTransfer.effectAllowed = "move";
 						event.dataTransfer.setData("text/plain", node.id);
@@ -442,7 +447,7 @@ function AttributeChanges({
 						type="button"
 						aria-label={t`Remove the change of ${name}`}
 						onClick={() => write(name, name, undefined)}
-						className="-ms-1.5 grid h-4 w-0 place-items-center overflow-hidden rounded-sm text-foreground-faint opacity-0 transition-all group-focus-within/change:ms-0 group-focus-within/change:w-4 group-focus-within/change:opacity-100 group-hover/change:ms-0 group-hover/change:w-4 group-hover/change:opacity-100 hover:text-foreground motion-reduce:transition-none"
+						className="group-data-read-only/canvas:hidden -ms-1.5 grid h-4 w-0 place-items-center overflow-hidden rounded-sm text-foreground-faint opacity-0 transition-all group-focus-within/change:ms-0 group-focus-within/change:w-4 group-focus-within/change:opacity-100 group-hover/change:ms-0 group-hover/change:w-4 group-hover/change:opacity-100 hover:text-foreground motion-reduce:transition-none"
 					>
 						<XIcon className="size-3" />
 					</button>
@@ -460,6 +465,7 @@ function AttributeChanges({
 				}}
 				className={cn(
 					CHIP,
+					EDIT_ONLY,
 					"text-foreground-faint hover:bg-accent hover:text-foreground",
 					isRefused &&
 						changes.length === 0 &&
@@ -481,6 +487,8 @@ function AttributeName({
 	onRename: (next: string) => void;
 }) {
 	const { t } = useLingui();
+	const isReadOnly = useIsReadOnly();
+	if (isReadOnly) return <span className="font-mono text-xs">{name}</span>;
 	return (
 		<InlineInput
 			label={t`Attribute`}

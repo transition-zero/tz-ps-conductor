@@ -9,7 +9,7 @@ import type { Scope } from "@/features/workflows/layout";
 import { ReferenceMenu } from "@/features/workflows/reference-menu";
 import { findField, readFlowType } from "@/features/workflows/steps";
 import { useChangeWords } from "@/features/workflows/use-change-words";
-import { useEditor } from "@/features/workflows/use-editor";
+import { useEditor, useIsReadOnly } from "@/features/workflows/use-editor";
 import {
 	buildReferenceValue,
 	CHANGE_OPERATIONS,
@@ -52,8 +52,26 @@ export interface ValueControlProps {
 /** One value on the node: the control its type calls for, or a chip for what it reads. */
 export function ValueControl(props: ValueControlProps) {
 	const { t } = useLingui();
+	const isReadOnly = useIsReadOnly();
 	const { type, value, onChange, scope, label } = props;
 	const reference = readReference(value);
+	if (isReadOnly)
+		return (
+			<span
+				className={cn(
+					CHIP,
+					"border border-border text-foreground-secondary",
+					(reference !== undefined || type.kind === "expression") &&
+						"font-mono",
+				)}
+			>
+				{reference !== undefined
+					? formatReference(reference)
+					: value === undefined || value === null
+						? (props.placeholder ?? "—")
+						: formatValue(value)}
+			</span>
+		);
 	if (reference !== undefined)
 		return (
 			<ReferenceChip
@@ -500,6 +518,15 @@ export function Choice({
 	isRefused?: boolean;
 	className?: string;
 }) {
+	const isReadOnly = useIsReadOnly();
+	if (isReadOnly)
+		return (
+			<span
+				className={cn(CHIP, "border border-border text-foreground-secondary")}
+			>
+				{shown}
+			</span>
+		);
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger
