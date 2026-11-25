@@ -512,6 +512,33 @@ test("statistics are read at the rows' own version though the network has moved 
 	expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
 });
 
+test("while the rows lag the network, reading the network again does not read it at the rows' version again", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: ROWS },
+		measures: MEASURES,
+		currentVersion: "v8",
+	});
+	const reads: (string | null)[] = [];
+	server.use(
+		getGetNetworkMockHandler(({ request }) => {
+			const asked = new URL(request.url).searchParams.get("version");
+			reads.push(asked);
+			return networkAt(asked ?? "v8", null);
+		}),
+	);
+
+	// Act
+	await open();
+
+	// Assert
+	await waitFor(() =>
+		expect(reads.filter((each) => each === null).length).toBeGreaterThan(3),
+	);
+	expect(reads.filter((each) => each === "v7")).toHaveLength(1);
+});
+
 test("the version's custom statistics are read again once the run's backfill ends", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });

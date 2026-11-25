@@ -670,6 +670,8 @@ export function ComponentsPageCard({
 			queryKey: rowsNewer
 				? networkOverviewQueryOptions(project, name).queryKey
 				: componentRowsQueryOptions(project, name, type).queryKey,
+			// The current network alone: a read at a version stays that version's.
+			exact: rowsNewer,
 		});
 	}, [behind, rowsNewer, queryClient, project, name, type]);
 	const deleting = useDeleteComponents({
