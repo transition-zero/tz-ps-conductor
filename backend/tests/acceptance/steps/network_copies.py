@@ -27,6 +27,16 @@ def _has_other_network(
     dsl.project.has_other_network(project, network, description, later=later is not None)
 
 
+@given(parsers.re(r'the network is described as "(?P<description>[^"]*)"'))
+def _has_description(dsl: Dsl, description: str) -> None:
+    dsl.network.has_description(description)
+
+
+@then(parsers.re(rf"{_NETWORK} holds the network's snapshots"))
+def _confirm_snapshots_of_network(dsl: Dsl, network: str, project: str | None) -> None:
+    dsl.network.confirm_snapshots_of_network(network, project)
+
+
 @given(parsers.re(r'the unassigned project holds network "(?P<network>[^"]+)"'))
 def _has_unassigned_network(dsl: Dsl, network: str) -> None:
     dsl.project.has_other_network(_UNASSIGNED, network, None, later=False)

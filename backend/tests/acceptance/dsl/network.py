@@ -139,6 +139,9 @@ class NetworkDsl:
         self._driver.read()
         self._root.component.read()
 
+    def has_description(self, description: str) -> None:
+        self._driver.has_description_changed(description)
+
     def has_description_changed_by_another(self) -> None:
         self._driver.has_description_changed(_DESCRIPTION_BY_ANOTHER)
 
@@ -490,6 +493,13 @@ class NetworkDsl:
 
     def confirm_only_first_version(self, network: str, project: str | None) -> None:
         self._driver.confirm_only_first_version(*self._find_network(network, project))
+
+    def confirm_snapshots_of_network(self, network: str, project: str | None) -> None:
+        if not self._snapshots:
+            raise ValueError("the scenario's network has snapshots the DSL does not know")
+        self._driver.confirm_network_timesteps(
+            *self._find_network(network, project), self._snapshots
+        )
 
     def confirm_description(self, network: str, project: str | None, description: str) -> None:
         self._driver.confirm_description(*self._find_network(network, project), description)

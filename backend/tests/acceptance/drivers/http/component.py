@@ -29,6 +29,7 @@ _PROBLEM_BY_REFUSAL: Mapping[ComponentRefusal, tuple[int, str]] = {
     "not held": (httpx.codes.NOT_FOUND, "component-not-found"),
     "invalid value": (httpx.codes.UNPROCESSABLE_ENTITY, "invalid-component-attributes"),
 }
+_PROBLEM_JSON = "application/problem+json"
 _UNRESOLVED = "/problems/invalid-network-values"
 _NEEDED = "/problems/component-has-referrers"
 _INVALID_ATTRIBUTES = "/problems/invalid-component-attributes"
@@ -43,6 +44,8 @@ _WARNING_KINDS: Mapping[str, WarningKind] = {
 }
 _REFERRERS_BY_KIND: Mapping[ReferrerKind, str] = {"needs": "required", "names": "advisory"}
 _OPERATIONS = {"add": "create", "change": "update", "rename": "update"}
+
+_IDENTITY = frozenset({"name", "component_type"})
 
 
 class HttpComponentDriver(HttpDriver):
@@ -335,6 +338,22 @@ class HttpComponentDriver(HttpDriver):
         expect(response, httpx.codes.OK)
         self._referrers = response.json()
 
+    def confirm_holds_only(
+        self,
+        project: str,
+        network: str,
+        component_type: str,
+        name: str,
+        attributes: Sequence[str],
+    ) -> None:
+        held = self._get_component(project, network, component_type, name)
+        found = sorted(set(held) - _IDENTITY)
+        if found != sorted(attributes):
+            raise AssertionError(
+                f"expected {component_type} {name!r} to hold only {sorted(attributes)}, "
+                f"found {found}"
+            )
+
     def confirm_unset(
         self, project: str, network: str, component_type: str, name: str, attribute: str
     ) -> None:
@@ -475,7 +494,7 @@ def _split_location(location: str) -> tuple[str, str]:
 
 
 def _is_refusal(response: httpx.Response) -> bool:
-    if response.is_success:
+    if response.headers.get("content-type") != _PROBLEM_JSON:
         return False
     problem_type = response.json().get("type")
     return (response.status_code, problem_type) in _REFUSALS

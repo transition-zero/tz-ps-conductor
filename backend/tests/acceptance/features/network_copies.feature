@@ -3,22 +3,28 @@ Feature: Copying a network
   its source. It holds no results, and its first version names the version it was copied
   from.
 
-  Scenario: A copy holds the components and series the source holds
+  Scenario: A copy holds the description, snapshots, components and series the source holds
     Given a project with an empty network over 2 hourly snapshots
+    And the network is described as "2030 pathways"
     And the network holds bus "zone_1"
     And the network holds load "demand" on bus "zone_1"
     And the network's load "demand" demands 30, 20
     When the modeller copies the network as "scenario-a"
-    Then network "scenario-a" holds load "demand" on bus "zone_1"
+    Then network "scenario-a" is described as "2030 pathways"
+    And network "scenario-a" holds the network's snapshots
+    And network "scenario-a" holds load "demand" on bus "zone_1"
     And load "demand" of network "scenario-a" demands 30, 20
 
   Scenario: A copy of an earlier version holds what the source held then
     Given a project with an empty network over 2 hourly snapshots
+    And the network is described as "2030 pathways"
     And the network holds bus "zone_1"
     And the network holds load "demand" on bus "zone_1"
     And the network's load "demand" demands 30, 20
     When the modeller copies the version before the network's last change as "scenario-a"
-    Then network "scenario-a" holds load "demand" on bus "zone_1"
+    Then network "scenario-a" is described as "2030 pathways"
+    And network "scenario-a" holds the network's snapshots
+    And network "scenario-a" holds load "demand" on bus "zone_1"
     And load "demand" of network "scenario-a" holds no demand series
 
   Scenario: Copying leaves the source as it was

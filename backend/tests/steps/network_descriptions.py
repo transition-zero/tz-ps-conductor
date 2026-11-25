@@ -31,9 +31,3 @@ def _(lifecycle_context: LifecycleContext, network: str, project: str, descripti
 def _(lifecycle_context: LifecycleContext, versions_context: VersionsContext, label: str) -> None:
     body: Any = _body(lifecycle_context)
     assert body["version_id"] == versions_context.by_label[label], body
-
-
-@then(parsers.parse('the network body is not at version "{label}"'))
-def _(lifecycle_context: LifecycleContext, versions_context: VersionsContext, label: str) -> None:
-    body: Any = _body(lifecycle_context)
-    assert body["version_id"] != versions_context.by_label[label], body

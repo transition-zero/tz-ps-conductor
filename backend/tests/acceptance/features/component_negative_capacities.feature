@@ -45,6 +45,7 @@ Feature: Capacities below zero
     When the modeller changes generator "gas" to a marginal_cost of -5
     Then the change warns of nothing
 
+  @http_only
   Scenario: A write that leaves a component alone does not warn of it again
     Given a project with an empty network
     And the network holds bus "zone_1"

@@ -314,6 +314,11 @@ class ComponentDsl:
                 *self._network, COMPONENT_TYPES[component_type], name, attribute
             )
 
+    def confirm_holds_only(self, component_type: str, name: str, attributes: Sequence[str]) -> None:
+        self._driver.confirm_holds_only(
+            *self._network, COMPONENT_TYPES[component_type], name, attributes
+        )
+
     def confirm_curve(self, component_type: str, name: str, attribute: str, curve: str) -> None:
         self._driver.confirm_curve(
             *self._network, COMPONENT_TYPES[component_type], name, attribute, parse_curve(curve)

@@ -1154,6 +1154,40 @@ class TestSetParameterClearsTheResults:
         assert "p" not in {parameter.attribute for parameter in network.model.parameters}
 
 
+class TestASeriesOnAnExtraPort:
+    @pytest.mark.parametrize(
+        ("component_type", "companion", "attribute"),
+        [("Link", {"efficiency": 0.7}, "efficiency2"), ("Process", {"rate1": 0.4}, "rate2")],
+    )
+    def test_is_held_as_a_parameter_and_left_out_of_the_write_body(
+        self, component_type: str, companion: dict[str, float], attribute: str
+    ) -> None:
+        # Arrange
+        network = Network(name="n", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        network.timesteps = ("t0", "t1", "t2")
+        for bus in ("elec", "h2", "heat"):
+            network.add_component("Bus", bus)
+
+        # Act
+        network.add_component(
+            component_type,
+            "x",
+            bus0="elec",
+            bus1="h2",
+            bus2="heat",
+            **companion,
+            **{attribute: [0.1, 0.2, 0.3]},
+        )
+
+        # Assert
+        component = network.find_component(component_type, "x")
+        assert component is not None
+        parameter = component.find_parameter(attribute)
+        assert parameter is not None
+        assert [float(value) for value in parameter.values] == [0.1, 0.2, 0.3]
+        assert attribute not in component.serialize_write_body()
+
+
 class _SeriesBus(ComponentModel):
     series_fields = frozenset({"p_max_pu"})
 

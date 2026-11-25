@@ -8,12 +8,16 @@ from tests.acceptance.drivers.http.component import HttpComponentDriver
 _PROBLEM_JSON = "application/problem+json"
 
 
-def _build_driver_answering_the_rename(status: int, problem: dict[str, Any]) -> HttpComponentDriver:
+def _build_driver_answering_the_rename(
+    status: int, problem: dict[str, Any] | None
+) -> HttpComponentDriver:
     driver = HttpComponentDriver("http://127.0.0.1:1/")
     driver._url_tokens = {"PyPSA": {"Bus": "buses"}}
 
     def send(method: str, path: str, **arguments: Any) -> httpx.Response:
         request = httpx.Request(method, f"http://127.0.0.1:1/api{path}")
+        if path.endswith("/components:batch") and problem is None:
+            return httpx.Response(status, text="Service Unavailable", request=request)
         if path.endswith("/components:batch"):
             return httpx.Response(
                 status, json=problem, headers={"content-type": _PROBLEM_JSON}, request=request
@@ -51,3 +55,15 @@ def test_a_rename_answered_409_version_conflict_fails_at_the_rename() -> None:
 
     # Assert
     assert "/problems/version-conflict" in str(failed.value)
+
+
+def test_a_rename_answered_with_a_body_that_is_not_json_fails_naming_the_status() -> None:
+    # Arrange
+    driver = _build_driver_answering_the_rename(httpx.codes.SERVICE_UNAVAILABLE, None)
+
+    # Act
+    with pytest.raises(AssertionError) as failed:
+        driver.rename("acme", "baseline", "Bus", "zone_1", "north")
+
+    # Assert
+    assert "to answer 200, found 503: Service Unavailable" in str(failed.value)
