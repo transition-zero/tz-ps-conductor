@@ -92,18 +92,13 @@ export function CopyNetworkPanel({
 				const ensured = await destination.ensureProject(setProblem);
 				if (ensured === undefined) return;
 				project = ensured;
-				const shown =
-					version ??
-					queryClient.getQueryData(
-						getGetNetworkQueryOptions(source.project, source.name).queryKey,
-					)?.version_id;
 				const copy = await copyNetwork.mutateAsync({
 					project: source.project,
 					name: source.name,
 					data: {
 						project,
 						name,
-						...(shown && { version_id: shown }),
+						...(version && { version_id: version }),
 						...(description !== "" && { description }),
 					},
 				});
@@ -138,7 +133,7 @@ export function CopyNetworkPanel({
 	const shownProblem = problem ?? destination.loadProblem;
 	const source = useStore(form.store, (state) => state.values.source);
 	const version = useStore(form.store, (state) => state.values.version);
-	const ready = source !== undefined && fields.ready;
+	const ready = source !== undefined && version !== undefined && fields.ready;
 
 	return (
 		<form
@@ -347,13 +342,18 @@ function CopyNetworkPanelVersion({
 		getGetNetworkQueryOptions(source.project, source.name),
 	);
 	const error = versions.error ?? network.error;
+	const current = network.data?.version_id ?? "";
+	const loaded = versions.data !== undefined && network.data !== undefined;
+	// Copy sends the version shown, "Current" included, so it waits for one.
+	useEffect(() => {
+		if (loaded && value === undefined) onChange(current);
+	}, [loaded, value, current, onChange]);
 	if (error)
 		return (
 			<p role="alert" className="text-destructive">
 				{problemOf(error)?.detail ?? t`Could not load this network. Try again.`}
 			</p>
 		);
-	const current = network.data?.version_id ?? "";
 	const newest = [...(versions.data?.items ?? [])].sort(
 		(a, b) => b.version_number - a.version_number,
 	);

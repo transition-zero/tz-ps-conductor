@@ -275,6 +275,57 @@ test("choosing a network names the copy for it, and Copy network copies the vers
 	);
 });
 
+test("Copy network waits for the version to copy to show", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		getGetNetworkMockHandler(async ({ params }) => {
+			await answered;
+			return getGetNetworkResponseMock({
+				project: String(params.project),
+				name: String(params.name),
+				version_id: "id2",
+			});
+		}),
+	);
+	const { dialog } = await openPicker();
+
+	// Act
+	await userEvent.click(await dialog.findByRole("button", { name: /Zonal/ }));
+	await waitFor(() =>
+		expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue(
+			"Copy of Zonal 2030",
+		),
+	);
+
+	// Assert
+	expect(dialog.getByRole("button", { name: "Copy network" })).toBeDisabled();
+	answer();
+	await waitFor(() =>
+		expect(dialog.getByRole("button", { name: "Copy network" })).toBeEnabled(),
+	);
+});
+
+test("Copy network stays off when the versions cannot be read", async () => {
+	// Arrange
+	server.use(
+		getListNetworkVersionsMockHandler(() => {
+			throw problem(500, "boom", "The store is down.");
+		}),
+	);
+	const { dialog } = await openPicker();
+
+	// Act
+	await userEvent.click(await dialog.findByRole("button", { name: /Zonal/ }));
+
+	// Assert
+	expect(await dialog.findByText("The store is down.")).toBeVisible();
+	expect(dialog.getByRole("button", { name: "Copy network" })).toBeDisabled();
+});
+
 test("a description and an earlier version are sent with the copy", async () => {
 	// Arrange
 	server.use(

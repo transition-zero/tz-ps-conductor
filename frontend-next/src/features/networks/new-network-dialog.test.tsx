@@ -559,6 +559,36 @@ test("a 409 on Create shows under Name and keeps what was typed", async () => {
 	expect(router.history.location.pathname).toBe("/");
 });
 
+test("a name edited while Create waits is kept when the 409 arrives", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		getCreateNetworkMockHandler(async () => {
+			await answered;
+			throw problem(409, "network-exists", "taken");
+		}),
+	);
+	const { dialog } = await openDialog();
+	await userEvent.type(nameOf(dialog), "{Control>}a{/Control}Zonal");
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
+
+	// Act
+	await userEvent.type(nameOf(dialog), "{Control>}a{/Control}Zonal 2");
+	answer();
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			dialog.getByRole("button", { name: "Create network" }),
+		).toBeEnabled(),
+	);
+	expect(nameOf(dialog)).toHaveValue("Zonal 2");
+	expect(dialog.queryByRole("alert")).toBeNull();
+});
+
 test("a 409 on Create refreshes the lists", async () => {
 	// Arrange
 	let projectReads = 0;

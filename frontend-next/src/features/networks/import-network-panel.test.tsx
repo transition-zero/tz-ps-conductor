@@ -487,6 +487,38 @@ test("a name the upload is refused for shows under Name", async () => {
 	);
 });
 
+test("a name the upload is refused for stays refused after a switch to Blank", async () => {
+	// Arrange
+	const held = { vn: ["scigrid-de"] };
+	server.use(
+		listNetworksOf(held),
+		http.post("*/projects/:project/networks\\:import", () => {
+			held.vn.push("scigrid-de 2");
+			return problem(409, "network-exists", "That name is taken.");
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFile(dialog);
+	await userEvent.click(dialog.getByRole("button", { name: "Import network" }));
+	await waitFor(() =>
+		expect(dialog.getByRole("textbox", { name: "Name" })).toBeInvalid(),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("tab", { name: "Blank" }));
+
+	// Assert
+	await waitFor(() => expect(dialog.getAllByRole("tabpanel")).toHaveLength(1));
+	await waitFor(() =>
+		expect(
+			dialog.getByRole("textbox", { name: "Name" }),
+		).toHaveAccessibleDescription(
+			"A network of that name is already in this project.",
+		),
+	);
+	expect(dialog.getByRole("button", { name: "Create network" })).toBeDisabled();
+});
+
 test("any other upload refusal shows its detail above the footer", async () => {
 	// Arrange
 	server.use(

@@ -34,6 +34,7 @@ import {
 } from "@/features/networks/new-network-fields";
 import { useNewNetwork } from "@/features/networks/use-new-network";
 import type { NewNetworkFieldsState } from "@/features/networks/use-new-network-fields";
+import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { problemOf } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -201,6 +202,7 @@ export function ImportNetworkPanel({
 	const { t, i18n } = useLingui();
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
+	const refreshLists = useRefreshLists();
 	const importNetwork = useImportNetwork();
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const { destination } = fields;
@@ -257,9 +259,10 @@ export function ImportNetworkPanel({
 				setImportId(accepted.id);
 				onRunningChange(accepted.id);
 			} catch (error) {
-				if (error instanceof ApiError && error.status === 409)
+				if (error instanceof ApiError && error.status === 409) {
 					fields.refuseName({ project: project ?? "", name });
-				else
+					void refreshLists();
+				} else
 					setProblem(
 						problemOf(error)?.detail ??
 							t`The server did not take the file. Try again.`,
