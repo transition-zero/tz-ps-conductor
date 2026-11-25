@@ -25,6 +25,16 @@ import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs
 import { delay, HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
+	keptWarnings,
+	MISALIGNED_SERIES,
+	problemListing,
+	REFUSED_LINK_BUS,
+	SKIPPED_ROW,
+	STRUCTURED_TIMESTEPS,
+	UNREADABLE_WORDS,
+	VALUE_LEFT_OUT,
+} from "@/test/import-messages";
+import {
 	act,
 	fireEvent,
 	renderWithRouter,
@@ -36,12 +46,6 @@ import {
 import { server } from "@/test/server";
 
 const empty = { items: [], total: 0, limit: 0, offset: 0 };
-
-// What the server writes as an import's `error` for a file the reader could not open.
-// `_DIAGNOSIS_BY_LOAD_FAILURE` and `_REMEDY_BY_LOAD_FAILURE`, in
-// `backend/src/tz_ps_conductor/network_imports.py`, hold the two halves.
-const UNREADABLE_WORDS =
-	"The server could not read this file as a file in this format. Check that the file is complete and that you chose the correct format. Then upload the file again.";
 
 function listProjects(names: string[]) {
 	return http.get("*/projects", () => {
@@ -86,12 +90,15 @@ function anImport(overrides: Partial<NetworkImport>): NetworkImport {
 		name: "scigrid-de 2",
 		framework: "pypsa",
 		file_name: "scigrid-de.nc",
+		format: "pypsa-netcdf",
+		submitted_at: "2026-11-25T09:00:00Z",
 		status: "queued",
 		phase: null,
 		started_at: null,
 		finished_at: null,
 		error: null,
 		failure_reason: null,
+		load_failure_reason: null,
 		network: null,
 		problems: [],
 		warnings: [],
@@ -118,13 +125,7 @@ const succeeded = (
 	});
 
 const leftOut = (n: number) =>
-	Array.from({ length: n }, (_, i) => ({
-		type: "network-file-value-left-out",
-		component_type: "Generator",
-		name: `g${i}`,
-		attribute: "p_nom",
-		message: "refused",
-	}));
+	Array.from({ length: n }, (_, i) => ({ ...VALUE_LEFT_OUT, name: `g${i}` }));
 
 let current: NetworkImport;
 
@@ -699,16 +700,7 @@ test("a foreground import that left one value out says so in its toast", async (
 
 	// Act
 	current = succeeded(undefined, {
-		warnings: [
-			...leftOut(1),
-			{
-				type: "network-file-warning",
-				component_type: "Carrier",
-				name: null,
-				attribute: null,
-				message: "no name",
-			},
-		],
+		warnings: [...leftOut(1), SKIPPED_ROW],
 	});
 	await poll();
 
@@ -732,16 +724,7 @@ const importedWithWarnings = () =>
 			component_counts: { buses: 585, lines: 852, links: 0 },
 			timesteps: hourly(24),
 		}),
-		warnings: [
-			...leftOut(2),
-			{
-				type: "network-file-warning",
-				component_type: "Carrier",
-				name: null,
-				attribute: null,
-				message: "no name",
-			},
-		],
+		warnings: [...leftOut(2), SKIPPED_ROW],
 		dropped_warnings: 3,
 	});
 
@@ -766,9 +749,9 @@ test("an import opened from the dialog shows the Imported tile with its summary 
 	).toBeVisible();
 	expect(tile.getAllByRole("listitem").map((item) => item.textContent)).toEqual(
 		[
-			"Generator 'g0' p_nom: refused",
-			"Generator 'g1' p_nom: refused",
-			"Carrier: no name",
+			`Generator 'g0' efficiency: ${VALUE_LEFT_OUT.message}`,
+			`Generator 'g1' efficiency: ${VALUE_LEFT_OUT.message}`,
+			`Carrier: ${SKIPPED_ROW.message}`,
 		],
 	);
 	expect(
@@ -793,7 +776,7 @@ test("an import opened from the background toast shows the Imported tile", async
 
 	// Assert
 	const tile = within(await importedTile());
-	expect(tile.getByText("Carrier: no name")).toBeVisible();
+	expect(tile.getByText(`Carrier: ${SKIPPED_ROW.message}`)).toBeVisible();
 });
 
 test("the Imported tile's title wraps a file name too long for its column", async () => {
@@ -897,33 +880,7 @@ test("the toast's Open is used once, so it cannot bring back a dismissed tile", 
 	).toBeNull();
 });
 
-const REFUSED_VALUE = {
-	type: "attribute-refused",
-	component_type: "Generator",
-	name: "gas 1",
-	attribute: "p_nom",
-	message:
-		"p_nom is 'a lot', which is not a number. Put a number in the file, then import it again.",
-};
-
-const MISALIGNED_SERIES = {
-	type: "series-misaligned",
-	component_type: "Generator",
-	name: null,
-	attribute: "p_max_pu",
-	message:
-		"The series holds 24 rows and the file holds 48 timesteps. Give the series one row for each timestep, then import it again.",
-};
-
-const STRUCTURED_TIMESTEPS = {
-	type: "structured-timesteps",
-	component_type: null,
-	name: null,
-	attribute: null,
-	message:
-		"The time axis holds a pair for each timestep. Write one label for each timestep, then import it again.",
-};
-
+// Each problem's text is the server's own; `src/test/import-messages.ts` says where from.
 const refusedContent = (
 	problems: NetworkImport["problems"],
 	overrides: Partial<NetworkImport> = {},
@@ -933,8 +890,7 @@ const refusedContent = (
 		started_at: new Date().toISOString(),
 		finished_at: new Date().toISOString(),
 		failure_reason: "invalid-network-values",
-		error:
-			"the file holds 1 problem: Generator.gas 1.p_nom p_nom is 'a lot', which is not a number. Put a number in the file, then import it again.",
+		error: problemListing(problems),
 		problems,
 		...overrides,
 	});
@@ -945,7 +901,8 @@ test("a failed import lists each place in the file it was refused at", async () 
 	await startImport();
 
 	// Act
-	current = refusedContent([REFUSED_VALUE, MISALIGNED_SERIES]);
+	const refused = refusedContent([REFUSED_LINK_BUS, MISALIGNED_SERIES]);
+	current = refused;
 	await poll();
 
 	// Assert
@@ -956,18 +913,15 @@ test("a failed import lists each place in the file it was refused at", async () 
 	);
 	const failure = within(dialog.getByRole("alert"));
 	expect(
-		failure.getByText(
-			"Generator 'gas 1' p_nom: p_nom is 'a lot', which is not a number. Put a number in the file, then import it again.",
-		),
+		failure.getByText(`Link 'l0' bus0: ${REFUSED_LINK_BUS.message}`),
 	).toBeVisible();
 	expect(
-		failure.getByText(
-			"Generator p_max_pu: The series holds 24 rows and the file holds 48 timesteps. Give the series one row for each timestep, then import it again.",
-		),
+		failure.getByText(`Generator p_max_pu: ${MISALIGNED_SERIES.message}`),
 	).toBeVisible();
-	expect(
-		failure.queryByText("the file holds 1 problem: Generator 'gas 1' p_nom"),
-	).toBeNull();
+	// The listing the server writes beside the problems says the same, so the notice
+	// shows neither it nor a way to copy it.
+	expect(failure.queryByText(String(refused.error))).toBeNull();
+	expect(failure.queryByRole("button", { name: "Copy" })).toBeNull();
 });
 
 test("a problem that names no place in the file shows its message alone", async () => {
@@ -980,11 +934,7 @@ test("a problem that names no place in the file shows its message alone", async 
 	await poll();
 
 	// Assert
-	expect(
-		await screen.findByText(
-			"The time axis holds a pair for each timestep. Write one label for each timestep, then import it again.",
-		),
-	).toBeVisible();
+	expect(await screen.findByText(STRUCTURED_TIMESTEPS.message)).toBeVisible();
 });
 
 test("a failed import keeps its warnings in a part that starts closed", async () => {
@@ -993,16 +943,8 @@ test("a failed import keeps its warnings in a part that starts closed", async ()
 	await startImport();
 
 	// Act
-	current = refusedContent([REFUSED_VALUE], {
-		warnings: [
-			{
-				type: "network-file-warning",
-				component_type: "Carrier",
-				name: null,
-				attribute: null,
-				message: "A row with no name was skipped.",
-			},
-		],
+	current = refusedContent([REFUSED_LINK_BUS], {
+		warnings: keptWarnings([SKIPPED_ROW]),
 		dropped_warnings: 7,
 	});
 	await poll();
@@ -1013,17 +955,13 @@ test("a failed import keeps its warnings in a part that starts closed", async ()
 			name: "Could not import scigrid-de 2",
 		}),
 	);
-	expect(
-		dialog.queryByText("Carrier: A row with no name was skipped."),
-	).toBeNull();
+	expect(dialog.queryByText(`Carrier: ${SKIPPED_ROW.message}`)).toBeNull();
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "1 warning" }));
+	await userEvent.click(dialog.getByRole("button", { name: "500 warnings" }));
 
 	// Assert
-	expect(
-		dialog.getByText("Carrier: A row with no name was skipped."),
-	).toBeVisible();
+	expect(dialog.getByText(`Carrier: ${SKIPPED_ROW.message}`)).toBeVisible();
 	expect(
 		dialog.getByText(
 			"7 more warnings were not kept; the server log holds them all.",
@@ -1075,7 +1013,7 @@ test("a failed import's toast waits to be closed, so its reason stays in reach",
 	await userEvent.click(
 		screen.getByRole("button", { name: "Continue in background" }),
 	);
-	current = refusedContent([REFUSED_VALUE]);
+	current = refusedContent([REFUSED_LINK_BUS]);
 	await poll();
 	await screen.findByText("Could not import scigrid-de 2");
 
@@ -1095,16 +1033,8 @@ test("a background import that failed keeps its warnings in its toast", async ()
 	);
 
 	// Act
-	current = refusedContent([REFUSED_VALUE], {
-		warnings: [
-			{
-				type: "network-file-warning",
-				component_type: "Carrier",
-				name: null,
-				attribute: null,
-				message: "A row with no name was skipped.",
-			},
-		],
+	current = refusedContent([REFUSED_LINK_BUS], {
+		warnings: [SKIPPED_ROW],
 	});
 	await poll();
 	await screen.findByText("Could not import scigrid-de 2");
@@ -1114,8 +1044,31 @@ test("a background import that failed keeps its warnings in its toast", async ()
 
 	// Assert
 	expect(
-		await screen.findByText("Carrier: A row with no name was skipped."),
+		await screen.findByText(`Carrier: ${SKIPPED_ROW.message}`),
 	).toBeVisible();
+});
+
+test("a drag inside the toast's problem list scrolls it rather than closing the toast", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	await startImport();
+	await userEvent.click(
+		screen.getByRole("button", { name: "Continue in background" }),
+	);
+
+	// Act
+	current = refusedContent([REFUSED_LINK_BUS]);
+	await poll();
+	await screen.findByText("Could not import scigrid-de 2");
+
+	// Assert
+	// Base UI reads the attribute at the pointer down, which jsdom cannot carry out,
+	// so the test pins the attribute the swipe handler looks for.
+	expect(
+		screen
+			.getByText(`Link 'l0' bus0: ${REFUSED_LINK_BUS.message}`)
+			.closest("[data-base-ui-swipe-ignore]"),
+	).not.toBeNull();
 });
 
 test("a background import that failed lists its problems in its toast", async () => {
@@ -1127,7 +1080,7 @@ test("a background import that failed lists its problems in its toast", async ()
 	);
 
 	// Act
-	current = refusedContent([REFUSED_VALUE]);
+	current = refusedContent([REFUSED_LINK_BUS]);
 	await poll();
 
 	// Assert
@@ -1135,8 +1088,6 @@ test("a background import that failed lists its problems in its toast", async ()
 		await screen.findByText("Could not import scigrid-de 2"),
 	).toBeVisible();
 	expect(
-		screen.getByText(
-			"Generator 'gas 1' p_nom: p_nom is 'a lot', which is not a number. Put a number in the file, then import it again.",
-		),
+		screen.getByText(`Link 'l0' bus0: ${REFUSED_LINK_BUS.message}`),
 	).toBeVisible();
 });

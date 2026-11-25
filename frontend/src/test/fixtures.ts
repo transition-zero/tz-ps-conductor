@@ -11,6 +11,7 @@ import type { FieldReference } from "@tz-ps-conductor/sdk/generated/model/fieldR
 import type { Framework } from "@tz-ps-conductor/sdk/generated/model/framework";
 import type { FrameworkMeasures } from "@tz-ps-conductor/sdk/generated/model/frameworkMeasures";
 import type { FrameworkPage } from "@tz-ps-conductor/sdk/generated/model/frameworkPage";
+import type { LocatedMessage } from "@tz-ps-conductor/sdk/generated/model/locatedMessage";
 import type { MeasureDescription } from "@tz-ps-conductor/sdk/generated/model/measureDescription";
 import type { MethodPrecondition } from "@tz-ps-conductor/sdk/generated/model/methodPrecondition";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
@@ -1024,3 +1025,118 @@ export const NO_NETWORK_WORDS =
 // A pydantic refusal the reader did not type, as `build_validation_summary` strips it.
 export const STRIPPED_REFUSAL =
 	"name: Input should be a valid string; component_type: Input should be a valid string";
+
+// Each message below is one the server writes. The problems come from the builders in
+// `backend/libs/tz_ps_models/src/tz_ps_models/network_import.py` and the warnings from
+// the reader's own log lines; both were read off a real import of a file that produces
+// them. A message never repeats the place that `component_type`, `name` and `attribute`
+// carry, so a client may put the place in front of it.
+export const REFUSED_LINK_BUS: LocatedMessage = {
+	type: "value-required",
+	component_type: "Link",
+	name: "l0",
+	attribute: "bus0",
+	message:
+		"The value 5 is not valid, and the component cannot be built without it: Input should be a valid string. Correct the value in the file, then import it again.",
+};
+
+export const MISALIGNED_SERIES: LocatedMessage = {
+	type: "series-misaligned",
+	component_type: "Generator",
+	name: null,
+	attribute: "p_max_pu",
+	message:
+		"The series is written over rows that are not the network's own timesteps. Write the series over the file's own timesteps, or leave it out, then import the file again.",
+};
+
+export const STRUCTURED_TIMESTEPS: LocatedMessage = {
+	type: "structured-timesteps",
+	component_type: null,
+	name: null,
+	attribute: null,
+	message:
+		"The time axis holds (2030, 2030-01-01 00:00:00), which is several labels rather than one timestep. Write the file's time axis as one flat list of timesteps, then import it again.",
+};
+
+export const SKIPPED_ROW: LocatedMessage = {
+	type: "network-file-warning",
+	component_type: "Carrier",
+	name: null,
+	attribute: null,
+	message:
+		"The file holds a row with no name, so it was skipped, losing the 'co2_emissions' it held: a component needs a name",
+};
+
+export const VALUE_LEFT_OUT: LocatedMessage = {
+	type: "network-file-value-left-out",
+	component_type: "Generator",
+	name: "g0",
+	attribute: "efficiency",
+	message:
+		"The value 'x' is not valid, so it was left unset: Input should be a valid number, unable to parse string as a number",
+};
+
+export const SERIES_LEFT_OUT: LocatedMessage = {
+	type: "network-file-value-left-out",
+	component_type: "Generator",
+	name: "g0",
+	attribute: "p_max_pu",
+	message:
+		"The series holds 'a' at 2030-01-01 00:00:00, which is not valid, so the series was left out: Input should be a valid number, unable to parse string as a number",
+};
+
+// The cap the collector keeps, `MAX_KEPT_PROBLEMS` in the same module, and the cap the
+// import keeps its warnings under, `MAX_KEPT_WARNINGS` in `network_imports.py`. A list
+// shorter than its cap never carries a count of what was left out.
+export const MAX_KEPT_PROBLEMS = 100;
+export const MAX_KEPT_WARNINGS = 500;
+
+export function keptProblems(count = MAX_KEPT_PROBLEMS): LocatedMessage[] {
+	return Array.from({ length: count }, (_, at) => ({
+		...MISALIGNED_SERIES,
+		attribute: `p_max_pu_${at}`,
+	}));
+}
+
+export function moreProblems(beyond: number): LocatedMessage {
+	return {
+		type: "more-problems",
+		component_type: null,
+		name: null,
+		attribute: null,
+		message: `The file holds ${beyond} more problem${beyond === 1 ? "" : "s"} than this list shows. Correct the problems listed here, then import the file again to see the rest.`,
+	};
+}
+
+export function keptWarnings(
+	first: LocatedMessage[] = [],
+	count = MAX_KEPT_WARNINGS,
+): LocatedMessage[] {
+	const rest = Array.from({ length: count - first.length }, (_, at) => ({
+		...SKIPPED_ROW,
+		component_type: `Carrier${at}`,
+	}));
+	return [...first, ...rest];
+}
+
+// The listing the server writes into `error` beside the problems, from
+// `InvalidNetworkFileError._build_listing`. It spells each place as `build_location`
+// does, with dots, and the view never shows it beside the problems.
+export function problemListing(problems: readonly LocatedMessage[]): string {
+	const listed = problems
+		.map((problem) => `${dottedPlace(problem)} ${problem.message}`.trim())
+		.join("; ");
+	return `the file holds ${problems.length} problem${problems.length === 1 ? "" : "s"}: ${listed}`;
+}
+
+function dottedPlace({
+	component_type,
+	name,
+	attribute,
+}: LocatedMessage): string {
+	const parts =
+		attribute === null
+			? [component_type, name]
+			: [component_type ?? "", name ?? "", attribute];
+	return parts.filter((part) => part !== null).join(".");
+}

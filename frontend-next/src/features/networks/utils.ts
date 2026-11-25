@@ -380,9 +380,11 @@ export function ifMatch(version: string | undefined): Record<string, string> {
 	return version === undefined ? {} : { "If-Match": `"${version}"` };
 }
 
-/** The place one import message is about, empty when it names none. */
-// A component name can hold a dot, and a message may name no component, so the place
-// quotes the name rather than joining the three fields with dots.
+/**
+ * The place one import message is about, empty when it names none. A component name
+ * can hold a dot, so the place quotes the name rather than joining the fields with
+ * dots.
+ */
 export function buildPlace({
 	component_type,
 	name,

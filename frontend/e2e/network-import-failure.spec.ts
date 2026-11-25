@@ -85,10 +85,10 @@ test("a dropped file the reader refuses lists each place in the file behind Show
 		name: "Could not import numbers_for_buses.nc",
 	});
 	await expect(detail).toContainText(
-		"Link 'l0' bus0: 5 is not valid, and the Link needs one",
+		"Link 'l0' bus0: The value 5 is not valid, and the component cannot be built without it",
 	);
 	await expect(detail).toContainText(
-		"Link 'l0' bus1: 6 is not valid, and the Link needs one",
+		"Link 'l0' bus1: The value 6 is not valid, and the component cannot be built without it",
 	);
 	await expect(detail).toContainText("Correct the value in the file");
 	await expect(

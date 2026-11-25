@@ -20,13 +20,24 @@ import {
 	componentTypeSummary,
 	componentTypeSummaryPage,
 	fileFormat,
+	keptProblems,
+	keptWarnings,
+	MAX_KEPT_PROBLEMS,
+	MISALIGNED_SERIES,
+	moreProblems,
 	network,
 	networkImport,
 	networkPage,
+	problemListing,
 	project,
 	projectPage,
+	REFUSED_LINK_BUS,
+	SERIES_LEFT_OUT,
+	SKIPPED_ROW,
 	STRIPPED_REFUSAL,
+	STRUCTURED_TIMESTEPS,
 	UNREADABLE_WORDS,
+	VALUE_LEFT_OUT,
 } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
 import {
@@ -56,15 +67,7 @@ const SUCCEEDED = networkImport("i-1", {
 	started_at: "2026-10-09T09:00:01Z",
 	finished_at: "2026-10-09T09:00:04Z",
 	network: IMPORTED,
-	warnings: [
-		{
-			type: "network-file-warning",
-			component_type: "Carrier",
-			name: null,
-			attribute: null,
-			message: "A row with no name was skipped.",
-		},
-	],
+	warnings: [SKIPPED_ROW],
 });
 
 const PYPSA_NETCDF = fileFormat("pypsa-netcdf");
@@ -264,9 +267,7 @@ test("an import uploads the file, shows Importing… while it runs, and lands on
 	expect(summary).toHaveTextContent(
 		"3 timesteps, 2015-01-01T00:00 to 2015-01-01T02:00",
 	);
-	expect(summary).toHaveTextContent(
-		"1 warningCarrier: A row with no name was skipped.",
-	);
+	expect(summary).toHaveTextContent(`1 warningCarrier: ${SKIPPED_ROW.message}`);
 });
 
 test("a poll that fails once is tried again and the import still lands", async () => {
@@ -1128,20 +1129,8 @@ test("an import that left invalid values out counts them and leads to its warnin
 		...SUCCEEDED,
 		warnings: [
 			...SUCCEEDED.warnings,
-			{
-				type: "network-file-value-left-out",
-				component_type: "Generator",
-				name: "g0",
-				attribute: "p_nom",
-				message: "'lots' is not a valid p_nom, so it was left unset.",
-			},
-			{
-				type: "network-file-value-left-out",
-				component_type: "Generator",
-				name: "g1",
-				attribute: "p_max_pu",
-				message: "the series holds 'a', which is not valid.",
-			},
+			VALUE_LEFT_OUT,
+			{ ...SERIES_LEFT_OUT, name: "g1" },
 		],
 	});
 	arrangeLanding();
@@ -1170,7 +1159,11 @@ test("an import that left invalid values out counts them and leads to its warnin
 test("an import that dropped warnings says how many were not kept", async () => {
 	// Arrange
 	pollEveryTick();
-	arrangeImport(QUEUED, { ...SUCCEEDED, dropped_warnings: 4812 });
+	arrangeImport(QUEUED, {
+		...SUCCEEDED,
+		warnings: keptWarnings([SKIPPED_ROW]),
+		dropped_warnings: 4812,
+	});
 	arrangeLanding();
 	const dialog = await openLoadDialog();
 	await chooseFile(dialog);
@@ -1193,22 +1186,7 @@ test("an import that dropped warnings counts its invalid values as at least thos
 	pollEveryTick();
 	arrangeImport(QUEUED, {
 		...SUCCEEDED,
-		warnings: [
-			{
-				type: "network-file-value-left-out",
-				component_type: "Generator",
-				name: "g0",
-				attribute: "p_nom",
-				message: "'lots' is not a valid p_nom, so it was left unset.",
-			},
-			{
-				type: "network-file-value-left-out",
-				component_type: "Generator",
-				name: "g1",
-				attribute: "p_nom",
-				message: "'many' is not a valid p_nom, so it was left unset.",
-			},
-		],
+		warnings: keptWarnings([VALUE_LEFT_OUT, { ...VALUE_LEFT_OUT, name: "g1" }]),
 		dropped_warnings: 120,
 	});
 	arrangeLanding();
@@ -1381,49 +1359,14 @@ test("a failed import sends network_imported once, failed, with its reason", asy
 	});
 });
 
-const REFUSED_VALUE = {
-	type: "attribute-refused",
-	component_type: "Generator",
-	name: "gas 1",
-	attribute: "p_nom",
-	message:
-		"p_nom is 'a lot', which is not a number. Put a number in the file, then import it again.",
-};
-
-const MISALIGNED_SERIES = {
-	type: "series-misaligned",
-	component_type: "Generator",
-	name: null,
-	attribute: "p_max_pu",
-	message:
-		"The series holds 24 rows and the file holds 48 timesteps. Give the series one row for each timestep, then import it again.",
-};
-
-const STRUCTURED_TIMESTEPS = {
-	type: "structured-timesteps",
-	component_type: null,
-	name: null,
-	attribute: null,
-	message:
-		"The time axis holds a pair for each timestep. Write one label for each timestep, then import it again.",
-};
-
-const MORE_PROBLEMS = {
-	type: "more-problems",
-	component_type: null,
-	name: null,
-	attribute: null,
-	message: "The file holds 40 more problems. The server log holds them all.",
-};
-
+// Each problem's text is the server's own; `src/test/fixtures.ts` says where from.
 function refusedContent(problems: NetworkImport["problems"]): NetworkImport {
 	return networkImport("i-1", {
 		status: "failed",
 		started_at: "2026-10-09T09:00:01Z",
 		finished_at: "2026-10-09T09:00:02Z",
 		failure_reason: "invalid-network-values",
-		error:
-			"the file holds 1 problem: Generator.gas 1.p_nom p_nom is 'a lot', which is not a number. Put a number in the file, then import it again.",
+		error: problemListing(problems),
 		problems,
 	});
 }
@@ -1450,13 +1393,16 @@ async function failImportInDialog(failed: NetworkImport) {
 test("a failed import lists each place in the file it was refused at", async () => {
 	// Arrange
 	// Act
-	const failure = await failImportInDialog(refusedContent([REFUSED_VALUE]));
+	const failure = await failImportInDialog(
+		refusedContent([REFUSED_LINK_BUS, MISALIGNED_SERIES]),
+	);
 
 	// Assert
 	expect(
-		failure.getByText(
-			"Generator 'gas 1' p_nom: p_nom is 'a lot', which is not a number. Put a number in the file, then import it again.",
-		),
+		failure.getByText(`Link 'l0' bus0: ${REFUSED_LINK_BUS.message}`),
+	).toBeInTheDocument();
+	expect(
+		failure.getByText(`Generator p_max_pu: ${MISALIGNED_SERIES.message}`),
 	).toBeInTheDocument();
 });
 
@@ -1467,51 +1413,80 @@ test("a problem about a series names its component type and attribute, and no co
 
 	// Assert
 	expect(
-		failure.getByText(
-			"Generator p_max_pu: The series holds 24 rows and the file holds 48 timesteps. Give the series one row for each timestep, then import it again.",
-		),
+		failure.getByText(`Generator p_max_pu: ${MISALIGNED_SERIES.message}`),
 	).toBeInTheDocument();
+	expect(failure.queryByText(/Generator\.\.p_max_pu/)).not.toBeInTheDocument();
 });
 
 test("a problem that names no place in the file shows its message alone", async () => {
 	// Arrange
 	// Act
 	const failure = await failImportInDialog(
-		refusedContent([STRUCTURED_TIMESTEPS, MORE_PROBLEMS]),
+		refusedContent([STRUCTURED_TIMESTEPS]),
 	);
 
 	// Assert
+	expect(failure.getByText(STRUCTURED_TIMESTEPS.message)).toBeInTheDocument();
+});
+
+test("a file with more problems than the list shows says how many are left", async () => {
+	// Arrange
+	const beyond = moreProblems(40);
+
+	// Act
+	const failure = await failImportInDialog(
+		refusedContent([...keptProblems(), beyond]),
+	);
+
+	// Assert
+	expect(failure.getAllByRole("listitem")).toHaveLength(MAX_KEPT_PROBLEMS + 1);
+	expect(failure.getByText(beyond.message)).toBeInTheDocument();
+});
+
+test("a list of problems too tall to show at once scrolls, so a keyboard reaches the rest", async () => {
+	// Arrange
+	// Act
+	const failure = await failImportInDialog(refusedContent(keptProblems()));
+
+	// Assert
+	expect(failure.getAllByRole("listitem")).toHaveLength(MAX_KEPT_PROBLEMS);
+	// A `ScrollArea` viewport takes a tab stop of its own while it overflows, which
+	// jsdom cannot measure, so the test pins the viewport the list sits in.
 	expect(
-		failure.getByText(
-			"The time axis holds a pair for each timestep. Write one label for each timestep, then import it again.",
-		),
-	).toBeInTheDocument();
-	expect(
-		failure.getByText(
-			"The file holds 40 more problems. The server log holds them all.",
-		),
-	).toBeInTheDocument();
+		failure.getByRole("list").closest("[data-slot='scroll-area-viewport']"),
+	).not.toBeNull();
 });
 
 test("a failed import keeps its warnings in a part that starts closed", async () => {
 	// Arrange
-	const failed = refusedContent([REFUSED_VALUE]);
 	const failure = await failImportInDialog({
-		...failed,
-		warnings: SUCCEEDED.warnings,
-		dropped_warnings: 7,
+		...refusedContent([REFUSED_LINK_BUS]),
+		warnings: [SKIPPED_ROW, SERIES_LEFT_OUT],
 	});
-	expect(
-		failure.queryByText("Carrier: A row with no name was skipped."),
-	).not.toBeInTheDocument();
+	const shown = `Carrier: ${SKIPPED_ROW.message}`;
+	expect(failure.queryByText(shown)).not.toBeInTheDocument();
 
 	// Act
-	await userEvent.click(failure.getByRole("button", { name: "1 warning" }));
+	await userEvent.click(failure.getByRole("button", { name: "2 warnings" }));
 
 	// Assert
+	expect(failure.getByText(shown)).toBeInTheDocument();
 	expect(
-		failure.getByText("Carrier: A row with no name was skipped."),
+		failure.getByText(`Generator 'g0' p_max_pu: ${SERIES_LEFT_OUT.message}`),
 	).toBeInTheDocument();
+});
+
+test("a failed import that dropped warnings says how many it did not keep", async () => {
+	// Arrange
+	// Act
+	const failure = await failImportInDialog({
+		...refusedContent([REFUSED_LINK_BUS]),
+		warnings: keptWarnings([SKIPPED_ROW]),
+		dropped_warnings: 7,
+	});
+	await userEvent.click(failure.getByRole("button", { name: "500 warnings" }));
+
+	// Assert
 	expect(
 		failure.getByText(
 			"7 more warnings were not kept; the server log holds them all.",
@@ -1522,15 +1497,16 @@ test("a failed import keeps its warnings in a part that starts closed", async ()
 test("the technical detail is left out while the import holds problems", async () => {
 	// Arrange
 	// Act
-	const failure = await failImportInDialog(refusedContent([REFUSED_VALUE]));
+	const failed = refusedContent([REFUSED_LINK_BUS]);
+
+	// Act
+	const failure = await failImportInDialog(failed);
 
 	// Assert
 	expect(
 		failure.queryByRole("button", { name: "Technical detail" }),
 	).not.toBeInTheDocument();
-	expect(
-		failure.queryByText("the file holds 1 problem: Generator 'gas 1' p_nom"),
-	).not.toBeInTheDocument();
+	expect(failure.queryByText(String(failed.error))).not.toBeInTheDocument();
 });
 
 test("an import with no problems holds its technical detail in a closed part, which can be copied", async () => {
@@ -1598,8 +1574,8 @@ test("a failed import's toast opens the same detail with Show details", async ()
 	// Arrange
 	pollEveryTick();
 	arrangeImport(QUEUED, {
-		...refusedContent([REFUSED_VALUE]),
-		warnings: SUCCEEDED.warnings,
+		...refusedContent([REFUSED_LINK_BUS]),
+		warnings: [SKIPPED_ROW],
 	});
 	const dialog = await openLoadDialog();
 	await chooseFile(dialog);
@@ -1625,9 +1601,7 @@ test("a failed import's toast opens the same detail with Show details", async ()
 		}),
 	);
 	expect(
-		detail.getByText(
-			"Generator 'gas 1' p_nom: p_nom is 'a lot', which is not a number. Put a number in the file, then import it again.",
-		),
+		detail.getByText(`Link 'l0' bus0: ${REFUSED_LINK_BUS.message}`),
 	).toBeInTheDocument();
 	expect(detail.getByRole("button", { name: "1 warning" })).toBeInTheDocument();
 });

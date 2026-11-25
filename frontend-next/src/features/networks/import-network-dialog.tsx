@@ -685,7 +685,9 @@ function ImportProgress({
 					))}
 				</ul>
 				{status === "failed" && imported !== undefined && (
-					<ImportFailureNotice imported={imported} className={failureClass} />
+					<div role="alert" className={failureClass}>
+						<ImportFailureNotice imported={imported} />
+					</div>
 				)}
 				{detail !== undefined && (
 					<p role="alert" className={failureClass}>

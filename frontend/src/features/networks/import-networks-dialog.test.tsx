@@ -23,8 +23,10 @@ import {
 	network,
 	networkImport,
 	networkPage,
+	problemListing,
 	project,
 	projectPage,
+	REFUSED_LINK_BUS,
 	UNREADABLE_WORDS,
 } from "#/test/fixtures";
 import { problemResponse } from "#/test/problem";
@@ -1278,18 +1280,8 @@ test("a failed row opens the import's detail, which lists each place in the file
 		status: "failed",
 		file_name: "a.nc",
 		failure_reason: "invalid-network-values",
-		error:
-			"the file holds 1 problem: Generator.gas 1.p_nom p_nom is 'a lot', which is not a number. Put a number in the file, then import it again.",
-		problems: [
-			{
-				type: "attribute-refused",
-				component_type: "Generator",
-				name: "gas 1",
-				attribute: "p_nom",
-				message:
-					"p_nom is 'a lot', which is not a number. Put a number in the file, then import it again.",
-			},
-		],
+		error: problemListing([REFUSED_LINK_BUS]),
+		problems: [REFUSED_LINK_BUS],
 	}));
 	await importFolder(directory("scenarios", [fakeFile("a.nc")]));
 	await userEvent.click(importButton());
@@ -1309,8 +1301,6 @@ test("a failed row opens the import's detail, which lists each place in the file
 		await screen.findByRole("dialog", { name: "Could not import a.nc" }),
 	);
 	expect(
-		detail.getByText(
-			"Generator 'gas 1' p_nom: p_nom is 'a lot', which is not a number. Put a number in the file, then import it again.",
-		),
+		detail.getByText(`Link 'l0' bus0: ${REFUSED_LINK_BUS.message}`),
 	).toBeInTheDocument();
 });

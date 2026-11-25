@@ -1,6 +1,7 @@
 import type { LocatedMessage } from "@tz-ps-conductor/sdk/generated/model/locatedMessage";
 import type { Ref } from "react";
 import { plural } from "#/lib/format-number";
+import { ScrollArea } from "#/ui/components/scroll-area";
 
 // A component name can hold a dot, and a message may name no component, so the place
 // quotes the name rather than joining the three fields with dots.
@@ -50,16 +51,20 @@ export function ImportMessageList({
 }) {
 	return (
 		<>
-			<ul
-				ref={listRef}
-				tabIndex={-1}
-				aria-labelledby={labelledBy}
-				className="max-h-40 list-disc overflow-y-auto break-words ps-4"
-			>
-				{keyed(messages).map(({ key, line }) => (
-					<li key={key}>{line}</li>
-				))}
-			</ul>
+			{/* `ScrollArea` makes its viewport a tab stop while it overflows, so a
+			    keyboard reaches a list taller than the 10rem it shows. */}
+			<ScrollArea className="max-h-40">
+				<ul
+					ref={listRef}
+					tabIndex={-1}
+					aria-labelledby={labelledBy}
+					className="list-disc break-words ps-4"
+				>
+					{keyed(messages).map(({ key, line }) => (
+						<li key={key}>{line}</li>
+					))}
+				</ul>
+			</ScrollArea>
 			{dropped > 0 && <div>{droppedWords(dropped)}</div>}
 		</>
 	);

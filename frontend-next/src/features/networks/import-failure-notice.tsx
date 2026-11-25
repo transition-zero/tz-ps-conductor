@@ -3,7 +3,6 @@ import { useLingui } from "@lingui/react/macro";
 import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import { CopyButton } from "@/components/copy-button";
 import { ImportMessageList } from "@/features/networks/import-message-list";
-import { cn } from "@/lib/utils";
 import {
 	Collapsible,
 	CollapsibleContent,
@@ -11,12 +10,9 @@ import {
 } from "@/ui/collapsible";
 import { ChevronUpIcon } from "@/ui/icons";
 
-/** Each place the file was refused at, or the server's text with a Copy when it named none. */
-export function ImportFailureNoticeReason({
-	imported,
-}: {
-	imported: NetworkImport;
-}) {
+// Each place the file was refused at, or the server's text with a Copy when it named
+// none.
+function ImportFailureNoticeReason({ imported }: { imported: NetworkImport }) {
 	const { t } = useLingui();
 	if (imported.problems.length > 0) {
 		return <ImportMessageList messages={imported.problems} />;
@@ -32,21 +28,15 @@ export function ImportFailureNoticeReason({
 	);
 }
 
-/** The warnings the import kept sit in a part that starts closed. */
-export function ImportFailureNotice({
-	imported,
-	className,
-}: {
-	imported: NetworkImport;
-	className?: string;
-}) {
+/**
+ * The warnings the import kept sit in a part that starts closed. It carries no
+ * `role="alert"`: a toast root has a role of its own, which would announce it twice.
+ */
+export function ImportFailureNotice({ imported }: { imported: NetworkImport }) {
 	const { t } = useLingui();
 	const { warnings } = imported;
 	return (
-		<div
-			role="alert"
-			className={cn("flex min-w-0 flex-col items-start gap-1.5", className)}
-		>
+		<div className="flex min-w-0 flex-col items-start gap-1.5">
 			<ImportFailureNoticeReason imported={imported} />
 			{warnings.length > 0 && (
 				<Collapsible className="flex w-full min-w-0 flex-col gap-1 text-warning">
