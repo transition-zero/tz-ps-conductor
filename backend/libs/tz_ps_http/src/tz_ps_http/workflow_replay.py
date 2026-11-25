@@ -92,6 +92,12 @@ def _add_variable(
     if not isinstance(framework, str):
         _add_plain_variable(workflow, variable, value_type, place)
         return
+    if value_type is not NetworkRef:
+        raise InvalidWorkflowError(
+            f"{place}.framework",
+            f"a framework belongs to a variable that names a network, and {variable.type!r} "
+            "does not",
+        )
     _add_network_variable(workflow, variable, value_type, framework, place)
 
 
@@ -426,16 +432,28 @@ def _build_plain_value(given: JsonValue, annotation: Any, place: str) -> Any:
 def _holds_the_value(annotation: Any, given: JsonValue) -> bool:
     """Whether the annotation already reads the JSON value as it stands, so no other member
     of a union may convert it. ``int | float`` given a whole number keeps the integer, where
-    ``float`` alone still reads 20 as 20.0. An Enum or a model never holds its JSON form."""
+    ``float`` alone still reads 20 as 20.0.
+
+    ``Any`` holds every value, and `isinstance` refuses it as a second argument. A
+    parameterized member is asked about its origin, so ``list[str]`` holds a JSON list. The
+    four shapes ``_build_conversion`` converts never hold their JSON form: an Enum, a model,
+    a tuple, and a list of models.
+    """
     annotation = _remove_metadata(annotation)
-    if not isinstance(annotation, type):
+    if annotation is Any:
+        return True
+    held = get_origin(annotation) or annotation
+    if not isinstance(held, type):
         return False
-    if issubclass(annotation, Enum | BaseModel):
+    if issubclass(held, Enum | BaseModel) or held is tuple:
         return False
-    return isinstance(given, annotation)
+    if _is_list_of_models(annotation):
+        return False
+    return isinstance(given, held)
 
 
 def _list_union_members(annotation: Any) -> list[Any]:
+    annotation = _remove_metadata(annotation)
     if get_origin(annotation) in _UNION_ORIGINS:
         return [
             member for argument in get_args(annotation) for member in _list_union_members(argument)

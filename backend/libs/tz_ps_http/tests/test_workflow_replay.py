@@ -11,10 +11,10 @@ import ast
 import inspect
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Annotated, get_args
+from typing import Annotated, Any, get_args
 
 import pytest
-from pydantic import Field, JsonValue
+from pydantic import MISSING, Field, JsonValue
 from tz_ps_http import workflow_forms, workflow_replay
 from tz_ps_http.errors import InvalidWorkflowError
 from tz_ps_http.workflow_forms import WorkflowForm, WorkflowStepNode, build_workflow_form
@@ -323,3 +323,41 @@ def test_a_whole_number_stays_an_integer_where_the_parameter_takes_either() -> N
     operand = bool | int | float | str | None
     assert isinstance(workflow_replay._build_plain_value(20, operand, "place"), int)
     assert isinstance(workflow_replay._build_plain_value(20, float, "place"), float)
+
+
+def test_an_any_annotation_holds_its_json_value_rather_than_raising() -> None:
+    """`isinstance` refuses `Any` as its second argument, so the predicate must answer
+    before it reaches the call. A step parameter annotated `Any` takes the JSON value."""
+    assert workflow_replay._build_plain_value(20, Any, "place") == 20
+
+
+def test_a_parameterized_union_member_holds_its_json_value() -> None:
+    """A generic alias is not a `type`, so the predicate asks its origin instead. Without
+    that the list is not held, and the tuple member converts the JSON list to a tuple."""
+    built = workflow_replay._build_plain_value(["a", "b"], list[str] | tuple[str, str], "place")
+
+    assert built == ["a", "b"]
+    assert isinstance(built, list)
+
+
+def test_an_annotated_union_is_split_into_its_members() -> None:
+    """`Annotated` wraps the union, so a replay that did not strip it first saw one member
+    and skipped the conversion of every branch."""
+    members = workflow_replay._list_union_members(Annotated[tuple[str, str] | None, "note"])
+
+    assert len(members) == 2
+
+
+def test_a_framework_on_a_variable_that_names_no_network_is_refused() -> None:
+    """`add_network_variable` ignores the declared type and makes a `NetworkRef` variable, so
+    without this a form declaring `int` with a framework and no default replayed as a network
+    variable. A variable that holds a default is refused by the builder instead, for naming a
+    default the network type does not hold, which names the wrong cause."""
+    form = build_workflow_form(_build_raise_gas()._graph)
+    held = form.variables[2]
+    assert held.type == "int"
+    held.framework = "pypsa"
+    held.default = MISSING
+
+    with pytest.raises(InvalidWorkflowError, match="framework"):
+        build_workflow(form)
