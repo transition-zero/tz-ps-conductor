@@ -5098,6 +5098,7 @@ msgstr "Succeeded"
 msgid "Succeeded · {value}"
 msgstr "Succeeded · {value}"
 
+#: src/features/home/recent-runs.tsx
 #: src/features/runs/run-status-label.tsx
 msgid "Succeeded · partly converged"
 msgstr "Succeeded · partly converged"

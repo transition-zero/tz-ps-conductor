@@ -36,11 +36,12 @@ export function useResultsReplaced(
 	useEffect(() => {
 		if (!asks || id === undefined || settledAt !== undefined) return;
 		setSettled({ id, at: Date.now() });
-		// A landing's refresh may already be reading it, and that read counts.
-		void queryClient.refetchQueries(
-			{ queryKey: getGetNetworkQueryKey(project, name), exact: true },
-			{ cancelRefetch: false },
-		);
+		// Cancels a read already under way: it may have been sent before the run wrote
+		// its version, and would answer after `settledAt` as though read after it.
+		void queryClient.refetchQueries({
+			queryKey: getGetNetworkQueryKey(project, name),
+			exact: true,
+		});
 	}, [asks, settledAt, id, queryClient, project, name]);
 
 	const current = network.data?.version_id;

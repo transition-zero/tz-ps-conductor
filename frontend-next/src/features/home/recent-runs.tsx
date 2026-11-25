@@ -86,7 +86,11 @@ function RunCard({ run }: { run: Run }) {
 			<span className="flex items-center justify-between gap-3 text-xs">
 				<span className="flex min-w-0 items-center gap-1.5 text-foreground-secondary">
 					<RunStatusDot status={run.status} partly={isPartlyConverged(run)} />
-					<span className="truncate">{words[run.status]}</span>
+					<span className="truncate">
+						{isPartlyConverged(run)
+							? t`Succeeded · partly converged`
+							: words[run.status]}
+					</span>
 				</span>
 				<span className="shrink-0 text-foreground-faint">
 					{relative(run.started_at ?? run.submitted_at)}

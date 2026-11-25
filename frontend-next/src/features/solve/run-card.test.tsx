@@ -6,6 +6,7 @@ import type {
 	SolveOption,
 	SolveOptionGroup,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
@@ -22,6 +23,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test, vi } from "vitest";
+import { recentRunsQueryOptions } from "@/features/runs/utils";
 import {
 	act,
 	renderWithRouter,
@@ -1185,6 +1187,63 @@ test("the page's Solve is primary when a later edit replaced the results, as the
 	expect(panel.getByRole("button", { name: "Solve" })).toHaveClass(
 		"bg-primary",
 	);
+});
+
+test("on storage that keeps no history, a network read sent before the run settled that answers after it is not read as replaced", async () => {
+	// Arrange
+	keepsHistory = false;
+	currentVersion = "id4";
+	listed = [run("running")];
+	const { queryClient } = await renderWithRouter({ initialLocation: SOLVE });
+	const card = within(await screen.findByRole("region", { name: "Run" }));
+	await card.findByRole("button", { name: "Cancel solve" });
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	let holding = true;
+	server.use(
+		http.get("*/projects/gb/networks/zonal", async ({ request }) => {
+			if (new URL(request.url).searchParams.has("version") || !holding)
+				return undefined;
+			holding = false;
+			await held;
+			return HttpResponse.json(
+				getGetNetworkResponseMock({
+					project: "gb",
+					name: "zonal",
+					framework: "PyPSA",
+					version_id: "id4",
+					results_run_id: null,
+					metadata: {},
+				}),
+			);
+		}),
+	);
+	void queryClient.refetchQueries({
+		queryKey: getGetNetworkQueryKey("gb", "zonal"),
+		exact: true,
+	});
+	await waitFor(() => expect(holding).toBe(false));
+
+	// Act
+	currentVersion = "id5";
+	const landed = run("succeeded", { output_version_id: "id5" });
+	act(() =>
+		queryClient.setQueryData(recentRunsQueryOptions("gb", "zonal").queryKey, {
+			items: [landed],
+			total: 1,
+			limit: 10,
+			offset: 0,
+		}),
+	);
+	await card.findByRole("link", { name: "View results" });
+	release();
+	await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+
+	// Assert
+	expect(card.queryByText("A later edit replaced this version.")).toBeNull();
+	expect(card.getByRole("link", { name: "View results" })).toBeVisible();
 });
 
 test("a small number in the chips shows as entered, inside a mapping too", async () => {

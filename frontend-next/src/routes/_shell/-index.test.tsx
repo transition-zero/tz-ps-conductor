@@ -202,6 +202,31 @@ test("recent runs show the latest first, and a running one settles without more 
 	expect(requests).toBe(settled);
 });
 
+test("a power flow that partly converged says so on its card, and a clean success does not", async () => {
+	// Arrange
+	server.use(
+		getListRunsMockHandler(
+			page([
+				{
+					...run("r1", "succeeded", 1),
+					warnings: [{ type: "pf-not-converged", detail: "Not everywhere." }],
+				},
+				{ ...run("r2", "succeeded", 10), warnings: [] },
+			]),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	const cards = await (await section("Recent runs")).findAllByRole("link");
+	expect(cards.map((card) => card.textContent)).toEqual([
+		expect.stringMatching(/^r1Succeeded · partly converged\d/),
+		expect.stringMatching(/^r2Succeeded\d/),
+	]);
+});
+
 test("opening Home reads each list once", async () => {
 	// Arrange
 	let runReads = 0;
