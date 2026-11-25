@@ -112,7 +112,8 @@ export function ImportTray() {
 					</Button>
 				</div>
 				<ScrollArea className="max-h-96">
-					<ul>
+					{/* ScrollArea's content is min-width fit-content; containment keeps a long name from widening it. */}
+					<ul className="contain-inline-size">
 						{[...entries].sort(byRank).map((entry) => (
 							<li key={entry.id} className="border-b last:border-b-0">
 								<TrayRow entry={entry} />
@@ -161,14 +162,16 @@ function Row({
 			<span className="mt-0.5 shrink-0 [&_svg]:size-4">{icon}</span>
 			<div className="flex min-w-0 flex-1 flex-col gap-0.5 text-xs">
 				<div className="flex items-baseline gap-2">
-					<span className="text-sm font-medium">{title}</span>
+					<span className="truncate text-sm font-medium" title={title}>
+						{title}
+					</span>
 					{fileName && (
 						<span className="truncate text-muted-foreground">{fileName}</span>
 					)}
 				</div>
 				{children}
 			</div>
-			{action && <div className="self-center">{action}</div>}
+			{action && <div className="shrink-0 self-center">{action}</div>}
 		</div>
 	);
 }
