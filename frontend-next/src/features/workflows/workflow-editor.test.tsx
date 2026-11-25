@@ -48,6 +48,29 @@ describe("the workflow editor", () => {
 		expect(rows.at(-1)).toHaveTextContent("held");
 	});
 
+	it("widens the dock from the keyboard, keeps the width, and resets it", async () => {
+		server.use(...buildDemoHandlers());
+		const user = userEvent.setup();
+		await renderWithRouter({
+			initialLocation: "/projects/Demo/workflows/raise-gas",
+		});
+		const dock = await screen.findByRole("complementary", { name: "Dock" });
+		const handle = within(dock).getByRole("separator", {
+			name: "Resize the dock",
+		});
+
+		handle.focus();
+		await user.keyboard("{ArrowLeft}");
+
+		expect(dock).toHaveStyle({ width: "280px" });
+		expect(localStorage.getItem("conductor.workflow-dock-width")).toBe("280");
+
+		await user.keyboard("{Home}");
+
+		expect(dock.style.width).toBe("");
+		expect(localStorage.getItem("conductor.workflow-dock-width")).toBeNull();
+	});
+
 	it("shows the check's refusal on the value it names", async () => {
 		server.use(...buildDemoHandlers());
 		const user = userEvent.setup();

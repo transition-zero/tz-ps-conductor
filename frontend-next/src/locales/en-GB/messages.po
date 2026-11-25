@@ -4407,6 +4407,10 @@ msgstr "Reset to default ({shown})"
 msgid "Resize table"
 msgstr "Resize table"
 
+#: src/features/workflows/editor-dock.tsx
+msgid "Resize the dock"
+msgstr "Resize the dock"
+
 #: src/features/shell/restore-version.tsx
 #: src/features/workflows/workflow-history.tsx
 msgid "Restore"
