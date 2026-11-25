@@ -235,9 +235,22 @@ test("a 950 px window keeps the Name column wide enough to read a long name", as
 	await page.goto("/");
 
 	// Assert
-	const name = page
+	const header = page
 		.getByRole("grid", { name: "Networks" })
 		.getByRole("columnheader", { name: /^Name/ });
-	await expect(name).toBeVisible();
-	expect((await name.boundingBox())?.width).toBeGreaterThanOrEqual(180);
+	await expect(header).toBeVisible();
+	expect((await header.boundingBox())?.width).toBeGreaterThanOrEqual(180);
+
+	await header.hover();
+	const edge = await header.evaluate((cell) => {
+		const handle = cell.querySelector(".ag-header-cell-resize");
+		return handle === null
+			? null
+			: getComputedStyle(handle, "::after").backgroundColor;
+	});
+	expect(edge).not.toBe("rgba(0, 0, 0, 0)");
+
+	// The name's own tooltip then covers the header, so this hover comes last.
+	await page.getByRole("link", { name: network }).hover();
+	await expect(page.locator("[data-slot=tooltip-content]")).toHaveText(network);
 });

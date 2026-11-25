@@ -21,7 +21,8 @@ const overrides = createPart({
 .ag-cell-label-container:has(.column-header-end) .ag-sort-indicator-container { order: 4; }
 .ag-cell-label-container:has(.column-header-end) .ag-sort-indicator-icon:not(.ag-hidden) { margin-inline-start: 6px; }
 .ag-overlay-wrapper > .ag-react-container { width: 100%; }
-.ag-cell.ag-cell-focus:not(.ag-cell-range-selected):not(:focus-visible) { border-color: transparent; }`,
+.ag-cell.ag-cell-focus:not(.ag-cell-range-selected):not(:focus-visible) { border-color: transparent; }
+.ag-header-cell:hover .ag-header-cell-resize::after, .ag-header-cell-resize:hover::after { background-color: var(--border-strong); }`,
 });
 
 const NO_EDGE = "0 0 transparent";
@@ -59,7 +60,9 @@ export const gridTheme = themeQuartz
 		headerTextColor: "var(--foreground-secondary)",
 		headerFontSize: 13,
 		headerFontWeight: 600,
+		// Drawn only under the pointer, by the hover rule in `overrides` above.
 		headerColumnResizeHandleColor: "transparent",
+		headerColumnResizeHandleHeight: "50%",
 		rowHoverColor: "var(--accent)",
 		selectedRowBackgroundColor:
 			"color-mix(in srgb, var(--brand) 7%, transparent)",

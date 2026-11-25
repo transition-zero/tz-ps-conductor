@@ -16,6 +16,7 @@ import {
 	fromGridSort,
 	toGridSort,
 } from "@/components/data-grid";
+import { OverflowTooltip } from "@/components/overflow-tooltip";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
 import { DeleteProjectsDialog } from "@/features/projects/delete-projects-dialog";
 import { ProjectMenu } from "@/features/projects/project-menu";
@@ -49,7 +50,12 @@ function NameCell({ data }: Cell) {
 }
 
 function DescriptionCell({ value }: Cell<string>) {
-	return <span className="block truncate text-muted-foreground">{value}</span>;
+	return (
+		<OverflowTooltip
+			text={value ?? ""}
+			render={<span className="block truncate text-muted-foreground" />}
+		/>
+	);
 }
 
 function UpdatedCell({ value }: Cell<string>) {

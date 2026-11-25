@@ -1,17 +1,39 @@
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
-import { getListAllNetworksMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import {
+	getGetNetworkMockHandler,
+	getGetNetworkSnapshotWeightingsMockHandler,
+	getListAllNetworksMockHandler,
+	getListNetworkVersionsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetProjectResponseMock,
 	getListProjectsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
-import { fireEvent, renderWithRouter, screen, waitFor } from "@/test/render";
+import {
+	fireEvent,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+} from "@/test/render";
 import { server } from "@/test/server";
 
 const LONG_NAME = "second-generation-decarbonisation-pathway";
+
+// jsdom lays nothing out, so every element measures zero and nothing is ever clipped.
+function clipEveryLink() {
+	Object.defineProperty(HTMLAnchorElement.prototype, "scrollWidth", {
+		configurable: true,
+		get: () => 400,
+	});
+	onTestFinished(() => {
+		Reflect.deleteProperty(HTMLAnchorElement.prototype, "scrollWidth");
+	});
+}
 
 const page = <T,>(items: T[]) => ({
 	items,
@@ -41,18 +63,40 @@ beforeEach(() => {
 		),
 		getListAllNetworksMockHandler(page([network])),
 		getListFrameworkComponentTypesMockHandler({ items: [] }),
+		// A hover over a row's link makes the router preload that network's page.
+		getGetNetworkMockHandler(),
+		getGetNetworkSnapshotWeightingsMockHandler(),
+		getListNetworkVersionsMockHandler(),
 	);
 });
 
-test("a name the column truncates still shows in full on a hover", async () => {
-	// Arrange, Act
+test("a hover over a name the column clips shows the name in full", async () => {
+	// Arrange
+	clipEveryLink();
+	const user = userEvent.setup();
 	await renderWithRouter({ initialLocation: "/" });
 
+	// Act
+	await user.hover(await screen.findByRole("link", { name: LONG_NAME }));
+
 	// Assert
-	expect(await screen.findByRole("link", { name: LONG_NAME })).toHaveAttribute(
-		"title",
-		LONG_NAME,
+	await waitFor(() =>
+		expect(
+			document.querySelector("[data-slot=tooltip-content]"),
+		).toHaveTextContent(LONG_NAME),
 	);
+}, 20000);
+
+test("a hover over a name the column shows in full opens no tooltip", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Act
+	await user.hover(await screen.findByRole("link", { name: LONG_NAME }));
+
+	// Assert
+	expect(document.querySelector("[data-slot=tooltip-content]")).toBeNull();
 }, 20000);
 
 test("a drag of the Name header's edge makes the column wider", async () => {

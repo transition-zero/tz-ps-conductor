@@ -11,6 +11,7 @@ import {
 	type DataGridHandle,
 	type DataGridSort,
 } from "@/components/data-grid";
+import { OverflowTooltip } from "@/components/overflow-tooltip";
 import { LastSolve } from "@/features/networks/last-solve";
 import { NetworkMenu } from "@/features/networks/network-menu";
 import { QuickLook } from "@/features/networks/quick-look";
@@ -41,14 +42,16 @@ function NameCell({ data, onQuickLook }: QuickLookCell) {
 	if (!data) return null;
 	return (
 		<div className="flex min-w-0 items-center gap-2.5">
-			<Link
-				to="/projects/$project/networks/$name"
-				params={{ project: data.project, name: data.name }}
-				title={data.name}
-				className="truncate font-medium hover:underline"
-			>
-				{data.name}
-			</Link>
+			<OverflowTooltip
+				text={data.name}
+				render={
+					<Link
+						to="/projects/$project/networks/$name"
+						params={{ project: data.project, name: data.name }}
+						className="truncate font-medium hover:underline"
+					/>
+				}
+			/>
 			<Button
 				variant="ghost"
 				size="icon-xs"
