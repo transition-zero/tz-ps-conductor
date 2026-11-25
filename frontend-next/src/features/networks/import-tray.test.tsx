@@ -193,6 +193,10 @@ test("a success stays in the tray until opened", async () => {
 	// Assert
 	expect(tray.getByText("Imported SciGRID 2035")).toBeVisible();
 	expect(tray.getByRole("button", { name: "Open" })).toBeVisible();
+	await userEvent.click(tray.getByRole("button", { name: "Dismiss" }));
+	await waitFor(() =>
+		expect(screen.queryByRole("button", { name: /^Imports/ })).toBeNull(),
+	);
 });
 
 test("after three failed checks the entry says it cannot check, and Stop following drops it", async () => {

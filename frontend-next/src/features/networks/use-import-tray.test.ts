@@ -3,6 +3,8 @@ import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/network
 import { afterEach, expect, test, vi } from "vitest";
 import {
 	readStoredImports,
+	rememberUpload,
+	uploadOf,
 	useImportTray,
 } from "@/features/networks/use-import-tray";
 
@@ -213,4 +215,43 @@ test("a late running answer does not take back an end another tab stored", () =>
 
 	// Assert
 	expect(useImportTray.getState().entries[0]?.status).toBe("succeeded");
+});
+
+test("another tab's list does not replace this tab's while this tab could not store", () => {
+	// Arrange
+	useImportTray.getState().track(anImport({ id: "stored" }));
+	const write = vi
+		.spyOn(Storage.prototype, "setItem")
+		.mockImplementation(() => {
+			throw new DOMException("full", "QuotaExceededError");
+		});
+	useImportTray.getState().track(anImport({ id: "unstored" }));
+	write.mockRestore();
+
+	// Act
+	window.dispatchEvent(
+		new StorageEvent("storage", { key: "conductor.imports" }),
+	);
+
+	// Assert
+	expect(useImportTray.getState().entries.map((entry) => entry.id)).toEqual([
+		"unstored",
+		"stored",
+	]);
+});
+
+test("Clear finished releases the files of the imports it removes", () => {
+	// Arrange
+	const tray = useImportTray.getState();
+	rememberUpload("done", { file: new File(["x"], "a.nc"), format: "f" });
+	tray.track(anImport({ id: "done", status: "succeeded" }));
+	rememberUpload("failed", { file: new File(["x"], "b.nc"), format: "f" });
+	tray.track(anImport({ id: "failed", status: "failed" }));
+
+	// Act
+	tray.clearFinished();
+
+	// Assert
+	expect(uploadOf("done")).toBeUndefined();
+	expect(uploadOf("failed")).toBeDefined();
 });

@@ -47,7 +47,7 @@ const byRank = (a: TrayEntry, b: TrayEntry) =>
 	Date.parse(b.submitted_at) - Date.parse(a.submitted_at);
 
 export function ImportTray() {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const entries = useImportTray((state) => state.entries);
 	const open = useImportTray((state) => state.open);
 	const setOpen = useImportTray((state) => state.setOpen);
@@ -57,9 +57,11 @@ export function ImportTray() {
 
 	const running = entries.filter((entry) => !isFinished(entry.status)).length;
 	const failed = entries.filter((entry) => entry.status === "failed").length;
+	const runningCount = i18n.number(running);
+	const failedCount = i18n.number(failed);
 	const counts = [
-		running > 0 ? t`${running} running` : undefined,
-		failed > 0 ? t`${failed} failed` : undefined,
+		running > 0 ? t`${runningCount} running` : undefined,
+		failed > 0 ? t`${failedCount} failed` : undefined,
 	].filter((part) => part !== undefined);
 
 	return (
@@ -79,7 +81,7 @@ export function ImportTray() {
 				{running > 0 ? (
 					<>
 						<Loader2Icon className="animate-spin" />
-						{t`Importing ${running}`}
+						{t`Importing ${runningCount}`}
 					</>
 				) : (
 					<>
@@ -317,15 +319,21 @@ function SucceededRow({ entry }: { entry: TrayEntry }) {
 	const summary = useImportedSummary()(entry.counts);
 	const ago = useRelativeTime();
 	const open = useOpenImported();
+	const forget = useImportTray((state) => state.forget);
 	const name = entry.name;
 	return (
 		<Row
 			icon={<CircleCheckIcon className="text-success" />}
 			title={t`Imported ${name}`}
 			action={
-				<Button size="sm" onClick={() => void open(entry)}>
-					{t`Open`}
-				</Button>
+				<div className="flex gap-1">
+					<Button variant="ghost" size="sm" onClick={() => forget(entry.id)}>
+						{t`Dismiss`}
+					</Button>
+					<Button size="sm" onClick={() => void open(entry)}>
+						{t`Open`}
+					</Button>
+				</div>
 			}
 		>
 			<span className="text-foreground-secondary">

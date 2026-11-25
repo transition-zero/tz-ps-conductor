@@ -633,8 +633,8 @@ msgid "{entryName}.{field} was {theirs} in {on}; yours wins."
 msgstr "{entryName}.{field} was {theirs} in {on}; yours wins."
 
 #: src/features/networks/import-tray.tsx
-msgid "{failed} failed"
-msgstr "{failed} failed"
+msgid "{failedCount} failed"
+msgstr "{failedCount} failed"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "{field} names {dangling}, which is not in {on}"
@@ -906,8 +906,8 @@ msgid "{points, plural, one {Curve · # point} other {Curve · # points}}"
 msgstr "{points, plural, one {Curve · # point} other {Curve · # points}}"
 
 #: src/features/networks/import-tray.tsx
-msgid "{running} running"
-msgstr "{running} running"
+msgid "{runningCount} running"
+msgstr "{runningCount} running"
 
 #: src/components/elapsed.tsx
 msgid "{s}s"
@@ -2747,8 +2747,8 @@ msgid "Importing {name}"
 msgstr "Importing {name}"
 
 #: src/features/networks/import-tray.tsx
-msgid "Importing {running}"
-msgstr "Importing {running}"
+msgid "Importing {runningCount}"
+msgstr "Importing {runningCount}"
 
 #: src/features/networks/import-tray.tsx
 msgid "Imports"

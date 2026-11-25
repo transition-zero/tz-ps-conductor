@@ -148,12 +148,10 @@ export const useImportTray = create<ImportTray>((set) => ({
 					: entry,
 			),
 		})),
-	forget: (id) => {
-		uploads.delete(id);
+	forget: (id) =>
 		set(({ entries }) => ({
 			entries: latest(entries).filter((entry) => entry.id !== id),
-		}));
-	},
+		})),
 	clearFinished: () =>
 		set(({ entries }) => ({
 			entries: latest(entries).filter(
@@ -165,12 +163,24 @@ export const useImportTray = create<ImportTray>((set) => ({
 useImportTray.subscribe((state, previous) => {
 	if (state.entries === previous.entries) return;
 	writeStoredImports(state.entries);
+	// A file is kept only while its import may still need a retry.
+	for (const id of uploads.keys())
+		if (
+			!state.entries.some(
+				(entry) =>
+					entry.id === id &&
+					(entry.status === "failed" || !isFinished(entry.status)),
+			)
+		)
+			uploads.delete(id);
 	if (state.open && state.entries.length === 0)
 		useImportTray.setState({ open: false });
 });
 
 if (typeof window !== "undefined")
 	window.addEventListener("storage", (event) => {
-		if (event.key === STORAGE_KEY || event.key === null)
-			useImportTray.setState({ entries: readStoredImports() });
+		if (event.key !== STORAGE_KEY && event.key !== null) return;
+		// While this tab could not store its list, another tab's holds none of its changes.
+		const stored = storedIsStale ? undefined : readStored();
+		if (stored !== undefined) useImportTray.setState({ entries: stored });
 	});
