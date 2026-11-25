@@ -6,6 +6,7 @@ import type {
 	SolveOption,
 	SolveOptionGroup,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
@@ -22,7 +23,6 @@ import {
 import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
-import { latestRunQueryOptions } from "@/features/runs/utils";
 import { storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
@@ -314,12 +314,12 @@ test("a solve whose answer was lost, refused on retry as the network moved on, c
 	// Arrange
 	runsAnswer(
 		() => {
-			listed = [runOn("r1", "cancelled", "id5")];
 			versionId = "id6";
 			return HttpResponse.error();
 		},
-		() =>
-			HttpResponse.json(
+		() => {
+			listed = [runOn("r1", "cancelled", "id5")];
+			return HttpResponse.json(
 				{
 					type: "/problems/precondition-failed",
 					title: "Precondition failed",
@@ -327,7 +327,8 @@ test("a solve whose answer was lost, refused on retry as the network moved on, c
 					detail: "The network has a newer version.",
 				},
 				{ status: 412 },
-			),
+			);
+		},
 	);
 	const { panel } = await openPage();
 	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
@@ -505,7 +506,12 @@ test("a method the server refused on one version can be solved once a newer vers
 
 	// Act
 	versionId = "id6";
-	await act(() => queryClient.refetchQueries());
+	await act(() =>
+		queryClient.refetchQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+			exact: true,
+		}),
+	);
 
 	// Assert
 	await waitFor(() =>
@@ -514,7 +520,7 @@ test("a method the server refused on one version can be solved once a newer vers
 	expect(panel.getByRole("button", { name: "Solve" })).toBeEnabled();
 });
 
-test("another network's Solve page starts from that network's latest run, read before", async () => {
+test("another network's Solve page opens on that network's latest run, read before it is drawn", async () => {
 	// Arrange
 	listed = [
 		runOn("r0", "succeeded", "id4", { solve_params: { algorithm: "ipm" } }),
@@ -527,9 +533,8 @@ test("another network's Solve page starts from that network's latest run, read b
 			network: { project: "gb", name: "other", version_id: "id5" },
 		}) as Run,
 	];
-	const { panel, router, queryClient } = await openPage();
+	const { panel, router } = await openPage();
 	await pick(panel, "Algorithm", "Simplex");
-	await queryClient.fetchQuery(latestRunQueryOptions("gb", "other"));
 
 	// Act
 	await act(() =>
@@ -540,13 +545,11 @@ test("another network's Solve page starts from that network's latest run, read b
 	);
 
 	// Assert
-	expect(await runCard().findByText("Failed")).toBeVisible();
 	const solver = within(screen.getByRole("region", { name: "Solver" }));
-	await waitFor(() =>
-		expect(
-			solver.getByRole("combobox", { name: "Algorithm" }),
-		).toHaveTextContent("Default"),
+	expect(solver.getByRole("combobox", { name: "Algorithm" })).toHaveTextContent(
+		"Default",
 	);
+	expect(runCard().getByText("Failed")).toBeVisible();
 });
 
 test("an invalid option in the group not shown stops Solve and is shown", async () => {
@@ -583,4 +586,67 @@ test("an option's error is kept while another group is shown", async () => {
 	// Assert
 	expect(panel.getByText("At least 1.")).toBeVisible();
 	expect(panel.getByRole("textbox", { name: "Threads" })).toBeInvalid();
+});
+
+test("a solve refused as the network gained a version says so, and names the version Solve now solves", async () => {
+	// Arrange
+	runsAnswer(() => {
+		versionId = "id6";
+		return HttpResponse.json(
+			{
+				type: "/problems/precondition-failed",
+				title: "Precondition failed",
+				status: 412,
+				detail: "The network has a newer version.",
+			},
+			{ status: 412 },
+		);
+	});
+	const { panel } = await openPage();
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	expect(await panel.findByRole("alert")).toHaveTextContent(
+		"zonal gained a version just now, so nothing was solved. Solve again to solve v6.",
+	);
+});
+
+test("a solve whose answer was lost is not posted again on a newer version while the runs cannot be read", async () => {
+	// Arrange
+	let runsDown = false;
+	runsAnswer(() => {
+		versionId = "id6";
+		runsDown = true;
+		return HttpResponse.error();
+	}, queued);
+	server.use(
+		http.get("*/runs", ({ request }) =>
+			runsDown && new URL(request.url).searchParams.get("limit") === "200"
+				? HttpResponse.json(
+						{ type: "/problems/unavailable", title: "Down", status: 503 },
+						{ status: 503 },
+					)
+				: undefined,
+		),
+	);
+	const { panel, queryClient } = await openPage();
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+	await panel.findByRole("alert");
+	await act(() =>
+		queryClient.refetchQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+			exact: true,
+		}),
+	);
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	expect(
+		await panel.findByText("Whether the solve started could not be confirmed."),
+	).toBeVisible();
+	expect(sent).toHaveLength(1);
 });

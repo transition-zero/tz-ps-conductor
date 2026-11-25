@@ -9,8 +9,8 @@ import { SolvePage } from "@/features/solve/solve-page";
 export const Route = createFileRoute(
 	"/_shell/projects/$project/networks/$name/solve",
 )({
-	loader: async ({ context: { queryClient }, params, cause }) => {
-		if (cause !== "enter") return;
+	// No guard on `cause`: another network's page is a "stay" of this route.
+	loader: async ({ context: { queryClient }, params }) => {
 		const network = await queryClient.query({
 			...getGetNetworkQueryOptions(params.project, params.name),
 			staleTime: "static",

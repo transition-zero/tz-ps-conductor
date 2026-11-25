@@ -239,18 +239,11 @@ function OptionsForm({
 		staleTime: 0,
 	});
 	const runs = useQuery(networkRunsQueryOptions(project, name));
-	const version = useQuery({
-		...getGetNetworkVersionQueryOptions(project, name, versionId),
-		enabled: versionId !== "",
-	});
 	const [alert, setAlert] = useState<string>();
-	// The version a refusal was for, and when: availability read later for another
-	// version answers instead.
 	const [refused, setRefused] = useState<{
 		method: string;
 		detail: string;
 		version: string;
-		at: number;
 	}>();
 	const [refusals, setRefusals] = useState<Record<string, string>>({});
 	const [advanced, setAdvanced] = useState(false);
@@ -293,19 +286,27 @@ function OptionsForm({
 	};
 
 	// A run on `version` that was not there before the POST was first sent: the one
-	// an unanswered POST may have started.
-	const runOn = async (version: string, known: string[] | undefined) => {
+	// an unanswered POST may have started. Null when there is none, undefined when that
+	// could not be told.
+	const runOn = async (
+		version: string,
+		known: string[] | undefined,
+		listed?: Run[],
+	) => {
 		if (known === undefined) return undefined;
+		let runs: Run[];
 		try {
-			const runs = await queryClient.fetchQuery(
-				networkRunsQueryOptions(project, name),
-			);
-			return runs.find(
-				(run) => run.network?.version_id === version && !known.includes(run.id),
-			);
+			runs =
+				listed ??
+				(await queryClient.fetchQuery(networkRunsQueryOptions(project, name)));
 		} catch {
 			return undefined;
 		}
+		return (
+			runs.find(
+				(run) => run.network?.version_id === version && !known.includes(run.id),
+			) ?? null
+		);
 	};
 	const choiceOf = (method: string) =>
 		choiceFor(
@@ -385,31 +386,51 @@ function OptionsForm({
 						method: value.method,
 						detail: verdict.detail,
 						version: saved,
-						at: Date.now(),
 					});
 					return;
 				}
 			} catch {}
 		} else {
 			try {
-				const fresh = await queryClient.fetchQuery(
+				listed = await queryClient.fetchQuery(
 					networkRunsQueryOptions(project, name),
 				);
-				listed = fresh;
-				const chosen = methods.find((each) => each.name === value.method);
-				if (
-					chosen !== undefined &&
-					repeatedRun(
-						methods,
-						fresh,
-						{ version_id: versionId, results_run_id: resultsRunId },
-						chosen,
-						solve_params,
-					) !== undefined
-				) {
-					return;
-				}
 			} catch {}
+		}
+		// The run a POST left unanswered may have started is claimed before anything
+		// else, the repeat check included, since that run may have since succeeded.
+		if (post.unconfirmed === true && post.versionId !== undefined) {
+			const lost = await runOn(post.versionId, post.known, listed);
+			if (lost) {
+				post.key = crypto.randomUUID();
+				post.unconfirmed = false;
+				await started(lost);
+				return;
+			}
+			// Only the same version may be sent again under the same key.
+			if (lost === undefined && post.versionId !== solving) {
+				setAlert(
+					nothingSaved
+						? t`Whether the solve started could not be confirmed.`
+						: t`The version was saved, but whether the solve started could not be confirmed.`,
+				);
+				return;
+			}
+		}
+		const chosen = methods.find((each) => each.name === value.method);
+		if (
+			saveFirst === undefined &&
+			listed !== undefined &&
+			chosen !== undefined &&
+			repeatedRun(
+				methods,
+				listed,
+				{ version_id: versionId, results_run_id: resultsRunId },
+				chosen,
+				solve_params,
+			) !== undefined
+		) {
+			return;
 		}
 		const method =
 			value.method === (methods[0]?.name ?? "") ? undefined : value.method;
@@ -418,15 +439,6 @@ function OptionsForm({
 				? undefined
 				: { method, solve_params };
 		if (post.versionId !== solving) {
-			if (post.unconfirmed === true && post.versionId !== undefined) {
-				const lost = await runOn(post.versionId, post.known);
-				if (lost !== undefined) {
-					post.key = crypto.randomUUID();
-					post.unconfirmed = false;
-					await started(lost);
-					return;
-				}
-			}
 			post.key = crypto.randomUUID();
 			post.versionId = solving;
 			post.unconfirmed = false;
@@ -465,7 +477,7 @@ function OptionsForm({
 					setOvertaken(true);
 					if (unconfirmed) {
 						const run = await runOn(solving, post.known);
-						if (run !== undefined) {
+						if (run) {
 							await started(run);
 							return;
 						}
@@ -485,7 +497,7 @@ function OptionsForm({
 				}
 				if (unconfirmed) {
 					const run = await runOn(solving, post.known);
-					if (run !== undefined) {
+					if (run) {
 						await started(run);
 						return;
 					}
@@ -500,8 +512,28 @@ function OptionsForm({
 					void queryClient.invalidateQueries({
 						queryKey: getListNetworkMethodsQueryKey(project, name),
 					});
+					if (onPage === undefined) {
+						setAlert(
+							t`${name} changed since you opened this, so nothing was solved.`,
+						);
+						return;
+					}
+					const now = await queryClient
+						.fetchQuery(
+							getGetNetworkVersionQueryOptions(
+								project,
+								name,
+								fresh.version_id ?? "",
+							),
+						)
+						.then(
+							(read) => read.version_number,
+							() => undefined,
+						);
 					setAlert(
-						t`${name} changed since you opened this, so nothing was solved.`,
+						now === undefined
+							? t`${name} gained a version just now, so nothing was solved.`
+							: t`${name} gained a version just now, so nothing was solved. Solve again to solve v${i18n.number(now)}.`,
 					);
 				} catch (reading) {
 					setAlert(
@@ -518,7 +550,6 @@ function OptionsForm({
 				setRefused({
 					method: value.method,
 					version: solving,
-					at: Date.now(),
 					detail: problem.detail ?? problem.title ?? "",
 				});
 				return;
@@ -562,10 +593,10 @@ function OptionsForm({
 		availability.data?.version_id === versionId
 			? availability.data.items.find((each) => each.name === values.method)
 			: undefined;
+	// Save and solve's refusal is for the version it saved, not the one it opened on.
 	const refusalStands =
 		refused?.method === values.method &&
-		(availability.data?.version_id === refused.version ||
-			availability.dataUpdatedAt <= refused.at);
+		(saveFirst !== undefined || refused.version === versionId);
 	const unavailable =
 		refused !== undefined && refusalStands
 			? refused.detail
@@ -590,12 +621,14 @@ function OptionsForm({
 		unavailable !== undefined ||
 		repeated !== undefined ||
 		runs.isPending;
-	const versionNumber = version.data?.version_number;
-	const repeatedBy =
-		repeated === undefined || versionNumber === undefined
-			? undefined
-			: `${uid}-repeated`;
-	const repeatLine = repeated !== undefined && versionNumber !== undefined && (
+	const solvedVersion = repeated?.network?.version_id ?? "";
+	const solved = useQuery({
+		...getGetNetworkVersionQueryOptions(project, name, solvedVersion),
+		enabled: solvedVersion !== "",
+	});
+	const solvedNumber = solved.data?.version_number;
+	const repeatedBy = repeated === undefined ? undefined : `${uid}-repeated`;
+	const repeatLine = repeated !== undefined && (
 		<p
 			id={`${uid}-repeated`}
 			role="status"
@@ -605,7 +638,9 @@ function OptionsForm({
 					: "text-muted-foreground text-sm"
 			}
 		>
-			{t`Run ${shortId(repeated.id)} already solved v${i18n.number(versionNumber)} with these options.`}
+			{solvedNumber === undefined
+				? t`Run ${shortId(repeated.id)} already solved this network's inputs with these options.`
+				: t`Run ${shortId(repeated.id)} already solved v${i18n.number(solvedNumber)} with these options.`}
 		</p>
 	);
 	const chosen = Object.keys(solveParams(options, values.params) ?? {}).filter(

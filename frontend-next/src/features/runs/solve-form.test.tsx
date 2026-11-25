@@ -618,6 +618,10 @@ test("a solve whose answer was lost, refused on retry as the network moved on, c
 	// Arrange
 	runsAnswer(
 		() => {
+			versionId = "id6";
+			return HttpResponse.error();
+		},
+		() => {
 			listed = [
 				getGetRunResponseMock({
 					id: "r1",
@@ -625,10 +629,8 @@ test("a solve whose answer was lost, refused on retry as the network moved on, c
 					network: { project: "gb", name: "zonal", version_id: "id5" },
 				}) as Run,
 			];
-			versionId = "id6";
-			return HttpResponse.error();
+			return refused("/problems/precondition-failed", 412)();
 		},
-		refused("/problems/precondition-failed", 412),
 	);
 	const dialog = await openSolve();
 	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
@@ -1183,7 +1185,7 @@ test("Solve says which run already solved this version with these options, and c
 	// Assert
 	expect(
 		await dialog.findByText(
-			"Run eeeeeeee already solved v5 with these options.",
+			"Run eeeeeeee already solved v4 with these options.",
 		),
 	).toBeVisible();
 	expect(dialog.getByRole("button", { name: "Solve" })).toBeDisabled();
@@ -1311,4 +1313,73 @@ test("Escape does not close the dialog while the runs are read before the solve 
 	expect(screen.queryByRole("dialog", { name: "Solve zonal?" })).toBeVisible();
 	release();
 	await waitFor(() => expect(sent).toHaveLength(1));
+});
+
+test("the repeat line still shows when the version the run solved cannot be read", async () => {
+	// Arrange
+	listed = [solved("eeeeeeee-0000", "id4", { output_version_id: "id5" })];
+	server.use(
+		http.get("*/projects/:project/networks/:name/versions/id4", () =>
+			HttpResponse.json(
+				{ type: "/problems/unavailable", title: "Down", status: 503 },
+				{ status: 503 },
+			),
+		),
+	);
+
+	// Act
+	const dialog = await openSolve();
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"Run eeeeeeee already solved this network's inputs with these options.",
+		),
+	).toBeVisible();
+	expect(dialog.getByRole("button", { name: "Solve" })).toBeDisabled();
+});
+
+test("a value the last run sent at its default shows as the default, not as typed", async () => {
+	// Arrange
+	server.use(
+		getListRunsMockHandler({
+			items: [
+				getGetRunResponseMock({
+					id: "r0",
+					status: "succeeded",
+					method: "pf",
+					solve_params: { x_tol: 1e-7 },
+				}) as Run,
+			],
+			total: 1,
+			limit: 1,
+			offset: 0,
+		}),
+	);
+
+	// Act
+	const dialog = await openSolveWith("Method");
+
+	// Assert
+	const tolerance = dialog.getByRole("textbox", { name: "Tolerance" });
+	expect(tolerance).toHaveValue("");
+	expect(tolerance).toHaveAttribute("placeholder", "default 0.0000001");
+});
+
+test("a solve whose answer was lost claims its run once that run has succeeded, before the repeat check", async () => {
+	// Arrange
+	runsAnswer(() => {
+		listed = [solved("r1", "id5")];
+		return HttpResponse.error();
+	});
+	const dialog = await openSolve();
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+	await dialog.findByRole("alert");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(sent).toHaveLength(1);
 });
