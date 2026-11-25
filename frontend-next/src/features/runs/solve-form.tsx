@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
 	Network,
 	Run,
+	RunCreate,
 	RunCreateSolveParams,
 	RunMethod,
 	SolveOption,
@@ -79,10 +80,14 @@ export interface Post {
 	};
 }
 
+// What the Solve page would post, with the definition of the method it read; the dialog
+// sends it as it is, whatever definitions it reads itself.
 export interface Chosen {
-	method: string;
-	params: SolveChoice;
+	method: RunMethod;
+	request: RunCreate | undefined;
 }
+
+type Choice = { method: string; params: SolveChoice };
 
 // Saves the draft before the solve, which then solves the version it saved.
 export interface SaveFirst {
@@ -418,7 +423,7 @@ function OptionsForm({
 			method === seed?.method ? seed.solve_params : {},
 		);
 	const [defaults] = useState(() => {
-		if (chosen !== undefined) return chosen;
+		if (chosen !== undefined) return { method: chosen.method.name, params: {} };
 		const method =
 			methods.find((each) => each.name === last?.method)?.name ??
 			methods[0]?.name ??
@@ -459,7 +464,14 @@ function OptionsForm({
 		},
 		onSubmit: async (submitted) => {
 			if (onPage?.draft !== undefined) {
-				onPage.saveAndSolve(methods.length === 0 ? undefined : submitted.value);
+				const picked = methods.find(
+					(each) => each.name === submitted.value.method,
+				);
+				onPage.saveAndSolve(
+					picked === undefined
+						? undefined
+						: { method: picked, request: requestOf(submitted.value) },
+				);
 				return;
 			}
 			// Marked from the first read, so the dialog cannot close before the POST.
@@ -472,11 +484,21 @@ function OptionsForm({
 		},
 	});
 
-	async function solve(value: Chosen) {
+	function requestOf(value: Choice): RunCreate | undefined {
+		const solve_params = solveParams(optionsOf(value.method), value.params);
+		const method =
+			value.method === (methods[0]?.name ?? "") ? undefined : value.method;
+		return method === undefined && solve_params === undefined
+			? undefined
+			: { method, solve_params };
+	}
+
+	async function solve(value: Choice) {
 		setAlert(undefined);
 		setRefusals({});
 		const options = optionsOf(value.method);
-		const solve_params = solveParams(options, value.params);
+		const data = chosen === undefined ? requestOf(value) : chosen.request;
+		const solve_params = data?.solve_params ?? undefined;
 		let solving = versionId;
 		let nothingSaved = true;
 		let listed: Run[] | undefined;
@@ -550,12 +572,6 @@ function OptionsForm({
 		) {
 			return;
 		}
-		const method =
-			value.method === (methods[0]?.name ?? "") ? undefined : value.method;
-		const data =
-			method === undefined && solve_params === undefined
-				? undefined
-				: { method, solve_params };
 		if (post.versionId !== solving) {
 			post.key = crypto.randomUUID();
 			post.versionId = solving;
@@ -932,11 +948,11 @@ function OptionsForm({
 						{t`Solve options`}
 					</span>
 				)}
-				{chosen !== undefined && method !== undefined ? (
+				{chosen !== undefined ? (
 					<div className="flex flex-col gap-2">
 						<SolveOptionsSummary
-							method={method}
-							params={params}
+							method={chosen.method}
+							params={chosen.request?.solve_params ?? undefined}
 							labelledBy={`${uid}-options`}
 						/>
 						{refusedLines.map((line) => (

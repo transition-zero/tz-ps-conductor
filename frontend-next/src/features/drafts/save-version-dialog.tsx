@@ -489,7 +489,11 @@ function SaveVersionDialogBody({
 	});
 	const typed = useStore(form.store, (state) => state.values.title);
 	// What the save sent, kept once it landed: the draft it cleared no longer says.
-	const [landed, setLanded] = useState<{ title: string; count: number }>();
+	const [landed, setLanded] = useState<{
+		title: string;
+		count: number;
+		saved: boolean;
+	}>();
 	const title =
 		landed?.title ?? typed ?? suggestTitle(i18n, draft, series, names);
 	const [describing, setDescribing] = useState(false);
@@ -645,7 +649,7 @@ function SaveVersionDialogBody({
 	// Kept so a solve that fails next can be tried again on the base version.
 	const nothingToSave = (version: string): SavedVersion => {
 		saved.current = { version, saved: false };
-		setLanded({ title, count: 0 });
+		setLanded({ title, count: 0, saved: false });
 		return saved.current;
 	};
 
@@ -761,7 +765,11 @@ function SaveVersionDialogBody({
 		}
 		const nothingChanged = async () => {
 			saved.current = { version: settled.baseVersion, saved: false };
-			setLanded({ title: batch.title ?? title, count: changeCount(settled) });
+			setLanded({
+				title: batch.title ?? title,
+				count: changeCount(settled),
+				saved: false,
+			});
 			setOutcome(undefined);
 			setTitleProblem(undefined);
 			await clearDraft(settled, false);
@@ -789,7 +797,11 @@ function SaveVersionDialogBody({
 				return await nothingChanged();
 			if (!written.created) return refusedStale();
 			saved.current = { version: written.version_id, saved: true };
-			setLanded({ title: batch.title ?? title, count: changeCount(settled) });
+			setLanded({
+				title: batch.title ?? title,
+				count: changeCount(settled),
+				saved: true,
+			});
 			setOutcome(undefined);
 			setTitleProblem(undefined);
 			// What is left of the draft stays on its base, to be re-applied.
@@ -1136,6 +1148,11 @@ function SaveVersionDialogBody({
 
 	if (solve) {
 		const saving = next === undefined ? undefined : i18n.number(next + 1);
+		// Once the save has settled, a retry solves only what it left.
+		const solving =
+			next === undefined
+				? undefined
+				: i18n.number(landed?.saved === false ? next : next + 1);
 		return (
 			<SolveForm
 				project={project}
@@ -1148,10 +1165,12 @@ function SaveVersionDialogBody({
 					description:
 						chosen === undefined || saving === undefined
 							? undefined
-							: plural(count, {
-									one: `Saves your change as v${saving}, then solves v${saving}.`,
-									other: `Saves your changes as v${saving}, then solves v${saving}.`,
-								}),
+							: landed !== undefined
+								? t`Solves v${solving}.`
+								: plural(count, {
+										one: `Saves your change as v${saving}, then solves v${saving}.`,
+										other: `Saves your changes as v${saving}, then solves v${saving}.`,
+									}),
 					fields,
 					disabled: cannotSave,
 					busy,

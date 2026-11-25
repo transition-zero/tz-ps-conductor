@@ -515,6 +515,94 @@ test("the page's Save and solve shows the page's options as a summary, saves the
 	expect(sent[0]?.body).toEqual({ solve_params: { threads: 4 } });
 });
 
+test("the dialog summarises and sends the request the page built, although the methods it reads have changed since", async () => {
+	// Arrange
+	storeDraft();
+	saves("id6");
+	runsAnswer(queued);
+	const { panel, queryClient } = await openPage();
+	await userEvent.click(panel.getByRole("button", { name: /^Advanced/ }));
+	await userEvent.type(panel.getByRole("textbox", { name: "Threads" }), "4");
+	const [optimise, ...others] = PYPSA_METHODS as [RunMethod, ...RunMethod[]];
+	server.use(
+		getListFrameworkMethodsMockHandler({
+			items: [
+				{
+					...optimise,
+					options: optimise.options.filter((each) => each.name !== "threads"),
+				},
+				...others,
+			],
+		}),
+	);
+	await act(() => queryClient.refetchQueries());
+	await userEvent.click(await saveAndSolveOn(panel));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and solve" }),
+	);
+	const summary = within(dialog.getByRole("group", { name: "Solve options" }));
+	expect(summary.getByRole("listitem")).toHaveTextContent("threads 4");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]?.body).toEqual({ solve_params: { threads: 4 } });
+});
+
+function solveRefused() {
+	runsAnswer(() =>
+		HttpResponse.json(
+			{
+				type: "/problems/validation-failed",
+				title: "Refused",
+				status: 422,
+				detail: "The solver is busy.",
+			},
+			{ status: 422 },
+		),
+	);
+}
+
+test("once the save landed and only the solve is left to try again, the dialog says it solves the saved version", async () => {
+	// Arrange
+	storeDraft();
+	saves("id6");
+	solveRefused();
+	const { panel } = await openPage();
+	await userEvent.click(await saveAndSolveOn(panel));
+	const shown = await screen.findByRole("dialog", { name: "Save and solve" });
+
+	// Act
+	await userEvent.click(
+		within(shown).getByRole("button", { name: "Save and solve" }),
+	);
+
+	// Assert
+	await within(shown).findByText("The solver is busy.");
+	expect(shown).toHaveAccessibleDescription("Solves v6.");
+});
+
+test("once a save found nothing changed and only the solve is left to try again, the dialog says it solves the version the draft was on", async () => {
+	// Arrange
+	storeDraft();
+	saves("id5");
+	solveRefused();
+	const { panel } = await openPage();
+	await userEvent.click(await saveAndSolveOn(panel));
+	const shown = await screen.findByRole("dialog", { name: "Save and solve" });
+
+	// Act
+	await userEvent.click(
+		within(shown).getByRole("button", { name: "Save and solve" }),
+	);
+
+	// Assert
+	await within(shown).findByText("The solver is busy.");
+	expect(shown).toHaveAccessibleDescription("Solves v5.");
+});
+
 test("a mapping option in the summary reads as its keys and values", async () => {
 	// Arrange
 	const [optimise, ...others] = PYPSA_METHODS as [RunMethod, ...RunMethod[]];

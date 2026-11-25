@@ -4950,6 +4950,10 @@ msgstr "solver not provisioned"
 msgid "Solver not provisioned"
 msgstr "Solver not provisioned"
 
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Solves v{solving}."
+msgstr "Solves v{solving}."
+
 #: src/features/runs/solve-form.tsx
 msgid "Solving…"
 msgstr "Solving…"
