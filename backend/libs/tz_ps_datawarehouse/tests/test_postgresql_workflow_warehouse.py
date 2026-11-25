@@ -38,6 +38,7 @@ def _build_calls(warehouse: Any) -> dict[str, Any]:
 _CALL_NAMES = tuple(sorted(_build_calls(PostgresqlWorkflowWarehouse())))
 
 
+@pytest.mark.inspects_code
 def test_the_calls_cover_every_method_of_the_port() -> None:
     assert set(_CALL_NAMES) == {
         name for name in vars(WorkflowWarehouse) if not name.startswith("_")

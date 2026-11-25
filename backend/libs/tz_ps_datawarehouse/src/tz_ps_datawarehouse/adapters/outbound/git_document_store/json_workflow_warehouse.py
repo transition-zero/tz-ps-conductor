@@ -21,6 +21,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from tz_ps_models import (
+    StorableText,
     VersionId,
     WorkflowCopiedFrom,
     WorkflowKey,
@@ -61,8 +62,8 @@ class StoredWorkflowDocument(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    project: str
-    name: str
+    project: StorableText
+    name: StorableText
     created_at: datetime
     versions: Annotated[tuple[WorkflowVersionInfo, ...], Field(min_length=1)]
     """At least one: a document with none would raise an IndexError from ``current``

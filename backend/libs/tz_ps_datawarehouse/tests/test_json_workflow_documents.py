@@ -203,3 +203,17 @@ def test_a_stored_document_that_is_not_utf_8_reads_as_a_corrupt_record(
         workflows.get(_STORED)
     with pytest.raises(CorruptRecordError):
         workflows.list(_STORED.project)
+
+
+def test_a_stored_document_whose_identity_holds_the_nul_character_reads_as_corrupt(
+    tmp_path: Path, workflows: JsonWorkflowWarehouse
+) -> None:
+    """The sibling identity models refuse a NUL, so this one must too. `_parse` turns the
+    validation error into a corrupt record, as it does for every other malformed document."""
+    workflows.add(_build_save())
+    path = build_workflow_record_path(tmp_path, *_STORED)
+    held = path.read_text(encoding="utf-8")
+    path.write_text(held.replace('"name":"raise-gas"', '"name":"bad\\u0000name"'), encoding="utf-8")
+
+    with pytest.raises(CorruptRecordError):
+        workflows.get(_STORED)
