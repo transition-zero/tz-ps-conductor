@@ -37,6 +37,7 @@ export function MapStatus({
 						variant="ghost"
 						size="sm"
 						className="rounded-full"
+						aria-label={t`Retry the map refresh`}
 						onClick={onRefreshRetry}
 					>
 						{t`Retry`}

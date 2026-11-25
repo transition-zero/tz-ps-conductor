@@ -97,7 +97,7 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		gcTime: Number.POSITIVE_INFINITY,
 		placeholderData: keepPreviousData,
 	});
-	const { description, typeItems, tokens } = useTypeReferences(
+	const { types, description, typeItems, tokens } = useTypeReferences(
 		target.framework,
 		target.type,
 	);
@@ -228,7 +228,14 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 		)
 	)
 		throw notFound();
-	const error = rows.error ?? description.error ?? series.error;
+	// Only the draft's references need the framework's types, and an earlier version
+	// shows no draft.
+	const drafted = target.pinned === undefined;
+	const error =
+		rows.error ??
+		description.error ??
+		(drafted ? types.error : null) ??
+		series.error;
 	const status = (children: ReactNode): PanelMode => ({
 		kind: "status",
 		type: target.type,
@@ -253,12 +260,14 @@ function ComponentInspectorPanel({ target }: { target: InspectorTarget }) {
 					if (rows.error) void rows.refetch();
 					if (description.error) void description.refetch();
 					if (series.error) void series.refetch();
+					if (types.error) void types.refetch();
 				}}
 			/>,
 		);
 	} else if (
 		rows.data === undefined ||
 		description.data === undefined ||
+		(drafted && typeItems === undefined) ||
 		series.data === undefined
 	) {
 		state = "loading";
