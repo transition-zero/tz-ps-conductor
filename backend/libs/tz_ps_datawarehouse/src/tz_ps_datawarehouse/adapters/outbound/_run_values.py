@@ -1,13 +1,13 @@
 """A version's run values: one parquet file in ``RUN_VALUES_COLUMNS``, which the file-backed
 warehouses keep beside the version's series and copy across without reading, or the
-directory git keeps them in, one parquet file for each ``(kind, name)`` and the measures
+directory git keeps them in, one folder of parquet for each ``(kind, name)`` and the index
 file beside them. Every read here takes either."""
 
 from __future__ import annotations
 
 import json
 import shutil
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeIs
 
@@ -30,7 +30,6 @@ from tz_ps_ports import ObjectNotFoundError, StoredObject
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     _PARTITION_FLUSH_ROWS,
     _open_connection,
-    parse_partition_pair,
 )
 from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
@@ -42,15 +41,18 @@ RUN_VALUES_FILE = "run_values.parquet"
 
 RUN_VALUES_DIRECTORY = "run_values"
 
-RUN_VALUE_MEASURES_FILE = "measures.json"
-"""In a directory of run values, what a file holds in its key-value metadata: the
-measures computed and those failed, under the same keys."""
+RUN_VALUES_INDEX_FILE = "index.json"
+"""In a directory of run values: under ``partitions``, each ``[kind, name, folder]``; and
+what a file holds in its key-value metadata, the measures computed and those failed, under
+the same keys."""
 
-_PARTITION_BY = ("kind", "name")
+_PARTITIONS = "partitions"
 
+# A folder is named for a hash of its pair, not the pair itself: a constraint's name can be
+# longer than a folder name may be, and DuckDB reads `__HIVE_DEFAULT_PARTITION__` as NULL.
+_FOLDER = "md5(kind || '/' || name)"
 
-def parse_run_value_partition(relative: str) -> tuple[str, str]:
-    return parse_partition_pair(relative, _PARTITION_BY)
+_FOLDER_COLUMN = "pair"
 
 
 _COMPONENTS = "components"
@@ -94,16 +96,12 @@ def copy_run_values(source: StoredObject | Path | None, destination: Path) -> bo
 
 def read_run_value_names(path: Path | None, limits: DuckdbLimits) -> list[RunValueName]:
     """A measure the file names as computed is listed even when it holds no rows. A
-    directory's names are its partitions' folders, so none of their files need be there."""
+    directory's names are in its index, so none of its partitions need be there."""
     if not _is_held(path):
         return []
     with _open_connection(limits) as connection:
         if path.is_dir():
-            rows = [
-                parse_run_value_partition(folder.relative_to(path).as_posix())
-                for folder in path.glob("*/*")
-                if folder.is_dir()
-            ]
+            rows = [(kind, name) for kind, name, _ in _read_index(path)[_PARTITIONS]]
         else:
             rows = connection.execute(
                 f"SELECT DISTINCT kind, name FROM {_build_held_source(connection, path)}"
@@ -216,8 +214,7 @@ def _read_held_measures(connection: duckdb.DuckDBPyConnection, path: Path) -> se
 
 def _read_metadata(connection: duckdb.DuckDBPyConnection, path: Path, key: str) -> list[str]:
     if path.is_dir():
-        measures = path / RUN_VALUE_MEASURES_FILE
-        held = json.loads(measures.read_text("utf-8")) if measures.is_file() else {}
+        held = _read_index(path)
         return [str(held[key])] if key in held else []
     rows = connection.execute(
         "SELECT decode(value) FROM parquet_kv_metadata(?) WHERE decode(key) = ?",
@@ -395,16 +392,27 @@ def _build_group_query(
 
 
 def _build_partitioned_source(directory: Path) -> str:
-    """Each partition was written from a source that carries a bus. ``hive_types`` keeps a
-    name such as ``007`` text."""
+    """Each partition was written from a source that carries a bus."""
     files = sorted(directory.rglob("*.parquet"))
     if not files:
         return f"({_build_empty_projection()} WHERE false)"
     listed = ", ".join(encode_sql_literal(file.as_posix()) for file in files)
-    return (
-        f"read_parquet([{listed}], hive_partitioning = true, "
-        "hive_types = {'kind': VARCHAR, 'name': VARCHAR})"
-    )
+    return f"read_parquet([{listed}], hive_partitioning = false)"
+
+
+def _read_index(directory: Path) -> dict[str, Any]:
+    index = directory / RUN_VALUES_INDEX_FILE
+    return json.loads(index.read_text("utf-8")) if index.is_file() else {_PARTITIONS: []}
+
+
+def find_run_value_folders(directory: Path, wanted: Collection[tuple[str, str]]) -> set[str]:
+    """The folders under ``directory`` that hold the pairs of ``wanted``, read from its
+    index alone."""
+    return {
+        folder
+        for kind, name, folder in _read_index(directory)[_PARTITIONS]
+        if (kind, name) in wanted
+    }
 
 
 def _build_empty_projection() -> str:
@@ -414,22 +422,24 @@ def _build_empty_projection() -> str:
 
 
 def write_run_value_partitions(held: Path, directory: Path, limits: DuckdbLimits) -> None:
-    """The measures computed and failed go in ``RUN_VALUE_MEASURES_FILE``."""
     directory.mkdir(parents=True, exist_ok=True)
     with _open_connection(limits) as connection:
-        measures = {
+        index: dict[str, Any] = {
             key: value
             for key in (COMPUTED_MEASURES_KEY, FAILED_MEASURES_KEY)
             for value in _read_metadata(connection, held, key)
         }
-        # On a disk that ignores case, two names differing only by case share one folder
-        # and one partition is lost: constraint names are distinct ignoring case
-        # (tz_ps_models.constraints) and measure names come from code.
+        source = _build_held_source(connection, held)
+        index[_PARTITIONS] = [
+            [kind, name, f"{_FOLDER_COLUMN}={folder}"]
+            for kind, name, folder in connection.execute(
+                f"SELECT DISTINCT kind, name, {_FOLDER} FROM {source} ORDER BY kind, name"
+            ).fetchall()
+        ]
         connection.execute(f"SET partitioned_write_flush_threshold = {_PARTITION_FLUSH_ROWS}")
         connection.execute(
-            f"COPY (SELECT {', '.join(RUN_VALUES_COLUMNS)} FROM "
-            f"{_build_held_source(connection, held)}) "
-            f"TO {encode_sql_literal(directory.as_posix())} "
-            f"(FORMAT PARQUET, PARTITION_BY ({', '.join(_PARTITION_BY)}), OVERWRITE_OR_IGNORE)"
+            f"COPY (SELECT {', '.join(RUN_VALUES_COLUMNS)}, {_FOLDER} AS {_FOLDER_COLUMN} "
+            f"FROM {source}) TO {encode_sql_literal(directory.as_posix())} "
+            f"(FORMAT PARQUET, PARTITION_BY ({_FOLDER_COLUMN}), OVERWRITE_OR_IGNORE)"
         )
-    (directory / RUN_VALUE_MEASURES_FILE).write_text(json.dumps(measures), "utf-8")
+    (directory / RUN_VALUES_INDEX_FILE).write_text(json.dumps(index), "utf-8")

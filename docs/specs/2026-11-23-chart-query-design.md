@@ -14,7 +14,7 @@ The route is a grouped read, not a chart: it is named for the data and knows not
 
 | Part | Request field | Meaning |
 | --- | --- | --- |
-| What to read | `component_type`, `value: {kind: attribute \| measure, name}` | One numeric attribute (input or output) or one measure of one component type |
+| What to read | `component_type`, `value: {kind: attribute \| measure, name}` | One numeric attribute (input or output) or one measure of one component type; or, from sub-issue 3, an expression (decision 51) |
 | Up to three keys | `group_by`, an ordered list of one to three keys | Each is `time` (first only), `component`, or an attribute a component holds as one text or yes/no value |
 | How components combine | `aggregate`: `sum` \| `mean` \| `max` \| `min` | Inside one group |
 | Time | `time: {offset, limit, reduce: buckets \| m4, bucket_starts, max_points}` | The window by snapshot index, and how snapshots reduce |
@@ -100,8 +100,8 @@ Add a few tens of milliseconds for the route, the version resolve and the respon
 - **Keeping measures on PostgreSQL storage.** A measure is refused there with a stated reason (decision 26).
 - **Moving PostgreSQL's series out of TOAST.** Charts on PostgreSQL stay a known slow path on a full-year read until that work lands.
 - **New stored measures:** curtailment, emissions without a cap, peak line loading and renewable share are not values the API holds, so no chart or figure of them ships.
-- **A second value in one query,** such as a ratio or a product of two attributes.
-- **Charting a custom statistic,** which has no grouping today.
+- **A second value in one query,** such as a ratio or a product of two attributes, except as one expression (decision 51, sub-issue 3).
+- **Charting a custom statistic,** which has no grouping today, except by writing its expression (decision 51, sub-issue 3).
 - **Charting unsaved changes** (decision 27). The server never sees a draft.
 - **"By carrier" on a Calliope network** (decision 40).
 - **Anything in `frontend-next/`.**
@@ -112,7 +112,7 @@ Add a few tens of milliseconds for the route, the version resolve and the respon
 - `DW` is `backend/libs/tz_ps_datawarehouse/src/tz_ps_datawarehouse`, and `HTTP` is `backend/libs/tz_ps_http/src/tz_ps_http`.
 - Where a sub-issue and a **Decided** decision differ, the decision wins. Raise the difference on the epic.
 - A step marked **Check** is something nobody has verified yet.
-- Every decision is **Decided**. On 24 November 2026 the owner took every amendment from Thomas King's review (the comments on this issue): decisions 31 and 37 changed from their earlier recommendation, and the sub-issues carry his performance changes.
+- Every decision is **Decided**. Decisions 51 to 58, added on 25 November 2026, bind sub-issue 3 (#2570) only. On 24 November 2026 the owner took every amendment from Thomas King's review (the comments on this issue): decisions 31 and 37 changed from their earlier recommendation, and the sub-issues carry his performance changes.
 
 ## Why this is not trivial
 
@@ -135,6 +135,7 @@ Add a few tens of milliseconds for the route, the version resolve and the respon
 - `frontend-sdk`: regenerated.
 - `docs/specs/2026-11-23-chart-query-design.md`: this design.
 - `backend/CLAUDE.md`: the rule that a route and its fields are named for the data, not for what draws it.
+- Sub-issue 3 (#2570): `contracts/openapi/core-api.yaml` gains the `expression` value, the `component_type` key and the time-reduction field; `backend/libs/tz_ps_expressions` a time window on `ValueSource` (decision 54); `backend/libs/tz_ps_datawarehouse` the grouping stage over a staged grid (decision 56); `backend/src/tz_ps_conductor` the fast-path compile and the evaluation; `backend/libs/tz_ps_http` the refusals; `frontend-sdk` regenerated; the spec amended in the same PR.
 
 ## Test plan
 
@@ -151,3 +152,10 @@ Add a few tens of milliseconds for the route, the version resolve and the respon
 | A zoom on git reads the cache, not git | Adapter test: a second query of the same partition extracts nothing |
 | An invalid body is refused with its problem type | HTTP test per problem type |
 | Concurrent requests stay fast under the thread cap | A recorded timing of four requests at once with and without the cap |
+| An expression is answered in the same shape as an attribute (sub-issue 3) | HTTP tests: the `aggregate`, key, `buckets`, `m4`, `limits` and `split_by_sign` cases on an expression |
+| A bare reference takes the fast path (sub-issue 3) | HTTP test: `Generator.p` as an expression answers what `{kind: attribute, name: p}` answers, with the engine not called |
+| An expression's numbers are right after grouping (sub-issue 3) | HTTP test: `supply(Generator) * Generator.bus.marginal_price` by carrier, on a small network with known values |
+| The expression path is bounded (sub-issue 3) | HTTP test: an expression over the limit is refused before evaluation; a window evaluates only its snapshots |
+| An invalid expression is refused with the language's message (sub-issue 3) | HTTP test per refusal |
+| An expression of inputs answers before a solve (sub-issue 3) | HTTP test on a version with no run |
+| PostgreSQL answers expressions of attributes and refuses measures (sub-issue 3) | HTTP test on the PostgreSQL warehouse |
