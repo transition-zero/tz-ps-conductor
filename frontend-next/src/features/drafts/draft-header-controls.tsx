@@ -4,6 +4,7 @@ import { ON_MAC } from "@/features/drafts/constants";
 import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useCanUndo, useDraftUndo } from "@/features/drafts/use-draft-undo";
+import { useStaleDraft } from "@/features/drafts/use-stale-draft";
 import { useUndoShortcut } from "@/features/drafts/use-undo-shortcut";
 import { changeCount } from "@/features/drafts/utils";
 import { VERSION_CHIP_ID } from "@/features/shell/constants";
@@ -21,6 +22,8 @@ export function DraftHeaderControls({
 }) {
 	const { t } = useLingui();
 	const count = changeCount(useDraftRecord(project, name));
+	// The Stale band carries Discard while the draft is stale.
+	const stale = useStaleDraft(project, name) !== undefined;
 	const canUndo = useCanUndo(project, name);
 	const undo = useCallback(
 		() => useDraftUndo.getState().undo(project, name),
@@ -29,7 +32,7 @@ export function DraftHeaderControls({
 	useUndoShortcut(undo, canUndo);
 	return (
 		<>
-			{count > 0 && (
+			{count > 0 && !stale && (
 				<Button
 					variant="ghost"
 					onClick={() => useDiscardDraft.getState().open({ project, name })}

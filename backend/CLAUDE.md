@@ -590,8 +590,9 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   `SolverDependencies`, and the engine reads only the stores it holds. A run recovered into a runtime with none fails with `WorkflowRunsNotBoundError`.
   `tests/test_workflow_engine_announcement.py` checks the announcement.
 - **The engine reads every run from storage, the first attempt too.** `WorkflowEngine.run`
-  reads the record, reads the module by its hash, and parses it with `parse_generated_text`,
-  so no other Python from storage runs. A module that is missing
+  reads the record, reads the module by its hash, and parses it with `parse_stored_text`,
+  so no other Python from storage runs. **`Workflow.load_module` takes neither shim that
+  `parse_stored_text` takes.** A module that is missing
   (`StoredModuleNotFoundError`), that has another hash (`StoredModuleChangedError`) or that
   is not the exact generated text (`NotGeneratedCodeError`) fails the run with a
   `WorkflowRunRecord.note`, and runs no step. **Any other error before the first step fails
@@ -611,7 +612,9 @@ The design is `docs/specs/2026-10-22-workflow-fluent-api-design.md`.
   replay. The recorder gets a function that runs the step and writes its output with
   `StepOutputs.write_output`, and records what that answers: the JSON record, never the
   output. When the step ran in this attempt, the engine passes on the output itself; on a
-  replay it reads the record back with `StepOutputs.load_output`, and writes nothing.
+  replay it reads the record back with `StepOutputs.load_output`, and writes nothing. Either
+  way a numpy number of a step that declares `float` or `int` comes as Python's own
+  (`StepOutputs.normalise_output`), so a division by zero in a condition raises.
   `DbosStepRecorder` passes `StepOptions(name=<step key>)`, so a replay that meets another
   step at a recorded place raises. **DBOS pickles a RECORD step's error,** and reads it back
   on a replay, so an error that pickle cannot carry there and back reaches the recorder as a
@@ -1259,6 +1262,11 @@ above and stand as they are.
 - **`loop_until` keeps its name.** A generated module calls it to run a loop, as in
   `loop_until(raise_loop_pass, start=..., max_passes=..., id="raise-loop")`, so it reads as
   part of the workflow. `tests/test_function_verbs.py` names it in `_EXCEPTIONS`.
+- **`LoopPass.previous` keeps its name, and so do `Not`, `All` and `Any` of
+  `tz_ps_workflow.three_valued`.** A generated module calls them in a loop test, as in
+  `previous_wind_mw = current_pass.previous("wind-mw")` and `if Not(change < tolerance):`,
+  so the test reads as the fluent test that it came from.
+  `tests/test_function_verbs.py` names each in `_EXCEPTIONS`.
 - **`bind_arguments` keeps its name.** It gives each argument of a step call under the name
   of its parameter, as `inspect.Signature.bind` does. But each entry of a `**` parameter
   comes under its own name. Decision 21 of

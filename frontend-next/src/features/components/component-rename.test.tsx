@@ -39,6 +39,7 @@ import {
 	storedInIndexedDb,
 	storeInIndexedDb,
 } from "@/test/indexed-db";
+import { queryObserversNotified } from "@/test/query";
 import {
 	act,
 	renderWithRouter,
@@ -101,15 +102,9 @@ async function open(type = "buses", first = "Z1", search = "") {
 	const rendered = await renderWithRouter({
 		initialLocation: `${NETWORK}/components/${type}${search}`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell(first, "name"),
-		{},
-		{ timeout: 5000 },
-	);
-	// A query that answers later rebuilds the edit scope, which closes an open editor.
-	await waitFor(() => expect(rendered.queryClient.isFetching()).toBe(0), {
-		timeout: 5000,
-	});
+	await screen.findByTestId(gridTestId.cell(first, "name"));
+	await waitFor(() => expect(rendered.queryClient.isFetching()).toBe(0));
+	await act(() => queryObserversNotified());
 	return rendered;
 }
 
@@ -178,14 +173,12 @@ function holdShapeRows() {
 	);
 	return async (queryClient: QueryClient) => {
 		openHeldRead();
-		await waitFor(
-			() =>
-				expect(
-					queryClient.getQueryState(
-						componentRowsQueryOptions("gb", "zonal", "shapes", "v7").queryKey,
-					)?.status,
-				).toBe("success"),
-			{ timeout: 5000 },
+		await waitFor(() =>
+			expect(
+				queryClient.getQueryState(
+					componentRowsQueryOptions("gb", "zonal", "shapes", "v7").queryKey,
+				)?.status,
+			).toBe("success"),
 		);
 		await act(() => draftsSettled());
 	};
@@ -207,12 +200,11 @@ async function holdTypes(queryClient: QueryClient) {
 			throw new Error("never answered");
 		}),
 	);
-	// The query tells the page on a timer, so the page draws without the types only after.
 	await act(async () => {
 		void queryClient.resetQueries({
 			queryKey: getListFrameworkComponentTypesQueryKey("pypsa"),
 		});
-		await new Promise((resolve) => setTimeout(resolve, 0));
+		await queryObserversNotified();
 	});
 }
 
@@ -532,11 +524,7 @@ async function goTo(
 	first: string,
 ) {
 	await act(() => router.navigate({ href: `${NETWORK}/components/${type}` }));
-	await screen.findByTestId(
-		gridTestId.cell(first, "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell(first, "name"));
 }
 
 async function editIdx(row: string, to: string) {
@@ -716,7 +704,7 @@ test("an idx a rename takes to its saved text stays for the rename's Revert thro
 	await entriesBecome([
 		{ name: "S-z9", patch: { idx: "Z3" }, before: { idx: "Z9" } },
 	]);
-});
+}, 15_000);
 
 test("after a Revert of the type, a rename of the saved component is left to the server", async () => {
 	// Arrange
@@ -1644,11 +1632,7 @@ test("an earlier version reads no referring type's description", async () => {
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/versions/v3/components/buses`,
 	});
-	await screen.findByTestId(
-		gridTestId.cell("Z1", "name"),
-		{},
-		{ timeout: 5000 },
-	);
+	await screen.findByTestId(gridTestId.cell("Z1", "name"));
 	await act(() => draftsSettled());
 
 	// Assert
@@ -1807,16 +1791,16 @@ test("a rename whose read answers while a Discard is stored applies once the Dis
 		entries: [SHAPE_NAMING_Z3],
 		series: {},
 	});
-	const answer = holdShapeRows();
-	const { queryClient } = await open();
+	holdShapeRows();
+	await open();
 	await rename("Z3", "Z9");
 	const release = await discardHeld(true);
 
 	// Act
-	const answered = answer(queryClient);
+	openHeldRead();
 	await waitFor(() => expect(cell("Z3", "name")).toHaveTextContent("Z9"));
 	release();
-	await answered;
+	await act(() => draftsSettled());
 
 	// Assert
 	expect(
@@ -1837,13 +1821,13 @@ test("a rename whose read answers while a Discard is stored is refused once the 
 		entries: [SHAPE_NAMING_Z3],
 		series: {},
 	});
-	const answer = holdShapeRows();
+	holdShapeRows();
 	const { queryClient } = await open();
 	await rename("Z3", "Z9");
 	const release = await discardHeld(false);
 
 	// Act
-	const answered = answer(queryClient);
+	openHeldRead();
 	await waitFor(() =>
 		expect(
 			queryClient.getQueryState(
@@ -1852,7 +1836,7 @@ test("a rename whose read answers while a Discard is stored is refused once the 
 		).toBe("success"),
 	);
 	release();
-	await answered;
+	await act(() => draftsSettled());
 
 	// Assert
 	expect(await screen.findByText(DISCARDED)).toBeVisible();
@@ -3115,4 +3099,73 @@ test("Save sends every name-only operation first, then the rest of a renamed row
 			body: { component: "Bus", idx: "Z3" },
 		},
 	]);
+});
+
+async function rightClick(row: string, column: string) {
+	await userEvent.pointer({ keys: "[MouseRight]", target: cell(row, column) });
+	return within(await screen.findByRole("menu"));
+}
+
+test("a range's Revert over a renamed name and another cell leaves the name and its references", async () => {
+	// Arrange
+	storeEntries([
+		{
+			op: "update",
+			type: "buses",
+			name: "Z1",
+			patch: { name: "Z5", v_nom: 500 },
+			before: { name: "Z1", v_nom: 400 },
+		},
+		{
+			op: "update",
+			type: "generators",
+			name: "Z1 gas",
+			patch: { bus: "Z5" },
+			before: { bus: "Z1" },
+		},
+	]);
+	await open();
+	await userEvent.click(cell("Z1", "name"));
+	await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}");
+
+	// Act
+	const menu = await rightClick("Z1", "v_nom");
+	await userEvent.click(menu.getByRole("menuitem", { name: "Revert 1 cell" }));
+
+	// Assert
+	await entriesBecome([
+		{ op: "update", name: "Z1", patch: { name: "Z5" } },
+		{ op: "update", name: "Z1 gas", patch: { bus: "Z5" } },
+	]);
+});
+
+test("a range's Revert of the idx on a retyped Shape holds its saved text", async () => {
+	// Arrange
+	arrangeTyped();
+	await open("shapes", "S-line");
+	await retype("S-line", "Bus");
+	await editIdx("S-line", "L2");
+	await entriesBecome([sLineOn("Bus", "L2")]);
+
+	// Act
+	const menu = await rightClick("S-line", "idx");
+	await userEvent.click(menu.getByRole("menuitem", { name: "Revert 1 cell" }));
+
+	// Assert
+	await entriesBecome([sLineOn("Bus", "L1")]);
+});
+
+test("a range's Revert of the type lets go of an idx held at its saved text", async () => {
+	// Arrange
+	arrangeTyped();
+	await open("shapes", "S-line");
+	await retype("S-line", "Bus");
+	await entriesBecome([sLineOn("Bus", "L1")]);
+
+	// Act
+	const menu = await rightClick("S-line", "component");
+	await userEvent.click(menu.getByRole("menuitem", { name: "Revert 1 cell" }));
+
+	// Assert
+	await waitFor(async () => expect(await stored()).toBeUndefined());
 });

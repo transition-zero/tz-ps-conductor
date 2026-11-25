@@ -26,6 +26,7 @@ from tz_ps_testing.workflow_runs import (
     RUN_PROJECT,
     WIND_MW,
     build_cut_gas_workflow,
+    build_fixed_passes_workflow,
     build_raise_gas_workflow,
     write_run_code,
 )
@@ -142,7 +143,9 @@ def test_two_runs_of_one_workflow_built_with_positional_and_with_keyword_argumen
     ]
 
     # Assert
-    assert by_position != by_keyword
+    # The stored module binds each call to the signature, so the two graphs read back equal
+    # (#1438, decision 14).
+    assert by_position == by_keyword
     assert forms == [RAISE_GAS_FORM, RAISE_GAS_FORM]
 
 
@@ -419,6 +422,46 @@ def test_the_calculate_step_reads_as_a_step_whose_expression_is_a_plain_string(
             "keywords": {"expression": GAS_SHARE},
         },
     ]
+
+
+def test_a_loop_test_reads_as_dollar_objects_of_its_arithmetic_and_of_the_pass_before(
+    tmp_path: Path,
+) -> None:
+    # Act
+    form = _build_form(build_cut_gas_workflow(), tmp_path)
+
+    # Assert
+    body = _list_steps_by_id(form)["cut-loop"]["body"]
+    assert isinstance(body, list)
+    wind = {"$output": "wind-mw", "attributes": []}
+    assert body[2] == {
+        "kind": "finished_when",
+        "condition": {
+            "$compare": {
+                "left": {
+                    "$divide": [
+                        {"$abs": {"$subtract": [wind, {"$previous": wind}]}},
+                        {"$previous": wind},
+                    ]
+                },
+                "operator": "<",
+                "right": {"$var": "tolerance"},
+            }
+        },
+        "value": {"$output": "solve", "attributes": ["network"]},
+    }
+
+
+def test_a_loop_test_reads_the_pass_number_as_a_dollar_object(tmp_path: Path) -> None:
+    # Act
+    form = _build_form(build_fixed_passes_workflow(), tmp_path)
+
+    # Assert
+    body = _list_steps_by_id(form)["fixed-loop"]["body"]
+    assert isinstance(body, list)
+    assert body[1]["condition"] == {
+        "$compare": {"left": {"$pass_number": {}}, "operator": ">=", "right": {"$var": "passes"}}
+    }
 
 
 @pytest.mark.parametrize(
