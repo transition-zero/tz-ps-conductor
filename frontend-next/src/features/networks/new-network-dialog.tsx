@@ -6,14 +6,18 @@ import {
 	ImportNetworkPanel,
 	ImportNetworkPanelBackground,
 } from "@/features/networks/import-network-panel";
+import { NetworkFileDropLabel } from "@/features/networks/network-file-drop";
+import { useNetworkFileDrop } from "@/features/networks/use-network-file-drop";
 import {
 	type NewNetworkTab,
 	useNewNetwork,
 } from "@/features/networks/use-new-network";
 import { useNewNetworkFields } from "@/features/networks/use-new-network-fields";
+import { useWindowDropHandler } from "@/features/shell/use-window-drop-handler";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/ui/dialog";
 import { CopyIcon, FileUpIcon, PlusIcon } from "@/ui/icons";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs";
+import { toast } from "@/ui/toast";
 
 export function NewNetworkDialog() {
 	const isOpen = useNewNetwork((state) => state.isOpen);
@@ -45,6 +49,7 @@ export function NewNetworkDialog() {
 				<DialogContent className="sm:max-w-140" showCloseButton={!busy}>
 					<NewNetworkDialogBody
 						busy={busy}
+						refusesDrop={busy || running !== undefined}
 						onBusyChange={setBusy}
 						onRunningChange={setRunning}
 						onBackground={toBackground}
@@ -65,12 +70,14 @@ export function NewNetworkDialog() {
 
 function NewNetworkDialogBody({
 	busy,
+	refusesDrop,
 	onBusyChange,
 	onRunningChange,
 	onBackground,
 	onDone,
 }: {
 	busy: boolean;
+	refusesDrop: boolean;
 	onBusyChange: (busy: boolean) => void;
 	onRunningChange: (id: string | undefined) => void;
 	onBackground: (id: string) => void;
@@ -85,6 +92,22 @@ function NewNetworkDialogBody({
 	const [visited, setVisited] = useState<NewNetworkTab[]>([tab]);
 	if (!visited.includes(tab)) setVisited([...visited, tab]);
 	const [importing, setImporting] = useState(false);
+	const networkFile = useNetworkFileDrop();
+	useWindowDropHandler({
+		label: networkFile.available ? (
+			<NetworkFileDropLabel place={{ kind: "dialog" }} />
+		) : undefined,
+		accept: [".nc"],
+		modal: true,
+		onDrop: (drop) => {
+			if (refusesDrop)
+				toast.add({
+					title: t`An import is already in progress.`,
+					type: "error",
+				});
+			else networkFile.drop(drop);
+		},
+	});
 
 	const panel = { fields, onBusyChange, onDone };
 	const tabs = [

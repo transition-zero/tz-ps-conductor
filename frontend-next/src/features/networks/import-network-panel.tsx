@@ -25,7 +25,7 @@ import {
 	getGetProjectQueryKey,
 	getListProjectsQueryKey,
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { MAX_IMPORT_BYTES } from "@/features/networks/constants";
 import {
 	NewNetworkFields,
@@ -207,8 +207,6 @@ export function ImportNetworkPanel({
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const { destination } = fields;
 	const fileInput = useRef<HTMLInputElement>(null);
-	const [tooMany, setTooMany] = useState(false);
-	const [hover, setHover] = useState(false);
 	const [problem, setProblem] = useState<string>();
 	const [importId, setImportIdState] = useState<string>();
 	const setImportId = (id: string | undefined) => {
@@ -219,7 +217,6 @@ export function ImportNetworkPanel({
 	useEffect(() => {
 		if (active) return;
 		setProblem(undefined);
-		setTooMany(false);
 	}, [active]);
 
 	const form = useForm({
@@ -281,14 +278,21 @@ export function ImportNetworkPanel({
 			? undefined
 			: fields.freeName(stem);
 
-	const take = (files: File[]) => {
-		if (files.length > 1) {
-			setTooMany(true);
-			return;
+	const dropped = useNewNetwork((state) => state.file);
+	const takeDropped = useEffectEvent((chosen: File) => {
+		useNewNetwork.getState().takeFile();
+		// A drop after a failed or cancelled import starts again with its file.
+		if (importId !== undefined) {
+			form.reset();
+			setImportId(undefined);
 		}
-		const chosen = files[0];
-		if (!chosen) return;
-		setTooMany(false);
+		take(chosen);
+	});
+	useEffect(() => {
+		if (dropped !== undefined) takeDropped(dropped);
+	}, [dropped]);
+
+	const take = (chosen: File) => {
 		setProblem(undefined);
 		form.setFieldValue("file", chosen);
 		// A refused name gives way to the new file's.
@@ -319,7 +323,8 @@ export function ImportNetworkPanel({
 			accept=".nc"
 			hidden
 			onChange={(event) => {
-				take([...(event.target.files ?? [])]);
+				const [chosen] = event.target.files ?? [];
+				if (chosen) take(chosen);
 				event.target.value = "";
 			}}
 		/>
@@ -408,22 +413,7 @@ export function ImportNetworkPanel({
 						variant="ghost"
 						autoFocus={autoFocus}
 						onClick={() => fileInput.current?.click()}
-						onDragOver={(event) => {
-							event.preventDefault();
-							setHover(true);
-						}}
-						onDragLeave={() => setHover(false)}
-						onDrop={(event) => {
-							event.preventDefault();
-							setHover(false);
-							take([...event.dataTransfer.files]);
-						}}
-						className={cn(
-							"h-37 w-full flex-col gap-2 rounded-xl border-2 border-dashed text-sm font-normal whitespace-normal",
-							hover
-								? "border-ring bg-accent"
-								: "border-border-strong bg-background",
-						)}
+						className="h-37 w-full flex-col gap-2 rounded-xl border-2 border-border-strong border-dashed bg-background text-sm font-normal whitespace-normal"
 					>
 						<span className="flex size-10 items-center justify-center rounded-full border bg-card text-primary">
 							<FileUpIcon className="size-4.5" />
@@ -441,11 +431,6 @@ export function ImportNetworkPanel({
 						<span className="text-foreground-secondary">{t`PyPSA netCDF (.nc)`}</span>
 					</Button>
 					{chooser}
-					{tooMany && (
-						<p role="alert" className="mt-2 text-xs text-destructive">
-							{t`Drop one file at a time.`}
-						</p>
-					)}
 				</div>
 			)}
 			{shownProblem !== undefined && (
