@@ -6,7 +6,11 @@ import {
 	type Completion,
 	completionAt,
 } from "@tz-ps-conductor/sdk/expressions/completion";
-import type { ExpressionMode } from "@tz-ps-conductor/sdk/expressions/syntax";
+import { ExpressionParser } from "@tz-ps-conductor/sdk/expressions/generated/ExpressionParser";
+import {
+	type ExpressionMode,
+	tokenStream,
+} from "@tz-ps-conductor/sdk/expressions/syntax";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetFrameworkConstraintVocabularyQueryOptions,
@@ -49,6 +53,7 @@ export type ExpressionNetwork = Pick<
 const PAIRS: Record<string, string> = { "(": ")", "[": "]", '"': '"' };
 const STEPPED_OVER = new Set([")", "]", '"']);
 const WORD = /[\p{L}\p{N}_]/u;
+const WORDS = /^[\p{L}\p{N}_]*/u;
 
 // The overlay repeats the textarea's box, so its text lands on the characters it colours.
 const BOX =
@@ -157,15 +162,7 @@ export function ExpressionEditor({
 		if (completion === undefined || offer === undefined) {
 			return;
 		}
-		// At a quoted value's opening quote, the whole quoted value is replaced.
-		const quote = value[cursor];
-		const atQuote =
-			completion.kind === "value" &&
-			completion.quote === undefined &&
-			(quote === '"' || quote === "'");
-		const next = atQuote
-			? accept(value, cursor + 1, { ...completion, quote }, offer.text)
-			: accept(value, cursor, completion, offer.insert ?? offer.text);
+		const next = accepted(value, cursor, completion, offer);
 		if (offer.call) {
 			if (next.text[next.cursor] !== "(") {
 				next.text = `${next.text.slice(0, next.cursor)}()${next.text.slice(next.cursor)}`;
@@ -232,10 +229,15 @@ export function ExpressionEditor({
 		if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
 			return;
 		}
+		if (event.nativeEvent.isComposing || event.keyCode === 229) {
+			return;
+		}
 		if (autoPair(event) || !showing) {
 			return;
 		}
-		if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+		const plain =
+			!event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
+		if ((event.key === "ArrowDown" || event.key === "ArrowUp") && plain) {
 			event.preventDefault();
 			const step = event.key === "ArrowDown" ? 1 : -1;
 			setSelected((active + step + offers.length) % offers.length);
@@ -337,8 +339,26 @@ export function ExpressionEditor({
 						aria-label={t`Completions`}
 						className="absolute inset-x-0 top-full z-30 mt-1 rounded-lg bg-popover text-popover-foreground shadow-menu"
 						// The list never takes the focus: a press on it would blur the box and close it.
+						// An option is written by a click: the primary button pressed and released
+						// on it, with the pointer never leaving the list between.
 						onMouseDown={(event) => {
-							if (event.button === 0) event.preventDefault();
+							event.preventDefault();
+							pressed.current =
+								event.button === 0 ? optionAt(event.target) : undefined;
+						}}
+						onMouseUp={(event) => {
+							const at = optionAt(event.target);
+							if (
+								event.button === 0 &&
+								at !== undefined &&
+								at === pressed.current
+							) {
+								pick(offers[at]);
+							}
+							pressed.current = undefined;
+						}}
+						onMouseLeave={() => {
+							pressed.current = undefined;
 						}}
 					>
 						<ScrollArea viewportClassName="max-h-60">
@@ -354,16 +374,7 @@ export function ExpressionEditor({
 											"flex cursor-default items-baseline gap-3 rounded-md px-2 py-1.5 text-sm",
 											index === active && "bg-brand-soft",
 										)}
-										// A click: the primary button pressed and released on the one option.
-										onMouseDown={(event) => {
-											pressed.current = event.button === 0 ? index : undefined;
-										}}
-										onMouseUp={(event) => {
-											if (event.button === 0 && pressed.current === index) {
-												pick(offer);
-											}
-											pressed.current = undefined;
-										}}
+										data-index={index}
 									>
 										<span className="font-mono">{offer.text}</span>
 										{offer.label !== undefined && <span>{offer.label}</span>}
@@ -452,6 +463,56 @@ function useOfferSources(
 		}),
 		[types, vocabulary, measures, key, rows, fields, target, targetFields],
 	);
+}
+
+// The text with `offer` accepted, replacing no more than the token at the cursor.
+function accepted(
+	text: string,
+	cursor: number,
+	completion: Completion,
+	offer: Offer,
+): { text: string; cursor: number } {
+	const quote = text[cursor];
+	if (completion.kind === "value" && completion.quote === undefined) {
+		if (quote === '"' || quote === "'") {
+			return accept(text, cursor + 1, { ...completion, quote }, offer.text);
+		}
+	}
+	// An unclosed quote runs to the end of the text, so only the word at the cursor goes.
+	if (completion.kind === "value" && inOpenString(text, cursor)) {
+		const word = WORDS.exec(text.slice(cursor))?.[0].length ?? 0;
+		const head = accept(
+			text.slice(0, cursor + word),
+			cursor,
+			completion,
+			offer.text,
+		);
+		return { text: head.text + text.slice(cursor + word), cursor: head.cursor };
+	}
+	const after = text.slice(cursor).replace(WORDS, "");
+	const insert =
+		offer.insert?.endsWith(" ") && after.startsWith(" ")
+			? offer.text
+			: (offer.insert ?? offer.text);
+	return accept(text, cursor, completion, insert);
+}
+
+function optionAt(target: EventTarget): number | undefined {
+	const option =
+		target instanceof Element
+			? target.closest<HTMLElement>("[role=option]")
+			: null;
+	return option === null ? undefined : Number(option.dataset.index);
+}
+
+function inOpenString(text: string, cursor: number): boolean {
+	const at = [...text.slice(0, cursor)].length;
+	return tokenStream(text)
+		.getTokens()
+		.some(
+			({ type, start, stop }) =>
+				type === ExpressionParser.OPEN_STRING && start < at && at <= stop + 1,
+		);
 }
 
 // Where the browser has `execCommand`, the edit goes through it, so that Undo takes back
