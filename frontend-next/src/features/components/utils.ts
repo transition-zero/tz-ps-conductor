@@ -1,5 +1,5 @@
 import type { I18n } from "@lingui/core";
-import { t } from "@lingui/core/macro";
+import { msg, t } from "@lingui/core/macro";
 import type { QueryClient } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
@@ -20,13 +20,19 @@ import {
 	getGetFrameworkComponentTypeQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import type { CellRange } from "@/components/data-grid";
 import {
+	type Attributes,
 	type Draft,
+	type DraftRow,
+	deletedNamed,
 	type EntryKey,
 	fieldsNaming,
 	type IncomingField,
+	overlayRows,
 	type ReferenceField,
 	type RenameScope,
+	sameValue,
 	savedNeeded,
 } from "@/features/drafts/draft";
 import { shownValue } from "@/features/drafts/utils";
@@ -50,9 +56,19 @@ export function referenceRowsQueryOptions(
 	project: string,
 	name: string,
 	type: string,
+	version?: string,
 ) {
-	return getListComponentsQueryOptions(project, name, type);
+	return getListComponentsQueryOptions(
+		project,
+		name,
+		type,
+		version === undefined ? undefined : { version },
+	);
 }
+
+/** Each type's url token, keyed by its component_type. */
+export const typeTokens = (items: readonly ComponentTypeSummary[]) =>
+	new Map(items.map((each) => [each.component_type, each.url_token]));
 
 export function componentTypeQueryOptions(framework: string, type: string) {
 	return getGetFrameworkComponentTypeQueryOptions(framework, type, {
@@ -255,6 +271,28 @@ function memberField(
 	};
 }
 
+/**
+ * The port-family member `key` names, whether or not a row holds it; `input` is false
+ * for a member of an output family.
+ */
+export function familyMember(
+	description: ComponentTypeDescription,
+	key: string,
+): { field: FieldDescription; input: boolean } | undefined {
+	for (const family of description.port_families) {
+		const base = description.fields.find((each) => each.name === family.base);
+		if (base === undefined || !new RegExp(family.pattern).test(key)) continue;
+		return {
+			field: {
+				...memberField(base, key, memberSuffix(family.name, key)),
+				references: family.references,
+			},
+			input: family.input && !base.is_output,
+		};
+	}
+	return undefined;
+}
+
 // Port numbers in number order, so `bus10` follows `bus3`; anything else in
 // code-point order, as the API lists components.
 function compareSuffixes(a: string, b: string): number {
@@ -309,6 +347,164 @@ export function gridFields(
 
 export const isSet = (row: ComponentBody, key: string) =>
 	row[key] !== undefined && row[key] !== null;
+
+/**
+ * A field only a series can fill is left to the server, which a draft cannot satisfy
+ * until series are edited.
+ */
+export const requiredEmpty = (field: FieldDescription, body: Attributes) =>
+	field.required === true &&
+	!field.is_output &&
+	field.series_support !== "required" &&
+	field.name !== "name" &&
+	(body[field.name] === undefined ||
+		body[field.name] === null ||
+		body[field.name] === "");
+
+/**
+ * For a required reference, the name `values` holds when the draft deletes what it
+ * names. `tokens` maps a component_type to its url token. An untyped reference whose
+ * field allows several types matches a delete of any of them with that name.
+ */
+export function deletedReferenceIn(
+	tokens: ReadonlyMap<string, string>,
+	draft: Draft,
+): (field: FieldDescription, values: Attributes) => string | undefined {
+	const byKey = new Map(
+		[...tokens].map(([kind, token]) => [kind.trim().toLowerCase(), token]),
+	);
+	return (field, values) => {
+		const reference = field.references;
+		const value = values[field.name];
+		if (
+			reference?.kind !== "component" ||
+			reference.strength !== "required" ||
+			typeof value !== "string"
+		) {
+			return undefined;
+		}
+		const named =
+			reference.type_from_field === null
+				? reference.component_types
+				: [values[reference.type_from_field]];
+		return named.some((kind) => {
+			const token =
+				typeof kind === "string"
+					? byKey.get(kind.trim().toLowerCase())
+					: undefined;
+			return token !== undefined && deletedNamed(draft, token, value);
+		})
+			? value
+			: undefined;
+	};
+}
+
+export const deletedMessage = (i18n: I18n, name: string) =>
+	i18n._(msg`${name} is deleted in your draft.`);
+
+export const requiredMessage = (field: FieldDescription) => {
+	const label = field.display_name;
+	return t`${label} is required.`;
+};
+
+/**
+ * Why `text` cannot name a component, by `frontend/`'s rules; `own` is the name the
+ * component already holds.
+ */
+export function nameProblem(
+	text: string,
+	own: string,
+	inUse: ReadonlySet<string>,
+): string | undefined {
+	const name = text.trim();
+	if (name === "") return t`A name is required.`;
+	if (name === "." || name === "..")
+		return t`A component cannot be named ${name}.`;
+	if (name !== own && inUse.has(name)) return t`${name} is already in use.`;
+	return undefined;
+}
+
+/**
+ * A warning for a GlobalConstraint left at PyPSA's default sense `==`, which holds a
+ * primary-energy total at the constant rather than capping it.
+ */
+export function senseWarning(
+	componentType: string,
+	fields: readonly FieldDescription[],
+	texts: Readonly<Record<string, string>>,
+): string | undefined {
+	if (componentType !== "GlobalConstraint") return undefined;
+	const effective = (name: string) => {
+		const text = texts[name]?.trim() ?? "";
+		return text !== ""
+			? text
+			: fields.find((field) => field.name === name)?.default;
+	};
+	return effective("type") === "primary_energy" && effective("sense") === "=="
+		? t`With == the total is held at the constant; a cap needs <=.`
+		: undefined;
+}
+
+/** Each carrier's colour as the draft leaves it, null for one with none. */
+export const carrierColours = (
+	draft: Draft | undefined,
+	carriers: readonly ComponentBody[],
+): ReadonlyMap<string, string | null> =>
+	new Map(
+		overlayRows(draft, "carriers", "Carrier", carriers).flatMap((row) =>
+			row.status === "deleted"
+				? []
+				: [
+						[
+							row.body.name,
+							typeof row.body.color === "string" ? row.body.color : null,
+						] as const,
+					],
+		),
+	);
+
+/**
+ * One past the highest `<base> N` taken, never a gap below it.
+ *
+ * @example nextFreeName("G1", ["G1", "G1 3"]) // "G1 4"
+ */
+export function nextFreeName(base: string, names: Iterable<string>): string {
+	// BigInt, as a Number past 2^53 rounds back onto a name already taken.
+	let highest = 0n;
+	for (const name of names) {
+		const rest = name === base ? "1" : name.slice(base.length + 1);
+		if (
+			(name === base || name.startsWith(`${base} `)) &&
+			/^\d+$/.test(rest) &&
+			BigInt(rest) > highest
+		)
+			highest = BigInt(rest);
+	}
+	return `${base} ${highest + 1n}`;
+}
+
+/**
+ * The name to put after `above`, counting on from its trailing number, padded to its
+ * width, past the names in `taken`. A name with no trailing number, or none at all,
+ * gives `nextFreeName` of it or of `base`.
+ *
+ * @example nameAfter("G09", new Set(["G10"]), "New generator") // "G11"
+ */
+export function nameAfter(
+	above: string,
+	taken: ReadonlySet<string>,
+	base: string,
+): string {
+	const numbered = /^(.*?)(\d+)$/.exec(above);
+	if (numbered === null)
+		return nextFreeName(above === "" ? base : above, taken);
+	const [, prefix = "", digits = ""] = numbered;
+	// BigInt, as a Number past 2^53 rounds back onto a name already taken.
+	for (let next = BigInt(digits) + 1n; ; next++) {
+		const name = `${prefix}${String(next).padStart(digits.length, "0")}`;
+		if (!taken.has(name)) return name;
+	}
+}
 
 // Ranked and required fields, a field a row sets, one a series holds, and the
 // unit-commitment inputs where a row is committable. `frontend/` reads the same stored
@@ -543,9 +739,11 @@ function withoutGrouping(text: string): string | undefined {
 	return GROUPED.test(text) ? text.replaceAll(",", "") : undefined;
 }
 
-// A float takes "Infinity", "-Infinity" and "NaN" when its default is one of them,
-// which is how the contract marks an ExtendedFloat.
-function takesNonFinite(field: FieldDescription): boolean {
+/**
+ * A float takes "Infinity", "-Infinity" and "NaN" when its default is one of them,
+ * which is how the contract marks an ExtendedFloat.
+ */
+export function takesNonFinite(field: FieldDescription): boolean {
 	return (
 		field.value_type === "float" &&
 		typeof field.default === "string" &&
@@ -578,9 +776,8 @@ export function parseValue(
 ): { value: unknown } | { error: string } {
 	const trimmed = text.trim();
 	if (trimmed === "") {
-		const label = field.display_name;
 		return field.required === true
-			? { error: t`${label} is required.` }
+			? { error: requiredMessage(field) }
 			: { value: null };
 	}
 	switch (field.value_type) {
@@ -631,6 +828,274 @@ export function referenceTargets(
 	return reference.component_types.flatMap((componentType) => {
 		const token = tokens.get(componentType);
 		return token === undefined ? [] : [{ componentType, token }];
+	});
+}
+
+// `text` is parsed as a person typed it; `value` is written as it is.
+export type GridCell = { rowId: string; colId: string } & (
+	| { text: string }
+	| { value: unknown }
+);
+
+const blank = (value: unknown) =>
+	value === null ||
+	value === undefined ||
+	(typeof value === "string" && value.trim() === "");
+
+export interface CellWrite {
+	row: DraftRow;
+	field: string;
+	value: unknown;
+}
+
+export interface SkippedCells {
+	key: string;
+	// The component's name now, which a draft rename changes and `key` does not.
+	name: string;
+	reason: string;
+	cells: number;
+}
+
+// What a cell holds that no text can replace.
+function heldApart(
+	row: DraftRow,
+	field: FieldDescription,
+	series: TypeSeries,
+): string | undefined {
+	const name = field.name;
+	if (stepsOf(series, name, row.key) !== undefined)
+		return t`${name} is a series`;
+	const value = row.body[name];
+	return typeof value === "object" && value !== null
+		? t`${name} is a curve`
+		: undefined;
+}
+
+const readOnly = (name: string) => t`${name} is read-only`;
+
+/**
+ * Plans the writes for pasted or typed cell text. A Results cell is listed as
+ * read-only. A name is never written, and is listed only with `listUnwritable`. A
+ * deleted row is listed once. A cell the text leaves as it is is neither written nor
+ * listed, but is accepted, as every cell written is.
+ */
+export function planCells(
+	cells: readonly GridCell[],
+	rows: readonly DraftRow[],
+	fields: readonly FieldDescription[],
+	series: TypeSeries,
+	checkboxesOnly = false,
+	listUnwritable = false,
+): {
+	writes: CellWrite[];
+	skipped: SkippedCells[];
+	accepted: { rowId: string; colId: string }[];
+} {
+	const rowsByKey = new Map(rows.map((row) => [row.key, row]));
+	const fieldsByName = new Map(fields.map((each) => [each.name, each]));
+	const writes: CellWrite[] = [];
+	const skipped: SkippedCells[] = [];
+	const accepted: { rowId: string; colId: string }[] = [];
+	const deleted = new Map<string, SkippedCells>();
+	for (const cell of cells) {
+		const row = rowsByKey.get(cell.rowId);
+		const field = fieldsByName.get(cell.colId);
+		if (row === undefined) continue;
+		const skip = (reason: string) =>
+			skipped.push({ key: row.key, name: row.body.name, reason, cells: 1 });
+		const listDeleted = () => {
+			const listed = deleted.get(row.key);
+			if (listed === undefined) {
+				const entry = {
+					key: row.key,
+					name: row.body.name,
+					reason: t`Deleted`,
+					cells: 1,
+				};
+				deleted.set(row.key, entry);
+				skipped.push(entry);
+			} else {
+				listed.cells++;
+			}
+		};
+		if (field === undefined) {
+			if (listUnwritable && cell.colId === "name") {
+				if (row.status === "deleted") listDeleted();
+				else skip(t`name can't be written`);
+			}
+			continue;
+		}
+		const name = field.name;
+		const apart = heldApart(row, field, series);
+		if (field.is_output) {
+			skip(readOnly(name));
+		} else if (row.status === "deleted") {
+			listDeleted();
+		} else if (checkboxesOnly && !isTrueFalse(field)) {
+			skip(t`${name} is not a checkbox`);
+		} else if (apart !== undefined) {
+			skip(apart);
+		} else if (
+			field.required === true &&
+			blank("text" in cell ? cell.text : cell.value)
+		) {
+			skip(t`${name} is required`);
+		} else {
+			const parsed =
+				"text" in cell
+					? parseValue(field, cell.text)
+					: { value: cell.value ?? null };
+			if ("error" in parsed) {
+				const { error } = parsed;
+				skip(t`${name}: ${error}`);
+			} else {
+				accepted.push({ rowId: row.key, colId: name });
+				if (!sameValue(parsed.value, row.body[name] ?? null)) {
+					writes.push({ row, field: name, value: parsed.value });
+				}
+			}
+		}
+	}
+	return { writes, skipped, accepted };
+}
+
+/**
+ * Plans a fill down: each column's top cell, written into the cells below it. A top
+ * cell that cannot be copied, in a deleted row or holding a series or a curve, is
+ * listed instead.
+ */
+export function filledCells(
+	{ rowIds, colIds }: { rowIds: readonly string[]; colIds: readonly string[] },
+	rows: readonly DraftRow[],
+	fields: readonly FieldDescription[],
+	series: TypeSeries,
+): { cells: GridCell[]; skipped: SkippedCells[] } {
+	const [first, ...below] = rowIds;
+	const source = rows.find((row) => row.key === first);
+	const fieldsByName = new Map(fields.map((each) => [each.name, each]));
+	const chosen = colIds.flatMap((colId) => {
+		const field = fieldsByName.get(colId);
+		return field === undefined ? [] : [field];
+	});
+	const filled = chosen.filter((field) => !field.is_output);
+	if (source === undefined || below.length === 0) {
+		return { cells: [], skipped: [] };
+	}
+	const rowsById = new Map(rows.map((row) => [row.key, row]));
+	const readOnlyCells = below.flatMap((rowId) => {
+		const row = rowsById.get(rowId);
+		return row === undefined
+			? []
+			: chosen
+					.filter((field) => field.is_output)
+					.map((field) => ({
+						key: row.key,
+						name: row.body.name,
+						reason: readOnly(field.name),
+						cells: 1,
+					}));
+	});
+	if (source.status === "deleted") {
+		const cells = below.length * filled.length;
+		return {
+			cells: [],
+			skipped: [
+				...readOnlyCells,
+				...(cells === 0
+					? []
+					: [
+							{
+								key: source.key,
+								name: source.body.name,
+								reason: t`Deleted`,
+								cells,
+							},
+						]),
+			],
+		};
+	}
+	const cells: GridCell[] = [];
+	const skipped: SkippedCells[] = [...readOnlyCells];
+	for (const field of filled) {
+		const apart = heldApart(source, field, series);
+		if (apart !== undefined) {
+			skipped.push({
+				key: source.key,
+				name: source.body.name,
+				reason: apart,
+				cells: below.length,
+			});
+			continue;
+		}
+		const value = source.body[field.name];
+		for (const rowId of below) cells.push({ rowId, colId: field.name, value });
+	}
+	return { cells, skipped };
+}
+
+export const isTrueFalse = (field: FieldDescription) =>
+	field.value_type === "bool" && field.references === null;
+
+// Whether Space on the range ticks it: unless every true/false cell it can change is
+// ticked already.
+export function spaceTicks(
+	{ rowIds, colIds }: CellRange,
+	rows: readonly DraftRow[],
+	fields: readonly FieldDescription[],
+	series: TypeSeries,
+): boolean {
+	const rowsByKey = new Map(rows.map((row) => [row.key, row]));
+	const columns = fields.filter(
+		(each) =>
+			isTrueFalse(each) && !each.is_output && colIds.includes(each.name),
+	);
+	const changeable = rowIds.flatMap((rowId) => {
+		const row = rowsByKey.get(rowId);
+		if (row === undefined || row.status === "deleted") return [];
+		return columns
+			.filter((each) => heldApart(row, each, series) === undefined)
+			.map((each) => ({ row, field: each }));
+	});
+	return !changeable.every(
+		({ row, field }) =>
+			(isSet(row.body, field.name) ? row.body[field.name] : field.default) ===
+			true,
+	);
+}
+
+// Every cell of the range, to plan with `checkboxesOnly`: all ticked or all unticked.
+export function tickedCells(
+	range: CellRange,
+	rows: readonly DraftRow[],
+	fields: readonly FieldDescription[],
+	series: TypeSeries,
+	mode: boolean | "toggle",
+): GridCell[] {
+	const ticked =
+		mode === "toggle" ? spaceTicks(range, rows, fields, series) : mode;
+	return range.rowIds.flatMap((rowId) =>
+		range.colIds.map((colId) => ({ rowId, colId, value: ticked })),
+	);
+}
+
+// Each cell of the range the draft changes, but a name: only its own Revert and Undo
+// put a rename back, which takes the references to it back too, and a held typed
+// reference at its saved text, which a Revert would only hold again.
+export function revertedCells(
+	{ rowIds, colIds }: CellRange,
+	rows: readonly DraftRow[],
+	revertible: (row: DraftRow, field: string) => boolean,
+): { row: DraftRow; field: string }[] {
+	const rowsByKey = new Map(rows.map((row) => [row.key, row]));
+	return rowIds.flatMap((rowId) => {
+		const row = rowsByKey.get(rowId);
+		if (row?.status !== "updated") return [];
+		return row.changed
+			.filter(
+				(field) =>
+					field !== "name" && colIds.includes(field) && revertible(row, field),
+			)
+			.map((field) => ({ row, field }));
 	});
 }
 
@@ -731,6 +1196,9 @@ export async function loadRenameScope(
 	incoming: readonly IncomingField[],
 	draft: Draft | undefined,
 	key: EntryKey,
+	// False reads the saved rows without their results, so a results read that fails
+	// cannot stop the caller.
+	withResults = true,
 ): Promise<LoadedRenameScope> {
 	const naming = draft === undefined ? [] : fieldsNaming(draft, key, incoming);
 	const typed = await Promise.all(
@@ -754,9 +1222,20 @@ export async function loadRenameScope(
 	const saved = new Map<string, ComponentBody>();
 	await Promise.all(
 		[...read].map(async (type) => {
-			const page = await queryClient.ensureQueryData(
-				componentRowsQueryOptions(project, name, type, readAt),
-			);
+			const page = await (withResults
+				? queryClient
+						.ensureQueryData(
+							componentRowsQueryOptions(project, name, type, readAt),
+						)
+						.catch((error: unknown) => {
+							if (isApiNotFound(error)) throw error;
+							return queryClient.ensureQueryData(
+								referenceRowsQueryOptions(project, name, type, readAt),
+							);
+						})
+				: queryClient.ensureQueryData(
+						referenceRowsQueryOptions(project, name, type, readAt),
+					));
 			for (const body of page.items)
 				saved.set(JSON.stringify([type, body.name]), body);
 		}),
@@ -803,3 +1282,6 @@ export function defaultOutputs(
 				})
 	).map((each) => each.name);
 }
+
+// A created row keeps its id through a rename, which changes its key.
+export const tickId = (row: DraftRow) => row.id ?? row.key;
