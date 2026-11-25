@@ -19,6 +19,7 @@ from tz_ps_models import (
     GroupedSeries,
     GroupedTime,
     GroupKeyValues,
+    GroupLimit,
     QueriedValue,
     QueriedValueKind,
     TimeReducedBy,
@@ -74,23 +75,29 @@ def series_file(tmp_path: Path) -> Path:
 def run_values(tmp_path: Path) -> Path:
     """c1 supplies 1, 2, 3 and 4 with a second row of 1 at t0, at another bus; c3 supplies
     10 at t0. Each has a total row."""
+    return _write_run_values(
+        tmp_path,
+        [
+            ("c1", "north", 0, 1.0),
+            ("c1", "south", 0, 1.0),
+            ("c1", "north", 1, 2.0),
+            ("c1", "north", 2, 3.0),
+            ("c1", "north", 3, 4.0),
+            ("c1", "north", None, 11.0),
+            ("c3", "north", 0, 10.0),
+            ("c3", "north", 1, 0.0),
+            ("c3", "north", 2, 0.0),
+            ("c3", "north", 3, 0.0),
+            ("c3", "north", None, 10.0),
+        ],
+    )
+
+
+def _write_run_values(tmp_path: Path, rows: list[tuple[str, str, int | None, float]]) -> Path:
     path = tmp_path / "run_values.parquet"
-    rows = [
-        ("c1", "north", 0, 1.0),
-        ("c1", "south", 0, 1.0),
-        ("c1", "north", 1, 2.0),
-        ("c1", "north", 2, 3.0),
-        ("c1", "north", 3, 4.0),
-        ("c1", "north", None, 11.0),
-        ("c3", "north", 0, 10.0),
-        ("c3", "north", 1, 0.0),
-        ("c3", "north", 2, 0.0),
-        ("c3", "north", 3, 0.0),
-        ("c3", "north", None, 10.0),
-    ]
     listed = ", ".join(
         f"('measure', 'supply', 'Generator', '{name}', '{bus}', "
-        f"{'NULL' if index is None else index}::INTEGER, {value})"
+        f"{'NULL' if index is None else index}::INTEGER, '{value}'::DOUBLE)"
         for name, bus, index, value in rows
     )
     with duckdb.connect() as connection:
@@ -290,3 +297,83 @@ def test_m4_counts_no_more_points_than_the_window_holds_toward_the_limit(
     )
 
     assert len(grouped.series) == 2
+
+
+def test_a_bus_row_holding_nan_adds_nothing_to_its_component(
+    tmp_path: Path, series_file: Path
+) -> None:
+    run_values = _write_run_values(
+        tmp_path, [("c1", "north", 0, float("nan")), ("c1", "south", 0, 7.0)]
+    )
+
+    grouped = _read(
+        tmp_path,
+        series_file,
+        "time",
+        "carrier",
+        value=SUPPLY,
+        run_values=run_values,
+        is_weighted=True,
+        time=ValueTimeQuery(limit=1),
+    )
+
+    assert grouped.series == (GroupedSeries((0,), (7.0,)),)
+
+
+def test_a_window_past_the_largest_snapshot_index_answers_an_empty_window(
+    tmp_path: Path, series_file: Path
+) -> None:
+    grouped = _read(tmp_path, series_file, "time", "carrier", time=ValueTimeQuery(offset=2**63))
+
+    assert grouped.time == GroupedTime(2**63, 0, TimeReducedBy.MEAN, ())
+    assert grouped.series == ()
+
+
+def test_the_limit_counts_only_the_components_that_hold_values(
+    tmp_path: Path, series_file: Path, run_values: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only c1 and c3 hold supply, so two series of two buckets are 4 numbers; c2 and c4
+    fall in no group of the answer."""
+    monkeypatch.setattr(_grouped_values, "MAX_ANSWER_NUMBERS", 4)
+
+    grouped = _read(
+        tmp_path,
+        series_file,
+        "time",
+        "component",
+        value=SUPPLY,
+        run_values=run_values,
+        is_weighted=True,
+        limits={"component": GroupLimit(2, other=True)},
+        time=ValueTimeQuery(bucket_starts=(0, 2)),
+    )
+
+    assert len(grouped.series) == 2
+
+
+def test_a_snapshot_that_weighs_nothing_adds_nothing_to_its_bucket(tmp_path: Path) -> None:
+    document = {
+        "timesteps": ["t0", "t1"],
+        "snapshot_weightings": {"generators": [0.0, 1.0]},
+        "components": [{"component_type": "Generator", "name": "c1"}],
+        "parameters": [
+            {
+                "component_type": "Generator",
+                "component_name": "c1",
+                "attribute": "p_max_pu",
+                "values": ["Infinity", 7.0],
+            }
+        ],
+    }
+    query = ValueQuery(
+        "Generator",
+        P_MAX_PU,
+        ("time",),
+        varies_over_time=True,
+        time_weighting="generators",
+        time=ValueTimeQuery(bucket_starts=(0,)),
+    )
+
+    grouped = read_grouped_values(document, query, DuckdbLimits.build_default(tmp_path))
+
+    assert grouped.series == (GroupedSeries((), (7.0,)),)

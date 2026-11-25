@@ -41,7 +41,7 @@ def write_solved_version(
     write_solved_handover(
         handover,
         timesteps=tuple(timesteps),
-        metadata={RESULTS_RUN_ID: run_id, **(metadata or {})},
+        metadata={**(metadata or {}), RESULTS_RUN_ID: run_id},
     )
     with duckdb.connect() as connection:
         connection.register_filesystem(StoredObjectFileSystem(series=handover.series))
