@@ -16,6 +16,7 @@ from tz_ps_models import (
 )
 from tz_ps_models.network_import import (
     KeptProblems,
+    PassOutcome,
     build_refused_component_problems,
     build_required_value_problems,
     build_structured_timesteps_problem,
@@ -303,20 +304,11 @@ class _BuiltComponent(NamedTuple):
     problems: tuple[LocatedMessage, ...] = ()
 
 
-class _ImportedGroup(NamedTuple):
-    """``stopped_by`` is the fault that stopped the pass part way. The entry function
-    takes in the problems the pass found, and then raises that fault. A raise from inside
-    the pass loses those problems."""
-
-    kept: KeptProblems
-    stopped_by: Exception | None = None
-
-
 class _StaticRows(NamedTuple):
     """The curve pass skips a refused row, whose refusal is answered already and which
     has no component to carry a curve."""
 
-    imported: _ImportedGroup
+    imported: PassOutcome
     refused_components: frozenset[ComponentKey]
 
 
@@ -374,8 +366,8 @@ def _import_statics(
     except (ValueError, TypeError) as failure:
         # The entry function reads only these two as a fault in the file. A row that
         # raises one must not take the problems of the rows before it.
-        return _StaticRows(_ImportedGroup(kept, failure), frozenset(refused))
-    return _StaticRows(_ImportedGroup(kept), frozenset(refused))
+        return _StaticRows(PassOutcome(kept, failure), frozenset(refused))
+    return _StaticRows(PassOutcome(kept), frozenset(refused))
 
 
 def _build_component(metadata: dict[str, Any], component_type: str) -> _BuiltComponent:
@@ -502,7 +494,7 @@ def _import_one_component_group(
     components: Any,
     component_type: str,
     referenced: dict[str, set[str]],
-) -> _ImportedGroup:
+) -> PassOutcome:
     defaults = _build_component_defaults(components, component_type)
     declared = _build_declared_attributes(components, component_type)
     statics = _get_dataframe(components, "static", component_type)
@@ -524,15 +516,16 @@ def _import_one_component_group(
 
 def _import_series(
     base_model: NetworkModel, pypsa_network: Any, network_components: tuple[Any, ...]
-) -> KeptProblems:
+) -> PassOutcome:
     # Attach per-timestep series after the statics exist (a parameter is
     # rejected unless its component is already present). Imported lazily to
     # keep dynamics.py's import of this module one-directional.
     from tz_ps_pypsa.dynamics import import_dynamics
 
-    kept = import_dynamics(base_model, pypsa_network, network_components)
-    import_snapshot_weightings(base_model, pypsa_network)
-    return kept
+    series = import_dynamics(base_model, pypsa_network, network_components)
+    if series.stopped_by is None:
+        import_snapshot_weightings(base_model, pypsa_network)
+    return series
 
 
 def _build_untyped_refusal(
@@ -570,7 +563,10 @@ def import_pypsa_network(pypsa_network: Any, *, name: str | None = None) -> Netw
             kept.add_kept(group.kept)
             if group.stopped_by is not None:
                 raise group.stopped_by
-        kept.add_kept(_import_series(base_model, pypsa_network, network_components))
+        series = _import_series(base_model, pypsa_network, network_components)
+        kept.add_kept(series.kept)
+        if series.stopped_by is not None:
+            raise series.stopped_by
     except StructuredTimestepsError as structured:
         # Every series would look misaligned against a time axis the network could not
         # take, so the step stops here with the problems it already found.

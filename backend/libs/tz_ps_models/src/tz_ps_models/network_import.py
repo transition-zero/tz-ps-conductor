@@ -5,7 +5,7 @@ import re
 from collections.abc import Iterable, Sequence
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, NamedTuple
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 
@@ -308,6 +308,15 @@ class KeptProblems:
                 _CORRECT_THESE_FIRST,
             ),
         )
+
+
+class PassOutcome(NamedTuple):
+    """What one pass of a read answers: the problems it kept, and the fault that stopped
+    it part way. The caller takes in the problems, and then raises that fault. A raise
+    from inside the pass loses the problems the pass had already found."""
+
+    kept: KeptProblems
+    stopped_by: Exception | None = None
 
 
 class ImportOutcome(BaseModel):

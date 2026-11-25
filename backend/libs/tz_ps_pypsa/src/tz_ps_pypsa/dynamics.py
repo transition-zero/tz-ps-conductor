@@ -31,6 +31,7 @@ from tz_ps_models import (
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.network_import import (
     KeptProblems,
+    PassOutcome,
     build_misaligned_series_problem,
     build_missing_component_problem,
 )
@@ -203,7 +204,7 @@ def _set_series(
     attribute: str,
     frame: pd.DataFrame,
     undeclared: bool = False,
-) -> KeptProblems:
+) -> PassOutcome:
     """Set one Parameter per populated column of a single dynamic frame, and answer the
     problem of a frame it could not read.
 
@@ -218,7 +219,7 @@ def _set_series(
     """
     kept = KeptProblems()
     if frame.columns.empty:
-        return kept
+        return PassOutcome(kept)
     if not frame.index.equals(target.timesteps):
         kept.add(
             (
@@ -227,59 +228,69 @@ def _set_series(
                 ),
             )
         )
-        return kept
-    for component_name in frame.columns:
-        if _has_no_name(component_name):
-            # The static pass skips a row with no name, so its column here has no
-            # component to attach to. Expected, and already reported there.
-            continue
-        column = frame[component_name]
-        if undeclared and not _holds_only_numbers(column):
-            logger.warning(
-                "%r on %s %r is not numeric, so this undeclared series was not imported",
-                attribute,
-                component_type,
-                str(component_name),
-                extra=NetworkFileWarning.build_log_extra(
-                    component_type, str(component_name), attribute
-                ),
-            )
-            continue
-        key = ComponentKey(name=str(component_name), component_type=component_type)
-        component = target.base_model.find_component(key)
-        if component is None:
-            if key.name in target.file_names:
+        return PassOutcome(kept)
+    try:
+        for component_name in frame.columns:
+            if _has_no_name(component_name):
+                # The static pass skips a row with no name, so its column here has no
+                # component to attach to. Expected, and already reported there.
                 continue
-            kept.add(
-                (
-                    build_missing_component_problem(
-                        key, attribute, _build_missing_component_text(key, attribute)
+            column = frame[component_name]
+            if undeclared and not _holds_only_numbers(column):
+                logger.warning(
+                    "%r on %s %r is not numeric, so this undeclared series was not imported",
+                    attribute,
+                    component_type,
+                    str(component_name),
+                    extra=NetworkFileWarning.build_log_extra(
+                        component_type, str(component_name), attribute
                     ),
                 )
-            )
-            continue
-        values = column.to_numpy()
-        try:
-            parameter = Parameter(attribute=attribute, values=values)
-        except ValidationError as refused:
-            log_series_left_out(
-                component_type, str(component_name), attribute, values, target.timesteps, refused
-            )
-            continue
-        # The capability question is already settled by the time a series gets here,
-        # and not always by the attribute being declared series-capable: an undeclared
-        # column is carried deliberately, so it is not in any ``capable`` set. Letting
-        # the component check again would reject exactly those, and would also fail for
-        # a generic component of a case-variant type.
-        component.set_parameter(parameter, check_capability=False)
-    return kept
+                continue
+            key = ComponentKey(name=str(component_name), component_type=component_type)
+            component = target.base_model.find_component(key)
+            if component is None:
+                if key.name in target.file_names:
+                    continue
+                kept.add(
+                    (
+                        build_missing_component_problem(
+                            key, attribute, _build_missing_component_text(key, attribute)
+                        ),
+                    )
+                )
+                continue
+            values = column.to_numpy()
+            try:
+                parameter = Parameter(attribute=attribute, values=values)
+            except ValidationError as refused:
+                log_series_left_out(
+                    component_type,
+                    str(component_name),
+                    attribute,
+                    values,
+                    target.timesteps,
+                    refused,
+                )
+                continue
+            # The capability question is already settled by the time a series gets here,
+            # and not always by the attribute being declared series-capable: an undeclared
+            # column is carried deliberately, so it is not in any ``capable`` set. Letting
+            # the component check again would reject exactly those, and would also fail for
+            # a generic component of a case-variant type.
+            component.set_parameter(parameter, check_capability=False)
+    except (ValueError, TypeError) as failure:
+        # The entry function reads only these two as a fault in the file. A column that
+        # raises one must not take the problems of the columns before it.
+        return PassOutcome(kept, failure)
+    return PassOutcome(kept)
 
 
 def import_dynamics(
     base_model: NetworkModel,
     pypsa_network: Any,
     network_components: Any,
-) -> KeptProblems:
+) -> PassOutcome:
     """Import per-timestep series from a PyPSA network into ``base_model``, and answer the
     problems of the frames it could not read.
 
@@ -291,37 +302,47 @@ def import_dynamics(
     kept = KeptProblems()
     timesteps = _find_timesteps(pypsa_network)
     if timesteps is None:
-        return kept
+        return PassOutcome(kept)
+    # Outside the guard below, so a structured time axis still stops the translate step
+    # at once, with no series problem beside the one that explains it.
     base_model.timesteps = timesteps
 
     series_fields = _build_series_fields_by_type(base_model.framework_name)
     declared_fields = _build_declared_by_type(base_model.framework_name)
-    for components in network_components:
-        if getattr(components, "empty", False):
-            continue
-        component_type = _get_name(components, "PyPSA.Components", "name")
-        normalised = NamedModel.normalise_name(component_type, "component type")
-        if normalised not in series_fields:
-            # A type the registry doesn't know (e.g. runtime PyPSA newer than the
-            # pinned registry): statics imports it as a generic component, but we
-            # have no capability metadata to attach its series with. Warn rather
-            # than drop it silently.
-            if _has_populated_series(components):
-                logger.warning(
-                    "component type %r is not in the %r registry, generated from pypsa "
-                    "%s; its per-timestep series were not imported",
-                    component_type,
-                    base_model.framework_name,
-                    read_registry_version(),
-                    extra=NetworkFileWarning.build_log_extra(component_type),
-                )
-            continue
-        capable = series_fields[normalised]
-        declared = declared_fields[normalised]
-        target = _SeriesTarget(base_model, timesteps, _build_file_names(components))
-        for attribute, frame in _build_dynamic_frames(components).items():
-            undeclared = attribute not in capable
-            if undeclared and not _can_still_import(declared, attribute):
+    try:
+        for components in network_components:
+            if getattr(components, "empty", False):
                 continue
-            kept.add_kept(_set_series(target, component_type, attribute, frame, undeclared))
-    return kept
+            component_type = _get_name(components, "PyPSA.Components", "name")
+            normalised = NamedModel.normalise_name(component_type, "component type")
+            if normalised not in series_fields:
+                # A type the registry doesn't know (e.g. runtime PyPSA newer than the
+                # pinned registry): statics imports it as a generic component, but we
+                # have no capability metadata to attach its series with. Warn rather
+                # than drop it silently.
+                if _has_populated_series(components):
+                    logger.warning(
+                        "component type %r is not in the %r registry, generated from pypsa "
+                        "%s; its per-timestep series were not imported",
+                        component_type,
+                        base_model.framework_name,
+                        read_registry_version(),
+                        extra=NetworkFileWarning.build_log_extra(component_type),
+                    )
+                continue
+            capable = series_fields[normalised]
+            declared = declared_fields[normalised]
+            target = _SeriesTarget(base_model, timesteps, _build_file_names(components))
+            for attribute, frame in _build_dynamic_frames(components).items():
+                undeclared = attribute not in capable
+                if undeclared and not _can_still_import(declared, attribute):
+                    continue
+                series = _set_series(target, component_type, attribute, frame, undeclared)
+                kept.add_kept(series.kept)
+                if series.stopped_by is not None:
+                    return PassOutcome(kept, series.stopped_by)
+    except (ValueError, TypeError) as failure:
+        # The entry function reads only these two as a fault in the file. A group that
+        # raises one must not take the problems of the groups before it.
+        return PassOutcome(kept, failure)
+    return PassOutcome(kept)

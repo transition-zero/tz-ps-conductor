@@ -78,6 +78,14 @@ def _build_unchanged_catalogue_line_type(dynamic: dict[str, pd.DataFrame]) -> Si
     )
 
 
+def _build_group_named_only_with_spaces() -> SimpleNamespace:
+    """A component type of whitespace alone, holding one unnamed row. The component pass
+    skips that row and keeps no problem for it, and the series pass refuses the name."""
+    group = _build_generators({"": {"bus": "z1"}})
+    group.name = "   "
+    return group
+
+
 def _build_network(groups: list[SimpleNamespace], snapshots: Any = SNAPSHOTS) -> SimpleNamespace:
     return SimpleNamespace(name="n", components=list(groups), snapshots=snapshots)
 
@@ -495,6 +503,56 @@ class TestAnErrorOneRowOfAGroupDoesNotType:
 
         # Assert
         assert _list_places(problems) == [("value-required", "Generator", "solar", "bus")]
+
+
+class TestAnErrorOneSeriesOfAFrameDoesNotType:
+    def test_it_keeps_the_problems_the_earlier_columns_of_that_frame_found(self) -> None:
+        # Arrange
+        # Two frames of one attribute in different cases are a fault no pass of this rung
+        # types: the component takes the first and refuses the second, because the two
+        # would each hold half the data. The column naming no component comes first, so
+        # its problem is the only words the user has about the series.
+        network = _build_network(
+            [
+                _build_generators(
+                    {"solar": {"bus": "z1"}},
+                    {
+                        "p_max_pu": _build_frame({"solar": [0.1, 0.2, 0.3]}),
+                        "P_max_pu": _build_frame(
+                            {"ghost": [0.4, 0.5, 0.6], "solar": [0.7, 0.8, 0.9]}
+                        ),
+                    },
+                )
+            ]
+        )
+
+        # Act
+        problems = _catch_problems(network)
+
+        # Assert
+        assert _list_places(problems) == [("component-missing", "Generator", "ghost", "P_max_pu")]
+
+
+class TestAnErrorOneGroupOfTheSeriesPassDoesNotType:
+    def test_it_keeps_the_problems_the_earlier_groups_found(self) -> None:
+        # Arrange
+        # The misaligned series comes before the group the series pass cannot name, so
+        # its problem is the only words the user has about the file.
+        network = _build_network(
+            [
+                _build_generators(
+                    {"solar": {"bus": "z1"}},
+                    {"p_max_pu": _build_frame({"solar": [0.1, 0.2]}, pd.Index(["s0", "s1"]))},
+                ),
+                _build_group_named_only_with_spaces(),
+            ]
+        )
+
+        # Act
+        problems = _catch_problems(network)
+
+        # Assert
+        assert _list_places(problems) == [("series-misaligned", "Generator", None, "p_max_pu")]
 
 
 class TestACurveOnARefusedComponent:
