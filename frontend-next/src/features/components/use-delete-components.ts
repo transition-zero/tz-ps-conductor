@@ -412,15 +412,14 @@ export function useDeleteComponents({
 				const version = readDraftRecord(project, name)?.baseVersion ?? base;
 				// One root of each type: the reads only seed which types to read, and
 				// `extendGraph` reaches every type a cascade takes.
+				const seeded = new Set<string>();
 				const readings = await Promise.all(
 					roots
-						.filter(
-							(root, at, all) =>
-								!root.created &&
-								all.findIndex(
-									(other) => !other.created && other.key.type === root.key.type,
-								) === at,
-						)
+						.filter(({ created, key }) => {
+							if (created || seeded.has(key.type)) return false;
+							seeded.add(key.type);
+							return true;
+						})
 						.map(({ key }) =>
 							queryClient.fetchQuery(
 								getGetComponentReferrersQueryOptions(project, name, {
@@ -479,7 +478,12 @@ export function useDeleteComponents({
 		// the fields left naming nothing.
 		const listedIds = (planned: DeletePlan) => [
 			...planned.rows.map((row) =>
-				JSON.stringify([keyId(row), row.attributes, row.refersTo ?? []]),
+				JSON.stringify([
+					keyId(row),
+					row.shown,
+					row.attributes,
+					row.refersTo ?? [],
+				]),
 			),
 			...planned.advisory.map(({ type, name, attribute }) =>
 				JSON.stringify([type, name, attribute]),
