@@ -20,10 +20,12 @@ from tz_ps_models import (
     GroupLimit,
     NetworkKey,
     NetworkModel,
+    Parameter,
     ProjectModel,
     QueriedValue,
     QueriedValueKind,
     ValueAggregate,
+    ValueKind,
     ValueQuery,
 )
 
@@ -34,6 +36,16 @@ P_NOM = QueriedValue(QueriedValueKind.ATTRIBUTE, "p_nom")
 
 def _build_generator(name: str, **held: Any) -> ComponentModel:
     return ComponentModel(name=name, component_type="Generator", **held)
+
+
+def _store(
+    networks: NetworkWarehouse, projects: ProjectWarehouse, *components: ComponentModel
+) -> None:
+    projects.create(ProjectModel(name=KEY.project))
+    network = NetworkModel(project_name=KEY.project, name=KEY.name, framework_name="pypsa")
+    for component in components:
+        network.add_or_replace(component)
+    networks.add(network, "create network")
 
 
 @pytest.fixture(autouse=True)
@@ -108,15 +120,13 @@ class TestABackendThatAnswersThem:
     def test_a_component_holding_nan_holds_no_value_and_infinity_is_a_number(
         self, networks: NetworkWarehouse, projects: ProjectWarehouse
     ) -> None:
-        projects.create(ProjectModel(name=KEY.project))
-        network = NetworkModel(project_name=KEY.project, name=KEY.name, framework_name="pypsa")
-        for component in (
+        _store(
+            networks,
+            projects,
             _build_generator("g1", carrier="gas", p_nom=10.0),
             _build_generator("g2", carrier="gas", p_nom=math.nan),
             _build_generator("g3", carrier="wind", p_nom=math.inf),
-        ):
-            network.add_or_replace(component)
-        networks.add(network, "create network")
+        )
 
         grouped = networks.read_grouped_values(KEY, _build_query("carrier"))
 
@@ -124,6 +134,36 @@ class TestABackendThatAnswersThem:
             (GroupKeyValues("carrier", ("wind", "gas"), 2, False),),
             (GroupedSeries((), (math.inf, 10.0)),),
         )
+
+    def test_a_constant_parameter_is_the_value_its_component_holds(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        held = _build_generator("g1", carrier="gas")
+        held.set_parameter(
+            Parameter(attribute="p_nom", value_kind=ValueKind.CONSTANT, values=(12.0,)),
+            check_capability=False,
+        )
+        _store(networks, projects, held)
+
+        grouped = networks.read_grouped_values(KEY, _build_query("carrier", default=0.0))
+
+        assert grouped.series == (GroupedSeries((), (12.0,)),)
+
+    def test_a_component_stored_under_another_spelling_of_its_type_is_read(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        _store(
+            networks,
+            projects,
+            _build_generator("g1", carrier="gas", p_nom=10.0),
+            ComponentModel.model_validate(
+                {"name": "g2", "component_type": "generator", "carrier": "gas", "p_nom": 20.0}
+            ),
+        )
+
+        grouped = networks.read_grouped_values(KEY, _build_query("carrier"))
+
+        assert grouped.series == (GroupedSeries((), (30.0,)),)
 
     def test_a_series_runs_along_the_first_key_for_each_group_of_the_second(
         self, stored: NetworkWarehouse

@@ -13,7 +13,9 @@ from tz_ps_models import (
     GroupedValues,
     GroupKeyValues,
     GroupLimit,
+    NamedModel,
     ValueAggregate,
+    ValueKind,
     ValueQuery,
 )
 from tz_ps_models.float_array import NON_FINITE_BY_SPELLING
@@ -75,16 +77,23 @@ def _create_component_table(
     keys: Sequence[str],
     columns: Mapping[str, str],
 ) -> None:
+    wanted = NamedModel.normalise_name(query.component_type)
     held = [
         component
         for component in document.get("components") or ()
-        if component.get("component_type") == query.component_type
+        if NamedModel.normalise_name(component["component_type"]) == wanted
     ]
+    constants = {
+        (parameter["component_type"], parameter["component_name"]): parameter["values"][0]
+        for parameter in document.get("parameters") or ()
+        if parameter.get("value_kind") == ValueKind.CONSTANT
+        and parameter["attribute"] == query.value.name
+    }
     texts = [
         [_read_key_text(component, key, query.key_defaults.get(key)) for component in held]
         for key in keys
     ]
-    values = [_read_number(component, query.value.name, query.default) for component in held]
+    values = [_read_value(component, query, constants) for component in held]
     selected = ", ".join(
         [
             *(f"unnest(?::VARCHAR[]) AS {columns[key]}" for key in keys),
@@ -104,12 +113,20 @@ def _read_key_text(component: Mapping[str, Any], key: str, default: str | None) 
     return held if isinstance(held, str) else None
 
 
-def _read_number(
-    component: Mapping[str, Any], attribute: str, default: float | None
+def _read_value(
+    component: Mapping[str, Any],
+    query: ValueQuery,
+    constants: Mapping[tuple[str, str], Any],
 ) -> float | None:
-    if attribute not in component:
-        return default
-    held = component[attribute]
+    constant = (component["component_type"], component["name"])
+    if constant in constants:
+        return _read_number(constants[constant])
+    if query.value.name not in component:
+        return query.default
+    return _read_number(component[query.value.name])
+
+
+def _read_number(held: Any) -> float | None:
     if isinstance(held, str):
         return NON_FINITE_BY_SPELLING.get(held)
     if isinstance(held, bool) or not isinstance(held, (int, float)):

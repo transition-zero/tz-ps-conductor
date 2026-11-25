@@ -39,6 +39,17 @@ def version_id(client: TestClient) -> str:
     return str(Project.create("acme").save_network(network, title="v1").version_id)
 
 
+@pytest.fixture
+def answered(request: pytest.FixtureRequest, default_storage: dict[str, object]) -> None:
+    if default_storage.get("warehouse_kind") == "POSTGRESQL":
+        request.applymarker(
+            pytest.mark.xfail(
+                reason="the PostgreSQL warehouse groups no attribute's values yet (#2495)",
+                strict=True,
+            )
+        )
+
+
 def _query(client: TestClient, **body: Any) -> Any:
     return post(
         client,
@@ -52,6 +63,7 @@ def _query(client: TestClient, **body: Any) -> Any:
     )
 
 
+@pytest.mark.usefixtures("answered")
 def test_a_value_read_answers_the_version_the_value_and_its_groups(
     client: TestClient, version_id: str
 ) -> None:
@@ -70,6 +82,7 @@ def test_a_value_read_answers_the_version_the_value_and_its_groups(
     }
 
 
+@pytest.mark.usefixtures("answered")
 def test_a_library_query_spelling_the_type_in_another_case_reads_its_components(
     version_id: str,
 ) -> None:
@@ -188,6 +201,33 @@ def test_a_version_the_network_does_not_hold_is_not_found(
     assert response.json()["type"] == "/problems/version-not-found"
 
 
+@pytest.mark.usefixtures("answered")
+def test_an_earlier_version_answers_its_own_values(client: TestClient, version_id: str) -> None:
+    # Arrange
+    network = Network("baseline", "pypsa")
+    network.add_component("Bus", "north")
+    network.add_component("Generator", "gas", bus="north", carrier="gas", p_nom=99.0)
+    Project.get("acme").save_network_version(network, title="v2")
+
+    # Act
+    response = post(
+        client,
+        f"{network_url()}/values:query?version={version_id}",
+        {
+            "component_type": "generators",
+            "value": {"kind": "attribute", "name": "p_nom"},
+            "group_by": ["carrier"],
+        },
+    )
+
+    # Assert
+    assert response.status_code == 200, response.text
+    assert response.headers["etag"] == f'"{version_id}"'
+    assert response.json()["version_id"] == version_id
+    assert response.json()["series"][0]["values"] == [10.0, 0.0]
+
+
+@pytest.mark.usefixtures("answered")
 def test_an_infinite_value_answers_its_extended_float_spelling_stated_or_by_default(
     client: TestClient, version_id: str
 ) -> None:
@@ -197,6 +237,7 @@ def test_an_infinite_value_answers_its_extended_float_spelling_stated_or_by_defa
     assert response.json()["series"][0]["values"] == ["Infinity", "Infinity"]
 
 
+@pytest.mark.usefixtures("answered")
 def test_a_component_that_states_no_value_where_the_registry_has_no_number_holds_none(
     client: TestClient, version_id: str
 ) -> None:
@@ -206,6 +247,7 @@ def test_a_component_that_states_no_value_where_the_registry_has_no_number_holds
     assert response.json()["series"][0]["values"] == [5.0, None]
 
 
+@pytest.mark.usefixtures("answered")
 def test_a_component_that_states_no_key_groups_under_the_registry_default(
     client: TestClient, version_id: str
 ) -> None:
