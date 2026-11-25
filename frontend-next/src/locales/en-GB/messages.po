@@ -401,6 +401,7 @@ msgid "{count, plural, one {# {one}} other {# {other}}}"
 msgstr "{count, plural, one {# {one}} other {# {other}}}"
 
 #: src/features/map/map-page.tsx
+#: src/features/networks/network-card.tsx
 msgid "{count, plural, one {# bus} other {# buses}}"
 msgstr "{count, plural, one {# bus} other {# buses}}"
 
@@ -2963,6 +2964,10 @@ msgstr "Loading global constraints"
 msgid "Loading installed capacity"
 msgstr "Loading installed capacity"
 
+#: src/features/networks/network-card.tsx
+msgid "Loading the map"
+msgstr "Loading the map"
+
 #: src/features/components/reference-editor.tsx
 #: src/features/palette/command-palette.tsx
 msgid "Loading…"
@@ -3593,6 +3598,10 @@ msgstr "Open table"
 #: src/features/history/compare-table.tsx
 msgid "Open table for {label}"
 msgstr "Open table for {label}"
+
+#: src/features/networks/network-card.tsx
+msgid "Open the map"
+msgstr "Open the map"
 
 #: src/features/components/results-banner.tsx
 msgid "Open v{solvedNumber}"
@@ -4860,6 +4869,7 @@ msgid "This network no longer exists."
 msgstr "This network no longer exists."
 
 #: src/features/map/map-page.tsx
+#: src/features/networks/network-card.tsx
 msgid "This network's buses have no coordinates"
 msgstr "This network's buses have no coordinates"
 
