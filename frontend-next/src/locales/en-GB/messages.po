@@ -3903,7 +3903,7 @@ msgstr "Only {onlyCount} {lower}"
 #: src/features/networks/import-tray.tsx
 #: src/features/networks/quick-look.tsx
 #: src/features/palette/command-palette.tsx
-#: src/features/runs/use-landing-toast.ts
+#: src/features/runs/use-open-solve-action.ts
 msgid "Open"
 msgstr "Open"
 

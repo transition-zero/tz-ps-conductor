@@ -36,10 +36,11 @@ export function useResultsReplaced(
 	useEffect(() => {
 		if (!asks || id === undefined || settledAt !== undefined) return;
 		setSettled({ id, at: Date.now() });
-		void queryClient.refetchQueries({
-			queryKey: getGetNetworkQueryKey(project, name),
-			exact: true,
-		});
+		// A landing's refresh may already be reading it, and that read counts.
+		void queryClient.refetchQueries(
+			{ queryKey: getGetNetworkQueryKey(project, name), exact: true },
+			{ cancelRefetch: false },
+		);
 	}, [asks, settledAt, id, queryClient, project, name]);
 
 	const current = network.data?.version_id;

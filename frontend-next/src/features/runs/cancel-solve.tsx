@@ -8,6 +8,7 @@ import {
 import { useEffect, useRef } from "react";
 import { RunStatusLabel } from "@/features/runs/run-status-label";
 import { useCancelSolve } from "@/features/runs/use-cancel-solve";
+import { useOpenSolveAction } from "@/features/runs/use-open-solve-action";
 import {
 	claimAnnouncement,
 	isInFlight,
@@ -31,6 +32,7 @@ export function CancelSolve() {
 	const keep = useRef<HTMLButtonElement>(null);
 	const target = useCancelSolve((state) => state.target);
 	const close = useCancelSolve((state) => state.close);
+	const openSolve = useOpenSolveAction();
 	const project = target?.project ?? "";
 	const name = target?.name ?? "";
 	// Read afresh on open, since only an answer read after it can show the run settled.
@@ -53,8 +55,13 @@ export function CancelSolve() {
 	const cancel = useCancelRun({
 		mutation: {
 			onSuccess: (_, { id }) => {
-				if (claimAnnouncement(queryClient, id))
-					toast.add({ id: solveToastId(id), title: t`Solve cancelled.` });
+				if (!claimAnnouncement(queryClient, id)) return;
+				const toastId = solveToastId(id);
+				toast.add({
+					id: toastId,
+					title: t`Solve cancelled.`,
+					actionProps: openSolve(project, name, toastId),
+				});
 			},
 			onError: (error) => {
 				const problem = problemOf(error);

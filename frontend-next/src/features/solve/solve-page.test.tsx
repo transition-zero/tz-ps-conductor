@@ -851,6 +851,27 @@ test("switching method and back takes the options of the run the page opened on,
 	);
 });
 
+test("a solve whose answer was lost but which the server queued shows in the card with Cancel solve", async () => {
+	// Arrange
+	runsAnswer(() => {
+		listed = [runOn("r1", "queued", versionId)];
+		return HttpResponse.error();
+	});
+	const { panel } = await openPage();
+	await screen.findByText("No runs yet");
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			runCard().getByRole("button", { name: "Cancel solve" }),
+		).toBeVisible(),
+	);
+	expect(runRegion()).toHaveAccessibleDescription("Queued");
+});
+
 test("a lost solve whose run did start is claimed as the page reads it, without another click", async () => {
 	// Arrange
 	runsAnswer(() => {

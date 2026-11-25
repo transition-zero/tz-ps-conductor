@@ -1055,6 +1055,7 @@ test("a run answered already failed is solved again under a new key", async () =
 		const run = getGetRunResponseMock({
 			id: `r${sent.length}`,
 			status: "failed",
+			failure_reason: null,
 			network: { project: "gb", name: "zonal", version_id: versionId },
 		}) as Run;
 		listed = [run];

@@ -554,9 +554,11 @@ function OptionsForm({
 			post.unconfirmed = false;
 			await started(run);
 		} catch (error) {
-			void queryClient.invalidateQueries({
-				queryKey: latestRunQueryOptions(project, name).queryKey,
-			});
+			for (const { queryKey } of [
+				latestRunQueryOptions(project, name),
+				recentRunsQueryOptions(project, name),
+			])
+				void queryClient.invalidateQueries({ queryKey });
 			const problem = problemOf(error);
 			const unconfirmed = post.unconfirmed === true;
 			const stale = problem?.type === "/problems/precondition-failed";

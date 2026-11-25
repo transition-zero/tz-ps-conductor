@@ -885,3 +885,21 @@ test("a run that lands while an earlier version is open toasts, with Open to the
 		).toBeVisible(),
 	);
 });
+
+test("a solve cancelled from another tab says so with Open to the Solve page", async () => {
+	// Arrange
+	server.use(getCancelRunMockHandler(() => run("cancelled")));
+	const dialog = await openCancel();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel solve" }));
+
+	// Assert
+	expect(await screen.findByText("Solve cancelled.")).toBeVisible();
+	await userEvent.click(screen.getByRole("button", { name: "Open" }));
+	await waitFor(() =>
+		expect(
+			screen.getByRole("heading", { name: "Solve", level: 1 }),
+		).toBeVisible(),
+	);
+});

@@ -1,8 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { useFailureWords } from "@/features/runs/use-failure-words";
+import { useOpenSolveAction } from "@/features/runs/use-open-solve-action";
 import {
 	claimAnnouncement,
 	formatObjective,
@@ -20,7 +20,7 @@ export function useLandingToast(project: string, name: string) {
 	const { t, i18n } = useLingui();
 	const queryClient = useQueryClient();
 	const runs = useQuery(recentRunsQueryOptions(project, name)).data?.items;
-	const navigate = useNavigate();
+	const openSolve = useOpenSolveAction();
 	const failureWords = useFailureWords();
 	const onSolve = useCurrentPlace().tab === "solve";
 	const seen = useRef(runs);
@@ -37,16 +37,7 @@ export function useLandingToast(project: string, name: string) {
 			)
 				continue;
 			const id = solveToastId(run.id);
-			const actionProps = {
-				children: t`Open`,
-				onClick: () => {
-					toast.close(id);
-					void navigate({
-						to: "/projects/$project/networks/$name/solve",
-						params: { project, name },
-					});
-				},
-			};
+			const actionProps = openSolve(project, name, id);
 			const objective =
 				run.objective == null
 					? undefined
@@ -84,7 +75,7 @@ export function useLandingToast(project: string, name: string) {
 		onSolve,
 		queryClient,
 		failureWords,
-		navigate,
+		openSolve,
 		project,
 		name,
 		t,
