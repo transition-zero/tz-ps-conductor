@@ -10,6 +10,7 @@ import anyio
 import pytest
 import tz_ps_pypsa  # noqa: F401
 from mcp import Client
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent, Tool
 from tz_ps_http.mcp import McpSettings, build_mcp_server
 from tz_ps_http.mcp import server as server_module
@@ -294,7 +295,6 @@ def test_an_unreadable_file_in_the_import_folder_is_a_tool_error_that_names_it(
     [
         ({"type": "Bus", "name": "..", "attributes": {}}, "cannot be named"),
         ({"type": "Bus", "name": "madrid", "attributes": {"v_nom": [1.0, 2.0]}}, "series"),
-        ({"type": "Bus", "name": "madrid", "attributes": {"v_nom": math.inf}}, "finite"),
     ],
 )
 def test_add_components_refuses_what_the_component_routes_refuse(
@@ -373,12 +373,45 @@ def test_create_network_answers_the_framework_as_get_network_does(call_tool: Cal
     assert created["framework"] == read["framework"]
 
 
-def test_get_import_refuses_a_wait_that_is_not_a_number(call_tool: CallTool) -> None:
+def test_add_components_refuses_a_number_that_is_not_finite(
+    call_tool: CallTool, mcp_settings: McpSettings
+) -> None:
+    # Arrange
+    _create_network(call_tool)
+    component = {"type": "Bus", "name": "madrid", "attributes": {"v_nom": math.inf}}
+
     # Act
-    result = call_tool("get_import", {"import_id": "any", "wait_seconds": math.nan})
+    refusal = _call_without_json(
+        mcp_settings,
+        "add_components",
+        {"project": "iberia", "network": "zonal", "components": [component]},
+    )
 
     # Assert
-    assert result.is_error
+    assert "finite" in refusal
+    assert Project.get("iberia").get_network_record("zonal").component_counts == {}
+
+
+def test_get_import_refuses_a_wait_that_is_not_a_number(mcp_settings: McpSettings) -> None:
+    # Act
+    refusal = _call_without_json(
+        mcp_settings, "get_import", {"import_id": "any", "wait_seconds": math.nan}
+    )
+
+    # Assert
+    assert "finite number" in refusal
+
+
+def _call_without_json(settings: McpSettings, tool: str, arguments: dict[str, Any]) -> str:
+    """A client's JSON can carry a raw ``NaN`` or ``Infinity`` token, but the in-memory
+    client writes each as null, so the call skips the transport."""
+
+    async def call() -> None:
+        await build_mcp_server(settings).call_tool(tool, arguments)
+
+    with pytest.raises(ToolError) as refused:
+        anyio.run(call)
+    return str(refused.value)
 
 
 def test_get_import_sends_progress_while_an_import_is_queued(
