@@ -64,10 +64,29 @@ class GitJsonWorkflowWarehouse(JsonWorkflowWarehouse):
     def _write_document(self, document: StoredWorkflowDocument) -> None:
         """The commit goes first. The document is what every read answers, so a git write
         that fails must leave it as it was, or the caller gets an error for a version that
-        is live. The other order is harmless: a commit for a version the document never
-        took is an extra commit on the ref, and the next save writes over it."""
+        is live. A document write that then fails takes the ref back, because
+        ``_validate_no_stored_history`` refuses an add onto a ref that holds history, so a
+        ref left here would need a person to clear it before the key could be used."""
+        ref = self.build_current_ref(
+            encode_project_segment(document.project), encode_segment(document.name)
+        )
+        held = _git.find_ref_sha(self._root, ref)
         self._commit(document)
-        super()._write_document(document)
+        try:
+            super()._write_document(document)
+        except Exception:
+            self._restore_the_ref(ref, held)
+            raise
+
+    def _restore_the_ref(self, ref: str, held: str | None) -> None:
+        """Back to the commit the ref named before this write, or gone when it named none."""
+        commit = _git.find_ref_sha(self._root, ref)
+        if commit is None or commit == held:
+            return
+        if held is None:
+            _git.delete_refs(self._root, [ref])
+            return
+        _git.update_refs(self._root, [_git.RefUpdate(ref, held, commit)])
 
     def _commit(self, document: StoredWorkflowDocument) -> None:
         """One commit for each version, so ``git log`` on the ref is the workflow's

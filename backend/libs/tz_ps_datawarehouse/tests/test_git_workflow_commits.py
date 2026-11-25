@@ -109,3 +109,31 @@ def test_an_add_onto_a_ref_that_outlived_its_document_is_refused(
     with pytest.raises(CorruptRecordError):
         workflows.add(_build_save(code="# fresh\n", title="Fresh"))
     assert _read_current_commit(tmp_path) is not None
+
+
+def test_an_add_whose_document_write_fails_leaves_no_ref_to_block_a_retry(
+    tmp_path: Path, workflows: GitJsonWorkflowWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The commit goes before the document, and an add is refused onto a ref that holds
+    history, so a ref left by a failed write would need a person to clear it."""
+    # Arrange
+    ref = GitJsonWorkflowWarehouse.build_current_ref(
+        encode_project_segment(_KEY.project), encode_segment(_KEY.name)
+    )
+
+    def refuse_the_document(path: Path, document: object) -> None:
+        raise OSError("the disk refused the document")
+
+    # Act
+    monkeypatch.setattr(
+        "tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_warehouse._write",
+        refuse_the_document,
+    )
+    with pytest.raises(OSError):
+        workflows.add(_build_save())
+    monkeypatch.undo()
+
+    # Assert
+    assert _git.find_ref_sha(tmp_path, ref) is None
+    retried = workflows.add(_build_save())
+    assert retried.version.version_number == 1
