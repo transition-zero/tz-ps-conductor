@@ -15,6 +15,7 @@ import {
 	getListNetworkVersionsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getListFrameworkMethodsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { getListNetworkMethodsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import {
 	getGetRunResponseMock,
 	getListNetworkMethodsMockHandler,
@@ -690,7 +691,7 @@ test("a lost solve whose runs could not be read before it was sent is sent again
 	expect(sent[1]?.key).toBe(sent[0]?.key);
 });
 
-test("a lost solve whose runs could not be read before it was sent is reported as not confirmed once the version has moved", async () => {
+test("a lost solve whose runs could not be read before it was sent is reported once as not confirmed once the version has moved, and the next Solve goes ahead", async () => {
 	// Arrange
 	let runsDown = true;
 	runsDownWhile(() => runsDown);
@@ -722,6 +723,10 @@ test("a lost solve whose runs could not be read before it was sent is reported a
 		await panel.findByText("Whether the solve started could not be confirmed."),
 	).toBeVisible();
 	expect(sent).toHaveLength(1);
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+	await waitFor(() => expect(sent).toHaveLength(2));
+	expect(sent[1]?.ifMatch).toBe('"id6"');
+	expect(sent[1]?.key).not.toBe(sent[0]?.key);
 });
 
 test("a lost solve whose runs could not be read before it was sent does not claim an earlier run with the same options", async () => {
@@ -775,7 +780,7 @@ test("a lost solve does not claim another method's run on the version it was sen
 	expect(sent[1]?.key).not.toBe(sent[0]?.key);
 });
 
-test("a retry refused as stale after a lost answer keeps the solve unconfirmed until the runs can be read", async () => {
+test("a retry refused as stale after a lost answer, whose runs cannot then be read, is reported once and the next Solve solves the newer version", async () => {
 	// Arrange
 	let runsDown = false;
 	runsDownWhile(() => runsDown);
@@ -794,6 +799,7 @@ test("a retry refused as stale after a lost answer keeps the solve unconfirmed u
 				{ status: 412 },
 			);
 		},
+		queued,
 	);
 	const { panel } = await openPage();
 	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
@@ -806,13 +812,12 @@ test("a retry refused as stale after a lost answer keeps the solve unconfirmed u
 
 	// Act
 	runsDown = false;
-	listed = [runOn("r1", "cancelled", "id5")];
 	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
 
 	// Assert
-	await waitFor(() => expect(panel.queryByRole("alert")).toBeNull());
-	expect(sent).toHaveLength(2);
-	expect(sent[1]?.key).toBe(sent[0]?.key);
+	await waitFor(() => expect(sent).toHaveLength(3));
+	expect(sent[2]?.ifMatch).toBe('"id6"');
+	expect(sent[2]?.key).not.toBe(sent[0]?.key);
 });
 
 test("switching method and back takes the options of the run the page opened on, not of a newer one", async () => {
@@ -835,4 +840,174 @@ test("switching method and back takes the options of the run the page opened on,
 	expect(panel.getByRole("combobox", { name: "Algorithm" })).toHaveTextContent(
 		"Interior point (ipm)",
 	);
+});
+
+test("a lost solve whose run did start is claimed as the page reads it, without another click", async () => {
+	// Arrange
+	runsAnswer(() => {
+		listed = [runOn("r1", "queued", "id5")];
+		return HttpResponse.error();
+	});
+	const { panel } = await openPage();
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	expect(await runCard().findByText("Queued")).toBeVisible();
+	await waitFor(() => expect(panel.queryByRole("alert")).toBeNull());
+	expect(panel.getByRole("button", { name: "Solving…" })).toBeDisabled();
+	expect(sent).toHaveLength(1);
+});
+
+test("a lost solve sent with the server's defaults, while the methods cannot be read, claims the run the server started", async () => {
+	// Arrange
+	server.use(
+		http.get("*/frameworks/:framework/methods", () =>
+			HttpResponse.json(
+				{ type: "/problems/unavailable", title: "Down", status: 503 },
+				{ status: 503 },
+			),
+		),
+	);
+	runsAnswer(() => {
+		listed = [runOn("r1", "cancelled", "id5")];
+		versionId = "id6";
+		return HttpResponse.error();
+	}, queued);
+	const { queryClient } = await renderWithRouter({ initialLocation: SOLVE });
+	const panel = within(await screen.findByRole("region", { name: "Solver" }));
+	await panel.findByText(
+		"Could not read the solve options. Solve with the defaults.",
+	);
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+	await panel.findByRole("alert");
+	await act(() =>
+		queryClient.refetchQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+			exact: true,
+		}),
+	);
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	await waitFor(() => expect(panel.queryByRole("alert")).toBeNull());
+	expect(sent).toHaveLength(1);
+});
+
+test("a lost solve that started nothing does not repeat a solve of the newer version", async () => {
+	// Arrange
+	runsAnswer(() => {
+		versionId = "id6";
+		listed = [runOn("x1", "succeeded", "id6")];
+		return HttpResponse.error();
+	}, queued);
+	const { panel, queryClient } = await openPage();
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+	await panel.findByRole("alert");
+	await act(() =>
+		queryClient.refetchQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+			exact: true,
+		}),
+	);
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+
+	// Assert
+	expect(
+		await panel.findByText("Run x1 already solved v6 with these options."),
+	).toBeVisible();
+	expect(sent).toHaveLength(1);
+});
+
+test("a lost solve is claimed although its method cannot run on the newer version", async () => {
+	// Arrange
+	let optimiseOn: string | undefined;
+	server.use(
+		getListNetworkMethodsMockHandler(() => ({
+			version_id: versionId,
+			items: PYPSA_METHODS.map(({ name }) => {
+				const available = !(name === "optimize" && optimiseOn === versionId);
+				return {
+					name,
+					is_available: available,
+					reason: available ? null : "has_results",
+					detail: available
+						? "This method can run on this version."
+						: "This version holds no results.",
+				};
+			}),
+		})),
+		getListRunsMockHandler(({ request }) => {
+			const all = new URL(request.url).searchParams.get("limit") === "200";
+			const items = all ? listed : [];
+			return { items, total: items.length, limit: 1, offset: 0 };
+		}),
+	);
+	runsAnswer(() => {
+		listed = [runOn("r1", "cancelled", "id5")];
+		versionId = "id6";
+		optimiseOn = "id6";
+		return HttpResponse.error();
+	});
+	const { panel, queryClient } = await openPage();
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+	await panel.findByRole("alert");
+	await act(async () => {
+		await queryClient.refetchQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+			exact: true,
+		});
+		await queryClient.refetchQueries({
+			queryKey: getListNetworkMethodsQueryKey("gb", "zonal"),
+		});
+	});
+	await panel.findByText("This version holds no results.");
+
+	// Act
+	const solve = panel.getByRole("button", { name: "Solve" });
+	expect(solve).toBeEnabled();
+	await userEvent.click(solve);
+
+	// Assert
+	await waitFor(() =>
+		expect(panel.getByRole("button", { name: "Solve" })).toBeDisabled(),
+	);
+	expect(panel.queryByText("Could not start the solve. Try again.")).toBeNull();
+	expect(sent).toHaveLength(1);
+});
+
+test("Advanced stays open while a refused option is put right", async () => {
+	// Arrange
+	runsAnswer(() =>
+		HttpResponse.json(
+			{
+				type: "/problems/invalid-solve-params",
+				title: "Refused",
+				status: 422,
+				detail: "Refused.",
+				errors: [
+					{ location: "body.solve_params.threads", message: "Too many." },
+				],
+			},
+			{ status: 422 },
+		),
+	);
+	const { panel } = await openPage();
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+	await panel.findByText("Too many.");
+
+	// Act
+	await userEvent.type(panel.getByRole("textbox", { name: "Threads" }), "4");
+
+	// Assert
+	expect(panel.getByRole("button", { name: /^Advanced/ })).toHaveAttribute(
+		"aria-expanded",
+		"true",
+	);
+	expect(panel.getByRole("textbox", { name: "Threads" })).toBeVisible();
 });

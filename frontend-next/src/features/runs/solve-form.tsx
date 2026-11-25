@@ -307,16 +307,34 @@ function OptionsForm({
 		} catch {
 			return undefined;
 		}
-		return (
-			runs.find(
-				(run) =>
-					run.network?.version_id === version &&
-					run.method === sent.method &&
-					sameParams(optionsOf(sent.method), run.solve_params, sent.params) &&
-					!known.includes(run.id),
-			) ?? null
+		return lostIn(runs, version) ?? null;
+	};
+	// No method was sent when the methods could not be read: the server ran its default.
+	const lostIn = (runs: readonly Run[], version: string) => {
+		const { known, sent } = post;
+		if (sent === undefined || known === undefined) return undefined;
+		return runs.find(
+			(run) =>
+				run.network?.version_id === version &&
+				(sent.method === "" || run.method === sent.method) &&
+				sameParams(optionsOf(sent.method), run.solve_params, sent.params) &&
+				!known.includes(run.id),
 		);
 	};
+	// A live run a lost POST started is claimed as soon as the runs read anyway show
+	// it: Solve, which would claim it, is disabled while a run is live.
+	const shownRuns = runs.data;
+	useEffect(() => {
+		if (post.unconfirmed !== true || post.posting === true) return;
+		if (post.versionId === undefined) return;
+		const seen = [...(last === undefined ? [] : [last]), ...(shownRuns ?? [])];
+		const lost = lostIn(seen.filter(isInFlight), post.versionId);
+		if (lost === undefined) return;
+		post.key = crypto.randomUUID();
+		post.unconfirmed = false;
+		setAlert(undefined);
+		void started(lost);
+	});
 	// Decision 8: the run the form opened on, not whichever is latest now.
 	const [seed] = useState(last);
 	const choiceOf = (method: string) =>
@@ -358,7 +376,10 @@ function OptionsForm({
 				(option) =>
 					formApi.state.fieldMeta[`params.${option.name}`]?.isValid === false,
 			);
-			if (invalid !== undefined) setGroup(invalid.group.slug);
+			if (invalid !== undefined) {
+				setGroup(invalid.group.slug);
+				setAdvanced(true);
+			}
 		},
 		onSubmit: async (submitted) => {
 			// Marked from the first read, so the dialog cannot close before the POST.
@@ -418,8 +439,10 @@ function OptionsForm({
 				await started(lost);
 				return;
 			}
-			// Only the same version may be sent again under the same key.
+			// Only the same version may be sent again under the same key. Otherwise it is
+			// reported once, and the next Solve goes ahead (the owner's rule).
 			if (lost === undefined && post.versionId !== solving) {
+				post.unconfirmed = false;
 				setAlert(
 					nothingSaved
 						? t`Whether the solve started could not be confirmed.`
@@ -427,6 +450,9 @@ function OptionsForm({
 				);
 				return;
 			}
+			// No run started, and the solve moves to a newer version: the repeat check
+			// applies again. The same version keeps its key for the server to replay.
+			if (lost === null && post.versionId !== solving) post.unconfirmed = false;
 		}
 		const chosen = methods.find((each) => each.name === value.method);
 		if (
@@ -500,12 +526,16 @@ function OptionsForm({
 							await started(run);
 							return;
 						}
-						setAlert(
-							nothingSaved
-								? t`Whether the solve started could not be confirmed.`
-								: t`The version was saved, but whether the solve started could not be confirmed.`,
-						);
-						return;
+						post.key = crypto.randomUUID();
+						post.unconfirmed = false;
+						if (run === undefined) {
+							setAlert(
+								nothingSaved
+									? t`Whether the solve started could not be confirmed.`
+									: t`The version was saved, but whether the solve started could not be confirmed.`,
+							);
+							return;
+						}
 					}
 					setAlert(
 						nothingSaved
@@ -514,18 +544,16 @@ function OptionsForm({
 					);
 					return;
 				}
+				let confirmed = true;
 				if (unconfirmed) {
 					const run = await runOn(solving);
-					if (run === undefined) {
-						setAlert(t`Whether the solve started could not be confirmed.`);
-						return;
-					}
 					post.key = crypto.randomUUID();
 					post.unconfirmed = false;
 					if (run) {
 						await started(run);
 						return;
 					}
+					confirmed = run === null;
 				}
 				try {
 					const fresh = await queryClient.fetchQuery({
@@ -533,6 +561,10 @@ function OptionsForm({
 						staleTime: 0,
 					});
 					onMoved(fresh.version_id ?? undefined);
+					if (!confirmed) {
+						setAlert(t`Whether the solve started could not be confirmed.`);
+						return;
+					}
 					setRefused(undefined);
 					void queryClient.invalidateQueries({
 						queryKey: getListNetworkMethodsQueryKey(project, name),
@@ -562,8 +594,10 @@ function OptionsForm({
 					);
 				} catch (reading) {
 					setAlert(
-						problemOf(reading)?.detail ??
-							t`${name} changed since you opened this, and could not be read again.`,
+						confirmed
+							? (problemOf(reading)?.detail ??
+									t`${name} changed since you opened this, and could not be read again.`)
+							: t`Whether the solve started could not be confirmed.`,
 					);
 				}
 				return;
@@ -585,7 +619,10 @@ function OptionsForm({
 				const refused = layOutOptions(options).rest.find(
 					(option) => refusal.fields[option.name] !== undefined,
 				);
-				if (refused !== undefined) setGroup(refused.group.slug);
+				if (refused !== undefined) {
+					setGroup(refused.group.slug);
+					setAdvanced(true);
+				}
 				setAlert(refusal.form);
 				return;
 			}
@@ -645,8 +682,7 @@ function OptionsForm({
 		overtaken ||
 		saveFirst?.disabled === true ||
 		versionId === "" ||
-		unavailable !== undefined ||
-		(repeated !== undefined && !recovering) ||
+		((unavailable !== undefined || repeated !== undefined) && !recovering) ||
 		runs.isPending;
 	const solvedVersion = repeated?.network?.version_id ?? "";
 	const solved = useQuery({

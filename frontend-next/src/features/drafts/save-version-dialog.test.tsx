@@ -1979,7 +1979,7 @@ test("a retry with another solve option, refused as stale after a solve whose an
 			if (landed === undefined) {
 				landed = getGetRunResponseMock({
 					id: "r1",
-					status: "queued",
+					status: "cancelled",
 					method: "optimize",
 					solve_params: {},
 					network: { project: "gb", name: "zonal", version_id: "v8" },
@@ -2013,7 +2013,7 @@ test("a retry with another solve option, refused as stale after a solve whose an
 	expect(router.state.location.pathname).not.toBe(`${NETWORK}/solve`);
 });
 
-test("a retry refused as stale after a solve whose answer was lost does not claim a run that was already on the version", async () => {
+test("a retry refused as stale after a solve whose answer was lost does not claim a run that was already on the version, and says nothing was solved", async () => {
 	// Arrange
 	saves("v7");
 	const earlier = getGetRunResponseMock({
@@ -2046,14 +2046,12 @@ test("a retry refused as stale after a solve whose answer was lost does not clai
 
 	// Assert
 	expect(
-		await dialog.findByText(
-			"Whether the solve started could not be confirmed.",
-		),
+		await dialog.findByText(/now has a newer version, so nothing was solved\./),
 	).toBeVisible();
 	expect(router.state.location.pathname).not.toBe(`${NETWORK}/solve`);
 });
 
-test("a retry refused as stale after a solve whose answer was lost, with no run found, says the solve could not be confirmed", async () => {
+test("a retry refused as stale after a solve whose answer was lost, with no run found, says nothing was solved", async () => {
 	// Arrange
 	saves();
 	let tries = 0;
@@ -2076,10 +2074,10 @@ test("a retry refused as stale after a solve whose answer was lost, with no run 
 	// Assert
 	expect(
 		await dialog.findByText(
-			"The version was saved, but whether the solve started could not be confirmed.",
+			"The version was saved, but zonal now has a newer version, so nothing was solved.",
 		),
 	).toBeVisible();
-	expect(dialog.queryByText(/nothing was solved/)).toBeNull();
+	expect(dialog.queryByText(/could not be confirmed/)).toBeNull();
 	expect(dialog.getByRole("button", { name: "Save and solve" })).toBeDisabled();
 });
 
@@ -4025,7 +4023,7 @@ test("a solve whose answer was lost, refused as stale after a save the server fo
 	// Assert
 	expect(
 		await dialog.findByText(
-			"Whether the solve started could not be confirmed.",
+			"zonal now has a newer version, so nothing was solved.",
 		),
 	).toBeVisible();
 	expect(dialog.queryByText(/was saved/)).toBeNull();
