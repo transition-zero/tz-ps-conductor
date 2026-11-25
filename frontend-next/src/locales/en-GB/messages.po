@@ -171,6 +171,11 @@ msgstr "{0, plural, one {Delete # {one}?} other {Delete # {many}?}}"
 msgid "{0, plural, one {Delete # component} other {Delete # components}}"
 msgstr "{0, plural, one {Delete # component} other {Delete # components}}"
 
+#. placeholder {0}: deleting.length
+#: src/features/constraints/custom-constraints.tsx
+msgid "{0, plural, one {Delete # custom constraint} other {Delete # custom constraints}}"
+msgstr "{0, plural, one {Delete # custom constraint} other {Delete # custom constraints}}"
+
 #. placeholder {0}: liveTicked.length
 #: src/features/components/components-page.tsx
 msgid "{0, plural, one {Exported # selected row as CSV} other {Exported # selected rows as CSV}}"
@@ -183,6 +188,7 @@ msgstr "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots.
 
 #. placeholder {0}: reverted.length
 #: src/features/components/use-range-writes.tsx
+#: src/features/constraints/custom-constraints.tsx
 msgid "{0, plural, one {Revert # cell} other {Revert # cells}}"
 msgstr "{0, plural, one {Revert # cell} other {Revert # cells}}"
 
@@ -547,6 +553,7 @@ msgid "{count, plural, one {Draft · # unsaved change} other {Draft · # unsaved
 msgstr "{count, plural, one {Draft · # unsaved change} other {Draft · # unsaved changes}}"
 
 #: src/features/components/use-range-writes.tsx
+#: src/features/constraints/custom-constraints.tsx
 msgid "{count, plural, one {Filled # cell} other {Filled # cells}}"
 msgstr "{count, plural, one {Filled # cell} other {Filled # cells}}"
 
@@ -563,6 +570,7 @@ msgid "{count, plural, one {month} other {months}}"
 msgstr "{count, plural, one {month} other {months}}"
 
 #: src/features/components/use-range-writes.tsx
+#: src/features/constraints/custom-constraints.tsx
 msgid "{count, plural, one {Pasted into # cell} other {Pasted into # cells}}"
 msgstr "{count, plural, one {Pasted into # cell} other {Pasted into # cells}}"
 
@@ -628,6 +636,7 @@ msgid "{dropped, plural, one {# more warning was not kept; the server log holds 
 msgstr "{dropped, plural, one {# more warning was not kept; the server log holds it.} other {# more warnings were not kept; the server log holds them all.}}"
 
 #: src/features/components/use-range-writes.tsx
+#: src/features/constraints/custom-constraints.tsx
 msgid "{dropped, plural, one {# pasted cell past the grid's edge left out.} other {# pasted cells past the grid's edge left out.}}"
 msgstr "{dropped, plural, one {# pasted cell past the grid's edge left out.} other {# pasted cells past the grid's edge left out.}}"
 
@@ -687,6 +696,11 @@ msgstr "{head} and {last}"
 #: src/features/expressions/reading.ts
 msgid "{held} and {next}"
 msgstr "{held} and {next}"
+
+#: src/features/constraints/constraint-panel.tsx
+#: src/features/constraints/custom-constraints.tsx
+msgid "{held} is already in use."
+msgstr "{held} is already in use."
 
 #: src/lib/relative-time.ts
 msgid "{hours}h ago"
@@ -1017,6 +1031,10 @@ msgstr "{shownCount} of {total} shown"
 msgid "{skipped, plural, one {# {one} already in the table skipped} other {# {other} already in the table skipped}}"
 msgstr "{skipped, plural, one {# {one} already in the table skipped} other {# {other} already in the table skipped}}"
 
+#: src/features/constraints/custom-constraints.tsx
+msgid "{skipped, plural, one {# cell not written} other {# cells not written}}"
+msgstr "{skipped, plural, one {# cell not written} other {# cells not written}}"
+
 #: src/features/networks/import-network-panel.tsx
 #: src/features/networks/imported-tile.tsx
 msgid "{snapshots, plural, one {# snapshot} other {# snapshots}}"
@@ -1279,6 +1297,10 @@ msgstr "Add a row"
 msgid "Add another name"
 msgstr "Add another name"
 
+#: src/features/constraints/custom-constraints.tsx
+msgid "Add constraint"
+msgstr "Add constraint"
+
 #: src/features/drafts/save-version-dialog.tsx
 #: src/features/networks/new-network-fields.tsx
 msgid "Add description"
@@ -1311,6 +1333,7 @@ msgstr "Added in the draft; edit it in Components"
 
 #: src/features/components/component-grid.tsx
 #: src/features/components/delete-dialog.tsx
+#: src/features/constraints/custom-constraints.tsx
 #: src/features/map/map-table.tsx
 msgid "Added in your draft"
 msgstr "Added in your draft"
@@ -1408,6 +1431,7 @@ msgid "Applies only when {name} is one of {allowed}."
 msgstr "Applies only when {name} is one of {allowed}."
 
 #: src/features/component-panel/form-panel.tsx
+#: src/features/constraints/constraint-panel.tsx
 msgid "Apply to draft"
 msgstr "Apply to draft"
 
@@ -1533,6 +1557,7 @@ msgstr "Buses"
 #: src/features/components/delete-dialog.tsx
 #: src/features/components/import-dialog.tsx
 #: src/features/components/set-cells-dialog.tsx
+#: src/features/constraints/constraint-panel.tsx
 #: src/features/drafts/reapply-draft-dialog.tsx
 #: src/features/networks/blank-network-panel.tsx
 #: src/features/networks/copy-network-panel.tsx
@@ -1815,6 +1840,10 @@ msgstr "Conductor"
 #: src/features/components/use-statistic-fields.ts
 msgid "Congestion rent"
 msgstr "Congestion rent"
+
+#: src/features/constraints/custom-constraints.tsx
+msgid "constraint"
+msgstr "constraint"
 
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
@@ -2169,6 +2198,7 @@ msgid "Custom"
 msgstr "Custom"
 
 #: src/features/constraints/constraint-panel.tsx
+#: src/features/networks/utils.ts
 msgid "Custom constraint"
 msgstr "Custom constraint"
 
@@ -2228,6 +2258,7 @@ msgstr "Define"
 #: src/components/data-grid/range-menu.tsx
 #: src/features/components/components-page.tsx
 #: src/features/components/row-menu.tsx
+#: src/features/constraints/custom-constraints.tsx
 #: src/features/networks/delete-networks-dialog.tsx
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "Delete"
@@ -2326,6 +2357,11 @@ msgstr "Derived values removed"
 msgid "Description"
 msgstr "Description"
 
+#. placeholder {0}: row.key
+#: src/features/constraints/custom-constraints.tsx
+msgid "Description of {0}"
+msgstr "Description of {0}"
+
 #: src/features/networks/network-facts.tsx
 msgid "Differ by kind"
 msgstr "Differ by kind"
@@ -2381,6 +2417,10 @@ msgstr "Done"
 msgid "Download template"
 msgstr "Download template"
 
+#: src/features/constraints/custom-constraints.tsx
+msgid "Draft · saved value {saved}"
+msgstr "Draft · saved value {saved}"
+
 #: src/features/components/component-grid.tsx
 msgid "Draft · saved value {savedName}"
 msgstr "Draft · saved value {savedName}"
@@ -2419,6 +2459,7 @@ msgid "Drop one file at a time."
 msgstr "Drop one file at a time."
 
 #: src/features/components/components-page.tsx
+#: src/features/constraints/custom-constraints.tsx
 msgid "Duplicate"
 msgstr "Duplicate"
 
@@ -2429,6 +2470,7 @@ msgstr "Duplicate {0}"
 
 #: src/features/components/row-menu.tsx
 #: src/features/components/use-range-writes.tsx
+#: src/features/constraints/custom-constraints.tsx
 msgid "Duplicate…"
 msgstr "Duplicate…"
 
@@ -2456,8 +2498,10 @@ msgstr "Each series holds one value per snapshot. New labels would leave them wi
 msgid "Edit"
 msgstr "Edit"
 
+#. placeholder {0}: constraint.name
 #. placeholder {0}: row.body.name
 #: src/features/component-panel/form-panel.tsx
+#: src/features/constraints/constraint-panel.tsx
 msgid "Edit {0}"
 msgstr "Edit {0}"
 
@@ -2488,11 +2532,13 @@ msgstr "Edit time axis"
 
 #: src/features/components/row-menu.tsx
 #: src/features/components/use-range-writes.tsx
+#: src/features/constraints/custom-constraints.tsx
 msgid "Edit…"
 msgstr "Edit…"
 
 #: src/features/component-panel/component-panel.tsx
 #: src/features/components/component-grid.tsx
+#: src/features/constraints/custom-constraints.tsx
 #: src/features/map/map-table.tsx
 msgid "Edited in your draft"
 msgstr "Edited in your draft"
@@ -3428,6 +3474,11 @@ msgstr "Name each option once."
 msgid "Name each option."
 msgstr "Name each option."
 
+#. placeholder {0}: row.key
+#: src/features/constraints/custom-constraints.tsx
+msgid "Name of {0}"
+msgstr "Name of {0}"
+
 #: src/features/component-panel/names-field.tsx
 msgid "Names"
 msgstr "Names"
@@ -3500,6 +3551,10 @@ msgstr "New {base}"
 #: src/features/component-panel/form-panel.tsx
 msgid "New {one}"
 msgstr "New {one}"
+
+#: src/features/constraints/constraint-panel.tsx
+msgid "New custom constraint"
+msgstr "New custom constraint"
 
 #: src/features/home/new-network-button.tsx
 #: src/features/networks/new-network-dialog.tsx
@@ -3856,6 +3911,10 @@ msgstr "Only {label}"
 #: src/features/components/components-page.tsx
 msgid "Only {onlyCount} {lower}"
 msgstr "Only {onlyCount} {lower}"
+
+#: src/features/constraints/custom-constraints.tsx
+msgid "Only Description is written over a range."
+msgstr "Only Description is written over a range."
 
 #: src/features/networks/import-network-panel.tsx
 #: src/features/networks/quick-look.tsx
@@ -4342,6 +4401,10 @@ msgstr "Revenue"
 #: src/features/components/component-grid.tsx
 msgid "Revert {label} of {component}"
 msgstr "Revert {label} of {component}"
+
+#: src/features/constraints/custom-constraints.tsx
+msgid "Revert {label} of {name}"
+msgstr "Revert {label} of {name}"
 
 #. placeholder {0}: i18n.number(row)
 #: src/lib/csv.ts

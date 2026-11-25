@@ -21,6 +21,7 @@ import {
 } from "@/features/drafts/draft";
 import {
 	componentPart,
+	constraintPart,
 	type DraftRecord,
 	followCreates,
 	recordOf,
@@ -1333,12 +1334,16 @@ export function applyRebase(
 					values: dropped.size === 0 ? record.values : kept(record.values),
 				}),
 	};
+	const constraints = {
+		baseVersion: rebase.target,
+		entries: record.constraints ?? [],
+	};
 	const next = followCreates(
 		record,
-		recordOf({ baseVersion: rebase.target, entries }, series),
+		recordOf({ baseVersion: rebase.target, entries }, series, constraints),
 		renamesOf(record, { entries }),
 	);
-	return recordOf(componentPart(next), seriesPart(next));
+	return recordOf(componentPart(next), seriesPart(next), constraintPart(next));
 }
 
 function* addressed<T>(

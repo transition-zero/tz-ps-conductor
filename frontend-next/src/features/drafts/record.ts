@@ -27,10 +27,15 @@ import { own } from "@/lib/own";
 
 // One network's draft: the component entries, and the series edits keyed by each
 // component's entry key, so a series follows its component through a rename. The
-// format is `frontend/`'s, so a draft carries over between the two.
+// format is `frontend/`'s, so a draft carries over between the two; `frontend/` drops
+// `constraints`, which it does not know.
 export interface DraftRecord {
 	baseVersion: string;
 	entries: readonly DraftEntry[];
+	// The custom constraints' changes, on `baseVersion`, as entries of type
+	// `custom_constraints`: an update or delete keyed by the saved name, a create by its id.
+	// Absent while there are none.
+	constraints?: readonly DraftEntry[];
 	series: SeriesChanges;
 	values?: SeriesValues;
 	// Set only while the series part rests on another version than the components.
@@ -90,6 +95,8 @@ export function isDraftRecord(value: unknown): value is DraftRecord {
 	return (
 		isDraft(value) &&
 		isObject(value) &&
+		(value.constraints === undefined ||
+			(Array.isArray(value.constraints) && value.constraints.every(isEntry))) &&
 		isSeriesChanges(value.series) &&
 		(value.values === undefined || isSeriesValues(value.values)) &&
 		(value.seriesBaseVersion === undefined ||
@@ -101,12 +108,15 @@ export function isDraftRecord(value: unknown): value is DraftRecord {
 }
 
 // Each part's draft stays its own base; a series part on another base than the
-// components is kept, flagged by `seriesBaseVersion`.
+// components is kept, flagged by `seriesBaseVersion`. The constraints rest on the
+// components' base whenever both hold changes.
 export function recordOf(
 	component: Draft | undefined,
 	series: SeriesDraft | undefined,
+	constraints: Draft | undefined,
 ): DraftRecord | undefined {
 	const entries = component?.entries ?? [];
+	const constrained = constraints?.entries ?? [];
 	const seriesBase =
 		series !== undefined && changedSeries(series).length > 0
 			? series.baseVersion
@@ -114,13 +124,16 @@ export function recordOf(
 	const baseVersion =
 		component !== undefined && entries.length > 0
 			? component.baseVersion
-			: seriesBase;
+			: constraints !== undefined && constrained.length > 0
+				? constraints.baseVersion
+				: seriesBase;
 	if (baseVersion === undefined) {
 		return undefined;
 	}
 	return {
 		baseVersion,
 		entries,
+		...(constrained.length > 0 ? { constraints: constrained } : {}),
 		series: seriesBase === undefined ? {} : (series?.changes ?? {}),
 		...(seriesBase !== undefined && series?.values !== undefined
 			? { values: series.values }
@@ -140,6 +153,7 @@ export function recordOf(
 // The same object for as long as the part is unchanged, so an Undo history can tell
 // its own write from another.
 const componentViews = new WeakMap<readonly DraftEntry[], Draft>();
+const constraintViews = new WeakMap<readonly DraftEntry[], Draft>();
 const seriesViews = new WeakMap<SeriesChanges, SeriesDraft>();
 
 export function componentPart(
@@ -154,6 +168,22 @@ export function componentPart(
 	}
 	const fresh = { baseVersion: record.baseVersion, entries: record.entries };
 	componentViews.set(record.entries, fresh);
+	return fresh;
+}
+
+export function constraintPart(
+	record: DraftRecord | undefined,
+): Draft | undefined {
+	const entries = record?.constraints;
+	if (record === undefined || entries === undefined || entries.length === 0) {
+		return undefined;
+	}
+	const view = constraintViews.get(entries);
+	if (view?.baseVersion === record.baseVersion) {
+		return view;
+	}
+	const fresh = { baseVersion: record.baseVersion, entries };
+	constraintViews.set(entries, fresh);
 	return fresh;
 }
 
@@ -311,6 +341,7 @@ export function followCreates(
 	}
 	if (
 		after.entries.length === 0 &&
+		after.constraints === undefined &&
 		changedSeries({
 			baseVersion: after.baseVersion,
 			changes: series,
@@ -447,6 +478,9 @@ export function withoutSaved(
 	}
 	const changes: SeriesChanges = byComponent(keptCells);
 	const values: SeriesValues = byComponent(keptValues);
+	const sentConstraints = new Set(
+		(saved.constraints ?? []).map((entry) => JSON.stringify(entry)),
+	);
 	return recordOf(
 		{ baseVersion: current.baseVersion, entries },
 		series &&
@@ -464,6 +498,12 @@ export function withoutSaved(
 				},
 				sentEdits,
 			),
+		{
+			baseVersion: current.baseVersion,
+			entries: (current.constraints ?? []).filter(
+				(entry) => !sentConstraints.has(JSON.stringify(entry)),
+			),
+		},
 	);
 }
 

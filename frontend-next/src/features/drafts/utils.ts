@@ -43,7 +43,9 @@ import { own } from "@/lib/own";
 
 export function changeCount(record: DraftRecord | undefined): number {
 	return (
-		(record?.entries.length ?? 0) + changedSeries(seriesPart(record)).length
+		(record?.entries.length ?? 0) +
+		(record?.constraints?.length ?? 0) +
+		changedSeries(seriesPart(record)).length
 	);
 }
 

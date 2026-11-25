@@ -99,6 +99,7 @@ export function typeSingularLabel(token: string): string | undefined {
 		transformer_types: t`Transformer type`,
 		carriers: t`Carrier`,
 		global_constraints: t`Global constraint`,
+		custom_constraints: t`Custom constraint`,
 		shapes: t`Shape`,
 		globals: t`Global`,
 	};

@@ -240,9 +240,9 @@ describe("Export", () => {
 });
 
 describe("the panel", () => {
-	test("a double-click on an expression opens it read-only, with At the cursor and no check", async () => {
+	test("a double-click on an expression of an earlier version opens it read-only, with At the cursor and no check", async () => {
 		// Arrange
-		await open();
+		await open(`${NETWORK}/versions/v3/components/custom_constraints`);
 
 		// Act
 		fireEvent.doubleClick(cell("battery_ratio", "expression"));
@@ -278,7 +278,7 @@ describe("the panel", () => {
 
 	test("Enter on an expression opens it with focus on the expression, and Escape puts it away and focus back", async () => {
 		// Arrange
-		await open();
+		await open(`${NETWORK}/versions/v3/components/custom_constraints`);
 		cell("battery_ratio", "expression").focus();
 
 		// Act
@@ -302,7 +302,7 @@ describe("the panel", () => {
 
 	test("Close puts the panel away and focus back on the cell it opened from", async () => {
 		// Arrange
-		await open();
+		await open(`${NETWORK}/versions/v3/components/custom_constraints`);
 		fireEvent.doubleClick(cell("gas_per_zone", "expression"));
 		await screen.findByRole("region", { name: /^gas_per_zone/ });
 

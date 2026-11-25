@@ -9,7 +9,7 @@ import { useTypeList } from "@/features/components/use-type-list";
 import { type ListedType, typeSections } from "@/features/components/utils";
 import { useCustomConstraints } from "@/features/constraints/use-custom-constraints";
 import { typeCounts } from "@/features/drafts/draft";
-import { useDraft } from "@/features/drafts/use-draft";
+import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { typeLabel } from "@/features/networks/utils";
 import { componentTypeLink } from "@/features/shell/tab-links";
@@ -39,10 +39,15 @@ export function TypeList({
 	const { t, i18n } = useLingui();
 	const all = useTypeList((state) => state.advanced);
 	const toggleAdvanced = useTypeList((state) => state.toggleAdvanced);
-	const current = useDraft(project, name, version === null);
-	const edits = typeCounts(current);
+	const record = useDraftRecord(project, name, version === null);
+	const edits = typeCounts(
+		record && {
+			baseVersion: record.baseVersion,
+			entries: [...record.entries, ...(record.constraints ?? [])],
+		},
+	);
 	const added = new Set(
-		current?.entries
+		record?.entries
 			.filter((entry) => entry.op === "create")
 			.map((entry) => entry.type),
 	);
