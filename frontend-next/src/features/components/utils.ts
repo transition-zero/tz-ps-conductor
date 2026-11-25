@@ -346,6 +346,17 @@ export function gridFields(
 	);
 }
 
+/**
+ * Whether a value is no value: a number field's "NaN" is the framework's word for one,
+ * while a text field's "NaN" is text and its empty string is no value.
+ */
+export function hasNoValue(field: FieldDescription, value: unknown): boolean {
+	if (value === null || value === undefined) return true;
+	return field.value_type === "float" || field.value_type === "int"
+		? value === "NaN" || (typeof value === "number" && Number.isNaN(value))
+		: value === "";
+}
+
 export const isSet = (row: ComponentBody, key: string) =>
 	row[key] !== undefined && row[key] !== null;
 
@@ -774,6 +785,33 @@ export function resetLabel(i18n: I18n, field: FieldDescription): string {
 		: t`Reset to default (${shown})`;
 }
 
+/**
+ * `parseValue` for text a person types into a cell or the panel, which also takes the
+ * ∞ and -∞ an unbounded number is shown as.
+ */
+export function parseTyped(
+	field: FieldDescription,
+	text: string,
+): { value: unknown } | { error: string } {
+	return parseValue(
+		field,
+		field.value_type === "float"
+			? text.trim().replace(/^([+-]?)∞$/, "$1Infinity")
+			: text,
+	);
+}
+
+/** A float's saved "Infinity" or "-Infinity" as the ∞ or -∞ the panel shows; any other text as it is. */
+export function unboundedAsGlyph(
+	field: FieldDescription,
+	text: string,
+): string {
+	return field.value_type === "float" &&
+		(text === "Infinity" || text === "-Infinity")
+		? text.replace("Infinity", "∞")
+		: text;
+}
+
 // Text left empty resets the field to its default, which a required field refuses.
 export function parseValue(
 	field: FieldDescription,
@@ -803,9 +841,8 @@ export function parseValue(
 				: { error: t`That number is too large to keep exactly.` };
 		}
 		case "float": {
-			const word = trimmed.replace(/^([+-]?)∞$/, "$1Infinity");
-			if (takesNonFinite(field) && NON_FINITE.includes(word)) {
-				return { value: word };
+			if (takesNonFinite(field) && NON_FINITE.includes(trimmed)) {
+				return { value: trimmed };
 			}
 			const digits = withoutGrouping(trimmed);
 			const number =
@@ -949,7 +986,7 @@ export function planCells(
 		} else {
 			const parsed =
 				"text" in cell
-					? parseValue(field, cell.text)
+					? parseTyped(field, cell.text)
 					: { value: cell.value ?? null };
 			if ("error" in parsed) {
 				const { error } = parsed;

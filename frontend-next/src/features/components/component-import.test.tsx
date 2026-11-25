@@ -1611,3 +1611,34 @@ test("a closed import keeps its plan and asks for no reference listing", async (
 	// Assert
 	expect(asked).toBe(before);
 });
+
+test("an unbounded number's ∞ in a file is not a number", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			generators: [
+				...FIELDS,
+				field("p_nom_max", { default: "Infinity", rank: 5 }),
+			],
+		},
+		rows: {
+			generators: GENERATORS,
+			buses: named("Bus", ["Z1", "Z2", "Z3"]),
+			carriers: named("Carrier", ["gas", "wind"]),
+		},
+	});
+	await open();
+
+	// Act
+	const dialog = await upload(
+		["name,p_nom_max", "Z1 gas,∞", "Z2 wind,-∞", "Z3 solar,5"].join("\n"),
+	);
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent(
+		"1 generator changed",
+	);
+	expect(reasons(dialog)).toEqual([
+		"2 rows have a p_nom_max that isn't a numberLeft out",
+	]);
+});

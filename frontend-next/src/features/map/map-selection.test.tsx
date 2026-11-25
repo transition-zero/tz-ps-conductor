@@ -431,6 +431,32 @@ test("Close and Esc close the inspector and clear the selection", async () => {
 	expect(router.state.location.search).toEqual({});
 });
 
+test("Escape in a field's help closes the help, not the inspector", async () => {
+	// Arrange
+	const { router } = await openMap();
+	click("buses", named("buses", "North"));
+	const panel = within(await inspector("North"));
+	await userEvent.click(
+		await panel.findByRole("button", { name: "About Nominal voltage" }),
+	);
+	await screen.findByRole("dialog", { name: "Nominal voltage" });
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Nominal voltage" }),
+		).toBeNull(),
+	);
+	expect(screen.getByRole("complementary")).toBeVisible();
+	expect(router.state.location.search).toEqual({ selected: "buses/North" });
+	expect(
+		panel.getByRole("button", { name: "About Nominal voltage" }),
+	).toHaveFocus();
+});
+
 test("clicking the empty map clears the selection", async () => {
 	// Arrange
 	const { router } = await openMap();

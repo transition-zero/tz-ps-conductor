@@ -222,8 +222,9 @@ function ReferenceControl({
 	colour,
 	compact = false,
 }: EditableProps & { listed: ReferenceNames; colour?: string | null }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const { kinds, sorted } = listed;
+	const defaultText = shownDefault(i18n, field);
 	return (
 		<Combobox<string>
 			items={sorted}
@@ -244,7 +245,11 @@ function ReferenceControl({
 				aria-required={field.required === true || undefined}
 				aria-describedby={describedBy}
 				aria-label={label}
-				placeholder={t`Choose a ${kinds}`}
+				placeholder={
+					defaultText === undefined
+						? t`Choose a ${kinds}`
+						: t`default ${defaultText}`
+				}
 				className={cn(
 					"w-full",
 					!compact && cn(BOXED, "*:data-[slot=input-group-control]:px-3"),

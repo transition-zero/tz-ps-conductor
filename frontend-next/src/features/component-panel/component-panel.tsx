@@ -22,7 +22,12 @@ import type {
 	EditScope,
 } from "@/features/components/use-edit-scope";
 import type { TypeNoun } from "@/features/components/use-range-writes";
-import { isSet, stepsOf, type TypeSeries } from "@/features/components/utils";
+import {
+	hasNoValue,
+	isSet,
+	stepsOf,
+	type TypeSeries,
+} from "@/features/components/utils";
 import type { Attributes, DraftRow } from "@/features/drafts/draft";
 import { Button } from "@/ui/button";
 import { ScrollArea } from "@/ui/scroll-area";
@@ -271,7 +276,7 @@ function ViewBody({
 				listed={listed}
 				renderField={renderField}
 				isSet={({ field }) =>
-					isSet(row.body, field.name) || held.has(field.name)
+					!hasNoValue(field, row.body[field.name]) || held.has(field.name)
 				}
 				all={all}
 				onShowAll={onShowAll}

@@ -188,6 +188,34 @@ test("a header's ⓘ is reached with Tab and opened with Enter, without sorting"
 	expect(header).toHaveAttribute("aria-sort", "none");
 });
 
+test("Shift+Tab from a header's ⓘ returns to its header, and Tab goes on to the next header", async () => {
+	// Arrange
+	await open();
+	const header = await screen.findByRole("columnheader", {
+		name: /^marginal_cost/,
+	});
+	const about = within(header).getByRole("button", {
+		name: "About Marginal cost",
+	});
+	act(() => header.focus());
+	await userEvent.keyboard("{Tab}");
+	expect(about).toHaveFocus();
+
+	// Act
+	await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+
+	// Assert
+	expect(header).toHaveFocus();
+
+	// Act
+	await userEvent.keyboard("{Tab}{Tab}");
+
+	// Assert
+	expect(
+		screen.getByRole("columnheader", { name: /^efficiency/ }),
+	).toHaveFocus();
+});
+
 test("a unit with no description still has its ⓘ", async () => {
 	// Act
 	await open();
@@ -465,6 +493,62 @@ test("an unbounded number reads ∞ in its cell, and a text field's Infinity sta
 	expect(cell("B", "p_nom_max")).toHaveTextContent(/^-∞$/);
 	expect(cell("C", "p_nom_max")).toHaveTextContent(/^∞$/);
 	expect(cell("A", "carrier")).toHaveTextContent(/^Infinity$/);
+});
+
+test("Filter rows finds an unbounded number by Infinity, inf or ∞", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			generators: [
+				field("p_nom_max", { group: "capacity", default: 0, rank: 1 }),
+			],
+		},
+		rows: {
+			generators: [
+				generator("Z1 gas", { p_nom_max: "Infinity" }),
+				generator("Z2 gas", { p_nom_max: 5 }),
+			],
+		},
+	});
+	await open();
+	const box = screen.getByRole("searchbox", { name: "Filter rows" });
+
+	for (const typed of ["Infinity", "inf", "∞"]) {
+		// Act
+		await userEvent.clear(box);
+		await userEvent.type(box, typed);
+
+		// Assert
+		await waitFor(() => expect(shownNames()).toEqual(["Z1 gas"]));
+	}
+});
+
+test("a drafted unbounded number's tooltip reads its saved value as ∞", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			generators: [
+				field("p_nom_max", { group: "capacity", default: 0, rank: 1 }),
+			],
+		},
+		rows: { generators: [generator("Z1 gas", { p_nom_max: "Infinity" })] },
+	});
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "p_nom_max"));
+	const input = await screen.findByRole("textbox", {
+		name: "P nom max of Z1 gas",
+	});
+
+	// Act
+	await userEvent.clear(input);
+	await userEvent.type(input, "5{Enter}");
+
+	// Assert
+	expect(
+		await within(cell("Z1 gas", "p_nom_max")).findByTitle(
+			"Draft · saved value ∞",
+		),
+	).toBeVisible();
 });
 
 test("a curve sorts as no value, leaving the numbers around it in order", async () => {

@@ -1,8 +1,9 @@
 import type { CustomInnerHeaderProps } from "ag-grid-react";
 import type { ReactNode } from "react";
 
-// With `end`, the theme lays the header out as one row: the name, then `end`, the
-// column's filter and its sort indicator at the cell's right edge. See `overrides`.
+// With `end`, the header is one row: the name, then `end`, the column's filter and its
+// sort indicator at the cell's right edge. The theme orders the grid's own parts around
+// `column-header-end` and `column-header-help`.
 export function ColumnHeader({
 	displayName,
 	hint,

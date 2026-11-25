@@ -34,12 +34,14 @@ import {
 import type { EditScope } from "@/features/components/use-edit-scope";
 import type { TypeNoun } from "@/features/components/use-range-writes";
 import {
+	hasNoValue,
 	nameAfter,
 	nameProblem,
 	nextFreeName,
-	parseValue,
+	parseTyped,
 	senseWarning,
 	stepsOf,
+	unboundedAsGlyph,
 } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
 import { Button } from "@/ui/button";
@@ -92,7 +94,7 @@ function textsOf(
 				keyOf(field.name),
 				value === null || value === undefined || isCurve(value)
 					? ""
-					: String(value),
+					: unboundedAsGlyph(field, String(value)),
 			];
 		}),
 	);
@@ -247,7 +249,7 @@ export function FormPanel({
 			: undefined;
 	};
 	const valueError = (field: FieldDescription, text: string) => {
-		const parsed = parseValue(field, text);
+		const parsed = parseTyped(field, text);
 		if ("error" in parsed) return parsed.error;
 		const listed = references.get(field.name);
 		// An untouched reference in an Edit may name a saved component the draft
@@ -282,7 +284,7 @@ export function FormPanel({
 			? valueError(field, text)
 			: undefined;
 	const parsedValue = (field: FieldDescription, text: string) => {
-		const parsed = parseValue(field, text);
+		const parsed = parseTyped(field, text);
 		return "value" in parsed ? parsed.value : null;
 	};
 
@@ -862,11 +864,12 @@ export function FormPanel({
 						lead={names}
 						leadSet={values.names.some((entry) => entry.text.trim() !== "")}
 						isSet={({ field }) => {
-							const key = keyOf(field.name);
-							const cells = values.separate[key];
+							const cells = values.separate[keyOf(field.name)];
+							const set = (text: string | undefined) =>
+								!hasNoValue(field, text?.trim() || null);
 							return cells === undefined
-								? (values.values[key] ?? "").trim() !== ""
-								: Object.values(cells).some((text) => text.trim() !== "");
+								? set(values.values[keyOf(field.name)])
+								: Object.values(cells).some(set);
 						}}
 						reveal={reveal}
 						all={all}

@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
+import { hasFieldHelp } from "@/features/forms/utils";
 import { InfoIcon } from "@/ui/icons";
 import {
 	Popover,
@@ -8,6 +9,7 @@ import {
 	PopoverTitle,
 	PopoverTrigger,
 } from "@/ui/popover";
+import { ScrollArea } from "@/ui/scroll-area";
 
 // The framework marks an attribute name with backticks and a subscript with tildes:
 // "Ignored if `p_nom_extendable=True`", "MWh~elec~".
@@ -53,7 +55,7 @@ export function FieldHelp({
 	description?: string | null;
 }) {
 	const { t } = useLingui();
-	if (!description && !unit) return null;
+	if (!hasFieldHelp({ description, unit })) return null;
 	return (
 		<Popover>
 			<PopoverTrigger
@@ -61,7 +63,8 @@ export function FieldHelp({
 					<button
 						type="button"
 						aria-label={t`About ${label}`}
-						className="flex rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+						// The 24px target overhangs the line it sits on rather than heighten it.
+						className="-my-1.5 flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
 						// A grid header sorts on a click that reaches it.
 						onClick={(event) => event.stopPropagation()}
 					/>
@@ -69,26 +72,30 @@ export function FieldHelp({
 			>
 				<InfoIcon className="size-3.5" />
 			</PopoverTrigger>
-			<PopoverContent align="end" className="gap-1.5 p-3">
-				<div className="flex items-baseline justify-between gap-3">
-					<PopoverTitle>{label}</PopoverTitle>
-					{attribute !== undefined && (
-						<code className="font-mono text-muted-foreground text-xs">
-							{attribute}
-						</code>
-					)}
-				</div>
-				{unit && (
-					<p className="flex gap-1.5 text-xs">
-						<span className="text-muted-foreground">{t`Unit`}</span>
-						<span>{unit}</span>
-					</p>
-				)}
-				{description && (
-					<PopoverDescription className="text-sm wrap-anywhere">
-						<DescriptionText text={description} />
-					</PopoverDescription>
-				)}
+			<PopoverContent align="end" className="gap-0 p-0">
+				<ScrollArea className="flex max-h-80 min-h-0 flex-col">
+					<div className="flex flex-col gap-1.5 p-3">
+						<div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+							<PopoverTitle className="wrap-anywhere">{label}</PopoverTitle>
+							{attribute !== undefined && (
+								<code className="font-mono text-muted-foreground text-xs wrap-anywhere">
+									{attribute}
+								</code>
+							)}
+						</div>
+						{unit && (
+							<p className="flex gap-1.5 text-xs">
+								<span className="text-muted-foreground">{t`Unit`}</span>
+								<span className="wrap-anywhere">{unit}</span>
+							</p>
+						)}
+						{description && (
+							<PopoverDescription className="text-sm wrap-anywhere">
+								<DescriptionText text={description} />
+							</PopoverDescription>
+						)}
+					</div>
+				</ScrollArea>
 			</PopoverContent>
 		</Popover>
 	);

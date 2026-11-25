@@ -41,6 +41,7 @@ import {
 } from "@/features/components/use-range-writes";
 import {
 	deletedMessage,
+	hasNoValue,
 	isSet,
 	isStatisticName,
 	isTrueFalse,
@@ -58,6 +59,7 @@ import {
 	shownValue,
 } from "@/features/drafts/utils";
 import { FieldHelp } from "@/features/forms/field-help";
+import { hasFieldHelp } from "@/features/forms/utils";
 import { unboundedAsNumber } from "@/lib/format-number";
 import { cn } from "@/lib/utils";
 import { Undo2Icon } from "@/ui/icons";
@@ -239,15 +241,6 @@ type Shown =
 	| { kind: "value" | "default"; text: string; value: unknown }
 	| { kind: "none" };
 
-// A number field's "NaN" is the framework's word for no value; a text field's is text,
-// and its empty string is no value.
-function hasNoValue(field: FieldDescription, value: unknown) {
-	if (value === null || value === undefined) return true;
-	return isNumeric(field)
-		? value === "NaN" || (typeof value === "number" && Number.isNaN(value))
-		: value === "";
-}
-
 function shownOf(
 	field: FieldDescription,
 	row: ComponentBody,
@@ -306,12 +299,9 @@ function columnWidth(field: FieldDescription, series: TypeSeries): number {
 	);
 }
 
-const helped = (field: FieldDescription) =>
-	Boolean(field.description) || Boolean(field.unit);
-
 // Fitting a column to its content measures the cells, as the header renders after it.
 function headerWidth(field: FieldDescription): number {
-	return headerOf(field).length * 7.5 + 72 + (helped(field) ? 20 : 0);
+	return headerOf(field).length * 7.5 + 72 + (hasFieldHelp(field) ? 30 : 0);
 }
 
 function DraftedCell({
@@ -590,7 +580,11 @@ export function ComponentGrid({
 		const missing = (field: FieldDescription, row: DraftRow | undefined) =>
 			row?.status === "created" && requiredEmpty(field, row.body);
 		const savedText = (field: FieldDescription, row: DraftRow) => {
-			const text = shownOrEmpty(i18n, row.saved?.[field.name]);
+			const saved = row.saved?.[field.name];
+			const text = shownOrEmpty(
+				i18n,
+				isNumeric(field) ? unboundedAsNumber(saved) : saved,
+			);
 			return t`Draft · saved value ${text}`;
 		};
 		const fieldColumn = (field: FieldDescription): DataGridColumn<DraftRow> => {
@@ -603,7 +597,7 @@ export function ComponentGrid({
 					? field.description !== undefined && { headerHint: field.description }
 					: { headerHint: field.display_name }),
 				exportHeader: field.name,
-				...(helped(field) && {
+				...(hasFieldHelp(field) && {
 					headerEnd: (
 						<FieldHelp
 							label={field.display_name}
@@ -628,12 +622,14 @@ export function ComponentGrid({
 					}
 					return cell.text;
 				},
-				// Matches "1500" as well as the "1,500" the cell shows.
+				// Matches "1500" as well as the "1,500" the cell shows, and "Infinity" as well
+				// as its "∞".
 				getQuickFilterText: ({ data }) => {
 					if (missing(field, data)) return "";
 					const cell = shown(field, data);
 					if (cell.kind === "none") return "";
-					return cell.kind !== "series" && typeof cell.value === "number"
+					return cell.kind !== "series" &&
+						typeof unboundedAsNumber(cell.value) === "number"
 						? `${cell.text} ${cell.value}`
 						: cell.text;
 				},

@@ -2021,12 +2021,9 @@ msgid "Default"
 msgstr "Default"
 
 #: src/features/component-panel/panel-control.tsx
+#: src/features/components/value-editor.tsx
 msgid "default {defaultText}"
 msgstr "default {defaultText}"
-
-#: src/features/components/value-editor.tsx
-msgid "default {shown}"
-msgstr "default {shown}"
 
 #: src/features/components/column-chooser.tsx
 msgid "Default columns"

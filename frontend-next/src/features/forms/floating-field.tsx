@@ -3,12 +3,13 @@ import { cn } from "@/lib/utils";
 import { Field, FieldLabel } from "@/ui/field";
 import { AsteriskIcon } from "@/ui/icons";
 
-const NOTCH =
-	"absolute top-0 flex -translate-y-1/2 items-center bg-card px-1.5";
+// A piece of the outline's top edge, whose background breaks the border behind it.
+const NOTCH = "pointer-events-auto flex min-w-10 items-center bg-card px-1.5";
 
 /**
  * A control with its label in the top-left of its outline and `end` in the top-right.
- * `plain` draws the label as text, for a control a label cannot point at.
+ * The two share the edge, `end` giving way first. `plain` draws the label as text, for
+ * a control a label cannot point at.
  */
 export function FloatingField({
 	label,
@@ -44,26 +45,29 @@ export function FloatingField({
 			)}
 		</>
 	);
+	// Coloured while the control has focus, not while `end`'s ⓘ does.
 	const start = cn(
 		NOTCH,
-		"start-2 max-w-3/5 gap-0.5 text-xs font-normal text-muted-foreground group-focus-within/float:text-brand",
+		"gap-0.5 text-xs font-normal text-muted-foreground group-has-[:is(input:focus,[role=switch]:focus-visible)]/float:text-brand",
 	);
 	return (
 		<Field data-invalid={invalid} data-disabled={disabled}>
 			<div className="group/float relative">
 				{children}
-				{plain ? (
-					<span id={labelId} className={start}>
-						{name}
-					</span>
-				) : (
-					<FieldLabel id={labelId} htmlFor={htmlFor} className={start}>
-						{name}
-					</FieldLabel>
-				)}
-				{end !== undefined && (
-					<span className={cn(NOTCH, "end-2.5 max-w-1/2 gap-1")}>{end}</span>
-				)}
+				<div className="pointer-events-none absolute inset-x-2 top-0 flex -translate-y-1/2 items-center justify-between gap-2">
+					{plain ? (
+						<span id={labelId} className={start}>
+							{name}
+						</span>
+					) : (
+						<FieldLabel id={labelId} htmlFor={htmlFor} className={start}>
+							{name}
+						</FieldLabel>
+					)}
+					{end !== undefined && (
+						<span className={cn(NOTCH, "shrink-100 gap-1")}>{end}</span>
+					)}
+				</div>
 			</div>
 			{below}
 		</Field>

@@ -91,14 +91,14 @@ export const noRowsGridTheme = gridTheme.withParams({
 
 // The dense look of a spreadsheet: column lines, the header on the page's own colour,
 // and a filter button that shows on hover, focus or while it filters. Beside a column's
-// help it takes no room until hovered, and then sits before the help, so the help
-// stays at the edge of a column that neither filters nor sorts and does not move
-// under the pointer.
+// help it takes no room until the header is hovered or holds focus, and then sits
+// before the help, so the help stays at the edge of a column that neither filters nor
+// sorts and does not move under the pointer.
 const sheetOverrides = createPart({
 	feature: "sheet",
 	css: `.ag-header-cell:not(:hover):not(:focus-within) .ag-header-cell-filter-button:not(.ag-filter-active) { opacity: 0; }
 .ag-cell-label-container:has(.column-header-end) .ag-header-cell-filter-button:not(.ag-filter-active) { order: 1; width: 0; margin: 0; overflow: hidden; }
-.ag-header-cell:hover .ag-cell-label-container:has(.column-header-end) .ag-header-cell-filter-button:not(.ag-filter-active) { width: auto; margin-inline-start: 6px; }
+:is(.ag-header-cell:hover, .ag-header-cell:focus-within) .ag-cell-label-container:has(.column-header-end) .ag-header-cell-filter-button:not(.ag-filter-active) { width: auto; margin-inline-start: 6px; }
 .ag-header-group-cell-label { font-size: 13px; font-weight: 600; color: var(--foreground); }
 .ag-header-group-muted .ag-header-group-cell-label { color: var(--muted-foreground); }`,
 });
