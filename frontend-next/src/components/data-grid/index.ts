@@ -19,6 +19,7 @@ export {
 	editorPortalClass,
 	enterMove,
 	inGridPopup,
+	type KeptEdit,
 } from "@/components/data-grid/editor";
 export type { PastedCell } from "@/components/data-grid/paste";
 export type { DataGridMenuItem } from "@/components/data-grid/range-menu";

@@ -687,12 +687,18 @@ function CapacityEditor({ row, close }: DataGridEditorProps<Plant>) {
 	return (
 		<input
 			aria-label={`Capacity of ${row.name}`}
+			defaultValue={row.capacity}
 			// biome-ignore lint/a11y/noAutofocus: an editor takes the focus as it opens.
 			autoFocus
 			onKeyDown={(event) => {
 				if (event.key !== "Enter") return;
-				edit(row.id, Number(event.currentTarget.value));
-				close("down");
+				const capacity = Number(event.currentTarget.value);
+				if (capacity === row.capacity) {
+					close("down");
+					return;
+				}
+				edit(row.id, capacity);
+				close("down", { landed: (each) => each.capacity === capacity });
 			}}
 		/>
 	);
@@ -702,10 +708,9 @@ const PlantEdit = createContext<(id: string, capacity: number) => void>(
 	() => {},
 );
 
-test("Enter after an edit follows its row's re-sort though another row's update lands first", async () => {
-	// Arrange
-	const edits: { id: string; capacity: number }[] = [];
-	const grid = (rows: Plant[]) => (
+// Plants sorted by an editable capacity, whose edits land only in `edits`.
+const sortedByCapacity =
+	(edits: { id: string; capacity: number }[]) => (rows: Plant[]) => (
 		<PlantEdit value={(id, capacity) => edits.push({ id, capacity })}>
 			<DataGrid
 				aria-label="Plants"
@@ -725,14 +730,26 @@ test("Enter after an edit follows its row's re-sort though another row's update 
 			/>
 		</PlantEdit>
 	);
+
+const rowIndexOf = (id: string) =>
+	screen
+		.getByTestId(gridTestId.cell(id, "capacity"))
+		.closest("[role=row]")
+		?.getAttribute("aria-rowindex");
+
+test("Enter after an edit follows its row's re-sort though another row's update lands first", async () => {
+	// Arrange
+	const edits: { id: string; capacity: number }[] = [];
+	const grid = sortedByCapacity(edits);
 	const { rerender } = render(grid(PLANTS));
 	await userEvent.dblClick(
 		await screen.findByTestId(gridTestId.cell("p3", "capacity")),
 	);
-	await userEvent.type(
-		await screen.findByRole("textbox", { name: "Capacity of Tarifa" }),
-		"400{Enter}",
-	);
+	const input = await screen.findByRole("textbox", {
+		name: "Capacity of Tarifa",
+	});
+	await userEvent.clear(input);
+	await userEvent.type(input, "400{Enter}");
 	await waitFor(() =>
 		expect(screen.getByTestId(gridTestId.cell("p2", "capacity"))).toHaveFocus(),
 	);
@@ -764,6 +781,49 @@ test("Enter after an edit follows its row's re-sort though another row's update 
 		expect(screen.getByTestId(gridTestId.cell("p2", "capacity"))).toHaveFocus(),
 	);
 });
+
+test.each([
+	["Enter that changed nothing", "{Enter}", []],
+	["Enter whose edit never lands", "{Backspace}{Backspace}400{Enter}", [400]],
+])(
+	"%s leaves the focus where it is when a later update re-sorts its row",
+	async (_, keys, written) => {
+		// Arrange
+		const edits: { id: string; capacity: number }[] = [];
+		const grid = sortedByCapacity(edits);
+		const { rerender } = render(grid(PLANTS));
+		await userEvent.dblClick(
+			await screen.findByTestId(gridTestId.cell("p3", "capacity")),
+		);
+		await userEvent.type(
+			await screen.findByRole("textbox", { name: "Capacity of Tarifa" }),
+			keys,
+		);
+		await waitFor(() =>
+			expect(
+				screen.getByTestId(gridTestId.cell("p2", "capacity")),
+			).toHaveFocus(),
+		);
+
+		// Act
+		rerender(
+			grid(
+				PLANTS.map((plant) =>
+					plant.id === "p3" ? { ...plant, capacity: 600 } : plant,
+				),
+			),
+		);
+
+		// Assert
+		expect(edits.map((each) => each.capacity)).toEqual(written);
+		await waitFor(() => expect(rowIndexOf("p3")).toBe("4"));
+		await waitFor(() =>
+			expect(
+				screen.getByTestId(gridTestId.cell("p1", "capacity")),
+			).toHaveFocus(),
+		);
+	},
+);
 
 const SORT_COLUMNS: DataGridColumn<Plant>[] = [
 	{ field: "name", headerName: "Name", sortingOrder: ["asc", "desc", null] },

@@ -5,8 +5,13 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { type EditorMove, enterMove } from "@/components/data-grid";
+import {
+	type EditorMove,
+	enterMove,
+	type KeptEdit,
+} from "@/components/data-grid";
 import { usePopupEditGuard } from "@/components/data-grid/editor";
+import type { DraftRow } from "@/features/drafts/draft";
 import { cn } from "@/lib/utils";
 import { Input } from "@/ui/input";
 
@@ -25,14 +30,15 @@ export interface TextCellEditorProps<T> {
 	numeric?: boolean;
 	cell: { width: number; height: number };
 	check: (text: string) => { value: T } | { error: string };
-	onCommit: (value: T) => void;
+	// Answers how the grid tells the edit has landed, when it changes the row.
+	onCommit: (value: T) => KeptEdit<DraftRow> | undefined;
 	// Ctrl/Cmd+Enter: the text set into the range the cell is in, each cell of which
 	// checks it for itself, so text this cell's `check` refuses can still reach others.
 	onCommitRange?: (text: string) => void;
 	// Enter on the text the editor opened with; it must change nothing, but has the
 	// store retry a write that failed.
 	onKeep: () => void;
-	close: (move?: EditorMove) => void;
+	close: (move?: EditorMove, kept?: KeptEdit<DraftRow>) => void;
 }
 
 // Enter, Tab or a click elsewhere keeps a valid edit, Enter then moving as `enterMove`
@@ -177,8 +183,7 @@ export function TextCellEditor<T>({
 						return;
 					}
 					pending.current.settled = true;
-					onCommit(checked.value);
-					close(enterMove(event));
+					close(enterMove(event), onCommit(checked.value));
 				}}
 			/>
 			{error !== undefined && (

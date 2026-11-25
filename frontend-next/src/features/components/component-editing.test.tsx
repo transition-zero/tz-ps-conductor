@@ -830,6 +830,53 @@ test("a header clicked after Enter on an unchanged cell keeps the focus through 
 	expect(header).toContainElement(document.activeElement as HTMLElement);
 });
 
+test.each([
+	["Alt+Enter", "{Alt>}{Enter}{/Alt}"],
+	["Enter on the last row", "{Enter}"],
+])(
+	"%s renaming a row the draft adds keeps the focus on the renamed row",
+	async (_, keys) => {
+		// Arrange
+		storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+			baseVersion: "v7",
+			entries: [
+				{
+					op: "create",
+					type: "generators",
+					name: "Z3 solar",
+					id: "c1",
+					body: { bus: "Z3", p_nom: 300 },
+				},
+			],
+			series: {},
+		});
+		await open();
+		const header = await screen.findByRole("columnheader", { name: /^name\b/ });
+		await userEvent.click(within(header).getByText("name"));
+		await waitFor(() =>
+			expect(header).toHaveAttribute("aria-sort", "ascending"),
+		);
+		await userEvent.dblClick(cell("Z3 solar", "name"));
+		const input = await screen.findByRole("textbox", { name: "Name" });
+		await userEvent.clear(input);
+		await userEvent.type(input, "A solar");
+
+		// Act
+		await userEvent.keyboard(keys);
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				screen.queryByTestId(gridTestId.cell("Z3 solar", "name")),
+			).toBeNull(),
+		);
+		const rowIndex = (name: string) =>
+			Number(cell(name, "name").closest("[role=row]")?.ariaRowIndex);
+		expect(rowIndex("A solar")).toBeLessThan(rowIndex("Z1 gas"));
+		await waitFor(() => expect(cell("A solar", "name")).toHaveFocus());
+	},
+);
+
 test("a series cell reads its steps and opens no editor", async () => {
 	// Arrange
 	await open();

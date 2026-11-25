@@ -20,7 +20,7 @@ import {
 	getGetFrameworkComponentTypeQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import type { CellRange } from "@/components/data-grid";
+import type { CellRange, KeptEdit } from "@/components/data-grid";
 import {
 	type Attributes,
 	type Draft,
@@ -1415,3 +1415,8 @@ export const signatureOf = (error: unknown) => {
 		problem?.detail ?? (error instanceof Error ? error.message : null),
 	]);
 };
+
+/** What the grid waits for after an edit sets `field` to `value`, which a reset can leave unmatched. */
+export const keptAs = (field: string, value: unknown): KeptEdit<DraftRow> => ({
+	landed: (row) => sameValue(row.body[field] ?? null, value),
+});

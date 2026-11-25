@@ -5,6 +5,7 @@ import { TextCellEditor } from "@/features/components/text-cell-editor";
 import { useEditScope } from "@/features/components/use-edit-scope";
 import { SetCellsContext } from "@/features/components/use-range-writes";
 import {
+	keptAs,
 	parseTyped,
 	shownDefault,
 	unboundedAsGlyph,
@@ -43,7 +44,10 @@ export function ValueEditor({
 			numeric={field.value_type === "float" || field.value_type === "int"}
 			cell={cell}
 			check={(text) => parseTyped(field, text)}
-			onCommit={(parsed) => edit(row, field.name, parsed)}
+			onCommit={(parsed) => {
+				edit(row, field.name, parsed);
+				return keptAs(field.name, parsed);
+			}}
 			onCommitRange={
 				range === undefined || setCells === undefined
 					? undefined
