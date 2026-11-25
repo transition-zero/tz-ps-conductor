@@ -497,6 +497,10 @@ export function ComponentGrid({
 	// have the grid apply them over a tick clicked since.
 	const lastKeys = useRef<readonly string[]>(NO_TICKS);
 	const tickedKeys = useMemo(() => {
+		// A tick whose row took a new id (a created row once its save lands) is followed or
+		// pruned by the page an effect later; applying the keys before then unticks it.
+		const ids = new Set(rows.map(tickId));
+		if (ticked.some((id) => !ids.has(id))) return lastKeys.current;
 		const wanted = new Set(ticked);
 		const keys = rows.filter((row) => wanted.has(tickId(row))).map(rowId);
 		if (!sameKeys(keys, lastKeys.current)) lastKeys.current = keys;
