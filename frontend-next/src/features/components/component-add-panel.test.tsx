@@ -1875,6 +1875,82 @@ test("Apply writes its field changes when a grid rename lands while Apply waits"
 	expect(screen.queryByText("Couldn't rename Z1.")).toBeNull();
 });
 
+test("Apply writes its field changes when a grid rename of a `frontend/` add with no id lands while Apply waits", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const fields = {
+		generators: FIELDS,
+		buses: [field("v_nom", { default: 1, rank: 1 })],
+	};
+	const referencedBy: Record<string, IncomingReference[]> = {
+		buses: [{ component_type: "Generator", field: "bus", pattern: null }],
+	};
+	arrange({
+		fields,
+		referencedBy,
+		rows: { generators: GENERATORS, buses: BUSES },
+	});
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{ op: "create", type: "buses", name: "Z8", body: {} },
+			{
+				op: "create",
+				type: "generators",
+				name: "G9",
+				id: "g9",
+				body: { bus: "Z8" },
+			},
+		],
+		series: {},
+	});
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(async ({ params }) => {
+			if (params.type === "generators") await held;
+			return described(params.type, fields, referencedBy);
+		}),
+	);
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/buses` });
+	await screen.findByTestId(gridTestId.cell("Z8", "name"));
+	await userEvent.click(
+		(await rangeMenu("Z8", "v_nom")).getByRole("menuitem", { name: "Edit…" }),
+	);
+	const panel = within(await screen.findByRole("form", { name: "Edit Z8" }));
+	await setText(panel, "Name", "Z7");
+	await setText(panel, "V nom", "2");
+	await userEvent.dblClick(cell("Z8", "name"));
+	const editor = await waitFor(() => {
+		const outside = screen
+			.getAllByRole("textbox", { name: "Name" })
+			.find((each) => each.closest("form") === null);
+		if (outside === undefined) throw new Error("No name editor");
+		return outside;
+	});
+	await userEvent.clear(editor);
+	await userEvent.type(editor, "Z7{Enter}");
+	await userEvent.click(panel.getByRole("button", { name: "Apply to draft" }));
+	expect(screen.getByRole("form", { name: "Edit Z8" })).toBeVisible();
+
+	// Act
+	release();
+
+	// Assert
+	await waitFor(async () =>
+		expect(await stored()).toMatchObject({
+			entries: expect.arrayContaining([
+				{ op: "create", type: "buses", name: "Z7", body: { v_nom: 2 } },
+			]),
+		}),
+	);
+	await waitFor(() =>
+		expect(screen.queryByRole("form", { name: "Edit Z8" })).toBeNull(),
+	);
+	expect(screen.queryByText("Couldn't rename Z8.")).toBeNull();
+});
+
 test("Edit accepts an untouched reference to a component the draft renamed", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
