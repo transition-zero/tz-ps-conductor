@@ -328,6 +328,40 @@ class TestAValueOverTime:
 
         assert grouped.series == (GroupedSeries((), (0.5, 0.25)),)
 
+    def test_a_curve_holds_no_value_at_any_snapshot(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        projects.create(ProjectModel(name=KEY.project))
+        network = NetworkModel(
+            project_name=KEY.project,
+            name=KEY.name,
+            framework_name="pypsa",
+            timesteps=_build_timesteps(3),
+        )
+        curved = _build_generator("curved")
+        curved.set_parameter(
+            Parameter(
+                attribute="efficiency",
+                value_kind=ValueKind.CURVE,
+                x_values=(0.0, 1.0, 2.0),
+                values=(7.0, 8.0, 9.0),
+            ),
+            check_capability=False,
+        )
+        network.add_or_replace(curved)
+        networks.add(network, "create network")
+        query = ValueQuery(
+            "Generator",
+            QueriedValue(QueriedValueKind.ATTRIBUTE, "efficiency"),
+            ("time",),
+            varies_over_time=True,
+            default=1.0,
+        )
+
+        grouped = networks.read_grouped_values(KEY, query)
+
+        assert grouped.series == (GroupedSeries((), (None, None, None)),)
+
     def test_a_series_a_solve_wrote_answers_the_window(
         self,
         over_time: NetworkWarehouse,

@@ -159,13 +159,16 @@ def _create_component_table(
         for key in keys
     ]
     is_attribute = query.value.kind is QueriedValueKind.ATTRIBUTE
-    constants = {
+    # A curve maps x to y, not a snapshot to a number, so it holds no value.
+    unvarying = {
         str(parameter.get("component_name")): _parse_number(parameter["values"][0])
-        for parameter in _list_parameters(document, query)
         if parameter.get("value_kind") == ValueKind.CONSTANT
+        else None
+        for parameter in _list_parameters(document, query)
+        if not _is_series(parameter)
     }
     values = [
-        _read_held_number(component, query, constants) if is_attribute else None
+        _read_held_number(component, query, unvarying) if is_attribute else None
         for component in held
     ]
     selected = ", ".join(
@@ -191,12 +194,16 @@ def _list_parameters(document: Mapping[str, Any], query: ValueQuery) -> Iterator
 
 
 def _read_held_number(
-    component: Mapping[str, Any], query: ValueQuery, constants: Mapping[str, float | None]
+    component: Mapping[str, Any], query: ValueQuery, unvarying: Mapping[str, float | None]
 ) -> float | None:
     name = str(component.get("name"))
-    if name in constants:
-        return constants[name]
+    if name in unvarying:
+        return unvarying[name]
     return _read_number(component, query.value.name, query.default)
+
+
+def _is_series(parameter: Mapping[str, Any]) -> bool:
+    return bool(parameter.get("value_kind", ValueKind.SERIES) == ValueKind.SERIES)
 
 
 def _read_key_text(component: Mapping[str, Any], key: str, default: str | None) -> str | None:
@@ -282,7 +289,7 @@ def _build_series_source(
     inline: list[tuple[str, int, float | None]] = []
     held_apart: set[str] = set()
     for parameter in _list_parameters(document, query):
-        if parameter.get("value_kind") == ValueKind.CONSTANT:
+        if not _is_series(parameter):
             continue
         name = str(parameter.get("component_name"))
         held_apart.add(name)
