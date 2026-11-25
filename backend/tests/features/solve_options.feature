@@ -82,6 +82,13 @@ Feature: Choosing how a run is solved
       | assign_all_duals           | pypsa | PyPSA |
       | compute_infeasibilities    | pypsa | PyPSA |
 
+  @calliope
+  Scenario: Each Calliope option is listed under the one Calliope group
+    Given a running API against an empty warehouse
+    When the solve options of framework "calliope" are read
+    Then the API answers 200
+    And every option is grouped under "calliope" labelled "Calliope"
+
   Scenario: The solve options are revalidated before reuse, and answer 304 while current
     Given a running API against an empty warehouse
     When the solve options of framework "pypsa" are read
