@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from datetime import datetime
 from enum import StrEnum
 from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 
+from tz_ps_models.errors import Inconsistency
 from tz_ps_models.types import StorableText, normalise_storable_text
 from tz_ps_models.version import VersionId
 
@@ -133,7 +134,8 @@ _UNMAPPED_FIELD = "unmapped"
 _NO_KIND_FITS = "the value in the file is not one this attribute can hold"
 _CORRECT_THE_VALUE = "Correct the value in the file, or leave it out, then import it again."
 # Pydantic prefixes a validator's own message, and a message may render a type as the
-# Python class it is.
+# Python class it is. The prefix is taken out wherever it sits, because a reader's own
+# text about a refused value quotes pydantic's message inside its own sentence.
 _PYDANTIC_PREFIX = "Value error, "
 _PYTHON_CLASS = re.compile(r" \(<class '[^']*'>\)")
 
@@ -175,12 +177,110 @@ def _find_refused_attribute(location: tuple[int | str, ...]) -> str | None:
 def _build_refusal_message(reasons: Sequence[str]) -> str:
     # An attribute typed as a union answers one reason for each member, each naming a kind
     # the file never used, so no one of them states a fact about the file.
-    diagnosis = _build_diagnosis(reasons[0]) if len(reasons) == 1 else _NO_KIND_FITS
+    diagnosis = build_diagnosis(reasons[0]) if len(reasons) == 1 else _NO_KIND_FITS
     return build_message_text(diagnosis, _CORRECT_THE_VALUE)
 
 
-def _build_diagnosis(reason: str) -> str:
-    return _PYTHON_CLASS.sub("", reason.removeprefix(_PYDANTIC_PREFIX))
+def build_diagnosis(reason: str) -> str:
+    """A validator's own words, with pydantic's prefix and a Python class repr taken off,
+    so a reader of a problem sees no library's vocabulary."""
+    return _PYTHON_CLASS.sub("", reason.replace(_PYDANTIC_PREFIX, ""))
+
+
+_REQUIRED_VALUE = "value-required"
+_MISALIGNED_SERIES = "series-misaligned"
+_STRUCTURED_TIMESTEPS = "structured-timesteps"
+_MORE_PROBLEMS = "more-problems"
+
+_CORRECT_THE_REQUIRED_VALUE = "Correct the value in the file, then import it again."
+_ALIGN_THE_SERIES = (
+    "Write the series over the file's own timesteps, or leave it out, then import the file again."
+)
+_FLATTEN_THE_TIME_AXIS = (
+    "Write the file's time axis as one flat list of timesteps, then import it again."
+)
+_CORRECT_THESE_FIRST = (
+    "Correct the problems listed here, then import the file again to see the rest."
+)
+
+MAX_KEPT_PROBLEMS = 100
+
+
+def build_required_value_problems(
+    refused: Iterable[Inconsistency],
+) -> tuple[LocatedMessage, ...]:
+    """One problem for each value the component cannot be built without."""
+    return tuple(
+        LocatedMessage(
+            type=_REQUIRED_VALUE,
+            component_type=problem.component_type,
+            name=problem.name,
+            attribute=problem.attribute,
+            message=build_message_text(
+                build_diagnosis(problem.message), _CORRECT_THE_REQUIRED_VALUE
+            ),
+        )
+        for problem in refused
+    )
+
+
+def build_misaligned_series_problem(
+    component_type: str, attribute: str, diagnosis: str
+) -> LocatedMessage:
+    """A series whose rows do not match the file's timesteps. It names no component,
+    because one frame holds the series of every component of its type."""
+    return LocatedMessage(
+        type=_MISALIGNED_SERIES,
+        component_type=component_type,
+        attribute=attribute,
+        message=build_message_text(build_diagnosis(diagnosis), _ALIGN_THE_SERIES),
+    )
+
+
+def build_structured_timesteps_problem(diagnosis: str) -> LocatedMessage:
+    """A time axis whose label is itself several labels. It names no place in the file,
+    because the axis belongs to the whole network."""
+    return LocatedMessage(
+        type=_STRUCTURED_TIMESTEPS,
+        message=build_message_text(build_diagnosis(diagnosis), _FLATTEN_THE_TIME_AXIS),
+    )
+
+
+class KeptProblems:
+    """The problems one translate step found: the first ``max_kept``, and then one item
+    saying how many more the file holds.
+
+    Each pass answers its problems and the translate step appends them here, so a file of
+    a million refused rows never holds a problem for each.
+    """
+
+    def __init__(self, max_kept: int = MAX_KEPT_PROBLEMS) -> None:
+        self._kept: list[LocatedMessage] = []
+        self._beyond_the_cap = 0
+        self._max_kept = max_kept
+
+    def append(self, problems: Iterable[LocatedMessage]) -> None:
+        for problem in problems:
+            if len(self._kept) < self._max_kept:
+                self._kept.append(problem)
+            else:
+                self._beyond_the_cap += 1
+
+    def list_problems(self) -> list[LocatedMessage]:
+        if not self._beyond_the_cap:
+            return list(self._kept)
+        return [*self._kept, self._build_count_beyond_the_cap()]
+
+    def _build_count_beyond_the_cap(self) -> LocatedMessage:
+        count = self._beyond_the_cap
+        return LocatedMessage(
+            type=_MORE_PROBLEMS,
+            message=build_message_text(
+                f"the file holds {count} more problem{'' if count == 1 else 's'} than this "
+                "list shows",
+                _CORRECT_THESE_FIRST,
+            ),
+        )
 
 
 class ImportOutcome(BaseModel):

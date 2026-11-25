@@ -13,7 +13,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
-from tz_ps_models import ComponentKey, NetworkFileWarning
+from tz_ps_models import ComponentKey, InvalidNetworkFileError, NetworkFileWarning
 from tz_ps_models.parameter import ValueKind
 from tz_ps_pypsa.statics import import_pypsa_network
 
@@ -247,8 +247,9 @@ class TestImportDynamics:
     def test_multiindex_timesteps_are_rejected(self) -> None:
         multi = pd.MultiIndex.from_tuples([(2030, "s0"), (2030, "s1")])
         network = _network([_gen_group({"solar": {"bus": "z1"}})], snapshots=multi)
-        with pytest.raises(ValueError, match="MultiIndex"):
+        with pytest.raises(InvalidNetworkFileError) as refused:
             _import(network)
+        assert [problem.type for problem in refused.value.problems] == ["structured-timesteps"]
 
     def test_a_network_without_timesteps_imports_statics_but_no_series(self) -> None:
         # An object exposing no `snapshots` models no time dimension: the static

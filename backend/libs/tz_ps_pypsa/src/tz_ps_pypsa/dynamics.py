@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
 import pandas as pd
@@ -23,11 +24,13 @@ from pydantic import ValidationError
 from tz_ps_models import (
     ComponentKey,
     ComponentType,
+    LocatedMessage,
     NamedModel,
     NetworkFileWarning,
     NetworkModel,
 )
 from tz_ps_models.framework import get_framework_or_fallback
+from tz_ps_models.network_import import build_misaligned_series_problem
 from tz_ps_models.parameter import Parameter, SeriesSupport
 
 from tz_ps_pypsa.conductor_meta import find_conductor_meta
@@ -156,19 +159,39 @@ def _holds_only_numbers(column: pd.Series) -> bool:
     return others.empty or infer_dtype(others, skipna=False) in _NUMBER_KINDS
 
 
+def _build_misalignment_text(component_type: str, attribute: str) -> str:
+    return (
+        f"the {attribute!r} series of a {component_type!r} is written over rows that are not "
+        "the network's own timesteps"
+    )
+
+
+@dataclass(frozen=True)
+class _SeriesTarget:
+    """Where the series pass writes, and the components it must write nothing for.
+
+    ``refused_components`` holds the rows the static pass refused, so their columns are
+    skipped rather than reported as naming a component the network does not hold.
+    """
+
+    base_model: NetworkModel
+    timesteps: Any
+    refused_components: frozenset[ComponentKey] = frozenset()
+
+
 def _set_series(
-    base_model: NetworkModel,
+    target: _SeriesTarget,
     component_type: str,
     attribute: str,
     frame: pd.DataFrame,
-    timesteps: Any,
     undeclared: bool = False,
-) -> None:
-    """Set one Parameter per populated column of a single dynamic frame.
+) -> tuple[LocatedMessage, ...]:
+    """Set one Parameter per populated column of a single dynamic frame, and answer the
+    problem of a frame it could not read.
 
     An attribute whose frame has no columns has no series for any component, so
     it is skipped. A frame whose index does not match the network timesteps is
-    misaligned and rejected; the values could not be trusted against a timestep.
+    misaligned and answers a problem; the values could not be trusted against a timestep.
 
     ``undeclared`` marks an attribute the registry says nothing about, whose values
     are therefore of no known type. Such a column is checked before it is attached,
@@ -176,11 +199,12 @@ def _set_series(
     import or arrive changed. A declared attribute is typed by the registry already.
     """
     if frame.columns.empty:
-        return
-    if not frame.index.equals(timesteps):
-        raise ValueError(
-            f"dynamic data for {component_type!r}.{attribute!r} is misaligned "
-            "with the network timesteps"
+        return ()
+    if not frame.index.equals(target.timesteps):
+        return (
+            build_misaligned_series_problem(
+                component_type, attribute, _build_misalignment_text(component_type, attribute)
+            ),
         )
     for component_name in frame.columns:
         if _has_no_name(component_name):
@@ -199,9 +223,12 @@ def _set_series(
                 ),
             )
             continue
-        component = base_model.find_component(
-            ComponentKey(name=str(component_name), component_type=component_type)
-        )
+        key = ComponentKey(name=str(component_name), component_type=component_type)
+        if key in target.refused_components:
+            # The static pass refused this row and answered its problem, so the column it
+            # kept has no component to attach to.
+            continue
+        component = target.base_model.find_component(key)
         if component is None:
             raise ValueError(
                 f"no component {str(component_name)!r} of type {component_type!r} "
@@ -212,7 +239,7 @@ def _set_series(
             parameter = Parameter(attribute=attribute, values=values)
         except ValidationError as refused:
             log_series_left_out(
-                component_type, str(component_name), attribute, values, timesteps, refused
+                component_type, str(component_name), attribute, values, target.timesteps, refused
             )
             continue
         # The capability question is already settled by the time a series gets here,
@@ -221,20 +248,29 @@ def _set_series(
         # the component check again would reject exactly those, and would also fail for
         # a generic component of a case-variant type.
         component.set_parameter(parameter, check_capability=False)
+    return ()
 
 
-def import_dynamics(base_model: NetworkModel, pypsa_network: Any, network_components: Any) -> None:
-    """Import per-timestep series from a PyPSA network into ``base_model``.
+def import_dynamics(
+    base_model: NetworkModel,
+    pypsa_network: Any,
+    network_components: Any,
+    refused_components: frozenset[ComponentKey] = frozenset(),
+) -> tuple[LocatedMessage, ...]:
+    """Import per-timestep series from a PyPSA network into ``base_model``, and answer the
+    problems of the frames it could not read.
 
-    The timesteps are recorded first (canonicalised, and a MultiIndex rejected),
-    then each component group's dynamic frames are attached. ``network_components``
-    is the materialised collection the static pass already built; this pass reuses
-    it and must not iterate a fresh ``pypsa_network.components``.
+    The timesteps are recorded first, which raises ``StructuredTimestepsError`` for a
+    MultiIndex, then each component group's dynamic frames are attached.
+    ``network_components`` is the materialised collection the static pass already built;
+    this pass reuses it and must not iterate a fresh ``pypsa_network.components``.
     """
+    problems: list[LocatedMessage] = []
     timesteps = _find_timesteps(pypsa_network)
     if timesteps is None:
-        return
+        return ()
     base_model.timesteps = timesteps
+    target = _SeriesTarget(base_model, timesteps, refused_components)
 
     series_fields = _build_series_fields_by_type(base_model.framework_name)
     declared_fields = _build_declared_by_type(base_model.framework_name)
@@ -264,4 +300,5 @@ def import_dynamics(base_model: NetworkModel, pypsa_network: Any, network_compon
             undeclared = attribute not in capable
             if undeclared and not _can_still_import(declared, attribute):
                 continue
-            _set_series(base_model, component_type, attribute, frame, timesteps, undeclared)
+            problems.extend(_set_series(target, component_type, attribute, frame, undeclared))
+    return tuple(problems)

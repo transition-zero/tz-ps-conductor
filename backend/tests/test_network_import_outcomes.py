@@ -437,7 +437,9 @@ def test_an_imported_file_whose_investment_periods_are_weighted_warns_they_are_l
     assert "1.0 on 1 period, 0.5 on 1 period" in warning.message
 
 
-def _refuse_two_required_values() -> None:
+def _refuse_two_inconsistent_values() -> None:
+    # The save check is the one step that raises this error now: the translate step
+    # raises InvalidNetworkFileError, which carries its own slug for each problem.
     raise InvalidNetworkValuesError(
         [
             Inconsistency("Link", "l0", "bus0", "5 is not valid, and the Link needs one"),
@@ -446,20 +448,17 @@ def _refuse_two_required_values() -> None:
     )
 
 
-def test_a_refused_required_value_becomes_one_problem_for_each_refused_value(
+def test_each_value_the_save_check_refuses_becomes_one_problem(
     build_imports: BuildImports,
 ) -> None:
     # Arrange
-    imports = build_imports(_refuse_two_required_values)
+    imports = build_imports(_refuse_two_inconsistent_values)
 
     # Act
     outcome = _import(imports, "import-1")
 
     # Assert
     assert outcome.failure_reason is ImportFailureReason.INVALID_NETWORK_VALUES
-    # The translate step and the save check both raise InvalidNetworkValuesError, and
-    # neither durable step tells them apart, so a refused required value takes this error
-    # type's own slug until sub-issue 2533 raises InvalidNetworkFileError for it.
     assert [
         (problem.type, problem.component_type, problem.name, problem.attribute)
         for problem in outcome.problems
@@ -471,7 +470,7 @@ def test_a_refused_required_value_becomes_one_problem_for_each_refused_value(
 
 def test_a_refused_value_s_problem_says_what_to_do_next(build_imports: BuildImports) -> None:
     # Arrange
-    imports = build_imports(_refuse_two_required_values)
+    imports = build_imports(_refuse_two_inconsistent_values)
 
     # Act
     outcome = _import(imports, "import-1")
@@ -483,6 +482,31 @@ def test_a_refused_value_s_problem_says_what_to_do_next(build_imports: BuildImpo
         "6 is not valid, and the Link needs one. Correct the value in the file, then "
         "import it again.",
     ]
+
+
+def test_a_refused_required_value_keeps_the_slug_the_translate_step_gave_it(
+    build_imports: BuildImports,
+) -> None:
+    # Arrange
+    problem = LocatedMessage(
+        type="value-required",
+        component_type="Link",
+        name="l0",
+        attribute="bus0",
+        message="5 is not valid, and the Link needs one.",
+    )
+
+    def refuse() -> None:
+        raise InvalidNetworkFileError([problem])
+
+    imports = build_imports(refuse)
+
+    # Act
+    outcome = _import(imports, "import-1")
+
+    # Assert
+    assert outcome.failure_reason is ImportFailureReason.INVALID_NETWORK_VALUES
+    assert outcome.problems == (problem,)
 
 
 def test_a_problem_whose_reason_ends_in_a_full_stop_does_not_gain_a_second(

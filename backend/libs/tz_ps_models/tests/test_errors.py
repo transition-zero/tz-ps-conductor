@@ -97,3 +97,19 @@ def test_an_invalid_network_file_error_names_each_problem_and_its_location() -> 
     assert message.startswith("the file holds 2 problems")
     assert "Generator.g0.p_nom 'lots' is not a valid number" in message
     assert "and 3 more problems" in message
+
+
+def test_a_reader_that_locates_nothing_raises_the_error_with_its_own_text() -> None:
+    error = InvalidNetworkFileError(detail="the file names no technology")
+
+    assert str(error) == "the file names no technology"
+    assert error.problems == ()
+
+
+def test_an_error_carrying_only_its_own_text_survives_a_pickle_round_trip() -> None:
+    error = InvalidNetworkFileError(detail="the file names no technology")
+
+    rebuilt = pickle.loads(pickle.dumps(error))
+
+    assert str(rebuilt) == str(error)
+    assert rebuilt.problems == ()

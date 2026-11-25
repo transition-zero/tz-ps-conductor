@@ -70,7 +70,9 @@ Feature: Running a network file import
     When "multi-period.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
     And the import is polled until it ends
     Then the import reads "failed" for network "iberia" of "acme" from file "multi-period.nc"
-    And the import failed as "network-file-unreadable" with no load failure
+    And the import failed as "invalid-network-values" with no load failure
+    And the import's one problem names no place in the file
+    And every problem says "which is several labels rather than one timestep" and then how to write the time axis
     And project "acme" holds no network "iberia"
 
   Scenario: A file holding a refused required value fails and lists each refused value

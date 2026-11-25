@@ -12,7 +12,7 @@ from pydantic_core import InitErrorDetails, PydanticCustomError
 from tz_ps_models import (
     ComponentKey,
     Framework,
-    InvalidNetworkValuesError,
+    InvalidNetworkFileError,
     NetworkFileWarning,
     NetworkModel,
 )
@@ -826,11 +826,13 @@ class TestImportRefusesAComponentWithoutItsRequiredValue:
         network = SimpleNamespace(name="n", components=[generators], snapshots=None)
 
         # Act
-        with pytest.raises(InvalidNetworkValuesError) as refused:
+        with pytest.raises(InvalidNetworkFileError) as refused:
             _import(network)
 
         # Assert
-        assert [problem.location for problem in refused.value.problems] == ["Generator.gen_1.bus"]
+        assert [(problem.type, problem.location) for problem in refused.value.problems] == [
+            ("value-required", "Generator.gen_1.bus")
+        ]
 
 
 class TestImportLeavesOutEveryInvalidPortValue:

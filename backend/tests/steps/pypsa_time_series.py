@@ -12,7 +12,12 @@ import pandas as pd
 import pypsa
 import pytest
 from pytest_bdd import given, parsers, then, when
-from tz_ps_models import ComponentModel, ComponentType, SeriesSupport
+from tz_ps_models import (
+    ComponentModel,
+    ComponentType,
+    InvalidNetworkFileError,
+    SeriesSupport,
+)
 from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_pypsa.registry import read_registry_version
 
@@ -272,8 +277,12 @@ def when_the_network_import_is_attempted(
 
 @then("the import fails, naming the series as misaligned")
 def then_import_fails_misaligned(series_context: SeriesContext) -> None:
-    assert series_context.import_error is not None
-    assert "misaligned" in str(series_context.import_error)
+    refused = series_context.import_error
+    assert isinstance(refused, InvalidNetworkFileError), refused
+    assert [
+        (problem.type, problem.component_type, problem.name, problem.attribute)
+        for problem in refused.problems
+    ] == [("series-misaligned", "Generator", None, "p_max_pu")]
 
 
 @given(parsers.parse('a {attribute} series naming a generator "{name}" the network does not hold'))

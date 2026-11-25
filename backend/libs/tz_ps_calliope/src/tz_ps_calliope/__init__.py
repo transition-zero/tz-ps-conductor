@@ -12,7 +12,7 @@ from tz_ps_models import (
     RunMethod,
     SolveOptions,
 )
-from tz_ps_models.errors import Inconsistency
+from tz_ps_models.errors import Inconsistency, InvalidNetworkFileError
 from tz_ps_models.framework import Framework
 
 from tz_ps_calliope._constants import FRAMEWORK_NAME
@@ -78,7 +78,9 @@ class CalliopeFramework(Framework):
             component_type = component_type.name
             data = {**data, "component_type": component_type}
         if not isinstance(component_type, str):
-            raise ValueError("`component_type` must be a string or ComponentType")
+            raise InvalidNetworkFileError(
+                detail="`component_type` must be a string or ComponentType"
+            )
         declared = self.find_component_type(component_type) or self.get_component_type(
             component_type
         )
@@ -96,7 +98,9 @@ class CalliopeFramework(Framework):
 
     def import_network(self, network: Any, *, name: str | None = None) -> NetworkModel:
         if not isinstance(network, ReadModel):
-            raise TypeError(f"a Calliope network is imported from a ReadModel, not {network!r}")
+            raise InvalidNetworkFileError(
+                detail=f"a Calliope network is imported from a ReadModel, not {network!r}"
+            )
         return import_read_model(network, self.build_component, name=name)
 
 

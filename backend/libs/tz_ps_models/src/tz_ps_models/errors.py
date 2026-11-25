@@ -115,6 +115,11 @@ class MalformedPreviewError(ModelsError): ...
 class SeriesLengthMismatchError(ModelsError): ...
 
 
+class StructuredTimestepsError(ModelsError):
+    """A time axis whose label is itself several labels, such as a pandas MultiIndex of
+    an investment period and a timestep."""
+
+
 class GroupOrderError(ModelsError): ...
 
 
@@ -178,26 +183,31 @@ class InvalidNetworkValuesError(ModelsError):
 
 class InvalidNetworkFileError(ModelsError):
     """A file read, and its content was refused. Each problem carries its own ``type``
-    slug."""
+    slug. A reader that locates no problem yet raises it with ``detail`` alone, and the
+    import then answers that text and an empty list."""
 
-    def __init__(self, problems: Iterable[LocatedMessage]) -> None:
+    def __init__(self, problems: Iterable[LocatedMessage] = (), detail: str = "") -> None:
         self.problems = tuple(problems)
-        listed = "; ".join(
-            f"{problem.location} {problem.message}".strip() for problem in self.problems
-        )
-        super().__init__(f"{self.summary}: {listed}")
+        self.detail = detail
+        super().__init__(detail or self._build_listing())
 
     @property
     def summary(self) -> str:
         count = len(self.problems)
         return f"the file holds {count} problem{'' if count == 1 else 's'}"
 
+    def _build_listing(self) -> str:
+        listed = "; ".join(
+            f"{problem.location} {problem.message}".strip() for problem in self.problems
+        )
+        return f"{self.summary}: {listed}"
+
     # Exception rebuilds itself from ``args``, which holds the message, not the list the
     # constructor takes.
     def __reduce__(
         self,
-    ) -> tuple[type[InvalidNetworkFileError], tuple[tuple[LocatedMessage, ...]]]:
-        return (type(self), (self.problems,))
+    ) -> tuple[type[InvalidNetworkFileError], tuple[tuple[LocatedMessage, ...], str]]:
+        return (type(self), (self.problems, self.detail))
 
 
 class InvalidConstraintsError(ModelsError):

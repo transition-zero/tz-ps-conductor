@@ -104,20 +104,36 @@ def test_a_refused_required_value_answers_one_problem_for_each_refused_value(
 
         # Assert
         assert imported["failure_reason"] == "invalid-network-values"
-        # The slug stays `value-inconsistent` until sub-issue 2533 raises
-        # InvalidNetworkFileError for a refused required value, which carries
-        # `value-required`.
         assert [
             (problem["type"], problem["component_type"], problem["name"], problem["attribute"])
             for problem in imported["problems"]
         ] == [
-            ("value-inconsistent", "Link", "l0", "bus0"),
-            ("value-inconsistent", "Link", "l0", "bus1"),
+            ("value-required", "Link", "l0", "bus0"),
+            ("value-required", "Link", "l0", "bus1"),
         ]
         assert [problem["message"] for problem in imported["problems"]] == [
             f"5 is not valid, and the Link needs one: Input should be a valid string. {_REMEDY}",
             f"6 is not valid, and the Link needs one: Input should be a valid string. {_REMEDY}",
         ]
+
+
+def test_a_structured_time_axis_answers_one_problem_of_its_own_type(
+    monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object]
+) -> None:
+    # Arrange
+    with ExitStack() as stack:
+        # Act
+        imported = _run_import(stack, monkeypatch, default_storage, "multi-period.nc")
+
+        # Assert
+        assert imported["failure_reason"] == "invalid-network-values"
+        [problem] = imported["problems"]
+        assert problem["type"] == "structured-timesteps"
+        assert (problem["component_type"], problem["name"], problem["attribute"]) == (
+            None,
+            None,
+            None,
+        )
 
 
 class _Row(BaseModel):

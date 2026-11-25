@@ -17,7 +17,12 @@ import numpy as np
 import numpy.typing as npt
 import pandas as pd
 import yaml
-from tz_ps_models import ComponentModel, NetworkFileWarning, NetworkModel
+from tz_ps_models import (
+    ComponentModel,
+    InvalidNetworkFileError,
+    NetworkFileWarning,
+    NetworkModel,
+)
 from tz_ps_models.float_array import is_same_value
 from tz_ps_models.network import normalise_timesteps
 from tz_ps_models.values import MetadataValue, normalise_series
@@ -252,7 +257,7 @@ def _lift(
         elif _is_tech_level_only(placed, transmission):
             # The reader refuses such a file (list_tech_level_conflicts); this guards a
             # ReadModel built by hand.
-            raise ValueError(_describe_conflict(placed))
+            raise InvalidNetworkFileError(detail=_describe_conflict(placed))
         else:
             for node in nodes:
                 if node in by_node:

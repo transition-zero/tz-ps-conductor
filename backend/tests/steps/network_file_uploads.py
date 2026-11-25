@@ -52,6 +52,7 @@ UNNAMED_ROW_FILE = "unnamed-row.nc"
 NETWORK_NAME_BY_FILE = {"unnamed-network.nc": "", "named-network.nc": "elsewhere"}
 INVALID_VALUE_TYPE = "network-file-value-left-out"
 IMPORT_PROBLEM_REMEDY = "Correct the value in the file, then import it again."
+TIME_AXIS_REMEDY = "Write the file's time axis as one flat list of timesteps, then import it again."
 IMPORT_WARNING_TYPE = "network-file-warning"
 _LIMIT_IN_REFUSALS = 200_000
 _TERMINAL_IMPORT_STATUSES = ("succeeded", "failed", "cancelled")
@@ -678,10 +679,29 @@ def _(lifecycle_context: LifecycleContext, location: str, attribute: str) -> Non
     assert attribute in warning["message"], warning
 
 
+@then("the import's one problem names no place in the file")
+def _(lifecycle_context: LifecycleContext) -> None:
+    (problem,) = _body(lifecycle_context)["problems"]
+    assert (problem["component_type"], problem["name"], problem["attribute"]) == (
+        None,
+        None,
+        None,
+    ), problem
+
+
 @then(parsers.parse('the import\'s problems are located at "{locations}"'))
 def _(lifecycle_context: LifecycleContext, locations: str) -> None:
     problems = _body(lifecycle_context)["problems"]
     assert [_build_location(problem) for problem in problems] == locations.split(", "), problems
+
+
+@then(parsers.parse('every problem says "{diagnosis}" and then how to write the time axis'))
+def _(lifecycle_context: LifecycleContext, diagnosis: str) -> None:
+    problems = _body(lifecycle_context)["problems"]
+    assert problems, problems
+    for problem in problems:
+        assert diagnosis in problem["message"], problem
+        assert problem["message"].endswith(TIME_AXIS_REMEDY), problem
 
 
 @then(parsers.parse('every problem says "{diagnosis}" and then what to do next'))

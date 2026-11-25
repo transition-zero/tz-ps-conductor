@@ -1,15 +1,24 @@
 import logging
-from typing import Any
+from typing import Any, NamedTuple
 
 import pandas as pd
 from pydantic import ValidationError
 from tz_ps_models import (
+    ComponentKey,
     ComponentModel,
     Inconsistency,
-    InvalidNetworkValuesError,
+    InvalidNetworkFileError,
+    LocatedMessage,
     NetworkFileWarning,
     NetworkModel,
+    StructuredTimestepsError,
     list_negative_capacities,
+)
+from tz_ps_models.network_import import (
+    KeptProblems,
+    build_refused_component_problems,
+    build_required_value_problems,
+    build_structured_timesteps_problem,
 )
 
 from tz_ps_pypsa._constants import FRAMEWORK_NAME
@@ -288,6 +297,21 @@ def _build_referenced_type_names(network_components: Any) -> dict[str, set[str]]
     return referenced
 
 
+class _BuiltComponent(NamedTuple):
+    """What a static row became: a component, or the problems that stopped it."""
+
+    component: ComponentModel | None = None
+    problems: tuple[LocatedMessage, ...] = ()
+
+
+class _ImportedGroup(NamedTuple):
+    """What one component group left behind: the problems of the rows the framework
+    refused, and the key of each of those rows, which the series pass skips."""
+
+    problems: tuple[LocatedMessage, ...] = ()
+    refused_components: frozenset[ComponentKey] = frozenset()
+
+
 def _import_statics(
     base_model: NetworkModel,
     statics: pd.DataFrame,
@@ -295,12 +319,15 @@ def _import_statics(
     declared: frozenset[str],
     component_type: str,
     names_to_keep: set[str] | None,
-) -> None:
-    """Build a component per selected static row and add it to the model.
+) -> _ImportedGroup:
+    """Build a component per selected static row, add it to the model, and answer the
+    problems of each row the framework refused.
 
     `names_to_keep` is None for ordinary components (keep every row) and a name
     set for LineType/TransformerType (keep only the classified rows).
     """
+    problems: list[LocatedMessage] = []
+    refused: set[ComponentKey] = set()
     undeclared = _build_undeclared_columns(statics, declared)
     _log_case_clashes(undeclared, declared, component_type)
     for position, component in enumerate(statics.itertuples(index=True)):
@@ -327,20 +354,28 @@ def _import_statics(
         metadata["unmapped"] = _build_unmapped_values(
             statics, component_name, undeclared, component_type
         )
-        try:
-            new_component: ComponentModel = parse_component(metadata)
-        except ValidationError as refused:
-            new_component = _build_without_invalid_values(metadata, refused, component_type)
+        built = _build_component(metadata, component_type)
+        if built.component is None:
+            problems.extend(built.problems)
+            refused.add(ComponentKey(name=str(component_name), component_type=component_type))
+            continue
+        base_model.add_or_replace(built.component)
+    return _ImportedGroup(tuple(problems), frozenset(refused))
 
-        base_model.add_or_replace(new_component)
+
+def _build_component(metadata: dict[str, Any], component_type: str) -> _BuiltComponent:
+    try:
+        return _BuiltComponent(component=parse_component(metadata))
+    except ValidationError as refused:
+        return _build_without_invalid_values(metadata, refused, component_type)
 
 
 def _build_without_invalid_values(
     metadata: dict[str, Any], refused: ValidationError, component_type: str
-) -> ComponentModel:
+) -> _BuiltComponent:
     """The component with each value the framework refused left unset, so a person can put
-    it right in the editor. A component that cannot be built without one fails the import,
-    since the network could not hold it.
+    it right in the editor. A component that cannot be built without one answers its
+    problems instead, since the network could not hold it.
 
     A refusal can name only some of the bad values, since a model validator runs once
     every field has passed and a port check stops at its first, so it rebuilds until no
@@ -352,35 +387,46 @@ def _build_without_invalid_values(
     while True:
         missing = find_missing_fields(latest, component_type, invalid)
         if missing:
-            raise InvalidNetworkValuesError(
-                Inconsistency(
-                    component_type,
-                    name,
-                    field,
-                    f"{show_value(metadata[field])} is not valid, and the {component_type} "
-                    f"needs one: {invalid[field]}",
+            return _BuiltComponent(
+                problems=build_required_value_problems(
+                    Inconsistency(
+                        component_type,
+                        name,
+                        field,
+                        f"{show_value(metadata[field])} is not valid, and the {component_type} "
+                        f"needs one: {invalid[field]}",
+                    )
+                    for field in missing
                 )
-                for field in missing
-            ) from latest
+            )
         found = find_invalid_fields(latest, component_type, metadata)
         kept = {field: value for field, value in metadata.items() if field not in found | invalid}
         if found.keys() <= invalid.keys():
-            component = _build_generic_component(kept, latest, component_type)
+            built = _build_generic_component(kept, latest, component_type)
             break
         invalid = found | invalid
         try:
-            component = parse_component(kept)
+            built = _BuiltComponent(component=parse_component(kept))
             break
         except ValidationError as again:
             latest = again
+    if built.component is None:
+        return built
     for field, reason in invalid.items():
         log_value_left_out(component_type, name, field, metadata[field], reason)
-    return component
+    return built
 
 
 def _build_generic_component(
     metadata: dict[str, Any], refused: ValidationError, component_type: str
-) -> ComponentModel:
+) -> _BuiltComponent:
+    name = str(metadata["name"])
+    try:
+        component = ComponentModel(**metadata)
+    except ValidationError as again:
+        return _BuiltComponent(
+            problems=build_refused_component_problems(again, component_type, name)
+        )
     # A row the registry cannot validate is stored as a generic component rather than
     # failing the import, so a registry gap costs one component's typing instead of the
     # whole file. It is a gap either way, so say so: the projection check counts these
@@ -389,14 +435,14 @@ def _build_generic_component(
     logger.warning(
         "%s %r did not validate against the registry and was stored as a generic component: %s",
         component_type,
-        metadata["name"],
+        name,
         "; ".join(
             f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}"
             for error in refused.errors()
         ),
-        extra=NetworkFileWarning.build_log_extra(component_type, str(metadata["name"])),
+        extra=NetworkFileWarning.build_log_extra(component_type, name),
     )
-    return ComponentModel(**metadata)
+    return _BuiltComponent(component=component)
 
 
 def _log_negative_capacities(model: NetworkModel) -> None:
@@ -411,14 +457,7 @@ def _log_negative_capacities(model: NetworkModel) -> None:
             )
 
 
-def import_pypsa_network(pypsa_network: Any, *, name: str | None = None) -> NetworkModel:
-    if name is None:
-        name = _get_name(pypsa_network, "PyPSA.Network")
-    base_model = NetworkModel(
-        name=name,
-        framework_name=FRAMEWORK_NAME,
-    )
-
+def _build_network_components(pypsa_network: Any) -> tuple[Any, ...]:
     raw_components = getattr(pypsa_network, "components", None)
     if raw_components is None:
         raise TypeError("The PyPSA.Network must have a 'components' property.")
@@ -428,51 +467,92 @@ def import_pypsa_network(pypsa_network: Any, *, name: str | None = None) -> Netw
     network_components = tuple(raw_components)
     name_changes = find_name_changes(network_components)
     log_name_changes(name_changes)
-    network_components = build_groups_with_stripped_names(network_components, name_changes)
+    return build_groups_with_stripped_names(network_components, name_changes)
 
-    referenced = _build_referenced_type_names(network_components)
 
-    for components in network_components:
-        ## Check if empty
-        is_empty = getattr(components, "empty", None)
-        if is_empty is None or not isinstance(is_empty, bool):
-            raise TypeError("The PyPSA.Components must have an 'empty' boolean property.")
-        if is_empty:
-            continue
+def _find_imported_component_type(components: Any) -> str | None:
+    """The type of a group whose rows this pass imports, or None for one it skips: a group
+    with no rows, or SubNetwork, which a solve's output wholly derives."""
+    is_empty = getattr(components, "empty", None)
+    if is_empty is None or not isinstance(is_empty, bool):
+        raise TypeError("The PyPSA.Components must have an 'empty' boolean property.")
+    if is_empty:
+        return None
+    component_type = _get_name(components, "PyPSA.Components", "name")
+    return None if component_type == "SubNetwork" else component_type
 
-        component_type = _get_name(components, "PyPSA.Components", "name")
 
-        ## Black list reading these types (SubNetwork is wholly Output-derived).
-        if component_type == "SubNetwork":
-            continue
+def _import_one_component_group(
+    base_model: NetworkModel,
+    components: Any,
+    component_type: str,
+    referenced: dict[str, set[str]],
+) -> _ImportedGroup:
+    defaults = _build_component_defaults(components, component_type)
+    declared = _build_declared_attributes(components, component_type)
+    statics = _get_dataframe(components, "static", component_type)
 
-        ## Build Defaults
-        defaults = _build_component_defaults(components, component_type)
-        declared = _build_declared_attributes(components, component_type)
+    ## For LineType/TransformerType, keep only referenced or user-defined rows.
+    names_to_keep: set[str] | None = None
+    if component_type in STANDARD_TYPE_COMPONENTS:
+        names_to_keep = build_type_names_to_keep(
+            statics,
+            build_standard_type_table(component_type),
+            referenced.get(component_type, set()),
+        )
 
-        ## Iterate over the components and add to NetworkModel
-        statics = _get_dataframe(components, "static", component_type)
+    imported = _import_statics(
+        base_model, statics, defaults, declared, component_type, names_to_keep
+    )
+    import_curves(base_model, components, component_type)
+    return imported
 
-        ## For LineType/TransformerType, keep only referenced or user-defined rows.
-        names_to_keep: set[str] | None = None
-        if component_type in STANDARD_TYPE_COMPONENTS:
-            names_to_keep = build_type_names_to_keep(
-                statics,
-                build_standard_type_table(component_type),
-                referenced.get(component_type, set()),
-            )
 
-        _import_statics(base_model, statics, defaults, declared, component_type, names_to_keep)
-        import_curves(base_model, components, component_type)
-
+def _import_series(
+    base_model: NetworkModel,
+    pypsa_network: Any,
+    network_components: tuple[Any, ...],
+    refused_components: frozenset[ComponentKey],
+) -> tuple[LocatedMessage, ...]:
     # Attach per-timestep series after the statics exist (a parameter is
     # rejected unless its component is already present). Imported lazily to
     # keep dynamics.py's import of this module one-directional.
     from tz_ps_pypsa.dynamics import import_dynamics
 
-    import_dynamics(base_model, pypsa_network, network_components)
+    problems = import_dynamics(base_model, pypsa_network, network_components, refused_components)
     import_snapshot_weightings(base_model, pypsa_network)
+    return problems
+
+
+def import_pypsa_network(pypsa_network: Any, *, name: str | None = None) -> NetworkModel:
+    if name is None:
+        name = _get_name(pypsa_network, "PyPSA.Network")
+    base_model = NetworkModel(name=name, framework_name=FRAMEWORK_NAME)
+    network_components = _build_network_components(pypsa_network)
+    referenced = _build_referenced_type_names(network_components)
+
+    kept = KeptProblems()
+    refused: set[ComponentKey] = set()
+    for components in network_components:
+        component_type = _find_imported_component_type(components)
+        if component_type is None:
+            continue
+        imported = _import_one_component_group(base_model, components, component_type, referenced)
+        kept.append(imported.problems)
+        refused |= imported.refused_components
+    try:
+        kept.append(
+            _import_series(base_model, pypsa_network, network_components, frozenset(refused))
+        )
+    except StructuredTimestepsError as structured:
+        # Every series would look misaligned against a time axis the network could not
+        # take, so the step stops here with the problems it already found.
+        kept.append((build_structured_timesteps_problem(str(structured)),))
+        raise InvalidNetworkFileError(kept.list_problems()) from structured
 
     import_constraints(base_model, getattr(pypsa_network, "meta", None))
     _log_negative_capacities(base_model)
+    problems = kept.list_problems()
+    if problems:
+        raise InvalidNetworkFileError(problems)
     return base_model
