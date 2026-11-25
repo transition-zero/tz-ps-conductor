@@ -198,31 +198,77 @@ def test_an_infeasible_solve_fails_the_run_by_default(tmp_path: Path) -> None:
     assert not kept.exists()
 
 
-def test_an_infeasible_solve_that_fails_still_discards_its_input(tmp_path: Path) -> None:
-    """The engine's sweep reaches an input only through a recorded output, and a failed step
-    records none, so a step that fails must free its own input."""
+def test_an_infeasible_solve_that_fails_leaves_no_object_of_its_own(tmp_path: Path) -> None:
+    """The end of a run reaches a handover only through a recorded output, and a step that
+    fails records none, so the step frees its input and its target itself. A step that fails
+    writes no preview either."""
     _save_one_bus(gas_mw=30.0)
 
     run = _run(_build_one_solve(), tmp_path / "kept.jsonl")
 
-    prefix = f"workflow-run/{run.run_id}/solve"
-    assert _list_keys_under(f"{prefix}/input") == []
+    assert _list_keys_under(f"workflow-run/{run.run_id}/solve") == []
+
+
+def test_a_solve_whose_result_read_fails_keeps_its_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The solve itself succeeded, and a replay of the step gets that same solve run through
+    its idempotency key and writes no target, so the target is the only copy of the result."""
+    _save_one_bus(gas_mw=200.0)
+
+    def _raise_a_store_error(*arguments: object) -> None:
+        raise OSError("the object store is unreachable")
+
+    monkeypatch.setattr("tz_ps_workflow.steps._build_solve_result", _raise_a_store_error)
+    run = _run(_build_one_solve(), tmp_path / "kept.jsonl")
+
+    assert run.get_status().status is WorkflowRunStatus.FAILED
+    assert _list_keys_under(f"workflow-run/{run.run_id}/solve/output") == [
+        f"workflow-run/{run.run_id}/solve/output/series.parquet",
+        f"workflow-run/{run.run_id}/solve/output/topology.json",
+    ]
 
 
 def test_a_solve_whose_input_discard_fails_still_answers_its_result(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Freeing storage must not change the outcome of a solve."""
+    """Freeing storage must not change the outcome of a solve. The store itself refuses, so
+    the test holds whatever function owns the policy."""
     _save_one_bus(gas_mw=200.0)
+    object_store = get_object_store()
+    discard = object_store.discard
 
-    def _raise(keys: HandoverKeys) -> None:
-        raise OSError("the object store is unreachable")
+    def _refuse_an_input(key: ObjectKey) -> None:
+        if "/input/" in key:
+            raise OSError("the object store is unreachable")
+        discard(key)
 
-    monkeypatch.setattr("tz_ps_workflow.steps.discard_solve_input", _raise)
+    monkeypatch.setattr(object_store, "discard", _refuse_an_input)
     run = _run(_build_one_solve(), tmp_path / "kept.jsonl")
 
     assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
     assert _get_step(run, "solve").status is StepStatus.SUCCEEDED
+    assert _list_keys_under(f"workflow-run/{run.run_id}/solve/input") != []
+
+
+def test_a_refused_input_topology_still_frees_the_input_series(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One object the store refuses must not keep the other object of the same input."""
+    _save_one_bus(gas_mw=200.0)
+    object_store = get_object_store()
+    discard = object_store.discard
+
+    def _refuse_the_topology(key: ObjectKey) -> None:
+        if key.endswith("/input/topology.json"):
+            raise OSError("the object store is unreachable")
+        discard(key)
+
+    monkeypatch.setattr(object_store, "discard", _refuse_the_topology)
+    run = _run(_build_one_solve(), tmp_path / "kept.jsonl")
+
+    prefix = f"workflow-run/{run.run_id}/solve/input"
+    assert _list_keys_under(prefix) == [f"{prefix}/topology.json"]
 
 
 class _TimingOutSolver:

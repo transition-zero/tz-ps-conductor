@@ -52,6 +52,8 @@ class WorkflowEngine:
             _record_fault(store, record, fault)
 
     def discard_unused_outputs(self, unused_since: datetime) -> list[str]:
+        """Each run this sweep marked deleted, one whose objects it could not list or
+        discard in full included: the mark is what stops a later read."""
         unused = self._store.list_runs_with_unused_outputs(unused_since)
         return [run.run_id for run in unused if self._discard_outputs_of(run)]
 
@@ -77,13 +79,23 @@ class WorkflowEngine:
         """Answers how many objects it could not discard. One key that raises must not stop
         the keys after it, nor the runs after this one."""
         kept = 0
-        for key in list(self._object_store.iterate_keys_under(prefix)):
+        for key in self._list_keys_under(prefix):
             try:
                 self._object_store.discard(key)
             except Exception:
                 logger.exception("the sweep could not discard the object %s", key)
                 kept += 1
         return kept
+
+    def _list_keys_under(self, prefix: ObjectKey) -> list[ObjectKey]:
+        """Empty when the listing raises, so a store that cannot list one run leaves the
+        runs after it to the same sweep. The run stays marked deleted, so a read of it
+        raises rather than finding its objects half gone."""
+        try:
+            return list(self._object_store.iterate_keys_under(prefix))
+        except Exception:
+            logger.exception("the sweep could not list the objects of the run under %s", prefix)
+            return []
 
     def find_missing_step_package(self, run_id: str) -> str | None:
         registry = discover_steps()

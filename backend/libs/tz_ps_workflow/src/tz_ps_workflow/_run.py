@@ -33,7 +33,13 @@ from tz_ps_workflow._step_saves import (
     build_pinned_reference,
     save_step_network,
 )
-from tz_ps_workflow.errors import NetworkNotInOutputError, StepOutputExpiredError
+from tz_ps_workflow.errors import (
+    NetworkNotInOutputError,
+    StepOutputExpiredError,
+    StepOutputNotKeptError,
+    StepOutputNotRecordedError,
+    StepPreviewNotFoundError,
+)
 
 DEFAULT_POLL_SECONDS: Final = 1.0
 
@@ -74,7 +80,9 @@ def _as_pinned_reference(base: NetworkRef | None) -> NetworkRef | None:
 
 class WorkflowRun:
     """A run, as the workflow run store holds it. ``await run`` waits for its end, whatever
-    the outcome, and answers the run."""
+    the outcome, and answers the run. It answers once the store holds the end, and the
+    process that ended the run discards the networks it does not keep after that, so a read
+    straight after it can still answer a network that goes."""
 
     def __init__(
         self,
@@ -132,16 +140,34 @@ class WorkflowRun:
 
     def get_step_output(self, step_key: str) -> object:
         """The output of a RECORD step that answered, read from storage. A RECOMPUTE step
-        keeps none, so it raises StepOutputNotRecordedError."""
+        keeps none, so it raises StepOutputNotRecordedError, and a sweep that reached the
+        run while this read ran raises StepOutputExpiredError. Once the run has ended, a
+        step that is not a solve raises StepOutputNotKeptError, and the discard of its
+        network can still be under way, so a read straight after the end can answer
+        either."""
         self._record_outputs_used()
-        return self._get_contents().outputs.read_output(step_key)
+        try:
+            return self._get_contents().outputs.read_output(step_key)
+        except (StepOutputNotRecordedError, StepOutputNotKeptError):
+            self._raise_if_swept()
+            raise
 
     def get_step_preview(self, step_key: str) -> StepPreview:
         """The first rows of the step's output, which every step that answered has, a
         RECOMPUTE step included. Raises StepPreviewNotFoundError, or StepOutputExpiredError
         once the sweep has deleted the run's outputs."""
         self._record_outputs_used()
-        return self._get_contents().previews.read_preview(step_key)
+        try:
+            return self._get_contents().previews.read_preview(step_key)
+        except StepPreviewNotFoundError:
+            self._raise_if_swept()
+            raise
+
+    def _raise_if_swept(self) -> None:
+        """The sweep can mark and delete between the use that a read recorded and the read
+        itself, so an object is gone rather than never written."""
+        if self._store.get(self._run_id).outputs_deleted_at is not None:
+            raise self._build_expired_error()
 
     def save_step_output(
         self,
