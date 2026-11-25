@@ -494,11 +494,6 @@ test("the page's Save and solve shows the page's options as a summary, saves the
 	expect(shown).toHaveAccessibleDescription(
 		"Saves your changes as v6, then solves v6.",
 	);
-
-	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
-
-	// Assert
 	expect(summary.getByText("Optimise")).toBeVisible();
 	expect(summary.getByText("HiGHS")).toBeVisible();
 	expect(summary.getByRole("listitem")).toHaveTextContent("threads 4");
@@ -506,6 +501,11 @@ test("the page's Save and solve shows the page's options as a summary, saves the
 		summary.getByText("The options set on the Solve tab. Change them there."),
 	).toBeVisible();
 	expect(dialog.queryByRole("combobox", { name: "Method" })).toBeNull();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save and solve" }));
+
+	// Assert
 	await waitFor(() =>
 		expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull(),
 	);
@@ -513,6 +513,82 @@ test("the page's Save and solve shows the page's options as a summary, saves the
 	expect(sent).toHaveLength(1);
 	expect(sent[0]?.ifMatch).toBe('"id6"');
 	expect(sent[0]?.body).toEqual({ solve_params: { threads: 4 } });
+});
+
+test("a mapping option in the summary reads as its keys and values", async () => {
+	// Arrange
+	const [optimise, ...others] = PYPSA_METHODS as [RunMethod, ...RunMethod[]];
+	server.use(
+		getListFrameworkMethodsMockHandler({
+			items: [
+				{
+					...optimise,
+					options: [
+						...optimise.options,
+						option("solver_options", "Solver options", "mapping", HIGHS, {
+							applies_when: WITH_HIGHS,
+						}),
+					],
+				},
+				...others,
+			],
+		}),
+	);
+	listed = [
+		runOn("r0", "succeeded", "id5", {
+			solve_params: { solver_options: { presolve: "off", random_seed: 1000 } },
+		}),
+	];
+	storeDraft();
+	const { panel } = await openPage();
+
+	// Act
+	await userEvent.click(await saveAndSolveOn(panel));
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and solve" }),
+	);
+	const summary = within(dialog.getByRole("group", { name: "Solve options" }));
+	expect(summary.getByRole("listitem")).toHaveTextContent(
+		"solver_options presolve=off, random_seed=1,000",
+	);
+});
+
+test("a page that could not read the methods opens Save and solve on its full form, not on a summary of another method", async () => {
+	// Arrange
+	let failing = true;
+	server.use(
+		getListFrameworkMethodsMockHandler(() => {
+			if (failing)
+				throw HttpResponse.json(
+					{ type: "/problems/unavailable", title: "Unavailable", status: 503 },
+					{ status: 503 },
+				);
+			return { items: PYPSA_METHODS };
+		}),
+	);
+	listed = [runOn("r0", "succeeded", "id5", { method: "pf" })];
+	storeDraft();
+	const { queryClient } = await renderWithRouter({ initialLocation: SOLVE });
+	const panel = within(await screen.findByRole("region", { name: "Solver" }));
+	await panel.findByText(
+		"Could not read the solve options. Solve with the defaults.",
+	);
+	failing = false;
+	await act(() => queryClient.refetchQueries());
+
+	// Act
+	await userEvent.click(await saveAndSolveOn(panel));
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and solve" }),
+	);
+	expect(
+		await dialog.findByRole("combobox", { name: "Method" }),
+	).toHaveTextContent("Power flow");
+	expect(dialog.queryByRole("group", { name: "Solve options" })).toBeNull();
 });
 
 test("an invalid option on the page stops Save and solve before the dialog opens", async () => {

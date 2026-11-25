@@ -103,9 +103,10 @@ export interface SaveFirst {
 // The page's form solves the network's current version, whichever it is, where a
 // dialog's solves the version it named when it opened.
 export interface OnPage {
-	// The open draft, which Save and solve saves before it solves with the page's options.
+	// The open draft, which Save and solve saves before it solves with the page's options;
+	// without them, as when the page could not read the methods, it asks for them.
 	draft: { count: number; stale: boolean } | undefined;
-	saveAndSolve: (chosen: Chosen) => void;
+	saveAndSolve: (chosen: Chosen | undefined) => void;
 }
 
 export function SolveFormSkeleton({
@@ -417,11 +418,7 @@ function OptionsForm({
 			method === seed?.method ? seed.solve_params : {},
 		);
 	const [defaults] = useState(() => {
-		if (
-			chosen !== undefined &&
-			methods.some((each) => each.name === chosen.method)
-		)
-			return chosen;
+		if (chosen !== undefined) return chosen;
 		const method =
 			methods.find((each) => each.name === last?.method)?.name ??
 			methods[0]?.name ??
@@ -462,7 +459,7 @@ function OptionsForm({
 		},
 		onSubmit: async (submitted) => {
 			if (onPage?.draft !== undefined) {
-				onPage.saveAndSolve(submitted.value);
+				onPage.saveAndSolve(methods.length === 0 ? undefined : submitted.value);
 				return;
 			}
 			// Marked from the first read, so the dialog cannot close before the POST.
@@ -475,7 +472,7 @@ function OptionsForm({
 		},
 	});
 
-	async function solve(value: { method: string; params: SolveChoice }) {
+	async function solve(value: Chosen) {
 		setAlert(undefined);
 		setRefusals({});
 		const options = optionsOf(value.method);
@@ -537,17 +534,17 @@ function OptionsForm({
 			// applies again. The same version keeps its key for the server to replay.
 			if (lost === null && post.versionId !== solving) post.unconfirmed = false;
 		}
-		const chosen = methods.find((each) => each.name === value.method);
+		const picked = methods.find((each) => each.name === value.method);
 		if (
 			saveFirst === undefined &&
 			post.unconfirmed !== true &&
 			listed !== undefined &&
-			chosen !== undefined &&
+			picked !== undefined &&
 			repeatedRun(
 				methods,
 				listed,
 				{ version_id: versionId, results_run_id: resultsRunId },
-				chosen,
+				picked,
 				solve_params,
 			) !== undefined
 		) {

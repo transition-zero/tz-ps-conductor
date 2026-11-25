@@ -22,8 +22,14 @@ export function SolveOptionsSummary({
 	const chosen = Object.entries(params).filter(
 		([key]) => !namesSolver || key !== "solver",
 	);
-	const text = (value: unknown) =>
+	const scalar = (value: unknown) =>
 		typeof value === "number" ? i18n.number(value) : String(value);
+	const text = (value: unknown) =>
+		typeof value === "object" && value !== null
+			? Object.entries(value)
+					.map(([key, each]) => `${key}=${scalar(each)}`)
+					.join(", ")
+			: scalar(value);
 	return (
 		<fieldset
 			aria-labelledby={labelledBy}
