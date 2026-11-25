@@ -55,7 +55,10 @@ from tz_ps_ports import NetworkHandover, StoredObject
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._components_change import holds_changes
 from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
-from tz_ps_datawarehouse.adapters.outbound._grouped_values import read_grouped_values
+from tz_ps_datawarehouse.adapters.outbound._grouped_values import (
+    build_window,
+    read_grouped_values,
+)
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import HANDOVER_INLINE_LIMIT
 from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
@@ -1238,13 +1241,11 @@ def _read_grouped_values(
     query: ValueQuery,
     series: Sequence[int],
 ) -> GroupedValues:
-    offset = query.time.offset
-    count = len(document.get("timesteps") or ())
-    end = count if query.time.limit is None else min(offset + query.time.limit, count)
-    if not (query.varies_over_time and series and offset < end):
+    window = build_window(document, query)
+    if not (query.varies_over_time and series and window.length):
         return read_grouped_values(document, query, attachment.limits)
     attachment.limits.temp_directory.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=attachment.limits.temp_directory) as scratch:
         staged = Path(scratch) / "series.parquet"
-        copy_series_window(attachment, staged, series, offset, end)
+        copy_series_window(attachment, staged, series, window.offset, window.end)
         return read_grouped_values(document, query, attachment.limits, series_files=[staged])

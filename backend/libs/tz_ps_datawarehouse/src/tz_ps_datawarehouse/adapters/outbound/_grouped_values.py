@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -22,6 +22,7 @@ from tz_ps_models import (
     TimeReducedBy,
     TimeReduction,
     ValueAggregate,
+    ValueKind,
     ValueQuery,
 )
 from tz_ps_models.float_array import NON_FINITE_BY_SPELLING
@@ -158,8 +159,13 @@ def _create_component_table(
         for key in keys
     ]
     is_attribute = query.value.kind is QueriedValueKind.ATTRIBUTE
+    constants = {
+        str(parameter.get("component_name")): _parse_number(parameter["values"][0])
+        for parameter in _list_parameters(document, query)
+        if parameter.get("value_kind") == ValueKind.CONSTANT
+    }
     values = [
-        _read_number(component, query.value.name, query.default) if is_attribute else None
+        _read_held_number(component, query, constants) if is_attribute else None
         for component in held
     ]
     selected = ", ".join(
@@ -173,6 +179,24 @@ def _create_component_table(
         f"CREATE TABLE {_COMPONENTS} AS SELECT {selected}",
         [[str(component.get("name")) for component in held], *texts, values],
     )
+
+
+def _list_parameters(document: Mapping[str, Any], query: ValueQuery) -> Iterator[Mapping[str, Any]]:
+    for parameter in document.get("parameters") or ():
+        if (
+            parameter.get("component_type") == query.component_type
+            and parameter.get("attribute") == query.value.name
+        ):
+            yield parameter
+
+
+def _read_held_number(
+    component: Mapping[str, Any], query: ValueQuery, constants: Mapping[str, float | None]
+) -> float | None:
+    name = str(component.get("name"))
+    if name in constants:
+        return constants[name]
+    return _read_number(component, query.value.name, query.default)
 
 
 def _read_key_text(component: Mapping[str, Any], key: str, default: str | None) -> str | None:
@@ -257,11 +281,8 @@ def _build_series_source(
     series is a Python value in the document already; one held apart stays in parquet."""
     inline: list[tuple[str, int, float | None]] = []
     held_apart: set[str] = set()
-    for parameter in document.get("parameters") or ():
-        if (
-            parameter.get("component_type") != query.component_type
-            or parameter.get("attribute") != query.value.name
-        ):
+    for parameter in _list_parameters(document, query):
+        if parameter.get("value_kind") == ValueKind.CONSTANT:
             continue
         name = str(parameter.get("component_name"))
         held_apart.add(name)

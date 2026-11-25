@@ -30,6 +30,7 @@ from tz_ps_models import (
     RunAttempt,
     TimeReducedBy,
     ValueAggregate,
+    ValueKind,
     ValueQuery,
     ValueTimeQuery,
 )
@@ -258,7 +259,8 @@ def _build_timesteps(length: int) -> tuple[str, ...]:
 def over_time(
     networks: NetworkWarehouse, projects: ProjectWarehouse, length: int
 ) -> NetworkWarehouse:
-    """steady holds a constant ``p_max_pu``, swing a series of it."""
+    """steady holds a constant ``p_max_pu`` in its body, fixed one as a parameter, and swing
+    a series of it."""
     projects.create(ProjectModel(name=KEY.project))
     network = NetworkModel(
         project_name=KEY.project,
@@ -273,6 +275,12 @@ def over_time(
         capable=frozenset({"p_max_pu"}),
     )
     network.add_or_replace(swing)
+    fixed = _build_generator("fixed")
+    fixed.set_parameter(
+        Parameter(attribute="p_max_pu", value_kind=ValueKind.CONSTANT, values=(0.25,)),
+        capable=frozenset({"p_max_pu"}),
+    )
+    network.add_or_replace(fixed)
     networks.add(network, "create network")
     return networks
 
@@ -289,7 +297,7 @@ def _query_the_last_two(length: int, value: QueriedValue) -> ValueQuery:
 
 @pytest.mark.usefixtures("needs_series")
 class TestAValueOverTime:
-    def test_a_constant_and_a_series_of_one_attribute_answer_the_window(
+    def test_constants_and_a_series_of_one_attribute_answer_the_window(
         self, over_time: NetworkWarehouse, length: int
     ) -> None:
         grouped = over_time.read_grouped_values(
@@ -297,13 +305,28 @@ class TestAValueOverTime:
         )
 
         assert grouped == GroupedValues(
-            (GroupKeyValues("component", ("swing", "steady"), 2, False),),
+            (GroupKeyValues("component", ("swing", "steady", "fixed"), 3, False),),
             (
                 GroupedSeries((0,), _build_series(length)[-2:]),
                 GroupedSeries((1,), (0.5, 0.5)),
+                GroupedSeries((2,), (0.25, 0.25)),
             ),
             GroupedTime(length - 2, 2, TimeReducedBy.MEAN, (length - 2, length - 1)),
         )
+
+    def test_a_constant_held_as_a_parameter_answers_a_value_that_does_not_vary(
+        self, over_time: NetworkWarehouse
+    ) -> None:
+        query = ValueQuery(
+            "Generator",
+            QueriedValue(QueriedValueKind.ATTRIBUTE, "p_max_pu"),
+            ("component",),
+            filters={"component": frozenset({"steady", "fixed"})},
+        )
+
+        grouped = over_time.read_grouped_values(KEY, query)
+
+        assert grouped.series == (GroupedSeries((), (0.5, 0.25)),)
 
     def test_a_series_a_solve_wrote_answers_the_window(
         self,

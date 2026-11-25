@@ -94,8 +94,15 @@ Feature: Read one value of the components, grouped by up to three keys
 
     Examples:
       | backend     |
-      | versioned   |
+      | git         |
       | unversioned |
+
+  Scenario: A measure is refused on a warehouse that keeps no run values
+    Given a running API against an empty warehouse that keeps no run values
+    And the five generators in "acme"/"baseline"
+    When the "supply" measure of "acme"/"baseline" is grouped by "carrier"
+    Then the API answers 501
+    And the problem is a "measures-not-kept"
 
   # Over four snapshots, each weighted 1: g1 gas at north holds 0.1, 0.2, 0.3 and 0.4; g2
   # gas at south a constant 0.5; g3 wind at north 1, 0, 1 and 0; g4 wind at north states

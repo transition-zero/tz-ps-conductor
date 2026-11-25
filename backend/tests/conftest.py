@@ -181,6 +181,7 @@ def storage_by_backend(versioned_storage: dict[str, object]) -> dict[str, dict[s
     """The storage section each word of a scenario names."""
     return {
         "versioned": versioned_storage,
+        "git": {"warehouse_kind": WarehouseKind.GIT.value},
         "unversioned": {"warehouse_kind": WarehouseKind.NON_VERSIONED.value},
     }
 
