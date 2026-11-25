@@ -190,3 +190,41 @@ def test_a_project_rename_leaves_the_old_projects_commits_reachable_from_the_new
     moved = _git.find_ref_sha(tmp_path, new_ref)
     assert moved is not None
     assert set(old_commits) <= set(_list_commits_from(tmp_path, moved))
+
+
+def test_a_rename_whose_source_document_delete_fails_leaves_the_source_ref_in_place(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The ref goes before the document, so a document delete that fails leaves the record
+    readable with no ref of its own, and its next save would start a new history."""
+    # Arrange
+    workflows = _open(tmp_path)
+    first = workflows.add(_save("# first\n", "First"))
+    second = workflows.save(
+        _save("# second\n", "Second"), expected_version_id=first.version.version_id
+    )
+    ref = GitJsonWorkflowWarehouse.build_current_ref(
+        encode_project_segment(_KEY.project), encode_segment(_KEY.name)
+    )
+    held = _git.find_ref_sha(tmp_path, ref)
+    assert held is not None
+
+    # Act
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            "tz_ps_datawarehouse.adapters.outbound.git_document_store."
+            "json_workflow_warehouse.JsonWorkflowWarehouse._delete_record",
+            _stop,
+        )
+        with pytest.raises(OSError):
+            workflows.rename(_KEY, "raise-gas-fast", expected_version_id=second.version.version_id)
+
+    # Assert
+    assert _git.find_ref_sha(tmp_path, ref) == held
+    third = workflows.save(
+        _save("# third\n", "Third"), expected_version_id=second.version.version_id
+    )
+    assert third.version.version_number == 3
+    moved = _git.find_ref_sha(tmp_path, ref)
+    assert moved is not None
+    assert held in _list_commits_from(tmp_path, moved)

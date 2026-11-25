@@ -29,9 +29,11 @@ from tz_ps_models import (
     WorkflowSave,
     WorkflowVersionInfo,
     hash_workflow_code,
+    validate_storable_text,
 )
 
 from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _json_rename
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_workflow_code_directory,
     build_workflow_code_path,
@@ -141,8 +143,7 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
                 return document.build_record(version)
 
     def save(self, workflow: WorkflowSave, *, expected_version_id: VersionId) -> WorkflowRecord:
-        self._rename_every_pending_project(workflow.key.project)
-        with self._get_lock(workflow.key):
+        with self._get_lock_with_no_pending_rename(workflow.key):
             document = self._read(workflow.key)
             self._validate_current(document, expected_version_id)
             version = _build_version(
@@ -208,6 +209,7 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
         # The project lock for the same reason add takes it: a cascade project delete that
         # listed the old name would otherwise leave the renamed workflow behind.
         with project_lock(self._root, key.project):
+            validate_storable_text(new_name)
             if new_name == key.name:
                 with self._get_lock(key):
                     document = self._read(key)
@@ -280,8 +282,7 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
         expected_version_id: VersionId,
         title: str | None = None,
     ) -> WorkflowRecord:
-        self._rename_every_pending_project(key.project)
-        with self._get_lock(key):
+        with self._get_lock_with_no_pending_rename(key):
             document = self._read(key)
             restored = self._get_version(document, version_id)
             self._validate_current(document, expected_version_id)
@@ -395,6 +396,33 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
         current = document.current.version_id
         if expected != current:
             raise_logged(logger, WorkflowChangedError(document.key, expected, current))
+
+    @contextmanager
+    def _get_lock_with_no_pending_rename(self, key: WorkflowKey) -> Iterator[None]:
+        """The record lock, with no project rename naming the key's project pending under it.
+
+        The roll-forward outside the lock can be overtaken. A rename that stops after it
+        wrote the destination leaves both documents, and a version appended to the source
+        under this lock is one the roll-forward then deletes with that source. A project
+        lock is taken before a record lock, so the rename cannot be finished here, and
+        three callers build this adapter with a finisher that does nothing, so the call
+        cannot wait for one either. The write is refused instead, with the error a write
+        to the renamed project's old name gets once the move is finished.
+        """
+        self._rename_every_pending_project(key.project)
+        with self._get_lock(key):
+            if self._is_a_rename_pending_from(key.project):
+                raise_logged(logger, WorkflowNotFoundError(key))
+            yield
+
+    def _is_a_rename_pending_from(self, project: str) -> bool:
+        """The source side alone. The destination document is the one the roll-forward
+        keeps, so a write there is the case ``update_project`` already allows for."""
+        # Only an intent the finish can find, as JsonProjectWarehouse reads it.
+        return any(
+            intent.old == project and _json_rename.find_intent(self._root, intent.old) is not None
+            for intent in _json_rename.list_intents(self._root)
+        )
 
     @contextmanager
     def _get_lock(self, key: WorkflowKey) -> Iterator[None]:

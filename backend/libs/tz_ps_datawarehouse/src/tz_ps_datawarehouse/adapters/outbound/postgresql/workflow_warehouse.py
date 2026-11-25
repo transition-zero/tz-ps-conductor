@@ -36,6 +36,7 @@ from tz_ps_models import (
     WorkflowVersionInfo,
     build_workflow_code_key,
     hash_workflow_code,
+    validate_storable_text,
 )
 from tz_ps_ports import ObjectNotFoundError, ObjectStore
 
@@ -232,6 +233,8 @@ class PostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
     ) -> WorkflowRecord:
         async with self._engine.begin() as connection:
             held = await _read(connection, key)
+            # After the source lookup, so an absent source still reports itself first.
+            validate_storable_text(new_name)
             if new_name == key.name:
                 _validate_current(key, held, expected_version_id)
             else:

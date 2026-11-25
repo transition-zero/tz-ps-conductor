@@ -23,7 +23,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Final
 
-from tz_ps_models import WorkflowKey
+from tz_ps_models import WorkflowKey, WorkflowRecord
 
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
@@ -58,6 +58,35 @@ class GitJsonWorkflowWarehouse(JsonWorkflowWarehouse):
         if held is not None:
             _git.update_refs(self._root, [_git.RefUpdate(ref, _git.UNBORN, held)])
         super()._delete_record(key, path)
+
+    def _rename_the_record(
+        self, key: WorkflowKey, moved: WorkflowKey, document: StoredWorkflowDocument
+    ) -> WorkflowRecord:
+        """The source's head, kept so a withdrawn move can put its ref back.
+
+        ``_delete_record`` moves the ref before the document, and a plain ``delete`` that
+        fails there must leave the ref gone, so a later add at the key does not commit onto
+        the deleted workflow's history. A withdrawn rename is the opposite case: the record
+        stays under this name, so its ref must come back with it.
+        """
+        held = _git.find_ref_sha(self._root, self._build_ref(key))
+        try:
+            return super()._rename_the_record(key, moved, document)
+        except Exception:
+            self._restore_the_ref_unless_the_source_is_gone(key, held)
+            raise
+
+    def _restore_the_ref_unless_the_source_is_gone(
+        self, key: WorkflowKey, held: str | None
+    ) -> None:
+        """Nothing to put back when the source had no ref, and nothing to point at it when
+        the move finished and only its code files failed to go."""
+        ref = self._build_ref(key)
+        if held is None or _git.find_ref_sha(self._root, ref) is not None:
+            return
+        if not self._build_path(key).exists():
+            return
+        _git.update_refs(self._root, [_git.RefUpdate(ref, held, _git.UNBORN)])
 
     def _build_ref(self, key: WorkflowKey) -> str:
         return self.build_current_ref(encode_project_segment(key.project), encode_segment(key.name))
