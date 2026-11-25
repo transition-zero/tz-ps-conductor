@@ -897,3 +897,28 @@ test("while the page is read, the Solver panel offers no option to edit and no S
 		expect(loaded.getByRole("button", { name: "Solve" })).toBeEnabled(),
 	);
 });
+
+test("a small number in the chips shows as entered, inside a mapping too", async () => {
+	// Arrange
+	listed = [
+		run("succeeded", {
+			solve_params: {
+				mip_gap: 0.00001,
+				solver_options: { primal_feasibility_tolerance: 1e-9 },
+			},
+		}),
+	];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	expect(
+		within(card.getByRole("list", { name: "Solve options" }))
+			.getAllByRole("listitem")
+			.map((chip) => chip.textContent),
+	).toEqual([
+		"mip_gap 0.00001",
+		"solver_options primal_feasibility_tolerance=0.000000001",
+	]);
+});

@@ -13,6 +13,7 @@ import { useFailureWords } from "@/features/runs/use-failure-words";
 import { useOptionValueLabel } from "@/features/runs/use-option-value-label";
 import {
 	frameworkMethodsQueryOptions,
+	fullNumber,
 	isInFlight,
 	liveOrLatest,
 	recentRunsQueryOptions,
@@ -62,7 +63,7 @@ function RunCardSkeleton() {
 
 function solveParamText(value: unknown, i18n: I18n): string {
 	const text = (each: unknown) =>
-		typeof each === "number" ? i18n.number(each) : String(each);
+		typeof each === "number" ? fullNumber(each, i18n) : String(each);
 	return typeof value === "object" && value !== null
 		? Object.entries(value)
 				.map(([key, each]) => `${key}=${text(each)}`)

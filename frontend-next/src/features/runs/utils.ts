@@ -374,14 +374,19 @@ export function formatObjective(value: ExtendedFloat, i18n: I18n): string {
 	return i18n.number(value, { maximumSignificantDigits: 6 }).replace("-", "−");
 }
 
-/** An objective with every digit the number holds, and no more. */
-export function fullObjective(value: ExtendedFloat, i18n: I18n): string {
-	if (typeof value === "string") return nonFinite(value, i18n);
+/** A number with every digit it holds, and no more. */
+export function fullNumber(value: number, i18n: I18n): string {
 	// The shortest exponent form that reads back as the same number.
 	const digits = value.toExponential().split("e")[0]?.replace(/\D/g, "") ?? "";
 	return i18n.number(value, {
 		maximumSignificantDigits: Math.max(1, digits.length),
 	});
+}
+
+export function fullObjective(value: ExtendedFloat, i18n: I18n): string {
+	return typeof value === "string"
+		? nonFinite(value, i18n)
+		: fullNumber(value, i18n);
 }
 
 const RUNS_PER_PAGE = 200;
