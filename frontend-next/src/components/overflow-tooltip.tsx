@@ -1,12 +1,13 @@
-import { type ReactElement, useRef, useState } from "react";
+import type { ReactElement } from "react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
+
+const isClipped = (element: Element | undefined) =>
+	element !== undefined && element.scrollWidth > element.clientWidth;
 
 /**
  * Shows `text` in a tooltip only while the element clips it. The element given as
- * `render` must be the one that clips, such as one with the `truncate` class.
- *
- * @example
- * <OverflowTooltip text={name} render={<span className="truncate" />} />
+ * `render` must be the one that clips: it needs `truncate` and a width to clip
+ * against, such as a grid cell's or a flex parent's.
  */
 export function OverflowTooltip({
 	text,
@@ -15,18 +16,13 @@ export function OverflowTooltip({
 	text: string;
 	render: ReactElement;
 }) {
-	// Base UI types the trigger as a button; the rendered element is a link or a span.
-	const trigger = useRef<HTMLButtonElement>(null);
-	const [isOpen, setIsOpen] = useState(false);
-	const clips = () => {
-		const element = trigger.current;
-		return element !== null && element.scrollWidth > element.clientWidth;
-	};
 	return (
-		<Tooltip open={isOpen} onOpenChange={(open) => setIsOpen(open && clips())}>
-			<TooltipTrigger ref={trigger} render={render}>
-				{text}
-			</TooltipTrigger>
+		<Tooltip
+			onOpenChange={(open, details) => {
+				if (open && !isClipped(details.trigger)) details.cancel();
+			}}
+		>
+			<TooltipTrigger render={render}>{text}</TooltipTrigger>
 			<TooltipContent className="wrap-anywhere">{text}</TooltipContent>
 		</Tooltip>
 	);

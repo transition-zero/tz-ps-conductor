@@ -84,3 +84,49 @@ test("View all opens every network, 50 a page, a search, a sort and page 2 narro
 	await page.reload();
 	await expect(table.getByRole("row")).toHaveCount(49);
 });
+
+test("a width the user drags survives a sort", async ({ page, request }) => {
+	// Arrange
+	const project = `widths-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+	await request.post("/api/projects", { data: { name: project } });
+	const created = await request.post(`/api/projects/${project}/networks`, {
+		data: { name: `${project}-one`, framework: "PyPSA", timesteps: ["t0"] },
+	});
+	expect(created.status()).toBe(201);
+	await page.goto("/networks");
+	const grid = page.getByRole("grid", { name: "Networks" });
+	await grid.getByRole("row").nth(1).waitFor();
+	const header = (column: string) =>
+		grid.locator(`.ag-header-cell[col-id="${column}"]`);
+	const widthOf = (column: string) =>
+		header(column).evaluate((cell) => cell.style.width);
+	const widen = async (column: string, by: number) => {
+		const grip = header(column).locator(".ag-header-cell-resize");
+		const box = await grip.boundingBox();
+		if (box === null) throw new Error(`${column} has no drag edge`);
+		const y = box.y + box.height / 2;
+		await page.mouse.move(box.x + box.width / 2, y);
+		await page.mouse.down();
+		await page.mouse.move(box.x + box.width / 2 + by, y, { steps: 8 });
+		await page.mouse.up();
+	};
+	await widen("name", 60);
+	await widen("project", 60);
+	const dragged = {
+		name: await widthOf("name"),
+		project: await widthOf("project"),
+	};
+
+	// Act
+	await grid
+		.getByRole("columnheader", { name: /^Project/ })
+		.locator(".ag-header-cell-label")
+		.click();
+
+	// Assert
+	await expect(page).toHaveURL(/sort=project/);
+	await expect(async () => {
+		expect(await widthOf("name")).toBe(dragged.name);
+		expect(await widthOf("project")).toBe(dragged.project);
+	}).toPass({ timeout: 5000 });
+});

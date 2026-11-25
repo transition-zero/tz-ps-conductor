@@ -96,7 +96,7 @@ test("a hover over a name the column shows in full opens no tooltip", async () =
 	const name = await screen.findByRole("link", { name: LONG_NAME });
 	await user.hover(name);
 
-	// Assert. The trigger stays shut, rather than opening with nothing in it.
+	// Assert
 	expect(name).not.toHaveAttribute("data-popup-open");
 	expect(document.querySelector("[data-slot=tooltip-content]")).toBeNull();
 }, 20000);
@@ -117,38 +117,6 @@ test("a drag of the Name header's edge makes the column wider", async () => {
 	await waitFor(() =>
 		expect(Number.parseInt(header.style.width, 10)).toBe(before + 60),
 	);
-}, 20000);
-
-test("a width the user dragged survives a sort", async () => {
-	// Arrange
-	const user = userEvent.setup();
-	await renderWithRouter({ initialLocation: "/networks" });
-	const header = await screen.findByTestId(gridTestId.headerCell("name"));
-	const edge = screen.getByTestId(gridTestId.headerResizeHandle("name"));
-	const before = Number.parseInt(header.style.width, 10);
-	fireEvent.mouseDown(edge, { clientX: before });
-	fireEvent.mouseMove(document, { clientX: before + 60 });
-	fireEvent.mouseUp(document, { clientX: before + 60 });
-	await waitFor(() =>
-		expect(Number.parseInt(header.style.width, 10)).toBe(before + 60),
-	);
-
-	// Act. The grid sorts on a click on the header's label, not on the cell.
-	const project = screen.getByRole("columnheader", { name: /^Project/ });
-	await user.click(project.querySelector(".ag-header-cell-label") as Element);
-
-	// Assert
-	await waitFor(() =>
-		expect(
-			screen.getByRole("columnheader", { name: /^Project/ }),
-		).toHaveAttribute("aria-sort", "ascending"),
-	);
-	expect(
-		Number.parseInt(
-			screen.getByTestId(gridTestId.headerCell("name")).style.width,
-			10,
-		),
-	).toBe(before + 60);
 }, 20000);
 
 test("a drag on the actions column's edge does not widen it", async () => {

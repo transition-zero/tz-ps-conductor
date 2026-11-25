@@ -5,11 +5,12 @@ import {
 	getListProjectsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { useProjectsView } from "@/features/projects/use-projects-view";
 import {
 	act,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -53,4 +54,86 @@ test("Space on a name cell ticks the row", async () => {
 	expect(
 		within(screen.getByRole("toolbar")).getByText("1 selected"),
 	).toBeVisible();
+}, 15000);
+
+const LONG_NAME = "northern-europe-decarbonisation-pathway-2050";
+
+function serveTable(name: string) {
+	const listed = [getGetProjectResponseMock({ name, network_count: 0 })];
+	server.use(
+		getListRunsMockHandler({ items: [], total: 0, limit: 0, offset: 0 }),
+		getListProjectsMockHandler({
+			items: listed,
+			total: 1,
+			limit: 1,
+			offset: 0,
+		}),
+		getListAllNetworksMockHandler({ items: [], total: 0, limit: 0, offset: 0 }),
+	);
+	useProjectsView.setState({ view: "table" });
+}
+
+// jsdom lays nothing out, so every element measures zero and nothing is ever clipped.
+function clipEveryLink() {
+	Object.defineProperty(HTMLAnchorElement.prototype, "scrollWidth", {
+		configurable: true,
+		get: () => 400,
+	});
+	onTestFinished(() => {
+		Reflect.deleteProperty(HTMLAnchorElement.prototype, "scrollWidth");
+	});
+}
+
+test("a hover over a name the column clips shows the name in full", async () => {
+	// Arrange
+	serveTable(LONG_NAME);
+	clipEveryLink();
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: "/projects" });
+
+	// Act
+	await user.hover(await screen.findByRole("link", { name: LONG_NAME }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			document.querySelector("[data-slot=tooltip-content]"),
+		).toHaveTextContent(LONG_NAME),
+	);
+}, 15000);
+
+test("a drag of the Name header's edge makes the column wider", async () => {
+	// Arrange
+	serveTable("alpha");
+	await renderWithRouter({ initialLocation: "/projects" });
+	const header = await screen.findByTestId(gridTestId.headerCell("name"));
+	const edge = screen.getByTestId(gridTestId.headerResizeHandle("name"));
+	const before = Number.parseInt(header.style.width, 10);
+
+	// Act
+	fireEvent.mouseDown(edge, { clientX: before });
+	fireEvent.mouseMove(document, { clientX: before + 50 });
+	fireEvent.mouseUp(document, { clientX: before + 50 });
+
+	// Assert
+	await waitFor(() =>
+		expect(Number.parseInt(header.style.width, 10)).toBe(before + 50),
+	);
+}, 15000);
+
+test("a drag on the actions column's edge does not widen it", async () => {
+	// Arrange
+	serveTable("alpha");
+	await renderWithRouter({ initialLocation: "/projects" });
+	const header = await screen.findByTestId(gridTestId.headerCell("actions"));
+	const edge = screen.getByTestId(gridTestId.headerResizeHandle("actions"));
+	const before = header.style.width;
+
+	// Act
+	fireEvent.mouseDown(edge, { clientX: 0 });
+	fireEvent.mouseMove(document, { clientX: 60 });
+	fireEvent.mouseUp(document, { clientX: 60 });
+
+	// Assert
+	expect(header.style.width).toBe(before);
 }, 15000);

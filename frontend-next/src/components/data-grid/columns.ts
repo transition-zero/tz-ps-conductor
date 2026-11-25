@@ -28,6 +28,7 @@ type EditionNeutralKeys =
 	| "pinned"
 	| "hide"
 	| "flex"
+	| "initialFlex"
 	| "width"
 	| "initialWidth"
 	| "minWidth"

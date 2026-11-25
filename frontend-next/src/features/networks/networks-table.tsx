@@ -154,7 +154,7 @@ export function NetworksTable({
 			colId: type,
 			headerName,
 			numeric: true,
-			width,
+			initialWidth: width,
 			minWidth: width,
 			valueGetter: ({ data }: { data?: NetworkSummary }) =>
 				data?.component_counts[type] ?? 0,
@@ -167,7 +167,7 @@ export function NetworksTable({
 				...SORTS,
 				field: "name",
 				headerName: t`Name`,
-				flex: 1,
+				initialFlex: 1,
 				minWidth: 180,
 				comparator: byName,
 				cellRenderer: (props: Cell) => (
@@ -180,7 +180,7 @@ export function NetworksTable({
 				...SORTS,
 				field: "project",
 				headerName: t`Project`,
-				width: 236,
+				initialWidth: 236,
 				hide: !showProject,
 				cellRenderer: ProjectCell,
 			},
@@ -193,7 +193,7 @@ export function NetworksTable({
 				field: "snapshot_count",
 				headerName: t`Snapshots`,
 				numeric: true,
-				width: 116,
+				initialWidth: 116,
 				valueFormatter: ({ value }) => i18n.number(value),
 			},
 			{
@@ -201,7 +201,7 @@ export function NetworksTable({
 				...sorts,
 				colId: "last_solve",
 				headerName: t`Last solve`,
-				width: 130,
+				initialWidth: 130,
 				valueGetter: ({ data }) => data,
 				comparator: (a: NetworkSummary, b: NetworkSummary) =>
 					words[a.status].localeCompare(words[b.status]),
@@ -213,7 +213,7 @@ export function NetworksTable({
 				field: "updated_at",
 				comparator: byTime,
 				headerName: t`Updated`,
-				width: 120,
+				initialWidth: 120,
 				cellRenderer: UpdatedCell,
 			},
 			{
