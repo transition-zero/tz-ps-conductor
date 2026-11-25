@@ -199,7 +199,9 @@ test("a run that goes queued, running, succeeded is read three times, then refre
 	await act(() => vi.advanceTimersByTimeAsync(5000));
 
 	// Assert
-	expect(await screen.findByRole("link", { name: "Succeeded" })).toBeVisible();
+	expect(
+		await screen.findByRole("button", { name: "Succeeded" }),
+	).toBeVisible();
 	expect(await screen.findByText("V6")).toBeVisible();
 	expect(networkReads).toBeGreaterThan(before);
 	expect(screen.getByRole("button", { name: "Solve" })).toBeVisible();
@@ -260,7 +262,7 @@ test.each([
 	await renderWithRouter({ initialLocation: NETWORK });
 
 	// Assert
-	expect(await screen.findByRole("link", { name: words })).toBeVisible();
+	expect(await screen.findByRole("button", { name: words })).toBeVisible();
 	expect(screen.getByRole("button", { name: "Solve" })).toBeVisible();
 });
 
@@ -288,7 +290,7 @@ test("an earlier version shows no pill and no Solve, and keeps the ⋯ menu", as
 		await screen.findByRole("button", { name: "Restore this version…" }),
 	).toBeVisible();
 	expect(screen.getByRole("button", { name: "Network menu" })).toBeVisible();
-	expect(screen.queryByRole("link", { name: "Succeeded" })).toBeNull();
+	expect(screen.queryByRole("button", { name: "Succeeded" })).toBeNull();
 	expect(screen.queryByRole("button", { name: "Solve" })).toBeNull();
 });
 
@@ -739,9 +741,9 @@ test.each([
 	await renderWithRouter({ initialLocation: NETWORK });
 
 	// Assert
-	expect(await screen.findByRole("link", { name: words })).toHaveAttribute(
-		"href",
-		`${NETWORK}/solve`,
+	expect(await screen.findByRole("button", { name: words })).toHaveAttribute(
+		"aria-pressed",
+		"false",
 	);
 });
 
@@ -820,7 +822,7 @@ test("a run that lands while the Solve page is open does not toast", async () =>
 
 	// Assert
 	expect(
-		await screen.findByRole("link", { name: "Failed · infeasible" }),
+		await screen.findByRole("button", { name: "Failed · infeasible" }),
 	).toBeVisible();
 	await act(() => vi.advanceTimersByTimeAsync(1000));
 	expect(screen.queryByText("Solve failed · infeasible")).toBeNull();
@@ -835,7 +837,7 @@ test("a run that had finished when the page opened does not toast", async () => 
 
 	// Assert
 	expect(
-		await screen.findByRole("link", { name: "Failed · infeasible" }),
+		await screen.findByRole("button", { name: "Failed · infeasible" }),
 	).toBeVisible();
 	await act(() => vi.advanceTimersByTimeAsync(1000));
 	expect(screen.queryByText("Solve failed · infeasible")).toBeNull();
@@ -854,7 +856,7 @@ test("a solve cancelled from the header says so once", async () => {
 
 	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Cancel solve" }));
-	await screen.findByRole("link", { name: "Cancelled" });
+	await screen.findByRole("button", { name: "Cancelled" });
 	await act(() => vi.advanceTimersByTimeAsync(1000));
 
 	// Assert
@@ -877,7 +879,9 @@ test("a solve cancelled from the header, its toast gone before the runs read it 
 	await act(() => vi.advanceTimersByTimeAsync(5000));
 
 	// Assert
-	expect(await screen.findByRole("link", { name: "Cancelled" })).toBeVisible();
+	expect(
+		await screen.findByRole("button", { name: "Cancelled" }),
+	).toBeVisible();
 	await act(() => vi.advanceTimersByTimeAsync(1000));
 	expect(screen.queryByText("Solve cancelled.")).toBeNull();
 });

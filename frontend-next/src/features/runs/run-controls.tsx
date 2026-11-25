@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ON_MAC } from "@/features/drafts/constants";
 import { readDraftRecord } from "@/features/drafts/store";
 import { useSaveShortcut } from "@/features/drafts/use-save-shortcut";
@@ -16,6 +16,7 @@ import {
 	liveOrLatest,
 	recentRunsQueryOptions,
 } from "@/features/runs/utils";
+import { LogsSheet } from "@/features/solve/logs-sheet";
 import { Button, buttonVariants } from "@/ui/button";
 import {
 	DropdownMenu,
@@ -42,6 +43,13 @@ export function RunControls({
 	const { data } = useQuery(recentRunsQueryOptions(project, name));
 	const run = liveOrLatest(data?.items);
 	const [solving, setSolving] = useState(false);
+	const [logsFor, setLogsFor] = useState<string | null>(null);
+	const logsRun = data?.items.find((each) => each.id === logsFor);
+	const pill = useRef<HTMLButtonElement>(null);
+	const closeLogs = () => {
+		setLogsFor(null);
+		pill.current?.focus();
+	};
 	const { drafted, stale, openSave } = useSolveGate(project, name);
 	useSaveShortcut(
 		() => openSave(false),
@@ -49,34 +57,48 @@ export function RunControls({
 	);
 	return (
 		<>
-			{data && (
-				<Link
-					to="/projects/$project/networks/$name/solve"
-					params={{ project, name }}
-					className={buttonVariants({
-						variant: "ghost",
-						className: "rounded-full",
-					})}
-				>
-					{run ? (
-						<>
-							<RunStatusDot
-								status={run.status}
-								partly={isPartlyConverged(run)}
-							/>
-							<RunStatusLabel run={run} objective />
-						</>
-					) : (
-						<>
-							<span
-								aria-hidden
-								className="size-2 shrink-0 rounded-full bg-foreground-faint"
-							/>
-							{t`Not run`}
-						</>
-					)}
-				</Link>
-			)}
+			{data &&
+				(run && !isInFlight(run) ? (
+					<Button
+						ref={pill}
+						variant="ghost"
+						className="rounded-full aria-pressed:bg-accent aria-pressed:text-foreground"
+						aria-pressed={logsFor === run.id}
+						title={
+							logsFor === run.id
+								? t`Hide the solver log`
+								: t`Show the solver log`
+						}
+						onClick={() => setLogsFor(logsFor === run.id ? null : run.id)}
+					>
+						<RunStatusDot status={run.status} partly={isPartlyConverged(run)} />
+						<RunStatusLabel run={run} objective />
+					</Button>
+				) : (
+					<Link
+						to="/projects/$project/networks/$name/solve"
+						params={{ project, name }}
+						className={buttonVariants({
+							variant: "ghost",
+							className: "rounded-full",
+						})}
+					>
+						{run ? (
+							<>
+								<RunStatusDot status={run.status} />
+								<RunStatusLabel run={run} objective />
+							</>
+						) : (
+							<>
+								<span
+									aria-hidden
+									className="size-2 shrink-0 rounded-full bg-foreground-faint"
+								/>
+								{t`Not run`}
+							</>
+						)}
+					</Link>
+				))}
 			{stale ? null : drafted ? (
 				<span className="inline-flex shrink-0 items-stretch">
 					<Button onClick={() => openSave(true)} className="rounded-e-none">
@@ -124,6 +146,14 @@ export function RunControls({
 					<PlayIcon className="fill-current" />
 					{t`Solve`}
 				</Button>
+			)}
+			{logsRun && (
+				<LogsSheet
+					run={logsRun}
+					project={project}
+					name={name}
+					onClose={closeLogs}
+				/>
 			)}
 			<SolveDialog
 				open={solving}
