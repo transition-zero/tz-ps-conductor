@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 import pytest
@@ -651,6 +651,52 @@ def test_a_recorded_use_after_the_deletion_conflicts(store: WorkflowRunStore) ->
     result = store.record_outputs_used(_RUN, datetime(2099, 1, 1, tzinfo=UTC))
 
     assert result is RecordResult.CONFLICT
+
+
+def test_a_limit_in_another_zone_lists_the_same_runs_as_the_limit_in_utc(
+    store: WorkflowRunStore,
+) -> None:
+    """A text column compares as text, so a limit written with another offset must reach the
+    store as the same instant in UTC."""
+    _end_run(store)
+    used_at = store.get(_RUN).outputs_used_at
+    assert used_at is not None
+    limit = used_at + timedelta(seconds=1)
+
+    behind = timezone(timedelta(hours=-5))
+    listed = store.list_runs_with_unused_outputs(limit.astimezone(behind))
+
+    assert [record.run_id for record in listed] == [_RUN]
+
+
+def test_a_use_that_arrives_out_of_order_leaves_the_later_use_stored(
+    store: WorkflowRunStore,
+) -> None:
+    """Two reads can take their times in one order and write them in the other, and a sweep
+    whose limit falls between the two would then delete outputs that the later read used."""
+    _end_run(store)
+    first = store.get(_RUN).outputs_used_at
+    assert first is not None
+    later = first + timedelta(hours=1)
+    assert store.record_outputs_used(_RUN, later) is RecordResult.APPLIED
+
+    assert store.record_outputs_used(_RUN, first) is RecordResult.APPLIED
+
+    assert store.get(_RUN).outputs_used_at == later
+
+
+def test_the_end_of_a_run_leaves_a_later_use_that_a_read_already_wrote(
+    store: WorkflowRunStore,
+) -> None:
+    """A read can write its use between the moment the end's statement is built and the
+    moment it runs, and the end must not take the last use back."""
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    later = datetime.now(UTC) + timedelta(hours=1)
+    assert store.record_outputs_used(_RUN, later) is RecordResult.APPLIED
+
+    store.record_outcome(_RUN, "executor-1", WorkflowRunStatus.SUCCEEDED)
+
+    assert store.get(_RUN).outputs_used_at == later
 
 
 def _build_save(step_key: str, name: str, run_id: str = _RUN) -> SavedStepOutput:
