@@ -9,7 +9,6 @@ import { RunStatusDot } from "@/features/runs/run-status-dot";
 import { RunStatusLabel } from "@/features/runs/run-status-label";
 import { SolveDialog } from "@/features/runs/solve-dialog";
 import { useCancelSolve } from "@/features/runs/use-cancel-solve";
-import { useLandingToast } from "@/features/runs/use-landing-toast";
 import { useSolveGate } from "@/features/runs/use-solve-gate";
 import {
 	isInFlight,
@@ -42,7 +41,6 @@ export function RunControls({
 	const { t } = useLingui();
 	const { data } = useQuery(recentRunsQueryOptions(project, name));
 	const run = liveOrLatest(data?.items);
-	useLandingToast(project, name, data?.items);
 	const [solving, setSolving] = useState(false);
 	const { drafted, stale, openSave } = useSolveGate(project, name);
 	useSaveShortcut(

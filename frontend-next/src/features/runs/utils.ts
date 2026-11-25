@@ -39,6 +39,21 @@ export const isPartlyConverged = (run: Run) =>
 /** The one toast a run's ending shows, however many places announce it. */
 export const solveToastId = (runId: string) => `solve-${runId}`;
 
+// Kept per query client, so a fresh client (each test) starts with none announced.
+const announcedRuns = new WeakMap<QueryClient, Set<string>>();
+
+/**
+ * Claims the announcement of a run's ending: true the first time it is asked for a
+ * run, so its toast shows once though it was closed before another place saw it end.
+ */
+export function claimAnnouncement(queryClient: QueryClient, runId: string) {
+	const announced = announcedRuns.get(queryClient) ?? new Set<string>();
+	announcedRuns.set(queryClient, announced);
+	if (announced.has(runId)) return false;
+	announced.add(runId);
+	return true;
+}
+
 export const refreshAfterRun = (queryClient: QueryClient) =>
 	Promise.all(
 		[getListProjectsQueryKey()[0], getListAllNetworksQueryKey()[0]].map(

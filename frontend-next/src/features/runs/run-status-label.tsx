@@ -34,15 +34,14 @@ export function RunStatusLabel({
 				</span>
 			</>
 		);
-	const detail =
-		run.status === "failed" && run.failure_reason != null
-			? failureWords[run.failure_reason].short
-			: isPartlyConverged(run)
-				? t`partly converged`
-				: objective && run.status === "succeeded" && run.objective != null
-					? formatObjective(run.objective, i18n)
-					: undefined;
-	return detail === undefined
-		? labels[run.status]
-		: `${labels[run.status]} · ${detail}`;
+	if (run.status === "failed" && run.failure_reason != null) {
+		const reason = failureWords[run.failure_reason].short;
+		return t`Failed · ${reason}`;
+	}
+	if (isPartlyConverged(run)) return t`Succeeded · partly converged`;
+	if (objective && run.status === "succeeded" && run.objective != null) {
+		const value = formatObjective(run.objective, i18n);
+		return t`Succeeded · ${value}`;
+	}
+	return labels[run.status];
 }

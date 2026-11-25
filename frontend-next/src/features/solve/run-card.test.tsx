@@ -1066,7 +1066,7 @@ test("a run whose method writes inputs offers Open vN to that version's Overview
 	);
 });
 
-test("Open vN on the network's current version opens its Overview", async () => {
+test("Open vN on the version the network holds now opens that version, not whatever is current when it is followed", async () => {
 	// Arrange
 	listed = [
 		run("succeeded", { method: "fix_capacities", output_version_id: "id5" }),
@@ -1078,9 +1078,79 @@ test("Open vN on the network's current version opens its Overview", async () => 
 	// Assert
 	expect(await card.findByRole("link", { name: "Open v5" })).toHaveAttribute(
 		"href",
-		"/projects/gb/networks/zonal",
+		"/projects/gb/networks/zonal/versions/id5",
+	);
+	const outcome = within(card.getByRole("region", { name: "Outcome" }));
+	expect(outcome.getByRole("link", { name: "v5" })).toHaveAttribute(
+		"href",
+		"/projects/gb/networks/zonal/versions/id5",
 	);
 });
+
+test("while the methods cannot be read, a finished run offers neither View results nor Open vN, and reads None for this method where it has no objective", async () => {
+	// Arrange
+	server.use(
+		getListFrameworkMethodsMockHandler(() => {
+			throw HttpResponse.json(
+				{ type: "/problems/unavailable", title: "Down", status: 503 },
+				{ status: 503 },
+			);
+		}),
+	);
+	listed = [
+		run("succeeded", { method: "fix_capacities", output_version_id: "id5" }),
+	];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	const outcome = within(card.getByRole("region", { name: "Outcome" }));
+	expect(await outcome.findAllByText("None for this method")).toHaveLength(2);
+	expect(card.queryByRole("link", { name: "View results" })).toBeNull();
+	expect(card.queryByRole("link", { name: /^Open/ })).toBeNull();
+});
+
+test.each([
+	["is still being read", () => new Promise<never>(() => {})],
+	[
+		"could not be read",
+		() =>
+			HttpResponse.json(
+				{ type: "/problems/unavailable", title: "Down", status: 503 },
+				{ status: 503 },
+			),
+	],
+])(
+	"while the version a fix run wrote %s, the card offers to open it by name, and Solve is secondary",
+	async (_, answer) => {
+		// Arrange
+		server.use(
+			http.get("*/projects/gb/networks/zonal/versions/id5", () => answer()),
+		);
+		listed = [
+			run("succeeded", { method: "fix_capacities", output_version_id: "id5" }),
+		];
+
+		// Act
+		const card = await openCard();
+
+		// Assert
+		expect(
+			await card.findByRole("link", { name: "Open the version it wrote" }),
+		).toHaveAttribute("href", "/projects/gb/networks/zonal/versions/id5");
+		const outcome = within(card.getByRole("region", { name: "Outcome" }));
+		expect(
+			outcome.getByRole("link", { name: "the version it wrote" }),
+		).toHaveAttribute("href", "/projects/gb/networks/zonal/versions/id5");
+		const panel = within(screen.getByRole("region", { name: "Solver" }));
+		await waitFor(() =>
+			expect(panel.getByRole("button", { name: "Solve" })).not.toHaveClass(
+				"bg-primary",
+			),
+		);
+	},
+);
 
 test("the page's Solve is secondary while the card offers Open vN", async () => {
 	// Arrange

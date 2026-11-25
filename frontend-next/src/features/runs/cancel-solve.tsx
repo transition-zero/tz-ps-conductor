@@ -9,6 +9,7 @@ import { useEffect, useRef } from "react";
 import { RunStatusLabel } from "@/features/runs/run-status-label";
 import { useCancelSolve } from "@/features/runs/use-cancel-solve";
 import {
+	claimAnnouncement,
 	isInFlight,
 	recentRunsQueryOptions,
 	solveToastId,
@@ -51,8 +52,10 @@ export function CancelSolve() {
 	};
 	const cancel = useCancelRun({
 		mutation: {
-			onSuccess: (_, { id }) =>
-				toast.add({ id: solveToastId(id), title: t`Solve cancelled.` }),
+			onSuccess: (_, { id }) => {
+				if (claimAnnouncement(queryClient, id))
+					toast.add({ id: solveToastId(id), title: t`Solve cancelled.` });
+			},
 			onError: (error) => {
 				const problem = problemOf(error);
 				toast.add({

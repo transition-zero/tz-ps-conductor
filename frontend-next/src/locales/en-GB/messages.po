@@ -2635,6 +2635,10 @@ msgstr "Facts"
 msgid "Failed"
 msgstr "Failed"
 
+#: src/features/runs/run-status-label.tsx
+msgid "Failed · {reason}"
+msgstr "Failed · {reason}"
+
 #: src/features/history/compare-table.tsx
 msgid "false"
 msgstr "false"
@@ -3966,7 +3970,11 @@ msgstr "Open table for {label}"
 msgid "Open the map"
 msgstr "Open the map"
 
-#. placeholder {0}: i18n.number(written)
+#: src/features/solve/run-card.tsx
+msgid "Open the version it wrote"
+msgstr "Open the version it wrote"
+
+#. placeholder {0}: i18n.number(next.number)
 #: src/features/solve/run-card.tsx
 msgid "Open v{0}"
 msgstr "Open v{0}"
@@ -4049,10 +4057,6 @@ msgstr "Page not found"
 #: src/ui/pagination.tsx
 msgid "Pagination"
 msgstr "Pagination"
-
-#: src/features/runs/run-status-label.tsx
-msgid "partly converged"
-msgstr "partly converged"
 
 #: src/components/data-grid/range-menu.tsx
 msgid "Paste"
@@ -5090,6 +5094,14 @@ msgstr "Submitted"
 msgid "Succeeded"
 msgstr "Succeeded"
 
+#: src/features/runs/run-status-label.tsx
+msgid "Succeeded · {value}"
+msgstr "Succeeded · {value}"
+
+#: src/features/runs/run-status-label.tsx
+msgid "Succeeded · partly converged"
+msgstr "Succeeded · partly converged"
+
 #: src/features/shell/feedback-form.tsx
 #: src/features/shell/help-menu.tsx
 msgid "Suggest an idea"
@@ -5413,6 +5425,10 @@ msgstr "The solver wrote no output."
 #: src/features/solve/run-card.tsx
 msgid "The status could not be refreshed. It shows the last answer."
 msgstr "The status could not be refreshed. It shows the last answer."
+
+#: src/features/solve/run-outcome.tsx
+msgid "the version it wrote"
+msgstr "the version it wrote"
 
 #: src/features/drafts/save-version-dialog.tsx
 msgid "The version saved, but this browser kept the old draft. Discard it if it comes back."
@@ -6007,6 +6023,10 @@ msgstr "Workspace"
 #: src/features/components/import-dialog.tsx
 msgid "Write the file's values over {other} already in the table"
 msgstr "Write the file's values over {other} already in the table"
+
+#: src/features/solve/run-outcome.tsx
+msgid "Wrote"
+msgstr "Wrote"
 
 #: src/features/solve/run-outcome.tsx
 msgid "Wrote inputs to"

@@ -468,6 +468,43 @@ test("the ⓘ on a row opens Quick look over the project's page, and its Project
 	expect(router.history.location.pathname).toBe("/projects/Aurelia");
 });
 
+test("Quick look over a row whose network is solving reads its newest run as the row does, so the two share one read", async () => {
+	// Arrange
+	networks = [
+		{
+			...network("A", 0, { framework: "pypsa" }),
+			unfinished_run_status: "running",
+		} as Network,
+	];
+	const limits: (string | null)[] = [];
+	server.use(
+		getGetNetworkMockHandler(networks[0]),
+		getListNetworkVersionsMockHandler({ items: [] }),
+		getGetNetworkSnapshotWeightingsMockHandler({
+			version_id: "v1",
+			weightings: { objective: [1, 1] },
+		}),
+		getListRunsMockHandler(({ request }) => {
+			limits.push(new URL(request.url).searchParams.get("limit"));
+			return { ...empty, limit: 1 };
+		}),
+	);
+	await openPage();
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Quick look at A" }),
+	);
+	const drawer = within(
+		await screen.findByRole("dialog", { name: "Quick look" }),
+	);
+	await drawer.findByText("Last solve");
+
+	// Assert
+	await waitFor(() => expect(limits).not.toEqual([]));
+	expect(new Set(limits)).toEqual(new Set(["1"]));
+});
+
 async function openRenameFromMenu() {
 	await userEvent.click(
 		screen.getByRole("button", { name: "Actions for Aurelia" }),

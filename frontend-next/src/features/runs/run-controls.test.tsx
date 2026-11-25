@@ -843,3 +843,45 @@ test("a solve cancelled from the header says so once", async () => {
 	// Assert
 	expect(screen.getAllByText("Solve cancelled.")).toHaveLength(1);
 });
+
+test("a solve cancelled from the header, its toast gone before the runs read it ended, is not announced again", async () => {
+	// Arrange
+	server.use(getCancelRunMockHandler(() => run("cancelled")));
+	const dialog = await openCancel();
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel solve" }));
+	await screen.findByText("Solve cancelled.");
+	await act(() => vi.advanceTimersByTimeAsync(10_000));
+	await waitFor(() =>
+		expect(screen.queryByText("Solve cancelled.")).toBeNull(),
+	);
+
+	// Act
+	runs = [run("cancelled")];
+	await act(() => vi.advanceTimersByTimeAsync(5000));
+
+	// Assert
+	expect(await screen.findByRole("link", { name: "Cancelled" })).toBeVisible();
+	await act(() => vi.advanceTimersByTimeAsync(1000));
+	expect(screen.queryByText("Solve cancelled.")).toBeNull();
+});
+
+test("a run that lands while an earlier version is open toasts, with Open to the Solve page", async () => {
+	// Arrange
+	runs = [run("running", 5)];
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/id4` });
+	await screen.findByRole("button", { name: "Restore this version…" });
+	await waitFor(() => expect(runReads).toBeGreaterThan(0));
+
+	// Act
+	runs = [run("failed", 0, { failure_reason: "infeasible" })];
+	await act(() => vi.advanceTimersByTimeAsync(5000));
+
+	// Assert
+	expect(await screen.findByText("Solve failed · infeasible")).toBeVisible();
+	await userEvent.click(screen.getByRole("button", { name: "Open" }));
+	await waitFor(() =>
+		expect(
+			screen.getByRole("heading", { name: "Solve", level: 1 }),
+		).toBeVisible(),
+	);
+});

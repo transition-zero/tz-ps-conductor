@@ -3,10 +3,6 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { Run } from "@tz-ps-conductor/sdk/generated/model";
-import {
-	getGetNetworkQueryOptions,
-	getGetNetworkVersionQueryOptions,
-} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useRef } from "react";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { RunStatusDot } from "@/features/runs/run-status-dot";
@@ -14,6 +10,7 @@ import { RunStatusLabel } from "@/features/runs/run-status-label";
 import { useCancelSolve } from "@/features/runs/use-cancel-solve";
 import { useOptionValueLabel } from "@/features/runs/use-option-value-label";
 import { useRunMethod } from "@/features/runs/use-run-method";
+import type { useRunNextStep } from "@/features/runs/use-run-next-step";
 import {
 	fullNumber,
 	isInFlight,
@@ -29,7 +26,6 @@ import { PowerFlowConvergence } from "@/features/solve/power-flow-convergence";
 import { RunOutcome } from "@/features/solve/run-outcome";
 import { RunTimeline } from "@/features/solve/run-timeline";
 import { SolverLog } from "@/features/solve/solver-log";
-import { useRunNextStep } from "@/features/solve/use-run-next-step";
 import { Button, buttonVariants } from "@/ui/button";
 import {
 	Empty,
@@ -140,21 +136,16 @@ function RunCardBody({
 	project,
 	name,
 	stale,
+	step: { method, replaced, next },
 }: {
 	run: Run;
 	project: string;
 	name: string;
 	stale: boolean;
+	step: RunCardStep;
 }) {
 	const { t, i18n } = useLingui();
 	const logSlot = useRef<HTMLDivElement>(null);
-	const { method, replaced, next } = useRunNextStep(run, project, name);
-	const current = useQuery(getGetNetworkQueryOptions(project, name)).data
-		?.version_id;
-	const written = useQuery({
-		...getGetNetworkVersionQueryOptions(project, name, next?.versionId ?? ""),
-		enabled: next?.writesInputs === true,
-	}).data?.version_number;
 	const failed = run.status === "failed";
 	return (
 		<>
@@ -183,20 +174,16 @@ function RunCardBody({
 						>
 							{t`Cancel solve`}
 						</Button>
-					) : next?.writesInputs ? (
-						written !== undefined && (
-							<Link
-								{...tabLinks(
-									project,
-									name,
-									next.versionId === current ? null : next.versionId,
-								).overview}
-								className={buttonVariants()}
-							>
-								{t`Open v${i18n.number(written)}`}
-								<ArrowRightIcon aria-hidden />
-							</Link>
-						)
+					) : next?.kind === "open" ? (
+						<Link
+							{...tabLinks(project, name, next.versionId).overview}
+							className={buttonVariants()}
+						>
+							{next.number === undefined
+								? t`Open the version it wrote`
+								: t`Open v${i18n.number(next.number)}`}
+							<ArrowRightIcon aria-hidden />
+						</Link>
 					) : next !== undefined ? (
 						<Link
 							{...tabLinks(project, name, next.versionId).components}
@@ -239,7 +226,17 @@ function RunCardBody({
 	);
 }
 
-export function RunCard({ project, name }: { project: string; name: string }) {
+export type RunCardStep = ReturnType<typeof useRunNextStep>;
+
+export function RunCard({
+	project,
+	name,
+	step,
+}: {
+	project: string;
+	name: string;
+	step: RunCardStep;
+}) {
 	const { t } = useLingui();
 	const latest = useQuery(recentRunsQueryOptions(project, name));
 	const run = liveOrLatest(latest.data?.items);
@@ -282,6 +279,7 @@ export function RunCard({ project, name }: { project: string; name: string }) {
 						project={project}
 						name={name}
 						stale={latest.isRefetchError}
+						step={step}
 					/>
 				) : latest.isError ? (
 					<>
