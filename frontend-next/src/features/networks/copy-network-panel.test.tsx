@@ -452,7 +452,7 @@ test("a network that two pages both return is listed once", async () => {
 	).toHaveLength(1);
 });
 
-test("an empty search with no networks does not say nothing matches", async () => {
+test("with no networks the list says there is nothing to copy, not that nothing matches", async () => {
 	// Arrange
 	server.use(holding([]));
 	await renderWithRouter({ initialLocation: "/projects" });
@@ -470,4 +470,37 @@ test("an empty search with no networks does not say nothing matches", async () =
 		).not.toHaveAttribute("aria-busy", "true"),
 	);
 	expect(dialog.queryByText(/No networks match/)).toBeNull();
+	expect(dialog.getByText("No networks to copy yet.")).toBeVisible();
+});
+
+test("Enter in the search filters and does not make the copy", async () => {
+	// Arrange
+	const { dialog } = await openPicker();
+	await userEvent.click(await dialog.findByRole("button", { name: /Zonal/ }));
+	await waitFor(() =>
+		expect(dialog.getByRole("button", { name: "Copy network" })).toBeEnabled(),
+	);
+
+	// Act
+	await userEvent.type(
+		dialog.getByRole("textbox", { name: "Search networks" }),
+		"Base{Enter}",
+	);
+
+	// Assert
+	expect(rowNames(dialog)).toEqual(["Base case"]);
+	expect(sent).toBeUndefined();
+	expect(screen.getByRole("dialog", { name: "New network" })).toBeVisible();
+});
+
+test("opening on Copy puts focus in the search", async () => {
+	// Act
+	const { dialog } = await openPicker();
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			dialog.getByRole("textbox", { name: "Search networks" }),
+		).toHaveFocus(),
+	);
 });

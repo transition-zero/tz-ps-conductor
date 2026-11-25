@@ -452,6 +452,18 @@ test("a name taken while the import waited returns to the file with the message 
 	expect(dialog.getByText("scigrid-de.nc")).toBeVisible();
 });
 
+test("opening on Import puts focus on the drop zone", async () => {
+	// Act
+	const { dialog } = await openDialog();
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			dialog.getByRole("button", { name: /Drop a network file here/ }),
+		).toHaveFocus(),
+	);
+});
+
 test("a name the upload is refused for shows under Name", async () => {
 	// Arrange
 	server.use(

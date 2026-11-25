@@ -1125,3 +1125,11 @@ test("the arrow keys move between the tabs", async () => {
 	// Assert
 	expect(tab(dialog, "Import file")).toHaveFocus();
 });
+
+test("opening on Blank puts focus in Name", async () => {
+	// Act
+	const { dialog } = await openDialog();
+
+	// Assert
+	await waitFor(() => expect(nameOf(dialog)).toHaveFocus());
+});

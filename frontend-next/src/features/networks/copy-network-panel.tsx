@@ -67,8 +67,6 @@ export function CopyNetworkPanel({
 	const refreshLists = useRefreshLists();
 	const copyNetwork = useCopyNetwork();
 	const { destination } = fields;
-	const [source, setSource] = useState<Source>();
-	const [version, setVersion] = useState<string>();
 	const [problem, setProblem] = useState<string>();
 
 	useEffect(() => {
@@ -77,8 +75,11 @@ export function CopyNetworkPanel({
 	}, [active]);
 
 	const form = useForm({
-		defaultValues: {},
-		onSubmit: async () => {
+		defaultValues: {
+			source: undefined as Source | undefined,
+			version: undefined as string | undefined,
+		},
+		onSubmit: async ({ value: { source, version } }) => {
 			if (!source) return;
 			setProblem(undefined);
 			fields.setTaken(undefined);
@@ -130,6 +131,8 @@ export function CopyNetworkPanel({
 
 	const { networksSettled } = destination;
 	const shownProblem = problem ?? destination.loadProblem;
+	const source = useStore(form.store, (state) => state.values.source);
+	const version = useStore(form.store, (state) => state.values.version);
 	const ready = source !== undefined && fields.ready;
 
 	return (
@@ -146,8 +149,8 @@ export function CopyNetworkPanel({
 					chosen={source}
 					autoFocus={autoFocus}
 					onChoose={(chosen) => {
-						setSource(chosen);
-						setVersion(undefined);
+						form.setFieldValue("source", chosen);
+						form.setFieldValue("version", undefined);
 					}}
 				/>
 				{source && (
@@ -155,7 +158,7 @@ export function CopyNetworkPanel({
 						key={`${source.project}/${source.name}`}
 						source={source}
 						value={version}
-						onChange={setVersion}
+						onChange={(next) => form.setFieldValue("version", next)}
 					/>
 				)}
 			</div>
@@ -250,6 +253,10 @@ function CopyNetworkPanelSources({
 					aria-label={t`Search networks`}
 					className="h-10 rounded-lg border-transparent bg-background ps-9 focus-visible:border-transparent focus-visible:ring-0"
 					onChange={(event) => setSearch(event.target.value)}
+					onKeyDown={(event) => {
+						// Enter filters; it must not submit the copy around it.
+						if (event.key === "Enter") event.preventDefault();
+					}}
 				/>
 			</div>
 			{networks.error && (
@@ -271,6 +278,11 @@ function CopyNetworkPanelSources({
 									<Skeleton className="h-4 w-full bg-secondary" />
 								</div>
 							))}
+						{loaded && query === "" && rows.length === 0 && (
+							<p className="px-3 py-6 text-center text-foreground-secondary">
+								{t`No networks to copy yet.`}
+							</p>
+						)}
 						{loaded && query !== "" && rows.length === 0 && (
 							<p className="px-3 py-6 text-center text-foreground-secondary">
 								{t`No networks match “${query}”`}

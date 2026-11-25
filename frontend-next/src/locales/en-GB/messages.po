@@ -2862,6 +2862,10 @@ msgstr "No networks match “{0}”"
 msgid "No networks match “{query}”"
 msgstr "No networks match “{query}”"
 
+#: src/features/networks/copy-network-panel.tsx
+msgid "No networks to copy yet."
+msgstr "No networks to copy yet."
+
 #: src/features/networks/networks-page.tsx
 msgid "No networks yet"
 msgstr "No networks yet"
