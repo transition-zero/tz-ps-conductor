@@ -28,6 +28,7 @@ import { DiscardDialog } from "@/features/component-panel/discard-dialog";
 import { namesCarrier } from "@/features/component-panel/panel-fields";
 import { useBeforeUnload } from "@/features/component-panel/use-before-unload";
 import { AddMenu } from "@/features/components/add-menu";
+import { AddRow } from "@/features/components/add-row";
 import { ColumnChooser } from "@/features/components/column-chooser";
 import { ComponentGrid } from "@/features/components/component-grid";
 import { DeleteDialog } from "@/features/components/delete-dialog";
@@ -103,7 +104,6 @@ import {
 	Loader2Icon,
 	PanelLeftCloseIcon,
 	PanelLeftIcon,
-	PlusIcon,
 	SearchIcon,
 	Trash2Icon,
 	XIcon,
@@ -1126,21 +1126,12 @@ export function ComponentsPageCard({
 										{summary.description}
 									</p>
 								)}
-								{editing !== undefined && (
-									<Button
-										variant="ghost"
-										size="sm"
-										onClick={addRow}
-										// The grid's no-rows overlay covers its header rows too and takes no
-										// pointer events; 19 clears the band and the column headers.
-										style={{ pointerEvents: "auto" }}
-										className="absolute start-2 top-19 text-foreground-secondary"
-									>
-										<PlusIcon />
-										{t`Add a row`}
-									</Button>
-								)}
 							</div>
+						}
+						foot={
+							version === undefined && editing !== undefined ? (
+								<AddRow onAdd={addRow} />
+							) : undefined
 						}
 					/>
 				)}

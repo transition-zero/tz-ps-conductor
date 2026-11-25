@@ -524,6 +524,23 @@ test("Solve with a draft opens Save and solve, which saves and then solves the s
 	expect(await stored()).toBeUndefined();
 });
 
+test("a solve option's ⓘ in Save and solve opens its help card on a click", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Save and solve" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save and solve" }),
+	);
+	await dialog.findByRole("combobox", { name: "Solver" });
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "About Method" }));
+
+	// Assert
+	const help = within(await screen.findByRole("dialog", { name: "Method" }));
+	expect(help.getByText("Optimize the network.")).toBeVisible();
+});
+
 test("Save only in the combined dialog saves the draft and starts no solve", async () => {
 	// Arrange
 	saves();

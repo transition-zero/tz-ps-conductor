@@ -67,7 +67,12 @@ import { Undo2Icon } from "@/ui/icons";
 export interface ComponentGridProps
 	extends Pick<
 		DataGridProps<DraftRow>,
-		"selectOnArrival" | "scrollTo" | "onScrolledTo" | "compact" | "rowClasses"
+		| "selectOnArrival"
+		| "scrollTo"
+		| "onScrolledTo"
+		| "compact"
+		| "rowClasses"
+		| "foot"
 	> {
 	label: string;
 	fields: readonly FieldDescription[];

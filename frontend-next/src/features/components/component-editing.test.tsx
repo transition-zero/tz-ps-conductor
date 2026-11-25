@@ -647,6 +647,85 @@ test("Enter picks the name typed into a reference cell", async () => {
 	});
 });
 
+test("Enter after an edit keeps it and moves down one row", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await editCell("Z1 gas", "p_nom", "P nom", "2000");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1600 })],
+	});
+	await waitFor(() => expect(cell("Z2 wind", "p_nom")).toHaveFocus());
+});
+
+test("Enter after an edit on the last row keeps it and stays on that row", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await editCell("Z2 wind", "p_nom", "P nom", "1000");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z2 wind", { p_nom: 1000 }, { p_nom: 900 })],
+	});
+	await waitFor(() => expect(cell("Z2 wind", "p_nom")).toHaveFocus());
+});
+
+test("Enter picking a reference's name moves down one row", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "bus"));
+	const picker = await screen.findByRole("combobox", { name: "Bus of Z1 gas" });
+	await screen.findByRole("option", { name: "Z3" });
+	await userEvent.clear(picker);
+
+	// Act
+	await userEvent.type(picker, "Z3{Enter}");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { bus: "Z3" }, { bus: "Z1" })],
+	});
+	await waitFor(() => expect(cell("Z2 wind", "bus")).toHaveFocus());
+});
+
+test("a click on a reference's name keeps the focus on its row", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "bus"));
+	await screen.findByRole("combobox", { name: "Bus of Z1 gas" });
+
+	// Act
+	await userEvent.click(await screen.findByRole("option", { name: "Z3" }));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { bus: "Z3" }, { bus: "Z1" })],
+	});
+	await waitFor(() => expect(cell("Z1 gas", "bus")).toHaveFocus());
+});
+
+test("Enter on a switch moves down one row", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "p_nom_extendable"));
+	await waitFor(() =>
+		expect(screen.getByRole("switch", { name: SWITCH })).toHaveFocus(),
+	);
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(cell("Z2 wind", "p_nom_extendable")).toHaveFocus(),
+	);
+});
+
 test("a series cell reads its steps and opens no editor", async () => {
 	// Arrange
 	await open();
@@ -982,6 +1061,7 @@ test("Enter straight after typing over a selected reference cell picks the first
 	expect(await stored()).toMatchObject({
 		entries: [update("Z1 gas", { bus: "Z3" }, { bus: "Z1" })],
 	});
+	await waitFor(() => expect(cell("Z2 wind", "bus")).toHaveFocus());
 });
 
 test.each(COMPOSING)(

@@ -4,12 +4,13 @@ import type { CellRange } from "@/components/data-grid/use-cell-range";
 
 // An editor hands its edit to the caller itself, then calls `close`; the grid never
 // writes a value into a row. `close` returns focus to the cell, even from a portal the
-// editor opened. It opens over its cell, whose size `cell` gives, so an editor that
-// fills it reads as the cell itself.
+// editor opened, or with "down" to the cell below it, as Enter does in a spreadsheet;
+// on the last row it stays. It opens over its cell, whose size `cell` gives, so an
+// editor that fills it reads as the cell itself.
 export interface DataGridEditorProps<TRow> {
 	row: TRow;
 	colId: string;
-	close: () => void;
+	close: (move?: "down") => void;
 	cell: { width: number; height: number };
 	// The selected range, when it holds this cell.
 	range: CellRange | undefined;
@@ -89,13 +90,15 @@ export function PopupEditor<TRow>({
 			colId={colId}
 			range={holds ? selected : undefined}
 			typed={eventKey?.length === 1 ? eventKey : undefined}
-			close={() => {
+			close={(move) => {
+				const at = node.rowIndex;
 				stopEditing();
-				if (
-					node.rowIndex !== null &&
-					!eGridCell.contains(document.activeElement)
-				)
-					api.setFocusedCell(node.rowIndex, column, node.rowPinned);
+				if (at === null) return;
+				if (move === "down" && at + 1 < api.getDisplayedRowCount()) {
+					api.ensureIndexVisible(at + 1);
+					api.setFocusedCell(at + 1, column);
+				} else if (!eGridCell.contains(document.activeElement))
+					api.setFocusedCell(at, column, node.rowPinned);
 			}}
 			cell={{ width: column.getActualWidth(), height: eGridCell.offsetHeight }}
 		/>

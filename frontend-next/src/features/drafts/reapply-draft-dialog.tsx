@@ -529,6 +529,8 @@ function ReapplyDraftDialogBody({
 			)}
 			{(rows.length > 0 || series.length > 0) && (
 				<DraftChangeList
+					project={project}
+					name={name}
 					label={t`Changes to re-apply`}
 					rows={rows}
 					series={{ label: t`Series to re-apply`, rows: series }}

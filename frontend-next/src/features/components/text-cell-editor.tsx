@@ -31,11 +31,11 @@ export interface TextCellEditorProps<T> {
 	// Enter on the text the editor opened with; it must change nothing, but has the
 	// store retry a write that failed.
 	onKeep: () => void;
-	close: () => void;
+	close: (move?: "down") => void;
 }
 
-// Enter, Tab or a click elsewhere keeps a valid edit, and Ctrl/Cmd+Enter sets it into
-// the range; Escape leaves the cell as it was. Tab or a click elsewhere with text that
+// Enter, Tab or a click elsewhere keeps a valid edit, Enter then moving down a row, and
+// Ctrl/Cmd+Enter sets it into the range; Escape leaves the cell as it was. Tab or a click elsewhere with text that
 // does not check is swallowed, so the editor stays open with the reason.
 export function TextCellEditor<T>({
 	label,
@@ -159,7 +159,7 @@ export function TextCellEditor<T>({
 					if (text === initial && toRange === undefined) {
 						pending.current.settled = true;
 						onKeep();
-						close();
+						close("down");
 						return;
 					}
 					if (toRange !== undefined) {
@@ -176,7 +176,7 @@ export function TextCellEditor<T>({
 					}
 					pending.current.settled = true;
 					onCommit(checked.value);
-					close();
+					close("down");
 				}}
 			/>
 			{error !== undefined && (

@@ -1115,7 +1115,6 @@ msgid "A version needs a title."
 msgstr "A version needs a title."
 
 #: src/features/forms/field-help.tsx
-#: src/features/runs/help-tooltip.tsx
 msgid "About {label}"
 msgstr "About {label}"
 
@@ -1157,7 +1156,6 @@ msgid "Add a field, e.g. ramp, reactance, MW"
 msgstr "Add a field, e.g. ramp, reactance, MW"
 
 #: src/features/components/add-menu.tsx
-#: src/features/components/components-page.tsx
 msgid "Add a row"
 msgstr "Add a row"
 
@@ -1181,6 +1179,10 @@ msgstr "Add one in Components."
 #: src/features/runs/solve-option-field.tsx
 msgid "Add option"
 msgstr "Add option"
+
+#: src/features/components/add-row.tsx
+msgid "Add row"
+msgstr "Add row"
 
 #: src/features/component-panel/form-panel.tsx
 msgid "Add to draft"

@@ -1239,13 +1239,11 @@ test("closing a ?add panel replaces the address and keeps the rest as typed", as
 	expect(router.history.length).toBe(steps);
 });
 
-test("an empty type's Add a row makes the main click add a row", async () => {
+test("an empty type's Add row makes the main click add a row", async () => {
 	// Arrange
 	act(() => useAddWay.setState({ way: "panel" }));
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/stores` });
-	await userEvent.click(
-		await screen.findByRole("button", { name: "Add a row" }),
-	);
+	await userEvent.click(await screen.findByRole("button", { name: "Add row" }));
 	await screen.findByTestId(gridTestId.cell("New store 1", "name"));
 
 	// Act

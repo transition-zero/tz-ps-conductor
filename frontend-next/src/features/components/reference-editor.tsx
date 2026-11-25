@@ -161,7 +161,7 @@ export function ReferenceEditor({
 					event.stopPropagation();
 					clearing.current.settled = true;
 					edit(row, field.name, first.name);
-					close();
+					close("down");
 					return;
 				}
 				// Base UI would close the popup on an Enter that picks nothing, then, once it
@@ -208,14 +208,18 @@ export function ReferenceEditor({
 				}}
 				itemToStringLabel={(each) => each.label}
 				isItemEqualToValue={(a, b) => a.name === b.name}
-				onValueChange={(choice) => {
+				onValueChange={(choice, { event }) => {
 					if (choice === null) {
 						clearing.current.pending = true;
 						return;
 					}
 					clearing.current.settled = true;
 					edit(row, field.name, choice.name);
-					close();
+					close(
+						event instanceof KeyboardEvent && event.key === "Enter"
+							? "down"
+							: undefined,
+					);
 				}}
 			>
 				<FirstMatch into={firstMatch} />

@@ -23,6 +23,7 @@ import {
 	useImperativeHandle,
 	useMemo,
 	useRef,
+	useState,
 } from "react";
 import {
 	onCellItself,
@@ -162,6 +163,9 @@ export interface DataGridProps<TRow> {
 	sortOnClient?: boolean;
 	onSortChange?: (sort: DataGridSort | null) => void;
 	noRows?: ReactNode;
+	// Drawn under the last row: the grid shrinks to its rows, up to the space it has,
+	// so the foot follows them rather than the bottom of the space.
+	foot?: ReactNode;
 	onSelectionChange?: (rows: TRow[]) => void;
 	// The ticked rows the grid shows, after each tick, filter or change of rows.
 	onShownSelectionChange?: (rows: TRow[]) => void;
@@ -206,6 +210,9 @@ export interface DataGridProps<TRow> {
 }
 
 const COMPACT = { row: 34, header: 36 };
+
+// The body a grid with a foot keeps for its no-rows overlay, as `noRowsGridTheme` does.
+const EMPTY_BODY = 240;
 
 function show<TRow>(api: GridApi<TRow>, id: string) {
 	const node = api.getRowNode(id);
@@ -272,6 +279,7 @@ export function DataGrid<TRow>({
 	sortOnClient = false,
 	onSortChange,
 	noRows,
+	foot,
 	onSelectionChange,
 	onShownSelectionChange,
 	selected,
@@ -479,6 +487,24 @@ export function DataGrid<TRow>({
 		grid.current?.api?.onFilterChanged();
 	}, [rowFilter]);
 
+	const [rowsHeight, setRowsHeight] = useState<number>();
+	const fitToRows = (api: GridApi<TRow>) => {
+		if (foot === undefined) return;
+		const root = document.querySelector(`[data-grid-scope="${quoted(scope)}"]`);
+		const header = root?.querySelector<HTMLElement>(".ag-header")?.offsetHeight;
+		// Unmeasured until laid out.
+		if (!header) return;
+		const scrollbar =
+			root?.querySelector<HTMLElement>(".ag-body-horizontal-scroll")
+				?.offsetHeight ?? 0;
+		const count = api.getDisplayedRowCount();
+		const body =
+			count === 0
+				? EMPTY_BODY
+				: count * api.getSizesForCurrentTheme().rowHeight;
+		setRowsHeight(header + body + scrollbar);
+	};
+
 	const edition = gridEdition();
 	const controlled = sort !== undefined;
 	const sortColId = sort?.colId;
@@ -592,6 +618,7 @@ export function DataGrid<TRow>({
 			className={cn(
 				"overflow-hidden bg-card",
 				!fitRows && "min-h-0 flex-1",
+				foot !== undefined && "flex flex-col",
 				framed && "rounded-xl border border-border",
 				className,
 			)}
@@ -599,6 +626,13 @@ export function DataGrid<TRow>({
 			{rules.length > 0 && <style>{rules.join("\n")}</style>}
 			<AgGridReact<TRow>
 				ref={grid}
+				containerStyle={
+					foot === undefined
+						? undefined
+						: rowsHeight === undefined
+							? { flex: "1 1 0", minHeight: 0 }
+							: { flex: "0 1 auto", height: rowsHeight, minHeight: 0 }
+				}
 				theme={
 					look === "sheet"
 						? sheetGridTheme
@@ -614,6 +648,7 @@ export function DataGrid<TRow>({
 				// grid that renders no header in time is left hidden.
 				onFirstDataRendered={({ api }) => {
 					if (fitContent) fitColumns(api);
+					fitToRows(api);
 					if (selected !== undefined) selectOnly(api, selected);
 					rowsRead.current = true;
 					tryFocus(api);
@@ -622,6 +657,7 @@ export function DataGrid<TRow>({
 				isExternalFilterPresent={externalFilter?.present}
 				doesExternalFilterPass={externalFilter?.passes}
 				onModelUpdated={({ api }) => {
+					fitToRows(api);
 					range.shownChanged();
 					onShownChange?.(shownCount(api, uncounted), api.isAnyFilterPresent());
 					reportShownTicks?.(api);
@@ -634,7 +670,12 @@ export function DataGrid<TRow>({
 					range.shownChanged();
 					if (fitContent) fitShown({ api });
 					tryFocus(api);
+					fitToRows(api);
 				}}
+				onColumnResized={({ api, finished }) => {
+					if (finished) fitToRows(api);
+				}}
+				onGridSizeChanged={({ api }) => fitToRows(api)}
 				columnDefs={columnDefs}
 				context={editorContext}
 				defaultColDef={defaultColumn}
@@ -772,6 +813,7 @@ export function DataGrid<TRow>({
 					}
 				}}
 			/>
+			{foot}
 		</div>
 	);
 
