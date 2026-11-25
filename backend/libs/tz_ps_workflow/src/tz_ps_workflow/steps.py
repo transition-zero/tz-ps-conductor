@@ -243,20 +243,24 @@ async def solve(
     solve_params = await asyncio.to_thread(
         build_step_solve_params, current.solve_params, net.framework_name, params or {}
     )
-    run_id, outcome = await _run_solve(net, handovers, solve_params)
+    run_id, outcome = await _run_solve(net, handovers, solve_params, current.workflow_run_id)
     return await asyncio.to_thread(
         _build_solve_result, run_id, outcome, handovers.target, on_infeasible
     )
 
 
 async def _run_solve(
-    net: Network, handovers: SolveHandovers, params: dict[str, JsonValue]
+    net: Network,
+    handovers: SolveHandovers,
+    params: dict[str, JsonValue],
+    workflow_run_id: str,
 ) -> tuple[str, Outcome]:
     submit = functools.partial(
         net.solve_into_handover,
         input=handovers.input,
         params=params,
         idempotency_key=handovers.idempotency_key,
+        workflow_run_id=workflow_run_id,
     )
     try:
         run = await asyncio.to_thread(submit, target=handovers.target)
