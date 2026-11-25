@@ -1029,10 +1029,14 @@ def preview_network_expression(
 def _build_draft_network(
     holder: Project, name: str, draft: schemas.ComponentDraft
 ) -> NetworkWithoutSeriesValues:
-    """Refused as the draft's batch would be refused."""
+    """Refused as the draft's batch would be refused, the network's own custom constraints
+    left unchecked."""
     _validate_operation_bodies(draft.operations)
     network = holder.get_network_without_series_values(name, version_id=VersionId(draft.version_id))
-    _build_edits(network, draft.operations, None)
+    edits = _build_edits(network, draft.operations, None)
+    if edits.has_changed:
+        with _locate_network_values_problems(edits.written_by):
+            network.model.validate_values()
     return network
 
 
@@ -2314,8 +2318,8 @@ def edit_components(
     _validate_operation_bodies(batch.operations)
     network = _get_network_without_series_values(project, name, projects)
     edits = _build_edits(network, batch.operations, if_match)
-    has_changed = _set_constraints(network, batch) or edits.has_changed
-    version_id = _save_edits(network, has_changed, edits, batch, request, if_match)
+    changes_constraints = _set_constraints(network, batch)
+    version_id = _save_edits(network, changes_constraints, edits, batch, request, if_match)
     _set_etag(response, version_id)
     return _build_batch_write(network, edits, version_id)
 
@@ -2333,10 +2337,9 @@ def _write_batch_form(
     holder = projects.get(project)
     network = holder.get_network_without_series_values(name)
     edits = _build_edits(network, batch.operations, if_match)
-    has_changed_constraints = _set_constraints(network, batch)
+    changes_constraints = _set_constraints(network, batch)
     if parts.streamed is None:
-        has_changed = has_changed_constraints or edits.has_changed
-        version_id = _save_edits(network, has_changed, edits, batch, request, if_match)
+        version_id = _save_edits(network, changes_constraints, edits, batch, request, if_match)
         return version_id, _build_batch_write(network, edits, version_id)
     with (
         _validate_if_match(if_match),
@@ -2347,10 +2350,10 @@ def _write_batch_form(
         written = holder.write_series(
             name,
             parts.streamed,
-            title=_build_batch_title(batch),
+            title=_build_batch_title(batch, changes_constraints),
             description=_build_version_description(batch.description, request),
             staging_id=get_correlation_id(request),
-            expected_version_id=if_match,
+            expected_version_id=_build_expected_version_id(network, batch, if_match),
             components_change=network.build_components_change(),
         )
     version_id = written.version.version_id
@@ -2394,7 +2397,6 @@ def _build_edits(
 
 
 def _set_constraints(network: Network, batch: schemas.ComponentBatch) -> bool:
-    """Whether the batch changes the network's constraints."""
     if batch.constraints is None:
         return False
     held = network.constraints
@@ -2404,24 +2406,35 @@ def _set_constraints(network: Network, batch: schemas.ComponentBatch) -> bool:
 
 def _save_edits(
     network: Network,
-    has_changed: bool,
+    changes_constraints: bool,
     edits: _ComponentEdits,
     batch: schemas.ComponentBatch,
     request: Request,
     if_match: VersionId | None,
 ) -> str:
-    if not has_changed:
+    if not (changes_constraints or edits.has_changed):
         return _get_version_id(network)
+    # Innermost, so a value problem is answered 422 whatever If-Match names, as published.
     with (
         _validate_if_match(if_match),
-        _refuse_a_stale_read_before_a_refusal(network, if_match),
         _locate_network_values_problems(edits.written_by),
+        _refuse_a_stale_read_before_a_refusal(network, if_match),
     ):
         return network.save(
-            title=_build_batch_title(batch),
+            title=_build_batch_title(batch, changes_constraints),
             description=_build_version_description(batch.description, request),
-            expected_version_id=if_match,
+            expected_version_id=_build_expected_version_id(network, batch, if_match),
         ).version_id
+
+
+def _build_expected_version_id(
+    network: Network, batch: schemas.ComponentBatch, if_match: VersionId | None
+) -> VersionId | None:
+    """A batch that sends constraints is guarded on the version they were checked against,
+    as `PUT …/constraints` is, so a save landing meanwhile is a conflict, not lost."""
+    if if_match is not None or batch.constraints is None:
+        return if_match
+    return VersionId(_get_version_id(network))
 
 
 def _build_batch_write(
@@ -2440,15 +2453,15 @@ def _build_batch_write(
     )
 
 
-def _build_batch_title(batch: schemas.ComponentBatch) -> str:
+def _build_batch_title(batch: schemas.ComponentBatch, changes_constraints: bool) -> str:
     if batch.title is not None:
         return batch.title
     count = len(batch.operations)
     components = f"edit {count} component{'' if count == 1 else 's'}"
-    if batch.constraints is None:
+    if count and not changes_constraints:
         return components
     if not count:
-        return "replace constraints"
+        return "replace constraints" if changes_constraints else "update series"
     return f"{components} and replace constraints"
 
 

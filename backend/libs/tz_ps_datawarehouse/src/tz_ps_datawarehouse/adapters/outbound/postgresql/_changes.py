@@ -234,7 +234,6 @@ async def build_constraints_change(
 def _serialize_constraints(
     constraints: tuple[CustomConstraint, ...],
 ) -> tuple[dict[str, Any], ...]:
-    """Raises ValueError for a name held twice."""
     return tuple(constraint.model_dump() for constraint in normalise_constraints(constraints))
 
 

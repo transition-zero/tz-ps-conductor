@@ -55,19 +55,20 @@ def _(
 
 @when(
     parsers.re(
-        r'"(?P<reference>.+?)" is previewed as a constraint in the draft '
-        r'(?P<operations>\[.*\]) on version "(?P<label>[^"]+)"$'
+        r'"(?P<reference>.+?)" is previewed as an? (?P<mode>derived value|constraint) in the '
+        r'draft (?P<operations>\[.*\]) on version "(?P<label>[^"]+)"$'
     )
 )
 def _(
     lifecycle_context: LifecycleContext,
     versions_context: VersionsContext,
     reference: str,
+    mode: str,
     operations: str,
     label: str,
 ) -> None:
     body = {
-        "mode": "constraint",
+        "mode": "derived" if mode == "derived value" else "constraint",
         "reference": reference.replace('\\"', '"'),
         "draft": _build_draft(operations, versions_context.by_label[label]),
     }

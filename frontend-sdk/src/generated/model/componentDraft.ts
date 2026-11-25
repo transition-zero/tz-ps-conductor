@@ -62,8 +62,9 @@ import type { ComponentOperation } from './componentOperation.ts';
  */
 export interface ComponentDraft {
   /**
-     * The version the operations were made on.
+     * The stored version the operations were made on, as a version's `version_id` names it. A reserved name such as `@latest` is refused with 422.
      * @minLength 1
+     * @pattern ^[^@]
      */
   version_id: string;
   operations: ComponentOperation[];

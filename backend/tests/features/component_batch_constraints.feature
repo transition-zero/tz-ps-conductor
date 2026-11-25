@@ -1,6 +1,7 @@
-# Bound to steps in component_batches.py, component_batches_with_series.py,
-# network_constraints.py, component_items.py, series_patch.py, network_versions.py and
-# write_preconditions.py, and run by tests/test_features.py.
+# Bound to steps in component_batch_constraints.py, component_batches.py,
+# component_batches_with_series.py, network_constraints.py, component_items.py,
+# series_patch.py, network_versions.py and write_preconditions.py, and run by
+# tests/test_features.py.
 #
 # A batch's `constraints`, when sent, replaces the network's custom constraints in the
 # version the batch writes, and is checked after the last operation. The network is the
@@ -85,6 +86,45 @@ Feature: Custom constraints in a component batch
       | case                       | body                                                                                                                                                                    | title                                     |
       | constraints alone          | {"operations": [], "constraints": [{"name": "cap", "expression": "sum(Generator.p_nom) <= 500"}]}                                                                       | replace constraints                       |
       | components and constraints | {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"marginal_cost": 40.0}}], "constraints": [{"name": "cap", "expression": "sum(Generator.p_nom) <= 500"}]} | edit 1 component and replace constraints |
+
+  Scenario: A batch that sends the constraints the network holds is titled for its components alone
+    Given a running API against an empty versioned warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the constraints of the network are replaced with [{"name": "cap", "expression": "sum(Generator.p_nom) <= 500"}]
+    And {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"marginal_cost": 40.0}}], "constraints": [{"name": "cap", "expression": "sum(Generator.p_nom) <= 500"}]} is sent as a batch to "acme"/"baseline"
+    And the version the body reports is remembered as "batched"
+    And version "batched" of network "baseline" of "acme" is read
+    Then the version body is titled "edit 1 component"
+
+  Scenario Outline: A batch's constraints lose to a save that lands while the batch is applied, on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    And the constraints of "acme"/"baseline" become [{"name": "theirs", "expression": "sum(Generator.p_nom) <= 400"}] just before the next batch writes
+    When {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"marginal_cost": 40.0}}], "constraints": [{"name": "mine", "expression": "sum(Generator.p_nom) <= 500"}]} is sent as a batch to "acme"/"baseline"
+    Then the API answers 409
+    And the problem is a "version-conflict"
+    When network "baseline" of "acme" is fetched
+    Then the network reports the constraints [{"name": "theirs", "expression": "sum(Generator.p_nom) <= 400", "description": ""}]
+
+    Examples:
+      | backend     |
+      | versioned   |
+      | unversioned |
+
+  Scenario Outline: A batch sent with series loses to a save of the constraints that lands while it is applied, on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    And the constraints of "acme"/"baseline" become [{"name": "theirs", "expression": "sum(Generator.p_nom) <= 400"}] just before the next batch writes
+    When {"operations": [], "constraints": []} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": [0.25, 0.75]}}}
+    Then the API answers 409
+    And the problem is a "version-conflict"
+    When network "baseline" of "acme" is fetched
+    Then the network reports the constraints [{"name": "theirs", "expression": "sum(Generator.p_nom) <= 400", "description": ""}]
+
+    Examples:
+      | backend     |
+      | versioned   |
+      | unversioned |
 
   Scenario Outline: A constraint with an error refuses the whole batch, located at the constraint, on a <backend> warehouse
     Given a running API against an empty <backend> warehouse

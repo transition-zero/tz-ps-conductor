@@ -424,11 +424,14 @@ export const getEditComponentsWithJsonUrl = (project: string,
  * one): all of them or none. `constraints`, when sent, replaces the
  * network's custom constraints in the same version, checked after the
  * last operation as `PUT /projects/{project}/networks/{name}/constraints`
- * checks them. With a stale `If-Match`, an operation the
- * network refuses, or a delete still required, is answered 412, so the
- * client re-reads first. An invalid name or a series in a body, and a
- * required reference left naming no component, are answered 422 whatever
- * the version.
+ * checks them. A batch that sends `constraints` is guarded on the version
+ * it read, as that route is: another save landing meanwhile is answered
+ * 409 `version-conflict`, or 412 with an `If-Match`.
+ *
+ * With a stale `If-Match`, an operation the network refuses, or a delete
+ * still required, is answered 412, so the client re-reads first. An
+ * invalid name or a series in a body, and a required reference left
+ * naming no component, are answered 422 whatever the version.
  * A failing operation writes nothing, and the problem names it: `detail`
  * starts with `operations[<n>]`, and each `errors` entry is located as
  * `operations[<n>].<field>`.
@@ -542,11 +545,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * one): all of them or none. `constraints`, when sent, replaces the
  * network's custom constraints in the same version, checked after the
  * last operation as `PUT /projects/{project}/networks/{name}/constraints`
- * checks them. With a stale `If-Match`, an operation the
- * network refuses, or a delete still required, is answered 412, so the
- * client re-reads first. An invalid name or a series in a body, and a
- * required reference left naming no component, are answered 422 whatever
- * the version.
+ * checks them. A batch that sends `constraints` is guarded on the version
+ * it read, as that route is: another save landing meanwhile is answered
+ * 409 `version-conflict`, or 412 with an `If-Match`.
+ *
+ * With a stale `If-Match`, an operation the network refuses, or a delete
+ * still required, is answered 412, so the client re-reads first. An
+ * invalid name or a series in a body, and a required reference left
+ * naming no component, are answered 422 whatever the version.
  * A failing operation writes nothing, and the problem names it: `detail`
  * starts with `operations[<n>]`, and each `errors` entry is located as
  * `operations[<n>].<field>`.
@@ -628,11 +634,14 @@ export const useEditComponentsWithJson = <TError = ErrorType<Error>,
  * one): all of them or none. `constraints`, when sent, replaces the
  * network's custom constraints in the same version, checked after the
  * last operation as `PUT /projects/{project}/networks/{name}/constraints`
- * checks them. With a stale `If-Match`, an operation the
- * network refuses, or a delete still required, is answered 412, so the
- * client re-reads first. An invalid name or a series in a body, and a
- * required reference left naming no component, are answered 422 whatever
- * the version.
+ * checks them. A batch that sends `constraints` is guarded on the version
+ * it read, as that route is: another save landing meanwhile is answered
+ * 409 `version-conflict`, or 412 with an `If-Match`.
+ *
+ * With a stale `If-Match`, an operation the network refuses, or a delete
+ * still required, is answered 412, so the client re-reads first. An
+ * invalid name or a series in a body, and a required reference left
+ * naming no component, are answered 422 whatever the version.
  * A failing operation writes nothing, and the problem names it: `detail`
  * starts with `operations[<n>]`, and each `errors` entry is located as
  * `operations[<n>].<field>`.
@@ -746,11 +755,14 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * one): all of them or none. `constraints`, when sent, replaces the
  * network's custom constraints in the same version, checked after the
  * last operation as `PUT /projects/{project}/networks/{name}/constraints`
- * checks them. With a stale `If-Match`, an operation the
- * network refuses, or a delete still required, is answered 412, so the
- * client re-reads first. An invalid name or a series in a body, and a
- * required reference left naming no component, are answered 422 whatever
- * the version.
+ * checks them. A batch that sends `constraints` is guarded on the version
+ * it read, as that route is: another save landing meanwhile is answered
+ * 409 `version-conflict`, or 412 with an `If-Match`.
+ *
+ * With a stale `If-Match`, an operation the network refuses, or a delete
+ * still required, is answered 412, so the client re-reads first. An
+ * invalid name or a series in a body, and a required reference left
+ * naming no component, are answered 422 whatever the version.
  * A failing operation writes nothing, and the problem names it: `detail`
  * starts with `operations[<n>]`, and each `errors` entry is located as
  * `operations[<n>].<field>`.

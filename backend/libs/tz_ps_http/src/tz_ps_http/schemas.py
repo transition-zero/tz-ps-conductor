@@ -637,7 +637,8 @@ class ComponentBatch(BaseModel):
 class ComponentDraft(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    version_id: Annotated[str, Field(min_length=1)]
+    version_id: Annotated[str, Field(min_length=1, pattern=r"^[^@]")]
+    """A stored version: a leading `@` is a reserved name such as `@latest`."""
     operations: list[ComponentOperation]
 
 

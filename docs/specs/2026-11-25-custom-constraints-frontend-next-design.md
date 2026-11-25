@@ -4,7 +4,7 @@
 
 `frontend-next/` is to have every feature of `frontend/`, and then `frontend/` is retired. This epic brings over **custom constraints**: the list, the expression editor, the live check, and the results of a solve. A modeller adds, edits and deletes a network's custom constraints in the Components tab, in the same draft as their component edits, saves them in one version, and reads each constraint's value, slack, dual and binding once the network is solved.
 
-The design prototype predates custom constraints and draws none of this. The screens are drawn in its patterns and in #2521's field styling, in the mockups below (canvas: https://claude.ai/artifact/3Gend4TEwr31ZyX52GbXFX).
+The design prototype predates custom constraints and draws none of this. The screens are drawn in its patterns and in #2521's field styling, in the mockups on the epic, #2537 (canvas: https://claude.ai/artifact/3Gend4TEwr31ZyX52GbXFX).
 
 `frontend/` is the reference implementation for behaviour:
 

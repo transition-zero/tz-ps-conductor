@@ -1744,7 +1744,11 @@ components:
         version_id:
           type: string
           minLength: 1
-          description: The version the operations were made on.
+          pattern: '^[^@]'
+          description: >-
+            The stored version the operations were made on, as a version's
+            `version_id` names it. A reserved name such as `@latest` is refused
+            with 422.
         operations:
           type: array
           items: {$ref: '#/components/schemas/ComponentOperation'}
@@ -2349,8 +2353,9 @@ components:
             The saved version's title. A blank title, or one with a line break, is
             rejected with 422, since a version keeps only its title's first line.
             Left out, the title counts the operations, as `edit 3 components`,
-            followed by ` and replace constraints` when `constraints` is sent;
-            with no operation it is `replace constraints`.
+            followed by ` and replace constraints` when `constraints` changes the
+            network's list; with no operation it is `replace constraints`, or
+            `update series` for a form whose constraints change nothing.
         description:
           type: string
           description: >-
@@ -6747,11 +6752,14 @@ paths:
         one): all of them or none. `constraints`, when sent, replaces the
         network's custom constraints in the same version, checked after the
         last operation as `PUT /projects/{project}/networks/{name}/constraints`
-        checks them. With a stale `If-Match`, an operation the
-        network refuses, or a delete still required, is answered 412, so the
-        client re-reads first. An invalid name or a series in a body, and a
-        required reference left naming no component, are answered 422 whatever
-        the version.
+        checks them. A batch that sends `constraints` is guarded on the version
+        it read, as that route is: another save landing meanwhile is answered
+        409 `version-conflict`, or 412 with an `If-Match`.
+
+        With a stale `If-Match`, an operation the network refuses, or a delete
+        still required, is answered 412, so the client re-reads first. An
+        invalid name or a series in a body, and a required reference left
+        naming no component, are answered 422 whatever the version.
         A failing operation writes nothing, and the problem names it: `detail`
         starts with `operations[<n>]`, and each `errors` entry is located as
         `operations[<n>].<field>`.

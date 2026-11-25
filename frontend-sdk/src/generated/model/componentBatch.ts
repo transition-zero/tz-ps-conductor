@@ -66,7 +66,7 @@ export interface ComponentBatch {
   /** At least one, unless `constraints` is sent. */
   operations: ComponentOperation[];
   /**
-     * The saved version's title. A blank title, or one with a line break, is rejected with 422, since a version keeps only its title's first line. Left out, the title counts the operations, as `edit 3 components`, followed by ` and replace constraints` when `constraints` is sent; with no operation it is `replace constraints`.
+     * The saved version's title. A blank title, or one with a line break, is rejected with 422, since a version keeps only its title's first line. Left out, the title counts the operations, as `edit 3 components`, followed by ` and replace constraints` when `constraints` changes the network's list; with no operation it is `replace constraints`, or `update series` for a form whose constraints change nothing.
      * @minLength 1
      * @pattern ^[^\r\n]*$
      */

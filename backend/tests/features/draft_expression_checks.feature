@@ -56,6 +56,15 @@ Feature: Check and preview an expression against a draft
       | case                     | operations                                                                     | status | slug                | location           |
       | a component it lacks     | [{"op": "update", "type": "generators", "name": "ghost", "body": {}}]          | 404    | component-not-found | operations[0].name |
       | a component it holds     | [{"op": "create", "type": "generators", "name": "gas", "body": {"bus": "zone_1"}}] | 409 | component-exists    | operations[0].name |
+      | a bus it lacks           | [{"op": "create", "type": "generators", "name": "g", "body": {"bus": "nowhere"}}] | 422 | invalid-network-values | operations[0].bus |
+
+  Scenario: A draft names a stored version, never the latest
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the constraints [{"name": "cap", "expression": "sum(Generator.p_nom) <= 500"}] are checked against the draft [] on the version id "@latest"
+    Then the API answers 422
+    And the problem is a "validation-failed"
+    And the refusal locates "body.draft.version_id"
 
   Scenario: A draft on a version the network does not hold is refused
     Given a running API against an empty warehouse
@@ -101,11 +110,27 @@ Feature: Check and preview an expression against a draft
     And the preview names version "base"
     And the preview holds "gas: 50 then 50" over "components, time"
 
-  Scenario: A preview against a draft whose operations no longer apply is refused as its batch would be
+  Scenario Outline: A preview against a draft whose operations no longer apply is refused as its batch would be: <case>
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" over 2 timesteps
     When the current version of network "baseline" of "acme" is remembered as "base"
-    And "Generator.p_nom" is previewed as a constraint in the draft [{"op": "delete", "type": "generators", "name": "ghost"}] on version "base"
-    Then the API answers 404
-    And the problem is a "component-not-found"
-    And the refusal locates "operations[0].name"
+    And "Generator.p_nom" is previewed as a constraint in the draft <operations> on version "base"
+    Then the API answers <status>
+    And the problem is a "<slug>"
+    And the refusal locates "<location>"
+
+    Examples:
+      | case                 | operations                                                                        | status | slug                   | location           |
+      | a component it lacks | [{"op": "delete", "type": "generators", "name": "ghost"}]                          | 404    | component-not-found    | operations[0].name |
+      | a bus it lacks       | [{"op": "create", "type": "generators", "name": "g", "body": {"bus": "nowhere"}}] | 422    | invalid-network-values | operations[0].bus  |
+
+  Scenario: A preview against a draft of a solved network reads no result
+    Given a running API against an empty warehouse
+    And a succeeded run of the two-bus network in "acme"/"baseline"
+    When the current version of network "baseline" of "acme" is remembered as "base"
+    And "Generator.p" is previewed as a derived value
+    Then the API answers 200
+    And the preview holds "gas_north: 20 then 20, gas_south: 0 then 0, wind_north: 20 then 20" over "components, time"
+    When "Generator.p" is previewed as a derived value in the draft [] on version "base"
+    Then the API answers 200
+    And the preview has no value
