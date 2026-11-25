@@ -38,6 +38,11 @@ export function useMapInspect({
 			if (target?.container === element) close();
 		};
 	}, []);
+	// An open the prompt holds takes the version drawn when it is confirmed.
+	const latest = useRef(version);
+	useEffect(() => {
+		latest.current = version;
+	}, [version]);
 	const show = (next: Selection) => {
 		if (pane.current)
 			openInspector({
@@ -46,7 +51,7 @@ export function useMapInspect({
 				component: next.name,
 				project,
 				name,
-				version,
+				version: latest.current,
 				pinned,
 				container: pane.current,
 				returnFocus: section.current ?? pane.current,
