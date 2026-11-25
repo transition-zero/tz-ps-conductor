@@ -50,10 +50,10 @@ from tz_ps_models import (
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._run_values import (
-    RUN_VALUE_MEASURES_FILE,
     RUN_VALUES_DIRECTORY,
     RUN_VALUES_FILE,
-    parse_run_value_partition,
+    RUN_VALUES_INDEX_FILE,
+    find_run_value_folders,
     write_run_value_partitions,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
@@ -1045,9 +1045,8 @@ def find_run_values(
 ) -> Path | None:
     """The version's run values, extracted into ``scratch``, or None when the version
     holds none: one file when it was written before they were split by ``(kind, name)``,
-    and otherwise a directory holding the ``(kind, name)`` pairs of ``wanted``, or every
-    one. The directory holds the folder of every pair, extracted or not, which is where
-    ``read_run_value_names`` reads the names."""
+    and otherwise a directory holding its index and the ``(kind, name)`` pairs of
+    ``wanted``, or every one."""
     held = find_run_values_entry(root, commit_sha)
     if held is None:
         return None
@@ -1057,13 +1056,16 @@ def find_run_values(
         return destination
     directory = scratch / RUN_VALUES_DIRECTORY
     directory.mkdir(parents=True, exist_ok=True)
-    for path, blob_sha in list_blobs(root, held.sha):
-        (directory / path).parent.mkdir(parents=True, exist_ok=True)
-        if (
-            wanted is None
-            or not path.endswith(".parquet")
-            or (parse_run_value_partition(path) in wanted)
-        ):
+    blobs = list_blobs(root, held.sha)
+    index = dict(blobs).get(RUN_VALUES_INDEX_FILE)
+    if index is not None:
+        write_git_output(
+            ["cat-file", "-p", index], cwd=root, destination=directory / RUN_VALUES_INDEX_FILE
+        )
+    folders = None if wanted is None else find_run_value_folders(directory, wanted)
+    for path, blob_sha in blobs:
+        if path.endswith(".parquet") and (folders is None or path.split("/")[0] in folders):
+            (directory / path).parent.mkdir(parents=True, exist_ok=True)
             write_git_output(["cat-file", "-p", blob_sha], cwd=root, destination=directory / path)
     return directory
 
@@ -1133,13 +1135,15 @@ def find_run_values_ref_sha(root: Path, commit_sha: str) -> str:
     return find_ref_sha(root, build_run_values_ref(commit_sha)) or UNBORN
 
 
-def write_run_values_ref(
-    root: Path, commit_sha: str, run_values: Path, limits: DuckdbLimits, *, expected: str
-) -> None:
-    """Points the version's run values ref at a tree of ``run_values``' rows, split by
-    ``(kind, name)``. Raises GitCommandError when the ref no longer holds ``expected``,
-    which the caller reads before it reads the run values ``run_values`` was built from."""
-    tree_sha = write_tree(root, _write_run_value_blobs(root, run_values, limits))
+def write_run_values_tree(root: Path, run_values: Path, limits: DuckdbLimits) -> str:
+    """A tree of ``run_values``' rows, split by ``(kind, name)``, which no ref names yet."""
+    return write_tree(root, _write_run_value_blobs(root, run_values, limits))
+
+
+def write_run_values_ref(root: Path, commit_sha: str, tree_sha: str, *, expected: str) -> None:
+    """Points the version's run values ref at ``tree_sha``. Raises GitCommandError when the
+    ref no longer holds ``expected``, which the caller reads before it reads the run values
+    the tree was built from."""
     update_refs(root, [RefUpdate(build_run_values_ref(commit_sha), tree_sha, expected)])
 
 
@@ -1155,8 +1159,8 @@ def _write_run_value_blobs(root: Path, run_values: Path, limits: DuckdbLimits) -
                 strict=True,
             )
         )
-        measures = directory / RUN_VALUE_MEASURES_FILE
-        blobs[RUN_VALUE_MEASURES_FILE] = write_object(root, measures.read_bytes())
+        index = directory / RUN_VALUES_INDEX_FILE
+        blobs[RUN_VALUES_INDEX_FILE] = write_object(root, index.read_bytes())
         return blobs
 
 

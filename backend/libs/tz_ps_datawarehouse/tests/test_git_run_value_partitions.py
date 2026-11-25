@@ -4,8 +4,10 @@ and still answers."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from pathlib import Path
+import json
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import pytest
@@ -13,10 +15,12 @@ from tz_ps_datawarehouse import SolveResult
 from tz_ps_datawarehouse.adapters.outbound._run_values import (
     RUN_VALUES_DIRECTORY,
     RUN_VALUES_FILE,
+    RUN_VALUES_INDEX_FILE,
     copy_run_values,
-    parse_run_value_partition,
+    write_run_value_partitions,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_mirror import NetworkMirror
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
     GitJsonNetworkWarehouse,
     _build_segments,
@@ -43,18 +47,24 @@ from tz_ps_models import (
 
 KEY = NetworkKey(project="acme", name="baseline")
 
+# Longer than a folder name may be once percent-encoded, and the name a hive-partitioned
+# read takes for NULL.
+DUALS = {"é" * 130: 4.0, "__HIVE_DEFAULT_PARTITION__": 5.0}
+
 ROWS = [
     ("measure", "supply", "Generator", "gas", "north", None, 900.0),
     ("measure", "supply", "Generator", "gas", "north", 0, 500.0),
     ("measure", "supply", "Generator", "gas", "north", 1, 400.0),
     ("measure", "capex", "Generator", "gas", "north", None, 1000.0),
     ("dual", "cap/limit=a b", None, None, None, None, 3.0),
+    *(("dual", name, None, None, None, None, value) for name, value in DUALS.items()),
 ]
 
 NAMES = [
     RunValueName(RunValueKind.MEASURE, "capex"),
     RunValueName(RunValueKind.MEASURE, "supply"),
     RunValueName(RunValueKind.DUAL, "cap/limit=a b"),
+    *(RunValueName(RunValueKind.DUAL, name) for name in DUALS),
 ]
 
 SUPPLY = RunValuesQuery(names=frozenset({"supply"}), group_by=())
@@ -88,12 +98,25 @@ def _solve(warehouse: GitJsonNetworkWarehouse, build_solved_handover: Callable[.
     return info, solved
 
 
-def _list_held_partitions(root: Path, tree_ish: str) -> set[tuple[str, str]]:
-    return {
-        parse_run_value_partition(path)
-        for path, _ in _git.list_blobs(root, tree_ish)
+def _read_index(root: Path, tree_sha: str) -> dict[str, tuple[str, str]]:
+    held = json.loads(_git.read_blob(root, f"{tree_sha}:{RUN_VALUES_INDEX_FILE}"))
+    return {folder: (kind, name) for kind, name, folder in held["partitions"]}
+
+
+def _list_held_partitions(root: Path, tree_sha: str) -> set[tuple[str, str]]:
+    index = _read_index(root, tree_sha)
+    assert {
+        str(PurePosixPath(path).parent)
+        for path, _ in _git.list_blobs(root, tree_sha)
         if path.endswith(".parquet")
-    }
+    } == set(index)
+    return set(index.values())
+
+
+def _find_tree_sha(root: Path, version_id: str) -> str:
+    held = _git.find_run_values_entry(root, version_id)
+    assert held is not None
+    return held.sha
 
 
 class TestASolveSRunValues:
@@ -107,7 +130,7 @@ class TestASolveSRunValues:
         info, _ = _solve(warehouse, build_solved_handover)
 
         # Assert
-        assert _list_held_partitions(tmp_path, f"{info.version_id}:{RUN_VALUES_DIRECTORY}") == {
+        assert _list_held_partitions(tmp_path, _find_tree_sha(tmp_path, str(info.version_id))) == {
             (name.kind.value, name.name) for name in NAMES
         }
 
@@ -152,12 +175,14 @@ def _spy_on_extracted(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
 
 
 def test_a_read_of_one_measure_extracts_its_partition_alone(
+    tmp_path: Path,
     warehouse: GitJsonNetworkWarehouse,
     build_solved_handover: Callable[..., Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Arrange
-    _solve(warehouse, build_solved_handover)
+    info, _ = _solve(warehouse, build_solved_handover)
+    index = _read_index(tmp_path, _find_tree_sha(tmp_path, str(info.version_id)))
     extracted = _spy_on_extracted(monkeypatch)
 
     # Act
@@ -165,11 +190,32 @@ def test_a_read_of_one_measure_extracts_its_partition_alone(
 
     # Assert
     assert table.groups == SUPPLY_TOTAL
-    assert {
-        parse_run_value_partition(path.as_posix())
-        for path in extracted
-        if path.suffix == ".parquet"
-    } == {("measure", "supply")}
+    assert {index[path.parent.name] for path in extracted if path.suffix == ".parquet"} == {
+        ("measure", "supply")
+    }
+
+
+@pytest.mark.parametrize("name", list(DUALS), ids=["long", "hive-default"])
+def test_a_dual_of_any_name_reads_back_before_and_after_a_failure_is_recorded(
+    tmp_path: Path,
+    warehouse: GitJsonNetworkWarehouse,
+    build_solved_handover: Callable[..., Any],
+    name: str,
+) -> None:
+    # Arrange
+    info, _ = _solve(warehouse, build_solved_handover)
+    query = RunValuesQuery(kind=RunValueKind.DUAL, names=frozenset({name}), group_by=())
+    before = warehouse.read_run_values(KEY, query).groups
+    failure = MeasureFailure(measure="emissions", reason="boom", application_version="1")
+
+    # Act
+    warehouse.record_measure_failures(KEY, [failure], version_id=info.version_id)
+
+    # Assert
+    expected = (RunValueGroup(name, (), DUALS[name], None),)
+    assert before == expected
+    assert warehouse.read_run_values(KEY, query).groups == expected
+    assert JsonNetworkWarehouse(tmp_path).read_run_values(KEY, query).groups == expected
 
 
 def test_the_names_and_failures_are_read_without_extracting_a_partition(
@@ -211,6 +257,44 @@ def test_run_values_added_later_are_held_by_kind_and_name(
     ref_sha = _git.find_ref_sha(tmp_path, _git.build_run_values_ref(str(version_id)))
     assert ref_sha is not None
     assert _list_held_partitions(tmp_path, ref_sha) == {("measure", "supply"), ("measure", "capex")}
+
+
+def test_run_values_added_later_are_split_outside_the_record_lock(
+    warehouse: GitJsonNetworkWarehouse,
+    build_solved_handover: Callable[..., Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    version_id = warehouse.get_record(KEY).version.version_id
+    added = build_solved_handover(
+        run_values=ROWS[:4], computed_measures=("supply", "capex"), prefix="measures/run-1"
+    ).handover.run_values
+    holding: list[bool] = [False]
+    real_hold = NetworkMirror.hold
+
+    @contextmanager
+    def hold(mirror: NetworkMirror, key: NetworkKey) -> Iterator[None]:
+        with real_hold(mirror, key):
+            holding[0] = True
+            try:
+                yield
+            finally:
+                holding[0] = False
+
+    split_under_lock: list[bool] = []
+
+    def record(*args: Any) -> None:
+        split_under_lock.append(holding[0])
+        write_run_value_partitions(*args)
+
+    monkeypatch.setattr(NetworkMirror, "hold", hold)
+    monkeypatch.setattr(_git, "write_run_value_partitions", record)
+
+    # Act
+    warehouse.update_run_values(KEY, added, version_id=version_id)
+
+    # Assert
+    assert split_under_lock == [False]
 
 
 class TestAVersionWrittenAsOneFile:

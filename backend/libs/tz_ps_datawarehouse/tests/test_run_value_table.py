@@ -13,9 +13,9 @@ from tz_ps_models import RunValueGroup, RunValuesQuery
 
 
 class _WatchedConnection:
-    def __init__(self, connection: duckdb.DuckDBPyConnection, batches: list[str]) -> None:
+    def __init__(self, connection: duckdb.DuckDBPyConnection, statements: list[str]) -> None:
         self._connection = connection
-        self._batches = batches
+        self._statements = statements
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._connection, name)
@@ -26,8 +26,12 @@ class _WatchedConnection:
     def __exit__(self, *raised: object) -> None:
         self._connection.close()
 
+    def execute(self, statement: str, *arguments: Any) -> Any:
+        self._statements.append(statement)
+        return self._connection.execute(statement, *arguments)
+
     def executemany(self, statement: str, *arguments: Any) -> Any:
-        self._batches.append(statement)
+        self._statements.append(statement)
         return self._connection.executemany(statement, *arguments)
 
 
@@ -52,11 +56,11 @@ def test_the_components_reach_duckdb_in_one_statement(
             {"component_type": "Generator", "name": "wind", "carrier": "wind"},
         ]
     }
-    batches: list[str] = []
+    statements: list[str] = []
     monkeypatch.setattr(
         _run_values,
         "_open_connection",
-        lambda limits: _WatchedConnection(_open_connection(limits), batches),
+        lambda limits: _WatchedConnection(_open_connection(limits), statements),
     )
 
     # Act
@@ -72,4 +76,9 @@ def test_the_components_reach_duckdb_in_one_statement(
         RunValueGroup("supply", ("gas",), 8.0, None),
         RunValueGroup("supply", ("wind",), 2.0, None),
     )
-    assert batches == []
+    built = [
+        statement
+        for statement in statements
+        if statement.upper().startswith(("CREATE TABLE COMPONENTS", "INSERT INTO COMPONENTS"))
+    ]
+    assert len(built) == 1
