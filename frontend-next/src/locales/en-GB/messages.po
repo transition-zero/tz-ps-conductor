@@ -62,6 +62,11 @@ msgstr "{0, plural, one {# {one} changed} other {# {other} changed}}"
 msgid "{0, plural, one {# {one} in the table isn't in the file and stays as it is} other {# {other} in the table aren't in the file and stay as they are}}"
 msgstr "{0, plural, one {# {one} in the table isn't in the file and stays as it is} other {# {other} in the table aren't in the file and stay as they are}}"
 
+#. placeholder {0}: shown.matched
+#: src/features/expressions/expression-reference.tsx
+msgid "{0, plural, one {# {one}} other {# {many}}}"
+msgstr "{0, plural, one {# {one}} other {# {many}}}"
+
 #. placeholder {0}: plan?.columns ?? 0
 #: src/features/components/import-dialog.tsx
 msgid "{0, plural, one {# column} other {# columns}}"
@@ -86,11 +91,6 @@ msgstr "{0, plural, one {# component refers to them. It is deleted with them.} o
 #: src/features/history/compare-table.tsx
 msgid "{0, plural, one {# component removed} other {# components removed}}"
 msgstr "{0, plural, one {# component removed} other {# components removed}}"
-
-#. placeholder {0}: shown.matched
-#: src/features/expressions/expression-reference.tsx
-msgid "{0, plural, one {# component} other {# components}}"
-msgstr "{0, plural, one {# component} other {# components}}"
 
 #. placeholder {0}: fields.length
 #: src/features/drafts/draft-change-list.tsx
@@ -330,6 +330,14 @@ msgstr "{added} added"
 #: src/features/components/import-dialog.tsx
 msgid "{addedCount} added"
 msgstr "{addedCount} added"
+
+#: src/features/expressions/reading.ts
+msgid "{attribute} of {subject}"
+msgstr "{attribute} of {subject}"
+
+#: src/features/expressions/reading.ts
+msgid "{attribute} of the {step} of {subject}"
+msgstr "{attribute} of the {step} of {subject}"
 
 #: src/features/map/map-filter-chip.tsx
 msgid "{bus} bus"
@@ -676,6 +684,10 @@ msgstr "{h}h {m}m"
 msgid "{head} and {last}"
 msgstr "{head} and {last}"
 
+#: src/features/expressions/reading.ts
+msgid "{held} and {next}"
+msgstr "{held} and {next}"
+
 #: src/lib/relative-time.ts
 msgid "{hours}h ago"
 msgstr "{hours}h ago"
@@ -683,6 +695,34 @@ msgstr "{hours}h ago"
 #: src/features/components/import-dialog.tsx
 msgid "{kept, plural, one {Series · # step} other {Series · # steps}}"
 msgstr "{kept, plural, one {Series · # step} other {Series · # steps}}"
+
+#: src/features/expressions/reading.ts
+msgid "{key} is {values}"
+msgstr "{key} is {values}"
+
+#: src/features/expressions/reading.ts
+msgid "{key} is above {value}"
+msgstr "{key} is above {value}"
+
+#: src/features/expressions/reading.ts
+msgid "{key} is at least {value}"
+msgstr "{key} is at least {value}"
+
+#: src/features/expressions/reading.ts
+msgid "{key} is at most {value}"
+msgstr "{key} is at most {value}"
+
+#: src/features/expressions/reading.ts
+msgid "{key} is below {value}"
+msgstr "{key} is below {value}"
+
+#: src/features/expressions/reading.ts
+msgid "{key} is not {values}"
+msgstr "{key} is not {values}"
+
+#: src/features/expressions/reading.ts
+msgid "{key} matches {values}"
+msgstr "{key} matches {values}"
 
 #: src/features/components/delete-dialog.tsx
 msgid "{kind} {name}'s {attribute} will name nothing."
@@ -766,9 +806,17 @@ msgstr "{listed} names a unit other than its field's and is ignored."
 msgid "{m}m {s}s"
 msgstr "{m}m {s}s"
 
+#: src/features/expressions/reading.ts
+msgid "{measure} of {subject}"
+msgstr "{measure} of {subject}"
+
 #: src/lib/relative-time.ts
 msgid "{minutes}m ago"
 msgstr "{minutes}m ago"
+
+#: src/features/expressions/expression-reference.tsx
+msgid "{more, plural, one {{names} and # more} other {{names} and # more}}"
+msgstr "{more, plural, one {{names} and # more} other {{names} and # more}}"
 
 #: src/features/component-panel/form-panel.tsx
 msgid "{more} more"
@@ -888,9 +936,9 @@ msgstr "{name} row actions"
 msgid "{name}: {error}"
 msgstr "{name}: {error}"
 
-#: src/features/expressions/expression-reference.tsx
-msgid "{names} and {count} more"
-msgstr "{names} and {count} more"
+#: src/features/expressions/reading.ts
+msgid "{name}'s {step}"
+msgstr "{name}'s {step}"
 
 #: src/features/drafts/move-on-rename.ts
 msgid "{network} in {to} already had a draft in this browser, so the draft made in {from} was not moved."
@@ -913,6 +961,10 @@ msgstr "{only}: {before} → {after}"
 msgid "{other_snapshots, plural, one {+# other snapshot} other {+# other snapshots}}"
 msgstr "{other_snapshots, plural, one {+# other snapshot} other {+# other snapshots}}"
 
+#: src/features/expressions/use-local-check.ts
+msgid "{owner} has no attribute {name}."
+msgstr "{owner} has no attribute {name}."
+
 #: src/features/components/import-dialog.tsx
 msgid "{planRows} · {planColumns}"
 msgstr "{planRows} · {planColumns}"
@@ -920,6 +972,10 @@ msgstr "{planRows} · {planColumns}"
 #: src/features/drafts/utils.ts
 msgid "{points, plural, one {Curve · # point} other {Curve · # points}}"
 msgstr "{points, plural, one {Curve · # point} other {Curve · # points}}"
+
+#: src/features/expressions/reading.ts
+msgid "{rest} or {last}"
+msgstr "{rest} or {last}"
 
 #: src/features/runs/run-status-label.tsx
 msgid "{s}s"
@@ -970,6 +1026,10 @@ msgstr "{steps, plural, one {Series · # step} other {Series · # steps}}"
 msgid "{taken} is taken in {on}"
 msgstr "{taken} is taken in {on}"
 
+#: src/features/expressions/reading.ts
+msgid "{text}, at each timestep"
+msgstr "{text}, at each timestep"
+
 #: src/features/drafts/move-on-rename.ts
 msgid "{to} already had a draft in this browser, so the draft made on {from} was not moved."
 msgstr "{to} already had a draft in this browser, so the draft made on {from} was not moved."
@@ -1017,6 +1077,10 @@ msgstr "{total} series changed length"
 #: src/features/history/compare-table.tsx
 msgid "{total} series removed"
 msgstr "{total} series removed"
+
+#: src/features/expressions/reading.ts
+msgid "{type} {name}"
+msgstr "{type} {name}"
 
 #. placeholder {0}: target.component
 #: src/features/inspector/component-inspector.tsx
@@ -1132,9 +1196,17 @@ msgstr "A quantity, a comparison, then a number or another quantity."
 msgid "A quantity, or a reading of one over time or over components."
 msgstr "A quantity, or a reading of one over time or over components."
 
+#: src/features/expressions/reading.ts
+msgid "A result."
+msgstr "A result."
+
 #: src/features/drafts/store.ts
 msgid "A tab opened before an update holds them."
 msgstr "A tab opened before an update holds them."
+
+#: src/features/expressions/reading.ts
+msgid "A variable."
+msgstr "A variable."
 
 #: src/features/drafts/save-version-dialog.tsx
 msgid "A version needs a title."
@@ -1283,6 +1355,10 @@ msgstr "An earlier version is read-only."
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "An empty label sits in this range, so a slice cannot keep it. Choose a range without it."
 msgstr "An empty label sits in this range, so a slice cannot keep it. Choose a range without it."
+
+#: src/features/expressions/reading.ts
+msgid "An input."
+msgstr "An input."
 
 #: src/components/data-grid/locale-text.ts
 msgid "AND"
@@ -1675,6 +1751,7 @@ msgid "Completions"
 msgstr "Completions"
 
 #: src/features/components/components-page.tsx
+#: src/features/expressions/expression-reference.tsx
 msgctxt "a single component of an unknown type, inside a sentence"
 msgid "component"
 msgstr "component"
@@ -1695,6 +1772,11 @@ msgstr "Component table"
 #: src/features/map/map-table.tsx
 msgid "Component types"
 msgstr "Component types"
+
+#: src/features/expressions/expression-reference.tsx
+msgctxt "components of an unknown type, inside a sentence"
+msgid "components"
+msgstr "components"
 
 #: src/features/networks/network-facts.tsx
 #: src/features/shell/network-tabs.tsx
@@ -1951,6 +2033,10 @@ msgstr "Could not slice the time axis. Try again."
 #: src/features/runs/solve-form.tsx
 msgid "Could not start the solve. Try again."
 msgstr "Could not start the solve. Try again."
+
+#: src/features/expressions/expression-problems.tsx
+msgid "Couldn't check: {reason}"
+msgstr "Couldn't check: {reason}"
 
 #: src/features/components/components-page.tsx
 msgid "Couldn't import {refused}."
@@ -2313,6 +2399,14 @@ msgstr "Duplicate…"
 msgid "e.g. {example}"
 msgstr "e.g. {example}"
 
+#: src/features/expressions/reading.ts
+msgid "each {type} named {names}"
+msgstr "each {type} named {names}"
+
+#: src/features/expressions/reading.ts
+msgid "each {type} whose {clauses}"
+msgstr "each {type} whose {clauses}"
+
 #: src/features/networks/delete-networks-dialog.tsx
 msgid "Each is deleted with every version. Their runs are kept. This cannot be undone."
 msgstr "Each is deleted with every version. Their runs are kept. This cannot be undone."
@@ -2467,8 +2561,12 @@ msgid "Equals"
 msgstr "Equals"
 
 #: src/features/expressions/expression-problems.tsx
-msgid "Error"
-msgstr "Error"
+msgid "Error at {token}:"
+msgstr "Error at {token}:"
+
+#: src/features/expressions/expression-problems.tsx
+msgid "Error:"
+msgstr "Error:"
 
 #: src/features/palette/command-palette.tsx
 msgid "Esc"
@@ -2481,6 +2579,10 @@ msgstr "every"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Every"
 msgstr "Every"
+
+#: src/features/expressions/reading.ts
+msgid "every {type}"
+msgstr "every {type}"
 
 #: src/features/components/column-chooser.tsx
 msgid "Every component needs a name, so it can't be hidden"
@@ -4986,6 +5088,10 @@ msgstr "The panel adds up to {most} names at a time. Split them into lists of {m
 msgid "The saved version stays as it is."
 msgstr "The saved version stays as it is."
 
+#: src/features/expressions/expression-problems.tsx
+msgid "the server did not answer."
+msgstr "the server did not answer."
+
 #: src/features/networks/import-network-panel.tsx
 msgid "The server did not take the file. Try again."
 msgstr "The server did not take the file. Try again."
@@ -5029,6 +5135,10 @@ msgstr "Their {networks, plural, one {# network is} other {# networks are}} dele
 #: src/components/theme-toggle.tsx
 msgid "Theme"
 msgstr "Theme"
+
+#: src/features/expressions/use-local-check.ts
+msgid "There is no component type {name}."
+msgstr "There is no component type {name}."
 
 #: src/features/components/use-delete-components.ts
 msgid "these components"
@@ -5478,8 +5588,12 @@ msgid "Waiting"
 msgstr "Waiting"
 
 #: src/features/expressions/expression-problems.tsx
-msgid "Warning"
-msgstr "Warning"
+msgid "Warning at {token}:"
+msgstr "Warning at {token}:"
+
+#: src/features/expressions/expression-problems.tsx
+msgid "Warning:"
+msgstr "Warning:"
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "weekly"

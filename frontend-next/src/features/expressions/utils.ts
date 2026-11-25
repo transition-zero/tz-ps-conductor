@@ -1,6 +1,11 @@
+import {
+	underlined,
+	utf16Range,
+} from "@tz-ps-conductor/sdk/expressions/position";
 import type { AttributeWords } from "@tz-ps-conductor/sdk/expressions/reference";
 import type {
 	ComponentBody,
+	ConstraintCheckProblem,
 	FieldDescription,
 	FrameworkMeasures,
 	MeasureDescription,
@@ -76,4 +81,15 @@ export function wordsOf(
 		overTime: field.series_support !== "none",
 		references: targetOf(field),
 	};
+}
+
+/** The span a problem names, in UTF-16 units; none for a problem that names no place. */
+export function spanOf(
+	text: string,
+	{ position, end }: Pick<ConstraintCheckProblem, "position" | "end">,
+) {
+	if (position === null) return undefined;
+	return end === null
+		? underlined(text, position)
+		: utf16Range(text, position, end);
 }

@@ -11,8 +11,10 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useMemo } from "react";
 import type { ExpressionCheck } from "@/features/expressions/expression-editor";
+import { useLocalCheck } from "@/features/expressions/use-local-check";
 import { nameInUse } from "@/features/forms/names";
 import { useDebounced } from "@/hooks/use-debounced";
+import { problemOf } from "@/lib/errors";
 
 const CHECK_DELAY_MS = 400;
 
@@ -69,8 +71,9 @@ const refusalOf = (expression: string) =>
 
 /**
  * The check of the constraint at `at` of `constraints` (`constraints.length` for a new
- * one) as `name` and `expression`, against the network's saved version. A syntax error
- * is reported at once; the server is asked once the text has held still.
+ * one) as `name` and `expression`, against the network's saved version. What the browser
+ * finds from the registry is reported at once, and stands until the server, asked once
+ * the text has held still, answers for this text.
  */
 export function useConstraintCheck({
 	network,
@@ -79,7 +82,7 @@ export function useConstraintCheck({
 	name,
 	expression,
 }: {
-	network: Pick<Network, "project" | "name" | "version_id">;
+	network: Pick<Network, "project" | "name" | "framework" | "version_id">;
 	constraints: readonly Constraint[];
 	at: number;
 	name: string;
@@ -92,26 +95,31 @@ export function useConstraintCheck({
 		[constraints, at, settled],
 	);
 	const sendable =
+		at >= 0 &&
+		at <= constraints.length &&
 		settled.expression.trim() !== "" &&
 		refusalOf(settled.expression) === undefined;
 	const check = useQuery({
 		...constraintCheckQueryOptions(network, sent),
 		enabled: sendable,
 	});
+	const local = useLocalCheck({ network, mode: "constraint", expression });
 	const refusal = useMemo(() => refusalOf(expression), [expression]);
+	const current = settled.expression === expression;
 	const answered =
-		settled.expression === expression &&
-		check.isSuccess &&
-		!check.isPlaceholderData
+		current && check.isSuccess && !check.isPlaceholderData
 			? check.data.constraints[at]?.problems
 			: undefined;
-	return useMemo(
-		() => ({
-			problems:
-				refusal === undefined
-					? answered
-					: [{ severity: "error" as const, ...refusal }],
-		}),
-		[refusal, answered],
-	);
+	const failed = current && check.isError;
+	const problem = problemOf(check.error);
+	const detail = problem?.detail ?? problem?.title;
+	return useMemo(() => {
+		const problems =
+			refusal !== undefined
+				? [{ severity: "error" as const, ...refusal }]
+				: (answered ?? (local.length > 0 ? local : undefined));
+		return failed && refusal === undefined
+			? { problems, failure: { detail } }
+			: { problems };
+	}, [refusal, answered, local, failed, detail]);
 }

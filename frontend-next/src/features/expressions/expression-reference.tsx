@@ -3,10 +3,7 @@ import { useLingui } from "@lingui/react/macro";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { callAt } from "@tz-ps-conductor/sdk/expressions/call-at";
 import { signatureOf } from "@tz-ps-conductor/sdk/expressions/functions";
-import {
-	readReference,
-	referenceAt,
-} from "@tz-ps-conductor/sdk/expressions/reference";
+import { referenceAt } from "@tz-ps-conductor/sdk/expressions/reference";
 import type { ExpressionMode } from "@tz-ps-conductor/sdk/expressions/syntax";
 import type {
 	ExpressionPreview,
@@ -18,8 +15,12 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { Fragment, type ReactNode, useMemo } from "react";
 import { componentTypeQueryOptions } from "@/features/components/utils";
+import { CheckFailure } from "@/features/expressions/expression-problems";
+import { readingOf } from "@/features/expressions/reading";
 import { measuresOf, targetOf, wordsOf } from "@/features/expressions/utils";
+import { typeNoun, typeNounOne } from "@/features/networks/utils";
 import { useDebounced } from "@/hooks/use-debounced";
+import { problemOf } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 
 const PREVIEW_DELAY_MS = 400;
@@ -35,12 +36,15 @@ export interface ExpressionPreviewSource {
  * that reference matches, while `preview` is given.
  */
 export function ExpressionReference({
+	id,
 	network,
 	mode,
 	text,
 	cursor,
 	preview,
 }: {
+	/** Prefixes the ids of "At the cursor" and "Matches", which describe the box. */
+	id: string;
 	network: Pick<Network, "framework">;
 	mode: ExpressionMode;
 	text: string;
@@ -48,12 +52,13 @@ export function ExpressionReference({
 	cursor: number;
 	preview?: ExpressionPreviewSource;
 }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const { framework } = network;
 	const reference = useMemo(
 		() => referenceAt(text, cursor, mode),
 		[text, cursor, mode],
 	);
+	const previewed = useDebounced(reference?.text, PREVIEW_DELAY_MS);
 	const call = useMemo(() => callAt(text, cursor), [text, cursor]);
 	const types = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(framework),
@@ -94,7 +99,8 @@ export function ExpressionReference({
 	const reading =
 		reference === undefined
 			? undefined
-			: readReference(
+			: readingOf(
+					i18n,
 					reference,
 					(type, attribute) => {
 						const held =
@@ -117,9 +123,9 @@ export function ExpressionReference({
 				);
 
 	return (
-		<div aria-live="polite" className="flex flex-col gap-3">
+		<div className="flex flex-col gap-3">
 			{(reading !== undefined || signature !== undefined) && (
-				<Panel label={t`At the cursor`}>
+				<Panel id={`${id}-cursor`} label={t`At the cursor`}>
 					{call !== undefined && signature !== undefined && (
 						<div>
 							<p className="font-mono text-xs">
@@ -149,15 +155,30 @@ export function ExpressionReference({
 				</Panel>
 			)}
 			{reference !== undefined && preview !== undefined && (
-				<Matches reference={reference.text} preview={preview} />
+				<Matches
+					id={`${id}-matches`}
+					reference={reference.text}
+					previewed={previewed}
+					token={token}
+					preview={preview}
+				/>
 			)}
 		</div>
 	);
 }
 
-function Panel({ label, children }: { label: string; children: ReactNode }) {
+function Panel({
+	id,
+	label,
+	children,
+}: {
+	id: string;
+	label: string;
+	children: ReactNode;
+}) {
 	return (
 		<section
+			id={id}
 			aria-label={label}
 			className="flex flex-col gap-1.5 rounded-lg border bg-muted px-3 py-2.5 text-sm"
 		>
@@ -168,42 +189,71 @@ function Panel({ label, children }: { label: string; children: ReactNode }) {
 }
 
 function Matches({
+	id,
 	reference,
+	previewed,
+	token,
 	preview,
 }: {
+	id: string;
 	reference: string;
+	/** The reference once the cursor has settled on it. */
+	previewed: string | undefined;
+	/** The url token of the reference's type, which names its components. */
+	token: string | undefined;
 	preview: ExpressionPreviewSource;
 }) {
-	const { t, i18n } = useLingui();
-	const previewed = useDebounced(reference, PREVIEW_DELAY_MS);
+	const { t } = useLingui();
 	const read = useQuery({
 		queryKey: [...preview.queryKey, previewed],
-		queryFn: ({ signal }) => preview.read(previewed, signal),
+		queryFn: ({ signal }) => preview.read(previewed ?? "", signal),
+		enabled: previewed !== undefined,
 		placeholderData: keepPreviousData,
 	});
 	const shown =
 		previewed === reference && !read.isPlaceholderData ? read.data : undefined;
 	let body: ReactNode = null;
-	if (shown?.problem != null) {
+	if (previewed === reference && read.isError) {
+		const problem = problemOf(read.error);
+		body = <CheckFailure detail={problem?.detail ?? problem?.title} />;
+	} else if (shown?.problem != null) {
 		body = <p className="text-muted-foreground">{shown.problem.message}</p>;
 	} else if (shown !== undefined && shown.matched === 0) {
 		body = <p className="text-muted-foreground">{t`Matches nothing`}</p>;
 	} else if (shown !== undefined) {
 		const names = shown.components.map(({ component }) => component).join(", ");
 		const more = shown.matched - shown.components.length;
-		const count = i18n.number(more);
 		body = (
 			<p className="font-mono text-muted-foreground text-xs">
-				{more > 0 ? t`${names} and ${count} more` : names}
+				{more > 0
+					? plural(more, {
+							one: `${names} and # more`,
+							other: `${names} and # more`,
+						})
+					: names}
 			</p>
 		);
 	}
+	const one =
+		(token && typeNounOne(token)) ??
+		t({
+			message: "component",
+			context: "a single component of an unknown type, inside a sentence",
+		});
+	const many =
+		token === undefined
+			? t({
+					message: "components",
+					context: "components of an unknown type, inside a sentence",
+				})
+			: typeNoun(token);
 	const matched =
 		shown === undefined || shown.problem != null || shown.matched === 0
 			? undefined
-			: t`${plural(shown.matched, { one: "# component", other: "# components" })}`;
+			: plural(shown.matched, { one: `# ${one}`, other: `# ${many}` });
 	return (
 		<section
+			id={id}
 			aria-label={t`Matches`}
 			className="flex flex-col gap-1.5 rounded-lg border bg-muted px-3 py-2.5 text-sm"
 		>
