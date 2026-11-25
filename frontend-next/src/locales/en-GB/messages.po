@@ -43,6 +43,11 @@ msgstr "(unchanged)"
 msgid "{0, plural, one {{inUse} is already in use, so nothing was added.} other {{inUse} are already in use, so nothing was added.}}"
 msgstr "{0, plural, one {{inUse} is already in use, so nothing was added.} other {{inUse} are already in use, so nothing was added.}}"
 
+#. placeholder {0}: headers.length
+#: src/features/components/import-dialog.tsx
+msgid "{0, plural, one {{listed} is a statistic and is ignored.} other {# columns are statistics and are ignored: {listed}.}}"
+msgstr "{0, plural, one {{listed} is a statistic and is ignored.} other {# columns are statistics and are ignored: {listed}.}}"
+
 #. placeholder {0}: changed.length
 #: src/features/components/import-dialog.tsx
 msgid "{0, plural, one {# {one} changed} other {# {other} changed}}"
@@ -302,6 +307,12 @@ msgstr "{0} removed"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "{0} to {1}"
 msgstr "{0} to {1}"
+
+#. placeholder {0}: statistic.name
+#. placeholder {1}: statistic.problem.message
+#: src/features/components/use-statistic-values.ts
+msgid "{0}: {1}"
+msgstr "{0}: {1}"
 
 #: src/features/components/import-dialog.tsx
 msgid "{added} added"
@@ -702,6 +713,11 @@ msgstr "{label} is required."
 #: src/features/components/value-editor.tsx
 msgid "{label} of {component}"
 msgstr "{label} of {component}"
+
+#. placeholder {0}: missing.detail
+#: src/features/components/use-statistic-values.ts
+msgid "{label}: {0}"
+msgstr "{label}: {0}"
 
 #: src/features/history/use-section-text.ts
 msgid "{length, plural, one {# value} other {# values}}"
@@ -1413,6 +1429,14 @@ msgstr "Cancelled"
 msgid "Capacity"
 msgstr "Capacity"
 
+#: src/features/components/use-statistic-fields.ts
+msgid "Capacity factor"
+msgstr "Capacity factor"
+
+#: src/features/components/use-statistic-fields.ts
+msgid "Capex"
+msgstr "Capex"
+
 #: src/features/projects/projects-page.tsx
 msgid "Cards"
 msgstr "Cards"
@@ -1635,6 +1659,10 @@ msgstr "Components removed"
 #: src/features/shell/top-bar.tsx
 msgid "Conductor"
 msgstr "Conductor"
+
+#: src/features/components/use-statistic-fields.ts
+msgid "Congestion rent"
+msgstr "Congestion rent"
 
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
@@ -1878,6 +1906,11 @@ msgstr "Couldn't read the components this type refers to. Close and try again."
 msgid "Couldn't read the file. Choose it again."
 msgstr "Couldn't read the file. Choose it again."
 
+#: src/features/components/use-statistic-fields.ts
+#: src/features/components/use-statistic-values.ts
+msgid "Couldn't read the statistics."
+msgstr "Couldn't read the statistics."
+
 #: src/features/components/use-delete-components.ts
 msgid "Couldn't read what refers to {label}."
 msgstr "Couldn't read what refers to {label}."
@@ -1921,6 +1954,10 @@ msgstr "current version"
 #: src/features/shell/crumbs.tsx
 msgid "Current version"
 msgstr "Current version"
+
+#: src/features/components/use-statistic-fields.ts
+msgid "Curtailment"
+msgstr "Curtailment"
 
 #. placeholder {0}: points.length
 #: src/features/history/compare-table.tsx
@@ -2720,6 +2757,7 @@ msgstr "In progress"
 msgid "Infeasible"
 msgstr "Infeasible"
 
+#: src/features/components/use-statistic-fields.ts
 #: src/features/networks/installed-capacity.tsx
 msgid "Installed capacity"
 msgstr "Installed capacity"
@@ -2727,6 +2765,10 @@ msgstr "Installed capacity"
 #: src/features/networks/installed-capacity.tsx
 msgid "Installed capacity by carrier"
 msgstr "Installed capacity by carrier"
+
+#: src/features/components/use-statistic-fields.ts
+msgid "Installed energy capacity"
+msgstr "Installed energy capacity"
 
 #: src/features/runs/use-option-value-label.ts
 msgid "Interior point (ipm)"
@@ -2952,6 +2994,10 @@ msgctxt "component type"
 msgid "Load"
 msgstr "Load"
 
+#: src/features/components/use-statistic-fields.ts
+msgid "Load-weighted price"
+msgstr "Load-weighted price"
+
 #: src/features/networks/constraints-card.tsx
 msgid "Loading constraints"
 msgstr "Loading constraints"
@@ -3032,6 +3078,10 @@ msgstr "Map, full view"
 #: src/features/map/map-page.tsx
 msgid "Maps are available for PyPSA networks"
 msgstr "Maps are available for PyPSA networks"
+
+#: src/features/components/use-statistic-fields.ts
+msgid "Market value"
+msgstr "Market value"
 
 #: src/features/shell/feedback-form.tsx
 msgid "Mention the page you're on"
@@ -3612,6 +3662,18 @@ msgstr "Open v{solvedNumber}"
 msgid "Operation"
 msgstr "Operation"
 
+#: src/features/components/use-statistic-fields.ts
+msgid "Opex"
+msgstr "Opex"
+
+#: src/features/components/use-statistic-fields.ts
+msgid "Optimal capacity"
+msgstr "Optimal capacity"
+
+#: src/features/components/use-statistic-fields.ts
+msgid "Optimal energy capacity"
+msgstr "Optimal energy capacity"
+
 #: src/features/runs/option-rows.tsx
 msgid "Option name {number}"
 msgstr "Option name {number}"
@@ -3987,6 +4049,10 @@ msgstr "Retry"
 msgid "Retry the map refresh"
 msgstr "Retry the map refresh"
 
+#: src/features/components/use-statistic-fields.ts
+msgid "Revenue"
+msgstr "Revenue"
+
 #: src/features/components/component-grid.tsx
 msgid "Revert {label} of {component}"
 msgstr "Revert {label} of {component}"
@@ -4351,6 +4417,10 @@ msgstr "shunt impedances"
 msgid "Shunt impedances"
 msgstr "Shunt impedances"
 
+#: src/features/components/use-statistic-fields.ts
+msgid "Shut-down opex"
+msgstr "Shut-down opex"
+
 #: src/features/runs/use-option-value-label.ts
 msgid "Simplex"
 msgstr "Simplex"
@@ -4444,9 +4514,18 @@ msgstr "Stale draft."
 msgid "Start"
 msgstr "Start"
 
+#: src/features/components/use-statistic-fields.ts
+msgid "Start-up opex"
+msgstr "Start-up opex"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Starts"
 msgstr "Starts"
+
+#: src/features/components/column-chooser.tsx
+#: src/features/components/component-grid.tsx
+msgid "Statistics"
+msgstr "Statistics"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Step"
@@ -4530,6 +4609,10 @@ msgstr "Succeeded"
 #: src/features/shell/help-menu.tsx
 msgid "Suggest an idea"
 msgstr "Suggest an idea"
+
+#: src/features/components/use-statistic-fields.ts
+msgid "Supply"
+msgstr "Supply"
 
 #: src/features/components/type-list.tsx
 msgid "Supply and demand"
@@ -5300,6 +5383,10 @@ msgstr "With == the total is held at the constant for {warnedNames}; a cap needs
 msgid "With == the total is held at the constant; a cap needs <=."
 msgstr "With == the total is held at the constant; a cap needs <=."
 
+#: src/features/components/use-statistic-fields.ts
+msgid "Withdrawal"
+msgstr "Withdrawal"
+
 #: src/features/home/recent-runs.tsx
 msgid "Workflow run"
 msgstr "Workflow run"
@@ -5335,6 +5422,10 @@ msgstr "Your draft changed in another tab, so check it again."
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Your draft is as it was. Try again."
 msgstr "Your draft is as it was. Try again."
+
+#: src/features/components/column-chooser.tsx
+msgid "Your measures"
+msgstr "Your measures"
 
 #: src/features/drafts/use-stale-words.ts
 msgid "Your series edits sit on {seriesWere}."

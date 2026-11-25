@@ -387,6 +387,24 @@ test("a file with no name column is refused, and Change takes another", async ()
 	expect(dialog.getByRole("status")).toHaveTextContent("1 generator changed");
 });
 
+test("an export's statistic columns are statistics and are ignored", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	const dialog = await upload(
+		"name,p_nom,measure:curtailment,statistic:wind_share\nZ1 gas,1800,12,0.5\n",
+	);
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"2 columns are statistics and are ignored: measure:curtailment, statistic:wind_share.",
+		),
+	).toBeVisible();
+	expect(dialog.queryByText(/match no field/)).toBeNull();
+});
+
 test("Download template writes the name column and a column for each input field", async () => {
 	// Arrange
 	await open();

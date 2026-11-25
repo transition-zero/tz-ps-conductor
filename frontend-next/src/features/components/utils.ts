@@ -37,7 +37,7 @@ import {
 } from "@/features/drafts/draft";
 import { shownValue } from "@/features/drafts/utils";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
-import { isApiNotFound } from "@/lib/errors";
+import { isApiNotFound, problemOf } from "@/lib/errors";
 
 export function componentRowsQueryOptions(
 	project: string,
@@ -594,7 +594,8 @@ export function outputValuesBeside(
 	outputs: ComponentOutputs | undefined,
 	skip: ReadonlySet<string>,
 ): OutputValues {
-	const values: Record<string, Record<string, number>> = {};
+	// A component may be named `__proto__`.
+	const values: Record<string, Record<string, number>> = Object.create(null);
 	for (const [name, held] of Object.entries(outputs?.values ?? {})) {
 		if (!skip.has(name)) values[name] = held;
 	}
@@ -1285,3 +1286,92 @@ export function defaultOutputs(
 
 // A created row keeps its id through a rename, which changes its key.
 export const tickId = (row: DraftRow) => row.id ?? row.key;
+
+// The prefixes frontend/ gives a statistic column, so a column choice carries over.
+const MEASURE = "measure:";
+const CUSTOM = "statistic:";
+
+export type StatisticKind = "measure" | "custom";
+
+export function statisticKind(name: string): StatisticKind | undefined {
+	if (name.startsWith(MEASURE)) return "measure";
+	if (name.startsWith(CUSTOM)) return "custom";
+	return undefined;
+}
+
+export const isStatisticName = (name: string) =>
+	statisticKind(name) !== undefined;
+
+export const measureColumn = (measure: string) => MEASURE + measure;
+
+export const customColumn = (statistic: string) => CUSTOM + statistic;
+
+// The measure or custom statistic a statistic column reads.
+export const statisticOf = (column: string) =>
+	column.slice(column.indexOf(":") + 1);
+
+export function statisticField(
+	name: string,
+	displayName: string,
+	unit: string,
+	description: string,
+): FieldDescription {
+	return {
+		name,
+		display_name: displayName,
+		...(description !== "" && { description }),
+		value_type: "float",
+		unit: unit === "" ? null : unit,
+		default: null,
+		required: null,
+		series_support: "none",
+		is_output: true,
+		kind: "result",
+		curve: null,
+		references: null,
+		default_rank: null,
+		group: null,
+		paired_input: null,
+	};
+}
+
+const STORAGE_TYPES = ["Store", "StorageUnit"];
+
+export const defaultStatistics = (componentType: string): string[] =>
+	STORAGE_TYPES.includes(componentType)
+		? [
+				measureColumn("optimal_energy_capacity"),
+				measureColumn("installed_energy_capacity"),
+			]
+		: [];
+
+// `base` with each of `statistics` over it. `skip` keeps a component's statistics out,
+// not its values in `base`, which the caller leaves out itself.
+export function withStatistics(
+	base: OutputValues,
+	skip: ReadonlySet<string>,
+	...statistics: OutputValues[]
+): OutputValues {
+	const values: Record<
+		string,
+		Readonly<Record<string, number>>
+	> = Object.assign(Object.create(null), base);
+	for (const held of statistics) {
+		for (const [component, byColumn] of Object.entries(held)) {
+			if (!skip.has(component)) {
+				values[component] = { ...values[component], ...byColumn };
+			}
+		}
+	}
+	return values;
+}
+
+// What tells one failed read from another, for telling each once.
+export const signatureOf = (error: unknown) => {
+	const problem = problemOf(error);
+	return JSON.stringify([
+		problem?.type ?? null,
+		problem?.status ?? null,
+		problem?.detail ?? (error instanceof Error ? error.message : null),
+	]);
+};
