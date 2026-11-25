@@ -303,11 +303,20 @@ class _BuiltComponent(NamedTuple):
     problems: tuple[LocatedMessage, ...] = ()
 
 
+class _ImportedGroup(NamedTuple):
+    """``stopped_by`` is the fault that stopped the pass part way. The entry function
+    takes in the problems the pass found, and then raises that fault. A raise from inside
+    the pass loses those problems."""
+
+    kept: KeptProblems
+    stopped_by: Exception | None = None
+
+
 class _StaticRows(NamedTuple):
     """The curve pass skips a refused row, whose refusal is answered already and which
     has no component to carry a curve."""
 
-    kept: KeptProblems
+    imported: _ImportedGroup
     refused_components: frozenset[ComponentKey]
 
 
@@ -329,37 +338,44 @@ def _import_statics(
     refused: set[ComponentKey] = set()
     undeclared = _build_undeclared_columns(statics, declared)
     _log_case_clashes(undeclared, declared, component_type)
-    for position, component in enumerate(statics.itertuples(index=True)):
-        component_name = component[0]
-        ## Drop rows build_type_names_to_keep did not select.
-        if names_to_keep is not None and component_name not in names_to_keep:
-            continue
-        if _has_no_name(component_name):
-            # By position: an unnamed row's index label is not a safe lookup key.
-            populated_undeclared = [
-                column for column in undeclared if not _is_missing(statics.iloc[position][column])
-            ]
-            _log_unnamed_row(component, component_type, defaults, populated_undeclared)
-            continue
-        metadata = {
-            field: _as_python_scalar(getattr(component, field))
-            for field, default in defaults.items()
-            if _is_non_default(component, field, default)
-        }
+    try:
+        for position, component in enumerate(statics.itertuples(index=True)):
+            component_name = component[0]
+            ## Drop rows build_type_names_to_keep did not select.
+            if names_to_keep is not None and component_name not in names_to_keep:
+                continue
+            if _has_no_name(component_name):
+                # By position: an unnamed row's index label is not a safe lookup key.
+                populated_undeclared = [
+                    column
+                    for column in undeclared
+                    if not _is_missing(statics.iloc[position][column])
+                ]
+                _log_unnamed_row(component, component_type, defaults, populated_undeclared)
+                continue
+            metadata = {
+                field: _as_python_scalar(getattr(component, field))
+                for field, default in defaults.items()
+                if _is_non_default(component, field, default)
+            }
 
-        ## Build and validate a component
-        metadata["name"] = component_name
-        metadata["component_type"] = component_type
-        metadata["unmapped"] = _build_unmapped_values(
-            statics, component_name, undeclared, component_type
-        )
-        built = _build_component(metadata, component_type)
-        if built.component is None:
-            kept.add(built.problems)
-            refused.add(ComponentKey(name=str(component_name), component_type=component_type))
-            continue
-        base_model.add_or_replace(built.component)
-    return _StaticRows(kept, frozenset(refused))
+            ## Build and validate a component
+            metadata["name"] = component_name
+            metadata["component_type"] = component_type
+            metadata["unmapped"] = _build_unmapped_values(
+                statics, component_name, undeclared, component_type
+            )
+            built = _build_component(metadata, component_type)
+            if built.component is None:
+                kept.add(built.problems)
+                refused.add(ComponentKey(name=str(component_name), component_type=component_type))
+                continue
+            base_model.add_or_replace(built.component)
+    except (ValueError, TypeError) as failure:
+        # The entry function reads only these two as a fault in the file. A row that
+        # raises one must not take the problems of the rows before it.
+        return _StaticRows(_ImportedGroup(kept, failure), frozenset(refused))
+    return _StaticRows(_ImportedGroup(kept), frozenset(refused))
 
 
 def _build_component(metadata: dict[str, Any], component_type: str) -> _BuiltComponent:
@@ -486,7 +502,7 @@ def _import_one_component_group(
     components: Any,
     component_type: str,
     referenced: dict[str, set[str]],
-) -> KeptProblems:
+) -> _ImportedGroup:
     defaults = _build_component_defaults(components, component_type)
     declared = _build_declared_attributes(components, component_type)
     statics = _get_dataframe(components, "static", component_type)
@@ -501,8 +517,9 @@ def _import_one_component_group(
         )
 
     rows = _import_statics(base_model, statics, defaults, declared, component_type, names_to_keep)
-    import_curves(base_model, components, component_type, rows.refused_components)
-    return rows.kept
+    if rows.imported.stopped_by is None:
+        import_curves(base_model, components, component_type, rows.refused_components)
+    return rows.imported
 
 
 def _import_series(
@@ -549,9 +566,10 @@ def import_pypsa_network(pypsa_network: Any, *, name: str | None = None) -> Netw
             component_type = _find_imported_component_type(components)
             if component_type is None:
                 continue
-            kept.add_kept(
-                _import_one_component_group(base_model, components, component_type, referenced)
-            )
+            group = _import_one_component_group(base_model, components, component_type, referenced)
+            kept.add_kept(group.kept)
+            if group.stopped_by is not None:
+                raise group.stopped_by
         kept.add_kept(_import_series(base_model, pypsa_network, network_components))
     except StructuredTimestepsError as structured:
         # Every series would look misaligned against a time axis the network could not

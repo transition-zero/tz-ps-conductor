@@ -480,6 +480,23 @@ class TestAnErrorTheSeriesPassDoesNotType:
         assert [problem.type for problem in problems] == ["value-required"]
 
 
+class TestAnErrorOneRowOfAGroupDoesNotType:
+    def test_it_keeps_the_problems_the_earlier_rows_of_that_group_found(self) -> None:
+        # Arrange
+        # A list in a static column is a fault no pass of this rung types: pd.isna
+        # answers an array, whose truth test raises. The refused row comes first, so its
+        # problem is the only words the user has about the file.
+        network = _build_network(
+            [_build_generators({"solar": {"bus": 5}, "wind": {"p_max_pu": [1.0, 2.0]}})]
+        )
+
+        # Act
+        problems = _catch_problems(network)
+
+        # Assert
+        assert _list_places(problems) == [("value-required", "Generator", "solar", "bus")]
+
+
 class TestACurveOnARefusedComponent:
     def test_it_warns_nothing_about_a_component_the_refusal_already_explains(
         self, caplog: pytest.LogCaptureFixture

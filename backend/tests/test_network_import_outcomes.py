@@ -6,7 +6,7 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Protocol
 
 import numpy as np
 import pandas as pd
@@ -51,16 +51,26 @@ def _log_located_warning(message: str) -> None:
 
 
 class _Project:
+    def __init__(self, save_network: Callable[[], object] | None = None) -> None:
+        self._save_network = save_network
+
     def add_imported_network(self, *_: Any, **__: Any) -> Any:
+        if self._save_network is not None:
+            self._save_network()
         return SimpleNamespace(version_id="v1")
 
 
-BuildImports = Callable[[Callable[[], object]], NetworkImports]
+class BuildImports(Protocol):
+    def __call__(
+        self, read_file: Callable[[], object], save_network: Callable[[], object] | None = None
+    ) -> NetworkImports: ...
 
 
 @pytest.fixture
 def build_imports(monkeypatch: pytest.MonkeyPatch) -> BuildImports:
-    def build(read_file: Callable[[], object]) -> NetworkImports:
+    def build(
+        read_file: Callable[[], object], save_network: Callable[[], object] | None = None
+    ) -> NetworkImports:
         def load_uploaded_network_file(*_: Any, **__: Any) -> object:
             read_file()
             return SimpleNamespace()
@@ -82,7 +92,7 @@ def build_imports(monkeypatch: pytest.MonkeyPatch) -> BuildImports:
         # A staged path of one character would make the detail's path replacement rewrite
         # every other use of that character.
         staging = SimpleNamespace(build_path=lambda _: Path("/staged/0123.nc"))
-        projects = SimpleNamespace(get=lambda _: _Project())
+        projects = SimpleNamespace(get=lambda _: _Project(save_network))
         return NetworkImports(
             projects=projects,  # type: ignore[arg-type]
             store=store,
@@ -437,6 +447,10 @@ def test_an_imported_file_whose_investment_periods_are_weighted_warns_they_are_l
     assert "1.0 on 1 period, 0.5 on 1 period" in warning.message
 
 
+def _read_a_valid_file() -> None:
+    return None
+
+
 def _refuse_two_inconsistent_values() -> None:
     # The save check is the one step that raises this error now: the translate step
     # raises InvalidNetworkFileError, which carries its own slug for each problem.
@@ -452,7 +466,7 @@ def test_each_value_the_save_check_refuses_becomes_one_problem(
     build_imports: BuildImports,
 ) -> None:
     # Arrange
-    imports = build_imports(_refuse_two_inconsistent_values)
+    imports = build_imports(_read_a_valid_file, _refuse_two_inconsistent_values)
 
     # Act
     outcome = _import(imports, "import-1")
@@ -470,7 +484,7 @@ def test_each_value_the_save_check_refuses_becomes_one_problem(
 
 def test_a_refused_value_s_problem_says_what_to_do_next(build_imports: BuildImports) -> None:
     # Arrange
-    imports = build_imports(_refuse_two_inconsistent_values)
+    imports = build_imports(_read_a_valid_file, _refuse_two_inconsistent_values)
 
     # Act
     outcome = _import(imports, "import-1")
