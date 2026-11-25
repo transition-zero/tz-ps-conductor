@@ -68,7 +68,8 @@ jobs:
         run: git diff --exit-code -- src/routeTree.gen.ts
 
   # A two-core runner takes over 20 minutes for the whole suite and a slow one
-  # passes 30, so the suite runs in halves side by side.
+  # passes 30, and one half alone has come within minutes of 30, so the suite runs
+  # in thirds side by side.
   test:
     if: >-
       github.event_name != 'pull_request'
@@ -79,7 +80,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -99,4 +100,4 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Test
-        run: pnpm exec vitest run --shard=${{ matrix.shard }}/2
+        run: pnpm exec vitest run --shard=${{ matrix.shard }}/3

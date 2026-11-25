@@ -2230,7 +2230,8 @@ test("Enter straight after typing over an optional reference while its names loa
 	await userEvent.type(picker, "{Enter}");
 
 	// Assert
-	expect(screen.getByRole("combobox", { name: "Type of L1" })).toHaveValue("e");
+	expect(picker).toHaveAttribute("aria-expanded", "true");
+	expect(picker).toHaveValue("e");
 	expect(await stored()).toBeUndefined();
 });
 
