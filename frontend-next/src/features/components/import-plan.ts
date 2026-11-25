@@ -4,6 +4,7 @@ import type {
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
+	displayedPort,
 	familyMember,
 	gridFields,
 	isSet,
@@ -96,8 +97,8 @@ export type Ignored = "unknown" | "output" | "statistic" | "unmapped" | "unit";
 const UNIT_HEADER = /^(.*\S)\s*\[([^\]]*)\]$/;
 
 // A header names an attribute, then a port family's member, then a display name the
-// grid shows, then a field's or port's legacy display name, then any of those as
-// `name [unit]` in the field's unit.
+// grid shows or a port's member would have, then a field's or port's legacy display
+// name, then any of those as `name [unit]` in the field's unit.
 function mapColumns(
 	description: ComponentTypeDescription,
 	headers: readonly string[],
@@ -143,10 +144,23 @@ function mapColumns(
 		}
 		return undefined;
 	};
+	const byPortDisplay = (text: string): Match | undefined => {
+		for (const family of description.port_families) {
+			const base = description.fields.find((each) => each.name === family.base);
+			const port = base === undefined ? undefined : displayedPort(base, text);
+			const member =
+				port === undefined ? undefined : byField(`${family.name}${port}`);
+			if (member !== undefined) return member;
+		}
+		return undefined;
+	};
 	const byText = (text: string) => {
 		const shown = displayed.get(text);
 		return (
-			byKey(text) ?? (shown === undefined ? byLegacy(text) : asField(shown))
+			byKey(text) ??
+			(shown === undefined
+				? (byPortDisplay(text) ?? byLegacy(text))
+				: asField(shown))
 		);
 	};
 	const match = (header: string): Match => {

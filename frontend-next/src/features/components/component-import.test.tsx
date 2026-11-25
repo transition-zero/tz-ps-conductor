@@ -345,6 +345,7 @@ const describedAs = (
 
 test.each([
 	{
+		kind: "legacy",
 		type: "links",
 		plural: "links",
 		componentType: "Link",
@@ -361,6 +362,7 @@ test.each([
 		body: { bus0: "Z1", bus1: "Z2", bus2: "Z3", cyclic_delay2: false },
 	},
 	{
+		kind: "legacy",
 		type: "processes",
 		plural: "processes",
 		componentType: "Process",
@@ -373,8 +375,22 @@ test.each([
 		csv: "name,bus0,Bus2,Rate2\nNew electrolyser,Z1,Z3,0.7",
 		body: { bus0: "Z1", bus2: "Z3", rate2: 0.7 },
 	},
+	{
+		kind: "current",
+		type: "processes",
+		plural: "processes",
+		componentType: "Process",
+		fields: [
+			describedAs("bus0", "Bus 0", "string"),
+			describedAs("bus1", "Bus 1", "string"),
+			describedAs("rate1", "Transfer rate at bus 1", "float"),
+		],
+		families: [portFamily("bus", "bus1"), portFamily("rate", "rate1")],
+		csv: "name,bus0,Bus 2,Transfer rate at bus 2\nNew electrolyser,Z1,Z3,0.7",
+		body: { bus0: "Z1", bus2: "Z3", rate2: 0.7 },
+	},
 ])(
-	"a header in a port's legacy display name still names it on $type",
+	"a header in a port's $kind display name names it on $type",
 	async ({
 		type,
 		plural,

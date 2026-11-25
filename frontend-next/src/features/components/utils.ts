@@ -297,10 +297,17 @@ export function legacyKey(text: string): string | undefined {
 	return legacyDisplayName(key) === text ? key : undefined;
 }
 
+// The port number `text` names when `name` is a base's display name: the name with the
+// number in place of a trailing one, else after a space, as `memberField` names a member.
+function portIn(name: string, text: string): string | undefined {
+	const stem = /\d$/.test(name) ? name.replace(/\d+$/, "") : `${name} `;
+	const port = text.startsWith(stem) ? text.slice(stem.length) : "";
+	return isPortNumber(port) ? port : undefined;
+}
+
 /**
- * The port number of the member of `family` whose legacy display name `text` is: its
- * base's legacy name with the number in place of a trailing one, else after a space,
- * as `memberField` names it.
+ * The port number of the member of `family` whose legacy display name `text` is, as
+ * `memberField` would name it from the base's legacy name.
  *
  * @example legacyPort(link.cyclic_delay, "Cyclic Delay 2") // "2"; "Bus2" for bus1's is "2"
  */
@@ -308,10 +315,20 @@ export function legacyPort(
 	family: PortFamily,
 	text: string,
 ): string | undefined {
-	const base = legacyDisplayName(family.base);
-	const stem = /\d$/.test(base) ? base.replace(/\d+$/, "") : `${base} `;
-	const port = text.startsWith(stem) ? text.slice(stem.length) : "";
-	return isPortNumber(port) ? port : undefined;
+	return portIn(legacyDisplayName(family.base), text);
+}
+
+/**
+ * The port number of the member whose display name `text` is, as `memberField` names it
+ * from `base`'s display name, whether or not a row holds that member.
+ *
+ * @example displayedPort(bus1, "Bus 2") // "2" for a base named "Bus 1"
+ */
+export function displayedPort(
+	base: FieldDescription,
+	text: string,
+): string | undefined {
+	return portIn(base.display_name, text);
 }
 
 /**
