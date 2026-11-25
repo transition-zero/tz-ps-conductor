@@ -3,13 +3,16 @@ from __future__ import annotations
 import ast
 import copy
 import re
+import subprocess
 import tomllib
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
 import pytest
+from tz_ps_testing.paths import BACKEND
 
-_PYPROJECT = Path(__file__).parents[1] / "pyproject.toml"
+_PYPROJECT = BACKEND / "pyproject.toml"
 
 
 def _import_linter_config() -> dict[str, Any]:
@@ -388,9 +391,87 @@ def test_the_sdk_import_scan_finds_an_sdk_import(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    assert [hit.split(": ", 1)[1] for hit in _find_sdk_imports(tmp_path)] == [
+    assert [hit.rsplit(": ", 1)[1] for hit in _find_sdk_imports(tmp_path)] == [
         "opentelemetry.sdk.trace",
         "opentelemetry.exporter.otlp",
+    ]
+
+
+# The warehouse library owns SQLAlchemy and Alembic: it holds every engine, statement and
+# migration. import-linter reads a root package alone, and never a `tests/` directory, so
+# this scan is what holds the rule.
+_SQL_TOOLKITS = ("sqlalchemy", "alembic")
+_SQL_TOOLKIT_IMPORTERS = {
+    "libs/tz_ps_datawarehouse": "owns every engine, statement and migration",
+    "libs/tz_ps_durable_runner": (
+        "a start renames DBOS's rows of the former application name, and DBOSClient "
+        "takes the Engine that holds them"
+    ),
+    "libs/tz_ps_testing": (
+        "the answered_numbers fixture listens on SQLAlchemy's own Engine, and the "
+        "run-store writer holds a store at an old revision with Alembic"
+    ),
+}
+
+
+def _list_scanned_files() -> list[Path]:
+    """Every tracked `*.py` under `backend`, so a file outside `src` and `tests`, such as
+    one in `ci_scripts`, cannot import a toolkit unseen."""
+    listed = subprocess.run(
+        ["git", "ls-files", "*.py"], cwd=BACKEND, check=True, capture_output=True, text=True
+    )
+    return [BACKEND / line for line in listed.stdout.splitlines()]
+
+
+def _find_sql_toolkit_imports(paths: Iterable[Path]) -> list[tuple[Path, str]]:
+    """Each hit as its own path and a report, so a caller tests containment on the path
+    rather than on the report's text."""
+    found = []
+    for path in sorted(paths):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                names = [node.module]
+            else:
+                continue
+            for name in names:
+                if any(name == m or name.startswith(f"{m}.") for m in _SQL_TOOLKITS):
+                    found.append((path, f"{path}:{node.lineno}: {name}"))
+    return found
+
+
+def test_only_the_listed_files_import_sqlalchemy_or_alembic() -> None:
+    scanned = _list_scanned_files()
+    assert BACKEND / "libs/tz_ps_durable_runner/tests/test_sweep.py" in scanned
+    assert BACKEND / "ci_scripts/build_warehouses_before_snapshot_weightings.py" in scanned
+    allowed = [BACKEND / entry for entry in _SQL_TOOLKIT_IMPORTERS]
+    assert all(path.exists() for path in allowed), allowed
+
+    found = _find_sql_toolkit_imports(scanned)
+
+    assert found, scanned
+    assert [
+        report for path, report in found if not any(path.is_relative_to(a) for a in allowed)
+    ] == []
+
+
+def test_the_sql_toolkit_scan_finds_an_import(tmp_path: Path) -> None:
+    (tmp_path / "module.py").write_text(
+        "from sqlalchemy import text\n"
+        "import sqlalchemy.ext.asyncio\n"
+        "from alembic import command\n"
+        "from sqlalchemy_utils import nothing\n"
+        "import sqlite3\n",
+        encoding="utf-8",
+    )
+
+    found = _find_sql_toolkit_imports(tmp_path.rglob("*.py"))
+
+    assert [report.rsplit(": ", 1)[1] for _, report in found] == [
+        "sqlalchemy",
+        "sqlalchemy.ext.asyncio",
+        "alembic",
     ]
 
 
@@ -428,7 +509,7 @@ def test_the_private_import_scan_finds_a_private_import(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    assert [hit.split(": ", 1)[1] for hit in _find_private_imports(tmp_path)] == [
+    assert [hit.rsplit(": ", 1)[1] for hit in _find_private_imports(tmp_path)] == [
         "_hidden from tz_ps_two.thing",
         "_also_hidden from tz_ps_two",
     ]
