@@ -294,6 +294,39 @@ test("quick search skips the default of a required field an added row leaves emp
 	expect(screen.queryByTestId(gridTestId.cell("G9", "name"))).toBeNull();
 });
 
+test("Space ticks a required true/false field an added row leaves empty, whatever its default", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			generators: [
+				...FIELDS,
+				field("committable", {
+					value_type: "bool",
+					required: true,
+					default: true,
+					rank: 4,
+				}),
+			],
+			stores: FIELDS,
+		},
+		rows: { generators: GENERATORS, stores: [] },
+		versionRows: { generators: GENERATORS },
+	});
+	storeCreate({ bus: "Z1" });
+	await open();
+	await userEvent.click(
+		await screen.findByTestId(gridTestId.cell("G9", "committable")),
+	);
+
+	// Act
+	await userEvent.keyboard(" ");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [{ op: "create", name: "G9", body: { committable: true } }],
+	});
+});
+
 test("filling the required field lets Save through", async () => {
 	// Arrange
 	await open();
@@ -489,6 +522,7 @@ test("Save waits for the fields of each type the draft adds to", async () => {
 	const held = new Promise<void>((resolve) => {
 		release = resolve;
 	});
+	onTestFinished(release);
 	const answered: string[] = [];
 	let storesAsked = false;
 	server.use(
