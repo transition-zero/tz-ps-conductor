@@ -391,6 +391,13 @@ function effectiveParams(
 	return canonical(effective);
 }
 
+/** Whether two sets of solve options solve alike, an option left out at its default. */
+export const sameParams = (
+	options: readonly SolveOption[],
+	one: RunCreateSolveParams | undefined,
+	other: RunCreateSolveParams | undefined,
+) => effectiveParams(options, one) === effectiveParams(options, other);
+
 // A run read the results of the run that wrote its input version. A version no listed
 // run wrote, such as a saved one that kept its results, tells nothing, so it is no match.
 function readSameResults(
