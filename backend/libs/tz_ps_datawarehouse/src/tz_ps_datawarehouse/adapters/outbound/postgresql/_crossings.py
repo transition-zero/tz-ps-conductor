@@ -118,8 +118,7 @@ def copy_series_window(
     offset: int,
     end: int | None,
 ) -> None:
-    """As ``copy_series``, to a local file, keeping the snapshots from ``offset`` to ``end``
-    alone. PostgreSQL slices each array, so no other snapshot leaves it."""
+    """PostgreSQL slices each array, so no other snapshot leaves it."""
     with _open_attached(attachment) as connection:
         connection.execute(
             f"COPY ({_build_series_rows_query(row_ids, offset, end)}) "

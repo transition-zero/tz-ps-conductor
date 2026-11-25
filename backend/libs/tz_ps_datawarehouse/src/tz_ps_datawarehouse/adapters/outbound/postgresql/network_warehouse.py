@@ -753,8 +753,14 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             for row in rows.parameters
             if row.value_kind == SERIES and row.length and row.attribute == query.value.name
         ]
+        try:
+            document = rows.build_document(key)
+        except KeyError as unreadable:
+            raise_logged(
+                logger, CorruptRecordError(_build_record_identity(key, rows.found)), unreadable
+            )
         grouped = await asyncio.to_thread(
-            _read_grouped_values, self._attachment, rows.build_document(key), query, series
+            _read_grouped_values, self._attachment, document, query, series
         )
         await self._validate_still_held(key, rows.found)
         logger.debug("read grouped values of network %r (project %r)", key.name, key.project)
@@ -1236,7 +1242,8 @@ def _read_grouped_values(
         return read_grouped_values(document, query, attachment.limits)
     offset = query.time.offset
     end = None if query.time.limit is None else offset + query.time.limit
-    with TemporaryDirectory() as scratch:
+    attachment.limits.temp_directory.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=attachment.limits.temp_directory) as scratch:
         staged = Path(scratch) / "series.parquet"
         copy_series_window(attachment, staged, series, offset, end)
         return read_grouped_values(document, query, attachment.limits, series_files=[staged])

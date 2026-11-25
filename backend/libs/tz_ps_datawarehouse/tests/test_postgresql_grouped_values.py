@@ -1,13 +1,24 @@
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
-from tz_ps_datawarehouse import StorageConfig, Warehouse, WarehouseKind, build_warehouse
-from tz_ps_datawarehouse.adapters.outbound.postgresql import _crossings
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
+from tz_ps_datawarehouse import (
+    CorruptRecordError,
+    StorageConfig,
+    Warehouse,
+    WarehouseKind,
+    build_warehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.postgresql import _crossings, network_warehouse
 from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
+from tz_ps_datawarehouse.duckdb_limits import DUCKDB_TEMP_DIRECTORY
 from tz_ps_models import (
     ComponentModel,
     NetworkKey,
@@ -38,13 +49,20 @@ def warehouse(postgresql_url: str, tmp_path: Path) -> Iterator[Warehouse]:
     built.stop()
 
 
-def test_a_window_stages_only_its_own_snapshots(
-    warehouse: Warehouse,
-    postgresql_url: str,
-    read_postgresql: Callable[..., list[Any]],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # Arrange
+def _write_postgresql(url: str, statement: str) -> None:
+    async def run() -> None:
+        engine = create_async_engine(url, poolclass=NullPool)
+        try:
+            async with engine.begin() as connection:
+                await connection.execute(text(statement))
+        finally:
+            await engine.dispose()
+
+    asyncio.run(run())
+
+
+def _store(warehouse: Warehouse) -> None:
+    """g1 and g2 each hold ``p_max_pu`` as the series 0, 1, 2 and on."""
     warehouse.projects.create(ProjectModel(name=KEY.project))
     network = NetworkModel(
         project_name=KEY.project,
@@ -60,6 +78,20 @@ def test_a_window_stages_only_its_own_snapshots(
         )
         network.add_or_replace(component)
     warehouse.networks.add(network, "create network")
+
+
+def test_a_window_stages_only_its_own_snapshots(
+    warehouse: Warehouse,
+    postgresql_url: str,
+    read_postgresql: Callable[..., list[Any]],
+    answered_numbers: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The slice crosses through DuckDB's own connection, which ``answered_numbers`` cannot
+    see, so the statement it sends is read back here."""
+    # Arrange
+    _store(warehouse)
+    answered_numbers.clear()
     statements: list[str] = []
     build = _crossings._build_held_series_query
 
@@ -89,3 +121,49 @@ def test_a_window_stages_only_its_own_snapshots(
     ]
     assert staged == [2, 2]
     assert grouped.series[0].values == (48.0, 50.0)
+    assert answered_numbers == []
+
+
+def test_a_value_of_a_component_the_version_does_not_hold_is_a_corrupt_record(
+    warehouse: Warehouse, postgresql_url: str
+) -> None:
+    # Arrange
+    _store(warehouse)
+    _write_postgresql(postgresql_url, "UPDATE component SET name = 'gone' WHERE name = 'g1'")
+    query = ValueQuery(
+        "Generator",
+        QueriedValue(QueriedValueKind.ATTRIBUTE, "p_max_pu"),
+        ("component",),
+        varies_over_time=True,
+    )
+
+    # Act / Assert
+    with pytest.raises(CorruptRecordError):
+        warehouse.networks.read_grouped_values(KEY, query)
+
+
+def test_the_window_is_staged_under_the_configured_temp_directory(
+    warehouse: Warehouse, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    _store(warehouse)
+    staged: list[Path] = []
+    copy = _crossings.copy_series_window
+
+    def record(attachment: Any, target: Path, *arguments: Any) -> None:
+        staged.append(target)
+        copy(attachment, target, *arguments)
+
+    monkeypatch.setattr(network_warehouse, "copy_series_window", record)
+    query = ValueQuery(
+        "Generator",
+        QueriedValue(QueriedValueKind.ATTRIBUTE, "p_max_pu"),
+        ("time",),
+        varies_over_time=True,
+    )
+
+    # Act
+    warehouse.networks.read_grouped_values(KEY, query)
+
+    # Assert
+    assert [target.is_relative_to(tmp_path / DUCKDB_TEMP_DIRECTORY) for target in staged] == [True]
