@@ -14,6 +14,7 @@ import {
 import { getListFrameworkMethodsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
 	getCancelRunMockHandler,
+	getGetRunMockHandler,
 	getGetRunResponseMock,
 	getListNetworkMethodsMockHandler,
 	getListRunsMockHandler,
@@ -117,6 +118,11 @@ beforeEach(() => {
 		getListRunsMockHandler(() => {
 			runReads += 1;
 			return { items: runs, total: runs.length, limit: 1, offset: 0 };
+		}),
+		getGetRunMockHandler(({ params }) => {
+			const found = runs.find((each) => each.id === params.id);
+			if (found === undefined) throw new Error(`No run ${params.id}`);
+			return found;
 		}),
 	);
 });
@@ -750,11 +756,12 @@ test("the header shows a live run under a newer one that has finished, with Canc
 
 async function land(location: string, landed: Run) {
 	runs = [run("running", 5)];
-	await renderWithRouter({ initialLocation: location });
+	const rendered = await renderWithRouter({ initialLocation: location });
 	await screen.findByRole("link", { name: /^Running · / });
 	runs = [landed];
 	currentVersion = 6;
 	await act(() => vi.advanceTimersByTimeAsync(5000));
+	return rendered;
 }
 
 test.each([
@@ -777,10 +784,10 @@ test.each([
 	["Solve failed", run("failed", 0)],
 	["Solve cancelled.", run("cancelled", 0)],
 ])(
-	"a run that lands on another tab toasts %s, with Open to the Solve page",
+	"a run that lands on another tab toasts %s, with Open to that run on the Solve page",
 	async (words, landed) => {
 		// Act
-		await land(NETWORK, landed);
+		const { router } = await land(NETWORK, landed);
 
 		// Assert
 		expect(await screen.findByText(words)).toBeVisible();
@@ -790,6 +797,7 @@ test.each([
 				screen.getByRole("heading", { name: "Solve", level: 1 }),
 			).toBeVisible(),
 		);
+		expect(router.state.location.href).toBe(`${NETWORK}/solve?run=r1`);
 		await waitFor(() => expect(screen.queryByText(words)).toBeNull());
 	},
 );
@@ -865,10 +873,12 @@ test("a solve cancelled from the header, its toast gone before the runs read it 
 	expect(screen.queryByText("Solve cancelled.")).toBeNull();
 });
 
-test("a run that lands while an earlier version is open toasts, with Open to the Solve page", async () => {
+test("a run that lands while an earlier version is open toasts, with Open to that run on the Solve page", async () => {
 	// Arrange
 	runs = [run("running", 5)];
-	await renderWithRouter({ initialLocation: `${NETWORK}/versions/id4` });
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/versions/id4`,
+	});
 	await screen.findByRole("button", { name: "Restore this version…" });
 	await waitFor(() => expect(runReads).toBeGreaterThan(0));
 
@@ -884,12 +894,20 @@ test("a run that lands while an earlier version is open toasts, with Open to the
 			screen.getByRole("heading", { name: "Solve", level: 1 }),
 		).toBeVisible(),
 	);
+	expect(router.state.location.href).toBe(`${NETWORK}/solve?run=r1`);
 });
 
-test("a solve cancelled from another tab says so with Open to the Solve page", async () => {
+test("a solve cancelled from another tab says so with Open to that run on the Solve page", async () => {
 	// Arrange
 	server.use(getCancelRunMockHandler(() => run("cancelled")));
-	const dialog = await openCancel();
+	runs = [run("running", 121)];
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Cancel solve" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Cancel solve" }),
+	);
 
 	// Act
 	await userEvent.click(dialog.getByRole("button", { name: "Cancel solve" }));
@@ -902,4 +920,5 @@ test("a solve cancelled from another tab says so with Open to the Solve page", a
 			screen.getByRole("heading", { name: "Solve", level: 1 }),
 		).toBeVisible(),
 	);
+	expect(router.state.location.href).toBe(`${NETWORK}/solve?run=r1`);
 });

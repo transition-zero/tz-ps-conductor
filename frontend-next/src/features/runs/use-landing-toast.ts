@@ -37,7 +37,7 @@ export function useLandingToast(project: string, name: string) {
 			)
 				continue;
 			const id = solveToastId(run.id);
-			const actionProps = openSolve(project, name, id);
+			const actionProps = openSolve(project, name, run.id);
 			const objective =
 				run.objective == null
 					? undefined

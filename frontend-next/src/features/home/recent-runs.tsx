@@ -107,8 +107,9 @@ function RunCard({ run }: { run: Run }) {
 		);
 	return (
 		<Link
-			to="/projects/$project/networks/$name"
+			to="/projects/$project/networks/$name/solve"
 			params={{ project: run.network.project, name: run.network.name }}
+			search={{ run: run.id }}
 			className="flex min-h-24 flex-col justify-between gap-3 rounded-xl border bg-card p-4 text-start transition-colors hover:border-border-strong hover:bg-accent"
 		>
 			{body}

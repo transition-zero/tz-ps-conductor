@@ -1,6 +1,5 @@
 import type { I18n } from "@lingui/core";
 import { useLingui } from "@lingui/react/macro";
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { Run } from "@tz-ps-conductor/sdk/generated/model";
 import { useRef } from "react";
@@ -15,8 +14,6 @@ import {
 	fullNumber,
 	isInFlight,
 	isPartlyConverged,
-	liveOrLatest,
-	recentRunsQueryOptions,
 	shortId,
 } from "@/features/runs/utils";
 import { tabLinks } from "@/features/shell/tab-links";
@@ -26,6 +23,7 @@ import { PowerFlowConvergence } from "@/features/solve/power-flow-convergence";
 import { RunOutcome } from "@/features/solve/run-outcome";
 import { RunTimeline } from "@/features/solve/run-timeline";
 import { SolverLog } from "@/features/solve/solver-log";
+import type { ShownRun } from "@/features/solve/use-shown-run";
 import { Button, buttonVariants } from "@/ui/button";
 import {
 	Empty,
@@ -232,26 +230,26 @@ export function RunCard({
 	project,
 	name,
 	step,
+	shown: { run, read, none },
 }: {
 	project: string;
 	name: string;
 	step: RunCardStep;
+	shown: ShownRun;
 }) {
 	const { t } = useLingui();
-	const latest = useQuery(recentRunsQueryOptions(project, name));
-	const run = liveOrLatest(latest.data?.items);
 	const title = (
 		<h2 id="run-card-title" className="flex min-h-8 items-center font-semibold">
 			{t`Run`}
 		</h2>
 	);
-	if (latest.data !== undefined && run === undefined)
+	if (none)
 		return (
 			<section
 				aria-label={t`Run`}
 				className="flex flex-col gap-4 rounded-xl border bg-card px-4 py-16"
 			>
-				{latest.isRefetchError && <RunCardStale />}
+				{read.isRefetchError && <RunCardStale />}
 				<Empty className="p-0">
 					<EmptyHeader>
 						<EmptyMedia variant="icon">
@@ -270,7 +268,7 @@ export function RunCard({
 			<section
 				aria-labelledby="run-card-title"
 				aria-describedby={run === undefined ? undefined : "run-card-status"}
-				aria-busy={latest.isPending || undefined}
+				aria-busy={read.isPending || undefined}
 				className="flex flex-col gap-4 rounded-xl border bg-card px-4 pt-3.5 pb-4"
 			>
 				{run !== undefined ? (
@@ -278,16 +276,16 @@ export function RunCard({
 						run={run}
 						project={project}
 						name={name}
-						stale={latest.isRefetchError}
+						stale={read.isRefetchError}
 						step={step}
 					/>
-				) : latest.isError ? (
+				) : read.isError ? (
 					<>
 						{title}
 						<ReadFailed
 							title={t`Could not read the latest run.`}
-							error={latest.error}
-							onRetry={() => void latest.refetch()}
+							error={read.error}
+							onRetry={() => void read.refetch()}
 						/>
 					</>
 				) : (

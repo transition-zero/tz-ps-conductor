@@ -60,7 +60,7 @@ export function CancelSolve() {
 				toast.add({
 					id: toastId,
 					title: t`Solve cancelled.`,
-					actionProps: openSolve(project, name, toastId),
+					actionProps: openSolve(project, name, id),
 				});
 			},
 			onError: (error) => {

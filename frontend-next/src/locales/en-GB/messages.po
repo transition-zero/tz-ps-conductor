@@ -1315,6 +1315,16 @@ msgstr "already deleted in {on}"
 msgid "already so in {on}"
 msgstr "already so in {on}"
 
+#. placeholder {0}: i18n.number(shown)
+#. placeholder {1}: i18n.number(newest)
+#: src/features/solve/earlier-run.tsx
+msgid "An earlier run, of v{0}. The latest run is of v{1}."
+msgstr "An earlier run, of v{0}. The latest run is of v{1}."
+
+#: src/features/solve/earlier-run.tsx
+msgid "An earlier run."
+msgstr "An earlier run."
+
 #: src/features/drafts/use-stale-words.ts
 msgid "an earlier version"
 msgstr "an earlier version"
@@ -4805,6 +4815,10 @@ msgstr "Show on the map"
 #: src/features/map/map-table.tsx
 msgid "Show table"
 msgstr "Show table"
+
+#: src/features/solve/earlier-run.tsx
+msgid "Show the latest run"
+msgstr "Show the latest run"
 
 #: src/features/components/import-dialog.tsx
 msgid "Showing {shown} of {of}"
