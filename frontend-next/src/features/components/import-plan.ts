@@ -56,10 +56,7 @@ export function readComponentFile(
 	if (rows.length > MAX_ROWS) {
 		return { problem: { kind: "too-many", rows: rows.length } };
 	}
-	const width = rows.reduce(
-		(widest, row) => Math.max(widest, row.cells.length),
-		first.cells.length,
-	);
+	const width = table.columns;
 	if (width > MAX_COLUMNS) {
 		return { problem: { kind: "too-wide", columns: width } };
 	}
@@ -209,7 +206,8 @@ export interface PlannedRow {
 	read: Readonly<Record<string, unknown>>;
 	reasons: Reason[];
 	warnings: Reason[];
-	// The attributes whose cells the row skips because it holds a series there.
+	// The attributes whose cells the row skips because they hold a series, or an export's
+	// label for one.
 	seriesKept: string[];
 }
 
@@ -237,12 +235,13 @@ export interface ImportTarget {
 const TRUE = new Set(["true", "1", "yes"]);
 const FALSE = new Set(["false", "0", "no"]);
 
-// What a grid export writes for a series or a curve, which reads back as no change.
+// What a grid export writes for a series or a curve. A series label counts as a series
+// cell left as it is; a curve label reads back as no change.
 const SERIES_LABEL = /^series · \S+$/i;
 
 const CURVE_LABEL = /^curve · \d+ points?$/i;
 
-type Cell = "skip" | { value: unknown } | { error: CellError };
+type Cell = "skip" | "series" | { value: unknown } | { error: CellError };
 
 function readCell(
 	field: FieldDescription,
@@ -251,7 +250,9 @@ function readCell(
 ): Cell {
 	const text = unguardFormula(raw.trim());
 	if (text === "") return "skip";
-	if (field.series_support !== "none" && SERIES_LABEL.test(text)) return "skip";
+	if (field.series_support !== "none" && SERIES_LABEL.test(text)) {
+		return "series";
+	}
 	if (field.curve !== null && CURVE_LABEL.test(text)) return "skip";
 	if (field.curve !== null && text.startsWith("{")) return { error: "curve" };
 	if (field.series_support !== "none" && text.startsWith("[")) {
@@ -281,8 +282,10 @@ function readCell(
 	}
 }
 
-// Each file row against the type's rows as the draft leaves them: what it adds or
-// changes, or why it is left out. An empty cell keeps what the row holds.
+/**
+ * Each file row against the type's rows as the draft leaves them: what it adds or
+ * changes, or why it is left out. An empty cell keeps what the row holds.
+ */
 export function planImport(
 	file: ComponentFile,
 	{ description, rows, series, held }: ImportTarget,
@@ -379,6 +382,10 @@ export function planImport(
 			for (const { header, field: each, index } of fields) {
 				const cell = readCell(each, fileRow.cells[index] ?? "", file.delimiter);
 				if (cell === "skip") continue;
+				if (cell === "series") {
+					seriesKept.push(each.name);
+					continue;
+				}
 				if (
 					target !== undefined &&
 					stepsOf(series, each.name, target.key) !== undefined

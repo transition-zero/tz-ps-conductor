@@ -730,3 +730,90 @@ test("a curve's export label is read as text in a field that holds only series",
 		"1 row has a p_max_pu that isn't a numberLeft out",
 	]);
 });
+
+test("rows that would land on the wrong component are left out, and the others still import", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "Z3 solar",
+				patch: { name: "Z3 solar 2" },
+				before: { name: "Z3 solar" },
+			},
+		],
+		series: {},
+	});
+	await open();
+
+	// Act
+	const dialog = await upload(
+		[
+			"name,component_type,p_nom",
+			"Z1 gas,Generator,1",
+			"Z1 gas,Generator,2",
+			".,Generator,3",
+			"..,Generator,3",
+			"Z3 solar,Generator,4",
+			"New A,Bus,5",
+			"Z2 wind,,950",
+		].join("\n"),
+	);
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent(
+		"1 generator changed",
+	);
+	expect(reasons(dialog)).toEqual([
+		"2 rows share a name with another rowLeft out",
+		"2 rows have a name a component can't takeLeft out",
+		"1 row names a component your draft renamesLeft out",
+		"1 row names another component typeLeft out",
+	]);
+
+	// Act
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Import 1 generator" }),
+	);
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			{ op: "update", name: "Z3 solar" },
+			{ op: "update", name: "Z2 wind", patch: { p_nom: 950 } },
+		],
+	});
+});
+
+test("trailing blank cells do not count toward the column limit", async () => {
+	// Arrange
+	await open();
+	const blanks = ",".repeat(1100);
+
+	// Act
+	const dialog = await upload(
+		[`name,p_nom${blanks}`, `Z1 gas,1700${blanks}`].join("\n"),
+	);
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent(
+		"1 generator changed",
+	);
+	expect(dialog.getByText("1 row · 2 columns")).toBeVisible();
+});
+
+test("an export's series label on a row that holds no series is said to be left as it is", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	const dialog = await upload("name,bus,p_max_pu\nNew A,Z1,series · 24\n");
+
+	// Assert
+	expect(await dialog.findByRole("status")).toHaveTextContent("1 added");
+	expect(
+		dialog.getByText("p_max_pu: 1 series cell is left as it is."),
+	).toBeVisible();
+});
