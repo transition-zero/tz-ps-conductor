@@ -200,9 +200,7 @@ test("Save is blocked while the draft is stale: neither Save and solve nor Solve
 	await open();
 	await band();
 	expect(screen.queryByRole("button", { name: "Save and solve" })).toBeNull();
-	expect(
-		screen.queryByRole("button", { name: "More ways to save" }),
-	).toBeNull();
+	expect(screen.queryByRole("button", { name: "Save version" })).toBeNull();
 	expect(screen.queryByRole("button", { name: "Solve" })).toBeNull();
 
 	// Act
@@ -223,10 +221,7 @@ test("a Save dialog whose draft goes stale while it is open closes and opens Re-
 	storeDraft([RAISE_Z1]);
 	const { queryClient } = await open();
 	await userEvent.click(
-		await screen.findByRole("button", { name: "More ways to save" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /Save version/ }),
+		await screen.findByRole("button", { name: "Save version" }),
 	);
 	await screen.findByRole("dialog", { name: "Save a new version" });
 
@@ -324,10 +319,7 @@ test("Re-apply replays the draft on the new version, yours winning a clash, and 
 		entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1800 })],
 	});
 	await userEvent.click(
-		screen.getByRole("button", { name: "More ways to save" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /Save version/ }),
+		await screen.findByRole("button", { name: "Save version" }),
 	);
 	const save = within(
 		await screen.findByRole("dialog", { name: "Save a new version" }),
@@ -369,10 +361,7 @@ test.each([
 		);
 		await open();
 		await userEvent.click(
-			screen.getByRole("button", { name: "More ways to save" }),
-		);
-		await userEvent.click(
-			await screen.findByRole("menuitem", { name: /Save version/ }),
+			await screen.findByRole("button", { name: "Save version" }),
 		);
 		const save = within(
 			await screen.findByRole("dialog", { name: "Save a new version" }),
@@ -430,10 +419,7 @@ test("a refusal's mark stays through a stale answer and the band, and goes once 
 	await open();
 	const openSave = async () => {
 		await userEvent.click(
-			screen.getByRole("button", { name: "More ways to save" }),
-		);
-		await userEvent.click(
-			await screen.findByRole("menuitem", { name: /Save version/ }),
+			await screen.findByRole("button", { name: "Save version" }),
 		);
 		return within(
 			await screen.findByRole("dialog", { name: "Save a new version" }),
@@ -493,10 +479,7 @@ test("a save whose series were read at a newer version shows the draft stale and
 		initialLocation: `${NETWORK}/components/generators`,
 	});
 	await userEvent.click(
-		await screen.findByRole("button", { name: "More ways to save" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /Save version/ }),
+		await screen.findByRole("button", { name: "Save version" }),
 	);
 	const save = within(
 		await screen.findByRole("dialog", { name: "Save a new version" }),
@@ -1429,10 +1412,7 @@ test("a refusal whose re-read finds the same version does not say that version w
 	);
 	await open();
 	await userEvent.click(
-		screen.getByRole("button", { name: "More ways to save" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /Save version/ }),
+		await screen.findByRole("button", { name: "Save version" }),
 	);
 	const save = within(
 		await screen.findByRole("dialog", { name: "Save a new version" }),
@@ -1464,10 +1444,7 @@ test("a save that lands never shows the draft stale on its way", async () => {
 	});
 	watch.observe(document.body, { childList: true, subtree: true });
 	await userEvent.click(
-		await screen.findByRole("button", { name: "More ways to save" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /Save version/ }),
+		await screen.findByRole("button", { name: "Save version" }),
 	);
 	const save = within(
 		await screen.findByRole("dialog", { name: "Save a new version" }),
@@ -1628,10 +1605,7 @@ test("a save that fails after the version moved on hands the draft to Re-apply",
 	);
 	const { queryClient } = await open();
 	await userEvent.click(
-		screen.getByRole("button", { name: "More ways to save" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /Save version/ }),
+		await screen.findByRole("button", { name: "Save version" }),
 	);
 	const save = within(
 		await screen.findByRole("dialog", { name: "Save a new version" }),
@@ -1687,10 +1661,7 @@ test("a rename onto a taken name also shows its field clashes, each on a line of
 
 async function saveFromMenu(button: string) {
 	await userEvent.click(
-		screen.getByRole("button", { name: "More ways to save" }),
-	);
-	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /Save version/ }),
+		await screen.findByRole("button", { name: "Save version" }),
 	);
 	const save = within(
 		await screen.findByRole("dialog", { name: "Save a new version" }),
