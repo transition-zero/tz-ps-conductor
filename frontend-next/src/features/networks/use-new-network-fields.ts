@@ -26,11 +26,13 @@ export function useNewNetworkFields(initialProject?: string) {
 	const ready =
 		destination.ready && name.trim() !== "" && nameError === undefined;
 	// A refused name counts as edited, so a refreshed listing does not move the
-	// suggestion past it and hide the refusal. A name typed since the submit stays.
+	// suggestion past it and hide the refusal. A name typed since the submit stays,
+	// and false tells the caller to show the refusal itself.
 	const refuseName = (refused: { project: string; name: string }) => {
 		setTaken(refused);
-		if (form.state.values.name.trim() === refused.name)
-			form.setFieldValue("name", form.state.values.name);
+		if (form.state.values.name.trim() !== refused.name) return false;
+		form.setFieldValue("name", form.state.values.name);
+		return true;
 	};
 	const freeName = (base: string) =>
 		nameInUse(base, networkNames) === undefined

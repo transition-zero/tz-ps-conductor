@@ -259,10 +259,9 @@ export function ImportNetworkPanel({
 				setImportId(accepted.id);
 				onRunningChange(accepted.id);
 			} catch (error) {
-				if (error instanceof ApiError && error.status === 409) {
-					fields.refuseName({ project: project ?? "", name });
-					void refreshLists();
-				} else
+				const taken = error instanceof ApiError && error.status === 409;
+				if (taken) void refreshLists();
+				if (!taken || !fields.refuseName({ project: project ?? "", name }))
 					setProblem(
 						problemOf(error)?.detail ??
 							t`The server did not take the file. Try again.`,
@@ -292,6 +291,8 @@ export function ImportNetworkPanel({
 		setTooMany(false);
 		setProblem(undefined);
 		form.setFieldValue("file", chosen);
+		// A refused name gives way to the new file's.
+		if (fields.nameError !== undefined) fields.form.resetField("name");
 	};
 
 	const refusal = !file

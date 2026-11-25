@@ -85,10 +85,9 @@ export function BlankNetworkPanel({
 					params: { project: created.project, name: created.name },
 				});
 			} catch (error) {
-				if (error instanceof ApiError && error.status === 409) {
-					fields.refuseName({ project, name });
-					void refreshLists();
-				} else
+				const taken = error instanceof ApiError && error.status === 409;
+				if (taken) void refreshLists();
+				if (!taken || !fields.refuseName({ project, name }))
 					setProblem(
 						problemOf(error)?.detail ??
 							t`Could not create the network. Try again.`,

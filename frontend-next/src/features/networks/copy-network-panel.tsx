@@ -115,10 +115,9 @@ export function CopyNetworkPanel({
 					params: { project: copy.project, name: copy.name },
 				});
 			} catch (error) {
-				if (error instanceof ApiError && error.status === 409) {
-					fields.refuseName({ project, name });
-					void refreshLists();
-				} else
+				const taken = error instanceof ApiError && error.status === 409;
+				if (taken) void refreshLists();
+				if (!taken || !fields.refuseName({ project, name }))
 					setProblem(
 						problemOf(error)?.detail ?? t`Could not make the copy. Try again.`,
 					);
@@ -348,7 +347,8 @@ function CopyNetworkPanelVersion({
 	useEffect(() => {
 		if (loaded && value === undefined) onChange(current);
 	}, [loaded, value, current, onChange]);
-	if (error)
+	// A failed refetch keeps the version already shown, and Copy sends it.
+	if (error && !loaded)
 		return (
 			<p role="alert" className="text-destructive">
 				{problemOf(error)?.detail ?? t`Could not load this network. Try again.`}

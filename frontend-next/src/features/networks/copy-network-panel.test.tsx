@@ -326,6 +326,29 @@ test("Copy network stays off when the versions cannot be read", async () => {
 	expect(dialog.getByRole("button", { name: "Copy network" })).toBeDisabled();
 });
 
+test("a failed refetch of the versions keeps the version shown", async () => {
+	// Arrange
+	const { dialog, queryClient } = await openPicker();
+	await userEvent.click(await dialog.findByRole("button", { name: /Zonal/ }));
+	await waitFor(() =>
+		expect(dialog.getByRole("button", { name: "Copy network" })).toBeEnabled(),
+	);
+	server.use(
+		getListNetworkVersionsMockHandler(() => {
+			throw problem(500, "boom", "The store is down.");
+		}),
+	);
+
+	// Act
+	await act(() => queryClient.refetchQueries());
+
+	// Assert
+	expect(
+		dialog.getByRole("combobox", { name: "Version to copy" }),
+	).toHaveTextContent("Current");
+	expect(dialog.getByRole("button", { name: "Copy network" })).toBeEnabled();
+});
+
 test("a description and an earlier version are sent with the copy", async () => {
 	// Arrange
 	server.use(

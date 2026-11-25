@@ -34,13 +34,9 @@ export function NewNetworkFields({
 	);
 
 	useEffect(() => {
-		if (
-			active &&
-			suggestion !== undefined &&
-			!form.getFieldMeta("name")?.isDirty
-		)
+		if (active && suggestion !== undefined && nameIsSuggested)
 			form.setFieldValue("name", suggestion, { dontUpdateMeta: true });
-	}, [form, active, suggestion]);
+	}, [form, active, suggestion, nameIsSuggested]);
 
 	const nameInput = useRef<HTMLInputElement>(null);
 	const nameSelected = useRef(false);

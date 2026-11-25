@@ -27,6 +27,7 @@ import {
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { useNewNetwork } from "@/features/networks/use-new-network";
 import {
 	act,
 	fireEvent,
@@ -568,6 +569,31 @@ test("Continue in background closes the dialog, and success then toasts with Ope
 	).toBeVisible();
 });
 
+test("an import sent to the background from a missing page still toasts after leaving it", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const { router } = await renderWithRouter({
+		initialLocation: "/does-not-exist",
+	});
+	act(() => useNewNetwork.getState().open("import"));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	await chooseFile(dialog);
+	await userEvent.click(dialog.getByRole("button", { name: "Import network" }));
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Continue in background" }),
+	);
+
+	// Act
+	await act(() => router.navigate({ to: "/" }));
+	current = succeeded();
+	await poll();
+
+	// Assert
+	expect(await screen.findByText("Imported scigrid-de 2")).toBeVisible();
+});
+
 test("Escape during an import closes the dialog and the import carries on", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -763,6 +789,33 @@ test("Replace with a file with the same stem refills Name", async () => {
 	await waitFor(() =>
 		expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue(
 			"scigrid-de 2",
+		),
+	);
+	expect(dialog.getByRole("button", { name: "Import network" })).toBeEnabled();
+});
+
+test("Replace after a refused name names the new file", async () => {
+	// Arrange
+	server.use(
+		http.post("*/projects/:project/networks\\:import", () =>
+			problem(409, "network-exists", "That name is taken."),
+		),
+	);
+	const { dialog } = await openDialog();
+	await chooseFile(dialog);
+	await userEvent.click(dialog.getByRole("button", { name: "Import network" }));
+	await waitFor(() =>
+		expect(dialog.getByRole("textbox", { name: "Name" })).toBeInvalid(),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Replace" }));
+	await userEvent.upload(fileInput(), ncFile("eu-grid.nc"));
+
+	// Assert
+	await waitFor(() =>
+		expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue(
+			"eu-grid",
 		),
 	);
 	expect(dialog.getByRole("button", { name: "Import network" })).toBeEnabled();

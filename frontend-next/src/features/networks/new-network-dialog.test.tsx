@@ -559,7 +559,7 @@ test("a 409 on Create shows under Name and keeps what was typed", async () => {
 	expect(router.history.location.pathname).toBe("/");
 });
 
-test("a name edited while Create waits is kept when the 409 arrives", async () => {
+test("a name edited while Create waits is kept when the 409 arrives, with the refusal shown", async () => {
 	// Arrange
 	let answer = () => {};
 	const answered = new Promise<void>((resolve) => {
@@ -586,7 +586,8 @@ test("a name edited while Create waits is kept when the 409 arrives", async () =
 		).toBeEnabled(),
 	);
 	expect(nameOf(dialog)).toHaveValue("Zonal 2");
-	expect(dialog.queryByRole("alert")).toBeNull();
+	expect(nameOf(dialog)).toBeValid();
+	expect(dialog.getByRole("alert")).toHaveTextContent("taken");
 });
 
 test("a 409 on Create refreshes the lists", async () => {

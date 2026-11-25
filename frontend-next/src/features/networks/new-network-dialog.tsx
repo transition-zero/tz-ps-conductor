@@ -18,14 +18,14 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs";
 export function NewNetworkDialog() {
 	const isOpen = useNewNetwork((state) => state.isOpen);
 	const close = useNewNetwork((state) => state.close);
+	const background = useNewNetwork((state) => state.background);
+	const settle = useNewNetwork((state) => state.settle);
 	const [busy, setBusy] = useState(false);
 	const [running, setRunning] = useState<string>();
-	const [background, setBackground] = useState<string[]>([]);
 
 	const toBackground = (id: string) => {
-		setBackground((ids) => [...ids, id]);
 		setRunning(undefined);
-		close();
+		useNewNetwork.getState().toBackground(id);
 	};
 	const done = () => {
 		setRunning(undefined);
@@ -56,9 +56,7 @@ export function NewNetworkDialog() {
 				<ImportNetworkPanelBackground
 					key={id}
 					id={id}
-					onSettled={() =>
-						setBackground((ids) => ids.filter((held) => held !== id))
-					}
+					onSettled={() => settle(id)}
 				/>
 			))}
 		</>
