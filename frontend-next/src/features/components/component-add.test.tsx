@@ -202,19 +202,28 @@ test("Add a row lands and takes focus when the browser refuses to store the way"
 	await waitFor(() => expect(cell("New generator 2", "name")).toHaveFocus());
 });
 
-test("Import CSV… waits for its own rung", async () => {
+test("Import CSV… is never remembered: the main click still adds a row", async () => {
 	// Arrange
 	await open();
-
-	// Act
 	await userEvent.click(
 		screen.getByRole("button", { name: "More ways to add generators" }),
 	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Import CSV…" }),
+	);
+	await userEvent.click(
+		within(
+			await screen.findByRole("dialog", { name: "Import generators" }),
+		).getByRole("button", { name: "Cancel" }),
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Add generator" }));
 
 	// Assert
 	expect(
-		await screen.findByRole("menuitem", { name: "Import CSV…" }),
-	).toHaveAttribute("aria-disabled", "true");
+		await screen.findByTestId(gridTestId.cell("New generator 2", "name")),
+	).toBeVisible();
 });
 
 test("a required field an added row leaves empty shows on its cell and blocks Save", async () => {

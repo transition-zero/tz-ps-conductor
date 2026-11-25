@@ -39,6 +39,12 @@ export interface EditScope {
 	editCells: (
 		writes: readonly { row: DraftRow; field: string; value: unknown }[],
 	) => WriteUndo | undefined;
+	// As `editCells`, then every create, in the same change. Its Undo outlives a draft
+	// the change empties, until anything else writes.
+	importRows: (
+		writes: readonly { row: DraftRow; field: string; value: unknown }[],
+		creates: readonly (Attributes & { name: string })[],
+	) => WriteUndo | undefined;
 	// Each cell back to the value the draft recorded before its edit, as one draft
 	// change.
 	revertCells: (cells: readonly { row: DraftRow; field: string }[]) => void;

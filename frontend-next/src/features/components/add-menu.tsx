@@ -24,6 +24,7 @@ export interface AddMenuProps {
 	onRepeat: () => void;
 	onAddRow: () => void;
 	onAddInPanel: () => void;
+	onImport: () => void;
 	ref?: Ref<HTMLButtonElement>;
 }
 
@@ -36,6 +37,7 @@ export function AddMenu({
 	onRepeat,
 	onAddRow,
 	onAddInPanel,
+	onImport,
 	ref,
 }: AddMenuProps) {
 	const { t } = useLingui();
@@ -75,7 +77,7 @@ export function AddMenu({
 						<PanelRightIcon />
 						{t`Add in a panel…`}
 					</DropdownMenuItem>
-					<DropdownMenuItem disabled>
+					<DropdownMenuItem onClick={onImport}>
 						<UploadIcon />
 						{t`Import CSV…`}
 					</DropdownMenuItem>

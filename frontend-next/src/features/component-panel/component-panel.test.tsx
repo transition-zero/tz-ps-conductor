@@ -94,6 +94,7 @@ function stubScope(): EditScope {
 		revert: vi.fn(),
 		revertible: () => false,
 		editCells: vi.fn(),
+		importRows: vi.fn(),
 		revertCells: vi.fn(),
 		rename: vi.fn(),
 		namesInUse: () => new Set(["G1"]),

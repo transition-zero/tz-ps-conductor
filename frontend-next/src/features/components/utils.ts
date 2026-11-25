@@ -271,6 +271,28 @@ function memberField(
 	};
 }
 
+/**
+ * The port-family member `key` names, whether or not a row holds it; `input` is false
+ * for a member of an output family.
+ */
+export function familyMember(
+	description: ComponentTypeDescription,
+	key: string,
+): { field: FieldDescription; input: boolean } | undefined {
+	for (const family of description.port_families) {
+		const base = description.fields.find((each) => each.name === family.base);
+		if (base === undefined || !new RegExp(family.pattern).test(key)) continue;
+		return {
+			field: {
+				...memberField(base, key, memberSuffix(family.name, key)),
+				references: family.references,
+			},
+			input: family.input && !base.is_output,
+		};
+	}
+	return undefined;
+}
+
 // Port numbers in number order, so `bus10` follows `bus3`; anything else in
 // code-point order, as the API lists components.
 function compareSuffixes(a: string, b: string): number {
@@ -717,9 +739,11 @@ function withoutGrouping(text: string): string | undefined {
 	return GROUPED.test(text) ? text.replaceAll(",", "") : undefined;
 }
 
-// A float takes "Infinity", "-Infinity" and "NaN" when its default is one of them,
-// which is how the contract marks an ExtendedFloat.
-function takesNonFinite(field: FieldDescription): boolean {
+/**
+ * A float takes "Infinity", "-Infinity" and "NaN" when its default is one of them,
+ * which is how the contract marks an ExtendedFloat.
+ */
+export function takesNonFinite(field: FieldDescription): boolean {
 	return (
 		field.value_type === "float" &&
 		typeof field.default === "string" &&

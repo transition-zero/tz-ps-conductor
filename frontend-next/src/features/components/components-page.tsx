@@ -32,6 +32,7 @@ import { ColumnChooser } from "@/features/components/column-chooser";
 import { ComponentGrid } from "@/features/components/component-grid";
 import { DeleteDialog } from "@/features/components/delete-dialog";
 import { ExportMenu } from "@/features/components/export-menu";
+import { ImportDialog } from "@/features/components/import-dialog";
 import { ResultsBanner } from "@/features/components/results-banner";
 import { ResultsSwitch } from "@/features/components/results-switch";
 import { TypeList } from "@/features/components/type-list";
@@ -776,6 +777,8 @@ export function ComponentsPageCard({
 		if (askedToAdd && version !== undefined) takeOff(["add"]);
 	});
 	const way = useAddWay((state) => state.way);
+	const [importing, setImporting] = useState(false);
+	const canImport = showsGrid && description.data !== undefined;
 	const openRow = (mode: PanelSource["mode"]) => (row: DraftRow) =>
 		requestPanel({ source: { mode, row } });
 	const duplicating = liveTicked.length === 1 ? liveTicked[0] : undefined;
@@ -925,6 +928,7 @@ export function ComponentsPageCard({
 								onRepeat={way === "panel" ? () => requestPanel({}) : addRow}
 								onAddRow={addRow}
 								onAddInPanel={() => requestPanel({})}
+								onImport={() => setImporting(true)}
 							/>
 						)}
 					</div>
@@ -1068,6 +1072,17 @@ export function ComponentsPageCard({
 					return false;
 				}}
 			/>
+			{canImport && (
+				<ImportDialog
+					open={importing}
+					onOpenChange={setImporting}
+					editing={editing}
+					description={description.data}
+					rows={draftRows}
+					series={series}
+					noun={noun}
+				/>
+			)}
 			{panel !== undefined && panelScope !== undefined && loaded && (
 				<Card
 					className={cn(

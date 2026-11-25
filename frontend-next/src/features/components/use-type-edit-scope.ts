@@ -5,9 +5,13 @@ import type {
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { useMemo, useRef } from "react";
-import type { EditScope } from "@/features/components/use-edit-scope";
+import type {
+	EditScope,
+	WriteUndo,
+} from "@/features/components/use-edit-scope";
 import { useTypeReferences } from "@/features/components/use-type-references";
 import {
+	type CellWrite,
 	componentTypeQueryOptions,
 	type LoadedRenameScope,
 	loadRenameScope,
@@ -15,7 +19,9 @@ import {
 	typedFields,
 } from "@/features/components/utils";
 import {
+	type Attributes,
 	createComponent,
+	createComponents,
 	currentName,
 	type Draft,
 	type DraftRow,
@@ -39,9 +45,12 @@ import {
 import {
 	draftKey,
 	draftLife,
+	draftRevision,
 	holdUnload,
 	readDraft,
 	readDraftRecord,
+	subscribeDrafts,
+	undoEdit,
 	updateDraft,
 	type WriteOutcome,
 } from "@/features/drafts/store";
@@ -355,6 +364,81 @@ export function useTypeEditScope({
 			hold();
 			return attempt(false).finally(() => release());
 		};
+		// Every write, then every create, as one draft change.
+		const writeCells = (
+			writes: readonly CellWrite[],
+			creates: readonly (Attributes & { name: string })[],
+		) => {
+			let edit: number | undefined;
+			let applied: readonly CellWrite[] = [];
+			const step = useDraftUndo.getState().undoable(project, name, () => {
+				edit = updateDraft(
+					project,
+					name,
+					base,
+					(record) => {
+						const kept = writes.filter(
+							({ row }) =>
+								row.status !== "created" ||
+								rowCreate(record, type, row) !== undefined,
+						);
+						applied = kept;
+						const edited =
+							kept.length === 0
+								? record
+								: holdTypedFieldsOf(
+										editFields(
+											record,
+											type,
+											kept.map(({ row, field, value }) => ({
+												name: row.key,
+												field,
+												value,
+												saved: row.saved,
+											})),
+										),
+										record,
+										type,
+										[
+											...new Map(
+												kept.map(({ row }) => [row.key, row]),
+											).values(),
+										].map((row) => ({ name: row.key, saved: row.saved })),
+										typed,
+										tokens,
+									);
+						// A replay over another tab's draft can meet a name its rename took.
+						const inUse = creates.length === 0 ? undefined : taken(edited, "");
+						const next =
+							inUse === undefined
+								? edited
+								: createComponents(
+										edited,
+										type,
+										creates.filter((each) => !inUse.has(each.name)),
+									);
+						return sameValue(next, record) ? record : next;
+					},
+					(outcome) => {
+						if (outcome === "stored")
+							useSaveVersion.getState().clearRefusals(
+								draftKey(project, name),
+								type,
+								applied.map(({ row, field }) => ({ name: row.key, field })),
+							);
+					},
+				);
+				return edit;
+			});
+			return { step, edit };
+		};
+		const stepUndo = (step: number | undefined): WriteUndo | undefined =>
+			step === undefined
+				? undefined
+				: {
+						undo: () => useDraftUndo.getState().undoStep(project, name, step),
+						onStale: (listener) => watchStep(project, name, step, listener),
+					};
 		return {
 			key: JSON.stringify([project, name, type, base]),
 			project,
@@ -429,64 +513,30 @@ export function useTypeEditScope({
 							.clearRefusals(draftKey(project, name), type, reverts);
 				});
 			},
-			editCells: (writes) => {
-				let applied: typeof writes = [];
-				const step = useDraftUndo.getState().undoable(project, name, () =>
-					updateDraft(
-						project,
-						name,
-						base,
-						(record) => {
-							const kept = writes.filter(
-								({ row }) =>
-									row.status !== "created" ||
-									rowCreate(record, type, row) !== undefined,
-							);
-							applied = kept;
-							if (kept.length === 0) return record;
-							const edited = editFields(
-								record,
-								type,
-								kept.map(({ row, field, value }) => ({
-									name: row.key,
-									field,
-									value,
-									saved: row.saved,
-								})),
-							);
-							const held =
-								typed.length === 0
-									? edited
-									: holdTypedFieldsOf(
-											edited,
-											record,
-											type,
-											[
-												...new Map(
-													kept.map(({ row }) => [row.key, row]),
-												).values(),
-											].map((row) => ({ name: row.key, saved: row.saved })),
-											typed,
-											tokens,
-										);
-							return sameValue(held, record) ? record : held;
-						},
-						(outcome) => {
-							if (outcome === "stored")
-								useSaveVersion.getState().clearRefusals(
-									draftKey(project, name),
-									type,
-									applied.map(({ row, field }) => ({ name: row.key, field })),
-								);
-						},
-					),
-				);
-				return step === undefined
-					? undefined
-					: {
-							undo: () => useDraftUndo.getState().undoStep(project, name, step),
-							onStale: (listener) => watchStep(project, name, step, listener),
-						};
+			editCells: (writes) => stepUndo(writeCells(writes, []).step),
+			importRows: (writes, creates) => {
+				const before = readDraftRecord(project, name);
+				const { step, edit } = writeCells(writes, creates);
+				if (step !== undefined) return stepUndo(step);
+				const after = readDraftRecord(project, name);
+				if (after !== undefined || before === undefined) return undefined;
+				// The shared history keeps nothing once the draft is empty, so the import
+				// takes itself back while nothing else has written.
+				const revision = draftRevision(project, name);
+				return {
+					undo: () => {
+						if (draftRevision(project, name) === revision)
+							undoEdit(project, name, edit, before);
+					},
+					onStale: (listener) => {
+						const stop = subscribeDrafts(() => {
+							if (draftRevision(project, name) === revision) return;
+							stop();
+							listener();
+						});
+						return stop;
+					},
+				};
 			},
 			...(typeItems !== undefined && {
 				rename: (row: DraftRow, to: string) => {
