@@ -209,14 +209,18 @@ export function FormPanel({
 					: undefined),
 		);
 	};
-	// A blank or shared name is numbered, so each cell stays distinct.
+	// A blank name is numbered, and so is a name another cell's label shares, so each
+	// cell stays distinct.
 	const cellName = (names: readonly NameEntry[], index: number) => {
+		const numbered = (at: number) => {
+			const number = i18n.number(at + 1);
+			return t`Name ${number}`;
+		};
+		const plain = (at: number) => names[at]?.text.trim() || numbered(at);
 		const name = names[index]?.text.trim() ?? "";
-		const number = i18n.number(index + 1);
-		const numbered = t`Name ${number}`;
-		if (name === "") return numbered;
-		return names.filter((entry) => entry.text.trim() === name).length > 1
-			? t`${name} (${numbered})`
+		if (name === "") return numbered(index);
+		return names.some((_, at) => at !== index && plain(at) === name)
+			? t`${name} (${numbered(index)})`
 			: name;
 	};
 	const firstNameError = (names: readonly NameEntry[]) =>

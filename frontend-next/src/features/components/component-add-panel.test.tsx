@@ -3164,6 +3164,27 @@ describe("separate values", () => {
 		]);
 	});
 
+	test("a name that reads as another cell's number is numbered too", async () => {
+		// Arrange
+		const panel = await panelWithNames(2);
+		await separate(panel, "P nom");
+
+		// Act
+		await userEvent.clear(panel.getByRole("textbox", { name: "Name 1" }));
+		await userEvent.type(
+			panel.getByRole("textbox", { name: "Name 1" }),
+			"Name 2",
+		);
+		await userEvent.clear(panel.getByRole("textbox", { name: "Name 2" }));
+
+		// Assert
+		expect(
+			panel
+				.getAllByRole("textbox", { name: /^P nom for / })
+				.map((input) => input.getAttribute("aria-label")),
+		).toEqual(["P nom for Name 2 (Name 1)", "P nom for Name 2"]);
+	});
+
 	test("separate values sit in a group named for their field", async () => {
 		// Arrange
 		const panel = await panelWithNames(2);
