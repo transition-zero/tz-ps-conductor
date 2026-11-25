@@ -68,17 +68,12 @@ export interface Post {
 	// The ids of the runs on `versionId` before `key` was first sent; undefined when
 	// they could not be read.
 	known?: string[];
-	// What `key` first sent, and when, to tell its run from another.
+	// What `key` first sent, to tell its run from another.
 	sent?: {
 		method: string;
 		params: RunCreateSolveParams | undefined;
-		at: number;
 	};
 }
-
-// How far the server's clock may run behind this one when a lost POST's run is told
-// by its submission time.
-const CLOCK_SKEW_MS = 60_000;
 
 // Saves the draft before the solve, which then solves the version it saved.
 export interface SaveFirst {
@@ -299,10 +294,11 @@ function OptionsForm({
 
 	// A run on `version` that was not there before the POST was first sent: the one
 	// an unanswered POST may have started. Null when there is none, undefined when that
-	// could not be told.
+	// could not be told, as when the runs before it could not be read.
 	const runOn = async (version: string, listed?: Run[]) => {
 		const { known, sent } = post;
 		if (sent === undefined) return null;
+		if (known === undefined) return undefined;
 		let runs: Run[];
 		try {
 			runs =
@@ -317,9 +313,7 @@ function OptionsForm({
 					run.network?.version_id === version &&
 					run.method === sent.method &&
 					sameParams(optionsOf(sent.method), run.solve_params, sent.params) &&
-					(known === undefined
-						? Date.parse(run.submitted_at) >= sent.at - CLOCK_SKEW_MS
-						: !known.includes(run.id)),
+					!known.includes(run.id),
 			) ?? null
 		);
 	};
@@ -468,11 +462,7 @@ function OptionsForm({
 							?.filter((run) => run.network?.version_id === solving)
 							.map((run) => run.id)
 					: await runIdsOn(solving);
-			post.sent = {
-				method: value.method,
-				params: solve_params,
-				at: Date.now(),
-			};
+			post.sent = { method: value.method, params: solve_params };
 		}
 		try {
 			const run = await createRun(project, name, data, {
