@@ -821,3 +821,20 @@ test("view mode has no Add a field", () => {
 	// Assert
 	expect(panel.queryByRole("searchbox")).toBeNull();
 });
+
+test("Apply during a search still checks the fields it hides, and clears the search to show the refused one", async () => {
+	// Arrange
+	const scope = stubScope();
+	const panel = show({ kind: "edit", row: ROW }, { fields: SEARCHED, scope });
+	await userEvent.type(panel.getByRole("textbox", { name: "P nom" }), "x");
+	const search = panel.getByRole("searchbox", { name: "Add a field" });
+	await userEvent.type(search, "committable");
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Apply to draft" }));
+
+	// Assert
+	await waitFor(() => expect(search).toHaveValue(""));
+	expect(panel.getByRole("textbox", { name: "P nom" })).toBeVisible();
+	expect(scope.applyEdit).not.toHaveBeenCalled();
+});

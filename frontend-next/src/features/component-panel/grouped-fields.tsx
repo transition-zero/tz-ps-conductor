@@ -164,20 +164,25 @@ export function GroupedFields({
 						kept.has(each.field.name) ||
 						(searching && matches(each)),
 				);
-				if (searching && !shownHere.some(matches)) return null;
 				if (shownHere.length === 0 && heldHere.length === 0) return null;
+				// Hidden, not unmounted, so a form keeps each field's input and its check.
 				return (
-					<PanelSection
+					<div
 						key={group ?? ""}
-						title={group === null ? t`Other` : groupName[group]}
-						count={countOf(inGroup, heldHere)}
-						round={reveal?.round ?? 0}
-						opens={holdsInvalid(shownHere)}
-						folds={shownHere.length > 0}
-						held={searching}
+						hidden={searching && !shownHere.some(matches)}
+						className="contents"
 					>
-						{shownHere.map(renderShown)}
-					</PanelSection>
+						<PanelSection
+							title={group === null ? t`Other` : groupName[group]}
+							count={countOf(inGroup, heldHere)}
+							round={reveal?.round ?? 0}
+							opens={holdsInvalid(shownHere)}
+							folds={shownHere.length > 0}
+							held={searching}
+						>
+							{shownHere.map(renderShown)}
+						</PanelSection>
+					</div>
 				);
 			})}
 			{!all &&
