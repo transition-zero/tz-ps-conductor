@@ -38,7 +38,12 @@ export function useMapInspect({
 			if (target?.container === element) close();
 		};
 	}, []);
-	const inspect = (next: Selection) => {
+	// An open the prompt holds takes the version drawn when it is confirmed.
+	const latest = useRef(version);
+	useEffect(() => {
+		latest.current = version;
+	}, [version]);
+	const show = (next: Selection) => {
 		if (pane.current)
 			openInspector({
 				framework: "pypsa",
@@ -46,7 +51,7 @@ export function useMapInspect({
 				component: next.name,
 				project,
 				name,
-				version,
+				version: latest.current,
 				pinned,
 				container: pane.current,
 				returnFocus: section.current ?? pane.current,
@@ -57,6 +62,16 @@ export function useMapInspect({
 			});
 		const encoded = `${next.type}/${next.name}`;
 		if (encoded !== selected) onSelect(encoded);
+	};
+	const inspect = (next: Selection) => {
+		const { target, guard } = useInspector.getState();
+		if (
+			target?.container === pane.current &&
+			target?.type === next.type &&
+			target.component === next.name
+		)
+			show(next);
+		else guard(() => show(next));
 	};
 	const history = useRouter({ warn: false })?.history;
 	const traversed = useRef(false);

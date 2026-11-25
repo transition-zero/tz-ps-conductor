@@ -1,5 +1,5 @@
 import type { I18n } from "@lingui/core";
-import { t } from "@lingui/core/macro";
+import { msg, t } from "@lingui/core/macro";
 import type { QueryClient } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
@@ -22,11 +22,14 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import type { CellRange } from "@/components/data-grid";
 import {
+	type Attributes,
 	type Draft,
 	type DraftRow,
+	deletedNamed,
 	type EntryKey,
 	fieldsNaming,
 	type IncomingField,
+	overlayRows,
 	type ReferenceField,
 	type RenameScope,
 	sameValue,
@@ -62,6 +65,10 @@ export function referenceRowsQueryOptions(
 		version === undefined ? undefined : { version },
 	);
 }
+
+/** Each type's url token, keyed by its component_type. */
+export const typeTokens = (items: readonly ComponentTypeSummary[]) =>
+	new Map(items.map((each) => [each.component_type, each.url_token]));
 
 export function componentTypeQueryOptions(framework: string, type: string) {
 	return getGetFrameworkComponentTypeQueryOptions(framework, type, {
@@ -264,6 +271,28 @@ function memberField(
 	};
 }
 
+/**
+ * The port-family member `key` names, whether or not a row holds it; `input` is false
+ * for a member of an output family.
+ */
+export function familyMember(
+	description: ComponentTypeDescription,
+	key: string,
+): { field: FieldDescription; input: boolean } | undefined {
+	for (const family of description.port_families) {
+		const base = description.fields.find((each) => each.name === family.base);
+		if (base === undefined || !new RegExp(family.pattern).test(key)) continue;
+		return {
+			field: {
+				...memberField(base, key, memberSuffix(family.name, key)),
+				references: family.references,
+			},
+			input: family.input && !base.is_output,
+		};
+	}
+	return undefined;
+}
+
 // Port numbers in number order, so `bus10` follows `bus3`; anything else in
 // code-point order, as the API lists components.
 function compareSuffixes(a: string, b: string): number {
@@ -318,6 +347,164 @@ export function gridFields(
 
 export const isSet = (row: ComponentBody, key: string) =>
 	row[key] !== undefined && row[key] !== null;
+
+/**
+ * A field only a series can fill is left to the server, which a draft cannot satisfy
+ * until series are edited.
+ */
+export const requiredEmpty = (field: FieldDescription, body: Attributes) =>
+	field.required === true &&
+	!field.is_output &&
+	field.series_support !== "required" &&
+	field.name !== "name" &&
+	(body[field.name] === undefined ||
+		body[field.name] === null ||
+		body[field.name] === "");
+
+/**
+ * For a required reference, the name `values` holds when the draft deletes what it
+ * names. `tokens` maps a component_type to its url token. An untyped reference whose
+ * field allows several types matches a delete of any of them with that name.
+ */
+export function deletedReferenceIn(
+	tokens: ReadonlyMap<string, string>,
+	draft: Draft,
+): (field: FieldDescription, values: Attributes) => string | undefined {
+	const byKey = new Map(
+		[...tokens].map(([kind, token]) => [kind.trim().toLowerCase(), token]),
+	);
+	return (field, values) => {
+		const reference = field.references;
+		const value = values[field.name];
+		if (
+			reference?.kind !== "component" ||
+			reference.strength !== "required" ||
+			typeof value !== "string"
+		) {
+			return undefined;
+		}
+		const named =
+			reference.type_from_field === null
+				? reference.component_types
+				: [values[reference.type_from_field]];
+		return named.some((kind) => {
+			const token =
+				typeof kind === "string"
+					? byKey.get(kind.trim().toLowerCase())
+					: undefined;
+			return token !== undefined && deletedNamed(draft, token, value);
+		})
+			? value
+			: undefined;
+	};
+}
+
+export const deletedMessage = (i18n: I18n, name: string) =>
+	i18n._(msg`${name} is deleted in your draft.`);
+
+export const requiredMessage = (field: FieldDescription) => {
+	const label = field.display_name;
+	return t`${label} is required.`;
+};
+
+/**
+ * Why `text` cannot name a component, by `frontend/`'s rules; `own` is the name the
+ * component already holds.
+ */
+export function nameProblem(
+	text: string,
+	own: string,
+	inUse: ReadonlySet<string>,
+): string | undefined {
+	const name = text.trim();
+	if (name === "") return t`A name is required.`;
+	if (name === "." || name === "..")
+		return t`A component cannot be named ${name}.`;
+	if (name !== own && inUse.has(name)) return t`${name} is already in use.`;
+	return undefined;
+}
+
+/**
+ * A warning for a GlobalConstraint left at PyPSA's default sense `==`, which holds a
+ * primary-energy total at the constant rather than capping it.
+ */
+export function senseWarning(
+	componentType: string,
+	fields: readonly FieldDescription[],
+	texts: Readonly<Record<string, string>>,
+): string | undefined {
+	if (componentType !== "GlobalConstraint") return undefined;
+	const effective = (name: string) => {
+		const text = texts[name]?.trim() ?? "";
+		return text !== ""
+			? text
+			: fields.find((field) => field.name === name)?.default;
+	};
+	return effective("type") === "primary_energy" && effective("sense") === "=="
+		? t`With == the total is held at the constant; a cap needs <=.`
+		: undefined;
+}
+
+/** Each carrier's colour as the draft leaves it, null for one with none. */
+export const carrierColours = (
+	draft: Draft | undefined,
+	carriers: readonly ComponentBody[],
+): ReadonlyMap<string, string | null> =>
+	new Map(
+		overlayRows(draft, "carriers", "Carrier", carriers).flatMap((row) =>
+			row.status === "deleted"
+				? []
+				: [
+						[
+							row.body.name,
+							typeof row.body.color === "string" ? row.body.color : null,
+						] as const,
+					],
+		),
+	);
+
+/**
+ * One past the highest `<base> N` taken, never a gap below it.
+ *
+ * @example nextFreeName("G1", ["G1", "G1 3"]) // "G1 4"
+ */
+export function nextFreeName(base: string, names: Iterable<string>): string {
+	// BigInt, as a Number past 2^53 rounds back onto a name already taken.
+	let highest = 0n;
+	for (const name of names) {
+		const rest = name === base ? "1" : name.slice(base.length + 1);
+		if (
+			(name === base || name.startsWith(`${base} `)) &&
+			/^\d+$/.test(rest) &&
+			BigInt(rest) > highest
+		)
+			highest = BigInt(rest);
+	}
+	return `${base} ${highest + 1n}`;
+}
+
+/**
+ * The name to put after `above`, counting on from its trailing number, padded to its
+ * width, past the names in `taken`. A name with no trailing number, or none at all,
+ * gives `nextFreeName` of it or of `base`.
+ *
+ * @example nameAfter("G09", new Set(["G10"]), "New generator") // "G11"
+ */
+export function nameAfter(
+	above: string,
+	taken: ReadonlySet<string>,
+	base: string,
+): string {
+	const numbered = /^(.*?)(\d+)$/.exec(above);
+	if (numbered === null)
+		return nextFreeName(above === "" ? base : above, taken);
+	const [, prefix = "", digits = ""] = numbered;
+	// BigInt, as a Number past 2^53 rounds back onto a name already taken.
+	for (let next = BigInt(digits) + 1n; ; next++) {
+		const name = `${prefix}${String(next).padStart(digits.length, "0")}`;
+		if (!taken.has(name)) return name;
+	}
+}
 
 // Ranked and required fields, a field a row sets, one a series holds, and the
 // unit-commitment inputs where a row is committable. `frontend/` reads the same stored
@@ -552,9 +739,11 @@ function withoutGrouping(text: string): string | undefined {
 	return GROUPED.test(text) ? text.replaceAll(",", "") : undefined;
 }
 
-// A float takes "Infinity", "-Infinity" and "NaN" when its default is one of them,
-// which is how the contract marks an ExtendedFloat.
-function takesNonFinite(field: FieldDescription): boolean {
+/**
+ * A float takes "Infinity", "-Infinity" and "NaN" when its default is one of them,
+ * which is how the contract marks an ExtendedFloat.
+ */
+export function takesNonFinite(field: FieldDescription): boolean {
 	return (
 		field.value_type === "float" &&
 		typeof field.default === "string" &&
@@ -587,9 +776,8 @@ export function parseValue(
 ): { value: unknown } | { error: string } {
 	const trimmed = text.trim();
 	if (trimmed === "") {
-		const label = field.display_name;
 		return field.required === true
-			? { error: t`${label} is required.` }
+			? { error: requiredMessage(field) }
 			: { value: null };
 	}
 	switch (field.value_type) {
@@ -1008,6 +1196,9 @@ export async function loadRenameScope(
 	incoming: readonly IncomingField[],
 	draft: Draft | undefined,
 	key: EntryKey,
+	// False reads the saved rows without their results, so a results read that fails
+	// cannot stop the caller.
+	withResults = true,
 ): Promise<LoadedRenameScope> {
 	const naming = draft === undefined ? [] : fieldsNaming(draft, key, incoming);
 	const typed = await Promise.all(
@@ -1031,14 +1222,20 @@ export async function loadRenameScope(
 	const saved = new Map<string, ComponentBody>();
 	await Promise.all(
 		[...read].map(async (type) => {
-			const page = await queryClient
-				.ensureQueryData(componentRowsQueryOptions(project, name, type, readAt))
-				.catch((error: unknown) => {
-					if (isApiNotFound(error)) throw error;
-					return queryClient.ensureQueryData(
+			const page = await (withResults
+				? queryClient
+						.ensureQueryData(
+							componentRowsQueryOptions(project, name, type, readAt),
+						)
+						.catch((error: unknown) => {
+							if (isApiNotFound(error)) throw error;
+							return queryClient.ensureQueryData(
+								referenceRowsQueryOptions(project, name, type, readAt),
+							);
+						})
+				: queryClient.ensureQueryData(
 						referenceRowsQueryOptions(project, name, type, readAt),
-					);
-				});
+					));
 			for (const body of page.items)
 				saved.set(JSON.stringify([type, body.name]), body);
 		}),
