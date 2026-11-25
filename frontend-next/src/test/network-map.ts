@@ -14,7 +14,11 @@ import {
 	getGetNetworkVersionResponseMock,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetFrameworkComponentTypeResponseMock } from "@tz-ps-conductor/sdk/generated/registry/registry.faker";
-import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import {
+	getGetFrameworkComponentTypeMockHandler,
+	getListFrameworkComponentTypesMockHandler,
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { PYPSA } from "@/test/components";
 import { renderWithRouter, screen } from "@/test/render";
 import { server } from "@/test/server";
 
@@ -87,8 +91,8 @@ export function serveMap(map: NetworkMap) {
 
 export const NETWORK = "/projects/gb/networks/zonal";
 
-export async function openMap(path = `${NETWORK}/map`) {
-	const rendered = await renderWithRouter({ initialLocation: path });
+export async function openMap(path = `${NETWORK}/map`, browser = false) {
+	const rendered = await renderWithRouter({ initialLocation: path, browser });
 	await screen.findByTestId("map");
 	return rendered;
 }
@@ -145,8 +149,11 @@ export function serveNetwork(components?: {
 			version_id: new URL(request.url).searchParams.get("version") ?? "v2",
 			series: {},
 		})),
+		getListFrameworkComponentTypesMockHandler({ items: PYPSA }),
 		getGetFrameworkComponentTypeMockHandler(({ params }) => ({
-			component_type: String(params.type),
+			component_type:
+				PYPSA.find((each) => each.url_token === params.type)?.component_type ??
+				String(params.type),
 			url_token: String(params.type),
 			fields: fields[String(params.type)] ?? [],
 			display: {

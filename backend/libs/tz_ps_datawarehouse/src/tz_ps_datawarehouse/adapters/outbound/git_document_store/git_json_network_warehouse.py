@@ -87,7 +87,10 @@ from tz_ps_datawarehouse.adapters.outbound._components_change import (
     validate_components_change,
 )
 from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
-from tz_ps_datawarehouse.adapters.outbound._grouped_values import read_grouped_values
+from tz_ps_datawarehouse.adapters.outbound._grouped_values import (
+    build_window,
+    read_grouped_values,
+)
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     read_topology,
     write_both_objects,
@@ -1637,6 +1640,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     ) -> GroupedValues:
         _, name = _build_segments(key)
         commit_sha = self._get_commit_sha(key, version_id)
+        document = self._read_document_at_commit(name, commit_sha)
         with TemporaryDirectory() as scratch:
             series_files: list[Path] = []
             run_values = None
@@ -1647,7 +1651,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                     Path(scratch),
                     {(RunValueKind.MEASURE.value, query.value.name)},
                 )
-            elif query.varies_over_time:
+            elif query.varies_over_time and build_window(document, query).length:
                 series_files = _git.extract_series(
                     self._root,
                     commit_sha,
@@ -1656,7 +1660,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                     {(query.component_type, query.value.name)},
                 ).list_files()
             grouped = read_grouped_values(
-                self._read_document_at_commit(name, commit_sha),
+                document,
                 query,
                 self._limits,
                 series_files=series_files,

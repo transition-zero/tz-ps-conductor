@@ -1,0 +1,280 @@
+import type {
+	ComponentBody,
+	ComponentTypeDescription,
+	FieldDescription,
+} from "@tz-ps-conductor/sdk/generated/model";
+import { beforeEach, expect, test, vi } from "vitest";
+import {
+	ComponentPanel,
+	type PanelMode,
+} from "@/features/component-panel/component-panel";
+import type { EditScope } from "@/features/components/use-edit-scope";
+import type { DraftRow } from "@/features/drafts/draft";
+import { arrange, field, GENERIC } from "@/test/components";
+import { cleanup, renderWithQuery, waitFor, within } from "@/test/render";
+
+const REFERENCE: FieldDescription["references"] = {
+	kind: "component",
+	component_types: ["Bus"],
+	type_from_field: null,
+	component_type: null,
+	strength: "required",
+	also_catalogue: false,
+};
+
+const FIELDS: FieldDescription[] = [
+	{
+		...field("bus", { value_type: "string", required: true, rank: 1 }),
+		references: REFERENCE,
+	},
+	{
+		...field("carrier", { value_type: "string", rank: 2 }),
+		references: {
+			...REFERENCE,
+			component_types: ["Carrier"],
+			strength: "advisory",
+		} as FieldDescription["references"],
+	},
+	field("p_nom", { group: "capacity", unit: "MW", default: 0, rank: 3 }),
+	field("committable", { value_type: "bool", default: false, rank: 4 }),
+	field("marginal_cost", { group: "capacity", rank: 5 }),
+	field("p_max_pu", { group: "operation", default: 1, series: "optional" }),
+];
+
+const DESCRIPTION: ComponentTypeDescription = {
+	component_type: "Generator",
+	url_token: "generators",
+	display: GENERIC,
+	fields: FIELDS,
+	port_families: [],
+	referenced_by: [],
+};
+
+const BODY = {
+	component_type: "Generator",
+	name: "G1",
+	bus: "Z1",
+	carrier: "gas",
+	p_nom: 100,
+	committable: true,
+} as ComponentBody;
+
+const ROW: DraftRow = { key: "G1", body: BODY, saved: BODY, changed: [] };
+
+const SERIES = { p_max_pu: { G1: 24 } };
+
+const COLOURS = new Map([["gas", "#123456"]]);
+
+beforeEach(() => {
+	arrange({
+		rows: {
+			buses: [{ component_type: "Bus", name: "Z1" }] as ComponentBody[],
+			carriers: [
+				{ component_type: "Carrier", name: "gas", color: "#123456" },
+			] as ComponentBody[],
+		},
+	});
+});
+
+function stubScope(): EditScope {
+	return {
+		key: "gb/zonal/generators/v7",
+		project: "gb",
+		name: "zonal",
+		framework: "pypsa",
+		base: "v7",
+		type: "generators",
+		tokens: new Map([
+			["Bus", "buses"],
+			["Carrier", "carriers"],
+			["Generator", "generators"],
+		]),
+		fields: FIELDS,
+		edit: vi.fn(),
+		revert: vi.fn(),
+		revertible: () => false,
+		editCells: vi.fn(),
+		importRows: vi.fn(),
+		revertCells: vi.fn(),
+		rename: vi.fn(),
+		namesInUse: () => new Set(["G1"]),
+		addRow: vi.fn(),
+		addComponents: vi.fn(),
+		applyEdit: vi.fn(),
+		retry: vi.fn(),
+	};
+}
+
+function show(mode: PanelMode, { withAdd = true, closable = true } = {}) {
+	const editing = stubScope();
+	renderWithQuery(
+		<ComponentPanel
+			mode={mode}
+			description={DESCRIPTION}
+			fields={FIELDS}
+			series={SERIES}
+			colours={COLOURS}
+			headingId="panel-heading"
+			onClose={closable ? vi.fn() : undefined}
+			editing={editing}
+			writable
+			noun={{ one: "generator", other: "generators" }}
+			add={withAdd ? editing.addComponents : undefined}
+			liveRow={(row) => row}
+			onAdded={vi.fn()}
+			onUnsavedChange={vi.fn()}
+			onDone={vi.fn()}
+			onCancel={closable ? vi.fn() : undefined}
+		/>,
+	);
+	return within(document.body);
+}
+
+const dotOf = (input: HTMLElement) =>
+	input.closest('[data-slot="input-group"]')?.querySelector("[style]");
+
+test("each control shows read-only in view mode and takes input in edit mode", async () => {
+	// Arrange
+	const view = show({ kind: "view", row: ROW });
+
+	// Assert
+	const nominal = view.getByRole("textbox", { name: /P nom/ });
+	expect(nominal).toHaveAttribute("readonly");
+	expect(nominal).toHaveValue("100");
+	expect(view.getByText("MW")).toBeVisible();
+	expect(view.getByRole("switch", { name: /Committable/ })).toHaveAttribute(
+		"aria-readonly",
+		"true",
+	);
+	expect(dotOf(view.getByRole("textbox", { name: /Carrier/ }))).toHaveStyle({
+		backgroundColor: "#123456",
+	});
+	expect(view.getByText("Time series")).toBeVisible();
+
+	// Act
+	cleanup();
+	const edit = show({ kind: "edit", row: ROW });
+
+	// Assert
+	const editable = edit.getByRole("textbox", { name: /P nom/ });
+	expect(editable).not.toHaveAttribute("readonly");
+	expect(editable).toHaveValue("100");
+	const carrier = edit.getByRole("combobox", { name: /Carrier/ });
+	expect(carrier).toHaveValue("gas");
+	await waitFor(() =>
+		expect(dotOf(carrier)).toHaveStyle({ backgroundColor: "#123456" }),
+	);
+	expect(edit.getByRole("switch", { name: /Committable/ })).not.toHaveAttribute(
+		"aria-readonly",
+		"true",
+	);
+	expect(edit.getByText("Series are not edited here: P max pu.")).toBeVisible();
+});
+
+test("a field shows the same control in view, add and edit", () => {
+	// Arrange
+	const controls = (mode: PanelMode) => {
+		cleanup();
+		const panel = show(mode);
+		const roleOf = (label: RegExp) =>
+			panel
+				.getAllByLabelText(label)
+				.map((each) => each.getAttribute("role") ?? each.tagName.toLowerCase())
+				.join(" ");
+		return [roleOf(/^P nom/), roleOf(/^Committable/)];
+	};
+
+	// Act
+	const shown = {
+		view: controls({ kind: "view", row: ROW }),
+		add: controls({ kind: "add" }),
+		edit: controls({ kind: "edit", row: ROW }),
+	};
+
+	// Assert
+	expect(shown).toEqual({
+		view: ["input", "switch input"],
+		add: ["input", "switch input"],
+		edit: ["input", "switch input"],
+	});
+});
+
+test("an editable field with no default shows no placeholder", () => {
+	// Arrange
+	const row = ROW;
+
+	// Act
+	const panel = show({ kind: "edit", row });
+
+	// Assert
+	expect(
+		panel.getByRole("textbox", { name: /Marginal cost/ }),
+	).not.toHaveAttribute("placeholder");
+});
+
+test("edit mode needs no add from its host", () => {
+	// Arrange
+	const mode: PanelMode = { kind: "edit", row: ROW };
+
+	// Act
+	const panel = show(mode, { withAdd: false });
+
+	// Assert
+	expect(panel.getByRole("form", { name: "Edit G1" })).toBeVisible();
+});
+
+test("Close shows only where the host gives a way to close", () => {
+	// Arrange
+	const modes: PanelMode[] = [
+		{ kind: "view", row: ROW },
+		{ kind: "edit", row: ROW },
+	];
+	const closeButtons = (closable: boolean) =>
+		modes.map((mode) => {
+			cleanup();
+			return show(mode, { closable }).queryAllByRole("button", {
+				name: "Close",
+			}).length;
+		});
+
+	// Act
+	const shown = {
+		closable: closeButtons(true),
+		unclosable: closeButtons(false),
+	};
+
+	// Assert
+	expect(shown).toEqual({ closable: [1, 1], unclosable: [0, 0] });
+});
+
+test("a series field's label does not point at its Time series badge", () => {
+	// Arrange
+	const view = show({ kind: "view", row: ROW });
+
+	// Act
+	const label = view.getByText("P max pu").parentElement;
+
+	// Assert
+	expect(label?.tagName).not.toBe("LABEL");
+});
+
+test("a value edited in the draft is described as such on its control", () => {
+	// Arrange
+	const row: DraftRow = {
+		...ROW,
+		status: "updated",
+		changed: ["p_nom"],
+		body: { ...BODY, p_nom: 120 } as ComponentBody,
+	};
+
+	// Act
+	const view = show({ kind: "view", row });
+
+	// Assert
+	expect(
+		view.getByRole("textbox", { name: /P nom/ }),
+	).toHaveAccessibleDescription("Edited in your draft");
+	expect(
+		view.getByRole("textbox", { name: /Marginal cost/ }),
+	).not.toHaveAccessibleDescription();
+});
