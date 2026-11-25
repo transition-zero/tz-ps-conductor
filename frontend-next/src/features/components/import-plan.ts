@@ -333,13 +333,19 @@ interface Lean {
 	required: boolean;
 }
 
+// A reference whose type another field names has no fixed set here; planImport checks
+// it against the type that field holds.
 function allowedFor(
 	description: ComponentTypeDescription,
 	references: ReferenceNames,
 	field: FieldDescription,
 ): Allowed | undefined {
 	const reference = field.references;
-	if (reference?.kind !== "component" || reference.strength === null) {
+	if (
+		reference?.kind !== "component" ||
+		reference.strength === null ||
+		reference.type_from_field != null
+	) {
 		return undefined;
 	}
 	const types = reference.component_types;
