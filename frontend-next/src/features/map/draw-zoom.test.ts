@@ -1,6 +1,10 @@
 import type { NetworkMap } from "@tz-ps-conductor/sdk/generated/model";
 import { describe, expect, test } from "vitest";
-import { CLUSTER_MAX_ZOOM, MAX_ZOOM } from "@/features/map/constants";
+import {
+	CLUSTER_MAX_ZOOM,
+	FIT_MAX_ZOOM,
+	MAX_ZOOM,
+} from "@/features/map/constants";
 import { clusterIndex, drawZoom, holds } from "@/features/map/draw-zoom";
 import { drawNetwork } from "@/features/map/network";
 import { networkMap } from "@/test/network-map";
@@ -65,7 +69,26 @@ describe("clustering", () => {
 		// Assert
 		expect(drawn.bubbles.features).toHaveLength(1);
 		expect(drawn.bubbles.features[0]?.properties.buses).toBe(5);
-		expect(drawn.buses.features.some((f) => f.properties.full)).toBe(false);
+		expect(drawn.buses.features).toEqual([]);
+	});
+
+	test("a compact city network opens as one bubble at the fitted zoom", () => {
+		// Arrange
+		const berlin = networkMap({
+			buses: [
+				{ name: "Mitte", x: 13.4, y: 52.52 },
+				{ name: "Friedrichshain", x: 13.45, y: 52.52 },
+				{ name: "Wedding", x: 13.4, y: 52.55 },
+				{ name: "Weissensee", x: 13.48, y: 52.56 },
+			],
+		});
+
+		// Act
+		const drawn = drawAt(berlin, FIT_MAX_ZOOM);
+
+		// Assert
+		expect(drawn.bubbles.features.map((f) => f.properties.buses)).toEqual([4]);
+		expect(drawn.buses.features).toEqual([]);
 	});
 
 	test("a five-bus UK network does not cluster at country zoom, and draws every bus in full", () => {

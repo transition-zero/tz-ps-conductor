@@ -6,6 +6,7 @@ import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import type { MapRef } from "@vis.gl/react-maplibre";
 import {
+	Component,
 	lazy,
 	type ReactNode,
 	Suspense,
@@ -126,14 +127,17 @@ export function NetworkCard({
 		);
 	else
 		body = (
-			<Suspense fallback={skeleton}>
-				<NetworkCardMap
-					network={drawn}
-					link={tabs.map}
-					counts={countsText}
-					onNoWebGL={() => setNoWebGL(true)}
-				/>
-			</Suspense>
+			<MapChunkBoundary fallback={text(countsLine)}>
+				<Suspense fallback={skeleton}>
+					<NetworkCardMap
+						key={`${network.project}/${network.name}/${version ?? ""}`}
+						network={drawn}
+						link={tabs.map}
+						counts={countsText}
+						onNoWebGL={() => setNoWebGL(true)}
+					/>
+				</Suspense>
+			</MapChunkBoundary>
 		);
 
 	return (
@@ -153,6 +157,19 @@ export function NetworkCard({
 			{body}
 		</Card>
 	);
+}
+
+class MapChunkBoundary extends Component<
+	{ fallback: ReactNode; children: ReactNode },
+	{ failed: boolean }
+> {
+	state = { failed: false };
+	static getDerivedStateFromError() {
+		return { failed: true };
+	}
+	render() {
+		return this.state.failed ? this.props.fallback : this.props.children;
+	}
 }
 
 function NetworkCardMap({

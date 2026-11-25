@@ -27,7 +27,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
-import { delay, HttpResponse, http } from "msw";
+import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { BASEMAP_FALLBACK } from "@/features/map/constants";
 import { fireMapEvent, mapDouble } from "@/test/maplibre";
@@ -73,6 +73,20 @@ const PLOTTED = networkMap({
 	],
 	lines: [{ name: "n-s", bus0: "North", bus1: "South", s_nom: 500 }],
 });
+
+const MOVED = networkMap({
+	buses: [
+		{ name: "East", x: 139.7, y: 35.7 },
+		{ name: "West", x: 135.5, y: 34.7 },
+	],
+});
+
+function drawnBusNames() {
+	const buses = mapDouble.sources.get("buses") as unknown as
+		| { data: { features: { properties: { name: string } }[] } }
+		| undefined;
+	return buses?.data.features.map((f) => f.properties.name);
+}
 
 function page<T>(items: T[]) {
 	return { items, total: items.length, limit: 200, offset: 0 };
@@ -628,15 +642,21 @@ test("a basemap that fails to load leaves the map preview its network on a blank
 	expect(card.getByRole("link", { name: "Open the map" })).toBeVisible();
 });
 
-test("a new current version keeps the map preview drawn while its map loads", async () => {
+test("a new current version keeps the map preview drawn while its map loads, then draws the new one", async () => {
 	// Arrange
 	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
 	const card = await networkCard();
 	await card.findByTestId("map");
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	const asked: (string | null)[] = [];
 	server.use(
-		getGetNetworkMapMockHandler(async () => {
-			await delay(200);
-			return { ...PLOTTED, version_id: "v3" };
+		getGetNetworkMapMockHandler(async ({ request }) => {
+			asked.push(new URL(request.url).searchParams.get("version"));
+			await answered;
+			return { ...MOVED, version_id: "v3" };
 		}),
 	);
 
@@ -645,9 +665,38 @@ test("a new current version keeps the map preview drawn while its map loads", as
 	await act(() => queryClient.invalidateQueries());
 
 	// Assert
+	await waitFor(() => expect(asked).toContain("v3"));
 	expect(card.queryByRole("status", { name: "Loading the map" })).toBeNull();
-	expect(card.getByTestId("map")).toBeVisible();
+	expect(drawnBusNames()).toEqual(["North", "South"]);
+	answer();
+	await waitFor(() => expect(drawnBusNames()).toEqual(["East", "West"]));
 	expect(mapDouble.mounts).toBe(1);
+});
+
+test("returning to a cached earlier version fits the preview to that version's buses", async () => {
+	// Arrange
+	versions = [version("v0", 0), ...versions];
+	server.use(
+		getGetNetworkMapMockHandler(({ request }) =>
+			new URL(request.url).searchParams.get("version") === "v1"
+				? PLOTTED
+				: MOVED,
+		),
+	);
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/versions/v1`,
+	});
+	await (await networkCard()).findByTestId("map");
+	const v1Bounds = mapDouble.built?.initialViewState?.bounds;
+	await act(() => router.history.push(`${NETWORK}/versions/v0`));
+	await waitFor(() => expect(drawnBusNames()).toEqual(["East", "West"]));
+
+	// Act
+	await act(() => router.history.push(`${NETWORK}/versions/v1`));
+
+	// Assert
+	await waitFor(() => expect(drawnBusNames()).toEqual(["North", "South"]));
+	expect(mapDouble.built?.initialViewState?.bounds).toEqual(v1Bounds);
 });
 
 test("a skeleton holds the map preview's place while the map loads", async () => {
