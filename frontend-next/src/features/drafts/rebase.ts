@@ -1,4 +1,5 @@
 import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
+import { CUSTOM_CONSTRAINTS } from "@/features/constraints/constants";
 import {
 	type Attributes,
 	currentName,
@@ -1306,9 +1307,10 @@ export function applyRebase(
 	rebase: Rebase,
 	choices: Choices,
 ): DraftRecord | undefined {
-	const entries = [...landed(rebase, choices).values()].flatMap((entry) =>
+	const all = [...landed(rebase, choices).values()].flatMap((entry) =>
 		entry === undefined ? [] : [entry],
 	);
+	const entries = all.filter((entry) => entry.type !== CUSTOM_CONSTRAINTS);
 	const dropped = new Set(
 		seriesAfter(rebase, choices).flatMap((item) =>
 			item.dropped === undefined && seriesLeftOut(item, choices) === undefined
@@ -1336,7 +1338,7 @@ export function applyRebase(
 	};
 	const constraints = {
 		baseVersion: rebase.target,
-		entries: record.constraints ?? [],
+		entries: all.filter((entry) => entry.type === CUSTOM_CONSTRAINTS),
 	};
 	const next = followCreates(
 		record,

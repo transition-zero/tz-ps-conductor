@@ -4297,6 +4297,10 @@ msgstr "Refused changes"
 msgid "Refused: {0}"
 msgstr "Refused: {0}"
 
+#: src/features/constraints/custom-constraints.tsx
+msgid "Refused: {message}"
+msgstr "Refused: {message}"
+
 #: src/features/networks/overview-header.tsx
 #: src/features/networks/refusal-notice.tsx
 msgid "Reload"

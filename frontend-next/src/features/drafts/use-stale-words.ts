@@ -24,7 +24,8 @@ export function useStaleWords(
 } {
 	const { t, i18n } = useLingui();
 	const components =
-		record !== undefined && record.entries.length > 0
+		record !== undefined &&
+		(record.entries.length > 0 || record.constraints !== undefined)
 			? record.baseVersion
 			: undefined;
 	const series =

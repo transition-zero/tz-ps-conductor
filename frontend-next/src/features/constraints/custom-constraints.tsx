@@ -70,9 +70,11 @@ import {
 } from "@/features/constraints/constraint-panel";
 import { type Draft, type DraftRow, toBatch } from "@/features/drafts/draft";
 import { componentPart, constraintPart } from "@/features/drafts/record";
-import { updateConstraints } from "@/features/drafts/store";
+import { draftKey, updateConstraints } from "@/features/drafts/store";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useDraftUndo, watchStep } from "@/features/drafts/use-draft-undo";
+import { useSaveVersion } from "@/features/drafts/use-save-version";
+import type { BatchRefusal } from "@/features/drafts/utils";
 import { ExpressionText } from "@/features/expressions/expression-text";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
@@ -114,6 +116,42 @@ interface Editing {
 }
 
 const EditingContext = createContext<Editing | undefined>(undefined);
+
+const NO_REFUSALS: readonly BatchRefusal[] = [];
+
+// The last save's refusals of a constraint, by the grid's key.
+const RefusalsContext = createContext<readonly BatchRefusal[]>(NO_REFUSALS);
+
+// The server's text, as received, on the cell it refused; a refusal of no field is
+// shown on the name.
+function refused<P extends DataGridCellProps<DraftRow>>(
+	field: string,
+	Cell: (props: P) => ReactNode,
+) {
+	return function RefusedCell(props: P) {
+		const { t } = useLingui();
+		const row = props.data;
+		const refusal = use(RefusalsContext).find(
+			(each) =>
+				each.entry.name === row?.key && (each.field ?? "name") === field,
+		);
+		if (refusal === undefined) return <Cell {...props} />;
+		const { message } = refusal;
+		return (
+			<span
+				title={message}
+				className="flex w-full min-w-0 items-center gap-1 text-destructive"
+			>
+				<span
+					aria-hidden
+					className="pointer-events-none absolute inset-y-0 start-0 w-0.5 bg-destructive"
+				/>
+				<Cell {...props} />
+				<span className="sr-only">{t`Refused: ${message}`}</span>
+			</span>
+		);
+	};
+}
 
 interface Written {
 	count: number;
@@ -243,6 +281,10 @@ function DescriptionCell({ data }: DataGridCellProps<DraftRow>) {
 	);
 }
 
+const RefusedName = refused("name", NameCell);
+const RefusedExpression = refused("expression", ExpressionCell);
+const RefusedDescription = refused("description", DescriptionCell);
+
 function NameEditor({
 	row,
 	close,
@@ -332,6 +374,30 @@ export function CustomConstraints({
 	const [ticked, setTicked] = useState<readonly string[]>(NO_KEYS);
 	const [shownTicked, setShownTicked] = useState<readonly string[]>(NO_KEYS);
 	const [focus, setFocus] = useState<{ rowId: string; colId: string }>();
+	const aimed = useSaveVersion((state) => state.focus);
+	const target =
+		version === undefined &&
+		aimed?.project === project &&
+		aimed.name === name &&
+		aimed.type === CUSTOM_CONSTRAINTS
+			? aimed
+			: undefined;
+	const focusCell = useMemo(
+		() =>
+			target === undefined ? focus : { rowId: target.key, colId: target.field },
+		[target, focus],
+	);
+	const recordKey = draftKey(project, name);
+	const held = useSaveVersion(
+		(state) => state.refused[recordKey] ?? NO_REFUSALS,
+	);
+	const refusals = useMemo(
+		() =>
+			version !== undefined
+				? NO_REFUSALS
+				: held.filter((each) => each.entry.type === CUSTOM_CONSTRAINTS),
+		[held, version],
+	);
 	const network = useQuery(networkOverviewQueryOptions(project, name, version));
 	const framework = network.data?.framework ?? "";
 	const types = useQuery({
@@ -400,6 +466,13 @@ export function CustomConstraints({
 		[t],
 	);
 	const editable = base !== undefined;
+	const settled = useCallback(
+		(row: DraftRow) =>
+			useSaveVersion
+				.getState()
+				.clearRefusal(recordKey, CUSTOM_CONSTRAINTS, row.key),
+		[recordKey],
+	);
 	const live = rows.filter((row) => !isDeleted(row));
 	const rowOf = (key: string | undefined) =>
 		key === undefined ? undefined : rows.find((row) => tickId(row) === key);
@@ -416,14 +489,17 @@ export function CustomConstraints({
 		(): Editing | undefined =>
 			editable
 				? {
-						rename: (row, to) =>
+						rename: (row, to) => {
+							settled(row);
 							void write(
 								(part, refuse) =>
 									editConstraint(part, row, {}, to, takenIn(row), refuse),
 								false,
 								told(row),
-							),
-						describe: (row, text) =>
+							);
+						},
+						describe: (row, text) => {
+							settled(row);
 							void write(
 								(part, refuse) =>
 									editConstraint(
@@ -436,13 +512,14 @@ export function CustomConstraints({
 									),
 								false,
 								told(row),
-							),
+							);
+						},
 						revert: (row, field) =>
 							void write((part) => revertConstraintField(part, row, field)),
 						taken: (row) => namesTaken(rows, row),
 					}
 				: undefined,
-		[editable, write, rows, takenIn, told],
+		[editable, write, rows, settled, takenIn, told],
 	);
 	// The control that opened the panel, focused again when no cell can take focus; and
 	// a count of panel openings and filter edits, for `applied`.
@@ -505,7 +582,7 @@ export function CustomConstraints({
 				exportHeader: "name",
 				valueGetter: ({ data }) => data?.body.name,
 				cellRenderer: (props: DataGridCellProps<DraftRow>) => (
-					<NameCell
+					<RefusedName
 						{...props}
 						menu={
 							editable &&
@@ -533,7 +610,7 @@ export function CustomConstraints({
 				headerEnd: <Key name="expression" />,
 				exportHeader: "expression",
 				valueGetter: ({ data }) => data?.body.expression,
-				cellRenderer: ExpressionCell,
+				cellRenderer: RefusedExpression,
 				equals: () => false,
 				filter: "text",
 				flex: 2,
@@ -550,7 +627,7 @@ export function CustomConstraints({
 				headerEnd: <Key name="description" />,
 				exportHeader: "description",
 				valueGetter: ({ data }) => asText(data?.body.description),
-				cellRenderer: DescriptionCell,
+				cellRenderer: RefusedDescription,
 				equals: () => false,
 				filter: "text",
 				flex: 1,
@@ -962,6 +1039,7 @@ export function CustomConstraints({
 				taken: namesTaken(rows, row),
 				draft,
 				onApply: (_, changed) => {
+					settled(row);
 					write(
 						(part, refuse) =>
 							editConstraint(
@@ -1036,45 +1114,50 @@ export function CustomConstraints({
 				) : network.data === undefined ? (
 					<TypeCardSkeleton />
 				) : (
-					<EditingContext value={editing}>
-						<DataGrid<DraftRow>
-							ref={grid}
-							aria-label={t`Custom constraints`}
-							look="sheet"
-							framed={false}
-							columns={columns}
-							rows={rows}
-							rowId={tickId}
-							rowClasses={ROW_CLASSES}
-							uncounted={isDeleted}
-							quickFilter={quickFilter}
-							onShownChange={onShownChange}
-							focusCell={focus}
-							onFocusCellUsed={() => setFocus(undefined)}
-							cellRange
-							{...(editable && {
-								onSelectionChange: (chosen: DraftRow[]) =>
-									setTicked(chosen.map(tickId)),
-								onShownSelectionChange: (shown: DraftRow[]) =>
-									setShownTicked(shown.map(tickId)),
-								selected: tickedKeys,
-								onCellRangeClear: clear,
-								onCellRangeFillDown: fillDown,
-								onPaste,
-								menuItems,
-							})}
-							noRows={
-								<div className="flex flex-col items-center gap-3 px-6 py-14">
-									<p className="text-center font-medium text-foreground">
-										{t`No custom constraints`}
-									</p>
-									{editable && (
-										<span style={{ pointerEvents: "auto" }}>{addButton}</span>
-									)}
-								</div>
-							}
-						/>
-					</EditingContext>
+					<RefusalsContext value={refusals}>
+						<EditingContext value={editing}>
+							<DataGrid<DraftRow>
+								ref={grid}
+								aria-label={t`Custom constraints`}
+								look="sheet"
+								framed={false}
+								columns={columns}
+								rows={rows}
+								rowId={tickId}
+								rowClasses={ROW_CLASSES}
+								uncounted={isDeleted}
+								quickFilter={quickFilter}
+								onShownChange={onShownChange}
+								focusCell={focusCell}
+								onFocusCellUsed={() => {
+									if (target === undefined) setFocus(undefined);
+									else useSaveVersion.getState().consumeFocus();
+								}}
+								cellRange
+								{...(editable && {
+									onSelectionChange: (chosen: DraftRow[]) =>
+										setTicked(chosen.map(tickId)),
+									onShownSelectionChange: (shown: DraftRow[]) =>
+										setShownTicked(shown.map(tickId)),
+									selected: tickedKeys,
+									onCellRangeClear: clear,
+									onCellRangeFillDown: fillDown,
+									onPaste,
+									menuItems,
+								})}
+								noRows={
+									<div className="flex flex-col items-center gap-3 px-6 py-14">
+										<p className="text-center font-medium text-foreground">
+											{t`No custom constraints`}
+										</p>
+										{editable && (
+											<span style={{ pointerEvents: "auto" }}>{addButton}</span>
+										)}
+									</div>
+								}
+							/>
+						</EditingContext>
+					</RefusalsContext>
 				)}
 				{editable && network.data !== undefined && (
 					<div className="shrink-0 border-t px-2 py-1">

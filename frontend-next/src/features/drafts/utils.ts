@@ -11,6 +11,7 @@ import {
 	componentTypeQueryOptions,
 	gridFields,
 } from "@/features/components/utils";
+import { CUSTOM_CONSTRAINTS } from "@/features/constraints/constants";
 import {
 	currentName,
 	type Draft,
@@ -154,6 +155,8 @@ export interface MappedBatchProblem {
 }
 
 const OPERATION = /^operations\[(\d+)\](?:\.([^.]+))?/;
+// The JSON batch and the multipart batch alike.
+const CONSTRAINT = /^(?:body\.)?(?:batch\.)?constraints\.(\d+)(?:\.([^.]+))?$/;
 // The JSON batch and the multipart batch, whose batch part nests the operations.
 const BODY_OPERATION =
 	/^body\.(?:batch\.)?operations\.(\d+)(?:\.body\.([^.]+))?/;
@@ -183,7 +186,7 @@ function byTypeAndName(
 
 // `sources[n]` is the entry operation n came from, as `toBatch` returns them; `tokens`
 // maps each `component_type` to its url token. `series` is the series sent, keyed by
-// the draft's keys.
+// the draft's keys. `constraints[n]` is the grid's key of the constraint sent at n.
 export function mapBatchProblem(
 	problem: Partial<Problem>,
 	sources: readonly EntryKey[],
@@ -191,6 +194,7 @@ export function mapBatchProblem(
 	tokens: ReadonlyMap<string, string>,
 	series?: SeriesPatch,
 	seriesDraft?: SeriesDraft,
+	constraints: readonly string[] = [],
 ): MappedBatchProblem {
 	const mapped: MappedBatchProblem = { refusals: [] };
 	const detail = problem.detail ?? "";
@@ -200,6 +204,18 @@ export function mapBatchProblem(
 	for (const { location, message } of errors) {
 		if (TITLE.has(location)) {
 			mapped.title ??= message;
+			continue;
+		}
+		const constraint = CONSTRAINT.exec(location);
+		const constrained =
+			constraint === null ? undefined : constraints[Number(constraint[1])];
+		if (constraint !== null && constrained !== undefined) {
+			mapped.refusals.push({
+				entry: { type: CUSTOM_CONSTRAINTS, name: constrained },
+				field: constraint[2],
+				message,
+				part: undefined,
+			});
 			continue;
 		}
 		const match = OPERATION.exec(location) ?? BODY_OPERATION.exec(location);
