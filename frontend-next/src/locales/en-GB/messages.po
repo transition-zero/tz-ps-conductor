@@ -1010,6 +1010,7 @@ msgid "{shownCount} of {total} shown"
 msgstr "{shownCount} of {total} shown"
 
 #: src/features/components/components-page.tsx
+#: src/features/constraints/custom-constraints.tsx
 msgid "{shownRows, plural, one {Exported # row as CSV} other {Exported # rows as CSV}}"
 msgstr "{shownRows, plural, one {Exported # row as CSV} other {Exported # rows as CSV}}"
 
@@ -2168,9 +2169,24 @@ msgctxt "constraints"
 msgid "Custom"
 msgstr "Custom"
 
+#: src/features/constraints/constraint-panel.tsx
+msgid "Custom constraint"
+msgstr "Custom constraint"
+
+#: src/features/constraints/custom-constraints.tsx
+msgctxt "inside a sentence"
+msgid "custom constraints"
+msgstr "custom constraints"
+
+#: src/features/constraints/custom-constraints.tsx
 #: src/features/history/compare-table.tsx
+#: src/features/networks/utils.ts
 msgid "Custom constraints"
 msgstr "Custom constraints"
+
+#: src/features/constraints/custom-constraints.tsx
+msgid "Custom constraints could not be read"
+msgstr "Custom constraints could not be read"
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "daily"
@@ -2299,6 +2315,8 @@ msgstr "Derived values added"
 msgid "Derived values removed"
 msgstr "Derived values removed"
 
+#: src/features/constraints/constraint-panel.tsx
+#: src/features/constraints/custom-constraints.tsx
 #: src/features/drafts/save-version-dialog.tsx
 #: src/features/history/compare-table.tsx
 #: src/features/networks/new-network-fields.tsx
@@ -2630,6 +2648,7 @@ msgid "Exit full view (Esc)"
 msgstr "Exit full view (Esc)"
 
 #: src/features/components/export-menu.tsx
+#: src/features/constraints/custom-constraints.tsx
 msgid "Export"
 msgstr "Export"
 
@@ -2641,6 +2660,8 @@ msgstr "Export netCDF"
 msgid "Export selected"
 msgstr "Export selected"
 
+#: src/features/constraints/constraint-panel.tsx
+#: src/features/constraints/custom-constraints.tsx
 #: src/features/history/compare-table.tsx
 msgid "Expression"
 msgstr "Expression"
@@ -2683,6 +2704,7 @@ msgid "Filter input"
 msgstr "Filter input"
 
 #: src/features/components/components-page.tsx
+#: src/features/constraints/custom-constraints.tsx
 msgid "Filter rows"
 msgstr "Filter rows"
 
@@ -2695,6 +2717,7 @@ msgid "Filter…"
 msgstr "Filter…"
 
 #: src/features/components/components-page.tsx
+#: src/features/constraints/custom-constraints.tsx
 msgid "Filtered view: {count} of {of} {lower}"
 msgstr "Filtered view: {count} of {of} {lower}"
 
@@ -2880,6 +2903,7 @@ msgid "Hide advanced types"
 msgstr "Hide advanced types"
 
 #: src/features/components/components-page.tsx
+#: src/features/constraints/custom-constraints.tsx
 msgid "Hide components list"
 msgstr "Hide components list"
 
@@ -3380,6 +3404,8 @@ msgstr "MW installed"
 #: src/features/components/column-chooser.tsx
 #: src/features/components/component-grid.tsx
 #: src/features/components/name-editor.tsx
+#: src/features/constraints/constraint-panel.tsx
+#: src/features/constraints/custom-constraints.tsx
 #: src/features/networks/make-copy-dialog.tsx
 #: src/features/networks/networks-table.tsx
 #: src/features/networks/new-network-fields.tsx
@@ -3541,6 +3567,10 @@ msgstr "No column matches “{needle}”."
 #: src/features/networks/constraints-card.tsx
 msgid "No constraints."
 msgstr "No constraints."
+
+#: src/features/constraints/custom-constraints.tsx
+msgid "No custom constraints"
+msgstr "No custom constraints"
 
 #: src/features/networks/constraints-card.tsx
 msgid "No custom constraints."
@@ -4623,6 +4653,7 @@ msgid "Show all types"
 msgstr "Show all types"
 
 #: src/features/components/components-page.tsx
+#: src/features/constraints/custom-constraints.tsx
 msgid "Show components list"
 msgstr "Show components list"
 

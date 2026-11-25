@@ -18,9 +18,11 @@ import {
 import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetFrameworkComponentTypeQueryOptions,
+	getGetFrameworkQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import type { CellRange } from "@/components/data-grid";
+import { CUSTOM_CONSTRAINTS } from "@/features/constraints/constants";
 import {
 	type Attributes,
 	type Draft,
@@ -101,11 +103,14 @@ export interface TypeListSection {
 }
 
 // `added` holds the types the draft creates a row of, which a when_present type counts
-// as presence though `counts` holds only the saved rows.
+// as presence though `counts` holds only the saved rows. `custom`, the count of the
+// network's custom constraints, lists them last in the Network section; undefined,
+// they are not listed.
 interface TypeSectionsOptions {
 	all: boolean;
 	shown?: string;
 	added?: ReadonlySet<string>;
+	custom?: number;
 }
 
 function inListOrder(
@@ -175,7 +180,7 @@ function listedTokens(
 export function typeSections(
 	declared: readonly ComponentTypeSummary[],
 	counts: Readonly<Record<string, number>>,
-	{ all, shown, added }: TypeSectionsOptions,
+	{ all, shown, added, custom }: TypeSectionsOptions,
 ): { sections: TypeListSection[]; hides: boolean } {
 	const ordered = inListOrder(declared);
 	const listed = listedTokens(ordered, counts, { all, shown, added });
@@ -198,6 +203,23 @@ export function typeSections(
 		if (parent) parent.children.push(entry);
 		else if (last?.slug === display.section.slug) last.types.push(entry);
 		else sections.push({ slug: display.section.slug, types: [entry] });
+	}
+	if (custom !== undefined) {
+		const entry: ListedType = {
+			token: CUSTOM_CONSTRAINTS,
+			glyph: "custom_constraint",
+			count: custom,
+			advanced: false,
+			children: [],
+		};
+		const network = sections.filter(({ slug }) => slug === "network").at(-1);
+		const other = sections.findIndex(({ slug }) => slug === "other");
+		if (network !== undefined) network.types.push(entry);
+		else
+			sections.splice(other === -1 ? sections.length : other, 0, {
+				slug: "network",
+				types: [entry],
+			});
 	}
 	return {
 		sections,
@@ -238,6 +260,22 @@ export async function loadComponentTypes(
 
 		throw error;
 	}
+}
+
+/** Whether the Components tab has a page for `type`: a type the framework declares, or custom constraints where it takes them. */
+export async function hasTypePage(
+	queryClient: QueryClient,
+	framework: string,
+	types: readonly ComponentTypeSummary[],
+	type: string,
+): Promise<boolean> {
+	if (type !== CUSTOM_CONSTRAINTS)
+		return types.some(({ url_token }) => url_token === type);
+	const { supports_constraints } = await queryClient.query({
+		...getGetFrameworkQueryOptions(framework),
+		staleTime: "static",
+	});
+	return supports_constraints;
 }
 
 // attribute -> component name -> how many steps its series holds

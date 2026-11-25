@@ -72,6 +72,7 @@ export function typeLabel(token: string): string {
 		transformer_types: t`Transformer types`,
 		carriers: t`Carriers`,
 		global_constraints: t`Global constraints`,
+		custom_constraints: t`Custom constraints`,
 		shapes: t`Shapes`,
 		globals: t`Globals`,
 	};

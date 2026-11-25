@@ -108,6 +108,7 @@ export function ExpressionEditor({
 	onBlur,
 	check,
 	preview,
+	readOnly = false,
 }: {
 	network: ExpressionNetwork;
 	mode: ExpressionMode;
@@ -122,6 +123,8 @@ export function ExpressionEditor({
 	check?: ExpressionCheck;
 	/** What "Matches" previews a reference with; none hides it. */
 	preview?: ExpressionPreviewSource;
+	/** Read, with "At the cursor", but neither typed into nor completed. */
+	readOnly?: boolean;
 }) {
 	const { t } = useLingui();
 	// A textarea holds and counts its text with LF line endings alone.
@@ -281,7 +284,7 @@ export function ExpressionEditor({
 	};
 
 	const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-		if (event.nativeEvent.isComposing || event.keyCode === 229) {
+		if (readOnly || event.nativeEvent.isComposing || event.keyCode === 229) {
 			return;
 		}
 		if ((event.ctrlKey || event.altKey) && event.code === "Space") {
@@ -384,6 +387,7 @@ export function ExpressionEditor({
 					aria-controls={showing ? listId : undefined}
 					aria-activedescendant={showing ? `${listId}-${active}` : undefined}
 					aria-invalid={invalid || undefined}
+					readOnly={readOnly}
 					className={cn(
 						BOX,
 						"field-sizing-content resize-none border-input aria-invalid:border-destructive bg-card text-transparent caret-foreground outline-none transition-colors placeholder:text-foreground-faint hover:border-foreground-faint focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25",

@@ -66,6 +66,9 @@ export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	// Delete or Backspace on the cell, not editing; true when it handled the key. A grid
 	// with `cellRange` takes those keys first, so it never runs there.
 	onClear?: (row: TRow) => boolean;
+	// Enter or a double-click on the cell, other than on a control inside it, in place of
+	// the grid's `onRowOpen`.
+	onOpen?: (row: TRow) => void;
 };
 
 // A band of the CSS colour `band` along the foot of the group's header; `muted` draws
@@ -172,6 +175,7 @@ export function toColDef<TRow>(
 		editor,
 		onSpace,
 		onClear,
+		onOpen: _onOpen,
 		...column
 	}: DataGridColumn<TRow>,
 	edition: GridEditionName,

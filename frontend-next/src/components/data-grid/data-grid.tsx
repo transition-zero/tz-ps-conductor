@@ -292,6 +292,9 @@ export function DataGrid<TRow>({
 	const localeText = useGridLocaleText();
 	const scope = useId();
 	const identified = useMemo(() => withColumnIds(columns), [columns]);
+	const openerOf = (colId: string) =>
+		leafColumns(identified).find((column) => columnId(column) === colId)
+			?.onOpen;
 	const grid = useRef<AgGridReact<TRow>>(null);
 	const gridApi = useCallback(() => grid.current?.api, []);
 	const range = useCellRange({
@@ -721,12 +724,28 @@ export function DataGrid<TRow>({
 						}
 					})
 				}
+				onCellDoubleClicked={({ column, data, event }) => {
+					const target = event?.target;
+					if (
+						data === undefined ||
+						data === null ||
+						(target instanceof Element && target.closest(OWN_CLICK))
+					) {
+						return;
+					}
+					openerOf(column.getColId())?.(data);
+				}}
 				// The keyboard's row click: Enter on a cell follows its link or button,
 				// or moves focus into its other control, before it opens the row. A
 				// control taken out of the tab order is not the cell's to press. Shift+F10
 				// or the menu key opens the cell's own menu, though it is out of the tab
 				// order, in place of the range menu.
-				onCellKeyDown={({ api, data, event }: CellKeyDownEvent<TRow>) => {
+				onCellKeyDown={({
+					api,
+					column,
+					data,
+					event,
+				}: CellKeyDownEvent<TRow>) => {
 					const target = event?.target;
 					if (
 						onSelectionChange &&
@@ -768,7 +787,7 @@ export function DataGrid<TRow>({
 							control.focus();
 						}
 					} else if (data !== undefined) {
-						onRowOpen?.(data);
+						(openerOf(column.getColId()) ?? onRowOpen)?.(data);
 					}
 				}}
 			/>

@@ -1,0 +1,313 @@
+import type { Constraint } from "@tz-ps-conductor/sdk/generated/model";
+import { beforeEach, describe, expect, test } from "vitest";
+import { gridTestId } from "@/components/data-grid/testing";
+import { arrange, NETWORK } from "@/test/components";
+import { captureDownloads } from "@/test/download";
+import {
+	fireEvent,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
+
+const LONG =
+	'sum(Link[carrier="battery charger"].p_nom) == 0.95 * sum(Link[carrier="battery discharger"].p_nom)';
+
+const CONSTRAINTS: Constraint[] = [
+	{
+		name: "wind_share",
+		expression: 'sum(Generator[carrier="wind"].p) >= 0.4 * sum(Load.p_set)',
+		description: "At least 40% of demand from wind",
+	},
+	{
+		name: "battery_ratio",
+		expression: LONG,
+		description: "Charger sized to the discharger, less losses",
+	},
+	{
+		name: "gas_per_zone",
+		expression: 'Generator[carrier="gas"].p_nom <= 2000',
+	},
+];
+
+const PAGE = `${NETWORK}/components/custom_constraints`;
+
+beforeEach(() => {
+	arrange({ supportsConstraints: true, constraints: CONSTRAINTS });
+});
+
+function typeList() {
+	return within(screen.getByRole("navigation", { name: "Component types" }));
+}
+
+function listed() {
+	return typeList()
+		.getAllByRole("link")
+		.map((link) => link.textContent);
+}
+
+// In the order the grid shows them, which a sort changes without moving the rows' DOM.
+function shownNames() {
+	const at = (cell: HTMLElement) =>
+		Number(cell.closest("[role=row]")?.getAttribute("aria-rowindex"));
+	return screen
+		.queryAllByRole("gridcell")
+		.filter((cell) => cell.getAttribute("col-id") === "name")
+		.sort((a, b) => at(a) - at(b))
+		.map((cell) => cell.textContent);
+}
+
+function cell(row: string, column: string) {
+	return screen.getByTestId(gridTestId.cell(row, column));
+}
+
+async function open(path = PAGE) {
+	const rendered = await renderWithRouter({ initialLocation: path });
+	await screen.findByTestId(gridTestId.cell("wind_share", "name"));
+	return rendered;
+}
+
+function panel() {
+	return screen.getByRole("region", { name: /^battery_ratio/ });
+}
+
+test("Custom constraints is listed after Global constraints, with its count", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/buses` });
+
+	// Assert
+	await screen.findByRole("heading", { level: 1, name: "Buses" });
+	expect(listed().slice(-3)).toEqual([
+		"Carriers6",
+		"Global constraints0",
+		"Custom constraints3",
+	]);
+});
+
+test("a framework that takes no custom constraints lists no entry", async () => {
+	// Arrange
+	arrange({ supportsConstraints: false, constraints: CONSTRAINTS });
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/buses` });
+
+	// Assert
+	await screen.findByRole("heading", { level: 1, name: "Buses" });
+	expect(listed().at(-1)).toBe("Global constraints0");
+});
+
+test("a framework that takes no custom constraints shows Page not found for theirs", async () => {
+	// Arrange
+	arrange({ supportsConstraints: false, constraints: CONSTRAINTS });
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Page not found" }),
+	).toBeVisible();
+});
+
+test("the grid lists each constraint's name, expression and description, the heading its count", async () => {
+	// Act
+	await open();
+
+	// Assert
+	expect(
+		screen.getByRole("heading", { level: 1, name: "Custom constraints" }),
+	).toHaveTextContent("Custom constraints3");
+	expect(shownNames()).toEqual(["wind_share", "battery_ratio", "gas_per_zone"]);
+	expect(cell("battery_ratio", "expression")).toHaveTextContent(LONG);
+	expect(cell("battery_ratio", "description")).toHaveTextContent(
+		"Charger sized to the discharger, less losses",
+	);
+	expect(cell("gas_per_zone", "description")).toHaveTextContent("");
+});
+
+test("a long expression keeps its row one line high, and a hover shows it whole", async () => {
+	// Arrange
+	await open();
+	const shown = within(cell("battery_ratio", "expression")).getByText(
+		(_, element) => element?.getAttribute("data-expression") === LONG,
+	);
+	expect(shown).toHaveClass("truncate");
+	expect(
+		within(cell("battery_ratio", "description")).getByText(
+			"Charger sized to the discharger, less losses",
+		),
+	).toHaveClass("truncate");
+
+	// Act
+	await userEvent.hover(shown);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			document.querySelector("[data-slot=tooltip-content]"),
+		).toHaveTextContent(LONG),
+	);
+});
+
+test("Filter rows narrows the list to the constraints whose text holds it", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await userEvent.type(
+		screen.getByRole("searchbox", { name: "Filter rows" }),
+		"battery",
+	);
+
+	// Assert
+	await waitFor(() => expect(shownNames()).toEqual(["battery_ratio"]));
+});
+
+test("a click on Name sorts the list by name", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await userEvent.click(
+		await within(screen.getByTestId(gridTestId.headerCell("name"))).findByText(
+			"Name",
+		),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(shownNames()).toEqual([
+			"battery_ratio",
+			"gas_per_zone",
+			"wind_share",
+		]),
+	);
+});
+
+describe("Export", () => {
+	const downloads = captureDownloads();
+
+	test("writes the rows shown as CSV, each column by its key", async () => {
+		// Arrange
+		await open();
+		await userEvent.type(
+			screen.getByRole("searchbox", { name: "Filter rows" }),
+			"_share",
+		);
+		await waitFor(() => expect(shownNames()).toEqual(["wind_share"]));
+
+		// Act
+		await userEvent.click(screen.getByRole("button", { name: "Export" }));
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		expect(await screen.findByText("Exported 1 row as CSV")).toBeVisible();
+		expect(downloads[0]?.fileName).toBe("custom_constraints-filtered.csv");
+		expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
+			'"name","expression","description"',
+			'"wind_share","sum(Generator[carrier=""wind""].p) >= 0.4 * sum(Load.p_set)","At least 40% of demand from wind"',
+		]);
+	});
+});
+
+describe("the panel", () => {
+	test("a double-click on an expression opens it read-only, with At the cursor and no check", async () => {
+		// Arrange
+		await open();
+
+		// Act
+		fireEvent.doubleClick(cell("battery_ratio", "expression"));
+
+		// Assert
+		const opened = await screen.findByRole("region", {
+			name: /^battery_ratio/,
+		});
+		expect(within(opened).getByLabelText("Name")).toHaveValue("battery_ratio");
+		expect(within(opened).getByLabelText("Name")).toHaveAttribute("readonly");
+		const expression = within(opened).getByLabelText("Expression");
+		expect(expression).toHaveValue(LONG);
+		expect(expression).toHaveAttribute("readonly");
+		expect(within(opened).getByLabelText("Description")).toHaveValue(
+			"Charger sized to the discharger, less losses",
+		);
+		expect(within(opened).getByLabelText("Description")).toHaveAttribute(
+			"readonly",
+		);
+		await userEvent.click(expression);
+		await userEvent.keyboard("{Home}{ArrowRight>6/}");
+		expect(
+			await within(opened).findByRole("region", { name: "At the cursor" }),
+		).toBeVisible();
+		expect(within(opened).queryByText("Checks out")).not.toBeInTheDocument();
+		expect(
+			within(opened).queryByRole("region", { name: "Matches" }),
+		).not.toBeInTheDocument();
+		expect(
+			within(opened).queryByRole("button", { name: "Apply to draft" }),
+		).not.toBeInTheDocument();
+	});
+
+	test("Enter on an expression opens it, and Close puts it away", async () => {
+		// Arrange
+		await open();
+		cell("battery_ratio", "expression").focus();
+
+		// Act
+		await userEvent.keyboard("{Enter}");
+
+		// Assert
+		expect(
+			await screen.findByRole("region", { name: /^battery_ratio/ }),
+		).toBeVisible();
+		await userEvent.click(
+			within(panel()).getByRole("button", { name: "Close" }),
+		);
+		expect(
+			screen.queryByRole("region", { name: /^battery_ratio/ }),
+		).not.toBeInTheDocument();
+	});
+
+	test("an earlier version shows its own constraints, and opens them read-only", async () => {
+		// Arrange
+		arrange({
+			supportsConstraints: true,
+			constraints: CONSTRAINTS,
+			versionConstraints: [CONSTRAINTS[1] as Constraint],
+		});
+		await renderWithRouter({
+			initialLocation: `${NETWORK}/versions/v3/components/custom_constraints`,
+		});
+		await screen.findByTestId(gridTestId.cell("battery_ratio", "name"));
+		expect(shownNames()).toEqual(["battery_ratio"]);
+
+		// Act
+		fireEvent.doubleClick(cell("battery_ratio", "expression"));
+
+		// Assert
+		const opened = await screen.findByRole("region", {
+			name: /^battery_ratio/,
+		});
+		expect(within(opened).getByLabelText("Expression")).toHaveAttribute(
+			"readonly",
+		);
+		expect(
+			within(opened).queryByRole("button", { name: "Apply to draft" }),
+		).not.toBeInTheDocument();
+	});
+});
+
+test("a network with no custom constraints says so", async () => {
+	// Arrange
+	arrange({ supportsConstraints: true, constraints: [] });
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(await screen.findByText("No custom constraints")).toBeVisible();
+	expect(
+		screen.getByRole("heading", { level: 1, name: "Custom constraints" }),
+	).toHaveTextContent("Custom constraints0");
+});

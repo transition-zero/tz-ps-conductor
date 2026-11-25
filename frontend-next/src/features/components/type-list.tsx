@@ -7,6 +7,7 @@ import type {
 import { useEffect, useState } from "react";
 import { useTypeList } from "@/features/components/use-type-list";
 import { type ListedType, typeSections } from "@/features/components/utils";
+import { useCustomConstraints } from "@/features/constraints/use-custom-constraints";
 import { typeCounts } from "@/features/drafts/draft";
 import { useDraft } from "@/features/drafts/use-draft";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
@@ -47,10 +48,12 @@ export function TypeList({
 	);
 	const [revealing, setRevealing] = useState(false);
 	const [folded, setFolded] = useState<ReadonlySet<TypeSection>>(new Set());
+	const custom = useCustomConstraints(project, name, version)?.length;
 	const { sections, hides } = typeSections(declared, counts, {
 		all,
 		shown: type,
 		added,
+		custom,
 	});
 	const titles: Record<TypeSection, string> = {
 		nodes: t`Nodes`,

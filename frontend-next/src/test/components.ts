@@ -4,6 +4,7 @@ import type {
 	ComponentBody,
 	ComponentOutputs,
 	ComponentTypeSummary,
+	Constraint,
 	DerivedValue,
 	FieldDescription,
 	FrameworkMeasures,
@@ -28,6 +29,7 @@ import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/proje
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getGetFrameworkMeasuresMockHandler,
+	getGetFrameworkMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
@@ -130,6 +132,9 @@ export function arrange({
 	derivedValues = [],
 	resultsRunId = null,
 	currentVersion = "v7",
+	supportsConstraints = false,
+	constraints = [],
+	versionConstraints = constraints,
 }: {
 	framework?: string;
 	types?: ComponentTypeSummary[];
@@ -153,6 +158,10 @@ export function arrange({
 	// The network's current version. The rows stay at v7 whatever it is, so a test can
 	// put the network ahead of them.
 	currentVersion?: string;
+	supportsConstraints?: boolean;
+	// The network's custom constraints, and an earlier version's.
+	constraints?: Constraint[];
+	versionConstraints?: Constraint[];
 } = {}) {
 	const network = getGetNetworkResponseMock({
 		project: "gb",
@@ -164,13 +173,26 @@ export function arrange({
 		component_counts: counts,
 		derived_values: derivedValues,
 		results_run_id: resultsRunId,
+		constraints,
 	});
 	server.use(
 		getGetNetworkMockHandler(({ request }) => {
 			const asked = new URL(request.url).searchParams.get("version");
 			return asked === null
 				? network
-				: { ...network, version_id: asked, component_counts: versionCounts };
+				: {
+						...network,
+						version_id: asked,
+						component_counts: versionCounts,
+						constraints: versionConstraints,
+					};
+		}),
+		getGetFrameworkMockHandler({
+			name: framework,
+			version: null,
+			revision: "r1",
+			component_type_count: types.length,
+			supports_constraints: supportsConstraints,
 		}),
 		getGetNetworkVersionMockHandler(({ params }) => ({
 			version_id: String(params.versionId),

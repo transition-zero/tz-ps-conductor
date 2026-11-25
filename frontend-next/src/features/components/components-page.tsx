@@ -74,6 +74,8 @@ import {
 	withOutputs,
 	withStatistics,
 } from "@/features/components/utils";
+import { CUSTOM_CONSTRAINTS } from "@/features/constraints/constants";
+import { CustomConstraints } from "@/features/constraints/custom-constraints";
 import {
 	type DraftRow,
 	findEntry,
@@ -223,13 +225,22 @@ export function ComponentsPage({
 					listHidden ? "lg:ps-4" : "lg:ps-0",
 				)}
 			>
-				<ComponentsPageCard
-					key={`${project}/${name}/${version ?? ""}/${type}`}
-					project={project}
-					name={name}
-					version={version}
-					type={type}
-				/>
+				{type === CUSTOM_CONSTRAINTS ? (
+					<CustomConstraints
+						key={`${project}/${name}/${version ?? ""}`}
+						project={project}
+						name={name}
+						version={version}
+					/>
+				) : (
+					<ComponentsPageCard
+						key={`${project}/${name}/${version ?? ""}/${type}`}
+						project={project}
+						name={name}
+						version={version}
+						type={type}
+					/>
+				)}
 			</div>
 		</div>
 	);
