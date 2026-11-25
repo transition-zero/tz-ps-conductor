@@ -392,6 +392,8 @@ test("Cancel solve closes, cancelling nothing, when another run replaces the one
 			cancelled.push(String(params.id));
 			return run("cancelled");
 		}),
+		// Read by its id once the recent runs no longer list it.
+		getGetRunMockHandler(run("succeeded")),
 	);
 	await openCancel();
 

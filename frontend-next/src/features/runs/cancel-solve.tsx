@@ -44,9 +44,11 @@ export function CancelSolve() {
 		staleTime: 0,
 	});
 	const listed = recent.data?.items.find((each) => each.id === target?.runId);
-	// A run older than the recent runs, opened from its own card, is read by its id.
+	// A run the recent runs do not list, or could not be read for, is read by its id.
 	const beyond =
-		target !== null && recent.data !== undefined && listed === undefined;
+		target !== null &&
+		listed === undefined &&
+		(recent.data !== undefined || recent.isError);
 	const byId = useQuery({
 		...runQueryOptions(target?.runId ?? ""),
 		enabled: beyond,

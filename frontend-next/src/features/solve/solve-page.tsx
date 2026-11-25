@@ -60,9 +60,11 @@ export function SolvePage({
 												params: { project, name },
 											} as const;
 											// Where the user is going, though that tab may still be loading.
+											const going = router.latestLocation;
 											if (
-												router.latestLocation.pathname ===
-												router.buildLocation(solve).pathname
+												going.pathname ===
+													router.buildLocation(solve).pathname &&
+												going.search.run === runId
 											)
 												void navigate(solve);
 										}

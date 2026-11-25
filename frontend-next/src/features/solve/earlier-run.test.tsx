@@ -20,7 +20,7 @@ import {
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { recentRunsQueryOptions } from "@/features/runs/utils";
 import { networkMap } from "@/test/network-map";
@@ -476,19 +476,19 @@ test("another network's run is not drawn while the page waits to learn whose it 
 test("a run whose network's runs could not be read is drawn, as nothing says it is another network's", async () => {
 	// Arrange
 	server.use(
-		getListRunsMockHandler(({ request }) => {
+		http.get("*/runs", ({ request }) => {
 			const limit = Number(new URL(request.url).searchParams.get("limit"));
 			if (limit > 10)
 				return HttpResponse.json(
 					{ type: "/problems/unavailable", title: "Down", status: 503 },
 					{ status: 503 },
-				) as never;
-			return {
+				);
+			return HttpResponse.json({
 				items: listed.slice(0, limit),
 				total: listed.length,
 				limit,
 				offset: 0,
-			};
+			});
 		}),
 	);
 
@@ -579,4 +579,122 @@ test("a finished run newer than the run in progress is not called earlier", asyn
 	expect(
 		screen.getByRole("link", { name: "Show the run in progress" }),
 	).toHaveAttribute("href", SOLVE);
+});
+
+test("Solve on an earlier run's page leaves the user on another run they opened while it was sent", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		http.post("*/projects/:project/networks/:name/runs", async () => {
+			await answered;
+			const started = run("started-run", "id6", { status: "queued" });
+			listed = [started, ...listed];
+			return HttpResponse.json(started, { status: 202 });
+		}),
+	);
+	const { router, queryClient } = await openRun("earlier-run");
+	const panel = within(screen.getByRole("region", { name: "Solver" }));
+	await panel.findByRole("combobox", { name: "Method" });
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+	await router.navigate({
+		to: "/projects/$project/networks/$name/solve",
+		params: { project: "gb", name: "zonal" },
+		search: { run: "latest-run" },
+	});
+
+	// Act
+	answer();
+	await waitFor(() =>
+		expect(
+			queryClient
+				.getQueryData(recentRunsQueryOptions("gb", "zonal").queryKey)
+				?.items.map((each) => each.id),
+		).toContain("started-run"),
+	);
+
+	// Assert
+	await waitFor(() => expect(router.state.status).toBe("idle"));
+	expect(router.state.location.href).toBe(`${SOLVE}?run=latest-run`);
+});
+
+test("Cancel solve from a ?run= card works though the recent runs could not be read", async () => {
+	// Arrange
+	const live = run("live-run", "id4", {
+		status: "running",
+		finished_at: null,
+	});
+	listed = [LATEST, live];
+	const cancelled: string[] = [];
+	server.use(
+		http.get("*/runs", ({ request }) => {
+			const limit = Number(new URL(request.url).searchParams.get("limit"));
+			if (limit <= 10)
+				return HttpResponse.json(
+					{ type: "/problems/unavailable", title: "Down", status: 503 },
+					{ status: 503 },
+				);
+			return HttpResponse.json({
+				items: listed,
+				total: listed.length,
+				limit,
+				offset: 0,
+			});
+		}),
+		getCancelRunMockHandler(({ params }) => {
+			cancelled.push(String(params.id));
+			return { ...live, status: "cancelled" };
+		}),
+	);
+	await openRun("live-run");
+	await userEvent.click(
+		within(runCard()).getByRole("button", { name: "Cancel solve" }),
+	);
+
+	// Act
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Cancel solve" }),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel solve" }));
+
+	// Assert
+	await waitFor(() => expect(cancelled).toEqual(["live-run"]));
+});
+
+test("the note names the run in progress's version without waiting for the shown run's", async () => {
+	// Arrange
+	let readShown = () => {};
+	const shownRead = new Promise<void>((resolve) => {
+		readShown = resolve;
+	});
+	onTestFinished(() => readShown());
+	listed = [
+		run("newer-run", "id6", { submitted_at: "2026-11-25T16:00:00Z" }),
+		run("live-run", "id5", {
+			status: "running",
+			finished_at: null,
+			submitted_at: "2026-11-25T15:00:00Z",
+		}),
+	];
+	server.use(
+		getGetNetworkVersionMockHandler(async ({ params }) => {
+			if (params.versionId === "id6") await shownRead;
+			return getGetNetworkVersionResponseMock({
+				version_id: String(params.versionId),
+				version_number: Number(String(params.versionId).slice(2)),
+			});
+		}),
+	);
+
+	// Act
+	await openRun("newer-run");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Not the run in progress. The run in progress is of v5.",
+		),
+	).toBeVisible();
 });
