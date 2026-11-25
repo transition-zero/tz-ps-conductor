@@ -114,9 +114,12 @@ def _discard_if_abandoned(scratch: Path) -> None:
     except OSError:
         return
     with lock:
-        if not _mark_held(lock, wait=False):
+        try:
+            if not _mark_held(lock, wait=False):
+                return
+            abandoned = os.fstat(lock.fileno()).st_size > 0
+        except OSError:
             return
-        abandoned = os.fstat(lock.fileno()).st_size > 0
     if abandoned:
         _discard_scratch(scratch)
 

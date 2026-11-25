@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 from tz_ps_datawarehouse import SolveResult, StorageConfig
 from tz_ps_datawarehouse.adapters.outbound import _grouped_values
-from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _extraction_cache, _git
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._extraction_cache import (
     ExtractionCache,
 )
@@ -442,23 +442,40 @@ def test_a_read_ends_whole_and_trims_the_cache_when_another_sweep_removes_its_sc
     assert sum(_list_cached(directory).values()) <= limit
 
 
-def _deny_listing(monkeypatch: pytest.MonkeyPatch, directory: Path) -> None:
-    iterdir = Path.iterdir
-
-    def deny(path: Path) -> Any:
-        if path == directory:
-            raise PermissionError(path)
-        return iterdir(path)
-
-    monkeypatch.setattr(Path, "iterdir", deny)
+SWEEP_FAULTS = ["listing-the-cache", "locking-a-stopped-read-s-folder"]
 
 
-def test_a_sweep_that_cannot_list_the_cache_keeps_the_read_s_answer(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _fail_the_sweep(monkeypatch: pytest.MonkeyPatch, directory: Path, fault: str) -> None:
+    if fault == "listing-the-cache":
+        iterdir = Path.iterdir
+
+        def deny(path: Path) -> Any:
+            if path == directory:
+                raise PermissionError(path)
+            return iterdir(path)
+
+        monkeypatch.setattr(Path, "iterdir", deny)
+        return
+    stopped = directory / "stopped"
+    stopped.mkdir()
+    (stopped / ".lock").write_bytes(b"1")
+    mark_held = _extraction_cache._mark_held
+
+    def refuse_to_try(file: Any, *, wait: bool) -> bool:
+        if not wait:
+            raise OSError(errno.ENOLCK, "No locks available")
+        return mark_held(file, wait=wait)
+
+    monkeypatch.setattr(_extraction_cache, "_mark_held", refuse_to_try)
+
+
+@pytest.mark.parametrize("fault", SWEEP_FAULTS)
+def test_a_sweep_that_fails_keeps_the_read_s_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
     # Arrange
     warehouse, directory, (first, _) = _create_with_one_read(tmp_path)
-    _deny_listing(monkeypatch, directory)
+    _fail_the_sweep(monkeypatch, directory, fault)
 
     # Act
     grouped = _read_zoom(warehouse, first)
@@ -467,12 +484,13 @@ def test_a_sweep_that_cannot_list_the_cache_keeps_the_read_s_answer(
     assert grouped.series == (GroupedSeries((0,), _build_series(0.0)),)
 
 
-def test_a_sweep_that_cannot_list_the_cache_keeps_the_read_s_refusal(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("fault", SWEEP_FAULTS)
+def test_a_sweep_that_fails_keeps_the_read_s_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
     # Arrange
     warehouse, directory, (first, _) = _create_with_one_read(tmp_path)
-    _deny_listing(monkeypatch, directory)
+    _fail_the_sweep(monkeypatch, directory, fault)
     monkeypatch.setattr(_grouped_values, "MAX_ANSWER_NUMBERS", 1)
 
     # Act, Assert
