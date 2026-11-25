@@ -11,6 +11,7 @@ import {
 import type {
 	ComponentBatch,
 	ComponentBody,
+	ComponentTypeDescription,
 	ComponentTypeSummaryPage,
 	Network,
 	Error as Problem,
@@ -223,6 +224,22 @@ export function SaveVersionDialog() {
 	);
 }
 
+function emptyRequired(
+	creates: readonly CreateEntry[],
+	described: (type: string) => ComponentTypeDescription | undefined,
+): BatchRefusal[] {
+	return creates.flatMap((entry) =>
+		(described(entry.type)?.fields ?? [])
+			.filter((field) => requiredEmpty(field, entry.body))
+			.map((field) => ({
+				entry: { type: entry.type, name: entry.name },
+				field: field.name,
+				message: requiredMessage(field),
+				part: undefined,
+			})),
+	);
+}
+
 function SaveVersionDialogBody({
 	project,
 	name,
@@ -412,17 +429,9 @@ function SaveVersionDialogBody({
 		(type) => !createdTypes.has(type),
 	);
 	const addedUndescribed = undescribed.filter((type) => createdTypes.has(type));
-	const networkUnread = network.data === undefined && network.isError;
-	const empty: BatchRefusal[] = creates.flatMap((entry) =>
-		(descriptionOf.get(entry.type)?.fields ?? [])
-			.filter((field) => requiredEmpty(field, entry.body))
-			.map((field) => ({
-				entry: { type: entry.type, name: entry.name },
-				field: field.name,
-				message: requiredMessage(field),
-				part: undefined,
-			})),
-	);
+	const networkUnread =
+		creates.length > 0 && network.data === undefined && network.isError;
+	const empty = emptyRequired(creates, (type) => descriptionOf.get(type));
 	const tokens = useMemo(
 		() =>
 			new Map(
@@ -679,6 +688,19 @@ function SaveVersionDialogBody({
 			onDone();
 			return undefined;
 		}
+		// A create that landed while the save waited was not checked by the rendered gate.
+		const settledCreates = (parts.draft?.entries ?? []).filter(
+			(entry) => entry.op === "create",
+		);
+		const described = (type: string) =>
+			queryClient.getQueryData(
+				componentTypeQueryOptions(framework, type).queryKey,
+			);
+		if (
+			settledCreates.some((entry) => described(entry.type) === undefined) ||
+			emptyRequired(settledCreates, described).length > 0
+		)
+			return settle();
 		const sent = parts.draft ?? emptyDraft(settled.baseVersion);
 		const { batch, sources } = toBatch(
 			sent,

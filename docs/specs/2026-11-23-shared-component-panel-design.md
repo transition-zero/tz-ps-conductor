@@ -34,7 +34,7 @@ The map's inspector and the Components tab's Add/Edit panel show the same thing,
 2. On the map: edit the selected component only. No add from the map yet.
 3. Grouping: required fields first, then the inspector's parameter groups showing their usual fields, then "Show all N fields". The same in every mode.
 4. Stack: #2433 was merged up to #2442 now, so the new work can build on the inspector.
-5. PR split: new rungs above #2442. #2442 stays as it is for review.
+5. PR split: the work was reviewed as rungs above #2442, then collapsed into #2441 (24 Nov). Delete (#2443) is not part of it and is rebuilt on top of #2441.
 6. On the map, the panel and the Split table show the draft. The canvas shows the saved version.
 7. On the map, the panel is editable on the latest version and read-only on an earlier version.
 8. On the map, a component added in the draft opens view only, with the note "Added in the draft; edit it in Components".
@@ -50,7 +50,7 @@ The map's inspector and the Components tab's Add/Edit panel show the same thing,
 
 ### The panel
 
-- **Where it lives.** A new `features/component-panel/`. `features/inspector/` keeps its store and mounts the panel in view mode. The panel parts that #2442 already split out move here: `AddPanelRow`, the controls, `useReferenceNames`, `nameProblem`, `parseValue` and `senseWarning`.
+- **Where it lives.** A new `features/component-panel/`. `features/inspector/` keeps its store and mounts the panel in view mode. The panel parts that #2442 already split out move here: `PanelRow`, the controls, `useReferenceNames`, `nameProblem`, `parseValue` and `senseWarning`.
 - **Header**, in every mode:
   - the type's glyph, the title and the type badge, as in the inspector;
   - a close button.
@@ -80,8 +80,8 @@ The map's inspector and the Components tab's Add/Edit panel show the same thing,
   | True/false | A switch. In add and edit, a non-required field also has a "Reset to default (…)" link while it holds a value. A required true/false field shows the default position, marked as not set, until it is touched. |
   | Series or curve | In view mode, the "Time series" badge or a curve summary. In add and edit, #2442's notes "Series are not copied / edited here". |
 
-  The switch replaces #2442's True/False dropdown. That is my call, so the two panels match. A builder can keep the dropdown for a required field if a switch cannot show "not set" clearly enough.
-- **Label row.** #2442's `AddPanelRow`, in every mode: the label, the attribute name when it differs from the label, a red asterisk when the field is required, the hint, the error and the warning.
+  The switch replaces #2442's True/False dropdown, so the two panels match (the owner, 24 Nov). A required field's switch shows the default position with a muted "Not set" until it is touched.
+- **Label row.** #2442's `AddPanelRow`, now `PanelRow`, in every mode: the label, the attribute name when it differs from the label, a red asterisk when the field is required, the hint, the error and the warning.
 
 ### Add mode: separate values for each name
 
@@ -94,7 +94,7 @@ This follows the old app (`frontend/src/features/components/add/`, tests under `
     - It copies that name's separate values.
   - With two or more names, the label reads "Names" and each name has an × ("Remove name N").
   - Removing down to one name returns to the single form and keeps that name's values.
-  - The limit is 100 names, with #2442's current message. "Import a file for more." is added only once Import CSV (#2444) sits below this rung. That is my call.
+  - The limit is 100 names, with #2442's current message. "Import a file for more." is added only once Import CSV (#2444) sits below this rung (the owner, 24 Nov).
   - Pasting several lines into a name input replaces it with one name per line, split on newlines and tabs, never on commas.
   - Each name is checked with `nameProblem` and "X is listed twice." Errors show once the name is touched or a submit has been tried.
 - **Separate values.**
@@ -145,18 +145,16 @@ The Components tab has no view mode in this work. Its grid already shows the row
 - **A component added in the draft** is not on the canvas. It can be opened from the Split table's ⋯ menu, through Open in inspector.
   - It opens in view mode, with no Edit button (decision 8).
   - `?selected=type/<its draft name>` finds it among the draft rows, so a reload or Back/Forward shows it. When the draft renames it, the old address shows "Component not found", as for any missing component.
-- **The Split table** reads `overlayRows(draft, …)` in place of `overlayRows(undefined, …)`, with the changed-cell and added and deleted markers the Components tab uses. Its cells stay read-only. These are my calls:
+- **The Split table** reads `overlayRows(draft, …)` in place of `overlayRows(undefined, …)`, with the changed-cell and added and deleted markers the Components tab uses. Its cells stay read-only. These are the owner's calls (24 Nov):
   - **The bus filter and the type counts stay on the saved network.** A filtered table shows the saved rows at that bus, with their draft values, and leaves out added rows. An unfiltered table also shows added rows.
   - **Rows are keyed by the saved name.** The name cell flies to the saved component. An added row's name cell does not fly, because it is not on the canvas, and its ⋯ menu still has Open in inspector.
-- **The Discard your input? prompt** (my call) guards the panel's own Cancel and Escape, and also any change to `?selected` or `?version` while edit mode holds input. That needs a router blocker on search changes, not only on a pathname change as the Components tab has. Back/Forward and the map menu's Select go through it.
+- **The Discard your input? prompt** (the owner, 24 Nov) guards the panel's own Cancel and Escape, and also any change to `?selected` or `?version` while edit mode holds input. That needs a router blocker on search changes, not only on a pathname change as the Components tab has. Back/Forward and the map menu's Select go through it.
 - **Escape in edit mode** returns to view mode, after the prompt when the panel holds input. Escape in view mode closes the drawer, as today.
 - **Undo, Save and Re-apply** are as they are elsewhere in the shell: the draft count badge and Save in the crumbs. The builder checks that they show on the Map tab.
 
 ### Rungs (decision 5)
 
-Each rung is its own PR, stacked above #2443. The deferred #2444–#2446 get a new base later. Before each rung, the builder fetches main and checks the bases.
-
-R1 starts only once the cascade has also merged into #2443, so #2443 holds main's inspector. As of 23 Nov the cascade has reached #2442 at most.
+The work was built as three rungs, each reviewed on its own, and collapsed into #2441 on 24 Nov. Delete (#2443) stays separate and is rebuilt on top of #2441; the deferred #2444–#2446 follow it.
 
 - **R1, the shared panel.**
   - It builds `features/component-panel/`.

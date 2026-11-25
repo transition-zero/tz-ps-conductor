@@ -8,7 +8,6 @@ import {
 	DialogTitle,
 } from "@/ui/dialog";
 
-// Discard your input?, asked before a panel holding input closes or moves on.
 export function DiscardDialog({
 	open,
 	onKeep,
