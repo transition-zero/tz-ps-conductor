@@ -75,10 +75,18 @@ def test_the_postgresql_image_needs_the_deployment_to_name_its_database() -> Non
 
 
 def _read_runtime_instructions() -> list[str]:
-    """The last stage's instructions as Docker reads them, each continued line joined."""
-    lines = (REPOSITORY / "Dockerfile").read_text(encoding="utf-8").splitlines()
-    last_stage = max(index for index, line in enumerate(lines) if line.startswith("FROM "))
-    joined = "\n".join(lines[last_stage:]).replace("\\\n", " ")
+    """The main image's instructions as Docker reads them: the last stage's, after those of
+    each stage it is built from, each continued line joined."""
+    return _read_target_instructions("")
+
+
+def _read_target_instructions(target: str) -> list[str]:
+    stages = _list_stages()
+    base, instructions = stages[target]
+    while base in stages:
+        base, inherited = stages[base]
+        instructions = inherited + instructions
+    joined = "\n".join(instructions).replace("\\\n", " ")
     return [line.strip() for line in joined.splitlines()]
 
 
@@ -100,17 +108,17 @@ class _CommandRun(NamedTuple):
     calls: list[str]
 
 
-def _run_instruction(marker: str, database: str, tmp_path: Path) -> _CommandRun:
-    """Runs the one RUN of the last stage that holds ``marker``, with stand-ins for every
-    program that would change the machine."""
+def _run_instruction(marker: str, database: str, tmp_path: Path, target: str = "") -> _CommandRun:
+    """Runs the one RUN of ``target``'s image that holds ``marker``, the main image's by
+    default, with stand-ins for every program that would change the machine."""
     [command] = [
         line.removeprefix("RUN ")
-        for line in _read_runtime_instructions()
+        for line in _read_target_instructions(target)
         if line.startswith("RUN ") and marker in line
     ]
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    for program in ("apt-get", "git", "pip", "python", "rm"):
+    for program in ("apt-get", "git", "pip", "python", "rm", "uv"):
         fake = bin_dir / program
         fake.write_text('#!/bin/sh\necho "${0##*/} $*" >> "$FAKE_CALLS"\n', encoding="utf-8")
         fake.chmod(0o755)
@@ -119,7 +127,11 @@ def _run_instruction(marker: str, database: str, tmp_path: Path) -> _CommandRun:
     (dist / "tz_ps_composer-1.0.0-py3-none-any.whl").touch()
     calls = tmp_path / "calls"
     process = subprocess.run(
-        ["sh", "-c", command.replace("/tmp/dist", str(dist))],
+        [
+            "sh",
+            "-c",
+            command.replace("/tmp/dist", str(dist)).replace("/app/backend", str(tmp_path)),
+        ],
         env={
             "PATH": f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin",
             "DATABASE": database,
@@ -189,6 +201,41 @@ def test_only_the_postgresql_image_installs_the_duckdb_postgres_extension(
 ) -> None:
     # Act
     run = _run_instruction("INSTALL postgres", database, tmp_path)
+
+    # Assert
+    assert run.returncode == 0
+    assert any(call.startswith("python ") for call in run.calls) is is_installed
+
+
+@_POSIX_ONLY
+@pytest.mark.parametrize("database", _DATABASES)
+def test_the_sienna_image_installs_the_extra_of_its_database(database: str, tmp_path: Path) -> None:
+    # Act
+    run = _run_instruction("uv sync", database, tmp_path, target="sienna")
+
+    # Assert
+    assert run.returncode == 0
+    [sync] = [call for call in run.calls if call.startswith("uv sync")]
+    assert f"--extra {database} " in f"{sync} "
+
+
+def test_the_sienna_stage_takes_the_database_build_argument_itself() -> None:
+    """A build argument does not reach a stage that does not declare it, so the sync would
+    name an empty extra."""
+    # Act
+    _, sienna = _list_stages()["sienna"]
+
+    # Assert
+    assert "ARG DATABASE=git" in sienna
+
+
+@_POSIX_ONLY
+@pytest.mark.parametrize(("database", "is_installed"), [("git", False), ("postgresql", True)])
+def test_only_the_postgresql_sienna_image_installs_the_duckdb_postgres_extension(
+    database: str, is_installed: bool, tmp_path: Path
+) -> None:
+    # Act
+    run = _run_instruction("INSTALL postgres", database, tmp_path, target="sienna")
 
     # Assert
     assert run.returncode == 0
@@ -414,3 +461,153 @@ def test_the_entrypoint_refuses_an_unknown_mode_before_it_checks_the_data_folder
 
     # Assert
     assert run.returncode == 64
+
+
+# Built images are named by these variables, which the sienna-runtime workflow's image leg
+# sets after it builds both targets. Elsewhere the tests that run an image skip.
+_MAIN_IMAGE_VARIABLE = "TZ_PS_COMPOSER_IMAGE"
+_SIENNA_IMAGE_VARIABLE = "TZ_PS_COMPOSER_SIENNA_IMAGE"
+_PROBE = Path(__file__).resolve().parent / "support" / "sienna_image_probe.py"
+_C_SYS5 = Path(__file__).resolve().parent / "fixtures" / "sienna"
+# Decision 42's cold-start bound: the start-up allowance's default. A solve also compiles
+# after `solving`, inside its time limit and the 30 s grace.
+_SOLVING_BOUND_SECONDS = 300.0
+_EXIT_BOUND_SECONDS = 360.0
+_IMAGE_TIMEOUT_SECONDS = 600.0
+
+
+def _list_stages() -> dict[str, tuple[str, list[str]]]:
+    """Each stage by name, the last unnamed, with the image it is built from and its
+    instructions."""
+    stages: dict[str, tuple[str, list[str]]] = {}
+    lines = (REPOSITORY / "Dockerfile").read_text(encoding="utf-8").splitlines()
+    name = ""
+    for line in lines:
+        if line.startswith("FROM "):
+            parts = line.split()
+            name = parts[3] if len(parts) > 3 and parts[2] == "AS" else ""
+            stages[name] = (parts[1], [])
+        elif name in stages:
+            stages[name][1].append(line.strip())
+    return stages
+
+
+def test_a_build_with_no_target_builds_the_main_image() -> None:
+    # Act
+    lines = (REPOSITORY / "Dockerfile").read_text(encoding="utf-8").splitlines()
+    last = [line for line in lines if line.startswith("FROM ")][-1]
+
+    # Assert
+    assert " AS " not in last
+    assert "sienna" not in last
+
+
+def test_the_sienna_target_copies_julia_and_the_depot_from_the_pinned_runtime_image() -> None:
+    # Arrange
+    from tz_ps_solver_sienna.pins import read_pins
+
+    text = (REPOSITORY / "Dockerfile").read_text(encoding="utf-8")
+    stages = _list_stages()
+
+    # Act
+    default = next(
+        line.split("=", 1)[1]
+        for line in text.splitlines()
+        if line.startswith("ARG SIENNA_RUNTIME=")
+    )
+    _, sienna = stages["sienna"]
+
+    # Assert
+    assert default == read_pins().reference
+    assert stages["sienna-runtime"][0] == "${SIENNA_RUNTIME}"
+    assert not {"sienna-instantiate", "sienna-sysimage"} & set(stages)
+    copied = " ".join(line for line in sienna if line.startswith("COPY --from=sienna-runtime"))
+    for part in ("/usr/local/julia", "/opt/sienna/depot"):
+        assert part in copied
+
+
+def _require_image(variable: str) -> str:
+    image = os.environ.get(variable)
+    if not image:
+        pytest.skip(f"{variable} names no built image; the sienna-runtime workflow sets it")
+    return image
+
+
+def _probe(image: str, *arguments: str) -> dict[str, object]:
+    completed = subprocess.run(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--entrypoint",
+            "python",
+            "-v",
+            f"{_PROBE.parent}:/probe:ro",
+            "-v",
+            f"{_C_SYS5}:/fixtures:ro",
+            image,
+            "/probe/sienna_image_probe.py",
+            *arguments,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=_IMAGE_TIMEOUT_SECONDS,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr[-4000:]
+    report: dict[str, object] = json.loads(completed.stdout.splitlines()[-1])
+    return report
+
+
+def test_the_sienna_image_holds_a_julia_with_the_runtime_project_instantiated() -> None:
+    # Arrange
+    image = _require_image(_SIENNA_IMAGE_VARIABLE)
+
+    # Act
+    report = _probe(image, "runtime")
+
+    # Assert
+    assert report["is_provisioned"] is True
+    assert report["julia"] == "/usr/local/julia/bin/julia"
+
+
+def test_the_main_image_holds_no_sienna_package_or_julia() -> None:
+    # Arrange
+    image = _require_image(_MAIN_IMAGE_VARIABLE)
+
+    # Act
+    report = _probe(image, "packages")
+
+    # Assert
+    assert report == {"sienna_packages": [], "julia_on_path": None, "julia_directories": []}
+
+
+def test_the_sienna_image_reaches_the_solving_phase_within_the_cold_start_bound() -> None:
+    # Arrange
+    image = _require_image(_SIENNA_IMAGE_VARIABLE)
+
+    # Act
+    report = _probe(image, "cold-start", "/fixtures/c_sys5.json", "/tmp/run")
+
+    # Assert
+    assert report["exit_code"] == 0, report
+    print(f"cold start of the -sienna image: {report}")
+    phases = report["phases"]
+    assert isinstance(phases, dict)
+    assert phases["solving"] < _SOLVING_BOUND_SECONDS, report
+    exit_seconds = report["exit_seconds"]
+    assert isinstance(exit_seconds, float)
+    assert exit_seconds < _EXIT_BOUND_SECONDS, report
+
+
+def test_the_sienna_image_solves_c_sys5_under_the_memory_limit_julia_inherits() -> None:
+    # Arrange
+    image = _require_image(_SIENNA_IMAGE_VARIABLE)
+
+    # Act
+    report = _probe(image, "limited-solve", "/fixtures/c_sys5.json", "/tmp/run")
+
+    # Assert
+    print(f"solve under the inherited memory limit in the -sienna image: {report}")
+    assert report["exit_code"] == 0, report
+    assert report["status"] == "OPTIMAL", report

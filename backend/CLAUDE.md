@@ -81,7 +81,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make release-manifest-check` | Verify the committed release manifest matches the members (CI drift check). |
 | `make release VERSION=X.Y.Z` | Stage `build/release/` from the committed manifest and build the wheel and sdist there. Builds only; publishes nothing. |
 | `make release-smoke` | Install the wheel `make release` built into a fresh virtualenv, serve it, and check `/` is the frontend and `/api/projects` answers. |
-| `make serve` | Install (with the PyPSA framework, solver and runtime, and the `DATABASE` driver, `git` by default) and start the HTTP API outside Docker. `make serve CALLIOPE=1` also installs the Calliope framework, solver and runtime, and `make serve SIENNA=1` the Sienna framework. |
+| `make serve` | Install (with the PyPSA framework, solver and runtime, and the `DATABASE` driver, `git` by default) and start the HTTP API outside Docker. `make serve CALLIOPE=1` also installs the Calliope framework, solver and runtime, and `make serve SIENNA=1` the Sienna framework and solver. |
 
 To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/test_features.py`.
 
@@ -990,13 +990,13 @@ test skips it (owner, 2026-10-23).
 | `end_` | `terminate_`, then `kill_` once a grace period has passed | returns, never raises | a process-wide resource, which is `stop_` |
 | `close_` | Release an operating-system handle | returns, never raises | ending what the handle names, which is `terminate_` or `kill_` |
 | `cancel_` | Ask running work to stop | raises when absent | ending a process-wide resource, which is `stop_` |
-| `run_` | Carry out work in this process to its end, and answer its result | raises when the work it names is absent | scheduling work off the caller's thread, which is `submit_` |
+| `run_` | Carry out work to its end and answer its result, in this process or in a child process it waits for | raises when the work it names is absent or the program fails | scheduling work off the caller's thread, which is `submit_`; a program left running, which is `start_` |
 | `extract_` | Copy bytes out of a container store, onto the disk | raises | a read that answers the bytes, which is `read_` |
 | `log_` | Write a message to the log about a condition, and change nothing | writes nothing | a path that must also raise |
 | `raise_` | Raise the exception it is given, after recording it | raises, always | an exception the caller raises itself |
 | `on_` | Handle an event a library reports, named after that event | no absent case | a call Composer makes itself |
 
-**Domain verbs:** `solve`, `publish`, `commit`, `submit`, `discover`, `cancel`. Each names an action
+**Domain verbs:** `solve`, `publish`, `commit`, `submit`, `discover`, `cancel`, `provision`. Each names an action
 of the domain, so it takes no row.
 
 **Step verbs:** `check`, `tally`. Each names a stage of a workflow, so it may lead the name

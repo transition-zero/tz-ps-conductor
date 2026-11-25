@@ -1,0 +1,8 @@
+# The Sienna solver runtime image that `tz-ps-composer provision sienna` pulls and the
+# Dockerfile's sienna target copies from. The digest is that of the multi-architecture
+# manifest the sienna-runtime workflow pushes when it is dispatched; a bump changes it here,
+# in a reviewed commit, and the Dockerfile's SIENNA_RUNTIME default with it.
+
+[image]
+name = "ghcr.io/transition-zero/tz-ps-composer/sienna-runtime"
+digest = "sha256:21900e5675424d9a4edcaa7618e48d7841120d1e8df4280ce83810711d62f792"

@@ -150,6 +150,10 @@ name = "tz_ps_solver_pypsa"
 path = "libs/tz_ps_solver_pypsa"
 
 [[packages]]
+name = "tz_ps_solver_sienna"
+path = "libs/tz_ps_solver_sienna"
+
+[[packages]]
 name = "tz_ps_solver_support"
 path = "libs/tz_ps_solver_support"
 

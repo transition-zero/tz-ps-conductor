@@ -38,6 +38,16 @@ DEFAULT_LOG_POLL_SECONDS = 1.0
 
 
 @dataclass(frozen=True)
+class RuntimeAllowances:
+    """What a solver that starts a solver runtime as a subprocess needs to know about the
+    process it starts. A solver that starts none ignores it."""
+
+    solve_memory_limit_bytes: int | None = None
+    """How much the solve process may grow, which a runtime it starts inherits, or ``None``
+    when no limit applies. It is not ``SolveLimits.memory_limit_bytes``, the queries' limit."""
+
+
+@dataclass(frozen=True)
 class SolverDependencies:
     object_store: ObjectStore
 
@@ -54,6 +64,8 @@ class SolverDependencies:
     log_poll_seconds: float = DEFAULT_LOG_POLL_SECONDS
     """How often a solver that collects its output passes the new lines to
     ``SolveRequest.log``."""
+
+    runtime_allowances: RuntimeAllowances = RuntimeAllowances()
 
 
 class SolverLog(Protocol):
@@ -288,6 +300,18 @@ class ProvisioningGuide(Protocol):
     def find_provisioning_remedy(self) -> str | None:
         """The remedy for a runtime that is not provisioned, such as the command that
         provisions it, or None when there is nothing to say. Side-effect free."""
+        ...
+
+
+@runtime_checkable
+class Provisioner(Protocol):
+    """A solver that can install its runtime on this machine, which
+    ``tz-ps-composer provision <framework>`` asks it to do."""
+
+    def provision(self) -> None:
+        """Install the runtime so that ``is_provisioned()`` answers True, or raise
+        ``ProvisioningError`` naming what failed. Leave nothing that ``is_provisioned()``
+        would count when it fails."""
         ...
 
 

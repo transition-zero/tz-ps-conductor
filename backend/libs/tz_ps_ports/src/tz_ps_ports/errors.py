@@ -95,6 +95,11 @@ class TransientSolveError(Exception):
         self.detail = detail
 
 
+class ProvisioningError(Exception):
+    """A ``Provisioner`` could not install its runtime. The message names the step or the
+    download that failed, and is what the command prints."""
+
+
 class SolveCancelledError(Exception):
     """A solver raises it when it stopped because ``SolveRequest.cancellation`` answered
     True. The run already holds its cancelled outcome."""

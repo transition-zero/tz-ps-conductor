@@ -495,6 +495,10 @@ container: `durable.worker_concurrency` plus one, for the measures backfill, tim
 `solve_memory_limit_bytes`, plus the memory the API uses, must be less than the
 container's limit.
 
+A Sienna solve needs a `solve_memory_limit_bytes` of at least 3 GiB
+(`3221225472`), because the Julia runtime the solve process starts inherits the same limit
+and does not start below it.
+
 `compute.solve_memory_unlimited: true` (default `false`) puts no limit on a solve process,
 and `solve_memory_fraction` is then ignored. A solve larger than the machine then uses swap,
 where the machine has it, and can take a long time; without swap, or inside a container

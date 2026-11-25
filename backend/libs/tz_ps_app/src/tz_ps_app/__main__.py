@@ -34,6 +34,8 @@ from tz_ps_composer.dependencies import (
     DEFAULT_CONFIG_FILENAME,
     ENV_VAR,
 )
+from tz_ps_composer.errors import NoRuntimeToProvisionError, ProvisioningFailedError
+from tz_ps_composer.provisioning import provision_solver_runtime
 
 if sys.platform == "win32":
     import ctypes
@@ -75,6 +77,12 @@ def build_parser() -> argparse.ArgumentParser:
     seed_parser = commands.add_parser("seed", help="create a sample project to explore")
     seed_parser.add_argument("--root", type=Path, help="the storage root for this run")
     seed_parser.set_defaults(run=run_seed)
+
+    provision_parser = commands.add_parser(
+        "provision", help="install a framework's solver runtime on this machine"
+    )
+    provision_parser.add_argument("framework", help="the framework, such as sienna")
+    provision_parser.set_defaults(run=provision_from_arguments)
 
     backfill_parser = commands.add_parser(
         "backfill-measures",
@@ -242,6 +250,16 @@ def run_seed(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
         print(f"Created the {SAMPLE_PROJECT!r} project")
     else:
         print(f"The {SAMPLE_PROJECT!r} project already exists; left it as it is")
+
+
+def provision_from_arguments(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    try:
+        provision_solver_runtime(args.framework)
+    except NoRuntimeToProvisionError as exc:
+        parser.exit(2, f"{parser.prog}: error: {exc}\n")
+    except ProvisioningFailedError as exc:
+        parser.exit(1, f"{parser.prog}: error: {exc}\n")
+    print(f"The {args.framework} solver runtime is provisioned")
 
 
 def run_backfill_measures(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:

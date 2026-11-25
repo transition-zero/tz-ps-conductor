@@ -12,7 +12,7 @@ from typing import ClassVar
 
 from pydantic import ConfigDict, Field, StrictBool, model_validator
 from tz_ps_models import Config
-from tz_ps_ports import SolveLimits
+from tz_ps_ports import RuntimeAllowances, SolveLimits
 
 from tz_ps_composer.errors import InvalidConfigError
 
@@ -56,6 +56,9 @@ class MemoryLimits:
             self.solve_memory_limit_bytes,
             self.visible_memory_bytes,
         )
+
+    def build_runtime_allowances(self) -> RuntimeAllowances:
+        return RuntimeAllowances(solve_memory_limit_bytes=self.solve_memory_limit_bytes)
 
 
 class ComputeConfig(Config):

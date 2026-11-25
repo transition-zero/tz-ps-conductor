@@ -95,8 +95,10 @@ def _load_solve_runtime(framework: str) -> None:
 def _build_solver_dependencies(storage: StorageConfig, directory: Path) -> SolverDependencies:
     """The solve's own directory is its spill directory, so a solver that clears its
     scratch space when it is created clears no other solve's."""
+    memory = build_memory_limits()
     return SolverDependencies(
         build_object_store(storage),
-        build_memory_limits().build_limits_in(directory),
+        memory.build_limits_in(directory),
         get_config(DurableConfig).log_poll_seconds,
+        memory.build_runtime_allowances(),
     )

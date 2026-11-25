@@ -1,0 +1,27 @@
+name = "SiennaRuntime"
+uuid = "5d0f3c4e-6b1a-4d55-9a0e-3f2c8e7b9a41"
+version = "0.1.0"
+
+[deps]
+DataFrames = "a93c6f00-e57d-5684-b7b6-d8193f3e46c0"
+Dates = "ade2ca70-3891-5945-98fb-dc099432e06a"
+HiGHS = "87dc4568-4c63-4d18-b0c0-bb2238e4078b"
+InfrastructureOptimizationModels = "bed98974-b02a-5e2f-9ee0-a103f5c45069"
+InfrastructureSystems = "2cd47ed4-ca9b-11e9-27f2-ab636a7671f1"
+JSON = "682c06a0-de6a-54ab-a142-c8b1cf79cde6"
+JuMP = "4076af6c-e467-56ae-b986-b466b2749572"
+Parquet2 = "98572fba-bba0-415d-956f-fa77e587d26d"
+PowerNetworkMatrices = "bed98974-b02a-5e2f-9fe0-a103f5c450dd"
+PowerOperationsModels = "c9281074-0ec2-4761-850d-1a24107ea5e8"
+PowerSystems = "bcd98974-b02a-5e2f-9ee0-a103f5c450dd"
+TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
+
+[sources]
+InfrastructureOptimizationModels = {rev = "main", url = "https://github.com/Sienna-Platform/InfrastructureOptimizationModels.jl.git"}
+InfrastructureSystems = {rev = "IS4", url = "https://github.com/Sienna-Platform/InfrastructureSystems.jl.git"}
+PowerNetworkMatrices = {rev = "psy6", url = "https://github.com/Sienna-Platform/PowerNetworkMatrices.jl.git"}
+PowerOperationsModels = {rev = "main", url = "https://github.com/Sienna-Platform/PowerOperationsModels.jl.git"}
+PowerSystems = {rev = "psy6", url = "https://github.com/Sienna-Platform/PowerSystems.jl.git"}
+
+[compat]
+julia = "1.13"

@@ -38,7 +38,7 @@ calliope = ["tz-ps-calliope", "tz-ps-reader-calliope[yaml]", "tz-ps-solver-calli
 # Read a Calliope NetCDF file without Calliope itself, as pypsa-import does for PyPSA.
 calliope-import = ["tz-ps-calliope", "tz-ps-reader-calliope"]
 # The Sienna framework, outside the published wheel as Calliope is.
-sienna = ["tz-ps-sienna", "tz-ps-reader-sienna", "tz-ps-writer-sienna"]
+sienna = ["tz-ps-sienna", "tz-ps-reader-sienna", "tz-ps-writer-sienna", "tz-ps-solver-sienna"]
 # The database, named as `DATABASE` names it for the image and `make serve`. A
 # deployment installs exactly one; `git` is the default and keeps its runs in SQLite.
 git = ["tz-ps-datawarehouse[sqlite]"]
@@ -180,6 +180,7 @@ mypy_path = [
     "libs/tz_ps_reader_sienna/src",
     "libs/tz_ps_writer_sienna/src",
     "libs/tz_ps_sienna_hdf5/src",
+    "libs/tz_ps_solver_sienna/src",
     "libs/tz_ps_workflow/src",
 ]
 # No python_version pin: mypy targets the running interpreter, so requires-python
@@ -263,6 +264,7 @@ root_packages = [
     "tz_ps_reader_sienna",
     "tz_ps_writer_sienna",
     "tz_ps_sienna_hdf5",
+    "tz_ps_solver_sienna",
     "tz_ps_workflow",
 ]
 
@@ -287,6 +289,7 @@ source_modules = [
     "tz_ps_solver_calliope",
     "tz_ps_reader_sienna",
     "tz_ps_writer_sienna",
+    "tz_ps_solver_sienna",
 ]
 forbidden_modules = ["tz_ps_datawarehouse.adapters"]
 # Without this, the library's own root -> factories -> adapter chain counts as an
@@ -314,6 +317,7 @@ source_modules = [
     "tz_ps_solver_calliope",
     "tz_ps_reader_sienna",
     "tz_ps_writer_sienna",
+    "tz_ps_solver_sienna",
 ]
 forbidden_modules = ["tz_ps_local_objectstore"]
 # tz_ps_http -> tz_ps_composer -> tz_ps_local_objectstore is the composition root's own
@@ -334,7 +338,7 @@ layers = [
     "tz_ps_http",
     "tz_ps_workflow",
     "tz_ps_composer",
-    "tz_ps_solver_pypsa | tz_ps_reader_pypsa | tz_ps_solver_calliope | tz_ps_reader_calliope | tz_ps_reader_sienna | tz_ps_writer_sienna | tz_ps_runner | tz_ps_durable_runner",
+    "tz_ps_solver_pypsa | tz_ps_reader_pypsa | tz_ps_solver_calliope | tz_ps_reader_calliope | tz_ps_reader_sienna | tz_ps_writer_sienna | tz_ps_solver_sienna | tz_ps_runner | tz_ps_durable_runner",
     "tz_ps_pypsa | tz_ps_calliope | tz_ps_sienna | tz_ps_sienna_hdf5 | tz_ps_reader_support | tz_ps_solver_support | tz_ps_datawarehouse | tz_ps_local_objectstore",
     "tz_ps_duckdb_filesystem",
     "tz_ps_ports",
@@ -351,7 +355,12 @@ layers = [
 [[tool.importlinter.contracts]]
 name = "a solver must not import the warehouse"
 type = "forbidden"
-source_modules = ["tz_ps_solver_pypsa", "tz_ps_solver_support", "tz_ps_solver_calliope"]
+source_modules = [
+    "tz_ps_solver_pypsa",
+    "tz_ps_solver_support",
+    "tz_ps_solver_calliope",
+    "tz_ps_solver_sienna",
+]
 forbidden_modules = ["tz_ps_datawarehouse"]
 
 # The composer names no framework: it discovers them by entry point, so it works with
@@ -374,6 +383,7 @@ forbidden_modules = [
     "tz_ps_reader_sienna",
     "tz_ps_writer_sienna",
     "tz_ps_sienna_hdf5",
+    "tz_ps_solver_sienna",
 ]
 
 # The runner reaches a framework only through the Solver contract, resolved by entry
@@ -393,6 +403,7 @@ forbidden_modules = [
     "tz_ps_reader_sienna",
     "tz_ps_writer_sienna",
     "tz_ps_sienna_hdf5",
+    "tz_ps_solver_sienna",
 ]
 
 # The HTTP adapter stays solver-agnostic: it may use the composer, but binding a
@@ -412,6 +423,7 @@ forbidden_modules = [
     "tz_ps_reader_sienna",
     "tz_ps_writer_sienna",
     "tz_ps_sienna_hdf5",
+    "tz_ps_solver_sienna",
 ]
 
 # The durable adapters must not reach the runner they plug into, nor any entry point,
@@ -434,6 +446,7 @@ forbidden_modules = [
     "tz_ps_reader_sienna",
     "tz_ps_writer_sienna",
     "tz_ps_sienna_hdf5",
+    "tz_ps_solver_sienna",
 ]
 
 # Calliope and xarray stay in the reader and the solver: the framework package describes
@@ -490,6 +503,7 @@ forbidden_modules = [
     "tz_ps_reader_sienna",
     "tz_ps_writer_sienna",
     "tz_ps_sienna_hdf5",
+    "tz_ps_solver_sienna",
 ]
 
 # The constraint grammar is shared by every framework, which supplies its own names. The
@@ -526,6 +540,7 @@ source = [
     "tz_ps_reader_sienna",
     "tz_ps_writer_sienna",
     "tz_ps_sienna_hdf5",
+    "tz_ps_solver_sienna",
     "tz_ps_workflow",
 ]
 branch = true
@@ -565,4 +580,5 @@ tz-ps-sienna = { workspace = true }
 tz-ps-reader-sienna = { workspace = true }
 tz-ps-writer-sienna = { workspace = true }
 tz-ps-sienna-hdf5 = { workspace = true }
+tz-ps-solver-sienna = { workspace = true }
 tz-ps-workflow = { workspace = true }

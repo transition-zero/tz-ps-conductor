@@ -33,6 +33,7 @@ members = [
     "tz-ps-sienna-hdf5",
     "tz-ps-solver-calliope",
     "tz-ps-solver-pypsa",
+    "tz-ps-solver-sienna",
     "tz-ps-solver-support",
     "tz-ps-testing",
     "tz-ps-workflow",
@@ -3589,6 +3590,7 @@ pypsa-import = [
 sienna = [
     { name = "tz-ps-reader-sienna" },
     { name = "tz-ps-sienna" },
+    { name = "tz-ps-solver-sienna" },
     { name = "tz-ps-writer-sienna" },
 ]
 
@@ -3656,6 +3658,7 @@ requires-dist = [
     { name = "tz-ps-sienna", marker = "extra == 'sienna'", editable = "libs/tz_ps_sienna" },
     { name = "tz-ps-solver-calliope", marker = "extra == 'calliope'", editable = "libs/tz_ps_solver_calliope" },
     { name = "tz-ps-solver-pypsa", marker = "extra == 'pypsa'", editable = "libs/tz_ps_solver_pypsa" },
+    { name = "tz-ps-solver-sienna", marker = "extra == 'sienna'", editable = "libs/tz_ps_solver_sienna" },
     { name = "tz-ps-writer-sienna", marker = "extra == 'sienna'", editable = "libs/tz_ps_writer_sienna" },
 ]
 provides-extras = ["pypsa", "pypsa-import", "calliope", "calliope-import", "sienna", "git", "postgresql"]
@@ -4193,6 +4196,31 @@ requires-dist = [
     { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
     { name = "tz-ps-solver-support", editable = "libs/tz_ps_solver_support" },
     { name = "xarray", specifier = ">=2023.1" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "tz-ps-testing", editable = "libs/tz_ps_testing" }]
+
+[[package]]
+name = "tz-ps-solver-sienna"
+version = "0.1.0"
+source = { editable = "libs/tz_ps_solver_sienna" }
+dependencies = [
+    { name = "tz-ps-models" },
+    { name = "tz-ps-ports" },
+    { name = "tz-ps-sienna" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "tz-ps-testing" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "tz-ps-models", editable = "libs/tz_ps_models" },
+    { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
+    { name = "tz-ps-sienna", editable = "libs/tz_ps_sienna" },
 ]
 
 [package.metadata.requires-dev]

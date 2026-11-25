@@ -1,0 +1,24 @@
+# The Sienna solver runtime image: Julia and this project, instantiated and precompiled in
+# /opt/sienna/depot. `tz-ps-composer provision sienna` pulls it by the digest in pins.toml,
+# and the root Dockerfile's sienna target copies Julia and the depot from it.
+# Build from this directory: docker build -f Containerfile .
+#
+# The project sits at /app/backend/runtimes/sienna, where the sienna target puts the
+# checkout, because Julia ties a precompiled cache to the path of the project it was built
+# for. The base image's version must be the Manifest's julia_version.
+FROM julia:1.13.2-trixie@sha256:76f69113719a53d3b5b4fc57fb33e6a112b28ab81b7bdcdb7af1dd7fbfa73f0e
+ENV JULIA_DEPOT_PATH=/opt/sienna/depot
+COPY Project.toml Manifest.toml solve.jl /app/backend/runtimes/sienna/
+COPY src /app/backend/runtimes/sienna/src
+# Without a target list, Julia precompiles for the build runner's own CPU only, and on any
+# other CPU it rejects every cache file and compiles the packages again on each solve. These
+# are the lists the base image's own sys.so is built with. Julia needs the list only while
+# it precompiles, not when the runtime runs.
+ARG TARGETARCH
+RUN case "$TARGETARCH" in \
+        amd64) cpu_target='generic;sandybridge,-xsaveopt,clone_all;haswell,-rdrnd,base(1);x86-64-v4,-rdrnd,base(1)' ;; \
+        arm64) cpu_target='generic;cortex-a57;thunderx2t99;carmel,clone_all;apple-m1,base(3);neoverse-512tvb,-rand,-fpac,base(3)' ;; \
+        *) echo "no CPU target list for architecture '$TARGETARCH'" >&2; exit 1 ;; \
+    esac \
+    && JULIA_CPU_TARGET="$cpu_target" julia --startup-file=no --project=/app/backend/runtimes/sienna \
+        -e 'using Pkg; Pkg.instantiate(); Pkg.precompile()'

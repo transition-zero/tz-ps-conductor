@@ -45,6 +45,7 @@ from tz_ps_ports import (
     MeasuresWritten,
     ObjectStore,
     ScheduledJobs,
+    Solver,
     SolverDependencies,
     WorkflowRunExecutor,
     WorkflowRuns,
@@ -448,6 +449,15 @@ def build_solvers(storage: StorageConfig, object_store: ObjectStore) -> SolverRe
     return solvers
 
 
+def build_solver(framework: str) -> Solver:
+    """The framework's solver as its entry point's factory creates it, not wrapped in a
+    ``LocalProcessSolver``, so it works in this process. Raises ``UnknownSolverError``."""
+    storage = get_config(StorageConfig)
+    solvers = SolverRegistry(build_solver_dependencies(storage, build_object_store(storage)))
+    solvers.discover_framework(framework)
+    return solvers.get_solver(framework)
+
+
 def build_solve_process_settings(storage: StorageConfig) -> SolveProcessSettings:
     # Imported here because solve_process imports this module.
     from tz_ps_composer.solve_process import build_prepared_measures, build_prepared_solve
@@ -466,8 +476,13 @@ def build_solver_dependencies(
     storage: StorageConfig, object_store: ObjectStore
 ) -> SolverDependencies:
     """A budget always, never ``None``: DuckDB left alone takes most of the machine."""
-    limits = build_memory_limits().build_limits(storage.resolved_root_path)
-    return SolverDependencies(object_store, limits, get_config(DurableConfig).log_poll_seconds)
+    memory = build_memory_limits()
+    return SolverDependencies(
+        object_store,
+        memory.build_limits(storage.resolved_root_path),
+        get_config(DurableConfig).log_poll_seconds,
+        memory.build_runtime_allowances(),
+    )
 
 
 def build_memory_limits() -> MemoryLimits:

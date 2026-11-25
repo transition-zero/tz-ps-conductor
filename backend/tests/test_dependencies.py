@@ -1005,6 +1005,40 @@ class TestTheSolverDependencies:
         # Assert
         assert dependencies.log_poll_seconds == 0.25
 
+    def test_a_solver_is_told_the_solve_memory_limit_its_runtime_inherits(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        # Arrange
+        limit = 6 * 1024**3
+        _use_config(
+            monkeypatch, write_config, tmp_path, {"compute": {"solve_memory_limit_bytes": limit}}
+        )
+        storage = StorageConfig(root_path=str(tmp_path))
+
+        # Act
+        dependencies = build_solver_dependencies(storage, build_object_store(storage))
+
+        # Assert
+        assert dependencies.runtime_allowances.solve_memory_limit_bytes == limit
+
+    def test_a_solver_is_told_the_derived_solve_memory_limit_when_none_is_set(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+    ) -> None:
+        # Arrange
+        _use_config(monkeypatch, write_config, tmp_path, {})
+        storage = StorageConfig(root_path=str(tmp_path))
+
+        # Act
+        dependencies = build_solver_dependencies(storage, build_object_store(storage))
+
+        # Assert
+        assert dependencies.limits is not None
+        assert dependencies.limits.solve_memory_limit_bytes is not None
+        assert (
+            dependencies.runtime_allowances.solve_memory_limit_bytes
+            == dependencies.limits.solve_memory_limit_bytes
+        )
+
 
 class TestTheSolveProcesses:
     def test_a_running_solve_asks_for_a_cancel_at_the_configured_poll(
