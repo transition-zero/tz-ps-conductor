@@ -122,7 +122,7 @@ def test_a_submission_answers_202_json_and_a_location_that_reads_the_run(
     response = network.submit()
     run_id = _accept(response)
     _wait_until_ended(network.client, run_id)
-    followed = httpx.get(network.client.base_url.join(response.headers["location"]))
+    followed = network.client.get(network.client.base_url.join(response.headers["location"]))
 
     # Assert
     assert response.headers["content-type"] == "application/json"
@@ -498,11 +498,19 @@ def _hold_solving(network: _Network, conductor_server: ConductorServer, **submis
     """A run the solver harness keeps solving until it is cancelled. The caller must cancel
     it before the test ends."""
     write_next_run_instruction(conductor_server.solver_harness, SolveUntilCancelled())
-    run_id = _accept(network.submit(**submission))
-    wait_until(
-        lambda: is_run_instruction_claimed(conductor_server.solver_harness, run_id),
-        f"the solver to start the run {run_id!r}",
-    )
+    run_id: str | None = None
+    try:
+        run_id = _accept(network.submit(**submission))
+        wait_until(
+            lambda: is_run_instruction_claimed(conductor_server.solver_harness, run_id),
+            f"the solver to start the run {run_id!r}",
+        )
+    except BaseException:
+        # An unclaimed instruction would hold the next run this worker's server starts.
+        write_next_run_instruction(conductor_server.solver_harness, None)
+        if run_id is not None:
+            network.client.post(f"/runs/{run_id}/cancel")
+        raise
     return run_id
 
 
