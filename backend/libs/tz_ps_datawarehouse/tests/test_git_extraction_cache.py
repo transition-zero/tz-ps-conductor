@@ -4,6 +4,8 @@ its object id, so a second read of it extracts nothing."""
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -310,32 +312,186 @@ def test_a_read_that_evicts_never_removes_a_file_another_read_is_writing(
     assert evicted[1].series == (GroupedSeries((0,), _build_series(1000.0)),)
 
 
-def test_a_scratch_a_stopped_read_left_is_removed_and_a_live_read_s_kept(
+_STOP_MID_READ = """
+import os, sys
+from pathlib import Path
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._extraction_cache import (
+    ExtractionCache,
+)
+opened = ExtractionCache(Path(sys.argv[1]), 0).open_scratch()
+scratch = Path(opened.__enter__())
+os.link(sys.argv[2], scratch / "held.parquet")
+print(scratch, flush=True)
+os._exit(0)
+"""
+
+
+def _create_with_one_read(tmp_path: Path) -> tuple[GitJsonNetworkWarehouse, Path, list[VersionId]]:
+    directory = tmp_path / "cache"
+    warehouse = _create(tmp_path, ExtractionCache(directory, DEFAULT_EXTRACTION_CACHE_LIMIT_BYTES))
+    versions = _write_versions(warehouse, 2)
+    _read_zoom(warehouse, versions[0])
+    return warehouse, directory, versions
+
+
+def test_a_scratch_a_stopped_process_left_is_removed_by_the_next_read_even_a_hit(
     tmp_path: Path,
 ) -> None:
     """A scratch folder holds hard links, which keep an evicted file on disk."""
     # Arrange
-    directory = tmp_path / "cache"
-    warehouse = _create(tmp_path, ExtractionCache(directory, DEFAULT_EXTRACTION_CACHE_LIMIT_BYTES))
-    (version_id,) = _write_versions(warehouse, 1)
-    _read_zoom(warehouse, version_id)
+    warehouse, directory, (first, _) = _create_with_one_read(tmp_path)
     (cached,) = _list_cached(directory)
-    abandoned, live = directory / "tmp-abandoned", directory / "tmp-live"
-    for scratch in (abandoned, live):
-        scratch.mkdir()
-        os.link(cached, scratch / "held.parquet")
-    two_days_ago = time.time_ns() - 2 * 24 * 3600 * 10**9
-    os.utime(abandoned, ns=(two_days_ago, two_days_ago))
+    stopped = subprocess.run(
+        [sys.executable, "-c", _STOP_MID_READ, str(directory), str(cached)],
+        capture_output=True,
+        check=True,
+        text=True,
+    )
+    left = Path(stopped.stdout.strip())
+    assert (left / "held.parquet").exists()
 
     # Act
-    GitJsonNetworkWarehouse(
-        tmp_path,
-        extraction_cache=ExtractionCache(directory, DEFAULT_EXTRACTION_CACHE_LIMIT_BYTES),
-    )
+    _read_zoom(warehouse, first)
 
     # Assert
-    assert not abandoned.exists()
-    assert (live / "held.parquet").exists()
+    assert not left.exists()
+
+
+def test_a_live_read_s_scratch_is_kept_however_old_it_looks(tmp_path: Path) -> None:
+    """Its clock may have jumped."""
+    # Arrange
+    warehouse, directory, (_, second) = _create_with_one_read(tmp_path)
+    (cached,) = _list_cached(directory)
+    cache = ExtractionCache(directory, DEFAULT_EXTRACTION_CACHE_LIMIT_BYTES)
+    with cache.open_scratch() as scratch:
+        held = Path(scratch) / "held.parquet"
+        os.link(cached, held)
+        two_days_ago = time.time_ns() - 2 * 24 * 3600 * 10**9
+        os.utime(scratch, ns=(two_days_ago, two_days_ago))
+
+        # Act
+        _read_zoom(warehouse, second)
+
+        # Assert
+        assert held.exists()
+
+
+def test_a_read_ends_whole_when_its_scratch_cannot_be_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Windows refuses to remove a hard link while another read holds its file open."""
+    # Arrange
+    warehouse, _, (first, _) = _create_with_one_read(tmp_path)
+    unlink = os.unlink
+
+    def refuse_a_partition(path: Any, *args: Any, **kwargs: Any) -> None:
+        if str(path).endswith(".parquet"):
+            raise PermissionError(path)
+        unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "unlink", refuse_a_partition)
+
+    # Act
+    grouped = _read_zoom(warehouse, first)
+
+    # Assert
+    assert grouped.series == (GroupedSeries((0,), _build_series(0.0)),)
+
+
+@pytest.mark.parametrize("refused", ["utime", "link"])
+def test_a_held_file_the_os_refuses_is_read_from_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, refused: str
+) -> None:
+    """Windows answers an access error for a file another process is deleting."""
+    # Arrange
+    warehouse, directory, (first, _) = _create_with_one_read(tmp_path)
+    (cached,) = _list_cached(directory)
+    allowed = getattr(os, refused)
+
+    def refuse_the_held(path: Any, *args: Any, **kwargs: Any) -> Any:
+        if Path(path) == cached:
+            raise PermissionError(path)
+        return allowed(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, refused, refuse_the_held)
+    extracted = _spy_on_extractions(monkeypatch)
+
+    # Act
+    grouped = _read_zoom(warehouse, first)
+
+    # Assert
+    assert grouped.series == (GroupedSeries((0,), _build_series(0.0)),)
+    assert len(extracted) == 1
+
+
+def test_a_file_the_sweep_cannot_stat_is_skipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    warehouse, directory, (_, second) = _create_with_one_read(tmp_path)
+    (cached,) = _list_cached(directory)
+    stat = Path.stat
+
+    def refuse_the_held(path: Path, *args: Any, **kwargs: Any) -> os.stat_result:
+        if path == cached:
+            raise PermissionError(path)
+        return stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", refuse_the_held)
+
+    # Act
+    grouped = _read_zoom(warehouse, second)
+
+    # Assert
+    assert grouped.series == (GroupedSeries((0,), _build_series(1000.0)),)
+
+
+def test_a_read_of_several_partitions_sweeps_the_cache_once(
+    solved: GitJsonNetworkWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    sweeps: list[None] = []
+    sweep = ExtractionCache.discard_least_recent
+
+    def count(cache: ExtractionCache) -> None:
+        sweeps.append(None)
+        sweep(cache)
+
+    monkeypatch.setattr(ExtractionCache, "discard_least_recent", count)
+    extracted = _spy_on_extractions(monkeypatch)
+
+    # Act
+    READS["series-read"](solved)
+
+    # Assert
+    assert len(extracted) > 1
+    assert len(sweeps) == 1
+
+
+def test_a_partition_over_the_limit_is_read_but_not_kept_and_evicts_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    directory = tmp_path / "cache"
+    warehouse = _create(tmp_path, ExtractionCache(directory, DEFAULT_EXTRACTION_CACHE_LIMIT_BYTES))
+    constant = (0.5,) * LENGTH
+    small = warehouse.add(_network(constant), "small").version_id
+    large = warehouse.update(KEY, _network(_build_series(0.0)), "large").version_id
+    _read_zoom(warehouse, small)
+    (held,) = _list_cached(directory).items()
+    bounded = GitJsonNetworkWarehouse(
+        tmp_path, extraction_cache=ExtractionCache(directory, held[1])
+    )
+
+    # Act
+    grouped = _read_zoom(bounded, large)
+
+    # Assert
+    assert grouped.series == (GroupedSeries((0,), _build_series(0.0)),)
+    assert _list_cached(directory) == dict([held])
+    extracted = _spy_on_extractions(monkeypatch)
+    _read_zoom(bounded, small)
+    assert len(extracted) == 0
 
 
 def test_a_partial_file_a_stopped_extraction_left_is_never_read(

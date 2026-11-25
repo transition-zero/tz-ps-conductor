@@ -3,20 +3,23 @@ from __future__ import annotations
 import os
 import shutil
 import stat
+import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import BinaryIO
 
 from tz_ps_datawarehouse.config import (
     DEFAULT_EXTRACTION_CACHE_LIMIT_BYTES,
     EXTRACTION_CACHE_DIRECTORY,
 )
 
-_ABANDONED_AFTER_NS = 24 * 3600 * 10**9
-"""A day, longer than any read, so a scratch folder this old belongs to a read that
-stopped."""
+_LOCK_FILE = ".lock"
+"""Held by a read for as long as its scratch folder lives, and let go when the file closes
+or the process stops, so a folder whose lock can be taken belongs to no read."""
 
 
 @dataclass(frozen=True)
@@ -34,47 +37,56 @@ class ExtractionCache:
     def build_default(cls, root: Path) -> ExtractionCache:
         return cls(root / EXTRACTION_CACHE_DIRECTORY, DEFAULT_EXTRACTION_CACHE_LIMIT_BYTES)
 
-    def open_scratch(self) -> TemporaryDirectory[str]:
-        """Inside the directory, so a file links between the two rather than copying."""
+    @contextmanager
+    def open_scratch(self) -> Iterator[Path]:
+        """A read's folder, inside the directory so a file links between the two rather
+        than copying. The cache is swept once the read ends."""
         self.directory.mkdir(parents=True, exist_ok=True)
-        return TemporaryDirectory(dir=self.directory)
+        # Windows refuses to remove a link whose file another read holds open.
+        with TemporaryDirectory(dir=self.directory, ignore_cleanup_errors=True) as name:
+            scratch = Path(name)
+            with (scratch / _LOCK_FILE).open("w+b") as lock:
+                _mark_held(lock, wait=True)
+                # Written once locked, so an empty lock file is a read still starting.
+                lock.write(b"1")
+                lock.flush()
+                yield scratch
+        self.discard_least_recent()
 
     def extract(self, object_id: str, destination: Path, write: Callable[[Path], None]) -> None:
         """``destination``, under ``open_scratch``, becomes the object's file: a hard link
-        to the one held, or what ``write`` writes there, which is then published."""
+        to the one held, or what ``write`` writes there, which is then published unless
+        it alone is over the limit."""
         destination.parent.mkdir(parents=True, exist_ok=True)
         cached = self.directory / object_id
         try:
             _update_read_time(cached)
             os.link(cached, destination)
             return
-        except FileNotFoundError:
+        except OSError:
+            # Absent, or, on Windows, being removed by another process.
             pass
         write(destination)
-        _update_read_time(destination)
-        try:
-            os.link(destination, cached)
-        except FileExistsError:
-            pass
-        except OSError:
-            # A filesystem with no hard links keeps nothing.
+        if destination.stat().st_size > self.limit_bytes:
             return
-        self.discard_least_recent()
+        _update_read_time(destination)
+        # Another read published it first, or a filesystem with no hard links.
+        with suppress(OSError):
+            os.link(destination, cached)
 
     def discard_least_recent(self) -> None:
-        """Removes the scratch folders reads that stopped left, whose links keep evicted
+        """Removes the scratch folders of reads that stopped, whose links keep evicted
         files on disk, then the least recently read files past the limit."""
         if not self.directory.is_dir():
             return
-        abandoned_before = time.time_ns() - _ABANDONED_AFTER_NS
         held = []
         for path in self.directory.iterdir():
             try:
                 found = path.stat()
-            except FileNotFoundError:
+            except OSError:
                 continue
-            if stat.S_ISDIR(found.st_mode) and found.st_mtime_ns < abandoned_before:
-                shutil.rmtree(path, ignore_errors=True)
+            if stat.S_ISDIR(found.st_mode):
+                _discard_if_abandoned(path)
             elif stat.S_ISREG(found.st_mode):
                 held.append((found.st_mtime_ns, found.st_size, path))
         total = sum(size for _, size, _ in held)
@@ -89,6 +101,43 @@ class ExtractionCache:
             total -= size
 
 
+def _discard_if_abandoned(scratch: Path) -> None:
+    try:
+        lock = (scratch / _LOCK_FILE).open("r+b")
+    except OSError:
+        return
+    with lock:
+        if not _mark_held(lock, wait=False):
+            return
+        abandoned = os.fstat(lock.fileno()).st_size > 0
+    if abandoned:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
 def _update_read_time(path: Path) -> None:
     now = time.time_ns()
     os.utime(path, ns=(now, now))
+
+
+if sys.platform == "win32":
+    import msvcrt
+
+    def _mark_held(file: BinaryIO, *, wait: bool) -> bool:
+        file.seek(0)
+        try:
+            msvcrt.locking(file.fileno(), msvcrt.LK_LOCK if wait else msvcrt.LK_NBLCK, 1)
+        except OSError:
+            if wait:
+                raise
+            return False
+        return True
+
+else:
+    import fcntl
+
+    def _mark_held(file: BinaryIO, *, wait: bool) -> bool:
+        try:
+            fcntl.flock(file.fileno(), fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        except BlockingIOError:
+            return False
+        return True
