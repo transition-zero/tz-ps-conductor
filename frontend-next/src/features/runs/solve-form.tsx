@@ -440,7 +440,7 @@ function OptionsForm({
 				return;
 			}
 			// Only the same version may be sent again under the same key. Otherwise it is
-			// reported once, and the next Solve goes ahead (the owner's rule).
+			// reported once, and the next Solve goes ahead.
 			if (lost === undefined && post.versionId !== solving) {
 				post.unconfirmed = false;
 				setAlert(
