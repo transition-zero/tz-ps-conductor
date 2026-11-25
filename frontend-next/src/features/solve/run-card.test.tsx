@@ -1,0 +1,602 @@
+import type {
+	FailureReason,
+	Run,
+	RunMethod,
+	SolveOption,
+	SolveOptionGroup,
+} from "@tz-ps-conductor/sdk/generated/model";
+import {
+	getGetNetworkMockHandler,
+	getGetNetworkResponseMock,
+	getGetNetworkVersionMockHandler,
+	getGetNetworkVersionResponseMock,
+	getListNetworkVersionsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListFrameworkMethodsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import {
+	getCancelRunMockHandler,
+	getGetRunResponseMock,
+	getListNetworkMethodsMockHandler,
+	getListRunsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
+import { HttpResponse, http } from "msw";
+import { beforeEach, expect, test, vi } from "vitest";
+import {
+	act,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
+import { server } from "@/test/server";
+
+const SOLVE = "/projects/gb/networks/zonal/solve";
+const PYPSA: SolveOptionGroup = { slug: "pypsa", label: "PyPSA" };
+
+function option(
+	name: string,
+	value_type: SolveOption["value_type"],
+	extra: Partial<SolveOption> = {},
+): SolveOption {
+	return {
+		name,
+		label: name,
+		value_type,
+		default: null,
+		group: PYPSA,
+		...extra,
+	};
+}
+
+const METHODS = [
+	{
+		name: "optimize",
+		label: "Optimise",
+		description: "Optimise the network.",
+		preconditions: [],
+		writes: "results",
+		has_objective: true,
+		options: [
+			option("solver", "string", {
+				default: "highs",
+				allowed_values: ["highs", "gurobi"],
+			}),
+			option("algorithm", "string", { allowed_values: ["simplex", "ipm"] }),
+			option("threads", "integer"),
+		],
+	},
+] as RunMethod[];
+
+// Local times, so the clock the page draws is the same in any time zone.
+const at = (seconds: number) =>
+	new Date(2026, 10, 11, 15, 20, seconds).toISOString();
+
+let listed: Run[];
+let runsAnswer: () => Response | undefined;
+let currentVersion: string;
+let keepsHistory: boolean;
+
+beforeEach(() => {
+	listed = [];
+	runsAnswer = () => undefined;
+	currentVersion = "id5";
+	keepsHistory = true;
+	server.use(
+		getGetNetworkMockHandler(({ params }) =>
+			getGetNetworkResponseMock({
+				project: "gb",
+				name: String(params.name),
+				framework: "PyPSA",
+				version_id: currentVersion,
+				results_run_id: null,
+			}),
+		),
+		getGetNetworkVersionMockHandler(({ params }) =>
+			getGetNetworkVersionResponseMock({
+				version_id: String(params.versionId),
+				version_number: Number(String(params.versionId).slice(2)),
+			}),
+		),
+		getListNetworkVersionsMockHandler({ items: [] }),
+		http.get("*/capabilities", () => {
+			const capability = {
+				is_available: keepsHistory,
+				reason: keepsHistory ? "configured" : "storage-keeps-no-history",
+				detail: "",
+			};
+			return HttpResponse.json({
+				network_history: capability,
+				run_measures: capability,
+				network_files: { ...capability, formats: [] },
+				mcp_server: capability,
+			});
+		}),
+		http.get(
+			"*/runs",
+			() =>
+				runsAnswer() ??
+				HttpResponse.json({
+					items: listed,
+					total: listed.length,
+					limit: 1,
+					offset: 0,
+				}),
+		),
+		getListFrameworkMethodsMockHandler({ items: METHODS }),
+		getListNetworkMethodsMockHandler(() => ({
+			version_id: currentVersion,
+			items: METHODS.map(({ name }) => ({
+				name,
+				is_available: true,
+				reason: null,
+				detail: "This method can run on this version.",
+			})),
+		})),
+	);
+});
+
+function run(status: Run["status"], extra: Partial<Run> = {}): Run {
+	return getGetRunResponseMock({
+		id: "4f2a9c1e-0000-4000-8000-000000000001",
+		status,
+		method: "optimize",
+		solve_params: {},
+		submitted_at: at(0),
+		started_at: status === "queued" ? null : at(1),
+		finished_at: status === "queued" || status === "running" ? null : at(3),
+		objective: null,
+		solve_seconds: null,
+		error: null,
+		failure_reason: null,
+		output_version_id: null,
+		warnings: [],
+		...extra,
+		network: { project: "gb", name: "zonal", version_id: "id4" },
+	}) as Run;
+}
+
+async function openCard() {
+	await renderWithRouter({ initialLocation: SOLVE });
+	const card = await screen.findByRole("region", { name: "Run" });
+	await waitFor(() => expect(card).not.toHaveAttribute("aria-busy"));
+	return within(card);
+}
+
+const status = (card: ReturnType<typeof within>) =>
+	card.getByRole("heading", { name: "Run" }).nextElementSibling?.textContent;
+
+const optionsLine = (card: ReturnType<typeof within>) =>
+	card.getByText(
+		(_: string, element: Element | null) =>
+			element?.tagName === "P" && /^Optimise/.test(element.textContent ?? ""),
+	).textContent;
+
+const steps = (card: ReturnType<typeof within>) =>
+	within(card.getByRole("list", { name: "Timeline" }))
+		.getAllByRole("listitem")
+		.map((step) => step.textContent);
+
+test("a succeeded run's header names its status, its id, its method, its solver and its options", async () => {
+	// Arrange
+	listed = [run("succeeded", { output_version_id: "id5" })];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	expect(status(card)).toBe("Succeeded");
+	expect(card.getByText("4f2a9c1e")).toBeVisible();
+	expect(optionsLine(card)).toBe("Optimise·HiGHS·Solve options: Defaults");
+	expect(card.getByRole("link", { name: "View results" })).toHaveAttribute(
+		"href",
+		"/projects/gb/networks/zonal/versions/id5/components",
+	);
+});
+
+test("a succeeded run that wrote no version offers no View results", async () => {
+	// Arrange
+	listed = [run("succeeded", { output_version_id: null })];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	expect(status(card)).toBe("Succeeded");
+	expect(card.queryByRole("link", { name: "View results" })).toBeNull();
+});
+
+test("a run's chosen options are chips, one per option, with the solver it chose named before them", async () => {
+	// Arrange
+	listed = [
+		run("succeeded", {
+			solve_params: { solver: "gurobi", algorithm: "ipm", threads: 8 },
+		}),
+	];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	expect(optionsLine(card)).toMatch(/^Optimise·Gurobi·Solve options:/);
+	expect(
+		within(card.getByRole("list", { name: "Solve options" }))
+			.getAllByRole("listitem")
+			.map((chip) => chip.textContent),
+	).toEqual(["algorithm ipm", "threads 8"]);
+});
+
+test("Copy the run id puts the whole id on the clipboard", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	listed = [run("succeeded")];
+	const card = await openCard();
+
+	// Act
+	await user.click(card.getByRole("button", { name: "Copy the run id" }));
+
+	// Assert
+	expect(await navigator.clipboard.readText()).toBe(
+		"4f2a9c1e-0000-4000-8000-000000000001",
+	);
+});
+
+test("a succeeded run's outcome row shows its objective, solve time, the version it solved and the version holding its results", async () => {
+	// Arrange
+	listed = [
+		run("succeeded", {
+			objective: 3_931_244.75,
+			solve_seconds: 3.42,
+			output_version_id: "id5",
+		}),
+	];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	const outcome = within(card.getByRole("region", { name: "Outcome" }));
+	const objective = outcome.getByText("3.931 × 10⁶");
+	expect(objective).toHaveAttribute("title", "3,931,244.75");
+	expect(outcome.getByText("3.4s")).toBeVisible();
+	expect(await outcome.findByRole("link", { name: "v4" })).toHaveAttribute(
+		"href",
+		"/projects/gb/networks/zonal/versions/id4",
+	);
+	expect(await outcome.findByRole("link", { name: "v5" })).toHaveAttribute(
+		"href",
+		"/projects/gb/networks/zonal/versions/id5/components",
+	);
+});
+
+test("an objective under a million is written out, and a run that has none shows a dash", async () => {
+	// Arrange
+	listed = [
+		run("succeeded", { objective: 12_345.678, output_version_id: "id5" }),
+	];
+	const card = await openCard();
+	const outcome = within(card.getByRole("region", { name: "Outcome" }));
+
+	// Assert
+	expect(outcome.getByText("12,345.7")).toBeVisible();
+	expect(outcome.getAllByText("—")).toHaveLength(1);
+});
+
+test("on storage that keeps no history, results a later edit replaced say so in place of their version", async () => {
+	// Arrange
+	keepsHistory = false;
+	currentVersion = "id6";
+	listed = [run("succeeded", { objective: 10, output_version_id: "id5" })];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	const outcome = within(card.getByRole("region", { name: "Outcome" }));
+	expect(
+		await outcome.findByText("A later edit replaced this version."),
+	).toBeVisible();
+	expect(outcome.queryByRole("link", { name: "v5" })).toBeNull();
+});
+
+test("a finished run's timeline shows when it was submitted, started and finished", async () => {
+	// Arrange
+	listed = [run("succeeded")];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	expect(steps(card)).toEqual([
+		"15:20:00Submitted",
+		"15:20:01Started",
+		"15:20:03 · 2sFinished",
+	]);
+});
+
+test("a queued run waits on the Queued step, with Cancel solve as its one action", async () => {
+	// Arrange
+	listed = [run("queued", { submitted_at: new Date().toISOString() })];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	expect(status(card)).toBe("Queued");
+	expect(steps(card).map((step) => step?.replace(/\d+:\d+:\d+/, "t"))).toEqual([
+		"tSubmitted",
+		"0s so farQueued",
+		"Started",
+		"Finished",
+	]);
+	expect(
+		within(card.getByRole("list", { name: "Timeline" }))
+			.getAllByRole("listitem")[1]
+			?.getAttribute("aria-current"),
+	).toBe("step");
+	expect(card.getByRole("button", { name: "Cancel solve" })).toBeVisible();
+	expect(card.queryByRole("link", { name: "View results" })).toBeNull();
+});
+
+test("a running run shows its elapsed time and runs on the Running step", async () => {
+	// Arrange
+	const started = new Date(Date.now() - 61_000).toISOString();
+	listed = [run("running", { submitted_at: started, started_at: started })];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	expect(status(card)).toMatch(/^Running · 1m \ds$/);
+	expect(steps(card)[2]).toMatch(/^1m \ds so farRunning$/);
+});
+
+test("a run that failed before it started reads Did not start", async () => {
+	// Arrange
+	listed = [
+		run("failed", { started_at: null, failure_reason: "dispatch_error" }),
+	];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	expect(steps(card)).toEqual([
+		"15:20:00Submitted",
+		"Did not startStarted",
+		"15:20:03 · 3sFailed",
+	]);
+});
+
+test("a cancelled run ends on Cancelled and offers no action", async () => {
+	// Arrange
+	listed = [run("cancelled")];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	expect(status(card)).toBe("Cancelled");
+	expect(steps(card)[2]).toBe("15:20:03 · 2sCancelled");
+	expect(card.queryByRole("button")?.textContent).not.toMatch(
+		/Cancel solve|View log/,
+	);
+	expect(card.queryByRole("link", { name: "View results" })).toBeNull();
+	expect(
+		screen.queryByRole("region", { name: /failed|Infeasible/ }),
+	).toBeNull();
+});
+
+test("an infeasible run's failure card names the reason, says what it means and shows the error as received", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	listed = [
+		run("failed", {
+			failure_reason: "infeasible",
+			error: "pypsa solve warning: infeasible",
+		}),
+	];
+	const card = await openCard();
+	const failure = within(screen.getByRole("region", { name: "Infeasible" }));
+
+	// Act
+	await user.click(failure.getByRole("button", { name: "Copy the error" }));
+
+	// Assert
+	expect(status(card)).toBe("Failed · infeasible");
+	expect(
+		failure.getByText(
+			"The solver found no dispatch that meets every constraint.",
+		),
+	).toBeVisible();
+	expect(failure.getByText("pypsa solve warning: infeasible")).toBeVisible();
+	expect(await navigator.clipboard.readText()).toBe(
+		"pypsa solve warning: infeasible",
+	);
+});
+
+test("View log on a failed run scrolls to where the log sits", async () => {
+	// Arrange
+	const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+	listed = [run("failed", { failure_reason: "solver_error" })];
+	const card = await openCard();
+
+	// Act
+	await userEvent.click(card.getByRole("button", { name: "View log" }));
+
+	// Assert
+	expect(scrolled).toHaveBeenCalledOnce();
+	expect(scrolled.mock.contexts[0]).toHaveAttribute("data-slot", "run-log");
+});
+
+test.each<[FailureReason, string]>([
+	["infeasible", "Infeasible"],
+	["timed_out", "Timed out"],
+	["solver_not_provisioned", "Solver not provisioned"],
+	["transport_not_configured", "Transport not configured"],
+	["no_solver_found", "No solver found"],
+	["dispatch_error", "Dispatch error"],
+	["storage_error", "Storage error"],
+	["solver_error", "Solver error"],
+	["retries_exhausted", "Retries exhausted"],
+	["out_of_memory", "Out of memory"],
+	["unknown", "Unknown failure"],
+	["invalid", "Invalid network"],
+])(
+	"a run that failed as %s has a failure card titled %s, with a line of what it means",
+	async (reason, title) => {
+		// Arrange
+		listed = [run("failed", { failure_reason: reason, error: "detail" })];
+
+		// Act
+		await openCard();
+
+		// Assert
+		const failure = screen.getByRole("region", { name: title });
+		expect(failure.querySelector("p")?.textContent).toMatch(/^[A-Z].+\.$/);
+	},
+);
+
+test("a failed run with no reason has a failure card titled The run failed, and no error block when it has no error", async () => {
+	// Arrange
+	listed = [run("failed")];
+
+	// Act
+	await openCard();
+
+	// Assert
+	const failure = within(
+		screen.getByRole("region", { name: "The run failed" }),
+	);
+	expect(failure.queryByRole("button", { name: "Copy the error" })).toBeNull();
+});
+
+test("a network with no runs says so, and how to start one", async () => {
+	// Act
+	const card = await openCard();
+
+	// Assert
+	expect(card.getByText("No runs yet")).toBeVisible();
+	expect(card.getByText("Configure the solver and press Solve.")).toBeVisible();
+});
+
+test("while the runs are read, the page draws its panels' titles over skeletons", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	listed = [run("succeeded")];
+	server.use(
+		getListRunsMockHandler(async () => {
+			await held;
+			return { items: listed, total: 1, limit: 1, offset: 0 };
+		}),
+	);
+
+	// Act
+	const rendering = renderWithRouter({ initialLocation: SOLVE });
+
+	// Assert
+	const card = await screen.findByRole("region", { name: "Run" });
+	expect(card).toHaveAttribute("aria-busy", "true");
+	expect(screen.getByRole("region", { name: "Solver" })).toBeVisible();
+	expect(
+		screen.getByRole("heading", { level: 1, name: "Solve" }),
+	).toBeVisible();
+	release();
+	await rendering;
+	await waitFor(() => expect(status(within(card))).toBe("Succeeded"));
+});
+
+test("a run read that failed says so in the card, and Try again reads it again", async () => {
+	// Arrange
+	listed = [run("succeeded")];
+	let failing = true;
+	runsAnswer = () =>
+		failing
+			? HttpResponse.json(
+					{ type: "/problems/unavailable", title: "Down", status: 503 },
+					{ status: 503 },
+				)
+			: undefined;
+	const card = await openCard();
+	expect(card.getByText("Could not read the latest run.")).toBeVisible();
+
+	// Act
+	failing = false;
+	await userEvent.click(card.getByRole("button", { name: "Try again" }));
+
+	// Assert
+	await waitFor(() => expect(status(card)).toBe("Succeeded"));
+});
+
+test("a status that could not be refreshed keeps the last answer and says so", async () => {
+	// Arrange
+	listed = [run("succeeded")];
+	const { queryClient } = await renderWithRouter({ initialLocation: SOLVE });
+	const card = within(await screen.findByRole("region", { name: "Run" }));
+	await waitFor(() => expect(status(card)).toBe("Succeeded"));
+
+	// Act
+	runsAnswer = () => HttpResponse.error();
+	await act(() => queryClient.refetchQueries());
+
+	// Assert
+	expect(
+		await card.findByText(
+			"The status could not be refreshed. It shows the last answer.",
+		),
+	).toBeVisible();
+	expect(status(card)).toBe("Succeeded");
+});
+
+test("Cancel solve from the card cancels the run it was opened for", async () => {
+	// Arrange
+	const cancelled: string[] = [];
+	server.use(
+		getCancelRunMockHandler(({ params }) => {
+			cancelled.push(String(params.id));
+			listed = [run("cancelled")];
+			return listed[0] as Run;
+		}),
+	);
+	listed = [run("running")];
+	const card = await openCard();
+	await userEvent.click(card.getByRole("button", { name: "Cancel solve" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Cancel solve" }),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel solve" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Cancel solve" })).toBeNull(),
+	);
+	expect(cancelled).toEqual(["4f2a9c1e-0000-4000-8000-000000000001"]);
+	await waitFor(() => expect(status(card)).toBe("Cancelled"));
+});
+
+test("Cancel solve closes when its run settles, and the next live run does not open it again", async () => {
+	// Arrange
+	listed = [run("running")];
+	const { queryClient } = await renderWithRouter({ initialLocation: SOLVE });
+	const card = within(await screen.findByRole("region", { name: "Run" }));
+	await userEvent.click(
+		await card.findByRole("button", { name: "Cancel solve" }),
+	);
+	await screen.findByRole("dialog", { name: "Cancel solve" });
+
+	// Act
+	listed = [run("succeeded")];
+	await act(() => queryClient.refetchQueries());
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	listed = [{ ...run("queued"), id: "r2" }];
+	await act(() => queryClient.refetchQueries());
+
+	// Assert
+	await waitFor(() => expect(status(card)).toBe("Queued"));
+	expect(screen.queryByRole("dialog")).toBeNull();
+});

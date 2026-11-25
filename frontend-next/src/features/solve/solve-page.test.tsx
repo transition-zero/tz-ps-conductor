@@ -213,6 +213,10 @@ async function openPage() {
 
 const runCard = () => within(screen.getByRole("region", { name: "Run" }));
 
+const runStatus = () =>
+	runCard().getByRole("heading", { name: "Run" }).nextElementSibling
+		?.textContent ?? "";
+
 async function pick(
 	panel: ReturnType<typeof within>,
 	field: string,
@@ -234,7 +238,7 @@ test("the page is titled Solve and starts a run at once on the version shown, wi
 	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
 
 	// Assert
-	expect(await runCard().findByText("Queued")).toBeVisible();
+	await waitFor(() => expect(runStatus()).toBe("Queued"));
 	expect(panel.getByRole("button", { name: "Solving…" })).toBeDisabled();
 	expect(screen.queryByRole("dialog")).toBeNull();
 	expect(sent).toHaveLength(1);
@@ -345,7 +349,7 @@ test("a solve whose answer was lost, refused on retry as the network moved on, c
 		expect(panel.getByRole("button", { name: "Solve" })).toBeEnabled(),
 	);
 	expect(panel.queryByRole("alert")).toBeNull();
-	expect(runCard().getByText("Cancelled")).toBeVisible();
+	expect(runStatus()).toBe("Cancelled");
 	expect(sent[1]?.key).toBe(sent[0]?.key);
 });
 
@@ -384,11 +388,11 @@ test("the form starts from the latest run's options and keeps an edit when a new
 	await act(() => queryClient.refetchQueries());
 
 	// Assert
-	expect(await runCard().findByText("Failed")).toBeVisible();
+	await waitFor(() => expect(runStatus()).toMatch(/^Failed/));
 	expect(algorithm()).toHaveTextContent("Simplex");
 });
 
-test("the latest run's card offers View results once it succeeded", async () => {
+test("the latest run's card offers View results on the version it wrote once it succeeded", async () => {
 	// Arrange
 	listed = [runOn("r0", "succeeded", "id4", { output_version_id: "id5" })];
 
@@ -398,7 +402,7 @@ test("the latest run's card offers View results once it succeeded", async () => 
 	// Assert
 	expect(runCard().getByRole("link", { name: "View results" })).toHaveAttribute(
 		"href",
-		"/projects/gb/networks/zonal/components",
+		"/projects/gb/networks/zonal/versions/id5/components",
 	);
 });
 
@@ -551,7 +555,7 @@ test("another network's Solve page opens on that network's latest run, read befo
 	expect(solver.getByRole("combobox", { name: "Algorithm" })).toHaveTextContent(
 		"Default",
 	);
-	expect(runCard().getByText("Failed")).toBeVisible();
+	expect(runStatus()).toMatch(/^Failed/);
 });
 
 test("an invalid option in the group not shown stops Solve and is shown", async () => {
@@ -832,7 +836,7 @@ test("switching method and back takes the options of the run the page opened on,
 		runOn("r2", "failed", "id5", { solve_params: { algorithm: "simplex" } }),
 	];
 	await act(() => queryClient.refetchQueries());
-	await runCard().findByText("Failed");
+	await waitFor(() => expect(runStatus()).toMatch(/^Failed/));
 
 	// Act
 	await pick(panel, "Method", "Optimise");

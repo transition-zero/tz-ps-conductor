@@ -5,10 +5,10 @@ import { useState } from "react";
 import { ON_MAC } from "@/features/drafts/constants";
 import { readDraftRecord } from "@/features/drafts/store";
 import { useSaveShortcut } from "@/features/drafts/use-save-shortcut";
-import { CancelSolve } from "@/features/runs/cancel-solve";
 import { RunStatusDot } from "@/features/runs/run-status-dot";
 import { RunStatusLabel } from "@/features/runs/run-status-label";
 import { SolveDialog } from "@/features/runs/solve-dialog";
+import { useCancelSolve } from "@/features/runs/use-cancel-solve";
 import { useSolveGate } from "@/features/runs/use-solve-gate";
 import { isInFlight, latestRunQueryOptions } from "@/features/runs/utils";
 import { Button, buttonVariants } from "@/ui/button";
@@ -36,10 +36,7 @@ export function RunControls({
 	const { t } = useLingui();
 	const { data } = useQuery(latestRunQueryOptions(project, name));
 	const run = data?.items[0];
-	const [dialog, setDialog] = useState<"solve" | { cancel: string }>();
-	const close = (open: boolean) => {
-		if (!open) setDialog(undefined);
-	};
+	const [solving, setSolving] = useState(false);
 	const { drafted, stale, openSave } = useSolveGate(project, name);
 	useSaveShortcut(
 		() => openSave(false),
@@ -94,34 +91,24 @@ export function RunControls({
 					</DropdownMenu>
 				</span>
 			) : isInFlight(run) ? (
-				<Button variant="outline" onClick={() => setDialog({ cancel: run.id })}>
+				<Button
+					variant="outline"
+					onClick={() => useCancelSolve.getState().open({ project, name, run })}
+				>
 					{t`Cancel solve`}
 				</Button>
 			) : (
-				<Button onClick={() => setDialog("solve")}>
+				<Button onClick={() => setSolving(true)}>
 					<PlayIcon className="fill-current" />
 					{t`Solve`}
 				</Button>
 			)}
 			<SolveDialog
-				open={dialog === "solve"}
-				onOpenChange={close}
+				open={solving}
+				onOpenChange={setSolving}
 				project={project}
 				name={name}
 			/>
-			{run && (
-				<CancelSolve
-					open={
-						typeof dialog === "object" &&
-						dialog.cancel === run.id &&
-						isInFlight(run)
-					}
-					onOpenChange={close}
-					run={run}
-					project={project}
-					name={name}
-				/>
-			)}
 		</>
 	);
 }

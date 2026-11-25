@@ -9,6 +9,7 @@ import { SolvePage } from "@/features/solve/solve-page";
 export const Route = createFileRoute(
 	"/_shell/projects/$project/networks/$name/solve",
 )({
+	codeSplitGroupings: [["component", "pendingComponent"]],
 	// No guard on `cause`: another network's page is a "stay" of this route.
 	loader: async ({ context: { queryClient }, params }) => {
 		const network = await queryClient.query({
@@ -20,13 +21,13 @@ export const Route = createFileRoute(
 			queryClient.query(frameworkMethodsQueryOptions(network.framework)),
 		]);
 	},
-	component: function Solve() {
-		const { project, name } = Route.useParams();
-		// Another network's page starts afresh: its form, its post and its key.
-		return (
-			<SolvePage key={`${project}/${name}`} project={project} name={name} />
-		);
-	},
-	pendingComponent: () => null,
+	component: Solve,
+	pendingComponent: Solve,
 	pendingMinMs: 0,
 });
+
+function Solve() {
+	const { project, name } = Route.useParams();
+	// Another network's page starts afresh: its form, its post and its key.
+	return <SolvePage key={`${project}/${name}`} project={project} name={name} />;
+}

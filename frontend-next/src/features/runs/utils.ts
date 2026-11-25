@@ -2,6 +2,7 @@ import type { I18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import type {
+	ExtendedFloat,
 	Run,
 	RunCreateSolveParams,
 	RunMethod,
@@ -296,6 +297,72 @@ export function solveRefusal(
 }
 
 export const shortId = (id: string) => id.slice(0, 8);
+
+/**
+ * Whole seconds as the run pages write them.
+ * @example formatElapsed(121, i18n) // "2m 1s"
+ */
+export function formatElapsed(seconds: number, i18n: I18n): string {
+	const whole = Math.max(0, Math.floor(seconds));
+	const h = i18n.number(Math.floor(whole / 3600));
+	const m = i18n.number(Math.floor((whole % 3600) / 60));
+	const s = i18n.number(whole % 60);
+	return whole >= 3600
+		? i18n._(msg`${h}h ${m}m`)
+		: whole >= 60
+			? i18n._(msg`${m}m ${s}s`)
+			: i18n._(msg`${s}s`);
+}
+
+/**
+ * A solve's time, to a tenth of a second under ten seconds.
+ * @example formatSolveTime(3.42, i18n) // "3.4s"
+ */
+export function formatSolveTime(seconds: number, i18n: I18n): string {
+	if (seconds >= 10) return formatElapsed(seconds, i18n);
+	const s = i18n.number(Math.max(0, seconds), {
+		minimumFractionDigits: 1,
+		maximumFractionDigits: 1,
+	});
+	return i18n._(msg`${s}s`);
+}
+
+const SUPERSCRIPT = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+
+const superscript = (exponent: number) =>
+	(exponent < 0 ? "⁻" : "") +
+	[...String(Math.abs(exponent))]
+		.map((digit) => SUPERSCRIPT[Number(digit)])
+		.join("");
+
+function nonFinite(value: Exclude<ExtendedFloat, number>, i18n: I18n) {
+	return value === "Infinity"
+		? "∞"
+		: value === "-Infinity"
+			? "−∞"
+			: i18n._(msg`not a number`);
+}
+
+/**
+ * An objective in the design's short form: written out below a million, and as a
+ * power of ten from a million up or below a thousandth.
+ * @example formatObjective(3_930_000, i18n) // "3.93 × 10⁶"
+ */
+export function formatObjective(value: ExtendedFloat, i18n: I18n): string {
+	if (typeof value === "string") return nonFinite(value, i18n);
+	const magnitude = Math.abs(value);
+	if (magnitude !== 0 && (magnitude >= 1e6 || magnitude < 1e-3)) {
+		const [mantissa = "", exponent = "0"] = value.toExponential(3).split("e");
+		return `${i18n.number(Number(mantissa), { maximumFractionDigits: 3 }).replace("-", "−")} × 10${superscript(Number(exponent))}`;
+	}
+	return i18n.number(value, { maximumSignificantDigits: 6 }).replace("-", "−");
+}
+
+export function fullObjective(value: ExtendedFloat, i18n: I18n): string {
+	return typeof value === "string"
+		? nonFinite(value, i18n)
+		: i18n.number(value, { maximumFractionDigits: 20 });
+}
 
 const RUNS_PER_PAGE = 200;
 

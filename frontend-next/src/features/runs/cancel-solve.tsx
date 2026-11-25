@@ -1,6 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Run } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkVersionQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getListRunsQueryKey,
@@ -8,6 +7,8 @@ import {
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { useRef } from "react";
 import { RunStatusLabel } from "@/features/runs/run-status-label";
+import { useCancelSolve } from "@/features/runs/use-cancel-solve";
+import { isInFlight, latestRunQueryOptions } from "@/features/runs/utils";
 import { problemOf } from "@/lib/errors";
 import { Button } from "@/ui/button";
 import {
@@ -19,26 +20,27 @@ import {
 } from "@/ui/dialog";
 import { toast } from "@/ui/toast";
 
-export function CancelSolve({
-	open,
-	onOpenChange,
-	run,
-	project,
-	name,
-}: {
-	open: boolean;
-	onOpenChange: (open: boolean) => void;
-	run: Run;
-	project: string;
-	name: string;
-}) {
+export function CancelSolve() {
 	const { t, i18n } = useLingui();
 	const queryClient = useQueryClient();
 	const keep = useRef<HTMLButtonElement>(null);
-	const versionId = run.network?.version_id ?? "";
+	const target = useCancelSolve((state) => state.target);
+	const close = useCancelSolve((state) => state.close);
+	const project = target?.project ?? "";
+	const name = target?.name ?? "";
+	const latest = useQuery({
+		...latestRunQueryOptions(project, name),
+		enabled: target !== null,
+	}).data?.items[0];
+	const live =
+		latest !== undefined && latest.id === target?.run.id && isInFlight(latest)
+			? latest
+			: undefined;
+	const run = live ?? target?.run;
+	const versionId = run?.network?.version_id ?? "";
 	const version = useQuery({
 		...getGetNetworkVersionQueryOptions(project, name, versionId),
-		enabled: open && versionId !== "",
+		enabled: target !== null && versionId !== "",
 	});
 	const refusals: Record<string, string> = {
 		"/problems/run-finished": t`The solve had finished, so it was not cancelled.`,
@@ -62,12 +64,13 @@ export function CancelSolve({
 		},
 	});
 	const number = version.data?.version_number;
+	const open = target !== null && (cancel.isPending || live !== undefined);
 
 	return (
 		<Dialog
 			open={open}
 			onOpenChange={(next) => {
-				if (next || !cancel.isPending) onOpenChange(next);
+				if (!next && !cancel.isPending) close();
 			}}
 		>
 			<DialogContent initialFocus={keep}>
@@ -88,7 +91,7 @@ export function CancelSolve({
 						)}
 					</span>
 					<span className="shrink-0 text-foreground-secondary">
-						<RunStatusLabel run={run} />
+						{run && <RunStatusLabel run={run} />}
 					</span>
 				</div>
 				<DialogFooter>
@@ -96,20 +99,13 @@ export function CancelSolve({
 						variant="destructive"
 						className="me-auto"
 						disabled={cancel.isPending}
-						onClick={() =>
-							cancel.mutate(
-								{ id: run.id },
-								{ onSettled: () => onOpenChange(false) },
-							)
-						}
+						onClick={() => {
+							if (run) cancel.mutate({ id: run.id }, { onSettled: close });
+						}}
 					>
 						{t`Cancel solve`}
 					</Button>
-					<Button
-						ref={keep}
-						disabled={cancel.isPending}
-						onClick={() => onOpenChange(false)}
-					>
+					<Button ref={keep} disabled={cancel.isPending} onClick={close}>
 						{t`Keep solving`}
 					</Button>
 				</DialogFooter>

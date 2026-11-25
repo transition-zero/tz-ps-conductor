@@ -545,7 +545,7 @@ test("the ⋯ menu's Cancel solve keeps naming the network it was opened for aft
 	expect(dialog.queryByText(/other/)).toBeNull();
 });
 
-test("the ⋯ menu's Cancel solve cancels the run it was opened for, though another run takes the slot", async () => {
+test("the ⋯ menu's Cancel solve closes, cancelling nothing, when another run takes the slot", async () => {
 	// Arrange
 	server.use(
 		getCancelRunMockHandler(({ params }) => {
@@ -573,17 +573,17 @@ test("the ⋯ menu's Cancel solve cancels the run it was opened for, though anot
 	await userEvent.click(
 		await screen.findByRole("menuitem", { name: "Cancel solve" }),
 	);
-	const dialog = within(
-		await screen.findByRole("dialog", { name: "Cancel solve" }),
-	);
+	await screen.findByRole("dialog", { name: "Cancel solve" });
+
+	// Act
 	runs = [{ ...run("queued"), id: "r2" }];
 	await act(() => vi.advanceTimersByTimeAsync(5000));
 
-	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Cancel solve" }));
-
 	// Assert
-	await waitFor(() => expect(cancelled).toEqual(["r1"]));
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Cancel solve" })).toBeNull(),
+	);
+	expect(cancelled).toEqual([]);
 });
 
 test("a draft of series alone takes the slot from Cancel solve, which moves to the ⋯ menu", async () => {
