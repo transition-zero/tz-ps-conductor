@@ -468,9 +468,7 @@ def _open_connection(
     import duckdb
 
     limits.temp_directory.mkdir(parents=True, exist_ok=True)
-    connection = duckdb.connect()
-    for setting, value in limits.settings:
-        connection.execute(f"SET {setting}={encode_sql_literal(value)}")
+    connection = duckdb.connect(config=dict(limits.settings))
     if parquet is not None:
         connection.register_filesystem(StoredObjectFileSystem(series=parquet, named=named))
     return connection

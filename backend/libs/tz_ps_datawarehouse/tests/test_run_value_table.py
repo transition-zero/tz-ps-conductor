@@ -79,6 +79,6 @@ def test_the_components_reach_duckdb_in_one_statement(
     built = [
         statement
         for statement in statements
-        if statement.startswith(("CREATE TABLE components", "INSERT INTO components"))
+        if statement.upper().startswith(("CREATE TABLE COMPONENTS", "INSERT INTO COMPONENTS"))
     ]
     assert len(built) == 1
