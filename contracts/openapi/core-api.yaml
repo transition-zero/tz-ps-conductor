@@ -3960,6 +3960,7 @@ components:
           items: {$ref: '#/components/schemas/GroupKey'}
           minItems: 1
           maxItems: 3
+          uniqueItems: true
           description: >-
             The keys to group by, in order, each once. `values` in the answer runs
             along the first. `time` may only be first, and only for a value that
