@@ -1,0 +1,167 @@
+import { useLingui } from "@lingui/react/macro";
+import { useEffect, useRef, useState } from "react";
+import { BlankNetworkPanel } from "@/features/networks/blank-network-panel";
+import { CopyNetworkPanel } from "@/features/networks/copy-network-panel";
+import {
+	ImportNetworkPanel,
+	ImportNetworkPanelBackground,
+} from "@/features/networks/import-network-panel";
+import {
+	type NewNetworkTab,
+	useNewNetwork,
+} from "@/features/networks/use-new-network";
+import { useNewNetworkFields } from "@/features/networks/use-new-network-fields";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/ui/dialog";
+import { CopyIcon, FileUpIcon, PlusIcon } from "@/ui/icons";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs";
+
+export function NewNetworkDialog() {
+	const isOpen = useNewNetwork((state) => state.isOpen);
+	const close = useNewNetwork((state) => state.close);
+	const background = useNewNetwork((state) => state.background);
+	const settle = useNewNetwork((state) => state.settle);
+	const [busy, setBusy] = useState(false);
+	const [running, setRunning] = useState<string>();
+	const runningRef = useRef(running);
+	useEffect(() => {
+		runningRef.current = running;
+	}, [running]);
+	// Leaving the not-found page swaps its dialog for the shell's: a running import
+	// goes to the background rather than losing its watcher.
+	useEffect(
+		() => () => {
+			if (runningRef.current)
+				useNewNetwork.getState().toBackground(runningRef.current);
+		},
+		[],
+	);
+
+	const toBackground = (id: string) => {
+		setRunning(undefined);
+		useNewNetwork.getState().toBackground(id);
+	};
+	const done = () => {
+		setRunning(undefined);
+		close();
+	};
+
+	return (
+		<>
+			<Dialog
+				open={isOpen}
+				onOpenChange={(next) => {
+					if (next || busy) return;
+					if (running) toBackground(running);
+					else done();
+				}}
+			>
+				<DialogContent className="sm:max-w-140" showCloseButton={!busy}>
+					<NewNetworkDialogBody
+						busy={busy}
+						onBusyChange={setBusy}
+						onRunningChange={setRunning}
+						onBackground={toBackground}
+						onDone={done}
+					/>
+				</DialogContent>
+			</Dialog>
+			{background.map((id) => (
+				<ImportNetworkPanelBackground
+					key={id}
+					id={id}
+					onSettled={() => settle(id)}
+				/>
+			))}
+		</>
+	);
+}
+
+function NewNetworkDialogBody({
+	busy,
+	onBusyChange,
+	onRunningChange,
+	onBackground,
+	onDone,
+}: {
+	busy: boolean;
+	onBusyChange: (busy: boolean) => void;
+	onRunningChange: (id: string | undefined) => void;
+	onBackground: (id: string) => void;
+	onDone: () => void;
+}) {
+	const { t } = useLingui();
+	const tab = useNewNetwork((state) => state.tab);
+	const setTab = useNewNetwork((state) => state.setTab);
+	const project = useNewNetwork((state) => state.project);
+	const fields = useNewNetworkFields(project);
+	const [openedOn] = useState(tab);
+	const [visited, setVisited] = useState<NewNetworkTab[]>([tab]);
+	if (!visited.includes(tab)) setVisited([...visited, tab]);
+	const [importing, setImporting] = useState(false);
+
+	const panel = { fields, onBusyChange, onDone };
+	const tabs = [
+		{ value: "blank", icon: <PlusIcon />, label: t`Blank` },
+		{ value: "import", icon: <FileUpIcon />, label: t`Import file` },
+		{ value: "copy", icon: <CopyIcon />, label: t`Copy existing` },
+	] as const;
+
+	// Each panel mounts on its first visit and stays, so switching back keeps its file,
+	// source or time axis.
+	return (
+		<Tabs
+			value={tab}
+			onValueChange={(next: NewNetworkTab) => setTab(next)}
+			className="gap-5"
+		>
+			{!importing && (
+				<div className="grid gap-4">
+					<DialogHeader>
+						<DialogTitle>{t`New network`}</DialogTitle>
+					</DialogHeader>
+					<TabsList
+						aria-label={t`How to create the network`}
+						className="grid w-full grid-cols-3"
+					>
+						{tabs.map((item) => (
+							<TabsTrigger key={item.value} value={item.value} disabled={busy}>
+								{item.icon}
+								{item.label}
+							</TabsTrigger>
+						))}
+					</TabsList>
+				</div>
+			)}
+			<TabsContent value="blank" keepMounted>
+				{visited.includes("blank") && (
+					<BlankNetworkPanel
+						{...panel}
+						active={tab === "blank"}
+						autoFocus={openedOn === "blank"}
+					/>
+				)}
+			</TabsContent>
+			<TabsContent value="import" keepMounted>
+				{visited.includes("import") && (
+					<ImportNetworkPanel
+						{...panel}
+						active={tab === "import"}
+						autoFocus={openedOn === "import"}
+						onRunningChange={onRunningChange}
+						onProgressChange={setImporting}
+						onBackground={onBackground}
+					/>
+				)}
+			</TabsContent>
+			<TabsContent value="copy" keepMounted>
+				{visited.includes("copy") && (
+					<CopyNetworkPanel
+						{...panel}
+						active={tab === "copy"}
+						autoFocus={openedOn === "copy"}
+					/>
+				)}
+			</TabsContent>
+		</Tabs>
+	);
+}

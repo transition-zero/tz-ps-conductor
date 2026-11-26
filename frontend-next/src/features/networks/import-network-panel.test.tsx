@@ -15,7 +15,10 @@ import {
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
-import { getGetProjectResponseMock } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
+import {
+	getCreateProjectMockHandler,
+	getGetProjectResponseMock,
+} from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkResponseMock,
 	getListFrameworkComponentTypesMockHandler,
@@ -24,6 +27,7 @@ import {
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { useNewNetwork } from "@/features/networks/use-new-network";
 import {
 	act,
 	fireEvent,
@@ -182,13 +186,15 @@ const ncFile = (name = "scigrid-de.nc", size?: number) => {
 async function openDialog() {
 	const rendered = await renderWithRouter({ initialLocation: "/" });
 	await userEvent.click(
-		await screen.findByRole("button", { name: "More ways to make a network" }),
+		await screen.findByRole("button", {
+			name: "More ways to create a network",
+		}),
 	);
 	await userEvent.click(
-		await screen.findByRole("menuitem", { name: "Import a network…" }),
+		await screen.findByRole("menuitem", { name: "Import a file…" }),
 	);
 	const dialog = within(
-		await screen.findByRole("dialog", { name: "Import a network" }),
+		await screen.findByRole("dialog", { name: "New network" }),
 	);
 	return { ...rendered, dialog };
 }
@@ -252,7 +258,7 @@ test("a file that is not .nc is refused on the file card", async () => {
 	const { dialog } = await openDialog();
 
 	// Act
-	fireEvent.drop(dialog.getByText("Drop a .nc file here"), {
+	fireEvent.drop(dialog.getByText("PyPSA netCDF (.nc)"), {
 		dataTransfer: { files: [ncFile("grid.csv")] },
 	});
 
@@ -282,7 +288,7 @@ test("several files dropped at once are refused", async () => {
 	const { dialog } = await openDialog();
 
 	// Act
-	fireEvent.drop(dialog.getByText("Drop a .nc file here"), {
+	fireEvent.drop(dialog.getByText("PyPSA netCDF (.nc)"), {
 		dataTransfer: { files: [ncFile("a.nc"), ncFile("b.nc")] },
 	});
 
@@ -290,7 +296,8 @@ test("several files dropped at once are refused", async () => {
 	expect(await dialog.findByRole("alert")).toHaveTextContent(
 		"Drop one file at a time.",
 	);
-	expect(dialog.queryByRole("textbox", { name: "Name" })).toBeNull();
+	expect(dialog.getByText("PyPSA netCDF (.nc)")).toBeVisible();
+	expect(dialog.getByRole("button", { name: "Import network" })).toBeDisabled();
 });
 
 test("the steps follow the import, and success opens the network", async () => {
@@ -416,8 +423,8 @@ test("a failed import shows its reason as received, and Choose another file star
 		dialog.getByRole("button", { name: "Choose another file" }),
 	);
 	expect(
-		await screen.findByRole("dialog", { name: "Import a network" }),
-	).toHaveTextContent("Drop a .nc file here");
+		await screen.findByRole("dialog", { name: "New network" }),
+	).toHaveTextContent("Drop a network file here");
 });
 
 test("a name taken while the import waited returns to the file with the message under Name", async () => {
@@ -436,7 +443,7 @@ test("a name taken while the import waited returns to the file with the message 
 
 	// Assert
 	const dialog = within(
-		await screen.findByRole("dialog", { name: "Import a network" }),
+		await screen.findByRole("dialog", { name: "New network" }),
 	);
 	const name = dialog.getByRole("textbox", { name: "Name" });
 	expect(name).toHaveValue("scigrid-de 2");
@@ -444,6 +451,18 @@ test("a name taken while the import waited returns to the file with the message 
 		"A network of that name is already in this project.",
 	);
 	expect(dialog.getByText("scigrid-de.nc")).toBeVisible();
+});
+
+test("opening on Import puts focus on the drop zone", async () => {
+	// Act
+	const { dialog } = await openDialog();
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			dialog.getByRole("button", { name: /Drop a network file here/ }),
+		).toHaveFocus(),
+	);
 });
 
 test("a name the upload is refused for shows under Name", async () => {
@@ -467,6 +486,38 @@ test("a name the upload is refused for shows under Name", async () => {
 			"A network of that name is already in this project.",
 		),
 	);
+});
+
+test("a name the upload is refused for stays refused after a switch to Blank", async () => {
+	// Arrange
+	const held = { vn: ["scigrid-de"] };
+	server.use(
+		listNetworksOf(held),
+		http.post("*/projects/:project/networks\\:import", () => {
+			held.vn.push("scigrid-de 2");
+			return problem(409, "network-exists", "That name is taken.");
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFile(dialog);
+	await userEvent.click(dialog.getByRole("button", { name: "Import network" }));
+	await waitFor(() =>
+		expect(dialog.getByRole("textbox", { name: "Name" })).toBeInvalid(),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("tab", { name: "Blank" }));
+
+	// Assert
+	await waitFor(() => expect(dialog.getAllByRole("tabpanel")).toHaveLength(1));
+	await waitFor(() =>
+		expect(
+			dialog.getByRole("textbox", { name: "Name" }),
+		).toHaveAccessibleDescription(
+			"A network of that name is already in this project.",
+		),
+	);
+	expect(dialog.getByRole("button", { name: "Create network" })).toBeDisabled();
 });
 
 test("any other upload refusal shows its detail above the footer", async () => {
@@ -518,6 +569,119 @@ test("Continue in background closes the dialog, and success then toasts with Ope
 	).toBeVisible();
 });
 
+test("an import sent to the background from a missing page still toasts after leaving it", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const { router } = await renderWithRouter({
+		initialLocation: "/does-not-exist",
+	});
+	act(() => useNewNetwork.getState().open("import"));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	await chooseFile(dialog);
+	await userEvent.click(dialog.getByRole("button", { name: "Import network" }));
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Continue in background" }),
+	);
+
+	// Act
+	await act(() => router.navigate({ to: "/" }));
+	current = succeeded();
+	await poll();
+
+	// Assert
+	expect(await screen.findByText("Imported scigrid-de 2")).toBeVisible();
+});
+
+test("Escape during an import closes the dialog and the import carries on", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	await startImport();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Importing scigrid-de 2" }),
+		).toBeNull(),
+	);
+	current = succeeded();
+	await poll();
+
+	// Assert
+	expect(await screen.findByText("Imported scigrid-de 2")).toBeVisible();
+});
+
+test("an import that succeeds as the dialog closes is left to the background", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const { router } = await startImport();
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		getGetImportMockHandler(async () => {
+			await answered;
+			return current;
+		}),
+	);
+	await poll();
+	current = succeeded();
+
+	// Act
+	fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+	answer();
+	await poll();
+
+	// Assert
+	expect(await screen.findByText("Imported scigrid-de 2")).toBeVisible();
+	await poll();
+	expect(screen.getAllByText("Imported scigrid-de 2")).toHaveLength(1);
+	expect(screen.getByRole("button", { name: "Open" })).toBeVisible();
+	expect(pathOf(router)).toBe("/");
+});
+
+test("a description and a new project go with the import", async () => {
+	// Arrange
+	let sent: URLSearchParams | undefined;
+	let made: string | undefined;
+	server.use(
+		getImportNetworkMockHandler(({ request }) => {
+			sent = new URL(request.url).searchParams;
+			return current;
+		}),
+		getCreateProjectMockHandler(async ({ request }) => {
+			made = (await request.json()).name;
+			return getGetProjectResponseMock({ name: made });
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFile(dialog);
+	await userEvent.click(dialog.getByRole("combobox", { name: "Project" }));
+	await userEvent.click(
+		await screen.findByRole("option", { name: "New project" }),
+	);
+	await userEvent.click(
+		dialog.getByRole("button", { name: "Add description" }),
+	);
+	await userEvent.type(
+		dialog.getByRole("textbox", { name: "Description (optional)" }),
+		"From the 2030 study",
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Import network" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(sent?.get("description")).toBe("From the 2030 study"),
+	);
+	expect(made).toBe("Project 1");
+	expect(sent?.get("name")).toBe("scigrid-de");
+});
+
 test("a count of one reads in the singular", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -551,7 +715,7 @@ test("a name taken while the import waited stays as submitted when the listing t
 
 	// Assert
 	const dialog = within(
-		await screen.findByRole("dialog", { name: "Import a network" }),
+		await screen.findByRole("dialog", { name: "New network" }),
 	);
 	const name = dialog.getByRole("textbox", { name: "Name" });
 	await waitFor(() =>
@@ -608,17 +772,17 @@ test("the first-visit Import card opens the dialog", async () => {
 
 	// Assert
 	expect(
-		await screen.findByRole("dialog", { name: "Import a network" }),
+		await screen.findByRole("dialog", { name: "New network" }),
 	).toBeVisible();
 });
 
-test("Change to a file with the same stem refills Name", async () => {
+test("Replace with a file with the same stem refills Name", async () => {
 	// Arrange
 	const { dialog } = await openDialog();
 	await chooseFile(dialog);
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Change" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Replace" }));
 	await userEvent.upload(fileInput(), ncFile());
 
 	// Assert
@@ -628,6 +792,188 @@ test("Change to a file with the same stem refills Name", async () => {
 		),
 	);
 	expect(dialog.getByRole("button", { name: "Import network" })).toBeEnabled();
+});
+
+test("Replace after a refused name names the new file", async () => {
+	// Arrange
+	server.use(
+		http.post("*/projects/:project/networks\\:import", () =>
+			problem(409, "network-exists", "That name is taken."),
+		),
+	);
+	const { dialog } = await openDialog();
+	await chooseFile(dialog);
+	await userEvent.click(dialog.getByRole("button", { name: "Import network" }));
+	await waitFor(() =>
+		expect(dialog.getByRole("textbox", { name: "Name" })).toBeInvalid(),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Replace" }));
+	await userEvent.upload(fileInput(), ncFile("eu-grid.nc"));
+
+	// Assert
+	await waitFor(() =>
+		expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue(
+			"eu-grid",
+		),
+	);
+	expect(dialog.getByRole("button", { name: "Import network" })).toBeEnabled();
+});
+
+test("a name edited during the upload keeps its edit, and a refusal by the worker says so", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		getImportNetworkMockHandler(async () => {
+			await answered;
+			return current;
+		}),
+	);
+	const { dialog } = await openDialog();
+	await chooseFile(dialog, new NodeFile(["netcdf"], "scigrid-de.nc") as File);
+	await userEvent.click(dialog.getByRole("button", { name: "Import network" }));
+	await userEvent.type(
+		dialog.getByRole("textbox", { name: "Name" }),
+		"{Control>}a{/Control}mine",
+	);
+	answer();
+	await screen.findByRole("dialog", { name: /^Importing/ });
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+
+	// Act
+	current = anImport({
+		status: "failed",
+		finished_at: new Date().toISOString(),
+		failure_reason: "network-exists",
+		error: "A network named scigrid-de 2 already exists.",
+	});
+	await poll();
+
+	// Assert
+	const back = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	expect(back.getByRole("textbox", { name: "Name" })).toHaveValue("mine");
+	expect(back.getByRole("alert")).toHaveTextContent(
+		"A network named scigrid-de 2 already exists.",
+	);
+});
+
+test("Choose another file after a failure keeps a name the user typed", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const { dialog } = await openDialog();
+	await chooseFile(dialog);
+	await userEvent.type(
+		dialog.getByRole("textbox", { name: "Name" }),
+		"{Control>}a{/Control}mine",
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Import network" }));
+	current = anImport({
+		status: "failed",
+		started_at: new Date().toISOString(),
+		finished_at: new Date().toISOString(),
+		failure_reason: "network-file-unreadable",
+		error: "scigrid-de.nc is not a network PyPSA can read.",
+	});
+	await poll();
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Choose another file" }),
+	);
+
+	// Act
+	await userEvent.upload(fileInput(), ncFile("eu-grid.nc"));
+
+	// Assert
+	const dialogAgain = within(
+		screen.getByRole("dialog", { name: "New network" }),
+	);
+	await dialogAgain.findByText("eu-grid.nc");
+	expect(dialogAgain.getByRole("textbox", { name: "Name" })).toHaveValue(
+		"mine",
+	);
+});
+
+test("Replace with the same stem as a name in error fills Name again", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+	await chooseFile(dialog, ncFile("run#2.nc"));
+	await waitFor(() =>
+		expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue("run#2"),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Replace" }));
+	await userEvent.upload(fileInput(), ncFile("run#2.nc"));
+
+	// Assert
+	await waitFor(() =>
+		expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue("run#2"),
+	);
+});
+
+test("Back off a missing page mid-import leaves the import to the background", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const { router } = await renderWithRouter({
+		initialLocation: "/does-not-exist",
+	});
+	act(() => useNewNetwork.getState().open("import"));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	await chooseFile(dialog);
+	await userEvent.click(dialog.getByRole("button", { name: "Import network" }));
+	await screen.findByRole("dialog", { name: "Importing scigrid-de 2" });
+
+	// Act
+	await act(() => router.navigate({ to: "/" }));
+	current = succeeded();
+	await poll();
+
+	// Assert
+	expect(await screen.findByText("Imported scigrid-de 2")).toBeVisible();
+	expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull();
+});
+
+test("leaving a missing page before the upload is accepted leaves the import to the background", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	let accept = () => {};
+	const accepted = new Promise<void>((resolve) => {
+		accept = resolve;
+	});
+	server.use(
+		getImportNetworkMockHandler(async () => {
+			await accepted;
+			return current;
+		}),
+	);
+	const { router } = await renderWithRouter({
+		initialLocation: "/does-not-exist",
+	});
+	act(() => useNewNetwork.getState().open("import"));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	await chooseFile(dialog, new NodeFile(["netcdf"], "scigrid-de.nc") as File);
+	await userEvent.click(dialog.getByRole("button", { name: "Import network" }));
+
+	// Act
+	await act(() => router.navigate({ to: "/" }));
+	accept();
+	await waitFor(() =>
+		expect(useNewNetwork.getState().background).toContain("imp-1"),
+	);
+	current = succeeded();
+	await poll();
+
+	// Assert
+	expect(await screen.findByText("Imported scigrid-de 2")).toBeVisible();
 });
 
 test("a refusal is filed against the project the upload went to, not the one chosen since", async () => {
@@ -650,7 +996,9 @@ test("a refusal is filed against the project the upload went to, not the one cho
 	await userEvent.click(await screen.findByRole("option", { name: "gb" }));
 
 	// Assert
-	await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"That name is taken.",
+	);
 	expect(name).not.toHaveAccessibleDescription(
 		"A network of that name is already in this project.",
 	);

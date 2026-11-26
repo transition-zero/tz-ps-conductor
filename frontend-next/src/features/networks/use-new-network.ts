@@ -1,14 +1,31 @@
 import { create } from "zustand";
 
-type Dialog = "blank" | "import" | "copy";
+export type NewNetworkTab = "blank" | "import" | "copy";
 
+// `tab` outlives a close: the main button reopens the tab used last. `background`
+// outlives the dialog that filled it, as the not-found page mounts its own.
 export const useNewNetwork = create<{
-	dialog: Dialog | null;
+	isOpen: boolean;
+	tab: NewNetworkTab;
 	project?: string;
-	open: (dialog: Dialog, project?: string) => void;
+	background: string[];
+	open: (tab?: NewNetworkTab, project?: string) => void;
+	setTab: (tab: NewNetworkTab) => void;
 	close: () => void;
+	toBackground: (id: string) => void;
+	settle: (id: string) => void;
 }>((set) => ({
-	dialog: null,
-	open: (dialog, project) => set({ dialog, project }),
-	close: () => set({ dialog: null, project: undefined }),
+	isOpen: false,
+	tab: "blank",
+	background: [],
+	open: (tab, project) =>
+		set((state) => ({ isOpen: true, tab: tab ?? state.tab, project })),
+	setTab: (tab) => set({ tab }),
+	close: () => set({ isOpen: false }),
+	toBackground: (id) =>
+		set((state) => ({ isOpen: false, background: [...state.background, id] })),
+	settle: (id) =>
+		set((state) => ({
+			background: state.background.filter((held) => held !== id),
+		})),
 }));
