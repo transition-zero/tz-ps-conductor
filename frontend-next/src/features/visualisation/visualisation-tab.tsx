@@ -195,7 +195,7 @@ function VisualisationTabCharts({
 	// A type whose description fails leaves out only the charts that read it.
 	const undescribed = descriptions.filter((read) => read.isError);
 	const add = () => setAdded(addChart(network));
-	const empty = (
+	const listActions = (
 		<div className="flex flex-wrap items-center gap-2">
 			<Button ref={addRef} variant="outline" onClick={add}>
 				<PlusIcon />
@@ -216,7 +216,7 @@ function VisualisationTabCharts({
 			)}
 		</div>
 	);
-	if (charts.length === 0) return empty;
+	if (charts.length === 0) return listActions;
 	if (failed.length > 0)
 		return (
 			<ReadFailed
@@ -272,13 +272,23 @@ function VisualisationTabCharts({
 			})}
 		</p>
 	);
+	const describeFailed = undescribed.length > 0 && (
+		<ReadFailed
+			error={undescribed[0]?.error}
+			onRetry={() => {
+				for (const read of undescribed) void read.refetch();
+			}}
+		/>
+	);
 	if (shown.length === 0)
 		return (
 			<>
-				{empty}
+				{describeFailed}
+				{listActions}
 				{hiddenNotice}
 			</>
 		);
+	const order = shown.map(({ id }) => id);
 	const total = i18n.number(shown.length);
 	const said = (
 		source: Draggable | null,
@@ -322,21 +332,15 @@ function VisualisationTabCharts({
 	};
 	return (
 		<>
-			{undescribed.length > 0 && (
-				<ReadFailed
-					error={undescribed[0]?.error}
-					onRetry={() => {
-						for (const read of undescribed) void read.refetch();
-					}}
-				/>
-			)}
+			{describeFailed}
 			<DragDropProvider
 				plugins={(defaults) => [...defaults, accessibility]}
 				onDragEnd={({ operation: { source }, canceled }) => {
 					if (canceled || !isSortable(source)) return;
 					const from = shown[source.initialIndex];
 					const to = shown[source.index];
-					if (from && to && from !== to) moveChart(network, from.id, to.id);
+					if (from && to && from !== to)
+						moveChart(network, from.id, to.id, order);
 				}}
 			>
 				<div className="@container">
@@ -363,9 +367,11 @@ function VisualisationTabCharts({
 											updateChart(network, settings.id, { width }),
 										onMoveUp:
 											previous &&
-											(() => moveChart(network, settings.id, previous.id)),
+											(() =>
+												moveChart(network, settings.id, previous.id, order)),
 										onMoveDown:
-											next && (() => moveChart(network, settings.id, next.id)),
+											next &&
+											(() => moveChart(network, settings.id, next.id, order)),
 										onDuplicate: () => duplicateChart(network, settings.id),
 										onRemove: () => {
 											removeChart(network, settings.id);
@@ -383,12 +389,7 @@ function VisualisationTabCharts({
 				</div>
 			</DragDropProvider>
 			{hiddenNotice}
-			<div>
-				<Button ref={addRef} variant="outline" onClick={add}>
-					<PlusIcon />
-					{t`Add chart`}
-				</Button>
-			</div>
+			{listActions}
 		</>
 	);
 }

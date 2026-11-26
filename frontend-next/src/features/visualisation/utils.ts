@@ -349,11 +349,17 @@ export function chartView(
 		const colour = groupIndex(colourKey, series.groups);
 		const facet = groupIndex(facetKey, series.groups);
 		const length = series.values.length;
+		const values = numbers(series.values, length);
+		// A chart entry holds its values below zero apart, which an unsplit answer does not.
 		const entry = {
 			label: entryLabels[colour] ?? "",
 			colour: colours[colour] ?? "",
-			values: numbers(series.values, length),
-			negative: numbers(series.negative, length),
+			values: series.negative
+				? values
+				: values.map((value) => Math.max(value, 0)),
+			negative: series.negative
+				? numbers(series.negative, length)
+				: values.map((value) => Math.min(value, 0)),
 		};
 		panels[facet]?.set(colour, entry);
 		const held = legend.get(colour);

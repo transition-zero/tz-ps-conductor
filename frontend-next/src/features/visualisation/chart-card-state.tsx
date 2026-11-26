@@ -13,13 +13,15 @@ export function ChartCardState({
 	title,
 	children,
 	action,
+	role,
 }: {
 	title?: string;
 	children: ReactNode;
 	action?: ReactNode;
+	role?: "alert";
 }) {
 	return (
-		<Empty className="min-h-64">
+		<Empty className="min-h-64" role={role}>
 			<EmptyHeader>
 				<EmptyMedia>
 					<ChartColumn className="size-5 text-muted-foreground" />

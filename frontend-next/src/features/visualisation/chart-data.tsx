@@ -80,14 +80,17 @@ export function ChartData({
 	const problem = problemOf(error);
 	if (problem?.type === "/problems/query-too-large")
 		return (
-			<ChartCardState title={t`Too much data`}>
+			<ChartCardState role="alert" title={t`Too much data`}>
 				<p>{problem.detail}</p>
 				<p>{t`Narrow the formula with a selection.`}</p>
 			</ChartCardState>
 		);
 	if (problem?.type === "/problems/invalid-derived-values")
 		return (
-			<ChartCardState title={t`This formula could not be worked out`}>
+			<ChartCardState
+				role="alert"
+				title={t`This formula could not be worked out`}
+			>
 				{problem.detail}
 			</ChartCardState>
 		);

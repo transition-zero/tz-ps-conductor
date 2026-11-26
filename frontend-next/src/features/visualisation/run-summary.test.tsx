@@ -12,7 +12,7 @@ import { getGetRunResponseMock } from "@tz-ps-conductor/sdk/generated/runs/runs.
 import { getGetRunMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import axe from "axe-core";
 import { delay, HttpResponse } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { RunSummary } from "@/features/visualisation/run-summary";
 import {
 	renderWithQuery,
@@ -56,12 +56,20 @@ function one(body: ValueQuery, value: number): GroupedValues {
 	};
 }
 
+const NOW = new Date("2026-11-26T12:00:00Z");
+
+afterEach(() => {
+	vi.useRealTimers();
+});
+
 beforeEach(() => {
+	vi.useFakeTimers({ toFake: ["Date"] });
+	vi.setSystemTime(NOW);
 	run = getGetRunResponseMock({
 		id: "run-1",
 		status: "succeeded",
 		solve_params: { solver: "highs" },
-		finished_at: new Date(Date.now() - 5 * 60_000).toISOString(),
+		finished_at: new Date(NOW.getTime() - 5 * 60_000).toISOString(),
 		solve_seconds: 206,
 		objective: 4_716_000,
 	});
@@ -154,7 +162,9 @@ test("a figure whose formula is refused shows a dash and the reason on hover, an
 	await waitFor(async () =>
 		expect(await figure("CO₂")).toHaveTextContent("221,640 t"),
 	);
-	expect(await figure("Peak line loading")).toHaveTextContent("98.1 %");
+	await waitFor(async () =>
+		expect(await figure("Peak line loading")).toHaveTextContent("98.1 %"),
+	);
 });
 
 test("the run summary has no accessibility violations", async () => {
@@ -250,4 +260,55 @@ test("an objective too small for two decimals shows in powers of ten, not as zer
 			/^Objective1\.2 × 10-3$/,
 		),
 	);
+});
+
+test("an objective at the bottom of the number range shows in powers of ten, not as infinity", async () => {
+	// Arrange
+	run = { ...run, objective: Number.MIN_VALUE };
+
+	// Act
+	renderWithQuery(<RunSummary runId="run-1" network={network} />);
+
+	// Assert
+	await waitFor(async () =>
+		expect(await figure("Objective")).toHaveTextContent(
+			/^Objective4\.941 × 10-324$/,
+		),
+	);
+});
+
+test("a run that cannot be read says so, with Try again, and the formula figures still show", async () => {
+	// Arrange
+	let refuse = true;
+	server.use(
+		getGetRunMockHandler(() => {
+			if (refuse)
+				throw HttpResponse.json(
+					{
+						type: "/problems/store-unavailable",
+						title: "Unavailable",
+						status: 503,
+						detail: "The store is down.",
+					},
+					{
+						status: 503,
+						headers: { "content-type": "application/problem+json" },
+					},
+				);
+			return run;
+		}),
+	);
+	renderWithQuery(<RunSummary runId="run-1" network={network} />);
+
+	// Act
+	expect(await screen.findByText("The store is down.")).toBeInTheDocument();
+	await waitFor(async () =>
+		expect(await figure("CO₂")).toHaveTextContent("221,640 t"),
+	);
+	refuse = false;
+	await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+	// Assert
+	expect(await screen.findByText("Succeeded")).toBeInTheDocument();
+	expect(screen.queryByText("The store is down.")).not.toBeInTheDocument();
 });

@@ -393,3 +393,22 @@ test("a chart that reads a port-family member, such as Link.p2, is one the netwo
 	// Assert
 	expect(charts).toEqual([chart]);
 });
+
+test("a series the answer did not split by sign is split for the chart, keeping each net value", () => {
+	// Act
+	const { props } = view(
+		answer(
+			[key("carrier", ["gas", "wind"]), key("bus", ["north", "south"])],
+			[series([0, 0], [5, -7]), series([1, 1], [3, 0])],
+		),
+		preset("availability", { colour: "carrier", facet: "bus" }),
+	);
+
+	// Assert
+	const [north, south] = props.facets?.panels ?? [];
+	expect(north?.entries[0]).toMatchObject({
+		values: [5, 0],
+		negative: [0, -7],
+	});
+	expect(south?.entries[0]).toMatchObject({ values: [3, 0], negative: [0, 0] });
+});

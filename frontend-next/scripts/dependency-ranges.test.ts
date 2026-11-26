@@ -30,3 +30,9 @@ test.each(dependencies.filter(([name]) => EXACT.has(name)))(
 		expect(range).toMatch(/^\d+\.\d+\.\d+$/);
 	},
 );
+
+test("@dnd-kit/dom is pinned to the release @dnd-kit/react is", () => {
+	expect(manifest.dependencies["@dnd-kit/dom"]).toBe(
+		manifest.dependencies["@dnd-kit/react"],
+	);
+});

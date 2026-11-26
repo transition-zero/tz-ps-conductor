@@ -117,6 +117,11 @@ function field(name: string) {
 	return {
 		...(template as NonNullable<typeof template>),
 		name,
+		value_type:
+			name === "carrier" || name === "bus"
+				? ("string" as const)
+				: ("float" as const),
+		group: "basics" as const,
 		default: null,
 		is_output: false,
 		references:
@@ -646,7 +651,14 @@ test("a retirement reported while the network is being read reads it again once 
 
 	// Act
 	await act(async () => fail());
-	await delay(50);
+	await waitFor(() =>
+		expect(
+			queryClient
+				.getQueryCache()
+				.findAll({ type: "active" })
+				.some(({ state }) => state.status === "error"),
+		).toBe(true),
+	);
 	await act(async () => releaseRead?.());
 
 	// Assert
@@ -688,6 +700,37 @@ test("a description that fails holds up no chart that does not read its type", a
 	await waitFor(() =>
 		expect(screen.queryByText("The store is down.")).toBeNull(),
 	);
+});
+
+test("a description that fails for the only type the charts read says so, with Try again", async () => {
+	// Arrange
+	current = { ...current, component_counts: { loads: 5 } };
+	let refuse = true;
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(({ params }) => {
+			const token = String(params.type);
+			if (refuse)
+				throw problem(503, "/problems/store-unavailable", "The store is down.");
+			return {
+				component_type: TYPES[token] ?? token,
+				url_token: token,
+				display: display(),
+				fields: (fields[token] ?? []).map(field),
+				port_families: [],
+				referenced_by: [],
+			};
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(await screen.findByText("The store is down.")).toBeTruthy();
+	refuse = false;
+	await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+	await screen.findByRole("heading", { name: "Demand over time" });
+	expect(screen.queryByText("The store is down.")).toBeNull();
 });
 
 test("a result card starts afresh when the version's results run changes", async () => {
@@ -810,6 +853,43 @@ test("a chart over time asks for its window in buckets that fit the card", async
 			split_by_sign: false,
 		},
 	]);
+});
+
+test("Automatic asks a stacked, coloured, faceted chart for no more numbers than one answer may hold", async () => {
+	// Arrange
+	current = {
+		...current,
+		timesteps: Array.from({ length: 720 }, (_, hour) =>
+			new Date(Date.UTC(2011, 0, 1, hour)).toISOString().slice(0, 16),
+		),
+	};
+	cardWidth = 1000;
+	const [chart] = DEFAULT_CHARTS.filter(({ id }) => id === "availability");
+	useChartLists.setState({
+		lists: {
+			gb: {
+				zonal: [
+					{
+						...(chart as ChartSettings),
+						type: "stacked-area",
+						aggregate: "sum",
+						facet: "bus",
+						resolution: "automatic",
+					},
+				],
+			},
+		},
+	});
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+	await waitFor(() => expect(sent("Generator.p_max_pu")).not.toEqual([]));
+
+	// Assert
+	for (const { body } of sent("Generator.p_max_pu")) {
+		const points = body.time?.bucket_starts?.length ?? body.time?.limit ?? 0;
+		expect(13 * 12 * 2 * points).toBeLessThanOrEqual(200_000);
+	}
 });
 
 test("a chart over time whose labels are not dates captions the resolution it was answered at", async () => {
@@ -1519,7 +1599,9 @@ test("a table refused as too large says so, and keeps the chart", async () => {
 	);
 
 	// Assert
-	await within(chart).findByText("Too much data");
+	expect(await within(chart).findByRole("alert")).toHaveTextContent(
+		"Too much data",
+	);
 	expect(chart).toHaveTextContent("This formula reads 23.2 million values.");
 	expect(
 		within(chart).getByRole("img", {
@@ -2120,15 +2202,18 @@ test("a new card opens Customise and scrolls once, not again when it remounts on
 	await screen.findByRole("dialog", { name: "Customise" });
 	await userEvent.keyboard("{Escape}");
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	const before = document.querySelector('[data-chart-id="installed-capacity"]');
 
 	// Act
 	current = { ...current, version_id: "v8" };
 	await act(() => queryClient.invalidateQueries());
-	await waitFor(() =>
-		expect(
-			document.querySelector('[data-chart-id="installed-capacity"]'),
-		).not.toBe(null),
-	);
+	await waitFor(() => {
+		const remounted = document.querySelector(
+			'[data-chart-id="installed-capacity"]',
+		);
+		expect(remounted).not.toBe(null);
+		expect(remounted).not.toBe(before);
+	});
 	await settle();
 
 	// Assert
@@ -2235,6 +2320,33 @@ test("Duplicate, Move up, Move down and Half width change the list, and the chan
 	).toBeVisible();
 });
 
+test("moving a card past one the version hides leaves the hidden card in its slot", async () => {
+	// Arrange
+	const chart = (id: string) =>
+		DEFAULT_CHARTS.find((each) => each.id === id) as ChartSettings;
+	useChartLists.setState({
+		lists: {
+			gb: {
+				zonal: [
+					chart("installed-capacity"),
+					chart("dispatch"),
+					chart("marginal-cost"),
+				],
+			},
+		},
+	});
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("heading", { name: "Marginal cost by carrier" });
+
+	// Act
+	await choose("Marginal cost by carrier", "Move up");
+
+	// Assert
+	expect(useChartLists.getState().lists.gb?.zonal?.map(({ id }) => id)).toEqual(
+		["marginal-cost", "dispatch", "installed-capacity"],
+	);
+});
+
 test("Move up is off on the first card and Move down on the last", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });
@@ -2278,6 +2390,24 @@ test("Remove acts at once, and an empty list offers Restore default charts", asy
 			screen.getByRole("button", { name: "Demand over time actions" }),
 		).toHaveFocus(),
 	);
+});
+
+test("Restore default charts is offered beside Add chart while a default is missing, though cards remain", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("heading", { name: "Capital cost by carrier" });
+
+	// Act
+	await choose("Installed capacity by carrier", "Remove");
+	await userEvent.click(
+		screen.getByRole("button", { name: "Restore default charts" }),
+	);
+
+	// Assert
+	await screen.findByRole("heading", { name: "Installed capacity by carrier" });
+	expect(
+		screen.queryByRole("button", { name: "Restore default charts" }),
+	).toBeNull();
 });
 
 test("Remove moves focus to the next card's menu", async () => {

@@ -122,16 +122,25 @@ export function removeChart(owner: Owner, id: string) {
 	write(owner, (charts) => charts.filter((chart) => chart.id !== id));
 }
 
-/** Puts `id` where `to` is, so a card hidden between them keeps its place. */
-export function moveChart(owner: Owner, id: string, to: string) {
+/** Puts `id` where `to` is among the `shown` cards; a card the version hides keeps its slot. */
+export function moveChart(
+	owner: Owner,
+	id: string,
+	to: string,
+	shown: readonly string[],
+) {
 	write(owner, (charts) => {
-		const from = charts.findIndex((chart) => chart.id === id);
-		const index = charts.findIndex((chart) => chart.id === to);
-		const moved = charts[from];
-		if (!moved || index < 0) return [...charts];
-		const next = charts.filter((chart) => chart.id !== id);
-		next.splice(index, 0, moved);
-		return next;
+		const index = shown.indexOf(to);
+		if (!shown.includes(id) || index < 0) return [...charts];
+		const order = shown.filter((each) => each !== id);
+		order.splice(index, 0, id);
+		const byId = new Map(charts.map((chart) => [chart.id, chart]));
+		const slots = order.values();
+		return charts.map((chart) =>
+			shown.includes(chart.id)
+				? (byId.get(slots.next().value ?? "") ?? chart)
+				: chart,
+		);
 	});
 }
 

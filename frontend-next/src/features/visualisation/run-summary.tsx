@@ -5,6 +5,7 @@ import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetRunQueryOptions } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { type ReactNode, useId } from "react";
 import { useDuration } from "@/components/elapsed";
+import { ReadFailed } from "@/features/networks/read-failed";
 import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";
 import { EMISSIONS } from "@/features/visualisation/constants";
 import { valuesQueryOptions } from "@/features/visualisation/values-query";
@@ -54,23 +55,23 @@ export function RunSummary({
 	const snapshots = network.timesteps?.length ?? 0;
 	const objective = run?.objective;
 	// 4,716,000 as 4.716 × 10⁶, 9,999,999 as 1 × 10⁷ and 0.0012 as 1.2 × 10⁻³; else as it is.
-	let power =
+	const power =
 		typeof objective === "number" && objective !== 0
 			? Math.floor(Math.log10(Math.abs(objective)))
 			: 0;
-	// Rounded once, so the rollover and the display agree.
-	let leading =
+	// Rounded once, so the rollover and the display agree, and with no division by a
+	// power of ten, which underflows to zero at the bottom of the range.
+	const [leading = 0, shown = 0] =
 		typeof objective === "number"
-			? Math.round((objective / 10 ** power) * 1000) / 1000
-			: 0;
-	if (Math.abs(leading) >= 10) {
-		power += 1;
-		leading /= 10;
-	}
+			? objective.toExponential(3).split("e").map(Number)
+			: [];
 	const mantissa = i18n.number(leading, { maximumFractionDigits: 3 });
-	const exponent = i18n.number(power);
+	const exponent = i18n.number(shown);
 	return (
 		<section aria-label={t`Run summary`} className="flex flex-col gap-3">
+			{read.isError && (
+				<ReadFailed error={read.error} onRetry={() => void read.refetch()} />
+			)}
 			<div className="flex flex-wrap gap-1.5">
 				{run && (
 					<>

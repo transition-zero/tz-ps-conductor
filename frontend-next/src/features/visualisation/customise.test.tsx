@@ -21,7 +21,14 @@ import { getGetRunResponseMock } from "@tz-ps-conductor/sdk/generated/runs/runs.
 import { getGetRunMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import axe from "axe-core";
 import { HttpResponse } from "msw";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+	afterEach,
+	beforeEach,
+	expect,
+	onTestFinished,
+	test,
+	vi,
+} from "vitest";
 import { HOURS, setDate, stubPlotRect } from "@/components/chart/testing";
 import {
 	moveDraftOnRename,
@@ -167,9 +174,11 @@ let respond: (body: ValueQuery) => GroupedValues | Promise<GroupedValues>;
 function answer(body: ValueQuery): GroupedValues {
 	const keys = body.group_by ?? [];
 	const overTime = keys[0] === "time";
+	const offset = body.time?.offset ?? 0;
 	const limit = body.time?.limit ?? LABELS.length;
 	const starts =
-		body.time?.bucket_starts ?? Array.from({ length: limit }, (_, at) => at);
+		body.time?.bucket_starts ??
+		Array.from({ length: limit }, (_, at) => offset + at);
 	const grouped = keys
 		.filter((key) => key !== "time")
 		.map((by) => ({ by, values: [`${by} a`], total: 1, has_other: false }));
@@ -181,7 +190,7 @@ function answer(body: ValueQuery): GroupedValues {
 		varies_over_time: overTime,
 		component_types: ["Generator"],
 		aggregate: body.aggregate ?? "sum",
-		time: overTime ? { offset: 0, limit, reduced_by: "mean", starts } : null,
+		time: overTime ? { offset, limit, reduced_by: "mean", starts } : null,
 		keys: grouped,
 		series: [
 			{
@@ -191,6 +200,16 @@ function answer(body: ValueQuery): GroupedValues {
 			},
 		],
 	};
+}
+
+// One release lets every request it holds go on; the test's end releases them too.
+function gate() {
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	onTestFinished(release);
+	return { held, release };
 }
 
 function measure(name: string) {
@@ -813,11 +832,13 @@ test("Reset to preset drops a zoom still waiting for its pause", async () => {
 		name: "Availability over time by carrier",
 	});
 	const popover = await customise("Availability over time by carrier");
-	const [start] = within(chart).getAllByRole("slider");
+	const start = () => within(chart).getAllByRole("slider")[0] as HTMLElement;
+	const whole = start().getAttribute("aria-valuenow");
 	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	fireEvent.keyDown(start(), { key: "ArrowRight" });
+	expect(start().getAttribute("aria-valuenow")).not.toBe(whole);
 
 	// Act
-	fireEvent.keyDown(start as HTMLElement, { key: "ArrowRight" });
 	fireEvent.click(
 		within(popover).getByRole("button", { name: "Reset to preset" }),
 	);
@@ -825,6 +846,7 @@ test("Reset to preset drops a zoom still waiting for its pause", async () => {
 	await settle();
 
 	// Assert
+	expect(start().getAttribute("aria-valuenow")).toBe(whole);
 	expect(
 		sent("Generator.p_max_pu").map(({ time }) => time?.offset ?? 0),
 	).not.toContain(24);
@@ -832,16 +854,14 @@ test("Reset to preset drops a zoom still waiting for its pause", async () => {
 
 test("a change of options shows loading, not the last answer, until its own arrives", async () => {
 	// Arrange
-	let release = () => {};
+	const { held, release } = gate();
 	respond = async (body) => {
 		if (
 			body.expression === "Generator.p_nom" &&
 			body.group_by?.[0] === "carrier" &&
 			body.split_by_sign
 		)
-			await new Promise<void>((resolve) => {
-				release = resolve;
-			});
+			await held;
 		return answer(body);
 	};
 	await renderWithRouter({ initialLocation: PAGE });
@@ -1092,12 +1112,10 @@ test("a Customise change on a zoomed card starts it over the whole period", asyn
 
 test("a change of time resolution shows loading, not the answer at the old one", async () => {
 	// Arrange
-	let release = () => {};
+	const { held, release } = gate();
 	respond = async (body) => {
 		if (body.expression === "Generator.p_max_pu" && !body.time?.bucket_starts)
-			await new Promise<void>((resolve) => {
-				release = resolve;
-			});
+			await held;
 		return answer(body);
 	};
 	await renderWithRouter({ initialLocation: PAGE });
@@ -1470,12 +1488,9 @@ test("the header names a statistic's own type before its answer arrives", async 
 		...current,
 		derived_values: [{ name: "Double rating", expression: "Line.s_nom * 2" }],
 	};
-	let release = () => {};
+	const { held, release } = gate();
 	respond = async (body) => {
-		if (body.expression === "Line.s_nom * 2")
-			await new Promise<void>((resolve) => {
-				release = resolve;
-			});
+		if (body.expression === "Line.s_nom * 2") await held;
 		return answer(body);
 	};
 	await renderWithRouter({ initialLocation: PAGE });
@@ -1624,12 +1639,9 @@ test("a statistic with a measure of no stated type groups by Each component alon
 		results_run_id: "run-1",
 		derived_values: [{ name: "Rent share", expression }],
 	};
-	let release = () => {};
+	const { held, release } = gate();
 	respond = async (body) => {
-		if (body.expression === expression)
-			await new Promise<void>((resolve) => {
-				release = resolve;
-			});
+		if (body.expression === expression) await held;
 		return answer(body);
 	};
 	await renderWithRouter({ initialLocation: PAGE });
@@ -1862,12 +1874,9 @@ test("Apply changes the card as picking the value would, and survives a reload",
 test("after Apply the card shows loading, not the old formula's chart, until the new answer arrives", async () => {
 	// Arrange
 	solved();
-	let release = () => {};
+	const { held, release } = gate();
 	respond = async (body) => {
-		if (body.expression === "Generator.p * 2")
-			await new Promise<void>((resolve) => {
-				release = resolve;
-			});
+		if (body.expression === "Generator.p * 2") await held;
 		return answer(body);
 	};
 	await renderWithRouter({ initialLocation: PAGE });

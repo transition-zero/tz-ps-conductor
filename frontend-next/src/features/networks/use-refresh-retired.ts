@@ -22,12 +22,13 @@ export function useRefreshRetired(
 			exact: true,
 		}) > 0;
 	// A read already running may have started before the retirement, so this waits for
-	// it to end and then asks once for a read of its own.
-	const asked = useRef(false);
+	// it to end and then asks once, for each network, for a read of its own.
+	const asked = useRef<string>(undefined);
 	useEffect(() => {
-		if (!retired) asked.current = false;
-		if (!retired || fetching || asked.current) return;
-		asked.current = true;
+		const network = JSON.stringify([project, name]);
+		if (!retired) asked.current = undefined;
+		if (!retired || fetching || asked.current === network) return;
+		asked.current = network;
 		void queryClient.invalidateQueries(
 			{ queryKey: getGetNetworkQueryKey(project, name), exact: true },
 			// Another retired read joins this read rather than restarting it.

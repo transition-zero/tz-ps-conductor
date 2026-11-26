@@ -77,6 +77,17 @@ const FULL_PANEL_HEIGHT = 240;
 // caption, fixed; measure the chart's own parts if a wrapped legend pushes the strip off.
 const FULL_CHROME = 230;
 
+// The server refuses an answer of more numbers than this.
+const MAX_ANSWER_NUMBERS = 200_000;
+
+// The series an answer to the query can hold: each limited key's groups, Other
+// included, and each sign apart when split.
+const seriesOf = ({ limits, split_by_sign }: ValueQuery) =>
+	Object.values(limits ?? {}).reduce(
+		(count, { count: kept, other }) => count * (kept + (other ? 1 : 0)),
+		split_by_sign ? 2 : 1,
+	);
+
 // The request but its window, and the resolution: two answers to it draw the same chart.
 const chartOf = ({ time: _, ...rest }: ValueQuery, resolution: string) =>
 	JSON.stringify([rest, resolution]);
@@ -150,13 +161,21 @@ export function ChartCard({
 	const noSnapshots = overTime && period.length === 0;
 	const ready =
 		near && settings.value !== null && !noSnapshots && (!overTime || width > 0);
+	const panels = fullHeight === undefined ? FACET_LIMIT : FULL_PANELS;
+	// Automatic asks for no more points than every series can hold in one answer.
+	const points = Math.min(
+		width,
+		Math.floor(
+			MAX_ANSWER_NUMBERS / seriesOf(valueQuery(settings, undefined, panels)),
+		),
+	);
 	const request = (window: ChartWindow | null) =>
 		valueQuery(
 			settings,
 			overTime
-				? timeQuery(period, settings.resolution, window, width)
+				? timeQuery(period, settings.resolution, window, points)
 				: undefined,
-			fullHeight === undefined ? FACET_LIMIT : FULL_PANELS,
+			panels,
 		);
 	const asking = request(asked);
 	const identity = chartOf(asking, settings.resolution);
@@ -191,7 +210,11 @@ export function ChartCard({
 			: wholeRequest;
 
 	const held = useRef(query.data);
-	held.current = query.isPlaceholderData ? undefined : query.data;
+	const committed = query.isPlaceholderData ? undefined : query.data;
+	// The zoom timer reads the answer a committed render drew, not one a render discarded.
+	useEffect(() => {
+		held.current = committed;
+	}, [committed]);
 	const pause = useRef<ReturnType<typeof setTimeout>>(undefined);
 	useEffect(() => () => clearTimeout(pause.current), []);
 	// A change of options starts the chart over, with no zoom and no hidden entries.
