@@ -75,7 +75,7 @@ export function ChartPanel({
 					: positions.names,
 			unit,
 			yRange,
-			formatTick: (value) => formatTick(i18n, value),
+			formatTick: (value, step) => formatTick(i18n, value, step),
 			formatValue: (value) => i18n.number(value, { maximumFractionDigits: 1 }),
 		}),
 		[entries, positions, unit, yRange, i18n],

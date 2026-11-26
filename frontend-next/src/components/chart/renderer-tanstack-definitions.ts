@@ -20,7 +20,7 @@ export interface PanelInput {
 	labels: readonly string[];
 	unit: string | null;
 	yRange?: readonly [number, number];
-	formatTick: (value: number) => string;
+	formatTick: (value: number, step?: number) => string;
 	formatValue: (value: number) => string;
 }
 
@@ -32,6 +32,12 @@ interface Row {
 }
 
 const MARGIN = { left: 48, right: 12, top: 24, bottom: 30 };
+// A point scale centres its last label on the plot's edge, so the right margin is
+// measured to fit it.
+const POINT_MARGIN = { left: 48, top: 24, bottom: 30 };
+// shortcut: room below zero for a bar's value label, a quarter of the most negative
+// end; measure the labels if a long unit or number still overlaps.
+const BAR_HEADROOM = 1.25;
 const AREA_OPACITY = 0.35;
 const STACKED_AREA_OPACITY = 0.85;
 const MAX_DOTS = 48;
@@ -70,15 +76,57 @@ function signedRows({ entries }: PanelInput): Row[] {
 	});
 }
 
-function valueAxis(input: PanelInput, extent?: readonly [number, number]) {
+function extentOf(values: Iterable<number>): [number, number] {
+	let low = 0;
+	let high = 0;
+	for (const value of values) {
+		if (value < low) low = value;
+		if (value > high) high = value;
+	}
+	return [low, high];
+}
+
+type LinearScale = ReturnType<typeof scaleLinear>;
+
+// The axis takes its labels from the scale's tickFormat when no format is given, and
+// only the scale knows the step between its ticks. The library copies the scale, so
+// the copy keeps the format.
+function steppedTicks(
+	scale: LinearScale,
+	format: (value: number, step: number) => string,
+): LinearScale {
+	const copy = scale.copy.bind(scale);
+	return Object.assign(scale, {
+		copy: () => steppedTicks(copy(), format),
+		tickFormat: (count?: number) => {
+			const [first = 0, second = first + 1] = scale.ticks(count);
+			return (value: number) => format(value, second - first);
+		},
+	});
+}
+
+function valueAxis(
+	input: PanelInput,
+	extent?: readonly [number, number],
+	label?: string,
+) {
 	const domain = input.yRange ?? extent;
+	const scale = () => {
+		const linear = scaleLinear();
+		return steppedTicks(
+			domain ? linear.domain([domain[0], domain[1]]) : linear,
+			input.formatTick,
+		);
+	};
 	return {
-		scale: domain ? scaleLinear().domain([domain[0], domain[1]]) : scaleLinear,
+		scale: domain ? scale() : scale,
 		nice: !input.yRange,
 		grid: true,
 		axis: {
 			line: false,
-			ticks: { size: 0, format: input.formatTick },
+			ticks: { size: 0 },
+			tickLabels: { opacity: 1 },
+			label: label ? { text: label, opacity: 1 } : undefined,
 		},
 	} as const;
 }
@@ -90,6 +138,7 @@ function positionAxis(input: PanelInput) {
 			size: 0,
 			format: (position: number) => input.labels[position] ?? "",
 		},
+		tickLabels: { opacity: 1 },
 	} as const;
 }
 
@@ -149,6 +198,9 @@ export function barDefinition(input: PanelInput) {
 			end: at.reduce((sum, row) => sum + edge(row.value, 0), 0),
 		};
 	});
+	const [low, high] = extentOf(totals.map((row) => row.end));
+	const extent =
+		rows.length > 0 ? ([low * BAR_HEADROOM, high] as const) : undefined;
 	return defineChart({
 		marks: [
 			barX(rows, {
@@ -169,24 +221,13 @@ export function barDefinition(input: PanelInput) {
 			}),
 		],
 		scales: {
-			x: {
-				scale: input.yRange
-					? scaleLinear().domain([input.yRange[0], input.yRange[1]])
-					: scaleLinear,
-				nice: !input.yRange,
-				grid: true,
-				axis: {
-					line: false,
-					ticks: { size: 0, format: input.formatTick },
-					label: input.unit ?? undefined,
-				},
-			},
+			x: valueAxis(input, extent, input.unit ?? undefined),
 			y: {
 				scale: scaleBand<number>().domain(positionsOf(input)).padding(0.25),
 				axis: positionAxis(input),
 			},
 		},
-		margin: { top: MARGIN.top, bottom: MARGIN.bottom },
+		margin: { top: MARGIN.top },
 	});
 }
 
@@ -209,7 +250,7 @@ export function lineDefinition(input: PanelInput) {
 			},
 			y: valueAxis(input),
 		},
-		margin: MARGIN,
+		margin: POINT_MARGIN,
 	});
 }
 
@@ -223,6 +264,13 @@ export function areaDefinition(input: PanelInput) {
 				fill: (row) => row.colour,
 				fillOpacity: AREA_OPACITY,
 			}),
+			lineY(input.labels.length === 1 ? netRows(input) : [], {
+				x: "position",
+				y: "value",
+				z: "series",
+				stroke: (row) => row.colour,
+				points: true,
+			}),
 		],
 		scales: {
 			x: {
@@ -231,7 +279,7 @@ export function areaDefinition(input: PanelInput) {
 			},
 			y: valueAxis(input),
 		},
-		margin: MARGIN,
+		margin: POINT_MARGIN,
 	});
 }
 
@@ -246,6 +294,13 @@ export function stackedAreaDefinition(input: PanelInput) {
 				fillOpacity: STACKED_AREA_OPACITY,
 				layout: stack({ offset: "diverging" }),
 			}),
+			lineY(input.labels.length === 1 ? stackedEdges(input) : [], {
+				x: "position",
+				y: "edge",
+				z: "series",
+				stroke: (row) => row.colour,
+				points: true,
+			}),
 		],
 		scales: {
 			x: {
@@ -254,34 +309,34 @@ export function stackedAreaDefinition(input: PanelInput) {
 			},
 			y: valueAxis(input),
 		},
-		margin: MARGIN,
+		margin: POINT_MARGIN,
 	});
 }
 
-export function stackedLineDefinition(input: PanelInput) {
-	const stacked = stackRowsY(signedRows(input), {
+// A stacked line draws each layer's far edge from zero.
+function stackedEdges(input: PanelInput) {
+	return stackRowsY(signedRows(input), {
 		x: "position",
 		y: "value",
 		z: "series",
 		offset: "diverging",
-	});
-	// A line draws each layer's far edge from zero; it has no baseline of its own to
-	// put zero in the domain.
-	const edge = (row: (typeof stacked)[number]) =>
-		row.value < 0 ? row.y1 : row.y2;
-	const ends = stacked.map(edge);
+	}).map((row) => ({ ...row, edge: row.value < 0 ? row.y1 : row.y2 }));
+}
+
+export function stackedLineDefinition(input: PanelInput) {
+	const edges = stackedEdges(input);
+	// A line has no baseline of its own to put zero in the domain.
 	const extent =
-		ends.length > 0
-			? ([Math.min(0, ...ends), Math.max(0, ...ends)] as const)
-			: undefined;
+		edges.length > 0 ? extentOf(edges.map((row) => row.edge)) : undefined;
 	return defineChart({
 		marks: [
-			lineY(stacked, {
-				x: "x",
-				y: edge,
-				z: "z",
+			lineY(edges, {
+				x: "position",
+				y: "edge",
+				z: "series",
 				stroke: (row) => row.colour,
 				strokeWidth: 2,
+				points: input.labels.length === 1,
 			}),
 		],
 		scales: {
@@ -291,7 +346,7 @@ export function stackedLineDefinition(input: PanelInput) {
 			},
 			y: valueAxis(input, extent),
 		},
-		margin: MARGIN,
+		margin: POINT_MARGIN,
 	});
 }
 

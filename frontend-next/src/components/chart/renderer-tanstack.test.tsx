@@ -310,8 +310,12 @@ test("a pie's centre is the chart's own width", () => {
 	renderPanel({ type: "pie" });
 
 	// Assert
-	expect(screen.getByText("MW").closest("div.relative")).toHaveStyle({
-		width: "600px",
+	const width = screen
+		.getByRole("img", { name: "Dispatch" })
+		.getAttribute("viewBox")
+		?.split(" ")[2];
+	expect(screen.getByText("MW").parentElement?.parentElement).toHaveStyle({
+		width: `${width}px`,
 	});
 });
 
@@ -386,6 +390,131 @@ test("a pie with no entries draws without throwing", () => {
 	// Assert
 	expect(screen.getByRole("img", { name: "Dispatch" })).toBeVisible();
 });
+
+test("adjacent ticks print apart", () => {
+	// Act
+	const { container } = renderPanel({ type: "line", yRange: [1000, 1020] });
+
+	// Assert
+	expect(tickTexts(container)).toEqual(
+		expect.arrayContaining(["1k", "1.01k", "1.02k"]),
+	);
+});
+
+test("a bar row far below zero keeps its value clear of the group names", () => {
+	// Act
+	const { container } = renderPanel({
+		type: "bar",
+		positions: { kind: "groups", names: ["wind", "battery", "gas"] },
+		entries: [
+			{ ...STORAGE, values: [0, 0, 0], negative: [-10_000, -5000, -2000] },
+		],
+	});
+
+	// Assert
+	const texts = [...plot(container).querySelectorAll("text")];
+	const label = texts.find((text) => text.textContent === "-10,000");
+	const left = Math.min(
+		...texts
+			.filter((text) => /k$|^0$/.test(text.textContent ?? ""))
+			.map((text) => Number(text.getAttribute("x"))),
+	);
+	expect(Number(label?.getAttribute("x"))).toBeGreaterThan(left + 40);
+});
+
+test.each(["area", "stacked-area", "stacked-line"])(
+	"a %s chart over one snapshot marks its point",
+	(type) => {
+		// Act
+		const { container } = renderPanel({
+			type: type as ChartType,
+			positions: { kind: "time", snapshots: [{ index: 0, label: "00:00" }] },
+			entries: [{ ...STORAGE, values: [0], negative: [-50] }],
+		});
+
+		// Assert
+		expect(
+			plot(container).querySelectorAll(`circle[fill="${STORAGE.colour}"]`),
+		).toHaveLength(1);
+	},
+);
+
+test("a stacked line over a year of hours draws", () => {
+	// Arrange
+	const hours = Array.from({ length: 8760 }, (_, index) => ({
+		index,
+		label: String(index),
+	}));
+	const entries = Array.from({ length: 12 }, (_, index) => ({
+		...STORAGE,
+		label: String(index),
+		values: hours.map(() => 10),
+		negative: hours.map(() => -5),
+	}));
+
+	// Act
+	renderPanel({
+		type: "stacked-line",
+		positions: { kind: "time", snapshots: hours },
+		entries,
+	});
+
+	// Assert
+	expect(screen.getByRole("img", { name: "Dispatch" })).toBeVisible();
+});
+
+test.each(["line", "area", "stacked-area", "stacked-line"])(
+	"a %s chart leaves room after its last label",
+	(type) => {
+		// Act
+		const { container } = renderPanel({
+			type: type as ChartType,
+			positions: {
+				kind: "time",
+				snapshots: [
+					{ index: 0, label: "2013-01-01 22:00" },
+					{ index: 1, label: "2013-01-01 23:00" },
+				],
+			},
+			entries: [{ ...WIND, values: [1, 2], negative: [0, 0] }],
+		});
+
+		// Assert
+		const last = [...plot(container).querySelectorAll("text")].find(
+			(text) => text.textContent === "2013-01-01 23:00",
+		);
+		expect(Number(last?.getAttribute("x"))).toBeLessThan(600 - 12 - 20);
+	},
+);
+
+test("a bar chart keeps its unit inside the panel", () => {
+	// Act
+	const { container } = renderPanel({
+		type: "bar",
+		positions: CARRIERS,
+		entries: [{ ...WIND, values: [6845, 5134, 3423] }],
+		unit: "MVA",
+	});
+
+	// Assert
+	const unit = [...plot(container).querySelectorAll("text")].find(
+		(text) => text.textContent === "MVA",
+	);
+	expect(Number(unit?.getAttribute("y"))).toBeLessThan(280 - 8);
+});
+
+test.each(["column", "bar", "line"])(
+	"a %s chart prints its axis text at full strength",
+	(type) => {
+		// Act
+		const { container } = renderPanel({ type: type as ChartType });
+
+		// Assert
+		for (const text of plot(container).querySelectorAll("text")) {
+			expect(text.getAttribute("fill-opacity") ?? "1").toBe("1");
+		}
+	},
+);
 
 test("one entry takes the accent and Other the faint colour", () => {
 	// Act
