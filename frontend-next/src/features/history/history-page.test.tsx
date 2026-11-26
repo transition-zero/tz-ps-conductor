@@ -14,10 +14,12 @@ import {
 	getListAllNetworksMockHandler,
 	getListNetworksMockHandler,
 	getListNetworkVersionsMockHandler,
+	getQueryNetworkValuesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
+	getGetRunMockHandler,
 	getGetRunResponseMock,
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
@@ -930,6 +932,9 @@ test("History opened from its tab shows both regions busy, with no rows or pick 
 			await gate;
 			return { items: versions };
 		}),
+		// The tab's run summary reads the run and its figures when the network holds results.
+		getGetRunMockHandler(),
+		getQueryNetworkValuesMockHandler(),
 	);
 	await renderWithRouter({ initialLocation: `${NETWORK}/visualisation` });
 	await screen.findByRole("heading", { name: "Visualisation" });
