@@ -22,17 +22,23 @@ async function unsolvedNetwork(request: APIRequestContext) {
 	const project = `charts-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 	const network = "grid";
 	const base = `/api/projects/${project}/networks/${network}`;
-	await request.post("/api/projects", { data: { name: project } });
-	await request.post(`/api/projects/${project}/networks`, {
-		data: { name: network, framework: "PyPSA", timesteps: snapshots },
-	});
+	expect(
+		(await request.post("/api/projects", { data: { name: project } })).ok(),
+	).toBe(true);
+	expect(
+		(
+			await request.post(`/api/projects/${project}/networks`, {
+				data: { name: network, framework: "PyPSA", timesteps: snapshots },
+			})
+		).ok(),
+	).toBe(true);
 	const create = (type: string, name: string, body: object) => ({
 		op: "create",
 		type,
 		name,
 		body,
 	});
-	await request.post(`${base}/components:batch`, {
+	const seeded = await request.post(`${base}/components:batch`, {
 		data: {
 			operations: [
 				create("carriers", "gas", { co2_emissions: 0.2, color: "#c2410c" }),
@@ -63,6 +69,7 @@ async function unsolvedNetwork(request: APIRequestContext) {
 			title: "Seed",
 		},
 	});
+	expect(seeded.ok()).toBe(true);
 	const series = await request.patch(`${base}/series`, {
 		data: {
 			generators: {
@@ -106,6 +113,26 @@ const card = (page: Page, id: string) =>
 
 const plot = (page: Page, id: string, name: string | RegExp) =>
 	card(page, id).getByRole("img", { name });
+
+const panels = (page: Page) => [
+	plot(page, "dispatch", /: north$/),
+	plot(page, "dispatch", /: south$/),
+];
+
+const marks = (page: Page) =>
+	Promise.all(panels(page).map((panel) => panel.locator("rect").count()));
+
+// One column of marks per time bucket drawn.
+const buckets = (page: Page) =>
+	Promise.all(
+		panels(page).map((panel) =>
+			panel
+				.locator("rect")
+				.evaluateAll(
+					(rects) => new Set(rects.map((rect) => rect.getAttribute("x"))).size,
+				),
+		),
+	);
 
 const hidden =
 	/^\d+ result charts? (is|are) hidden until this version is solved$/;
@@ -216,23 +243,20 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 		await close(page);
 
 		const dispatch = card(page, "dispatch");
-		const panels = [
-			plot(page, "dispatch", /: north$/),
-			plot(page, "dispatch", /: south$/),
-		];
-		for (const panel of panels) await expect(panel).toBeVisible();
-		const marks = () =>
-			Promise.all(panels.map((panel) => panel.locator("rect").count()));
-		const before = await marks();
+		for (const panel of panels(page)) await expect(panel).toBeVisible();
+		const before = await marks(page);
 		const gas = dispatch.getByRole("button", { name: "gas", exact: true });
 		await expect(gas).toHaveCount(1);
 		await gas.click();
 		await expect(gas).toHaveAttribute("aria-pressed", "false");
 		await expect
 			.poll(async () =>
-				(await marks()).map((count, at) => count < (before[at] ?? 0)),
+				(await marks(page)).map(
+					(count, at) => count > 0 && count < (before[at] ?? 0),
+				),
 			)
 			.toEqual([true, true]);
+		for (const panel of panels(page)) await expect(panel).toBeVisible();
 		await expect(
 			dispatch.getByRole("button", { name: "Show all" }),
 		).toBeVisible();
@@ -250,6 +274,7 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 		});
 		await expect(start).toHaveAttribute("aria-valuenow", "0");
 		await expect(end).toHaveAttribute("aria-valuenow", String(HOURS - 1));
+		const before = await buckets(page);
 		const box = await layer.boundingBox();
 		if (!box) throw new Error("The dispatch chart draws no plot.");
 		const y = box.y + box.height / 2;
@@ -261,12 +286,22 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 		await expect(
 			dispatch.getByRole("button", { name: "Reset zoom" }),
 		).toBeVisible();
+		await expect(start).toHaveAttribute("aria-valuenow", /^\d+$/);
+		await expect(end).toHaveAttribute("aria-valuenow", /^\d+$/);
 		await expect
 			.poll(async () => Number(await start.getAttribute("aria-valuenow")))
 			.toBeGreaterThan(0);
 		await expect
 			.poll(async () => Number(await end.getAttribute("aria-valuenow")))
 			.toBeLessThan(HOURS - 1);
+		for (const panel of panels(page)) await expect(panel).toBeVisible();
+		await expect
+			.poll(async () =>
+				(await buckets(page)).map(
+					(count, at) => count > 1 && count < (before[at] ?? 0),
+				),
+			)
+			.toEqual([true, true]);
 	});
 
 	await test.step("a drag to reorder", async () => {
@@ -310,7 +345,9 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 
 		const added = page.locator("[data-chart-id]").last().getByRole("region");
 		await expect(added.getByText("ƒ Generator.p_nom * 2")).toBeVisible();
-		await expect(added.getByRole("img")).toBeVisible();
+		await expect(
+			added.getByRole("img", { name: "Twice the capacity by component" }),
+		).toBeVisible();
 	});
 
 	await test.step("full view", async () => {
