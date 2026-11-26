@@ -198,7 +198,7 @@ function renderEditor(props: EditorProps = {}) {
 	return { ...rendered, box: screen.getByLabelText("Expression") };
 }
 
-// Each option's parts: the name, then its label and its kind and unit where it has them.
+// Each option's parts: the name, then its label and its kind where it has them.
 function offered() {
 	return within(screen.getByRole("listbox", { name: "Completions" }))
 		.getAllByRole("option")
@@ -211,7 +211,7 @@ test.each([
 	["Ctrl+Space", "{Control>} {/Control}"],
 	["Alt+Space", "{Alt>} {/Alt}"],
 ])(
-	"%s offers a type's attributes, each with its label, kind and unit",
+	"%s offers a type's attributes, each with its label and kind",
 	async (_, keys) => {
 		// Arrange
 		const { box } = renderEditor({ initial: "sum(Generator." });
@@ -226,9 +226,9 @@ test.each([
 		// Assert
 		await waitFor(() =>
 			expect(offered()).toEqual([
-				"p | Active power | variable · MW",
-				"p_nom | Nominal power | variable · MW",
-				"p_max_pu | Max power | input · p.u.",
+				"p | Active power | variable",
+				"p_nom | Nominal power | variable",
+				"p_max_pu | Max power | input",
 				"bus | → Bus",
 			]),
 		);
@@ -290,6 +290,22 @@ test("picking a filter's value writes it quoted", async () => {
 
 	// Assert
 	expect(box).toHaveValue('sum(Generator[carrier="wind"');
+});
+
+test("an option's label is cut to one line, with its whole text on hover", async () => {
+	// Arrange
+	const { box } = renderEditor({ initial: "sum(Generator." });
+	await userEvent.click(box);
+
+	// Act
+	await userEvent.keyboard("{Control>} {/Control}");
+
+	// Assert
+	const label = await within(
+		await screen.findByRole("option", { name: /^p_nom/ }),
+	).findByText("Nominal power");
+	expect(label).toHaveClass("truncate");
+	expect(label).toHaveAttribute("title", "Nominal power");
 });
 
 test("Escape closes the completions and keeps the text", async () => {
@@ -387,8 +403,8 @@ test("in a derived expression a type's dot offers every number it holds, results
 	// Assert
 	await waitFor(() =>
 		expect(offered()).toEqual([
-			"v_nom | V nom | input · kV",
-			"marginal_price | Marginal price | result · €/MWh",
+			"v_nom | V nom | input",
+			"marginal_price | Marginal price | result",
 		]),
 	);
 });
@@ -518,7 +534,7 @@ test("an Escape with the list closed goes on to the page", async () => {
 	expect(reached).toContain("Escape");
 });
 
-test("no attribute is offered until the type's labels and units have loaded", async () => {
+test("no attribute is offered until the type's labels have loaded", async () => {
 	// Arrange
 	let release = () => {};
 	const held = new Promise<void>((resolve) => {
@@ -555,10 +571,7 @@ test("no attribute is offered until the type's labels and units have loaded", as
 	).not.toBeInTheDocument();
 	release();
 	await waitFor(() =>
-		expect(offered()).toEqual([
-			"p | Active power | variable · MW",
-			"bus | → Bus",
-		]),
+		expect(offered()).toEqual(["p | Active power | variable", "bus | → Bus"]),
 	);
 });
 
@@ -693,9 +706,7 @@ test("after a step through a reference, the referenced type's quantities are off
 	await userEvent.keyboard("{Control>} {/Control}");
 
 	// Assert
-	await waitFor(() =>
-		expect(offered()).toEqual(["v_nom | V nom | input · kV"]),
-	);
+	await waitFor(() => expect(offered()).toEqual(["v_nom | V nom | input"]));
 });
 
 test("accepting a value whose quote is not closed keeps the rest of the expression", async () => {
