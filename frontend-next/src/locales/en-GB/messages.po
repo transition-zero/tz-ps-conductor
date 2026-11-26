@@ -1547,6 +1547,7 @@ msgid "Between"
 msgstr "Between"
 
 #: src/features/constraints/custom-constraints.tsx
+#: src/features/constraints/use-global-constraint-results.ts
 msgid "Binding"
 msgstr "Binding"
 
@@ -3382,6 +3383,10 @@ msgid "Loading constraints"
 msgstr "Loading constraints"
 
 #: src/features/networks/constraints-card.tsx
+msgid "Loading custom constraints"
+msgstr "Loading custom constraints"
+
+#: src/features/networks/constraints-card.tsx
 msgid "Loading global constraints"
 msgstr "Loading global constraints"
 
@@ -3679,6 +3684,8 @@ msgid "Next"
 msgstr "Next"
 
 #: src/features/constraints/custom-constraints.tsx
+#: src/features/constraints/global-constraint-figure.tsx
+#: src/features/constraints/use-global-constraint-results.ts
 msgid "No"
 msgstr "No"
 
@@ -3904,6 +3911,10 @@ msgstr "None"
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Not a snapshot on this axis."
 msgstr "Not a snapshot on this axis."
+
+#: src/features/constraints/not-applied.tsx
+msgid "Not applied"
+msgstr "Not applied"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Not blank"
@@ -4480,11 +4491,14 @@ msgstr "Results are for <0>v{solvedNumber}</0>, the last version with results. v
 msgid "Results are for <0>v{solvedNumber}</0>, the last version with results. v{currentNumber} holds no results."
 msgstr "Results are for <0>v{solvedNumber}</0>, the last version with results. v{currentNumber} holds no results."
 
+#: src/features/components/components-page.tsx
 #: src/features/constraints/custom-constraints.tsx
 msgid "Results could not be read."
 msgstr "Results could not be read."
 
 #. placeholder {0}: failure.detail
+#. placeholder {0}: globals.failure.detail
+#: src/features/components/components-page.tsx
 #: src/features/constraints/custom-constraints.tsx
 msgid "Results could not be read. {0}"
 msgstr "Results could not be read. {0}"
@@ -4896,6 +4910,7 @@ msgid "Skip"
 msgstr "Skip"
 
 #: src/features/constraints/custom-constraints.tsx
+#: src/features/constraints/use-global-constraint-results.ts
 msgid "Slack"
 msgstr "Slack"
 
@@ -5728,6 +5743,7 @@ msgstr "V{staleOn} · Stale"
 
 #: src/features/components/set-cells-dialog.tsx
 #: src/features/constraints/custom-constraints.tsx
+#: src/features/constraints/use-global-constraint-results.ts
 #: src/features/runs/option-rows.tsx
 msgid "Value"
 msgstr "Value"
@@ -5904,6 +5920,8 @@ msgid "Yearly"
 msgstr "Yearly"
 
 #: src/features/constraints/custom-constraints.tsx
+#: src/features/constraints/global-constraint-figure.tsx
+#: src/features/constraints/use-global-constraint-results.ts
 msgid "Yes"
 msgstr "Yes"
 

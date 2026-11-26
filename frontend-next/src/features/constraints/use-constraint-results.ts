@@ -1,48 +1,39 @@
 import { useQuery } from "@tanstack/react-query";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
-import { getGetNetworkResultsQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useMemo } from "react";
 import {
 	type ShownResult,
 	shownResult,
 } from "@/features/constraints/constraint-results";
-import { problemOf } from "@/lib/errors";
+import { useNetworkResults } from "@/features/constraints/use-network-results";
 
 export interface ConstraintResults {
 	// By the constraint's saved name; undefined until read, and where none are read.
 	resultOf: (name: string) => ShownResult | undefined;
 	// While a read is under way, a retry after a failure among them.
 	loading: boolean;
-	// Where the read failed other than for want of a solve, with the problem's detail
-	// when it has one.
 	failure?: { detail?: string };
 }
 
 const NOTHING = () => undefined;
 
-/** The results of the version `network` reports, read only while `read`: the caller's word that they are shown and the version is solved. */
+/** The custom constraints' results of the version `network` reports, read only while `read`. */
 export function useConstraintResults(
 	network: Network | undefined,
 	read: boolean,
 ): ConstraintResults {
-	const versionId = network?.version_id ?? undefined;
-	const query = useQuery({
-		...getGetNetworkResultsQueryOptions(
-			network?.project ?? "",
-			network?.name ?? "",
-			{ series: false, ...(versionId !== undefined && { version: versionId }) },
-		),
-		enabled: read && versionId !== undefined,
-	});
+	const { data, loading, failure } = useNetworkResults(
+		network?.project ?? "",
+		network?.name ?? "",
+		network?.version_id ?? undefined,
+		read,
+	);
 	const capabilities = useQuery({
 		...getGetCapabilitiesQueryOptions(),
 		enabled: read,
 	});
 	const runValues = capabilities.data?.run_measures;
-	// A read that fails after one that answered keeps that answer, which is no longer
-	// the version's to show.
-	const data = query.isError ? undefined : query.data;
 	const resultOf = useMemo(() => {
 		if (data === undefined) return NOTHING;
 		const byName = new Map(
@@ -59,13 +50,5 @@ export function useConstraintResults(
 				: undefined;
 		return (name: string) => byName.get(name) ?? missing;
 	}, [data, runValues]);
-	const problem = problemOf(query.error);
-	return {
-		resultOf,
-		loading: query.isFetching,
-		...(query.error !== null &&
-			problem?.status !== 409 && {
-				failure: problem?.detail ? { detail: problem.detail } : {},
-			}),
-	};
+	return { resultOf, loading, ...(failure !== undefined && { failure }) };
 }

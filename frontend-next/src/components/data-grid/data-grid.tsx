@@ -24,6 +24,7 @@ import {
 	useMemo,
 	useRef,
 } from "react";
+import { cellControl, OWN_CLICK } from "@/components/data-grid/cell-control";
 import {
 	colIdOf,
 	onCellItself,
@@ -247,10 +248,6 @@ function focusOn<TRow>(
 }
 
 const DEFAULT_COLUMN = { sortable: true, resizable: true, minWidth: 100 };
-
-// A click on one of these does its own thing, and does not open the row.
-const OWN_CLICK =
-	"a, button, input, select, textarea, label, [role=button], [role=checkbox], [role=switch], [role=menuitem], [col-id=ag-Grid-SelectionColumn]";
 
 // Pass `columns` as a module constant or a memoised array: a new array on every
 // render re-applies the column definitions and resets sort and width.
@@ -810,10 +807,8 @@ export function DataGrid<TRow>({
 					) {
 						return;
 					}
-					const control = [...target.querySelectorAll(OWN_CLICK)].find(
-						(each) => each.getAttribute("tabindex") !== "-1",
-					);
-					if (control instanceof HTMLElement) {
+					const control = cellControl(target);
+					if (control !== undefined) {
 						if (control.matches("a, button")) {
 							control.click();
 						} else {
