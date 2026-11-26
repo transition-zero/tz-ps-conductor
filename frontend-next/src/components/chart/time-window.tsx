@@ -59,10 +59,20 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 			: formatLabel(i18n, labelOf(start))
 		: t`${formatLabel(i18n, labelOf(start), { year: !sameYear })} – ${formatLabel(i18n, labelOf(last))}`;
 
+	const seconds = times.some((time) => time % 60_000 !== 0);
 	const toInput = (position: number) =>
-		new Date(times[position] ?? 0).toISOString().slice(0, hour ? 16 : 10);
+		new Date(times[position] ?? 0)
+			.toISOString()
+			.slice(0, seconds ? 19 : hour ? 16 : 10);
+	// A datetime-local value carries seconds only when its step asks for them.
 	const parse = (value: string) =>
-		Date.parse(hour ? `${value}:00Z` : `${value}T00:00Z`);
+		Date.parse(
+			!hour
+				? `${value}T00:00Z`
+				: value.length > 16
+					? `${value}Z`
+					: `${value}:00Z`,
+		);
 	const onFrom = (value: string) => {
 		const at = parse(value);
 		if (Number.isNaN(at)) return;
@@ -135,6 +145,7 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 						<Input
 							id={fromId}
 							type={type}
+							step={seconds ? 1 : undefined}
 							min={toInput(0)}
 							max={toInput(fromMax)}
 							{...field("from")}
@@ -145,6 +156,7 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 						<Input
 							id={toId}
 							type={type}
+							step={seconds ? 1 : undefined}
 							min={toInput(toMin)}
 							max={toInput(count - 1)}
 							{...field("to")}

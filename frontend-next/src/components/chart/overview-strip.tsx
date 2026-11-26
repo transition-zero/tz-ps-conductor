@@ -28,9 +28,13 @@ export function ChartOverviewStrip({
 	const timeWindow = useChartStore((state) => state.window);
 	const zoom = useChartStore((state) => state.zoom);
 	const strip = useRef<HTMLDivElement>(null);
-	const drag = useRef<{ edge: Edge; x: number; from: number; to: number }>(
-		null,
-	);
+	const drag = useRef<{
+		pointer: number;
+		edge: Edge;
+		x: number;
+		from: number;
+		to: number;
+	}>(null);
 	const count = labels.length;
 	const [start, end] = windowBounds(timeWindow, count);
 	const last = end - 1;
@@ -69,20 +73,26 @@ export function ChartOverviewStrip({
 		}
 	};
 	const press = (edge: Edge) => (event: PointerEvent<HTMLElement>) => {
-		if (event.button !== 0) return;
+		if (event.button !== 0 || drag.current) return;
 		event.stopPropagation();
 		event.currentTarget.setPointerCapture?.(event.pointerId);
-		drag.current = { edge, x: event.clientX, from: start, to: last };
+		drag.current = {
+			pointer: event.pointerId,
+			edge,
+			x: event.clientX,
+			from: start,
+			to: last,
+		};
 	};
-	const pointTo = (clientX: number) => {
+	const pointTo = (event: PointerEvent<HTMLElement>) => {
 		const current = drag.current;
 		const width = strip.current?.getBoundingClientRect().width ?? 0;
-		if (!current || width <= 0) return;
-		const by = Math.round(((clientX - current.x) / width) * count);
+		if (current?.pointer !== event.pointerId || width <= 0) return;
+		const by = Math.round(((event.clientX - current.x) / width) * count);
 		move(current.edge, by, current.from, current.to);
 	};
-	const release = () => {
-		drag.current = null;
+	const release = (event: PointerEvent<HTMLElement>) => {
+		if (drag.current?.pointer === event.pointerId) drag.current = null;
 	};
 	const step =
 		(edge: "start" | "end") => (event: KeyboardEvent<HTMLElement>) => {
@@ -138,15 +148,16 @@ export function ChartOverviewStrip({
 		);
 	};
 
+	if (count === 0) return null;
 	return (
 		<div
 			ref={strip}
 			data-slot="chart-overview"
 			className="relative h-8.5 min-w-0 flex-1 touch-none select-none"
-			onPointerMove={(event) => pointTo(event.clientX)}
+			onPointerMove={pointTo}
 			onPointerUp={(event) => {
-				pointTo(event.clientX);
-				release();
+				pointTo(event);
+				release(event);
 			}}
 			onPointerCancel={release}
 			onLostPointerCapture={release}

@@ -17,7 +17,12 @@ import {
 	WIDTH,
 	WIND,
 } from "@/components/chart/testing";
-import { fireEvent, renderWithQuery as render, userEvent } from "@/test/render";
+import {
+	fireEvent,
+	renderWithQuery as render,
+	screen,
+	userEvent,
+} from "@/test/render";
 
 function renderChart(props: Partial<ChartProps> = {}) {
 	stubPlotRect(WIDTH, HEIGHT);
@@ -239,6 +244,39 @@ test("dragging a handle's painted grip moves its edge", () => {
 	// Assert
 	expect(grip.className).not.toContain("pointer-events-none");
 	expect(onWindowChange).toHaveBeenLastCalledWith({ offset: 12, length: 36 });
+});
+
+test("another pointer neither ends nor takes over a strip drag", () => {
+	// Arrange
+	const onWindowChange = vi.fn<(window: ChartWindow | null) => void>();
+	renderChart({ onWindowChange });
+	const { end } = handles();
+	fireEvent.pointerDown(end, { pointerId: 1, clientX: WIDTH, button: 0 });
+
+	// Act
+	fireEvent.pointerDown(handles().start, {
+		pointerId: 2,
+		clientX: 0,
+		button: 0,
+	});
+	fireEvent.pointerUp(end, { pointerId: 2, clientX: WIDTH - 12 * STRIP_SLOT });
+
+	// Assert
+	expect(onWindowChange).not.toHaveBeenCalled();
+
+	// Act
+	fireEvent.pointerUp(end, { pointerId: 1, clientX: WIDTH - 12 * STRIP_SLOT });
+
+	// Assert
+	expect(onWindowChange).toHaveBeenLastCalledWith({ offset: 0, length: 36 });
+});
+
+test("an empty period has no strip", () => {
+	// Act
+	renderChart({ period: [], silhouette: [] });
+
+	// Assert
+	expect(screen.queryAllByRole("slider")).toEqual([]);
 });
 
 test("the strip has no accessibility violations", async () => {
