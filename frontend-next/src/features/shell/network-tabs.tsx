@@ -5,6 +5,7 @@ import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/c
 import { TabLink } from "@/components/tab-link";
 import { DraftHeaderControls } from "@/features/drafts/draft-header-controls";
 import { RunControls } from "@/features/runs/run-controls";
+import { useLandingToast } from "@/features/runs/use-landing-toast";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
 import { NetworkMenu } from "@/features/shell/network-menu";
 import { RestoreVersion } from "@/features/shell/restore-version";
@@ -25,6 +26,7 @@ export function NetworkTabs() {
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const keepsHistory = keepsNetworkHistory(capabilities.data);
 	const links = tabLinks(project, name, readOnly?.version_id ?? null);
+	useLandingToast(project, name);
 	const tabs = [
 		{ label: t`Overview`, Icon: CustomGauge, link: links.overview },
 		{ label: t`Map`, Icon: CustomMap, link: links.map },

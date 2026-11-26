@@ -9,9 +9,16 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetFrameworkComponentTypeQueryOptions,
+	getGetFrameworkQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import type { ReactNode } from "react";
+import {
+	CUSTOM_CONSTRAINTS,
+	GLOBAL_CONSTRAINTS,
+} from "@/features/constraints/constants";
+import { useSaveVersion } from "@/features/drafts/use-save-version";
+import { FieldHelp } from "@/features/forms/field-help";
 import { ReadFailed } from "@/features/networks/read-failed";
 import {
 	type FieldDefaults,
@@ -32,7 +39,6 @@ import { ArrowRight, ChevronRight } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
 
 const SHOWN = 5;
-const GLOBAL = "global_constraints";
 
 function text(value: unknown) {
 	return typeof value === "string" && value !== "" ? value : null;
@@ -50,34 +56,81 @@ function Section({ label, children }: { label: string; children: ReactNode }) {
 const LIST =
 	"flex flex-col divide-y overflow-hidden rounded-lg bg-background text-sm";
 
-function CustomRows({ constraints }: { constraints: Constraint[] }) {
+function CustomRows({
+	constraints,
+	project,
+	name,
+	version,
+}: {
+	constraints: Constraint[];
+	project: string;
+	name: string;
+	version?: string;
+}) {
 	const { t, i18n } = useLingui();
+	const link = componentTypeLink(
+		project,
+		name,
+		version ?? null,
+		CUSTOM_CONSTRAINTS,
+	);
 	return (
-		<>
-			<ul
-				aria-label={t({ message: "Custom", context: "constraints" })}
-				className={LIST}
-			>
-				{constraints.slice(0, SHOWN).map((constraint) => (
-					<li
-						key={constraint.name}
-						className="flex min-w-0 flex-col gap-0.5 px-3 py-2.5"
+		<ul
+			aria-label={t({ message: "Custom", context: "constraints" })}
+			className={LIST}
+		>
+			{constraints.slice(0, SHOWN).map((constraint) => (
+				<li
+					key={constraint.name}
+					className="group flex items-center gap-1 pe-3 transition-colors hover:bg-foreground/5"
+				>
+					<Link
+						{...link}
+						onClick={(event) => {
+							// A click that opens elsewhere would leave the target for a later visit.
+							if (
+								event.button !== 0 ||
+								event.metaKey ||
+								event.ctrlKey ||
+								event.shiftKey ||
+								event.altKey
+							)
+								return;
+							useSaveVersion.getState().goTo({
+								project,
+								name,
+								version,
+								type: CUSTOM_CONSTRAINTS,
+								key: constraint.name,
+								field: "name",
+							});
+						}}
+						className="flex min-w-0 flex-1 items-center gap-3 py-2.5 ps-3"
 					>
-						<span className="font-medium wrap-anywhere text-foreground">
+						<span className="min-w-0 flex-1 font-medium wrap-anywhere text-foreground">
 							{constraint.name}
 						</span>
-						<span className="font-mono text-xs wrap-anywhere text-foreground-secondary">
+						<ChevronRight className="size-3.5 shrink-0 text-foreground-faint opacity-0 transition-opacity group-hover:opacity-100" />
+					</Link>
+					<FieldHelp label={constraint.name}>
+						<code className="font-mono text-xs whitespace-pre-wrap">
 							{constraint.expression}
-						</span>
-					</li>
-				))}
-			</ul>
+						</code>
+					</FieldHelp>
+				</li>
+			))}
 			{constraints.length > SHOWN && (
-				<p className="px-3 text-sm text-muted-foreground">
-					{t`${i18n.number(constraints.length - SHOWN)} more`}
-				</p>
+				<li>
+					<Link
+						{...link}
+						className="flex items-center gap-1 px-3 py-2 font-medium text-foreground-secondary hover:text-foreground"
+					>
+						{t`${i18n.number(constraints.length - SHOWN)} more`}
+						<ArrowRight className="size-3.5" />
+					</Link>
+				</li>
 			)}
-		</>
+		</ul>
 	);
 }
 
@@ -182,17 +235,23 @@ export function ConstraintsCard({
 	const types = useQuery(
 		getListFrameworkComponentTypesQueryOptions(network.framework),
 	);
-	const declared = types.data?.items.some((type) => type.url_token === GLOBAL);
+	const framework = useQuery(getGetFrameworkQueryOptions(network.framework));
+	const declared = types.data?.items.some(
+		(type) => type.url_token === GLOBAL_CONSTRAINTS,
+	);
 	const typesFailed = types.isError && declared === undefined;
 	const globals = useQuery({
-		...getListComponentsQueryOptions(project, name, GLOBAL, {
+		...getListComponentsQueryOptions(project, name, GLOBAL_CONSTRAINTS, {
 			limit: SHOWN,
 			...(version === undefined ? {} : { version }),
 		}),
 		enabled: declared === true,
 	});
 	const description = useQuery({
-		...getGetFrameworkComponentTypeQueryOptions(network.framework, GLOBAL),
+		...getGetFrameworkComponentTypeQueryOptions(
+			network.framework,
+			GLOBAL_CONSTRAINTS,
+		),
 		enabled: declared === true,
 	});
 	if (
@@ -200,8 +259,17 @@ export function ConstraintsCard({
 		problemOf(globals.error)?.type === "/problems/network-not-found"
 	)
 		throw notFound();
-	const custom = network.constraints ?? [];
-	const link = componentTypeLink(project, name, version ?? null, GLOBAL);
+	const takesCustom = framework.data?.supports_constraints;
+	const custom = takesCustom === true ? (network.constraints ?? []) : [];
+	const customFailed = takesCustom === undefined && framework.isError;
+	const customPending = takesCustom === undefined && !customFailed;
+	const noCustom = takesCustom !== undefined && custom.length === 0;
+	const link = componentTypeLink(
+		project,
+		name,
+		version ?? null,
+		GLOBAL_CONSTRAINTS,
+	);
 	const failed =
 		typesFailed ||
 		(declared === true && (globals.isError || description.isError));
@@ -256,6 +324,31 @@ export function ConstraintsCard({
 			<p className="text-sm text-muted-foreground">{t`No global constraints.`}</p>
 		);
 
+	let customBody: ReactNode = null;
+	if (customFailed)
+		customBody = (
+			<ReadFailed
+				error={framework.error}
+				onRetry={() => void framework.refetch()}
+			/>
+		);
+	else if (customPending) customBody = skeleton(t`Loading custom constraints`);
+	else if (custom.length > 0)
+		customBody = (
+			<CustomRows
+				constraints={custom}
+				project={project}
+				name={name}
+				version={version}
+			/>
+		);
+	else if (takesCustom)
+		customBody = (
+			<p className="text-sm text-muted-foreground">
+				{t`No custom constraints.`}
+			</p>
+		);
+
 	return (
 		<Card>
 			<CardHeader>
@@ -273,21 +366,17 @@ export function ConstraintsCard({
 				)}
 			</CardHeader>
 			<CardContent className="flex flex-col gap-4">
-				{custom.length === 0 && pending ? (
+				{pending && (customPending || noCustom) ? (
 					skeleton(t`Loading constraints`)
-				) : custom.length === 0 && noGlobal ? (
+				) : noCustom && noGlobal ? (
 					<p className="text-sm text-muted-foreground">{t`No constraints.`}</p>
 				) : (
 					<>
-						<Section label={t({ message: "Custom", context: "constraints" })}>
-							{custom.length > 0 ? (
-								<CustomRows constraints={custom} />
-							) : (
-								<p className="text-sm text-muted-foreground">
-									{t`No custom constraints.`}
-								</p>
-							)}
-						</Section>
+						{customBody !== null && (
+							<Section label={t({ message: "Custom", context: "constraints" })}>
+								{customBody}
+							</Section>
+						)}
 						{declared === undefined && !failed
 							? skeleton(t`Loading global constraints`)
 							: (declared || failed) && (

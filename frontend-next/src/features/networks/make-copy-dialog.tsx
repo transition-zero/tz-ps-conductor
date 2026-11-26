@@ -57,7 +57,9 @@ export function MakeCopyDialog() {
 					<>
 						<DialogHeader>
 							<DialogTitle>{t`Make a copy`}</DialogTitle>
-							<DialogDescription>{source.name}</DialogDescription>
+							<DialogDescription className="wrap-anywhere">
+								{source.name}
+							</DialogDescription>
 						</DialogHeader>
 						<MakeCopyLoader
 							key={`${source.project}/${source.name}/${source.versionId ?? ""}`}
@@ -192,7 +194,7 @@ function MakeCopyForm({
 				if (!form.state.isSubmitting && form.state.values.name.trim() !== "")
 					void form.handleSubmit();
 			}}
-			className="grid gap-4"
+			className="grid grid-cols-1 gap-4"
 		>
 			{problem !== undefined && (
 				<p

@@ -1,5 +1,5 @@
 import type { I18n } from "@lingui/core";
-import { msg, t } from "@lingui/core/macro";
+import { msg, plural, t } from "@lingui/core/macro";
 import type { QueryClient } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
@@ -13,14 +13,24 @@ import {
 	type IncomingReference,
 	type Network,
 	ParameterGroup,
+	type PortFamily,
 	type TypeSection,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkSeriesIndexQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetFrameworkComponentTypeQueryOptions,
+	getGetFrameworkQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import type { CellRange } from "@/components/data-grid";
+import type {
+	CellRange,
+	DataGridHandle,
+	KeptEdit,
+} from "@/components/data-grid";
+import {
+	CUSTOM_CONSTRAINTS,
+	GLOBAL_CONSTRAINTS,
+} from "@/features/constraints/constants";
 import {
 	type Attributes,
 	type Draft,
@@ -39,6 +49,7 @@ import { shownValue } from "@/features/drafts/utils";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { unboundedAsNumber } from "@/lib/format-number";
+import { toast } from "@/ui/toast";
 
 export function componentRowsQueryOptions(
 	project: string,
@@ -101,11 +112,14 @@ export interface TypeListSection {
 }
 
 // `added` holds the types the draft creates a row of, which a when_present type counts
-// as presence though `counts` holds only the saved rows.
+// as presence though `counts` holds only the saved rows. `custom`, the count of the
+// network's custom constraints, lists them after Global constraints, else last in the
+// Network section; undefined, they are not listed.
 interface TypeSectionsOptions {
 	all: boolean;
 	shown?: string;
 	added?: ReadonlySet<string>;
+	custom?: number;
 }
 
 function inListOrder(
@@ -175,7 +189,7 @@ function listedTokens(
 export function typeSections(
 	declared: readonly ComponentTypeSummary[],
 	counts: Readonly<Record<string, number>>,
-	{ all, shown, added }: TypeSectionsOptions,
+	{ all, shown, added, custom }: TypeSectionsOptions,
 ): { sections: TypeListSection[]; hides: boolean } {
 	const ordered = inListOrder(declared);
 	const listed = listedTokens(ordered, counts, { all, shown, added });
@@ -198,6 +212,31 @@ export function typeSections(
 		if (parent) parent.children.push(entry);
 		else if (last?.slug === display.section.slug) last.types.push(entry);
 		else sections.push({ slug: display.section.slug, types: [entry] });
+	}
+	if (custom !== undefined) {
+		const entry: ListedType = {
+			token: CUSTOM_CONSTRAINTS,
+			glyph: "custom_constraint",
+			count: custom,
+			advanced: false,
+			children: [],
+		};
+		const network = sections.filter(({ slug }) => slug === "network").at(-1);
+		const other = sections.findIndex(({ slug }) => slug === "other");
+		if (network !== undefined) {
+			const global = network.types.findIndex(
+				({ token }) => token === GLOBAL_CONSTRAINTS,
+			);
+			network.types.splice(
+				global === -1 ? network.types.length : global + 1,
+				0,
+				entry,
+			);
+		} else
+			sections.splice(other === -1 ? sections.length : other, 0, {
+				slug: "network",
+				types: [entry],
+			});
 	}
 	return {
 		sections,
@@ -240,6 +279,63 @@ export async function loadComponentTypes(
 	}
 }
 
+/** Exports the rows a Components tab grid shows as CSV, and says how many it wrote. */
+export function exportShown(
+	grid: DataGridHandle | null,
+	{
+		type,
+		allColumns,
+		shown,
+		total,
+		narrowed,
+		lower,
+		i18n,
+	}: {
+		type: string;
+		allColumns: boolean;
+		shown: number;
+		total: number;
+		narrowed: boolean;
+		// The rows' noun inside a sentence.
+		lower: string;
+		i18n: I18n;
+	},
+) {
+	if (grid === null) return;
+	grid.exportCsv({
+		fileName: narrowed ? `${type}-filtered` : type,
+		allColumns,
+	});
+	const of = i18n.number(total);
+	const count = i18n.number(shown);
+	toast.add({
+		title: plural(shown, {
+			one: "Exported # row as CSV",
+			other: "Exported # rows as CSV",
+		}),
+		description: narrowed
+			? t`Filtered view: ${count} of ${of} ${lower}`
+			: undefined,
+		type: "success",
+	});
+}
+
+/** Whether the Components tab has a page for `type`: a type the framework declares, or custom constraints where it takes them. */
+export async function hasTypePage(
+	queryClient: QueryClient,
+	framework: string,
+	types: readonly ComponentTypeSummary[],
+	type: string,
+): Promise<boolean> {
+	if (type !== CUSTOM_CONSTRAINTS)
+		return types.some(({ url_token }) => url_token === type);
+	const { supports_constraints } = await queryClient.query({
+		...getGetFrameworkQueryOptions(framework),
+		staleTime: "static",
+	});
+	return supports_constraints;
+}
+
 // attribute -> component name -> how many steps its series holds
 export type TypeSeries = Readonly<
 	Record<string, Readonly<Record<string, number>>>
@@ -270,6 +366,64 @@ function memberField(
 		required: false,
 		default_rank: null,
 	};
+}
+
+// The name the backend gave field `key` before fields were named by hand: the key
+// title-cased as Python's `str.title()` does it.
+function legacyDisplayName(key: string): string {
+	return key
+		.replaceAll("_", " ")
+		.toLowerCase()
+		.replace(
+			/(^|[^a-z])([a-z])/g,
+			(_, before: string, letter: string) => before + letter.toUpperCase(),
+		);
+}
+
+/**
+ * The key whose legacy display name `text` is, so an import still accepts a file headed
+ * that way. Only a field or a port's key may be looked up by it: `Name` or
+ * `Component Type` is a column of a file's own, not a legacy name.
+ *
+ * @example legacyKey("P Nom") // "p_nom"; legacyKey("Co2 Emissions") is "co2_emissions"
+ */
+export function legacyKey(text: string): string | undefined {
+	const key = text.toLowerCase().replaceAll(" ", "_");
+	return legacyDisplayName(key) === text ? key : undefined;
+}
+
+// The port number `text` names when `name` is a base's display name: the name with the
+// number in place of a trailing one, else after a space, as `memberField` names a member.
+function portIn(name: string, text: string): string | undefined {
+	const stem = /\d$/.test(name) ? name.replace(/\d+$/, "") : `${name} `;
+	const port = text.startsWith(stem) ? text.slice(stem.length) : "";
+	return isPortNumber(port) ? port : undefined;
+}
+
+/**
+ * The port number of the member of `family` whose legacy display name `text` is, as
+ * `memberField` would name it from the base's legacy name.
+ *
+ * @example legacyPort(link.cyclic_delay, "Cyclic Delay 2") // "2"; "Bus2" for bus1's is "2"
+ */
+export function legacyPort(
+	family: PortFamily,
+	text: string,
+): string | undefined {
+	return portIn(legacyDisplayName(family.base), text);
+}
+
+/**
+ * The port number of the member whose display name `text` is, as `memberField` names it
+ * from `base`'s display name, whether or not a row holds that member.
+ *
+ * @example displayedPort(bus1, "Bus 2") // "2" for a base named "Bus 1"
+ */
+export function displayedPort(
+	base: FieldDescription,
+	text: string,
+): string | undefined {
+	return portIn(base.display_name, text);
 }
 
 /**
@@ -1415,3 +1569,17 @@ export const signatureOf = (error: unknown) => {
 		problem?.detail ?? (error instanceof Error ? error.message : null),
 	]);
 };
+
+/** "N cells not written", counting every cell of the skipped entries. */
+export function notWritten(skipped: readonly SkippedCells[]) {
+	const count = skipped.reduce((sum, each) => sum + each.cells, 0);
+	return plural(count, {
+		one: "# cell not written",
+		other: "# cells not written",
+	});
+}
+
+/** What the grid waits for after an edit sets `field` to `value`, which a reset can leave unmatched. */
+export const keptAs = (field: string, value: unknown): KeptEdit<DraftRow> => ({
+	landed: (row) => sameValue(row.body[field] ?? null, value),
+});
