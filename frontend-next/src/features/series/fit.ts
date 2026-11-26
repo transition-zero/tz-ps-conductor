@@ -1,0 +1,1345 @@
+import { plural, t } from "@lingui/core/macro";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
+import { i18n } from "@/i18n";
+import { type CsvRead, type CsvTable, parseCsv, readValue } from "@/lib/csv";
+import { unguardFormula } from "@/lib/formula-guard";
+import { andList } from "./list";
+
+export type YearMatch = "calendar" | "position";
+export type Between = "line" | "hold";
+export type Finer = "mean" | "timestep";
+
+export interface FitChoices {
+	years: YearMatch;
+	between: Between;
+	finer: Finer;
+}
+
+export type TimeAxis =
+	| {
+			kind: "dated";
+			labels: readonly string[];
+			// Milliseconds since the epoch, each label read as UTC.
+			times: Float64Array;
+			step: number;
+	  }
+	| { kind: "labels"; labels: readonly string[] };
+
+export interface FitColumns {
+	time: number;
+	values: readonly number[];
+}
+
+interface DatedFile {
+	kind: "dated";
+	start: number;
+	end: number;
+	step: number;
+	zones: string[];
+	repeated: number[];
+	missing: number[];
+	yearsDiffer: boolean;
+	fileYear: number;
+	axisYear: number;
+	// Axis leap years whose 29 February takes the file's 28 February.
+	fromFebruary28: number[];
+	// File years whose 29 February no axis year has.
+	leftOutLeapDays: number[];
+	finer: boolean;
+	outside: number;
+	offGrid: number;
+	// Set when the file's dates are in a locale's form.
+	dateOrder: DateOrder | undefined;
+}
+
+interface LabelFile {
+	kind: "labels";
+	repeated: string[];
+	offAxis: number;
+}
+
+export type FileFacts = DatedFile | LabelFile;
+
+export interface FittedColumn {
+	column: number;
+	header: string | undefined;
+	values: ExtendedFloat[];
+	// The file's value at each of `Fit.pointXs`; NaN where the cell is empty or not finite.
+	pointValues: Float64Array;
+	empty: number;
+	filled: number;
+	heldStart: number;
+	heldEnd: number;
+}
+
+export type FittedColumnRead =
+	| FittedColumn
+	| { column: number; header: string | undefined; problem: string };
+
+export interface Fit {
+	axis: TimeAxis;
+	file: FileFacts;
+	choices: FitChoices;
+	// The network a copy came from; undefined for a file.
+	source: string | undefined;
+	rows: number;
+	headers: string[] | undefined;
+	// The file's times moved onto the axis: seconds since the epoch on a dated axis, the
+	// axis position on a label axis; NaN where a time is left out.
+	pointXs: Float64Array;
+	offers: { years: boolean; between: boolean; finer: boolean };
+	columns: FittedColumnRead[];
+}
+
+export type FitRead = Fit | { problem: string };
+
+const ISO =
+	/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?)?(Z|[+-]\d{2}(?::?\d{2})?)?$/i;
+
+export const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+
+// A spreadsheet saves dates in its locale's form: 13/01/2030 0:00, 1/13/2030 12:00 AM or
+// 13.01.2030 00:00:00. Which part is the day is decided for a whole file.
+const LOCALE =
+	/^(\d{1,2})([/.-])(\d{1,2})\2(\d{4})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?(?:\s*([AP])M)?)?$/i;
+
+type DateOrder = "day" | "month";
+
+const example = () =>
+	t(
+		i18n,
+	)`Write times as 2030-01-01T00:00, 2030-01-01 00:00:00, 01/01/2030 00:00 or 2030-01-01T00:00+01:00.`;
+
+interface Instant {
+	time: number;
+	// `+01:00` for a time given an offset other than UTC's.
+	zone: string | undefined;
+}
+
+function isLeap(year: number): boolean {
+	return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+function daysIn(year: number, month: number): number {
+	return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+type DateParts = [number, number, number, number, number, number];
+
+function buildInstant(
+	[year, month, day, hour, minute, second]: DateParts,
+	fraction: string,
+): number | undefined {
+	if (
+		month < 1 ||
+		month > 12 ||
+		day < 1 ||
+		day > daysIn(year, month) ||
+		hour > 23 ||
+		minute > 59 ||
+		second > 59
+	) {
+		return undefined;
+	}
+	const millis = Math.round(Number(`0.${fraction || "0"}`) * 1000);
+	return Date.UTC(year, month - 1, day, hour, minute, second, millis);
+}
+
+function readLocaleInstant(
+	text: string,
+	order: DateOrder,
+): Instant | undefined {
+	const match = LOCALE.exec(text);
+	if (match === null) {
+		return undefined;
+	}
+	const [
+		,
+		first,
+		,
+		second,
+		y,
+		h = "0",
+		mi = "00",
+		s = "00",
+		fraction = "",
+		half,
+	] = match;
+	const [day, month] = order === "day" ? [first, second] : [second, first];
+	let hour = Number(h);
+	if (half !== undefined) {
+		if (hour < 1 || hour > 12) {
+			return undefined;
+		}
+		hour = (hour % 12) + (/^p$/i.test(half) ? 12 : 0);
+	}
+	const time = buildInstant(
+		[Number(y), Number(month), Number(day), hour, Number(mi), Number(s)],
+		fraction,
+	);
+	return time === undefined ? undefined : { time, zone: undefined };
+}
+
+/** ISO 8601, or with `order` also a locale's day-first or month-first form. */
+export function readInstant(
+	text: string,
+	order?: DateOrder,
+): Instant | undefined {
+	const match = ISO.exec(text);
+	if (match === null) {
+		return order === undefined ? undefined : readLocaleInstant(text, order);
+	}
+	const [, y, mo, d, h = "00", mi = "00", s = "00", fraction = "", zone] =
+		match;
+	const local = buildInstant(
+		[y, mo, d, h, mi, s].map(Number) as DateParts,
+		fraction,
+	);
+	if (local === undefined) {
+		return undefined;
+	}
+	if (zone === undefined || /^z$/i.test(zone)) {
+		return { time: local, zone: undefined };
+	}
+	const [, sign, oh = "00", om = "00"] =
+		/^([+-])(\d{2}):?(\d{2})?$/.exec(zone) ?? [];
+	if (Number(oh) > 23 || Number(om) > 59) {
+		return undefined;
+	}
+	const offset = (Number(oh) * 60 + Number(om)) * 60_000;
+	if (offset === 0) {
+		return { time: local, zone: undefined };
+	}
+	return {
+		time: sign === "-" ? local + offset : local - offset,
+		zone: `${sign}${oh}:${om}`,
+	};
+}
+
+function isDateShaped(text: string): boolean {
+	return ISO.test(text) || LOCALE.test(text);
+}
+
+function readsAsTime(text: string): boolean {
+	return (
+		readInstant(text, "day") !== undefined ||
+		readInstant(text, "month") !== undefined
+	);
+}
+
+// The browser's own locale, since a spreadsheet saves in the operating system's, not the
+// app's. The part that differs between two days of one month is the day.
+function browserDateOrder(): DateOrder {
+	const digits = (day: number) =>
+		new Date(2000, 0, day)
+			.toLocaleDateString(navigator.language, {
+				day: "numeric",
+				month: "numeric",
+			})
+			.match(/\p{Nd}+/gu) ?? [];
+	const [first, second] = [digits(31), digits(30)];
+	return first[0] !== second[0] ? "day" : "month";
+}
+
+// `order` is undefined when no time is in a locale's form.
+function readDateOrder(
+	body: readonly Point[],
+	time: number,
+): { order: DateOrder | undefined } | { problem: string } {
+	let local = false;
+	let dayFirst: { row: number; text: string } | undefined;
+	let monthFirst: { row: number; text: string } | undefined;
+	for (const { row, cells } of body) {
+		const text = cell(cells, time);
+		const match = LOCALE.exec(text);
+		if (match === null) {
+			continue;
+		}
+		local = true;
+		const [first, second] = [Number(match[1]), Number(match[3])];
+		if (first > 12 && second <= 12) {
+			dayFirst ??= { row, text };
+		}
+		if (second > 12 && first <= 12) {
+			monthFirst ??= { row, text };
+		}
+	}
+	if (dayFirst !== undefined && monthFirst !== undefined) {
+		const [first, second] =
+			dayFirst.row < monthFirst.row
+				? [
+						{ ...dayFirst, part: "day" as const },
+						{ ...monthFirst, part: "month" as const },
+					]
+				: [
+						{ ...monthFirst, part: "month" as const },
+						{ ...dayFirst, part: "day" as const },
+					];
+		const words = { day: t(i18n)`day`, month: t(i18n)`month` };
+		return {
+			problem: t(
+				i18n,
+			)`Row ${i18n.number(first.row)}'s date ${first.text} puts the ${words[first.part]} first, but row ${i18n.number(second.row)}'s ${second.text} puts the ${words[second.part]} first.`,
+		};
+	}
+	if (!local) {
+		return { order: undefined };
+	}
+	return {
+		order: dayFirst ? "day" : monthFirst ? "month" : browserDateOrder(),
+	};
+}
+
+function modeStep(times: readonly number[]): number {
+	const counts = new Map<number, number>();
+	let best = 0;
+	let most = 0;
+	for (let index = 1; index < times.length; index += 1) {
+		const step = (times[index] as number) - (times[index - 1] as number);
+		const count = (counts.get(step) ?? 0) + 1;
+		counts.set(step, count);
+		if (count > most || (count === most && step < best)) {
+			best = step;
+			most = count;
+		}
+	}
+	return best;
+}
+
+export function readAxis(labels: readonly string[]): TimeAxis {
+	const times = new Float64Array(labels.length);
+	for (const [index, label] of labels.entries()) {
+		const instant = readInstant(label.trim());
+		if (instant === undefined) {
+			return { kind: "labels", labels };
+		}
+		times[index] = instant.time;
+	}
+	const step =
+		times.length > 1 ? (times[1] as number) - (times[0] as number) : 0;
+	for (let index = 1; index < times.length; index += 1) {
+		if (
+			step <= 0 ||
+			(times[index] as number) - (times[index - 1] as number) !== step
+		) {
+			return { kind: "labels", labels };
+		}
+	}
+	return labels.length === 0
+		? { kind: "labels", labels }
+		: { kind: "dated", labels, times, step };
+}
+
+function cell(cells: readonly string[], column: number): string {
+	return unguardFormula((cells[column] ?? "").trim());
+}
+
+// A component may be named like a spreadsheet's date, so those count as names here;
+// the callers rule out a date under the time column.
+function isHeader(cells: readonly string[], delimiter: string): boolean {
+	return (
+		cells.some((text) => text.trim() !== "") &&
+		cells.every(
+			(text) =>
+				readValue(text, delimiter) === undefined &&
+				readInstant(unguardFormula(text.trim())) === undefined,
+		)
+	);
+}
+
+/** The first row's names, when it holds no value and no time. */
+export function tableHeaders(table: CsvTable): string[] | undefined {
+	const [first, second] = table.rows;
+	// A date under the second row's time column makes the first row data, wherever
+	// that column sits; a component named like a date heads a value column instead.
+	const time =
+		second?.cells.findIndex((_, index) =>
+			readsAsTime(cell(second.cells, index)),
+		) ?? -1;
+	return first !== undefined &&
+		isHeader(first.cells, table.delimiter) &&
+		!(time >= 0 && isDateShaped(cell(first.cells, time)))
+		? Array.from({ length: table.columns }, (_, index) =>
+				cell(first.cells, index),
+			)
+		: undefined;
+}
+
+/**
+ * Reads a CSV, with a second header row (region, then technology) joined into the first,
+ * one name per column with a space between the parts. A first-row name over blank cells
+ * heads them too, as a merged cell is saved, and a pandas frame's third row, the index
+ * name alone above a timed row, names the time column.
+ */
+export function readSeriesTable(text: string): CsvRead {
+	const table = parseCsv(text);
+	if ("problem" in table) {
+		return table;
+	}
+	const [first, second, third] = table.rows;
+	if (
+		first === undefined ||
+		second === undefined ||
+		third === undefined ||
+		!isHeader(first.cells, table.delimiter) ||
+		!isHeader(second.cells, table.delimiter) ||
+		// A date in the body's time column makes the second row data, even one no
+		// calendar has, so the fit refuses it rather than a header hiding it.
+		isDateShaped(
+			cell(second.cells, timeColumnOf({ ...table, rows: table.rows.slice(2) })),
+		)
+	) {
+		return table;
+	}
+	const rest = table.rows.slice(3);
+	const restTime = timeColumnOf({ ...table, rows: rest });
+	const indexName =
+		isHeader(third.cells, table.delimiter) &&
+		third.cells.filter((text) => text.trim() !== "").length === 1 &&
+		cell(third.cells, restTime) !== "" &&
+		readsAsTime(cell(rest[0]?.cells ?? [], restTime))
+			? third
+			: undefined;
+	const body = table.rows.slice(indexName === undefined ? 2 : 3);
+	const time = timeColumnOf({ ...table, rows: body });
+	let region = "";
+	const joined = Array.from({ length: table.columns }, (_, index) => {
+		if (index === time) {
+			return indexName === undefined
+				? [cell(first.cells, index), cell(second.cells, index)]
+						.filter((part) => part !== "")
+						.join(" ")
+				: cell(indexName.cells, index);
+		}
+		region = cell(first.cells, index) || region;
+		return [region, cell(second.cells, index)]
+			.filter((part) => part !== "")
+			.join(" ");
+	});
+	return { ...table, rows: [{ ...first, cells: joined }, ...body] };
+}
+
+export function blankColumns(table: CsvTable): Set<number> {
+	const body =
+		tableHeaders(table) === undefined ? table.rows : table.rows.slice(1);
+	return new Set(
+		Array.from({ length: table.columns }, (_, index) => index).filter((index) =>
+			body.every(({ cells }) => cell(cells, index) === ""),
+		),
+	);
+}
+
+// The first column whose first value row reads as a date and time, else the first.
+export function timeColumnOf(table: CsvTable): number {
+	const row = table.rows[tableHeaders(table) === undefined ? 0 : 1];
+	const found = Array.from({ length: table.columns }, (_, index) =>
+		readsAsTime(cell(row?.cells ?? [], index)),
+	).findIndex(Boolean);
+	return Math.max(found, 0);
+}
+
+// A lone numeric column holding one value per timestep, as a table keyed by the
+// network's own timesteps.
+export function byTimestep(
+	table: CsvTable,
+	labels: readonly string[],
+): CsvTable | undefined {
+	if (table.columns !== 1) {
+		return undefined;
+	}
+	const head = table.rows[0];
+	const headed = tableHeaders(table) !== undefined;
+	const body = headed ? table.rows.slice(1) : table.rows;
+	if (
+		body.length !== labels.length ||
+		body.some(
+			({ cells }) => readValue(cells[0] ?? "", table.delimiter) === undefined,
+		)
+	) {
+		return undefined;
+	}
+	const rows = body.map(({ row, cells }, index) => ({
+		row,
+		cells: [labels[index] ?? "", cells[0] ?? ""],
+	}));
+	return {
+		...table,
+		columns: 2,
+		rows:
+			headed && head !== undefined
+				? [{ row: head.row, cells: ["", head.cells[0] ?? ""] }, ...rows]
+				: rows,
+	};
+}
+
+// A paste or file's value columns when each fits `axis` as it stands: every timestep
+// takes the table's own value at it, so there is nothing to choose, match or fill.
+export function exactFit(
+	table: CsvTable,
+	axis: TimeAxis,
+): FittedColumn[] | undefined {
+	const positional = byTimestep(table, axis.labels);
+	const parsed = positional ?? table;
+	const time = positional === undefined ? timedColumn(parsed, axis) : 0;
+	if (time === undefined) {
+		return undefined;
+	}
+	const blank = blankColumns(parsed);
+	const values = Array.from(
+		{ length: parsed.columns },
+		(_, index) => index,
+	).filter((index) => index !== time && !blank.has(index));
+	if (values.length === 0) {
+		return undefined;
+	}
+	const fit = fitTable(parsed, { time, values }, axis, {
+		years: "calendar",
+		between: "line",
+		finer: "mean",
+	});
+	if ("problem" in fit) {
+		return undefined;
+	}
+	const columns = fit.columns.filter(
+		(column): column is FittedColumn => "values" in column,
+	);
+	const judged =
+		fit.file.kind === "dated" && onAxis(parsed, time, axis)
+			? { ...fit, file: { ...fit.file, zones: [] } }
+			: fit;
+	return columns.length === fit.columns.length &&
+		columns.every((column) => isExactFit(judged, column))
+		? columns
+		: undefined;
+}
+
+// True when each row's time is the axis's own instant at the same position, so a zone
+// the times are written in converts nothing: Copy all of an axis whose labels carry an
+// offset pastes back those same labels.
+function onAxis(table: CsvTable, time: number, axis: TimeAxis): boolean {
+	if (axis.kind !== "dated") {
+		return false;
+	}
+	const body =
+		tableHeaders(table) === undefined ? table.rows : table.rows.slice(1);
+	return (
+		body.length === axis.times.length &&
+		body.every(
+			({ cells }, index) =>
+				readInstant(cell(cells, time))?.time === axis.times[index],
+		)
+	);
+}
+
+// The columns that could hold the times. On a label axis, those whose every cell is a
+// label, and a column of numbers only under a header row, as an axis numbered 0, 1, 2…
+// would otherwise take pasted whole numbers for times; else the first column of dates.
+function timeColumns(table: CsvTable, axis: TimeAxis): number[] {
+	const headed = tableHeaders(table) !== undefined;
+	const body = headed ? table.rows.slice(1) : table.rows;
+	if (body.length === 0) {
+		return [];
+	}
+	const columns = Array.from({ length: table.columns }, (_, index) => index);
+	if (axis.kind === "labels") {
+		const labels = new Set(axis.labels);
+		return columns.filter((index) =>
+			body.every(({ cells }) => {
+				const text = cell(cells, index);
+				return (
+					labels.has(text) &&
+					(headed || readValue(text, table.delimiter) === undefined)
+				);
+			}),
+		);
+	}
+	return columns
+		.filter((index) => readsAsTime(cell(body[0]?.cells ?? [], index)))
+		.slice(0, 1);
+}
+
+function timedColumn(table: CsvTable, axis: TimeAxis): number | undefined {
+	const found = timeColumns(table, axis);
+	return found.length === 1 ? found[0] : undefined;
+}
+
+// Two columns or more, any of which could hold the times, from the first row or the
+// second, as under a header row the reader cannot tell for one; the dialog then shows
+// what it made of the table.
+export function holdsTimes(table: CsvTable, axis: TimeAxis): boolean {
+	return (
+		table.columns > 1 &&
+		(timeColumns(table, axis).length > 0 ||
+			timeColumns({ ...table, rows: table.rows.slice(1) }, axis).length > 0)
+	);
+}
+
+function noNumberIn(rows: readonly number[], name: string): string {
+	const named = rows.slice(0, 5);
+	const more = rows.length - named.length;
+	if (rows.length === 1) {
+		return t(
+			i18n,
+		)`Row ${i18n.number(rows[0] ?? 0)} holds no number in ${name}.`;
+	}
+	const list = andList(named.map((row) => i18n.number(row)));
+	return more > 0
+		? t(
+				i18n,
+			)`Rows ${list}, and ${i18n.number(more)} more, hold no number in ${name}.`
+		: t(i18n)`Rows ${list} hold no number in ${name}.`;
+}
+
+interface Point {
+	row: number;
+	cells: readonly string[];
+}
+
+// A step's file points, the half-open interval [lo, hi) of the sorted points, and the
+// time it reads between points when that interval holds no value.
+interface Slot {
+	lo: number;
+	hi: number;
+	at: number;
+}
+
+interface Layout {
+	file: FileFacts;
+	points: Point[];
+	// Each point's time, in the units `bracket` compares: ms when dated, else position.
+	pointTimes: Float64Array;
+	pointXs: Float64Array;
+	slots: Slot[];
+}
+
+function datedLayout(
+	body: readonly Point[],
+	time: number,
+	axis: Extract<TimeAxis, { kind: "dated" }>,
+	choices: FitChoices,
+	dateOrder: DateOrder | undefined,
+	source?: string,
+): Layout | { problem: string } {
+	const read: { point: Point; time: number }[] = [];
+	const zones = new Set<string>();
+	for (const point of body) {
+		const text = cell(point.cells, time);
+		const instant = readInstant(text, dateOrder);
+		if (instant === undefined) {
+			return {
+				problem:
+					source === undefined
+						? t(
+								i18n,
+							)`Row ${i18n.number(point.row)}'s time ${text} is not a date and time. ${example()}`
+						: t(
+								i18n,
+							)`${source}'s timestep ${i18n.number(point.row)} is not a date and time.`,
+			};
+		}
+		if (instant.zone !== undefined) {
+			zones.add(instant.zone);
+		}
+		read.push({ point, time: instant.time });
+	}
+	read.sort((a, b) => a.time - b.time);
+	const points: Point[] = [];
+	const times: number[] = [];
+	const repeated: number[] = [];
+	for (const { point, time: at } of read) {
+		if (times.at(-1) === at) {
+			if (repeated.at(-1) !== at) {
+				repeated.push(at);
+			}
+			continue;
+		}
+		points.push(point);
+		times.push(at);
+	}
+	const step = modeStep(times);
+	const missing: number[] = [];
+	if (step > 0) {
+		for (let index = 1; index < times.length; index += 1) {
+			const gap = (times[index] as number) - (times[index - 1] as number);
+			if (gap > step && gap % step === 0) {
+				for (
+					let at = (times[index - 1] as number) + step;
+					at < (times[index] as number);
+					at += step
+				) {
+					missing.push(at);
+				}
+			}
+		}
+	}
+	const start = times[0] as number;
+	const end = times.at(-1) as number;
+	const axisStart = axis.times[0] as number;
+	const axisEnd = axis.times.at(-1) as number;
+	const yearsDiffer = end < axisStart || start > axisEnd;
+	const fileYear = new Date((start + end) / 2).getUTCFullYear();
+	const axisYear = new Date((axisStart + axisEnd) / 2).getUTCFullYear();
+	const offset = fileYear - axisYear;
+	const mode = yearsDiffer ? choices.years : "same";
+
+	const fromFebruary28 = new Set<number>();
+	const toFile = (at: number): number => {
+		if (mode === "same") {
+			return at;
+		}
+		if (mode === "position") {
+			return at - axisStart + start;
+		}
+		const date = new Date(at);
+		const year = date.getUTCFullYear() + offset;
+		let day = date.getUTCDate();
+		if (date.getUTCMonth() === 1 && day === 29 && !isLeap(year)) {
+			fromFebruary28.add(date.getUTCFullYear());
+			day = 28;
+		}
+		return Date.UTC(
+			year,
+			date.getUTCMonth(),
+			day,
+			date.getUTCHours(),
+			date.getUTCMinutes(),
+			date.getUTCSeconds(),
+			date.getUTCMilliseconds(),
+		);
+	};
+	const leftOutLeapDays = new Set<number>();
+	const toAxis = (at: number): number => {
+		if (mode === "same") {
+			return at;
+		}
+		if (mode === "position") {
+			return at - start + axisStart;
+		}
+		const date = new Date(at);
+		const year = date.getUTCFullYear() - offset;
+		if (date.getUTCMonth() === 1 && date.getUTCDate() === 29 && !isLeap(year)) {
+			leftOutLeapDays.add(date.getUTCFullYear());
+			return Number.NaN;
+		}
+		date.setUTCFullYear(year);
+		return date.getTime();
+	};
+
+	const pointTimes = Float64Array.from(times);
+	const pointXs = new Float64Array(times.length);
+	let outside = 0;
+	for (const [index, at] of times.entries()) {
+		const x = toAxis(at);
+		if (
+			!Number.isNaN(x) &&
+			(x < axisStart || x >= axisEnd + Math.max(axis.step, 1))
+		) {
+			outside += 1;
+		}
+		pointXs[index] = x / 1000;
+	}
+	const slots: Slot[] = Array.from(axis.times, (at) => {
+		const mapped = toFile(at);
+		return {
+			lo: firstAtLeast(pointTimes, mapped),
+			hi: firstAtLeast(pointTimes, mapped + Math.max(axis.step, 1)),
+			at: mapped,
+		};
+	});
+	const slotTimes = new Set(slots.map((slot) => slot.at));
+	let offGrid = 0;
+	for (const at of pointTimes) {
+		if (!slotTimes.has(at)) {
+			offGrid += 1;
+		}
+	}
+	return {
+		file: {
+			kind: "dated",
+			start,
+			end,
+			step,
+			zones: [...zones].sort(),
+			repeated,
+			missing,
+			yearsDiffer,
+			fileYear,
+			axisYear,
+			fromFebruary28: [...fromFebruary28],
+			leftOutLeapDays: [...leftOutLeapDays],
+			finer: step > 0 && axis.step > 0 && step < axis.step,
+			outside,
+			offGrid,
+			dateOrder,
+		},
+		points,
+		pointTimes,
+		pointXs,
+		slots,
+	};
+}
+
+// A label that reads as a zone-free date-time matches however its seconds and separator
+// are written; any other label matches exactly.
+function labelKey(label: string, dateOrder?: DateOrder): string {
+	const instant = readInstant(label, dateOrder);
+	return instant === undefined || instant.zone !== undefined
+		? label
+		: `@${instant.time}`;
+}
+
+function labelLayout(
+	body: readonly Point[],
+	time: number,
+	axis: Extract<TimeAxis, { kind: "labels" }>,
+	dateOrder: DateOrder | undefined,
+): Layout {
+	const positions = new Map<string, number>();
+	for (const [position, label] of axis.labels.entries()) {
+		positions.set(label, position);
+		const key = labelKey(label);
+		if (!positions.has(key)) {
+			positions.set(key, position);
+		}
+	}
+	const byPosition = new Map<number, Point>();
+	const repeated: string[] = [];
+	let offAxis = 0;
+	for (const point of body) {
+		const label = cell(point.cells, time);
+		const position =
+			positions.get(label) ?? positions.get(labelKey(label, dateOrder));
+		if (position === undefined) {
+			offAxis += 1;
+		} else if (byPosition.has(position)) {
+			repeated.push(label);
+		} else {
+			byPosition.set(position, point);
+		}
+	}
+	const order = [...byPosition.keys()].sort((a, b) => a - b);
+	const pointTimes = Float64Array.from(order);
+	return {
+		file: { kind: "labels", repeated, offAxis },
+		points: order.map((position) => byPosition.get(position) as Point),
+		pointTimes,
+		pointXs: Float64Array.from(order),
+		slots: axis.labels.map((_, position) => ({
+			lo: firstAtLeast(pointTimes, position),
+			hi: firstAtLeast(pointTimes, position + 1),
+			at: position,
+		})),
+	};
+}
+
+function firstAtLeast(xs: Float64Array, x: number): number {
+	let low = 0;
+	let high = xs.length;
+	while (low < high) {
+		const middle = (low + high) >> 1;
+		if ((xs[middle] as number) < x) {
+			low = middle + 1;
+		} else {
+			high = middle;
+		}
+	}
+	return low;
+}
+
+function asNumber(value: ExtendedFloat): number {
+	return typeof value === "number" ? value : Number(value);
+}
+
+function asValue(value: number): ExtendedFloat {
+	if (Number.isNaN(value)) {
+		return "NaN";
+	}
+	if (value === Number.POSITIVE_INFINITY) {
+		return "Infinity";
+	}
+	return value === Number.NEGATIVE_INFINITY ? "-Infinity" : value;
+}
+
+function fitColumn(
+	layout: Layout,
+	column: number,
+	header: string | undefined,
+	delimiter: string,
+	between: Between,
+	finer: Finer,
+): FittedColumnRead {
+	const { points, pointTimes, slots } = layout;
+	const name = header ?? t(i18n)`column ${i18n.number(column + 1)}`;
+	const values: (number | undefined)[] = [];
+	const refused: number[] = [];
+	let empty = 0;
+	for (const { row, cells } of points) {
+		const text = (cells[column] ?? "").trim();
+		if (text === "") {
+			empty += 1;
+			values.push(undefined);
+			continue;
+		}
+		const value = readValue(text, delimiter);
+		if (value === undefined) {
+			refused.push(row);
+		}
+		values.push(value === undefined ? undefined : asNumber(value));
+	}
+	if (refused.length > 0) {
+		return {
+			column,
+			header,
+			problem: noNumberIn(refused, name),
+		};
+	}
+	if (empty === points.length) {
+		return { column, header, problem: t(i18n)`${name} holds no values.` };
+	}
+	const previous = new Int32Array(points.length);
+	const next = new Int32Array(points.length);
+	for (let index = 0, last = -1; index < points.length; index += 1) {
+		if (values[index] !== undefined) {
+			last = index;
+		}
+		previous[index] = last;
+	}
+	for (let index = points.length - 1, last = -1; index >= 0; index -= 1) {
+		if (values[index] !== undefined) {
+			last = index;
+		}
+		next[index] = last;
+	}
+	const fitted: ExtendedFloat[] = [];
+	let filled = 0;
+	let heldStart = 0;
+	let heldEnd = 0;
+	for (const { lo, hi, at } of slots) {
+		if (finer === "timestep") {
+			const own = pointTimes[lo] === at ? values[lo] : undefined;
+			if (own !== undefined) {
+				fitted.push(asValue(own));
+				continue;
+			}
+		} else {
+			let sum = 0;
+			let count = 0;
+			for (let index = lo; index < hi; index += 1) {
+				const value = values[index];
+				if (value !== undefined) {
+					sum += value;
+					count += 1;
+				}
+			}
+			if (count > 0) {
+				fitted.push(asValue(sum / count));
+				continue;
+			}
+		}
+		filled += 1;
+		const before = lo > 0 ? (previous[lo - 1] as number) : -1;
+		const after = lo < points.length ? (next[lo] as number) : -1;
+		const low = values[before];
+		const high = values[after];
+		if (low === undefined) {
+			heldStart += 1;
+			fitted.push(asValue(high as number));
+		} else if (high === undefined) {
+			heldEnd += 1;
+			fitted.push(asValue(low));
+		} else if (between === "hold") {
+			fitted.push(asValue(low));
+		} else {
+			const from = pointTimes[before] as number;
+			const to = pointTimes[after] as number;
+			fitted.push(asValue(low + ((high - low) * (at - from)) / (to - from)));
+		}
+	}
+	return {
+		column,
+		header,
+		values: fitted,
+		pointValues: Float64Array.from(values, (value) =>
+			value === undefined || !Number.isFinite(value) ? Number.NaN : value,
+		),
+		empty,
+		filled,
+		heldStart,
+		heldEnd,
+	};
+}
+
+/**
+ * Reads the time column once and fits each value column to `axis`. A first row with no
+ * value and no time in it is the header. A file problem refuses the whole fit; a column
+ * problem refuses that column only.
+ */
+export function fitTable(
+	table: CsvTable,
+	{ time, values }: FitColumns,
+	axis: TimeAxis,
+	choices: FitChoices,
+	source?: string,
+): FitRead {
+	const headers = tableHeaders(table);
+	const body: Point[] = [];
+	for (const { row, cells } of headers === undefined
+		? table.rows
+		: table.rows.slice(1)) {
+		const blank = values.every((column) => (cells[column] ?? "").trim() === "");
+		if (cell(cells, time) === "") {
+			if (!blank) {
+				return {
+					problem: t(i18n)`Row ${i18n.number(row)} has a value but no time.`,
+				};
+			}
+			continue;
+		}
+		body.push({ row, cells });
+	}
+	if (body.length === 0) {
+		return {
+			problem:
+				source === undefined
+					? t(i18n)`The file holds no times.`
+					: t(i18n)`The source network holds no times.`,
+		};
+	}
+	// Another network's labels are its own, not a spreadsheet's, so they are read as ISO.
+	const dateOrder =
+		source === undefined ? readDateOrder(body, time) : { order: undefined };
+	let layout: Layout | { problem: string };
+	if (axis.kind === "dated") {
+		layout =
+			"problem" in dateOrder
+				? dateOrder
+				: datedLayout(body, time, axis, choices, dateOrder.order, source);
+	} else if ("problem" in dateOrder) {
+		// A network's labels may themselves look like dates in both orders.
+		const labels = new Set(axis.labels);
+		layout = body.every(({ cells }) => {
+			const label = cell(cells, time);
+			return !LOCALE.test(label) || labels.has(label);
+		})
+			? labelLayout(body, time, axis, undefined)
+			: dateOrder;
+	} else {
+		layout = labelLayout(body, time, axis, dateOrder.order);
+	}
+	if ("problem" in layout) {
+		return layout;
+	}
+	if (layout.points.length === 0) {
+		return {
+			problem:
+				source === undefined
+					? t(i18n)`No row of the file is on the network's timesteps.`
+					: t(
+							i18n,
+						)`No row of the source network is on the network's timesteps.`,
+		};
+	}
+	const finer =
+		layout.file.kind === "dated" && layout.file.finer ? choices.finer : "mean";
+	const columns = values.map((column) =>
+		fitColumn(
+			layout,
+			column,
+			headers?.[column] || undefined,
+			table.delimiter,
+			choices.between,
+			finer,
+		),
+	);
+	return {
+		axis,
+		file: layout.file,
+		choices,
+		source,
+		rows: body.length,
+		headers,
+		pointXs: layout.pointXs,
+		offers: {
+			years: layout.file.kind === "dated" && layout.file.yearsDiffer,
+			finer: layout.file.kind === "dated" && layout.file.finer,
+			between: columns.some(
+				(column) =>
+					"filled" in column &&
+					column.filled - column.heldStart - column.heldEnd > 0,
+			),
+		},
+		columns,
+	};
+}
+
+/**
+ * One series, whose own labels are its times, fitted to `axis` as a file of one column.
+ * `source` names the network it came from, which a refusal then blames in place of a file.
+ */
+export function fitSeries(
+	labels: readonly string[],
+	values: readonly ExtendedFloat[],
+	axis: TimeAxis,
+	choices: FitChoices,
+	source: string,
+): FitRead {
+	const table: CsvTable = {
+		delimiter: ",",
+		columns: 2,
+		rows: labels.map((label, index) => ({
+			row: index + 1,
+			cells: [label, String(values[index])],
+		})),
+	};
+	return fitTable(table, { time: 0, values: [1] }, axis, choices, source);
+}
+
+function day(at: number): string {
+	return i18n.date(new Date(at), {
+		day: "numeric",
+		month: "short",
+		year: "numeric",
+		timeZone: "UTC",
+	});
+}
+
+function minute(at: number): string {
+	return `${day(at)} ${new Date(at).toISOString().slice(11, 16)}`;
+}
+
+function listed(items: readonly string[]): string {
+	const named = items.slice(0, 3);
+	const more = items.length - named.length;
+	const list = andList(named);
+	return more > 0 ? t(i18n)`${list} and ${i18n.number(more)} more` : list;
+}
+
+export function resolution(step: number): string {
+	if (step <= 0) {
+		return t(i18n)`one time`;
+	}
+	if (step % DAY === 0) {
+		const days = step / DAY;
+		return days === 1
+			? t(i18n)`daily`
+			: days === 7
+				? t(i18n)`weekly`
+				: t(i18n)`every ${days} days`;
+	}
+	if (step % HOUR === 0) {
+		const hours = step / HOUR;
+		return step === HOUR ? t(i18n)`hourly` : t(i18n)`${hours}-hourly`;
+	}
+	if (step % 60_000 === 0) {
+		const minutes = step / 60_000;
+		return t(i18n)`${minutes}-minute`;
+	}
+	const seconds = step / 1000;
+	return t(i18n)`every ${seconds} seconds`;
+}
+
+const timesteps = (count: number) =>
+	plural(count, { one: "# timestep", other: "# timesteps" });
+
+export function fileSpan(fit: Fit): string {
+	const { file } = fit;
+	if (file.kind !== "dated") {
+		return plural(fit.rows, { one: "# row", other: "# rows" });
+	}
+	const [step, start, end] = [
+		resolution(file.step),
+		day(file.start),
+		day(file.end),
+	];
+	return t(i18n)`${step}, ${start} to ${end}`;
+}
+
+export function axisSpan(axis: TimeAxis): string {
+	const count = timesteps(axis.labels.length);
+	if (axis.kind === "labels") {
+		return t(i18n)`${count}, matched by label`;
+	}
+	const [step, start, end] = [
+		resolution(axis.step),
+		day(axis.times[0] as number),
+		day(axis.times.at(-1) as number),
+	];
+	return t(i18n)`${step}, ${start} to ${end} · ${count}`;
+}
+
+// True where every timestep takes the source's own value at it: nothing converted,
+// matched, filled, held, merged or left out.
+export function isExactFit(fit: Fit, column: FittedColumn): boolean {
+	const { file } = fit;
+	const untouched =
+		column.filled === 0 &&
+		column.empty === 0 &&
+		column.heldStart === 0 &&
+		column.heldEnd === 0 &&
+		file.repeated.length === 0;
+	if (file.kind === "labels") {
+		return untouched && file.offAxis === 0;
+	}
+	return (
+		untouched &&
+		file.zones.length === 0 &&
+		!file.yearsDiffer &&
+		file.fromFebruary28.length === 0 &&
+		file.leftOutLeapDays.length === 0 &&
+		file.missing.length === 0 &&
+		!file.finer &&
+		file.outside === 0 &&
+		file.offGrid === 0
+	);
+}
+
+/**
+ * The fit's notes in plain sentences, in the order the dialog shows them. With a
+ * `column` they include what its own gaps and ends needed; without one, only what holds
+ * for the whole file.
+ */
+export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
+	const { file, choices } = fit;
+	const the =
+		fit.source === undefined ? t(i18n)`the file` : t(i18n)`the source network`;
+	const The =
+		fit.source === undefined ? t(i18n)`The file` : t(i18n)`The source network`;
+	const notes: string[] = [];
+	if (file.kind === "dated") {
+		if (file.dateOrder !== undefined) {
+			notes.push(
+				file.dateOrder === "day"
+					? t(i18n)`Dates are read as day/month/year.`
+					: t(i18n)`Dates are read as month/day/year.`,
+			);
+		}
+		if (file.zones.length > 0) {
+			const zones = listed(file.zones.map((zone) => `UTC${zone}`));
+			notes.push(t(i18n)`Times are converted from ${zones}.`);
+		}
+		if (file.yearsDiffer && choices.years === "calendar") {
+			const [fileYear, axisYear] = [file.fileYear, file.axisYear];
+			notes.push(
+				t(
+					i18n,
+				)`${The}'s ${fileYear} is matched to ${axisYear} by month, day and hour.`,
+			);
+		}
+		if (file.yearsDiffer && choices.years === "position") {
+			const start = minute(file.start);
+			notes.push(
+				t(
+					i18n,
+				)`${The}'s first time, ${start}, is matched to the network's first, keeping the time between them.`,
+			);
+		}
+		for (const year of file.fromFebruary28) {
+			notes.push(t(i18n)`29 Feb ${year} takes ${the}'s 28 February values.`);
+		}
+		for (const year of file.leftOutLeapDays) {
+			const shifted = year - file.fileYear + file.axisYear;
+			notes.push(
+				t(
+					i18n,
+				)`${The}'s 29 Feb ${year} is left out, since ${shifted} has no 29 February.`,
+			);
+		}
+		for (const at of file.repeated.slice(0, 3)) {
+			const time = minute(at);
+			notes.push(t(i18n)`${time} appears twice, so its first value is kept.`);
+		}
+		if (file.repeated.length > 3) {
+			notes.push(
+				plural(file.repeated.length - 3, {
+					one: "# more time appears twice, so its first value is kept.",
+					other: "# more times appear twice, so their first values are kept.",
+				}),
+			);
+		}
+		if (file.missing.length > 0) {
+			const times = listed(file.missing.map(minute));
+			notes.push(
+				plural(file.missing.length, {
+					one: `${times} is missing from ${the}, so it is filled the same way.`,
+					other: `${times} are missing from ${the}, so they are filled the same way.`,
+				}),
+			);
+		}
+		if (file.finer) {
+			notes.push(
+				choices.finer === "timestep"
+					? t(i18n)`Each timestep takes ${the}'s value at its start.`
+					: t(i18n)`Each timestep takes the mean of ${the}'s values within it.`,
+			);
+		}
+		if (file.outside > 0) {
+			notes.push(
+				plural(file.outside, {
+					one: `# time of ${the} falls outside the network's timesteps, so it is left out.`,
+					other: `# times of ${the} fall outside the network's timesteps, so they are left out.`,
+				}),
+			);
+		}
+		if (column !== undefined && column.heldStart > 0) {
+			const [start, held] = [minute(file.start), timesteps(column.heldStart)];
+			notes.push(
+				t(
+					i18n,
+				)`${The} starts at ${start}, so the first ${held} hold its first value.`,
+			);
+		}
+		if (column !== undefined && column.heldEnd > 0) {
+			const [end, held] = [minute(file.end), timesteps(column.heldEnd)];
+			notes.push(
+				t(
+					i18n,
+				)`${The} ends at ${end}, so the last ${held} hold its last value.`,
+			);
+		}
+	} else {
+		if (file.offAxis > 0) {
+			notes.push(
+				plural(file.offAxis, {
+					one: "# row is not on the network's timesteps, so it is left out.",
+					other:
+						"# rows are not on the network's timesteps, so they are left out.",
+				}),
+			);
+		}
+		if (file.repeated.length > 0) {
+			const repeated = listed(file.repeated);
+			notes.push(
+				plural(file.repeated.length, {
+					one: `${repeated} appears twice, so the first value is kept.`,
+					other: `${repeated} appear twice, so the first value is kept.`,
+				}),
+			);
+		}
+		const gaps = column === undefined ? 0 : column.filled - column.empty;
+		if (gaps > 0) {
+			notes.push(
+				plural(gaps, {
+					one: `# timestep has no row in ${the}, so it is filled the same way.`,
+					other: `# timesteps have no row in ${the}, so they are filled the same way.`,
+				}),
+			);
+		}
+	}
+	if (column !== undefined && column.empty > 0) {
+		notes.push(
+			plural(column.empty, {
+				one: `# value in ${the} is empty, so it is filled the same way.`,
+				other: `# values in ${the} are empty, so they are filled the same way.`,
+			}),
+		);
+	}
+	const filled =
+		column === undefined
+			? fit.columns.some((read) => "filled" in read && read.filled > 0)
+			: column.filled > 0;
+	if (!filled && !(file.kind === "dated" && file.finer)) {
+		notes.push(t(i18n)`Same resolution, so nothing is filled.`);
+	}
+	return notes;
+}

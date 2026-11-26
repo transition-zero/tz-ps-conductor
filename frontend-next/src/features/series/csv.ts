@@ -1,0 +1,120 @@
+import { t } from "@lingui/core/macro";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
+import Papa from "papaparse";
+import { i18n } from "@/i18n";
+import { type CsvRow, readValue } from "@/lib/csv";
+import { guardFormula, unguardFormula } from "@/lib/formula-guard";
+import { andList } from "./list";
+
+export interface SeriesHeaderRead {
+	text: string;
+	name: string;
+	unit: string | undefined;
+}
+
+export interface ValueColumn {
+	values: ExtendedFloat[];
+	/** The file row of each value, for pointing at it in a message. */
+	rows: number[];
+	header: SeriesHeaderRead | undefined;
+}
+
+export type ValueColumnRead = ValueColumn | { problem: string };
+
+const UNIT_SUFFIX = /^(.*?)\s*\[([^\]]*)\]$/;
+
+const NAMED = 5;
+
+export function readSeriesHeader(cell: string): SeriesHeaderRead {
+	const text = unguardFormula(cell.trim());
+	const [, name, unit] = UNIT_SUFFIX.exec(text) ?? [];
+	return name === undefined || unit === undefined
+		? { text, name: text, unit: undefined }
+		: { text, name, unit: unit.trim() };
+}
+
+function rowsProblem(rows: readonly number[]): string {
+	const named = rows.slice(0, NAMED);
+	const more = rows.length - named.length;
+	if (rows.length === 1) {
+		return t(i18n)`Row ${i18n.number(rows[0] ?? 0)} holds no number.`;
+	}
+	const list = andList(named.map((row) => i18n.number(row)));
+	return more > 0
+		? t(i18n)`Rows ${list} hold no number, and ${i18n.number(more)} more.`
+		: t(i18n)`Rows ${list} hold no number.`;
+}
+
+/**
+ * A first row whose cell is not a value is the column's header. With `blanks`
+ * "skip", a row whose cell is blank gives no value rather than being refused.
+ */
+export function readValueColumn(
+	rows: readonly CsvRow[],
+	column: number,
+	delimiter: string,
+	blanks: "refuse" | "skip" = "refuse",
+): ValueColumnRead {
+	const first = rows[0]?.cells[column] ?? "";
+	const header =
+		first.trim() !== "" && readValue(first, delimiter) === undefined
+			? readSeriesHeader(first)
+			: undefined;
+	const body = (header === undefined ? rows : rows.slice(1)).filter(
+		({ cells }) => blanks === "refuse" || (cells[column] ?? "").trim() !== "",
+	);
+	if (body.length === 0) {
+		return { problem: t(i18n)`The file holds no values.` };
+	}
+	const values: ExtendedFloat[] = [];
+	const refused: number[] = [];
+	for (const { row, cells } of body) {
+		const value = readValue(cells[column] ?? "", delimiter);
+		if (value === undefined) {
+			refused.push(row);
+		} else {
+			values.push(value);
+		}
+	}
+	if (refused.length > 0) {
+		return { problem: rowsProblem(refused) };
+	}
+	return { values, rows: body.map(({ row }) => row), header };
+}
+
+export function seriesHeader(attribute: string, unit: string | null): string {
+	return unit === null ? attribute : `${attribute} [${unit}]`;
+}
+
+// Without `values` it is the template: every label, each value left empty.
+export function writeSeriesCsv(
+	header: string,
+	labels: readonly string[],
+	values?: readonly ExtendedFloat[],
+): string {
+	return Papa.unparse({
+		fields: ["timestep", guardFormula(header)],
+		data: labels.map((label, index) => [
+			guardFormula(label),
+			values === undefined ? "" : String(values[index] ?? ""),
+		]),
+	});
+}
+
+// Without `columns` it is the template; a column left undefined is written empty.
+export function writeWideCsv(
+	headers: readonly string[],
+	labels: readonly string[],
+	columns?: readonly (readonly ExtendedFloat[] | undefined)[],
+): string {
+	return Papa.unparse({
+		fields: ["timestep", ...headers.map(guardFormula)],
+		data: labels.map((label, index) => [
+			guardFormula(label),
+			...headers.map((_, column) => {
+				const value = columns?.[column]?.[index];
+				return value === undefined ? "" : String(value);
+			}),
+		]),
+	});
+}

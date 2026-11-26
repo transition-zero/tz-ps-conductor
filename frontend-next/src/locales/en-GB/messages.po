@@ -68,6 +68,16 @@ msgstr "{0, plural, one {{inUse} is already in use, so nothing was added.} other
 msgid "{0, plural, one {{listed} is a statistic and is ignored.} other {# columns are statistics and are ignored: {listed}.}}"
 msgstr "{0, plural, one {{listed} is a statistic and is ignored.} other {# columns are statistics and are ignored: {listed}.}}"
 
+#. placeholder {0}: file.repeated.length
+#: src/features/series/fit.ts
+msgid "{0, plural, one {{repeated} appears twice, so the first value is kept.} other {{repeated} appear twice, so the first value is kept.}}"
+msgstr "{0, plural, one {{repeated} appears twice, so the first value is kept.} other {{repeated} appear twice, so the first value is kept.}}"
+
+#. placeholder {0}: file.missing.length
+#: src/features/series/fit.ts
+msgid "{0, plural, one {{times} is missing from {the}, so it is filled the same way.} other {{times} are missing from {the}, so they are filled the same way.}}"
+msgstr "{0, plural, one {{times} is missing from {the}, so it is filled the same way.} other {{times} are missing from {the}, so they are filled the same way.}}"
+
 #. placeholder {0}: changed.length
 #: src/features/components/import-dialog.tsx
 msgid "{0, plural, one {# {one} changed} other {# {other} changed}}"
@@ -150,6 +160,11 @@ msgstr "{0, plural, one {# more component is deleted with it.} other {# more com
 msgid "{0, plural, one {# more component is deleted with them.} other {# more components are deleted with them.}}"
 msgstr "{0, plural, one {# more component is deleted with them.} other {# more components are deleted with them.}}"
 
+#. placeholder {0}: file.repeated.length - 3
+#: src/features/series/fit.ts
+msgid "{0, plural, one {# more time appears twice, so its first value is kept.} other {# more times appear twice, so their first values are kept.}}"
+msgstr "{0, plural, one {# more time appears twice, so its first value is kept.} other {# more times appear twice, so their first values are kept.}}"
+
 #. placeholder {0}: line.more
 #: src/features/constraints/custom-constraints.tsx
 msgid "{0, plural, one {# more} other {# more}}"
@@ -165,8 +180,15 @@ msgstr "{0, plural, one {# network} other {# networks}}"
 msgid "{0, plural, one {# new component is left out: it is deleted with what it refers to.} other {# new components are left out: they are deleted with what they refer to.}}"
 msgstr "{0, plural, one {# new component is left out: it is deleted with what it refers to.} other {# new components are left out: they are deleted with what they refer to.}}"
 
+#. placeholder {0}: file.offAxis
+#: src/features/series/fit.ts
+msgid "{0, plural, one {# row is not on the network's timesteps, so it is left out.} other {# rows are not on the network's timesteps, so they are left out.}}"
+msgstr "{0, plural, one {# row is not on the network's timesteps, so it is left out.} other {# rows are not on the network's timesteps, so they are left out.}}"
+
+#. placeholder {0}: fit.rows
 #. placeholder {0}: plan?.rows.length ?? 0
 #: src/features/components/import-dialog.tsx
+#: src/features/series/fit.ts
 msgid "{0, plural, one {# row} other {# rows}}"
 msgstr "{0, plural, one {# row} other {# rows}}"
 
@@ -181,11 +203,21 @@ msgstr "{0, plural, one {# snapshot} other {# snapshots}}"
 msgid "{0, plural, one {# step} other {# steps}}"
 msgstr "{0, plural, one {# step} other {# steps}}"
 
+#. placeholder {0}: file.outside
+#: src/features/series/fit.ts
+msgid "{0, plural, one {# time of {the} falls outside the network's timesteps, so it is left out.} other {# times of {the} fall outside the network's timesteps, so they are left out.}}"
+msgstr "{0, plural, one {# time of {the} falls outside the network's timesteps, so it is left out.} other {# times of {the} fall outside the network's timesteps, so they are left out.}}"
+
 #. placeholder {0}: count("transformers")
 #. placeholder {1}: apparent(count("transformerCapacity"))
 #: src/features/map/map-tooltip.tsx
 msgid "{0, plural, one {# transformer} other {# transformers}} · {1}"
 msgstr "{0, plural, one {# transformer} other {# transformers}} · {1}"
+
+#. placeholder {0}: column.empty
+#: src/features/series/fit.ts
+msgid "{0, plural, one {# value in {the} is empty, so it is filled the same way.} other {# values in {the} are empty, so they are filled the same way.}}"
+msgstr "{0, plural, one {# value in {the} is empty, so it is filled the same way.} other {# values in {the} are empty, so they are filled the same way.}}"
 
 #. placeholder {0}: warnings.length
 #: src/features/networks/import-failure-notice.tsx
@@ -297,6 +329,11 @@ msgstr "{0} ({componentType})"
 #: src/features/history/compare-table.tsx
 msgid "{0} added"
 msgstr "{0} added"
+
+#. placeholder {0}: items.slice(0, -1).join(", ")
+#: src/features/series/list.ts
+msgid "{0} and {last}"
+msgstr "{0} and {last}"
 
 #. placeholder {0}: power(only.value)
 #: src/features/map/map-tooltip.tsx
@@ -692,6 +729,10 @@ msgstr "{count, plural, one {# series removal is left out: that value is no long
 msgid "{count, plural, one {# snapshot} other {# snapshots}}"
 msgstr "{count, plural, one {# snapshot} other {# snapshots}}"
 
+#: src/features/series/fit.ts
+msgid "{count, plural, one {# timestep} other {# timesteps}}"
+msgstr "{count, plural, one {# timestep} other {# timesteps}}"
+
 #: src/features/component-panel/form-panel.tsx
 msgid "{count, plural, one {Add # {one} to draft} other {Add # {other} to draft}}"
 msgstr "{count, plural, one {Add # {one} to draft} other {Add # {other} to draft}}"
@@ -785,6 +826,10 @@ msgstr "{count} columns name units other than their fields' and are ignored: {li
 msgid "{count} of {total} timesteps converged"
 msgstr "{count} of {total} timesteps converged"
 
+#: src/features/series/fit.ts
+msgid "{count}, matched by label"
+msgstr "{count}, matched by label"
+
 #: src/features/components/column-chooser.tsx
 msgid "{counted} of {of}"
 msgstr "{counted} of {of}"
@@ -872,6 +917,10 @@ msgstr "{from}–{to} of {count}"
 msgid "{full} MW"
 msgstr "{full} MW"
 
+#: src/features/series/fit.ts
+msgid "{gaps, plural, one {# timestep has no row in {the}, so it is filled the same way.} other {# timesteps have no row in {the}, so they are filled the same way.}}"
+msgstr "{gaps, plural, one {# timestep has no row in {the}, so it is filled the same way.} other {# timesteps have no row in {the}, so they are filled the same way.}}"
+
 #: src/components/elapsed.tsx
 #: src/features/runs/utils.ts
 msgid "{h}h {m}m"
@@ -898,6 +947,10 @@ msgstr "{held} is already in use."
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "{hidden, plural, one {# result chart is hidden until this version is solved} other {# result charts are hidden until this version is solved}}"
 msgstr "{hidden, plural, one {# result chart is hidden until this version is solved} other {# result charts are hidden until this version is solved}}"
+
+#: src/features/series/fit.ts
+msgid "{hours}-hourly"
+msgstr "{hours}-hourly"
 
 #: src/lib/relative-time.ts
 msgid "{hours}h ago"
@@ -987,6 +1040,11 @@ msgstr "{label}: {reason}"
 msgid "{length, plural, one {# value} other {# values}}"
 msgstr "{length, plural, one {# value} other {# values}}"
 
+#. placeholder {0}: i18n.number(more)
+#: src/features/series/fit.ts
+msgid "{list} and {0} more"
+msgstr "{list} and {0} more"
+
 #: src/features/component-panel/use-reference-names.ts
 #: src/features/components/import-dialog.tsx
 msgid "{list} or {next}"
@@ -1025,6 +1083,10 @@ msgstr "{mantissa} × 10<0>{exponent}</0>"
 #: src/features/expressions/reading.ts
 msgid "{measure} of {subject}"
 msgstr "{measure} of {subject}"
+
+#: src/features/series/fit.ts
+msgid "{minutes}-minute"
+msgstr "{minutes}-minute"
 
 #: src/lib/relative-time.ts
 msgid "{minutes}m ago"
@@ -1107,6 +1169,10 @@ msgstr "{name} gained a version just now, so nothing was solved."
 #: src/features/runs/solve-form.tsx
 msgid "{name} gained a version just now, so nothing was solved. Solve again to solve v{0}."
 msgstr "{name} gained a version just now, so nothing was solved. Solve again to solve v{0}."
+
+#: src/features/series/fit.ts
+msgid "{name} holds no values."
+msgstr "{name} holds no values."
 
 #: src/features/components/utils.ts
 msgid "{name} is a curve"
@@ -1259,6 +1325,19 @@ msgstr "{skipped, plural, one {# {one} already in the table skipped} other {# {o
 msgid "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 msgstr "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 
+#. placeholder {0}: i18n.number(point.row)
+#: src/features/series/fit.ts
+msgid "{source}'s timestep {0} is not a date and time."
+msgstr "{source}'s timestep {0} is not a date and time."
+
+#: src/features/series/fit.ts
+msgid "{step}, {start} to {end}"
+msgstr "{step}, {start} to {end}"
+
+#: src/features/series/fit.ts
+msgid "{step}, {start} to {end} · {count}"
+msgstr "{step}, {start} to {end} · {count}"
+
 #: src/features/series/series-panel.tsx
 msgid "{steps, plural, one {# hourly step} other {# hourly steps}}"
 msgstr "{steps, plural, one {# hourly step} other {# hourly steps}}"
@@ -1278,6 +1357,30 @@ msgstr "{taken} is taken in {on}"
 #: src/features/expressions/reading.ts
 msgid "{text}, at each timestep"
 msgstr "{text}, at each timestep"
+
+#: src/features/series/fit.ts
+msgid "{The} ends at {end}, so the last {held} hold its last value."
+msgstr "{The} ends at {end}, so the last {held} hold its last value."
+
+#: src/features/series/fit.ts
+msgid "{The} starts at {start}, so the first {held} hold its first value."
+msgstr "{The} starts at {start}, so the first {held} hold its first value."
+
+#: src/features/series/fit.ts
+msgid "{The}'s {fileYear} is matched to {axisYear} by month, day and hour."
+msgstr "{The}'s {fileYear} is matched to {axisYear} by month, day and hour."
+
+#: src/features/series/fit.ts
+msgid "{The}'s 29 Feb {year} is left out, since {shifted} has no 29 February."
+msgstr "{The}'s 29 Feb {year} is left out, since {shifted} has no 29 February."
+
+#: src/features/series/fit.ts
+msgid "{The}'s first time, {start}, is matched to the network's first, keeping the time between them."
+msgstr "{The}'s first time, {start}, is matched to the network's first, keeping the time between them."
+
+#: src/features/series/fit.ts
+msgid "{time} appears twice, so its first value is kept."
+msgstr "{time} appears twice, so its first value is kept."
 
 #: src/features/visualisation/chart-card-menu.tsx
 msgid "{title} actions"
@@ -1438,6 +1541,10 @@ msgstr "⌘Z"
 #: src/features/history/version-panel.tsx
 msgid "2 picked"
 msgstr "2 picked"
+
+#: src/features/series/fit.ts
+msgid "29 Feb {year} takes {the}'s 28 February values."
+msgstr "29 Feb {year} takes {the}'s 28 February values."
 
 #: src/features/components/utils.ts
 msgid "A component cannot be named {name}."
@@ -2152,6 +2259,11 @@ msgstr "Colour by"
 msgid "Column"
 msgstr "Column"
 
+#. placeholder {0}: i18n.number(column + 1)
+#: src/features/series/fit.ts
+msgid "column {0}"
+msgstr "column {0}"
+
 #. placeholder {0}: i18n.number(index + 1)
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Column {0}"
@@ -2729,6 +2841,7 @@ msgid "Customise, changed from its preset"
 msgstr "Customise, changed from its preset"
 
 #: src/features/networks/time-axis/timesteps.ts
+#: src/features/series/fit.ts
 #: src/features/visualisation/utils.ts
 msgid "daily"
 msgstr "daily"
@@ -2745,6 +2858,18 @@ msgstr "Dark"
 #: src/components/data-grid/locale-text.ts
 msgid "Date filter input"
 msgstr "Date filter input"
+
+#: src/features/series/fit.ts
+msgid "Dates are read as day/month/year."
+msgstr "Dates are read as day/month/year."
+
+#: src/features/series/fit.ts
+msgid "Dates are read as month/day/year."
+msgstr "Dates are read as month/day/year."
+
+#: src/features/series/fit.ts
+msgid "day"
+msgstr "day"
 
 #: src/features/history/compare-table.tsx
 msgid "default"
@@ -3079,6 +3204,14 @@ msgstr "Each is deleted with every version. Their runs are kept. This cannot be 
 msgid "Each series holds one value per snapshot. New labels would leave them without a match. Remove the series first, or keep a range of the snapshots you have."
 msgstr "Each series holds one value per snapshot. New labels would leave them without a match. Remove the series first, or keep a range of the snapshots you have."
 
+#: src/features/series/fit.ts
+msgid "Each timestep takes {the}'s value at its start."
+msgstr "Each timestep takes {the}'s value at its start."
+
+#: src/features/series/fit.ts
+msgid "Each timestep takes the mean of {the}'s values within it."
+msgstr "Each timestep takes the mean of {the}'s values within it."
+
 #: src/features/solve/solver-log.tsx
 msgid "Earlier lines are hidden. Download the log to read all of it."
 msgstr "Earlier lines are hidden. Download the log to read all of it."
@@ -3287,6 +3420,14 @@ msgstr "every"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Every"
 msgstr "Every"
+
+#: src/features/series/fit.ts
+msgid "every {days} days"
+msgstr "every {days} days"
+
+#: src/features/series/fit.ts
+msgid "every {seconds} seconds"
+msgstr "every {seconds} seconds"
 
 #: src/features/expressions/reading.ts
 msgid "every {type}"
@@ -3646,6 +3787,7 @@ msgid "Home"
 msgstr "Home"
 
 #: src/features/networks/time-axis/timesteps.ts
+#: src/features/series/fit.ts
 msgid "hourly"
 msgstr "hourly"
 
@@ -4234,6 +4376,10 @@ msgstr "Minimum"
 msgid "Model settings"
 msgstr "Model settings"
 
+#: src/features/series/fit.ts
+msgid "month"
+msgstr "month"
+
 #: src/features/networks/time-axis/timesteps.ts
 #: src/features/visualisation/utils.ts
 msgid "monthly"
@@ -4614,6 +4760,14 @@ msgstr "no repeats"
 msgid "No results found."
 msgstr "No results found."
 
+#: src/features/series/fit.ts
+msgid "No row of the file is on the network's timesteps."
+msgstr "No row of the file is on the network's timesteps."
+
+#: src/features/series/fit.ts
+msgid "No row of the source network is on the network's timesteps."
+msgstr "No row of the source network is on the network's timesteps."
+
 #: src/components/data-grid/locale-text.ts
 msgid "No rows to show"
 msgstr "No rows to show"
@@ -4842,6 +4996,10 @@ msgstr "One of these versions no longer exists."
 #: src/features/networks/network-file-drop.tsx
 msgid "One PyPSA netCDF (.nc) file"
 msgstr "One PyPSA netCDF (.nc) file"
+
+#: src/features/series/fit.ts
+msgid "one time"
+msgstr "one time"
 
 #: src/features/map/show-on-map.tsx
 msgid "Only"
@@ -5490,6 +5648,11 @@ msgid "Revert {label} of {name}"
 msgstr "Revert {label} of {name}"
 
 #. placeholder {0}: i18n.number(row)
+#: src/features/series/fit.ts
+msgid "Row {0} has a value but no time."
+msgstr "Row {0} has a value but no time."
+
+#. placeholder {0}: i18n.number(row)
 #: src/lib/csv.ts
 msgid "Row {0} has no label."
 msgstr "Row {0} has no label."
@@ -5498,6 +5661,32 @@ msgstr "Row {0} has no label."
 #: src/lib/csv.ts
 msgid "Row {0} holds a character that cannot be stored."
 msgstr "Row {0} holds a character that cannot be stored."
+
+#. placeholder {0}: i18n.number(rows[0] ?? 0)
+#: src/features/series/fit.ts
+msgid "Row {0} holds no number in {name}."
+msgstr "Row {0} holds no number in {name}."
+
+#. placeholder {0}: i18n.number(rows[0] ?? 0)
+#: src/features/series/csv.ts
+msgid "Row {0} holds no number."
+msgstr "Row {0} holds no number."
+
+#. placeholder {0}: i18n.number(first.row)
+#. placeholder {1}: first.text
+#. placeholder {2}: words[first.part]
+#. placeholder {3}: i18n.number(second.row)
+#. placeholder {4}: second.text
+#. placeholder {5}: words[second.part]
+#: src/features/series/fit.ts
+msgid "Row {0}'s date {1} puts the {2} first, but row {3}'s {4} puts the {5} first."
+msgstr "Row {0}'s date {1} puts the {2} first, but row {3}'s {4} puts the {5} first."
+
+#. placeholder {0}: i18n.number(point.row)
+#. placeholder {1}: example()
+#: src/features/series/fit.ts
+msgid "Row {0}'s time {text} is not a date and time. {1}"
+msgstr "Row {0}'s time {text} is not a date and time. {1}"
 
 #: src/lib/csv.ts
 msgid "Row {now} repeats {label} from row {before}."
@@ -5530,6 +5719,24 @@ msgstr "Row {number}: a quoted value is not closed."
 #: src/features/map/map-table.tsx
 msgid "Row actions"
 msgstr "Row actions"
+
+#: src/features/series/fit.ts
+msgid "Rows {list} hold no number in {name}."
+msgstr "Rows {list} hold no number in {name}."
+
+#. placeholder {0}: i18n.number(more)
+#: src/features/series/csv.ts
+msgid "Rows {list} hold no number, and {0} more."
+msgstr "Rows {list} hold no number, and {0} more."
+
+#: src/features/series/csv.ts
+msgid "Rows {list} hold no number."
+msgstr "Rows {list} hold no number."
+
+#. placeholder {0}: i18n.number(more)
+#: src/features/series/fit.ts
+msgid "Rows {list}, and {0} more, hold no number in {name}."
+msgstr "Rows {list}, and {0} more, hold no number in {name}."
 
 #: src/features/components/import-dialog.tsx
 msgid "Rows to import"
@@ -5565,6 +5772,10 @@ msgstr "Run summary"
 #: src/features/solve/run-timeline.tsx
 msgid "Running"
 msgstr "Running"
+
+#: src/features/series/fit.ts
+msgid "Same resolution, so nothing is filled."
+msgstr "Same resolution, so nothing is filled."
 
 #: src/features/history/compare-versions.tsx
 msgid "Save a change or solve it to compare."
@@ -6461,6 +6672,14 @@ msgstr "The fields of the components the draft adds could not be read."
 msgid "The figure could not be read."
 msgstr "The figure could not be read."
 
+#: src/features/series/fit.ts
+msgid "the file"
+msgstr "the file"
+
+#: src/features/series/fit.ts
+msgid "The file"
+msgstr "The file"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "The file could not be read."
 msgstr "The file could not be read."
@@ -6480,6 +6699,14 @@ msgstr "The file has no name column."
 #: src/lib/csv.ts
 msgid "The file holds no labels."
 msgstr "The file holds no labels."
+
+#: src/features/series/fit.ts
+msgid "The file holds no times."
+msgstr "The file holds no times."
+
+#: src/features/series/csv.ts
+msgid "The file holds no values."
+msgstr "The file holds no values."
 
 #: src/features/networks/import-network-panel.tsx
 msgid "The file is larger than 1 GiB, the most the server takes."
@@ -6614,6 +6841,18 @@ msgstr "The solver this run asked for is not installed where it ran."
 #: src/features/solve/solver-log.tsx
 msgid "The solver wrote no output."
 msgstr "The solver wrote no output."
+
+#: src/features/series/fit.ts
+msgid "the source network"
+msgstr "the source network"
+
+#: src/features/series/fit.ts
+msgid "The source network"
+msgstr "The source network"
+
+#: src/features/series/fit.ts
+msgid "The source network holds no times."
+msgstr "The source network holds no times."
 
 #: src/features/solve/run-card.tsx
 msgid "The status could not be refreshed. It shows the last answer."
@@ -6797,6 +7036,10 @@ msgstr "Timed out"
 #: src/features/solve/run-timeline.tsx
 msgid "Timeline"
 msgstr "Timeline"
+
+#: src/features/series/fit.ts
+msgid "Times are converted from {zones}."
+msgstr "Times are converted from {zones}."
 
 #: src/features/series/series-panel.tsx
 msgid "timestep"
@@ -7210,6 +7453,7 @@ msgid "Warning:"
 msgstr "Warning:"
 
 #: src/features/networks/time-axis/timesteps.ts
+#: src/features/series/fit.ts
 #: src/features/visualisation/utils.ts
 msgid "weekly"
 msgstr "weekly"
@@ -7303,6 +7547,10 @@ msgstr "Write a formula…"
 #: src/features/components/import-dialog.tsx
 msgid "Write the file's values over {other} already in the table"
 msgstr "Write the file's values over {other} already in the table"
+
+#: src/features/series/fit.ts
+msgid "Write times as 2030-01-01T00:00, 2030-01-01 00:00:00, 01/01/2030 00:00 or 2030-01-01T00:00+01:00."
+msgstr "Write times as 2030-01-01T00:00, 2030-01-01 00:00:00, 01/01/2030 00:00 or 2030-01-01T00:00+01:00."
 
 #: src/features/solve/run-outcome.tsx
 msgid "Wrote"
