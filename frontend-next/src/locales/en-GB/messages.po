@@ -1315,6 +1315,16 @@ msgstr "already deleted in {on}"
 msgid "already so in {on}"
 msgstr "already so in {on}"
 
+#. placeholder {0}: i18n.number(shown)
+#. placeholder {1}: i18n.number(newest)
+#: src/features/solve/earlier-run.tsx
+msgid "An earlier run, of v{0}. The latest run is of v{1}."
+msgstr "An earlier run, of v{0}. The latest run is of v{1}."
+
+#: src/features/solve/earlier-run.tsx
+msgid "An earlier run."
+msgstr "An earlier run."
+
 #: src/features/drafts/use-stale-words.ts
 msgid "an earlier version"
 msgstr "an earlier version"
@@ -1660,6 +1670,10 @@ msgstr "Close inspector"
 msgid "Close table"
 msgstr "Close table"
 
+#: src/features/solve/logs-sheet.tsx
+msgid "Close the solver logs"
+msgstr "Close the solver logs"
+
 #: src/ui/toast.tsx
 msgid "Close toast"
 msgstr "Close toast"
@@ -1982,6 +1996,10 @@ msgstr "Could not read the latest run."
 #: src/features/networks/use-stale-reload.ts
 msgid "Could not read the network. Try again."
 msgstr "Could not read the network. Try again."
+
+#: src/features/solve/run-card.tsx
+msgid "Could not read the run."
+msgstr "Could not read the run."
 
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Could not read the series to save."
@@ -2383,6 +2401,10 @@ msgstr "Draft discarded"
 #: src/features/map/map-pane.tsx
 msgid "Drag to resize · double-click to reset"
 msgstr "Drag to resize · double-click to reset"
+
+#: src/features/solve/logs-sheet.tsx
+msgid "Drag to resize, double-click to reset"
+msgstr "Drag to resize, double-click to reset"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Drop"
@@ -2874,6 +2896,10 @@ msgstr "Hide advanced types"
 #: src/features/components/components-page.tsx
 msgid "Hide components list"
 msgstr "Hide components list"
+
+#: src/features/runs/run-controls.tsx
+msgid "Hide the solver log"
+msgstr "Hide the solver log"
 
 #: src/features/runs/use-option-value-label.ts
 msgid "HiPO interior point (hipo)"
@@ -3826,6 +3852,15 @@ msgstr "Not set"
 msgid "Not started"
 msgstr "Not started"
 
+#: src/features/solve/earlier-run.tsx
+msgid "Not the run in progress."
+msgstr "Not the run in progress."
+
+#. placeholder {0}: i18n.number(newest)
+#: src/features/solve/earlier-run.tsx
+msgid "Not the run in progress. The run in progress is of v{0}."
+msgstr "Not the run in progress. The run in progress is of v{0}."
+
 #: src/components/data-grid/locale-text.ts
 msgid "not ticked"
 msgstr "not ticked"
@@ -4378,6 +4413,10 @@ msgstr "Reset to default ({shown})"
 msgid "Resize table"
 msgstr "Resize table"
 
+#: src/features/solve/logs-sheet.tsx
+msgid "Resize the solver log"
+msgstr "Resize the solver log"
+
 #: src/features/shell/restore-version.tsx
 msgid "Restore"
 msgstr "Restore"
@@ -4604,6 +4643,10 @@ msgstr "Search failed. Keep typing to retry."
 msgid "Search log"
 msgstr "Search log"
 
+#: src/features/solve/solver-log.tsx
+msgid "Search logs"
+msgstr "Search logs"
+
 #: src/components/search-box.tsx
 #: src/features/networks/copy-network-panel.tsx
 #: src/features/shell/crumbs.tsx
@@ -4806,6 +4849,18 @@ msgstr "Show on the map"
 msgid "Show table"
 msgstr "Show table"
 
+#: src/features/solve/earlier-run.tsx
+msgid "Show the latest run"
+msgstr "Show the latest run"
+
+#: src/features/solve/earlier-run.tsx
+msgid "Show the run in progress"
+msgstr "Show the run in progress"
+
+#: src/features/runs/run-controls.tsx
+msgid "Show the solver log"
+msgstr "Show the solver log"
+
 #: src/features/components/import-dialog.tsx
 msgid "Showing {shown} of {of}"
 msgstr "Showing {shown} of {of}"
@@ -4918,6 +4973,10 @@ msgstr "Solve options:"
 msgid "Solve options: Defaults"
 msgstr "Solve options: Defaults"
 
+#: src/features/solve/logs-sheet.tsx
+msgid "Solve settings"
+msgstr "Solve settings"
+
 #: src/features/solve/run-outcome.tsx
 msgid "Solve time"
 msgstr "Solve time"
@@ -4941,6 +5000,10 @@ msgstr "Solver error"
 #: src/features/solve/solver-log.tsx
 msgid "Solver log"
 msgstr "Solver log"
+
+#: src/features/solve/logs-sheet.tsx
+msgid "Solver logs"
+msgstr "Solver logs"
 
 #: src/features/runs/use-failure-words.ts
 msgid "solver not provisioned"
@@ -5713,6 +5776,10 @@ msgstr "Try again."
 msgid "Try another file"
 msgstr "Try another file"
 
+#: src/features/solve/solver-log.tsx
+msgid "Turn off wrap"
+msgstr "Turn off wrap"
+
 #: src/features/map/map-status.tsx
 msgid "Turn on hardware acceleration in your browser's settings, then reload the page."
 msgstr "Turn on hardware acceleration in your browser's settings, then reload the page."
@@ -5818,6 +5885,7 @@ msgstr "Use a length"
 #: src/features/networks/network-facts.tsx
 #: src/features/networks/version-history.tsx
 #: src/features/runs/cancel-solve.tsx
+#: src/features/solve/logs-sheet.tsx
 #: src/features/solve/run-outcome.tsx
 msgid "v{0}"
 msgstr "v{0}"
@@ -6044,6 +6112,10 @@ msgstr "Workflow run"
 #: src/features/shell/workspace-tabs.tsx
 msgid "Workspace"
 msgstr "Workspace"
+
+#: src/features/solve/solver-log.tsx
+msgid "Wrap lines"
+msgstr "Wrap lines"
 
 #: src/features/components/import-dialog.tsx
 msgid "Write the file's values over {other} already in the table"

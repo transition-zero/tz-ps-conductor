@@ -1,7 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import type { Run } from "@tz-ps-conductor/sdk/generated/model";
+import { type KeyboardEvent, useRef, useState } from "react";
 import { ON_MAC } from "@/features/drafts/constants";
 import { readDraftRecord } from "@/features/drafts/store";
 import { useSaveShortcut } from "@/features/drafts/use-save-shortcut";
@@ -15,7 +16,10 @@ import {
 	isPartlyConverged,
 	liveOrLatest,
 	recentRunsQueryOptions,
+	runQueryOptions,
 } from "@/features/runs/utils";
+import { LogsSheet } from "@/features/solve/logs-sheet";
+import { closeOnEscape } from "@/features/solve/utils";
 import { Button, buttonVariants } from "@/ui/button";
 import {
 	DropdownMenu,
@@ -42,6 +46,24 @@ export function RunControls({
 	const { data } = useQuery(recentRunsQueryOptions(project, name));
 	const run = liveOrLatest(data?.items);
 	const [solving, setSolving] = useState(false);
+	const [logsFor, setLogsFor] = useState<Run | null>(null);
+	const listed = data?.items.find((each) => each.id === logsFor?.id);
+	const read = useQuery({
+		...runQueryOptions(logsFor?.id ?? ""),
+		enabled: logsFor !== null && data !== undefined && listed === undefined,
+	});
+	const logsRun = listed ?? read.data ?? logsFor;
+	const closeOnPillEscape = (event: KeyboardEvent<HTMLElement>) => {
+		if (logsFor !== null) closeOnEscape(event, closeLogs);
+	};
+	const pill = useRef<HTMLElement | null>(null);
+	const holdPill = (element: HTMLElement | null) => {
+		pill.current = element;
+	};
+	const closeLogs = () => {
+		setLogsFor(null);
+		pill.current?.focus();
+	};
 	const { drafted, stale, openSave } = useSolveGate(project, name);
 	useSaveShortcut(
 		() => openSave(false),
@@ -49,34 +71,51 @@ export function RunControls({
 	);
 	return (
 		<>
-			{data && (
-				<Link
-					to="/projects/$project/networks/$name/solve"
-					params={{ project, name }}
-					className={buttonVariants({
-						variant: "ghost",
-						className: "rounded-full",
-					})}
-				>
-					{run ? (
-						<>
-							<RunStatusDot
-								status={run.status}
-								partly={isPartlyConverged(run)}
-							/>
-							<RunStatusLabel run={run} objective />
-						</>
-					) : (
-						<>
-							<span
-								aria-hidden
-								className="size-2 shrink-0 rounded-full bg-foreground-faint"
-							/>
-							{t`Not run`}
-						</>
-					)}
-				</Link>
-			)}
+			{data &&
+				(run && !isInFlight(run) ? (
+					<Button
+						ref={holdPill}
+						variant="ghost"
+						className="rounded-full aria-pressed:bg-accent aria-pressed:text-foreground"
+						aria-pressed={logsFor?.id === run.id}
+						title={
+							logsFor?.id === run.id
+								? t`Hide the solver log`
+								: t`Show the solver log`
+						}
+						onClick={() => setLogsFor(logsFor?.id === run.id ? null : run)}
+						onKeyDown={closeOnPillEscape}
+					>
+						<RunStatusDot status={run.status} partly={isPartlyConverged(run)} />
+						<RunStatusLabel run={run} objective />
+					</Button>
+				) : (
+					<Link
+						ref={holdPill}
+						onKeyDown={closeOnPillEscape}
+						to="/projects/$project/networks/$name/solve"
+						params={{ project, name }}
+						className={buttonVariants({
+							variant: "ghost",
+							className: "rounded-full",
+						})}
+					>
+						{run ? (
+							<>
+								<RunStatusDot status={run.status} />
+								<RunStatusLabel run={run} objective />
+							</>
+						) : (
+							<>
+								<span
+									aria-hidden
+									className="size-2 shrink-0 rounded-full bg-foreground-faint"
+								/>
+								{t`Not run`}
+							</>
+						)}
+					</Link>
+				))}
 			{stale ? null : drafted ? (
 				<span className="inline-flex shrink-0 items-stretch">
 					<Button onClick={() => openSave(true)} className="rounded-e-none">
@@ -124,6 +163,14 @@ export function RunControls({
 					<PlayIcon className="fill-current" />
 					{t`Solve`}
 				</Button>
+			)}
+			{logsRun && (
+				<LogsSheet
+					run={logsRun}
+					project={project}
+					name={name}
+					onClose={closeLogs}
+				/>
 			)}
 			<SolveDialog
 				open={solving}
