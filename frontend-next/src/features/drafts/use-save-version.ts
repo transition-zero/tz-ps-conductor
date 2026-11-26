@@ -4,6 +4,8 @@ import type { BatchRefusal } from "@/features/drafts/utils";
 type Network = { project: string; name: string };
 
 export interface CellTarget extends Network {
+	// Undefined for the current version.
+	version?: string;
 	type: string;
 	key: string;
 	field: string;

@@ -609,7 +609,7 @@ export function CustomConstraints({
 	const [focus, setFocus] = useState<{ rowId: string; colId: string }>();
 	const aimed = useSaveVersion((state) => state.focus);
 	const target =
-		version === undefined &&
+		aimed?.version === version &&
 		aimed?.project === project &&
 		aimed.name === name &&
 		aimed.type === CUSTOM_CONSTRAINTS
