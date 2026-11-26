@@ -1231,14 +1231,14 @@ test("the Solving tab shows the memory for solves as a share of the machine's, a
 	const settings = await openSettings(app, "Solving");
 
 	// Act
-	await settings.getByLabel("Solves at once").fill("1");
+	await settings.getByLabel("Solves at once").fill("2");
 
 	// Assert
 	await expect(settings.getByLabel("Memory for all solves")).toHaveValue("50");
 	await expect(
 		settings.getByText(`% of ${(memory / GB).toFixed(1)} GB`),
 	).toBeVisible();
-	const each = calculateSolveMemory(memory, 0.5, 1).solveBytes;
+	const each = calculateSolveMemory(memory, 0.5, 2).solveBytes;
 	await expect(
 		settings.getByText(
 			`Each solve may use up to ${(each / GB).toFixed(1)} GB.`,
@@ -1272,9 +1272,29 @@ test("a hand-set limit shows as fixed, and Use a share of memory brings the shar
 	await app.close();
 });
 
-test("No limit warns that a solve may use swap, runs one solve at a time, and saves the choice", async () => {
-	// Arrange
+test("No limit is the default, warns that a solve may use swap, and runs one solve at a time", async () => {
+	// Act
 	const { app } = await launchOnFakeBackend({});
+	const settings = await openSettings(app, "Solving");
+
+	// Assert
+	await expect(settings.locator("#unlimited")).toHaveText("No limit");
+	await expect(settings.locator("#unlimited")).toHaveAccessibleDescription(
+		"A large solve may use swap and take a long time.",
+	);
+	await expect(settings.getByLabel("Solves at once")).toHaveValue("1");
+	await expect(settings.getByLabel("Solves at once")).toBeDisabled();
+	await expect(
+		settings.getByRole("button", { name: "Save and apply" }),
+	).toBeDisabled();
+	await app.close();
+});
+
+test("No limit chosen over a share runs one solve at a time, and saves the choice", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({
+		durable: { worker_concurrency: 2 },
+	});
 	const settings = await openSettings(app, "Solving");
 	await expect(settings.getByText(/^Each solve may use up to/)).toBeVisible();
 
@@ -1293,7 +1313,6 @@ test("No limit warns that a solve may use swap, runs one solve at a time, and sa
 	await settings.getByRole("button", { name: "Save and apply" }).click();
 	await expect.poll(readSettingsFile).toEqual({
 		compute: { solve_memory_unlimited: true },
-		durable: { worker_concurrency: 1 },
 	});
 	await app.close();
 });
@@ -1315,6 +1334,7 @@ test("a file whose no limit is not a boolean shows the refusal, and Use a share 
 
 	// Assert
 	await expect.poll(readSettingsFile).toEqual({
+		compute: { solve_memory_unlimited: false },
 		durable: { worker_concurrency: 1 },
 	});
 	await app.close();
@@ -1345,7 +1365,9 @@ test("a file with no limit shows it, and Use a share of memory brings the share 
 
 test("Save is disabled until something changes, and a share out of range is refused on its control", async () => {
 	// Arrange
-	const { app } = await launchOnFakeBackend({});
+	const { app } = await launchOnFakeBackend({
+		durable: { worker_concurrency: 2 },
+	});
 	const settings = await openSettings(app, "Solving");
 	const save = settings.getByRole("button", { name: "Save and apply" });
 	const share = settings.getByLabel("Memory for all solves");
@@ -1375,7 +1397,7 @@ test("with solves queued or running, Save warns with the count and restarts only
 	const origin = new URL(page.url()).origin;
 	const shown = recordShown(page);
 	const settings = await openSettings(app, "Solving");
-	await settings.getByLabel("Solves at once").fill("1");
+	await settings.getByRole("button", { name: "Use a share of memory" }).click();
 	const save = settings.getByRole("button", { name: "Save and apply" });
 	await save.click();
 	const warning = settings.getByRole("alertdialog");
@@ -1394,7 +1416,9 @@ test("with solves queued or running, Save warns with the count and restarts only
 	await expect(page.getByText("fake backend")).toBeVisible();
 	expect(new URL(page.url()).origin).toBe(origin);
 	expect(shown.some((text) => text.includes("Applying settings…"))).toBe(true);
-	expect(readSettingsFile()).toEqual({ durable: { worker_concurrency: 1 } });
+	expect(readSettingsFile()).toEqual({
+		compute: { solve_memory_unlimited: false },
+	});
 	await expect.poll(() => app.windows().length).toBe(1);
 	await app.close();
 });
@@ -1419,7 +1443,7 @@ test("Apply when they finish writes the settings, shows them waiting, and restar
 	);
 	const origin = new URL(page.url()).origin;
 	const settings = await openSettings(app, "Solving");
-	await settings.getByLabel("Solves at once").fill("1");
+	await settings.getByRole("button", { name: "Use a share of memory" }).click();
 	await settings.getByRole("button", { name: "Save and apply" }).click();
 	const warning = settings.getByRole("alertdialog");
 	await expect(warning.getByRole("button")).toHaveText([
@@ -1436,7 +1460,9 @@ test("Apply when they finish writes the settings, shows them waiting, and restar
 		"Settings are waiting to apply. 2 solves are running.",
 		{ timeout: 5_000 },
 	);
-	expect(readSettingsFile()).toEqual({ durable: { worker_concurrency: 1 } });
+	expect(readSettingsFile()).toEqual({
+		compute: { solve_memory_unlimited: false },
+	});
 	await expect(
 		settings.getByRole("button", { name: "Save and apply" }),
 	).toBeDisabled();
@@ -1447,6 +1473,7 @@ test("Apply when they finish writes the settings, shows them waiting, and restar
 	await expect(page.getByText("fake backend")).toBeVisible();
 	expect(new URL(page.url()).origin).toBe(origin);
 	expect(documentsStarted().at(-1)).toMatchObject({
+		compute: { solve_memory_unlimited: false },
 		durable: { worker_concurrency: 1 },
 	});
 	await app.close();
@@ -1455,8 +1482,8 @@ test("Apply when they finish writes the settings, shows them waiting, and restar
 test("a save the backend refuses is rolled back, and the window says why", async () => {
 	// Arrange
 	const { app, page, backendPids } = await launchOnFakeBackend(
-		{ other: { kept: true } },
-		{ FAKE_BACKEND_REFUSE: "durable" },
+		{ other: { kept: true }, durable: { worker_concurrency: 2 } },
+		{ FAKE_BACKEND_REFUSE: "durable.worker_concurrency=1" },
 	);
 	const origin = new URL(page.url()).origin;
 	const settings = await openSettings(app, "Solving");
@@ -1469,7 +1496,10 @@ test("a save the backend refuses is rolled back, and the window says why", async
 	await expect(settings.getByRole("alert")).toHaveText(
 		"The server refused the new Solves at once, so Conductor went back to the previous settings.",
 	);
-	expect(readSettingsFile()).toEqual({ other: { kept: true } });
+	expect(readSettingsFile()).toEqual({
+		other: { kept: true },
+		durable: { worker_concurrency: 2 },
+	});
 	await expect.poll(() => backendPids().length).toBe(2);
 	await expect(page.getByText("fake backend")).toBeVisible();
 	expect(new URL(page.url()).origin).toBe(origin);
@@ -1479,8 +1509,11 @@ test("a save the backend refuses is rolled back, and the window says why", async
 test("a pending save the backend refuses once the solves finish is rolled back, and a message box says why when the window is closed", async () => {
 	// Arrange
 	const { app, page, backendPids } = await launchOnFakeBackend(
-		{ other: { kept: true } },
-		{ FAKE_BACKEND_RUNS: "running", FAKE_BACKEND_REFUSE: "durable" },
+		{ other: { kept: true }, durable: { worker_concurrency: 2 } },
+		{
+			FAKE_BACKEND_RUNS: "running",
+			FAKE_BACKEND_REFUSE: "durable.worker_concurrency=1",
+		},
 	);
 	await app.evaluate(({ dialog }) => {
 		const seen = globalThis as { shown?: Electron.MessageBoxOptions[] };
@@ -1525,7 +1558,10 @@ test("a pending save the backend refuses once the solves finish is rolled back, 
 					"The server refused the new Solves at once, so Conductor went back to the previous settings.",
 			}),
 		]);
-	expect(readSettingsFile()).toEqual({ other: { kept: true } });
+	expect(readSettingsFile()).toEqual({
+		other: { kept: true },
+		durable: { worker_concurrency: 2 },
+	});
 	await expect.poll(() => backendPids().length).toBe(2);
 	await expect(page.getByText("fake backend")).toBeVisible();
 	await app.close();
@@ -1594,7 +1630,8 @@ test("Save and apply runs the real backend with the new settings, on the same or
 	const settings = await openSettings(app, "Solving");
 
 	// Act
-	await settings.getByLabel("Solves at once").fill("1");
+	await settings.getByRole("button", { name: "Use a share of memory" }).click();
+	await settings.getByLabel("Solves at once").fill("2");
 	await settings.getByLabel("Memory for all solves").fill("50");
 	await settings.getByRole("button", { name: "Save and apply" }).click();
 
@@ -1603,8 +1640,8 @@ test("Save and apply runs the real backend with the new settings, on the same or
 	await expectHomePage(page);
 	expect(new URL(page.url()).origin).toBe(origin);
 	expect(readSettingsFile()).toEqual({
-		compute: { solve_memory_fraction: 0.5 },
-		durable: { worker_concurrency: 1 },
+		compute: { solve_memory_fraction: 0.5, solve_memory_unlimited: false },
+		durable: { worker_concurrency: 2 },
 	});
 	await app.close();
 });
