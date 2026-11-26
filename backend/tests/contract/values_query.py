@@ -24,6 +24,7 @@ from tests.steps.api_client import (
     put,
 )
 from tz_ps_conductor import Project, grouped_values
+from tz_ps_conductor.dependencies import get_evaluation_lock
 
 _CONTRACT = yaml.safe_load(
     (REPOSITORY / "contracts" / "openapi" / "core-api.yaml").read_text(encoding="utf-8")
@@ -62,6 +63,7 @@ def inputs(client: TestClient) -> TestClient:
             "carrier": carrier,
             "bus": bus,
             "marginal_cost": cost,
+            "p_nom": cost,
             "capital_cost": cost,
         }
         for name, carrier, bus, cost, _ in _GENERATORS
@@ -76,12 +78,18 @@ def inputs(client: TestClient) -> TestClient:
 
 @pytest.fixture
 def solved(client: TestClient) -> str:
-    """The three-node network solved on snapshots of unequal weight; answers the run id."""
+    """The three-node network solved on snapshots of unequal weight, with no carrier on
+    sa_gas; answers the run id."""
     _expect_ok(create_project(client))
     _expect_ok(create_network(client, timesteps=THREE_NODE_TIMESTEPS))
     bodies: list[dict[str, Any]] = []
     series: dict[str, dict[str, dict[str, Any]]] = {}
-    for component in build_three_node_components():
+    for held in build_three_node_components():
+        component = {
+            key: value
+            for key, value in held.items()
+            if not (held["name"] == "sa_gas" and key == "carrier")
+        }
         token = URL_TOKENS[component["component_type"]]
         for attribute, value in component.items():
             if isinstance(value, list):
@@ -291,6 +299,7 @@ def test_a_formula_with_no_keys_answers_what_the_language_sums_and_averages(
         pytest.param({"group_by": ["carrier"]}, id="by-carrier"),
         pytest.param({"group_by": ["time", "carrier"]}, id="by-time-and-carrier"),
         pytest.param({"group_by": ["component"], "over_time": "mean"}, id="by-component-mean"),
+        pytest.param({"group_by": ["control"]}, id="by-a-key-with-a-default"),
     ],
 )
 def test_a_plain_measure_answers_what_the_engine_answers_for_the_same_formula(
@@ -448,21 +457,77 @@ def test_a_built_in_is_counted_by_the_grids_it_reads(
     _assert_problem(response, 422, "query-too-large")
 
 
-def test_a_plain_measure_read_per_component_over_time_is_counted_before_it_is_read(
+def test_a_measure_read_per_component_over_time_is_worked_out_under_the_lock(
+    client: TestClient, solved: str
+) -> None:
+    # Arrange
+    lock = _CountedLock()
+    client.app.dependency_overrides[get_evaluation_lock] = lambda: lock  # type: ignore[attr-defined]
+    body = {"expression": "supply(Generator)", "over_time": "mean"}
+
+    # Act
+    per_carrier = _query(client, {**body, "group_by": ["carrier"]})
+    entered_by_carrier = lock.entered
+    per_component = _query(client, {**body, "group_by": ["component"]})
+
+    # Assert
+    assert per_carrier.status_code == 200, per_carrier.text
+    assert per_component.status_code == 200, per_component.text
+    assert (entered_by_carrier, lock.entered) == (0, 1)
+
+
+def test_a_measure_read_from_storage_over_time_is_counted_before_it_is_read(
     client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Arrange
     generators, snapshots = 4, len(THREE_NODE_TIMESTEPS)
     monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", generators * snapshots - 1)
-    body = {"expression": "supply(Generator)", "over_time": "mean"}
 
     # Act
-    per_component = _query(client, {**body, "group_by": ["component"]})
-    per_carrier = _query(client, {**body, "group_by": ["carrier"]})
+    response = _query(
+        client, {"expression": "supply(Generator)", "over_time": "mean", "group_by": ["carrier"]}
+    )
 
     # Assert
-    _assert_problem(per_component, 422, "query-too-large")
-    assert per_carrier.status_code == 200, per_carrier.text
+    _assert_problem(response, 422, "query-too-large")
+
+
+class _CountedLock:
+    def __init__(self) -> None:
+        self.entered = 0
+
+    def __enter__(self) -> None:
+        self.entered += 1
+
+    def __exit__(self, *_: object) -> None:
+        return None
+
+
+def test_a_mean_of_opex_is_counted_with_its_start_up_and_shut_down_grids(
+    client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    generators, snapshots = 4, len(THREE_NODE_TIMESTEPS)
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 5 * generators * snapshots - 1)
+
+    # Act
+    response = _query(client, {"expression": "mean(opex(Generator))"})
+
+    # Assert
+    _assert_problem(response, 422, "query-too-large")
+
+
+def test_a_measure_of_one_named_component_has_no_component_key(
+    client: TestClient, solved: str
+) -> None:
+    # Act
+    response = _query(
+        client, {"expression": 'supply(Generator["sa_solar"])', "group_by": ["component"]}
+    )
+
+    # Assert
+    problem = _assert_problem(response, 422, "validation-failed")
+    assert [error["location"] for error in problem["errors"]] == ["body.group_by"]
 
 
 def test_split_by_sign_on_a_measure_is_worked_out_component_by_component(
@@ -519,3 +584,57 @@ def test_a_formula_neither_a_power_nor_an_energy_over_time_is_refused(
 
     # Assert
     _assert_problem(response, 422, "invalid-derived-values")
+
+
+def test_a_filter_the_language_refuses_answers_its_message_at_the_expression(
+    inputs: TestClient,
+) -> None:
+    # Act
+    response = _query(inputs, {"expression": 'Generator[carreir="wind"].marginal_cost'})
+
+    # Assert
+    problem = _assert_problem(response, 422, "invalid-derived-values")
+    assert [error["location"] for error in problem["errors"]] == ["body.expression"]
+
+
+def test_a_capacity_before_a_solve_answers_its_input(inputs: TestClient) -> None:
+    # Act
+    answer = _answer(inputs, {"expression": "Generator.p_nom", "group_by": ["carrier"]})
+
+    # Assert
+    assert answer["results_run_id"] is None
+    assert _series(answer) == [([], [50.0, 10.0, 5.0])]
+
+
+def test_a_measure_before_a_solve_answers_409(inputs: TestClient) -> None:
+    # Act
+    response = _query(inputs, {"expression": "supply(Generator)"})
+
+    # Assert
+    _assert_problem(response, 409, "network-not-solved")
+
+
+@pytest.mark.parametrize(
+    ("body", "location"),
+    [
+        pytest.param(
+            {"expression": "Generator.capital_cost", "time": {"offset": 1}},
+            "body.time",
+            id="a-window-on-a-value-that-does-not-vary",
+        ),
+        pytest.param(
+            {"expression": _AVAILABLE, "time": {"bucket_starts": [0, 2]}},
+            "body.time.bucket_starts",
+            id="buckets-with-no-time-key",
+        ),
+    ],
+)
+def test_a_time_option_the_query_cannot_use_answers_validation_failed(
+    inputs: TestClient, body: dict[str, Any], location: str
+) -> None:
+    # Act
+    response = _query(inputs, body)
+
+    # Assert
+    problem = _assert_problem(response, 422, "validation-failed")
+    assert [error["location"] for error in problem["errors"]] == [location]

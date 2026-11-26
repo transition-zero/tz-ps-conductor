@@ -1,16 +1,15 @@
 """``Project.create``/``get``/``list_projects`` use the shared warehouse
 and staging space. A caller with its own goes through
-``Project.build_factory(warehouse, staging_space)``."""
+``Project.build_factory(warehouse, staging_space, evaluation_lock)``."""
 
 from __future__ import annotations
 
 import warnings
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, suppress
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
-from threading import Lock
 from uuid import uuid4
 
 from tz_ps_datawarehouse import (
@@ -144,9 +143,9 @@ class Project:
         cls,
         warehouse: Warehouse,
         staging_space: SeriesStagingSpace,
-        evaluation_lock: AbstractContextManager[object] | None = None,
+        evaluation_lock: AbstractContextManager[object],
     ) -> ProjectFactory:
-        return ProjectFactory(warehouse, staging_space, evaluation_lock or Lock())
+        return ProjectFactory(warehouse, staging_space, evaluation_lock)
 
     @classmethod
     def build_default_factory(cls) -> ProjectFactory:
@@ -1635,7 +1634,7 @@ class ProjectFactory:
 
     warehouse: Warehouse
     staging_space: SeriesStagingSpace
-    evaluation_lock: AbstractContextManager[object] = field(default_factory=Lock)
+    evaluation_lock: AbstractContextManager[object]
 
     def has_project(self, name: str) -> bool:
         return self.warehouse.projects.exists(name)

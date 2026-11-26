@@ -57,6 +57,10 @@ def validate_value_query(query: ValueQuery) -> None:
             raise InvalidValueQueryError(
                 "limits", f"{key!r} is not a key of group_by other than {TIME_KEY!r}"
             )
+    if query.time.bucket_starts is not None and TIME_KEY not in keys:
+        raise InvalidValueQueryError(
+            "time.bucket_starts", f"buckets need {TIME_KEY!r} as the first key of group_by"
+        )
     if query.split_by_sign and query.aggregate is not Aggregate.SUM:
         raise InvalidValueQueryError("split_by_sign", "split_by_sign needs aggregate sum")
 
@@ -80,6 +84,8 @@ def build_grouped_values(
         raise InvalidValueQueryError(
             "group_by", f"the formula does not vary over time, so it has no {TIME_KEY!r} key"
         )
+    if not cells.has_time and query.time != TimeWindow():
+        raise InvalidValueQueryError("time", "the formula does not vary over time")
     values, is_held = cells.values, cells.is_held
     time = None
     if cells.has_time:
@@ -118,8 +124,10 @@ def _build_window(
     if stop > count:
         raise InvalidValueQueryError("time.limit", f"the window ends past the {count} snapshots")
     starts = window.bucket_starts
-    if starts is None or not by_time:
-        return start, stop, tuple(range(start, stop)) if by_time else (start,)
+    if not by_time:
+        return start, stop, (start,)
+    if starts is None:
+        return start, stop, tuple(range(start, stop))
     if (
         starts[0] != start
         or starts[-1] >= stop

@@ -46,8 +46,8 @@ class Measure:
     """The types a measure has rows of, such as a price only buses have; None for every
     type. A client lists the measure only on the types named."""
     grids_read: int | None = None
-    """How many grids of one value per component and timestep working out a built-in
-    reads; None for a measure, which is read as one grid."""
+    """How many grids of one value per component and timestep working it out reads, where
+    that is not one grid of the measure itself."""
 
     def get_unit(self, framework: str) -> str:
         return self.framework_units.get(framework.strip().lower(), self.unit)
@@ -127,6 +127,8 @@ MEASURES = (
         True,
         frozenset({PYPSA, CALLIOPE}),
         framework_units={CALLIOPE: COST},
+        # A mean of opex also reads each start-up and shut-down, and its cost.
+        grids_read=5,
     ),
     Measure(
         "start_up_opex",

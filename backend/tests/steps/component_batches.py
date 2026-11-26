@@ -18,7 +18,11 @@ from tests.steps.api_client import network_url
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 from tests.steps.network_versions import VersionsContext
 from tz_ps_conductor import Project
-from tz_ps_conductor.dependencies import get_series_staging_space, get_warehouse
+from tz_ps_conductor.dependencies import (
+    get_evaluation_lock,
+    get_series_staging_space,
+    get_warehouse,
+)
 
 
 class _CountingNetworks:
@@ -77,7 +81,9 @@ def _(lifecycle_context: LifecycleContext, batch_context: BatchContext) -> None:
 )
 def _(generator: str, project: str, network: str, bus: str) -> None:
     """Written below HTTP, as an import would write it: every save over HTTP refuses it."""
-    holder = Project.build_factory(get_warehouse(), get_series_staging_space()).get(project)
+    holder = Project.build_factory(
+        get_warehouse(), get_series_staging_space(), get_evaluation_lock()
+    ).get(project)
     held = holder.get_network(network)
     held.add_component("Generator", generator, bus=bus)
     holder.save_network(held, title="import")
@@ -91,7 +97,9 @@ def _(generator: str, project: str, network: str, bus: str) -> None:
 )
 def _(generator: str, project: str, network: str) -> None:
     """Written below HTTP, as an import would write it: every save over HTTP refuses it."""
-    holder = Project.build_factory(get_warehouse(), get_series_staging_space()).get(project)
+    holder = Project.build_factory(
+        get_warehouse(), get_series_staging_space(), get_evaluation_lock()
+    ).get(project)
     held = holder.get_network(network)
     held.add_component("Bus", "b").add_component("Generator", generator, bus="b", p_nom=100)
     held.get_component_handle("Generator", generator).set_curve(marginal_cost={0.0: 0.0, 0.5: 50.0})

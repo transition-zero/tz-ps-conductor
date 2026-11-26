@@ -513,7 +513,9 @@ def _build_import_steps() -> ImportSteps:
 
     store = get_import_store()
     return NetworkImports(
-        projects=Project.build_factory(get_warehouse(), get_series_staging_space()),
+        projects=Project.build_factory(
+            get_warehouse(), get_series_staging_space(), get_evaluation_lock()
+        ),
         store=store,
         staging=get_import_staging_space(),
         executor=DbosImportExecutor(store),
@@ -526,7 +528,9 @@ def build_network_exports(executor: ExportExecutor) -> NetworkExports:
     from tz_ps_conductor.project import Project
 
     return NetworkExports(
-        projects=Project.build_factory(get_warehouse(), get_series_staging_space()),
+        projects=Project.build_factory(
+            get_warehouse(), get_series_staging_space(), get_evaluation_lock()
+        ),
         networks=get_warehouse().networks,
         store=get_export_store(),
         space=get_export_space(),

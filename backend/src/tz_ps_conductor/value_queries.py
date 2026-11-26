@@ -14,12 +14,14 @@ from tz_ps_expressions import (
     DivisionByZeroError,
     Expression,
     Measure,
+    Shape,
     build_derived_shape,
     calculate_derived_value,
     find_built_in,
     find_measure,
     iterate_calls,
     iterate_references,
+    list_derived_form_problems,
     parse_derived_value,
 )
 from tz_ps_expressions.measures import CURRENCY
@@ -39,7 +41,13 @@ from tz_ps_models import (
     ValueQuery,
     ValueType,
 )
-from tz_ps_models.expressions import Cells, Quantity, Selection, Weighting
+from tz_ps_models.expressions import (
+    Cells,
+    ProblemSeverity,
+    Quantity,
+    Selection,
+    Weighting,
+)
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.grouped_values import GroupedValues
 from tz_ps_models.snapshot_weightings import OBJECTIVE_WEIGHTING
@@ -50,7 +58,11 @@ from tz_ps_conductor.errors import (
     InvalidValueQueryError,
     NetworkNotSolvedError,
 )
-from tz_ps_conductor.expression_checks import has_result_reference
+from tz_ps_conductor.expression_checks import (
+    find_attribute_facts,
+    has_result_reference,
+    is_result_function,
+)
 from tz_ps_conductor.grouped_values import (
     Groups,
     build_grouped_values,
@@ -70,17 +82,19 @@ def read_grouped_values(
     validate_value_query(query)
     record = stored.record
     framework = record.framework_name
-    expression = _parse_checked(query.expression, values, framework)
-    reads_result = has_result_reference(expression, values)
-    if reads_result and record.version.status is not NetworkStatus.SUCCEEDED:
+    expression, shape = _parse_checked(query.expression, values, framework)
+    is_solved = record.version.status is NetworkStatus.SUCCEEDED
+    if not is_solved and _has_result_read(expression, values, framework):
         raise NetworkNotSolvedError(
             record.key.project,
             record.key.name,
             record.version.status.value,
             remedy=f"The formula {query.expression!r} reads a result, so solve the network first.",
         )
+    if not is_solved:
+        values = values.build_without_results()
     selection = _find_selection(expression)
-    measure = _find_plain_measure(expression, query, selection, record)
+    measure = _find_plain_measure(expression, query, selection, record, shape)
     if measure is not None:
         groups, component_types = _read_measure_groups(measure, selection, values, query, record)
         varies_over_time = measure.is_over_time
@@ -95,9 +109,11 @@ def read_grouped_values(
         varies_over_time = cells.has_time
     return GroupedValues(
         version_id=record.version.version_id,
-        results_run_id=record.version.authoring_run_id if reads_result else None,
+        results_run_id=record.version.authoring_run_id
+        if is_solved and has_result_reference(expression, values)
+        else None,
         expression=query.expression,
-        unit=_find_unit(expression, values, framework),
+        unit=_find_unit(expression, framework),
         varies_over_time=varies_over_time,
         component_types=component_types,
         aggregate=query.aggregate,
@@ -107,13 +123,41 @@ def read_grouped_values(
     )
 
 
-def _parse_checked(text: str, values: VersionValues, framework: str) -> Expression:
+def _parse_checked(text: str, values: VersionValues, framework: str) -> tuple[Expression, Shape]:
+    """Refuses what saving the formula as a derived value refuses."""
     try:
         expression = parse_derived_value(text)
-        build_derived_shape(expression, values, framework)
+        problems = list_derived_form_problems(expression, values.lookup, framework)
+        error = next((held for held in problems if held.severity is ProblemSeverity.ERROR), None)
+        if error is not None:
+            raise ConstraintCheckError(error.message, error.position, error.end)
+        return expression, build_derived_shape(expression, values, framework)
     except (ConstraintSyntaxError, ConstraintCheckError) as refusal:
         raise _build_refusal(refusal) from refusal
-    return expression
+
+
+def _has_result_read(expression: Expression, values: VersionValues, framework: str) -> bool:
+    """Whether only a solve gives what the formula reads: a measure, or an attribute the
+    solve writes. A capacity is a variable with an input, so it reads that input."""
+    if any(is_result_function(call.function) for call in iterate_calls(expression)):
+        return True
+    declared = get_framework_or_fallback(framework)
+    for reference in iterate_references(expression):
+        if not isinstance(reference, Quantity):
+            continue
+        owner = reference.component_type
+        if reference.step is not None:
+            stepped = values.find_attribute(owner, reference.step)
+            owner = owner if stepped is None or stepped.references is None else stepped.references
+        component_type = declared.find_component_type(owner)
+        parameter = (
+            None
+            if component_type is None
+            else component_type.find_parameter_type(reference.attribute)
+        )
+        if parameter is not None and parameter.is_output_field:
+            return True
+    return False
 
 
 def _calculate_cells(expression: Expression, values: VersionValues, framework: str) -> Cells:
@@ -136,15 +180,22 @@ def _list_keys(query: ValueQuery) -> list[str]:
 
 
 def _find_plain_measure(
-    expression: Expression, query: ValueQuery, selection: Selection | None, record: NetworkRecord
+    expression: Expression,
+    query: ValueQuery,
+    selection: Selection | None,
+    record: NetworkRecord,
+    shape: Shape,
 ) -> Measure | None:
     """The measure a formula of one measure call reads, which storage groups, unless storage
-    would answer otherwise than the engine. Storage sums a group's rows before a sign split,
-    reads a branch's ``bus`` at each port, and reads a yes/no attribute as null."""
+    would answer otherwise than the engine, or would make a Python float of every value.
+    Storage sums a group's rows before a sign split, reads a branch's ``bus`` at each port,
+    reads a yes/no attribute as null, and keeps a component one name selects."""
     if query.aggregate is not Aggregate.SUM or query.split_by_sign or _BUS_KEY in query.group_by:
         return None
     measure = _find_measure_call(expression)
-    if measure is None or not measure.is_per_component:
+    if measure is None or not measure.is_per_component or not shape.has_components:
+        return None
+    if _is_read_by_step(measure, query) and COMPONENT_KEY in query.group_by:
         return None
     types = (
         _list_component_types(measure, record) if selection is None else (selection.component_type,)
@@ -152,6 +203,12 @@ def _find_plain_measure(
     if any(_is_yes_no(key, types, record.framework_name) for key in _list_keys(query)):
         return None
     return measure
+
+
+def _is_read_by_step(measure: Measure, query: ValueQuery) -> bool:
+    return measure.is_over_time and (
+        TIME_KEY in query.group_by or query.time != TimeWindow() or query.over_time is OverTime.MEAN
+    )
 
 
 def _is_yes_no(key: str, component_types: Sequence[str], framework: str) -> bool:
@@ -223,10 +280,8 @@ def _read_measure_groups(
             COMPONENT_TYPE_KEY: frozenset({selection.component_type}),
             COMPONENT_KEY: frozenset(names),
         }
-    by_step = measure.is_over_time and (
-        TIME_KEY in query.group_by or query.time != TimeWindow() or query.over_time is OverTime.MEAN
-    )
-    if by_step and COMPONENT_KEY in keys:
+    by_step = _is_read_by_step(measure, query)
+    if by_step:
         validate_cell_count(matched * timestep_count)
     # By type first, so the keys can be checked against the types that hold the measure.
     table = values.read_run_values(
@@ -260,12 +315,27 @@ def _read_measure_groups(
         else None,
     )
     key_values = {
-        key: tuple(row.group[column] for row in rows) for column, key in enumerate(keys, start=1)
+        key: tuple(
+            _read_key_or_default(row.group[column], str(row.group[0]), key, record.framework_name)
+            for row in rows
+        )
+        for column, key in enumerate(keys, start=1)
     }
     groups = build_grouped_values(cells, key_values, query)
     if measure.is_over_time and not by_step:
         groups = groups._replace(time=ReducedTime(0, timestep_count, OverTime.SUM, None))
     return groups, types
+
+
+def _read_key_or_default(
+    held: str | None, component_type: str, key: str, framework: str
+) -> str | None:
+    """Storage reads a key a component leaves unset as null; the engine reads its default."""
+    if held is not None or key in (COMPONENT_KEY, COMPONENT_TYPE_KEY):
+        return held
+    declared = get_framework_or_fallback(framework).find_component_type(component_type)
+    parameter = None if declared is None else declared.find_parameter_type(key)
+    return None if parameter is None or parameter.default is None else str(parameter.default)
 
 
 def _calculate_cell_count(
@@ -298,18 +368,8 @@ def _calculate_cell_count(
 
 
 def _is_over_time(quantity: Quantity, values: VersionValues) -> bool:
-    owner = _find_owner(quantity, values)
-    facts = values.find_attribute(owner, quantity.attribute)
+    facts = find_attribute_facts(quantity, values)
     return facts is not None and facts.is_over_time
-
-
-def _find_owner(quantity: Quantity, values: VersionValues) -> str:
-    if quantity.step is None:
-        return quantity.component_type
-    facts = values.find_attribute(quantity.component_type, quantity.step)
-    if facts is None or facts.references is None:
-        return quantity.component_type
-    return facts.references
 
 
 def _build_key_values(key: str, cells: Cells, values: VersionValues) -> tuple[str | None, ...]:
@@ -343,14 +403,14 @@ def _validate_key(key: str, component_types: Sequence[str], values: VersionValue
             )
 
 
-def _find_unit(expression: Expression, values: VersionValues, framework: str) -> str | None:
+def _find_unit(expression: Expression, framework: str) -> str | None:
     measure = _find_measure_call(expression)
     if measure is not None:
         return measure.get_unit(framework)
-    if not isinstance(expression, Quantity):
+    if not isinstance(expression, Quantity) or expression.step is not None:
         return None
     component_type = get_framework_or_fallback(framework).find_component_type(
-        _find_owner(expression, values)
+        expression.component_type
     )
     if component_type is None:
         return None
