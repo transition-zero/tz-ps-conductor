@@ -1145,15 +1145,15 @@ def copy_network(
     projects: ProjectsDep,
 ) -> schemas.Network:
     destination = project if body.project is None else parse_project_segment(body.project)
+    given = body.description if body.description and body.description.strip() else None
     projects.get(project).copy_network(
         name,
         to_project=destination,
         to_name=body.name,
         version_id=None if body.version_id is None else VersionId(body.version_id),
         title=body.title,
-        description=body.description
-        if body.description and body.description.strip()
-        else _build_request_note(request),
+        description=given or _build_request_note(request),
+        network_description=given,
     )
     response.headers["Location"] = _build_path(
         "projects", serialize_project_name(destination), "networks", body.name
@@ -3678,6 +3678,7 @@ async def import_network(
 ) -> schemas.NetworkImport:
     _validate_media_type(request, FORM_MEDIA_TYPE)
     body = _iterate_chunks_on_the_loop(request.stream(), asyncio.get_running_loop())
+    given = description if description and description.strip() else None
 
     def submit() -> NetworkImport:
         part = open_file_part(body, request.headers["content-type"], IMPORT_FILE_PART)
@@ -3689,7 +3690,8 @@ async def import_network(
             file_name=part.file_name,
             max_bytes=max_bytes,
             title=title,
-            description=description or _build_request_note(request),
+            description=given or _build_request_note(request),
+            network_description=given,
         )
 
     submitted = await asyncio.to_thread(submit)

@@ -215,13 +215,7 @@ export function ProjectPage() {
 							}}
 						/>
 					)}
-					{project && (
-						<NewNetworkButton
-							size="lg"
-							onBlank={() => openNewNetwork("blank", name)}
-							onImport={() => openNewNetwork("import", name)}
-						/>
-					)}
+					{project && <NewNetworkButton size="lg" project={name} />}
 				</PageHeaderActions>
 			</PageHeader>
 			<div className="mx-auto max-w-7xl px-8 pb-28">{body}</div>

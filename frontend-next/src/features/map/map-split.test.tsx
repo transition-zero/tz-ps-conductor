@@ -16,7 +16,7 @@ import {
 	getListFrameworkComponentTypesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse, http } from "msw";
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, onTestFinished, test } from "vitest";
 import { gridTestId, watchScroll } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, loadDraft } from "@/features/drafts/store";
 import { useInspector } from "@/features/inspector/use-inspector";
@@ -239,6 +239,48 @@ test("a column's help opens inside Full view", async () => {
 	const card = (await screen.findByText("kV")).closest('[role="dialog"]');
 	expect(card).not.toBeNull();
 	expect(dialog).toContainElement(card as HTMLElement);
+});
+
+test("a column's filter opens inside Full view, where Esc closes only the filter and returns to its header", async () => {
+	// Arrange
+	// jsdom has no checkVisibility, and AG Grid's fallback, an offsetParent, is always
+	// null there, so it would take the header for hidden and return focus nowhere.
+	Object.defineProperty(HTMLElement.prototype, "checkVisibility", {
+		configurable: true,
+		value: () => true,
+	});
+	onTestFinished(() => {
+		Reflect.deleteProperty(HTMLElement.prototype, "checkVisibility");
+	});
+	await openSplit();
+	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
+	const dialog = screen.getByRole("dialog", { name: "Map, full view" });
+	// jsdom applies no Tailwind, and AG Grid places a popup against a positioned parent.
+	dialog.style.position = "fixed";
+	await within(dialog).findByRole("grid", { name: "Buses" });
+	const button = await screen.findByTestId(
+		gridTestId.headerFilterButton("v_nom"),
+	);
+	// The panels' resize handle takes every pointerdown in jsdom, where everything
+	// measures at 0,0.
+	act(() => button.click());
+	const input = await screen.findByTestId(
+		gridTestId.numberFilterInstanceInput({ source: "column-filter" }),
+	);
+	const hosted = dialog.contains(input);
+	act(() => input.focus());
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(hosted).toBe(true);
+	await waitFor(() => expect(input).not.toBeInTheDocument());
+	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBe(dialog);
+	expect(document.activeElement?.closest(".ag-header-cell")).toHaveAttribute(
+		"col-id",
+		"v_nom",
+	);
 });
 
 test("switching to Split refits the map to the network once the pane has shrunk", async () => {

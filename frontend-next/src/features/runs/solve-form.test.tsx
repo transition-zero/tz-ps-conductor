@@ -40,7 +40,13 @@ function option(
 	value_type: SolveOption["value_type"],
 	extra: Partial<SolveOption> = {},
 ): SolveOption {
-	return { name, value_type, default: null, ...extra };
+	return {
+		name,
+		value_type,
+		default: null,
+		group: { slug: "pypsa", label: "PyPSA" },
+		...extra,
+	};
 }
 
 function method(name: string, label: string, options: SolveOption[]) {
@@ -711,14 +717,26 @@ test("why an option is disabled shows in its help", async () => {
 	await userEvent.click(dialog.getByRole("button", { name: /^Advanced/ }));
 
 	// Act
-	await userEvent.hover(
+	await userEvent.click(
 		dialog.getByRole("button", { name: "About Crossover" }),
 	);
 
 	// Assert
-	expect(
-		await screen.findByText("Applies only when Solver is HiGHS."),
-	).toBeVisible();
+	const help = within(await screen.findByRole("dialog", { name: "Crossover" }));
+	expect(help.getByText("Applies only when Solver is HiGHS.")).toBeVisible();
+});
+
+test("Enter on an option's ⓘ opens its help card", async () => {
+	// Arrange
+	const dialog = await openSolve();
+	dialog.getByRole("button", { name: "About Method" }).focus();
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	const help = within(await screen.findByRole("dialog", { name: "Method" }));
+	expect(help.getByText("Optimize the network.")).toBeVisible();
 });
 
 test.each([
@@ -1008,13 +1026,16 @@ test("an option that waits on a switch says the switch must be on", async () => 
 	await pick(dialog, "Method", "Power flow");
 
 	// Act
-	await userEvent.hover(
+	await userEvent.click(
 		await dialog.findByRole("button", { name: "About Slack weights" }),
 	);
 
 	// Assert
+	const help = within(
+		await screen.findByRole("dialog", { name: "Slack weights" }),
+	);
 	expect(
-		await screen.findByText("Applies only when Distribute slack is on."),
+		help.getByText("Applies only when Distribute slack is on."),
 	).toBeVisible();
 });
 

@@ -16,8 +16,10 @@ import {
 
 export function NetworkDestinationFields({
 	destination,
+	framework = true,
 }: {
 	destination: NetworkDestination;
+	framework?: boolean;
 }) {
 	const { t } = useLingui();
 	const id = useId();
@@ -32,7 +34,7 @@ export function NetworkDestinationFields({
 	} = destination;
 	return (
 		<>
-			{frameworkNames.length > 1 && (
+			{framework && frameworkNames.length > 1 && (
 				<form.Field name="framework">
 					{(field) => (
 						<div className="grid gap-1.5">
@@ -61,7 +63,7 @@ export function NetworkDestinationFields({
 					)}
 				</form.Field>
 			)}
-			<div className={isNewProject ? "grid grid-cols-2 gap-4" : "grid"}>
+			<div className="grid grid-cols-2 gap-4">
 				<form.Field name="project">
 					{(field) => (
 						<div className="grid gap-1.5">
@@ -75,7 +77,7 @@ export function NetworkDestinationFields({
 								]}
 								onValueChange={(value) => value && field.handleChange(value)}
 							>
-								<SelectTrigger id={`${id}-project`}>
+								<SelectTrigger id={`${id}-project`} className="w-full">
 									<SelectValue />
 								</SelectTrigger>
 								<SelectContent>
