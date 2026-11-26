@@ -1192,6 +1192,10 @@ msgstr "Add another name"
 msgid "Add description"
 msgstr "Add description"
 
+#: src/features/components/import-dialog.tsx
+msgid "Add each as a new {one} under the next free name"
+msgstr "Add each as a new {one} under the next free name"
+
 #: src/features/components/add-menu.tsx
 msgid "Add in a panel…"
 msgstr "Add in a panel…"
@@ -4089,6 +4093,7 @@ msgid "Removed"
 msgstr "Removed"
 
 #: src/components/rename-dialog.tsx
+#: src/features/components/import-dialog.tsx
 msgid "Rename"
 msgstr "Rename"
 
@@ -4105,6 +4110,11 @@ msgstr "Rename project"
 #: src/features/shell/network-menu.tsx
 msgid "Rename…"
 msgstr "Rename…"
+
+#. placeholder {0}: row.fileName
+#: src/features/components/import-dialog.tsx
+msgid "Renamed from {0}"
+msgstr "Renamed from {0}"
 
 #: src/features/networks/network-menu.tsx
 #: src/features/projects/project-menu.tsx
