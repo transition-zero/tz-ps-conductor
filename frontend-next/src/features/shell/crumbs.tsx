@@ -610,20 +610,29 @@ export function VersionBadge({
 					one: `# change drafted on v${staleOn}`,
 					other: `# changes drafted on v${staleOn}`,
 				})}`;
+	const chip =
+		title !== undefined
+			? t`V${shown} · ${title}`
+			: stale
+				? staleOn === undefined
+					? t`Stale`
+					: t`V${staleOn} · Stale`
+				: count > 0
+					? t`V${shown} · Draft · ${short}`
+					: t`V${shown}`;
 
 	return (
 		<Switcher
 			id={VERSION_CHIP_ID}
+			// Starts with the chip's text, so a voice command naming what it shows reaches it.
 			label={
 				locked
-					? t`Version ${shown}, read-only, open versions`
-					: stale
-						? staleOn === undefined
-							? t`Stale draft, open versions`
-							: t`Version ${staleOn}, stale draft, open versions`
-						: count > 0
-							? t`Version ${shown}, draft with ${changes}, open versions`
-							: t`Version ${shown}, open versions`
+					? t`${chip}, read-only, open versions`
+					: stale && title === undefined
+						? t`${chip} draft, open versions`
+						: stale
+							? t`${chip}, stale draft, open versions`
+							: t`${chip}, open versions`
 			}
 			title={
 				title ??
@@ -645,17 +654,7 @@ export function VersionBadge({
 			trigger={
 				<>
 					{locked && <LockIcon className="size-3.5 shrink-0" />}
-					<span className="min-w-0 max-w-60 truncate">
-						{title !== undefined
-							? t`V${shown} · ${title}`
-							: stale
-								? staleOn === undefined
-									? t`Stale`
-									: t`V${staleOn} · Stale`
-								: count > 0
-									? t`V${shown} · Draft · ${short}`
-									: t`V${shown}`}
-					</span>
+					<span className="min-w-0 max-w-60 truncate">{chip}</span>
 					<ChevronDownIcon
 						className={cn(
 							"size-4 shrink-0",

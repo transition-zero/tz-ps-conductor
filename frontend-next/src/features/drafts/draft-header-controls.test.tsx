@@ -87,7 +87,7 @@ function edit(name: string, field: string, value: unknown) {
 	);
 }
 
-const chip = () => screen.findByRole("button", { name: /^Version 3/ });
+const chip = () => screen.findByRole("button", { name: /^V3\b/ });
 
 async function expectChip(text: string | RegExp) {
 	const found = await chip();
@@ -106,7 +106,7 @@ test("a draft stored before the page loaded shows in the version chip", async ()
 	// Assert
 	expect(
 		await screen.findByRole("button", {
-			name: "Version 3, draft with 2 changes, open versions",
+			name: "V3 · Draft · 2 changes, open versions",
 		}),
 	).toHaveTextContent("V3 · Draft · 2 changes");
 	expect(screen.getByRole("button", { name: "Discard" })).toBeVisible();
@@ -386,7 +386,7 @@ test("a Discard the browser refuses keeps the draft and offers it again", async 
 		screen.queryByText("This browser would not store your draft."),
 	).toBeNull();
 	expect(
-		await screen.findByRole("button", { name: /^Version 3/, hidden: true }),
+		await screen.findByRole("button", { name: /^V3\b/, hidden: true }),
 	).toHaveTextContent("V3 · Draft · 1 change");
 	stop();
 	await userEvent.click(
@@ -749,7 +749,7 @@ test("Undo pressed from the keyboard with nothing left to take back and no versi
 	await waitFor(() =>
 		expect(screen.queryByRole("button", { name: "Undo last edit" })).toBeNull(),
 	);
-	expect(screen.queryByRole("button", { name: /^Version/ })).toBeNull();
+	expect(screen.queryByRole("button", { name: /open versions$/ })).toBeNull();
 	expect(screen.getByRole("button", { name: "Network menu" })).toHaveFocus();
 });
 
@@ -850,7 +850,7 @@ test("an earlier version shows no draft and no draft controls", async () => {
 
 	// Assert
 	expect(
-		await screen.findByRole("button", { name: /^Version 3, read-only/ }),
+		await screen.findByRole("button", { name: /^V3 · Edit 3, read-only/ }),
 	).not.toHaveTextContent("Draft");
 	expect(screen.queryByRole("button", { name: "Discard" })).toBeNull();
 	expect(screen.queryByRole("button", { name: "Undo last edit" })).toBeNull();
@@ -869,7 +869,7 @@ test("an earlier version renders while the draft database waits on an upgrade", 
 
 		// Assert
 		expect(
-			await screen.findByRole("button", { name: /^Version 3, read-only/ }),
+			await screen.findByRole("button", { name: /^V3 · Edit 3, read-only/ }),
 		).toBeVisible();
 		expect(
 			screen.queryByText("Close Conductor's other tabs to load your drafts."),

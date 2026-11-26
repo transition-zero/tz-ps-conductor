@@ -261,7 +261,7 @@ test("an edit lands in the draft, survives a reload, and shows in the chip, the 
 	).toHaveClass("sr-only");
 	expect(marked("Z2 wind", "p_nom")).toBe(false);
 	expect(
-		screen.getByRole("button", { name: /^Version 3, draft with 1 change/ }),
+		screen.getByRole("button", { name: /^V3 · Draft · 1 change/ }),
 	).toBeVisible();
 	const list = within(
 		screen.getByRole("navigation", { name: "Component types" }),

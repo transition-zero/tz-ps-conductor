@@ -327,7 +327,7 @@ test("renaming in place takes the network's draft to the new name, on the versio
 	await renderWithRouter({ initialLocation: NETWORK });
 	expect(
 		await screen.findByRole("button", {
-			name: "Version 2, draft with 1 change, open versions",
+			name: "V2 · Draft · 1 change, open versions",
 		}),
 	).toBeVisible();
 
@@ -340,7 +340,7 @@ test("renaming in place takes the network's draft to the new name, on the versio
 	).toBeVisible();
 	expect(
 		await screen.findByRole("button", {
-			name: "Version 2, draft with 1 change, open versions",
+			name: "V2 · Draft · 1 change, open versions",
 		}),
 	).toBeVisible();
 	await act(() => draftsSettled());
@@ -1578,7 +1578,7 @@ test("a draft the browser will not move stays under the old name, the rename sti
 	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), DRAFT);
 	updateSucceeds();
 	const { router } = await renderWithRouter({ initialLocation: NETWORK });
-	await screen.findByRole("button", { name: /draft with 1 change/ });
+	await screen.findByRole("button", { name: /Draft · 1 change/ });
 	const stop = abortIndexedDbCommits();
 
 	// Act
@@ -1643,7 +1643,7 @@ test("a draft another tab discarded before the rename moves nothing to the new n
 	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), DRAFT);
 	updateSucceeds();
 	await renderWithRouter({ initialLocation: NETWORK });
-	await screen.findByRole("button", { name: /draft with 1 change/ });
+	await screen.findByRole("button", { name: /Draft · 1 change/ });
 	storeInIndexedDb(
 		"conductor",
 		DRAFT_STORE,
@@ -1660,14 +1660,14 @@ test("a draft another tab discarded before the rename moves nothing to the new n
 	expect(
 		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal-2030")),
 	).toBeUndefined();
-	expect(screen.queryByRole("button", { name: /draft with/ })).toBeNull();
+	expect(screen.queryByRole("button", { name: /Draft ·/ })).toBeNull();
 });
 
 test("a first draft another tab stored after this tab read none moves with the rename", async () => {
 	// Arrange
 	updateSucceeds();
 	await renderWithRouter({ initialLocation: NETWORK });
-	await screen.findByRole("button", { name: /^Version/ });
+	await screen.findByRole("button", { name: /open versions$/ });
 	await act(() => draftsSettled());
 	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), DRAFT);
 
@@ -1694,7 +1694,7 @@ test("a moved draft keeps its life under the new name, so a rename begun on it i
 	});
 	updateSucceeds();
 	await renderWithRouter({ initialLocation: NETWORK });
-	await screen.findByRole("button", { name: /draft with 1 change/ });
+	await screen.findByRole("button", { name: /Draft · 1 change/ });
 
 	// Act
 	await renameTo("zonal-2030");
