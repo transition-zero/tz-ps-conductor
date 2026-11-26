@@ -610,6 +610,39 @@ test.each([
 	},
 );
 
+test("an old export's header for a dimensioned member still names it", async () => {
+	// Arrange
+	arrange({
+		description: componentTypeDescription("Process", "processes", {
+			fields: [
+				field("carrier_in", {
+					display_name: "Input carrier",
+					value_type: "string",
+				}),
+			],
+			port_families: [
+				portFamily("carrier_in", "carrier_in", {
+					pattern: "^carrier_in\\[[^\\]]+\\](?![\\s\\S])",
+				}),
+			],
+		}),
+		rows: [],
+	});
+	const dialog = await importFile(
+		textFile("old.csv", "name,carrier_in [carriers=electricity]\nG1,power\n"),
+		"processes",
+	);
+	await review(dialog);
+
+	// Act
+	await userEvent.click(within(dialog).getByRole("button", { name: "Add 1" }));
+
+	// Assert
+	expect(entries()?.[0]?.body).toEqual({
+		"carrier_in[carriers=electricity]": "power",
+	});
+});
+
 test("a header in a port's legacy display name names it where its base's name ends in no number", async () => {
 	// Arrange
 	arrange({

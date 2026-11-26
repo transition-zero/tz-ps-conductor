@@ -120,7 +120,7 @@ def test_no_two_fields_of_a_type_share_a_display_name() -> None:
         (component_type.name, parameter_type.display_name)
         for component_type in component_types
         for parameter_type in component_type.parameter_types
-        if [each.display_name for each in component_type.parameter_types].count(
+        if [sibling.display_name for sibling in component_type.parameter_types].count(
             parameter_type.display_name
         )
         > 1

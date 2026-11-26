@@ -94,6 +94,8 @@ type Column =
 
 export type Ignored = "unknown" | "output" | "statistic" | "unmapped" | "unit";
 
+const SPACED_DIMENSIONS = /^(\S+) (\[[^\]=]+=[^\]]*\])$/;
+
 const UNIT_HEADER = /^(.*\S)\s*\[([^\]]*)\]$/;
 
 // A header names an attribute, then a port family's member, then a display name the
@@ -163,9 +165,14 @@ function mapColumns(
 				: asField(shown))
 		);
 	};
+	// An old export wrote a dimensioned member as `key [dimension=label]`.
+	const byDimensioned = (text: string): Match | undefined => {
+		const [, key, dimensions] = SPACED_DIMENSIONS.exec(text) ?? [];
+		return key === undefined ? undefined : byKey(`${key}${dimensions}`);
+	};
 	const match = (header: string): Match => {
 		const text = unguardFormula(header);
-		const found = byText(text);
+		const found = byText(text) ?? byDimensioned(text);
 		if (found !== undefined) return found;
 		const [, name, spaced] = UNIT_HEADER.exec(text) ?? [];
 		const unit = spaced?.trim();

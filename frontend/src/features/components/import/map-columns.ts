@@ -25,7 +25,9 @@ export type ColumnMap =
 
 type Ignored = "unknown" | "output" | "unmapped" | "unit";
 
-type Match = Exclude<Column, { role: "ignored" }> | { ignored: Ignored };
+export type Match = Exclude<Column, { role: "ignored" }> | { ignored: Ignored };
+
+const SPACED_DIMENSIONS = /^(\S+) (\[[^\]=]+=[^\]]*\])$/;
 
 const NAME: Match = { role: "name" };
 
@@ -126,9 +128,14 @@ function matcher(
 			? (byPortDisplay(text) ?? byLegacy(text))
 			: asField(field);
 	};
+	// An old export wrote a dimensioned member as `key [dimension=label]`.
+	const byDimensioned = (text: string): Match | undefined => {
+		const [, key, dimensions] = SPACED_DIMENSIONS.exec(text) ?? [];
+		return key === undefined ? undefined : byKey(`${key}${dimensions}`);
+	};
 	return (header) => {
 		const text = unguardFormula(header);
-		const found = byKey(text) ?? byDisplay(text);
+		const found = byKey(text) ?? byDisplay(text) ?? byDimensioned(text);
 		if (found !== undefined) {
 			return found;
 		}
@@ -147,24 +154,38 @@ function matcher(
 }
 
 /**
- * The input of `fields`, or of a port family's member `fields` lacks, a pasted header
- * names, matched as an import matches a column, so a header in any form an import
+ * What a pasted header names among `fields`, or among a port family's member `fields`
+ * lacks, matched as an import matches a column, so a header in any form an import
  * accepts fills the same field.
  */
 export function fieldMatcher(
 	fields: readonly FieldDescription[],
 	portFamilies: readonly PortFamily[],
-): (header: string) => FieldDescription | undefined {
-	const match = matcher(
+): (header: string) => Match | undefined {
+	return matcher(
 		{ fields: [...fields], port_families: [...portFamilies] },
 		fields,
 	);
-	return (header) => {
-		const found = match(header);
-		return found !== undefined && "role" in found && found.role === "field"
-			? found.field
-			: undefined;
-	};
+}
+
+export const matchedField = (
+	found: Match | undefined,
+): FieldDescription | undefined =>
+	found !== undefined && "role" in found && found.role === "field"
+		? found.field
+		: undefined;
+
+export const bothName = (earlier: string, header: string, target: string) =>
+	`${earlier} and ${header} both name ${target}.`;
+
+/** Why `header`, which fills no field, cannot be pasted, in the import's words. */
+export function refusedHeader(
+	header: string,
+	found: Match | undefined,
+): string {
+	const why =
+		found !== undefined && "ignored" in found ? found.ignored : "unknown";
+	return `${header} ${IGNORED_WORDS[why][0].replace(/ and is ignored\.$/, ".")}`;
 }
 
 /**
@@ -206,7 +227,7 @@ export function mapColumns(
 					: "name";
 		const earlier = claimed.get(target);
 		if (earlier !== undefined) {
-			return { problem: `${earlier} and ${header} both name ${target}.` };
+			return { problem: bothName(earlier, header, target) };
 		}
 		claimed.set(target, header);
 		columns.set(header, found);

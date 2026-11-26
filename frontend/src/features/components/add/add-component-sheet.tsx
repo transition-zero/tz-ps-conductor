@@ -51,7 +51,13 @@ import {
 	type Parsed,
 	parseValue,
 } from "../grid/values";
-import { fieldMatcher, isNameKey } from "../import/map-columns";
+import {
+	bothName,
+	fieldMatcher,
+	isNameKey,
+	matchedField,
+	refusedHeader,
+} from "../import/map-columns";
 import { readComponents } from "../import/read-components";
 import type { NetworkScope, ReferenceTarget } from "../reference-command";
 import { singular, typeLabel } from "../type-label";
@@ -612,9 +618,9 @@ function AddComponentForm({
 		}
 		const fieldOf = fieldMatcher(fields, portFamilies);
 		const matched = new Map<string, FieldDescription>();
-		const members: FieldDescription[] = [];
+		const portMembers: FieldDescription[] = [];
 		for (const header of read.headers) {
-			const named = fieldOf(header);
+			const named = matchedField(fieldOf(header));
 			const member =
 				named !== undefined &&
 				offered(named) &&
@@ -630,25 +636,34 @@ function AddComponentForm({
 			) {
 				matched.set(header, field);
 				if (field === member) {
-					members.push(member);
+					portMembers.push(member);
 				}
 			}
 		}
 		const unnamed = read.rows.find(
 			(row) => (row.cells.get(nameHeader) ?? "").trim() === "",
 		);
+		const filled = (header: string) =>
+			read.rows.some((row) => (row.cells.get(header) ?? "").trim() !== "");
 		const unmatched = read.headers.find(
 			(header) =>
-				header !== nameHeader &&
-				!matched.has(header) &&
-				read.rows.some((row) => (row.cells.get(header) ?? "").trim() !== ""),
+				header !== nameHeader && !matched.has(header) && filled(header),
 		);
 		if (unnamed !== undefined) {
 			setPasteProblem(`Row ${unnamed.label} has no name.`);
 			return true;
 		}
 		if (unmatched !== undefined) {
-			setPasteProblem(`${unmatched} matches no field.`);
+			const target = fieldOf(unmatched);
+			const field = matchedField(target);
+			const earlier = [...matched].find(
+				([, taken]) => taken.name === field?.name,
+			)?.[0];
+			setPasteProblem(
+				earlier !== undefined && field !== undefined
+					? bothName(earlier, unmatched, field.name)
+					: refusedHeader(unmatched, target),
+			);
 			return true;
 		}
 		const rows = read.rows.slice(0, MOST_NAMES);
@@ -670,6 +685,9 @@ function AddComponentForm({
 				);
 			}
 		}
+		const members = portMembers.filter(
+			({ name }) => name in shared || name in split,
+		);
 		if (
 			members.length > 0 ||
 			others.some((field) => field.name in { ...shared, ...split })

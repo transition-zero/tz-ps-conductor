@@ -226,7 +226,7 @@ def _build_parameter_type(type_name: str, entry: Entry, declared_inputs: set[str
         framework_name=FRAMEWORK_NAME,
         value_type=_VALUE_TYPES[entry.dtype],
         series_support=_find_series_support(entry, is_output),
-        display_name=_find_display_name(entry),
+        display_name=_build_display_name(entry),
         description=entry.description or "",
         is_output_field=is_output,
         kind=_KINDS[entry.kind],
@@ -241,7 +241,7 @@ def _build_parameter_type(type_name: str, entry: Entry, declared_inputs: set[str
     )
 
 
-def _find_display_name(entry: Entry) -> str:
+def _build_display_name(entry: Entry) -> str:
     named = DISPLAY_NAMES.get(entry.name)
     if named is not None:
         return named

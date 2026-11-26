@@ -2033,6 +2033,16 @@ describe("separate values", () => {
 			"name\tp_nmo\nG1\t100\n",
 			"p_nmo matches no field.",
 		],
+		[
+			"two columns that name one field",
+			"name\tp_nom\tP Nom [MW]\nG1\t100\t100\n",
+			"p_nom and P Nom [MW] both name p_nom.",
+		],
+		[
+			"a column in a unit other than its field's",
+			"name\tP Nom [kW]\nG1\t100\n",
+			"P Nom [kW] names a unit other than its field's.",
+		],
 	])(
 		"a table pasted with %s is refused and leaves the sheet as it was",
 		async (_, text, message) => {
@@ -2149,6 +2159,29 @@ describe("separate values", () => {
 			]);
 		},
 	);
+
+	test("a pasted port column with no values adds no field and leaves the others folded", async () => {
+		// Arrange
+		arrange();
+		server.use(
+			describeGenerators({
+				...(DESCRIPTIONS.generators as ComponentTypeDescription),
+				port_families: [
+					portFamily("bus", "bus", { references: fieldReference("Bus") }),
+				],
+			}),
+		);
+		await renderComponentGrid();
+		const sheet = await openSheet();
+		await userEvent.clear(sheet.getByRole("textbox", { name: "Name" }));
+
+		// Act
+		await userEvent.paste("name\tbus\tbus2\nG1\tES1\t\n");
+
+		// Assert
+		expect(sheet.queryByText("Bus 2", { selector: "label" })).toBeNull();
+		expect(sheet.getByRole("button", { name: /^Show all/ })).toBeVisible();
+	});
 
 	test("a pasted port that the grid's fields then gain is shown once", async () => {
 		// Arrange

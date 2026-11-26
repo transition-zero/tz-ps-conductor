@@ -1,7 +1,6 @@
 """Hand-kept, because the registry names an attribute only by its key.
 
-A name holds no unit. An attribute named in neither table keeps its key, title-cased. A
-port family's base name ends in its port number (`Active power at bus 1`, `Bus 1`).
+A name holds no unit. An attribute named in neither table keeps its key, title-cased.
 """
 
 from typing import Final

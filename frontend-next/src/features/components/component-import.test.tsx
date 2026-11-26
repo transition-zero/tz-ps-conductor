@@ -376,6 +376,21 @@ test.each([
 		body: { bus0: "Z1", bus2: "Z3", rate2: 0.7 },
 	},
 	{
+		kind: "old dimensioned",
+		type: "processes",
+		plural: "processes",
+		componentType: "Process",
+		fields: [describedAs("carrier_in", "Input carrier", "string")],
+		families: [
+			{
+				...portFamily("carrier_in", "carrier_in"),
+				pattern: "^carrier_in\\[[^\\]]+\\](?![\\s\\S])",
+			},
+		],
+		csv: "name,carrier_in [carriers=electricity]\nNew electrolyser,power",
+		body: { "carrier_in[carriers=electricity]": "power" },
+	},
+	{
 		kind: "current",
 		type: "processes",
 		plural: "processes",
