@@ -123,7 +123,7 @@ from tz_ps_workflow import (
     StoredModuleChangedError,
     StoredModuleNotFoundError,
     build_run_handle,
-    list_saved_versions,
+    list_saved_versions_in,
 )
 from tz_ps_workflow.graph import (
     NodeState,
@@ -369,7 +369,7 @@ RunIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 ImportIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 ExportIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 WorkflowRunIdSegment = Annotated[str, Path(alias="id", min_length=1)]
-StepKeyQuery = Annotated[str, Query(alias="step", min_length=1)]
+StepKeyQuery = Annotated[schemas.StepKey, Query(alias="step")]
 WorkflowNameSegment = Annotated[str, Path(alias="name", min_length=1)]
 PageLimit = Annotated[int, Query(ge=1, le=200)]
 ComponentPageLimit = Annotated[int | None, Query(ge=1, le=200)]
@@ -4467,7 +4467,7 @@ def list_workflow_run_nodes(
     "/workflow-runs/{id}/preview",
     operation_id="get_workflow_run_step_preview",
     response_model=schemas.StepPreview,
-    responses=schemas.build_problem_responses(404, 410),
+    responses=schemas.build_problem_responses(404, 409, 410, 422),
     tags=["workflow-runs"],
     description=(
         "The first rows of the output of one step of the run. Every step that ended with an "
@@ -4475,17 +4475,21 @@ def list_workflow_run_nodes(
         "step key goes in the query, because it holds a `/` for each loop around the step. A "
         "step that did not end with an output answers 404 (`step-preview-not-found`), and a "
         "run whose outputs the cache has deleted answers 410 (`step-output-expired`); a "
-        "retry cannot bring either back. A read keeps the run's outputs another cache time."
+        "retry cannot bring either back. A read keeps the run's outputs another cache time. A "
+        "run whose stored code this server cannot read answers 409 "
+        "(`workflow-run-unreadable`), and a malformed step key answers 422."
     ),
 )
 def get_workflow_run_step_preview(
     run_id: WorkflowRunIdSegment,
     store: WorkflowRunStoreDep,
     object_store: ObjectStoreDep,
+    projects: ProjectsDep,
     step: StepKeyQuery,
 ) -> schemas.StepPreview:
-    run = build_run_handle(store.get(run_id), store, object_store)
-    return _build_step_preview(run.get_step_preview(step))
+    run = build_run_handle(store.get(run_id), store, object_store, projects)
+    with _validate_readable_run():
+        return _build_step_preview(run.get_step_preview(step))
 
 
 @router.post(
@@ -4511,20 +4515,24 @@ def save_workflow_run_step_output(
     run_id: WorkflowRunIdSegment,
     store: WorkflowRunStoreDep,
     object_store: ObjectStoreDep,
+    projects: ProjectsDep,
     response: Response,
     body: schemas.SaveStepOutputRequest,
 ) -> schemas.NetworkReference:
-    run = build_run_handle(store.get(run_id), store, object_store)
-    saved = run.save_step_output(
-        body.step_key,
-        as_new_version_of=_build_network_ref(body.as_new_version_of),
-        as_new_network=_build_network_ref(body.as_new_network),
-        title=body.title,
-    )
+    run = build_run_handle(store.get(run_id), store, object_store, projects)
+    with _validate_readable_run():
+        saved = run.save_step_output(
+            body.step_key,
+            as_new_version_of=_build_network_ref(body.as_new_version_of),
+            as_new_network=_build_network_ref(body.as_new_network),
+            title=body.title,
+        )
     reference = _build_network_reference(saved)
     response.headers["Location"] = _build_path(
         "projects", reference.project, "networks", reference.name
     )
+    if reference.version_id is not None:
+        _set_etag(response, reference.version_id)
     return reference
 
 
@@ -4545,10 +4553,12 @@ def save_workflow_run_step_output(
 def list_saved_step_outputs(
     project: ProjectSegment,
     name: WorkflowNameSegment,
+    store: WorkflowRunStoreDep,
+    warehouse: WarehouseDep,
     limit: PageLimit = 50,
     offset: PageOffset = 0,
 ) -> schemas.SavedStepOutputPage:
-    saves = list_saved_versions(project, name)
+    saves = list_saved_versions_in(store, warehouse, project=project, workflow_name=name)
     return schemas.SavedStepOutputPage(
         items=[_build_saved_step_output(saved) for saved in saves[offset : offset + limit]],
         total=len(saves),

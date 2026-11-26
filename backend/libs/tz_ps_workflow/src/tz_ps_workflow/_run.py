@@ -21,6 +21,7 @@ from tz_ps_models import (
 )
 
 from tz_ps_conductor import Network
+from tz_ps_conductor.project import ProjectFactory
 from tz_ps_workflow._graph import WorkflowGraph
 from tz_ps_workflow._node_statuses import NodeState, list_node_statuses
 from tz_ps_workflow._pass_statuses import PassState, list_pass_statuses
@@ -75,10 +76,6 @@ def _iterate_networks(value: object) -> Iterator[Network]:
             yield from _iterate_networks(getattr(value, name))
 
 
-def _as_pinned_reference(base: NetworkRef | None) -> NetworkRef | None:
-    return None if base is None else build_pinned_reference(base)
-
-
 class WorkflowRun:
     """A run, as the workflow run store holds it. ``await run`` waits for its end, whatever
     the outcome, and answers the run. It answers once the store holds the end, and the
@@ -90,6 +87,7 @@ class WorkflowRun:
         run_id: str,
         store: WorkflowRunStore,
         previews: StepPreviews,
+        projects: ProjectFactory,
         load_contents: Callable[[], RunContents],
         ended: Future[None] | None,
     ) -> None:
@@ -100,6 +98,7 @@ class WorkflowRun:
         self._run_id = run_id
         self._store = store
         self._previews = previews
+        self._projects = projects
         self._load_contents = load_contents
         self._contents: RunContents | None = None
         self._ended = ended
@@ -187,13 +186,16 @@ class WorkflowRun:
         second save of one output to one name answers the first version. Raises
         SaveTargetError, NetworkNotInOutputError, StepOutputExpiredError or
         StepOutputNotKeptError."""
-        target = SaveTarget(_as_pinned_reference(as_new_version_of), as_new_network, title)
+        target = SaveTarget(self._build_pinned_target(as_new_version_of), as_new_network, title)
         validate_save_target(target)
         network = _find_the_one_network(self.get_step_output(step_key), step_key)
         authored_by = AuthoringStep(workflow_run_id=self._run_id, step_key=step_key)
-        saved = save_step_network(network, target, authored_by)
+        saved = save_step_network(network, target, authored_by, self._projects)
         record_step_save(saved, authored_by, self._store)
         return saved
+
+    def _build_pinned_target(self, base: NetworkRef | None) -> NetworkRef | None:
+        return None if base is None else build_pinned_reference(base, self._projects)
 
     def _record_outputs_used(self) -> None:
         """A read keeps the run's outputs another cache time, or learns that they are

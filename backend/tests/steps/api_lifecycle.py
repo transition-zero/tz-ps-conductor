@@ -828,6 +828,9 @@ def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
 @then(parsers.parse('the problem is a "{slug}"'))
 def _(lifecycle_context: LifecycleContext, slug: str) -> None:
     assert _body(lifecycle_context)["type"] == f"/problems/{slug}", _body(lifecycle_context)
+    assert lifecycle_context.response is not None
+    media_type = lifecycle_context.response.headers["content-type"]
+    assert media_type.startswith("application/problem+json"), media_type
 
 
 @then("the results name the run that wrote them")

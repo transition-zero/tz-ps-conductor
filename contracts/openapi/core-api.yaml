@@ -589,11 +589,12 @@ components:
             - $ref: '#/components/schemas/NetworkReference'
             - type: 'null'
           description: >-
-            The name to save the output under as a new network. It carries no
-            `version_id`.
+            The name to save the output under as a new network. A `version_id` here is
+            a 422, because a new network has none.
         title:
           type: string
           minLength: 1
+          default: save from a workflow run
           description: The title of the version that the save writes.
 
     SavedStepOutput:
@@ -681,6 +682,11 @@ components:
           oneOf:
             - $ref: '#/components/schemas/CopiedFrom'
             - type: 'null'
+        authoring_step:
+          oneOf:
+            - $ref: '#/components/schemas/AuthoringStep'
+            - type: 'null'
+          description: The workflow run and the step that saved this version, or null.
         warnings:
           type: array
           items: {$ref: '#/components/schemas/WriteWarning'}
@@ -711,6 +717,11 @@ components:
           oneOf:
             - $ref: '#/components/schemas/CopiedFrom'
             - type: 'null'
+        authoring_step:
+          oneOf:
+            - $ref: '#/components/schemas/AuthoringStep'
+            - type: 'null'
+          description: The workflow run and the step that saved this version, or null.
         created:
           type: boolean
           description: >-
@@ -8677,7 +8688,7 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/SavedStepOutputPage'}
         '422':
-          description: The project name or the page is malformed (`invalid-request`).
+          description: The page is malformed (`validation-failed`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -8780,10 +8791,22 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: >-
+            This server cannot read the code the run stored
+            (`workflow-run-unreadable`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
         '410':
           description: >-
             The cache has deleted the outputs of this run (`step-output-expired`). A
             retry cannot bring them back; a saved network stays.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: The step key is missing or malformed (`validation-failed`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -8815,21 +8838,26 @@ paths:
           headers:
             Location:
               schema: {type: string}
+            ETag:
+              description: The version the save wrote, as the body's `version_id` gives it.
+              schema: {type: string}
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkReference'}
         '404':
           description: >-
-            Workflow run not found (`workflow-run-not-found`), or the step recorded no
-            output (`step-output-not-recorded`).
+            Workflow run not found (`workflow-run-not-found`), the step recorded no
+            output (`step-output-not-recorded`), or the destination does not exist
+            (`project-not-found`, `network-not-found`, `version-not-found`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
           description: >-
             The run kept no network of this step, because only a solve keeps one once
-            a run ends (`step-output-not-kept`); or another network already holds the
-            name (`network-exists`).
+            a run ends (`step-output-not-kept`); another network already holds the
+            name (`network-exists`); or this server cannot read the code the run
+            stored (`workflow-run-unreadable`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -8842,8 +8870,8 @@ paths:
         '422':
           description: >-
             The output holds no network, or more than one
-            (`network-not-in-output`); or the request names no target, or both
-            (`invalid-request`).
+            (`network-not-in-output`); or the request names no target, or both, or a
+            field it holds is malformed (`validation-failed`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

@@ -13,7 +13,7 @@ from tz_ps_workflow._loops import Finished, LoopResult, NextPass, OnLimit
 from tz_ps_workflow._references import LoopInput, Output, PassNumber, Previous, Var
 from tz_ps_workflow._registry import StepDescription, list_steps
 from tz_ps_workflow._run import WorkflowRun
-from tz_ps_workflow._saved_versions import list_saved_versions
+from tz_ps_workflow._saved_versions import list_saved_versions, list_saved_versions_in
 from tz_ps_workflow._step import step
 from tz_ps_workflow._step_definition import Recovery
 from tz_ps_workflow._step_saves import SAVE_TITLE
@@ -144,6 +144,7 @@ __all__ = [
     "build_run_handle",
     "get_workflow_run",
     "list_saved_versions",
+    "list_saved_versions_in",
     "list_steps",
     "loop_until",
     "step",

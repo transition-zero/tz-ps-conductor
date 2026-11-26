@@ -33,10 +33,12 @@ from tz_ps_models import (
     ImportFailureReason,
     ImportPhase,
     ImportStatus,
+    InvalidObjectKeyError,
     MethodPrecondition,
     MethodWrites,
     NetworkRef,
     NetworkStatus,
+    ObjectKey,
     ParameterGroup,
     ProblemSeverity,
     ReferenceKind,
@@ -1554,19 +1556,35 @@ class StepPreview(BaseModel):
     tables: list[PreviewTable]
 
 
+def _validate_step_key(step_key: str) -> str:
+    """A step key becomes the segments of an object key, so a key no object store can hold
+    answers 422 at the field rather than 500 from the reader."""
+    try:
+        ObjectKey(step_key)
+    except InvalidObjectKeyError as error:
+        raise ValueError(str(error)) from error
+    return step_key
+
+
+StepKey = Annotated[str, Field(min_length=1), AfterValidator(_validate_step_key)]
+"""One step of a run, as `<loop key>/<pass>/` for each loop around it and then the step id."""
+
+
 class NetworkReference(BaseModel):
-    project: str
-    name: str
+    # AddressableName, not ProjectName: the reference carries the reserved token for the
+    # unassigned project, which a project name may not be.
+    project: AddressableName
+    name: AddressableName
     version_id: str | None = None
 
 
 class SaveStepOutputRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    step_key: Annotated[str, Field(min_length=1)]
+    step_key: StepKey
     as_new_version_of: NetworkReference | None = None
     as_new_network: NetworkReference | None = None
-    title: Annotated[str, Field(min_length=1)] = SAVE_TITLE
+    title: Annotated[StorableText, Field(min_length=1)] = SAVE_TITLE
 
     @model_validator(mode="after")
     def _validate_exactly_one_target(self) -> SaveStepOutputRequest:
