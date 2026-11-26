@@ -1,3 +1,4 @@
+import { onlineManager } from "@tanstack/react-query";
 import type {
 	ComponentBody,
 	ComponentOutputs,
@@ -8,7 +9,7 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkResultsMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { delay, HttpResponse } from "msw";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 import { editorPopupClass } from "@/components/data-grid";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
@@ -70,6 +71,8 @@ const APPLIED: GlobalConstraintResult = {
 	detail: null,
 };
 
+const REASON = "No carrier has a co2_emissions other than 0.";
+
 const NOT_APPLIED: GlobalConstraintResult = {
 	name: "gas_cap",
 	value: null,
@@ -77,7 +80,7 @@ const NOT_APPLIED: GlobalConstraintResult = {
 	dual: null,
 	binding: false,
 	is_applied: false,
-	detail: "No carrier has a co2_emissions other than 0.",
+	detail: REASON,
 };
 
 function results(globals: GlobalConstraintResult[]): NetworkResults {
@@ -268,25 +271,15 @@ test("a global constraint the solve did not apply reads Not applied on its name,
 	await userEvent.hover(badge);
 
 	// Assert
-	await waitFor(() =>
-		expect(
-			document.querySelector("[data-slot=popover-content]"),
-		).toHaveTextContent("No carrier has a co2_emissions other than 0."),
-	);
+	expect(await screen.findByText(REASON)).toBeVisible();
 
 	// Act
 	await userEvent.unhover(badge);
-	await waitFor(() =>
-		expect(document.querySelector("[data-slot=popover-content]")).toBeNull(),
-	);
+	await waitFor(() => expect(screen.queryByText(REASON)).toBeNull());
 	fireEvent.keyDown(cell("gas_cap", "name"), { key: "Enter" });
 
 	// Assert
-	await waitFor(() =>
-		expect(
-			document.querySelector("[data-slot=popover-content]"),
-		).toHaveTextContent("No carrier has a co2_emissions other than 0."),
-	);
+	expect(await screen.findByText(REASON)).toBeVisible();
 	await new Promise((resolve) => setTimeout(resolve, 50));
 	expect(document.querySelector(`.${editorPopupClass}`)).toBeNull();
 });
@@ -569,4 +562,54 @@ test("the name column widens for a Not applied badge, so the name beside it is n
 			Number.parseFloat(header?.style.width ?? "0"),
 		).toBeGreaterThanOrEqual(270),
 	);
+});
+
+test("Export waits while the results read waits for the connection", async () => {
+	// Arrange
+	solved();
+	const { queryClient } = await open();
+	await waitFor(() =>
+		expect(figures("co2_limit")).toEqual(["-82.4", "18.2", "0", "Yes"]),
+	);
+	onTestFinished(() => onlineManager.setOnline(true));
+	onlineManager.setOnline(false);
+
+	// Act
+	void queryClient.refetchQueries({
+		predicate: ({ queryKey }) => String(queryKey[0]).endsWith("/results"),
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Export" })).toBeDisabled(),
+	);
+});
+
+test("a version whose solve no longer reads as succeeded shows none of the results it read before", async () => {
+	// Arrange
+	solved();
+	const { queryClient } = await open();
+	await waitFor(() =>
+		expect(figures("co2_limit")).toEqual(["-82.4", "18.2", "0", "Yes"]),
+	);
+	arrange({
+		fields: { global_constraints: FIELDS },
+		rows: { global_constraints: ROWS },
+		outputs: { global_constraints: { ...SOLVED, status: "failed" } },
+		resultsRunId: "r1",
+		status: "succeeded",
+		results: results([APPLIED, NOT_APPLIED]),
+	});
+	await act(() => queryClient.invalidateQueries());
+	await waitFor(() =>
+		expect(screen.getByRole("switch", { name: "Results" })).not.toBeChecked(),
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("switch", { name: "Results" }));
+
+	// Assert
+	await waitFor(() => expect(leafColumns()).toContain("result:binding"));
+	expect(figures("co2_limit").slice(1)).toEqual(["—", "—", "—"]);
+	expect(within(cell("gas_cap", "name")).queryByText("Not applied")).toBeNull();
 });

@@ -4,9 +4,11 @@ import { getGetNetworkResultsQueryOptions } from "@tz-ps-conductor/sdk/generated
 import { problemOf } from "@/lib/errors";
 
 export interface NetworkResultsRead {
-	// Undefined until read, and while the last read failed.
+	// Undefined until read, while the last read failed, and while `read` is off, though
+	// an earlier answer stays cached.
 	data?: NetworkResults;
-	// While a read is under way, a retry after a failure among them.
+	// While a read is under way, a retry after a failure or one waiting for the
+	// connection among them.
 	loading: boolean;
 	// Where the read failed other than for want of a solve, with the problem's detail
 	// when it has one.
@@ -29,10 +31,12 @@ export function useNetworkResults(
 	});
 	const problem = problemOf(query.error);
 	return {
-		loading: query.isFetching,
+		loading: query.isFetching || query.isPaused,
 		// A read that fails after one that answered keeps that answer, which is no longer
 		// the version's to show.
-		...(!query.isError && query.data !== undefined && { data: query.data }),
+		...(read &&
+			!query.isError &&
+			query.data !== undefined && { data: query.data }),
 		...(query.error !== null &&
 			problem?.status !== 409 && {
 				failure: problem?.detail ? { detail: problem.detail } : {},

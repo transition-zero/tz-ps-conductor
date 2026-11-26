@@ -5,7 +5,10 @@ export const OWN_CLICK =
 /** The control Enter on a cell reaches: the first in it not taken out of the tab order. */
 export function cellControl(cell: Element): HTMLElement | undefined {
 	const control = [...cell.querySelectorAll(OWN_CLICK)].find(
-		(each) => each.getAttribute("tabindex") !== "-1",
+		// A label takes no focus; the control inside it does.
+		(each) =>
+			each.getAttribute("tabindex") !== "-1" &&
+			!(each instanceof HTMLLabelElement),
 	);
 	return control instanceof HTMLElement ? control : undefined;
 }
