@@ -2,14 +2,17 @@ import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extende
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { parseCsv } from "@/lib/csv";
 import {
+	axisSpan,
 	exactFit,
 	type FitChoices,
+	fileSpan,
 	fitSeries,
 	fitSummary,
 	fitTable,
 	holdsTimes,
 	readAxis,
 	readSeriesTable,
+	resolution,
 	tableHeaders,
 } from "./fit";
 
@@ -447,6 +450,7 @@ describe("dates a spreadsheet wrote in its locale's form", () => {
 	test.each([
 		{ language: "en-GB", values: [0, 1, 2], note: "day/month/year" },
 		{ language: "en-US", values: [0, 1, 1], note: "month/day/year" },
+		{ language: "sv-SE", values: [0, 1, 1], note: "month/day/year" },
 	])(
 		"dates the file cannot decide are read in the browser's order, $language",
 		({ language, values, note }) => {
@@ -903,4 +907,155 @@ test("Copy all of timesteps written with an offset is an exact fit when pasted b
 	// Assert
 	expect(back?.map(({ values }) => values)).toEqual([[0, 1, 2]]);
 	expect(shifted).toBeUndefined();
+});
+
+function fitOf(text: string, axis: string[], choices = HOLD) {
+	const table = parseCsv(text);
+	if ("problem" in table) {
+		throw new Error(table.problem);
+	}
+	const fit = fitTable(
+		table,
+		{ time: 0, values: [1] },
+		readAxis(axis),
+		choices,
+	);
+	if ("problem" in fit) {
+		return fit;
+	}
+	return { fit, notes: fitSummary(fit, fit.columns[0] as never) };
+}
+
+describe("a fit described in words", () => {
+	const HOUR_MS = 3_600_000;
+	const DAY_MS = 24 * HOUR_MS;
+
+	test.each([
+		[0, "one time"],
+		[DAY_MS, "daily"],
+		[7 * DAY_MS, "weekly"],
+		[2 * DAY_MS, "every 2 days"],
+		[HOUR_MS, "hourly"],
+		[3 * HOUR_MS, "3-hourly"],
+		[30 * 60_000, "30-minute"],
+		[15_000, "every 15 seconds"],
+		[1000, "every 1 second"],
+		[1000 * DAY_MS, "every 1,000 days"],
+	])("a step of %i ms is %j", (step, words) => {
+		// Act
+		const shown = resolution(step);
+
+		// Assert
+		expect(shown).toBe(words);
+	});
+
+	test("a dated axis is described by its resolution, span and count", () => {
+		// Act
+		const shown = axisSpan(readAxis(hours("2030-09-03T00:00", 3)));
+
+		// Assert
+		expect(shown).toBe("hourly, 3 Sept 2030 to 3 Sept 2030 · 3 timesteps");
+	});
+
+	test("an axis of labels is described by its count alone", () => {
+		// Act
+		const shown = axisSpan(readAxis(["winter", "summer"]));
+
+		// Assert
+		expect(shown).toBe("2 timesteps, matched by label");
+	});
+
+	test("a dated file is described by its resolution and span, a labelled one by its rows", () => {
+		// Arrange
+		const dated = fitOf(
+			csv([
+				["2019-01-01T00:00", "0"],
+				["2019-01-01T03:00", "3"],
+			]),
+			hours("2030-01-01T00:00", 4),
+		);
+		const labelled = fitOf("label,pv\nwinter,1\nsummer,2", [
+			"winter",
+			"summer",
+		]);
+		if ("problem" in dated || "problem" in labelled) {
+			throw new Error("not fitted");
+		}
+
+		// Act
+		const spans = [fileSpan(dated.fit), fileSpan(labelled.fit)];
+
+		// Assert
+		expect(spans).toEqual(["3-hourly, 1 Jan 2019 to 1 Jan 2019", "2 rows"]);
+	});
+
+	test("a row number past a thousand is shown with its separator", () => {
+		// Arrange
+		const rows: [string, string][] = hours("2030-01-01T00:00", 1000).map(
+			(time) => [time, "1"],
+		);
+		rows.push(["", "5"]);
+
+		// Act
+		const read = fitOf(csv(rows), hours("2030-01-01T00:00", 3));
+
+		// Assert
+		expect(read).toEqual({ problem: "Row 1,002 has a value but no time." });
+	});
+
+	test("four repeated times name three and count the one more", () => {
+		// Arrange
+		const rows: [string, string][] = hours("2030-01-01T00:00", 8).flatMap(
+			(time, index) =>
+				index < 4
+					? ([
+							[time, "1"],
+							[time, "2"],
+						] as [string, string][])
+					: ([[time, "1"]] as [string, string][]),
+		);
+
+		// Act
+		const read = fitOf(csv(rows), hours("2030-01-01T00:00", 8));
+
+		// Assert
+		if ("problem" in read) throw new Error(read.problem);
+		expect(read.notes).toContain(
+			"1 more time appears twice, so its first value is kept.",
+		);
+	});
+
+	test("a file one timestep short at the start says one timestep holds its value", () => {
+		// Act
+		const read = fitOf(
+			csv([
+				["2030-01-01T01:00", "1"],
+				["2030-01-01T02:00", "2"],
+			]),
+			hours("2030-01-01T00:00", 3),
+		);
+
+		// Assert
+		if ("problem" in read) throw new Error(read.problem);
+		expect(read.notes).toContain(
+			"The file starts at 1 Jan 2030 01:00, so the first timestep holds its first value.",
+		);
+	});
+
+	test("a series from another network is blamed as the source network", () => {
+		// Act
+		const fit = fitSeries(
+			hours("2030-01-01T00:00", 4),
+			[1, 2, 3, 4],
+			readAxis(hours("2030-01-01T00:00", 3)),
+			HOLD,
+			"Iberia",
+		);
+
+		// Assert
+		if ("problem" in fit) throw new Error(fit.problem);
+		expect(fitSummary(fit, fit.columns[0] as never)).toContain(
+			"1 time of the source network falls outside the network's timesteps, so it is left out.",
+		);
+	});
 });

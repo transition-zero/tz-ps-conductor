@@ -35,13 +35,14 @@ export function readSeriesHeader(cell: string): SeriesHeaderRead {
 
 function rowsProblem(rows: readonly number[]): string {
 	const named = rows.slice(0, NAMED);
-	const more = rows.length - named.length;
+	const row = i18n.number(rows[0] ?? 0);
+	const list = andList(named.map((number) => i18n.number(number)));
+	const more = i18n.number(rows.length - named.length);
 	if (rows.length === 1) {
-		return t(i18n)`Row ${i18n.number(rows[0] ?? 0)} holds no number.`;
+		return t(i18n)`Row ${row} holds no number.`;
 	}
-	const list = andList(named.map((row) => i18n.number(row)));
-	return more > 0
-		? t(i18n)`Rows ${list} hold no number, and ${i18n.number(more)} more.`
+	return rows.length > named.length
+		? t(i18n)`Rows ${list} hold no number, and ${more} more.`
 		: t(i18n)`Rows ${list} hold no number.`;
 }
 
@@ -86,7 +87,9 @@ export function seriesHeader(attribute: string, unit: string | null): string {
 	return unit === null ? attribute : `${attribute} [${unit}]`;
 }
 
-// Without `values` it is the template: every label, each value left empty.
+/**
+ * Without `values` it is the template: every label, each value left empty.
+ */
 export function writeSeriesCsv(
 	header: string,
 	labels: readonly string[],
@@ -101,7 +104,9 @@ export function writeSeriesCsv(
 	});
 }
 
-// Without `columns` it is the template; a column left undefined is written empty.
+/**
+ * Without `columns` it is the template; a column left undefined is written empty.
+ */
 export function writeWideCsv(
 	headers: readonly string[],
 	labels: readonly string[],

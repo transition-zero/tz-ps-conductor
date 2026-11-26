@@ -229,17 +229,13 @@ function readsAsTime(text: string): boolean {
 }
 
 // The browser's own locale, since a spreadsheet saves in the operating system's, not the
-// app's. The part that differs between two days of one month is the day.
+// app's.
 function browserDateOrder(): DateOrder {
-	const digits = (day: number) =>
-		new Date(2000, 0, day)
-			.toLocaleDateString(navigator.language, {
-				day: "numeric",
-				month: "numeric",
-			})
-			.match(/\p{Nd}+/gu) ?? [];
-	const [first, second] = [digits(31), digits(30)];
-	return first[0] !== second[0] ? "day" : "month";
+	// biome-ignore lint/plugin: reads the browser's date order to parse a file, not to format text
+	const types = new Intl.DateTimeFormat(navigator.language)
+		.formatToParts(new Date(2000, 0, 31))
+		.map(({ type }) => type);
+	return types.indexOf("day") < types.indexOf("month") ? "day" : "month";
 }
 
 // `order` is undefined when no time is in a locale's form.
@@ -266,21 +262,20 @@ function readDateOrder(
 		}
 	}
 	if (dayFirst !== undefined && monthFirst !== undefined) {
-		const [first, second] =
-			dayFirst.row < monthFirst.row
-				? [
-						{ ...dayFirst, part: "day" as const },
-						{ ...monthFirst, part: "month" as const },
-					]
-				: [
-						{ ...monthFirst, part: "month" as const },
-						{ ...dayFirst, part: "day" as const },
-					];
-		const words = { day: t(i18n)`day`, month: t(i18n)`month` };
+		const [dayRow, dayDate] = [i18n.number(dayFirst.row), dayFirst.text];
+		const [monthRow, monthDate] = [
+			i18n.number(monthFirst.row),
+			monthFirst.text,
+		];
 		return {
-			problem: t(
-				i18n,
-			)`Row ${i18n.number(first.row)}'s date ${first.text} puts the ${words[first.part]} first, but row ${i18n.number(second.row)}'s ${second.text} puts the ${words[second.part]} first.`,
+			problem:
+				dayFirst.row < monthFirst.row
+					? t(
+							i18n,
+						)`Row ${dayRow}'s date ${dayDate} puts the day first, but row ${monthRow}'s ${monthDate} puts the month first.`
+					: t(
+							i18n,
+						)`Row ${monthRow}'s date ${monthDate} puts the month first, but row ${dayRow}'s ${dayDate} puts the day first.`,
 		};
 	}
 	if (!local) {
@@ -430,7 +425,9 @@ export function blankColumns(table: CsvTable): Set<number> {
 	);
 }
 
-// The first column whose first value row reads as a date and time, else the first.
+/**
+ * The first column whose first value row reads as a date and time, else the first.
+ */
 export function timeColumnOf(table: CsvTable): number {
 	const row = table.rows[tableHeaders(table) === undefined ? 0 : 1];
 	const found = Array.from({ length: table.columns }, (_, index) =>
@@ -439,8 +436,10 @@ export function timeColumnOf(table: CsvTable): number {
 	return Math.max(found, 0);
 }
 
-// A lone numeric column holding one value per timestep, as a table keyed by the
-// network's own timesteps.
+/**
+ * A lone numeric column holding one value per timestep, as a table keyed by the
+ * network's own timesteps.
+ */
 export function byTimestep(
 	table: CsvTable,
 	labels: readonly string[],
@@ -473,8 +472,10 @@ export function byTimestep(
 	};
 }
 
-// A paste or file's value columns when each fits `axis` as it stands: every timestep
-// takes the table's own value at it, so there is nothing to choose, match or fill.
+/**
+ * A paste or file's value columns when each fits `axis` as it stands: every timestep
+ * takes the table's own value at it, so there is nothing to choose, match or fill.
+ */
 export function exactFit(
 	table: CsvTable,
 	axis: TimeAxis,
@@ -564,9 +565,11 @@ function timedColumn(table: CsvTable, axis: TimeAxis): number | undefined {
 	return found.length === 1 ? found[0] : undefined;
 }
 
-// Two columns or more, any of which could hold the times, from the first row or the
-// second, as under a header row the reader cannot tell for one; the dialog then shows
-// what it made of the table.
+/**
+ * Two columns or more, any of which could hold the times, from the first row or the
+ * second, as under a header row the reader cannot tell for one; the dialog then shows
+ * what it made of the table.
+ */
 export function holdsTimes(table: CsvTable, axis: TimeAxis): boolean {
 	return (
 		table.columns > 1 &&
@@ -577,17 +580,14 @@ export function holdsTimes(table: CsvTable, axis: TimeAxis): boolean {
 
 function noNumberIn(rows: readonly number[], name: string): string {
 	const named = rows.slice(0, 5);
-	const more = rows.length - named.length;
+	const row = i18n.number(rows[0] ?? 0);
+	const list = andList(named.map((number) => i18n.number(number)));
+	const more = i18n.number(rows.length - named.length);
 	if (rows.length === 1) {
-		return t(
-			i18n,
-		)`Row ${i18n.number(rows[0] ?? 0)} holds no number in ${name}.`;
+		return t(i18n)`Row ${row} holds no number in ${name}.`;
 	}
-	const list = andList(named.map((row) => i18n.number(row)));
-	return more > 0
-		? t(
-				i18n,
-			)`Rows ${list}, and ${i18n.number(more)} more, hold no number in ${name}.`
+	return rows.length > named.length
+		? t(i18n)`Rows ${list}, and ${more} more, hold no number in ${name}.`
 		: t(i18n)`Rows ${list} hold no number in ${name}.`;
 }
 
@@ -627,15 +627,13 @@ function datedLayout(
 		const text = cell(point.cells, time);
 		const instant = readInstant(text, dateOrder);
 		if (instant === undefined) {
+			const row = i18n.number(point.row);
+			const hint = example();
 			return {
 				problem:
 					source === undefined
-						? t(
-								i18n,
-							)`Row ${i18n.number(point.row)}'s time ${text} is not a date and time. ${example()}`
-						: t(
-								i18n,
-							)`${source}'s timestep ${i18n.number(point.row)} is not a date and time.`,
+						? t(i18n)`Row ${row}'s time ${text} is not a date and time. ${hint}`
+						: t(i18n)`${source}'s timestep ${row} is not a date and time.`,
 			};
 		}
 		if (instant.zone !== undefined) {
@@ -870,7 +868,8 @@ function fitColumn(
 	finer: Finer,
 ): FittedColumnRead {
 	const { points, pointTimes, slots } = layout;
-	const name = header ?? t(i18n)`column ${i18n.number(column + 1)}`;
+	const number = i18n.number(column + 1);
+	const name = header ?? t(i18n)`column ${number}`;
 	const values: (number | undefined)[] = [];
 	const refused: number[] = [];
 	let empty = 0;
@@ -990,9 +989,8 @@ export function fitTable(
 		const blank = values.every((column) => (cells[column] ?? "").trim() === "");
 		if (cell(cells, time) === "") {
 			if (!blank) {
-				return {
-					problem: t(i18n)`Row ${i18n.number(row)} has a value but no time.`,
-				};
+				const shown = i18n.number(row);
+				return { problem: t(i18n)`Row ${shown} has a value but no time.` };
 			}
 			continue;
 		}
@@ -1105,14 +1103,20 @@ function day(at: number): string {
 }
 
 function minute(at: number): string {
-	return `${day(at)} ${new Date(at).toISOString().slice(11, 16)}`;
+	const time = i18n.date(new Date(at), {
+		hour: "2-digit",
+		minute: "2-digit",
+		hourCycle: "h23",
+		timeZone: "UTC",
+	});
+	return `${day(at)} ${time}`;
 }
 
 function listed(items: readonly string[]): string {
 	const named = items.slice(0, 3);
-	const more = items.length - named.length;
 	const list = andList(named);
-	return more > 0 ? t(i18n)`${list} and ${i18n.number(more)} more` : list;
+	const more = i18n.number(items.length - named.length);
+	return items.length > named.length ? t(i18n)`${list} and ${more} more` : list;
 }
 
 export function resolution(step: number): string {
@@ -1125,27 +1129,29 @@ export function resolution(step: number): string {
 			? t(i18n)`daily`
 			: days === 7
 				? t(i18n)`weekly`
-				: t(i18n)`every ${days} days`;
+				: plural(days, { one: "every # day", other: "every # days" });
 	}
 	if (step % HOUR === 0) {
-		const hours = step / HOUR;
+		const hours = i18n.number(step / HOUR);
 		return step === HOUR ? t(i18n)`hourly` : t(i18n)`${hours}-hourly`;
 	}
 	if (step % 60_000 === 0) {
-		const minutes = step / 60_000;
+		const minutes = i18n.number(step / 60_000);
 		return t(i18n)`${minutes}-minute`;
 	}
 	const seconds = step / 1000;
-	return t(i18n)`every ${seconds} seconds`;
+	return plural(seconds, {
+		one: "every # second",
+		other: "every # seconds",
+	});
 }
 
-const timesteps = (count: number) =>
-	plural(count, { one: "# timestep", other: "# timesteps" });
-
+/** The file's resolution and span on a dated fit, its row count on a labelled one. */
 export function fileSpan(fit: Fit): string {
 	const { file } = fit;
 	if (file.kind !== "dated") {
-		return plural(fit.rows, { one: "# row", other: "# rows" });
+		const rows = fit.rows;
+		return plural(rows, { one: "# row", other: "# rows" });
 	}
 	const [step, start, end] = [
 		resolution(file.step),
@@ -1156,20 +1162,28 @@ export function fileSpan(fit: Fit): string {
 }
 
 export function axisSpan(axis: TimeAxis): string {
-	const count = timesteps(axis.labels.length);
+	const count = axis.labels.length;
 	if (axis.kind === "labels") {
-		return t(i18n)`${count}, matched by label`;
+		return plural(count, {
+			one: "# timestep, matched by label",
+			other: "# timesteps, matched by label",
+		});
 	}
 	const [step, start, end] = [
 		resolution(axis.step),
 		day(axis.times[0] as number),
 		day(axis.times.at(-1) as number),
 	];
-	return t(i18n)`${step}, ${start} to ${end} · ${count}`;
+	return plural(count, {
+		one: `${step}, ${start} to ${end} · # timestep`,
+		other: `${step}, ${start} to ${end} · # timesteps`,
+	});
 }
 
-// True where every timestep takes the source's own value at it: nothing converted,
-// matched, filled, held, merged or left out.
+/**
+ * True where every timestep takes the source's own value at it: nothing converted,
+ * matched, filled, held, merged or left out.
+ */
 export function isExactFit(fit: Fit, column: FittedColumn): boolean {
 	const { file } = fit;
 	const untouched =
@@ -1201,12 +1215,16 @@ export function isExactFit(fit: Fit, column: FittedColumn): boolean {
  */
 export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 	const { file, choices } = fit;
-	const the =
-		fit.source === undefined ? t(i18n)`the file` : t(i18n)`the source network`;
-	const The =
-		fit.source === undefined ? t(i18n)`The file` : t(i18n)`The source network`;
+	const ofFile = fit.source === undefined;
+	const say = (forFile: string, forNetwork: string) =>
+		ofFile ? forFile : forNetwork;
 	const notes: string[] = [];
 	if (file.kind === "dated") {
+		const [moreRepeated, missing, outside] = [
+			file.repeated.length - 3,
+			file.missing.length,
+			file.outside,
+		];
 		if (file.dateOrder !== undefined) {
 			notes.push(
 				file.dateOrder === "day"
@@ -1221,28 +1239,50 @@ export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 		if (file.yearsDiffer && choices.years === "calendar") {
 			const [fileYear, axisYear] = [file.fileYear, file.axisYear];
 			notes.push(
-				t(
-					i18n,
-				)`${The}'s ${fileYear} is matched to ${axisYear} by month, day and hour.`,
+				say(
+					t(
+						i18n,
+					)`The file's ${fileYear} is matched to ${axisYear} by month, day and hour.`,
+					t(
+						i18n,
+					)`The source network's ${fileYear} is matched to ${axisYear} by month, day and hour.`,
+				),
 			);
 		}
 		if (file.yearsDiffer && choices.years === "position") {
 			const start = minute(file.start);
 			notes.push(
-				t(
-					i18n,
-				)`${The}'s first time, ${start}, is matched to the network's first, keeping the time between them.`,
+				say(
+					t(
+						i18n,
+					)`The file's first time, ${start}, is matched to the network's first, keeping the time between them.`,
+					t(
+						i18n,
+					)`The source network's first time, ${start}, is matched to the network's first, keeping the time between them.`,
+				),
 			);
 		}
 		for (const year of file.fromFebruary28) {
-			notes.push(t(i18n)`29 Feb ${year} takes ${the}'s 28 February values.`);
+			notes.push(
+				say(
+					t(i18n)`29 Feb ${year} takes the file's 28 February values.`,
+					t(
+						i18n,
+					)`29 Feb ${year} takes the source network's 28 February values.`,
+				),
+			);
 		}
 		for (const year of file.leftOutLeapDays) {
 			const shifted = year - file.fileYear + file.axisYear;
 			notes.push(
-				t(
-					i18n,
-				)`${The}'s 29 Feb ${year} is left out, since ${shifted} has no 29 February.`,
+				say(
+					t(
+						i18n,
+					)`The file's 29 Feb ${year} is left out, since ${shifted} has no 29 February.`,
+					t(
+						i18n,
+					)`The source network's 29 Feb ${year} is left out, since ${shifted} has no 29 February.`,
+				),
 			);
 		}
 		for (const at of file.repeated.slice(0, 3)) {
@@ -1251,7 +1291,7 @@ export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 		}
 		if (file.repeated.length > 3) {
 			notes.push(
-				plural(file.repeated.length - 3, {
+				plural(moreRepeated, {
 					one: "# more time appears twice, so its first value is kept.",
 					other: "# more times appear twice, so their first values are kept.",
 				}),
@@ -1260,47 +1300,88 @@ export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 		if (file.missing.length > 0) {
 			const times = listed(file.missing.map(minute));
 			notes.push(
-				plural(file.missing.length, {
-					one: `${times} is missing from ${the}, so it is filled the same way.`,
-					other: `${times} are missing from ${the}, so they are filled the same way.`,
-				}),
+				say(
+					plural(missing, {
+						one: `${times} is missing from the file, so it is filled the same way.`,
+						other: `${times} are missing from the file, so they are filled the same way.`,
+					}),
+					plural(missing, {
+						one: `${times} is missing from the source network, so it is filled the same way.`,
+						other: `${times} are missing from the source network, so they are filled the same way.`,
+					}),
+				),
 			);
 		}
 		if (file.finer) {
 			notes.push(
 				choices.finer === "timestep"
-					? t(i18n)`Each timestep takes ${the}'s value at its start.`
-					: t(i18n)`Each timestep takes the mean of ${the}'s values within it.`,
+					? say(
+							t(i18n)`Each timestep takes the file's value at its start.`,
+							t(
+								i18n,
+							)`Each timestep takes the source network's value at its start.`,
+						)
+					: say(
+							t(
+								i18n,
+							)`Each timestep takes the mean of the file's values within it.`,
+							t(
+								i18n,
+							)`Each timestep takes the mean of the source network's values within it.`,
+						),
 			);
 		}
 		if (file.outside > 0) {
 			notes.push(
-				plural(file.outside, {
-					one: `# time of ${the} falls outside the network's timesteps, so it is left out.`,
-					other: `# times of ${the} fall outside the network's timesteps, so they are left out.`,
-				}),
+				say(
+					plural(outside, {
+						one: "# time of the file falls outside the network's timesteps, so it is left out.",
+						other:
+							"# times of the file fall outside the network's timesteps, so they are left out.",
+					}),
+					plural(outside, {
+						one: "# time of the source network falls outside the network's timesteps, so it is left out.",
+						other:
+							"# times of the source network fall outside the network's timesteps, so they are left out.",
+					}),
+				),
 			);
 		}
 		if (column !== undefined && column.heldStart > 0) {
-			const [start, held] = [minute(file.start), timesteps(column.heldStart)];
+			const [start, held] = [minute(file.start), column.heldStart];
 			notes.push(
-				t(
-					i18n,
-				)`${The} starts at ${start}, so the first ${held} hold its first value.`,
+				say(
+					plural(held, {
+						one: `The file starts at ${start}, so the first timestep holds its first value.`,
+						other: `The file starts at ${start}, so the first # timesteps hold its first value.`,
+					}),
+					plural(held, {
+						one: `The source network starts at ${start}, so the first timestep holds its first value.`,
+						other: `The source network starts at ${start}, so the first # timesteps hold its first value.`,
+					}),
+				),
 			);
 		}
 		if (column !== undefined && column.heldEnd > 0) {
-			const [end, held] = [minute(file.end), timesteps(column.heldEnd)];
+			const [end, held] = [minute(file.end), column.heldEnd];
 			notes.push(
-				t(
-					i18n,
-				)`${The} ends at ${end}, so the last ${held} hold its last value.`,
+				say(
+					plural(held, {
+						one: `The file ends at ${end}, so the last timestep holds its last value.`,
+						other: `The file ends at ${end}, so the last # timesteps hold its last value.`,
+					}),
+					plural(held, {
+						one: `The source network ends at ${end}, so the last timestep holds its last value.`,
+						other: `The source network ends at ${end}, so the last # timesteps hold its last value.`,
+					}),
+				),
 			);
 		}
 	} else {
 		if (file.offAxis > 0) {
+			const offAxis = file.offAxis;
 			notes.push(
-				plural(file.offAxis, {
+				plural(offAxis, {
 					one: "# row is not on the network's timesteps, so it is left out.",
 					other:
 						"# rows are not on the network's timesteps, so they are left out.",
@@ -1309,8 +1390,9 @@ export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 		}
 		if (file.repeated.length > 0) {
 			const repeated = listed(file.repeated);
+			const repeatedCount = file.repeated.length;
 			notes.push(
-				plural(file.repeated.length, {
+				plural(repeatedCount, {
 					one: `${repeated} appears twice, so the first value is kept.`,
 					other: `${repeated} appear twice, so the first value is kept.`,
 				}),
@@ -1319,19 +1401,36 @@ export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 		const gaps = column === undefined ? 0 : column.filled - column.empty;
 		if (gaps > 0) {
 			notes.push(
-				plural(gaps, {
-					one: `# timestep has no row in ${the}, so it is filled the same way.`,
-					other: `# timesteps have no row in ${the}, so they are filled the same way.`,
-				}),
+				say(
+					plural(gaps, {
+						one: "# timestep has no row in the file, so it is filled the same way.",
+						other:
+							"# timesteps have no row in the file, so they are filled the same way.",
+					}),
+					plural(gaps, {
+						one: "# timestep has no row in the source network, so it is filled the same way.",
+						other:
+							"# timesteps have no row in the source network, so they are filled the same way.",
+					}),
+				),
 			);
 		}
 	}
 	if (column !== undefined && column.empty > 0) {
+		const empty = column.empty;
 		notes.push(
-			plural(column.empty, {
-				one: `# value in ${the} is empty, so it is filled the same way.`,
-				other: `# values in ${the} are empty, so they are filled the same way.`,
-			}),
+			say(
+				plural(empty, {
+					one: "# value in the file is empty, so it is filled the same way.",
+					other:
+						"# values in the file are empty, so they are filled the same way.",
+				}),
+				plural(empty, {
+					one: "# value in the source network is empty, so it is filled the same way.",
+					other:
+						"# values in the source network are empty, so they are filled the same way.",
+				}),
+			),
 		);
 	}
 	const filled =

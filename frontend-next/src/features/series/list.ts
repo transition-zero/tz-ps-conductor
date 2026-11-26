@@ -1,9 +1,13 @@
 import { t } from "@lingui/core/macro";
 import { i18n } from "@/i18n";
 
+const comma = (before: string, after: string) => t(i18n)`${before}, ${after}`;
+
 export function andList(items: readonly string[]): string {
 	const last = items.at(-1) ?? "";
-	return items.length < 2
-		? last
-		: t(i18n)`${items.slice(0, -1).join(", ")} and ${last}`;
+	if (items.length < 2) {
+		return last;
+	}
+	const rest = items.slice(0, -1).reduce(comma);
+	return t(i18n)`${rest} and ${last}`;
 }
