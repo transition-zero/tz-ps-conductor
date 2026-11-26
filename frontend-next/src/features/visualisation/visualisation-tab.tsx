@@ -103,11 +103,12 @@ function VisualisationTabCharts({
 
 	const reads = [
 		summaries,
-		...descriptions,
 		...(solved ? [capabilities, measures] : []),
 		...(holdsCarriers ? [carriers] : []),
 	];
 	const failed = refreshing ? [] : reads.filter((read) => read.isError);
+	// A type whose description fails leaves out only the charts that read it.
+	const undescribed = descriptions.filter((read) => read.isError);
 	if (charts.length === 0) return null;
 	if (failed.length > 0)
 		return (
@@ -118,7 +119,10 @@ function VisualisationTabCharts({
 				}}
 			/>
 		);
-	if (reads.some((read) => read.data === undefined))
+	if (
+		reads.some((read) => read.data === undefined) ||
+		descriptions.some((read) => read.data === undefined && !read.isError)
+	)
 		return (
 			<div role="status" aria-label={t`Loading charts`}>
 				<Skeleton className="h-96 w-full rounded-xl bg-foreground/8" />
@@ -146,16 +150,28 @@ function VisualisationTabCharts({
 			summary && { token: summary.url_token, glyph: summary.display.glyph }
 		);
 	};
-	return shown.map((settings) => (
-		<ChartCard
-			key={`${network.version_id}/${settings.id}`}
-			project={project}
-			name={name}
-			network={network}
-			settings={settings}
-			componentType={typeOf(settings.componentType)}
-			carriers={looks}
-			current={current}
-		/>
-	));
+	return (
+		<>
+			{undescribed.length > 0 && (
+				<ReadFailed
+					error={undescribed[0]?.error}
+					onRetry={() => {
+						for (const read of undescribed) void read.refetch();
+					}}
+				/>
+			)}
+			{shown.map((settings) => (
+				<ChartCard
+					key={`${network.version_id}/${network.results_run_id}/${settings.id}`}
+					project={project}
+					name={name}
+					network={network}
+					settings={settings}
+					componentType={typeOf(settings.componentType)}
+					carriers={looks}
+					current={current}
+				/>
+			))}
+		</>
+	);
 }

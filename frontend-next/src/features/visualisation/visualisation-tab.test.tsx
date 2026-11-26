@@ -9,6 +9,7 @@ import type {
 	TypeGlyph,
 	ValueQuery,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
@@ -22,7 +23,14 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import axe from "axe-core";
 import { delay, HttpResponse } from "msw";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+	afterEach,
+	beforeEach,
+	expect,
+	onTestFinished,
+	test,
+	vi,
+} from "vitest";
 import { HOURS, setDate, stubPlotRect } from "@/components/chart/testing";
 import {
 	act,
@@ -307,11 +315,10 @@ beforeEach(() => {
 		}),
 		getQueryNetworkValuesMockHandler(async ({ request }) => {
 			const body = (await request.clone().json()) as ValueQuery;
-			bodies.push({
-				body,
-				version: new URL(request.url).searchParams.get("version"),
-			});
-			return respond(body);
+			const version = new URL(request.url).searchParams.get("version");
+			bodies.push({ body, version });
+			const result = await respond(body);
+			return version === null ? result : { ...result, version_id: version };
 		}),
 	);
 });
@@ -530,6 +537,129 @@ test("a carriers read whose version was retired reads the network again", async 
 	);
 });
 
+test("a retirement reported while the network is being read reads it again once that read ends", async () => {
+	// Arrange
+	let fail = () => {};
+	const failing = new Promise<void>((resolve) => {
+		fail = resolve;
+	});
+	let failed = false;
+	respond = async (body) => {
+		if (!failed) {
+			failed = true;
+			await failing;
+			throw problem(404, "/problems/version-not-found", "No such version.");
+		}
+		return answer(body);
+	};
+	let hold = false;
+	let releaseRead: (() => void) | undefined;
+	server.use(
+		getGetNetworkMockHandler(async () => {
+			const read = current;
+			if (hold) {
+				hold = false;
+				await new Promise<void>((resolve) => {
+					releaseRead = resolve;
+				});
+			}
+			return read;
+		}),
+	);
+	const { queryClient } = await renderWithRouter({ initialLocation: PAGE });
+	await waitFor(() => expect(bodies.length).toBeGreaterThan(0));
+	hold = true;
+	void queryClient.refetchQueries({
+		queryKey: getGetNetworkQueryKey("gb", "zonal"),
+		exact: true,
+	});
+	await waitFor(() => expect(releaseRead).toBeDefined());
+	current = { ...current, version_id: "v8" };
+
+	// Act
+	await act(async () => fail());
+	await delay(50);
+	await act(async () => releaseRead?.());
+
+	// Assert
+	await waitFor(() => expect(bodies.at(-1)?.version).toBe("v8"));
+	await within(await card("Installed capacity by carrier")).findByRole("img", {
+		name: "Installed capacity by carrier",
+	});
+});
+
+test("a description that fails holds up no chart that does not read its type", async () => {
+	// Arrange
+	let refuse = true;
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(({ params }) => {
+			const token = String(params.type);
+			if (token === "buses" && refuse)
+				throw problem(503, "/problems/store-unavailable", "The store is down.");
+			return {
+				component_type: TYPES[token] ?? token,
+				url_token: token,
+				display: display(),
+				fields: (fields[token] ?? []).map(field),
+				port_families: [],
+				referenced_by: [],
+			};
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await within(await card("Installed capacity by carrier")).findByRole("img", {
+		name: "Installed capacity by carrier",
+	});
+	expect(screen.getByText("The store is down.")).toBeTruthy();
+	refuse = false;
+	await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+	await waitFor(() =>
+		expect(screen.queryByText("The store is down.")).toBeNull(),
+	);
+});
+
+test("a result card starts afresh when the version's results run changes", async () => {
+	// Arrange
+	current = {
+		...current,
+		results_run_id: "run-1",
+		component_counts: { buses: 585 },
+	};
+	respond = async (body) => {
+		if (current.results_run_id === "run-2") await new Promise(() => {});
+		return answer(body);
+	};
+	const { queryClient } = await renderWithRouter({ initialLocation: PAGE });
+	await within(await card("Nodal prices over time by bus")).findByRole("img", {
+		name: "Nodal prices over time by bus",
+	});
+
+	// Act
+	current = { ...current, results_run_id: "run-2" };
+	await act(() =>
+		queryClient.invalidateQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+			exact: true,
+		}),
+	);
+
+	// Assert
+	await waitFor(() => expect(sent("Bus.marginal_price")).toHaveLength(2));
+	const chart = await card("Nodal prices over time by bus");
+	await waitFor(() =>
+		expect(
+			within(chart).getByRole("status", { name: /^Loading/ }),
+		).toBeTruthy(),
+	);
+	expect(
+		within(chart).queryByRole("img", { name: "Nodal prices over time by bus" }),
+	).toBeNull();
+});
+
 test("a card sends the request its settings describe, and prints its caption and limits", async () => {
 	// Arrange
 	carriers = [
@@ -635,6 +765,8 @@ test("an answer is never asked for again while the card shows it", async () => {
 	vi.useFakeTimers({ toFake: ["Date"] });
 	vi.setSystemTime(Date.now() + 60 * 60_000);
 
+	onTestFinished(() => focusManager.setFocused(undefined));
+
 	// Act
 	act(() => {
 		focusManager.setFocused(false);
@@ -644,7 +776,6 @@ test("an answer is never asked for again while the card shows it", async () => {
 
 	// Assert
 	expect(bodies).toHaveLength(5);
-	act(() => focusManager.setFocused(undefined));
 });
 
 test("a formula prints after an ƒ in its caption", async () => {
@@ -968,6 +1099,9 @@ test("a window beyond the slice held draws from the whole period while its own a
 	setDate("To", "2011-01-01T11:00");
 	setDate("From", "2011-01-01T02:00");
 	await waitFor(() => expect(sent("Bus.marginal_price")).toHaveLength(2));
+	await within(chart).findByText(
+		"Average of marginal_price, as modelled, coloured by component",
+	);
 
 	// Act
 	setDate("To", "2011-01-02T09:00");
@@ -1013,6 +1147,9 @@ test("a resize keeps the whole period's answer until the new one lands, so a pan
 	setDate("To", "2011-01-01T11:00");
 	setDate("From", "2011-01-01T02:00");
 	await waitFor(() => expect(sent("Bus.marginal_price")).toHaveLength(2));
+	await within(chart).findByText(
+		"Average of marginal_price, as modelled, coloured by component",
+	);
 	act(() => {
 		for (const { callback, target } of resizers)
 			if (target.matches('[data-slot="chart-card-body"]'))
@@ -1143,9 +1280,9 @@ test("the earlier-version route asks for that version", async () => {
 	});
 
 	// Assert
-	await waitFor(() =>
-		expect(sent("Generator.p_nom").length).toBeGreaterThan(0),
-	);
+	await within(await card("Installed capacity by carrier")).findByRole("img", {
+		name: "Installed capacity by carrier",
+	});
 	expect(new Set(bodies.map(({ version }) => version))).toEqual(
 		new Set(["v6"]),
 	);

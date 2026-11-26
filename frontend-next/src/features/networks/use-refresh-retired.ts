@@ -1,6 +1,6 @@
 import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { isRetired } from "@/features/networks/utils";
 
 /**
@@ -21,13 +21,18 @@ export function useRefreshRetired(
 			queryKey: getGetNetworkQueryKey(project, name),
 			exact: true,
 		}) > 0;
+	// A read already running may have started before the retirement, so this waits for
+	// it to end and then asks once for a read of its own.
+	const asked = useRef(false);
 	useEffect(() => {
-		if (retired)
-			void queryClient.invalidateQueries(
-				{ queryKey: getGetNetworkQueryKey(project, name), exact: true },
-				// Another retired read must not restart the one already running.
-				{ cancelRefetch: false },
-			);
-	}, [retired, queryClient, project, name]);
+		if (!retired) asked.current = false;
+		if (!retired || fetching || asked.current) return;
+		asked.current = true;
+		void queryClient.invalidateQueries(
+			{ queryKey: getGetNetworkQueryKey(project, name), exact: true },
+			// Another retired read joins this read rather than restarting it.
+			{ cancelRefetch: false },
+		);
+	}, [retired, fetching, queryClient, project, name]);
 	return retired && fetching;
 }
