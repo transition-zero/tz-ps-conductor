@@ -710,7 +710,9 @@ test("a card sends the request its settings describe, and prints its caption and
 		limits: { bus: { count: 20 }, carrier: { count: 12, other: true } },
 		split_by_sign: true,
 	});
-	expect(within(chart).getByText("Largest 20 of 585 by bus")).toBeTruthy();
+	expect(
+		within(chart).getByText("Top 20 of 585 bus groups, by p_nom"),
+	).toBeTruthy();
 	expect(within(chart).getByText("Largest 12 of 489 by carrier")).toBeTruthy();
 	expect(within(chart).getByText("Generators")).toBeTruthy();
 	expect(within(chart).getByText("1,423")).toBeTruthy();

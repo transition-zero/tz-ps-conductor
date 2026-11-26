@@ -600,10 +600,11 @@ test("Show all N and Others as one bar change the request and are saved with the
 	current = { ...current, component_counts: { lines: 852 } };
 	await renderWithRouter({ initialLocation: PAGE });
 	const chart = await card("Line capacity");
+	await within(chart).findByText("Top 20 of 852 lines, by s_nom");
 
 	// Act
 	await userEvent.click(
-		await within(chart).findByRole("button", { name: "Show all 852" }),
+		within(chart).getByRole("button", { name: "Show all 852", pressed: false }),
 	);
 
 	// Assert
@@ -612,11 +613,26 @@ test("Show all N and Others as one bar change the request and are saved with the
 			expect.objectContaining({ limits: {} }),
 		),
 	);
+	await within(chart).findByText("All 852 lines, by s_nom");
 
 	// Act
 	await userEvent.click(
-		within(chart).getByRole("button", { name: "Others as one bar" }),
+		within(chart).getByRole("button", { name: "Show the top 20" }),
 	);
+	await userEvent.click(
+		await within(chart).findByRole("button", {
+			name: "Others as one bar",
+			pressed: false,
+		}),
+	);
+
+	// Assert
+	expect(
+		await within(chart).findByRole("button", {
+			name: "Others as one bar",
+			pressed: true,
+		}),
+	).toBeTruthy();
 
 	// Assert
 	await waitFor(() =>
@@ -910,7 +926,7 @@ test("a failed Show all keeps the way back to the largest 20", async () => {
 
 	// Act
 	await userEvent.click(
-		within(chart).getByRole("button", { name: /^Show all/, pressed: true }),
+		within(chart).getByRole("button", { name: "Show the top 20" }),
 	);
 
 	// Assert
