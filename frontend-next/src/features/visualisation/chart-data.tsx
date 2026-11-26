@@ -31,7 +31,7 @@ export interface ChartDataProps {
 	labelledBy: string;
 }
 
-// A page of rows: a year of hourly values by twenty groups mounts no more than this.
+// Rows mounted per page; a year of hourly rows is 8,760.
 const PAGE = 500;
 
 export function ChartData({
@@ -85,6 +85,12 @@ export function ChartData({
 				<p>{t`Narrow the formula with a selection.`}</p>
 			</ChartCardState>
 		);
+	if (problem?.type === "/problems/invalid-derived-values")
+		return (
+			<ChartCardState title={t`This formula could not be worked out`}>
+				{problem.detail}
+			</ChartCardState>
+		);
 	if (error !== null)
 		return (
 			<ReadFailed
@@ -98,6 +104,12 @@ export function ChartData({
 			<div role="status" aria-label={t`Loading data`}>
 				<Skeleton className="h-40 w-full bg-foreground/8" />
 			</div>
+		);
+	if (table.rows.length === 0)
+		return (
+			<ChartCardState title={t`Nothing to chart`}>
+				{t`No component gives this formula a value.`}
+			</ChartCardState>
 		);
 	const leading = table.rows[0]?.labels.length ?? 0;
 	return (

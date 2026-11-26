@@ -175,11 +175,21 @@ export function ChartCard({
 		answeredBy.current = asking;
 	}
 	// The whole period, for the overview strip; the same query until a zoom.
+	const wholeRequest = request(null);
 	const whole = useQuery({
-		...valuesQueryOptions(project, name, network, request(null)),
+		...valuesQueryOptions(project, name, network, wholeRequest),
 		enabled: ready && overTime,
 		placeholderData: keepPreviousData,
 	});
+	const wholeBy = useRef<ValueQuery>(undefined);
+	if (whole.data !== undefined && !whole.isPlaceholderData)
+		wholeBy.current = wholeRequest;
+	const wholeDrawn =
+		wholeBy.current &&
+		chartOf(wholeBy.current, settings.resolution) ===
+			chartOf(wholeRequest, settings.resolution)
+			? wholeBy.current
+			: wholeRequest;
 
 	const held = useRef(query.data);
 	held.current = query.isPlaceholderData ? undefined : query.data;
@@ -473,7 +483,7 @@ export function ChartCard({
 								current={current}
 								request={
 									beyond
-										? request(null)
+										? wholeDrawn
 										: last.current?.chart === identity
 											? last.current.request
 											: asking
@@ -537,14 +547,16 @@ function ChartCardFullView({
 			</DialogTrigger>
 			<DialogContent
 				showCloseButton={false}
-				className="fixed inset-0 flex max-w-none flex-col gap-0 rounded-none border-0 bg-background p-0 shadow-none sm:max-w-none"
+				className="@container fixed inset-0 flex max-w-none flex-col gap-0 rounded-none border-0 bg-background p-0 shadow-none sm:max-w-none"
 			>
-				<div className="flex h-12 shrink-0 items-center gap-2 px-3">
+				<div className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2 px-3 py-1.5">
 					<DialogTitle className="min-w-0 flex-1 truncate px-2.5 text-sm">
 						{type ? t`${type} · ${title}` : title}
 					</DialogTitle>
 					{!readOnly && (
-						<RunControls project={props.project} name={props.name} />
+						<div className="flex items-center @max-3xl:order-last @max-3xl:w-full @max-3xl:justify-end">
+							<RunControls project={props.project} name={props.name} />
+						</div>
 					)}
 					<DialogClose render={<Button variant="ghost" />}>
 						<Minimize2Icon />

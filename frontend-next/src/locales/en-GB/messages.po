@@ -3610,6 +3610,7 @@ msgid "No column matches “{needle}”."
 msgstr "No column matches “{needle}”."
 
 #: src/features/visualisation/chart-card.tsx
+#: src/features/visualisation/chart-data.tsx
 msgid "No component gives this formula a value."
 msgstr "No component gives this formula a value."
 
@@ -3849,6 +3850,7 @@ msgid "Nothing is left to save."
 msgstr "Nothing is left to save."
 
 #: src/features/visualisation/chart-card.tsx
+#: src/features/visualisation/chart-data.tsx
 msgid "Nothing to chart"
 msgstr "Nothing to chart"
 
@@ -5379,6 +5381,7 @@ msgid "This draft holds over {cap} values."
 msgstr "This draft holds over {cap} values."
 
 #: src/features/visualisation/chart-card.tsx
+#: src/features/visualisation/chart-data.tsx
 msgid "This formula could not be worked out"
 msgstr "This formula could not be worked out"
 
