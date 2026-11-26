@@ -53,11 +53,13 @@ interface PanelProps {
 
 export interface ChartProps extends PanelProps {
 	/**
-	 * Every snapshot's label over the whole period, which the time window and the
-	 * silhouette index. Left out, the time positions are taken as the snapshots.
+	 * Every snapshot's label over the whole period, which the time window indexes.
+	 * Left out, each time position labels the snapshot it starts; with bucketed
+	 * positions the snapshots between them get no label, which hides the date
+	 * controls.
 	 */
 	period?: readonly string[];
-	/** One number per snapshot over the whole period, drawn as the overview strip. */
+	/** The overview strip's silhouette: any number of values, stretched over the whole period. */
 	silhouette?: readonly number[];
 	onWindowChange?: (window: ChartWindow | null) => void;
 }

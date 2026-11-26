@@ -31,7 +31,7 @@ const LABEL =
 
 export type Snapshots = readonly { index: number; label: string }[];
 
-/** The fewest snapshots a window holds when set by a drag or the strip. */
+/** The fewest snapshots a set window holds. */
 export const MIN_ZOOM = 6;
 
 /**
@@ -41,34 +41,34 @@ export const MIN_ZOOM = 6;
 export function parseLabel(label: string): number | undefined {
 	const match = LABEL.exec(label);
 	if (!match) return undefined;
-	const [year = 0, month = 0, day, hour, minute, second] = match
+	const [year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0] = match
 		.slice(1, 7)
 		.map((part) => Number(part ?? 0));
-	const milliseconds = Number((match[7] ?? "0").padEnd(3, "0"));
-	const time = Date.UTC(
-		year,
-		month - 1,
-		day,
+	if (hour > 23 || minute > 59 || second > 59) return undefined;
+	// Not Date.UTC, which reads a year from 0 to 99 as 1900 to 1999.
+	const date = new Date(0);
+	date.setUTCFullYear(year, month - 1, day);
+	if (date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day)
+		return undefined;
+	date.setUTCHours(
 		hour,
 		minute,
 		second,
-		milliseconds,
+		Number((match[7] ?? "0").padEnd(3, "0")),
 	);
-	const date = new Date(time);
-	return date.getUTCMonth() === month - 1 &&
-		date.getUTCDate() === day &&
-		date.getUTCHours() === hour &&
-		date.getUTCMinutes() === minute &&
-		date.getUTCSeconds() === second
-		? time
-		: undefined;
+	return date.getTime();
 }
 
+/** Every label's time, or undefined unless every label is a date and each is later than the one before. */
 export function parseLabels(labels: readonly string[]): number[] | undefined {
 	const times: number[] = [];
 	for (const label of labels) {
 		const time = parseLabel(label);
-		if (time === undefined) return undefined;
+		if (
+			time === undefined ||
+			time <= (times.at(-1) ?? Number.NEGATIVE_INFINITY)
+		)
+			return undefined;
 		times.push(time);
 	}
 	return times;

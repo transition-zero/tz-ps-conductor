@@ -682,3 +682,73 @@ test("the handles take up, down, Home and End", async () => {
 	// Assert
 	expect(onWindowChange).toHaveBeenLastCalledWith(null);
 });
+
+test("a drag ends where the pointer is released", () => {
+	// Arrange
+	const onWindowChange = vi.fn<(window: ChartWindow | null) => void>();
+	renderChart({ onWindowChange });
+
+	// Act
+	fireEvent.pointerDown(plot(), { clientX: centre(2), clientY: Y, button: 0 });
+	fireEvent.pointerMove(plot(), { clientX: centre(6), clientY: Y });
+	fireEvent.pointerUp(plot(), { clientX: centre(7), clientY: Y });
+
+	// Assert
+	expect(onWindowChange).toHaveBeenLastCalledWith({ offset: 2, length: 6 });
+});
+
+test("a double-click that wobbles across a position still resets", () => {
+	// Arrange
+	renderChart();
+	drag(2, 12);
+	// One pixel either side of the edge between the zoomed plot's first two columns.
+	const edge = 48 + 540 / 11;
+
+	// Act
+	for (const _click of [1, 2]) {
+		fireEvent.pointerDown(plot(), {
+			clientX: edge - 0.5,
+			clientY: Y,
+			button: 0,
+		});
+		fireEvent.pointerMove(plot(), { clientX: edge + 0.5, clientY: Y });
+		fireEvent.pointerUp(plot(), { clientX: edge + 0.5, clientY: Y });
+	}
+
+	// Assert
+	expect(columns()).toBe(COUNT);
+});
+
+test("a drag inside one daily column zooms to that day", () => {
+	// Arrange
+	const onWindowChange = vi.fn<(window: ChartWindow | null) => void>();
+	renderBuckets(onWindowChange);
+
+	// Act
+	fireEvent.pointerDown(plot(), {
+		clientX: bucketCentre(1) - 40,
+		clientY: Y,
+		button: 0,
+	});
+	fireEvent.pointerMove(plot(), { clientX: bucketCentre(1) + 40, clientY: Y });
+	fireEvent.pointerUp(plot(), { clientX: bucketCentre(1) + 40, clientY: Y });
+
+	// Assert
+	expect(onWindowChange).toHaveBeenLastCalledWith({ offset: 24, length: 24 });
+});
+
+test("labels out of order offer no time window button", () => {
+	// Act
+	renderChart({
+		positions: {
+			kind: "time",
+			snapshots: [HOURS.snapshots[47], ...HOURS.snapshots.slice(0, 47)].map(
+				(snapshot, index) => ({ index, label: snapshot?.label ?? "" }),
+			),
+		},
+	});
+
+	// Assert
+	expect(screen.queryByRole("button", { name: /^Time window/ })).toBeNull();
+	expect(handles().end.getAttribute("aria-valuemax")).toBe(String(COUNT - 1));
+});

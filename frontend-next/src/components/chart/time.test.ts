@@ -255,3 +255,28 @@ test("a time past the clock's range is not a date", () => {
 	// Assert
 	expect(times).toEqual([undefined, undefined, undefined]);
 });
+
+test("a year before 100 reads as that year", () => {
+	// Act
+	const time = parseLabel("0050-01-01 00:00");
+
+	// Assert
+	expect(new Date(time ?? 0).getUTCFullYear()).toBe(50);
+});
+
+test("labels out of order are not dates", () => {
+	// Arrange
+	const labels = hourly("2011-01-01T00:00", 8760);
+	const unordered = [
+		...labels.slice(0, 100),
+		labels[101] ?? "",
+		labels[100] ?? "",
+		...labels.slice(102),
+	];
+
+	// Act
+	const offered = resolutionsFor(unordered, null);
+
+	// Assert
+	expect(offered).toEqual(["as-modelled"]);
+});

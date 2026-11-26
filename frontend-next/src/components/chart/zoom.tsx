@@ -38,6 +38,7 @@ export function ChartZoom({
 		[onPlot],
 	);
 	const [span, setSpan] = useState<[number, number] | null>(null);
+	const pressed = useRef<{ x: number; y: number; position: number }>(null);
 	const clicked = useRef({ at: Number.NEGATIVE_INFINITY, x: 0, y: 0 });
 	const count = panel.positions.snapshots.length;
 	// A point scale puts the first and last positions on the plot's edges; a band scale
@@ -62,7 +63,10 @@ export function ChartZoom({
 				plot.width *
 					(point ? position / Math.max(1, count - 1) : position / count)
 			: 0;
-	const cancel = () => setSpan(null);
+	const cancel = () => {
+		pressed.current = null;
+		setSpan(null);
+	};
 
 	const [from = 0, to = 0] = span ? [...span].sort((a, b) => a - b) : [];
 
@@ -79,6 +83,7 @@ export function ChartZoom({
 					y <= plot.y + plot.height;
 				if (event.button !== 0 || !inside) return;
 				event.currentTarget.setPointerCapture?.(event.pointerId);
+				pressed.current = { x, y, position: positionAt(x) };
 				setSpan([positionAt(x), positionAt(x)]);
 			}}
 			onPointerMove={(event) => {
@@ -87,10 +92,19 @@ export function ChartZoom({
 				if (position !== span[1]) setSpan([span[0], position]);
 			}}
 			onPointerUp={(event) => {
-				if (!span) return;
+				const down = pressed.current;
+				if (!down) return;
 				const { x, y } = offsetOf(event);
 				const previous = clicked.current;
-				if (to > from) onZoom(from, to);
+				const moved =
+					Math.abs(x - down.x) > DOUBLE_CLICK_PX ||
+					Math.abs(y - down.y) > DOUBLE_CLICK_PX;
+				const position = positionAt(x);
+				if (moved)
+					onZoom(
+						Math.min(down.position, position),
+						Math.max(down.position, position),
+					);
 				else if (
 					event.timeStamp - previous.at < DOUBLE_CLICK_MS &&
 					Math.abs(x - previous.x) <= DOUBLE_CLICK_PX &&
@@ -99,7 +113,7 @@ export function ChartZoom({
 					clicked.current = { at: Number.NEGATIVE_INFINITY, x: 0, y: 0 };
 					onReset();
 				} else clicked.current = { at: event.timeStamp, x, y };
-				setSpan(null);
+				cancel();
 			}}
 			onPointerCancel={cancel}
 			onLostPointerCapture={cancel}
