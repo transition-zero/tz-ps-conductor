@@ -572,7 +572,7 @@ interface Outcome {
 	added: PlannedRow[];
 	unchanged: number;
 	skipped: number;
-	// Rows whose name the table or the draft holds, which the Existing choice decides.
+	// Rows whose name the table or the draft holds; any one shows the Existing choice.
 	clashes: number;
 	// What Import writes, in file order.
 	shown: PlannedRow[];
