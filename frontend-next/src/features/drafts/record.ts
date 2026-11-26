@@ -436,28 +436,28 @@ export function sameArray(
 }
 
 // A field's value as the save left it: the sent patch's, or else the saved one before.
-const valueAfter = (
-	sent: DraftEntry,
-	field: string,
-	or: unknown,
-): { has: boolean; value: unknown } => {
-	const held =
-		sent.op === "create"
-			? field === "name"
-				? sent.name
-				: sent.body[field]
-			: sent.op === "update" && Object.hasOwn(sent.patch, field)
-				? sent.patch[field]
-				: undefined;
-	return held === undefined && !(sent.op === "update" && field in sent.patch)
-		? { has: false, value: or }
-		: { has: true, value: held ?? null };
-};
+// Each field an entry sets, as the version it writes holds it once saved.
+const fieldsOf = (entry: DraftEntry): Record<string, unknown> =>
+	entry.op === "create"
+		? { ...entry.body, name: entry.name }
+		: entry.op === "update"
+			? entry.patch
+			: {};
+
+// A blank description is the API's empty one, whatever the draft recorded for it.
+const settledValue = (field: string, value: unknown) =>
+	field === "description" &&
+	(value === null ||
+		value === undefined ||
+		(typeof value === "string" && value.trim() === ""))
+		? ""
+		: (value ?? null);
 
 /**
  * The constraint changes the draft holds that the save of `sent` did not land: an entry
- * another tab changed while the save was in flight keeps only the fields it changed
- * since, as an update of the constraint the save wrote, under the name it wrote.
+ * another tab changed while the save was in flight keeps only the fields that differ
+ * from what landed, a field it no longer sets going back to its saved value, as an
+ * update of the constraint the save wrote, under the name it wrote.
  */
 function constraintsLeft(
 	current: readonly DraftEntry[] | undefined,
@@ -478,20 +478,31 @@ function constraintsLeft(
 		if (was === undefined || was.op === "delete" || entry.op === "delete")
 			return [entry];
 		const writtenAs = was.op === "create" ? was.name : currentName(was);
-		const mine: Record<string, unknown> =
-			entry.op === "create" ? { ...entry.body, name: entry.name } : entry.patch;
+		const mine = fieldsOf(entry);
+		const theirs = fieldsOf(was);
+		const saved = (field: string) =>
+			entry.op === "update" && Object.hasOwn(entry.before, field)
+				? entry.before[field]
+				: field === "name"
+					? entry.name
+					: null;
 		const patch: Record<string, unknown> = {};
 		const before: Record<string, unknown> = {};
-		for (const [field, value] of Object.entries(mine)) {
-			const after = valueAfter(
-				was,
+		for (const field of new Set([
+			...Object.keys(mine),
+			...Object.keys(theirs),
+		])) {
+			const value = settledValue(
 				field,
-				entry.op === "update" ? entry.before[field] : null,
+				Object.hasOwn(mine, field) ? mine[field] : saved(field),
 			);
-			if (after.has && sameValue(after.value, value)) continue;
-			if (field === "name" && value === writtenAs) continue;
+			const after = settledValue(
+				field,
+				Object.hasOwn(theirs, field) ? theirs[field] : saved(field),
+			);
+			if (sameValue(after, value)) continue;
 			patch[field] = value;
-			before[field] = after.value ?? null;
+			before[field] = after;
 		}
 		return Object.keys(patch).length === 0
 			? []

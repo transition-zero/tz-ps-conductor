@@ -42,8 +42,12 @@ import {
 	gridFields,
 	requiredEmpty,
 	requiredMessage,
+	tickId,
 } from "@/features/components/utils";
-import { constraintsAfter } from "@/features/constraints/constraint-draft";
+import {
+	constraintRows,
+	constraintsAfter,
+} from "@/features/constraints/constraint-draft";
 import {
 	type CreateEntry,
 	type Draft,
@@ -559,7 +563,7 @@ function SaveVersionDialogBody({
 		sent: Draft,
 		sentSeries: SeriesPatch | undefined,
 		parts: Parts,
-		sentConstraints: readonly string[],
+		sentConstraints: readonly { key: string; name: string }[],
 	) => {
 		const problem = problemOf(error);
 		if (problem === null || problem === undefined) {
@@ -599,7 +603,7 @@ function SaveVersionDialogBody({
 		sent: Draft,
 		sentSeries: SeriesPatch | undefined,
 		parts: Parts,
-		sentConstraints: readonly string[],
+		sentConstraints: readonly { key: string; name: string }[],
 	) => {
 		const tokens = new Map(
 			(typeList?.items ?? []).map((each) => [
@@ -774,7 +778,7 @@ function SaveVersionDialogBody({
 			fail([t`Could not check the latest version. Your draft is kept.`]);
 		if (!restsOn(settled, settled.baseVersion)) return refusedStale();
 		// The list the draft leaves is built on the constraints the base holds, read afresh.
-		let sentConstraints: string[] = [];
+		let sentConstraints: { key: string; name: string }[] = [];
 		if (parts.constraints !== undefined) {
 			const latest = await queryClient
 				.fetchQuery({
@@ -786,7 +790,9 @@ function SaveVersionDialogBody({
 			if (latest.version_id !== settled.baseVersion) return refusedStale();
 			const held = latest.constraints ?? [];
 			batch.constraints = constraintsAfter(parts.constraints, held);
-			sentConstraints = batch.constraints.map((each) => each.name);
+			sentConstraints = constraintRows(parts.constraints, held)
+				.filter((row) => row.status !== "deleted")
+				.map((row) => ({ key: tickId(row), name: String(row.body.name) }));
 		}
 		// Keyed as the draft is, to mark what the save sent; `patch` is keyed as the
 		// batch leaves the components.
@@ -1297,7 +1303,7 @@ function CellList({
 						</span>
 						<span className="min-w-0 flex-1">
 							<span className="block truncate text-foreground text-sm">
-								{refusal.entry.name}
+								{refusal.shownName ?? refusal.entry.name}
 							</span>
 							<span className="block text-destructive text-xs">
 								{refusal.field === undefined || !withField

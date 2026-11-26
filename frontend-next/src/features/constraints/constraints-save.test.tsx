@@ -273,26 +273,62 @@ test("a draft of component, series and constraint changes saves as one multipart
 	await waitFor(() => expect(sent).toHaveLength(1));
 	const [only] = sent;
 	expect(only?.ifMatch).toBe('"v7"');
+	expect(Object.keys(only?.parts ?? {}).sort()).toEqual(["batch", "series"]);
 	const batch = JSON.parse(only?.parts.batch ?? "") as ComponentBatch;
-	expect(batch.operations).toEqual([
-		{ op: "update", type: "generators", name: "Z1 gas", body: { p_nom: 1800 } },
-	]);
-	expect(batch.constraints).toEqual([
-		WIND,
-		{
-			name: "gas_cap",
-			expression: "sum(Generator.p_nom) <= 2500",
-			description: "",
-		},
-		{
-			name: "coal_out",
-			expression: "sum(Generator.p) == 0",
-			description: "No coal",
-		},
-	]);
+	expect(batch).toEqual({
+		title:
+			"Add 1 custom constraint; edit 1 generator, 1 custom constraint; edit p_max_pu for 1 generator",
+		operations: [
+			{
+				op: "update",
+				type: "generators",
+				name: "Z1 gas",
+				body: { p_nom: 1800 },
+			},
+		],
+		constraints: [
+			WIND,
+			{
+				name: "gas_cap",
+				expression: "sum(Generator.p_nom) <= 2500",
+				description: "",
+			},
+			{
+				name: "coal_out",
+				expression: "sum(Generator.p) == 0",
+				description: "No coal",
+			},
+		],
+	});
 	expect(JSON.parse(only?.parts.series ?? "")).toEqual({
 		generators: { p_max_pu: { "Z1 gas": [0.5, 1] } },
 	});
+	expect(batches).toEqual([]);
+	expect(seriesPatches).toBe(0);
+});
+
+test("a draft of series and constraint changes alone saves as one multipart batch with no operation", async () => {
+	// Arrange
+	storeDraft([], [EDIT_GAS], {
+		generators: { p_max_pu: { "Z1 gas": { "0": "0.5" } } },
+	});
+	const sent: Record<string, string>[] = [];
+	server.use(
+		getEditComponentsWithFormDataMockHandler(async ({ request }) => {
+			sent.push(await partsOf(request));
+			current = "v8";
+			return { version_id: "v8", components: [], warnings: [], removed: [] };
+		}),
+	);
+	await open();
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: /^Save v/ }));
+
+	// Assert
+	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(JSON.parse(sent[0]?.batch ?? "").operations).toEqual([]);
 	expect(batches).toEqual([]);
 	expect(seriesPatches).toBe(0);
 });
@@ -668,4 +704,132 @@ test("a refusal's mark goes once a stored write changes that field, and not for 
 			within(expression()).queryByTitle("Expected an expression."),
 		).toBeNull(),
 	);
+});
+
+test("Re-apply takes a description recorded as none as the API's empty one, and finds no clash", async () => {
+	// Arrange
+	current = "v8";
+	storeDraft(
+		[],
+		[
+			{
+				op: "update",
+				type: "custom_constraints",
+				name: "gas_cap",
+				patch: { description: "Cap" },
+				before: { description: null },
+			},
+		],
+	);
+
+	// Act
+	const { changes } = await openReapply();
+
+	// Assert
+	expect(await changes.findByText("gas_cap")).toBeVisible();
+	expect(changes.queryByText(/ has /)).not.toBeInTheDocument();
+});
+
+test("a refusal's mark stays on its constraint through a rename, and no constraint added under the old name takes it", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	storeDraft([], [ADD_COAL]);
+	server.use(
+		getGetFrameworkConstraintVocabularyMockHandler({
+			quantities: [],
+			filter_keys: [],
+			measure_keys: [],
+		}),
+		getCheckNetworkConstraintsMockHandler(async ({ request }) => {
+			const body = (await request.json()) as { constraints: Constraint[] };
+			return {
+				constraints: body.constraints.map(({ name }) => ({
+					name,
+					problems: [],
+					quantities: [],
+				})),
+			};
+		}),
+		getPreviewNetworkExpressionMockHandler({
+			version_id: "v7",
+			timesteps: [],
+			matched: 0,
+			components: [],
+			value: null,
+			problem: null,
+		}),
+	);
+	await open();
+	await refusedAtCoal();
+
+	// Act
+	await user.dblClick(screen.getByTestId(gridTestId.cell("c1", "name")));
+	const name = await screen.findByRole("textbox", { name: "Name of coal_out" });
+	await user.clear(name);
+	await user.type(name, "coal_x{Enter}");
+	await act(() => draftsSettled());
+	await user.click(screen.getByRole("button", { name: "Add constraint" }));
+	const added = screen.getByRole("region", { name: "New custom constraint" });
+	await user.type(within(added).getByLabelText("Name"), "coal_out");
+	fireEvent.change(within(added).getByLabelText("Expression"), {
+		target: { value: "sum(Generator.p) <= 0" },
+	});
+	await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
+	await user.click(
+		within(added).getByRole("button", { name: "Apply to draft" }),
+	);
+	await act(() => draftsSettled());
+
+	// Assert
+	expect(
+		within(screen.getByTestId(gridTestId.cell("c1", "expression"))).getByTitle(
+			"Expected an expression.",
+		),
+	).toBeVisible();
+	const titled = [
+		...document.querySelectorAll('[title="Expected an expression."]'),
+	];
+	expect(titled).toHaveLength(1);
+});
+
+test("Re-apply suggests a free name for an add whose name lower-cases longer, İ_cap", async () => {
+	// Arrange
+	current = "v8";
+	atCurrent = [WIND, GAS, { ...COAL, name: "İ_CAP" }];
+	storeDraft([], [{ ...ADD_COAL, name: "İ_cap" }]);
+
+	// Act
+	const { changes } = await openReapply();
+
+	// Assert
+	expect(
+		await changes.findByRole("button", { name: "Use İ_cap 2 for İ_cap" }),
+	).toBeVisible();
+});
+
+test("Re-apply finds no clash in a rename of a constraint's own saved name to another case", async () => {
+	// Arrange
+	current = "v8";
+	storeDraft(
+		[],
+		[
+			{
+				op: "update",
+				type: "custom_constraints",
+				name: "gas_cap",
+				patch: { name: "GAS_CAP" },
+				before: { name: "gas_cap" },
+			},
+		],
+	);
+
+	// Act
+	const { dialog, changes } = await openReapply();
+
+	// Assert
+	expect(await changes.findByText("gas_cap")).toBeVisible();
+	expect(
+		changes.queryByRole("button", { name: "Keep the old name of gas_cap" }),
+	).not.toBeInTheDocument();
+	expect(dialog.getByRole("button", { name: /^Re-apply on/ })).toBeEnabled();
 });

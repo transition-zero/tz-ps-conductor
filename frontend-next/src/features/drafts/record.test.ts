@@ -130,7 +130,81 @@ test("a constraint added and then edited in another tab while the add was saved 
 			type: "custom_constraints",
 			name: "coal_out",
 			patch: { description: "No coal" },
-			before: { description: null },
+			before: { description: "" },
+		},
+	]);
+});
+
+const renamedWith = (patch: object, before: object) => ({
+	op: "update" as const,
+	type: "custom_constraints",
+	name: "gas_cap",
+	patch: { name: "thermal_cap", ...patch },
+	before: { name: "gas_cap", ...before },
+});
+
+test("a description another tab cleared while the save sent it goes back to the API's empty one", () => {
+	// Arrange
+	const sent = renamedWith({ description: "Cap" }, { description: "" });
+	const saved: DraftRecord = {
+		baseVersion: "v7",
+		entries: [],
+		constraints: [sent],
+		series: {},
+	};
+	const current: DraftRecord = {
+		...saved,
+		constraints: [renamedWith({}, {})],
+	};
+
+	// Act
+	const kept = withoutSaved(current, saved);
+
+	// Assert
+	expect(kept?.constraints).toEqual([
+		{
+			op: "update",
+			type: "custom_constraints",
+			name: "thermal_cap",
+			patch: { description: "" },
+			before: { description: "Cap" },
+		},
+	]);
+});
+
+test("a rename another tab took back while the save sent it renames the saved constraint back", () => {
+	// Arrange
+	const sent = renamedWith({ description: "Cap" }, { description: "" });
+	const saved: DraftRecord = {
+		baseVersion: "v7",
+		entries: [],
+		constraints: [sent],
+		series: {},
+	};
+	const current: DraftRecord = {
+		...saved,
+		constraints: [
+			{
+				op: "update",
+				type: "custom_constraints",
+				name: "gas_cap",
+				patch: { description: "Cap" },
+				before: { description: "" },
+			},
+		],
+	};
+
+	// Act
+	const kept = withoutSaved(current, saved);
+
+	// Assert
+	expect(kept?.constraints).toEqual([
+		{
+			op: "update",
+			type: "custom_constraints",
+			name: "thermal_cap",
+			patch: { name: "gas_cap" },
+			before: { name: "thermal_cap" },
 		},
 	]);
 });

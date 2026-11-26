@@ -133,7 +133,9 @@ function refused<P extends DataGridCellProps<DraftRow>>(
 		const row = props.data;
 		const refusal = use(RefusalsContext).find(
 			(each) =>
-				each.entry.name === row?.body.name && (each.field ?? "name") === field,
+				row !== undefined &&
+				each.entry.name === tickId(row) &&
+				(each.field ?? "name") === field,
 		);
 		if (refusal === undefined) return <Cell {...props} />;
 		const { message } = refusal;
@@ -409,16 +411,11 @@ export function CustomConstraints({
 	const record = useDraftRecord(project, name, version === undefined);
 	const part = constraintPart(record);
 	const rows = useMemo(() => constraintRows(part, saved), [part, saved]);
-	// A refusal names the constraint as the save sent it, by its name then.
-	const focusCell = useMemo(() => {
-		if (target === undefined) return focus;
-		const row = rows.find(
-			(each) => !isDeleted(each) && each.body.name === target.key,
-		);
-		return row === undefined
-			? focus
-			: { rowId: tickId(row), colId: target.field };
-	}, [target, focus, rows]);
+	const focusCell = useMemo(
+		() =>
+			target === undefined ? focus : { rowId: target.key, colId: target.field },
+		[target, focus],
+	);
 	const base =
 		version === undefined ? (network.data?.version_id ?? undefined) : undefined;
 	const components = componentPart(record);
@@ -482,7 +479,7 @@ export function CustomConstraints({
 	const settled = useCallback(
 		(cells: readonly { row: DraftRow; field?: string }[]) => {
 			const state = useSaveVersion.getState();
-			const named = (row: DraftRow) => asText(row.body.name);
+			const named = (row: DraftRow) => tickId(row);
 			state.clearRefusals(
 				recordKey,
 				CUSTOM_CONSTRAINTS,

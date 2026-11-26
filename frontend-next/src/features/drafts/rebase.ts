@@ -1,5 +1,6 @@
 import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
 import { CUSTOM_CONSTRAINTS } from "@/features/constraints/constants";
+import { sameDescription } from "@/features/constraints/constraint-draft";
 import {
 	type Attributes,
 	currentName,
@@ -215,7 +216,7 @@ function alreadySo(
 			field !== "name" &&
 			field in theirs &&
 			!unsettled.has(field) &&
-			sameValue(theirs[field], mine)
+			sameIn(entry, field)(theirs[field], mine)
 				? [field]
 				: [],
 		),
@@ -254,6 +255,12 @@ const renamedFromOf = (
 
 // A field the target already holds at the draft's value clashes only while a rename's
 // choice may yet say that value names another component.
+// A constraint's description is the same blank whether none or empty, as the API holds it.
+const sameIn = (entry: DraftEntry, field: string) =>
+	entry.type === CUSTOM_CONSTRAINTS && field === "description"
+		? sameDescription
+		: sameValue;
+
 function conflictsOf(
 	entry: UpdateEntry,
 	before: Attributes,
@@ -263,8 +270,9 @@ function conflictsOf(
 	return Object.keys(entry.patch).flatMap((field) =>
 		field === "name" ||
 		!(field in theirs) ||
-		sameValue(theirs[field], before[field]) ||
-		(sameValue(theirs[field], entry.patch[field]) && !pending.has(field))
+		sameIn(entry, field)(theirs[field], before[field]) ||
+		(sameIn(entry, field)(theirs[field], entry.patch[field]) &&
+			!pending.has(field))
 			? []
 			: [
 					{
@@ -869,7 +877,7 @@ export function planRebase(
 			? `${name}${nextFreeName(
 					name.toLowerCase(),
 					held.map((each) => each.toLowerCase()),
-				).slice(name.length)}`
+				).slice(name.toLowerCase().length)}`
 			: nextFreeName(name, held);
 		claimed.set(type, [...(claimed.get(type) ?? []), free]);
 		return free;

@@ -120,6 +120,8 @@ export function suggestTitle(
 
 export interface BatchRefusal {
 	entry: EntryKey;
+	// The name shown for the entry where its key is not one, as a constraint's row id.
+	shownName?: string;
 	field: string | undefined;
 	message: string;
 	// The draft part that sent the cell; undefined for one the save did not send, which
@@ -186,7 +188,8 @@ function byTypeAndName(
 
 // `sources[n]` is the entry operation n came from, as `toBatch` returns them; `tokens`
 // maps each `component_type` to its url token. `series` is the series sent, keyed by
-// the draft's keys. `constraints[n]` is the name of the constraint sent at n.
+// the draft's keys. `constraints[n]` is the grid's row id of the constraint sent at n,
+// and its name.
 export function mapBatchProblem(
 	problem: Partial<Problem>,
 	sources: readonly EntryKey[],
@@ -194,7 +197,7 @@ export function mapBatchProblem(
 	tokens: ReadonlyMap<string, string>,
 	series?: SeriesPatch,
 	seriesDraft?: SeriesDraft,
-	constraints: readonly string[] = [],
+	constraints: readonly { key: string; name: string }[] = [],
 ): MappedBatchProblem {
 	const mapped: MappedBatchProblem = { refusals: [] };
 	const detail = problem.detail ?? "";
@@ -211,7 +214,8 @@ export function mapBatchProblem(
 			constraint === null ? undefined : constraints[Number(constraint[1])];
 		if (constraint !== null && constrained !== undefined) {
 			mapped.refusals.push({
-				entry: { type: CUSTOM_CONSTRAINTS, name: constrained },
+				entry: { type: CUSTOM_CONSTRAINTS, name: constrained.key },
+				shownName: constrained.name,
 				field: constraint[2],
 				message,
 				part: undefined,
