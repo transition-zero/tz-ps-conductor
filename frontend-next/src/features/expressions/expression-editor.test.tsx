@@ -1849,3 +1849,25 @@ test("an answer that lands after an edit undone at once waits for the text to ho
 		await within(screen.getByRole("status")).findByText("Too tight."),
 	).toBeVisible();
 });
+
+test("an error colours the box, not the text under it", async () => {
+	// Arrange
+	serveCheck(() => [
+		{ severity: "error", message: "Too tight.", position: 4, end: 15 },
+	]);
+	const { box } = renderChecked("sum(Generator.p) <= 1");
+	await userEvent.click(box);
+
+	// Act
+	await screen.findByText("Too tight.");
+
+	// Assert
+	// The field colours all it holds while invalid; each part under the box keeps its own.
+	expect(screen.getByRole("status")).toHaveClass("text-foreground");
+	expect(
+		await screen.findByRole("region", { name: "At the cursor" }),
+	).toHaveClass("text-foreground");
+	expect(screen.getByRole("region", { name: "Matches" })).toHaveClass(
+		"text-foreground",
+	);
+});
