@@ -284,7 +284,12 @@ export function ChartPanel({
 					ref={readoutRef}
 					data-slot="chart-readout"
 					className="pointer-events-none absolute z-10"
-					style={{ width: READOUT_WIDTH, ...anchor }}
+					style={{
+						width: READOUT_WIDTH,
+						...anchor,
+						// A key scrolls the readout clear of the pinned axis, not under it.
+						...(pinAxis && { scrollMarginBottom: PINNED_STRIP }),
+					}}
 				>
 					{readout}
 				</div>

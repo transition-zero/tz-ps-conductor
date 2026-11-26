@@ -2388,7 +2388,9 @@ test("Escape in the formula closes only the formula, and Apply with nothing chan
 		within(popover).queryByRole("textbox", { name: "Expression" }),
 	).toBeNull();
 	await waitFor(() =>
-		expect(within(popover).getByLabelText("Value")).toHaveFocus(),
+		expect(
+			within(popover).getByRole("button", { name: "Edit formula" }),
+		).toHaveFocus(),
 	);
 
 	// Act
@@ -2481,4 +2483,31 @@ test("a second Write a formula… in a row starts from an empty box again", asyn
 	expect(
 		within(popover).getByRole("textbox", { name: "Expression" }),
 	).toHaveValue("");
+});
+
+test("Apply stays off in a new formula until something is written", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await writeFormula("Installed capacity by carrier");
+
+	// Assert
+	expect(within(popover).getByRole("button", { name: "Apply" })).toBeDisabled();
+});
+
+test("changing Component drops an open formula", async () => {
+	// Arrange
+	solved();
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Curtailment by carrier");
+	await userEvent.click(
+		within(popover).getByRole("button", { name: "Edit formula" }),
+	);
+
+	// Act
+	await choose(popover, "Component", "Lines");
+
+	// Assert
+	expect(
+		within(popover).queryByRole("textbox", { name: "Expression" }),
+	).toBeNull();
 });

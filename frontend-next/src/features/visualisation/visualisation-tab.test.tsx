@@ -2861,3 +2861,61 @@ test("a card title the header cuts off shows in full on hover, and takes the key
 		).toHaveTextContent("Installed capacity by carrier"),
 	);
 });
+
+test("a faceted chart keeps its whole period at the card's resolution when zoomed, as Show data lifts the facet limit", async () => {
+	// Arrange
+	current = {
+		...current,
+		results_run_id: "run-1",
+		component_counts: { buses: 585 },
+	};
+	cardWidth = 40;
+	const nodal = DEFAULT_CHARTS.find(({ id }) => id === "nodal-prices");
+	if (!nodal) throw new Error("no nodal-prices preset");
+	useChartLists.setState({
+		lists: { gb: { zonal: [{ ...nodal, preset: null, facet: "carrier" }] } },
+	});
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card(/marginal_price/);
+	await within(chart).findByRole("button", { name: /^Time window/ });
+	await userEvent.click(
+		within(chart).getByRole("button", { name: /^Time window/ }),
+	);
+
+	// Act
+	setDate("To", "2011-01-01T11:00");
+	setDate("From", "2011-01-01T02:00");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			sent("Bus.marginal_price").some(({ body }) => body.time?.offset === 2),
+		).toBe(true),
+	);
+	expect(
+		sent("Bus.marginal_price")
+			.filter(({ body }) => body.time?.offset === 0)
+			.every(({ body }) => body.time?.bucket_starts !== undefined),
+	).toBe(true);
+});
+
+test("in full view the page scrolls Show data's table, which has no height of its own", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Full view" }),
+	);
+	const dialog = await screen.findByRole("dialog");
+
+	// Act
+	await userEvent.click(
+		within(dialog).getByRole("button", { name: "Show data" }),
+	);
+
+	// Assert
+	const table = await within(dialog).findByRole("table");
+	expect(table.closest('[data-slot="scroll-area-viewport"]')).not.toHaveClass(
+		"max-h-90",
+	);
+});

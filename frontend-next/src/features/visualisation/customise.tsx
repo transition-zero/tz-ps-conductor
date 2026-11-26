@@ -272,21 +272,31 @@ function CustomiseOptions({
 	const [writing, setWriting] = useState<string>();
 	// Each open starts a fresh draft, even a second Write a formula… in a row.
 	const [session, setSession] = useState(0);
-	const openFormula = (expression: string) => {
+	// Closing the formula unmounts the focused box, so the control that opened it takes the
+	// focus back: Edit formula, or the Value list for Write a formula…, whose button is gone.
+	const opener = useRef(`${id}-value`);
+	const openFormula = (expression: string, from: string) => {
+		opener.current = from;
 		setSession((count) => count + 1);
 		setWriting(expression);
 	};
-	// Closing the formula unmounts the focused box, so the Value list takes the focus back.
 	const wrote = useRef(false);
 	useEffect(() => {
 		if (writing !== undefined) wrote.current = true;
 		else if (wrote.current) {
 			wrote.current = false;
-			document.getElementById(`${id}-value`)?.focus();
+			document.getElementById(opener.current)?.focus();
 		}
-	}, [writing, id]);
+	}, [writing]);
 	const groupLabels = useGroupLabels();
 	const { value, x, colour, facet } = settings;
+	// A draft belongs to the value it opened on; another component or a reset drops it.
+	const owner = `${settings.componentType}/${value?.id ?? ""}`;
+	const [draftOwner, setDraftOwner] = useState(owner);
+	if (draftOwner !== owner) {
+		setDraftOwner(owner);
+		setWriting(undefined);
+	}
 	const solved = network.results_run_id != null;
 	const choices = valueChoices(
 		i18n,
@@ -395,7 +405,9 @@ function CustomiseOptions({
 							choices={choices}
 							picked={picked}
 							onPick={onValue}
-							onWriteFormula={onApplyFormula && (() => openFormula(""))}
+							onWriteFormula={
+								onApplyFormula && (() => openFormula("", `${id}-value`))
+							}
 						>
 							{value && (
 								<>
@@ -443,7 +455,8 @@ function CustomiseOptions({
 										variant="ghost"
 										size="xs"
 										className="shrink-0"
-										onClick={() => openFormula(value.expression)}
+										id={`${id}-edit`}
+										onClick={() => openFormula(value.expression, `${id}-edit`)}
 									>
 										{readOnly ? t`View formula` : t`Edit formula`}
 									</Button>
@@ -667,7 +680,7 @@ function CustomiseFormulaWrite({
 	const expression = useStore(form.store, (state) => state.values.expression);
 	const preview = useMemo(() => networkPreview(network, "derived"), [network]);
 	const { check, canApply } = useFormulaCheck(network, expression, refusal);
-	const unchanged = expression === initial;
+	const unchanged = initial !== "" && expression === initial;
 	return (
 		<form
 			noValidate

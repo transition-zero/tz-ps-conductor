@@ -204,7 +204,11 @@ export function ChartCard({
 	// resolution where one answer holds it, so a pan past the slice held draws at the
 	// resolution its own answer lands at, not a coarser one it then swaps out.
 	const zoomed =
-		overTime && asked !== null && settings.resolution === "automatic"
+		overTime &&
+		asked !== null &&
+		settings.resolution === "automatic" &&
+		// Show data lifts the facet limit, which a fine whole period would overflow.
+		settings.facet === null
 			? automaticResolution(period, asked, points)
 			: undefined;
 	const zoomedCount =
