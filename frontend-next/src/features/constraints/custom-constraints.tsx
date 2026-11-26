@@ -156,8 +156,10 @@ export function CustomConstraints({
 			i18n,
 		});
 	const close = () => {
-		if (opened !== undefined)
+		// A focus request for a row a filter hides would wait, and take focus when it shows.
+		if (opened !== undefined && grid.current?.isShown(opened))
 			setFocusCell({ rowId: opened, colId: "expression" });
+		else grid.current?.focus();
 		setOpened(undefined);
 	};
 

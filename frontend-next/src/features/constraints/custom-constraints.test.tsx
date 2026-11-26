@@ -1,4 +1,5 @@
 import type { Constraint } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetFrameworkQueryKey } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { beforeEach, describe, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { arrange, NETWORK } from "@/test/components";
@@ -74,7 +75,7 @@ test("Custom constraints is listed after Global constraints, with its count", as
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/buses` });
 
 	// Assert
-	await screen.findByRole("heading", { level: 1, name: "Buses" });
+	await typeList().findByRole("link", { name: /^Custom constraints/ });
 	expect(listed().slice(-3)).toEqual([
 		"Carriers6",
 		"Global constraints0",
@@ -85,7 +86,7 @@ test("Custom constraints is listed after Global constraints, with its count", as
 test("with every type shown, Custom constraints still follows Global constraints", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/buses` });
-	await screen.findByRole("heading", { level: 1, name: "Buses" });
+	await typeList().findByRole("link", { name: /^Custom constraints/ });
 
 	// Act
 	await userEvent.click(
@@ -106,9 +107,16 @@ test("a framework that takes no custom constraints lists no entry", async () => 
 	arrange({ supportsConstraints: false, constraints: CONSTRAINTS });
 
 	// Act
-	await renderWithRouter({ initialLocation: `${NETWORK}/components/buses` });
+	const { queryClient } = await renderWithRouter({
+		initialLocation: `${NETWORK}/components/buses`,
+	});
 
 	// Assert
+	await waitFor(() =>
+		expect(
+			queryClient.getQueryData(getGetFrameworkQueryKey("pypsa")),
+		).toBeDefined(),
+	);
 	await screen.findByRole("heading", { level: 1, name: "Buses" });
 	expect(listed().at(-1)).toBe("Global constraints0");
 });
@@ -313,6 +321,29 @@ describe("the panel", () => {
 		await waitFor(() =>
 			expect(cell("gas_per_zone", "expression")).toHaveFocus(),
 		);
+	});
+
+	test("closing the panel while a filter hides its row leaves focus where the user puts it", async () => {
+		// Arrange
+		await open();
+		fireEvent.doubleClick(cell("battery_ratio", "expression"));
+		const opened = await screen.findByRole("region", {
+			name: /^battery_ratio/,
+		});
+		const filter = screen.getByRole("searchbox", { name: "Filter rows" });
+		await userEvent.type(filter, "wind");
+		await waitFor(() => expect(shownNames()).toEqual(["wind_share"]));
+		await userEvent.click(
+			within(opened).getByRole("button", { name: "Close" }),
+		);
+
+		// Act
+		await userEvent.click(filter);
+		await userEvent.clear(filter);
+
+		// Assert
+		await waitFor(() => expect(shownNames()).toHaveLength(3));
+		expect(filter).toHaveFocus();
 	});
 
 	test("only the expression opens the panel: Enter or a double-click on a name opens nothing", async () => {
