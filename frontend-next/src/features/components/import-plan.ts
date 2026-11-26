@@ -4,10 +4,13 @@ import type {
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
+	displayedPort,
 	familyMember,
 	gridFields,
 	isSet,
 	isStatisticName,
+	legacyKey,
+	legacyPort,
 	parseValue,
 	stepsOf,
 	type TypeSeries,
@@ -91,10 +94,13 @@ type Column =
 
 export type Ignored = "unknown" | "output" | "statistic" | "unmapped" | "unit";
 
+const SPACED_DIMENSIONS = /^(\S+) (\[[^\]=]+=[^\]]*\])$/;
+
 const UNIT_HEADER = /^(.*\S)\s*\[([^\]]*)\]$/;
 
 // A header names an attribute, then a port family's member, then a display name the
-// grid shows, then any of those as `name [unit]` in the field's unit.
+// grid shows or a port's member would have, then a field's or port's legacy display
+// name, then any of those as `name [unit]` in the field's unit.
 function mapColumns(
 	description: ComponentTypeDescription,
 	headers: readonly string[],
@@ -114,24 +120,59 @@ function mapColumns(
 	type Match = Column | { ignored: Ignored };
 	const asField = (each: FieldDescription): Match =>
 		each.is_output ? { ignored: "output" } : { role: "field", field: each };
-	const byKey = (key: string): Match | undefined => {
-		if (key === "name" || key === "Name") return { role: "name" };
-		if (key === "component_type") return { role: "type" };
-		if (key === "unmapped") return { ignored: "unmapped" };
-		if (isStatisticName(key)) return { ignored: "statistic" };
+	const byField = (key: string): Match | undefined => {
 		const own = description.fields.find((each) => each.name === key);
 		if (own !== undefined) return asField(own);
 		const member = familyMember(description, key);
 		if (member === undefined) return undefined;
 		return member.input ? asField(member.field) : { ignored: "output" };
 	};
+	const byKey = (key: string): Match | undefined => {
+		if (key === "name" || key === "Name") return { role: "name" };
+		if (key === "component_type") return { role: "type" };
+		if (key === "unmapped") return { ignored: "unmapped" };
+		if (isStatisticName(key)) return { ignored: "statistic" };
+		return byField(key);
+	};
+	const byLegacy = (text: string): Match | undefined => {
+		const key = legacyKey(text);
+		const found = key === undefined ? undefined : byField(key);
+		if (found !== undefined) return found;
+		for (const family of description.port_families) {
+			const port = legacyPort(family, text);
+			const member =
+				port === undefined ? undefined : byField(`${family.name}${port}`);
+			if (member !== undefined) return member;
+		}
+		return undefined;
+	};
+	const byPortDisplay = (text: string): Match | undefined => {
+		for (const family of description.port_families) {
+			const base = description.fields.find((each) => each.name === family.base);
+			const port = base === undefined ? undefined : displayedPort(base, text);
+			const member =
+				port === undefined ? undefined : byField(`${family.name}${port}`);
+			if (member !== undefined) return member;
+		}
+		return undefined;
+	};
 	const byText = (text: string) => {
 		const shown = displayed.get(text);
-		return byKey(text) ?? (shown === undefined ? undefined : asField(shown));
+		return (
+			byKey(text) ??
+			(shown === undefined
+				? (byPortDisplay(text) ?? byLegacy(text))
+				: asField(shown))
+		);
+	};
+	// An old export wrote a dimensioned member as `key [dimension=label]`.
+	const byDimensioned = (text: string): Match | undefined => {
+		const [, key, dimensions] = SPACED_DIMENSIONS.exec(text) ?? [];
+		return key === undefined ? undefined : byKey(`${key}${dimensions}`);
 	};
 	const match = (header: string): Match => {
 		const text = unguardFormula(header);
-		const found = byText(text);
+		const found = byText(text) ?? byDimensioned(text);
 		if (found !== undefined) return found;
 		const [, name, spaced] = UNIT_HEADER.exec(text) ?? [];
 		const unit = spaced?.trim();
@@ -257,7 +298,11 @@ export type RowState = "added" | "changed" | "unchanged" | "left";
 export interface PlannedRow {
 	// The file's record number, counted from 1.
 	row: number;
+	// The name the row lands under, which differs from `fileName` only under Rename.
 	name: string;
+	fileName: string;
+	// The file's name is one the table or the draft holds, under any choice.
+	clash: boolean;
 	state: RowState;
 	// The row the file names, as the draft leaves it; undefined for a new one.
 	target: DraftRow | undefined;
@@ -425,13 +470,47 @@ function dropStrandedLeans(planned: PlannedRow[], leans: Lean[][]) {
 }
 
 /**
+ * The names a rename must not land on, indexed by the highest `<base> N` taken so that
+ * `free` agrees with `nextFreeName` without rescanning every name.
+ */
+class TakenNames {
+	// BigInt, as a Number past 2^53 rounds back onto a name already taken.
+	private readonly highest = new Map<string, bigint>();
+
+	constructor(names: Iterable<string>) {
+		for (const name of names) this.add(name);
+	}
+
+	private raise(base: string, number: bigint) {
+		if (number > (this.highest.get(base) ?? 0n)) this.highest.set(base, number);
+	}
+
+	private add(name: string) {
+		this.raise(name, 1n);
+		const suffixed = /^([\s\S]*) (\d+)$/.exec(name);
+		if (suffixed !== null)
+			this.raise(suffixed[1] ?? "", BigInt(suffixed[2] ?? 0));
+	}
+
+	/** Takes and returns the name `nextFreeName` gives for `base`. */
+	free(base: string): string {
+		const name = `${base} ${(this.highest.get(base) ?? 0n) + 1n}`;
+		this.add(name);
+		return name;
+	}
+}
+
+/**
  * Each file row against the type's rows as the draft leaves them: what it adds or
  * changes, or why it is left out. An empty cell keeps what the row holds. A reference
- * may name a component the file adds.
+ * may name a component the file adds. Under `rename`, a row naming a live row, or a
+ * name the draft renames away, is added under the next free name, and a reference keeps
+ * naming what it names in the file.
  */
 export function planImport(
 	file: ComponentFile,
 	{ description, rows, series, references, held }: ImportTarget,
+	rename = false,
 ): ImportPlan | { problem: FileProblem } {
 	const mapped = mapColumns(
 		description,
@@ -490,8 +569,16 @@ export function planImport(
 	const names = raws.map((raw) => unguardFormula(raw.trim()));
 	const counts = new Map<string, number>();
 	for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+	const taken = new TakenNames([
+		...held,
+		...live.keys(),
+		...deleted,
+		...givenUp,
+		...names,
+	]);
 	const landed = file.rows.map((fileRow, index) => {
-		const name = names[index] ?? "";
+		const fileName = names[index] ?? "";
+		let name = fileName;
 		const raw = raws[index] ?? "";
 		const reasons: Reason[] = [];
 		const warnings: Reason[] =
@@ -503,7 +590,20 @@ export function planImport(
 		if (named !== "" && named !== description.component_type) {
 			reasons.push({ kind: "other-type" });
 		}
-		const target = reasons.length > 0 ? undefined : live.get(name);
+		let target = reasons.length > 0 ? undefined : live.get(name);
+		const clash =
+			!deleted.has(name) &&
+			(live.has(name) || givenUp.has(name) || held.has(name));
+		// A name held only by another entry, such as a deletion, is refused, not renamed.
+		if (
+			rename &&
+			clash &&
+			reasons.length === 0 &&
+			(target !== undefined || givenUp.has(name))
+		) {
+			name = taken.free(name);
+			target = undefined;
+		}
 		if (reasons.length === 0 && deleted.has(name)) {
 			reasons.push({ kind: "deleted" });
 		} else if (
@@ -515,7 +615,7 @@ export function planImport(
 		} else if (target === undefined && reasons.length === 0 && held.has(name)) {
 			reasons.push({ kind: "held" });
 		}
-		return { fileRow, name, target, reasons, warnings };
+		return { fileRow, name, fileName, clash, target, reasons, warnings };
 	});
 	const created = new Set(
 		landed
@@ -526,7 +626,15 @@ export function planImport(
 	);
 	const leans: Lean[][] = [];
 	const planned = landed.map(
-		({ fileRow, name, target, reasons, warnings }): PlannedRow => {
+		({
+			fileRow,
+			name,
+			fileName,
+			clash,
+			target,
+			reasons,
+			warnings,
+		}): PlannedRow => {
 			const values: Record<string, unknown> = {};
 			const read: Record<string, unknown> = {};
 			const seriesKept: string[] = [];
@@ -537,6 +645,8 @@ export function planImport(
 				return {
 					row,
 					name,
+					fileName,
+					clash,
 					state: "left",
 					target,
 					values,
@@ -660,6 +770,8 @@ export function planImport(
 			return {
 				row,
 				name,
+				fileName,
+				clash,
 				state,
 				target,
 				values: state === "left" ? {} : values,

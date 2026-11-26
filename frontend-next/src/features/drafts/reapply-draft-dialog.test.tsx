@@ -1342,6 +1342,70 @@ test("a clash on several fields shows what the new version holds for each, in th
 	).toBeVisible();
 });
 
+test("a clash shows a number field's unbounded value as ∞ and a text field's as typed, in the list and the toast", async () => {
+	// Arrange
+	current = "v8";
+	serve({
+		fields: {
+			generators: [
+				field("carrier", { value_type: "string", rank: 1 }),
+				field("p_nom_max", { rank: 2 }),
+			],
+		},
+		rows: {
+			generators: [
+				{
+					component_type: "Generator",
+					name: "Z1 gas",
+					carrier: "oil",
+					p_nom_max: 500,
+				},
+				{
+					component_type: "Generator",
+					name: "Z2 wind",
+					carrier: "wind",
+					p_nom_max: "Infinity",
+				},
+			] as ComponentBody[],
+		},
+	});
+	// The toast names the first two clashes.
+	storeDraft([
+		update("Z2 wind", { p_nom_max: 200 }, { p_nom_max: 100 }),
+		update(
+			"Z1 gas",
+			{ carrier: "Infinity", p_nom_max: "Infinity" },
+			{ carrier: "gas", p_nom_max: 100 },
+		),
+	]);
+	await open();
+	const dialog = await openReapply();
+	const [wind, gas] = within(
+		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+	).getAllByRole("listitem");
+	await waitFor(() =>
+		expect(
+			within(gas as HTMLElement).getByText(/^p_nom_max:/),
+		).toHaveTextContent("p_nom_max: 100 → ∞ · v4 has 500"),
+	);
+	expect(within(gas as HTMLElement).getByText(/^carrier:/)).toHaveTextContent(
+		"carrier: gas → Infinity · v4 has oil",
+	);
+	expect(
+		within(wind as HTMLElement).getByText(/^p_nom_max:/),
+	).toHaveTextContent("p_nom_max: 100 → 200 · v4 has ∞");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Z2 wind.p_nom_max was ∞ in v4; yours wins. Z1 gas.carrier was oil in v4; yours wins.",
+		),
+	).toBeVisible();
+});
+
 test("the toast names no clash of an edit that was left out", async () => {
 	// Arrange
 	current = "v8";
