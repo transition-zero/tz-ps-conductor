@@ -43,6 +43,7 @@ stays here.
 - `libs/tz_ps_models/CLAUDE.md`: the LineType cascade.
 - `libs/tz_ps_pypsa/CLAUDE.md`: registry tokens, the whitespace strip on import.
 - `libs/tz_ps_local_objectstore/CLAUDE.md`: discarding an absent key.
+- `libs/tz_ps_sienna/CLAUDE.md`: what a Sienna reference holds.
 - `libs/tz_ps_solver_support/CLAUDE.md`: no `PIVOT` in `read_wide_frames`.
 - `src/CLAUDE.md` (`tz_ps_composer`): the component handle's dry run, the by-name
   `Project`/`Network` shape.
@@ -80,7 +81,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make release-manifest-check` | Verify the committed release manifest matches the members (CI drift check). |
 | `make release VERSION=X.Y.Z` | Stage `build/release/` from the committed manifest and build the wheel and sdist there. Builds only; publishes nothing. |
 | `make release-smoke` | Install the wheel `make release` built into a fresh virtualenv, serve it, and check `/` is the frontend and `/api/projects` answers. |
-| `make serve` | Install (with the PyPSA framework, solver and runtime, and the `DATABASE` driver, `git` by default) and start the HTTP API outside Docker. `make serve CALLIOPE=1` also installs the Calliope framework, solver and runtime. |
+| `make serve` | Install (with the PyPSA framework, solver and runtime, and the `DATABASE` driver, `git` by default) and start the HTTP API outside Docker. `make serve CALLIOPE=1` also installs the Calliope framework, solver and runtime, and `make serve SIENNA=1` the Sienna framework. |
 
 To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/test_features.py`.
 

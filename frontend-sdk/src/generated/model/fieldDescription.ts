@@ -84,6 +84,8 @@ export interface FieldDescription {
   series_support: SeriesSupport;
   /** Whether a solve writes the field, rather than a client. */
   is_output: boolean;
+  /** Whether the framework sets the field itself, such as a Sienna id, so that a write which sets, changes or clears it is refused. */
+  is_read_only: boolean;
   kind: AttributeKind;
   /** The piecewise curve the field can hold in place of a value, or null where it holds none. */
   curve: CurveSupport | null;

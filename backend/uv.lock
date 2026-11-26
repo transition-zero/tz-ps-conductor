@@ -3556,6 +3556,9 @@ pypsa-import = [
     { name = "tz-ps-pypsa" },
     { name = "tz-ps-reader-pypsa" },
 ]
+sienna = [
+    { name = "tz-ps-sienna" },
+]
 
 [package.dev-dependencies]
 calliope-registry = [
@@ -3575,7 +3578,6 @@ dev = [
     { name = "nbstripout" },
     { name = "opentelemetry-proto" },
     { name = "pandas-stubs" },
-    { name = "power-openapi-models" },
     { name = "pre-commit" },
     { name = "pypsa" },
     { name = "pytest" },
@@ -3617,10 +3619,11 @@ requires-dist = [
     { name = "tz-ps-reader-pypsa", marker = "extra == 'pypsa'", editable = "libs/tz_ps_reader_pypsa" },
     { name = "tz-ps-reader-pypsa", marker = "extra == 'pypsa-import'", editable = "libs/tz_ps_reader_pypsa" },
     { name = "tz-ps-runner", editable = "libs/tz_ps_runner" },
+    { name = "tz-ps-sienna", marker = "extra == 'sienna'", editable = "libs/tz_ps_sienna" },
     { name = "tz-ps-solver-calliope", marker = "extra == 'calliope'", editable = "libs/tz_ps_solver_calliope" },
     { name = "tz-ps-solver-pypsa", marker = "extra == 'pypsa'", editable = "libs/tz_ps_solver_pypsa" },
 ]
-provides-extras = ["pypsa", "pypsa-import", "calliope", "calliope-import", "git", "postgresql"]
+provides-extras = ["pypsa", "pypsa-import", "calliope", "calliope-import", "sienna", "git", "postgresql"]
 
 [package.metadata.requires-dev]
 calliope-registry = [{ name = "calliope", specifier = "==0.7.0" }]
@@ -3638,7 +3641,6 @@ dev = [
     { name = "nbstripout", specifier = ">=0.8" },
     { name = "opentelemetry-proto", specifier = ">=1.45.1,<1.46" },
     { name = "pandas-stubs", specifier = ">=3.1.0" },
-    { name = "power-openapi-models", specifier = "==0.2.0" },
     { name = "pre-commit", specifier = ">=4.6.2" },
     { name = "pypsa", specifier = "==1.4.0" },
     { name = "pytest", specifier = ">=8" },
@@ -3805,6 +3807,9 @@ postgresql = [
 pypsa = [
     { name = "tz-ps-composer-backend", extra = ["pypsa"] },
 ]
+sienna = [
+    { name = "tz-ps-composer-backend", extra = ["sienna"] },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -3822,6 +3827,7 @@ requires-dist = [
     { name = "tz-ps-composer-backend", extras = ["git"], marker = "extra == 'git'", editable = "." },
     { name = "tz-ps-composer-backend", extras = ["postgresql"], marker = "extra == 'postgresql'", editable = "." },
     { name = "tz-ps-composer-backend", extras = ["pypsa"], marker = "extra == 'pypsa'", editable = "." },
+    { name = "tz-ps-composer-backend", extras = ["sienna"], marker = "extra == 'sienna'", editable = "." },
     { name = "tz-ps-datawarehouse", editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-expressions", editable = "libs/tz_ps_expressions" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
@@ -3830,7 +3836,7 @@ requires-dist = [
     { name = "tz-ps-workflow", editable = "libs/tz_ps_workflow" },
     { name = "uvicorn", specifier = ">=0.30" },
 ]
-provides-extras = ["pypsa", "calliope", "git", "postgresql"]
+provides-extras = ["pypsa", "calliope", "sienna", "git", "postgresql"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -4019,6 +4025,28 @@ dev = [
 name = "tz-ps-sienna"
 version = "0.1.0"
 source = { editable = "libs/tz_ps_sienna" }
+dependencies = [
+    { name = "power-openapi-models" },
+    { name = "pydantic" },
+    { name = "tz-ps-expressions" },
+    { name = "tz-ps-models" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "tz-ps-testing" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "power-openapi-models", specifier = "==0.2.0" },
+    { name = "pydantic", specifier = ">=2.12" },
+    { name = "tz-ps-expressions", editable = "libs/tz_ps_expressions" },
+    { name = "tz-ps-models", editable = "libs/tz_ps_models" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "tz-ps-testing", editable = "libs/tz_ps_testing" }]
 
 [[package]]
 name = "tz-ps-solver-calliope"

@@ -87,6 +87,7 @@ from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     read_topology,
     write_both_objects,
 )
+from tz_ps_datawarehouse.adapters.outbound._id_counters import build_document_with_held_counters
 from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
 from tz_ps_datawarehouse.adapters.outbound._run_values import (
     RUN_VALUES_FILE,
@@ -208,6 +209,13 @@ class _PendingRenameError(Exception):
     def __init__(self, project: str) -> None:
         super().__init__(project)
         self.project = project
+
+
+class _Lineage(NamedTuple):
+    parent_sha: str
+    current_sha: str
+    """The version current when the save was prepared, which a save onto an older parent
+    differs from."""
 
 
 @dataclass(frozen=True)
@@ -1111,7 +1119,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         refs = self._read_refs_of(key, VersionId.LATEST)
         guard = self._build_tip_guard(key, None, refs)
         _, name = _build_segments(key)
-        document = self._build_document_for_write(write_request, name, guard.expected)
+        document = self._build_document_for_write(
+            write_request, name, _Lineage(guard.expected, guard.expected)
+        )
         reader = ValidatedSeriesReader.build_for_document(
             key,
             document,
@@ -1221,7 +1231,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         last.
         """
         _, name = _build_segments(write_request.key)
-        document = self._build_document_for_write(write_request, name, parent_sha)
+        document = self._build_document_for_write(
+            write_request, name, _Lineage(parent_sha, current.expected)
+        )
         keeps_parent_partitions = self._can_keep_parent_partitions(
             write_request, name, parent_sha, document
         )
@@ -1293,24 +1305,35 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         return is_kept_in_place(document_without_results(parent), document, content)
 
     def _build_document_for_write(
-        self, write_request: _WriteRequest, name_segment: str, parent_sha: str
+        self, write_request: _WriteRequest, name_segment: str, lineage: _Lineage
     ) -> dict[str, Any]:
         """What the new version holds, as a stored network document. Only a whole model
         builds a NetworkModel; the other forms read the parent's own document."""
-        document = self._build_content_document(write_request, name_segment, parent_sha)
+        document = self._build_content_document(write_request, name_segment, lineage)
         if write_request.status is not None:
             document[_STATUS] = write_request.status.value
         return document
 
     def _build_content_document(
-        self, write_request: _WriteRequest, name_segment: str, parent_sha: str
+        self, write_request: _WriteRequest, name_segment: str, lineage: _Lineage
+    ) -> dict[str, Any]:
+        document = self._build_document_from_parent(write_request, name_segment, lineage)
+        if lineage.current_sha in (lineage.parent_sha, _git.UNBORN):
+            return document
+        current = self._read_document_at_commit(name_segment, lineage.current_sha)
+        return build_document_with_held_counters(document, current)
+
+    def _build_document_from_parent(
+        self, write_request: _WriteRequest, name_segment: str, lineage: _Lineage
     ) -> dict[str, Any]:
         content = write_request.content
+        parent = self._read_document_at_commit(name_segment, lineage.parent_sha)
         network = write_request.whole_network
         if network is not None:
             written = build_network_as_written(write_request.key, network, write_request.status)
-            return written.serialize_with_series_lengths()
-        parent = self._read_document_at_commit(name_segment, parent_sha)
+            return build_document_with_held_counters(
+                written.serialize_with_series_lengths(), parent
+            )
         if isinstance(content, SolveResult) and content.handover is not None:
             return build_solved_document(parent, read_topology(content.handover))
         if isinstance(content, InputsChange):

@@ -29,6 +29,7 @@ function statisticField(
 		required: null,
 		series_support: "none",
 		is_output: true,
+		is_read_only: false,
 		kind: "result",
 		curve: null,
 		references: null,

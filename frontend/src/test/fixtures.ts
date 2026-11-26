@@ -137,6 +137,7 @@ export function field(
 		required: null,
 		series_support: "none",
 		is_output: false,
+		is_read_only: false,
 		kind: overrides.is_output === true ? "result" : "input",
 		curve: null,
 		references: null,

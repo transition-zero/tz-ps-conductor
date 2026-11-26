@@ -244,6 +244,21 @@ def test_a_package_missing_from_one_contract_is_named_with_the_contract() -> Non
     ]
 
 
+def test_no_framework_blind_package_imports_a_sienna_package() -> None:
+    config = _import_linter_config()
+    contracts = {contract["name"]: contract for contract in config["contracts"]}
+    sienna = sorted(path.name for path in (_PYPROJECT.parent / "libs").glob("tz_ps_*sienna*"))
+    assert "tz_ps_sienna" in sienna
+    blind = [*_FRAMEWORK_BLIND_CONTRACTS, "the support packages do not know about frameworks"]
+
+    assert [
+        f"{package} is not forbidden in {name!r}"
+        for name in blind
+        for package in sienna
+        if package not in contracts[name]["forbidden_modules"]
+    ] == []
+
+
 def test_tz_ps_calliope_is_forbidden_calliope_and_xarray() -> None:
     config = _import_linter_config()
 
@@ -254,6 +269,67 @@ def test_tz_ps_calliope_is_forbidden_calliope_and_xarray() -> None:
         and {"calliope", "xarray"} <= set(contract["forbidden_modules"])
         for contract in config["contracts"]
     )
+
+
+# os itself stays importable, so an import contract cannot see these; the scan below does.
+_OS_PROCESS_FUNCTIONS = re.compile(
+    r"system|popen|fork|forkpty|startfile|posix_spawnp?|spawn[lv]p?e?|exec[lv]p?e?"
+)
+
+
+def _find_os_process_calls(root: Path) -> list[str]:
+    found = []
+    for path in sorted(root.rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if (
+                isinstance(node, ast.Attribute)
+                and isinstance(node.value, ast.Name)
+                and node.value.id == "os"
+            ):
+                names = [node.attr]
+            elif isinstance(node, ast.ImportFrom) and node.module == "os":
+                names = [alias.name for alias in node.names]
+            else:
+                continue
+            found += [
+                f"{path}:{node.lineno}: os.{name}"
+                for name in names
+                if _OS_PROCESS_FUNCTIONS.fullmatch(name)
+            ]
+    return found
+
+
+def test_tz_ps_sienna_imports_no_h5py_juliacall_or_process_launching_module() -> None:
+    config = _import_linter_config()
+    source = _PYPROJECT.parent / "libs" / "tz_ps_sienna" / "src" / "tz_ps_sienna"
+    assert source.is_dir()
+
+    assert any(
+        contract["type"] == "forbidden"
+        and contract["source_modules"] == ["tz_ps_sienna"]
+        and {"h5py", "juliacall", "subprocess", "multiprocessing"}
+        <= set(contract["forbidden_modules"])
+        for contract in config["contracts"]
+    )
+    assert _find_os_process_calls(source) == []
+
+
+def test_the_os_process_scan_finds_a_planted_call(tmp_path: Path) -> None:
+    (tmp_path / "module.py").write_text(
+        "import os\n"
+        "from os import execvp, path\n"
+        "os.system('julia')\n"
+        "os.posix_spawn('julia', [], {})\n"
+        "os.environ.get('HOME')\n"
+        "os.path.join('a', 'b')\n",
+        encoding="utf-8",
+    )
+
+    assert [hit.split(": ", 1)[1] for hit in _find_os_process_calls(tmp_path)] == [
+        "os.execvp",
+        "os.system",
+        "os.posix_spawn",
+    ]
 
 
 def test_every_framework_package_is_forbidden_in_the_support_packages() -> None:

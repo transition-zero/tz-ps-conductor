@@ -1,6 +1,7 @@
 import logging
 
 from tz_ps_models.capacities import NegativeCapacity, list_negative_capacities
+from tz_ps_models.carried import CarriedItem
 from tz_ps_models.component import (
     ComponentKey,
     ComponentModel,
@@ -229,6 +230,7 @@ from tz_ps_models.workflow_run import (
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
+    "CarriedItem",
     "ExtendedFloat",
     "FloatArray",
     "NamedModel",

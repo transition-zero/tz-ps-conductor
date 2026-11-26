@@ -57,7 +57,7 @@ export interface Framework {
   /** The framework's declared spelling, e.g. `PyPSA`. */
   name: string;
   /**
-     * The version of the framework this deployment describes, e.g. `1.3.0`, or null for a framework that declares none.
+     * The upstream version the framework's registry was generated from, e.g. `1.4.0` for PyPSA or `0.2.0`, the schema version, for Sienna; null for a framework that declares none.
      * @nullable
      */
   version: string | null;

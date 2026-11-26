@@ -16,6 +16,10 @@ from tz_ps_models import (
     list_input_parameters,
 )
 
+from tz_ps_datawarehouse.adapters.outbound._id_counters import (
+    ID_COUNTERS_KEY,
+    build_document_with_held_counters,
+)
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     build_version_to_write,
     is_a_series,
@@ -131,6 +135,10 @@ def build_document_with_components(
     }
     if change.network_description is not None:
         edited["description"] = change.network_description
+    if change.id_counters is not None:
+        edited = build_document_with_held_counters(
+            {**edited, ID_COUNTERS_KEY: dict(change.id_counters)}, document
+        )
     return document_without_results(edited)
 
 

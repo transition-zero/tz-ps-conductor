@@ -236,6 +236,10 @@ class ParameterType(NamedModel):
 
     is_output_field: bool = Field(description="Is the field the result of solving the model")
 
+    is_read_only: bool = Field(
+        default=False,
+        description="An input the framework sets itself, which no edit may set, change or clear",
+    )
     kind: AttributeKind = Field(description="How an expression reads the field")
 
     unit: str | None = Field(default=None, description="The unit, or None where none is stated")

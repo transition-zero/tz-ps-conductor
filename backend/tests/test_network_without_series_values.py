@@ -399,3 +399,19 @@ def test_a_put_component_holds_no_stand_in(
     (put,) = change.put_components
     assert isinstance(put, PutComponent)
     assert put.component.find_parameter("p_max_pu") is None
+
+
+@pytest.mark.parametrize(
+    "project", [WarehouseKind.GIT, WarehouseKind.NON_VERSIONED], ids=["git", "json"], indirect=True
+)
+def test_a_save_keeps_the_id_counter_an_add_raised(project: Project) -> None:
+    # Arrange
+    network = project.get_network_without_series_values("baseline")
+    network.add_component("Bus", "zone_2")
+    network.model.id_counters["sienna"] = 5
+
+    # Act
+    _save(network)
+
+    # Assert
+    assert project.get_network("baseline").model.id_counters == {"sienna": 5}

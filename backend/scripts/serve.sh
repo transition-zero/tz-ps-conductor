@@ -37,12 +37,16 @@ if [[ -z "${TZ_PS_COMPOSER_CONFIG:-}" ]]; then
 fi
 
 # --package selects the API member; its pypsa extra adds the solver, and the database's
-# extra its driver. Calliope is opt-in (`CALLIOPE=1`): its extra adds the Calliope framework.
-# uv's sync is exact, so a run without the extra uninstalls tz-ps-calliope and its framework
-# entry point is not found. The DBOS runtime is a core dependency. --no-dev, because the
-# member's test packages install both databases.
-if [[ "${CALLIOPE:-}" == "1" ]]; then
+# extra its driver. Calliope (`CALLIOPE=1`) and Sienna (`SIENNA=1`) are opt-in: each extra
+# adds that framework. uv's sync is exact, so a run without an extra uninstalls its package
+# and its framework entry point is not found. The DBOS runtime is a core dependency.
+# --no-dev, because the member's test packages install both databases.
+if [[ "${CALLIOPE:-}" == "1" && "${SIENNA:-}" == "1" ]]; then
+  uv sync --package tz-ps-http --no-dev --extra pypsa --extra "$database" --extra calliope --extra sienna
+elif [[ "${CALLIOPE:-}" == "1" ]]; then
   uv sync --package tz-ps-http --no-dev --extra pypsa --extra "$database" --extra calliope
+elif [[ "${SIENNA:-}" == "1" ]]; then
+  uv sync --package tz-ps-http --no-dev --extra pypsa --extra "$database" --extra sienna
 else
   uv sync --package tz-ps-http --no-dev --extra pypsa --extra "$database"
 fi

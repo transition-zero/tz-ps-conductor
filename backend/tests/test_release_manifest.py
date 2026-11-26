@@ -213,6 +213,37 @@ def test_no_package_in_the_not_released_set_is_shipped() -> None:
     }, "the set is checked against nothing unless a Calliope member exists"
 
 
+def test_no_sienna_package_is_in_the_release_wheel() -> None:
+    # Arrange
+    project = _committed()["project"]
+    packages = _committed()["tool"]["hatch"]["build"]["targets"]["wheel"]["packages"]
+    sienna = {path.parent.name for path in _BACKEND.glob("libs/*sienna*/pyproject.toml")}
+
+    # Assert
+    assert "tz_ps_sienna" in sienna, "the check is checked against nothing without a member"
+    assert {Path(package).name for package in packages} & sienna == set()
+    named = {_name(requirement) for requirement in project["dependencies"]}
+    assert named & {"power-openapi-models", "h5py"} == set()
+
+
+@pytest.mark.parametrize("dependency", ["power-openapi-models==0.2.0", "h5py>=3"])
+def test_a_shipped_member_depending_on_a_sienna_library_fails_the_build(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, dependency: str
+) -> None:
+    # Arrange
+    workspace = _copy_workspace(tmp_path)
+    member = workspace / "libs" / "tz_ps_models" / "pyproject.toml"
+    member.write_text(
+        member.read_text("utf-8").replace('"pydantic>=2.12"', f'"pydantic>=2.12", "{dependency}"'),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(gen, "BACKEND_DIR", workspace)
+
+    # Act / Assert
+    with pytest.raises(ValueError, match=_name(dependency)):
+        gen.build_manifest(workspace)
+
+
 def test_the_committed_manifest_carries_no_version() -> None:
     assert "version" not in _committed()["project"]
 

@@ -199,6 +199,8 @@ class ComponentsChange:
     put_components: tuple[PutComponent, ...] = ()
     network_description: str | None = None
     """None keeps the parent's."""
+    id_counters: Mapping[str, int] | None = None
+    """None keeps the parent's. A counter is never lowered below the parent's."""
 
 
 VersionContent: TypeAlias = (

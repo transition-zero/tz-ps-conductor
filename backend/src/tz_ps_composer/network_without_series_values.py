@@ -109,6 +109,7 @@ class NetworkWithoutSeriesValues(Network):
     """A copy of each component as the version read or last saved holds it."""
     _saved_fields: _DocumentFields
     _saved_description: str
+    _saved_id_counters: dict[str, int]
     _saved_results: _Results
 
     @classmethod
@@ -147,6 +148,7 @@ class NetworkWithoutSeriesValues(Network):
         }
         self._saved_fields = _DocumentFields.read(self)
         self._saved_description = self.description
+        self._saved_id_counters = dict(self._model.id_counters)
         self._saved_results = _Results.read(self._model)
         self._stand_ins.set_sources(self._model)
 
@@ -193,6 +195,7 @@ class NetworkWithoutSeriesValues(Network):
         return (
             bool(change.removed_components or change.put_components)
             or change.network_description is not None
+            or change.id_counters is not None
             or _Results.read(self._model) != self._saved_results
         )
 
@@ -212,6 +215,9 @@ class NetworkWithoutSeriesValues(Network):
             network_description=None
             if self.description == self._saved_description
             else self.description,
+            id_counters=None
+            if self._model.id_counters == self._saved_id_counters
+            else dict(self._model.id_counters),
         )
 
     def _validate_document_unchanged(self) -> None:

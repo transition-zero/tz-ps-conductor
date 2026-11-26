@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping, Sequence
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
+from tz_ps_models.carried import CarriedItem
 from tz_ps_models.component import NOT_ATTRIBUTES, ComponentModel, ComponentType, StandardType
 from tz_ps_models.constraints import (
     ConstraintProblem,
@@ -340,6 +341,20 @@ class Framework(Protocol):
         :return: component model
         """
         raise NotImplementedError("`build_component` method is not implemented")
+
+    def list_carried(self, model: NetworkModel) -> tuple[CarriedItem, ...]:
+        """Every item the network keeps from its source file without modelling it, which a
+        write puts back unchanged. Empty for a framework that keeps none."""
+        return ()
+
+    def build_added_component(
+        self, model: NetworkModel, component: ComponentModel
+    ) -> ComponentModel:
+        """The component ``model`` holds when a caller adds ``component``, or replaces the
+        component of the same key with it. A framework that gives each component an identity
+        of its own sets it here: a replacement keeps the identity of the one it replaces, and
+        a new identity raises the network's ``id_counters`` to the one it gave."""
+        return component
 
     def import_network(self, network: Any, *, name: str | None = None) -> NetworkModel:
         """

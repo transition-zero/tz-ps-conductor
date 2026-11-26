@@ -23,6 +23,7 @@ from tz_ps_datawarehouse.solved_network import read_network_handover, write_netw
 from tz_ps_models import (
     OBJECTIVE,
     AttributeFailure,
+    CarriedItem,
     ComponentKey,
     ComponentModel,
     ComponentModelType,
@@ -730,8 +731,21 @@ class Network:
         """
         with self._validate_numeric_arguments(first, name, attributes):
             component = self._build_new_component(first, name, attributes)
-        self._model.add_or_replace(component)
+        self._model.add_or_replace(self._build_added(component))
         return self
+
+    def list_carried(self) -> tuple[CarriedItem, ...]:
+        """Every item the network keeps from its source file without modelling it, with the
+        components each references, so a delete that leaves one naming nothing can be traced
+        to it. Empty on a network whose framework is not registered."""
+        if not self.has_registered_framework:
+            return ()
+        return self.framework.list_carried(self._model)
+
+    def _build_added(self, component: ComponentModel) -> ComponentModel:
+        if not self.has_registered_framework:
+            return component
+        return self.framework.build_added_component(self._model, component)
 
     def _build_new_component(
         self, first: str | ComponentModel, name: str | None, attributes: dict[str, object]
@@ -771,7 +785,7 @@ class Network:
         with self._validate_numeric_arguments(first, name, attributes):
             component = self._build_component_from_arguments(first, name, attributes)
             self._validate_component_type(component.component_type)
-        self._model.add_or_replace(component)
+        self._model.add_or_replace(self._build_added(component))
         return self
 
     def _build_component_from_arguments(
@@ -788,6 +802,13 @@ class Network:
         reserved = [key for key in NOT_ATTRIBUTES if key in attributes]
         if reserved:
             raise TypeError(f"{', '.join(reserved)} cannot be given as an attribute")
+        read_only = self._list_read_only_failures(first, attributes)
+        if read_only:
+            raise InvalidComponentAttributesError(
+                f"invalid attributes for {first} {name!r}: "
+                + ", ".join(f"{failure.attribute} - {failure.message}" for failure in read_only),
+                tuple(read_only),
+            )
         refusals: list[Refusal] = []
         written: dict[str, object] = {}
         for attribute, value in attributes.items():
@@ -937,11 +958,13 @@ class Network:
             for attribute in cleared
             if attribute in changed
         ]
+        read_only = self._list_read_only_failures(held.component_type, (*changed, *cleared))
+        failures += read_only
         required = self._list_required_attributes(held.component_type)
         failures += [
             AttributeFailure(attribute, "required, so it cannot be cleared")
             for attribute in cleared
-            if attribute in required
+            if attribute in required and attribute not in {f.attribute for f in read_only}
         ]
         if failures:
             raise InvalidComponentAttributesError(
@@ -949,6 +972,20 @@ class Network:
                 + ", ".join(f"{failure.attribute} - {failure.message}" for failure in failures),
                 tuple(failures),
             )
+
+    def _list_read_only_failures(
+        self, component_type: str, attributes: Iterable[str]
+    ) -> list[AttributeFailure]:
+        """A failure for each of ``attributes`` the framework sets itself, which no write may
+        set, change or clear."""
+        declared = self._model.find_component_type(component_type)
+        if declared is None:
+            return []
+        return [
+            AttributeFailure(attribute, "is read-only")
+            for attribute in attributes
+            if (found := declared.find_parameter_type(attribute)) is not None and found.is_read_only
+        ]
 
     def _list_required_attributes(self, component_type: str) -> frozenset[str]:
         declared = self._model.find_component_type(component_type)

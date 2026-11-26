@@ -132,7 +132,6 @@ path = "libs/tz_ps_runner"
 [[packages]]
 name = "tz_ps_sienna"
 path = "libs/tz_ps_sienna"
-tests = []
 
 [[packages]]
 name = "tz_ps_solver_calliope"

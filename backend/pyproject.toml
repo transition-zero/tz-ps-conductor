@@ -37,6 +37,8 @@ pypsa-import = ["tz-ps-pypsa", "tz-ps-reader-pypsa"]
 calliope = ["tz-ps-calliope", "tz-ps-reader-calliope[yaml]", "tz-ps-solver-calliope"]
 # Read a Calliope NetCDF file without Calliope itself, as pypsa-import does for PyPSA.
 calliope-import = ["tz-ps-calliope", "tz-ps-reader-calliope"]
+# The Sienna framework, outside the published wheel as Calliope is.
+sienna = ["tz-ps-sienna"]
 # The database, named as `DATABASE` names it for the image and `make serve`. A
 # deployment installs exactly one; `git` is the default and keeps its runs in SQLite.
 git = ["tz-ps-datawarehouse[sqlite]"]
@@ -57,9 +59,6 @@ dev = [
     "ipykernel>=7.3.0",
     "pypsa==1.4.0",
     "calliope==0.7.0",
-    # The Sienna registry check compares its artefact with this pin's schema version until
-    # the Sienna framework package exists to pin it.
-    "power-openapi-models==0.2.0",
     "pytest>=8",
     "pytest-cov>=5",
     "pytest-xdist>=3.6",
@@ -413,6 +412,15 @@ name = "tz_ps_calliope imports neither calliope nor xarray"
 type = "forbidden"
 source_modules = ["tz_ps_calliope"]
 forbidden_modules = ["calliope", "xarray"]
+
+# The Sienna framework package describes a network; the runtime is a separate program, so
+# nothing here may load the HDF5 library, Julia or a process. os stays importable, so
+# tests/test_import_contracts.py scans for the os process functions instead.
+[[tool.importlinter.contracts]]
+name = "tz_ps_sienna imports no runtime and launches no process"
+type = "forbidden"
+source_modules = ["tz_ps_sienna"]
+forbidden_modules = ["h5py", "juliacall", "subprocess", "multiprocessing"]
 
 # A NetCDF file is read through xarray, so a host that imports only .nc files needs no
 # Calliope. tests/test_import_contracts.py fails if a reader module other than the

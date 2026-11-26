@@ -827,6 +827,7 @@ class FieldDescription(BaseModel):
     required: bool | None
     series_support: SeriesSupport
     is_output: bool
+    is_read_only: bool
     kind: AttributeKind
     curve: CurveSupport | None
     references: FieldReference | None

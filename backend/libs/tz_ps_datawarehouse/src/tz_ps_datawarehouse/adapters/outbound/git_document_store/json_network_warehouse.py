@@ -88,6 +88,7 @@ from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     read_topology,
     write_both_objects,
 )
+from tz_ps_datawarehouse.adapters.outbound._id_counters import build_document_with_held_counters
 from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
 from tz_ps_datawarehouse.adapters.outbound._run_values import (
     copy_run_values,
@@ -710,11 +711,13 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     ) -> dict[str, Any]:
         """What the new version holds. Only a whole model builds a NetworkModel; the
         other forms read the parent document and never make one."""
+        parent = self._build_document(payload, path)
         network = new.whole_network
         if network is not None:
             written = build_network_as_written(new.key, network, new.status)
-            return written.serialize_with_series_lengths()
-        parent = self._build_document(payload, path)
+            return build_document_with_held_counters(
+                written.serialize_with_series_lengths(), parent
+            )
         content = new.content
         if isinstance(content, SolveResult) and content.handover is not None:
             return build_solved_document(parent, read_topology(content.handover))
