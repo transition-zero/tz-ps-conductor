@@ -100,20 +100,25 @@ def test_a_new_project_that_takes_a_freed_name_gets_none_of_its_saves(tmp_path: 
     assert list_saved_versions("Demo", _SWEEP) == []
 
 
-def test_a_network_name_freed_by_a_rename_and_saved_again_reads_as_two_networks(
+def test_a_name_saved_again_after_a_rename_holds_the_version_of_the_later_save(
     tmp_path: Path,
 ) -> None:
-    """Each save reads its name as of its own time, so the first save follows the rename and
-    the second keeps the name the rename freed."""
+    """One row holds each run, step and network name, so a step that saves again to a name a
+    rename freed moves that row to the later version rather than adding a second row. The row
+    reads its name as of its own save, so the rename before it does not move it."""
+    # Arrange
     _save_one_bus()
     run = _run_solve()
     run.save_step_output("solve", as_new_network=NetworkRef(project="Demo", name=_SAVED))
     Project.get("Demo").rename_network(_SAVED, "data-centre-180")
-    run.save_step_output("solve", as_new_network=NetworkRef(project="Demo", name=_SAVED))
 
-    listed = list_saved_versions(RUN_PROJECT, _SWEEP)
+    # Act
+    second = run.save_step_output("solve", as_new_network=NetworkRef(project="Demo", name=_SAVED))
 
-    assert [record.network.name for record in listed] == ["data-centre-180", _SAVED]
+    # Assert
+    (listed,) = list_saved_versions(RUN_PROJECT, _SWEEP)
+    assert listed.network.name == _SAVED
+    assert listed.network.version_id == second.version_id
 
 
 def test_two_renames_of_one_network_read_as_the_name_it_has_now(tmp_path: Path) -> None:
