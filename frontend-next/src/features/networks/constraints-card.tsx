@@ -259,15 +259,11 @@ export function ConstraintsCard({
 		problemOf(globals.error)?.type === "/problems/network-not-found"
 	)
 		throw notFound();
-	const saved = network.constraints ?? [];
-	// Only a framework that takes custom constraints can have saved one, so while its
-	// read is missing a saved one says it does.
-	const takesCustom =
-		framework.data?.supports_constraints ??
-		(saved.length > 0 ? true : undefined);
-	const custom = takesCustom === false ? [] : saved;
+	const takesCustom = framework.data?.supports_constraints;
+	const custom = takesCustom === true ? (network.constraints ?? []) : [];
 	const customFailed = takesCustom === undefined && framework.isError;
 	const customPending = takesCustom === undefined && !customFailed;
+	const noCustom = takesCustom !== undefined && custom.length === 0;
 	const link = componentTypeLink(
 		project,
 		name,
@@ -370,9 +366,9 @@ export function ConstraintsCard({
 				)}
 			</CardHeader>
 			<CardContent className="flex flex-col gap-4">
-				{custom.length === 0 && !customFailed && (pending || customPending) ? (
+				{pending && (customPending || noCustom) ? (
 					skeleton(t`Loading constraints`)
-				) : custom.length === 0 && noGlobal && !customFailed ? (
+				) : noCustom && noGlobal ? (
 					<p className="text-sm text-muted-foreground">{t`No constraints.`}</p>
 				) : (
 					<>

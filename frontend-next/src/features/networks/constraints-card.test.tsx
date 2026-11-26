@@ -26,6 +26,7 @@ import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
+import { useSaveVersion } from "@/features/drafts/use-save-version";
 import {
 	renderWithRouter,
 	screen,
@@ -371,30 +372,62 @@ test("an expression keeps its spaces and line breaks in the ⓘ", async () => {
 	expect(shown).toHaveClass("whitespace-pre-wrap");
 });
 
-test("a modified click on a row leaves no focus behind for a later visit to the list", async () => {
+test("a modified click on a row sets no focus target for the list", async () => {
 	// Arrange
-	current.constraints = Array.from({ length: 6 }, (_, index) =>
-		custom(`Limit ${index + 1}`, `x${index + 1} <= 1`),
-	);
-	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	useSaveVersion.setState({ focus: null });
+	current.constraints = [
+		custom("Limit 1", "x <= 1"),
+		custom("Limit 2", "y <= 1"),
+	];
+	await renderWithRouter({ initialLocation: NETWORK });
 	const customs = await section("Custom");
 	const user = userEvent.setup();
+
+	// Act
 	await user.keyboard("{Control>}");
 	await user.click(customs.getByRole("link", { name: "Limit 2" }));
 	await user.keyboard("{/Control}");
 
+	// Assert
+	expect(useSaveVersion.getState().focus).toBeNull();
+});
+
+test("while the framework is read, saved custom constraints show as loading, with no links", async () => {
+	// Arrange
+	server.use(getGetFrameworkMockHandler(() => new Promise(() => {})));
+	current.constraints = [custom("Limit", "x <= 1")];
+	globals = [global("CO2 cap")];
+
 	// Act
-	await user.click(customs.getByRole("link", { name: "1 more" }));
+	await renderWithRouter({ initialLocation: NETWORK });
 
 	// Assert
-	await waitFor(() =>
-		expect(router.state.location.pathname).toBe(
-			`${NETWORK}/components/custom_constraints`,
+	const body = await card();
+	expect(await body.findByRole("list", { name: "Global" })).toBeVisible();
+	expect(
+		body.getByRole("status", { name: "Loading custom constraints" }),
+	).toBeInTheDocument();
+	expect(body.queryByRole("link", { name: "Limit" })).toBeNull();
+});
+
+test("while the framework is read, with no custom constraints, the global rows still show", async () => {
+	// Arrange
+	server.use(getGetFrameworkMockHandler(() => new Promise(() => {})));
+	globals = [global("CO2 cap")];
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const body = await card();
+	expect(
+		within(await body.findByRole("list", { name: "Global" })).getByText(
+			"CO2 cap",
 		),
-	);
-	const name = await screen.findByTestId(gridTestId.cell("Limit 2", "name"));
-	await new Promise((resolve) => setTimeout(resolve, 300));
-	expect(name).not.toHaveFocus();
+	).toBeVisible();
+	expect(
+		body.getByRole("status", { name: "Loading custom constraints" }),
+	).toBeInTheDocument();
 });
 
 test("a framework that takes no custom constraints shows no Custom part, even for a network that holds some", async () => {
