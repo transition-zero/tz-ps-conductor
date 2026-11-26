@@ -192,9 +192,6 @@ function serveRows() {
 	);
 }
 
-// Lets a list that would open at once open.
-const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
-
 function renderEditor(props: EditorProps = {}) {
 	serveRegistry();
 	const rendered = renderWithQuery(<Editor {...props} />);
@@ -810,22 +807,49 @@ test("accepting a value from before an unclosed quote keeps the rest of the expr
 	expect(box).toHaveValue('sum(Generator[carrier="gas"].p) <= 100');
 });
 
-test("a Ctrl+Space an input method is composing opens nothing", async () => {
+test.each([
+	["isComposing", { isComposing: true }],
+	["keyCode 229", { keyCode: 229 }],
+])(
+	"a Ctrl+Space an input method is composing (%s) is left to it",
+	async (_, init) => {
+		// Arrange
+		const { box } = renderEditor({ initial: "sum(Generator." });
+		await userEvent.click(box);
+		await userEvent.keyboard("{Control>} {/Control}");
+		await waitFor(() => expect(offered()).not.toEqual([]));
+		await userEvent.keyboard("{Escape}");
+
+		// Act
+		const unprevented = fireEvent.keyDown(box, {
+			key: " ",
+			code: "Space",
+			ctrlKey: true,
+			...init,
+		});
+
+		// Assert
+		expect(unprevented).toBe(true);
+		expect(
+			screen.queryByRole("listbox", { name: "Completions" }),
+		).not.toBeInTheDocument();
+	},
+);
+
+test("accepting a value with a space from before an unclosed quote replaces the whole value", async () => {
 	// Arrange
-	const { box } = renderEditor({ initial: "sum(Generator." });
+	serveRows();
+	const text = 'sum(Generator[name="Z1 ga].p) <= 100';
+	const { box } = renderEditor({ initial: text });
 	await userEvent.click(box);
+	await userEvent.keyboard(
+		`{Home}{ArrowRight>${text.indexOf('"')}/}{Control>} {/Control}`,
+	);
+	await waitFor(() => expect(offered()[0]).toBe("Z1 gas"));
 
 	// Act
-	fireEvent.keyDown(box, {
-		key: " ",
-		code: "Space",
-		ctrlKey: true,
-		isComposing: true,
-	});
+	await userEvent.keyboard("{Enter}");
 
 	// Assert
-	await settle();
-	expect(
-		screen.queryByRole("listbox", { name: "Completions" }),
-	).not.toBeInTheDocument();
+	expect(box).toHaveValue('sum(Generator[name="Z1 gas"].p) <= 100');
 });
