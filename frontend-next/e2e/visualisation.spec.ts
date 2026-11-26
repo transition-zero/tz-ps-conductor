@@ -43,7 +43,7 @@ async function unsolvedNetwork(request: APIRequestContext) {
 				create("lines", "north-south", {
 					bus0: "north",
 					bus1: "south",
-					s_nom: 400,
+					s_nom: 50,
 					x: 0.1,
 					r: 0.01,
 				}),
@@ -88,16 +88,27 @@ async function solve(request: APIRequestContext, base: string) {
 	const started = await request.post(`${base}/runs`);
 	expect(started.status()).toBe(202);
 	const { id } = await started.json();
+	let status = "";
 	await expect
 		.poll(
-			async () => (await (await request.get(`/api/runs/${id}`)).json()).status,
+			async () => {
+				({ status } = await (await request.get(`/api/runs/${id}`)).json());
+				return status;
+			},
 			{ timeout: 120_000 },
 		)
-		.toBe("succeeded");
+		.not.toMatch(/^(queued|running)$/);
+	expect(status).toBe("succeeded");
 }
 
 const card = (page: Page, id: string) =>
 	page.locator(`[data-chart-id="${id}"]`).getByRole("region");
+
+const plot = (page: Page, id: string, name: string | RegExp) =>
+	card(page, id).getByRole("img", { name });
+
+const hidden =
+	/^\d+ result charts? (is|are) hidden until this version is solved$/;
 
 const order = (page: Page) =>
 	page
@@ -141,14 +152,11 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 		await page.goto(tab);
 
 		await expect(
-			card(page, "installed-capacity").getByRole("heading", {
-				name: "Installed capacity by carrier",
-			}),
+			plot(page, "installed-capacity", "Installed capacity by carrier"),
 		).toBeVisible();
-		await expect(card(page, "demand").locator("svg").first()).toBeVisible();
-		await expect(
-			page.getByText(/result charts are hidden until this version is solved/),
-		).toBeVisible();
+		await card(page, "demand").scrollIntoViewIfNeeded();
+		await expect(plot(page, "demand", "Demand over time")).toBeVisible();
+		await expect(page.getByText(hidden)).toBeVisible();
 		await expect(
 			page.getByRole("region", { name: "Run summary" }),
 		).toBeHidden();
@@ -166,13 +174,16 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 		await expect(summary.getByText("48 snapshots")).toBeVisible();
 		await expect(
 			summary.getByRole("figure", { name: "Objective" }),
-		).not.toContainText("—");
+		).toContainText(/\d/);
 		const dispatch = card(page, "dispatch");
 		await expect(
 			dispatch.getByRole("heading", { name: "Dispatch over time by carrier" }),
 		).toBeVisible();
+		await expect(
+			plot(page, "dispatch", "Dispatch over time by carrier"),
+		).toBeVisible();
 		await expect(dispatch.getByRole("button", { name: "gas" })).toBeVisible();
-		expect((await order(page))[0]).toBe("dispatch");
+		await expect.poll(async () => (await order(page))[0]).toBe("dispatch");
 	});
 
 	await test.step("Customise with a reload", async () => {
@@ -205,22 +216,41 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 		await close(page);
 
 		const dispatch = card(page, "dispatch");
-		await expect(dispatch.getByText("north", { exact: true })).toBeVisible();
-		await expect(dispatch.getByText("south", { exact: true })).toBeVisible();
+		const panels = [
+			plot(page, "dispatch", /: north$/),
+			plot(page, "dispatch", /: south$/),
+		];
+		for (const panel of panels) await expect(panel).toBeVisible();
+		const marks = () =>
+			Promise.all(panels.map((panel) => panel.locator("rect").count()));
+		const before = await marks();
 		const gas = dispatch.getByRole("button", { name: "gas", exact: true });
 		await expect(gas).toHaveCount(1);
 		await gas.click();
 		await expect(gas).toHaveAttribute("aria-pressed", "false");
+		await expect
+			.poll(async () =>
+				(await marks()).map((count, at) => count < (before[at] ?? 0)),
+			)
+			.toEqual([true, true]);
 		await expect(
 			dispatch.getByRole("button", { name: "Show all" }),
 		).toBeVisible();
 	});
 
 	await test.step("a zoom", async () => {
-		const plot = card(page, "dispatch")
-			.locator('[data-slot="chart-zoom-layer"]')
-			.first();
-		const box = await plot.boundingBox();
+		const dispatch = card(page, "dispatch");
+		const layer = dispatch.locator('[data-slot="chart-zoom-layer"]').first();
+		await layer.scrollIntoViewIfNeeded();
+		const start = dispatch.getByRole("slider", {
+			name: "Start of the time window",
+		});
+		const end = dispatch.getByRole("slider", {
+			name: "End of the time window",
+		});
+		await expect(start).toHaveAttribute("aria-valuenow", "0");
+		await expect(end).toHaveAttribute("aria-valuenow", String(HOURS - 1));
+		const box = await layer.boundingBox();
 		if (!box) throw new Error("The dispatch chart draws no plot.");
 		const y = box.y + box.height / 2;
 		await page.mouse.move(box.x + box.width * 0.3, y);
@@ -229,8 +259,14 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 		await page.mouse.up();
 
 		await expect(
-			card(page, "dispatch").getByRole("button", { name: "Reset zoom" }),
+			dispatch.getByRole("button", { name: "Reset zoom" }),
 		).toBeVisible();
+		await expect
+			.poll(async () => Number(await start.getAttribute("aria-valuenow")))
+			.toBeGreaterThan(0);
+		await expect
+			.poll(async () => Number(await end.getAttribute("aria-valuenow")))
+			.toBeLessThan(HOURS - 1);
 	});
 
 	await test.step("a drag to reorder", async () => {
@@ -240,6 +276,8 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 			.locator(`[data-chart-id="${second}"]`)
 			.getByRole("button", { name: /^Drag / });
 		const target = page.locator(`[data-chart-id="${first}"]`);
+		await target.scrollIntoViewIfNeeded();
+		await expect(handle).toBeInViewport();
 		const from = await handle.boundingBox();
 		const to = await target.boundingBox();
 		if (!from || !to) throw new Error("The cards are not laid out.");
@@ -272,7 +310,7 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 
 		const added = page.locator("[data-chart-id]").last().getByRole("region");
 		await expect(added.getByText("ƒ Generator.p_nom * 2")).toBeVisible();
-		await expect(added.locator("svg").first()).toBeVisible();
+		await expect(added.getByRole("img")).toBeVisible();
 	});
 
 	await test.step("full view", async () => {
@@ -282,7 +320,9 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 
 		const full = page.getByRole("dialog", { name: "Loads · Demand over time" });
 		await expect(full).toBeVisible();
-		await expect(full.locator("svg").first()).toBeVisible();
+		await expect(
+			full.getByRole("img", { name: "Demand over time" }),
+		).toBeVisible();
 		await full.getByRole("button", { name: "Exit full view" }).click();
 		await expect(full).toBeHidden();
 	});
@@ -292,13 +332,12 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 			`/projects/${project}/networks/${network}/versions/${unsolved}/visualisation`,
 		);
 
-		await expect(
-			page.getByText(/result charts are hidden until this version is solved/),
-		).toBeVisible();
+		await expect(page.getByText(hidden)).toBeVisible();
 		await expect(
 			page.getByRole("region", { name: "Run summary" }),
 		).toBeHidden();
 		await expect(card(page, "dispatch")).toBeHidden();
-		await expect(card(page, "demand").locator("svg").first()).toBeVisible();
+		await card(page, "demand").scrollIntoViewIfNeeded();
+		await expect(plot(page, "demand", "Demand over time")).toBeVisible();
 	});
 });
