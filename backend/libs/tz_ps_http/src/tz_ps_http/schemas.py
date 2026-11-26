@@ -667,6 +667,32 @@ def _as_text_or_none(value: object) -> str | None:
     return value if isinstance(value, str) else None
 
 
+ColumnValues = list[bool | int | float | str | None]
+"""One attribute's value for each component of a page, in the order of ``name``. A value a
+column cannot publish, such as a number that is not finite, answers null."""
+
+
+class ComponentTypeColumns(BaseModel):
+    name: list[str]
+    columns: dict[str, ColumnValues]
+    total: int
+
+
+class ComponentColumns(BaseModel):
+    version_id: str
+    types: dict[str, ComponentTypeColumns]
+    """One section for each url token the request named."""
+
+    limit: int | None
+    offset: int
+    aggregates: Annotated[
+        dict[str, dict[str, dict[str, dict[str, float | None]]]] | SkipJsonSchema[None],
+        Field(exclude_if=lambda held: held is None),
+    ] = None
+    """Keyed aggregate, then url token, then attribute, then component name. Absent where
+    the request asked for no aggregate."""
+
+
 MapNumbers = list[Annotated[float | None, BeforeValidator(_as_finite_or_none)]]
 MapTexts = list[Annotated[str | None, BeforeValidator(_as_text_or_none)]]
 

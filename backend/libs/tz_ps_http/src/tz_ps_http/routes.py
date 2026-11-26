@@ -85,11 +85,14 @@ from tz_ps_models import (
     Run,
     RunInput,
     RunMethod,
+    SeriesAggregate,
+    SeriesIdentity,
     SeriesIndex,
     SolveOption,
     StepRecord,
     StorableText,
     StoredVersionInput,
+    TypeColumns,
     UnknownComponentTypeError,
     UnknownFrameworkError,
     ValueKind,
@@ -151,6 +154,7 @@ from tz_ps_conductor import (
     get_warehouse,
 )
 from tz_ps_conductor.capabilities import Capabilities
+from tz_ps_conductor.component_columns import ColumnsRequest
 from tz_ps_conductor.component_handle import build_value_shape_error
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.dependencies import (
@@ -2629,6 +2633,139 @@ def get_network_map(
     return schemas.NetworkMap.model_validate(
         {"version_id": network_map.version_id, **network_map.sections}
     )
+
+
+@router.get(
+    "/projects/{project}/networks/{name}/components:columns",
+    operation_id="get_component_columns",
+    response_model=schemas.ComponentColumns,
+    responses={**schemas.build_problem_responses(404, 422, 503), **_NOT_MODIFIED},
+    tags=["components"],
+    description=(
+        "The attributes `attribute` names, of each component type `type` names, each as a "
+        "column holding one entry per component, in the order of that type's `name`. One "
+        "read answers every type a caller draws, so the stored network is read once. "
+        "`attribute` and `port_family` each name their type, as `buses.x` and `links.bus` "
+        "do, and the type must be one `type` names. A `port_family` adds each port a "
+        "component of the page connects as a column of its own.\n\n"
+        "An attribute held as a series answers null, because a column reads no series "
+        "value. `aggregate` answers a number worked out from every value of each such "
+        "series instead, beside the columns, keyed aggregate, then url token, then "
+        "attribute, then component name; without it the body carries no `aggregates`. "
+        "`GET …/series:index` says which series the version holds.\n\n"
+        "A type the network holds none of answers empty columns. A url token the framework "
+        "does not declare, and a qualified name that names no type the request reads, "
+        "answer 422 `unknown-component-type`; an attribute a type has not got answers 422 "
+        "`unknown-attribute`."
+    ),
+)
+def get_component_columns(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    projects: ProjectsDep,
+    response: Response,
+    component_type: Annotated[list[str], Query(alias="type", min_length=1)],
+    attribute: Annotated[list[str] | None, Query()] = None,
+    port_family: Annotated[list[str] | None, Query()] = None,
+    aggregate: Annotated[list[SeriesAggregate] | None, Query()] = None,
+    version: VersionQuery = None,
+    limit: ComponentPageLimit = None,
+    offset: PageOffset = 0,
+    if_none_match: IfNoneMatch = None,
+) -> schemas.ComponentColumns | Response:
+    holder = projects.get(project)
+    record = holder.get_network_record(name, version_id=version)
+    spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
+    request = ColumnsRequest(
+        _build_type_columns(component_type, attribute or [], port_family or [], spellings),
+        aggregates=tuple(dict.fromkeys(aggregate or [])),
+        limit=limit,
+        offset=offset,
+    )
+    etag = _build_columns_etag(record.version.version_id, request)
+    if _is_unchanged(etag, if_none_match):
+        return _build_not_modified(etag)
+    columns = holder.read_component_columns(name, request, version_id=version)
+    response.headers.update(_build_validators(etag))
+    if _is_cacheable_for_good(holder, version):
+        response.headers["Cache-Control"] = _IMMUTABLE
+    return schemas.ComponentColumns(
+        version_id=columns.version_id,
+        types={
+            section.url_token: schemas.ComponentTypeColumns(
+                name=list(section.names), columns=dict(section.columns), total=section.total
+            )
+            for section in columns.sections
+        },
+        limit=limit,
+        offset=offset,
+        aggregates=(
+            _build_aggregates_body(columns.aggregates, spellings) if request.aggregates else None
+        ),
+    )
+
+
+def _build_type_columns(
+    tokens: Sequence[str],
+    attributes: Sequence[str],
+    families: Sequence[str],
+    spellings: ComponentTypeSpellings,
+) -> tuple[TypeColumns, ...]:
+    """One ``TypeColumns`` for each url token, holding the qualified names that name it."""
+    declared = {token: spellings.get_component_type_by_url_token(token) for token in tokens}
+    held: dict[str, tuple[set[str], set[str]]] = {token: (set(), set()) for token in tokens}
+    for qualified, into_ports in ((attributes, False), (families, True)):
+        for value in qualified:
+            token, _, rest = value.partition(".")
+            if not rest or token not in held:
+                raise UnknownComponentTypeError(
+                    f"{value!r} must name a type this read answers and a field of it, "
+                    "as 'buses.x' does"
+                )
+            held[token][1 if into_ports else 0].add(rest)
+    return tuple(
+        TypeColumns(declared[token].name, frozenset(attrs), frozenset(ports))
+        for token, (attrs, ports) in held.items()
+    )
+
+
+def _build_digest_parts(values: Sequence[str]) -> list[str]:
+    """The count before the values, so no two selections digest the same."""
+    return [str(len(values)), *sorted(values)]
+
+
+def _build_columns_etag(version_id: str, request: ColumnsRequest) -> str:
+    """The body moves with the whole selection, so the validator digests it."""
+    selection = [
+        *_build_digest_parts([aggregate.value for aggregate in request.aggregates]),
+        str(request.limit),
+        str(request.offset),
+        *_build_digest_parts([columns.component_type for columns in request.types]),
+    ]
+    for columns in sorted(request.types, key=lambda held: held.component_type):
+        selection += _build_digest_parts(sorted(columns.attributes))
+        selection += _build_digest_parts(sorted(columns.port_families))
+    return _build_etag(_hash_revisions([version_id, *selection]))
+
+
+_AggregatesBody = dict[str, dict[str, dict[str, dict[str, float | None]]]]
+
+
+def _build_aggregates_body(
+    aggregates: Mapping[SeriesIdentity, Mapping[SeriesAggregate, float | None]],
+    spellings: ComponentTypeSpellings,
+) -> _AggregatesBody:
+    """A series whose component type the framework no longer declares is left out, as the
+    series index leaves it out."""
+    body: _AggregatesBody = {}
+    for identity, found in aggregates.items():
+        declared = spellings.find_declared_type(identity.component_type)
+        if declared is None:
+            continue
+        for aggregate, value in found.items():
+            by_type = body.setdefault(aggregate.value, {}).setdefault(declared.url_token, {})
+            by_type.setdefault(identity.attribute, {})[identity.component_name] = value
+    return body
 
 
 @router.get(

@@ -1480,6 +1480,71 @@ components:
           description: >-
             The version to read, so the file holds what a page showing that version
             shows, whatever was saved since.
+    SeriesAggregate:
+      type: string
+      enum: [mean, min, max]
+      description: One number worked out from every value of one series.
+    ComponentTypeColumns:
+      type: object
+      required: [name, columns, total]
+      properties:
+        name:
+          type: array
+          items: {type: string}
+          description: >-
+            The name of each component of this type's page, in code-point order. Every
+            column of the section holds one entry for each of these, in this order.
+        columns:
+          type: object
+          description: >-
+            One column for each attribute asked for of this type, and one for each used
+            port of a port family asked for, keyed by the attribute's own name.
+          additionalProperties:
+            type: array
+            items:
+              oneOf:
+                - {type: number}
+                - {type: string}
+                - {type: boolean}
+                - {type: 'null'}
+        total:
+          type: integer
+          minimum: 0
+          description: How many components the type holds, before `offset` and `limit`.
+    ComponentColumns:
+      type: object
+      required: [version_id, types, limit, offset]
+      properties:
+        version_id:
+          type: string
+          description: The version the columns were read at, as the `ETag` digests it.
+        types:
+          type: object
+          description: One section for each url token the request named.
+          additionalProperties: {$ref: '#/components/schemas/ComponentTypeColumns'}
+        limit:
+          type: integer
+          nullable: true
+          description: The limit the request named, or null for no limit.
+        offset:
+          type: integer
+          minimum: 0
+          description: The offset the request named.
+        aggregates:
+          type: object
+          description: >-
+            Keyed aggregate, then url token, then attribute, then component name. A value
+            that is not a finite number is null, and a series the version does not hold is
+            absent. Left out where the request asked for no aggregate.
+          additionalProperties:
+            type: object
+            additionalProperties:
+              type: object
+              additionalProperties:
+                type: object
+                additionalProperties:
+                  type: number
+                  nullable: true
     NetworkSeriesIndex:
       type: object
       required: [version_id, series]
@@ -7316,6 +7381,141 @@ paths:
           description: |
             The network's framework has no map (`map-not-supported`), or is not
             registered in this deployment (`unknown-framework`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/components:columns:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    get:
+      tags: [components]
+      operationId: get_component_columns
+      summary: Read chosen attributes of chosen component types as columns.
+      description: |
+        The attributes `attribute` names, of each component type `type` names, each as a
+        column holding one entry per component, in the order of that type's `name`, which
+        is code-point order. One read answers every type a caller draws, so the stored
+        network is read once.
+
+        `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
+        do, and the type must be one `type` names. An attribute is named as the attributes
+        of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
+        values are read as that attribute's own value type: a number that is not finite
+        answers null, and so does a text that is not a string. A `port_family` adds each
+        port a component of the page connects as a column of its own, named as the port is.
+
+        An attribute held as a series answers null, because a column reads no series value.
+        `aggregate` answers a number worked out from every value of each such series
+        instead, beside the columns, over the series' whole length; without it the body
+        carries no `aggregates`. An attribute held as a constant answers that one number.
+        `GET /projects/{project}/networks/{name}/series:index` says which series the
+        version holds.
+
+        A type the network holds none of answers empty columns and a `total` of 0.
+      parameters:
+        - name: type
+          in: query
+          required: true
+          schema:
+            type: array
+            minItems: 1
+            items: {type: string, minLength: 1}
+          style: form
+          explode: true
+          description: >-
+            The url token of a component type to read. Repeatable. A token the framework
+            does not declare is refused with 422 `unknown-component-type`.
+        - name: attribute
+          in: query
+          required: false
+          schema:
+            type: array
+            items: {type: string}
+          style: form
+          explode: true
+          description: >-
+            An attribute to answer as a column, named `<url token>.<attribute>`.
+            Repeatable. A name that names no type this read answers is refused with 422
+            `unknown-component-type`, and an attribute the type neither declares nor grows
+            as a port with 422 `unknown-attribute`.
+        - name: port_family
+          in: query
+          required: false
+          schema:
+            type: array
+            items: {type: string}
+          style: form
+          explode: true
+          description: >-
+            A port family whose used ports each become a column, named
+            `<url token>.<family>`. Repeatable.
+        - name: aggregate
+          in: query
+          required: false
+          schema:
+            type: array
+            items: {$ref: '#/components/schemas/SeriesAggregate'}
+          style: form
+          explode: true
+          description: >-
+            Which aggregate to answer over each series among the attributes read.
+            Repeatable. Without it the body carries no `aggregates`.
+        - name: version
+          in: query
+          required: false
+          schema: {type: string}
+          description: Read this version rather than the latest.
+        - name: limit
+          in: query
+          required: false
+          schema: {type: integer, minimum: 1, maximum: 200}
+          description: >-
+            At most this many components of each type. Without it, every component.
+        - name: offset
+          in: query
+          required: false
+          schema: {type: integer, minimum: 0, default: 0}
+          description: Skip this many components of each type before the page.
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: |
+            A section for each type, and the aggregates asked for. The `ETag` digests the
+            version and the whole selection, so a read of another selection carries another
+            tag. A read naming an explicit version may be kept for good.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control:
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ComponentColumns'}
+        '304':
+          description: The columns named by If-None-Match are still current.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control:
+              schema: {type: string}
+        '404':
+          description: |
+            Project, network or version not found (`project-not-found`,
+            `network-not-found`, `version-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            `type` names no component type the framework declares, or a qualified name
+            names no type this read answers (`unknown-component-type`); an `attribute`
+            names nothing its type has (`unknown-attribute`); or the network's framework is
+            not registered in this deployment (`unknown-framework`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

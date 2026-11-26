@@ -1,0 +1,512 @@
+"""GET /projects/{project}/networks/{name}/components:columns.
+
+One read answers every component type a caller draws, and the aggregates over the series
+among the attributes it reads. An attribute names its type, as ``buses.x`` does.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Iterator
+from contextlib import ExitStack
+from typing import Any
+from urllib.parse import urlencode
+
+import pytest
+import tz_ps_pypsa  # noqa: F401
+from fastapi.testclient import TestClient
+from tz_ps_models import Parameter, ValueKind
+
+from tests.steps.api_client import (
+    build_client_on,
+    components_url,
+    create_network,
+    create_project,
+    get,
+    network_url,
+)
+from tz_ps_conductor import Network, Project
+
+
+@pytest.fixture
+def client(
+    monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object]
+) -> Iterator[TestClient]:
+    with ExitStack() as stack:
+        yield build_client_on(stack, monkeypatch, default_storage)
+
+
+def _columns_url(**query: object) -> str:
+    pairs = [
+        (key, str(value))
+        for key, values in query.items()
+        for value in (values if isinstance(values, list) else [values])
+        if value is not None
+    ]
+    return f"{network_url()}/components:columns?{urlencode(pairs)}"
+
+
+def _save(network: Network) -> None:
+    network.name = "baseline"
+    Project.create("acme").save_network(network, title="v1")
+
+
+def _build_network_with_three_buses() -> Network:
+    network = Network(name="baseline", framework="pypsa")
+    for index, (name, nominal) in enumerate([("east", 380.0), ("north", 220.0), ("west", 110.0)]):
+        network.add_component("Bus", name, x=float(index), y=float(index), v_nom=nominal)
+    return network
+
+
+def _build_network_with_two_kinds_of_series() -> Network:
+    network = Network(name="baseline", framework="pypsa")
+    network.timesteps = ["t0", "t1", "t2", "t3"]
+    network.add_component("Bus", "north")
+    network.add_component("Load", "city", bus="north", p_set=[1.0, 2.0, 3.0, 6.0])
+    network.add_component("Load", "works", bus="north", p_set=40.0)
+    network.add_component(
+        "Generator", "gas", bus="north", p_nom=100.0, p_max_pu=[0.1, 0.2, 0.3, 0.4]
+    )
+    return network
+
+
+class TestTheSections:
+    def test_each_attribute_answers_one_column_in_the_order_of_name(
+        self, client: TestClient
+    ) -> None:
+        # Arrange
+        _save(_build_network_with_three_buses())
+
+        # Act
+        response = get(client, _columns_url(type="buses", attribute=["buses.v_nom", "buses.x"]))
+
+        # Assert
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert list(body["types"]) == ["buses"]
+        section = body["types"]["buses"]
+        assert section["name"] == ["east", "north", "west"]
+        assert section["columns"] == {"v_nom": [380.0, 220.0, 110.0], "x": [0.0, 1.0, 2.0]}
+        assert section["total"] == 3
+        assert (body["limit"], body["offset"]) == (None, 0)
+        assert "aggregates" not in body
+
+    def test_one_read_answers_a_section_for_each_type(self, client: TestClient) -> None:
+        # Arrange
+        _save(_build_network_with_two_kinds_of_series())
+
+        # Act
+        response = get(
+            client,
+            _columns_url(
+                type=["buses", "loads", "generators", "stores"],
+                attribute=["buses.v_nom", "loads.bus", "generators.p_nom"],
+            ),
+        )
+
+        # Assert
+        assert response.status_code == 200, response.text
+        types = response.json()["types"]
+        assert list(types) == ["buses", "loads", "generators", "stores"]
+        assert types["loads"]["name"] == ["city", "works"]
+        assert types["loads"]["columns"] == {"bus": ["north", "north"]}
+        assert types["generators"]["columns"] == {"p_nom": [100.0]}
+        assert types["stores"] == {"name": [], "columns": {}, "total": 0}
+
+    def test_it_answers_what_list_components_answers_for_each_component(
+        self, client: TestClient
+    ) -> None:
+        # Arrange
+        _save(_build_network_with_three_buses())
+
+        # Act
+        response = get(
+            client,
+            _columns_url(type="buses", attribute=["buses.carrier", "buses.v_nom", "buses.y"]),
+        )
+
+        # Assert
+        assert response.status_code == 200, response.text
+        items = get(client, components_url("buses")).json()["items"]
+        for column, values in response.json()["types"]["buses"]["columns"].items():
+            assert values == [item.get(column) for item in items], column
+
+    def test_a_type_named_with_no_attribute_answers_its_names_alone(
+        self, client: TestClient
+    ) -> None:
+        # Arrange
+        _save(_build_network_with_three_buses())
+
+        # Act
+        response = get(client, _columns_url(type="buses"))
+
+        # Assert
+        assert response.status_code == 200, response.text
+        section = response.json()["types"]["buses"]
+        assert section["name"] == ["east", "north", "west"]
+        assert section["columns"] == {}
+
+
+class TestWhatAValueAnswers:
+    def test_an_attribute_held_as_a_series_answers_null(self, client: TestClient) -> None:
+        # Arrange
+        _save(_build_network_with_two_kinds_of_series())
+
+        # Act
+        response = get(client, _columns_url(type="loads", attribute="loads.p_set"))
+
+        # Assert
+        assert response.status_code == 200, response.text
+        section = response.json()["types"]["loads"]
+        assert section["name"] == ["city", "works"]
+        assert section["columns"]["p_set"] == [None, 40.0]
+
+    def test_an_attribute_held_as_a_constant_answers_its_one_number(
+        self, client: TestClient
+    ) -> None:
+        # Arrange
+        network = Network(name="baseline", framework="pypsa")
+        network.add_component("Bus", "north")
+        network.add_component("Load", "steady", bus="north")
+        load = network.find_component("Load", "steady")
+        assert load is not None
+        load.set_parameter(
+            Parameter(attribute="p_set", value_kind=ValueKind.CONSTANT, values=(40.0,))
+        )
+        _save(network)
+
+        # Act
+        response = get(client, _columns_url(type="loads", attribute="loads.p_set"))
+
+        # Assert
+        assert response.status_code == 200, response.text
+        assert response.json()["types"]["loads"]["columns"]["p_set"] == [40.0]
+
+    def test_a_number_that_is_not_finite_answers_null(self, client: TestClient) -> None:
+        # Arrange
+        network = Network(name="baseline", framework="pypsa")
+        network.add_component("Bus", "north")
+        network.add_component("Generator", "gas", bus="north", p_nom=math.inf)
+        _save(network)
+
+        # Act
+        response = get(client, _columns_url(type="generators", attribute="generators.p_nom"))
+
+        # Assert
+        assert response.status_code == 200, response.text
+        assert response.json()["types"]["generators"]["columns"]["p_nom"] == [None]
+
+    def test_a_port_held_as_the_empty_text_answers_it_and_not_a_null(
+        self, client: TestClient
+    ) -> None:
+        """As ``list_components`` answers it: an unconnected port the network stores is a
+        text, and only a port the network does not store at all is a null."""
+        # Arrange
+        network = Network(name="baseline", framework="pypsa")
+        for bus in ("elec", "h2", "heat"):
+            network.add_component("Bus", bus)
+        network.add_component("Link", "electrolyser", bus0="elec", bus1="h2", bus2="heat")
+        network.add_component("Link", "spur", bus0="elec", bus1="h2", bus2="")
+        _save(network)
+
+        # Act
+        response = get(client, _columns_url(type="links", attribute="links.bus2"))
+
+        # Assert
+        assert response.status_code == 200, response.text
+        assert response.json()["types"]["links"]["columns"] == {"bus2": ["heat", ""]}
+        items = get(client, components_url("links")).json()["items"]
+        assert [item.get("bus2") for item in items] == ["heat", ""]
+
+
+class TestAPortFamily:
+    def test_each_port_a_component_connects_answers_a_column_of_its_own(
+        self, client: TestClient
+    ) -> None:
+        # Arrange
+        network = Network(name="baseline", framework="pypsa")
+        for bus in ("elec", "h2", "heat"):
+            network.add_component("Bus", bus)
+        network.add_component("Link", "electrolyser", bus0="elec", bus1="h2", bus2="heat")
+        network.add_component("Link", "interconnector", bus0="elec", bus1="h2")
+        _save(network)
+
+        # Act
+        response = get(
+            client,
+            _columns_url(type="links", attribute="links.bus0", port_family="links.bus"),
+        )
+
+        # Assert
+        assert response.status_code == 200, response.text
+        section = response.json()["types"]["links"]
+        assert section["name"] == ["electrolyser", "interconnector"]
+        assert section["columns"] == {
+            "bus0": ["elec", "elec"],
+            "bus1": ["h2", "h2"],
+            "bus2": ["heat", None],
+        }
+
+    def test_without_the_family_a_port_is_no_column(self, client: TestClient) -> None:
+        # Arrange
+        network = Network(name="baseline", framework="pypsa")
+        for bus in ("elec", "h2", "heat"):
+            network.add_component("Bus", bus)
+        network.add_component("Link", "electrolyser", bus0="elec", bus1="h2", bus2="heat")
+        _save(network)
+
+        # Act
+        response = get(client, _columns_url(type="links", attribute="links.bus0"))
+
+        # Assert
+        assert response.status_code == 200, response.text
+        assert list(response.json()["types"]["links"]["columns"]) == ["bus0"]
+
+
+class TestTheAggregates:
+    def test_a_series_answers_its_mean_beside_the_columns(self, client: TestClient) -> None:
+        # Arrange
+        _save(_build_network_with_two_kinds_of_series())
+
+        # Act
+        response = get(
+            client, _columns_url(type="loads", attribute="loads.p_set", aggregate="mean")
+        )
+
+        # Assert
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["types"]["loads"]["columns"]["p_set"] == [None, 40.0]
+        assert body["aggregates"] == {"mean": {"loads": {"p_set": {"city": 3.0}}}}
+
+    def test_one_read_answers_each_aggregate_it_names(self, client: TestClient) -> None:
+        # Arrange
+        _save(_build_network_with_two_kinds_of_series())
+
+        # Act
+        response = get(
+            client,
+            _columns_url(type="loads", attribute="loads.p_set", aggregate=["max", "min"]),
+        )
+
+        # Assert
+        assert response.status_code == 200, response.text
+        assert response.json()["aggregates"] == {
+            "max": {"loads": {"p_set": {"city": 6.0}}},
+            "min": {"loads": {"p_set": {"city": 1.0}}},
+        }
+
+    def test_a_series_whose_attribute_is_not_read_is_not_aggregated(
+        self, client: TestClient
+    ) -> None:
+        """The aggregate covers the attributes the columns read, so a series the read
+        answers no column for is never scanned."""
+        # Arrange
+        _save(_build_network_with_two_kinds_of_series())
+
+        # Act
+        response = get(
+            client,
+            _columns_url(
+                type=["loads", "generators"],
+                attribute=["loads.p_set", "generators.p_nom"],
+                aggregate="mean",
+            ),
+        )
+
+        # Assert
+        assert response.status_code == 200, response.text
+        assert response.json()["aggregates"] == {"mean": {"loads": {"p_set": {"city": 3.0}}}}
+
+    def test_an_aggregate_that_is_not_a_finite_number_answers_null(
+        self, client: TestClient
+    ) -> None:
+        # Arrange
+        network = Network(name="baseline", framework="pypsa")
+        network.timesteps = ["t0", "t1"]
+        network.add_component("Bus", "north")
+        network.add_component("Load", "broken", bus="north", p_set=[math.nan, math.nan])
+        _save(network)
+
+        # Act
+        response = get(
+            client,
+            _columns_url(type="loads", attribute="loads.p_set", aggregate=["mean", "min", "max"]),
+        )
+
+        # Assert
+        assert response.status_code == 200, response.text
+        aggregates = response.json()["aggregates"]
+        for aggregate in ("mean", "min", "max"):
+            assert aggregates[aggregate]["loads"]["p_set"] == {"broken": None}, aggregate
+
+    def test_a_network_holding_no_series_answers_no_aggregate(self, client: TestClient) -> None:
+        # Arrange
+        _save(_build_network_with_three_buses())
+
+        # Act
+        response = get(
+            client, _columns_url(type="buses", attribute="buses.v_nom", aggregate="mean")
+        )
+
+        # Assert
+        assert response.status_code == 200, response.text
+        assert response.json()["aggregates"] == {}
+
+
+class TestThePage:
+    def test_limit_and_offset_cut_each_type_and_total_counts_them_all(
+        self, client: TestClient
+    ) -> None:
+        # Arrange
+        _save(_build_network_with_three_buses())
+
+        # Act
+        response = get(
+            client, _columns_url(type="buses", attribute="buses.v_nom", limit=1, offset=1)
+        )
+
+        # Assert
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["types"]["buses"]["name"] == ["north"]
+        assert body["types"]["buses"]["columns"] == {"v_nom": [220.0]}
+        assert body["types"]["buses"]["total"] == 3
+        assert (body["limit"], body["offset"]) == (1, 1)
+
+
+class TestCaching:
+    def test_a_matching_if_none_match_answers_304(self, client: TestClient) -> None:
+        # Arrange
+        _save(_build_network_with_three_buses())
+        url = _columns_url(type="buses", attribute="buses.v_nom")
+        first = get(client, url)
+
+        # Act
+        second = client.get(url, headers={"If-None-Match": first.headers["ETag"]})
+
+        # Assert
+        assert first.status_code == 200, first.text
+        assert first.headers["Cache-Control"] == "no-cache"
+        assert second.status_code == 304
+        assert second.headers["ETag"] == first.headers["ETag"]
+
+    @pytest.mark.parametrize(
+        "other",
+        [
+            {"type": "buses", "attribute": ["buses.v_nom", "buses.x"]},
+            {"type": ["buses", "loads"], "attribute": "buses.v_nom"},
+            {"type": "buses", "attribute": "buses.v_nom", "aggregate": "mean"},
+            {"type": "buses", "attribute": "buses.v_nom", "limit": 1},
+        ],
+        ids=["an attribute", "a type", "an aggregate", "a page"],
+    )
+    def test_two_selections_of_one_version_answer_two_etags(
+        self, client: TestClient, other: dict[str, Any]
+    ) -> None:
+        # Arrange
+        _save(_build_network_with_three_buses())
+
+        # Act
+        one = get(client, _columns_url(type="buses", attribute="buses.v_nom"))
+        another = get(client, _columns_url(**other))
+
+        # Assert
+        assert one.json()["version_id"] == another.json()["version_id"]
+        assert one.headers["ETag"] != another.headers["ETag"]
+
+    def test_a_read_of_a_named_version_may_be_kept_for_good(self, client: TestClient) -> None:
+        # Arrange
+        _save(_build_network_with_three_buses())
+        version = get(client, _columns_url(type="buses")).json()["version_id"]
+
+        # Act
+        response = get(client, _columns_url(type="buses", version=version))
+
+        # Assert
+        assert response.status_code == 200, response.text
+        assert response.headers["Cache-Control"] == "private, max-age=31536000, immutable"
+
+
+class TestTheRefusals:
+    @pytest.mark.parametrize(
+        "query",
+        [
+            {"type": "widgets"},
+            {"type": "buses", "attribute": "v_nom"},
+            {"type": "buses", "attribute": "loads.p_set"},
+            {"type": "buses", "port_family": "links.bus"},
+        ],
+        ids=["an unknown type", "an unqualified attribute", "another type", "another family"],
+    )
+    def test_a_name_that_names_no_type_this_read_answers_is_refused(
+        self, client: TestClient, query: dict[str, Any]
+    ) -> None:
+        # Arrange
+        create_project(client)
+        create_network(client)
+
+        # Act
+        response = get(client, _columns_url(**query))
+
+        # Assert
+        assert response.status_code == 422, response.text
+        assert response.json()["type"] == "/problems/unknown-component-type"
+
+    def test_an_attribute_the_type_has_not_got_answers_422(self, client: TestClient) -> None:
+        # Arrange
+        create_project(client)
+        create_network(client)
+
+        # Act
+        response = get(
+            client, _columns_url(type="buses", attribute=["buses.v_nom", "buses.wobble"])
+        )
+
+        # Assert
+        assert response.status_code == 422, response.text
+        assert response.json()["type"] == "/problems/unknown-attribute"
+
+    def test_an_aggregate_the_api_does_not_offer_answers_422(self, client: TestClient) -> None:
+        # Arrange
+        create_project(client)
+        create_network(client)
+
+        # Act
+        response = get(client, _columns_url(type="buses", aggregate="median"))
+
+        # Assert
+        assert response.status_code == 422, response.text
+        assert response.json()["type"] == "/problems/validation-failed"
+
+    def test_a_read_naming_no_type_is_refused(self, client: TestClient) -> None:
+        # Arrange
+        create_project(client)
+        create_network(client)
+
+        # Act
+        response = get(client, f"{network_url()}/components:columns")
+
+        # Assert
+        assert response.status_code == 422, response.text
+        assert response.json()["type"] == "/problems/validation-failed"
+
+    @pytest.mark.parametrize(
+        ("network", "version", "slug"),
+        [("missing", None, "network-not-found"), ("baseline", "missing", "version-not-found")],
+        ids=["network", "version"],
+    )
+    def test_a_missing_network_or_version_answers_404(
+        self, client: TestClient, network: str, version: str | None, slug: str
+    ) -> None:
+        # Arrange
+        create_project(client)
+        create_network(client)
+        url = f"/api/projects/acme/networks/{network}/components:columns?type=buses"
+
+        # Act
+        response = get(client, url if version is None else f"{url}&version={version}")
+
+        # Assert
+        assert response.status_code == 404, response.text
+        assert response.json()["type"] == f"/problems/{slug}"

@@ -57,6 +57,8 @@ from tz_ps_models import (
     ReferencePreview,
     RunValuesQuery,
     RunValueTable,
+    SeriesAggregate,
+    SeriesAggregates,
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
@@ -71,6 +73,12 @@ from tz_ps_models.snapshot_weightings import (
 )
 from tz_ps_models.values import find_unmatched_timestep
 
+from tz_ps_conductor.component_columns import (
+    ColumnsRequest,
+    ComponentColumns,
+    build_component_columns,
+    validate_attributes,
+)
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.dependencies import (
     build_network_exports,
@@ -385,6 +393,88 @@ class Project:
         key = NetworkKey(project=self.name, name=name)
         return parse_network_no_series(
             self._warehouse.networks.get_document(key, version_id=version_id, components=components)
+        )
+
+    def read_component_columns(
+        self, name: str, request: ColumnsRequest, *, version_id: VersionId | None = None
+    ) -> ComponentColumns:
+        """The attributes ``request`` names, of each component type it names, as one column
+        each, at ``version_id`` or the current version, with the aggregates it asks for over
+        the series among those attributes.
+
+        The stored document is read once for every type, so a caller that draws a whole
+        network pays for one read. An attribute held as a series answers None for each
+        component, because a column reads no series value; its aggregate is answered beside
+        the columns. Raises what ``get_network`` raises, UnknownComponentTypeError for a
+        type the framework does not declare, and UnknownAttributeError for an attribute a
+        type neither declares nor grows as a port.
+        """
+        key = NetworkKey(project=self.name, name=name)
+        record = self._warehouse.networks.get_record(key, version_id=version_id)
+        spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
+        for columns in request.types:
+            validate_attributes(
+                spellings.get_declared_type(columns.component_type), columns.attributes
+            )
+        document = self._warehouse.networks.get_document(
+            key, version_id=version_id, components=ColumnSelection(request.types)
+        )
+        aggregates = self._read_column_aggregates(key, request, spellings, version_id)
+        return build_component_columns(request, spellings, document, aggregates)
+
+    def _read_column_aggregates(
+        self,
+        key: NetworkKey,
+        request: ColumnsRequest,
+        spellings: ComponentTypeSpellings,
+        version_id: VersionId | None,
+    ) -> dict[SeriesIdentity, dict[SeriesAggregate, float | None]]:
+        """Narrowed to the types and the attributes the columns read, so a series the read
+        does not answer a column for is never scanned."""
+        if not request.aggregates:
+            return {}
+        read = self._warehouse.networks.read_series_aggregates(
+            key,
+            request.aggregates,
+            version_id=version_id,
+            selection=build_selection(
+                spellings,
+                [
+                    spellings.get_declared_type(columns.component_type).url_token
+                    for columns in request.types
+                ],
+                sorted(
+                    {attribute for columns in request.types for attribute in columns.attributes}
+                ),
+                (),
+            ),
+        )
+        return read.aggregates
+
+    def read_series_aggregates(
+        self,
+        name: str,
+        aggregates: Sequence[SeriesAggregate],
+        *,
+        version_id: VersionId | None = None,
+        url_tokens: Collection[str] = (),
+        attributes: Collection[str] = (),
+        component_names: Collection[str] = (),
+    ) -> SeriesAggregates:
+        """Each of ``aggregates`` over every input series of one of this project's networks,
+        at ``version_id`` or the current version, keyed as ``read_series`` keys them.
+
+        ``url_tokens``, ``attributes`` and ``component_names`` narrow the read as they narrow
+        ``read_series``. The aggregates are worked out where the warehouse keeps the values,
+        so no series is copied and no value becomes a Python object. Raises what
+        ``read_series`` raises.
+        """
+        key = NetworkKey(project=self.name, name=name)
+        record = self._warehouse.networks.get_record(key, version_id=version_id)
+        spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
+        selection = build_selection(spellings, url_tokens, attributes, component_names)
+        return self._warehouse.networks.read_series_aggregates(
+            key, aggregates, version_id=version_id, selection=selection
         )
 
     def read_network_map(self, record: NetworkRecord, description: MapDescription) -> NetworkMap:
