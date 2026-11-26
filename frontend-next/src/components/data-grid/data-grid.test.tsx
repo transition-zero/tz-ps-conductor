@@ -3,7 +3,14 @@ import { resolve } from "node:path";
 import { setupI18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
 import axe from "axe-core";
-import { createContext, createRef, useContext, useState } from "react";
+import {
+	createContext,
+	createRef,
+	useContext,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { afterEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { SHEET_SELECTION_COLUMN } from "@/components/data-grid/data-grid";
 import { gridTestId, watchScroll } from "@/components/data-grid/testing";
@@ -743,12 +750,15 @@ test("a grid with a foot watches the header of the grid that returns after its e
 
 function CapacityEditor({ row, close }: DataGridEditorProps<Plant>) {
 	const edit = useContext(PlantEdit);
+	const input = useRef<HTMLInputElement>(null);
+	useLayoutEffect(() => {
+		input.current?.focus();
+	}, []);
 	return (
 		<input
+			ref={input}
 			aria-label={`Capacity of ${row.name}`}
 			defaultValue={row.capacity}
-			// biome-ignore lint/a11y/noAutofocus: an editor takes the focus as it opens.
-			autoFocus
 			onKeyDown={(event) => {
 				if (event.key !== "Enter") return;
 				const capacity = Number(event.currentTarget.value);
@@ -769,7 +779,11 @@ const PlantEdit = createContext<(id: string, capacity: number) => void>(
 
 // Plants sorted by an editable capacity, whose edits land only in `edits`.
 const sortedByCapacity =
-	(edits: { id: string; capacity: number }[]) => (rows: Plant[]) => (
+	(
+		edits: { id: string; capacity: number }[],
+		rowFilter?: (row: Plant) => boolean,
+	) =>
+	(rows: Plant[]) => (
 		<PlantEdit value={(id, capacity) => edits.push({ id, capacity })}>
 			<DataGrid
 				aria-label="Plants"
@@ -784,6 +798,7 @@ const sortedByCapacity =
 					},
 				]}
 				rows={rows}
+				rowFilter={rowFilter}
 				sort={{ colId: "capacity", direction: "asc" }}
 				sortOnClient
 			/>
@@ -835,6 +850,44 @@ test("Enter after an edit follows its row's re-sort though another row's update 
 				.getByTestId(gridTestId.cell("p3", "capacity"))
 				.closest("[role=row]"),
 		).toHaveAttribute("aria-rowindex", "3"),
+	);
+	await waitFor(() =>
+		expect(screen.getByTestId(gridTestId.cell("p2", "capacity"))).toHaveFocus(),
+	);
+});
+
+const aboveFifty = (plant: Plant) => plant.capacity > 50;
+
+test("Enter after an edit that filters its own row out leaves the focus on the row that was below it", async () => {
+	// Arrange
+	const edits: { id: string; capacity: number }[] = [];
+	const grid = sortedByCapacity(edits, aboveFifty);
+	const { rerender } = render(grid(PLANTS));
+	await userEvent.dblClick(
+		await screen.findByTestId(gridTestId.cell("p3", "capacity")),
+	);
+	const input = await screen.findByRole("textbox", {
+		name: "Capacity of Tarifa",
+	});
+	await userEvent.clear(input);
+	await userEvent.type(input, "10{Enter}");
+	await waitFor(() =>
+		expect(screen.getByTestId(gridTestId.cell("p2", "capacity"))).toHaveFocus(),
+	);
+
+	// Act
+	rerender(
+		grid(
+			PLANTS.map((plant) =>
+				plant.id === "p3" ? { ...plant, capacity: 10 } : plant,
+			),
+		),
+	);
+
+	// Assert
+	expect(edits).toEqual([{ id: "p3", capacity: 10 }]);
+	await waitFor(() =>
+		expect(screen.queryByText("Tarifa")).not.toBeInTheDocument(),
 	);
 	await waitFor(() =>
 		expect(screen.getByTestId(gridTestId.cell("p2", "capacity"))).toHaveFocus(),

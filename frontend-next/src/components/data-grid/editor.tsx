@@ -40,7 +40,6 @@ export interface KeptEdit<TRow> {
 	rowId?: string;
 }
 
-/** Where Enter that keeps an edit moves: Shift goes up, Alt, Ctrl or Cmd stay put. */
 export function enterMove(event: {
 	shiftKey: boolean;
 	altKey: boolean;
@@ -264,11 +263,11 @@ const focusCell = <TRow,>(
 	api.setFocusedCell(row.rowIndex, column, row.rowPinned);
 };
 
-// The edit just kept can re-sort the rows once its own update arrives, after the focus
-// has moved, and the grid's focus follows an index, so it is set again on the row then:
-// the row below or above, or, where the focus stays, the edited row or the row that
-// replaces it. Any other update leaves it waiting, a removed row among them; a focus
-// moved since, a sort or a filter ends the wait.
+// The edit just kept can re-sort the rows, or filter its own row out, once its own
+// update arrives, after the focus has moved, and the grid's focus follows an index, so
+// it is set again on the row then: the row below or above, or, where the focus stays,
+// the edited row or the row that replaces it. Any other update leaves it waiting, a
+// removed row among them; a focus moved since, a sort or a filter ends the wait.
 const SUPERSEDED = [
 	"cellFocused",
 	"headerFocused",
@@ -285,10 +284,7 @@ function followKept<TRow>(
 	root: Element | null,
 ) {
 	const landed = (row: IRowNode<TRow> | undefined) =>
-		row !== undefined &&
-		row.rowIndex !== null &&
-		row.data !== undefined &&
-		kept.landed(row.data)
+		row !== undefined && row.data !== undefined && kept.landed(row.data)
 			? row
 			: undefined;
 	const done = () => {
