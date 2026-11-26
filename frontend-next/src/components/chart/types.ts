@@ -82,6 +82,8 @@ export interface ChartProps extends PanelProps {
 export interface ChartPanelProps extends PanelProps {
 	/** Fixes the value axis to these ticks, from the first to the last; `yRange` is then ignored. */
 	yTicks?: readonly number[];
+	/** Pixels a bar chart over groups leaves for its totals, left of zero and right of it. */
+	labelRoom?: readonly [number, number];
 	/** The position under the pointer or chosen by key, as an index into `positions`. */
 	hovered?: number | null;
 	onHover?: (position: number | null) => void;

@@ -215,6 +215,42 @@ test("bar facets with different label widths share one value axis", () => {
 	expect(axis("South")).toEqual(axis("North"));
 });
 
+test("bar facets with different label widths draw the same value at the same length", () => {
+	// Arrange
+	const groups = { kind: "groups", names: ["A", "B"] } as const;
+	const north: ChartEntry = {
+		...GAS,
+		values: [5000, 0],
+		negative: [0, -1430],
+	};
+	const south: ChartEntry = { ...GAS, values: [5000, 4], negative: [0, 0] };
+
+	// Act
+	renderFacets({
+		type: "bar",
+		width: 280,
+		positions: groups,
+		entries: [GAS],
+		facets: {
+			panels: [
+				{ title: "North", entries: [north] },
+				{ title: "South", entries: [south] },
+			],
+			total: 2,
+		},
+	});
+
+	// Assert
+	const length = (title: string) =>
+		Number(
+			panel(title)
+				.querySelector(`rect[fill="${GAS.colour}"]`)
+				?.getAttribute("width"),
+		);
+	expect(length("North")).toBeGreaterThan(0);
+	expect(length("South")).toBeCloseTo(length("North"), 1);
+});
+
 test("a bar panel with every entry hidden prints no totals", async () => {
 	// Arrange
 	const user = userEvent.setup();

@@ -426,6 +426,38 @@ test("given y ticks fix the value axis from the first to the last", () => {
 	);
 });
 
+test("given y ticks on a bar chart print apart", () => {
+	// Act
+	const { container } = renderPanel({
+		type: "bar",
+		width: 280,
+		positions: { kind: "groups", names: ["A"] },
+		entries: [{ ...WIND, values: [1.3], negative: [0] }],
+		yTicks: [0, 0.5, 1, 1.5],
+	});
+
+	// Assert
+	const labels = [
+		...plot(container).querySelectorAll('[data-ts-key^="x-tick-label"]'),
+	].map((text) => text.textContent);
+	expect(labels).toEqual(["0", "0.5", "1", "1.5"]);
+});
+
+test("a bar row whose parts cancel out prints its zero total", () => {
+	// Act
+	const { container } = renderPanel({
+		type: "bar",
+		positions: { kind: "groups", names: ["A"] },
+		entries: [{ ...STORAGE, values: [5000], negative: [-5000] }],
+	});
+
+	// Assert
+	const totals = [...plot(container).querySelectorAll("text")].filter(
+		(text) => !text.getAttribute("data-ts-key")?.includes("tick-label"),
+	);
+	expect(totals.map((text) => text.textContent)).toContain("0");
+});
+
 test("adjacent ticks print apart", () => {
 	// Act
 	const { container } = renderPanel({ type: "line", yRange: [1000, 1020] });

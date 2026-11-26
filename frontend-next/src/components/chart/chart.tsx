@@ -1,11 +1,15 @@
 import { useLingui } from "@lingui/react/macro";
 import { useEffect, useMemo, useState } from "react";
+import { formatValue } from "@/components/chart/format";
 import { ChartLegend } from "@/components/chart/legend";
 import { ChartOverviewStrip } from "@/components/chart/overview-strip";
 import { roundTicks, STACKED, valueRange } from "@/components/chart/range";
 import { ChartReadout } from "@/components/chart/readout";
 import { ChartPanel } from "@/components/chart/renderer-tanstack";
-import { MARGIN } from "@/components/chart/renderer-tanstack-definitions";
+import {
+	barLabelRoom,
+	MARGIN,
+} from "@/components/chart/renderer-tanstack-definitions";
 import { ChartShareYAxis } from "@/components/chart/share-y-axis";
 import {
 	ChartStoreContext,
@@ -111,7 +115,8 @@ function ChartLayout({
 	// A bar chart over groups stacks its entries in each row.
 	const stacked =
 		STACKED.has(type) || (type === "bar" && positions.kind === "groups");
-	const height = facets ? (panel.height ?? FACET_HEIGHT) : panel.height;
+	const facetHeight = panel.height ?? FACET_HEIGHT;
+	const height = facets ? facetHeight : panel.height;
 	// Every panel takes the same ticks, so a panel's own tick count cannot round the
 	// shared range differently.
 	const yTicks = useMemo(() => {
@@ -123,13 +128,30 @@ function ChartLayout({
 					)
 				: undefined;
 		if (!range) return undefined;
-		const plot = (height ?? FACET_HEIGHT) - MARGIN.top - MARGIN.bottom;
+		const plot = facetHeight - MARGIN.top - MARGIN.bottom;
 		const count = Math.max(
 			2,
 			Math.min(MAX_TICKS, Math.floor(plot / TICK_SPACING)),
 		);
 		return roundTicks(range, count);
-	}, [facets, shareY, pie, shown, stacked, height]);
+	}, [facets, shareY, pie, shown, stacked, facetHeight]);
+	// Under one axis, bar panels leave the same room for their totals, so a value draws
+	// at one length in every panel.
+	const labelRoom = useMemo(() => {
+		if (!facets || !shareY || type !== "bar" || positions.kind !== "groups")
+			return undefined;
+		const rooms = shown.map((facet) =>
+			barLabelRoom({
+				entries: facet.entries,
+				labels: positions.names,
+				formatValue: (value) => formatValue(i18n, value),
+			}),
+		);
+		return [
+			Math.max(0, ...rooms.map(([left]) => left)),
+			Math.max(0, ...rooms.map(([, right]) => right)),
+		] as const;
+	}, [facets, shareY, type, positions, shown, i18n]);
 	const blank = useMemo(
 		() => [
 			{
@@ -168,6 +190,7 @@ function ChartLayout({
 			entries: facet.entries.length > 0 || pie ? facet.entries : blank,
 			yRange: facets ? undefined : panel.yRange,
 			yTicks,
+			labelRoom,
 			height,
 		};
 		const readout = (
@@ -176,7 +199,7 @@ function ChartLayout({
 				positions={shownPositions}
 				unit={unit}
 				total={STACKED.has(type)}
-				room={facets ? (height ?? FACET_HEIGHT) - MARGIN.top : undefined}
+				room={facets ? facetHeight - MARGIN.top : undefined}
 			/>
 		);
 		return pie ? (

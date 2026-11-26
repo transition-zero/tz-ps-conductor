@@ -33,6 +33,7 @@ export interface PanelInput {
 	unit: string | null;
 	yRange?: readonly [number, number];
 	yTicks?: readonly number[];
+	labelRoom?: readonly [number, number];
 	formatTick: (value: number, step?: number) => string;
 	formatValue: (value: number) => string;
 	cursor: ChartCursorController<number, number>;
@@ -128,7 +129,7 @@ function netRows({ entries }: PanelInput): Row[] {
 
 // A stack is split by sign: each entry's values below zero are a series of their own,
 // so they stack under the axis.
-function signedRows({ entries }: PanelInput): Row[] {
+function signedRows({ entries }: Pick<PanelInput, "entries">): Row[] {
 	return entries.flatMap((entry, index) => {
 		const above = entry.values.map((value, position) => ({
 			position,
@@ -274,20 +275,29 @@ export function stackedColumnDefinition(input: PanelInput) {
 	});
 }
 
-export function barDefinition(input: PanelInput) {
-	const rows = signedRows(input);
+function barTotals(input: Pick<PanelInput, "entries" | "labels">) {
 	const above = input.labels.map(() => 0);
 	const below = input.labels.map(() => 0);
-	for (const row of rows) {
+	for (const row of signedRows(input)) {
 		const sums = row.value > 0 ? above : below;
 		sums[row.position] = (sums[row.position] ?? 0) + row.value;
 	}
-	const totals = positionsOf(input).map((position) => {
-		const total = (above[position] ?? 0) + (below[position] ?? 0);
-		const end = total < 0 ? below[position] : above[position];
-		return { position, total, end: end ?? 0 };
+	// A row with no part drawn prints no total; one whose parts cancel out prints 0.
+	const totals = input.labels.flatMap((_, position) => {
+		const up = above[position] ?? 0;
+		const down = below[position] ?? 0;
+		if (up === 0 && down === 0) return [];
+		const total = up + down;
+		return [{ position, total, end: total < 0 ? down : up }];
 	});
-	const extent = extentOf([...above, ...below]);
+	return { above, below, totals };
+}
+
+/** The room a bar chart over groups leaves for its totals, left of zero and right of it. */
+export function barLabelRoom(
+	input: Pick<PanelInput, "entries" | "labels" | "formatValue">,
+): readonly [number, number] {
+	const { totals } = barTotals(input);
 	const room = (below: boolean) => {
 		const widest = Math.max(
 			0,
@@ -297,6 +307,14 @@ export function barDefinition(input: PanelInput) {
 		);
 		return widest > 0 ? widest * LABEL_GLYPH_WIDTH + LABEL_GAP : 0;
 	};
+	return [room(true), room(false)];
+}
+
+export function barDefinition(input: PanelInput) {
+	const rows = signedRows(input);
+	const { above, below, totals } = barTotals(input);
+	const extent = extentOf([...above, ...below]);
+	const [left, right] = input.labelRoom ?? barLabelRoom(input);
 	return defineChart({
 		marks: [
 			barX(rows, {
@@ -307,28 +325,25 @@ export function barDefinition(input: PanelInput) {
 				states: DIMMED,
 				layout: stack({ offset: "diverging" }),
 			}),
-			text(
-				totals.filter((row) => row.total !== 0),
-				{
-					x: "end",
-					y: "position",
-					text: (row) => input.formatValue(row.total),
-					anchor: (row) => (row.total < 0 ? "end" : "start"),
-					dx: (row) => (row.total < 0 ? -LABEL_GAP : LABEL_GAP),
-					fill: "currentColor",
-					fontSize: 11,
-				},
-			),
+			text(totals, {
+				x: "end",
+				y: "position",
+				text: (row) => input.formatValue(row.total),
+				anchor: (row) => (row.total < 0 ? "end" : "start"),
+				dx: (row) => (row.total < 0 ? -LABEL_GAP : LABEL_GAP),
+				fill: "currentColor",
+				fontSize: 11,
+			}),
 		],
 		scales: {
 			x: valueAxis(input, extent, input.unit ?? undefined),
 			y: {
 				scale: scaleBand<number>().domain(positionsOf(input)).padding(0.25),
 				// A label below zero prints left of its bar, where the group names are.
-				axis: positionAxis(input, TICK_PADDING + room(true)),
+				axis: positionAxis(input, TICK_PADDING + left),
 			},
 		},
-		margin: { top: MARGIN.top, right: Math.max(MARGIN.right, room(false)) },
+		margin: { top: MARGIN.top, right: Math.max(MARGIN.right, right) },
 		...interaction(input, "y"),
 	});
 }
