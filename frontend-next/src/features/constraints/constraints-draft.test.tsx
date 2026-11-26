@@ -1319,3 +1319,196 @@ test("a clear says nothing when every cell is written", async () => {
 	);
 	expect(screen.queryByText(/^Cleared/)).not.toBeInTheDocument();
 });
+
+const STALE_ADD = { ...COAL, name: "gas_cap", id: "c9" };
+
+test("a saved row whose name a stale draft also adds takes no cell edit until Re-apply, and says why", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	storeDraft([], [STALE_ADD], "v6");
+	await open();
+
+	// Act
+	await user.dblClick(cell("gas_cap", "description"));
+	await user.type(
+		await screen.findByRole("textbox", { name: "Description of gas_cap" }),
+		"Cap{Enter}",
+	);
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"gas_cap was not changed: Your draft adds another constraint of this name. Re-apply it first.",
+		),
+	).toBeVisible();
+	expect((await stored())?.constraints).toEqual([STALE_ADD]);
+});
+
+test("a saved row whose name a stale draft also adds is not deleted in its place", async () => {
+	// Arrange
+	storeDraft([], [STALE_ADD], "v6");
+	await open();
+
+	// Act
+	await userEvent.click(
+		within(cell("gas_cap", "name")).getByRole("button", {
+			name: "gas_cap row actions",
+		}),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Delete" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"gas_cap was not deleted: Your draft adds another constraint of this name. Re-apply it first.",
+		),
+	).toBeVisible();
+	expect((await stored())?.constraints).toEqual([STALE_ADD]);
+});
+
+test("a paste onto a row another tab deleted is listed as not written", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("wind_share", "description"));
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		constraints: [
+			{
+				op: "delete",
+				type: "custom_constraints",
+				name: "wind_share",
+				cascade: false,
+				referrers: [],
+			},
+		],
+		series: {},
+	});
+
+	// Act
+	await user.paste("first");
+
+	// Assert
+	expect(await screen.findByText("1 cell not written")).toBeVisible();
+	expect(screen.queryByText("Pasted into 1 cell")).not.toBeInTheDocument();
+	expect(
+		within(screen.getByRole("list", { name: "Not written" })).getByText(
+			"Deleted",
+		),
+	).toBeVisible();
+});
+
+test("a paste of a value another tab already stored counts no cell", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("gas_cap", "description"));
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		constraints: [
+			update("gas_cap", { description: "first" }, { description: "" }),
+		],
+		series: {},
+	});
+
+	// Act
+	await user.paste("first");
+
+	// Assert
+	await waitFor(async () =>
+		expect((await stored())?.constraints).toEqual([
+			update("gas_cap", { description: "first" }, { description: "" }),
+		]),
+	);
+	await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+	expect(screen.queryByText("Pasted into 1 cell")).not.toBeInTheDocument();
+});
+
+test("a name the API keeps apart, a leading U+FEFF, is taken beside its plain spelling and checked as written", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Add constraint" }));
+
+	// Act
+	fireEvent.change(within(panel()).getByLabelText("Name"), {
+		target: { value: "﻿gas_cap" },
+	});
+	await typeExpression("sum(Generator.p) <= 1");
+
+	// Assert
+	const apply = within(panel()).getByRole("button", { name: "Apply to draft" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	expect(checks.at(-1)?.constraints.map((each) => each.name)).toContain(
+		"﻿gas_cap",
+	);
+});
+
+test("Cancel on a Duplicate of an added row puts focus back on that row", async () => {
+	// Arrange
+	storeDraft([], [COAL]);
+	await open();
+	await screen.findByTestId(gridTestId.cell("c1", "name"));
+	await userEvent.click(
+		within(cell("c1", "name")).getByRole("button", {
+			name: "coal_out row actions",
+		}),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Duplicate…" }),
+	);
+
+	// Act
+	await userEvent.click(
+		within(panel()).getByRole("button", { name: "Cancel" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(cell("c1", "expression")).toHaveFocus());
+});
+
+test("an Apply that renames a row out of the filter clears the filter and focuses the row", async () => {
+	// Arrange
+	await open();
+	await userEvent.type(
+		screen.getByRole("searchbox", { name: "Filter rows" }),
+		"gas",
+	);
+	await openPanelOn("gas_cap");
+	const name = within(panel()).getByLabelText("Name");
+	await userEvent.clear(name);
+	await userEvent.type(name, "thermal_cap");
+	const apply = within(panel()).getByRole("button", { name: "Apply to draft" });
+	await waitFor(() => expect(apply).toBeEnabled());
+
+	// Act
+	await userEvent.click(apply);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("searchbox", { name: "Filter rows" })).toHaveValue(
+			"",
+		),
+	);
+	await waitFor(() => expect(cell("gas_cap", "expression")).toHaveFocus());
+});
+
+test("Shift+F10 on a name opens its menu, and Edit… from the keyboard focuses the panel's expression", async () => {
+	// Arrange
+	await open();
+	act(() => cell("gas_cap", "name").focus());
+
+	// Act
+	await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+	await screen.findByRole("menu");
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	const opened = await screen.findByRole("region", { name: "Edit gas_cap" });
+	await waitFor(() =>
+		expect(within(opened).getByLabelText("Expression")).toHaveFocus(),
+	);
+});

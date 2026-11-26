@@ -452,6 +452,22 @@ test("a row menu opened from the keyboard hands focus back to the name, where En
 	);
 });
 
+test("Duplicate… chosen from the keyboard leaves focus on the panel's name", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(cell("Z1_3", "name"));
+	await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+	await screen.findByRole("menu");
+
+	// Act
+	await userEvent.keyboard("{ArrowDown}{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("textbox", { name: /^Name/ })).toHaveFocus(),
+	);
+});
+
 test("a live row's menu deletes it", async () => {
 	// Arrange
 	await open();

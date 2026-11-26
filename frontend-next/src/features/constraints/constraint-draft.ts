@@ -11,6 +11,7 @@ import {
 	type EntryKey,
 	editField,
 	findCreate,
+	findEntry,
 	nameIn,
 	overlayRows,
 	type RenameScope,
@@ -21,7 +22,6 @@ import {
 	revertName,
 	sameKey,
 } from "@/features/drafts/draft";
-import { nameInUse } from "@/features/forms/names";
 
 // A constraint names nothing a rename would follow.
 const NO_REFERENCES: RenameScope = {
@@ -92,18 +92,30 @@ function fieldValue(row: DraftRow, field: string, value: string) {
 
 /**
  * Where the row the grid drew stands in `part`, which a replay over another tab's draft
- * may have changed: an added row by its create's id, wherever a rename moved it; none
- * once its create is gone from the draft.
+ * may have changed: an added row by its create's id, wherever a rename moved it. Why
+ * not, once its create is gone, its saved constraint deleted, or a stale draft adds
+ * another of its name, which only one entry can hold until Re-apply settles it.
  */
-function targetOf(part: Draft, row: DraftRow): EntryKey | undefined {
+function targetOf(part: Draft, row: DraftRow): EntryKey | { refused: string } {
 	if (row.status === "created") {
 		const entry = findCreate(part, keyOf(row), row.id);
 		return entry === undefined
-			? undefined
+			? { refused: t`It was removed in another tab.` }
 			: { type: CUSTOM_CONSTRAINTS, name: entry.name };
 	}
-	return keyOf(row);
+	const key = keyOf(row);
+	const entry = findEntry(part, key);
+	if (entry?.op === "create")
+		return {
+			refused: t`Your draft adds another constraint of this name. Re-apply it first.`,
+		};
+	if (entry?.op === "delete") return { refused: t`Deleted` };
+	return key;
 }
+
+const refusedBy = (
+	target: EntryKey | { refused: string },
+): target is { refused: string } => "refused" in target;
 
 /** Whether `each` is `row`, as `part` holds it: an added row by its create's id. */
 const sameRow = (each: DraftRow, row: DraftRow) =>
@@ -120,7 +132,8 @@ export function takenBesides(
 	saved: readonly Constraint[],
 	row?: DraftRow,
 ): string[] {
-	const key = row === undefined ? undefined : targetOf(part, row);
+	const target = row === undefined ? undefined : targetOf(part, row);
+	const key = target === undefined || refusedBy(target) ? undefined : target;
 	return constraintRows(part, saved)
 		.filter(
 			(each) =>
@@ -145,8 +158,8 @@ export function editConstraint(
 	refuse?: (why: string) => void,
 ): Draft {
 	const key = targetOf(part, row);
-	if (key === undefined) {
-		refuse?.(t`It was removed in another tab.`);
+	if (refusedBy(key)) {
+		refuse?.(key.refused);
 		return part;
 	}
 	let next = part;
@@ -160,7 +173,8 @@ export function editConstraint(
 		);
 	}
 	if (to === undefined || to === nameIn(next, key)) return next;
-	const held = taken === undefined ? undefined : nameInUse(to, taken(next));
+	const held =
+		taken === undefined ? undefined : constraintNameInUse(to, taken(next));
 	if (held !== undefined) {
 		refuse?.(t`${held} is already in use.`);
 		return part;
@@ -183,7 +197,7 @@ export function addConstraint(
 	const { name, description, expression } = constraint;
 	if (part.entries.some((entry) => entry.op === "create" && entry.id === id))
 		return part;
-	const held = nameInUse(name, taken);
+	const held = constraintNameInUse(name, taken);
 	if (held !== undefined) {
 		refuse?.(t`${held} is already in use.`);
 		return part;
@@ -212,13 +226,17 @@ export function addConstraint(
 export function deleteConstraints(
 	part: Draft,
 	rows: readonly DraftRow[],
+	refuse?: (row: DraftRow, why: string) => void,
 ): Draft {
 	const created = new Set<DraftEntry>();
 	const deletes: DraftEntry[] = [];
 	for (const row of rows) {
 		if (row.status === "deleted") continue;
 		const key = targetOf(part, row);
-		if (key === undefined) continue;
+		if (refusedBy(key)) {
+			refuse?.(row, key.refused);
+			continue;
+		}
 		if (row.status === "created") {
 			const entry = findCreate(part, key, row.id);
 			if (entry !== undefined) created.add(entry);
@@ -279,7 +297,7 @@ export function copyName(source: string, taken: readonly string[]): string {
 	const [, prefix = `${source} `, digits = "1"] = numbered ?? [];
 	for (let next = BigInt(digits) + 1n; ; next++) {
 		const name = `${prefix}${String(next).padStart(digits.length, "0")}`;
-		if (nameInUse(name, taken) === undefined) return name;
+		if (constraintNameInUse(name, taken) === undefined) return name;
 	}
 }
 
@@ -309,7 +327,15 @@ export function constraintNameTaken(
 	taken: readonly string[],
 ): string | undefined {
 	const name = trimName(text);
-	if (own !== undefined && name.toLowerCase() === own.toLowerCase())
-		return undefined;
-	return nameInUse(name, taken);
+	if (own !== undefined && nameKey(name) === nameKey(own)) return undefined;
+	return constraintNameInUse(name, taken);
 }
+
+// As the API compares names: stripped as Python strips, then lower-cased.
+const nameKey = (name: string) => trimName(name).toLowerCase();
+
+/** The name in `names` that `name` clashes with, as the API compares them. */
+export const constraintNameInUse = (
+	name: string,
+	names: readonly string[],
+): string | undefined => names.find((held) => nameKey(held) === nameKey(name));
