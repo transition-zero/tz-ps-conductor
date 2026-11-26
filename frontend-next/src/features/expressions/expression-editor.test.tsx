@@ -853,3 +853,123 @@ test("accepting a value with a space from before an unclosed quote replaces the 
 	// Assert
 	expect(box).toHaveValue('sum(Generator[name="Z1 gas"].p) <= 100');
 });
+
+test("the highlighted offer stays chosen when offers arrive above it", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	onTestFinished(release);
+	const { box } = renderEditor({ mode: "derived" });
+	server.use(
+		getListFrameworkComponentTypesMockHandler(async () => {
+			await held;
+			return { items: [type("markets", "Market", GRID, 1, "always")] };
+		}),
+	);
+	await userEvent.type(box, "m");
+	await waitFor(() => expect(offered().length).toBeGreaterThan(1));
+	await userEvent.keyboard("{ArrowDown}");
+	const chosen = screen
+		.getAllByRole("option")
+		.find((option) => option.getAttribute("aria-selected") === "true")
+		?.firstElementChild?.textContent;
+
+	// Act
+	release();
+	await waitFor(() => expect(offered()[0]).toBe("Market"));
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(box).toHaveValue(`${chosen}()`);
+});
+
+test("a bracket typed inside a quoted value is written alone", async () => {
+	// Arrange
+	const text = 'sum(Generator[name="North "].p) <= 1';
+	const { box } = renderEditor({ initial: text });
+	await userEvent.click(box);
+	await userEvent.keyboard(`{Home}{ArrowRight>${text.indexOf(' "]') + 1}/}`);
+
+	// Act
+	await userEvent.keyboard("(");
+
+	// Assert
+	expect(box).toHaveValue('sum(Generator[name="North ("].p) <= 1');
+});
+
+test("a closing bracket typed before one inside a quoted value is written", async () => {
+	// Arrange
+	const text = 'sum(Generator[name="a]"].p) <= 1';
+	const { box } = renderEditor({ initial: text });
+	await userEvent.click(box);
+	await userEvent.keyboard(`{Home}{ArrowRight>${text.indexOf("a]") + 1}/}`);
+
+	// Act
+	await userEvent.keyboard("]");
+
+	// Assert
+	expect(box).toHaveValue('sum(Generator[name="a]]"].p) <= 1');
+});
+
+test("a value given with Windows line endings pairs brackets as one with Unix ones", async () => {
+	// Arrange
+	const { box } = renderEditor({ initial: "x <=\r\n2" });
+	await userEvent.click(box);
+
+	// Act
+	await userEvent.keyboard("{End}(");
+
+	// Assert
+	expect(box).toHaveValue("x <=\n2()");
+});
+
+test("a quoted value typed with an escape still finds the name it spells", async () => {
+	// Arrange
+	server.use(
+		getListComponentsMockHandler({
+			version_id: "v-7",
+			items: [{ component_type: "Generator", name: "North\\West" }],
+			total: 1,
+			limit: null,
+			offset: 0,
+		}),
+	);
+	const { box } = renderEditor({
+		initial: 'sum(Generator[name="North\\\\',
+	});
+	await userEvent.click(box);
+
+	// Act
+	await userEvent.keyboard("{End}{Control>} {/Control}");
+
+	// Assert
+	await waitFor(() => expect(offered()).toEqual(["North\\West"]));
+});
+
+test("accepting a value whose quote is not closed, with a space after the cursor, keeps what follows", async () => {
+	// Arrange
+	server.use(
+		getListComponentsMockHandler({
+			version_id: "v-7",
+			items: [{ component_type: "Generator", name: "North Park" }],
+			total: 1,
+			limit: null,
+			offset: 0,
+		}),
+	);
+	const text = 'sum(Generator[name="North West) <= 100';
+	const { box } = renderEditor({ initial: text });
+	await userEvent.click(box);
+	await userEvent.keyboard(
+		`{Home}{ArrowRight>${text.indexOf(" West")}/}{Control>} {/Control}`,
+	);
+	await waitFor(() => expect(offered()).toEqual(["North Park"]));
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(box).toHaveValue('sum(Generator[name="North Park") <= 100');
+});

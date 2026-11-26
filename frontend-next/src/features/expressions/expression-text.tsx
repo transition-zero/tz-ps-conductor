@@ -30,9 +30,10 @@ export function ExpressionText({
 	text: string;
 	marked?: readonly number[];
 }) {
+	const highlighted = useMemo(() => highlight(text), [text]);
 	const spans = useMemo(
-		() => markSpans(highlight(text), marked),
-		[text, marked],
+		() => markSpans(highlighted, marked),
+		[highlighted, marked],
 	);
 	return (
 		<>

@@ -36,6 +36,7 @@ export function targetOf(
 export const isNumeric = (field: FieldDescription) =>
 	field.value_type === "float" || field.value_type === "int";
 
+/** The published measures, then the built-ins; none while they are unread. */
 export const measuresOf = (
 	published: FrameworkMeasures | undefined,
 ): MeasureDescription[] =>
