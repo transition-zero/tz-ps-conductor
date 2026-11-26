@@ -1,5 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
+import { sheetInput } from "./support/build";
 import { expect, test } from "./support/fixtures";
 import { cell, componentsUrl, editCell, revealCell } from "./support/grid";
 import { hourlyTimesteps, iberia, uniqueName } from "./support/seed";
@@ -65,8 +66,8 @@ test.describe("the draft", () => {
 
 		// Act
 		await editCell(page, "es-gas", "p_nom", "27000");
-		await page
-			.getByRole("checkbox", { name: "P Nom Extendable of es-solar, default" })
+		await cell(page, "es-solar", "p_nom_extendable")
+			.getByRole("checkbox")
 			.click();
 		await cell(page, "pt-gas", "bus")
 			.getByRole("button", { name: "Choose Bus for pt-gas" })
@@ -80,7 +81,7 @@ test.describe("the draft", () => {
 		await expect(draftBar(page)).toContainText("4 unsaved changes");
 		await expect(cell(page, "es-gas", "p_nom")).toHaveText("27,000");
 		await expect(
-			page.getByRole("checkbox", { name: "P Nom Extendable of es-solar" }),
+			cell(page, "es-solar", "p_nom_extendable").getByRole("checkbox"),
 		).toBeChecked();
 		await expect(cell(page, "pt-gas", "bus")).toContainText("ES");
 		await expect(
@@ -346,22 +347,12 @@ test("Edit opens the compact sheet, and Apply to draft writes each changed field
 	await page.getByRole("button", { name: "Edit es-nuclear" }).click();
 	const sheet = page.getByRole("dialog", { name: "Edit es-nuclear" });
 	const common = sheet.getByRole("region", { name: "Common fields" });
-	await expect(
-		common.getByRole("textbox", { name: "P Nom", exact: true }),
-	).toHaveValue("7100");
-	await expect(
-		sheet.getByRole("textbox", { name: "P Nom Min", exact: true }),
-	).toHaveCount(0);
+	await expect(sheetInput(common, "p_nom")).toHaveValue("7100");
+	await expect(sheetInput(sheet, "p_nom_min")).toHaveCount(0);
 	await sheet.getByRole("button", { name: "Show all 45 fields" }).click();
-	await expect(
-		sheet.getByRole("textbox", { name: "P Nom Min", exact: true }),
-	).toBeVisible();
-	await common
-		.getByRole("textbox", { name: "P Nom", exact: true })
-		.fill("8000");
-	await common
-		.getByRole("textbox", { name: "Marginal Cost", exact: true })
-		.fill("12");
+	await expect(sheetInput(sheet, "p_nom_min")).toBeVisible();
+	await sheetInput(common, "p_nom").fill("8000");
+	await sheetInput(common, "marginal_cost").fill("12");
 
 	// Act
 	await sheet.getByRole("button", { name: "Apply to draft" }).click();
@@ -387,9 +378,7 @@ test("a bool field flips with a click or Space, and resets to its default", asyn
 	});
 	await page.goto(componentsUrl(project, network, "generators"));
 	const box = (name: string) =>
-		page.getByRole("checkbox", {
-			name: new RegExp(`^P Nom Extendable of ${name}(, default)?$`),
-		});
+		cell(page, name, "p_nom_extendable").getByRole("checkbox");
 
 	// Act
 	await box("es-solar").click();
@@ -414,16 +403,14 @@ test("a bool field flips with a click or Space, and resets to its default", asyn
 	await expect(draftBar(page)).toContainText("2 unsaved changes");
 
 	// Act
-	await page
-		.getByRole("button", {
-			name: "Reset P Nom Extendable of es-solar to default",
-		})
+	await cell(page, "es-solar", "p_nom_extendable")
+		.getByRole("button", { name: /^Reset / })
 		.click();
 
 	// Assert
 	await expect(
 		page.getByRole("checkbox", {
-			name: "P Nom Extendable of es-solar, default",
+			name: "Extendable of es-solar, default",
 		}),
 	).not.toBeChecked();
 	await expect(cell(page, "es-solar", "p_nom_extendable")).toContainText(

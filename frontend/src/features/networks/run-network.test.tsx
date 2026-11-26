@@ -2894,6 +2894,7 @@ test("a Calliope network offers its own methods, and Operate its window and hori
 					{
 						name: "window",
 						value_type: "string" as const,
+						group: { slug: "calliope" as const, label: "Calliope" },
 						default: "24h",
 						allowed_values: null,
 						minimum: null,
@@ -2902,6 +2903,7 @@ test("a Calliope network offers its own methods, and Operate its window and hori
 					{
 						name: "horizon",
 						value_type: "string" as const,
+						group: { slug: "calliope" as const, label: "Calliope" },
 						default: "48h",
 						allowed_values: null,
 						minimum: null,

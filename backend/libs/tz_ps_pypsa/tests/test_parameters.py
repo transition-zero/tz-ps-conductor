@@ -9,12 +9,13 @@ import pytest
 from tz_ps_models.component import ComponentModel, ComponentType
 from tz_ps_models.parameter import SeriesSupport, ValueType
 from tz_ps_pypsa import FRAMEWORK_NAME, PyPSAFramework
-from tz_ps_pypsa.models import Bus, Generator, Line
+from tz_ps_pypsa.models import Bus, Generator, Line, component_types
 from tz_ps_pypsa.parameters import (
     _get_model_class,
     _get_value_type,
     list_parameter_types,
 )
+from tz_ps_pypsa.registry.field_names import DISPLAY_NAME_OVERRIDES, DISPLAY_NAMES
 
 
 def test_returns_the_component_types_generated_parameter_types() -> None:
@@ -103,11 +104,44 @@ def test_value_type_mapping_for_known_fields() -> None:
     assert generator_by_name["build_year"].value_type == ValueType.INT
 
 
-def test_display_name_is_humanized() -> None:
-    fw = PyPSAFramework()
-    bus_by_name = {p.name: p for p in fw.list_parameter_types(fw.get_component_type("Bus"))}
-    assert bus_by_name["v_nom"].display_name == "V Nom"
-    assert bus_by_name["v_mag_pu_max"].display_name == "V Mag Pu Max"
+def test_every_curated_display_name_names_a_declared_attribute() -> None:
+    declared = {
+        (component_type.name, parameter_type.name)
+        for component_type in component_types
+        for parameter_type in component_type.parameter_types
+    }
+
+    assert sorted(DISPLAY_NAME_OVERRIDES.keys() - declared) == []
+    assert sorted(DISPLAY_NAMES.keys() - {name for _, name in declared}) == []
+
+
+def test_no_two_fields_of_a_type_share_a_display_name() -> None:
+    shared = {
+        (component_type.name, parameter_type.display_name)
+        for component_type in component_types
+        for parameter_type in component_type.parameter_types
+        if [sibling.display_name for sibling in component_type.parameter_types].count(
+            parameter_type.display_name
+        )
+        > 1
+    }
+
+    assert sorted(shared) == []
+
+
+def test_no_field_is_named_what_another_field_was_named_before() -> None:
+    # A CSV import matches a current name before a legacy one, so such a header would
+    # silently move to the other field.
+    moved = {
+        (component_type.name, parameter_type.name)
+        for component_type in component_types
+        for parameter_type in component_type.parameter_types
+        for other in component_type.parameter_types
+        if other.name != parameter_type.name
+        and other.display_name == parameter_type.name.replace("_", " ").title()
+    }
+
+    assert sorted(moved) == []
 
 
 def test_description_carries_through_from_the_model_field() -> None:

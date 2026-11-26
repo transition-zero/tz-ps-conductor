@@ -59,7 +59,7 @@ const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
 	}),
 	storage_units: componentTypeDescription("StorageUnit", "storage_units", {
 		fields: [
-			field("max_hours", { display_name: "Max Hours", unit: "h", default: 1 }),
+			field("max_hours", { display_name: "Duration", unit: "h", default: 1 }),
 			CAPITAL_COST,
 		],
 	}),
@@ -811,7 +811,7 @@ async function addPart(panel: ReturnType<typeof within>) {
 	return within(panel.getByRole("group", { name: "Part 2" }));
 }
 
-test("a battery's inverter per kW and storage per kWh times Max Hours sum into one capital cost", async () => {
+test("a battery's inverter per kW and storage per kWh times Duration sum into one capital cost", async () => {
 	// Arrange
 	arrange();
 	await renderComponentGrid("storage_units");
@@ -823,7 +823,7 @@ test("a battery's inverter per kW and storage per kWh times Max Hours sum into o
 	const storage = await addPart(panel);
 	await typeInto(storage, "Overnight cost", "150");
 	await userEvent.click(
-		storage.getByRole("button", { name: "kWh × Max Hours" }),
+		storage.getByRole("button", { name: "kWh × Duration" }),
 	);
 	await typeInto(storage, "Lifetime", "25");
 	await userEvent.click(panel.getByRole("button", { name: "Use" }));
@@ -850,7 +850,7 @@ test("with two parts the breakdown lists each part's annual cost and their sum",
 	const storage = await addPart(panel);
 	await typeInto(storage, "Overnight cost", "150");
 	await userEvent.click(
-		storage.getByRole("button", { name: "kWh × Max Hours" }),
+		storage.getByRole("button", { name: "kWh × Duration" }),
 	);
 	await typeInto(storage, "Lifetime", "25");
 
@@ -861,7 +861,7 @@ test("with two parts the breakdown lists each part's annual cost and their sum",
 		"Part 1: Annuity, 0.05 over 10 years× 0.129505",
 		"Part 1: Annual cost22,015.8 currency/MW",
 		"Part 2: Overnight cost150 currency/kWh",
-		"Part 2: kWh × Max Hours to MW× 4,000",
+		"Part 2: kWh × Duration to MW× 4,000",
 		"Part 2: Annuity, 0.05 over 25 years× 0.070953",
 		"Part 2: Annual cost42,571.5 currency/MW",
 		"Annual cost64,587.3 currency/MW",
@@ -886,14 +886,14 @@ test("removing a part leaves the single-part calculator", async () => {
 	expect(panel.getByRole("textbox", { name: "Lifetime" })).toBeVisible();
 });
 
-test("a storage unit with no Max Hours set reads the field's default", async () => {
+test("a storage unit with no Duration set reads the field's default", async () => {
 	// Arrange
 	arrange();
 	await renderComponentGrid("storage_units");
 	const sheet = await openEdit("ES1-default");
 	const panel = await openCalculator(sheet);
 	await typeInto(panel, "Overnight cost", "150");
-	await userEvent.click(panel.getByRole("button", { name: "kWh × Max Hours" }));
+	await userEvent.click(panel.getByRole("button", { name: "kWh × Duration" }));
 	await typeInto(panel, "Discount rate (per unit)", "0");
 	await typeInto(panel, "Lifetime", "1");
 
@@ -906,7 +906,35 @@ test("a storage unit with no Max Hours set reads the field's default", async () 
 	);
 });
 
-test("a type with no Max Hours offers only per kW and per MW", async () => {
+test("a unit choice remembered under its old Max Hours label still multiplies by Duration", async () => {
+	// Arrange
+	arrange();
+	localStorage.setItem(
+		"conductor.costs.rate-per-unit.PyPSA/storage_units",
+		JSON.stringify({
+			scale: "units",
+			per: "kWh × Max Hours",
+			rate: "0",
+			lifetime: "1",
+			fomKind: "percent",
+			fom: "",
+		}),
+	);
+	await renderComponentGrid("storage_units");
+	const sheet = await openEdit("ES1-battery");
+	const panel = await openCalculator(sheet);
+	await typeInto(panel, "Overnight cost", "150");
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Use" }));
+
+	// Assert
+	expect(sheet.getByRole("textbox", { name: "Capital Cost" })).toHaveValue(
+		"600000",
+	);
+});
+
+test("a type with no Duration offers only per kW and per MW", async () => {
 	// Arrange
 	arrange();
 	await renderComponentGrid();
@@ -917,7 +945,7 @@ test("a type with no Max Hours offers only per kW and per MW", async () => {
 
 	// Assert
 	expect(panel.getByRole("button", { name: "kW" })).toBeVisible();
-	expect(panel.queryByRole("button", { name: /Max Hours/ })).toBeNull();
+	expect(panel.queryByRole("button", { name: /Duration/ })).toBeNull();
 });
 
 test("a lifetime of 0 in part 2 is the error of part 2's Lifetime control only", async () => {
