@@ -58,6 +58,14 @@ class ComponentColumns:
     aggregates: dict[SeriesIdentity, dict[SeriesAggregate, float | None]]
 
 
+def validate_request(request: ColumnsRequest, spellings: ComponentTypeSpellings) -> None:
+    """Raises UnknownAttributeError for the first attribute, in code-point order, that its
+    own type neither declares nor grows as a port. A transport calls this before it answers
+    a conditional request, which would otherwise answer 304 for a selection this refuses."""
+    for columns in request.types:
+        validate_attributes(spellings.get_declared_type(columns.component_type), columns.attributes)
+
+
 def validate_attributes(component_type: ComponentType, attributes: Iterable[str]) -> None:
     """Raises UnknownAttributeError naming the first attribute, in code-point order, that
     the type neither declares nor grows as a port."""
@@ -78,7 +86,51 @@ def build_component_columns(
     sections = tuple(
         _build_section(request, columns, spellings, document, held) for columns in request.types
     )
-    return ComponentColumns(document.record.version.version_id, sections, dict(aggregates))
+    return ComponentColumns(
+        document.record.version.version_id,
+        sections,
+        _build_aggregates_of(sections, request, spellings, aggregates),
+    )
+
+
+def _build_aggregates_of(
+    sections: tuple[TypeColumnValues, ...],
+    request: ColumnsRequest,
+    spellings: ComponentTypeSpellings,
+    aggregates: Mapping[SeriesIdentity, dict[SeriesAggregate, float | None]],
+) -> dict[SeriesIdentity, dict[SeriesAggregate, float | None]]:
+    """Only a series a column of this read answers. The selection narrows by type and by
+    attribute as two separate sets, so it also keeps an attribute that another type named,
+    and every component of the type rather than the ones on the page."""
+    wanted = {
+        (spellings.get_declared_type(columns.component_type).url_token, attribute)
+        for columns in request.types
+        for attribute in columns.attributes
+    }
+    names = {section.url_token: frozenset(section.names) for section in sections}
+    kept: dict[SeriesIdentity, dict[SeriesAggregate, float | None]] = {}
+    for identity in sorted(aggregates, key=lambda held: _build_spelling_rank(spellings, held)):
+        declared = spellings.find_declared_type(identity.component_type)
+        if declared is None or (declared.url_token, identity.attribute) not in wanted:
+            continue
+        if identity.component_name not in names.get(declared.url_token, frozenset()):
+            continue
+        kept.setdefault(
+            SeriesIdentity(declared.name, identity.component_name, identity.attribute),
+            aggregates[identity],
+        )
+    return kept
+
+
+def _build_spelling_rank(
+    spellings: ComponentTypeSpellings, identity: SeriesIdentity
+) -> tuple[int, str]:
+    """The rank `_build_spelling_order` gives a component, for a series identity: where two
+    stored spellings of one type hold one name, the declared spelling wins, then code-point
+    order."""
+    declared = spellings.find_declared_type(identity.component_type)
+    is_declared = declared is not None and identity.component_type == declared.name
+    return (0 if is_declared else 1, identity.component_type)
 
 
 def _build_section(

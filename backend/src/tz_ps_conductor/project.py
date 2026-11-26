@@ -76,7 +76,7 @@ from tz_ps_conductor.component_columns import (
     ColumnsRequest,
     ComponentColumns,
     build_component_columns,
-    validate_attributes,
+    validate_request,
 )
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.dependencies import (
@@ -411,10 +411,7 @@ class Project:
         key = NetworkKey(project=self.name, name=name)
         record = self._warehouse.networks.get_record(key, version_id=version_id)
         spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
-        for columns in request.types:
-            validate_attributes(
-                spellings.get_declared_type(columns.component_type), columns.attributes
-            )
+        validate_request(request, spellings)
         at = record.version.version_id
         document = self._warehouse.networks.get_document(
             key, version_id=at, components=ColumnSelection(request.types)
@@ -427,10 +424,11 @@ class Project:
         key: NetworkKey,
         request: ColumnsRequest,
         spellings: ComponentTypeSpellings,
-        version_id: VersionId | None,
+        version_id: VersionId,
     ) -> dict[SeriesIdentity, dict[SeriesAggregate, float | None]]:
-        """Narrowed to the types and the attributes the columns read, so a series the read
-        does not answer a column for is never scanned."""
+        """Narrowed to the types and the attributes the columns read. The two narrow as
+        separate sets, so the scan still covers each named attribute on each named type, and
+        ``build_component_columns`` drops what no column answers."""
         if not request.aggregates:
             return {}
         read = self._warehouse.networks.read_series_aggregates(
@@ -449,7 +447,7 @@ class Project:
                 (),
             ),
         )
-        return _build_named_aggregates(read.aggregates, request, spellings)
+        return dict(read.aggregates)
 
     def read_series_aggregates(
         self,
@@ -474,7 +472,7 @@ class Project:
         spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
         selection = build_selection(spellings, url_tokens, attributes, component_names)
         return self._warehouse.networks.read_series_aggregates(
-            key, aggregates, version_id=version_id, selection=selection
+            key, aggregates, version_id=record.version.version_id, selection=selection
         )
 
     def get_results_no_series(
@@ -1651,26 +1649,6 @@ def _build_model_for_check(stored: NetworkDocument) -> NetworkModel:
     """Each held series is a stand-in that holds no value, so a check sees which inputs a
     component sets without reading a series."""
     return NetworkWithoutSeriesValues.build_from_document(stored).model
-
-
-def _build_named_aggregates(
-    found: Mapping[SeriesIdentity, dict[SeriesAggregate, float | None]],
-    request: ColumnsRequest,
-    spellings: ComponentTypeSpellings,
-) -> dict[SeriesIdentity, dict[SeriesAggregate, float | None]]:
-    """Only a series whose own type named its attribute. A selection narrows by type and
-    by attribute as two sets, so it also keeps an attribute that another type named."""
-    named = {
-        (spellings.get_declared_type(columns.component_type).url_token, attribute)
-        for columns in request.types
-        for attribute in columns.attributes
-    }
-    kept: dict[SeriesIdentity, dict[SeriesAggregate, float | None]] = {}
-    for identity, aggregates in found.items():
-        declared = spellings.find_declared_type(identity.component_type)
-        if declared is not None and (declared.url_token, identity.attribute) in named:
-            kept[identity] = aggregates
-    return kept
 
 
 def _build_narrowed_index(

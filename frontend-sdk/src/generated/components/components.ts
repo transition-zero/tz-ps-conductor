@@ -888,7 +888,8 @@ export const useEditComponentsWithFormData = <TError = ErrorType<Error>,
  * The attributes `attribute` names, of each component type `type` names, each as a
  * column holding one entry per component, in the order of that type's `name`, which
  * is code-point order. One read answers every type a caller draws, so the stored
- * document is parsed once for all of them.
+ * document is parsed once for all of them, and `aggregate` reads the version once
+ * more.
  *
  * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
  * do, and the type must be one `type` names. An attribute is named as the attributes
@@ -961,7 +962,8 @@ export type GetComponentColumnsQueryError = ErrorType<void | Error>
  * The attributes `attribute` names, of each component type `type` names, each as a
  * column holding one entry per component, in the order of that type's `name`, which
  * is code-point order. One read answers every type a caller draws, so the stored
- * document is parsed once for all of them.
+ * document is parsed once for all of them, and `aggregate` reads the version once
+ * more.
  *
  * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
  * do, and the type must be one `type` names. An attribute is named as the attributes
@@ -996,7 +998,8 @@ export function useGetComponentColumns<TData = Awaited<ReturnType<typeof getComp
  * The attributes `attribute` names, of each component type `type` names, each as a
  * column holding one entry per component, in the order of that type's `name`, which
  * is code-point order. One read answers every type a caller draws, so the stored
- * document is parsed once for all of them.
+ * document is parsed once for all of them, and `aggregate` reads the version once
+ * more.
  *
  * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
  * do, and the type must be one `type` names. An attribute is named as the attributes
@@ -1031,7 +1034,8 @@ export function useGetComponentColumns<TData = Awaited<ReturnType<typeof getComp
  * The attributes `attribute` names, of each component type `type` names, each as a
  * column holding one entry per component, in the order of that type's `name`, which
  * is code-point order. One read answers every type a caller draws, so the stored
- * document is parsed once for all of them.
+ * document is parsed once for all of them, and `aggregate` reads the version once
+ * more.
  *
  * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
  * do, and the type must be one `type` names. An attribute is named as the attributes
@@ -1060,7 +1064,8 @@ export function useGetComponentColumns<TData = Awaited<ReturnType<typeof getComp
  * The attributes `attribute` names, of each component type `type` names, each as a
  * column holding one entry per component, in the order of that type's `name`, which
  * is code-point order. One read answers every type a caller draws, so the stored
- * document is parsed once for all of them.
+ * document is parsed once for all of them, and `aggregate` reads the version once
+ * more.
  *
  * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
  * do, and the type must be one `type` names. An attribute is named as the attributes
@@ -1126,7 +1131,8 @@ export type GetComponentColumnsSuspenseQueryError = ErrorType<void | Error>
  * The attributes `attribute` names, of each component type `type` names, each as a
  * column holding one entry per component, in the order of that type's `name`, which
  * is code-point order. One read answers every type a caller draws, so the stored
- * document is parsed once for all of them.
+ * document is parsed once for all of them, and `aggregate` reads the version once
+ * more.
  *
  * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
  * do, and the type must be one `type` names. An attribute is named as the attributes
@@ -1155,7 +1161,8 @@ export function useGetComponentColumnsSuspense<TData = Awaited<ReturnType<typeof
  * The attributes `attribute` names, of each component type `type` names, each as a
  * column holding one entry per component, in the order of that type's `name`, which
  * is code-point order. One read answers every type a caller draws, so the stored
- * document is parsed once for all of them.
+ * document is parsed once for all of them, and `aggregate` reads the version once
+ * more.
  *
  * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
  * do, and the type must be one `type` names. An attribute is named as the attributes
@@ -1184,7 +1191,8 @@ export function useGetComponentColumnsSuspense<TData = Awaited<ReturnType<typeof
  * The attributes `attribute` names, of each component type `type` names, each as a
  * column holding one entry per component, in the order of that type's `name`, which
  * is code-point order. One read answers every type a caller draws, so the stored
- * document is parsed once for all of them.
+ * document is parsed once for all of them, and `aggregate` reads the version once
+ * more.
  *
  * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
  * do, and the type must be one `type` names. An attribute is named as the attributes
@@ -1213,7 +1221,8 @@ export function useGetComponentColumnsSuspense<TData = Awaited<ReturnType<typeof
  * The attributes `attribute` names, of each component type `type` names, each as a
  * column holding one entry per component, in the order of that type's `name`, which
  * is code-point order. One read answers every type a caller draws, so the stored
- * document is parsed once for all of them.
+ * document is parsed once for all of them, and `aggregate` reads the version once
+ * more.
  *
  * `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
  * do, and the type must be one `type` names. An attribute is named as the attributes

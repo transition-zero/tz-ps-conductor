@@ -345,6 +345,32 @@ class TestTheAggregates:
         assert response.status_code == 200, response.text
         assert response.json()["aggregates"] == {"mean": {"loads": {"p_set": {"city": 3.0}}}}
 
+    def test_a_page_answers_the_aggregates_of_its_own_components_alone(
+        self, client: TestClient
+    ) -> None:
+        """A client that pages must be able to read `aggregates` against `name`."""
+        # Arrange
+        network = Network(name="baseline", framework="pypsa")
+        network.timesteps = ["t0", "t1"]
+        network.add_component("Bus", "north")
+        for name, values in [("east", [1.0, 3.0]), ("north", [2.0, 4.0]), ("west", [5.0, 7.0])]:
+            network.add_component("Load", name, bus="north", p_set=values)
+        _save(network)
+
+        # Act
+        response = get(
+            client,
+            _columns_url(
+                type="loads", attribute="loads.p_set", aggregate="mean", limit=1, offset=1
+            ),
+        )
+
+        # Assert
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["types"]["loads"]["name"] == ["north"]
+        assert body["aggregates"] == {"mean": {"loads": {"p_set": {"north": 3.0}}}}
+
     def test_an_aggregate_that_is_not_a_finite_number_answers_null(
         self, client: TestClient
     ) -> None:
@@ -417,6 +443,21 @@ class TestCaching:
         assert first.headers["Cache-Control"] == "no-cache"
         assert second.status_code == 304
         assert second.headers["ETag"] == first.headers["ETag"]
+
+    def test_a_conditional_request_still_refuses_an_attribute_no_type_declares(
+        self, client: TestClient
+    ) -> None:
+        """`If-None-Match: *` matches any stored version, so the refusal must come first."""
+        # Arrange
+        _save(_build_network_with_three_buses())
+        url = _columns_url(type="buses", attribute="buses.wobble")
+
+        # Act
+        response = client.get(url, headers={"If-None-Match": "*"})
+
+        # Assert
+        assert response.status_code == 422, response.text
+        assert response.json()["type"].endswith("unknown-attribute")
 
     @pytest.mark.parametrize(
         "other",

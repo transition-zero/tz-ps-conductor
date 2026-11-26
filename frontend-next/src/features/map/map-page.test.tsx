@@ -437,6 +437,37 @@ test("a framework with no buses shows no failure before its component types answ
 	).toBeVisible();
 });
 
+test("a failed component types read shows the failure instead of staying blank", async () => {
+	// Arrange
+	server.use(
+		http.get("*/frameworks/:framework/component-types", () =>
+			HttpResponse.json(
+				{ type: "about:blank", title: "Boom", status: 500 },
+				{ status: 500 },
+			),
+		),
+		http.get("*/projects/:project/networks/:name/components\\:columns", () =>
+			HttpResponse.json(
+				{
+					type: "unknown-component-type",
+					title: "Unknown component type",
+					status: 422,
+					detail: "no component type 'buses'",
+				},
+				{ status: 422 },
+			),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Try again" }),
+	).toBeVisible();
+});
+
 test("a failed read offers Try again, which reads the map again", async () => {
 	// Arrange
 	let failing = true;

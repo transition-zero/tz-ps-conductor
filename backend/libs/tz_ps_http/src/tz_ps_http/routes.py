@@ -164,7 +164,7 @@ from tz_ps_conductor import (
     get_warehouse,
 )
 from tz_ps_conductor.capabilities import Capabilities
-from tz_ps_conductor.component_columns import ColumnsRequest
+from tz_ps_conductor.component_columns import ColumnsRequest, validate_request
 from tz_ps_conductor.component_handle import build_value_shape_error
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.dependencies import (
@@ -2792,7 +2792,7 @@ def _locate_network_values_problems(written_by: Mapping[tuple[str, str], int]) -
         "The attributes `attribute` names, of each component type `type` names, each as a "
         "column holding one entry per component, in the order of that type's `name`. One "
         "read answers every type a caller draws, so the stored document is parsed once "
-        "for all of them. "
+        "for all of them, and `aggregate` reads the version once more. "
         "`attribute` and `port_family` each name their type, as `buses.x` and `links.bus` "
         "do, and the type must be one `type` names. A `port_family` adds each port a "
         "component of the page connects as a column of its own.\n\n"
@@ -2830,6 +2830,9 @@ def get_component_columns(
         limit=limit,
         offset=offset,
     )
+    # Before the validator, so a conditional request cannot answer 304 for a selection
+    # this read would refuse.
+    validate_request(request, spellings)
     etag = _build_columns_etag(
         record.version.version_id,
         get_framework_or_fallback(record.framework_name).revision,
