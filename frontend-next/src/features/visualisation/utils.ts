@@ -5,7 +5,11 @@ import {
 	checkDerived,
 	type Shape,
 } from "@tz-ps-conductor/sdk/expressions/check";
-import { listLanguageFunctions } from "@tz-ps-conductor/sdk/expressions/functions";
+import {
+	isInGroup,
+	listLanguageFunctions,
+	resolveAlias,
+} from "@tz-ps-conductor/sdk/expressions/functions";
 import { highlight } from "@tz-ps-conductor/sdk/expressions/highlight";
 import { namedReferences } from "@tz-ps-conductor/sdk/expressions/names";
 import type {
@@ -111,7 +115,8 @@ export function plainAttribute(expression: string): string | undefined {
 	return references.length === 1 &&
 		reference?.step === undefined &&
 		reference?.type.position === 0 &&
-		reference.attribute?.end === [...expression].length
+		reference.attribute?.position === reference.type.end + 1 &&
+		reference.attribute.end === [...expression].length
 		? reference.attribute.name
 		: undefined;
 }
@@ -487,15 +492,20 @@ export function readsResults(
 	descriptions: readonly ComponentTypeDescription[],
 ): boolean {
 	const language = new Set(listLanguageFunctions());
+	const fieldOf = (type: string, attribute: string | undefined) =>
+		descriptions
+			.find(({ component_type }) => component_type === type)
+			?.fields.find(({ name }) => name === attribute);
 	return (
-		calledFunctions(expression).some((name) => !language.has(name)) ||
-		namedReferences(expression).some(
-			({ type, step, attribute }) =>
-				step === undefined &&
-				descriptions
-					.find(({ component_type }) => component_type === type.name)
-					?.fields.find(({ name }) => name === attribute?.name)?.is_output ===
-					true,
+		calledFunctions(expression).some((name) => {
+			const resolved = resolveAlias(name);
+			return !language.has(resolved) || isInGroup("results", resolved);
+		}) ||
+		namedReferences(expression).some(({ type, step, attribute }) =>
+			(step === undefined
+				? [type.name]
+				: (fieldOf(type.name, step.name)?.references?.component_types ?? [])
+			).some((target) => fieldOf(target, attribute?.name)?.is_output === true),
 		)
 	);
 }
