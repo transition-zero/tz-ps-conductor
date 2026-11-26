@@ -8,7 +8,7 @@ A reusable chart system for `frontend-next/`, in `src/components/chart/`. It tak
 - **Value axis:** the unit printed once, ticks at round steps with k and M, hairline gridlines.
 - **Values below zero are drawn below zero,** and a stack is split by sign, so storage charging shows under the axis and discharging above it.
 - **Colour** is given to the chart, one per entry. A 12-colour palette is added as tokens; "Other" takes the faint colour and a single entry the accent.
-- **Legend** under any chart with more than one entry, largest first. Click hides or shows an entry, ⌥-click shows only that one, and "Show all" appears while anything is hidden. A pie's legend sits to the right with each share.
+- **Legend** under any chart with more than one entry, largest first. Click hides or shows an entry; a double click or ⌥-click shows only that one, and a double click on the only one shown brings back all. Hover or keyboard focus dims every other entry's marks to 0.2. "Show all" appears while anything is hidden. The legend scrolls past three rows; a pie's scrolls past the plot's height, sits to the right with each share, and moves below the pie in two columns in a card narrower than about 560px.
 - **Readout** on hover: the app's own card. Its title is the time bucket or group; each row is a colour dot, label, value and unit, largest first, entries at zero left out, at most 10 rows, then "+ N more". A stacked chart adds a Total row. A crosshair shows on charts over time; on a column chart the other columns dim.
 - **Keyboard:** with a chart focused, the arrow keys move the readout one position and Esc clears it.
 - **Time window:** the range shown, set by a drag across the plot (at least 6 snapshots), the overview strip, or From and To. Double-click or "Reset zoom" clears it.
@@ -30,7 +30,7 @@ The card, its settings and its request are part 2.
 - **Fetching,** the card, Customise and the list: part 2.
 - **A Columns option** for facets. Panels follow the card's width.
 - **Other chart surfaces:** the Components tab, the series panel and the Overview adopt the system in later work.
-- **Chart export, click-through to a component, reference lines, wheel zoom,** and the library's canvas renderer.
+- **Chart export, click-through to a component, reference lines and wheel zoom.** The library's canvas renderer paints only the bars of a column chart of more than 5,000 bars; every other mark, and every axis, stays SVG.
 - **Not configurable:** axis minimum and maximum, a log axis, number format, sort order, colours and legend position.
 
 ### What every sub-issue shares

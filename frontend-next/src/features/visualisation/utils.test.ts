@@ -78,6 +78,37 @@ test("an entry grouped by carrier takes the carrier's own colour, calmed", () =>
 	]);
 });
 
+test("with no colour key, each bar along a carrier axis takes its carrier's colour", () => {
+	// Arrange
+	const carriers = carrierLooks([
+		{ component_type: "Carrier", name: "gas", color: "#d35050" },
+	]);
+
+	// Act
+	const { props } = view(
+		answer(
+			[key("carrier", ["gas", "wind"], true)],
+			[series([], [4, 3, 2])],
+			false,
+		),
+		preset("installed-capacity"),
+		carriers,
+	);
+
+	// Assert
+	expect(props.entries).toHaveLength(1);
+	expect(props.entries[0]?.colours).toEqual([
+		calmColour("#d35050"),
+		"var(--brand)",
+	]);
+});
+
+test("a pie preset keeps its smaller slices as one Other", () => {
+	// Assert
+	expect(preset("generation-share").xLimit).toBe("other");
+	expect(preset("installed-capacity").xLimit).toBe("largest");
+});
+
 test("Other takes the faint colour, and other groups cycle the palette", () => {
 	// Act
 	const { props } = view(

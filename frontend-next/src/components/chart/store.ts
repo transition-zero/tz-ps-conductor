@@ -5,10 +5,12 @@ import type { ChartWindow } from "@/components/chart/types";
 export interface ChartState {
 	hidden: ReadonlySet<string>;
 	hovered: number | null;
+	highlighted: string | null;
 	toggle: (label: string) => void;
 	only: (label: string, labels: readonly string[]) => void;
 	showAll: () => void;
 	hover: (position: number | null) => void;
+	highlight: (label: string | null) => void;
 	window: ChartWindow | null;
 	zoom: (window: ChartWindow | null) => void;
 	shareY: boolean;
@@ -21,6 +23,7 @@ export const createChartStore = () =>
 	createStore<ChartState>()((set) => ({
 		hidden: new Set(),
 		hovered: null,
+		highlighted: null,
 		toggle: (label) =>
 			set(({ hidden }) => {
 				const next = new Set(hidden);
@@ -31,6 +34,7 @@ export const createChartStore = () =>
 			set({ hidden: new Set(labels.filter((other) => other !== label)) }),
 		showAll: () => set({ hidden: new Set() }),
 		hover: (hovered) => set({ hovered }),
+		highlight: (highlighted) => set({ highlighted }),
 		window: null,
 		zoom: (window) =>
 			set((state) =>

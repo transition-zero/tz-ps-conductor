@@ -10,6 +10,7 @@ import {
 	getCheckNetworkDerivedValuesMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
+	getPreviewNetworkExpressionMockHandler,
 	getQueryNetworkValuesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
@@ -310,6 +311,14 @@ beforeEach(() => {
 		},
 	);
 	server.use(
+		getPreviewNetworkExpressionMockHandler({
+			version_id: "v7",
+			timesteps: [],
+			matched: 0,
+			components: [],
+			value: null,
+			problem: null,
+		}),
 		getGetNetworkMockHandler(({ params, request }) => ({
 			...current,
 			project: String(params.project),
@@ -901,6 +910,36 @@ test("a pie offers and sends its X axis alone", async () => {
 		expect(sent("Generator.p_nom")).toContainEqual(
 			expect.objectContaining({ group_by: ["bus"] }),
 		),
+	);
+});
+
+test("a pie sends its smaller slices as one Other slice until Others is turned off", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Capacity by bus, coloured by carrier");
+
+	// Act
+	await choose(popover, "Chart type", "Pie");
+
+	// Assert
+	await waitFor(() =>
+		expect(sent("Generator.p_nom")).toContainEqual(
+			expect.objectContaining({
+				group_by: ["bus"],
+				limits: { bus: { count: 20, other: true } },
+			}),
+		),
+	);
+});
+
+test("the closed Value shows the field's display name, its name and its unit", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+
+	// Assert
+	expect(within(popover).getByLabelText("Value")).toHaveTextContent(
+		"Capacity (p_nom)· MW",
 	);
 });
 

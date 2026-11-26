@@ -5,7 +5,7 @@ import { ChartLegend } from "@/components/chart/legend";
 import { ChartOverviewStrip } from "@/components/chart/overview-strip";
 import { roundTicks, STACKED, valueRange } from "@/components/chart/range";
 import { ChartReadout } from "@/components/chart/readout";
-import { ChartPanel } from "@/components/chart/renderer-tanstack";
+import { ChartPanel, HEIGHT } from "@/components/chart/renderer-tanstack";
 import {
 	barLabelRoom,
 	MARGIN,
@@ -31,7 +31,9 @@ import type {
 	PlotRect,
 } from "@/components/chart/types";
 import { ChartZoom } from "@/components/chart/zoom";
+import { OverflowTooltip } from "@/components/overflow-tooltip";
 import { Button } from "@/ui/button";
+import { ScrollArea } from "@/ui/scroll-area";
 
 export function Chart({ onWindowChange, ...props }: ChartProps) {
 	const [store] = useState(createChartStore);
@@ -50,6 +52,9 @@ export function Chart({ onWindowChange, ...props }: ChartProps) {
 }
 
 const FACET_HEIGHT = 180;
+// A taller panel scrolls inside this height.
+const MAX_PANEL_HEIGHT = 560;
+const DIMMED_SHARE = "20%";
 // The library's defaults: a value tick every 48px up a plot, at most 7, and every 92px
 // across one, at most 8.
 const TICK_SPACING = 48;
@@ -70,6 +75,7 @@ function ChartLayout({
 	const { type, positions, unit, title } = panel;
 	const hidden = useChartStore((state) => state.hidden);
 	const hovered = useChartStore((state) => state.hovered);
+	const highlighted = useChartStore((state) => state.highlighted);
 	const hover = useChartStore((state) => state.hover);
 	const timeWindow = useChartStore((state) => state.window);
 	const zoom = useChartStore((state) => state.zoom);
@@ -112,17 +118,21 @@ function ChartLayout({
 				title: facet.title,
 				entries: facet.entries
 					.filter((entry) => !hidden.has(entry.label))
-					.map((entry) =>
-						snapshots
-							? {
-									...entry,
-									values: entry.values.slice(start, end),
-									negative: entry.negative.slice(start, end),
-								}
-							: entry,
-					),
+					.map((entry) => ({
+						...entry,
+						colour:
+							highlighted === null ||
+							highlighted === entry.label ||
+							hidden.has(highlighted)
+								? entry.colour
+								: `color-mix(in srgb, ${entry.colour} ${DIMMED_SHARE}, transparent)`,
+						...(snapshots && {
+							values: entry.values.slice(start, end),
+							negative: entry.negative.slice(start, end),
+						}),
+					})),
 			})),
-		[panels, hidden, snapshots, start, end],
+		[panels, hidden, highlighted, snapshots, start, end],
 	);
 	// A pie's legend gives each entry's share of the window.
 	const legendEntries = useMemo(
@@ -286,8 +296,12 @@ function ChartLayout({
 	const legend =
 		(entries.length > 1 || entries.some((entry) => hidden.has(entry.label))) &&
 		(pie ? (
-			<div className="@container min-w-0 flex-1">
-				<ChartLegend entries={legendEntries} pie />
+			<div className="@container w-full min-w-0 @xl/pie:w-auto @xl/pie:flex-1">
+				<ChartLegend
+					entries={legendEntries}
+					pie
+					maxHeight={panel.height ?? HEIGHT}
+				/>
 			</div>
 		) : (
 			<ChartLegend entries={entries} pie={false} />
@@ -306,19 +320,31 @@ function ChartLayout({
 					<div className="grid grid-cols-1 gap-4 @lg:grid-cols-2">
 						{drawn.map((facet, index) => (
 							<div key={facet.title} className="flex min-w-0 flex-col gap-1">
-								<span className="truncate font-medium text-sm">
-									{facet.title}
-								</span>
+								<OverflowTooltip
+									text={facet.title}
+									focusable
+									render={<span className="truncate font-medium text-sm" />}
+								/>
 								{draw(facet, index)}
 							</div>
 						))}
 					</div>
 				</div>
 			) : pie ? (
-				<div className="flex flex-row items-center">
-					{drawn[0] && draw(drawn[0], 0)}
-					{legend}
+				<div className="@container/pie">
+					<div className="flex flex-col gap-2 @xl/pie:flex-row @xl/pie:items-center">
+						{drawn[0] && draw(drawn[0], 0)}
+						{legend}
+					</div>
 				</div>
+			) : drawn[0] && (panel.height ?? 0) > MAX_PANEL_HEIGHT ? (
+				<ScrollArea
+					data-slot="chart-scroll"
+					className="flex min-h-0 flex-col"
+					style={{ maxHeight: MAX_PANEL_HEIGHT }}
+				>
+					{draw(drawn[0], 0)}
+				</ScrollArea>
 			) : (
 				drawn[0] && draw(drawn[0], 0)
 			)}
@@ -338,7 +364,7 @@ function ChartLayout({
 						className="ms-auto flex w-22 shrink-0 justify-end"
 					>
 						{timeWindow && (
-							<Button variant="link" size="xs" onClick={() => zoom(null)}>
+							<Button variant="ghost" size="xs" onClick={() => zoom(null)}>
 								{t`Reset zoom`}
 							</Button>
 						)}

@@ -342,6 +342,11 @@ export function chartView(
 
 	const entryLabels = colourKey ? labelsOf(colourKey) : [""];
 	const colours = coloursOf(colourKey);
+	// With no colour key, each carrier along the x axis takes its own colour.
+	const carrierColours =
+		!colourKey && along?.by === "carrier"
+			? along.values.map((value) => carriers.get(value ?? "")?.colour)
+			: undefined;
 	const panelLabels = facetKey ? labelsOf(facetKey) : [""];
 	const panels = panelLabels.map(() => new Map<number, ChartEntry>());
 	const legend = new Map<number, ChartEntry>();
@@ -351,9 +356,12 @@ export function chartView(
 		const length = series.values.length;
 		const values = numbers(series.values, length);
 		// A chart entry holds its values below zero apart, which an unsplit answer does not.
-		const entry = {
+		const entry: ChartEntry = {
 			label: entryLabels[colour] ?? "",
 			colour: colours[colour] ?? "",
+			...(carrierColours && {
+				colours: carrierColours.map((each) => each ?? colours[colour] ?? ""),
+			}),
 			values: series.negative
 				? values
 				: values.map((value) => Math.max(value, 0)),

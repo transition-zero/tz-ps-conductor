@@ -1948,7 +1948,6 @@ msgid "Charts show the saved version, not your unsaved changes."
 msgstr "Charts show the saved version, not your unsaved changes."
 
 #: src/features/expressions/expression-problems.tsx
-#: src/features/visualisation/formula-panel.tsx
 msgid "Checks out"
 msgstr "Checks out"
 
@@ -3396,6 +3395,10 @@ msgstr "Hide advanced types"
 msgid "Hide components list"
 msgstr "Hide components list"
 
+#: src/features/visualisation/chart-card.tsx
+msgid "Hide data"
+msgstr "Hide data"
+
 #: src/features/runs/use-option-value-label.ts
 msgid "HiPO interior point (hipo)"
 msgstr "HiPO interior point (hipo)"
@@ -4652,6 +4655,10 @@ msgstr "Other projects"
 #: src/features/visualisation/chart-card.tsx
 msgid "Others as one bar"
 msgstr "Others as one bar"
+
+#: src/features/visualisation/chart-card.tsx
+msgid "Others as one slice"
+msgstr "Others as one slice"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "over the {limit} limit"
@@ -5954,10 +5961,6 @@ msgstr "The file is over {megabytes} MB; at most {0} rows."
 #: src/features/components/import-dialog.tsx
 msgid "The file needs a header row and at least one row of values."
 msgstr "The file needs a header row and at least one row of values."
-
-#: src/features/visualisation/formula-panel.tsx
-msgid "The formula could not be checked."
-msgstr "The formula could not be checked."
 
 #: src/features/networks/edit-weightings-dialog.tsx
 msgid "The hours each snapshot stands for in a solve. A value here applies to every snapshot."

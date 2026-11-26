@@ -52,12 +52,18 @@ import {
 	ComboboxTrigger,
 } from "@/ui/combobox";
 import {
-	ChartColumn,
-	Clock,
+	AreaChart,
+	BarChart3,
+	BarChartHorizontal,
+	Blocks,
+	ChartColumnStacked,
+	ChartPie,
+	Clock3,
+	CustomAxisIcon,
+	CustomSwatchesIcon,
 	Grid2x2,
 	Hash,
-	Layers,
-	Palette,
+	LineChart,
 	RotateCcw,
 	Sigma,
 	SlidersHorizontal,
@@ -177,9 +183,7 @@ export function Customise(props: CustomiseProps) {
 	return (
 		<>
 			<FormulaPanel
-				project={network.project}
-				name={network.name}
-				version={network.version_id ?? null}
+				network={network}
 				open={writing !== undefined}
 				formula={writing?.formula}
 				readOnly={readOnly}
@@ -237,15 +241,10 @@ function CustomisePopover({
 		<Popover open={open} onOpenChange={onOpenChange}>
 			<PopoverTrigger
 				ref={props.triggerRef}
-				render={
-					<Button
-						variant="ghost"
-						size="sm"
-						aria-label={
-							customised ? t`Customise, changed from its preset` : undefined
-						}
-					/>
+				aria-label={
+					customised ? t`Customise, changed from its preset` : undefined
 				}
+				className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-sm px-1 font-medium text-sm underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 data-popup-open:underline [&_svg]:size-3.5"
 			>
 				<SlidersHorizontal />
 				{t`Customise`}
@@ -255,7 +254,7 @@ function CustomisePopover({
 			</PopoverTrigger>
 			<PopoverContent
 				align="end"
-				className="w-72 gap-3 p-3"
+				className="w-75 max-w-(--available-width) gap-3 border-0 bg-card p-3"
 				aria-label={t`Customise`}
 			>
 				<CustomiseOptions {...props} />
@@ -362,7 +361,7 @@ function CustomiseOptions({
 				<div className="flex flex-col gap-3">
 					<CustomiseSelect
 						id={`${id}-component`}
-						icon={<Layers />}
+						icon={<Blocks />}
 						label={t`Component`}
 						value={settings.componentType}
 						items={catalogue.types.map((type) => ({
@@ -398,10 +397,12 @@ function CustomiseOptions({
 									{plainAttribute(value.expression) === undefined && (
 										<span className="text-primary italic">{FORMULA}</span>
 									)}
-									<span className="truncate">{nameOf(i18n, value)}</span>
-									{value.unit && (
-										<span className="text-muted-foreground">
-											· {value.unit}
+									<span className="truncate">
+										{current?.label ?? nameOf(i18n, value)}
+									</span>
+									{(current?.formula.unit ?? value.unit) && (
+										<span className="shrink-0 text-muted-foreground">
+											· {current?.formula.unit ?? value.unit}
 										</span>
 									)}
 								</>
@@ -432,7 +433,7 @@ function CustomiseOptions({
 						<>
 							<CustomiseSelect
 								id={`${id}-x`}
-								icon={<ChartColumn />}
+								icon={<CustomAxisIcon />}
 								label={t`X axis`}
 								value={x}
 								items={axes.x}
@@ -442,7 +443,7 @@ function CustomiseOptions({
 								<>
 									<CustomiseSelect
 										id={`${id}-colour`}
-										icon={<Palette />}
+										icon={<CustomSwatchesIcon />}
 										label={t`Colour by`}
 										value={colour ?? NONE}
 										items={colourItems}
@@ -487,7 +488,7 @@ function CustomiseOptions({
 							{x === "time" && (
 								<CustomiseSelect
 									id={`${id}-resolution`}
-									icon={<Clock />}
+									icon={<Clock3 />}
 									label={t`Time resolution`}
 									value={settings.resolution}
 									items={[
@@ -516,22 +517,35 @@ function CustomiseOptions({
 							)}
 							<CustomiseSelect
 								id={`${id}-type`}
-								icon={<ChartColumn />}
+								icon={<BarChart3 />}
 								label={t`Chart type`}
 								value={settings.type}
 								items={[
-									{ value: "bar", label: t`Bar` },
-									{ value: "column", label: t`Column` },
-									{ value: "stacked-column", label: t`Stacked column` },
+									{ value: "bar", label: t`Bar`, icon: <BarChartHorizontal /> },
+									{ value: "column", label: t`Column`, icon: <BarChart3 /> },
+									{
+										value: "stacked-column",
+										label: t`Stacked column`,
+										icon: <ChartColumnStacked />,
+									},
 									{
 										value: "pie",
 										label: t`Pie`,
+										icon: <ChartPie />,
 										disabled: axes.groupings.length === 0,
 									},
-									{ value: "line", label: t`Line` },
-									{ value: "area", label: t`Area` },
-									{ value: "stacked-area", label: t`Stacked area` },
-									{ value: "stacked-line", label: t`Stacked line` },
+									{ value: "line", label: t`Line`, icon: <LineChart /> },
+									{ value: "area", label: t`Area`, icon: <AreaChart /> },
+									{
+										value: "stacked-area",
+										label: t`Stacked area`,
+										icon: <AreaChart />,
+									},
+									{
+										value: "stacked-line",
+										label: t`Stacked line`,
+										icon: <LineChart />,
+									},
 								]}
 								onChange={(next) =>
 									onChange({
@@ -542,6 +556,7 @@ function CustomiseOptions({
 												: "component",
 											colour: null,
 											facet: null,
+											xLimit: "other",
 										}),
 									})
 								}
@@ -604,16 +619,18 @@ function CustomiseSelect({
 		value: string;
 		label: string;
 		glyph?: string;
+		icon?: ReactNode;
 		disabled?: boolean;
 	}[];
 	onChange: (value: string) => void;
 	children?: ReactNode;
 }) {
 	const shown = (item: (typeof items)[number]) => (
-		<>
+		<span className="flex min-w-0 items-center gap-1.5">
 			{item.glyph && <ComponentGlyph glyph={item.glyph} />}
-			{item.label}
-		</>
+			{item.icon}
+			<span className="truncate">{item.label}</span>
+		</span>
 	);
 	return (
 		<CustomiseOption id={id} icon={icon} label={label}>

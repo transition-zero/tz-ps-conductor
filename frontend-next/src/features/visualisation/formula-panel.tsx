@@ -2,15 +2,20 @@ import { useLingui } from "@lingui/react/macro";
 import { useForm, useStore } from "@tanstack/react-form";
 import { useQuery } from "@tanstack/react-query";
 import type {
-	ConstraintCheckProblem,
+	Network,
 	ValueQueryOverTime,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	checkNetworkDerivedValues,
 	getCheckNetworkDerivedValuesUrl,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { type RefObject, useEffect, useId, useState } from "react";
+import { type RefObject, useEffect, useId, useMemo, useState } from "react";
 import { BOXED } from "@/features/component-panel/constants";
+import {
+	type ExpressionCheck,
+	ExpressionEditor,
+} from "@/features/expressions/expression-editor";
+import { networkPreview } from "@/features/expressions/preview";
 import { FloatingField } from "@/features/forms/floating-field";
 import type { Formula } from "@/features/visualisation/utils";
 import { problemOf } from "@/lib/errors";
@@ -25,21 +30,15 @@ import {
 	DrawerHeader,
 	DrawerTitle,
 } from "@/ui/drawer";
-import { CheckIcon, SquareFunctionIcon, XIcon } from "@/ui/icons";
-import {
-	InputGroup,
-	InputGroupInput,
-	InputGroupTextarea,
-} from "@/ui/input-group";
+import { SquareFunctionIcon, XIcon } from "@/ui/icons";
+import { InputGroup, InputGroupInput } from "@/ui/input-group";
 import { ScrollArea } from "@/ui/scroll-area";
 import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
 
 const CHECK_PAUSE = 350;
 
 export interface FormulaPanelProps {
-	project: string;
-	name: string;
-	version: string | null;
+	network: Pick<Network, "project" | "name" | "framework" | "version_id">;
 	open: boolean;
 	// Undefined opens the panel empty, for Write a formula….
 	formula?: Formula;
@@ -70,9 +69,7 @@ export function FormulaPanel({
 }
 
 function FormulaPanelForm({
-	project,
-	name,
-	version,
+	network,
 	formula,
 	readOnly,
 	refusal,
@@ -81,6 +78,8 @@ function FormulaPanelForm({
 }: Omit<FormulaPanelProps, "open" | "onOpenChange"> & { onClose: () => void }) {
 	const { t } = useLingui();
 	const id = useId();
+	const { project, name, version_id: version = null } = network;
+	const preview = useMemo(() => networkPreview(network, "derived"), [network]);
 	const form = useForm({
 		defaultValues: {
 			name: formula?.name ?? "",
@@ -127,14 +126,35 @@ function FormulaPanelForm({
 		staleTime: "static",
 	});
 	const current = !readOnly && checking === expression && check.isSuccess;
-	const problems = current
-		? (check.data.derived_values[0]?.problems ?? [])
-		: [];
 	const refused = current ? refusal?.(expression) : undefined;
+	// A refusal reads as one more error, so "Checks out" shows only when there is none.
+	const problems = current
+		? [
+				...(check.data.derived_values[0]?.problems ?? []),
+				...(refused === undefined
+					? []
+					: [
+							{
+								severity: "error" as const,
+								message: refused,
+								position: null,
+								end: null,
+							},
+						]),
+			]
+		: undefined;
+	const failed = !readOnly && check.isError && checking === expression;
+	const expressionCheck: ExpressionCheck | undefined = readOnly
+		? undefined
+		: {
+				problems,
+				...(failed && {
+					failure: { detail: problemOf(check.error)?.detail },
+				}),
+			};
 	const canApply =
-		current &&
+		problems !== undefined &&
 		named &&
-		refused === undefined &&
 		!problems.some(({ severity }) => severity === "error");
 
 	const title = readOnly
@@ -190,25 +210,30 @@ function FormulaPanelForm({
 						)}
 					</form.Field>
 					<form.Field name="expression">
-						{(field) => (
-							<FormulaPanelExpression
-								id={`${id}-expression`}
-								value={field.state.value}
-								readOnly={readOnly}
-								onChange={field.handleChange}
-								problems={problems}
-								failed={
-									!readOnly && check.isError && checking === expression
-										? (problemOf(check.error)?.detail ??
-											t`The formula could not be checked.`)
-										: undefined
-								}
-								refused={refused}
-								checksOut={
-									current && problems.length === 0 && refused === undefined
-								}
-							/>
-						)}
+						{(field) =>
+							readOnly ? (
+								<ExpressionEditor
+									network={network}
+									mode="derived"
+									label={t`Expression`}
+									attribute="expression"
+									value={field.state.value}
+									readOnly
+								/>
+							) : (
+								<ExpressionEditor
+									network={network}
+									mode="derived"
+									label={t`Expression`}
+									attribute="expression"
+									required
+									value={field.state.value}
+									onChange={field.handleChange}
+									check={expressionCheck}
+									preview={preview}
+								/>
+							)
+						}
 					</form.Field>
 					<div className="flex gap-3 *:min-w-0 *:flex-1">
 						<form.Field name="unit">
@@ -279,104 +304,6 @@ function FormulaPanelForm({
 				</DrawerFooter>
 			)}
 		</form>
-	);
-}
-
-function FormulaPanelExpression({
-	id,
-	value,
-	readOnly,
-	onChange,
-	problems,
-	failed,
-	refused,
-	checksOut,
-}: {
-	id: string;
-	value: string;
-	readOnly: boolean;
-	onChange: (value: string) => void;
-	problems: readonly ConstraintCheckProblem[];
-	failed?: string;
-	refused?: string;
-	checksOut: boolean;
-}) {
-	const { t } = useLingui();
-	const invalid = problems.some(({ severity }) => severity === "error");
-	const points = [...value];
-	return (
-		<FloatingField
-			label={t`Expression`}
-			end={<FormulaPanelKey attribute="expression" />}
-			htmlFor={id}
-			required={!readOnly}
-			invalid={invalid}
-			below={
-				<div
-					id={`${id}-check`}
-					role="status"
-					aria-live="polite"
-					className="flex flex-col gap-1 text-xs"
-				>
-					{failed !== undefined && <p className="text-destructive">{failed}</p>}
-					{refused !== undefined && (
-						<p className="text-destructive">{refused}</p>
-					)}
-					{checksOut && (
-						<p className="flex items-center gap-1 text-success">
-							<CheckIcon className="size-3.5" />
-							{t`Checks out`}
-						</p>
-					)}
-					{problems.map(({ severity, message, position, end }) => (
-						<div
-							key={`${severity}/${message}/${position}`}
-							className={
-								severity === "error" ? "text-destructive" : "text-warning-text"
-							}
-						>
-							<p>{message}</p>
-							{position !== null && (
-								<p className="whitespace-pre-wrap break-all font-mono text-foreground-secondary">
-									{points.slice(0, position).join("")}
-									<mark
-										className={cn(
-											"rounded-xs text-inherit",
-											severity === "error"
-												? "bg-destructive/15"
-												: "bg-warning/20",
-										)}
-									>
-										{points
-											.slice(position, Math.max(end ?? position, position + 1))
-											.join("") || " "}
-									</mark>
-									{points
-										.slice(Math.max(end ?? position, position + 1))
-										.join("")}
-								</p>
-							)}
-						</div>
-					))}
-				</div>
-			}
-		>
-			<InputGroup className="h-auto min-h-11.5 rounded-lg">
-				<InputGroupTextarea
-					id={id}
-					rows={1}
-					readOnly={readOnly}
-					value={value}
-					spellCheck={false}
-					autoComplete="off"
-					aria-invalid={invalid}
-					aria-required={!readOnly || undefined}
-					aria-describedby={`${id}-check`}
-					onChange={(event) => onChange(event.target.value)}
-					className="min-h-0 px-3 py-3 font-mono"
-				/>
-			</InputGroup>
-		</FloatingField>
 	);
 }
 

@@ -281,7 +281,7 @@ export const DEFAULT_CHARTS: readonly (ChartSettings & { value: Formula })[] =
 		preset: preset.id,
 		facet: null,
 		resolution: "automatic",
-		xLimit: "largest",
+		xLimit: preset.type === "pie" ? "other" : "largest",
 		...preset,
 		width: preset.x === "time" ? "full" : "half",
 	}));

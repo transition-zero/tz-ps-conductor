@@ -2,18 +2,15 @@ import type {
 	ConstraintCheckProblem,
 	NetworkDerivedValues,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { getCheckNetworkDerivedValuesMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import {
+	getCheckNetworkDerivedValuesMockHandler,
+	getPreviewNetworkExpressionMockHandler,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import axe from "axe-core";
 import { beforeEach, expect, test, vi } from "vitest";
 import { FormulaPanel } from "@/features/visualisation/formula-panel";
 import type { Formula } from "@/features/visualisation/utils";
-import {
-	renderWithQuery,
-	screen,
-	userEvent,
-	waitFor,
-	within,
-} from "@/test/render";
+import { renderWithQuery, screen, userEvent, waitFor } from "@/test/render";
 import { server } from "@/test/server";
 
 let checked: string[];
@@ -31,7 +28,22 @@ beforeEach(() => {
 				derived_values: [{ name: "formula", problems: problems(expression) }],
 			};
 		}),
+		getPreviewNetworkExpressionMockHandler({
+			version_id: "v7",
+			timesteps: [],
+			matched: 0,
+			components: [],
+			value: null,
+			problem: null,
+		}),
 	);
+});
+
+const network = (version_id: string) => ({
+	project: "gb",
+	name: "zonal",
+	framework: "pypsa",
+	version_id,
 });
 
 const CURTAILMENT: Formula = {
@@ -42,16 +54,19 @@ const CURTAILMENT: Formula = {
 	over_time: "sum",
 };
 
-function open(formula?: Formula, readOnly = false) {
+function open(
+	formula?: Formula,
+	readOnly = false,
+	refusal?: (expression: string) => string | undefined,
+) {
 	const onApply = vi.fn();
 	const result = renderWithQuery(
 		<FormulaPanel
-			project="gb"
-			name="zonal"
-			version="v7"
+			network={network("v7")}
 			open
 			formula={formula}
 			readOnly={readOnly}
+			refusal={refusal}
 			onOpenChange={() => {}}
 			onApply={onApply}
 		/>,
@@ -108,7 +123,7 @@ test("the expression is checked once typing pauses", async () => {
 	await waitFor(() => expect(checked).toEqual(["Generator.p"]));
 });
 
-test("an error keeps Apply to chart off, and shows the language's message with its place marked", async () => {
+test("an error keeps Apply to chart off, and shows the language's message", async () => {
 	// Arrange
 	problems = () => [
 		{
@@ -131,9 +146,29 @@ test("an error keeps Apply to chart off, and shows the language's message with i
 	expect(
 		await screen.findByText("Generator has no attribute p_nomm."),
 	).toBeInTheDocument();
-	const mark = document.querySelector("mark");
-	expect(mark).toHaveTextContent(/^p_nomm$/);
-	expect(mark?.parentElement).not.toHaveClass("truncate");
+	expect(apply()).toBeDisabled();
+});
+
+test("a formula that reads results on an unsolved version is refused, and does not check out", async () => {
+	// Arrange
+	open(undefined, false, (text) =>
+		text.includes("p(")
+			? undefined
+			: "Reads results; solve this version first.",
+	);
+	await userEvent.type(
+		await screen.findByRole("textbox", { name: "Name" }),
+		"Supply",
+	);
+
+	// Act
+	await userEvent.type(expression(), "supply(Generator)");
+
+	// Assert
+	expect(
+		await screen.findByText("Reads results; solve this version first."),
+	).toBeInTheDocument();
+	expect(screen.queryByText("Checks out")).toBeNull();
 	expect(apply()).toBeDisabled();
 });
 
@@ -200,35 +235,34 @@ test("the formula panel has no accessibility violations", async () => {
 test("the check is asked again for another version, and a read-only panel shows no verdict it holds", async () => {
 	// Arrange
 	const props = {
-		project: "gb",
-		name: "zonal",
 		open: true,
 		formula: CURTAILMENT,
 		onOpenChange: () => {},
 		onApply: () => {},
 	};
 	const { rerender } = renderWithQuery(
-		<FormulaPanel {...props} version="v7" readOnly={false} />,
+		<FormulaPanel {...props} network={network("v7")} readOnly={false} />,
 	);
 	await screen.findByText("Checks out");
 
 	// Act
-	rerender(<FormulaPanel {...props} version="v8" readOnly={false} />);
+	rerender(
+		<FormulaPanel {...props} network={network("v8")} readOnly={false} />,
+	);
 	await waitFor(() => expect(checked).toHaveLength(2));
-	rerender(<FormulaPanel {...props} version="v8" readOnly />);
+	rerender(<FormulaPanel {...props} network={network("v8")} readOnly />);
 
 	// Assert
 	expect(screen.queryByText("Checks out")).toBeNull();
 });
 
-test("the check's verdict is announced in one polite region, and the editable fields are required", async () => {
+test("the check's verdict is announced in a status, and the editable fields are required", async () => {
 	// Arrange
 	open(CURTAILMENT);
-	const region = await screen.findByRole("status");
 
 	// Assert
-	expect(region).toHaveAttribute("aria-live", "polite");
-	await within(region).findByText("Checks out");
+	const verdict = await screen.findByText("Checks out");
+	expect(verdict.closest('[role="status"]')).not.toBeNull();
 	expect(screen.getByRole("textbox", { name: "Name" })).toHaveAttribute(
 		"aria-required",
 		"true",
@@ -242,5 +276,5 @@ test("a read-only panel requires nothing", async () => {
 
 	// Assert
 	await screen.findByRole("dialog", { name: "Formula" });
-	expect(expression()).not.toHaveAttribute("aria-required");
+	expect(expression()).not.toHaveAttribute("aria-required", "true");
 });

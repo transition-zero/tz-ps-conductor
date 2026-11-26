@@ -1,11 +1,12 @@
 import axe from "axe-core";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import {
 	type ChartEntry,
 	ChartPanel,
 	type ChartPanelProps,
 	type ChartType,
 } from "@/components/chart";
+import { CANVAS_BARS } from "@/components/chart/renderer-tanstack-definitions";
 import { renderWithQuery as render, screen } from "@/test/render";
 
 const HOURS = {
@@ -747,3 +748,49 @@ test.each([
 	// Assert
 	expect((await axe.run(container)).violations).toEqual([]);
 });
+
+test.each([
+	["column", CANVAS_BARS, 0],
+	["column", CANVAS_BARS + 1, 1],
+	["stacked-column", CANVAS_BARS + 1, 1],
+] as const)(
+	"a %s chart of %i bars paints them on %i canvases, its axes still SVG",
+	(type, bars, canvases) => {
+		// Arrange
+		// jsdom has no 2D context; this one takes every call and reads back nothing.
+		const context: object = new Proxy(
+			{},
+			{
+				get: (_, key) =>
+					key === "canvas"
+						? document.createElement("canvas")
+						: key === "measureText"
+							? () => ({ width: 0 })
+							: () => context,
+				set: () => true,
+			},
+		);
+		vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+			context as CanvasRenderingContext2D,
+		);
+		onTestFinished(() => {
+			vi.restoreAllMocks();
+		});
+		const snapshots = Array.from({ length: bars }, (_, index) => ({
+			index,
+			label: String(index),
+		}));
+
+		// Act
+		const { container } = renderPanel({
+			type,
+			entries: [{ ...WIND, values: snapshots.map(() => 1), negative: [] }],
+			positions: { kind: "time", snapshots },
+		});
+
+		// Assert
+		expect(container.querySelectorAll("canvas").length > 0).toBe(canvases > 0);
+		expect(rectsOf(container, WIND.colour)).toHaveLength(canvases ? 0 : bars);
+		expect(container.querySelectorAll("svg text").length).toBeGreaterThan(0);
+	},
+);

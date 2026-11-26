@@ -15,6 +15,7 @@ import {
 	stackRowsY,
 	text,
 } from "@tanstack/charts";
+import { canvasChartRenderer } from "@tanstack/charts/canvas";
 import { crosshair } from "@tanstack/charts/crosshair";
 import {
 	type ChartCursorController,
@@ -62,6 +63,11 @@ const AREA_OPACITY = 0.35;
 const STACKED_AREA_OPACITY = 0.85;
 const MAX_DOTS = 48;
 const DIMMED_OPACITY = 0.35;
+/** Above this many bars, a column chart paints its bars on a canvas; its axes stay SVG. */
+export const CANVAS_BARS = 5000;
+
+const rendererFor = (rows: readonly Row[]) =>
+	rows.length > CANVAS_BARS ? { renderer: canvasChartRenderer } : {};
 
 const positionsOf = ({ labels }: PanelInput) => labels.map((_, index) => index);
 
@@ -124,7 +130,7 @@ function netRows({ entries }: PanelInput): Row[] {
 				entry: index,
 				series: String(index),
 				value: (entry.values[position] ?? 0) + (entry.negative[position] ?? 0),
-				colour: entry.colour,
+				colour: entry.colours?.[position] ?? entry.colour,
 			}),
 		),
 	);
@@ -139,14 +145,14 @@ function signedRows({ entries }: Pick<PanelInput, "entries">): Row[] {
 			entry: index,
 			series: `${index}+`,
 			value,
-			colour: entry.colour,
+			colour: entry.colours?.[position] ?? entry.colour,
 		}));
 		const below = entry.negative.map((value, position) => ({
 			position,
 			entry: index,
 			series: `${index}-`,
 			value,
-			colour: entry.colour,
+			colour: entry.colours?.[position] ?? entry.colour,
 		}));
 		const drawn = (rows: Row[]) => rows.some((row) => row.value !== 0);
 		return drawn(below) ? (drawn(above) ? [...above, ...below] : below) : above;
@@ -227,9 +233,11 @@ function positionAxis(input: PanelInput, padding = TICK_PADDING) {
 }
 
 export function columnDefinition(input: PanelInput) {
+	const rows = netRows(input);
 	return defineChart({
 		marks: [
-			barY(netRows(input), {
+			barY(rows, {
+				...rendererFor(rows),
 				x: "position",
 				y: "value",
 				z: "series",
@@ -253,9 +261,11 @@ export function columnDefinition(input: PanelInput) {
 }
 
 export function stackedColumnDefinition(input: PanelInput) {
+	const rows = signedRows(input);
 	return defineChart({
 		marks: [
-			barY(signedRows(input), {
+			barY(rows, {
+				...rendererFor(rows),
 				x: "position",
 				y: "value",
 				z: "series",

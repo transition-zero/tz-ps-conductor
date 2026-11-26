@@ -16,6 +16,7 @@ import {
 	useState,
 } from "react";
 import { Chart, type ChartWindow, timeQuery } from "@/components/chart";
+import { OverflowTooltip } from "@/components/overflow-tooltip";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { useRefreshRetired } from "@/features/networks/use-refresh-retired";
@@ -71,6 +72,8 @@ import { ScrollArea } from "@/ui/scroll-area";
 import { Skeleton } from "@/ui/skeleton";
 
 const HEIGHT = 280;
+// A horizontal bar chart grows by this much a row.
+const ROW_HEIGHT = 18;
 const FULL_PANELS = 40;
 const FULL_PANEL_HEIGHT = 240;
 // shortcut: room under a full view's plot for its header, legend, overview strip and
@@ -333,11 +336,16 @@ export function ChartCard({
 		);
 	else if (!chart) state = <ChartCardLoading title={title} />;
 
-	let height: number | undefined = HEIGHT;
+	const positions = chart?.props.positions;
+	const rows =
+		settings.type === "bar" && positions?.kind === "groups"
+			? positions.names.length * ROW_HEIGHT
+			: 0;
+	let height: number | undefined = Math.max(HEIGHT, rows);
 	if (chart?.props.facets)
 		height = fullHeight === undefined ? undefined : FULL_PANEL_HEIGHT;
 	else if (fullHeight !== undefined)
-		height = Math.max(HEIGHT, fullHeight - FULL_CHROME);
+		height = Math.max(HEIGHT, rows, fullHeight - FULL_CHROME);
 	const answered = query.isPlaceholderData ? undefined : query.data;
 	// The types the value reads, which a custom statistic may take from another type.
 	const read =
@@ -404,7 +412,9 @@ export function ChartCard({
 							setLimit(settings.xLimit === "other" ? "largest" : "other")
 						}
 					>
-						{t`Others as one bar`}
+						{settings.type === "pie"
+							? t`Others as one slice`
+							: t`Others as one bar`}
 					</ChartCardLimit>
 				</>
 			)}
@@ -414,7 +424,7 @@ export function ChartCard({
 		<section
 			ref={cardRef}
 			aria-labelledby={titleId}
-			className="@container flex min-w-0 flex-col rounded-xl border bg-card"
+			className="@container flex min-w-0 flex-col rounded-lg border bg-card"
 		>
 			<header className="flex min-w-0 items-center gap-2 border-b px-4 py-2.5 text-sm @max-lg:flex-wrap">
 				{handle}
@@ -440,8 +450,12 @@ export function ChartCard({
 						/
 					</span>
 				)}
-				<h2 id={titleId} className="min-w-0 truncate font-medium">
-					{title}
+				<h2 id={titleId} className="flex min-w-0 font-medium">
+					<OverflowTooltip
+						text={title}
+						focusable
+						render={<span className="truncate" />}
+					/>
 				</h2>
 				{settings.preset === null && settings.value === null && (
 					<Badge variant="secondary">{t`New`}</Badge>
@@ -471,7 +485,7 @@ export function ChartCard({
 						onClick={() => setShowData(!showData)}
 					>
 						<Table2Icon />
-						{t`Show data`}
+						{showData ? t`Hide data` : t`Show data`}
 					</Button>
 					{fullHeight === undefined && (
 						<ChartCardFullView

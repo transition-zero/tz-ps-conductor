@@ -43,6 +43,7 @@ import {
 	useChartLists,
 } from "@/features/visualisation/use-chart-lists";
 import type { ChartSettings } from "@/features/visualisation/utils";
+import { clipEvery } from "@/test/clipping";
 import {
 	act,
 	cleanup,
@@ -1569,7 +1570,7 @@ test("Show data lists every group, from its own request sent only when opened", 
 		"100",
 	]);
 	expect(rows[21]).toHaveTextContent("bus 20");
-	const button = within(chart).getByRole("button", { name: "Show data" });
+	const button = within(chart).getByRole("button", { name: "Hide data" });
 	expect(button).toHaveAttribute("aria-expanded", "true");
 	expect(
 		document.getElementById(button.getAttribute("aria-controls") ?? ""),
@@ -1803,7 +1804,7 @@ test("Show data controls its region before the table can be read", async () => {
 	);
 
 	// Assert
-	const button = within(chart).getByRole("button", { name: "Show data" });
+	const button = within(chart).getByRole("button", { name: "Hide data" });
 	expect(
 		document.getElementById(button.getAttribute("aria-controls") ?? ""),
 	).not.toBeNull();
@@ -2718,4 +2719,68 @@ test("a version whose every chart reads results still says how many are hidden",
 		),
 	).toBeInTheDocument();
 	expect(screen.getByRole("button", { name: "Add chart" })).toBeInTheDocument();
+});
+
+test("Show all on a bar chart grows it a row at a time, and scrolls it inside the card past 560px", async () => {
+	// Arrange
+	const buses = Array.from({ length: 40 }, (_, index) => `bus ${index}`);
+	useChartLists.setState({
+		lists: {
+			gb: {
+				zonal: [
+					{
+						...PER_BUS,
+						id: "bars",
+						x: "bus",
+						facet: null,
+						type: "bar",
+						xLimit: "all",
+					},
+				],
+			},
+		},
+	});
+	respond = (body) => ({
+		...answer(body),
+		keys: [{ by: "bus", values: buses, total: 40, has_other: false }],
+		series: [{ groups: [], values: buses.map(() => 1), negative: null }],
+	});
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	const chart = await card(/by bus/);
+	expect(
+		await within(chart).findByRole("img", { name: "p_nom by bus" }),
+	).toHaveAttribute("viewBox", "0 0 600 720");
+	expect(chart.querySelector('[data-slot="chart-scroll"]')).toHaveStyle({
+		maxHeight: "560px",
+	});
+});
+
+test("a card title the header cuts off shows in full on hover, and takes the keyboard's focus", async () => {
+	// Arrange
+	clipEvery(HTMLSpanElement);
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: PAGE });
+	const heading = await screen.findByRole("heading", {
+		name: "Installed capacity by carrier",
+	});
+	const title = heading.firstElementChild as HTMLElement;
+
+	// Act
+	act(() => {
+		for (const { callback, target } of resizers)
+			if (target === title) callback([], {} as ResizeObserver);
+	});
+	await user.hover(title);
+
+	// Assert
+	expect(title).toHaveAttribute("tabindex", "0");
+	await waitFor(() =>
+		expect(
+			document.querySelector("[data-slot=tooltip-content]"),
+		).toHaveTextContent("Installed capacity by carrier"),
+	);
 });

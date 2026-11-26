@@ -4,6 +4,7 @@ import { useChartStore } from "@/components/chart/store";
 import type { ChartEntry } from "@/components/chart/types";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
+import { ScrollArea } from "@/ui/scroll-area";
 
 const sum = (values: readonly number[]) =>
 	values.reduce((total, value) => total + value, 0);
@@ -11,9 +12,12 @@ const sum = (values: readonly number[]) =>
 export const ChartLegend = memo(function ChartLegend({
 	entries,
 	pie,
+	maxHeight,
 }: {
 	entries: readonly ChartEntry[];
 	pie: boolean;
+	/** A pie's legend scrolls past this height; any other past three rows. */
+	maxHeight?: number;
 }) {
 	const { t, i18n } = useLingui();
 	const shareId = useId();
@@ -21,6 +25,7 @@ export const ChartLegend = memo(function ChartLegend({
 	const toggle = useChartStore((state) => state.toggle);
 	const only = useChartStore((state) => state.only);
 	const showAll = useChartStore((state) => state.showAll);
+	const highlight = useChartStore((state) => state.highlight);
 	const sorted = useMemo(
 		() =>
 			entries
@@ -38,63 +43,86 @@ export const ChartLegend = memo(function ChartLegend({
 			.map(({ total }) => Math.max(0, total)),
 	);
 
+	const isOnly = (label: string) =>
+		!hidden.has(label) &&
+		labels.every((other) => other === label || hidden.has(other));
+
 	return (
-		<div
-			className={cn(
-				"flex flex-wrap items-center gap-x-1",
-				pie && "grid @md:grid-cols-2 content-center gap-x-8",
-			)}
+		<ScrollArea
+			className={cn("flex min-h-0 flex-col", !pie && "max-h-18")}
+			style={pie ? { maxHeight } : undefined}
 		>
-			{sorted.map(({ entry, total }, index) => {
-				const shown = !hidden.has(entry.label);
-				const share = pie && shown && pieTotal > 0;
-				return (
-					<Button
-						key={entry.label}
-						variant="ghost"
-						size="xs"
-						aria-pressed={shown}
-						aria-describedby={share ? `${shareId}-${index}` : undefined}
-						className={cn("font-normal", pie && "w-full min-w-0 justify-start")}
-						onClick={(event) =>
-							event.altKey ? only(entry.label, labels) : toggle(entry.label)
-						}
-					>
-						<span
-							className="size-2.5 shrink-0 rounded-xs border-2"
-							style={{
-								borderColor: entry.colour,
-								backgroundColor: shown ? entry.colour : "transparent",
-							}}
-						/>
-						<span
+			<div
+				className={cn(
+					"flex flex-wrap items-center gap-x-1",
+					pie &&
+						"grid @max-xl/pie:grid-cols-2 @md:grid-cols-2 content-center gap-x-8",
+				)}
+			>
+				{sorted.map(({ entry, total }, index) => {
+					const shown = !hidden.has(entry.label);
+					const share = pie && shown && pieTotal > 0;
+					return (
+						<Button
+							key={entry.label}
+							variant="ghost"
+							size="xs"
+							aria-pressed={shown}
+							aria-describedby={share ? `${shareId}-${index}` : undefined}
 							className={cn(
-								"truncate",
-								!shown && "text-muted-foreground line-through",
+								"font-normal",
+								pie && "w-full min-w-0 justify-start",
 							)}
+							onClick={(event) =>
+								event.altKey ? only(entry.label, labels) : toggle(entry.label)
+							}
+							// A double click's two clicks have toggled the entry and back already.
+							onDoubleClick={(event) => {
+								if (event.altKey) return;
+								if (isOnly(entry.label)) showAll();
+								else only(entry.label, labels);
+							}}
+							onPointerEnter={() => highlight(entry.label)}
+							onPointerLeave={() => highlight(null)}
+							onFocus={() => highlight(entry.label)}
+							onBlur={() => highlight(null)}
 						>
-							{entry.label}
-						</span>
-						{share && (
 							<span
-								id={`${shareId}-${index}`}
-								aria-hidden
-								className="ms-auto tabular-nums"
+								className="size-2.5 shrink-0 rounded-xs border-2"
+								style={{
+									borderColor: entry.colour,
+									backgroundColor: shown ? entry.colour : "transparent",
+								}}
+							/>
+							<span
+								className={cn(
+									"truncate",
+									!shown && "text-muted-foreground line-through",
+								)}
 							>
-								{i18n.number(Math.max(0, total) / pieTotal, {
-									style: "percent",
-									maximumFractionDigits: 1,
-								})}
+								{entry.label}
 							</span>
-						)}
+							{share && (
+								<span
+									id={`${shareId}-${index}`}
+									aria-hidden
+									className="ms-auto tabular-nums"
+								>
+									{i18n.number(Math.max(0, total) / pieTotal, {
+										style: "percent",
+										maximumFractionDigits: 1,
+									})}
+								</span>
+							)}
+						</Button>
+					);
+				})}
+				{sorted.some(({ entry }) => hidden.has(entry.label)) && (
+					<Button variant="ghost" size="xs" onClick={showAll}>
+						{t`Show all`}
 					</Button>
-				);
-			})}
-			{sorted.some(({ entry }) => hidden.has(entry.label)) && (
-				<Button variant="link" size="xs" onClick={showAll}>
-					{t`Show all`}
-				</Button>
-			)}
-		</div>
+				)}
+			</div>
+		</ScrollArea>
 	);
 });

@@ -14,6 +14,8 @@ export type ChartType =
 export interface ChartEntry {
 	label: string;
 	colour: string;
+	/** A colour for each position, in place of `colour`. */
+	colours?: readonly string[];
 	values: readonly number[];
 	negative: readonly number[];
 }

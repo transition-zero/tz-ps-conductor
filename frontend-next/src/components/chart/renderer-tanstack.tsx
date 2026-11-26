@@ -23,7 +23,7 @@ import type {
 	PlotRect,
 } from "@/components/chart/types";
 
-const HEIGHT = 280;
+export const HEIGHT = 280;
 const READOUT_GAP = 12;
 // The readout card's width where the plot has room for it.
 const READOUT_WIDTH = 240;
