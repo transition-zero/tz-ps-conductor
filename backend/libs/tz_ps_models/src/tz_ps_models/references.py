@@ -3,7 +3,12 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator, Mapping
 from typing import NamedTuple
 
-from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType
+from tz_ps_models.component import (
+    ComponentKey,
+    ComponentModel,
+    ComponentReferences,
+    ComponentType,
+)
 from tz_ps_models.parameter import FieldReference, ReferenceKind, ReferenceStrength
 from tz_ps_models.values import MetadataValue
 
@@ -55,42 +60,81 @@ def _can_name_type(reference: FieldReference | None, type_name: str) -> bool:
     return reference.type_from_field is not None or type_name in reference.component_types
 
 
+class _TypeWalk(NamedTuple):
+    """One declared type with the attributes a walk over its components reads."""
+
+    component_type: ComponentType
+    references: ComponentReferences
+
+
+def _index_declared(declared: Iterable[ComponentType]) -> dict[str, _TypeWalk]:
+    return {
+        _normalise_type_name(component_type.name): _TypeWalk(
+            component_type, component_type.list_component_references()
+        )
+        for component_type in declared
+    }
+
+
+class _HeldReference(NamedTuple):
+    attribute: str
+    reference: FieldReference
+    value: MetadataValue
+
+
+def _iterate_held_references(
+    component: ComponentModel, held: _TypeWalk
+) -> Iterator[_HeldReference]:
+    """Each attribute of ``component`` that names another component, with its value.
+
+    A type whose port family grows such an attribute is read attribute by attribute, because
+    the name a family grows is not declared. Every other type is read by the names it
+    declares, which is the whole saving: a component holds about five attributes and a walk
+    needs one or two of them.
+    """
+    if held.references.has_grown_attributes:
+        yield from _iterate_every_attribute(component, held.component_type)
+        return
+    for attribute, reference in held.references.declared:
+        value = component.find_metadata_value(attribute)
+        if value is not None:
+            yield _HeldReference(attribute, reference, value)
+
+
+def _iterate_every_attribute(
+    component: ComponentModel, component_type: ComponentType
+) -> Iterator[_HeldReference]:
+    for attribute, value in component.metadata.items():
+        reference = component_type.find_reference(attribute)
+        if reference is not None and reference.kind is ReferenceKind.COMPONENT:
+            yield _HeldReference(attribute, reference, value)
+
+
 def list_referrers(
     components: Iterable[ComponentModel], declared: Iterable[ComponentType], target: ComponentKey
 ) -> list[Referrer]:
     """Every attribute of ``components`` whose value names ``target``, by the references
     ``declared`` states, sorted. A component of a type ``declared`` does not hold names
     nothing. Type names match lowercased, as a network matches them."""
-    by_type = {
-        _normalise_type_name(component_type.name): component_type for component_type in declared
-    }
+    by_type = _index_declared(declared)
     target_type = _normalise_type_name(target.component_type)
     return sorted(
         referrer
         for component in components
         if component.component_key != target
-        and (component_type := by_type.get(_normalise_type_name(component.component_type)))
-        for referrer in _iterate_referrers(component, component_type, target.name, target_type)
+        and (held := by_type.get(_normalise_type_name(component.component_type))) is not None
+        for referrer in _iterate_referrers(component, held, target.name, target_type)
     )
 
 
 def _iterate_referrers(
-    component: ComponentModel, component_type: ComponentType, name: str, target_type: str
+    component: ComponentModel, held: _TypeWalk, name: str, target_type: str
 ) -> Iterator[Referrer]:
-    held = component.metadata
-    for attribute, value in held.items():
+    for attribute, reference, value in _iterate_held_references(component, held):
         if value != name:
             continue
-        reference = component_type.find_reference(attribute)
-        if reference is None or reference.kind is not ReferenceKind.COMPONENT:
-            continue
-        if reference.type_from_field is not None:
-            chosen = held.get(reference.type_from_field)
-            names_type = isinstance(chosen, str) and _normalise_type_name(chosen) == target_type
-        else:
-            names_type = target_type in map(_normalise_type_name, reference.component_types)
-        if names_type:
-            yield Referrer(component_type.name, component.name, attribute, reference.strength)
+        if target_type in map(_normalise_type_name, _list_target_types(reference, component)):
+            yield Referrer(held.component_type.name, component.name, attribute, reference.strength)
 
 
 def list_dependents(
@@ -98,17 +142,7 @@ def list_dependents(
 ) -> list[ComponentKey]:
     """Every component of ``components`` that holds a required reference to ``target``, or
     to another such component, sorted by type and name. ``target`` is not one of them."""
-    held = list(components)
-    by_type = {
-        _normalise_type_name(component_type.name): component_type for component_type in declared
-    }
-    required_by: dict[tuple[str, str], list[ComponentKey]] = {}
-    for component in held:
-        component_type = by_type.get(_normalise_type_name(component.component_type))
-        if component_type is None:
-            continue
-        for named in _iterate_required_targets(component, component_type):
-            required_by.setdefault(named, []).append(component.component_key)
+    required_by = _index_required_referrers(components, declared)
     found: set[ComponentKey] = set()
     pending = [target]
     while pending:
@@ -120,21 +154,29 @@ def list_dependents(
     return sorted(found, key=lambda key: (key.component_type, key.name))
 
 
+def _index_required_referrers(
+    components: Iterable[ComponentModel], declared: Iterable[ComponentType]
+) -> dict[tuple[str, str], list[ComponentKey]]:
+    by_type = _index_declared(declared)
+    required_by: dict[tuple[str, str], list[ComponentKey]] = {}
+    for component in components:
+        held = by_type.get(_normalise_type_name(component.component_type))
+        if held is None:
+            continue
+        for named in _iterate_required_targets(component, held):
+            required_by.setdefault(named, []).append(component.component_key)
+    return required_by
+
+
 def _iterate_required_targets(
-    component: ComponentModel, component_type: ComponentType
+    component: ComponentModel, held: _TypeWalk
 ) -> Iterator[tuple[str, str]]:
-    values = component.metadata
-    for attribute, value in values.items():
+    for _, reference, value in _iterate_held_references(component, held):
         if not isinstance(value, str) or not value:
             continue
-        reference = component_type.find_reference(attribute)
-        if (
-            reference is None
-            or reference.kind is not ReferenceKind.COMPONENT
-            or reference.strength is not ReferenceStrength.REQUIRED
-        ):
+        if reference.strength is not ReferenceStrength.REQUIRED:
             continue
-        for target in _list_target_types(reference, values):
+        for target in _list_target_types(reference, component):
             yield _normalise_type_name(target), value
 
 
@@ -162,6 +204,41 @@ class UnresolvedReference(NamedTuple):
         )
 
 
+class _ResolvingKeys(NamedTuple):
+    """What a reference may name: the components a network holds, and the catalogue entries
+    an ``also_catalogue`` reference may name instead."""
+
+    held: set[tuple[str, str]]
+    catalogue: set[tuple[str, str]]
+
+    @classmethod
+    def read(
+        cls,
+        components: Iterable[ComponentModel],
+        standard_types: Mapping[str, Iterable[str]],
+    ) -> _ResolvingKeys:
+        return cls(
+            {
+                (_normalise_type_name(component.component_type), component.name)
+                for component in components
+            },
+            {
+                (_normalise_type_name(type_name), name)
+                for type_name, names in standard_types.items()
+                for name in names
+            },
+        )
+
+    def resolve(self, reference: FieldReference, value: str, targets: tuple[str, ...]) -> bool:
+        return any(
+            (_normalise_type_name(target), value) in self.held
+            or (
+                reference.also_catalogue and (_normalise_type_name(target), value) in self.catalogue
+            )
+            for target in targets
+        )
+
+
 def list_unresolved_references(
     components: Iterable[ComponentModel],
     declared: Iterable[ComponentType],
@@ -177,50 +254,26 @@ def list_unresolved_references(
     reference may name instead. A reference with no strength and an empty value are not
     checked."""
     held = list(components)
-    by_type = {
-        _normalise_type_name(component_type.name): component_type for component_type in declared
-    }
-    keys = {
-        (_normalise_type_name(component.component_type), component.name)
-        for component in (held if resolved_by is None else resolved_by)
-    }
-    catalogue = {
-        (_normalise_type_name(type_name), name)
-        for type_name, names in standard_types.items()
-        for name in names
-    }
+    by_type = _index_declared(declared)
+    keys = _ResolvingKeys.read(held if resolved_by is None else resolved_by, standard_types)
     return sorted(
         unresolved
         for component in held
-        if (component_type := by_type.get(_normalise_type_name(component.component_type)))
-        for unresolved in _iterate_unresolved_references(component, component_type, keys, catalogue)
+        if (walk := by_type.get(_normalise_type_name(component.component_type))) is not None
+        for unresolved in _iterate_unresolved_references(component, walk, keys)
     )
 
 
 def _iterate_unresolved_references(
-    component: ComponentModel,
-    component_type: ComponentType,
-    keys: set[tuple[str, str]],
-    catalogue: set[tuple[str, str]],
+    component: ComponentModel, held: _TypeWalk, keys: _ResolvingKeys
 ) -> Iterator[UnresolvedReference]:
-    values = component.metadata
-    for attribute, value in values.items():
-        if not isinstance(value, str) or not value:
+    for attribute, reference, value in _iterate_held_references(component, held):
+        if not isinstance(value, str) or not value or reference.strength is None:
             continue
-        reference = component_type.find_reference(attribute)
-        if (
-            reference is None
-            or reference.kind is not ReferenceKind.COMPONENT
-            or reference.strength is None
-        ):
-            continue
-        targets = _list_target_types(reference, values)
-        named = [(_normalise_type_name(target), value) for target in targets]
-        if named and not any(
-            key in keys or (reference.also_catalogue and key in catalogue) for key in named
-        ):
+        targets = _list_target_types(reference, component)
+        if targets and not keys.resolve(reference, value, targets):
             yield UnresolvedReference(
-                component_type.name,
+                held.component_type.name,
                 component.name,
                 attribute,
                 value,
@@ -229,10 +282,8 @@ def _iterate_unresolved_references(
             )
 
 
-def _list_target_types(
-    reference: FieldReference, values: dict[str, MetadataValue]
-) -> tuple[str, ...]:
+def _list_target_types(reference: FieldReference, component: ComponentModel) -> tuple[str, ...]:
     if reference.type_from_field is None:
         return reference.component_types
-    chosen = values.get(reference.type_from_field)
+    chosen = component.find_metadata_value(reference.type_from_field)
     return (chosen,) if isinstance(chosen, str) and chosen else ()

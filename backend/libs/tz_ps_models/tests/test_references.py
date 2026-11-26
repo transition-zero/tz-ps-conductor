@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from tz_ps_models.component import ComponentModel, ComponentType
+from tz_ps_models.component import ComponentModel, ComponentType, PortFamily
 from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.parameter import (
     FieldReference,
@@ -68,6 +68,36 @@ DECLARED = (
 )
 
 
+_NAMES_A_BUS = FieldReference(
+    kind=ReferenceKind.COMPONENT,
+    component_types=("Bus",),
+    strength=ReferenceStrength.REQUIRED,
+)
+
+_LINK = ComponentType(
+    name="Link",
+    framework_name="test_fw",
+    url_token="links",
+    parameter_types=(_field("bus1", _NAMES_A_BUS),),
+    port_families=(
+        PortFamily(
+            name="bus",
+            base="bus1",
+            input=True,
+            pattern=r"^bus(?:[2-9]|[1-9]\d+)(?![\s\S])",
+            references=_NAMES_A_BUS,
+        ),
+    ),
+)
+
+
+class _DefaultedGenerator(ComponentModel):
+    """A generated model declares every attribute of its type, each with the registry's
+    default, so a component that never wrote one still answers that default."""
+
+    bus: str = "ghost"
+
+
 def _component(component_type: str, name: str, **values: Any) -> ComponentModel:
     return ComponentModel(component_type=component_type, name=name, **values)
 
@@ -98,6 +128,30 @@ class TestListUnresolvedReferences:
         assert [(each.location, each.target_types) for each in unresolved] == [
             ("Shape.on_line.idx", ("Line",))
         ]
+
+    def test_an_attribute_a_port_family_grows_is_checked(self) -> None:
+        """A Link's ``bus2`` is not a declared name: the type's port family grows it, and the
+        pattern of that family is what says it names a Bus."""
+        # Arrange
+        components = [_component("Bus", "b"), _component("Link", "l", bus1="b", bus2="missing")]
+
+        # Act
+        unresolved = list_unresolved_references(components, (*DECLARED, _LINK), {})
+
+        # Assert
+        assert [each.location for each in unresolved] == ["Link.l.bus2"]
+
+    def test_a_reference_field_the_component_never_wrote_is_not_checked(self) -> None:
+        """The walk reads the values a component wrote, never the defaults its class
+        declares, so a field left unwritten names nothing to resolve."""
+        # Arrange
+        component = _DefaultedGenerator(component_type="Generator", name="g")
+
+        # Act
+        unresolved = list_unresolved_references([component], DECLARED, {})
+
+        # Assert
+        assert unresolved == []
 
     def test_a_shape_with_an_empty_component_field_is_not_checked(self) -> None:
         # Arrange

@@ -14,6 +14,7 @@ from typing import (
     TypeAlias,
     TypeGuard,
     TypeVar,
+    cast,
 )
 
 import numpy as np
@@ -53,6 +54,7 @@ from tz_ps_models.parameter import (
     FieldReference,
     Parameter,
     ParameterType,
+    ReferenceKind,
     SeriesSupport,
     ValueKind,
 )
@@ -771,6 +773,21 @@ class ComponentModel(NamedModel):
             return parameter.values
         return _as_float(getattr(self, attribute, None))
 
+    def find_metadata_value(self, attribute: str) -> MetadataValue | None:
+        """The value ``metadata`` holds for one attribute, without building that mapping.
+
+        A field the component never wrote holds no value, whatever default its class
+        declares, so a caller must not read one with ``getattr``.
+        """
+        extra = self.__pydantic_extra__
+        if extra is not None and attribute in extra:
+            held = extra[attribute]
+        elif attribute in self.model_fields_set and attribute not in NOT_ATTRIBUTES:
+            held = getattr(self, attribute, None)
+        else:
+            return None
+        return None if held is None or is_series_value(held) else cast("MetadataValue", held)
+
     def _serialize_curves(self) -> dict[str, dict[float, float]]:
         """A curve is written in the component body and has no other wire home, so
         it has to come back in one: a body read back must be a body that can be
@@ -1099,6 +1116,14 @@ _UNDESCRIBED_DISPLAY = ComponentTypeDisplay(
 )
 
 
+class ComponentReferences(NamedTuple):
+    """Where a walk over components of one type finds a reference to another component: the
+    attributes the type declares, and whether a port family grows more."""
+
+    declared: tuple[tuple[str, FieldReference], ...]
+    has_grown_attributes: bool
+
+
 class ComponentType(NamedModel):
     """a type of component within a Framework"""
 
@@ -1169,6 +1194,22 @@ class ComponentType(NamedModel):
             return self._parameter_types_by_name[attribute].references
         family = self._find_family(attribute)
         return None if family is None else family.references
+
+    def list_component_references(self) -> ComponentReferences:
+        """Every attribute this type declares that can name a component, with its reference,
+        and whether a port family grows such an attribute too."""
+        return ComponentReferences(
+            tuple(
+                (parameter_type.name, parameter_type.references)
+                for parameter_type in self.parameter_types
+                if parameter_type.references is not None
+                and parameter_type.references.kind is ReferenceKind.COMPONENT
+            ),
+            any(
+                family.references is not None and family.references.kind is ReferenceKind.COMPONENT
+                for family in self.port_families
+            ),
+        )
 
     def is_output_attribute(self, attribute: str) -> bool:
         memo = self._parameter_type_memo
