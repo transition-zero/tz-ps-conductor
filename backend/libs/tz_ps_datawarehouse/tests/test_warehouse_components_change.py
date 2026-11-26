@@ -380,6 +380,7 @@ class TestAComponentsChange:
         self, warehouse: NetworkWarehouse
     ) -> None:
         # Arrange
+        warehouse.update(KEY, ComponentsChange(constraints=(CAP,)), "add a constraint")
         before = warehouse.get_record(KEY).version.version_id
 
         # Act
@@ -387,6 +388,8 @@ class TestAComponentsChange:
 
         # Assert
         assert info.version_id != before
+        assert warehouse.get_record(KEY).constraints == ()
+        assert warehouse.get_version(KEY, version_id=info.version_id).network.constraints == ()
 
     @pytest.mark.usefixtures("needs_series")
     def test_it_reaches_where_non_versioned_reads_the_network(

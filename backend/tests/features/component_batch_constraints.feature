@@ -17,6 +17,7 @@ Feature: Custom constraints in a component batch
     When the network's versions are counted
     And {"operations": [{"op": "create", "type": "generators", "name": "wind", "body": {"bus": "zone_1", "p_nom": 50.0}}], "constraints": [{"name": "wind_cap", "expression": "sum(Generator[name=\"wind\"].p_nom) <= 80", "description": "Wind stays small"}]} is sent as a batch to "acme"/"baseline"
     Then the API answers 200
+    And the response is served as application/json
     And the batch answers "Generator wind"
     And the version the body reports is the current version of network "baseline" of "acme"
     And the warehouse took 1 network write
@@ -35,6 +36,7 @@ Feature: Custom constraints in a component batch
     And the network writes the warehouse takes are counted
     When {"operations": [], "constraints": [{"name": "cap", "expression": "sum(Generator.p_nom) <= 500"}]} is sent as a batch to "acme"/"baseline"
     Then the API answers 200
+    And the response is served as application/json
     And the ETag names the version the body reports
     And the version the body reports is the current version of network "baseline" of "acme"
     And the warehouse took 1 network write
@@ -52,6 +54,7 @@ Feature: Custom constraints in a component batch
     When the constraints of the network are replaced with [{"name": "cap", "expression": "sum(Generator.p_nom) <= 500"}]
     And {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"marginal_cost": 40.0}}]} is sent as a batch to "acme"/"baseline"
     Then the API answers 200
+    And the response is served as application/json
     When network "baseline" of "acme" is fetched
     Then the network reports the constraints [{"name": "cap", "expression": "sum(Generator.p_nom) <= 500", "description": ""}]
 
@@ -61,6 +64,7 @@ Feature: Custom constraints in a component batch
     When the constraints of the network are replaced with [{"name": "cap", "expression": "sum(Generator.p_nom) <= 500"}]
     And {"operations": [], "constraints": []} is sent as a batch to "acme"/"baseline"
     Then the API answers 200
+    And the response is served as application/json
     When network "baseline" of "acme" is fetched
     Then the network reports the constraints []
 
@@ -71,6 +75,7 @@ Feature: Custom constraints in a component batch
     And the network's current version is remembered
     And {"operations": [], "constraints": [{"name": "cap", "expression": "sum(Generator.p_nom) <= 500", "description": ""}]} is sent as a batch to "acme"/"baseline"
     Then the API answers 200
+    And the response is served as application/json
     And the body names the version that was remembered
     And the network is still at the version that was remembered
 
@@ -103,9 +108,11 @@ Feature: Custom constraints in a component batch
     And project "acme" holds network "baseline" over 2 timesteps
     When {"operations": [], "constraints": [{"name": "co2", "expression": "Generator[\"gas\"].carrier.co2_emissions >= 0"}]} is sent as a batch to "acme"/"baseline"
     Then the API answers 422
+    And the response is served as application/problem+json
     And the problem is a "invalid-constraints"
     When {"operations": [{"op": "create", "type": "carriers", "name": "gas"}, {"op": "update", "type": "generators", "name": "gas", "body": {"carrier": "gas"}}], "constraints": [{"name": "co2", "expression": "Generator[\"gas\"].carrier.co2_emissions >= 0"}]} is sent as a batch to "acme"/"baseline"
     Then the API answers 200
+    And the response is served as application/json
     When network "baseline" of "acme" is fetched
     Then the network reports the constraints [{"name": "co2", "expression": "Generator[\"gas\"].carrier.co2_emissions >= 0", "description": ""}]
     When "generators/gas" of "acme"/"baseline" is looked up in its type's list
@@ -118,6 +125,7 @@ Feature: Custom constraints in a component batch
     And the network's current version is remembered
     And {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"carrier": null}}], "constraints": [{"name": "co2", "expression": "Generator[\"gas\"].carrier.co2_emissions >= 0"}]} is sent as a batch to "acme"/"baseline"
     Then the API answers 422
+    And the response is served as application/problem+json
     And the problem is a "invalid-constraints"
     And the refusal locates "body.constraints.0.expression" from 17 to 24
     And the network is still at the version that was remembered
@@ -128,6 +136,7 @@ Feature: Custom constraints in a component batch
     And the constraints of "acme"/"baseline" become [{"name": "theirs", "expression": "sum(Generator.p_nom) <= 400"}] just before the next batch writes
     When {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"marginal_cost": 40.0}}], "constraints": [{"name": "mine", "expression": "sum(Generator.p_nom) <= 500"}]} is sent as a batch to "acme"/"baseline"
     Then the API answers 409
+    And the response is served as application/problem+json
     And the problem is a "version-conflict"
     When network "baseline" of "acme" is fetched
     Then the network reports the constraints [{"name": "theirs", "expression": "sum(Generator.p_nom) <= 400", "description": ""}]
@@ -143,6 +152,7 @@ Feature: Custom constraints in a component batch
     And the constraints of "acme"/"baseline" become [{"name": "theirs", "expression": "sum(Generator.p_nom) <= 400"}] just before the next batch writes
     When {"operations": [], "constraints": []} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": [0.25, 0.75]}}}
     Then the API answers 409
+    And the response is served as application/problem+json
     And the problem is a "version-conflict"
     When network "baseline" of "acme" is fetched
     Then the network reports the constraints [{"name": "theirs", "expression": "sum(Generator.p_nom) <= 400", "description": ""}]
@@ -159,6 +169,7 @@ Feature: Custom constraints in a component batch
     And the constraints of "acme"/"baseline" become [{"name": "theirs", "expression": "sum(Generator.p_nom) <= 400"}] just before the next batch writes
     And {"operations": [], "constraints": []} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": [0.25, 0.75]}}}
     Then the API answers 409
+    And the response is served as application/problem+json
     And the problem is a "version-conflict"
 
     Examples:
@@ -172,6 +183,7 @@ Feature: Custom constraints in a component batch
     When generator "gas" of "acme"/"baseline" is deleted just before the next batch writes
     And {"operations": [], "constraints": []} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": [0.25, 0.75]}}}
     Then the API answers 409
+    And the response is served as application/problem+json
     And the problem is a "version-conflict"
 
     Examples:
@@ -187,6 +199,7 @@ Feature: Custom constraints in a component batch
     And the constraints of "acme"/"baseline" become [{"name": "theirs", "expression": "sum(Generator.p_nom) <= 400"}] just before the next batch writes
     And {"operations": [], "constraints": []} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": [0.25, 0.75]}}}, if it is still at version "read"
     Then the API answers 412
+    And the response is served as application/problem+json
     And the problem is a "precondition-failed"
 
   Scenario: A batch with constraints whose read another save overtook is refused, though its If-Match names the current version
@@ -198,6 +211,7 @@ Feature: Custom constraints in a component batch
     And the next batch reads version "old" of "acme"/"baseline" as the current one
     And {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"p_nom": 120.0}}], "constraints": [{"name": "cap", "expression": "sum(Generator.p_nom) <= 500"}]} is sent as a batch to "acme"/"baseline", if it is still at version "now"
     Then the API answers 412
+    And the response is served as application/problem+json
     And the problem is a "precondition-failed"
     When "generators/gas" of "acme"/"baseline" is looked up in its type's list
     Then the listed component carries "marginal_cost" as 40.0
@@ -211,6 +225,7 @@ Feature: Custom constraints in a component batch
     And the next batch reads version "old" of "acme"/"baseline" as the current one
     And {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"p_nom": 120.0}}], "constraints": [{"name": "cap", "expression": "sum(Generator.p_nom) <= 500"}]} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": [0.25, 0.75]}}}, if it is still at version "now"
     Then the API answers 412
+    And the response is served as application/problem+json
     And the problem is a "precondition-failed"
     When "generators/gas" of "acme"/"baseline" is looked up in its type's list
     Then the listed component carries "marginal_cost" as 40.0
@@ -222,6 +237,7 @@ Feature: Custom constraints in a component batch
     And "generators/gas" of "acme"/"baseline" is updated in a batch with {"marginal_cost": 40.0}
     And {"operations": [{"op": "create", "type": "generators", "name": "g", "body": {"bus": "nowhere"}}], "constraints": []} is sent as a batch to "acme"/"baseline", if it is still at version "read"
     Then the API answers 422
+    And the response is served as application/problem+json
     And the problem is a "invalid-network-values"
     And the refusal locates "operations[0].bus"
 
@@ -232,6 +248,7 @@ Feature: Custom constraints in a component batch
     And "generators/gas" of "acme"/"baseline" is updated in a batch with {"marginal_cost": 40.0}
     And {"operations": [{"op": "create", "type": "generators", "name": "g", "body": {"bus": "nowhere"}}], "constraints": []} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": [0.25, 0.75]}}}, if it is still at version "read"
     Then the API answers 422
+    And the response is served as application/problem+json
     And the problem is a "invalid-network-values"
     And the refusal locates "operations[0].bus"
 
@@ -244,6 +261,7 @@ Feature: Custom constraints in a component batch
     And the next batch reads version "old" of "acme"/"baseline" as the current one
     And {"operations": [{"op": "create", "type": "generators", "name": "g", "body": {"bus": "nowhere"}}], "constraints": []} is sent as a batch to "acme"/"baseline", if it is still at version "now"
     Then the API answers 422
+    And the response is served as application/problem+json
     And the problem is a "invalid-network-values"
     And the refusal locates "operations[0].bus"
 
@@ -253,6 +271,7 @@ Feature: Custom constraints in a component batch
     When generator "gas" of "acme"/"baseline" is deleted after the next form checks its base, before it reads its upload
     And {"operations": [], "constraints": []} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": "unreadable"}}}
     Then the API answers 409
+    And the response is served as application/problem+json
     And the problem is a "version-conflict"
 
     Examples:
@@ -268,6 +287,7 @@ Feature: Custom constraints in a component batch
     And "generators/gas" of "acme"/"baseline" is updated in a batch with {"marginal_cost": 40.0}
     And {"operations": [], "constraints": []} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": [0.25, 0.75]}}}, if it is still at version "old"
     Then the API answers 200
+    And the response is served as application/json
     And the version the body reports is the current version of network "baseline" of "acme"
 
   Scenario Outline: A batch sent with an unreadable series loses to a delete that lands while it is applied, on a <backend> warehouse
@@ -276,6 +296,7 @@ Feature: Custom constraints in a component batch
     When generator "gas" of "acme"/"baseline" is deleted just before the next batch writes
     And {"operations": [], "constraints": []} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": "unreadable"}}}
     Then the API answers 409
+    And the response is served as application/problem+json
     And the problem is a "version-conflict"
 
     Examples:
@@ -290,6 +311,7 @@ Feature: Custom constraints in a component batch
     And "generators/gas" of "acme"/"baseline" is updated in a batch with {"marginal_cost": 40.0}
     And {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"p_nom": 120.0}}], "constraints": []} is sent as a batch to "acme"/"baseline", if it is still at version "old"
     Then the API answers 412
+    And the response is served as application/problem+json
     And the problem is a "precondition-failed"
     And the problem detail names version "old" as the If-Match
     And the problem detail names the current version of network "baseline" of "acme" as the one it is at
@@ -303,6 +325,7 @@ Feature: Custom constraints in a component batch
     And "generators/gas" of "acme"/"baseline" is updated in a batch with {"marginal_cost": 40.0}
     And {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"p_nom": 120.0}}], "constraints": []} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": [0.25, 0.75]}}}, if it is still at version "old"
     Then the API answers 412
+    And the response is served as application/problem+json
     And the problem is a "precondition-failed"
     And the problem detail names version "old" as the If-Match
     When "generators/gas" of "acme"/"baseline" is looked up in its type's list
@@ -315,6 +338,7 @@ Feature: Custom constraints in a component batch
     And "generators/gas" of "acme"/"baseline" is updated in a batch with {"marginal_cost": 40.0}
     And {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"p_nom": 120.0}}]} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": "unreadable"}}}, if it is still at version "read"
     Then the API answers 422
+    And the response is served as application/problem+json
     And the problem is a "malformed-series-change"
 
   Scenario: A batch without constraints that leaves a held constraint naming nothing is refused at it whatever If-Match names
@@ -325,6 +349,7 @@ Feature: Custom constraints in a component batch
     And "generators/gas" of "acme"/"baseline" is updated in a batch with {"marginal_cost": 40.0}
     And {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"carrier": null}}]} is sent as a batch to "acme"/"baseline", if it is still at version "read"
     Then the API answers 422
+    And the response is served as application/problem+json
     And the problem is a "invalid-constraints"
     And the refusal locates "body.constraints.0.expression" from 17 to 24
 
@@ -336,6 +361,7 @@ Feature: Custom constraints in a component batch
     And "generators/gas" of "acme"/"baseline" is updated in a batch with {"marginal_cost": 40.0}
     And {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"carrier": null}}]} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": [0.25, 0.75]}}}, if it is still at version "read"
     Then the API answers 422
+    And the response is served as application/problem+json
     And the problem is a "invalid-constraints"
     And the refusal locates "body.constraints.0.expression" from 17 to 24
 
@@ -346,6 +372,7 @@ Feature: Custom constraints in a component batch
     And "generators/gas" of "acme"/"baseline" is updated in a batch with {"marginal_cost": 40.0}
     And {"operations": [{"op": "create", "type": "generators", "name": "g", "body": {"bus": "nowhere"}}]} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": [0.25, 0.75]}}}, if it is still at version "read"
     Then the API answers 412
+    And the response is served as application/problem+json
     And the problem is a "precondition-failed"
 
   Scenario Outline: A constraint with an error refuses the whole batch, located at the constraint, on a <backend> warehouse
@@ -354,6 +381,7 @@ Feature: Custom constraints in a component batch
     And the network's current version is remembered
     When {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"marginal_cost": 40.0}}], "constraints": [{"name": "fine", "expression": "sum(Generator.p_nom) >= 5"}, {"name": "broken", "expression": "sum(Generator.p_nom) > 5"}]} is sent as a batch to "acme"/"baseline"
     Then the API answers 422
+    And the response is served as application/problem+json
     And the problem is a "invalid-constraints"
     And the refusal locates "body.constraints.1.expression" from 21 to 22
     And the refusal says "Use `>=`"
@@ -373,6 +401,7 @@ Feature: Custom constraints in a component batch
     And "generators/gas" of "acme"/"baseline" is updated in a batch with {"marginal_cost": 40.0}
     And {"operations": [], "constraints": [{"name": "broken", "expression": "sum(Generator.p_nom) > 5"}]} is sent as a batch to "acme"/"baseline", if it is still at version "read"
     Then the API answers 412
+    And the response is served as application/problem+json
     And the problem is a "precondition-failed"
     And the problem detail names version "read" as the If-Match
 
@@ -381,6 +410,7 @@ Feature: Custom constraints in a component batch
     And project "acme" holds network "baseline" over 2 timesteps
     When {"operations": []} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": [0.25, 0.75]}}}
     Then the API answers 422
+    And the response is served as application/problem+json
     And the problem is a "validation-failed"
     And the refusal locates "body.batch.operations"
     And the refusal says "List should have at least 1 item after validation, not 0"
@@ -391,6 +421,7 @@ Feature: Custom constraints in a component batch
     And the network's current version is remembered
     When {"operations": [], "constraints": [{"name": "cap", "expression": "sum(X.x) <= 5"}]} is sent as a batch to "acme"/"baseline"
     Then the API answers 422
+    And the response is served as application/problem+json
     And the problem is a "constraints-not-supported"
     And the network is still at the version that was remembered
 
@@ -399,6 +430,7 @@ Feature: Custom constraints in a component batch
     And project "acme" holds network "baseline" over 2 timesteps
     When <body> is sent as a batch to "acme"/"baseline"
     Then the API answers 422
+    And the response is served as application/problem+json
     And the problem is a "validation-failed"
     And the refusal locates "<location>"
 
@@ -416,6 +448,7 @@ Feature: Custom constraints in a component batch
     When the network's versions are counted
     And {"operations": [{"op": "create", "type": "generators", "name": "solar", "body": {"bus": "zone_1", "p_nom": 50.0}}], "constraints": [{"name": "solar_cap", "expression": "sum(Generator[name=\"solar\"].p_nom) <= 80"}]} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"solar": [0.25, 0.75]}}}
     Then the API answers 200
+    And the response is served as application/json
     And the warehouse took 1 network write
     And the network holds <versions>
     And the generators series p_max_pu of "solar" reads 0.25 then 0.75
@@ -432,6 +465,7 @@ Feature: Custom constraints in a component batch
     And project "acme" holds network "baseline" over 2 timesteps
     When {"operations": [], "constraints": [{"name": "cap", "expression": "sum(Generator.p_nom) <= 500"}]} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": [0.25, 0.75]}}}
     Then the API answers 200
+    And the response is served as application/json
     And the generators series p_max_pu of "gas" reads 0.25 then 0.75
     When network "baseline" of "acme" is fetched
     Then the network reports the constraints [{"name": "cap", "expression": "sum(Generator.p_nom) <= 500", "description": ""}]
@@ -442,6 +476,7 @@ Feature: Custom constraints in a component batch
     And the network's current version is remembered
     When {"operations": [], "constraints": [{"name": "broken", "expression": "sum(Generator.p_nom) > 5"}]} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": [0.25, 0.75]}}}
     Then the API answers 422
+    And the response is served as application/problem+json
     And the problem is a "invalid-constraints"
     And the refusal locates "body.constraints.0.expression" from 21 to 22
     And the network is still at the version that was remembered

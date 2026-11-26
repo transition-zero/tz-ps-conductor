@@ -100,11 +100,15 @@ def _(
     """Another save overtakes the batch's read before it writes."""
     original = Project.get_network_without_series_values
     read = VersionId(versions_context.by_label[label])
+    pending = [True]
 
     def get_network_without_series_values(
         self: Project, name: str, *, version_id: VersionId | None = None
     ) -> Any:
-        return original(self, name, version_id=read if version_id is None else version_id)
+        if pending and version_id is None and (self.name, name) == (project, network):
+            pending.clear()
+            return original(self, name, version_id=read)
+        return original(self, name, version_id=version_id)
 
     monkeypatch.setattr(
         Project, "get_network_without_series_values", get_network_without_series_values
