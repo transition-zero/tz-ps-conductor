@@ -92,7 +92,9 @@ def build_git_workflows(root: Path) -> GitJsonWorkflowWarehouse:
         GitJsonWorkflowWarehouse,
     )
 
-    return GitJsonWorkflowWarehouse(root, partial(has_json_project, root))
+    # The finisher is a no-op: this warehouse is built inside the roll-forward, so a
+    # write of its own that finished the renames again would recurse.
+    return GitJsonWorkflowWarehouse(root, partial(has_json_project, root), lambda project: None)
 
 
 def build_intent_ref(old: str) -> str:

@@ -10,6 +10,7 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkSnapshotWeightingsQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
+	getGetNetworkMapMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getGetNetworkSnapshotWeightingsMockHandler,
@@ -26,8 +27,11 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
-import { HttpResponse } from "msw";
+import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
+import { BASEMAP_FALLBACK } from "@/features/map/constants";
+import { fireMapEvent, mapDouble } from "@/test/maplibre";
+import { networkMap, serveMap } from "@/test/network-map";
 import {
 	act,
 	renderWithRouter,
@@ -60,30 +64,66 @@ let versions: NetworkVersion[];
 let runs: Run[];
 let weightings: NetworkSnapshotWeightingsWeightings;
 let weightingsAsked: (string | null)[];
+let mapAsked: URL[];
+
+const PLOTTED = networkMap({
+	buses: [
+		{ name: "North", x: 10, y: 54 },
+		{ name: "South", x: 11.5, y: 48 },
+	],
+	lines: [{ name: "n-s", bus0: "North", bus1: "South", s_nom: 500 }],
+});
+
+const MOVED = networkMap({
+	buses: [
+		{ name: "East", x: 139.7, y: 35.7 },
+		{ name: "West", x: 135.5, y: 34.7 },
+	],
+});
+
+function drawnBusNames() {
+	const buses = mapDouble.sources.get("buses") as unknown as
+		| { data: { features: { properties: { name: string } }[] } }
+		| undefined;
+	return buses?.data.features.map((f) => f.properties.name);
+}
 
 function page<T>(items: T[]) {
 	return { items, total: items.length, limit: 200, offset: 0 };
 }
 
+const NODES = { slug: "nodes", rank: 10 } as const;
+const BRANCHES = { slug: "branches", rank: 20 } as const;
+const SUPPLY = { slug: "supply_and_demand", rank: 30 } as const;
+const STORAGE = { slug: "storage", rank: 40 } as const;
+const NETWORK_SECTION = { slug: "network", rank: 50 } as const;
+const TECHNOLOGIES = { slug: "technologies", rank: 20 } as const;
+const CALLIOPE_NETWORK = { slug: "network", rank: 30 } as const;
+
+function display(
+	glyph: ComponentTypeDisplay["glyph"],
+	rank: number,
+	visibility: ComponentTypeDisplay["visibility"],
+	section: ComponentTypeDisplay["section"],
+): ComponentTypeDisplay {
+	return { glyph, rank, visibility, section, parent: null };
+}
+
 const DISPLAYS: Record<string, ComponentTypeDisplay> = {
-	buses: { glyph: "node", rank: 10, visibility: "always" },
-	lines: { glyph: "line", rank: 20, visibility: "always" },
-	links: { glyph: "link", rank: 30, visibility: "when_present" },
-	transformers: { glyph: "transformer", rank: 40, visibility: "when_present" },
-	generators: { glyph: "generator", rank: 50, visibility: "always" },
-	loads: { glyph: "load", rank: 60, visibility: "always" },
-	storage_units: { glyph: "storage_unit", rank: 70, visibility: "always" },
-	stores: { glyph: "store", rank: 80, visibility: "when_present" },
-	carriers: { glyph: "carrier", rank: 90, visibility: "on_expand" },
-	global_constraints: {
-		glyph: "constraint",
-		rank: 100,
-		visibility: "on_expand",
-	},
-	nodes: { glyph: "node", rank: 10, visibility: "always" },
-	techs: { glyph: "technology", rank: 20, visibility: "always" },
-	tech_nodes: { glyph: "technology", rank: 30, visibility: "always" },
-	globals: { glyph: "constraint", rank: 40, visibility: "on_expand" },
+	buses: display("node", 10, "always", NODES),
+	lines: display("line", 20, "always", BRANCHES),
+	links: display("link", 30, "when_present", BRANCHES),
+	transformers: display("transformer", 40, "when_present", BRANCHES),
+	generators: display("generator", 50, "always", SUPPLY),
+	loads: display("load", 60, "always", SUPPLY),
+	storage_units: display("storage_unit", 70, "always", STORAGE),
+	stores: display("store", 80, "when_present", STORAGE),
+	carriers: display("carrier", 90, "always", NETWORK_SECTION),
+	global_constraints: display("constraint", 100, "always", NETWORK_SECTION),
+	nodes: display("node", 10, "always", NODES),
+	techs: display("technology", 20, "always", TECHNOLOGIES),
+	tech_nodes: display("technology", 30, "always", TECHNOLOGIES),
+	globals: display("constraint", 40, "on_expand", CALLIOPE_NETWORK),
 };
 
 function typeSummary(token: string): ComponentTypeSummary {
@@ -91,11 +131,9 @@ function typeSummary(token: string): ComponentTypeSummary {
 		url_token: token,
 		component_type: token,
 		field_count: 1,
-		display: DISPLAYS[token] ?? {
-			glyph: "generic",
-			rank: 0,
-			visibility: "always",
-		},
+		display:
+			DISPLAYS[token] ??
+			display("generic", 0, "always", { slug: "other", rank: 0 }),
 	};
 }
 
@@ -161,6 +199,7 @@ beforeEach(() => {
 	runs = [];
 	weightings = { objective: hourly(24).map(() => 1) };
 	weightingsAsked = [];
+	mapAsked = serveMap(PLOTTED);
 	server.use(
 		getGetNetworkMockHandler(({ request }) =>
 			new URL(request.url).searchParams.get("version") === "v1"
@@ -190,7 +229,13 @@ beforeEach(() => {
 			component_type: String(params.type),
 			url_token: String(params.type),
 			fields: [],
-			display: { glyph: "generic", rank: 0, visibility: "always" },
+			display: {
+				glyph: "generic",
+				rank: 0,
+				visibility: "always",
+				section: { slug: "other", rank: 0 },
+				parent: null,
+			},
 			port_families: [],
 			referenced_by: [],
 		})),
@@ -206,6 +251,7 @@ beforeEach(() => {
 				detail: "",
 				formats: [],
 			},
+			mcp_server: { is_available: false, reason: "configured", detail: "" },
 		}),
 	);
 });
@@ -256,6 +302,8 @@ test("a PyPSA network lists the design's types in its order, Links, Transformers
 		"Generators 6",
 		"Loads 5",
 		"Storage units 2",
+		"Carriers 3",
+		"Global constraints 0",
 		"All components 22",
 	]);
 	const box = await panel();
@@ -343,9 +391,9 @@ test("Show all types adds every other declared type, in the framework's order, w
 		"Global constraints 0",
 		"All components 22",
 	]);
-	expect(box.getByRole("link", { name: "Carriers 3" })).toHaveAttribute(
+	expect(box.getByRole("link", { name: "Transformers 0" })).toHaveAttribute(
 		"href",
-		`${NETWORK}/components/carriers`,
+		`${NETWORK}/components/transformers`,
 	);
 	await userEvent.click(box.getByRole("button", { name: "Show fewer" }));
 	expect(await components()).toEqual(collapsed);
@@ -427,10 +475,6 @@ test("an earlier version's expanded rows keep its version in their links", async
 	await userEvent.click(box.getByRole("button", { name: "Show all types" }));
 
 	// Assert
-	expect(box.getByRole("link", { name: "Carriers 3" })).toHaveAttribute(
-		"href",
-		`${at}/components/carriers`,
-	);
 	expect(box.getByRole("link", { name: "Stores 0" })).toHaveAttribute(
 		"href",
 		`${at}/components/stores`,
@@ -467,6 +511,219 @@ test("the Network card of a network without buses says how to add one", async ()
 	const card = await networkCard();
 	expect(await card.findByText("No buses yet.")).toBeVisible();
 	expect(card.getByText("Add one in Components.")).toBeVisible();
+	expect(card.queryByTestId("map")).toBeNull();
+	expect(card.queryByRole("link", { name: "Open the map" })).toBeNull();
+	expect(mapAsked).toEqual([]);
+});
+
+test("the Network card previews the network's map, still, with the counts chip", async () => {
+	// Arrange
+	current = {
+		...current,
+		component_counts: { buses: 5, lines: 6, links: 1, transformers: 2 },
+	};
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const card = await networkCard();
+	expect(await card.findByTestId("map")).toBeVisible();
+	const buses = mapDouble.sources.get("buses") as unknown as {
+		data: { features: { properties: { name: string } }[] };
+	};
+	expect(buses.data.features.map((f) => f.properties.name)).toEqual([
+		"North",
+		"South",
+	]);
+	expect(mapDouble.props?.interactive).toBe(false);
+	expect(mapDouble.attribution?.position).toBe("bottom-right");
+	expect(card.getByText("5 buses · 9 branches")).toBeVisible();
+	expect(mapAsked.map((url) => url.searchParams.get("version"))).toEqual([
+		"v2",
+	]);
+});
+
+test("the map preview is one link to the Map tab, on the current version and on an earlier one", async () => {
+	// Act
+	const { unmount } = await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(
+		await (await networkCard()).findByRole("link", { name: "Open the map" }),
+	).toHaveAttribute("href", `${NETWORK}/map`);
+	unmount();
+
+	// Act
+	const at = `${NETWORK}/versions/v1`;
+	await renderWithRouter({ initialLocation: at });
+
+	// Assert
+	expect(
+		await (await networkCard()).findByRole("link", { name: "Open the map" }),
+	).toHaveAttribute("href", `${at}/map`);
+	expect(mapAsked.at(-1)?.searchParams.get("version")).toBe("v1");
+});
+
+test("a network whose buses have no coordinates says so beside its counts, with no map", async () => {
+	// Arrange
+	serveMap(networkMap({ buses: [{ name: "Nowhere", x: 0, y: 0 }] }));
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const card = await networkCard();
+	expect(
+		await card.findByText("This network's buses have no coordinates"),
+	).toBeVisible();
+	expect(card.getByText("5 buses · 1 branch")).toBeVisible();
+	expect(card.queryByTestId("map")).toBeNull();
+	expect(card.queryByRole("link", { name: "Open the map" })).toBeNull();
+});
+
+for (const [status, type] of [
+	[500, "/problems/internal"],
+	[422, "/problems/map-not-supported"],
+] as const)
+	test(`a ${status} map read leaves the Network card its counts, with no map and no error`, async () => {
+		// Arrange
+		server.use(
+			http.get("*/projects/:project/networks/:name/map", () =>
+				problem(status, type, "The map is unavailable."),
+			),
+		);
+
+		// Act
+		await renderWithRouter({ initialLocation: NETWORK });
+
+		// Assert
+		const card = await networkCard();
+		await waitFor(() =>
+			expect(
+				card.queryByRole("status", { name: "Loading the map" }),
+			).toBeNull(),
+		);
+		expect(card.getByText("5 buses · 1 branch")).toBeVisible();
+		expect(card.queryByTestId("map")).toBeNull();
+		expect(card.queryByText("The map is unavailable.")).toBeNull();
+		expect(card.queryByRole("button", { name: "Try again" })).toBeNull();
+	});
+
+test("a device without WebGL leaves the Network card its counts, with no map", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: NETWORK });
+	const card = await networkCard();
+	await card.findByTestId("map");
+	const error = Object.assign(new Error("WebGL2 is required"), {
+		name: "GPUInitializationError",
+	});
+
+	// Act
+	act(() => fireMapEvent("onError", { error }));
+
+	// Assert
+	expect(card.getByText("5 buses · 1 branch")).toBeVisible();
+	expect(card.queryByTestId("map")).toBeNull();
+	expect(card.queryByRole("link", { name: "Open the map" })).toBeNull();
+});
+
+test("a basemap that fails to load leaves the map preview its network on a blank ground", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: NETWORK });
+	const card = await networkCard();
+	await card.findByTestId("map");
+
+	// Act
+	act(() => fireMapEvent("onError", { error: new Error("style failed") }));
+
+	// Assert
+	expect(mapDouble.props?.mapStyle).toBe(BASEMAP_FALLBACK);
+	expect(card.getByRole("link", { name: "Open the map" })).toBeVisible();
+});
+
+test("a new current version keeps the map preview drawn while its map loads, then draws the new one", async () => {
+	// Arrange
+	const { queryClient } = await renderWithRouter({ initialLocation: NETWORK });
+	const card = await networkCard();
+	await card.findByTestId("map");
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	const asked: (string | null)[] = [];
+	server.use(
+		getGetNetworkMapMockHandler(async ({ request }) => {
+			asked.push(new URL(request.url).searchParams.get("version"));
+			await answered;
+			return { ...MOVED, version_id: "v3" };
+		}),
+	);
+
+	// Act
+	current = { ...current, version_id: "v3" };
+	await act(() => queryClient.invalidateQueries());
+
+	// Assert
+	await waitFor(() => expect(asked).toContain("v3"));
+	expect(card.queryByRole("status", { name: "Loading the map" })).toBeNull();
+	expect(drawnBusNames()).toEqual(["North", "South"]);
+	answer();
+	await waitFor(() => expect(drawnBusNames()).toEqual(["East", "West"]));
+	expect(mapDouble.mounts).toBe(1);
+});
+
+test("returning to a cached earlier version fits the preview to that version's buses", async () => {
+	// Arrange
+	versions = [version("v0", 0), ...versions];
+	server.use(
+		getGetNetworkMapMockHandler(({ request }) =>
+			new URL(request.url).searchParams.get("version") === "v1"
+				? PLOTTED
+				: MOVED,
+		),
+	);
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/versions/v1`,
+	});
+	await (await networkCard()).findByTestId("map");
+	const v1Bounds = mapDouble.built?.initialViewState?.bounds;
+	await act(() => router.history.push(`${NETWORK}/versions/v0`));
+	await waitFor(() => expect(drawnBusNames()).toEqual(["East", "West"]));
+
+	// Act
+	await act(() => router.history.push(`${NETWORK}/versions/v1`));
+
+	// Assert
+	await waitFor(() => expect(drawnBusNames()).toEqual(["North", "South"]));
+	expect(mapDouble.built?.initialViewState?.bounds).toEqual(v1Bounds);
+});
+
+test("a skeleton holds the map preview's place while the map loads", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		getGetNetworkMapMockHandler(async () => {
+			await answered;
+			return PLOTTED;
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const card = await networkCard();
+	expect(
+		await card.findByRole("status", { name: "Loading the map" }),
+	).toBeVisible();
+	expect(card.queryByTestId("map")).toBeNull();
+	answer();
+	expect(await card.findByTestId("map")).toBeVisible();
+	expect(card.queryByRole("status", { name: "Loading the map" })).toBeNull();
 });
 
 test("the facts name the project, the version, the time axis and when the network was updated", async () => {

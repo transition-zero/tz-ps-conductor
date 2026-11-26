@@ -22,6 +22,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from tz_ps_models import (
+    StorableText,
     VersionId,
     WorkflowCopiedFrom,
     WorkflowKey,
@@ -29,9 +30,11 @@ from tz_ps_models import (
     WorkflowSave,
     WorkflowVersionInfo,
     hash_workflow_code,
+    validate_storable_text,
 )
 
 from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _json_rename
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_workflow_code_directory,
     build_workflow_code_path,
@@ -43,6 +46,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     write_atomically,
     write_atomically_under_a_held_lock,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_gate import project_lock
 from tz_ps_datawarehouse.errors import (
     CorruptRecordError,
     ProjectNotFoundError,
@@ -63,8 +67,8 @@ class StoredWorkflowDocument(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    project: str
-    name: str
+    project: StorableText
+    name: StorableText
     created_at: datetime
     versions: Annotated[tuple[WorkflowVersionInfo, ...], Field(min_length=1)]
     """At least one: a document with none would raise an IndexError from ``current``
@@ -96,33 +100,52 @@ ProjectExists = Callable[[str], bool]
 """Whether a project record is there. A callable rather than the project warehouse itself,
 so this adapter does not reach through one collaborator to another."""
 
+RenameEveryPendingProject = Callable[[str], None]
+"""Finish every stopped project rename naming the project, as the network adapter's method
+of this name does. A write that skipped it could append a version to the source document
+of a half-finished move, which the roll-forward then deletes."""
+
 
 class JsonWorkflowWarehouse(WorkflowWarehouse):
-    def __init__(self, root: Path, project_exists: ProjectExists) -> None:
+    def __init__(
+        self,
+        root: Path,
+        project_exists: ProjectExists,
+        rename_every_pending_project: RenameEveryPendingProject,
+    ) -> None:
         self._root = root
         self._project_exists = project_exists
+        self._rename_every_pending_project = rename_every_pending_project
 
     def add(
         self, workflow: WorkflowSave, *, copied_from: WorkflowCopiedFrom | None = None
     ) -> WorkflowRecord:
-        self._validate_project(workflow.key.project)
-        path = self._build_path(workflow.key)
-        with record_lock(path):
-            if path.exists():
-                raise_logged(logger, WorkflowAlreadyExistsError(workflow.key))
-            now = datetime.now(UTC)
-            version = _build_version(workflow, number=1, created_at=now, copied_from=copied_from)
-            document = StoredWorkflowDocument(
-                project=workflow.key.project,
-                name=workflow.key.name,
-                created_at=now,
-                versions=(version,),
-            )
-            self._write(document, workflow.code)
-            return document.build_record(version)
+        self._rename_every_pending_project(workflow.key.project)
+        # The project lock across the check and the write, as the network adapter's add
+        # takes it. A cascade project delete holds that lock for its whole listing, so an
+        # add under the record lock alone could land after the project record was removed.
+        with project_lock(self._root, workflow.key.project):
+            self._validate_project(workflow.key.project)
+            path = self._build_path(workflow.key)
+            with record_lock(path):
+                if path.exists():
+                    raise_logged(logger, WorkflowAlreadyExistsError(workflow.key))
+                self._validate_no_stored_history(workflow.key)
+                now = datetime.now(UTC)
+                version = _build_version(
+                    workflow, number=1, created_at=now, copied_from=copied_from
+                )
+                document = StoredWorkflowDocument(
+                    project=workflow.key.project,
+                    name=workflow.key.name,
+                    created_at=now,
+                    versions=(version,),
+                )
+                self._write(document, workflow.code)
+                return document.build_record(version)
 
     def save(self, workflow: WorkflowSave, *, expected_version_id: VersionId) -> WorkflowRecord:
-        with self._get_lock(workflow.key):
+        with self._get_lock_with_no_pending_rename(workflow.key):
             document = self._read(workflow.key)
             self._validate_current(document, expected_version_id)
             version = _build_version(
@@ -164,6 +187,7 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
             return self._read(key).versions
 
     def delete(self, key: WorkflowKey) -> None:
+        self._rename_every_pending_project(key.project)
         path = self._build_path(key)
         with record_lock(path):
             if not path.exists():
@@ -183,14 +207,19 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
     def rename(
         self, key: WorkflowKey, new_name: str, *, expected_version_id: VersionId
     ) -> WorkflowRecord:
-        if new_name == key.name:
-            with self._get_lock(key):
-                document = self._read(key)
-                self._validate_current(document, expected_version_id)
-                return document.build_record(document.current)
-        if not self.exists(key):
-            raise_logged(logger, WorkflowNotFoundError(key))
-        return self._rename_held(key, WorkflowKey(key.project, new_name), expected_version_id)
+        self._rename_every_pending_project(key.project)
+        # The project lock for the same reason add takes it: a cascade project delete that
+        # listed the old name would otherwise leave the renamed workflow behind.
+        with project_lock(self._root, key.project):
+            validate_storable_text(new_name)
+            if new_name == key.name:
+                with self._get_lock(key):
+                    document = self._read(key)
+                    self._validate_current(document, expected_version_id)
+                    return document.build_record(document.current)
+            if not self.exists(key):
+                raise_logged(logger, WorkflowNotFoundError(key))
+            return self._rename_held(key, WorkflowKey(key.project, new_name), expected_version_id)
 
     def _rename_held(
         self, key: WorkflowKey, moved: WorkflowKey, expected_version_id: VersionId
@@ -201,13 +230,51 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
             if new_path.exists():
                 raise_logged(logger, WorkflowAlreadyExistsError(moved))
             self._validate_current(document, expected_version_id)
-            written = document.model_copy(update={"name": moved.name})
-            # The write goes before the delete: the other order loses the workflow when a
-            # stop falls between them.
-            self._copy_code(key, moved, written)
-            self._write_document(written)
-            self._delete_record(key, old_path)
-            return written.build_record(written.current)
+            return self._rename_the_record(key, moved, document)
+
+    def _rename_the_record(
+        self, key: WorkflowKey, moved: WorkflowKey, document: StoredWorkflowDocument
+    ) -> WorkflowRecord:
+        """Call under ``_build_rename_lock``.
+
+        The write goes before the delete: the other order loses the workflow when a stop
+        falls between them. A delete of the source that fails leaves one readable record
+        under one name, rather than the record readable under both names, where a retry
+        would meet ``WorkflowAlreadyExistsError`` rather than finish the move.
+        """
+        written = document.model_copy(update={"name": moved.name})
+        self._copy_code(key, moved, written)
+        self._write_moved_document(written, moved_from=key)
+        try:
+            self._delete_record(key, self._build_path(key))
+        except Exception as failed:
+            self._delete_the_destination_unless_the_source_is_gone(key, moved, failed)
+        return written.build_record(written.current)
+
+    def _delete_the_destination_unless_the_source_is_gone(
+        self, key: WorkflowKey, moved: WorkflowKey, failed: Exception
+    ) -> None:
+        """One readable record under one name, whichever name the failed delete left.
+
+        ``_delete_record`` removes the document before the code, so a source document that
+        is gone means the move is complete and only stray code files are left. A source
+        document that is still there means the move did not happen, so the destination goes
+        back and the caller sees the failure. On the git adapter that source can have lost
+        its ref, because the ref goes first; its document still answers every read.
+        """
+        if not self._build_path(key).exists():
+            logger.warning("the rename of %s left its code files behind", key, exc_info=failed)
+            return
+        self._delete_the_destination(moved, failed)
+        raise failed
+
+    def _delete_the_destination(self, moved: WorkflowKey, failed: Exception) -> None:
+        """A delete that fails raises, chained to the delete of the source that led here:
+        the record is then readable under both names, which a person has to settle."""
+        try:
+            self._delete_record(moved, self._build_path(moved))
+        except Exception as unrecovered:
+            raise unrecovered from failed
 
     def restore_version(
         self,
@@ -217,9 +284,14 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
         expected_version_id: VersionId,
         title: str | None = None,
     ) -> WorkflowRecord:
-        with self._get_lock(key):
+        with self._get_lock_with_no_pending_rename(key):
             document = self._read(key)
             restored = self._get_version(document, version_id)
+            # The one stored-text check, on the caller's title. It runs after the
+            # version lookup so an absent version still reports itself first, and
+            # before the current-version guard, as the rename orders the same two.
+            if title is not None:
+                validate_storable_text(title)
             self._validate_current(document, expected_version_id)
             if restored.version_id == document.current.version_id:
                 return document.build_record(document.current)
@@ -245,9 +317,20 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
 
     def _write(self, document: StoredWorkflowDocument, code: str) -> None:
         """The code goes first. The document is what every read answers, so the other
-        order would leave a readable version naming a module that is absent."""
+        order would leave a readable version naming a module that is absent.
+
+        A write of the document that fails puts ``workflow.py`` back, because the file
+        beside the document holds the current version's module and the document still
+        names the version before this one.
+        """
+        path = build_workflow_code_path(self._root, document.key.project, document.key.name)
+        held = path.read_bytes() if path.exists() else None
         self._write_code(document.key, code)
-        self._write_document(document)
+        try:
+            self._write_document(document)
+        except Exception:
+            _restore_code(path, held)
+            raise
 
     def _write_code(self, key: WorkflowKey, code: str) -> None:
         self._write_version_code(key, code)
@@ -281,7 +364,9 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
     def _read_version_code(self, key: WorkflowKey, code_hash: str) -> str:
         path = build_workflow_version_code_path(self._root, key.project, key.name, code_hash)
         try:
-            code = path.read_text(encoding="utf-8")
+            # Not read_text: it turns a stored CRLF into LF, and the text would then hash
+            # to another value than the one the save wrote.
+            code = path.read_bytes().decode("utf-8")
         except (OSError, UnicodeDecodeError) as error:
             raise_logged(logger, CorruptRecordError(path), error)
         # The hash is the version's code identity, so text that does not hash back is not
@@ -289,6 +374,19 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
         if hash_workflow_code(code) != code_hash:
             raise_logged(logger, CorruptRecordError(path))
         return code
+
+    def _write_moved_document(
+        self, document: StoredWorkflowDocument, *, moved_from: WorkflowKey
+    ) -> None:
+        """The document under its new name. The git adapter overrides this to continue the
+        history that the old name's ref holds."""
+        del moved_from
+        self._write_document(document)
+
+    def _validate_no_stored_history(self, key: WorkflowKey) -> None:
+        """A document is the whole history here, so there is nothing to check. The git
+        adapter overrides this, where a ref can outlive its document."""
+        del key
 
     def _write_document(self, document: StoredWorkflowDocument) -> None:
         """The git adapter overrides this to commit the document as well as writing it."""
@@ -310,6 +408,33 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
         current = document.current.version_id
         if expected != current:
             raise_logged(logger, WorkflowChangedError(document.key, expected, current))
+
+    @contextmanager
+    def _get_lock_with_no_pending_rename(self, key: WorkflowKey) -> Iterator[None]:
+        """The record lock, with no project rename naming the key's project pending under it.
+
+        The roll-forward outside the lock can be overtaken. A rename that stops after it
+        wrote the destination leaves both documents, and a version appended to the source
+        under this lock is one the roll-forward then deletes with that source. A project
+        lock is taken before a record lock, so the rename cannot be finished here, and
+        three callers build this adapter with a finisher that does nothing, so the call
+        cannot wait for one either. The write is refused instead, with the error a write
+        to the renamed project's old name gets once the move is finished.
+        """
+        self._rename_every_pending_project(key.project)
+        with self._get_lock(key):
+            if self._is_a_rename_pending_from(key.project):
+                raise_logged(logger, WorkflowNotFoundError(key))
+            yield
+
+    def _is_a_rename_pending_from(self, project: str) -> bool:
+        """The source side alone. The destination document is the one the roll-forward
+        keeps, so a write there is the case ``update_project`` already allows for."""
+        # Only an intent the finish can find, as JsonProjectWarehouse reads it.
+        return any(
+            intent.old == project and _json_rename.find_intent(self._root, intent.old) is not None
+            for intent in _json_rename.list_intents(self._root)
+        )
 
     @contextmanager
     def _get_lock(self, key: WorkflowKey) -> Iterator[None]:
@@ -345,7 +470,7 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
             # finds the destination there leaves it alone and only clears the source.
             if not self._build_path(WorkflowKey(new_project, key.name)).exists():
                 self._copy_code(key, WorkflowKey(new_project, key.name), moved)
-                self._write_document(moved)
+                self._write_moved_document(moved, moved_from=key)
             self._delete_record(key, old_path)
 
     def _build_path(self, key: WorkflowKey) -> Path:
@@ -385,6 +510,15 @@ def _build_version_id() -> VersionId:
     return VersionId(uuid.uuid4().hex)
 
 
+def _restore_code(path: Path, held: bytes | None) -> None:
+    """``held`` is None for a first version, whose module no document names once the write
+    fails."""
+    if held is None:
+        path.unlink(missing_ok=True)
+        return
+    write_atomically_under_a_held_lock(path, held.decode("utf-8"))
+
+
 def _write(path: Path, document: StoredWorkflowDocument) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     write_atomically(path, document.model_dump_json())
@@ -393,5 +527,5 @@ def _write(path: Path, document: StoredWorkflowDocument) -> None:
 def _parse(path: Path) -> StoredWorkflowDocument:
     try:
         return StoredWorkflowDocument.model_validate_json(path.read_text(encoding="utf-8"))
-    except (ValidationError, json.JSONDecodeError) as error:
+    except (ValidationError, json.JSONDecodeError, UnicodeDecodeError) as error:
         raise_logged(logger, CorruptRecordError(path), error)
