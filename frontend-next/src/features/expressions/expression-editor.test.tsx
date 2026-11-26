@@ -26,7 +26,7 @@ import { server } from "@/test/server";
 
 const onMac = vi.hoisted(() => ({ value: false }));
 
-vi.mock("@/features/expressions/constants", () => ({
+vi.mock("@/features/drafts/constants", () => ({
 	get ON_MAC() {
 		return onMac.value;
 	},
