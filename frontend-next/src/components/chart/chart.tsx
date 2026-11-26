@@ -57,6 +57,8 @@ const TICK_SPACING = 48;
 const MAX_TICKS = 7;
 const ACROSS_TICK_SPACING = 92;
 const MAX_ACROSS_TICKS = 8;
+// Two steps on a short panel can round a range out to twice its size.
+const MIN_TICKS = 3;
 
 function ChartLayout({
 	entries,
@@ -147,13 +149,16 @@ function ChartLayout({
 		const count =
 			stacked && type === "bar" && plotWidth !== undefined
 				? Math.max(
-						2,
+						MIN_TICKS,
 						Math.min(
 							MAX_ACROSS_TICKS,
 							Math.floor(plotWidth / ACROSS_TICK_SPACING),
 						),
 					)
-				: Math.max(2, Math.min(MAX_TICKS, Math.floor(plot / TICK_SPACING)));
+				: Math.max(
+						MIN_TICKS,
+						Math.min(MAX_TICKS, Math.floor(plot / TICK_SPACING)),
+					);
 		return roundTicks(range, count);
 	}, [facets, shareY, pie, drawn, stacked, type, plotWidth, facetHeight]);
 	// Under one axis, bar panels leave the same room for their totals, so a value draws
