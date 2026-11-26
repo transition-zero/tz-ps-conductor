@@ -372,10 +372,14 @@ export function ExpressionEditor({
 										)}
 										onClick={() => pick(offer)}
 									>
-										<span className="font-mono">{offer.text}</span>
-										{offer.label !== undefined && <span>{offer.label}</span>}
+										<span className="shrink-0 font-mono">{offer.text}</span>
+										{offer.label !== undefined && (
+											<span className="min-w-0 truncate" title={offer.label}>
+												{offer.label}
+											</span>
+										)}
 										{offer.hint !== undefined && offer.hint !== "" && (
-											<span className="ms-auto text-foreground-faint text-xs">
+											<span className="ms-auto shrink-0 whitespace-nowrap text-foreground-faint text-xs">
 												{offer.hint}
 											</span>
 										)}

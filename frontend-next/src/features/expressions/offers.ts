@@ -74,18 +74,16 @@ export function offersOf(
 				),
 			];
 		}
-		const units = new Map(
-			sources.measures.map(({ name, unit }) => [name, unit]),
+		const measures = sources.measures.map(({ name }) => name);
+		const functions = LANGUAGE_FUNCTIONS.filter(
+			(name) => !measures.includes(name),
 		);
-		const functions = LANGUAGE_FUNCTIONS.filter((name) => !units.has(name));
 		return [
 			...offersFor(completion, sources.types).map((text) => ({ text })),
 			...offersFor(completion, functions).map((text) =>
 				call(text, words.function),
 			),
-			...offersFor(completion, [...units.keys()]).map((text) =>
-				call(text, units.get(text) ?? undefined),
-			),
+			...offersFor(completion, measures).map((text) => call(text)),
 			...keywordOffers(completion),
 		];
 	}
@@ -96,7 +94,7 @@ export function offersOf(
 		return offersFor(completion, DIMENSIONS).map((text) => ({ text }));
 	}
 	if (completion.kind === "attribute") {
-		// An attribute is offered only with its label and unit.
+		// An attribute is offered only once its label has loaded.
 		if (completion.step !== undefined) {
 			return sources.target === undefined || sources.targetFields === undefined
 				? []
@@ -177,9 +175,7 @@ function attributeOffers(
 		return {
 			text,
 			label: field?.display_name,
-			hint: [kind && words.kinds[kind], field?.unit]
-				.filter(Boolean)
-				.join(" · "),
+			hint: kind && words.kinds[kind],
 		};
 	});
 }
