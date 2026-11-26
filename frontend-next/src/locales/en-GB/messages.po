@@ -5227,8 +5227,7 @@ msgstr "The file needs a header row and at least one row of values."
 msgid "The hours each snapshot stands for in a solve. A value here applies to every snapshot."
 msgstr "The hours each snapshot stands for in a solve. A value here applies to every snapshot."
 
-#: src/features/networks/import-failure-notice.tsx
-#: src/features/networks/import-tray.tsx
+#: src/features/networks/use-import-failure-words.ts
 msgid "The import failed."
 msgstr "The import failed."
 

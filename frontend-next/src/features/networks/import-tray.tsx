@@ -8,7 +8,9 @@ import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/network
 import { getListNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { Elapsed } from "@/components/elapsed";
 import { CANT_CHECK_AFTER } from "@/features/networks/constants";
+import { ImportMessageList } from "@/features/networks/import-message-list";
 import { useImportFailureAction } from "@/features/networks/use-import-failure-action";
+import { useImportFailureWords } from "@/features/networks/use-import-failure-words";
 import {
 	type TrayEntry,
 	useImportTray,
@@ -271,6 +273,7 @@ function LostRow({ entry }: { entry: TrayEntry }) {
 
 function FailedRow({ entry }: { entry: TrayEntry }) {
 	const { t } = useLingui();
+	const words = useImportFailureWords();
 	const forget = useImportTray((state) => state.forget);
 	const failureAction = useImportFailureAction();
 	const names = useQuery({
@@ -290,9 +293,13 @@ function FailedRow({ entry }: { entry: TrayEntry }) {
 			title={t`Couldn't import ${name}`}
 			fileName={entry.file_name}
 		>
-			<span className="text-destructive">
-				{entry.error ?? t`The import failed.`}
-			</span>
+			<span className="text-destructive">{words}</span>
+			{entry.problem && (
+				<ImportMessageList
+					className="text-destructive"
+					messages={[entry.problem]}
+				/>
+			)}
 			<div className="mt-1 flex gap-3">
 				<button
 					type="button"

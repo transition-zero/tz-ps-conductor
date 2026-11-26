@@ -3,6 +3,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import { CopyButton } from "@/components/copy-button";
 import { ImportMessageList } from "@/features/networks/import-message-list";
+import { useImportFailureWords } from "@/features/networks/use-import-failure-words";
 import {
 	Collapsible,
 	CollapsibleContent,
@@ -13,16 +14,14 @@ import { ChevronUpIcon } from "@/ui/icons";
 // Each place the file was refused at, or the server's text with a Copy when it named
 // none.
 function ImportFailureNoticeReason({ imported }: { imported: NetworkImport }) {
-	const { t } = useLingui();
+	const words = useImportFailureWords();
 	if (imported.problems.length > 0) {
 		return <ImportMessageList messages={imported.problems} />;
 	}
 	const text = imported.error;
 	return (
 		<>
-			<p className="wrap-anywhere whitespace-pre-wrap">
-				{text ?? t`The import failed.`}
-			</p>
+			<p className="wrap-anywhere whitespace-pre-wrap">{text ?? words}</p>
 			{text !== null && text !== undefined && <CopyButton text={text} />}
 		</>
 	);
