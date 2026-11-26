@@ -16,6 +16,7 @@ import type {
 	ComponentBody,
 	ComponentTypeDescription,
 	DerivedValue,
+	ExtendedFloat,
 	FieldDescription,
 	GroupedValues,
 	GroupKey,
@@ -296,8 +297,10 @@ export function chartView(
 					: undefined) ?? colour,
 		);
 	};
-	const numbers = (values: readonly (number | null)[] | null, length: number) =>
-		values?.map((value) => value ?? 0) ?? Array.from({ length }, () => 0);
+	const numbers = (
+		values: readonly (ExtendedFloat | null)[] | null,
+		length: number,
+	) => values?.map(drawn) ?? Array.from({ length }, () => 0);
 
 	const positions: ChartView["props"]["positions"] =
 		overTime && answer.time?.starts
@@ -317,8 +320,8 @@ export function chartView(
 		series.values.forEach((value, index) => {
 			silhouette[index] =
 				(silhouette[index] ?? 0) +
-				(value ?? 0) +
-				(series.negative?.[index] ?? 0);
+				drawn(value) +
+				drawn(series.negative?.[index]);
 		});
 
 	if (settings.type === "pie" && along) {
@@ -415,6 +418,16 @@ export function chartView(
 	};
 }
 
+/** An answer's value as a number; "NaN" reads as no value. */
+export const answeredNumber = (value: ExtendedFloat | null): number | null =>
+	value === "NaN" ? null : typeof value === "string" ? Number(value) : value;
+
+// A bar cannot reach infinity, so a value that is not finite draws as 0, as null does.
+const drawn = (value: ExtendedFloat | null | undefined) => {
+	const number = answeredNumber(value ?? null);
+	return number !== null && Number.isFinite(number) ? number : 0;
+};
+
 export interface DataTable {
 	columns: string[];
 	rows: { labels: string[]; values: (number | null)[] }[];
@@ -452,9 +465,12 @@ export function dataTable(
 	for (const series of answer.series)
 		cells.set(
 			`${index(facet, series.groups)}/${index(colour, series.groups)}`,
-			series.values.map((value, at) =>
-				value === null ? null : value + (series.negative?.[at] ?? 0),
-			),
+			series.values.map((value, at) => {
+				const number = answeredNumber(value);
+				return number === null
+					? null
+					: number + (answeredNumber(series.negative?.[at] ?? null) ?? 0);
+			}),
 		);
 	const used = (key: GroupKey | undefined) =>
 		[...new Set(answer.series.map(({ groups }) => index(key, groups)))].sort(

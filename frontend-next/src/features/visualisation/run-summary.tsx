@@ -8,6 +8,7 @@ import { useDuration } from "@/components/elapsed";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";
 import { EMISSIONS } from "@/features/visualisation/constants";
+import { answeredNumber } from "@/features/visualisation/utils";
 import { valuesQueryOptions } from "@/features/visualisation/values-query";
 import { problemOf } from "@/lib/errors";
 import { useRelativeTime } from "@/lib/relative-time";
@@ -151,7 +152,7 @@ function RunSummaryFormula({
 			group_by: [],
 		}),
 	);
-	const value = answer.data?.series[0]?.values[0];
+	const value = answeredNumber(answer.data?.series[0]?.values[0] ?? null);
 	const reason =
 		problemOf(answer.error)?.detail ?? t`The figure could not be read.`;
 	if (answer.isError)

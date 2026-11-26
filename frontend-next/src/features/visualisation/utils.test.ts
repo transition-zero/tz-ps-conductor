@@ -267,6 +267,28 @@ test("a missing value stays missing beside a measured 0, and a row with no value
 	});
 });
 
+test("an unbounded value reads as infinity in the table and draws as 0, and NaN reads as no value", () => {
+	// Arrange
+	const unbounded = answer(
+		[key("carrier", ["wind"])],
+		[{ groups: [0], values: ["Infinity", "NaN"], negative: null }],
+	);
+
+	// Act
+	const table = dataTable(
+		i18n,
+		unbounded,
+		preset("availability"),
+		PERIOD,
+		carrierLooks([]),
+	);
+	const { props } = view(unbounded, preset("availability"));
+
+	// Assert
+	expect(table.rows.map(({ values }) => values)).toEqual([[Infinity]]);
+	expect(props.entries[0]?.values).toEqual([0, 0]);
+});
+
 test("the table holds only the positions in the chart's window", () => {
 	// Act
 	const table = dataTable(

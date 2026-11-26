@@ -207,8 +207,11 @@ function VisualisationTabCharts({
 				<Button
 					variant="ghost"
 					onClick={() => {
+						const missing = defaultsFor(framework)
+							.filter(({ id }) => !charts.some((chart) => chart.id === id))
+							.map(({ id }) => id);
 						restoreDefaultCharts(network);
-						setFocus(defaultsFor(framework).map(({ id }) => id));
+						setFocus(missing);
 					}}
 				>
 					{t`Restore default charts`}

@@ -66,7 +66,7 @@ from tz_ps_models.constraints import validate_distinct_constraint_names
 from tz_ps_models.derived_values import validate_distinct_derived_value_names
 from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.float_array import normalise_metadata_value
-from tz_ps_models.values import MetadataValue
+from tz_ps_models.values import MetadataValue, normalise_extended_float
 from tz_ps_ports import LoadFailureReason
 from tz_ps_workflow import SAVE_TITLE
 from tz_ps_workflow.graph import NodeStatus
@@ -1527,8 +1527,16 @@ class GroupKey(BaseModel):
 
 class GroupedSeries(BaseModel):
     groups: list[int]
-    values: list[float | None]
-    negative: list[float | None] | None
+    values: list[ExtendedFloat | None]
+    negative: list[ExtendedFloat | None] | None
+
+    # Pydantic writes a non-finite float as null, which here means "no value".
+    @field_validator("values", "negative", mode="before")
+    @classmethod
+    def _encode_non_finite(cls, values: object) -> object:
+        if not isinstance(values, list | tuple):
+            return values
+        return [normalise_extended_float(value) for value in values]
 
 
 class GroupedValues(BaseModel):

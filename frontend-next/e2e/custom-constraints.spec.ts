@@ -79,9 +79,9 @@ test("a custom constraint added in the draft, saved and solved, reads its bindin
 	const solve = page.getByRole("dialog", { name: "Solve zonal?" });
 	await solve.getByRole("button", { name: "Solve", exact: true }).click();
 	await expect(solve).toBeHidden();
-	await expect(
-		main.getByRole("link", { name: "Succeeded", exact: true }),
-	).toBeVisible({ timeout: 60_000 });
+	await expect(main.getByRole("button", { name: /^Succeeded · / })).toBeVisible(
+		{ timeout: 60_000 },
+	);
 
 	// Act
 	await page.goto(`${network}/components/custom_constraints`);

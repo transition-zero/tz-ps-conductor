@@ -2451,6 +2451,27 @@ test("Restore default charts is offered beside Add chart while a default is miss
 	).toBeNull();
 });
 
+test("Restore moves focus to the restored card's menu, not the first card's", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("heading", { name: "Capital cost by carrier" });
+	await choose("Capacity by bus, coloured by carrier", "Remove");
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "Restore default charts" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.getByRole("button", {
+				name: "Capacity by bus, coloured by carrier actions",
+			}),
+		).toHaveFocus(),
+	);
+});
+
 test("Remove moves focus to the next card's menu", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });

@@ -1705,13 +1705,19 @@ components:
             group.
         values:
           type: array
-          items: {type: [number, 'null']}
+          items:
+            oneOf:
+              - $ref: '#/components/schemas/ExtendedFloat'
+              - type: 'null'
           description: >-
             Null where no component of the group holds a value. With
             `split_by_sign`, the positive contributions alone.
         negative:
           type: [array, 'null']
-          items: {type: [number, 'null']}
+          items:
+            oneOf:
+              - $ref: '#/components/schemas/ExtendedFloat'
+              - type: 'null'
           description: With `split_by_sign`, the negative contributions; null otherwise.
 
     ExpressionPreview:

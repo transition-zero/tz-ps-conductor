@@ -10,6 +10,7 @@ import { Button } from "@/ui/button";
 import {
 	Field,
 	FieldContent,
+	FieldDescription,
 	FieldError,
 	FieldLabel,
 	FieldSet,
@@ -21,7 +22,7 @@ export function SolveOptionField({
 	option,
 	value,
 	errors,
-	help,
+	blocked,
 	disabled,
 	top = false,
 	onValueChange,
@@ -31,7 +32,8 @@ export function SolveOptionField({
 	option: SolveOption;
 	value: ChoiceValue;
 	errors: ({ message?: string } | undefined)[];
-	help: string | undefined;
+	// Why the option does not apply, shown under its control.
+	blocked: string | undefined;
 	disabled: boolean;
 	top?: boolean;
 	onValueChange: (value: ChoiceValue) => void;
@@ -41,7 +43,25 @@ export function SolveOptionField({
 	const label = option.label ?? option.name;
 	const isInvalid = errors.length > 0;
 	const errorId = `${id}-error`;
+	const noteId = `${id}-note`;
 	const error = isInvalid && <FieldError id={errorId} errors={errors} />;
+	const note = blocked !== undefined && (
+		<FieldDescription id={noteId} className="text-xs">
+			{blocked}
+		</FieldDescription>
+	);
+	const help = (
+		<FieldHelp
+			label={label}
+			attribute={option.name}
+			description={option.description}
+		/>
+	);
+	const describedBy = isInvalid
+		? errorId
+		: blocked === undefined
+			? undefined
+			: noteId;
 	const control = (
 		<OptionControl
 			id={id}
@@ -51,7 +71,7 @@ export function SolveOptionField({
 			onBlur={onBlur}
 			disabled={disabled}
 			aria-invalid={isInvalid}
-			aria-describedby={isInvalid ? errorId : undefined}
+			aria-describedby={describedBy}
 			className={
 				top ? "w-full rounded-lg px-3 data-[size=default]:h-11.5" : "w-30"
 			}
@@ -62,10 +82,22 @@ export function SolveOptionField({
 			<FloatingField
 				htmlFor={id}
 				label={label}
-				end={<FieldHelp label={label} description={help} />}
+				end={
+					<>
+						<span className="truncate font-mono text-foreground-faint text-xs">
+							{option.name}
+						</span>
+						{help}
+					</>
+				}
 				invalid={isInvalid}
 				disabled={disabled}
-				below={error}
+				below={
+					<>
+						{error}
+						{note}
+					</>
+				}
 			>
 				{control}
 			</FloatingField>
@@ -73,28 +105,31 @@ export function SolveOptionField({
 	}
 	if (controlOf(option) !== "rows") {
 		return (
-			<Field
-				orientation="horizontal"
-				data-invalid={isInvalid}
-				data-disabled={disabled}
-				className="has-[>[data-slot=field-content]]:items-center"
-			>
-				<FieldContent>
-					<div className="flex items-center gap-1.5">
-						<FieldLabel htmlFor={id}>{label}</FieldLabel>
-						<FieldHelp label={label} description={help} />
-					</div>
-					{error}
-				</FieldContent>
-				{control}
-			</Field>
+			<div className="flex flex-col gap-1">
+				<Field
+					orientation="horizontal"
+					data-invalid={isInvalid}
+					data-disabled={disabled}
+					className="has-[>[data-slot=field-content]]:items-center"
+				>
+					<FieldContent>
+						<div className="flex items-center gap-1.5">
+							<FieldLabel htmlFor={id}>{label}</FieldLabel>
+							{help}
+						</div>
+						{error}
+					</FieldContent>
+					{control}
+				</Field>
+				{note}
+			</div>
 		);
 	}
 	const rows = Array.isArray(value) ? value : [];
 	return (
 		<FieldSet
 			aria-labelledby={`${id}-label`}
-			aria-describedby={isInvalid ? errorId : undefined}
+			aria-describedby={describedBy}
 			className="gap-1.5"
 		>
 			<div className="flex items-center justify-between gap-3">
@@ -110,7 +145,7 @@ export function SolveOptionField({
 							{i18n.number(rows.length)}
 						</span>
 					)}
-					<FieldHelp label={label} description={help} />
+					{help}
 				</div>
 				<Button
 					type="button"
@@ -139,6 +174,7 @@ export function SolveOptionField({
 				/>
 			)}
 			{error}
+			{note}
 		</FieldSet>
 	);
 }

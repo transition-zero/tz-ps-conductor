@@ -1929,22 +1929,31 @@ test("the description is locked once the save lands", async () => {
 test("a retry refused as stale after a solve whose answer was lost goes to the run that started", async () => {
 	// Arrange
 	saves();
-	let landed: Run | undefined;
+	const landed = getGetRunResponseMock({
+		id: "r1",
+		status: "queued",
+		method: "optimize",
+		solve_params: {},
+		network: { project: "gb", name: "zonal", version_id: "v8" },
+	}) as Run;
+	// Listed only from the retry on, so no read of the runs can claim it before then.
+	let shown = false;
+	const posts: { key: string | null; status: number }[] = [];
 	server.use(
-		getCreateRunMockHandler(() => {
-			if (landed === undefined) {
-				landed = getGetRunResponseMock({
-					id: "r1",
-					status: "queued",
-					network: { project: "gb", name: "zonal", version_id: "v8" },
-				}) as Run;
+		getCreateRunMockHandler(({ request }) => {
+			const key = request.headers.get("Idempotency-Key");
+			if (posts.length === 0) {
+				posts.push({ key, status: 0 });
 				throw HttpResponse.error();
 			}
+			shown = true;
 			current = "v9";
-			throw stale();
+			const refusal = stale();
+			posts.push({ key, status: refusal.status });
+			throw refusal;
 		}),
 		getListRunsMockHandler(() => {
-			const items = landed === undefined ? [] : [landed];
+			const items = shown ? [landed] : [];
 			return { items, total: items.length, limit: 200, offset: 0 };
 		}),
 	);
@@ -1966,6 +1975,8 @@ test("a retry refused as stale after a solve whose answer was lost goes to the r
 		expect(screen.queryByRole("dialog", { name: "Save and solve" })).toBeNull(),
 	);
 	expect(batches).toHaveLength(1);
+	expect(posts.map((each) => each.status)).toEqual([0, 412]);
+	expect(posts[1]?.key).toBe(posts[0]?.key);
 });
 
 test("a retry with another solve option, refused as stale after a solve whose answer was lost, does not claim the run the first option started", async () => {
@@ -1977,7 +1988,9 @@ test("a retry with another solve option, refused as stale after a solve whose an
 			if (landed === undefined) {
 				landed = getGetRunResponseMock({
 					id: "r1",
-					status: "queued",
+					status: "cancelled",
+					method: "optimize",
+					solve_params: {},
 					network: { project: "gb", name: "zonal", version_id: "v8" },
 				}) as Run;
 				throw HttpResponse.error();
@@ -2009,7 +2022,7 @@ test("a retry with another solve option, refused as stale after a solve whose an
 	expect(router.state.location.pathname).not.toBe(`${NETWORK}/solve`);
 });
 
-test("a retry refused as stale after a solve whose answer was lost does not claim a run that was already on the version", async () => {
+test("a retry refused as stale after a solve whose answer was lost does not claim a run that was already on the version, and says nothing was solved", async () => {
 	// Arrange
 	saves("v7");
 	const earlier = getGetRunResponseMock({
@@ -2042,14 +2055,12 @@ test("a retry refused as stale after a solve whose answer was lost does not clai
 
 	// Assert
 	expect(
-		await dialog.findByText(
-			"Whether the solve started could not be confirmed.",
-		),
+		await dialog.findByText(/now has a newer version, so nothing was solved\./),
 	).toBeVisible();
 	expect(router.state.location.pathname).not.toBe(`${NETWORK}/solve`);
 });
 
-test("a retry refused as stale after a solve whose answer was lost, with no run found, says the solve could not be confirmed", async () => {
+test("a retry refused as stale after a solve whose answer was lost, with no run found, says nothing was solved", async () => {
 	// Arrange
 	saves();
 	let tries = 0;
@@ -2072,10 +2083,10 @@ test("a retry refused as stale after a solve whose answer was lost, with no run 
 	// Assert
 	expect(
 		await dialog.findByText(
-			"The version was saved, but whether the solve started could not be confirmed.",
+			"The version was saved, but zonal now has a newer version, so nothing was solved.",
 		),
 	).toBeVisible();
-	expect(dialog.queryByText(/nothing was solved/)).toBeNull();
+	expect(dialog.queryByText(/could not be confirmed/)).toBeNull();
 	expect(dialog.getByRole("button", { name: "Save and solve" })).toBeDisabled();
 });
 
@@ -3899,22 +3910,31 @@ test("Save and solve whose component edits settle away solves the base version w
 test("a retry refused as stale after a solve whose answer was lost goes to the run that started although the network cannot be read", async () => {
 	// Arrange
 	saves();
-	let landed: Run | undefined;
+	const landed = getGetRunResponseMock({
+		id: "r1",
+		status: "queued",
+		method: "optimize",
+		solve_params: {},
+		network: { project: "gb", name: "zonal", version_id: "v8" },
+	}) as Run;
+	// Listed only from the retry on, so no read of the runs can claim it before then.
+	let shown = false;
+	const posts: { key: string | null; status: number }[] = [];
 	server.use(
-		getCreateRunMockHandler(() => {
-			if (landed === undefined) {
-				landed = getGetRunResponseMock({
-					id: "r1",
-					status: "queued",
-					network: { project: "gb", name: "zonal", version_id: "v8" },
-				}) as Run;
+		getCreateRunMockHandler(({ request }) => {
+			const key = request.headers.get("Idempotency-Key");
+			if (posts.length === 0) {
+				posts.push({ key, status: 0 });
 				throw HttpResponse.error();
 			}
+			shown = true;
 			current = "v9";
-			throw stale();
+			const refusal = stale();
+			posts.push({ key, status: refusal.status });
+			throw refusal;
 		}),
 		getListRunsMockHandler(() => {
-			const items = landed === undefined ? [] : [landed];
+			const items = shown ? [landed] : [];
 			return { items, total: items.length, limit: 200, offset: 0 };
 		}),
 	);
@@ -3936,6 +3956,8 @@ test("a retry refused as stale after a solve whose answer was lost goes to the r
 		expect(router.state.location.pathname).toBe(`${NETWORK}/solve`),
 	);
 	expect(batches).toHaveLength(1);
+	expect(posts.map((each) => each.status)).toEqual([0, 412]);
+	expect(posts[1]?.key).toBe(posts[0]?.key);
 });
 
 test("Save only is offered while the solve options load, and saves without them", async () => {
@@ -4019,7 +4041,7 @@ test("a solve whose answer was lost, refused as stale after a save the server fo
 	// Assert
 	expect(
 		await dialog.findByText(
-			"Whether the solve started could not be confirmed.",
+			"zonal now has a newer version, so nothing was solved.",
 		),
 	).toBeVisible();
 	expect(dialog.queryByText(/was saved/)).toBeNull();
