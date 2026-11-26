@@ -25,7 +25,20 @@ export type ChartPositions =
 	  }
 	| { kind: "groups"; names: readonly string[] };
 
-export interface ChartProps {
+/** The time window, in snapshot indexes. */
+export interface ChartWindow {
+	offset: number;
+	length: number;
+}
+
+export interface PlotRect {
+	x: number;
+	y: number;
+	width: number;
+	height: number;
+}
+
+interface PanelProps {
 	type: ChartType;
 	title: string;
 	entries: readonly ChartEntry[];
@@ -36,9 +49,17 @@ export interface ChartProps {
 	height?: number;
 }
 
-export interface ChartPanelProps extends ChartProps {
+export interface ChartProps extends PanelProps {
+	/** One number per position over the whole period, drawn as the overview strip. */
+	silhouette?: readonly number[];
+	onWindowChange?: (window: ChartWindow | null) => void;
+}
+
+export interface ChartPanelProps extends PanelProps {
 	/** The position under the pointer or chosen by key, as an index into `positions`. */
 	hovered?: number | null;
 	onHover?: (position: number | null) => void;
 	readout?: ReactNode;
+	/** Hands back the plot's rectangle, in pixels from the panel's own top left. */
+	onPlot?: (plot: PlotRect) => void;
 }

@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import { createStore, useStore } from "zustand";
+import type { ChartWindow } from "@/components/chart/types";
 
 export interface ChartState {
 	hidden: ReadonlySet<string>;
@@ -8,6 +9,8 @@ export interface ChartState {
 	only: (label: string, labels: readonly string[]) => void;
 	showAll: () => void;
 	hover: (position: number | null) => void;
+	window: ChartWindow | null;
+	zoom: (window: ChartWindow | null) => void;
 }
 
 export type ChartStore = ReturnType<typeof createChartStore>;
@@ -26,6 +29,14 @@ export const createChartStore = () =>
 			set({ hidden: new Set(labels.filter((other) => other !== label)) }),
 		showAll: () => set({ hidden: new Set() }),
 		hover: (hovered) => set({ hovered }),
+		window: null,
+		zoom: (window) =>
+			set((state) =>
+				state.window?.offset === window?.offset &&
+				state.window?.length === window?.length
+					? state
+					: { window, hovered: null },
+			),
 	}));
 
 export const ChartStoreContext = createContext<ChartStore | null>(null);

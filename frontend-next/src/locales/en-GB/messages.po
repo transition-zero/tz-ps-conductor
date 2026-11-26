@@ -187,6 +187,12 @@ msgstr "{0, plural, one {Search # carrier} other {Search # carriers}}"
 msgid "{0, plural, one {Show all # field} other {Show all # fields}}"
 msgstr "{0, plural, one {Show all # field} other {Show all # fields}}"
 
+#. placeholder {0}: formatLabel(i18n, labelOf(start), { year: !sameYear })
+#. placeholder {1}: formatLabel(i18n, labelOf(last))
+#: src/components/chart/time-window.tsx
+msgid "{0} – {1}"
+msgstr "{0} – {1}"
+
 #. placeholder {0}: member.bus
 #. placeholder {1}: power(member.value)
 #: src/features/map/map-tooltip.tsx
@@ -1307,6 +1313,10 @@ msgstr "Apply to draft"
 msgid "Applying to draft…"
 msgstr "Applying to draft…"
 
+#: src/components/chart/time.ts
+msgid "As modelled"
+msgstr "As modelled"
+
 #: src/features/map/map-legend.tsx
 msgid "At each bus"
 msgstr "At each bus"
@@ -1325,6 +1335,22 @@ msgstr "At most {0} steps."
 #: src/features/networks/time-axis/timesteps.ts
 msgid "At most {0} timesteps; the file has {1}."
 msgstr "At most {0} timesteps; the file has {1}."
+
+#: src/components/chart/time.ts
+msgid "Automatic (as modelled)"
+msgstr "Automatic (as modelled)"
+
+#: src/components/chart/time.ts
+msgid "Automatic (daily)"
+msgstr "Automatic (daily)"
+
+#: src/components/chart/time.ts
+msgid "Automatic (monthly)"
+msgstr "Automatic (monthly)"
+
+#: src/components/chart/time.ts
+msgid "Automatic (weekly)"
+msgstr "Automatic (weekly)"
 
 #: src/features/map/map-tooltip.tsx
 msgid "Avg load"
@@ -2019,6 +2045,7 @@ msgstr "Custom constraints"
 msgid "daily"
 msgstr "daily"
 
+#: src/components/chart/time.ts
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Daily"
 msgstr "Daily"
@@ -2333,6 +2360,10 @@ msgstr "Empty network"
 msgid "End"
 msgstr "End"
 
+#: src/components/chart/overview-strip.tsx
+msgid "End of the time window"
+msgstr "End of the time window"
+
 #: src/components/data-grid/locale-text.ts
 msgid "Ends with"
 msgstr "Ends with"
@@ -2551,6 +2582,7 @@ msgstr "for"
 msgid "Framework"
 msgstr "Framework"
 
+#: src/components/chart/time-window.tsx
 #: src/components/data-grid/locale-text.ts
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "From"
@@ -3120,6 +3152,7 @@ msgstr "Model settings"
 msgid "monthly"
 msgstr "monthly"
 
+#: src/components/chart/time.ts
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Monthly"
 msgstr "Monthly"
@@ -4025,6 +4058,10 @@ msgstr "Reset to default"
 msgid "Reset to default ({shown})"
 msgstr "Reset to default ({shown})"
 
+#: src/components/chart/chart.tsx
+msgid "Reset zoom"
+msgstr "Reset zoom"
+
 #: src/features/map/map-pane.tsx
 msgid "Resize table"
 msgstr "Resize table"
@@ -4543,6 +4580,10 @@ msgstr "Stale draft."
 msgid "Start"
 msgstr "Start"
 
+#: src/components/chart/overview-strip.tsx
+msgid "Start of the time window"
+msgstr "Start of the time window"
+
 #: src/features/components/use-statistic-fields.ts
 msgid "Start-up opex"
 msgstr "Start-up opex"
@@ -5028,6 +5069,10 @@ msgstr "Time axis sliced"
 msgid "Time series"
 msgstr "Time series"
 
+#: src/components/chart/time-window.tsx
+msgid "Time window"
+msgstr "Time window"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Timestep labels"
 msgstr "Timestep labels"
@@ -5040,6 +5085,7 @@ msgstr "Timestep labels file"
 msgid "Title"
 msgstr "Title"
 
+#: src/components/chart/time-window.tsx
 #: src/components/data-grid/locale-text.ts
 msgid "To"
 msgstr "To"
@@ -5360,6 +5406,7 @@ msgstr "Waiting"
 msgid "weekly"
 msgstr "weekly"
 
+#: src/components/chart/time.ts
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Weekly"
 msgstr "Weekly"
@@ -5408,6 +5455,10 @@ msgstr "What's working, or what isn't?"
 #: src/features/runs/solve-form.tsx
 msgid "Whether the solve started could not be confirmed."
 msgstr "Whether the solve started could not be confirmed."
+
+#: src/components/chart/time-window.tsx
+msgid "Whole period"
+msgstr "Whole period"
 
 #: src/features/component-panel/form-panel.tsx
 msgid "With == the total is held at the constant for {warnedNames}; a cap needs <=."

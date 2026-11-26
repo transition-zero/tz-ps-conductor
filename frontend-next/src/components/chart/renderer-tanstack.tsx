@@ -80,6 +80,7 @@ export function ChartPanel({
 	hovered = null,
 	onHover,
 	readout,
+	onPlot,
 }: ChartPanelProps) {
 	const { i18n } = useLingui();
 	const [cursor] = useState(() => createChartCursor<number, number>());
@@ -89,6 +90,11 @@ export function ChartPanel({
 	useLayoutEffect(() => {
 		setReadoutHeight(readoutRef.current?.getBoundingClientRect().height ?? 0);
 	});
+	useEffect(() => {
+		if (!scene) return;
+		const { x, y, width, height } = scene.chart;
+		onPlot?.({ x, y, width, height });
+	}, [scene, onPlot]);
 	const horizontal = type === "bar" && positions.kind === "groups";
 	const axis = horizontal ? "y" : "x";
 

@@ -1,0 +1,186 @@
+import { afterEach, beforeEach, expect, test } from "vitest";
+import {
+	automaticResolution,
+	bucketStarts,
+	resolutionsFor,
+	timeQuery,
+} from "@/components/chart/time";
+
+const HOUR = 3_600_000;
+
+function hourly(start: string, count: number) {
+	const from = Date.parse(`${start}Z`);
+	return Array.from({ length: count }, (_, index) =>
+		new Date(from + index * HOUR).toISOString().slice(0, 16).replace("T", " "),
+	);
+}
+
+function daily(start: string, count: number) {
+	const from = Date.parse(`${start}T00:00Z`);
+	return Array.from({ length: count }, (_, index) =>
+		new Date(from + index * 24 * HOUR).toISOString().slice(0, 10),
+	);
+}
+
+// A clock change only shows where labels are read in local time.
+let zone: string | undefined;
+beforeEach(() => {
+	zone = process.env.TZ;
+	process.env.TZ = "Europe/London";
+});
+afterEach(() => {
+	process.env.TZ = zone;
+});
+
+test("daily buckets start at each midnight, across a clock change", () => {
+	// Arrange: 2011's clocks went forward in London on 27 March.
+	const labels = hourly("2011-03-26T00:00", 72);
+
+	// Act
+	const starts = bucketStarts(labels, null, "daily");
+
+	// Assert
+	expect(starts).toEqual([0, 24, 48]);
+});
+
+test("weekly buckets run seven days from the period's first day, across a clock change", () => {
+	// Arrange
+	const labels = hourly("2011-03-21T00:00", 24 * 14);
+
+	// Act
+	const starts = bucketStarts(labels, null, "weekly");
+
+	// Assert
+	expect(starts).toEqual([0, 168]);
+});
+
+test("monthly buckets start on the first of each month", () => {
+	// Arrange
+	const labels = daily("2011-01-30", 33);
+
+	// Act
+	const starts = bucketStarts(labels, null, "monthly");
+
+	// Assert: 30 Jan, 1 Feb, 1 Mar.
+	expect(starts).toEqual([0, 2, 30]);
+});
+
+test("daily buckets end at month ends", () => {
+	// Arrange
+	const labels = hourly("2011-02-28T00:00", 48);
+
+	// Act
+	const starts = bucketStarts(labels, null, "daily");
+
+	// Assert
+	expect(starts).toEqual([0, 24]);
+});
+
+test("a window starting mid-day starts its first bucket there", () => {
+	// Arrange
+	const labels = hourly("2011-01-01T00:00", 24 * 4);
+
+	// Act
+	const starts = bucketStarts(labels, { offset: 30, length: 40 }, "daily");
+
+	// Assert
+	expect(starts).toEqual([30, 48]);
+});
+
+test("weeks inside a window keep the whole period's week boundaries", () => {
+	// Arrange
+	const labels = daily("2011-01-01", 28);
+
+	// Act
+	const starts = bucketStarts(labels, { offset: 3, length: 20 }, "weekly");
+
+	// Assert
+	expect(starts).toEqual([3, 7, 14, 21]);
+});
+
+test("labels that are not dates offer As modelled only", () => {
+	// Arrange
+	const labels = ["Peak", "Shoulder", "Off-peak"];
+
+	// Act
+	const offered = resolutionsFor(labels, null);
+
+	// Assert
+	expect(offered).toEqual(["as-modelled"]);
+});
+
+test("a year of hours offers every resolution", () => {
+	// Arrange
+	const labels = hourly("2011-01-01T00:00", 8760);
+
+	// Act
+	const offered = resolutionsFor(labels, null);
+
+	// Assert
+	expect(offered).toEqual(["as-modelled", "daily", "weekly", "monthly"]);
+});
+
+test("daily snapshots offer no daily resolution", () => {
+	// Arrange
+	const labels = daily("2011-01-01", 60);
+
+	// Act
+	const offered = resolutionsFor(labels, null);
+
+	// Assert
+	expect(offered).toEqual(["as-modelled", "weekly", "monthly"]);
+});
+
+test("Automatic picks the finest resolution whose buckets fit the plot", () => {
+	// Arrange
+	const labels = hourly("2011-01-01T00:00", 8760);
+
+	// Act
+	const picks = [2000, 9000, 400, 60, 10].map((width) =>
+		automaticResolution(labels, null, width),
+	);
+
+	// Assert: 365 days, 53 weeks, 12 months.
+	expect(picks).toEqual(["daily", "as-modelled", "daily", "weekly", "monthly"]);
+});
+
+test("Automatic is As modelled for labels that are not dates", () => {
+	// Act
+	const pick = automaticResolution(["A", "B", "C"], null, 1);
+
+	// Assert
+	expect(pick).toEqual("as-modelled");
+});
+
+test("the time part of a whole period as modelled sends no bucket starts", () => {
+	// Arrange
+	const labels = hourly("2011-01-01T00:00", 48);
+
+	// Act
+	const time = timeQuery(labels, "as-modelled", null, 600);
+
+	// Assert
+	expect(time).toEqual({ offset: 0, limit: 48 });
+});
+
+test("the time part of a daily window sends its buckets", () => {
+	// Arrange
+	const labels = hourly("2011-01-01T00:00", 96);
+
+	// Act
+	const time = timeQuery(labels, "daily", { offset: 30, length: 40 }, 600);
+
+	// Assert
+	expect(time).toEqual({ offset: 30, limit: 40, bucket_starts: [30, 48] });
+});
+
+test("the time part on Automatic buckets as Automatic picks", () => {
+	// Arrange
+	const labels = hourly("2011-01-01T00:00", 8760);
+
+	// Act
+	const time = timeQuery(labels, "automatic", null, 60);
+
+	// Assert
+	expect(time.bucket_starts).toHaveLength(53);
+});
