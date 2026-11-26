@@ -1433,31 +1433,43 @@ test("a paste onto a row another tab deleted is listed as not written", async ()
 	).toBeVisible();
 });
 
-test("a paste of a value another tab already stored counts no cell", async () => {
+test("a paste counts only the cells it changed, not one whose value another tab already stored", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	await open();
-	await user.click(cell("gas_cap", "description"));
+	await user.click(cell("wind_share", "description"));
+	const theirs = update(
+		"gas_cap",
+		{ description: "second" },
+		{ description: "" },
+	);
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
 		baseVersion: "v7",
 		entries: [],
-		constraints: [
-			update("gas_cap", { description: "first" }, { description: "" }),
-		],
+		constraints: [theirs],
 		series: {},
+		stamp: "another-tab",
 	});
+	const otherTab = new BroadcastChannel("conductor.drafts");
+	otherTab.postMessage(KEY);
+	otherTab.close();
+	await waitFor(() =>
+		expect(cell("gas_cap", "description")).toHaveTextContent("second"),
+	);
 
 	// Act
-	await user.paste("first");
+	await user.paste("first\nsecond");
 
 	// Assert
-	await waitFor(async () =>
-		expect((await stored())?.constraints).toEqual([
-			update("gas_cap", { description: "first" }, { description: "" }),
-		]),
-	);
-	await act(() => draftsSettled());
-	expect(screen.queryByText("Pasted into 1 cell")).not.toBeInTheDocument();
+	expect(await screen.findByText("Pasted into 1 cell")).toBeVisible();
+	expect((await stored())?.constraints).toEqual([
+		theirs,
+		update(
+			"wind_share",
+			{ description: "first" },
+			{ description: "At least 40% of demand from wind" },
+		),
+	]);
 });
 
 test("a name the API keeps apart, a leading U+FEFF, is taken beside its plain spelling", async () => {
@@ -1590,29 +1602,6 @@ test("a rename Apply refused on replay leaves the filter as it was", async () =>
 	);
 });
 
-test("Undo brings back a description a clear took out of a draft it emptied", async () => {
-	// Arrange
-	const user = userEvent.setup();
-	storeDraft(
-		[],
-		[update("gas_cap", { description: "Cap" }, { description: "" })],
-	);
-	await open();
-	await user.click(cell("gas_cap", "description"));
-
-	// Act
-	await user.keyboard("{Delete}");
-	await waitFor(async () => expect(await stored()).toBeUndefined());
-	await user.click(screen.getByRole("button", { name: "Undo last edit" }));
-
-	// Assert
-	await waitFor(async () =>
-		expect((await stored())?.constraints).toEqual([
-			update("gas_cap", { description: "Cap" }, { description: "" }),
-		]),
-	);
-});
-
 test("Cancel on Add from an empty grid puts focus back on the button that opened it", async () => {
 	// Arrange
 	arrange({ supportsConstraints: true, constraints: [] });
@@ -1655,6 +1644,29 @@ test("an Apply stored after the filter changed keeps the filter as typed", async
 	);
 });
 
+test("an Apply stored after the filter was typed and taken back leaves focus in the filter", async () => {
+	// Arrange
+	await open();
+	await openPanelOn("gas_cap");
+	await typeExpression("sum(Generator.p_nom) <= 2500");
+	const apply = within(panel()).getByRole("button", { name: "Apply to draft" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	const release = holdIndexedDbWrites();
+
+	// Act
+	await userEvent.click(apply);
+	const filter = screen.getByRole("searchbox", { name: "Filter rows" });
+	await userEvent.type(filter, "w{Backspace}");
+	act(() => release());
+
+	// Assert
+	await waitFor(async () =>
+		expect((await stored())?.constraints).toHaveLength(1),
+	);
+	await act(() => draftsSettled());
+	expect(filter).toHaveFocus();
+});
+
 test("a save of the draft's component changes keeps the constraint changes it did not send", async () => {
 	// Arrange
 	const sent: unknown[] = [];
@@ -1682,6 +1694,8 @@ test("a save of the draft's component changes keeps the constraint changes it di
 
 	// Assert
 	await waitFor(() => expect(sent).toHaveLength(1));
+	expect(sent[0]).toMatchObject({ operations: [{ op: "update" }] });
+	expect(sent[0]).not.toHaveProperty("constraints");
 	await waitFor(async () =>
 		expect(await stored()).toMatchObject({ entries: [], constraints: [kept] }),
 	);

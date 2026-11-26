@@ -442,13 +442,17 @@ export function CustomConstraints({
 		[editable, write, rows, takenIn, told],
 	);
 	// The control that opened the panel, focused again when no cell can take focus; and
-	// a count of openings, so a stored Apply can tell the person has moved on.
+	// a count of panel openings and filter edits, for `applied`.
 	const opener = useRef<Element | null>(null);
-	const openings = useRef(0);
+	const moves = useRef(0);
 	const openPanel = useCallback((next: Opened & { source?: DraftRow }) => {
 		opener.current = document.activeElement;
-		openings.current += 1;
+		moves.current += 1;
 		setOpened(next);
+	}, []);
+	const changeFilter = useCallback((text: string) => {
+		moves.current += 1;
+		setQuickFilter(text);
 	}, []);
 	const openRow = (mode: Opened["mode"], row: DraftRow) =>
 		openPanel(
@@ -667,7 +671,7 @@ export function CustomConstraints({
 					described,
 				);
 			},
-			true,
+			false,
 			(refused) => {
 				const later = [...skipped];
 				refused.forEach((why, at) => {
@@ -874,26 +878,19 @@ export function CustomConstraints({
 		else if (opener.current instanceof HTMLElement) opener.current.focus();
 		setOpened(undefined);
 	};
-	const shownFilter = useRef(quickFilter);
-	shownFilter.current = quickFilter;
 	// Once the Apply is stored, onto the row it wrote, the filter cleared so it shows;
 	// a refused one says why and leaves focus where Close put it.
-	// Not once the person has changed the filter or opened a panel since the Apply.
+	// Not once the person has edited the filter, even back to what it was, or opened a
+	// panel since the Apply.
 	const applied = (
 		said: (refused: string[]) => void,
 		rowId: string,
 		colId: string,
 	) => {
-		const filter = quickFilter;
-		const opening = openings.current;
+		const moved = moves.current;
 		return (refused: string[]) => {
 			said(refused);
-			if (
-				refused.length > 0 ||
-				shownFilter.current !== filter ||
-				openings.current !== opening
-			)
-				return;
+			if (refused.length > 0 || moves.current !== moved) return;
 			setQuickFilter("");
 			setFocus({ rowId, colId });
 		};
@@ -1014,7 +1011,7 @@ export function CustomConstraints({
 					declared={types.data?.items ?? []}
 					counts={network.data?.component_counts ?? {}}
 					quickFilter={quickFilter}
-					onQuickFilterChange={setQuickFilter}
+					onQuickFilterChange={changeFilter}
 				>
 					<Button
 						variant="ghost"
