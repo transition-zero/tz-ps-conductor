@@ -393,6 +393,7 @@ IMPORTS = Table(
     Column("staged_file", Text, nullable=False),
     Column("title", Text, nullable=True),
     Column("description", Text, nullable=True),
+    Column("network_description", Text, nullable=True),
     Column("status", Text, nullable=False),
     Column("phase", Text, nullable=True),
     Column("created_at", DateTime(timezone=True), nullable=False),
@@ -448,6 +449,10 @@ WORKFLOW_RUNS = Table(
     Column("is_cancel_requested", Boolean, nullable=False, server_default=false()),
     Column("project", Text, nullable=True),
     Column("workflow_name", Text, nullable=True),
+    # The least-recently-used cache of step outputs: a read moves the use, and the sweep
+    # marks the deletion with a write guarded on the use it read.
+    Column("outputs_used_at", DateTime(timezone=True), nullable=True),
+    Column("outputs_deleted_at", DateTime(timezone=True), nullable=True),
 )
 
 WORKFLOW_STEPS = Table(

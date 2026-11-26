@@ -1595,8 +1595,9 @@ components:
         description:
           type: string
           description: >-
-            The copy's first version's description. Left out or blank, the description
-            is the request's note, `request urn:uuid:<id>`.
+            The copy's description, and its first version's. Left out or blank, the
+            copy keeps the source's description, and its first version's is the
+            request's note, `request urn:uuid:<id>`.
 
     NetworkUpdate:
       type: object
@@ -2694,7 +2695,7 @@ components:
 
     SolveOption:
       type: object
-      required: [name, value_type]
+      required: [name, value_type, group]
       properties:
         name:
           type: string
@@ -2735,6 +2736,24 @@ components:
           description: >-
             The option may be chosen only while every condition holds, judged on the
             other option's chosen value or else its default.
+        group: {$ref: '#/components/schemas/SolveOptionGroup'}
+
+    SolveOptionGroup:
+      type: object
+      required: [slug, label]
+      description: >-
+        The group a client lists the option under. A client that lists more than one
+        group switches between them.
+      properties:
+        slug:
+          type: string
+          pattern: '^[a-z][a-z0-9-]*$'
+          description: >-
+            Each framework names its own groups, so a client must not assume a fixed
+            set. A framework that names none gives `other`.
+        label:
+          type: string
+          description: What a client shows for the group.
 
     RunMethodPage:
       type: object
@@ -4713,8 +4732,9 @@ paths:
           required: false
           schema: {type: [string, 'null']}
           description: >-
-            The first version's description. Left out or empty, it is the request
-            note.
+            The network's description, and its first version's. Left out or blank, the
+            network keeps the file's description, and its first version's is the
+            request note.
       requestBody:
         required: true
         content:

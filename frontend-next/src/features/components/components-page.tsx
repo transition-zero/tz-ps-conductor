@@ -28,6 +28,7 @@ import { DiscardDialog } from "@/features/component-panel/discard-dialog";
 import { namesCarrier } from "@/features/component-panel/panel-fields";
 import { useBeforeUnload } from "@/features/component-panel/use-before-unload";
 import { AddMenu } from "@/features/components/add-menu";
+import { AddRow } from "@/features/components/add-row";
 import { ColumnChooser } from "@/features/components/column-chooser";
 import { ComponentGrid } from "@/features/components/component-grid";
 import { DeleteDialog } from "@/features/components/delete-dialog";
@@ -103,7 +104,6 @@ import {
 	Loader2Icon,
 	PanelLeftCloseIcon,
 	PanelLeftIcon,
-	PlusIcon,
 	SearchIcon,
 	Trash2Icon,
 	XIcon,
@@ -772,13 +772,14 @@ export function ComponentsPageCard({
 				search: ({ only: _, ...rest }: Record<string, unknown>) => rest,
 			});
 	};
-	const addRow = () => {
+	// Only the Add menu changes what its main click remembers.
+	const addRow = (remember: boolean) => {
 		if (editing === undefined) return;
 		unhide();
 		const base = noun.one;
 		const added = editing.addRow(t`New ${base}`);
 		if (added === undefined) return;
-		useAddWay.getState().setWay("row");
+		if (remember) useAddWay.getState().setWay("row");
 		setAddedFocus({ rowId: added, colId: "name" });
 	};
 	// Undefined while closed. `opened` counts each opening, so one reopened over
@@ -1053,8 +1054,10 @@ export function ComponentsPageCard({
 								ref={addTrigger}
 								noun={noun}
 								disabled={!showsGrid || editing === undefined}
-								onRepeat={way === "panel" ? () => requestPanel({}) : addRow}
-								onAddRow={addRow}
+								onRepeat={
+									way === "panel" ? () => requestPanel({}) : () => addRow(true)
+								}
+								onAddRow={() => addRow(true)}
 								onAddInPanel={() => requestPanel({})}
 								onImport={() => {
 									setDropped(undefined);
@@ -1126,21 +1129,12 @@ export function ComponentsPageCard({
 										{summary.description}
 									</p>
 								)}
-								{editing !== undefined && (
-									<Button
-										variant="ghost"
-										size="sm"
-										onClick={addRow}
-										// The grid's no-rows overlay covers its header rows too and takes no
-										// pointer events; 19 clears the band and the column headers.
-										style={{ pointerEvents: "auto" }}
-										className="absolute start-2 top-19 text-foreground-secondary"
-									>
-										<PlusIcon />
-										{t`Add a row`}
-									</Button>
-								)}
 							</div>
+						}
+						foot={
+							version === undefined && editing !== undefined ? (
+								<AddRow onAdd={() => addRow(false)} />
+							) : undefined
 						}
 					/>
 				)}
