@@ -459,7 +459,11 @@ export function ChartCard({
 								network={network}
 								current={current}
 								request={
-									beyond ? request(null) : (last.current?.request ?? asking)
+									beyond
+										? request(null)
+										: last.current?.chart === identity
+											? last.current.request
+											: asking
 								}
 								settings={settings}
 								window={shown}

@@ -1,12 +1,16 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import type { Network, ValueQuery } from "@tz-ps-conductor/sdk/generated/model";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChartWindow } from "@/components/chart";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { useRefreshRetired } from "@/features/networks/use-refresh-retired";
 import { ChartCardState } from "@/features/visualisation/chart-card-state";
-import { type ChartSettings, dataTable } from "@/features/visualisation/utils";
+import {
+	type ChartSettings,
+	type DataTable,
+	dataTable,
+} from "@/features/visualisation/utils";
 import { valuesQueryOptions } from "@/features/visualisation/values-query";
 import { problemOf } from "@/lib/errors";
 import { Button } from "@/ui/button";
@@ -43,7 +47,6 @@ export function ChartData({
 	labelledBy,
 }: ChartDataProps) {
 	const { t, i18n } = useLingui();
-	const [count, setCount] = useState(PAGE);
 	const limits = Object.fromEntries(
 		Object.entries(request.limits ?? {}).filter(
 			([key]) => key === settings.colour,
@@ -58,6 +61,19 @@ export function ChartData({
 			dataTable(i18n, query.data, settings, period, carriers, window),
 		[i18n, query.data, settings, period, carriers, window],
 	);
+
+	const [page, setPage] = useState<{
+		of?: DataTable;
+		count: number;
+		revealed?: number;
+	}>({ count: PAGE });
+	// A new table starts again at its first page.
+	const { count, revealed } = page.of === table ? page : { count: PAGE };
+	const revealedRow = useRef<HTMLTableRowElement>(null);
+	// The last Show more leaves no button to hold focus, so it goes to the first new row.
+	useEffect(() => {
+		if (revealed !== undefined) revealedRow.current?.focus();
+	}, [revealed]);
 
 	const refreshing = useRefreshRetired(project, name, current, query.error);
 	const error = refreshing ? null : query.error;
@@ -113,8 +129,13 @@ export function ChartData({
 						</tr>
 					</thead>
 					<tbody>
-						{table.rows.slice(0, count).map(({ labels, values }) => (
-							<tr key={labels.join("\u0000")} className="border-t">
+						{table.rows.slice(0, count).map(({ labels, values }, index) => (
+							<tr
+								key={labels.join("\u0000")}
+								ref={index === revealed ? revealedRow : undefined}
+								tabIndex={index === revealed ? -1 : undefined}
+								className="border-t"
+							>
 								{labels.map((label, index) => (
 									<th
 										key={table.columns[index]}
@@ -143,7 +164,13 @@ export function ChartData({
 				<Button
 					variant="ghost"
 					size="sm"
-					onClick={() => setCount(count + PAGE)}
+					onClick={() =>
+						setPage({
+							of: table,
+							count: count + PAGE,
+							revealed: count + PAGE >= table.rows.length ? count : undefined,
+						})
+					}
 				>
 					{t`Show more`}
 				</Button>

@@ -1721,8 +1721,10 @@ test("a long table shows 500 rows at a time, and Show more reaches the rest", as
 	);
 
 	// Assert
-	expect(within(table).getAllByRole("row")).toHaveLength(601);
+	const rows = within(table).getAllByRole("row");
+	expect(rows).toHaveLength(601);
 	expect(within(chart).queryByRole("button", { name: "Show more" })).toBeNull();
+	expect(rows[501]).toHaveFocus();
 });
 
 test("a zoom the drawn answer covers keeps the table at the drawn resolution while the finer answer is asked for", async () => {
@@ -1764,6 +1766,41 @@ test("a zoom the drawn answer covers keeps the table at the drawn resolution whi
 		texts(within(within(chart).getByRole("table")).getAllByRole("rowheader")),
 	).toEqual(["2011-01-01 00:00"]);
 	await act(async () => release());
+});
+
+test("a Customise change asks the table for the new chart, and shows none of the old values", async () => {
+	// Arrange
+	respond = (body) =>
+		body.aggregate === "max" ? { ...answer(body), series: [] } : answer(body);
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Show data" }),
+	);
+	const table = await within(chart).findByRole("table");
+	expect(texts(within(table).getAllByRole("cell"))).toEqual(["10"]);
+	await userEvent.click(
+		within(chart).getByRole("button", { name: /^Customise/ }),
+	);
+	const popover = await screen.findByRole("dialog", { name: "Customise" });
+
+	// Act
+	await userEvent.click(within(popover).getByLabelText("Aggregation"));
+	await userEvent.click(await screen.findByRole("option", { name: "Maximum" }));
+	await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			sent("Generator.p_nom").map(({ body }) => [body.aggregate, body.limits]),
+		).toContainEqual(["max", {}]),
+	);
+	const changed = await card("p_nom by carrier");
+	await waitFor(() =>
+		expect(within(changed).queryAllByRole("cell", { hidden: true })).toEqual(
+			[],
+		),
+	);
 });
 
 test("a faceted chart in full view asks for up to 40 panels", async () => {
