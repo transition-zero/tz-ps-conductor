@@ -24,6 +24,9 @@ export type ShownResult =
 	| {
 			kind: "cells";
 			cells: readonly ResultCell[];
+			// What the solve wrote, every timestep in place, for the cells' CSV.
+			source: ConstraintResult & { binding: CellValues };
+			snapshots: readonly string[];
 			byComponent: boolean;
 			overTime: boolean;
 			binds: number;
@@ -120,6 +123,8 @@ export function shownResult(
 	return {
 		kind: "cells",
 		cells,
+		source: { ...result, binding },
+		snapshots,
 		byComponent,
 		overTime: binding.dimensions.includes("time"),
 		binds: cells.filter((each) => each.figures.binding === true).length,
@@ -128,29 +133,42 @@ export function shownResult(
 	};
 }
 
-const csvNumber = (value: number | null) =>
-	value === null ? "" : String(value);
+const csvNumber = (value: number | null | undefined) =>
+	value === null || value === undefined ? "" : String(value);
 
-/** Every cell of a per-cell constraint as CSV, binding as 1 or 0, as `frontend/` writes it. */
+/**
+ * Every cell of a per-cell constraint as CSV, as `frontend/` writes it: a line per
+ * component and, over time, per timestep, a cell the solve held no row for left empty,
+ * and binding as 1 or 0.
+ */
 export function cellsCsv(
 	result: Extract<ShownResult, { kind: "cells" }>,
 ): string {
+	const { source, snapshots, byComponent, overTime } = result;
+	const shaped = [source.value, source.slack, source.dual, source.binding].map(
+		rowsByKey,
+	);
+	const data = source.binding.rows.flatMap((row) => {
+		const key = rowKey(row);
+		const own = shaped.map((rows) => rows.get(key));
+		const component = byComponent ? [guardFormula(row.component ?? "")] : [];
+		if (!overTime)
+			return [[...component, ...own.map((each) => csvNumber(each?.total))]];
+		return snapshots.map((timestep, at) => [
+			...component,
+			guardFormula(timestep),
+			...own.map((each) => csvNumber(each?.values?.[at])),
+		]);
+	});
 	return Papa.unparse({
 		fields: [
-			...(result.byComponent ? ["component"] : []),
-			...(result.overTime ? ["timestep"] : []),
+			...(byComponent ? ["component"] : []),
+			...(overTime ? ["timestep"] : []),
 			"value",
 			"slack",
 			"dual",
 			"binding",
 		],
-		data: result.cells.map(({ component, timestep, figures }) => [
-			...(result.byComponent ? [guardFormula(component ?? "")] : []),
-			...(result.overTime ? [guardFormula(timestep ?? "")] : []),
-			csvNumber(figures.value),
-			csvNumber(figures.slack),
-			csvNumber(figures.dual),
-			figures.binding === null ? "" : figures.binding ? "1" : "0",
-		]),
+		data,
 	});
 }

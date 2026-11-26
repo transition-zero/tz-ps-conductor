@@ -822,10 +822,12 @@ export function useCellRange<TRow>({
 						? undefined
 						: grid.getDisplayedRowAtIndex(start.rowIndex)?.id;
 				const ids = rangeColumnIds(grid);
+				// A paste anchored on a detail row has nowhere of its own to land.
 				if (
 					start === undefined ||
 					rowId === undefined ||
-					!ids.includes(start.colId)
+					!ids.includes(start.colId) ||
+					isDetail(grid, rowId, detail)
 				) {
 					return undefined;
 				}

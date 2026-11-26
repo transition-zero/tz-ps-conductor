@@ -623,7 +623,7 @@ test("an export with Results on holds each constraint's results, not its cells",
 	await waitFor(() => expect(downloads).toHaveLength(1));
 	expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
 		'"name","expression","description","value","slack","dual","binding"',
-		`"wind_share","${WIND.expression.replaceAll('"', '""')}","","214380","0","18.3","true"`,
+		`"wind_share","${WIND.expression.replaceAll('"', '""')}","","214380","0","18.3","1"`,
 		`"gas_per_zone","${PER_ZONE.expression.replaceAll('"', '""')}","","","","",""`,
 	]);
 });
@@ -1026,6 +1026,113 @@ test("Export cells writes every cell of a per-cell constraint as CSV", async () 
 	expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
 		"component,timestep,value,slack,dual,binding",
 		"Z1 gas,t1,5,0,,1",
+		"Z1 gas,t2,,,,",
 		"Z1 gas,t3,7,2,,0",
 	]);
+});
+
+test("a paste anchored on a constraint's cell writes nothing", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	solved([PER_ZONE, BATTERY], [CELLS, SINGLE[1] as ConstraintResult]);
+	await open(PAGE, "gas_per_zone");
+	await shown("gas_per_zone", ["6 cells", "min 0", "min -42.1", "3 of 6"]);
+	await user.click(
+		screen.getByRole("button", { name: "Show the cells of gas_per_zone" }),
+	);
+	await user.click(
+		await screen.findByTestId(
+			gridTestId.cell(line("gas_per_zone", 3), "description"),
+		),
+	);
+
+	// Act
+	await user.paste("pasted");
+	await new Promise((resolve) => setTimeout(resolve, 50));
+
+	// Assert
+	expect(screen.queryByText(/^Pasted into/)).toBeNull();
+	expect(cell("battery_ratio", "description")).toHaveTextContent("");
+});
+
+test("an earlier version no solve wrote says which version before it holds results, and opens it", async () => {
+	// Arrange
+	const version = (
+		version_id: string,
+		version_number: number,
+		status: NetworkVersion["status"],
+	): NetworkVersion => ({
+		version_id,
+		version_number,
+		title: `Edit ${version_number}`,
+		created_at: "2026-11-01T09:30:00Z",
+		parent_version_id: null,
+		status,
+	});
+	arrange({
+		supportsConstraints: true,
+		constraints: [WIND],
+		currentVersion: "v9",
+		versions: [
+			version("v7", 7, "succeeded"),
+			version("v8", 8, "not_run"),
+			version("v9", 9, "not_run"),
+		],
+	});
+
+	// Act
+	await open(`${NETWORK}/versions/v8/components/custom_constraints`);
+
+	// Assert
+	const banner = await screen.findByRole("status");
+	expect(banner).toHaveTextContent(
+		"Results are for v7, the last version with results. v8 has not been solved.",
+	);
+	expect(within(banner).getByRole("link", { name: "Open v7" })).toHaveAttribute(
+		"href",
+		`${NETWORK}/versions/v7/components/custom_constraints`,
+	);
+});
+
+test("Binding sorts per-cell constraints by how many cells bind, and Value leaves their count out", async () => {
+	// Arrange
+	const many = (binds: number, total: number): CellValues => ({
+		dimensions: ["time"],
+		rows: [
+			byHour(Array.from({ length: total }, (_, at) => (at < binds ? 1 : 0))),
+		],
+	});
+	const perHour = (name: string, binds: number): ConstraintResult => ({
+		name,
+		value: many(0, 12),
+		slack: many(0, 12),
+		dual: many(0, 12),
+		binding: many(binds, 12),
+	});
+	solved(
+		[{ ...PER_ZONE, name: "ten" }, { ...PER_ZONE, name: "two" }, BATTERY],
+		[
+			perHour("ten", 10),
+			perHour("two", 2),
+			{ ...(SINGLE[1] as ConstraintResult), value: 2 },
+		],
+	);
+	await open(PAGE, "ten");
+	await shown("ten", ["12 cells", "min 0", "min 0", "10 of 12"]);
+
+	// Act
+	await userEvent.click(screen.getByText("Binding"));
+
+	// Assert
+	await waitFor(() =>
+		expect(shownRows()).toEqual(["battery_ratio", "two", "ten"]),
+	);
+
+	// Act
+	await userEvent.click(screen.getByText("Value"));
+
+	// Assert
+	await waitFor(() =>
+		expect(shownRows()).toEqual(["ten", "two", "battery_ratio"]),
+	);
 });

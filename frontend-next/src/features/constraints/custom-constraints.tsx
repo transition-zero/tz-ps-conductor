@@ -167,11 +167,36 @@ const OpeningContext = createContext<Opening | undefined>(undefined);
 function sortValue(result: ShownResult | undefined, field: ResultField) {
 	if (result?.kind === "one") return result.figures[field];
 	if (result?.kind !== "cells") return null;
-	if (field === "value") return result.cells.length;
 	if (field === "slack") return result.slack;
 	if (field === "dual") return result.dual;
 	return null;
 }
+
+// How many cells bind, of how many: one for a constraint with one row.
+function bindingCount(
+	result: ShownResult | undefined,
+): [binds: number, of: number] | null {
+	if (result?.kind === "one")
+		return result.figures.binding === null
+			? null
+			: [result.figures.binding ? 1 : 0, 1];
+	return result?.kind === "cells" ? [result.binds, result.cells.length] : null;
+}
+
+function byBinding(
+	a: ShownResult | undefined,
+	b: ShownResult | undefined,
+): number {
+	const left = bindingCount(a);
+	const right = bindingCount(b);
+	if (left === null || right === null)
+		return left === right ? 0 : left === null ? -1 : 1;
+	return left[0] - right[0] || left[1] - right[1];
+}
+
+// A spreadsheet reads 1 and 0, as the cells' CSV writes binding.
+const exported = (figure: number | boolean | null) =>
+	typeof figure === "boolean" ? (figure ? 1 : 0) : figure;
 
 function figureOf(row: GridRow, field: ResultField) {
 	if (row.line !== undefined)
@@ -996,8 +1021,8 @@ export function CustomConstraints({
 							valueGetter: ({ data }) => {
 								const result = data?.result;
 								if (field === "binding" && result?.kind === "cells") {
-									const { binds } = result;
-									const of = result.cells.length;
+									const binds = i18n.number(result.binds);
+									const of = i18n.number(result.cells.length);
 									return t`${binds} of ${of}`;
 								}
 								const figure = sortValue(result, field);
@@ -1010,7 +1035,11 @@ export function CustomConstraints({
 							exportValue: (row) =>
 								isConstraint(row) && row.result?.kind !== "one"
 									? null
-									: figureOf(row, field),
+									: exported(figureOf(row, field)),
+							...(field === "binding" && {
+								comparator: (_a, _b, nodeA, nodeB) =>
+									byBinding(nodeA.data?.result, nodeB.data?.result),
+							}),
 							equals: () => false,
 							filter: field === "binding" ? "text" : "number",
 							numeric: field !== "binding",
@@ -1026,7 +1055,7 @@ export function CustomConstraints({
 					)
 				: []),
 		],
-		[t, editable, resultsShown, opening, openPanel],
+		[t, i18n, editable, resultsShown, opening, openPanel],
 	);
 	const byKey = new Map(rows.map((row) => [tickId(row), row]));
 	// Name and Description are written over a range, each name checked as its own cell
@@ -1518,7 +1547,7 @@ export function CustomConstraints({
 					</Button>
 					{version === undefined && addButton}
 				</TypeCardHeader>
-				{version === undefined && network.data !== undefined && (
+				{network.data !== undefined && (
 					<ResultsBanner
 						project={project}
 						name={name}
