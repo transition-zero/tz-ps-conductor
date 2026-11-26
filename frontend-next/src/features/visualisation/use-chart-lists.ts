@@ -45,23 +45,11 @@ export function useChartList({
 	);
 }
 
-function write(
-	{ project, name, framework }: Owner,
-	change: (charts: readonly ChartSettings[]) => ChartSettings[],
-) {
+function save(change: (lists: Lists) => Lists) {
+	// Another tab's save may not have reached this one through its storage event yet.
+	void useChartLists.persist.rehydrate();
 	try {
-		useChartLists.setState(({ lists }) => {
-			const networks = own(lists, project);
-			return {
-				lists: {
-					...lists,
-					[project]: {
-						...networks,
-						[name]: change(own(networks, name) ?? defaultsFor(framework)),
-					},
-				},
-			};
-		});
+		useChartLists.setState(({ lists }) => ({ lists: change(lists) }));
 	} catch {
 		// The edit stands for this visit; a reload would lose it.
 		toast.add({
@@ -69,6 +57,22 @@ function write(
 			type: "warning",
 		});
 	}
+}
+
+function write(
+	{ project, name, framework }: Owner,
+	change: (charts: readonly ChartSettings[]) => ChartSettings[],
+) {
+	save((lists) => {
+		const networks = own(lists, project);
+		return {
+			...lists,
+			[project]: {
+				...networks,
+				[name]: change(own(networks, name) ?? defaultsFor(framework)),
+			},
+		};
+	});
 }
 
 export function updateChart(
@@ -153,24 +157,21 @@ export function resetChart(owner: Owner, id: string) {
 	);
 }
 
+// A list left at the new name belongs to one that held that name before.
 export function moveChartList(project: string, from: string, to: string) {
-	useChartLists.setState(({ lists }) => {
+	save((lists) => {
 		const networks = own(lists, project);
 		const list = own(networks, from);
-		if (!networks) return { lists };
+		if (!networks) return lists;
 		const { [from]: _, [to]: __, ...rest } = networks;
-		// A list left at the new name belongs to a network that held it before.
-		return {
-			lists: { ...lists, [project]: list ? { ...rest, [to]: list } : rest },
-		};
+		return { ...lists, [project]: list ? { ...rest, [to]: list } : rest };
 	});
 }
 
 export function moveProjectChartLists(from: string, to: string) {
-	useChartLists.setState(({ lists }) => {
+	save((lists) => {
 		const networks = own(lists, from);
-		if (!networks) return { lists };
-		const { [from]: _, ...rest } = lists;
-		return { lists: { ...rest, [to]: networks } };
+		const { [from]: _, [to]: __, ...rest } = lists;
+		return networks ? { ...rest, [to]: networks } : rest;
 	});
 }

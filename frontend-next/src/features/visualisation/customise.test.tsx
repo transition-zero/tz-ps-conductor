@@ -688,6 +688,56 @@ test("Show all N and Others as one bar change the request and are saved with the
 	);
 });
 
+test("Show all on a default chart offers Reset to preset in its menu, which brings back the largest 20", async () => {
+	// Arrange
+	respond = (body) =>
+		body.expression === "Line.s_nom"
+			? {
+					...answer(body),
+					component_types: ["Line"],
+					keys: [
+						{
+							by: "component",
+							values: Array.from({ length: 20 }, (_, at) => `line ${at}`),
+							total: 852,
+							has_other: false,
+						},
+					],
+					series: [
+						{
+							groups: [],
+							values: Array.from({ length: 20 }, () => 5),
+							negative: null,
+						},
+					],
+				}
+			: answer(body);
+	current = { ...current, component_counts: { lines: 852 } };
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Line capacity");
+	await userEvent.click(
+		await within(chart).findByRole("button", { name: "Show all 852" }),
+	);
+
+	// Act
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Line capacity actions" }),
+	);
+	await userEvent.click(
+		within(await screen.findByRole("menu")).getByRole("menuitem", {
+			name: "Reset to preset",
+		}),
+	);
+
+	// Assert
+	expect(useChartLists.getState().lists.gb?.zonal).toContainEqual(
+		expect.objectContaining({ id: "line-capacity", xLimit: "largest" }),
+	);
+	expect(
+		within(chart).getByRole("heading", { name: "Line capacity" }),
+	).toBeTruthy();
+});
+
 test("Customise has no accessibility violations", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });

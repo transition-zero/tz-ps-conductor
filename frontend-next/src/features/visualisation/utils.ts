@@ -490,26 +490,21 @@ function readsKnown(
 	descriptions: readonly ComponentTypeDescription[],
 	measures: readonly string[],
 ) {
-	const fields = new Map(
-		descriptions.map((description) => [
-			description.component_type,
-			new Map(description.fields.map((field) => [field.name, field])),
-		]),
-	);
-	const holds = (type: string, attribute: string) =>
-		fields.get(type)?.has(attribute) === true;
+	const holds = (type: string, attribute: string | undefined) =>
+		fieldIn(descriptions, type, attribute) !== undefined;
 	const language = new Set(listLanguageFunctions());
 	return (
 		namedReferences(expression).every(({ type, step, attribute }) => {
-			if (!fields.has(type.name)) return false;
+			if (!descriptions.some((held) => held.component_type === type.name))
+				return false;
 			if (step === undefined)
 				return attribute === undefined || holds(type.name, attribute.name);
 			const targets =
-				fields.get(type.name)?.get(step.name)?.references?.component_types ??
-				[];
+				fieldIn(descriptions, type.name, step.name)?.references
+					?.component_types ?? [];
 			return (
 				targets.length > 0 &&
-				targets.every((target) => holds(target, attribute?.name ?? ""))
+				targets.every((target) => holds(target, attribute?.name))
 			);
 		}) &&
 		calledFunctions(expression).every(
@@ -582,6 +577,15 @@ export function isCustomised(settings: ChartSettings): boolean {
 	return (
 		settings.value?.id !== preset.value.id ||
 		OPTIONS.some((option) => settings[option] !== preset[option])
+	);
+}
+
+/** Whether Reset to preset changes a default chart: its options, or its long x axis. */
+export function canReset(settings: ChartSettings): boolean {
+	const preset = DEFAULT_CHARTS.find(({ id }) => id === settings.preset);
+	return (
+		preset !== undefined &&
+		(isCustomised(settings) || settings.xLimit !== preset.xLimit)
 	);
 }
 

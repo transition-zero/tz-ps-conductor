@@ -3,10 +3,12 @@ import type {
 	GroupedValues,
 	GroupKey,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetFrameworkComponentTypeResponseMock } from "@tz-ps-conductor/sdk/generated/registry/registry.faker";
 import { expect, test } from "vitest";
 import { calmColour } from "@/features/networks/utils";
 import { DEFAULT_CHARTS } from "@/features/visualisation/constants";
 import {
+	availableCharts,
 	type ChartSettings,
 	carrierLooks,
 	chartView,
@@ -347,4 +349,47 @@ test("a numbered label is never one another group already has", () => {
 	// Assert
 	const labels = props.entries.map(({ label }) => label);
 	expect(new Set(labels).size).toBe(4);
+});
+
+test("a chart that reads a port-family member, such as Link.p2, is one the network can draw", () => {
+	// Arrange
+	const description = getGetFrameworkComponentTypeResponseMock();
+	const [template] = description.fields;
+	const link = {
+		...description,
+		component_type: "Link",
+		fields: [
+			{
+				...(template as NonNullable<typeof template>),
+				name: "p1",
+				is_output: true,
+				references: null,
+			},
+		],
+		port_families: [
+			{
+				name: "p",
+				members: "p2, p3, …",
+				pattern: "^p(?:[2-9]|[1-9]\\d+)(?![\\s\\S])",
+				base: "p1",
+				input: false,
+				references: null,
+			},
+		],
+	};
+	const chart = preset("availability", {
+		componentType: "Link",
+		value: {
+			id: "statistic:flow",
+			name: "flow",
+			expression: "Link.p2",
+			unit: null,
+		},
+	});
+
+	// Act
+	const charts = availableCharts([chart], true, [link], []);
+
+	// Assert
+	expect(charts).toEqual([chart]);
 });

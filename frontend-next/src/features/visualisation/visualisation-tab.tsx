@@ -45,8 +45,8 @@ import {
 } from "@/features/visualisation/use-chart-lists";
 import {
 	availableCharts,
+	canReset,
 	carrierLooks,
-	isCustomised,
 	readableMeasures,
 	titleOf,
 } from "@/features/visualisation/utils";
@@ -443,7 +443,7 @@ function VisualisationTabChart({
 					<ChartCardMenu
 						title={title}
 						{...actions}
-						onReset={isCustomised(props.settings) ? onReset : undefined}
+						onReset={canReset(props.settings) ? onReset : undefined}
 					/>
 				)}
 			/>
