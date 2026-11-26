@@ -1,13 +1,13 @@
 import axe from "axe-core";
 import { expect, test } from "vitest";
-import { renderWithQuery as render, screen } from "@/test/render";
 import {
 	type ChartEntry,
 	ChartPanel,
 	type ChartPanelProps,
 	type ChartType,
 	entryColours,
-} from ".";
+} from "@/components/chart";
+import { renderWithQuery as render, screen } from "@/test/render";
 
 const HOURS = {
 	kind: "time",
@@ -307,16 +307,14 @@ test("a stacked line draws an entry wholly below zero once", () => {
 
 test("a pie's centre is the chart's own width", () => {
 	// Act
-	renderPanel({ type: "pie" });
+	const { container } = renderPanel({ type: "pie" });
 
 	// Assert
 	const width = screen
 		.getByRole("img", { name: "Dispatch" })
 		.getAttribute("viewBox")
 		?.split(" ")[2];
-	expect(screen.getByText("MW").parentElement?.parentElement).toHaveStyle({
-		width: `${width}px`,
-	});
+	expect(container.firstElementChild).toHaveStyle({ width: `${width}px` });
 });
 
 test("a pie draws one slice per entry and prints the total and unit in its centre", () => {
@@ -413,13 +411,12 @@ test("a bar row far below zero keeps its value clear of the group names", () => 
 
 	// Assert
 	const texts = [...plot(container).querySelectorAll("text")];
-	const label = texts.find((text) => text.textContent === "-10,000");
-	const left = Math.min(
-		...texts
-			.filter((text) => /k$|^0$/.test(text.textContent ?? ""))
-			.map((text) => Number(text.getAttribute("x"))),
-	);
-	expect(Number(label?.getAttribute("x"))).toBeGreaterThan(left + 40);
+	const at = (content: string) =>
+		Number(
+			texts.find((text) => text.textContent === content)?.getAttribute("x"),
+		);
+	// "-10,000" printed at 11px is about 42px wide, drawn leftward from its anchor.
+	expect(at("-10,000") - 42).toBeGreaterThan(at("wind") + 4);
 });
 
 test.each(["area", "stacked-area", "stacked-line"])(
@@ -589,6 +586,45 @@ test("a pie draws entries that share a label after a resize", () => {
 	// Assert
 	expect(pathsOf(container, WIND.colour)).toHaveLength(1);
 	expect(pathsOf(container, GAS.colour)).toHaveLength(1);
+});
+
+test("a bar row below zero keeps its value clear of its group name beside a large row", () => {
+	// Act
+	const { container } = renderPanel({
+		type: "bar",
+		positions: { kind: "groups", names: ["Battery", "Gas"] },
+		entries: [{ ...STORAGE, values: [0, 40_000], negative: [-8000, 0] }],
+	});
+
+	// Assert
+	const texts = [...plot(container).querySelectorAll("text")];
+	const at = (content: string) =>
+		Number(
+			texts.find((text) => text.textContent === content)?.getAttribute("x"),
+		);
+	// "-8,000" printed at 11px is about 36px wide, drawn leftward from its anchor.
+	expect(at("-8,000") - 36).toBeGreaterThan(at("Battery") + 4);
+});
+
+test.each([
+	[0.043, "0.043"],
+	[-0.043, "-0.043"],
+])("a bar of %d prints %s after it", (value, printed) => {
+	// Act
+	const { container } = renderPanel({
+		type: "bar",
+		positions: { kind: "groups", names: ["A"] },
+		entries: [
+			{
+				...WIND,
+				values: [Math.max(value, 0)],
+				negative: [Math.min(value, 0)],
+			},
+		],
+	});
+
+	// Assert
+	expect(tickTexts(container)).toContain(printed);
 });
 
 test("one entry takes the accent and Other the faint colour", () => {

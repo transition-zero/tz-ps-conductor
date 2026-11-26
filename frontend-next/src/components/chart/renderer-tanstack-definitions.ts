@@ -35,9 +35,11 @@ const MARGIN = { left: 48, right: 12, top: 24, bottom: 30 };
 // A point scale centres its last label on the plot's edge, so the right margin is
 // measured to fit it.
 const POINT_MARGIN = { left: 48, top: 24, bottom: 30 };
-// shortcut: room below zero for a bar's value label, a quarter of the most negative
-// end; measure the labels if a long unit or number still overlaps.
-const BAR_HEADROOM = 1.25;
+// shortcut: a bar's value label is taken as this many pixels per character at 11px,
+// to leave room for one below zero; measure the text if a label still overlaps.
+const LABEL_GLYPH_WIDTH = 6.6;
+const LABEL_GAP = 6;
+const TICK_PADDING = 4;
 const AREA_OPACITY = 0.35;
 const STACKED_AREA_OPACITY = 0.85;
 const MAX_DOTS = 48;
@@ -132,11 +134,12 @@ function valueAxis(
 	} as const;
 }
 
-function positionAxis(input: PanelInput) {
+function positionAxis(input: PanelInput, padding = TICK_PADDING) {
 	return {
 		line: false,
 		ticks: {
 			size: 0,
+			padding,
 			format: (position: number) => input.labels[position] ?? "",
 		},
 		tickLabels: { opacity: 1 },
@@ -200,8 +203,15 @@ export function barDefinition(input: PanelInput) {
 		const end = total < 0 ? below[position] : above[position];
 		return { position, total, end: end ?? 0 };
 	});
-	const reach = extentOf([...above, ...below]);
-	const extent = reach && ([reach[0] * BAR_HEADROOM, reach[1]] as const);
+	const extent = extentOf([...above, ...below]);
+	// A label below zero prints left of its bar, where the group names are.
+	const widest = Math.max(
+		0,
+		...totals
+			.filter((row) => row.total < 0)
+			.map((row) => input.formatValue(row.total).length),
+	);
+	const room = widest > 0 ? widest * LABEL_GLYPH_WIDTH + LABEL_GAP : 0;
 	return defineChart({
 		marks: [
 			barX(rows, {
@@ -216,7 +226,7 @@ export function barDefinition(input: PanelInput) {
 				y: "position",
 				text: (row) => input.formatValue(row.total),
 				anchor: (row) => (row.total < 0 ? "end" : "start"),
-				dx: (row) => (row.total < 0 ? -6 : 6),
+				dx: (row) => (row.total < 0 ? -LABEL_GAP : LABEL_GAP),
 				fill: "currentColor",
 				fontSize: 11,
 			}),
@@ -225,7 +235,7 @@ export function barDefinition(input: PanelInput) {
 			x: valueAxis(input, extent, input.unit ?? undefined),
 			y: {
 				scale: scaleBand<number>().domain(positionsOf(input)).padding(0.25),
-				axis: positionAxis(input),
+				axis: positionAxis(input, TICK_PADDING + room),
 			},
 		},
 		margin: { top: MARGIN.top },

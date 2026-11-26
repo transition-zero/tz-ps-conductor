@@ -36,3 +36,14 @@ test.each([
 	// Assert
 	expect(tick).toBe(printed);
 });
+
+test.each([
+	[1e-101, undefined],
+	[3e-101, 2e-101],
+])("a tick of %d prints without throwing", (value, step) => {
+	// Act
+	const tick = formatTick(i18n, value, step);
+
+	// Assert
+	expect(tick).toBe("0");
+});

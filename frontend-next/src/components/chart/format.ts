@@ -5,11 +5,18 @@ const UNITS = [
 	[1e3, "k"],
 ] as const;
 
+// toFixed throws past 100 digits.
+const MAX_DIGITS = 20;
+
 function fractionDigits(value: number, size: number, step?: number) {
-	if (step) return Math.max(0, Math.ceil(-Math.log10(step / size) - 1e-9));
+	if (step) {
+		const digits = Math.ceil(-Math.log10(step / size) - 1e-9);
+		return Math.min(MAX_DIGITS, Math.max(0, digits));
+	}
 	if (size > 1) return 1;
 	if (value === 0) return 0;
-	return Math.max(0, 2 - Math.floor(Math.log10(Math.abs(value))));
+	const digits = 2 - Math.floor(Math.log10(Math.abs(value)));
+	return Math.min(MAX_DIGITS, Math.max(0, digits));
 }
 
 /**
@@ -29,4 +36,11 @@ export function formatTick(i18n: I18n, value: number, step?: number): string {
 	return i18n.number(Number(value.toFixed(digits)), {
 		maximumFractionDigits: digits,
 	});
+}
+
+/** Prints a value in full, as `6,845`, keeping a small one such as `0.043`. */
+export function formatValue(i18n: I18n, value: number): string {
+	return Math.abs(value) >= 1
+		? i18n.number(value, { maximumFractionDigits: 1 })
+		: i18n.number(value, { maximumSignificantDigits: 3 });
 }

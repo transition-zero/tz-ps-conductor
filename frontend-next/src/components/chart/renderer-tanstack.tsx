@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react";
 import { Chart } from "@tanstack/charts/react";
 import { useMemo } from "react";
-import { formatTick } from "@/components/chart/format";
+import { formatTick, formatValue } from "@/components/chart/format";
 import {
 	areaDefinition,
 	barDefinition,
@@ -76,20 +76,26 @@ export function ChartPanel({
 			unit,
 			yRange,
 			formatTick: (value, step) => formatTick(i18n, value, step),
-			formatValue: (value) => i18n.number(value, { maximumFractionDigits: 1 }),
+			formatValue: (value) => formatValue(i18n, value),
 		}),
 		[entries, positions, unit, yRange, i18n],
 	);
 	const overTime = positions.kind === "time";
-	const chart = useMemo(
-		() => chartFor(type, overTime, input, { ariaLabel: title, width, height }),
+	const { chart, total } = useMemo(
+		() => ({
+			chart: chartFor(type, overTime, input, {
+				ariaLabel: title,
+				width,
+				height,
+			}),
+			total:
+				type === "pie"
+					? pieTotals(input).reduce((sum, slice) => sum + slice.value, 0)
+					: 0,
+		}),
 		[type, overTime, input, title, width, height],
 	);
 	const horizontal = type === "bar" && !overTime;
-	const total =
-		type === "pie"
-			? pieTotals(input).reduce((sum, slice) => sum + slice.value, 0)
-			: 0;
 
 	return (
 		<div className="relative text-muted-foreground text-xs" style={{ width }}>
