@@ -293,6 +293,9 @@ the shared SDK in `frontend-sdk/`, then each app's packages. Run the whole thing
 you only intend to work on one side — the backend is what wires up the shared git hooks.
 
 `make dev` starts the API on :8080 and the frontend on :3000, and Ctrl-C stops both.
+A second `make dev` on the same machine finds those ports taken, so run `make
+servers-stop` first: it stops an earlier `make dev` and the `make docker-postgresql`
+containers, and leaves a port alone when another program holds it.
 **Use http://localhost:3000** — the frontend proxies the API's paths through to the
 backend, so the app and its data share an origin. Port 8080 serves the API alone.
 Point the proxy elsewhere with `VITE_API_PROXY_TARGET`.
@@ -304,6 +307,7 @@ from a subproject or with `make -C <subproject> <target>`:
 | --- | --- |
 | `make install` | Set up both subprojects, hook included. |
 | `make dev` | Run both dev servers, with PyPSA only. `make dev CALLIOPE=1` also installs the Calliope framework. `make dev TZ_HIGHSPY=1` also installs the private `tz-highspy` build. |
+| `make servers-stop` | Stop an earlier `make dev` and the `make docker-postgresql` containers, so either can take ports 8080, 3000 and 5173 again. |
 | `make lint` | Run all pre-commit hooks over the repo. |
 | `make test` | Run both test suites. |
 | `make check` | `lint`, `test`, and the frontend's `typecheck` and `build`. |

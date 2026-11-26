@@ -40,6 +40,7 @@ from tz_ps_models import (
     ComponentModel,
     ComponentModelType,
     ComponentType,
+    ConstraintCheck,
     CustomConstraint,
     DerivedValue,
     Framework,
@@ -111,6 +112,7 @@ from tz_ps_conductor.errors import (
     TimestepsHaveSeriesError,
 )
 from tz_ps_conductor.expression_checks import (
+    build_constraint_check,
     has_result_reference,
     remove_refused_constraints,
     validate_constraints,
@@ -258,6 +260,11 @@ class Network:
     # None for a network built in memory, which falls back to the shared factory.
     _projects: ProjectFactory | None
 
+    # The handover this object was read from, and the digest of the model as that handover
+    # held it, so a recorded output can name the handover in place of a second copy.
+    _handover_keys: HandoverKeys | None
+    _handover_digest: str
+
     # Set only by `load_handover`.
     _run_values: HandoverRunValues | None
 
@@ -277,6 +284,8 @@ class Network:
         new_self._version_info = None
         new_self._saved_digest = ""
         new_self._projects = None
+        new_self._handover_keys = None
+        new_self._handover_digest = ""
         new_self._run_values = None
         return new_self
 
@@ -367,7 +376,7 @@ class Network:
         """Dump this Network model into a dictionary."""
         return self._model.model_dump()
 
-    def validate(self) -> None:
+    def validate(self, *, constraints: bool = True) -> None:
         """Raise InvalidNetworkValuesError listing every problem, or return if there is none.
 
         Checks that each required reference names a component the network holds, that
@@ -379,13 +388,20 @@ class Network:
 
         Then the snapshot weightings, raising InvalidSnapshotWeightingsError, then the
         custom constraints, raising InvalidConstraintsError, or
-        ConstraintsNotSupportedError for a framework that takes none, and then the derived
-        values, raising InvalidDerivedValuesError.
+        ConstraintsNotSupportedError for a framework that takes none, unless ``constraints``
+        is False, and then the derived values, raising InvalidDerivedValuesError.
         """
         self._model.validate_values()
         self._model.validate_snapshot_weightings()
-        validate_constraints(self._model)
+        if constraints:
+            validate_constraints(self._model)
         validate_derived_values(self._model)
+
+    def build_constraint_check(self, constraints: Sequence[CustomConstraint]) -> ConstraintCheck:
+        """Check ``constraints`` against this network as it stands, as a save would, warnings
+        included, and write nothing. No series is read. Raises ConstraintsNotSupportedError
+        for a framework that takes none."""
+        return build_constraint_check(self._model, constraints)
 
     def save(
         self, *, title: str, description: str = "", expected_version_id: VersionId | None = None
@@ -1403,9 +1419,20 @@ class Network:
         version. The network keeps the run values that the handover holds."""
         handover = _build_shared_handover(keys)
         limits = _read_duckdb_limits()
-        network = cls._build_around(read_network_handover(handover, limits))
-        network._run_values = find_handover_run_values(handover, limits)
-        return network
+        loaded = cls._build_around(read_network_handover(handover, limits))
+        loaded._handover_keys = keys
+        loaded._handover_digest = loaded._model.hash_content()
+        loaded._run_values = find_handover_run_values(handover, limits)
+        return loaded
+
+    def find_unchanged_handover(self) -> HandoverKeys | None:
+        """The handover this network was read from, while nothing has changed its content
+        since. None for a network built in memory or read from a version."""
+        if self._handover_keys is None:
+            return None
+        if self._model.hash_content() != self._handover_digest:
+            return None
+        return self._handover_keys
 
     @property
     def has_run_values(self) -> bool:

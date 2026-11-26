@@ -4,8 +4,10 @@ import {
 	componentRowsQueryOptions,
 	componentSeriesQueryOptions,
 	componentTypeQueryOptions,
+	hasTypePage,
 	loadComponentTypes,
 } from "@/features/components/utils";
+import { CUSTOM_CONSTRAINTS } from "@/features/constraints/constants";
 import { readComponentTypeSearch } from "@/features/shell/tab-links";
 
 export const Route = createFileRoute(
@@ -19,13 +21,21 @@ export const Route = createFileRoute(
 			params.name,
 			params.version,
 		);
-		if (!types.some(({ url_token }) => url_token === params.type)) {
+		if (
+			!(await hasTypePage(
+				context.queryClient,
+				network.framework,
+				types,
+				params.type,
+			))
+		) {
 			throw notFound();
 		}
 		return { framework: network.framework };
 	},
 	// Not awaited: the page draws its list and card while the rows load.
 	loader: ({ context: { queryClient, framework }, params }) => {
+		if (params.type === CUSTOM_CONSTRAINTS) return;
 		void queryClient.prefetchQuery(
 			componentTypeQueryOptions(framework, params.type),
 		);
