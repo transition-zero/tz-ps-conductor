@@ -2,12 +2,15 @@ import type { I18n, MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { calledFunctions } from "@tz-ps-conductor/sdk/expressions/calls";
 import { listLanguageFunctions } from "@tz-ps-conductor/sdk/expressions/functions";
+import { highlight } from "@tz-ps-conductor/sdk/expressions/highlight";
 import { namedReferences } from "@tz-ps-conductor/sdk/expressions/names";
 import type {
 	ComponentBody,
 	ComponentTypeDescription,
+	DerivedValue,
 	GroupedValues,
 	GroupKey,
+	MeasureDescription,
 	TimeWindow,
 	ValueQuery,
 	ValueQueryAggregate,
@@ -17,14 +20,18 @@ import type {
 import {
 	type ChartEntry,
 	type ChartProps,
+	type ChartWindow,
 	entryColours,
 	type Resolution,
 	STACKED,
 } from "@/components/chart";
+import { measureLabel } from "@/features/components/use-statistic-fields";
 import { calmColour, cssColour } from "@/features/networks/utils";
 import {
 	COLOUR_LIMIT,
+	DEFAULT_CHARTS,
 	FACET_LIMIT,
+	PRESET_TITLES,
 	X_LIMIT,
 } from "@/features/visualisation/constants";
 
@@ -36,15 +43,17 @@ export interface Formula {
 }
 
 /**
- * A card's options. `x`, `colour` and `facet` are keys of the route's `group_by`:
- * `time`, `component`, or an attribute such as `carrier`.
+ * A card: its options, the default chart it came from (`preset`), its time window, its
+ * width, and how many groups a long x axis keeps. `x`, `colour` and `facet` are keys of
+ * the route's `group_by`: `time`, `component`, `component_type`, or an attribute such as
+ * `carrier`. `value` is null until one is picked after the Component changes.
  */
 export interface ChartSettings {
 	id: string;
-	title: MessageDescriptor;
+	preset: string | null;
 	result: boolean;
 	componentType: string;
-	value: Formula;
+	value: Formula | null;
 	x: string;
 	colour: string | null;
 	facet: string | null;
@@ -52,15 +61,17 @@ export interface ChartSettings {
 	resolution: Resolution | "automatic";
 	type: ChartProps["type"];
 	width: "full" | "half";
+	window: ChartWindow | null;
+	xLimit: "largest" | "all" | "other";
 }
 
-export function valueQuery(
-	settings: ChartSettings,
-	time?: TimeWindow,
-): ValueQuery {
-	const { x, colour, facet, aggregate, value, type } = settings;
+export type Charted = ChartSettings & { value: Formula };
+
+export function valueQuery(settings: Charted, time?: TimeWindow): ValueQuery {
+	const { x, colour, facet, aggregate, value, type, xLimit } = settings;
 	const limits: ValueQueryLimits = {};
-	if (x !== "time") limits[x] = { count: X_LIMIT };
+	if (x !== "time" && xLimit !== "all")
+		limits[x] = { count: X_LIMIT, ...(xLimit === "other" && { other: true }) };
 	if (colour !== null) limits[colour] = { count: COLOUR_LIMIT, other: true };
 	if (facet !== null) limits[facet] = { count: FACET_LIMIT };
 	return {
@@ -74,7 +85,7 @@ export function valueQuery(
 	};
 }
 
-const AGGREGATES: Record<ValueQueryAggregate, MessageDescriptor> = {
+export const AGGREGATES: Record<ValueQueryAggregate, MessageDescriptor> = {
 	sum: msg`Sum`,
 	mean: msg`Average`,
 	max: msg`Maximum`,
@@ -88,8 +99,8 @@ const RESOLUTIONS: Record<Resolution, MessageDescriptor> = {
 	monthly: msg`monthly`,
 };
 
-// The attribute of a formula that is one plain reference, such as `Generator.p_nom`.
-function plainAttribute(expression: string): string | undefined {
+/** The attribute of a formula that is one plain reference, such as `Generator.p_nom`. */
+export function plainAttribute(expression: string): string | undefined {
 	const references = namedReferences(expression);
 	const [reference] = references;
 	return references.length === 1 &&
@@ -108,7 +119,7 @@ function plainAttribute(expression: string): string | undefined {
  */
 export function captionOf(
 	i18n: I18n,
-	settings: ChartSettings,
+	settings: Charted,
 	resolution: Resolution,
 ): string {
 	const { value, x, colour, facet } = settings;
@@ -250,7 +261,7 @@ export function chartView(
 					negative: [0],
 				})),
 				positions: { kind: "groups", names: [""] },
-				unit: answer.unit ?? settings.value.unit,
+				unit: answer.unit ?? settings.value?.unit ?? null,
 			},
 			keys: answer.keys,
 			time: answer.time,
@@ -297,7 +308,7 @@ export function chartView(
 		props: {
 			entries: inOrder(legend),
 			positions,
-			unit: answer.unit ?? settings.value.unit,
+			unit: answer.unit ?? settings.value?.unit ?? null,
 			facets: facetKey
 				? {
 						panels: panelLabels.flatMap((title, index) => {
@@ -338,22 +349,258 @@ export function availableCharts(
 		fields.get(type)?.has(attribute) === true;
 	const language = new Set(listLanguageFunctions());
 	return charts.filter(
-		({ result, value: { expression } }) =>
+		({ result, value }) =>
 			(solved || !result) &&
-			namedReferences(expression).every(({ type, step, attribute }) => {
-				if (!fields.has(type.name)) return false;
-				if (step === undefined)
-					return attribute === undefined || holds(type.name, attribute.name);
-				const targets =
-					fields.get(type.name)?.get(step.name)?.references?.component_types ??
-					[];
-				return (
-					targets.length > 0 &&
-					targets.every((target) => holds(target, attribute?.name ?? ""))
-				);
-			}) &&
-			calledFunctions(expression).every(
-				(name) => language.has(name) || measures.includes(name),
-			),
+			(value === null ||
+				(namedReferences(value.expression).every(
+					({ type, step, attribute }) => {
+						if (!fields.has(type.name)) return false;
+						if (step === undefined)
+							return (
+								attribute === undefined || holds(type.name, attribute.name)
+							);
+						const targets =
+							fields.get(type.name)?.get(step.name)?.references
+								?.component_types ?? [];
+						return (
+							targets.length > 0 &&
+							targets.every((target) => holds(target, attribute?.name ?? ""))
+						);
+					},
+				) &&
+					calledFunctions(value.expression).every(
+						(name) => language.has(name) || measures.includes(name),
+					))),
 	);
+}
+
+const OPTIONS = [
+	"componentType",
+	"x",
+	"colour",
+	"facet",
+	"aggregate",
+	"resolution",
+	"type",
+] as const;
+
+/** Whether a default chart's options differ from its preset's; its window does not count. */
+export function isCustomised(settings: ChartSettings): boolean {
+	const preset = DEFAULT_CHARTS.find(({ id }) => id === settings.preset);
+	if (preset === undefined) return false;
+	return (
+		settings.value?.expression !== preset.value?.expression ||
+		OPTIONS.some((option) => settings[option] !== preset[option])
+	);
+}
+
+/**
+ * A card's title: a default chart's own until it is customised, then written from the
+ * options.
+ *
+ * @example titleOf(i18n, dispatchPerBus) // "p over time, coloured by carrier, per bus"
+ */
+export function titleOf(i18n: I18n, settings: ChartSettings): string {
+	const own = settings.preset && PRESET_TITLES.get(settings.preset);
+	if (own && !isCustomised(settings)) return i18n._(own);
+	if (settings.value === null) return i18n._(msg`New chart`);
+	const words = (key: string) =>
+		key === "component_type"
+			? i18n._(msg`component type`)
+			: key.replaceAll("_", " ");
+	const what = settings.value.name;
+	const x = words(settings.x);
+	let title =
+		settings.x === "time"
+			? i18n._(msg`${what} over time`)
+			: i18n._(msg`${what} by ${x}`);
+	if (settings.colour !== null) {
+		const colour = words(settings.colour);
+		title += i18n._(msg`, coloured by ${colour}`);
+	}
+	if (settings.facet !== null) {
+		const facet = words(settings.facet);
+		title += i18n._(msg`, per ${facet}`);
+	}
+	return title;
+}
+
+/** Whether a formula divides, outside its text values. */
+export const divides = (expression: string) =>
+	highlight(expression).some(
+		({ kind, text }) => kind === undefined && text.includes("/"),
+	);
+
+export interface ValueChoice {
+	label: string;
+	formula: Formula;
+	result: boolean;
+	// Known from the registry for a list value; otherwise only an answer tells.
+	overTime?: boolean;
+}
+
+export interface ValueGroup {
+	value: string;
+	items: ValueChoice[];
+}
+
+/** Whether a formula reads what only a solve writes: an output attribute or a measure. */
+export function readsResults(
+	expression: string,
+	descriptions: readonly ComponentTypeDescription[],
+): boolean {
+	const language = new Set(listLanguageFunctions());
+	return (
+		calledFunctions(expression).some((name) => !language.has(name)) ||
+		namedReferences(expression).some(
+			({ type, step, attribute }) =>
+				step === undefined &&
+				descriptions
+					.find(({ component_type }) => component_type === type.name)
+					?.fields.find(({ name }) => name === attribute?.name)?.is_output ===
+					true,
+		)
+	);
+}
+
+/**
+ * The Value list of a component type: its numeric attributes under their groups, then
+ * its measures, the Calculated presets and the network's custom statistics. What only a
+ * solve writes is offered only when `solved`; `measures` are those the server keeps.
+ */
+export function valueChoices(
+	i18n: I18n,
+	groupLabels: Readonly<Record<string, string>>,
+	type: string,
+	descriptions: readonly ComponentTypeDescription[],
+	measures: readonly MeasureDescription[],
+	custom: readonly DerivedValue[],
+	solved: boolean,
+): ValueGroup[] {
+	const numeric = (
+		descriptions.find(({ component_type }) => component_type === type)
+			?.fields ?? []
+	)
+		.filter(
+			(field) =>
+				(field.value_type === "int" || field.value_type === "float") &&
+				(solved || !field.is_output),
+		)
+		.sort(
+			(a, b) =>
+				Number(a.is_output) - Number(b.is_output) ||
+				(a.default_rank ?? Number.POSITIVE_INFINITY) -
+					(b.default_rank ?? Number.POSITIVE_INFINITY),
+		);
+	const attributes = Object.entries(groupLabels).map(([group, label]) => ({
+		value: label,
+		items: numeric
+			.filter((field) => (field.group ?? "other") === group)
+			.map((field) => ({
+				label: `${field.display_name} (${field.name})`,
+				formula: {
+					name: field.display_name,
+					expression: `${type}.${field.name}`,
+					unit: field.unit,
+				},
+				result: field.is_output,
+				overTime: field.series_support !== "none",
+			})),
+	}));
+	const offered = solved
+		? measures
+				.filter(
+					(measure) =>
+						measure.dimensions.includes("components") &&
+						(measure.component_types === null ||
+							measure.component_types.includes(type)),
+				)
+				.map((measure) => {
+					const label = measureLabel(i18n, measure.name);
+					return {
+						label,
+						formula: {
+							name: label,
+							expression: `${measure.name}(${type})`,
+							unit: measure.unit,
+						},
+						result: true,
+						overTime: measure.dimensions.includes("time"),
+					};
+				})
+		: [];
+	const listed = new Set(offered.map(({ formula }) => formula.expression));
+	const calculated = new Map(
+		availableCharts(
+			DEFAULT_CHARTS.filter(
+				({ componentType, value }) =>
+					componentType === type &&
+					value !== null &&
+					plainAttribute(value.expression) === undefined &&
+					!listed.has(value.expression),
+			),
+			solved,
+			descriptions,
+			measures.map(({ name }) => name),
+		).flatMap(({ value, result }) =>
+			value
+				? [[value.expression, { label: value.name, formula: value, result }]]
+				: [],
+		),
+	);
+	const statistics = custom
+		.map((statistic) => ({
+			label: statistic.name,
+			formula: {
+				name: statistic.name,
+				expression: statistic.expression,
+				unit: statistic.unit || null,
+			},
+			result: readsResults(statistic.expression, descriptions),
+		}))
+		.filter(({ result }) => solved || !result);
+	return [
+		...attributes,
+		{ value: i18n._(msg`Statistics`), items: offered },
+		{ value: i18n._(msg`Calculated`), items: [...calculated.values()] },
+		{ value: i18n._(msg`Custom statistics`), items: statistics },
+	].filter(({ items }) => items.length > 0);
+}
+
+export interface Grouping {
+	key: string;
+	label: string;
+}
+
+/**
+ * What a chart can group by besides time: each text or yes/no attribute that holds one
+ * value per component, then Each component. Over several types, only the attributes
+ * every type holds, after Component type.
+ */
+export function groupingsOf(
+	i18n: I18n,
+	types: readonly string[],
+	descriptions: readonly ComponentTypeDescription[],
+): Grouping[] {
+	const [first = [], ...rest] = types.map(
+		(type) =>
+			descriptions
+				.find(({ component_type }) => component_type === type)
+				?.fields.filter(
+					(field) =>
+						(field.value_type === "string" || field.value_type === "bool") &&
+						field.series_support === "none",
+				) ?? [],
+	);
+	return [
+		...(types.length > 1
+			? [{ key: "component_type", label: i18n._(msg`Component type`) }]
+			: []),
+		...first
+			.filter(({ name }) =>
+				rest.every((fields) => fields.some((field) => field.name === name)),
+			)
+			.map(({ name, display_name }) => ({ key: name, label: display_name })),
+		{ key: "component", label: i18n._(msg`Each component`) },
+	];
 }

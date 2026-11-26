@@ -22,12 +22,21 @@ import {
 	ChartCardMenu,
 	type ChartCardMenuProps,
 } from "@/features/visualisation/chart-card-menu";
-import { DEFAULT_CHARTS } from "@/features/visualisation/constants";
-import { useChartList } from "@/features/visualisation/use-chart-list";
+import {
+	addChart,
+	defaultsFor,
+	duplicateChart,
+	moveChart,
+	removeChart,
+	restoreDefaultCharts,
+	updateChart,
+	useChartList,
+} from "@/features/visualisation/use-chart-lists";
 import {
 	availableCharts,
-	type ChartSettings,
 	carrierLooks,
+	isCustomised,
+	titleOf,
 } from "@/features/visualisation/utils";
 import { isApiNotFound } from "@/lib/errors";
 import { cn } from "@/lib/utils";
@@ -65,10 +74,7 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 	const { t } = useLingui();
 	const { project, name, framework } = network;
 	const counts = network.component_counts ?? {};
-	const defaults: readonly ChartSettings[] =
-		framework.toLowerCase() === "pypsa" ? DEFAULT_CHARTS : [];
-	const list = useChartList(project, name, defaults);
-	const { charts } = list;
+	const charts = useChartList(network);
 	const [added, setAdded] = useState<string>();
 	const solved = network.results_run_id != null;
 	const summaries = useQuery({
@@ -112,15 +118,15 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 		...((counts.carriers ?? 0) > 0 ? [carriers] : []),
 	];
 	const failed = reads.filter((read) => read.isError);
-	const add = () => setAdded(list.add());
+	const add = () => setAdded(addChart(network));
 	const empty = (
 		<div className="flex flex-wrap items-center gap-2">
 			<Button variant="outline" onClick={add}>
 				<PlusIcon />
 				{t`Add chart`}
 			</Button>
-			{defaults.length > 0 && (
-				<Button variant="ghost" onClick={list.restore}>
+			{defaultsFor(framework).length > 0 && (
+				<Button variant="ghost" onClick={() => restoreDefaultCharts(network)}>
 					{t`Restore default charts`}
 				</Button>
 			)}
@@ -143,18 +149,26 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 			</div>
 		);
 
+	const described = descriptions.flatMap((description) =>
+		description.data ? [description.data] : [],
+	);
+	const kept =
+		(capabilities.data?.run_measures.is_available && measures.data?.measures) ||
+		[];
+	const catalogue = {
+		types: (summaries.data?.items ?? []).filter(
+			({ url_token }) => (counts[url_token] ?? 0) > 0,
+		),
+		descriptions: described,
+		measures: kept,
+	};
 	const shown = availableCharts(
 		charts,
 		solved,
-		descriptions.flatMap((description) =>
-			description.data ? [description.data] : [],
+		described,
+		[...kept, ...(measures.data?.built_ins ?? [])].map(
+			(measure) => measure.name,
 		),
-		[
-			...((capabilities.data?.run_measures.is_available &&
-				measures.data?.measures) ||
-				[]),
-			...(measures.data?.built_ins ?? []),
-		].map((measure) => measure.name),
 	);
 	const typeOf = (componentType: string) => {
 		const summary = summaries.data?.items.find(
@@ -172,7 +186,7 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 					if (canceled || !isSortable(source)) return;
 					const from = shown[source.initialIndex];
 					const to = shown[source.index];
-					if (from && to && from !== to) list.move(from.id, to.id);
+					if (from && to && from !== to) moveChart(network, from.id, to.id);
 				}}
 			>
 				<div className="@container">
@@ -184,21 +198,25 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 								<VisualisationTabChart
 									key={`${network.version_id}/${settings.id}`}
 									index={index}
-									scroll={settings.id === added}
+									added={settings.id === added}
 									project={project}
 									name={name}
 									network={network}
 									settings={settings}
 									componentType={typeOf(settings.componentType)}
 									carriers={looks}
+									catalogue={catalogue}
 									actions={{
 										width: settings.width,
-										onWidth: (width) => list.setWidth(settings.id, width),
+										onWidth: (width) =>
+											updateChart(network, settings.id, { width }),
 										onMoveUp:
-											previous && (() => list.move(settings.id, previous.id)),
-										onMoveDown: next && (() => list.move(settings.id, next.id)),
-										onDuplicate: () => list.duplicate(settings.id),
-										onRemove: () => list.remove(settings.id),
+											previous &&
+											(() => moveChart(network, settings.id, previous.id)),
+										onMoveDown:
+											next && (() => moveChart(network, settings.id, next.id)),
+										onDuplicate: () => duplicateChart(network, settings.id),
+										onRemove: () => removeChart(network, settings.id),
 									}}
 								/>
 							);
@@ -218,22 +236,22 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 
 function VisualisationTabChart({
 	index,
-	scroll,
+	added,
 	actions,
 	...props
-}: Omit<ChartCardProps, "handle" | "menu"> & {
+}: Omit<ChartCardProps, "handle" | "menu" | "customising"> & {
 	index: number;
-	scroll: boolean;
-	actions: Omit<ChartCardMenuProps, "title">;
+	added: boolean;
+	actions: Omit<ChartCardMenuProps, "title" | "onReset">;
 }) {
 	const { t, i18n } = useLingui();
 	const { id, width } = props.settings;
-	const title = i18n._(props.settings.title);
+	const title = titleOf(i18n, props.settings);
 	const element = useRef<HTMLDivElement | null>(null);
 	const { ref, handleRef } = useSortable({ id, index });
 	useEffect(() => {
-		if (scroll) element.current?.scrollIntoView({ block: "nearest" });
-	}, [scroll]);
+		if (added) element.current?.scrollIntoView({ block: "nearest" });
+	}, [added]);
 	return (
 		<div
 			ref={(node) => {
@@ -245,6 +263,7 @@ function VisualisationTabChart({
 		>
 			<ChartCard
 				{...props}
+				customising={added}
 				handle={
 					<Button
 						ref={handleRef}
@@ -256,7 +275,13 @@ function VisualisationTabChart({
 						<GripVerticalIcon />
 					</Button>
 				}
-				menu={<ChartCardMenu title={title} {...actions} />}
+				menu={(onReset) => (
+					<ChartCardMenu
+						title={title}
+						{...actions}
+						onReset={isCustomised(props.settings) ? onReset : undefined}
+					/>
+				)}
 			/>
 		</div>
 	);

@@ -31,7 +31,10 @@ import {
 	vi,
 } from "vitest";
 import { HOURS, setDate, stubPlotRect } from "@/components/chart/testing";
-import { useChartLists } from "@/features/visualisation/use-chart-list";
+import {
+	updateChart,
+	useChartLists,
+} from "@/features/visualisation/use-chart-lists";
 import {
 	act,
 	cleanup,
@@ -943,6 +946,75 @@ test("Add chart appends a blank full-width card, scrolls to it and asks for noth
 	delete (Element.prototype as Partial<Element>).scrollIntoView;
 });
 
+test("Add chart opens Customise on Component, and the blank card's Customise opens it again", async () => {
+	// Arrange
+	Element.prototype.scrollIntoView = () => {};
+	onTestFinished(() => {
+		delete (Element.prototype as Partial<Element>).scrollIntoView;
+	});
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("heading", { name: "Capital cost by carrier" });
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Add chart" }));
+
+	// Assert
+	const popover = await screen.findByRole("dialog", { name: "Customise" });
+	expect(within(popover).getByLabelText("Component")).toBeVisible();
+	expect(within(popover).queryByLabelText("X axis")).toBeNull();
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	const added = await card("New chart");
+	await userEvent.click(
+		within(added)
+			.getAllByRole("button", { name: "Customise" })
+			.at(-1) as HTMLElement,
+	);
+	expect(
+		await screen.findByRole("dialog", { name: "Customise" }),
+	).toBeVisible();
+});
+
+test("Reset to preset is in the menu of a changed default only, and a duplicate is not one", async () => {
+	// Arrange
+	updateChart(
+		{ project: "gb", name: "zonal", framework: "pypsa" },
+		"installed-capacity",
+		{ aggregate: "mean" },
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("heading", { name: "Capital cost by carrier" });
+	const changed = "p_nom by carrier";
+	expect(
+		within(await cardMenu("Marginal cost by carrier")).queryByRole("menuitem", {
+			name: "Reset to preset",
+		}),
+	).toBeNull();
+	await userEvent.keyboard("{Escape}");
+
+	// Act
+	await choose(changed, "Duplicate");
+
+	// Assert
+	const [original, copy] = screen.getAllByRole("region", { name: changed });
+	expect(
+		within(copy as HTMLElement).queryByRole("button", {
+			name: "Customise, changed from its preset",
+		}),
+	).toBeNull();
+	await userEvent.click(
+		within(original as HTMLElement).getByRole("button", {
+			name: `${changed} actions`,
+		}),
+	);
+	await userEvent.click(
+		within(await screen.findByRole("menu")).getByRole("menuitem", {
+			name: "Reset to preset",
+		}),
+	);
+	expect(titles()[0]).toBe("Installed capacity by carrier");
+});
+
 test("Duplicate, Move up, Move down and Half width change the list, and the change survives a reload", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });
@@ -965,7 +1037,7 @@ test("Duplicate, Move up, Move down and Half width change the list, and the chan
 	expect(titles()).toEqual([
 		"Capacity by bus, coloured by carrier",
 		"Installed capacity by carrier",
-		"Capacity by bus, coloured by carrier",
+		"p_nom by bus, coloured by carrier",
 		"Marginal cost by carrier",
 		"Availability over time by carrier",
 		"Capital cost by carrier",

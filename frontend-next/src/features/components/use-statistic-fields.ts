@@ -49,7 +49,7 @@ const LABELS: Readonly<Record<string, MessageDescriptor>> = {
 	market_value: msg`Market value`,
 };
 
-const readable = (i18n: I18n, measure: string) => {
+export const measureLabel = (i18n: I18n, measure: string) => {
 	const known = Object.hasOwn(LABELS, measure) ? LABELS[measure] : undefined;
 	if (known !== undefined) return i18n._(known);
 	const words = measure.replaceAll("_", " ");
@@ -99,7 +99,7 @@ export function useStatisticFields(
 							.map((measure) =>
 								statisticField(
 									measureColumn(measure.name),
-									readable(i18n, measure.name),
+									measureLabel(i18n, measure.name),
 									measure.unit,
 									measure.description,
 								),

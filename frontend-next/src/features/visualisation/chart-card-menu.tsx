@@ -19,6 +19,8 @@ export interface ChartCardMenuProps {
 	// Absent on the last card.
 	onMoveDown?: () => void;
 	onDuplicate: () => void;
+	// Present only on a default chart whose options changed.
+	onReset?: () => void;
 	onRemove: () => void;
 }
 
@@ -29,6 +31,7 @@ export function ChartCardMenu({
 	onMoveUp,
 	onMoveDown,
 	onDuplicate,
+	onReset,
 	onRemove,
 }: ChartCardMenuProps) {
 	const { t } = useLingui();
@@ -64,6 +67,11 @@ export function ChartCardMenu({
 				<DropdownMenuItem
 					onClick={onDuplicate}
 				>{t`Duplicate`}</DropdownMenuItem>
+				{onReset && (
+					<DropdownMenuItem
+						onClick={onReset}
+					>{t`Reset to preset`}</DropdownMenuItem>
+				)}
 				<DropdownMenuSeparator />
 				<DropdownMenuItem variant="destructive" onClick={onRemove}>
 					{t`Remove`}
