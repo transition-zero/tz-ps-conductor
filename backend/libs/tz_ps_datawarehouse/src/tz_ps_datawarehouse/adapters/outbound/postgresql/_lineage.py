@@ -22,15 +22,17 @@ from sqlalchemy import (
     exists,
     func,
     literal,
+    literal_column,
     or_,
     select,
+    true,
     union_all,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy.sql.selectable import TableValuedAlias
 from sqlalchemy.types import NullType
-from tz_ps_models import ComponentKey, TypeColumns
+from tz_ps_models import ComponentKey, SeriesAggregate, TypeColumns
 
 from tz_ps_datawarehouse.adapters.outbound.postgresql._labels import (
     COMPONENT_COUNT,
@@ -324,4 +326,58 @@ def build_component_count_query(lineage: Lineage) -> Select[Any]:
         select(in_version.c.component_type, func.count().label(COMPONENT_COUNT))
         .where(in_version.c.component_type != "")
         .group_by(in_version.c.component_type)
+    )
+
+
+def _build_aggregate(aggregate: SeriesAggregate, number: ColumnElement[Any]) -> ColumnElement[Any]:
+    """PostgreSQL holds a NaN to be larger than every other value, as DuckDB does, so the
+    minimum of a series holding one is its smallest number, and the maximum is the NaN."""
+    if aggregate is SeriesAggregate.MEAN:
+        return func.avg(number)
+    if aggregate is SeriesAggregate.MIN:
+        return func.min(number)
+    return func.max(number)
+
+
+AGGREGATE_LABELS = {
+    SeriesAggregate.MEAN: "mean_value",
+    SeriesAggregate.MIN: "lowest_value",
+    SeriesAggregate.MAX: "highest_value",
+}
+"""Never ``values``, which the ``answered_numbers`` fixture watches for."""
+
+
+def build_series_aggregates_query(
+    row_ids: Sequence[int], aggregates: Sequence[SeriesAggregate]
+) -> Select[Any]:
+    """Each aggregate of ``aggregates`` over the stored array of each value row, worked out
+    in the database, so none of a stored number crosses into Python."""
+    numbers = (
+        func.unnest(VALUE.c["values"]).table_valued("number").render_derived(name="series_number")
+    )
+    worked_out = (
+        select(
+            *(
+                _build_aggregate(aggregate, numbers.c.number).label(AGGREGATE_LABELS[aggregate])
+                for aggregate in aggregates
+            )
+        )
+        .select_from(numbers)
+        .lateral("series_aggregate")
+    )
+    return select(
+        VALUE.c.component_type, VALUE.c.component_name, VALUE.c.attribute, *worked_out.c
+    ).select_from(
+        VALUE.join(worked_out, true()).join(
+            _build_row_id_table(row_ids), VALUE.c.row_id == literal_column("wanted_rows.row_id")
+        )
+    )
+
+
+def _build_row_id_table(row_ids: Sequence[int]) -> TableValuedAlias:
+    """One array parameter, as ``_build_component_table`` takes one."""
+    return (
+        func.unnest(literal(list(row_ids), ARRAY(BigInteger)))
+        .table_valued("row_id")
+        .render_derived(name="wanted_rows")
     )

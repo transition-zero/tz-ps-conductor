@@ -226,6 +226,8 @@ from tz_ps_models.run_warning import RunWarning, RunWarningType, build_run_warni
 from tz_ps_models.series_table import (
     SERIES_COLUMNS,
     HeldSeries,
+    SeriesAggregate,
+    SeriesAggregates,
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
@@ -444,6 +446,8 @@ __all__ = [
     "list_global_constraint_names",
     "SERIES_COLUMNS",
     "HeldSeries",
+    "SeriesAggregate",
+    "SeriesAggregates",
     "SeriesIdentity",
     "SeriesIndex",
     "SeriesSelection",

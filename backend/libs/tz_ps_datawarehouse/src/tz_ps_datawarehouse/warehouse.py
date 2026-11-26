@@ -22,6 +22,7 @@ stored body, which is where listing reads it from.
 from __future__ import annotations
 
 import logging
+import math
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -55,6 +56,8 @@ from tz_ps_models import (
     RunValueName,
     RunValuesQuery,
     RunValueTable,
+    SeriesAggregate,
+    SeriesAggregates,
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
@@ -69,6 +72,14 @@ from tz_ps_ports import NetworkHandover, StoredObject
 from tz_ps_datawarehouse._logging import raise_logged
 
 RESERVED_PROJECT = ""
+
+
+def as_finite_aggregate(value: float | None) -> float | None:
+    """What ``read_series_aggregates`` answers for one aggregate: None where it is not a
+    finite number, as the mean of a series of every value NaN is not."""
+    if value is None or not math.isfinite(value):
+        return None
+    return float(value)
 
 
 def _stop_nothing() -> None:
@@ -712,6 +723,33 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
+    def read_series_aggregates(
+        self,
+        key: NetworkKey,
+        aggregates: Sequence[SeriesAggregate],
+        *,
+        version_id: VersionId | None = None,
+        selection: SeriesSelection | None = None,
+    ) -> SeriesAggregates:
+        """Each of ``aggregates`` over every input series one stored version holds and the
+        selection keeps, and that version's record, read in one step.
+
+        An implementer works each aggregate out where the version keeps its values, so none
+        of a stored number becomes a Python object, and answers the aggregates alone, never
+        a value. It aggregates the series ``get_series_index`` lists, and no other: no
+        output a solve wrote, no constant and no curve. Each aggregate covers the series'
+        whole length, so there is no window.
+
+        A series the version does not hold, or the selection does not keep, is absent from
+        the answer. An aggregate that is not a finite number answers None, because a series
+        of every value NaN has no mean, and the maximum of such a series is a NaN too. An
+        empty ``aggregates`` answers no series.
+
+        Raises NetworkNotFoundError if the network key does not exist, or
+        VersionNotFoundError if ``version_id`` names no version of this network.
+        """
+        ...
+
     def write_output_series(
         self,
         key: NetworkKey,
@@ -1090,6 +1128,15 @@ class AsyncNetworkWarehouse(Protocol):
     async def get_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> SeriesIndex: ...
+
+    async def read_series_aggregates(
+        self,
+        key: NetworkKey,
+        aggregates: Sequence[SeriesAggregate],
+        *,
+        version_id: VersionId | None = None,
+        selection: SeriesSelection | None = None,
+    ) -> SeriesAggregates: ...
 
     async def write_output_series(
         self,

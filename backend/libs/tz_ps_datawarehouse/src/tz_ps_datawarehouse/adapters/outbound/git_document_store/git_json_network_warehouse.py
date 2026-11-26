@@ -61,6 +61,8 @@ from tz_ps_models import (
     RunValueName,
     RunValuesQuery,
     RunValueTable,
+    SeriesAggregate,
+    SeriesAggregates,
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
@@ -157,6 +159,9 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._selected_series i
     build_selected_outputs,
     list_held_outputs,
     write_selected_series,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._series_aggregates import (
+    read_selected_aggregates,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import build_record
 from tz_ps_datawarehouse.config import STATE_DIRECTORY
@@ -1349,6 +1354,34 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         read = self._read_document(key, version_id, None)
         logger.debug("listed the input series of network %r (project %r)", key.name, key.project)
         return SeriesIndex(read.record, read.series)
+
+    def read_series_aggregates(
+        self,
+        key: NetworkKey,
+        aggregates: Sequence[SeriesAggregate],
+        *,
+        version_id: VersionId | None = None,
+        selection: SeriesSelection | None = None,
+    ) -> SeriesAggregates:
+        """A commit's partitions are blobs, so the query reads them out of git first, and
+        only those the selection keeps."""
+        _, name = _build_segments(key)
+        commit_sha = self._get_commit_sha(key, version_id)
+        document = self._read_document_at_commit(name, commit_sha)
+        record = self._build_record_at_commit(name, commit_sha, document)
+        selected = build_selected_inputs(document, selection)
+        with TemporaryDirectory() as scratch:
+            stored = _git.extract_series(
+                self._root,
+                commit_sha,
+                Path(scratch),
+                self._limits,
+                wanted=parse_partition_pairs(selected),
+            )
+            found = read_selected_aggregates(selected, stored, aggregates, self._limits)
+        logger.debug("read the series aggregates of network %r (project %r)", key.name, key.project)
+        at_key = record if record.key == key else record.model_copy(update={"key": key})
+        return SeriesAggregates(at_key, found)
 
     def write_output_series(
         self,
