@@ -93,6 +93,12 @@ export function VisualisationTab({
 	);
 }
 
+interface Announcements {
+	dragstart: (event: DragStartEvent) => string | undefined;
+	dragover: (event: DragOverEvent) => string | undefined;
+	dragend: (event: DragEndEvent) => string | undefined;
+}
+
 function VisualisationTabCharts({
 	network,
 	current,
@@ -108,6 +114,23 @@ function VisualisationTabCharts({
 	// The card whose ⋯ menu takes focus after a Remove; null for Add chart.
 	const [focus, setFocus] = useState<string | null>();
 	const addRef = useRef<HTMLButtonElement>(null);
+	// dnd-kit builds its accessibility plugin once, so its callbacks read the list as it
+	// is now through this ref.
+	const announcements = useRef<Announcements>(undefined);
+	const [accessibility] = useState(() =>
+		Accessibility.configure({
+			screenReaderInstructions: {
+				draggable: t`To pick up a chart, press Space or Enter. Move it with the arrow keys, then press Space or Enter to drop it, or Escape to cancel.`,
+			},
+			announcements: {
+				dragstart: (event: DragStartEvent) =>
+					announcements.current?.dragstart(event),
+				dragover: (event: DragOverEvent) =>
+					announcements.current?.dragover(event),
+				dragend: (event: DragEndEvent) => announcements.current?.dragend(event),
+			},
+		}),
+	);
 	useEffect(() => {
 		if (focus === undefined) return;
 		const target =
@@ -170,7 +193,9 @@ function VisualisationTabCharts({
 				<PlusIcon />
 				{t`Add chart`}
 			</Button>
-			{defaultsFor(framework).length > 0 && (
+			{defaultsFor(framework).some(
+				({ id }) => !charts.some((chart) => chart.id === id),
+			) && (
 				<Button variant="ghost" onClick={() => restoreDefaultCharts(network)}>
 					{t`Restore default charts`}
 				</Button>
@@ -234,38 +259,44 @@ function VisualisationTabCharts({
 	const total = shown.length;
 	const said = (
 		source: Draggable | null,
+		at: number | undefined,
 		say: (title: string, at: number) => string,
 	) => {
-		if (!isSortable(source)) return undefined;
-		const settings = shown.find(({ id }) => id === source.id);
-		return settings && say(titleOf(i18n, settings), source.index + 1);
+		const settings = shown.find(({ id }) => id === source?.id);
+		return settings && at !== undefined
+			? say(titleOf(i18n, settings), at + 1)
+			: undefined;
 	};
-	const accessibility = Accessibility.configure({
-		screenReaderInstructions: {
-			draggable: t`To pick up a chart, press Space or Enter. Move it with the arrow keys, then press Space or Enter to drop it, or Escape to cancel.`,
-		},
-		announcements: {
-			dragstart: ({ operation: { source } }: DragStartEvent) =>
-				said(
-					source,
-					(title, at) => t`Picked up ${title}, at position ${at} of ${total}.`,
-				),
-			// Over itself, as at the start of a drag, says nothing, as dnd-kit's own does.
-			dragover: ({ operation: { source, target } }: DragOverEvent) =>
-				target?.id === source?.id
-					? undefined
-					: said(
-							source,
-							(title, at) => t`${title} is at position ${at} of ${total}.`,
-						),
-			dragend: ({ operation: { source }, canceled }: DragEndEvent) =>
-				said(source, (title, at) =>
-					canceled
-						? t`${title} was put back at position ${at} of ${total}.`
-						: t`${title} dropped at position ${at} of ${total}.`,
-				),
-		},
-	});
+	announcements.current = {
+		dragstart: ({ operation: { source } }) =>
+			said(
+				source,
+				isSortable(source) ? source.index : undefined,
+				(title, at) => t`Picked up ${title}, at position ${at} of ${total}.`,
+			),
+		// Over itself, at the start or after the list re-sorts, says nothing new.
+		dragover: ({ operation: { source, target } }) =>
+			target?.id === source?.id
+				? undefined
+				: said(
+						source,
+						isSortable(target) ? target.index : undefined,
+						(title, at) => t`${title} is at position ${at} of ${total}.`,
+					),
+		dragend: ({ operation: { source }, canceled }) =>
+			canceled
+				? said(
+						source,
+						isSortable(source) ? source.initialIndex : undefined,
+						(title, at) =>
+							t`${title} was put back at position ${at} of ${total}.`,
+					)
+				: said(
+						source,
+						isSortable(source) ? source.index : undefined,
+						(title, at) => t`${title} dropped at position ${at} of ${total}.`,
+					),
+	};
 	return (
 		<>
 			<DragDropProvider
@@ -375,6 +406,7 @@ function VisualisationTabChart({
 						variant="ghost"
 						size="icon-xs"
 						aria-label={t`Drag ${title}`}
+						aria-roledescription={t`sortable`}
 						className="-ms-1.5 cursor-grab text-muted-foreground"
 					>
 						<GripVerticalIcon />

@@ -4957,6 +4957,10 @@ msgstr "some ticked"
 msgid "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 msgstr "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "sortable"
+msgstr "sortable"
+
 #: src/features/components/use-range-writes.tsx
 msgid "Space"
 msgstr "Space"

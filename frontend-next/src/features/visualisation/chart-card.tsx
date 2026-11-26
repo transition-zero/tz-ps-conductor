@@ -70,8 +70,9 @@ const FULL_PANEL_HEIGHT = 240;
 // caption, fixed; measure the chart's own parts if a wrapped legend pushes the strip off.
 const FULL_CHROME = 200;
 
-// The request but its window: two answers to it draw the same chart.
-const chartOf = ({ time: _, ...rest }: ValueQuery) => JSON.stringify(rest);
+// The request but its window, and the resolution: two answers to it draw the same chart.
+const chartOf = ({ time: _, ...rest }: ValueQuery, resolution: string) =>
+	JSON.stringify([rest, resolution]);
 
 // Whether the answer already holds one point per snapshot across the window.
 function covers(answer: GroupedValues | undefined, window: ChartWindow) {
@@ -137,19 +138,8 @@ export function ChartCard({
 
 	const [asked, setAsked] = useState<ChartWindow | null>(null);
 	const [shown, setShown] = useState<ChartWindow | null>(null);
-	// A Customise change or Reset to preset starts the chart over, with no zoom and no hidden entries.
 	const [resets, setResets] = useState(0);
 	const customiseRef = useRef<HTMLButtonElement>(null);
-	const restart = () => {
-		clearTimeout(pause.current);
-		setAsked(null);
-		setShown(null);
-		setResets((count) => count + 1);
-	};
-	const onReset = () => {
-		resetChart(network, id);
-		restart();
-	};
 	const noSnapshots = overTime && period.length === 0;
 	const ready =
 		near && settings.value !== null && !noSnapshots && (!overTime || width > 0);
@@ -162,14 +152,16 @@ export function ChartCard({
 			fullHeight === undefined ? FACET_LIMIT : FULL_PANELS,
 		);
 	const asking = request(asked);
+	const identity = chartOf(asking, settings.resolution);
+	const answeredFor = useRef<string>(undefined);
 	const query = useQuery({
 		...valuesQueryOptions(project, name, network, asking),
 		enabled: ready,
-		placeholderData: (previous, previousQuery) =>
-			previousQuery && chartOf(previousQuery.queryKey[3]) === chartOf(asking)
-				? previous
-				: undefined,
+		placeholderData: (previous) =>
+			answeredFor.current === identity ? previous : undefined,
 	});
+	if (query.data !== undefined && !query.isPlaceholderData)
+		answeredFor.current = identity;
 	// The whole period, for the overview strip; the same query until a zoom.
 	const whole = useQuery({
 		...valuesQueryOptions(project, name, network, request(null)),
@@ -181,6 +173,17 @@ export function ChartCard({
 	held.current = query.isPlaceholderData ? undefined : query.data;
 	const pause = useRef<ReturnType<typeof setTimeout>>(undefined);
 	useEffect(() => () => clearTimeout(pause.current), []);
+	// A change of options starts the chart over, with no zoom and no hidden entries.
+	const startOver = () => {
+		clearTimeout(pause.current);
+		setAsked(null);
+		setShown(null);
+		setResets((count) => count + 1);
+	};
+	const onReset = () => {
+		startOver();
+		resetChart(network, id);
+	};
 	const onWindowChange = useCallback((window: ChartWindow | null) => {
 		setShown(window);
 		clearTimeout(pause.current);
@@ -203,10 +206,10 @@ export function ChartCard({
 	const drawn = view && error === null && !view.empty ? view : undefined;
 	// A zoom that fails or holds nothing keeps the last chart, and with it Reset zoom.
 	const last = useRef<{ view: ChartView; chart: string }>(undefined);
-	if (drawn) last.current = { view: drawn, chart: chartOf(asking) };
+	if (drawn) last.current = { view: drawn, chart: identity };
 	const kept =
 		drawn ??
-		(asked !== null && last.current?.chart === chartOf(asking)
+		(asked !== null && last.current?.chart === identity
 			? last.current.view
 			: undefined);
 	// A window beyond the slice held draws from the whole period until its own slice lands.
@@ -357,8 +360,8 @@ export function ChartCard({
 						window={asked}
 						answer={answered}
 						onChange={(change) => {
+							startOver();
 							updateChart(network, id, change);
-							restart();
 						}}
 						onReset={onReset}
 						readOnly={!current}

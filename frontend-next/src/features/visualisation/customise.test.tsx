@@ -41,6 +41,7 @@ const LABELS = HOURS.snapshots.map(({ label }) => label);
 const TYPES: Record<string, string> = {
 	generators: "Generator",
 	lines: "Line",
+	buses: "Bus",
 	carriers: "Carrier",
 };
 const EMISSIONS =
@@ -83,7 +84,17 @@ const FIELDS: Record<string, FieldDescription[]> = {
 				also_catalogue: false,
 			},
 		}),
-		field("bus", "Bus", { value_type: "string" }),
+		field("bus", "Bus", {
+			value_type: "string",
+			references: {
+				kind: "component",
+				component_types: ["Bus"],
+				type_from_field: null,
+				component_type: null,
+				strength: null,
+				also_catalogue: false,
+			},
+		}),
 		field("p_max_pu", "Availability", {
 			unit: "pu",
 			series_support: "optional",
@@ -107,6 +118,13 @@ const FIELDS: Record<string, FieldDescription[]> = {
 	lines: [
 		field("s_nom", "Capacity", { unit: "MVA", group: "capacity" }),
 		field("bus0", "Bus 0", { value_type: "string" }),
+	],
+	buses: [
+		field("marginal_price", "Marginal price", {
+			series_support: "required",
+			is_output: true,
+			group: "results",
+		}),
 	],
 	carriers: [field("co2_emissions", "CO2 emissions")],
 };
@@ -820,6 +838,7 @@ test("a custom statistic that sums over components is sent ungrouped", async () 
 		),
 	);
 	expect(await selectOptions(popover, "X axis")).toEqual(["None"]);
+	expect(await selectOptions(popover, "Colour by")).toEqual(["None"]);
 });
 
 test("a failed Show all keeps the way back to the largest 20", async () => {
@@ -900,6 +919,166 @@ test("a renamed network's list replaces one left at its new name", async () => {
 	// Assert
 	expect(useChartLists.getState().lists.gb?.renamed).toContainEqual(
 		expect.objectContaining({ id: "installed-capacity", type: "bar" }),
+	);
+});
+
+async function zoomIn(chart: HTMLElement) {
+	const [start] = within(chart).getAllByRole("slider");
+	fireEvent.keyDown(start as HTMLElement, { key: "ArrowRight" });
+	await waitFor(() =>
+		expect(
+			sent("Generator.p_max_pu").map(({ time }) => time?.offset ?? 0),
+		).toContain(24),
+	);
+}
+
+test("a Customise change on a zoomed card starts it over the whole period", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Availability over time by carrier");
+	await within(chart).findByRole("img", {
+		name: "Availability over time by carrier",
+	});
+	await zoomIn(chart);
+
+	// Act
+	await choose(
+		await customise("Availability over time by carrier"),
+		"Aggregation",
+		"Sum",
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(sent("Generator.p_max_pu")).toContainEqual(
+			expect.objectContaining({ aggregate: "sum" }),
+		),
+	);
+	expect(
+		sent("Generator.p_max_pu")
+			.filter(({ aggregate }) => aggregate === "sum")
+			.map(({ time }) => time?.offset),
+	).toEqual([0]);
+});
+
+test("a change of time resolution shows loading, not the answer at the old one", async () => {
+	// Arrange
+	let release = () => {};
+	respond = async (body) => {
+		if (body.expression === "Generator.p_max_pu" && !body.time?.bucket_starts)
+			await new Promise<void>((resolve) => {
+				release = resolve;
+			});
+		return answer(body);
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Availability over time by carrier");
+	await within(chart).findByRole("img", {
+		name: "Availability over time by carrier",
+	});
+
+	// Act
+	await choose(
+		await customise("Availability over time by carrier"),
+		"Time resolution",
+		"As modelled",
+	);
+
+	// Assert
+	const changed = await card("p_max_pu over time, coloured by carrier");
+	expect(
+		await within(changed).findByRole("status", { name: /^Loading/ }),
+	).toBeTruthy();
+	expect(within(changed).queryByRole("img")).toBeNull();
+	await act(async () => release());
+});
+
+test("a pie over time moves to Each component and offers no Time", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Availability over time by carrier");
+
+	// Act
+	await choose(popover, "Chart type", "Pie");
+
+	// Assert
+	await waitFor(() =>
+		expect(sent("Generator.p_max_pu")).toContainEqual(
+			expect.objectContaining({ group_by: ["component"] }),
+		),
+	);
+	expect(await selectOptions(popover, "X axis")).not.toContain("Time");
+});
+
+test("a statistic of measures alone groups by its type's groupings", async () => {
+	// Arrange
+	current = {
+		...current,
+		status: "succeeded",
+		results_run_id: "run-1",
+		derived_values: [
+			{ name: "Double supply", expression: "supply(Generator) * 2" },
+		],
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Capacity by bus, coloured by carrier");
+
+	// Act
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await pick(/Double supply/);
+
+	// Assert
+	await waitFor(() =>
+		expect(sent("supply(Generator) * 2")).toContainEqual(
+			expect.objectContaining({ group_by: ["bus", "carrier"] }),
+		),
+	);
+});
+
+test("before a solve a statistic that reads a result through a step or a run-level function is not offered", async () => {
+	// Arrange
+	current = {
+		...current,
+		component_counts: { generators: 1423, buses: 585, carriers: 2 },
+		derived_values: [
+			{ name: "Objective", expression: "objective()" },
+			{ name: "Bus price", expression: "Generator.bus.marginal_price" },
+			{ name: "Weighted capacity", expression: "Generator.p_nom * hours()" },
+		],
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+
+	// Act
+	const values = await valueOptions(popover);
+
+	// Assert
+	expect(values).toContain("Weighted capacity");
+	expect(values).not.toContain("Objective");
+	expect(values).not.toContain("Bus price");
+});
+
+test("a reference with a selection is not taken for a plain one", async () => {
+	// Arrange
+	current = {
+		...current,
+		derived_values: [
+			{ name: "Gas capacity", expression: 'Generator[carrier="gas"].p_nom' },
+		],
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+
+	// Act
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await pick(/Gas capacity/);
+
+	// Assert
+	expect(
+		within(popover).getByTitle('Generator[carrier="gas"].p_nom'),
+	).toBeVisible();
+	await within(await card("Gas capacity by carrier")).findByText(
+		'Sum of ƒ Generator[carrier="gas"].p_nom by carrier',
 	);
 });
 
