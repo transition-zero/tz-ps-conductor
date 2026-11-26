@@ -109,6 +109,20 @@ test.each([
 	},
 );
 
+test("the network crumb holds the full name as its tooltip", async () => {
+	// Act
+	await renderWithRouter({
+		initialLocation: "/projects/gb/networks/zonal%202030",
+	});
+
+	// Assert
+	expect(
+		await screen.findByRole("button", {
+			name: "Network zonal 2030, switch network",
+		}),
+	).toHaveAttribute("title", "zonal 2030");
+});
+
 test("picking another network from its map opens that network's map", async () => {
 	// Arrange
 	const { router } = await renderWithRouter({
