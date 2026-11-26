@@ -23,7 +23,15 @@ import {
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { typeLabel } from "@/features/networks/utils";
-import { ZOOM_PAUSE } from "@/features/visualisation/constants";
+import { X_LIMIT, ZOOM_PAUSE } from "@/features/visualisation/constants";
+import {
+	Customise,
+	type CustomiseCatalogue,
+} from "@/features/visualisation/customise";
+import {
+	resetChart,
+	updateChart,
+} from "@/features/visualisation/use-chart-lists";
 import { useNearViewport } from "@/features/visualisation/use-near-viewport";
 import {
 	type ChartSettings,
@@ -31,10 +39,12 @@ import {
 	captionOf,
 	chartView,
 	limitTexts,
+	titleOf,
 	valueQuery,
 } from "@/features/visualisation/utils";
 import { valuesQueryOptions } from "@/features/visualisation/values-query";
 import { problemOf } from "@/lib/errors";
+import { Button } from "@/ui/button";
 import {
 	Empty,
 	EmptyDescription,
@@ -65,6 +75,8 @@ export interface ChartCardProps {
 	settings: ChartSettings;
 	componentType?: { token: string; glyph: string };
 	carriers: ReadonlyMap<string, { label?: string; colour?: string }>;
+	catalogue: CustomiseCatalogue;
+	onWriteFormula?: () => void;
 }
 
 export function ChartCard({
@@ -74,10 +86,13 @@ export function ChartCard({
 	settings,
 	componentType,
 	carriers,
+	catalogue,
+	onWriteFormula,
 }: ChartCardProps) {
 	const { t, i18n } = useLingui();
 	const titleId = useId();
-	const title = i18n._(settings.title);
+	const title = titleOf(i18n, settings);
+	const { id } = settings;
 	const period = network.timesteps ?? [];
 	const overTime = settings.x === "time";
 	const [cardRef, near] = useNearViewport<HTMLElement>();
@@ -93,12 +108,18 @@ export function ChartCard({
 		return () => observer.disconnect();
 	}, [body]);
 
-	const [asked, setAsked] = useState<ChartWindow | null>(null);
+	const asked = settings.window;
+	// Reset to preset starts the chart over, with no zoom and no hidden entries.
+	const [resets, setResets] = useState(0);
 	const noSnapshots = overTime && period.length === 0;
-	const ready = near && !noSnapshots && (!overTime || width > 0);
+	const ready =
+		near && settings.value !== null && !noSnapshots && (!overTime || width > 0);
 	const request = (window: ChartWindow | null) =>
 		valueQuery(
-			settings,
+			{
+				...settings,
+				value: settings.value ?? { name: "", expression: "", unit: null },
+			},
 			overTime
 				? timeQuery(period, settings.resolution, window, width)
 				: undefined,
@@ -118,12 +139,16 @@ export function ChartCard({
 	held.current = query.isPlaceholderData ? undefined : query.data;
 	const pause = useRef<ReturnType<typeof setTimeout>>(undefined);
 	useEffect(() => () => clearTimeout(pause.current), []);
-	const onWindowChange = useCallback((window: ChartWindow | null) => {
-		clearTimeout(pause.current);
-		pause.current = setTimeout(() => {
-			if (window === null || !covers(held.current, window)) setAsked(window);
-		}, ZOOM_PAUSE);
-	}, []);
+	const onWindowChange = useCallback(
+		(window: ChartWindow | null) => {
+			clearTimeout(pause.current);
+			pause.current = setTimeout(() => {
+				if (window === null || !covers(held.current, window))
+					updateChart(network, id, { window });
+			}, ZOOM_PAUSE);
+		},
+		[network, id],
+	);
 
 	const view = useMemo(
 		() => query.data && chartView(i18n, query.data, settings, period, carriers),
@@ -153,9 +178,18 @@ export function ChartCard({
 					)
 				: settings.resolution;
 
+	const caption =
+		settings.value &&
+		captionOf(i18n, { ...settings, value: settings.value }, resolution);
 	const problem = problemOf(query.error);
 	let state: ReactNode = null;
-	if (noSnapshots)
+	if (settings.value === null)
+		state = (
+			<ChartCardState title={t`Nothing to chart`}>
+				{t`Choose a value in Customise.`}
+			</ChartCardState>
+		);
+	else if (noSnapshots)
 		state = (
 			<ChartCardState title={t`Nothing to chart`}>
 				{t`This network has no snapshots.`}
@@ -202,6 +236,16 @@ export function ChartCard({
 		);
 
 	const count = network.component_counts?.[componentType?.token ?? ""];
+	const answered =
+		query.data?.expression === settings.value?.expression
+			? query.data
+			: undefined;
+	const several = (answered?.component_types.length ?? 0) > 1;
+	const along = overTime ? undefined : kept?.keys[0];
+	const xLimit = (choice: "all" | "other") =>
+		updateChart(network, id, {
+			xLimit: settings.xLimit === choice ? "largest" : choice,
+		});
 	return (
 		<section
 			ref={cardRef}
@@ -209,25 +253,48 @@ export function ChartCard({
 			className="flex min-w-0 flex-col rounded-xl border bg-card"
 		>
 			<header className="flex min-w-0 items-center gap-2 border-b px-4 py-2.5 text-sm">
-				{componentType && (
+				{several ? (
 					<>
-						<ComponentGlyph glyph={componentType.glyph} />
-						<span className="shrink-0 font-medium">
-							{typeLabel(componentType.token)}
-						</span>
-						{count !== undefined && (
-							<span className="shrink-0 text-muted-foreground tabular-nums">
-								{i18n.number(count)}
-							</span>
-						)}
+						<span className="shrink-0 font-medium">{t`Several types`}</span>
 						<span aria-hidden className="text-muted-foreground">
 							/
 						</span>
 					</>
+				) : (
+					componentType && (
+						<>
+							<ComponentGlyph glyph={componentType.glyph} />
+							<span className="shrink-0 font-medium">
+								{typeLabel(componentType.token)}
+							</span>
+							{count !== undefined && (
+								<span className="shrink-0 text-muted-foreground tabular-nums">
+									{i18n.number(count)}
+								</span>
+							)}
+							<span aria-hidden className="text-muted-foreground">
+								/
+							</span>
+						</>
+					)
 				)}
 				<h2 id={titleId} className="min-w-0 truncate font-medium">
 					{title}
 				</h2>
+				<div className="ms-auto flex shrink-0 items-center">
+					<Customise
+						settings={settings}
+						catalogue={catalogue}
+						network={network}
+						answer={answered}
+						onChange={(change) => updateChart(network, id, change)}
+						onReset={() => {
+							resetChart(network, id);
+							setResets((count) => count + 1);
+						}}
+						onWriteFormula={onWriteFormula}
+					/>
+				</div>
 			</header>
 			<div
 				ref={setBody}
@@ -236,6 +303,7 @@ export function ChartCard({
 			>
 				{kept ? (
 					<Chart
+						key={resets}
 						type={settings.type}
 						title={title}
 						{...kept.props}
@@ -253,11 +321,28 @@ export function ChartCard({
 						{limitTexts(i18n, kept.keys).map((line) => (
 							<span key={line}>{line}</span>
 						))}
-						<p
-							className="truncate"
-							title={captionOf(i18n, settings, resolution)}
-						>
-							{captionOf(i18n, settings, resolution)}
+						{along && along.total > X_LIMIT && (
+							<div className="flex gap-1">
+								<Button
+									variant="ghost"
+									size="xs"
+									aria-pressed={settings.xLimit === "all"}
+									onClick={() => xLimit("all")}
+								>
+									{t`Show all ${i18n.number(along.total)}`}
+								</Button>
+								<Button
+									variant="ghost"
+									size="xs"
+									aria-pressed={settings.xLimit === "other"}
+									onClick={() => xLimit("other")}
+								>
+									{t`Others as one bar`}
+								</Button>
+							</div>
+						)}
+						<p className="truncate" title={caption ?? undefined}>
+							{caption}
 						</p>
 					</div>
 				)}

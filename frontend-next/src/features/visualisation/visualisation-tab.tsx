@@ -13,12 +13,8 @@ import { useMemo } from "react";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import { ChartCard } from "@/features/visualisation/chart-card";
-import { DEFAULT_CHARTS } from "@/features/visualisation/constants";
-import {
-	availableCharts,
-	type ChartSettings,
-	carrierLooks,
-} from "@/features/visualisation/utils";
+import { useChartList } from "@/features/visualisation/use-chart-lists";
+import { availableCharts, carrierLooks } from "@/features/visualisation/utils";
 import { isApiNotFound } from "@/lib/errors";
 import { Skeleton } from "@/ui/skeleton";
 
@@ -52,8 +48,7 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 	const { t } = useLingui();
 	const { project, name, framework } = network;
 	const counts = network.component_counts ?? {};
-	const charts: readonly ChartSettings[] =
-		framework.toLowerCase() === "pypsa" ? DEFAULT_CHARTS : [];
+	const charts = useChartList(network);
 	const solved = network.results_run_id != null;
 	const summaries = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(framework),
@@ -113,18 +108,26 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 			</div>
 		);
 
+	const described = descriptions.flatMap((description) =>
+		description.data ? [description.data] : [],
+	);
+	const kept =
+		(capabilities.data?.run_measures.is_available && measures.data?.measures) ||
+		[];
+	const catalogue = {
+		types: (summaries.data?.items ?? []).filter(
+			({ url_token }) => (counts[url_token] ?? 0) > 0,
+		),
+		descriptions: described,
+		measures: kept,
+	};
 	const shown = availableCharts(
 		charts,
 		solved,
-		descriptions.flatMap((description) =>
-			description.data ? [description.data] : [],
+		described,
+		[...kept, ...(measures.data?.built_ins ?? [])].map(
+			(measure) => measure.name,
 		),
-		[
-			...((capabilities.data?.run_measures.is_available &&
-				measures.data?.measures) ||
-				[]),
-			...(measures.data?.built_ins ?? []),
-		].map((measure) => measure.name),
 	);
 	const typeOf = (componentType: string) => {
 		const summary = summaries.data?.items.find(
@@ -143,6 +146,7 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 			settings={settings}
 			componentType={typeOf(settings.componentType)}
 			carriers={looks}
+			catalogue={catalogue}
 		/>
 	));
 }

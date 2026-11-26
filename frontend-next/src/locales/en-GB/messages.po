@@ -1051,6 +1051,14 @@ msgstr "{unchanged, plural, one {# {one} already matches} other {# {other} alrea
 msgid "{unplotted, plural, one {# bus not shown} other {# buses not shown}}"
 msgstr "{unplotted, plural, one {# bus not shown} other {# buses not shown}}"
 
+#: src/features/visualisation/utils.ts
+msgid "{what} by {x}"
+msgstr "{what} by {x}"
+
+#: src/features/visualisation/utils.ts
+msgid "{what} over time"
+msgstr "{what} over time"
+
 #. placeholder {0}: i18n.number(number)
 #: src/features/networks/network-facts.tsx
 msgid "{word} on v{0}"
@@ -1259,6 +1267,10 @@ msgstr "Advanced fields"
 msgid "After"
 msgstr "After"
 
+#: src/features/visualisation/customise.tsx
+msgid "Aggregation"
+msgstr "Aggregation"
+
 #. placeholder {0}: i18n.number(total)
 #: src/features/networks/constraints-card.tsx
 msgid "All {0}"
@@ -1335,6 +1347,10 @@ msgstr "Apply to draft"
 msgid "Applying to draft…"
 msgstr "Applying to draft…"
 
+#: src/features/visualisation/customise.tsx
+msgid "Area"
+msgstr "Area"
+
 #: src/features/visualisation/utils.ts
 msgid "as modelled"
 msgstr "as modelled"
@@ -1361,6 +1377,10 @@ msgstr "At most {0} steps."
 #: src/features/networks/time-axis/timesteps.ts
 msgid "At most {0} timesteps; the file has {1}."
 msgstr "At most {0} timesteps; the file has {1}."
+
+#: src/features/visualisation/customise.tsx
+msgid "Automatic"
+msgstr "Automatic"
 
 #: src/components/chart/time.ts
 msgid "Automatic (as modelled)"
@@ -1394,6 +1414,10 @@ msgstr "Avg load"
 #: src/features/shell/feedback-form.tsx
 msgid "Back"
 msgstr "Back"
+
+#: src/features/visualisation/customise.tsx
+msgid "Bar"
+msgstr "Bar"
 
 #: src/features/history/compare-table.tsx
 #: src/features/history/compare-versions.tsx
@@ -1469,6 +1493,10 @@ msgstr "buses"
 #: src/features/networks/utils.ts
 msgid "Buses"
 msgstr "Buses"
+
+#: src/features/visualisation/utils.ts
+msgid "Calculated"
+msgstr "Calculated"
 
 #: src/components/confirm-delete-dialog.tsx
 #: src/components/rename-dialog.tsx
@@ -1580,6 +1608,10 @@ msgstr "Changes to discard"
 msgid "Changes to re-apply"
 msgstr "Changes to re-apply"
 
+#: src/features/visualisation/customise.tsx
+msgid "Chart type"
+msgstr "Chart type"
+
 #: src/features/component-panel/panel-control.tsx
 msgid "Choose a {kinds}"
 msgstr "Choose a {kinds}"
@@ -1587,6 +1619,10 @@ msgstr "Choose a {kinds}"
 #: src/features/networks/time-axis/utils.ts
 msgid "Choose a CSV file of timestep labels."
 msgstr "Choose a CSV file of timestep labels."
+
+#: src/features/visualisation/chart-card.tsx
+msgid "Choose a value in Customise."
+msgstr "Choose a value in Customise."
 
 #: src/features/networks/import-network-dialog.tsx
 msgid "Choose another file"
@@ -1653,7 +1689,12 @@ msgstr "Close table"
 msgid "Close toast"
 msgstr "Close toast"
 
+#: src/features/visualisation/customise.tsx
+msgid "Colour by"
+msgstr "Colour by"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
+#: src/features/visualisation/customise.tsx
 msgid "Column"
 msgstr "Column"
 
@@ -1681,6 +1722,10 @@ msgstr "Column of ticks"
 #: src/features/components/column-chooser.tsx
 msgid "Columns"
 msgstr "Columns"
+
+#: src/features/visualisation/customise.tsx
+msgid "Combines each component's ratio, not the ratio of the totals."
+msgstr "Combines each component's ratio, not the ratio of the totals."
 
 #: src/features/shell/network-menu.tsx
 #: src/features/shell/placeholder.tsx
@@ -1717,6 +1762,7 @@ msgid "component"
 msgstr "component"
 
 #: src/features/history/compare-table.tsx
+#: src/features/visualisation/customise.tsx
 msgid "Component"
 msgstr "Component"
 
@@ -1727,6 +1773,14 @@ msgstr "Component not found"
 #: src/features/map/map-table.tsx
 msgid "Component table"
 msgstr "Component table"
+
+#: src/features/visualisation/utils.ts
+msgid "component type"
+msgstr "component type"
+
+#: src/features/visualisation/utils.ts
+msgid "Component type"
+msgstr "Component type"
 
 #: src/features/components/type-list.tsx
 #: src/features/map/map-table.tsx
@@ -2087,6 +2141,18 @@ msgstr "Custom"
 msgid "Custom constraints"
 msgstr "Custom constraints"
 
+#: src/features/visualisation/utils.ts
+msgid "Custom statistics"
+msgstr "Custom statistics"
+
+#: src/features/visualisation/customise.tsx
+msgid "Customise"
+msgstr "Customise"
+
+#: src/features/visualisation/customise.tsx
+msgid "Customise, changed from its preset"
+msgstr "Customise, changed from its preset"
+
 #: src/features/networks/time-axis/timesteps.ts
 #: src/features/visualisation/utils.ts
 msgid "daily"
@@ -2340,6 +2406,10 @@ msgstr "Duplicate {0}"
 msgid "Duplicate…"
 msgstr "Duplicate…"
 
+#: src/features/visualisation/utils.ts
+msgid "Each component"
+msgstr "Each component"
+
 #: src/features/networks/delete-networks-dialog.tsx
 msgid "Each is deleted with every version. Their runs are kept. This cannot be undone."
 msgstr "Each is deleted with every version. Their runs are kept. This cannot be undone."
@@ -2553,6 +2623,10 @@ msgstr "Export selected"
 #: src/features/history/compare-table.tsx
 msgid "Expression"
 msgstr "Expression"
+
+#: src/features/visualisation/customise.tsx
+msgid "Facet by"
+msgstr "Facet by"
 
 #: src/features/networks/network-facts.tsx
 msgid "Facts"
@@ -3051,6 +3125,7 @@ msgstr "line"
 #: src/features/component-panel/use-type-name.ts
 #: src/features/map/map-legend.tsx
 #: src/features/networks/utils.ts
+#: src/features/visualisation/customise.tsx
 msgid "Line"
 msgstr "Line"
 
@@ -3405,6 +3480,10 @@ msgstr "New {one}"
 msgid "New blank network"
 msgstr "New blank network"
 
+#: src/features/visualisation/utils.ts
+msgid "New chart"
+msgstr "New chart"
+
 #: src/features/home/new-network-button.tsx
 #: src/features/palette/command-palette.tsx
 msgid "New network"
@@ -3615,6 +3694,10 @@ msgstr "No transformers at {filter} bus."
 msgid "No transformers yet."
 msgstr "No transformers yet."
 
+#: src/features/visualisation/customise.tsx
+msgid "No value matches."
+msgstr "No value matches."
+
 #. placeholder {0}: query.trim()
 #: src/features/shell/crumbs.tsx
 msgid "No versions match “{0}”"
@@ -3649,6 +3732,7 @@ msgstr "none"
 
 #: src/features/history/use-section-text.ts
 #: src/features/networks/time-axis/time-axis-fields.tsx
+#: src/features/visualisation/customise.tsx
 msgid "None"
 msgstr "None"
 
@@ -3880,6 +3964,10 @@ msgstr "Other"
 msgid "Other projects"
 msgstr "Other projects"
 
+#: src/features/visualisation/chart-card.tsx
+msgid "Others as one bar"
+msgstr "Others as one bar"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "over the {limit} limit"
 msgstr "over the {limit} limit"
@@ -3919,6 +4007,10 @@ msgstr "Pick two"
 #: src/features/history/compare-versions.tsx
 msgid "Pick two versions to compare"
 msgstr "Pick two versions to compare"
+
+#: src/features/visualisation/customise.tsx
+msgid "Pie"
+msgstr "Pie"
 
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Point these at a component your draft keeps to save."
@@ -4184,6 +4276,10 @@ msgstr "Reset to default"
 msgid "Reset to default ({shown})"
 msgstr "Reset to default ({shown})"
 
+#: src/features/visualisation/customise.tsx
+msgid "Reset to preset"
+msgstr "Reset to preset"
+
 #: src/components/chart/chart.tsx
 msgid "Reset zoom"
 msgstr "Reset zoom"
@@ -4396,6 +4492,10 @@ msgstr "Search networks"
 msgid "Search projects"
 msgstr "Search projects"
 
+#: src/features/visualisation/customise.tsx
+msgid "Search values"
+msgstr "Search values"
+
 #: src/features/palette/command-palette.tsx
 msgid "Search…"
 msgstr "Search…"
@@ -4503,6 +4603,10 @@ msgstr "Set selected cells…"
 msgid "Set weightings"
 msgstr "Set weightings"
 
+#: src/features/visualisation/chart-card.tsx
+msgid "Several types"
+msgstr "Several types"
+
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
 msgid "shape"
@@ -4545,8 +4649,10 @@ msgstr "Show advanced types"
 msgid "Show all"
 msgstr "Show all"
 
+#. placeholder {0}: i18n.number(along.total)
 #. placeholder {0}: i18n.number(carriers.length)
 #: src/features/map/map-legend.tsx
+#: src/features/visualisation/chart-card.tsx
 msgid "Show all {0}"
 msgstr "Show all {0}"
 
@@ -4694,6 +4800,18 @@ msgstr "Split"
 msgid "SPORES"
 msgstr "SPORES"
 
+#: src/features/visualisation/customise.tsx
+msgid "Stacked area"
+msgstr "Stacked area"
+
+#: src/features/visualisation/customise.tsx
+msgid "Stacked column"
+msgstr "Stacked column"
+
+#: src/features/visualisation/customise.tsx
+msgid "Stacked line"
+msgstr "Stacked line"
+
 #: src/features/shell/crumbs.tsx
 msgid "Stale"
 msgstr "Stale"
@@ -4728,6 +4846,7 @@ msgstr "Starts"
 
 #: src/features/components/column-chooser.tsx
 #: src/features/components/component-grid.tsx
+#: src/features/visualisation/utils.ts
 msgid "Statistics"
 msgstr "Statistics"
 
@@ -5207,6 +5326,7 @@ msgstr "ticked"
 
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
+#: src/features/visualisation/customise.tsx
 msgid "Time"
 msgstr "Time"
 
@@ -5222,6 +5342,10 @@ msgstr "Time axis saved"
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Time axis sliced"
 msgstr "Time axis sliced"
+
+#: src/features/visualisation/customise.tsx
+msgid "Time resolution"
+msgstr "Time resolution"
 
 #: src/features/component-panel/panel-control.tsx
 msgid "Time series"
@@ -5492,6 +5616,7 @@ msgstr "V{staleOn} · Stale"
 
 #: src/features/components/set-cells-dialog.tsx
 #: src/features/runs/option-rows.tsx
+#: src/features/visualisation/customise.tsx
 msgid "Value"
 msgstr "Value"
 
@@ -5643,9 +5768,17 @@ msgstr "Workflow run"
 msgid "Workspace"
 msgstr "Workspace"
 
+#: src/features/visualisation/customise.tsx
+msgid "Write a formula…"
+msgstr "Write a formula…"
+
 #: src/features/components/import-dialog.tsx
 msgid "Write the file's values over {other} already in the table"
 msgstr "Write the file's values over {other} already in the table"
+
+#: src/features/visualisation/customise.tsx
+msgid "X axis"
+msgstr "X axis"
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "yearly"
