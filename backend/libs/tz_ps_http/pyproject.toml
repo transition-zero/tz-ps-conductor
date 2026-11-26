@@ -2,6 +2,7 @@
 name = "tz-ps-http"
 version = "0.1.0"
 requires-python = ">=3.13,<3.15"
+license = "Apache-2.0"
 # FastAPI/uvicorn live only here, so the conductor stays usable without a web dependency.
 dependencies = [
     "tz-ps-conductor-backend",
@@ -15,12 +16,15 @@ dependencies = [
     "uvicorn>=0.30",
     "python-multipart>=0.0.20",
     "numpy>=2",
+    # v2 is the line whose server class is MCPServer. 2.3.0 is the version the tests ran on.
+    "mcp==2.3.0",
 ]
 
 [dependency-groups]
 # The tests build a Runner, which needs the job store's SQLite driver; the runtime
 # dependency above is on the bare package for the RunStore contract alone.
-dev = ["tz-ps-datawarehouse[sqlite]", "tz-ps-testing"]
+# tz-ps-pypsa, because the MCP tool tests save PyPSA networks.
+dev = ["tz-ps-datawarehouse[sqlite]", "tz-ps-pypsa", "tz-ps-testing"]
 
 # The deployment surface: `uv sync --package tz-ps-http --extra pypsa --extra <database>`,
 # with `--extra calliope` for Calliope.
@@ -49,6 +53,7 @@ tz-ps-conductor-backend = { workspace = true }
 tz-ps-expressions = { workspace = true }
 tz-ps-models = { workspace = true }
 tz-ps-ports = { workspace = true }
+tz-ps-pypsa = { workspace = true }
 tz-ps-runner = { workspace = true }
 tz-ps-testing = { workspace = true }
 tz-ps-workflow = { workspace = true }

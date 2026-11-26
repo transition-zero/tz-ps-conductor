@@ -194,8 +194,8 @@ gh release download vX.Y.Z --repo transition-zero/tz-ps-composer --pattern '*.Ap
   xattr -dr com.apple.quarantine "/Applications/Conductor.app"
   ```
 
-- **Linux.** Make the file executable and run it: `chmod +x tz-ps-composer-*.AppImage`,
-  then `./tz-ps-composer-X.Y.Z-linux-x64.AppImage`. An AppImage needs FUSE 2; if it will
+- **Linux.** Make the file executable and run it: `chmod +x tz-ps-conductor-*.AppImage`,
+  then `./tz-ps-conductor-X.Y.Z-linux-x64.AppImage`. An AppImage needs FUSE 2; if it will
   not start, install your distribution's `libfuse2` package.
 
 **Upgrading from TZ Power System Composer.** The desktop app was renamed Conductor. Quit
@@ -285,11 +285,12 @@ make dev        # both dev servers; open http://localhost:3000
 
 `make install` runs each subproject's install. The backend half runs `uv sync`
 (creating `backend/.venv/` with the backend and its dev tools) and installs the
-repo-wide pre-commit hook — ruff, mypy, biome, secret scanning, and the GitHub Actions
-pin check. The hook then runs on every commit; the first commit also fetches the
+repo-wide git hooks — ruff, mypy, biome, secret scanning and the GitHub Actions pin
+check on `pre-commit`, and the `Signed-off-by` trailer every commit needs on
+`prepare-commit-msg` (see [`CONTRIBUTING.md`](CONTRIBUTING.md)). They then run on every commit; the first commit also fetches the
 TruffleHog binary (see [Secret scanning](#secret-scanning)). The frontend half installs
 the shared SDK in `frontend-sdk/`, then each app's packages. Run the whole thing even if
-you only intend to work on one side — the backend is what wires up the shared git hook.
+you only intend to work on one side — the backend is what wires up the shared git hooks.
 
 `make dev` starts the API on :8080 and the frontend on :3000, and Ctrl-C stops both.
 **Use http://localhost:3000** — the frontend proxies the API's paths through to the
@@ -419,6 +420,16 @@ upload. The import fails, and `GET /api/imports/<id>` gives `failure_reason`
 `network-file-unreadable` with the reader's `error`. When the import succeeds,
 `network` holds the new network and `warnings` holds the reader's warnings.
 
+## Contributing
+
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — how to get set up, what a change needs, and how
+  to get it merged. Every commit needs a `Signed-off-by` trailer, which `make install`
+  adds for you.
+- [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) — the Contributor Covenant, and where to
+  report a problem.
+- [`SECURITY.md`](SECURITY.md) — how to report a vulnerability, and what is in scope.
+- [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE) — Apache 2.0, and the copyright notice.
+
 ## Continuous integration
 
 A pull request, and a push to `main`, runs the backend's tests on Linux with the oldest
@@ -466,9 +477,9 @@ keeps as the artifact `desktop-app-<OS>`:
 
 | OS | Installer | Blockmap | Update metadata |
 | --- | --- | --- | --- |
-| Windows | `tz-ps-composer-X.Y.Z-win-x64.exe` | `….exe.blockmap` | `latest.yml` |
-| Linux | `tz-ps-composer-X.Y.Z-linux-x64.AppImage` | inside the AppImage | `latest-linux.yml` |
-| macOS | `tz-ps-composer-X.Y.Z-mac-arm64.dmg` | `….dmg.blockmap` | `latest-mac.yml` |
+| Windows | `tz-ps-conductor-X.Y.Z-win-x64.exe` | `….exe.blockmap` | `latest.yml` |
+| Linux | `tz-ps-conductor-X.Y.Z-linux-x64.AppImage` | inside the AppImage | `latest-linux.yml` |
+| macOS | `tz-ps-conductor-X.Y.Z-mac-arm64.dmg` | `….dmg.blockmap` | `latest-mac.yml` |
 
 The updater in the app reads these files, so the release is the update feed. A
 pre-release carries its label's names instead (`rc.yml`, `beta-linux.yml`,

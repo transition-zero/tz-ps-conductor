@@ -22,6 +22,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_ware
     JsonWorkflowWarehouse,
 )
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
+from tz_ps_datawarehouse.errors import WorkflowNotFoundError
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
@@ -175,7 +176,11 @@ def test_an_intent_finished_between_listing_and_reading_is_skipped(
 
 
 def _open_workflows(root: Path) -> JsonWorkflowWarehouse:
-    return JsonWorkflowWarehouse(root, partial(has_json_project, root))
+    return JsonWorkflowWarehouse(
+        root,
+        partial(has_json_project, root),
+        JsonNetworkWarehouse(root).rename_every_pending_project,
+    )
 
 
 def _save(key: WorkflowKey, code: str, title: str) -> WorkflowSave:
@@ -199,13 +204,120 @@ def test_a_version_saved_while_a_stopped_project_rename_is_pending_survives_the_
         patch.setattr(JsonWorkflowWarehouse, "_delete_record", _stop)
         with pytest.raises(OSError):
             projects.rename(OLD.project, NEW.project)
-    first = workflows.get(new_key)
-    workflows.save(
+    # Through a warehouse that finishes no rename, or the save would finish this one and
+    # leave the reopen nothing to roll forward.
+    pending = JsonWorkflowWarehouse(
+        tmp_path, partial(has_json_project, tmp_path), lambda project: None
+    )
+    first = pending.get(new_key)
+    pending.save(
         _save(new_key, "# second\n", "Second"), expected_version_id=first.version.version_id
     )
+    assert _json_rename.list_intents(tmp_path) != []
 
     # Act
     _open(tmp_path)
 
     # Assert
+    assert [version.title for version in workflows.list_versions(new_key)] == ["First", "Second"]
+    assert _json_rename.list_intents(tmp_path) == []
+
+
+def test_a_save_under_the_old_project_name_while_a_rename_is_pending_loses_no_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The move writes the destination and then deletes the source. A stop between the two
+    leaves both, so a save under the old name would append to the document that the
+    roll-forward deletes. The save finishes the rename first, and then finds no source."""
+    # Arrange
+    old_key = WorkflowKey(OLD.project, "raise-gas")
+    new_key = WorkflowKey(NEW.project, "raise-gas")
+    projects, _ = _open(tmp_path)
+    projects.create(ProjectModel(name=OLD.project))
+    workflows = _open_workflows(tmp_path)
+    first = workflows.add(_save(old_key, "# first\n", "First"))
+    with monkeypatch.context() as patch:
+        patch.setattr(JsonWorkflowWarehouse, "_delete_record", _stop)
+        with pytest.raises(OSError):
+            projects.rename(OLD.project, NEW.project)
+
+    # Act
+    with pytest.raises(WorkflowNotFoundError):
+        workflows.save(
+            _save(old_key, "# second\n", "Second"),
+            expected_version_id=first.version.version_id,
+        )
+
+    # Assert
+    assert [version.title for version in workflows.list_versions(new_key)] == ["First"]
+    assert _json_rename.list_intents(tmp_path) == []
+
+
+def test_a_save_that_overtakes_the_roll_forward_appends_to_no_source_document(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The roll-forward runs before the record lock, so a rename that stops in between is
+    not seen by it. A save that appended to the source under that lock would lose its
+    version: the roll-forward finds the destination there, skips the copy, and deletes the
+    source. The check under the lock refuses the save instead."""
+    # Arrange
+    old_key = WorkflowKey(OLD.project, "raise-gas")
+    projects, _ = _open(tmp_path)
+    projects.create(ProjectModel(name=OLD.project))
+    workflows = _open_workflows(tmp_path)
+    first = workflows.add(_save(old_key, "# first\n", "First"))
+    with monkeypatch.context() as patch:
+        patch.setattr(JsonWorkflowWarehouse, "_delete_record", _stop)
+        with pytest.raises(OSError):
+            projects.rename(OLD.project, NEW.project)
+    # A finisher that does nothing is what a roll-forward overtaken by a stop leaves
+    # behind: the intent is still pending when the save takes the record lock.
+    overtaken = JsonWorkflowWarehouse(
+        tmp_path, partial(has_json_project, tmp_path), lambda project: None
+    )
+    assert _json_rename.list_intents(tmp_path) != []
+
+    # Act
+    with pytest.raises(WorkflowNotFoundError):
+        overtaken.save(
+            _save(old_key, "# second\n", "Second"),
+            expected_version_id=first.version.version_id,
+        )
+
+    # Assert
+    _open(tmp_path)
+    new_key = WorkflowKey(NEW.project, "raise-gas")
+    assert [version.title for version in workflows.list_versions(new_key)] == ["First"]
+
+
+def test_a_restore_that_overtakes_the_roll_forward_appends_to_no_source_document(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``restore_version`` appends a version as ``save`` does, so it takes the same lock."""
+    # Arrange
+    old_key = WorkflowKey(OLD.project, "raise-gas")
+    projects, _ = _open(tmp_path)
+    projects.create(ProjectModel(name=OLD.project))
+    workflows = _open_workflows(tmp_path)
+    first = workflows.add(_save(old_key, "# first\n", "First"))
+    second = workflows.save(
+        _save(old_key, "# second\n", "Second"), expected_version_id=first.version.version_id
+    )
+    with monkeypatch.context() as patch:
+        patch.setattr(JsonWorkflowWarehouse, "_delete_record", _stop)
+        with pytest.raises(OSError):
+            projects.rename(OLD.project, NEW.project)
+    overtaken = JsonWorkflowWarehouse(
+        tmp_path, partial(has_json_project, tmp_path), lambda project: None
+    )
+
+    # Act
+    with pytest.raises(WorkflowNotFoundError):
+        overtaken.restore_version(
+            old_key, first.version.version_id, expected_version_id=second.version.version_id
+        )
+
+    # Assert
+    _open(tmp_path)
+    new_key = WorkflowKey(NEW.project, "raise-gas")
     assert [version.title for version in workflows.list_versions(new_key)] == ["First", "Second"]

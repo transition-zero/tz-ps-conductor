@@ -12,7 +12,7 @@ VOCABULARY = BACKEND / "CLAUDE.md"
 ALLOW_LIST = Path(__file__).resolve().parent / "function_verbs_allow_list.txt"
 # A name can be added to the list together with a function that passes the other checks,
 # so only this count refuses it. Lower it as the list shrinks; never raise it.
-ALLOW_LIST_LENGTH = 238
+ALLOW_LIST_LENGTH = 237
 
 # A property, a fixture, a route and an override take their names from elsewhere: a noun
 # by the naming rules, the route's `operation_id` in the contract, and the overridden
@@ -33,6 +33,10 @@ _EXCEPTIONS = frozenset(
         "tz_ps_workflow._step:step",
         "tz_ps_workflow._loop_until:loop_until",
         "tz_ps_workflow._arguments:bind_arguments",
+        "tz_ps_workflow._loop_pass:LoopPass.previous",
+        "tz_ps_workflow.three_valued:All",
+        "tz_ps_workflow.three_valued:Any",
+        "tz_ps_workflow.three_valued:Not",
     }
 )
 # `make grammar` writes the expression parser here, named by the grammar's rules.
