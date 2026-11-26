@@ -10,6 +10,7 @@ import {
 import { getListFrameworkMethodsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
 	getGetRunLogMockHandler,
+	getGetRunMockHandler,
 	getGetRunResponseMock,
 	getListNetworkMethodsMockHandler,
 	getListRunsMockHandler,
@@ -90,6 +91,10 @@ beforeEach(() => {
 			limit: 10,
 			offset: 0,
 		})),
+		getGetRunMockHandler(
+			({ params }) =>
+				runs.find((each) => each.id === params.id) ?? run("succeeded"),
+		),
 		getGetRunLogMockHandler(({ params }) => ({
 			lines: [
 				{
@@ -181,7 +186,7 @@ test("Escape closes the sheet, and so does its close button", async () => {
 	expect(screen.queryByRole("region", { name: "Solver logs" })).toBeNull();
 });
 
-test("Solve settings closes the sheet and opens the Solve page", async () => {
+test("Solve settings closes the sheet and opens the Solve page on the run it showed", async () => {
 	// Arrange
 	const { router } = await renderWithRouter({ initialLocation: NETWORK });
 	await userEvent.click(await pill());
@@ -196,6 +201,7 @@ test("Solve settings closes the sheet and opens the Solve page", async () => {
 	await waitFor(() =>
 		expect(router.state.location.pathname).toBe(`${NETWORK}/solve`),
 	);
+	expect(router.state.location.search).toEqual({ run: "r1" });
 	expect(screen.queryByRole("region", { name: "Solver logs" })).toBeNull();
 });
 

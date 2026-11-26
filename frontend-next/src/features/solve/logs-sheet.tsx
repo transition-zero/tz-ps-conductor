@@ -134,6 +134,7 @@ export function LogsSheet({
 					<Link
 						to="/projects/$project/networks/$name/solve"
 						params={{ project, name }}
+						search={{ run: run.id }}
 						onClick={onClose}
 						className={buttonVariants({ variant: "link", className: "me-1" })}
 					>
