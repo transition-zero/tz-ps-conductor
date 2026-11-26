@@ -9,11 +9,14 @@ from tz_ps_models import (
     ExportOutcome,
     ExportRequest,
     ExportStatus,
-    LocatedMessage,
     NulCharacterError,
     ObjectKey,
     RecordResult,
     VersionId,
+)
+from tz_ps_models.network_export import (
+    build_undated_timesteps_problem,
+    build_unresolved_constraint_problem,
 )
 
 _SUCCEEDED = ExportOutcome.build_success(ObjectKey("exports/e1/file"))
@@ -21,15 +24,10 @@ _UNWRITABLE = ExportOutcome.build_failure(
     ExportFailureReason.NETWORK_FILE_UNWRITABLE, "the writer refused the network"
 )
 
+# The builders the writer calls, so the stored shape is one a writer really answers.
 _PROBLEMS = (
-    LocatedMessage(
-        type="constraint-unresolved",
-        component_type="constraints",
-        name="ghost",
-        attribute="expression",
-        message="The constraint holds no decision variable. Correct it, then export it again.",
-    ),
-    LocatedMessage(type="timesteps-undated", message="A timestep is not a date. Date them."),
+    build_unresolved_constraint_problem("ghost", "the constraint holds no decision variable"),
+    build_undated_timesteps_problem("Calliope needs a date for each timestep"),
 )
 _UNWRITABLE_WITH_PROBLEMS = ExportOutcome.build_failure(
     ExportFailureReason.NETWORK_FILE_UNWRITABLE,

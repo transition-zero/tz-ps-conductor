@@ -17,7 +17,7 @@ import {
 import { type ProgressToast, progressToast } from "#/lib/progress-toast";
 import { downloadFile } from "#/lib/save-file";
 import { settleJob } from "#/lib/settle-job";
-import type { FailureView } from "./failure-detail";
+import { buildFailureView, type FailureView } from "./failure-detail";
 import { showFailureDetail } from "./failure-opener";
 
 export interface ExportRequest {
@@ -158,22 +158,27 @@ function lostExportWords(error: unknown): string {
 }
 
 export function buildExportFailureView(exported: NetworkExport): FailureView {
-	return {
+	return buildFailureView({
 		title: `Could not export ${exported.name}`,
 		words: exportFailureWords(exported),
 		problems: exported.problems,
-		technical: exportTechnicalDetailWords(exported),
-	};
+		error: unwrittenPartWords(exported),
+	});
 }
 
-// The server's own text, which the detail view keeps in a part that starts closed. The
-// problems say the same where the writer located any, so it shows only without them.
-function exportTechnicalDetailWords(
+// Only these two failures hold a text of their own: the writer's reason for a network
+// it refused, and the limit a write went over. For every other reason the server writes
+// a fixed sentence that says no more than the words above.
+const REASONS_WITH_THEIR_OWN_TEXT: ReadonlyArray<
+	NetworkExport["failure_reason"]
+> = ["network-file-unwritable", "out-of-memory"];
+
+function unwrittenPartWords(
 	exported: NetworkExport,
-): string | undefined {
-	return exported.problems.length === 0
-		? (exported.error ?? undefined)
-		: undefined;
+): string | null | undefined {
+	return REASONS_WITH_THEIR_OWN_TEXT.includes(exported.failure_reason)
+		? exported.error
+		: null;
 }
 
 function exportFailureWords(exported: NetworkExport): string {

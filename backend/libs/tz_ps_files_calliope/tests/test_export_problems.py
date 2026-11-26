@@ -1,5 +1,5 @@
 """What the Calliope writer answers for a network it cannot write: one located problem
-for each place it refused, and a detail that loses none of them."""
+for each place it refused, and its own words where it locates none."""
 
 from __future__ import annotations
 
@@ -10,23 +10,32 @@ import pytest
 from tz_ps_calliope import CalliopeFramework
 from tz_ps_files_calliope.loader import load_calliope_model
 from tz_ps_files_calliope.writer import write_calliope_netcdf
-from tz_ps_models import CustomConstraint, FailureReason, LocatedMessage, NetworkModel
-from tz_ps_ports import SolveError
+from tz_ps_models import CustomConstraint, LocatedMessage, NetworkModel
+from tz_ps_models.network_import import MAX_KEPT_PROBLEMS
+from tz_ps_ports import UnwritableNetworkError
 from tz_ps_testing.paths import BACKEND
 
 FIXTURES = BACKEND / "tests" / "fixtures" / "calliope"
 
 _GHOST_TECH = 'sum(TechNode[techs="ghost"].flow_cap) <= 5'
+_DIVIDES_BY_ZERO = "sum(TechNode.flow_cap) / 0 <= 5"
 
 
 def _load_national_scale() -> NetworkModel:
     return CalliopeFramework().import_network(load_calliope_model(FIXTURES / "national_scale.nc"))
 
 
-def _build_network_with_an_unresolved_constraint() -> NetworkModel:
+def _build_network_with_constraints(*expression_by_name: tuple[str, str]) -> NetworkModel:
     model = _load_national_scale()
-    model.constraints = (CustomConstraint(name="ghost", expression=_GHOST_TECH),)
+    model.constraints = tuple(
+        CustomConstraint(name=name, expression=expression)
+        for name, expression in expression_by_name
+    )
     return model
+
+
+def _build_network_with_an_unresolved_constraint() -> NetworkModel:
+    return _build_network_with_constraints(("ghost", _GHOST_TECH))
 
 
 def _build_network_with_undated_timesteps() -> NetworkModel:
@@ -41,14 +50,21 @@ _NETWORK_BY_SLUG: dict[str, Callable[[], NetworkModel]] = {
 }
 
 
-def _catch(model: NetworkModel, tmp_path: Path) -> SolveError:
-    with pytest.raises(SolveError) as refused:
+def _catch(model: NetworkModel, tmp_path: Path) -> UnwritableNetworkError:
+    with pytest.raises(UnwritableNetworkError) as refused:
         write_calliope_netcdf(model, tmp_path / "model.nc")
     return refused.value
 
 
 def _catch_problems(model: NetworkModel, tmp_path: Path) -> tuple[LocatedMessage, ...]:
     return _catch(model, tmp_path).problems
+
+
+def _list_places(problems: tuple[LocatedMessage, ...]) -> list[tuple[str | None, ...]]:
+    return [
+        (problem.type, problem.component_type, problem.name, problem.attribute)
+        for problem in problems
+    ]
 
 
 def test_an_unresolved_constraint_is_refused_at_the_constraint(tmp_path: Path) -> None:
@@ -67,41 +83,74 @@ def test_an_unresolved_constraint_is_refused_at_the_constraint(tmp_path: Path) -
     )
 
 
-def test_an_undated_timestep_is_refused_at_no_place_and_quotes_the_label(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "expression",
+    [_DIVIDES_BY_ZERO, "sum(TechNode.flow_cap) <= 5 / 0"],
+    ids=["a-quantity-over-zero", "a-number-over-zero"],
+)
+def test_a_constraint_whose_maths_cannot_be_built_is_refused_at_the_constraint(
+    expression: str, tmp_path: Path
+) -> None:
+    # The builder of the maths reports four problems; only this one is reachable through
+    # a constraint the check admits, and all four answer one error type.
+    # Arrange
+    model = _build_network_with_constraints(("over zero", expression))
+
     # Act
-    (problem,) = _catch_problems(_build_network_with_undated_timesteps(), tmp_path)
+    (problem,) = _catch_problems(model, tmp_path)
 
     # Assert
-    assert (problem.type, problem.component_type, problem.name, problem.attribute) == (
-        "timesteps-undated",
-        None,
-        None,
-        None,
+    assert _list_places((problem,)) == [
+        ("constraint-unresolved", "constraints", "over zero", "expression")
+    ]
+    assert problem.message.startswith("The constraint divides by zero.")
+
+
+def test_each_refused_constraint_answers_a_problem_of_its_own(tmp_path: Path) -> None:
+    # Arrange
+    model = _build_network_with_constraints(("ghost", _GHOST_TECH), ("over zero", _DIVIDES_BY_ZERO))
+
+    # Act
+    problems = _catch_problems(model, tmp_path)
+
+    # Assert
+    assert _list_places(problems) == [
+        ("constraint-unresolved", "constraints", "ghost", "expression"),
+        ("constraint-unresolved", "constraints", "over zero", "expression"),
+    ]
+
+
+def test_a_network_past_the_cap_answers_the_cap_and_a_count_of_the_rest(tmp_path: Path) -> None:
+    # Arrange
+    beyond = 3
+    model = _build_network_with_constraints(
+        *((f"ghost {at}", _GHOST_TECH) for at in range(MAX_KEPT_PROBLEMS + beyond))
     )
-    assert "`h0`" in problem.message
-    assert problem.message.endswith("Give each timestep a date, then export the network again.")
+
+    # Act
+    problems = _catch_problems(model, tmp_path)
+
+    # Assert
+    assert len(problems) == MAX_KEPT_PROBLEMS + 1
+    assert {problem.type for problem in problems[:MAX_KEPT_PROBLEMS]} == {"constraint-unresolved"}
+    assert problems[-1].type == "more-problems"
+    assert f"{beyond} more problems" in problems[-1].message
 
 
-def test_a_refusal_the_writer_located_keeps_its_reason(tmp_path: Path) -> None:
+def test_the_detail_of_a_located_refusal_lists_each_place_and_its_message(tmp_path: Path) -> None:
     # Act
     refused = _catch(_build_network_with_an_unresolved_constraint(), tmp_path)
 
     # Assert
-    assert refused.reason is FailureReason.INVALID
-
-
-def test_the_detail_of_a_located_refusal_still_names_the_constraint(tmp_path: Path) -> None:
-    # Act
-    refused = _catch(_build_network_with_an_unresolved_constraint(), tmp_path)
-
-    # Assert
-    assert refused.detail == (
-        "Custom constraint `ghost` holds no decision variable: every quantity in it "
-        "matches nothing, so it cannot constrain the solve."
+    assert str(refused) == (
+        "this format cannot write 1 part of this network: constraints.ghost.expression: "
+        f"{refused.problems[0].message}"
     )
 
 
-def test_a_network_calliope_itself_refuses_locates_nothing(tmp_path: Path) -> None:
+def test_a_network_calliope_itself_refuses_locates_nothing_and_gives_its_reason(
+    tmp_path: Path,
+) -> None:
     # Arrange: national scale holds no parameter but its series, and Calliope refuses a
     # model with no series at all, at no place this writer can name.
     model = _load_national_scale()
@@ -112,6 +161,10 @@ def test_a_network_calliope_itself_refuses_locates_nothing(tmp_path: Path) -> No
 
     # Assert
     assert refused.problems == ()
+    assert str(refused) == (
+        "calliope refused the model: Must define at least one timeseries data input in a "
+        "Calliope model."
+    )
 
 
 class TestWhatEveryMessageOfThisWriterHolds:

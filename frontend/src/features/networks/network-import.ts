@@ -9,7 +9,7 @@ import { readProblem } from "#/features/forms/problem";
 import type { ImportOutcome } from "#/features/product-tips/events";
 import { track } from "#/features/product-tips/track";
 import { settleJob } from "#/lib/settle-job";
-import type { FailureView } from "./failure-detail";
+import { buildFailureView, type FailureView } from "./failure-detail";
 
 // The server's default `http_server.max_import_bytes`. The server counts the bytes
 // only as they arrive, so an over-size file would otherwise be sent in full first.
@@ -177,24 +177,13 @@ export function importFailureWords(imported: NetworkImport): string {
 	}
 }
 
-// The raw text the detail view keeps in a part that starts closed: the problems say the
-// same, and a failure whose own words are that text would show it twice.
-export function technicalDetailWords(
-	imported: NetworkImport,
-): string | undefined {
-	const text = imported.error ?? undefined;
-	return imported.problems.length === 0 && text !== importFailureWords(imported)
-		? text
-		: undefined;
-}
-
 export function buildImportFailureView(imported: NetworkImport): FailureView {
-	return {
+	return buildFailureView({
 		title: `Could not import ${imported.file_name}`,
 		words: importFailureWords(imported),
 		problems: imported.problems,
 		warnings: imported.warnings,
 		droppedWarnings: imported.dropped_warnings,
-		technical: technicalDetailWords(imported),
-	};
+		error: imported.error,
+	});
 }

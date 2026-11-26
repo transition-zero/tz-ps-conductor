@@ -114,7 +114,7 @@ Feature: Exporting a network version to a file
     Then the API answers 200
     When network "baseline" of "acme" is exported in format "calliope-netcdf"
     And the export is polled until it ends
-    Then the export failed as "network-file-unwritable" with an error naming "Custom constraint `ghost` holds no decision variable"
+    Then the export failed as "network-file-unwritable" with an error naming "constraints.ghost.expression: The constraint holds no decision variable"
     And the export's problems are located at "constraints.ghost.expression"
     And every problem of the export says what to do next
 

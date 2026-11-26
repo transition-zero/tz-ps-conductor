@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from enum import StrEnum
 
 from tz_ps_models import FailureReason, LocatedMessage, ObjectKey
+from tz_ps_models.errors import build_located_listing
 
 
 class LoadFailureReason(StrEnum):
@@ -59,37 +60,57 @@ class NetworkLoadError(Exception):
         return self.detail or self.reason.value
 
 
+class UnwritableNetworkError(Exception):
+    """A format's writer refused the network it was given.
+
+    ``problems`` names each place the writer refused, and a writer that locates none
+    raises it with ``detail`` alone, which is then every word the export has.
+
+    A writer raises this and never ``SolveError``: a solve must carry none of an
+    export's words, and the two paths can share the code that refuses. Each translates
+    that code's own error at its own boundary.
+    """
+
+    def __init__(self, problems: Sequence[LocatedMessage] = (), detail: str = "") -> None:
+        self.problems = tuple(problems)
+        self.detail = detail
+        super().__init__(detail or self._build_listing())
+
+    @property
+    def summary(self) -> str:
+        count = len(self.problems)
+        return f"this format cannot write {count} part{'' if count == 1 else 's'} of this network"
+
+    def _build_listing(self) -> str:
+        return f"{self.summary}: {build_located_listing(self.problems)}"
+
+    # Exception rebuilds itself from ``args``, which holds the message, not the list the
+    # constructor takes.
+    def __reduce__(
+        self,
+    ) -> tuple[type[UnwritableNetworkError], tuple[tuple[LocatedMessage, ...], str]]:
+        return (type(self), (self.problems, self.detail))
+
+
 class SolveError(Exception):
     """A domain solve failure (infeasible, timed-out, …) a Solver raises.
 
     Carries a ``FailureReason`` the runner maps straight onto the outcome.
     ``UNKNOWN`` carries no meaning of its own, so it requires a custom detail.
 
-    ``problems`` names each place in the network the failure is about, for a refusal
-    that knows them: a format's writer refuses what it cannot write, and the export
-    answers that list. A failure that locates nothing leaves it empty, and ``detail``
-    then carries every word the caller has.
-
-    Every argument reaches ``Exception.__init__`` so that ``args`` matches the
+    Both arguments reach ``Exception.__init__`` so that ``args`` matches the
     constructor, for the reason ``TransientSolveError`` gives below. The runner turns
     this into an outcome rather than re-raising it, so it does not cross a process
     today; holding the shape means a later change that does re-raise it is not the
     thing that finds out.
     """
 
-    def __init__(
-        self,
-        reason: FailureReason,
-        detail: str | None = None,
-        problems: Sequence[LocatedMessage] = (),
-    ) -> None:
+    def __init__(self, reason: FailureReason, detail: str | None = None) -> None:
         if reason is FailureReason.UNKNOWN and not detail:
             raise ValueError("FailureReason.UNKNOWN requires a custom detail message")
-        located = tuple(problems)
-        super().__init__(reason, detail, located)
+        super().__init__(reason, detail)
         self.reason = reason
         self.detail = detail
-        self.problems = located
 
     def __str__(self) -> str:
         return self.detail or self.reason.value

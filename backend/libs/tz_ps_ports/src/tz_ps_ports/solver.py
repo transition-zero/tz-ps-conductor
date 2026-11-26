@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, Protocol, runtime_checkable
 
-from tz_ps_models import FailureReason, HandoverKeys, LocatedMessage, LogLine, SolveOptions
+from tz_ps_models import FailureReason, HandoverKeys, LogLine, SolveOptions
 
 from tz_ps_ports.network_handover import NetworkHandover
 from tz_ps_ports.object_store import ObjectStore
@@ -218,7 +218,6 @@ class SolvedResponse:
 class SolveErrorResponse:
     reason: FailureReason
     detail: str | None = None
-    problems: tuple[LocatedMessage, ...] = ()
     kind: Literal["solve_error"] = "solve_error"
 
 

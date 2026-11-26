@@ -1,4 +1,6 @@
-"""What `GET /exports/{id}` answers for a failed export: its problems and its error."""
+"""What `GET /exports/{id}` answers about an export's problems: the published shape, and
+the empty list a succeeded export holds. A refused write is pinned in
+``calliope_export_problems.py``, where a real writer locates one."""
 
 from __future__ import annotations
 
@@ -9,9 +11,6 @@ import pytest
 import yaml
 from starlette.testclient import TestClient
 from tz_ps_http.app import build_app
-from tz_ps_models import FailureReason
-from tz_ps_models.network_export import build_unresolved_constraint_problem
-from tz_ps_ports import SolveError
 from tz_ps_testing.paths import REPOSITORY
 
 from tests.steps.api_client import build_client_on, create_project, get
@@ -23,8 +22,6 @@ CONTRACT = REPOSITORY / "contracts" / "openapi" / "core-api.yaml"
 _PROJECT = "acme"
 _NETWORK = "iberia"
 _TERMINAL_STATUSES = ("succeeded", "failed", "cancelled")
-
-_UNWRITABLE_FORMAT = "nonesuch-netcdf"
 
 
 def _import_file(client: TestClient, file_name: str) -> None:
@@ -79,10 +76,20 @@ def test_the_export_schema_carries_the_shared_item_schema() -> None:
     # Assert
     assert "problems" in served["NetworkExport"]["required"]
     assert "problems" in published["NetworkExport"]["required"]
-    assert problems["items"]["$ref"].endswith("/LocatedMessage")
-    assert published["NetworkExport"]["properties"]["problems"]["items"]["$ref"].endswith(
-        "/LocatedMessage"
+    assert (problems["type"], problems["items"]) == (
+        "array",
+        {"$ref": "#/components/schemas/LocatedMessage"},
     )
+    assert _read_array_of_items(published["NetworkExport"]) == _read_array_of_items(
+        served["NetworkExport"]
+    )
+
+
+def _read_array_of_items(schema: dict[str, Any]) -> tuple[str, str]:
+    """What ``problems`` declares, as both documents spell it: the array and the one item
+    schema it holds."""
+    problems = schema["properties"]["problems"]
+    return problems["type"], problems["items"]["$ref"].rsplit("/", 1)[-1]
 
 
 def test_a_succeeded_export_answers_an_empty_list_of_problems(
@@ -95,32 +102,3 @@ def test_a_succeeded_export_answers_an_empty_list_of_problems(
 
         # Assert
         assert (exported["status"], exported["problems"]) == ("succeeded", [])
-
-
-def test_a_refused_write_answers_its_problems_and_the_unwritable_reason(
-    monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object]
-) -> None:
-    # Arrange
-    problem = build_unresolved_constraint_problem("ghost", "the constraint does not resolve")
-
-    def refuse_the_write(*_: object, **__: object) -> None:
-        raise SolveError(FailureReason.INVALID, "refused", problems=(problem,))
-
-    monkeypatch.setattr(
-        "tz_ps_runner.LocalProcessExporter.write_file", staticmethod(refuse_the_write)
-    )
-    with ExitStack() as stack:
-        # Act
-        exported = _run_export(stack, monkeypatch, default_storage)
-
-        # Assert
-        assert exported["failure_reason"] == "network-file-unwritable"
-        assert exported["problems"] == [
-            {
-                "type": "constraint-unresolved",
-                "component_type": "constraints",
-                "name": "ghost",
-                "attribute": "expression",
-                "message": problem.message,
-            }
-        ]

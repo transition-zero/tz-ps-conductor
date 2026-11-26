@@ -197,12 +197,7 @@ class InvalidNetworkFileError(ModelsError):
         return f"the file holds {count} problem{'' if count == 1 else 's'}"
 
     def _build_listing(self) -> str:
-        # Each message is a sentence of its own, so a colon holds the place apart from it.
-        listed = "; ".join(
-            f"{problem.location}: {problem.message}" if problem.location else problem.message
-            for problem in self.problems
-        )
-        return f"{self.summary}: {listed}"
+        return f"{self.summary}: {build_located_listing(self.problems)}"
 
     # Exception rebuilds itself from ``args``, which holds the message, not the list the
     # constructor takes.
@@ -210,6 +205,16 @@ class InvalidNetworkFileError(ModelsError):
         self,
     ) -> tuple[type[InvalidNetworkFileError], tuple[tuple[LocatedMessage, ...], str]]:
         return (type(self), (self.problems, self.detail))
+
+
+def build_located_listing(problems: Iterable[LocatedMessage]) -> str:
+    """Each message after the place it is about, so one text loses neither. A reader of
+    a job's ``error`` sees what its ``problems`` list holds."""
+    # Each message is a sentence of its own, so a colon holds the place apart from it.
+    return "; ".join(
+        f"{problem.location}: {problem.message}" if problem.location else problem.message
+        for problem in problems
+    )
 
 
 class InvalidConstraintsError(ModelsError):

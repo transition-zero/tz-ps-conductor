@@ -24,6 +24,22 @@ export interface FailureView {
 	technical?: string;
 }
 
+// What a failed job holds, before the one rule below decides what the view shows.
+export interface FailureFacts extends Omit<FailureView, "technical"> {
+	error: string | null | undefined;
+}
+
+export function buildFailureView({
+	error,
+	...facts
+}: FailureFacts): FailureView {
+	// The server's own text goes in the part that starts closed, and only where it adds
+	// to what is already on screen: the problems say the same, and a failure whose own
+	// words are that text would show it twice.
+	const repeats = facts.problems.length > 0 || error === facts.words;
+	return { ...facts, ...(!repeats && error != null && { technical: error }) };
+}
+
 function Disclosure({
 	id,
 	label,

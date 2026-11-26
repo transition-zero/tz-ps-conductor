@@ -28,7 +28,6 @@ from tz_ps_ports import (
     SolveErrorResponse,
     SolveRequest,
     SolveRequestRecord,
-    SolveResponse,
     SolverLog,
     TransientSolveError,
     TransientSolveErrorResponse,
@@ -41,6 +40,7 @@ from tz_ps_runner import (
     discard_left_solve_directories,
     local_process_solver,
 )
+from tz_ps_runner.local_process_solver import ProcessResponse
 from tz_ps_testing import solve_process_stand_ins as stand_ins
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solve_process_parent import HEARTBEAT
@@ -666,12 +666,12 @@ class _Steps:
 
     def answer(
         self, solve: stand_ins.StandInSolve, limit_bytes: int | None = _LIMIT_BYTES
-    ) -> SolveResponse:
+    ) -> ProcessResponse:
         return self.answer_built_by(self._build_factory_for(solve), limit_bytes)
 
     def answer_built_by(
         self, build_prepared_solve: PreparedSolveFactory, limit_bytes: int | None = _LIMIT_BYTES
-    ) -> SolveResponse:
+    ) -> ProcessResponse:
         settings = SolveProcessSettings(
             build_prepared_solve, Path("unused"), limit_bytes, _POLL_SECONDS
         )

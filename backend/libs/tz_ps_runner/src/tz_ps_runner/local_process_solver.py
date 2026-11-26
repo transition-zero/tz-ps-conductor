@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from tz_ps_models import FailureReason, LogLine, SolveOptions
+from tz_ps_models import FailureReason, LocatedMessage, LogLine, SolveOptions
 from tz_ps_ports import (
     MeasuresRequest,
     MeasuresWriter,
@@ -32,6 +32,7 @@ from tz_ps_ports import (
     SolverLog,
     TransientSolveError,
     TransientSolveErrorResponse,
+    UnwritableNetworkError,
     build_log_context,
     set_log_context,
 )
@@ -155,8 +156,9 @@ class LocalProcessExporter:
         self._settings = settings
 
     def write_file(self, record: ExportFileRecord, cancellation: SolveCancellation) -> None:
-        """Raises ``SolveError`` with the reason the process gave, or ``OUT_OF_MEMORY``, and
-        ``SolveCancelledError`` once ``cancellation`` answers True, having killed the
+        """Raises ``UnwritableNetworkError`` with the problems the format's writer
+        located, ``SolveError`` with the reason the process gave or ``OUT_OF_MEMORY``,
+        and ``SolveCancelledError`` once ``cancellation`` answers True, having killed the
         process."""
         _ProcessRun(self._settings).run(
             _ExportProcessRequest(record, cancellation=cancellation), record
@@ -199,7 +201,7 @@ class _ProcessRun:
 
     def _run_process(
         self, directory: Path, request: _ProcessRequest, record: ProcessRecord
-    ) -> tuple[int | None, SolveResponse | None]:
+    ) -> tuple[int | None, ProcessResponse | None]:
         receiver, sender = _CONTEXT.Pipe(duplex=False)
         with receiver:
             # Closed once started, so the child's copy is the only sender and the pipe
@@ -233,7 +235,7 @@ class _ProcessRun:
         receiver: multiprocessing.connection.Connection,
         request: _ProcessRequest,
         process: multiprocessing.process.BaseProcess,
-    ) -> SolveResponse | None:
+    ) -> ProcessResponse | None:
         """Do not read on to the pipe's end: a thread a library leaves running keeps the child,
         and its end of the pipe, open after it has answered."""
         checks = _CancelChecks(request.cancellation, self._settings.poll_seconds)
@@ -252,7 +254,7 @@ class _ProcessRun:
             elif isinstance(message, _FootprintCeiling):
                 watch.set_ceiling(message.ceiling_bytes)
             elif message is not None:
-                response: SolveResponse = message
+                response: ProcessResponse = message
                 return response
             if watch.is_over_the_ceiling():
                 return self._stop_over_the_ceiling(process, receiver, request)
@@ -269,6 +271,19 @@ class _ProcessRun:
         _read_the_rest_of_the_log(receiver, request.log)
         logger.warning("solve %r ran out of memory", request.solve_id)
         return _build_out_of_memory(self._settings.memory_limit_bytes)
+
+
+@dataclass(frozen=True)
+class UnwritableNetworkResponse:
+    """How a refused write answers the process that asked for it. The runner owns it,
+    because a solve's response carries none of an export's words."""
+
+    problems: tuple[LocatedMessage, ...] = ()
+    detail: str = ""
+
+
+ProcessResponse = SolveResponse | UnwritableNetworkResponse
+"""What a child process answers: a solve's own response, or a write's refusal."""
 
 
 @dataclass(frozen=True)
@@ -372,12 +387,14 @@ def _stop(process: multiprocessing.process.BaseProcess) -> None:
 
 
 def _validate_response(
-    response: SolveResponse | None, exit_code: int | None, limit_bytes: int | None
+    response: ProcessResponse | None, exit_code: int | None, limit_bytes: int | None
 ) -> None:
     if isinstance(response, SolvedResponse):
         return
+    if isinstance(response, UnwritableNetworkResponse):
+        raise UnwritableNetworkError(response.problems, response.detail)
     if isinstance(response, SolveErrorResponse):
-        raise SolveError(response.reason, response.detail, response.problems)
+        raise SolveError(response.reason, response.detail)
     if response is not None:
         raise TransientSolveError(response.detail)
     if limit_bytes is not None and exit_code in _NO_MEMORY_EXIT_CODES:
@@ -428,7 +445,7 @@ def _answer_one_solve(
     request: ProcessRecord,
     directory: Path,
     log: _SolveProcessChannel,
-) -> SolveResponse:
+) -> ProcessResponse:
     """Do not narrow the guard: an escape sends no response, and the starting process
     then reports a fault with no cause."""
     try:
@@ -436,10 +453,10 @@ def _answer_one_solve(
         return _solve_under_the_limit(prepared, settings.memory_limit_bytes, log)
     except TransientSolveError as failure:
         return TransientSolveErrorResponse(detail=failure.detail)
+    except UnwritableNetworkError as failure:
+        return UnwritableNetworkResponse(problems=failure.problems, detail=failure.detail)
     except SolveError as failure:
-        return SolveErrorResponse(
-            reason=failure.reason, detail=failure.detail, problems=failure.problems
-        )
+        return SolveErrorResponse(reason=failure.reason, detail=failure.detail)
     except Exception as failure:
         logger.exception("the solve process failed for solve %r", request.solve_id)
         return SolveErrorResponse(
@@ -477,7 +494,7 @@ def _solve_under_the_limit(
     prepared: PreparedWork,
     limit_bytes: int | None,
     channel: _SolveProcessChannel,
-) -> SolveResponse:
+) -> ProcessResponse:
     if limit_bytes is not None:
         footprint_ceiling = limit_memory(limit_bytes)
         if footprint_ceiling is not None:
@@ -504,7 +521,8 @@ def _run_prepared(prepared: PreparedWork) -> None:
 def _is_a_failure_to_get_memory(failure: Exception) -> bool:
     if isinstance(failure, MemoryError):
         return True
-    if isinstance(failure, TransientSolveError):
+    # A refused write is a fault of the network, whatever the footprint then was.
+    if isinstance(failure, TransientSolveError | UnwritableNetworkError):
         return False
     if isinstance(failure, SolveError) and failure.reason not in _REASONS_THE_LIMIT_CAN_CAUSE:
         return False
@@ -565,7 +583,7 @@ class _PipeChannel(_SolveProcessChannel):
         self.send(_FootprintCeiling(ceiling_bytes))
 
     def send(
-        self, message: _LogLines | _LogRecordFields | _FootprintCeiling | SolveResponse
+        self, message: _LogLines | _LogRecordFields | _FootprintCeiling | ProcessResponse
     ) -> None:
         with self._lock:
             self._sender.send(message)

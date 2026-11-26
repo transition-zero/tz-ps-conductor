@@ -22,7 +22,12 @@ from tz_ps_models import (
     VersionId,
 )
 from tz_ps_models.network_export import build_unresolved_constraint_problem
-from tz_ps_ports import SolveCancellation, SolveCancelledError, SolveError
+from tz_ps_ports import (
+    SolveCancellation,
+    SolveCancelledError,
+    SolveError,
+    UnwritableNetworkError,
+)
 from tz_ps_runner import ExportFileRecord
 
 from tests.support.export_objects import write_export_objects
@@ -298,8 +303,10 @@ def test_a_refused_write_keeps_the_problems_the_writer_located(
     exports: NetworkExports, iberia: VersionId
 ) -> None:
     # Arrange
-    problem = build_unresolved_constraint_problem("ghost", "the constraint does not resolve")
-    refusal = SolveError(FailureReason.INVALID, "refused", problems=(problem,))
+    problem = build_unresolved_constraint_problem(
+        "ghost", "the constraint does not resolve on Calliope"
+    )
+    refusal = UnwritableNetworkError((problem,))
     failing = replace(exports, exporter=_FailingExporter(refusal))
     export_id = _submit_directly(failing, version_id=iberia)
 
@@ -307,21 +314,30 @@ def test_a_refused_write_keeps_the_problems_the_writer_located(
     outcome = _write_the_file_uncancelled(failing, export_id)
 
     # Assert
-    assert outcome.problems == (problem,)
+    assert (outcome.failure_reason, outcome.problems) == (
+        ExportFailureReason.NETWORK_FILE_UNWRITABLE,
+        (problem,),
+    )
+    assert outcome.detail == str(refusal)
 
 
-def test_a_refusal_that_located_nothing_keeps_no_problem(
+def test_a_refusal_that_located_nothing_keeps_no_problem_and_its_own_words(
     exports: NetworkExports, iberia: VersionId
 ) -> None:
     # Arrange
-    failing = replace(exports, exporter=_FailingExporter(SolveError(FailureReason.INVALID, "no")))
+    refusal = UnwritableNetworkError(detail="calliope refused the model: no carrier")
+    failing = replace(exports, exporter=_FailingExporter(refusal))
     export_id = _submit_directly(failing, version_id=iberia)
 
     # Act
     outcome = _write_the_file_uncancelled(failing, export_id)
 
     # Assert
-    assert outcome.problems == ()
+    assert (outcome.failure_reason, outcome.problems) == (
+        ExportFailureReason.NETWORK_FILE_UNWRITABLE,
+        (),
+    )
+    assert outcome.detail == "calliope refused the model: no carrier"
 
 
 def test_a_failure_no_writer_reported_keeps_no_problem(

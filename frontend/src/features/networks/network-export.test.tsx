@@ -371,6 +371,9 @@ test("an export that fails says why, and downloads nothing", async () => {
 	expect(downloads).toEqual([]);
 });
 
+// Only the Calliope writer locates a problem, so a refused export is a Calliope one.
+// The message and the listing are the server's own, read off the export of a network
+// holding the constraint `backend/tests/contract/calliope_export_problems.py` writes.
 const UNRESOLVED_CONSTRAINT: LocatedMessage = {
 	type: "constraint-unresolved",
 	component_type: "constraints",
@@ -382,24 +385,58 @@ const UNRESOLVED_CONSTRAINT: LocatedMessage = {
 		"network, then export it again.",
 };
 
-// The server's listing of the same problems, which the view must never show beside them.
-const UNSHOWN_ERROR = "<<the server's listing, which no view may show>>";
+const UNRESOLVED_LISTING =
+	"this format cannot write 1 part of this network: constraints.ghost.expression: " +
+	UNRESOLVED_CONSTRAINT.message;
 
-function refusedWrite(problems: LocatedMessage[], error = UNSHOWN_ERROR) {
+const CALLIOPE_REFUSED =
+	"calliope refused the model: Must define at least one timeseries data input in a " +
+	"Calliope model.";
+
+function refusedWrite(problems: LocatedMessage[], error: string) {
 	return networkExport("e-1", {
 		status: "failed",
+		framework: "Calliope",
+		format: "calliope-netcdf",
 		failure_reason: "network-file-unwritable",
 		error,
 		problems,
 	});
 }
 
+function serveCalliopeNetwork() {
+	server.use(
+		http.get("*/projects/:project/networks/:name", () =>
+			Response.json(
+				network("Iberia 2035", "iberia-base", { framework: "Calliope" }),
+			),
+		),
+	);
+	serveFormats(
+		fileFormat("calliope-netcdf", {
+			framework: "Calliope",
+			title: "Calliope NetCDF",
+			can_export: true,
+		}),
+	);
+}
+
+async function exportAsCalliope() {
+	const menu = await openNetworkActions();
+	await userEvent.click(
+		await within(menu).findByRole("menuitem", {
+			name: "Export as Calliope NetCDF (.nc)",
+		}),
+	);
+}
+
 async function failTheExport(failed: NetworkExport) {
 	pollEveryTick();
 	serveIberiaWithBase();
+	serveCalliopeNetwork();
 	arrangeExport(QUEUED, failed);
 	await renderWithRouter({ initialLocation: NETWORK_PAGE });
-	await exportAsPyPSA();
+	await exportAsCalliope();
 	await tick();
 	expect(
 		await screen.findByText("Could not export iberia-base."),
@@ -408,7 +445,9 @@ async function failTheExport(failed: NetworkExport) {
 
 test("a refused export opens its problems with Show details", async () => {
 	// Arrange
-	await failTheExport(refusedWrite([UNRESOLVED_CONSTRAINT]));
+	await failTheExport(
+		refusedWrite([UNRESOLVED_CONSTRAINT], UNRESOLVED_LISTING),
+	);
 
 	// Act
 	// Not userEvent: its pointerdown reaches Sonner's toast, which calls
@@ -424,7 +463,7 @@ test("a refused export opens its problems with Show details", async () => {
 			`constraints 'ghost' expression: ${UNRESOLVED_CONSTRAINT.message}`,
 		),
 	).toBeInTheDocument();
-	expect(detail.queryByText(UNSHOWN_ERROR)).not.toBeInTheDocument();
+	expect(detail.queryByText(UNRESOLVED_LISTING)).not.toBeInTheDocument();
 	expect(
 		detail.queryByRole("button", { name: "Technical detail" }),
 	).not.toBeInTheDocument();
@@ -432,9 +471,7 @@ test("a refused export opens its problems with Show details", async () => {
 
 test("a refused export that located nothing keeps the server's text in the detail", async () => {
 	// Arrange
-	await failTheExport(
-		refusedWrite([], "calliope refused the model: no carrier"),
-	);
+	await failTheExport(refusedWrite([], CALLIOPE_REFUSED));
 
 	// Act
 	fireEvent.click(await screen.findByRole("button", { name: "Show details" }));
@@ -446,9 +483,34 @@ test("a refused export that located nothing keeps the server's text in the detai
 	await userEvent.click(
 		detail.getByRole("button", { name: "Technical detail" }),
 	);
+	expect(detail.getByText(CALLIOPE_REFUSED)).toBeInTheDocument();
+});
+
+test("a failure whose words are all the server said offers no details", async () => {
+	// Arrange
+	pollEveryTick();
+	serveIberiaWithBase();
+	arrangeExport(
+		QUEUED,
+		networkExport("e-1", {
+			status: "failed",
+			failure_reason: "unknown",
+			error: "the export failed unexpectedly; the server log holds the cause",
+		}),
+	);
+	await renderWithRouter({ initialLocation: NETWORK_PAGE });
+	await exportAsPyPSA();
+
+	// Act
+	await tick();
+
+	// Assert
 	expect(
-		detail.getByText("calliope refused the model: no carrier"),
-	).toBeInTheDocument();
+		await screen.findByText("The export failed. The server log says why."),
+	).toBeVisible();
+	expect(
+		screen.queryByRole("button", { name: "Show details" }),
+	).not.toBeInTheDocument();
 });
 
 test("an export the server refuses says why", async () => {
