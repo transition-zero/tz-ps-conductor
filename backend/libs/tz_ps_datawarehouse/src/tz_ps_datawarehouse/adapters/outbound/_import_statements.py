@@ -33,6 +33,7 @@ class ImportStatements(JobStatements):
             staged_file=request.staged_file,
             title=request.title,
             description=request.description,
+            network_description=request.network_description,
             status=submitted.status.value,
             created_at=self._serialize_time(submitted.created_at),
         )

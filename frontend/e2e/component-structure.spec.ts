@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { sheetInput } from "./support/build";
 import { expect, test } from "./support/fixtures";
 import { cell, componentsUrl } from "./support/grid";
 import { iberia, uniqueName } from "./support/seed";
@@ -83,7 +84,7 @@ test("Add puts a green row in the draft, warns of a dangling carrier, and the sa
 	await expect(
 		sheet.getByText("No carrier named biomass — saving will warn, not refuse."),
 	).toBeVisible();
-	await sheet.getByRole("textbox", { name: "P Nom", exact: true }).fill("1200");
+	await sheetInput(sheet, "p_nom").fill("1200");
 
 	// Act
 	await sheet.getByRole("button", { name: "Add to draft" }).click();
@@ -135,12 +136,8 @@ test("Duplicate opens the sheet prefilled from the source under the next free na
 		"es-gas 2",
 	);
 	await expect(sheet.getByRole("combobox", { name: "Bus" })).toHaveText(/ES/);
-	await expect(
-		sheet.getByRole("textbox", { name: "P Nom", exact: true }),
-	).toHaveValue("26000");
-	await expect(
-		sheet.getByRole("textbox", { name: "Marginal Cost", exact: true }),
-	).toHaveValue("70");
+	await expect(sheetInput(sheet, "p_nom")).toHaveValue("26000");
+	await expect(sheetInput(sheet, "marginal_cost")).toHaveValue("70");
 
 	// Act
 	await sheet.getByRole("button", { name: "Add to draft" }).click();

@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useLayoutEffect, useRef } from "react";
-import type { DataGridEditorProps } from "@/components/data-grid";
+import { type DataGridEditorProps, enterMove } from "@/components/data-grid";
 import { useEditScope } from "@/features/components/use-edit-scope";
 import { resetLabel } from "@/features/components/utils";
 import { type DraftRow, findEntry } from "@/features/drafts/draft";
@@ -8,8 +8,9 @@ import { useDraft } from "@/features/drafts/use-draft";
 import { EraserIcon } from "@/ui/icons";
 import { Switch } from "@/ui/switch";
 
-// Each flip is an edit of its own; Enter on the switch closes the editor rather than
-// flipping. The value is the draft's, not the row's, which the grid hands over once.
+// Each flip is an edit of its own; Enter on the switch closes the editor and moves as
+// `enterMove` says rather than flipping. The value is the draft's, not the row's, which
+// the grid hands over once.
 export function BoolEditor({
 	row,
 	colId,
@@ -64,7 +65,7 @@ export function BoolEditor({
 				event.stopPropagation();
 				if (inside) (onReset ? control.current : reset.current)?.focus();
 				else if (onReset) resetToDefault();
-				else close();
+				else close(enterMove(event));
 			}}
 		>
 			<Switch

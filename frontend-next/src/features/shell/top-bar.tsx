@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { Link, useParams } from "@tanstack/react-router";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { ImportTray } from "@/features/networks/import-tray";
 import { SearchPill } from "@/features/palette/search-pill";
 import {
 	NetworkCrumb,
@@ -51,6 +52,7 @@ export function TopBar() {
 			<div className="flex shrink-0 items-center gap-1.5">
 				<HelpMenu />
 				<ThemeToggle />
+				<ImportTray />
 				<SearchPill />
 			</div>
 		</header>
