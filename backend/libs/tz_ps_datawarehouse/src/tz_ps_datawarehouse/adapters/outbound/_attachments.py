@@ -16,7 +16,7 @@ from uuid import uuid4
 from tz_ps_models import NetworkKey
 
 from tz_ps_datawarehouse._logging import raise_logged
-from tz_ps_datawarehouse.errors import AttachmentsTooLargeError
+from tz_ps_datawarehouse.errors import AttachmentsTooLargeError, CorruptRecordError
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +72,8 @@ def read_attachment_files(record: Path, name: object) -> dict[str, bytes]:
     if name is None:
         return {}
     directory = build_attachments_directory(record, name)
+    if not directory.is_dir():
+        raise_logged(logger, CorruptRecordError(record))
     return {
         path.relative_to(directory).as_posix(): path.read_bytes()
         for path in sorted(directory.rglob("*"))
