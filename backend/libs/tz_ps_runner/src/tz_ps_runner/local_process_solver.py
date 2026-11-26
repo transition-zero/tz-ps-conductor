@@ -275,7 +275,8 @@ class LocalProcessSolver(
     ) -> SolveErrorResponse:
         # No grace: a solve past its memory ceiling would keep allocating.
         group.kill()
-        process.join()
+        # Not join(): ``_stop`` reaps the solve process once its group has ended.
+        multiprocessing.connection.wait([process.sentinel])
         _read_the_rest_of_the_log(receiver, request.log)
         logger.warning("solve %r ran out of memory", request.solve_id)
         return _build_out_of_memory(self._settings.memory_limit_bytes)

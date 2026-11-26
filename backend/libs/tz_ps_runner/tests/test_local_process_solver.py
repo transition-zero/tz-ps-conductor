@@ -41,6 +41,7 @@ from tz_ps_runner import (
     discard_left_solve_directories,
     local_process_solver,
 )
+from tz_ps_runner.solve_process_group import SolveProcessGroup
 from tz_ps_testing import solve_process_stand_ins as stand_ins
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.solve_process_parent import HEARTBEAT
@@ -872,3 +873,30 @@ def test_a_process_group_that_cannot_be_built_leaves_no_solve_process_running(
     # Assert
     (process,) = started
     assert not process.is_alive()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows counts committed memory")
+def test_a_solve_stopped_for_its_memory_signals_its_group_only_before_it_is_reaped(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange: the group is named by the solve process's id, which is free for reuse once
+    # the process is reaped.
+    reaped_when_signalled: list[bool] = []
+
+    class _WatchedGroup(SolveProcessGroup):
+        def terminate(self) -> None:
+            # The private returncode, because ``exitcode`` would reap the process itself.
+            reaped_when_signalled.append(self._process._popen.returncode is not None)  # type: ignore[attr-defined]
+            super().terminate()
+
+    monkeypatch.setattr(local_process_solver, "SolveProcessGroup", _WatchedGroup)
+    build_prepared_solve = functools.partial(
+        stand_ins.build_a_held_footprint, 3 * _SMALL_LIMIT_BYTES // 2, _TIMEOUT_SECONDS / 4
+    )
+
+    # Act
+    with pytest.raises(SolveError):
+        _solver_under_a_small_limit(tmp_path, build_prepared_solve).solve(_request())
+
+    # Assert
+    assert reaped_when_signalled == [False]

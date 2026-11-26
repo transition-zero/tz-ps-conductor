@@ -1202,15 +1202,18 @@ class Network:
             snapshots if isinstance(snapshots, (str, bytes)) else tuple(snapshots)
         )
         validate_time_axis(normalised, resolution)
-        if normalised == self._model.timesteps and resolution == self._model.resolution:
-            return self
-        if len(normalised) != len(self._model.timesteps) and (
-            held := self._model.list_input_series()
+        held_timesteps = self._model.timesteps
+        # As the setter does: labels that name the held timesteps keep them as written.
+        if len(normalised) == len(held_timesteps) and (
+            find_unmatched_timestep(normalised, held_timesteps) is None
         ):
-            raise TimestepsHaveSeriesError(tuple(held))
-        if normalised != self._model.timesteps:
+            if resolution == self._model.resolution:
+                return self
+        else:
+            if len(normalised) != len(held_timesteps) and (held := self._model.list_input_series()):
+                raise TimestepsHaveSeriesError(tuple(held))
             self._model.snapshot_weightings = {}
-        self._model.timesteps = normalised
+            self._model.timesteps = normalised
         self._model.resolution = resolution
         self._model.clear_results()
         return self
