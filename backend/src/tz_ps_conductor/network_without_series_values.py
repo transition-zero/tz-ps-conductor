@@ -73,18 +73,11 @@ class _DocumentFields(NamedTuple):
     name: str
     framework_name: str
     timesteps: tuple[str, ...]
-    constraints: tuple[CustomConstraint, ...]
     derived_values: tuple[DerivedValue, ...]
 
     @classmethod
     def read(cls, network: Network) -> _DocumentFields:
-        return cls(
-            network.name,
-            network.framework_name,
-            network.timesteps,
-            network.constraints,
-            network.derived_values,
-        )
+        return cls(network.name, network.framework_name, network.timesteps, network.derived_values)
 
 
 class _Results(NamedTuple):
@@ -101,14 +94,14 @@ class NetworkWithoutSeriesValues(Network):
     length, so an edit, a check and a solve treat the network as one that holds its series.
     A save writes what the edits changed as a ``ComponentsChange``, so no series value is read
     or written. A call that needs a series value raises SeriesValuesNotReadError, and so does
-    a save that changes the time axis, the framework, the constraints, the derived values or
-    the name."""
+    a save that changes the time axis, the framework, the derived values or the name."""
 
     _stand_ins: SeriesStandIns
     _saved_components: dict[ComponentKey, ComponentModel]
     """A copy of each component as the version read or last saved holds it."""
     _saved_fields: _DocumentFields
     _saved_description: str
+    _saved_constraints: tuple[CustomConstraint, ...]
     _saved_results: _Results
 
     @classmethod
@@ -147,6 +140,7 @@ class NetworkWithoutSeriesValues(Network):
         }
         self._saved_fields = _DocumentFields.read(self)
         self._saved_description = self.description
+        self._saved_constraints = self.constraints
         self._saved_results = _Results.read(self._model)
         self._stand_ins.set_sources(self._model)
 
@@ -180,6 +174,17 @@ class NetworkWithoutSeriesValues(Network):
         self.validate()
         return self._build_components_change()
 
+    def list_series_sources(self) -> dict[SeriesIdentity, SeriesIdentity]:
+        """Each input series this network holds of the version it read or last saved, under
+        its identity now, by the identity that version stores it under. A series of a
+        component created since is not among them."""
+        return {
+            SeriesIdentity(component.component_type, component.name, parameter.attribute): source
+            for component in self._model.components
+            for parameter in component.parameters
+            if (source := self._stand_ins.find_source(parameter.values)) is not None
+        }
+
     def model_dump(self) -> dict[str, Any]:
         raise SeriesValuesNotReadError(f"network {self.name!r} holds no series value to dump")
 
@@ -193,6 +198,7 @@ class NetworkWithoutSeriesValues(Network):
         return (
             bool(change.removed_components or change.put_components)
             or change.network_description is not None
+            or change.constraints is not None
             or _Results.read(self._model) != self._saved_results
         )
 
@@ -212,6 +218,7 @@ class NetworkWithoutSeriesValues(Network):
             network_description=None
             if self.description == self._saved_description
             else self.description,
+            constraints=None if self.constraints == self._saved_constraints else self.constraints,
         )
 
     def _validate_document_unchanged(self) -> None:

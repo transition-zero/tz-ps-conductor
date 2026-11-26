@@ -49,6 +49,10 @@ export const GLYPHS = new Map<string, { d: string; fill: string }>(
 			d: "M6 .8 11.2 6 6 11.2.8 6z",
 			fill: "fill-type-constraint",
 		},
+		custom_constraint: {
+			d: "M1.5 1.5h9v9h-9zM3 3v6h6V3z",
+			fill: "fill-brand",
+		},
 		shape: {
 			d: "M2.2 2.4 7.8 1l3.2 4.2-2 5.8H2.6L1 6.2z",
 			fill: "fill-type-shape",
@@ -84,3 +88,6 @@ export const NETWORKS_SORTS = [
 ].flatMap((column) => [column, `-${column}`]);
 
 export const NETWORKS_PAGE_SIZE = 50;
+
+// Failed polls in a row before the import tray says it cannot check on an import.
+export const CANT_CHECK_AFTER = 3;

@@ -44,6 +44,12 @@ const UNESCAPED: Record<string, string> = {
 	"#39": "'",
 };
 
+/** A cell's `col-id` attribute as the column id it names. */
+export const colIdOf = (cell: Element | null | undefined) =>
+	cell
+		?.getAttribute("col-id")
+		?.replace(ESCAPED, (_, name: string) => UNESCAPED[name] ?? "");
+
 // From the native event, not ag-grid's cell mouse events: those arrive a tick late,
 // so a Ctrl+C queued behind a Shift+click would copy the range before it grew. A
 // pinned row's row-index (`t-0`, `b-0`) is not a body index.
@@ -52,9 +58,7 @@ export function cellCoordFromEvent(event: Event): CellCoord | undefined {
 		return undefined;
 	}
 	const cell = event.target.closest(".ag-cell[col-id]");
-	const colId = cell
-		?.getAttribute("col-id")
-		?.replace(ESCAPED, (_, name: string) => UNESCAPED[name] ?? "");
+	const colId = colIdOf(cell);
 	const rowIndex = cell
 		?.closest(".ag-row[row-index]")
 		?.getAttribute("row-index");

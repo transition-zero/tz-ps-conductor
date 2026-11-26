@@ -241,7 +241,7 @@ export function ProjectCrumb({
 			<Switcher
 				label={t`Project ${project}, switch project`}
 				container={container}
-				className="ms-1"
+				className="ms-1 max-w-60"
 				trigger={
 					// A narrow bar keeps only the folder icon.
 					<span title={project} className="flex min-w-0 items-center gap-1.5">
@@ -326,7 +326,9 @@ export function NetworkCrumb({
 		<>
 			<Switcher
 				label={t`Network ${name}, switch network`}
+				title={name}
 				container={container}
+				className="max-w-90"
 				trigger={
 					<>
 						<span className="truncate text-foreground">{name}</span>
@@ -633,7 +635,7 @@ export function VersionBadge({
 			}
 			container={container}
 			className={cn(
-				"ms-1.5 h-7 min-w-0 ps-2.5 pe-2 font-medium",
+				"ms-1.5 h-7 shrink-0 ps-2.5 pe-2 font-medium",
 				stale
 					? "border border-destructive/30 bg-destructive/10 text-destructive hover:bg-destructive/20 hover:text-destructive aria-expanded:bg-destructive/20 aria-expanded:text-destructive"
 					: count > 0
