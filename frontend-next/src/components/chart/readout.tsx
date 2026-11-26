@@ -42,7 +42,7 @@ export function ChartReadout({
 	return (
 		<div role="status" aria-live="polite">
 			{title !== undefined && (
-				<div className="flex w-60 flex-col gap-1.5 rounded-lg border border-border-strong bg-popover p-3 text-popover-foreground text-xs shadow-float">
+				<div className="flex w-full flex-col gap-1.5 rounded-lg border border-border-strong bg-popover p-3 text-popover-foreground text-xs shadow-float">
 					<span className="font-medium text-sm">{title}</span>
 					<ul className="flex flex-col gap-1">
 						{rows.slice(0, MAX_ROWS).map(({ entry, value }) => (
