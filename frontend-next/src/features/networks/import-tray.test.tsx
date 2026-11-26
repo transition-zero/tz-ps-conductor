@@ -164,8 +164,8 @@ test("a cancel refused as import-finished shows the import as it ended", async (
 	await userEvent.click(tray.getByRole("button", { name: "Cancel" }));
 
 	// Assert
-	expect(await tray.findByText("The import failed.")).toBeVisible();
-	expect(tray.getByText(REFUSED_LINK_BUS_LINE)).toBeVisible();
+	expect(await tray.findByText(REFUSED_LINK_BUS_LINE)).toBeVisible();
+	expect(tray.queryByText("The import failed.")).toBeNull();
 	expect(tray.getByRole("button", { name: "Try another file" })).toBeVisible();
 });
 
@@ -185,10 +185,10 @@ test("a failed row shows the first place the file was refused at, and never the 
 	const tray = await openTray("Imports: 1 failed");
 
 	// Assert
-	expect(tray.getByText("The import failed.")).toBeVisible();
 	expect(tray.getByText(REFUSED_LINK_BUS_LINE)).toBeVisible();
 	expect(tray.queryByText(MISALIGNED_SERIES_LINE)).toBeNull();
 	expect(tray.queryByText(UNSHOWN_ERROR)).toBeNull();
+	expect(tray.queryByText("The import failed.")).toBeNull();
 });
 
 test("a failed row whose import located nothing reads as the failure sentence alone", async () => {

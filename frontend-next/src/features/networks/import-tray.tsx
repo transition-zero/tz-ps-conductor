@@ -293,12 +293,13 @@ function FailedRow({ entry }: { entry: TrayEntry }) {
 			title={t`Couldn't import ${name}`}
 			fileName={entry.file_name}
 		>
-			<span className="text-destructive">{words}</span>
-			{entry.problem && (
+			{entry.problem ? (
 				<ImportMessageList
 					className="text-destructive"
 					messages={[entry.problem]}
 				/>
+			) : (
+				<span className="text-destructive">{words}</span>
 			)}
 			<div className="mt-1 flex gap-3">
 				<button
