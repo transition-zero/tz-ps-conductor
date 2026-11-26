@@ -1,8 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import type {
 	GroupedValues,
 	Network,
+	ValueQuery,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	type ReactNode,
@@ -57,6 +58,9 @@ import { Skeleton } from "@/ui/skeleton";
 
 const HEIGHT = 280;
 
+// The request but its window: two answers to it draw the same chart.
+const chartOf = ({ time: _, ...rest }: ValueQuery) => JSON.stringify(rest);
+
 // Whether the answer already holds one point per snapshot across the window.
 function covers(answer: GroupedValues | undefined, window: ChartWindow) {
 	const time = answer?.time;
@@ -108,7 +112,7 @@ export function ChartCard({
 		return () => observer.disconnect();
 	}, [body]);
 
-	const asked = settings.window;
+	const [asked, setAsked] = useState<ChartWindow | null>(null);
 	// Reset to preset starts the chart over, with no zoom and no hidden entries.
 	const [resets, setResets] = useState(0);
 	const noSnapshots = overTime && period.length === 0;
@@ -116,18 +120,19 @@ export function ChartCard({
 		near && settings.value !== null && !noSnapshots && (!overTime || width > 0);
 	const request = (window: ChartWindow | null) =>
 		valueQuery(
-			{
-				...settings,
-				value: settings.value ?? { name: "", expression: "", unit: null },
-			},
+			settings,
 			overTime
 				? timeQuery(period, settings.resolution, window, width)
 				: undefined,
 		);
+	const asking = request(asked);
 	const query = useQuery({
-		...valuesQueryOptions(project, name, network, request(asked)),
+		...valuesQueryOptions(project, name, network, asking),
 		enabled: ready,
-		placeholderData: keepPreviousData,
+		placeholderData: (previous, previousQuery) =>
+			previousQuery && chartOf(previousQuery.queryKey[3]) === chartOf(asking)
+				? previous
+				: undefined,
 	});
 	// The whole period, for the overview strip; the same query until a zoom.
 	const whole = useQuery({
@@ -139,16 +144,12 @@ export function ChartCard({
 	held.current = query.isPlaceholderData ? undefined : query.data;
 	const pause = useRef<ReturnType<typeof setTimeout>>(undefined);
 	useEffect(() => () => clearTimeout(pause.current), []);
-	const onWindowChange = useCallback(
-		(window: ChartWindow | null) => {
-			clearTimeout(pause.current);
-			pause.current = setTimeout(() => {
-				if (window === null || !covers(held.current, window))
-					updateChart(network, id, { window });
-			}, ZOOM_PAUSE);
-		},
-		[network, id],
-	);
+	const onWindowChange = useCallback((window: ChartWindow | null) => {
+		clearTimeout(pause.current);
+		pause.current = setTimeout(() => {
+			if (window === null || !covers(held.current, window)) setAsked(window);
+		}, ZOOM_PAUSE);
+	}, []);
 
 	const view = useMemo(
 		() => query.data && chartView(i18n, query.data, settings, period, carriers),
@@ -163,9 +164,13 @@ export function ChartCard({
 
 	const drawn = view && !query.isError && !view.empty ? view : undefined;
 	// A zoom that fails or holds nothing keeps the last chart, and with it Reset zoom.
-	const last = useRef<ChartView>(undefined);
-	if (drawn) last.current = drawn;
-	const kept = drawn ?? (asked === null ? undefined : last.current);
+	const last = useRef<{ view: ChartView; chart: string }>(undefined);
+	if (drawn) last.current = { view: drawn, chart: chartOf(asking) };
+	const kept =
+		drawn ??
+		(asked !== null && last.current?.chart === chartOf(asking)
+			? last.current.view
+			: undefined);
 	const keptTime = kept?.time;
 	const resolution =
 		!keptTime?.starts || keptTime.starts.length === keptTime.limit
@@ -179,8 +184,7 @@ export function ChartCard({
 				: settings.resolution;
 
 	const caption =
-		settings.value &&
-		captionOf(i18n, { ...settings, value: settings.value }, resolution);
+		settings.value && captionOf(i18n, settings, settings.value, resolution);
 	const problem = problemOf(query.error);
 	let state: ReactNode = null;
 	if (settings.value === null)
@@ -236,16 +240,36 @@ export function ChartCard({
 		);
 
 	const count = network.component_counts?.[componentType?.token ?? ""];
-	const answered =
-		query.data?.expression === settings.value?.expression
-			? query.data
-			: undefined;
+	const answered = query.isPlaceholderData ? undefined : query.data;
 	const several = (answered?.component_types.length ?? 0) > 1;
 	const along = overTime ? undefined : kept?.keys[0];
 	const xLimit = (choice: "all" | "other") =>
 		updateChart(network, id, {
 			xLimit: settings.xLimit === choice ? "largest" : choice,
 		});
+	// A failed Show all keeps its way back to the largest groups.
+	const limits = settings.x !== "time" &&
+		settings.x !== "" &&
+		((along?.total ?? 0) > X_LIMIT || settings.xLimit !== "largest") && (
+			<div className="flex gap-1 text-muted-foreground text-xs">
+				<Button
+					variant="ghost"
+					size="xs"
+					aria-pressed={settings.xLimit === "all"}
+					onClick={() => xLimit("all")}
+				>
+					{along ? t`Show all ${i18n.number(along.total)}` : t`Show all`}
+				</Button>
+				<Button
+					variant="ghost"
+					size="xs"
+					aria-pressed={settings.xLimit === "other"}
+					onClick={() => xLimit("other")}
+				>
+					{t`Others as one bar`}
+				</Button>
+			</div>
+		);
 	return (
 		<section
 			ref={cardRef}
@@ -254,12 +278,7 @@ export function ChartCard({
 		>
 			<header className="flex min-w-0 items-center gap-2 border-b px-4 py-2.5 text-sm">
 				{several ? (
-					<>
-						<span className="shrink-0 font-medium">{t`Several types`}</span>
-						<span aria-hidden className="text-muted-foreground">
-							/
-						</span>
-					</>
+					<span className="shrink-0 font-medium">{t`Several types`}</span>
 				) : (
 					componentType && (
 						<>
@@ -272,11 +291,13 @@ export function ChartCard({
 									{i18n.number(count)}
 								</span>
 							)}
-							<span aria-hidden className="text-muted-foreground">
-								/
-							</span>
 						</>
 					)
+				)}
+				{(several || componentType) && (
+					<span aria-hidden className="text-muted-foreground">
+						/
+					</span>
 				)}
 				<h2 id={titleId} className="min-w-0 truncate font-medium">
 					{title}
@@ -286,10 +307,13 @@ export function ChartCard({
 						settings={settings}
 						catalogue={catalogue}
 						network={network}
+						window={asked}
 						answer={answered}
 						onChange={(change) => updateChart(network, id, change)}
 						onReset={() => {
+							clearTimeout(pause.current);
 							resetChart(network, id);
+							setAsked(null);
 							setResets((count) => count + 1);
 						}}
 						onWriteFormula={onWriteFormula}
@@ -316,35 +340,18 @@ export function ChartCard({
 					state
 				)}
 				{kept && state}
-				{kept && (
+				{kept ? (
 					<div className="flex min-w-0 flex-col gap-0.5 text-muted-foreground text-xs">
 						{limitTexts(i18n, kept.keys).map((line) => (
 							<span key={line}>{line}</span>
 						))}
-						{along && along.total > X_LIMIT && (
-							<div className="flex gap-1">
-								<Button
-									variant="ghost"
-									size="xs"
-									aria-pressed={settings.xLimit === "all"}
-									onClick={() => xLimit("all")}
-								>
-									{t`Show all ${i18n.number(along.total)}`}
-								</Button>
-								<Button
-									variant="ghost"
-									size="xs"
-									aria-pressed={settings.xLimit === "other"}
-									onClick={() => xLimit("other")}
-								>
-									{t`Others as one bar`}
-								</Button>
-							</div>
-						)}
+						{limits}
 						<p className="truncate" title={caption ?? undefined}>
 							{caption}
 						</p>
 					</div>
+				) : (
+					limits
 				)}
 			</div>
 		</section>

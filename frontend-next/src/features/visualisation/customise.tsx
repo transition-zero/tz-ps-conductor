@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import type { Shape } from "@tz-ps-conductor/sdk/expressions/check";
 import type {
 	ComponentTypeDescription,
 	ComponentTypeSummary,
@@ -7,7 +8,11 @@ import type {
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { type ReactNode, useId, useMemo } from "react";
-import { RESOLUTION_NAMES, resolutionsFor } from "@/components/chart";
+import {
+	type ChartWindow,
+	RESOLUTION_NAMES,
+	resolutionsFor,
+} from "@/components/chart";
 import { useGroupLabels } from "@/features/components/use-group-labels";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { typeLabel } from "@/features/networks/utils";
@@ -57,10 +62,9 @@ import {
 } from "@/ui/select";
 
 export interface CustomiseCatalogue {
-	// The types the network holds components of.
 	types: readonly ComponentTypeSummary[];
 	descriptions: readonly ComponentTypeDescription[];
-	// The measures the server keeps; empty where it keeps none.
+	// The measures and built-ins the server can read; no measure where it keeps none.
 	measures: readonly MeasureDescription[];
 }
 
@@ -68,8 +72,9 @@ export interface CustomiseProps {
 	settings: ChartSettings;
 	catalogue: CustomiseCatalogue;
 	network: Network;
-	// The card's last answer, which tells whether another formula varies over time and
-	// which types it spans.
+	window: ChartWindow | null;
+	// The card's answer to these settings, which tells the time and types of a formula
+	// the list does not hold.
 	answer: GroupedValues | undefined;
 	onChange: (change: Partial<ChartSettings>) => void;
 	onReset: () => void;
@@ -78,112 +83,10 @@ export interface CustomiseProps {
 
 const NONE = "";
 const FORMULA = "ƒ";
-const TRIGGER = "w-full";
 
-export function Customise({
-	settings,
-	catalogue,
-	network,
-	answer,
-	onChange,
-	onReset,
-	onWriteFormula,
-}: CustomiseProps) {
-	const { t, i18n } = useLingui();
-	const id = useId();
-	const groupLabels = useGroupLabels();
-	const solved = network.results_run_id != null;
-	const { value, x, colour, facet } = settings;
-	const choices = useMemo(
-		() =>
-			valueChoices(
-				i18n,
-				groupLabels,
-				settings.componentType,
-				catalogue.descriptions,
-				catalogue.measures,
-				network.derived_values ?? [],
-				solved,
-			),
-		[
-			i18n,
-			groupLabels,
-			settings.componentType,
-			catalogue,
-			network.derived_values,
-			solved,
-		],
-	);
-	const picked = choices
-		.flatMap(({ items }) => items)
-		.find(({ formula }) => formula.expression === value?.expression);
-	const answered =
-		answer?.expression === value?.expression ? answer : undefined;
-	const types =
-		answered && answered.component_types.length > 1
-			? answered.component_types
-			: [settings.componentType];
-	const groupings = groupingsOf(i18n, types, catalogue.descriptions);
-	const overTime =
-		picked?.overTime ?? answered?.varies_over_time ?? x === "time";
-	const none = { value: NONE, label: t`None` };
-	const xItems = [
-		...(overTime ? [{ value: "time", label: t`Time` }] : []),
-		...groupings.map(({ key, label }) => ({ value: key, label })),
-	];
-	const colourItems = [
-		none,
-		...xItems.filter((item) => item.value !== "time"),
-	].filter((item) => item.value !== x);
-	const facetItems = colourItems.filter((item) => item.value !== colour);
-	const typeItems = catalogue.types.map((type) => ({
-		value: type.component_type,
-		label: typeLabel(type.url_token),
-		glyph: type.display.glyph,
-	}));
-	const aggregateItems = Object.entries(AGGREGATES).map(([key, label]) => ({
-		value: key,
-		label: i18n._(label),
-	}));
-	const resolutionItems = [
-		{ value: "automatic", label: t`Automatic` },
-		...resolutionsFor(network.timesteps ?? [], settings.window).map(
-			(resolution) => ({
-				value: resolution,
-				label: i18n._(RESOLUTION_NAMES[resolution]),
-			}),
-		),
-	];
-	const chartTypes = [
-		{ value: "bar", label: t`Bar` },
-		{ value: "column", label: t`Column` },
-		{ value: "stacked-column", label: t`Stacked column` },
-		{ value: "pie", label: t`Pie` },
-		{ value: "line", label: t`Line` },
-		{ value: "area", label: t`Area` },
-		{ value: "stacked-area", label: t`Stacked area` },
-		{ value: "stacked-line", label: t`Stacked line` },
-	] as const;
-
-	const onX = (next: string) =>
-		onChange({
-			x: next,
-			colour: colour === next ? null : colour,
-			facet: facet === next ? null : facet,
-		});
-	const onValue = (choice: ValueChoice) =>
-		onChange({
-			value: choice.formula,
-			result: choice.result,
-			...(x === "time" &&
-				choice.overTime === false && {
-					x: "component",
-					colour: colour === "component" ? null : colour,
-					facet: facet === "component" ? null : facet,
-				}),
-		});
-	const customised = isCustomised(settings);
-
+export function Customise(props: CustomiseProps) {
+	const { t } = useLingui();
+	const customised = isCustomised(props.settings);
 	return (
 		<Popover>
 			<PopoverTrigger
@@ -208,170 +111,274 @@ export function Customise({
 				className="w-72 gap-3 p-3"
 				aria-label={t`Customise`}
 			>
-				<CustomiseOption
-					id={`${id}-component`}
-					icon={<Layers />}
-					label={t`Component`}
+				<CustomiseOptions {...props} />
+			</PopoverContent>
+		</Popover>
+	);
+}
+
+function CustomiseOptions({
+	settings,
+	catalogue,
+	network,
+	window,
+	answer,
+	onChange,
+	onReset,
+	onWriteFormula,
+}: CustomiseProps) {
+	const { t, i18n } = useLingui();
+	const id = useId();
+	const groupLabels = useGroupLabels();
+	const { value, x, colour, facet } = settings;
+	const solved = network.results_run_id != null;
+	// The Value list keeps its place only while its items stay the same.
+	const choices = useMemo(
+		() =>
+			valueChoices(
+				i18n,
+				groupLabels,
+				settings.componentType,
+				catalogue.descriptions,
+				catalogue.measures,
+				network.derived_values ?? [],
+				solved,
+			),
+		[
+			i18n,
+			groupLabels,
+			settings.componentType,
+			catalogue,
+			network.derived_values,
+			solved,
+		],
+	);
+	const picked = choices
+		.flatMap(({ items }) => items)
+		.find(({ formula }) => formula.expression === value?.expression);
+	const none = { value: NONE, label: t`None` };
+	const axesOf = (shape: Shape, types: readonly string[]) => {
+		const groupings = shape.components
+			? groupingsOf(i18n, types, catalogue.descriptions).map(
+					({ key, label }) => ({ value: key, label }),
+				)
+			: [];
+		return {
+			x: [
+				...(shape.time ? [{ value: "time", label: t`Time` }] : []),
+				...(shape.components ? groupings : [none]),
+			],
+			groupings,
+		};
+	};
+	const axes = axesOf(
+		picked?.shape ?? {
+			components: true,
+			time: answer?.varies_over_time ?? x === "time",
+		},
+		answer && answer.component_types.length > 1
+			? answer.component_types
+			: (picked?.types ?? [settings.componentType]),
+	);
+	const colourItems = [none, ...axes.groupings].filter(
+		(item) => item.value !== x,
+	);
+	const facetItems = colourItems.filter((item) => item.value !== colour);
+	const pie = settings.type === "pie";
+
+	const onX = (next: string) =>
+		onChange({
+			x: next,
+			colour: colour === next ? null : colour,
+			facet: facet === next ? null : facet,
+		});
+	const onValue = (choice: ValueChoice) => {
+		const offered = axesOf(choice.shape, choice.types);
+		const groups = new Set(offered.groupings.map((item) => item.value));
+		const nextX = offered.x.some((item) => item.value === x)
+			? x
+			: groups.has("component")
+				? "component"
+				: NONE;
+		const kept = (key: string | null) =>
+			key !== null && key !== nextX && groups.has(key) ? key : null;
+		onChange({
+			value: choice.formula,
+			result: choice.result,
+			x: nextX,
+			colour: kept(colour),
+			facet: kept(facet),
+		});
+	};
+
+	return (
+		<>
+			<CustomiseSelect
+				id={`${id}-component`}
+				icon={<Layers />}
+				label={t`Component`}
+				value={settings.componentType}
+				items={catalogue.types.map((type) => ({
+					value: type.component_type,
+					label: typeLabel(type.url_token),
+					glyph: type.display.glyph,
+				}))}
+				onChange={(next) =>
+					onChange({
+						componentType: next,
+						value: null,
+						result: false,
+						x: "component",
+						colour: null,
+						facet: null,
+						aggregate: "sum",
+						resolution: "automatic",
+						type: "column",
+						xLimit: "largest",
+					})
+				}
+			/>
+			<CustomiseOption id={`${id}-value`} icon={<Hash />} label={t`Value`}>
+				<CustomiseValue
+					id={`${id}-value`}
+					choices={choices}
+					picked={picked}
+					onPick={onValue}
+					onWriteFormula={onWriteFormula}
 				>
-					<Select
-						value={settings.componentType}
-						items={typeItems}
-						onValueChange={(next: string | null) => {
-							if (next === null || next === settings.componentType) return;
-							onChange({
-								componentType: next,
-								value: null,
-								result: false,
-								x: "component",
-								colour: null,
-								facet: null,
-								aggregate: "sum",
-								resolution: "automatic",
-								type: "column",
-								window: null,
-								xLimit: "largest",
-							});
-						}}
-					>
-						<SelectTrigger id={`${id}-component`} className={TRIGGER}>
-							<SelectValue>
-								{(type: string) => {
-									const item = typeItems.find(({ value }) => value === type);
-									return (
-										item && (
-											<>
-												<ComponentGlyph glyph={item.glyph} />
-												{item.label}
-											</>
-										)
-									);
-								}}
-							</SelectValue>
-						</SelectTrigger>
-						<SelectContent>
-							{typeItems.map((item) => (
-								<SelectItem key={item.value} value={item.value}>
-									<ComponentGlyph glyph={item.glyph} />
-									{item.label}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-				</CustomiseOption>
-				<CustomiseOption id={`${id}-value`} icon={<Hash />} label={t`Value`}>
-					<CustomiseValue
-						id={`${id}-value`}
-						choices={choices}
-						picked={picked}
-						onPick={onValue}
-						onWriteFormula={onWriteFormula}
-					>
-						{value && (
-							<>
-								{plainAttribute(value.expression) === undefined && (
-									<span className="text-primary italic">{FORMULA}</span>
-								)}
-								<span className="truncate">{value.name}</span>
-								{value.unit && (
-									<span className="text-muted-foreground">· {value.unit}</span>
-								)}
-							</>
-						)}
-					</CustomiseValue>
-					{value && plainAttribute(value.expression) === undefined && (
-						<p
-							className="truncate font-mono text-muted-foreground text-xs"
-							title={value.expression}
-						>
-							{value.expression}
-						</p>
-					)}
-				</CustomiseOption>
-				{value && (
-					<>
-						<CustomiseSelect
-							id={`${id}-x`}
-							icon={<ChartColumn />}
-							label={t`X axis`}
-							value={x}
-							items={xItems}
-							onChange={onX}
-						/>
-						<CustomiseSelect
-							id={`${id}-colour`}
-							icon={<Palette />}
-							label={t`Colour by`}
-							value={colour ?? NONE}
-							items={colourItems}
-							onChange={(next) =>
-								onChange({
-									colour: next === NONE ? null : next,
-									facet: facet === next ? null : facet,
-								})
-							}
-						/>
-						<CustomiseSelect
-							id={`${id}-facet`}
-							icon={<Grid2x2 />}
-							label={t`Facet by`}
-							value={facet ?? NONE}
-							items={facetItems}
-							onChange={(next) =>
-								onChange({ facet: next === NONE ? null : next })
-							}
-						/>
-						<CustomiseSelect
-							id={`${id}-aggregate`}
-							icon={<Sigma />}
-							label={t`Aggregation`}
-							value={settings.aggregate}
-							items={aggregateItems}
-							onChange={(next) =>
-								onChange({ aggregate: next as ChartSettings["aggregate"] })
-							}
-						>
-							{divides(value.expression) && (
-								<p className="text-muted-foreground text-xs">
-									{t`Combines each component's ratio, not the ratio of the totals.`}
-								</p>
+					{value && (
+						<>
+							{plainAttribute(value.expression) === undefined && (
+								<span className="text-primary italic">{FORMULA}</span>
 							)}
-						</CustomiseSelect>
-						{x === "time" && (
+							<span className="truncate">{value.name}</span>
+							{value.unit && (
+								<span className="text-muted-foreground">· {value.unit}</span>
+							)}
+						</>
+					)}
+				</CustomiseValue>
+				{value && plainAttribute(value.expression) === undefined && (
+					<p
+						className="truncate font-mono text-muted-foreground text-xs"
+						title={value.expression}
+					>
+						{value.expression}
+					</p>
+				)}
+			</CustomiseOption>
+			{value && (
+				<>
+					<CustomiseSelect
+						id={`${id}-x`}
+						icon={<ChartColumn />}
+						label={t`X axis`}
+						value={x}
+						items={axes.x}
+						onChange={onX}
+					/>
+					{!pie && (
+						<>
 							<CustomiseSelect
-								id={`${id}-resolution`}
-								icon={<Clock />}
-								label={t`Time resolution`}
-								value={settings.resolution}
-								items={resolutionItems}
+								id={`${id}-colour`}
+								icon={<Palette />}
+								label={t`Colour by`}
+								value={colour ?? NONE}
+								items={colourItems}
 								onChange={(next) =>
 									onChange({
-										resolution: next as ChartSettings["resolution"],
+										colour: next === NONE ? null : next,
+										facet: facet === next ? null : facet,
 									})
 								}
 							/>
+							<CustomiseSelect
+								id={`${id}-facet`}
+								icon={<Grid2x2 />}
+								label={t`Facet by`}
+								value={facet ?? NONE}
+								items={facetItems}
+								onChange={(next) =>
+									onChange({ facet: next === NONE ? null : next })
+								}
+							/>
+						</>
+					)}
+					<CustomiseSelect
+						id={`${id}-aggregate`}
+						icon={<Sigma />}
+						label={t`Aggregation`}
+						value={settings.aggregate}
+						items={Object.entries(AGGREGATES).map(([key, label]) => ({
+							value: key,
+							label: i18n._(label),
+						}))}
+						onChange={(next) =>
+							onChange({ aggregate: next as ChartSettings["aggregate"] })
+						}
+					>
+						{divides(value.expression) && (
+							<p className="text-muted-foreground text-xs">
+								{t`Combines each component's ratio, not the ratio of the totals.`}
+							</p>
 						)}
+					</CustomiseSelect>
+					{x === "time" && (
 						<CustomiseSelect
-							id={`${id}-type`}
-							icon={<ChartColumn />}
-							label={t`Chart type`}
-							value={settings.type}
-							items={chartTypes}
+							id={`${id}-resolution`}
+							icon={<Clock />}
+							label={t`Time resolution`}
+							value={settings.resolution}
+							items={[
+								{ value: "automatic", label: t`Automatic` },
+								...resolutionsFor(network.timesteps ?? [], window).map(
+									(resolution) => ({
+										value: resolution,
+										label: i18n._(RESOLUTION_NAMES[resolution]),
+									}),
+								),
+							]}
 							onChange={(next) =>
-								onChange({ type: next as ChartSettings["type"] })
+								onChange({
+									resolution: next as ChartSettings["resolution"],
+								})
 							}
 						/>
-					</>
-				)}
-				{settings.preset !== null && (
-					<div className="-mx-3 -mb-3 flex justify-end border-t px-3 py-2">
-						<Button variant="ghost" size="sm" onClick={onReset}>
-							<RotateCcw />
-							{t`Reset to preset`}
-						</Button>
-					</div>
-				)}
-			</PopoverContent>
-		</Popover>
+					)}
+					<CustomiseSelect
+						id={`${id}-type`}
+						icon={<ChartColumn />}
+						label={t`Chart type`}
+						value={settings.type}
+						items={[
+							{ value: "bar", label: t`Bar` },
+							{ value: "column", label: t`Column` },
+							{ value: "stacked-column", label: t`Stacked column` },
+							{ value: "pie", label: t`Pie` },
+							{ value: "line", label: t`Line` },
+							{ value: "area", label: t`Area` },
+							{ value: "stacked-area", label: t`Stacked area` },
+							{ value: "stacked-line", label: t`Stacked line` },
+						]}
+						onChange={(next) =>
+							onChange({
+								type: next as ChartSettings["type"],
+								// The chart system draws a pie's slices from its x axis alone.
+								...(next === "pie" && { colour: null, facet: null }),
+							})
+						}
+					/>
+				</>
+			)}
+			{settings.preset !== null && (
+				<div className="-mx-3 -mb-3 flex justify-end border-t px-3 py-2">
+					<Button variant="ghost" size="sm" onClick={onReset}>
+						<RotateCcw />
+						{t`Reset to preset`}
+					</Button>
+				</div>
+			)}
+		</>
 	);
 }
 
@@ -413,10 +420,16 @@ function CustomiseSelect({
 	icon: ReactNode;
 	label: string;
 	value: string;
-	items: readonly { value: string; label: string }[];
+	items: readonly { value: string; label: string; glyph?: string }[];
 	onChange: (value: string) => void;
 	children?: ReactNode;
 }) {
+	const shown = (item: (typeof items)[number]) => (
+		<>
+			{item.glyph && <ComponentGlyph glyph={item.glyph} />}
+			{item.label}
+		</>
+	);
 	return (
 		<CustomiseOption id={id} icon={icon} label={label}>
 			<Select
@@ -426,13 +439,18 @@ function CustomiseSelect({
 					if (next !== null && next !== value) onChange(next);
 				}}
 			>
-				<SelectTrigger id={id} className={TRIGGER}>
-					<SelectValue />
+				<SelectTrigger id={id} className="w-full">
+					<SelectValue>
+						{(current: string) => {
+							const item = items.find((each) => each.value === current);
+							return item && shown(item);
+						}}
+					</SelectValue>
 				</SelectTrigger>
 				<SelectContent>
 					{items.map((item) => (
 						<SelectItem key={item.value} value={item.value}>
-							{item.label}
+							{shown(item)}
 						</SelectItem>
 					))}
 				</SelectContent>

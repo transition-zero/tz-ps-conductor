@@ -1,6 +1,6 @@
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
-import type { ChartSettings } from "@/features/visualisation/utils";
+import type { ChartSettings, Formula } from "@/features/visualisation/utils";
 
 export const COLOUR_LIMIT = 12;
 export const FACET_LIMIT = 12;
@@ -10,11 +10,11 @@ export const RUNNING_CHARTS = 2;
 
 type Preset = Omit<
 	ChartSettings,
-	"preset" | "width" | "resolution" | "facet" | "window" | "xLimit" | "value"
+	"preset" | "width" | "resolution" | "facet" | "xLimit" | "value"
 > &
 	Partial<Pick<ChartSettings, "resolution">> & {
 		title: MessageDescriptor;
-		value: NonNullable<ChartSettings["value"]>;
+		value: Formula;
 	};
 
 const plain = (
@@ -261,14 +261,12 @@ export const PRESET_TITLES: ReadonlyMap<string, MessageDescriptor> = new Map(
 	PYPSA.map(({ id, title }) => [id, title]),
 );
 
-export const DEFAULT_CHARTS: readonly ChartSettings[] = PYPSA.map(
-	({ title: _, ...preset }) => ({
+export const DEFAULT_CHARTS: readonly (ChartSettings & { value: Formula })[] =
+	PYPSA.map(({ title: _, ...preset }) => ({
 		preset: preset.id,
 		facet: null,
 		resolution: "automatic",
-		window: null,
 		xLimit: "largest",
 		...preset,
 		width: preset.x === "time" ? "full" : "half",
-	}),
-);
+	}));
