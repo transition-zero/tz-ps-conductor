@@ -82,7 +82,7 @@ class WorkflowWarehouse(Protocol):
         ...
 
     def exists(self, key: WorkflowKey) -> bool:
-        """Must be side-effect free."""
+        """Must create and change no record."""
         ...
 
     def list(self, project: str | None = None) -> Sequence[WorkflowRecord]:
