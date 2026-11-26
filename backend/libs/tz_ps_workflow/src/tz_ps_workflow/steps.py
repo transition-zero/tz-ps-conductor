@@ -11,7 +11,7 @@ from enum import StrEnum
 from typing import Annotated, ClassVar, Final
 
 from pydantic import BaseModel, ConfigDict, JsonValue
-from tz_ps_datawarehouse import IdempotencyConflictError
+from tz_ps_datawarehouse import IdempotencyConflictError, WorkflowRunStore
 from tz_ps_models import (
     AuthoringStep,
     ComponentModel,
@@ -24,7 +24,6 @@ from tz_ps_models import (
 from tz_ps_models.values import is_series_value
 
 from tz_ps_conductor import ComponentHandle, Network, Project
-from tz_ps_conductor.project import run_in_project
 from tz_ps_workflow._changes import AttributeChange
 from tz_ps_workflow._constraints import (
     ConstraintBound,
@@ -44,13 +43,13 @@ from tz_ps_workflow._solve_handovers import (
 )
 from tz_ps_workflow._step import step
 from tz_ps_workflow._step_definition import Recovery
+from tz_ps_workflow._step_saves import SaveTarget, record_step_save, save_step_network
 from tz_ps_workflow.errors import (
     AttributeHasSeriesError,
     CheckFailedError,
     DuplicateConstraintError,
     InvalidOperandError,
     MissingArgumentError,
-    SaveTargetError,
     SolveFailedError,
     UnsetAttributeError,
 )
@@ -290,7 +289,10 @@ async def _run_solve(
     version=1,
     label="Save",
     group="Storage",
-    description="Saves the network as a new version of a network, or as a new network.",
+    description=(
+        "Writes the network to a project. Name exactly one of as_new_version_of, a network "
+        "the project holds, and as_new_network, a network it does not."
+    ),
 )
 def save(
     net: Network,
@@ -303,11 +305,27 @@ def save(
     only while the version it names is still current. Answers the version it saved."""
     current = get_current_step()
     authored_by = AuthoringStep(workflow_run_id=current.workflow_run_id, step_key=current.step_key)
-    if as_new_version_of is not None and as_new_network is None:
-        return _save_as_new_version(net, as_new_version_of, title, authored_by)
-    if as_new_network is not None and as_new_version_of is None:
-        return _save_as_new_network(net, as_new_network, title, authored_by)
-    raise SaveTargetError("save takes exactly one of as_new_version_of and as_new_network")
+    target = SaveTarget(as_new_version_of, as_new_network, title)
+    saved = save_step_network(net, target, authored_by, Project.build_default_factory())
+    _record_the_save_of_a_step(saved, authored_by, current.workflow_run_store)
+    return saved
+
+
+def _record_the_save_of_a_step(
+    saved: NetworkRef, authored_by: AuthoringStep, store: WorkflowRunStore
+) -> None:
+    """A row that cannot be written is logged, never raised: the version is already in the
+    warehouse, and a failed step would leave that version with a save that nothing can
+    record afterwards."""
+    try:
+        record_step_save(saved, authored_by, store)
+    except Exception as error:
+        logger.warning(
+            "the workflow run %s saved %r with no recorded save: %s",
+            authored_by.workflow_run_id,
+            saved.name,
+            error,
+        )
 
 
 def _build_solve_result(
@@ -388,34 +406,3 @@ def _find_float(value: object) -> float | None:
         return float(value)
     except OverflowError:
         return None
-
-
-def _save_as_new_version(
-    net: Network, base: NetworkRef, title: str, authored_by: AuthoringStep
-) -> NetworkRef:
-    if base.version_id is None:
-        raise UnpinnedNetworkError(
-            f"as_new_version_of names {base.name!r} with no version, so the save has no version "
-            "to build on"
-        )
-    info = Project.get(base.project).save_step_version(
-        net, base.name, parent_version_id=base.version_id, title=title, authored_by=authored_by
-    )
-    return base.model_copy(update={"version_id": info.version_id})
-
-
-def _save_as_new_network(
-    net: Network, target: NetworkRef, title: str, authored_by: AuthoringStep
-) -> NetworkRef:
-    if target.version_id is not None:
-        raise SaveTargetError(
-            f"as_new_network names the version {target.version_id!r}, and a new network has none"
-        )
-    info = run_in_project(
-        Project.build_default_factory(),
-        target.project,
-        lambda project: project.save_network_as(
-            net, target.name, title=title, authored_by=authored_by
-        ),
-    )
-    return target.model_copy(update={"version_id": info.version_id})

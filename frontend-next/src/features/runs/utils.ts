@@ -2,6 +2,7 @@ import type { I18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import type {
+	ExtendedFloat,
 	Run,
 	RunCreateSolveParams,
 	RunMethod,
@@ -11,11 +12,18 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getListAllNetworksQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListProjectsQueryKey } from "@tz-ps-conductor/sdk/generated/projects/projects";
+import { getListFrameworkMethodsQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
+	getGetRunQueryOptions,
 	getListRunsQueryKey,
+	getListRunsQueryOptions,
 	listRuns,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
-import { RUN_POLL_MS, UNSET_OPTION_VALUE } from "@/features/runs/constants";
+import {
+	RECENT_RUNS,
+	RUN_POLL_MS,
+	UNSET_OPTION_VALUE,
+} from "@/features/runs/constants";
 import { isClientError, problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
 
@@ -23,6 +31,28 @@ export function isInFlight(
 	run: Run | undefined,
 ): run is Run & { status: "queued" | "running" } {
 	return run?.status === "queued" || run?.status === "running";
+}
+
+export const isPartlyConverged = (run: Run) =>
+	run.status === "succeeded" &&
+	run.warnings.some(({ type }) => type === "pf-not-converged");
+
+/** The one toast a run's ending shows, however many places announce it. */
+export const solveToastId = (runId: string) => `solve-${runId}`;
+
+// Kept per query client, so a fresh client (each test) starts with none announced.
+const announcedRuns = new WeakMap<QueryClient, Set<string>>();
+
+/**
+ * Claims the announcement of a run's ending: true the first time it is asked for a
+ * run, so its toast shows once though it was closed before another place saw it end.
+ */
+export function claimAnnouncement(queryClient: QueryClient, runId: string) {
+	const announced = announcedRuns.get(queryClient) ?? new Set<string>();
+	announcedRuns.set(queryClient, announced);
+	if (announced.has(runId)) return false;
+	announced.add(runId);
+	return true;
 }
 
 export const refreshAfterRun = (queryClient: QueryClient) =>
@@ -39,8 +69,36 @@ export const hasSettled = (was: readonly Run[] = [], now: readonly Run[]) =>
 			!now.some((each) => each.id === run.id && isInFlight(each)),
 	);
 
-export const latestRunQueryOptions = (project: string, network: string) => {
-	const params = { project, network, limit: 1 };
+const runsRefetchInterval = ({
+	state,
+}: {
+	state: { data?: RunPage; error: unknown };
+}) =>
+	state.data?.items.some(isInFlight) === true && !isClientError(state.error)
+		? RUN_POLL_MS
+		: false;
+
+export const runQueryOptions = (id: string) =>
+	queryOptions({
+		...getGetRunQueryOptions(id),
+		refetchInterval: ({ state }) =>
+			isInFlight(state.data) && !isClientError(state.error)
+				? RUN_POLL_MS
+				: false,
+	});
+
+export const latestRunQueryOptions = (project: string, network: string) =>
+	queryOptions({
+		...getListRunsQueryOptions({ project, network, limit: 1 }),
+		refetchInterval: runsRefetchInterval,
+	});
+
+/**
+ * The network's newest runs, read often enough to find one still live among them.
+ * Only this read refreshes what a landing changed, so it does so once.
+ */
+export const recentRunsQueryOptions = (project: string, network: string) => {
+	const params = { project, network, limit: RECENT_RUNS };
 	return queryOptions({
 		queryKey: getListRunsQueryKey(params),
 		queryFn: async ({ client, queryKey, signal }) => {
@@ -48,15 +106,23 @@ export const latestRunQueryOptions = (project: string, network: string) => {
 			const page = await listRuns(params, { signal });
 			if (hasSettled(was, page.items)) {
 				void refreshAfterRun(client);
+				void client.invalidateQueries({
+					queryKey: networkRunsQueryOptions(project, network).queryKey,
+					exact: true,
+				});
 			}
 			return page;
 		},
-		refetchInterval: ({ state }) =>
-			isInFlight(state.data?.items[0]) && !isClientError(state.error)
-				? RUN_POLL_MS
-				: false,
+		refetchInterval: runsRefetchInterval,
 	});
 };
+
+// Runs may overlap, and the list is newest first.
+export const liveOrLatest = (runs: readonly Run[] = []) =>
+	runs.find(isInFlight) ?? runs[0];
+
+export const frameworkMethodsQueryOptions = (framework: string) =>
+	getListFrameworkMethodsQueryOptions(framework, { descriptions: true });
 
 export interface RawRow {
 	id: string;
@@ -86,12 +152,15 @@ export function controlOf(option: SolveOption): Control {
 
 const SHOWN_WHOLE = 6;
 
+// Drawn above Advanced by name: their groups are the framework's and HiGHS's, like the
+// options under it.
+const TOP_OPTIONS = ["solver", "algorithm", "backend"];
+
 export function layOutOptions(options: readonly SolveOption[]) {
-	if (options.length <= SHOWN_WHOLE) {
+	const isTop = (option: SolveOption) => TOP_OPTIONS.includes(option.name);
+	if (!options.some(isTop) && options.length <= SHOWN_WHOLE) {
 		return { top: [], rest: [...options], advanced: false };
 	}
-	const isTop = (option: SolveOption) =>
-		option.name === "solver" || option.name === "algorithm";
 	const rest = options.filter((option) => !isTop(option));
 	const isRows = (option: SolveOption) => controlOf(option) === "rows";
 	return {
@@ -101,9 +170,27 @@ export function layOutOptions(options: readonly SolveOption[]) {
 	};
 }
 
+/**
+ * The groups the options are listed under, in the order they first appear.
+ */
+export function optionGroups(options: readonly SolveOption[]) {
+	return [
+		...new Map(
+			options.map((option) => [option.group.slug, option.group]),
+		).values(),
+	];
+}
+
 function shownValue(option: SolveOption, sent: unknown): ChoiceValue {
-	const value = sent ?? option.default;
-	switch (controlOf(option)) {
+	const kind = controlOf(option);
+	// A typed value at its default, sent or not, shows the default as its placeholder.
+	const value =
+		kind === "text" || kind === "number"
+			? sent === option.default
+				? undefined
+				: sent
+			: (sent ?? option.default);
+	switch (kind) {
 		case "rows":
 			return value != null && typeof value === "object"
 				? Object.entries(value).map(([key, each]) => ({
@@ -272,6 +359,83 @@ export function solveRefusal(
 
 export const shortId = (id: string) => id.slice(0, 8);
 
+/**
+ * Whole seconds as the run pages write them.
+ * @example formatElapsed(121, i18n) // "2m 1s"
+ */
+export function formatElapsed(seconds: number, i18n: I18n): string {
+	const whole = Math.max(0, Math.floor(seconds));
+	const h = i18n.number(Math.floor(whole / 3600));
+	const m = i18n.number(Math.floor((whole % 3600) / 60));
+	const s = i18n.number(whole % 60);
+	return whole >= 3600
+		? i18n._(msg`${h}h ${m}m`)
+		: whole >= 60
+			? i18n._(msg`${m}m ${s}s`)
+			: i18n._(msg`${s}s`);
+}
+
+/**
+ * A solve's time, to a tenth of a second under ten seconds.
+ * @example formatSolveTime(3.42, i18n) // "3.4s"
+ */
+export function formatSolveTime(seconds: number, i18n: I18n): string {
+	if (Math.round(seconds * 10) >= 100)
+		return formatElapsed(Math.max(10, seconds), i18n);
+	const s = i18n.number(Math.max(0, seconds), {
+		minimumFractionDigits: 1,
+		maximumFractionDigits: 1,
+	});
+	return i18n._(msg`${s}s`);
+}
+
+const SUPERSCRIPT = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+
+const superscript = (exponent: number) =>
+	(exponent < 0 ? "⁻" : "") +
+	[...String(Math.abs(exponent))]
+		.map((digit) => SUPERSCRIPT[Number(digit)])
+		.join("");
+
+function nonFinite(value: Exclude<ExtendedFloat, number>, i18n: I18n) {
+	return value === "Infinity"
+		? "∞"
+		: value === "-Infinity"
+			? "−∞"
+			: i18n._(msg`not a number`);
+}
+
+/**
+ * An objective in the design's short form: written out below a million, and as a
+ * power of ten from a million up or below a thousandth.
+ * @example formatObjective(3_930_000, i18n) // "3.93 × 10⁶"
+ */
+export function formatObjective(value: ExtendedFloat, i18n: I18n): string {
+	if (typeof value === "string") return nonFinite(value, i18n);
+	const written = Math.abs(Number(value.toPrecision(6)));
+	const short = Math.abs(Number(value.toExponential(3)));
+	if (written >= 1e6 || (written !== 0 && short < 1e-3)) {
+		const [mantissa = "", exponent = "0"] = value.toExponential(3).split("e");
+		return `${i18n.number(Number(mantissa), { maximumFractionDigits: 3 }).replace("-", "−")} × 10${superscript(Number(exponent))}`;
+	}
+	return i18n.number(value, { maximumSignificantDigits: 6 }).replace("-", "−");
+}
+
+/** A number with every digit it holds, and no more. */
+export function fullNumber(value: number, i18n: I18n): string {
+	// The shortest exponent form that reads back as the same number.
+	const digits = value.toExponential().split("e")[0]?.replace(/\D/g, "") ?? "";
+	return i18n.number(value, {
+		maximumSignificantDigits: Math.max(1, digits.length),
+	});
+}
+
+export function fullObjective(value: ExtendedFloat, i18n: I18n): string {
+	return typeof value === "string"
+		? nonFinite(value, i18n)
+		: fullNumber(value, i18n);
+}
+
 const RUNS_PER_PAGE = 200;
 
 const ALL_RUNS = "all";
@@ -365,6 +529,13 @@ function effectiveParams(
 	}
 	return canonical(effective);
 }
+
+/** Whether two sets of solve options solve alike, an option left out at its default. */
+export const sameParams = (
+	options: readonly SolveOption[],
+	one: RunCreateSolveParams | undefined,
+	other: RunCreateSolveParams | undefined,
+) => effectiveParams(options, one) === effectiveParams(options, other);
 
 // A run read the results of the run that wrote its input version. A version no listed
 // run wrote, such as a saved one that kept its results, tells nothing, so it is no match.

@@ -24,6 +24,7 @@ import {
 	type ReactNode,
 	type RefObject,
 	useCallback,
+	useDeferredValue,
 	useEffect,
 	useImperativeHandle,
 	useLayoutEffect,
@@ -454,6 +455,9 @@ export function DataGrid<TRow>({
 		}
 	});
 	const [quickFilter, setQuickFilter] = useState("");
+	// The grid filters on the text of the last keystroke the browser has painted, and
+	// leaves out the ones in between, so typing stays quick over many rows.
+	const filterText = useDeferredValue(quickFilter);
 	const edition = gridEdition();
 	const columnDefs = useMemo(
 		() => columns.map((column) => toColDef(column, edition)),
@@ -668,7 +672,11 @@ export function DataGrid<TRow>({
 					onCellFocused?.(focusedCell(api));
 				}}
 				context={editorContext}
-				quickFilterText={quickFilter}
+				quickFilterText={filterText}
+				// The grid drops a row's text when its data or one of its cells changes, and
+				// every row's when the columns change, so a column that reads a value from
+				// outside both would match on its old text.
+				cacheQuickFilter
 				domLayout={fitRows ? "autoHeight" : "normal"}
 				onGridSizeChanged={checkOverflow}
 				onDisplayedColumnsChanged={checkOverflow}

@@ -9,7 +9,12 @@ import {
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { RunStatusDot } from "@/features/runs/run-status-dot";
 import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";
-import { hasSettled, isInFlight, refreshAfterRun } from "@/features/runs/utils";
+import {
+	hasSettled,
+	isInFlight,
+	isPartlyConverged,
+	refreshAfterRun,
+} from "@/features/runs/utils";
 import { isClientError } from "@/lib/errors";
 import { useRelativeTime } from "@/lib/relative-time";
 import { Skeleton } from "@/ui/skeleton";
@@ -80,8 +85,12 @@ function RunCard({ run }: { run: Run }) {
 			</span>
 			<span className="flex items-center justify-between gap-3 text-xs">
 				<span className="flex min-w-0 items-center gap-1.5 text-foreground-secondary">
-					<RunStatusDot status={run.status} />
-					<span className="truncate">{words[run.status]}</span>
+					<RunStatusDot status={run.status} partly={isPartlyConverged(run)} />
+					<span className="truncate">
+						{isPartlyConverged(run)
+							? t`Succeeded · partly converged`
+							: words[run.status]}
+					</span>
 				</span>
 				<span className="shrink-0 text-foreground-faint">
 					{relative(run.started_at ?? run.submitted_at)}
@@ -98,8 +107,9 @@ function RunCard({ run }: { run: Run }) {
 		);
 	return (
 		<Link
-			to="/projects/$project/networks/$name"
+			to="/projects/$project/networks/$name/solve"
 			params={{ project: run.network.project, name: run.network.name }}
+			search={{ run: run.id }}
 			className="flex min-h-24 flex-col justify-between gap-3 rounded-xl border bg-card p-4 text-start transition-colors hover:border-border-strong hover:bg-accent"
 		>
 			{body}

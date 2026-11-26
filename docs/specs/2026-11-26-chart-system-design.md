@@ -1,0 +1,102 @@
+# Chart system
+
+## Goal and scope
+
+A reusable chart system for `frontend-next/`, in `src/components/chart/`. It takes plain data and fetches nothing, so any screen can use it. It mounts nothing in a route: it is proven by its component tests, and seen in the app when part 2 lands.
+
+- **Eight chart types:** column, stacked column, bar (horizontal, the value printed after each bar), pie (a donut with a 55% hole, the total and unit in its centre), line (2px, a dot per point up to 48 points), area, stacked area, stacked line.
+- **Value axis:** the unit printed once, ticks at round steps with k and M, hairline gridlines.
+- **Values below zero are drawn below zero,** and a stack is split by sign, so storage charging shows under the axis and discharging above it.
+- **Colour** is given to the chart, one per entry. A 12-colour palette is added as tokens; "Other" takes the faint colour and a single entry the accent.
+- **Legend** under any chart with more than one entry, largest first. Click hides or shows an entry, ⌥-click shows only that one, and "Show all" appears while anything is hidden. A pie's legend sits to the right with each share.
+- **Readout** on hover: the app's own card. Its title is the time bucket or group; each row is a colour dot, label, value and unit, largest first, entries at zero left out, at most 10 rows, then "+ N more". A stacked chart adds a Total row. A crosshair shows on charts over time; on a column chart the other columns dim.
+- **Keyboard:** with a chart focused, the arrow keys move the readout one position and Esc clears it.
+- **Time window:** the range shown, set by a drag across the plot (at least 6 snapshots), the overview strip, or From and To. Double-click or "Reset zoom" clears it.
+- **Resolution:** how values are grouped inside the window: as modelled, daily, weekly or monthly. Automatic picks the finest that fits the card's width.
+- **The overview strip** under the chart is a silhouette of the whole period with a window box and two handles.
+- **Facets:** one chart split into panels that share one legend, one y-axis range, one hover position with a readout on every panel, and one time window with one overview strip. A **Share y-axis** switch, on by default, lets each panel fit its own data instead. Panels arrange themselves by the card's own width: one column in a narrow card, two from 512px, and never more than two.
+- **Limits:** a card draws at most 12 legend entries plus "Other", 12 panels (40 in full view), and no more points per entry than its plot is wide. Target: under 150 ms for a legend click or a zoom step at 12 panels × 12 entries.
+
+### How it is built
+
+1. **Shared state.** The visible legend entries, the hovered position, the time window, the y-axis range and the Share y-axis switch. One store per chart, read by every panel.
+2. **Panel renderer.** TanStack Charts draws one panel: marks, axes, the crosshair. It is the only place that imports the charting library.
+3. **Layout.** The facet grid, the legend, the readout and the overview strip.
+
+The card, its settings and its request are part 2.
+
+### Out of scope
+
+- **Fetching,** the card, Customise and the list: part 2.
+- **A Columns option** for facets. Panels follow the card's width.
+- **Other chart surfaces:** the Components tab, the series panel and the Overview adopt the system in later work.
+- **Chart export, click-through to a component, reference lines, wheel zoom,** and the library's canvas renderer.
+- **Not configurable:** axis minimum and maximum, a log axis, number format, sort order, colours and legend position.
+
+### What every sub-issue shares
+
+- **The stack is one line:** each sub-issue builds on the one before it, and part 2 builds on sub-issue 4.
+- **Nothing here waits on a person.** Where a brief says **Check**, find the answer in the code, take the simplest option that meets the acceptance criteria, and list it under **Needs decision** in the PR. Stop only for a convention the repo's `CLAUDE.md` files say is the owner's.
+- Paths are from `frontend-next/` unless they start with another folder. Find a symbol by name.
+- **The design** is the prototype's Visualisation page. Copy its look; port none of its code. The screenshots below are the reference.
+- **Where the code goes:** `src/components/chart/`, laid out as `src/components/data-grid/` is. It falls under the `src/components` layer in `biome.json`, so it may not import TanStack Query, the SDK, `src/features` or `src/routes`. `frontend-next/CLAUDE.md` names `data-grid/` as the one nested directory there; sub-issue 1 adds this one to that sentence.
+- **Text** goes through Lingui; numbers and dates through `i18n.number()` and `i18n.date()`. Run `make -C frontend-next extract` after a string changes.
+- **Tests** sit beside the code, render through `renderWithQuery` from `src/test/render.tsx`, assert on what a modeller would see (roles, names, text, the marks in the SVG), and end each file with `expect((await axe.run(container)).violations).toEqual([])`.
+- **jsdom has no layout.** Give a chart an explicit size in a test, and put a helper in the chart folder's `testing.ts` that stubs the plot's rectangle for pointer tests.
+- **What a spike found on `@tanstack/charts` 1.5.0:** `createChartScene(definition, { width, height })` compiles a chart with no DOM, and `scene.points` and `scene.scales.y.domain` can be asserted on; `<Chart>` mounts under jsdom as `svg.ts-chart` with one path per entry; the SVG root has `role="img"`, a required `aria-label` and `tabindex="0"`; `onRender` hands back the `svg`, the scene and an interaction controller; text and gridlines use `currentColor`.
+- **Words,** added to `GLOSSARY.md` by sub-issue 1: Chart (a card), Panel (one facet), Legend entry, Time window, Resolution, Overview strip, and Formula (what a modeller writes as a chart's value: a name, an expression and a unit).
+
+### Screenshots
+
+The design prototype, on SciGRID Germany (585 buses, 24 hourly snapshots):
+
+| | |
+| --- | --- |
+| <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-network-visualisation/design/dispatch-after-solve.png?raw=true" alt="Design: stacked columns over time" width="420"> | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-network-visualisation/design/readout-and-data.png?raw=true" alt="Design: the readout" width="420"> |
+| Stacked columns over time, with the time window button, the overview strip and the legend. | The readout with its Total row. |
+| <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-network-visualisation/design/facets.png?raw=true" alt="Design: facets" width="420"> | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-network-visualisation/design/bar.png?raw=true" alt="Design: bar" width="420"> |
+| Facet by Bus: panels on one value axis with one legend. This epic adds hover and zoom across the panels. | Bar: one row per component, the value after each bar. |
+| <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-network-visualisation/design/donut-and-empty.png?raw=true" alt="Design: a pie" width="420"> | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-network-visualisation/design/demand-over-time.png?raw=true" alt="Design: one line" width="420"> |
+| Pie as a donut. | A single entry over time takes the accent colour. |
+| <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-network-visualisation/design/lines-per-bus.png?raw=true" alt="Design: a line per bus" width="420"> | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-network-visualisation/design/full-view.png?raw=true" alt="Design: full view" width="420"> |
+| One line per bus, 12 drawn. | Full view: the chart grows to the window. |
+
+Mock-ups of what this epic adds, with invented data. Where their look differs from the design, the design wins.
+
+| | |
+| --- | --- |
+| <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-network-visualisation/mockups/mock-page-light.png?raw=true" alt="Mock-up: a faceted card" width="420"> | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-network-visualisation/mockups/mock-page-dark.png?raw=true" alt="Mock-up: the same, dark" width="420"> |
+| A faceted card: a readout on every panel, one legend, one overview strip, storage charging below zero. | The same, dark. |
+| <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-network-visualisation/mockups/mock-facets-own-scale.png?raw=true" alt="Mock-up: Share y-axis off" width="420"> | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-network-visualisation/mockups/mock-narrow.png?raw=true" alt="Mock-up: a narrow container" width="420"> |
+| Share y-axis off, an entry hidden, and the window zoomed from the strip, with "Show all" and "Reset zoom". | A narrow container: the facet grid drops to two columns. |
+
+## Why this is not trivial
+
+- **`frontend-next/` has no chart.** `package.json` has no charting library, there is no number formatter with k and M steps, and no palette beyond the unused `--chart-1` to `--chart-5`.
+- **No charting library does the facet behaviour.** In a spike on TanStack Charts 1.5.0, the shared legend, y-axis range, time window and overview strip were our own code: about 300 of the spike's 400 lines, importing no library.
+- **TanStack Charts 1.5.0 has three traps.** A chart using its `zoomX` or `brushX` shows no crosshair or readout, so zoom is our own pointer handling. Its `facetChart` throws when zoomed and shows one readout, so each panel is a separate chart. It pins exact D3 versions, and a newer `d3-zoom` beside it crashed every zoomable chart.
+- **The library is young,** and nobody has validated its accessibility. Dependabot does not watch this tree.
+- **Unreduced data does not draw.** On stacked areas over 8,760 snapshots, a legend click took 13.6 s at 40 panels × 10 entries. Reduced to 600 points per entry it took 355 ms.
+- **A chart drawn to a canvas draws nothing under jsdom,** so the renderer must be testable as SVG.
+
+## Changes by package
+
+- `frontend-next/package.json`: `@tanstack/charts` at exactly 1.5.0.
+- `frontend-next/src/components/chart/`: the renderer, the shared-state store, the legend, the readout, the overview strip, the facet grid, and number and unit formatting.
+- `frontend-next/src/styles.css`: the 12-colour palette as tokens.
+- `frontend-next/CLAUDE.md`: the second nested directory in `src/components`.
+- `GLOSSARY.md`, and `docs/specs/2026-11-26-chart-system-design.md`.
+
+## Test plan
+
+| Acceptance criterion | Test (public boundary) |
+| --- | --- |
+| Each chart type draws, including below zero | Component tests on the renderer's output for each type |
+| The legend hides and shows entries without moving colours | Component test |
+| The readout follows the pointer and the arrow keys | Component test with pointer and keyboard events |
+| A drag, the strip and From and To set one time window | Component tests |
+| Hiding a legend entry hides it in every panel and rescales the shared axis | Component test on a faceted chart |
+| Share y-axis off gives each panel its own range | Component test |
+| Hover shows a readout on every panel at one position | Component test |
+| No accessibility violations | `axe-core` in every component test file |
+| 12 panels × 12 entries stays under 150 ms per legend click and zoom step | A recorded measurement on synthetic data in sub-issue 4's PR |

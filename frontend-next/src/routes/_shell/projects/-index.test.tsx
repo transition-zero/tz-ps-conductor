@@ -443,10 +443,12 @@ const columnHeaders = () =>
 		.getAllByRole("columnheader")
 		.map((header) => header.textContent?.trim());
 
-const clickHeader = (name: string) =>
+// AG Grid builds its header cells after the grid's own element, so a query for one
+// waits.
+const clickHeader = async (name: string) =>
 	userEvent.click(
 		within(
-			screen.getByRole("columnheader", { name: new RegExp(`^${name}`) }),
+			await screen.findByRole("columnheader", { name: new RegExp(`^${name}`) }),
 		).getByText(name),
 	);
 
@@ -517,9 +519,11 @@ test("Networks sorts most first, then fewest, then back to newest updated", asyn
 	// Assert
 	await waitFor(() => expect(order()).toEqual(["big", "mid", "small"]));
 	expect(router.state.location.search).toEqual({ sort: "-network_count" });
-	expect(
-		screen.getByRole("columnheader", { name: /^Networks/ }),
-	).toHaveAttribute("aria-sort", "descending");
+	await waitFor(() =>
+		expect(
+			screen.getByRole("columnheader", { name: /^Networks/ }),
+		).toHaveAttribute("aria-sort", "descending"),
+	);
 
 	await clickHeader("Networks");
 	await waitFor(() => expect(order()).toEqual(["small", "mid", "big"]));
@@ -528,9 +532,11 @@ test("Networks sorts most first, then fewest, then back to newest updated", asyn
 	await clickHeader("Networks");
 	await waitFor(() => expect(order()).toEqual(["mid", "small", "big"]));
 	expect(router.state.location.search).toEqual({});
-	expect(
-		screen.getByRole("columnheader", { name: /^Networks/ }),
-	).toHaveAttribute("aria-sort", "none");
+	await waitFor(() =>
+		expect(
+			screen.getByRole("columnheader", { name: /^Networks/ }),
+		).toHaveAttribute("aria-sort", "none"),
+	);
 });
 
 test("Name sorts A to Z, and the cards keep that order", async () => {

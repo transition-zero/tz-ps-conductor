@@ -143,10 +143,12 @@ const rowNames = () =>
 		)
 		.map((row) => row.getAttribute("row-id")?.replace("Aurelia/", ""));
 
-const clickHeader = (name: string) =>
+// AG Grid builds its header cells after the grid's own element, so a query for one
+// waits.
+const clickHeader = async (name: string) =>
 	userEvent.click(
 		within(
-			screen.getByRole("columnheader", { name: new RegExp(`^${name}`) }),
+			await screen.findByRole("columnheader", { name: new RegExp(`^${name}`) }),
 		).getByText(name),
 	);
 
@@ -220,9 +222,11 @@ test("rows and Updated order by time, whether or not a second has a fraction", a
 	await waitFor(() =>
 		expect(router.state.location.search).toEqual({ sort: "updated_at" }),
 	);
-	expect(
-		screen.getByRole("columnheader", { name: /^Updated/ }),
-	).toHaveAttribute("aria-sort", "ascending");
+	await waitFor(() =>
+		expect(
+			screen.getByRole("columnheader", { name: /^Updated/ }),
+		).toHaveAttribute("aria-sort", "ascending"),
+	);
 	await waitFor(() => expect(rowNames()).toEqual(["whole", "half"]));
 	await clickHeader("Updated");
 	await waitFor(() => expect(rowNames()).toEqual(["half", "whole"]));
@@ -251,9 +255,11 @@ test("a sort in the address orders the rows when the page opens", async () => {
 
 	// Assert
 	await waitFor(() => expect(rowNames()).toEqual(["C", "B", "A"]));
-	expect(screen.getByRole("columnheader", { name: /^Name/ })).toHaveAttribute(
-		"aria-sort",
-		"descending",
+	await waitFor(() =>
+		expect(screen.getByRole("columnheader", { name: /^Name/ })).toHaveAttribute(
+			"aria-sort",
+			"descending",
+		),
 	);
 });
 
@@ -262,9 +268,9 @@ test("Project is not a column, and every column sorts but the tick's and the men
 	await openPage();
 
 	// Assert
-	const headers = screen
-		.getAllByRole("columnheader")
-		.map((header) => header.textContent?.trim());
+	const headers = (await screen.findAllByRole("columnheader")).map((header) =>
+		header.textContent?.trim(),
+	);
 	expect(headers).toEqual([
 		"",
 		"Name",
@@ -342,7 +348,7 @@ test("a search that matches nothing says so under the table's header", async () 
 	expect(await screen.findByText("No networks found")).toBeVisible();
 	expect(screen.getByText("Try a different name.")).toBeVisible();
 	expect(
-		screen.getByRole("columnheader", { name: /^Name/ }),
+		await screen.findByRole("columnheader", { name: /^Name/ }),
 	).toBeInTheDocument();
 	expect(
 		screen.getByRole("searchbox", { name: "Search networks" }),
@@ -466,6 +472,43 @@ test("the ⓘ on a row opens Quick look over the project's page, and its Project
 		).not.toBeInTheDocument(),
 	);
 	expect(router.history.location.pathname).toBe("/projects/Aurelia");
+});
+
+test("Quick look over a row whose network is solving reads its newest run as the row does, so the two share one read", async () => {
+	// Arrange
+	networks = [
+		{
+			...network("A", 0, { framework: "pypsa" }),
+			unfinished_run_status: "running",
+		} as Network,
+	];
+	const limits: (string | null)[] = [];
+	server.use(
+		getGetNetworkMockHandler(networks[0]),
+		getListNetworkVersionsMockHandler({ items: [] }),
+		getGetNetworkSnapshotWeightingsMockHandler({
+			version_id: "v1",
+			weightings: { objective: [1, 1] },
+		}),
+		getListRunsMockHandler(({ request }) => {
+			limits.push(new URL(request.url).searchParams.get("limit"));
+			return { ...empty, limit: 1 };
+		}),
+	);
+	await openPage();
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Quick look at A" }),
+	);
+	const drawer = within(
+		await screen.findByRole("dialog", { name: "Quick look" }),
+	);
+	await drawer.findByText("Last solve");
+
+	// Assert
+	await waitFor(() => expect(limits).not.toEqual([]));
+	expect(new Set(limits)).toEqual(new Set(["1"]));
 });
 
 async function openRenameFromMenu() {

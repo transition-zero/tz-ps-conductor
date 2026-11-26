@@ -1,4 +1,5 @@
-.PHONY: install dev lint test check bundle e2e docker-postgresql docker-postgresql-stop
+.PHONY: install dev lint test check bundle e2e servers-stop docker-postgresql \
+	docker-postgresql-stop
 
 STATIC_DIR := backend/libs/tz_ps_app/src/tz_ps_app/static
 
@@ -22,6 +23,12 @@ dev:
 	$(MAKE) -C frontend dev & \
 	$(MAKE) -C frontend-next dev & \
 	wait
+
+# Stop the servers of both `dev` and `docker-postgresql`, so either can take ports 8080,
+# 3000 and 5173 again. It leaves a port's holder alone when that process is not one of
+# ours, and says so.
+servers-stop:
+	scripts/servers-stop.sh
 
 # Every pre-commit hook, both sides included.
 lint:

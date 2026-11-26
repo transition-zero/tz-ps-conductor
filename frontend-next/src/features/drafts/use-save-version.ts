@@ -1,15 +1,19 @@
 import { create } from "zustand";
 import type { BatchRefusal } from "@/features/drafts/utils";
+import type { Chosen } from "@/features/runs/solve-form";
 
 type Network = { project: string; name: string };
 
 export interface CellTarget extends Network {
+	// Undefined for the current version.
+	version?: string;
 	type: string;
 	key: string;
 	field: string;
 }
 
-export type OpenedSave = Network & { solve: boolean };
+// `chosen` is the Solve page's options, which the solve takes as they are.
+export type OpenedSave = Network & { solve: boolean; chosen?: Chosen };
 
 // `refused` holds the last save's refusals by draft key, until an edit clears them or a
 // later save replaces them.
@@ -20,7 +24,7 @@ export const useSaveVersion = create<{
 	// The draft key of a save in flight, which its own new version does not make stale.
 	saving: string | null;
 	setSaving: (key: string | null) => void;
-	open: (network: Network, solve: boolean) => void;
+	open: (network: Network, solve: boolean, chosen?: Chosen) => void;
 	// Closes only the dialog given, so a save that settles late leaves a later one open.
 	close: (opened: OpenedSave) => void;
 	refuse: (key: string, refusals: readonly BatchRefusal[]) => void;
@@ -45,7 +49,8 @@ export const useSaveVersion = create<{
 	focus: null,
 	saving: null,
 	setSaving: (saving) => set({ saving }),
-	open: (network, solve) => set({ network: { ...network, solve } }),
+	open: (network, solve, chosen) =>
+		set({ network: { ...network, solve, chosen } }),
 	close: (opened) =>
 		set((state) => (state.network === opened ? { network: null } : {})),
 	refuse: (key, refusals) =>
