@@ -12,7 +12,10 @@ import {
 	type ExpressionMode,
 	tokenStream,
 } from "@tz-ps-conductor/sdk/expressions/syntax";
-import type { Network } from "@tz-ps-conductor/sdk/generated/model";
+import type {
+	ConstraintCheckProblem,
+	Network,
+} from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetFrameworkConstraintVocabularyQueryOptions,
 	getGetFrameworkMeasuresQueryOptions,
@@ -32,16 +35,26 @@ import {
 	referenceRowsQueryOptions,
 } from "@/features/components/utils";
 import { ON_MAC } from "@/features/drafts/constants";
-import { ExpressionText } from "@/features/expressions/expression-text";
+import { ExpressionProblems } from "@/features/expressions/expression-problems";
+import {
+	type ExpressionPreviewSource,
+	ExpressionReference,
+} from "@/features/expressions/expression-reference";
+import {
+	ExpressionText,
+	type Underline,
+} from "@/features/expressions/expression-text";
 import { type Offer, offersOf } from "@/features/expressions/offers";
 import {
 	fieldOfFilterKey,
 	heldValues,
 	measuresOf,
+	spanOf,
 	targetOf,
 } from "@/features/expressions/utils";
 import { FieldHelp } from "@/features/forms/field-help";
 import { FloatingField } from "@/features/forms/floating-field";
+import { useDebounced } from "@/hooks/use-debounced";
 import { cn } from "@/lib/utils";
 import { ScrollArea } from "@/ui/scroll-area";
 
@@ -50,6 +63,18 @@ export type ExpressionNetwork = Pick<
 	Network,
 	"project" | "name" | "framework" | "version_id"
 >;
+
+export interface ExpressionCheck {
+	/**
+	 * Undefined until the check describes the text the box holds. Positions count that
+	 * text with LF line endings, as the box does.
+	 */
+	problems: readonly ConstraintCheckProblem[] | undefined;
+	/** Set when the check could not be made, with the server's reason if it gave one: the text is unchecked. */
+	failure?: { detail: string | undefined };
+}
+
+const LIST_DELAY_MS = 400;
 
 const PAIRS: Record<string, string> = { "(": ")", "[": "]", '"': '"' };
 const STEPPED_OVER = new Set([")", "]", '"']);
@@ -85,6 +110,8 @@ export function ExpressionEditor({
 	value: given,
 	onChange,
 	onBlur,
+	check,
+	preview,
 }: {
 	network: ExpressionNetwork;
 	mode: ExpressionMode;
@@ -95,6 +122,10 @@ export function ExpressionEditor({
 	value: string;
 	onChange: (value: string) => void;
 	onBlur?: () => void;
+	/** The check of `value`; none for an expression that is only read. */
+	check?: ExpressionCheck;
+	/** What "Matches" previews a reference with; none hides it. */
+	preview?: ExpressionPreviewSource;
 }) {
 	const { t } = useLingui();
 	// A textarea holds and counts its text with LF line endings alone.
@@ -135,6 +166,25 @@ export function ExpressionEditor({
 		() => (focused ? bracketPairAt(value, cursor) : []),
 		[focused, value, cursor],
 	);
+	const problems = check?.problems;
+	const underlines = useMemo(
+		() => underlinesOf(value, problems ?? []),
+		[value, problems],
+	);
+	const invalid =
+		problems?.some(({ severity }) => severity === "error") ?? false;
+	// The marks follow every keystroke; the status speaks only once the text holds still.
+	// Every edit restarts the quiet, even one that brings back the text before it.
+	const [edit, setEdit] = useState({ value, revision: 0 });
+	if (edit.value !== value) {
+		setEdit({ value, revision: edit.revision + 1 });
+	}
+	const still = useDebounced(edit.revision, LIST_DELAY_MS) === edit.revision;
+	const failure = check?.failure;
+	const [listed, setListed] = useState({ text: value, problems, failure });
+	useEffect(() => {
+		if (still) setListed({ text: value, problems, failure });
+	}, [still, value, problems, failure]);
 	const showing = completion !== undefined && offers.length > 0;
 	const active = Math.max(
 		0,
@@ -284,7 +334,7 @@ export function ExpressionEditor({
 			label={label}
 			htmlFor={id}
 			required={required}
-			invalid={false}
+			invalid={invalid}
 			end={
 				<>
 					{attribute !== undefined && (
@@ -305,6 +355,25 @@ export function ExpressionEditor({
 					/>
 				</>
 			}
+			below={
+				<>
+					<ExpressionProblems
+						id={`${id}-check`}
+						text={listed.text}
+						problems={listed.problems}
+						failure={listed.failure}
+					/>
+					<ExpressionReference
+						id={id}
+						network={network}
+						mode={mode}
+						text={value}
+						cursor={cursor}
+						preview={preview}
+						listed={listed.text === value ? listed.problems : undefined}
+					/>
+				</>
+			}
 		>
 			<div className="relative grid">
 				<textarea
@@ -315,11 +384,13 @@ export function ExpressionEditor({
 					autoComplete="off"
 					aria-required={required}
 					aria-autocomplete="list"
+					aria-describedby={`${id}-check ${id}-cursor ${id}-matches`}
 					aria-controls={showing ? listId : undefined}
 					aria-activedescendant={showing ? `${listId}-${active}` : undefined}
+					aria-invalid={invalid || undefined}
 					className={cn(
 						BOX,
-						"field-sizing-content resize-none border-input bg-card text-transparent caret-foreground outline-none transition-colors placeholder:text-foreground-faint hover:border-foreground-faint focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25",
+						"field-sizing-content resize-none border-input aria-invalid:border-destructive bg-card text-transparent caret-foreground outline-none transition-colors placeholder:text-foreground-faint hover:border-foreground-faint focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25",
 					)}
 					placeholder={example === undefined ? undefined : t`e.g. ${example}`}
 					value={value}
@@ -345,7 +416,11 @@ export function ExpressionEditor({
 						"pointer-events-none border-transparent text-foreground",
 					)}
 				>
-					<ExpressionText text={value} marked={paired} />
+					<ExpressionText
+						text={value}
+						marked={paired}
+						underlines={underlines}
+					/>
 					{value.endsWith("\n") && " "}
 				</div>
 				{showing && (
@@ -393,6 +468,17 @@ export function ExpressionEditor({
 			</div>
 		</FloatingField>
 	);
+}
+
+// The problems' spans, from code points to the textarea's UTF-16 units.
+function underlinesOf(
+	text: string,
+	problems: readonly ConstraintCheckProblem[],
+): Underline[] {
+	return problems.flatMap((problem) => {
+		const span = spanOf(text, problem);
+		return span === undefined ? [] : [{ ...span, severity: problem.severity }];
+	});
 }
 
 // What the completion at the cursor draws on, read only while it needs it.

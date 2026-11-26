@@ -1,17 +1,28 @@
+import { signatureOf } from "@tz-ps-conductor/sdk/expressions/functions";
 import type { ExpressionMode } from "@tz-ps-conductor/sdk/expressions/syntax";
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentTypeDescription,
+	ConstraintCheckProblem,
+	ExpressionPreviewRequest,
 	FieldDescription,
+	NetworkConstraints,
 } from "@tz-ps-conductor/sdk/generated/model";
+import {
+	getCheckNetworkConstraintsMockHandler,
+	getPreviewNetworkExpressionMockHandler,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getGetFrameworkConstraintVocabularyMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { HttpResponse } from "msw";
 import { type KeyboardEvent, useState } from "react";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { ExpressionEditor } from "@/features/expressions/expression-editor";
+import { networkPreview } from "@/features/expressions/preview";
+import { useConstraintCheck } from "@/features/expressions/use-constraint-check";
 import { field, GRID, NODES, SUPPLY, type } from "@/test/components";
 import { queryObserversNotified } from "@/test/query";
 import {
@@ -39,8 +50,13 @@ const NETWORK = {
 	version_id: "v-7",
 };
 
-const variable = (name: string, label: string): FieldDescription => ({
-	...field(name),
+// "At the cursor" reads a unit; the suggestions show none.
+const variable = (
+	name: string,
+	label: string,
+	unit: string,
+): FieldDescription => ({
+	...field(name, { unit }),
 	display_name: label,
 	kind: "variable",
 });
@@ -67,8 +83,8 @@ const TYPES: Record<string, ComponentTypeDescription> = {
 			},
 		},
 		field("carrier", { value_type: "string" }),
-		variable("p", "Active power"),
-		variable("p_nom", "Nominal power"),
+		variable("p", "Active power", "MW"),
+		variable("p_nom", "Nominal power", "MW"),
 		{
 			...field("p_max_pu"),
 			display_name: "Max power",
@@ -427,6 +443,281 @@ test("in a derived expression a type's dot offers every number it holds, results
 	);
 });
 
+const checkRequests: unknown[] = [];
+
+const UNKNOWN_P_NMO =
+	"`Generator.p_nmo` is not a quantity a constraint can use. Generator's quantities are `Generator.p`, `Generator.p_nom` and `Generator.p_max_pu`.";
+
+function serveCheck(
+	problemsOf: (expression: string) => ConstraintCheckProblem[],
+	hold: (expression: string) => Promise<void> | undefined = () => undefined,
+) {
+	const asked: string[] = [];
+	checkRequests.length = 0;
+	server.use(
+		getCheckNetworkConstraintsMockHandler(async ({ request }) => {
+			const { constraints } = (await request.json()) as NetworkConstraints;
+			checkRequests.push(constraints);
+			const written = constraints[1];
+			await (written && hold(written.expression));
+			return {
+				constraints: constraints.map(({ name, expression }, index) => {
+					if (index === 1) asked.push(expression);
+					return {
+						name,
+						problems: index === 1 ? problemsOf(expression) : [],
+						quantities: [],
+					};
+				}),
+			};
+		}),
+	);
+	return asked;
+}
+
+function servePreview(
+	matches: Record<string, string[]>,
+	hold: Record<string, Promise<void>> = {},
+) {
+	const asked: string[] = [];
+	server.use(
+		getPreviewNetworkExpressionMockHandler(async ({ request }) => {
+			const { reference } = (await request.json()) as ExpressionPreviewRequest;
+			asked.push(reference);
+			await hold[reference];
+			const names = matches[reference] ?? [];
+			return {
+				version_id: "v-7",
+				timesteps: [],
+				matched: names.length,
+				components: names
+					.slice(0, 5)
+					.map((component) => ({ component_type: "Generator", component })),
+				value: null,
+				problem: null,
+			};
+		}),
+	);
+	return asked;
+}
+
+function deferred() {
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	return { held, release };
+}
+
+// Lets a request that would start at once reach its handler.
+const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+function CheckedEditor({ initial, at = 1 }: { initial: string; at?: number }) {
+	const [value, setValue] = useState(initial);
+	const check = useConstraintCheck({
+		network: NETWORK,
+		constraints: [{ name: "gas_cap", expression: "sum(Generator.p) <= 10" }],
+		at,
+		expression: value,
+	});
+	return (
+		<ExpressionEditor
+			network={NETWORK}
+			mode="constraint"
+			label="Expression"
+			value={value}
+			onChange={setValue}
+			check={check}
+			preview={networkPreview(NETWORK, "constraint")}
+		/>
+	);
+}
+
+function renderChecked(
+	initial: string,
+	{
+		matches = {},
+		hold = {},
+		at,
+	}: {
+		matches?: Record<string, string[]>;
+		hold?: Record<string, Promise<void>>;
+		at?: number;
+	} = {},
+) {
+	serveRegistry();
+	const previewed = servePreview(matches, hold);
+	const rendered = renderWithQuery(<CheckedEditor initial={initial} at={at} />);
+	return {
+		...rendered,
+		previewed,
+		box: screen.getByLabelText("Expression"),
+	};
+}
+
+const describing = (box: HTMLElement) =>
+	(box.getAttribute("aria-describedby") ?? "").split(" ");
+
+const marked = (container: HTMLElement, severity: string) =>
+	[...container.querySelectorAll(`[data-severity="${severity}"]`)].map(
+		(span) => span.textContent,
+	);
+
+test("an expression the check finds nothing wrong with reads Checks out", async () => {
+	// Arrange
+	serveCheck(() => []);
+
+	// Act
+	renderChecked("sum(Generator.p_nom) <= 200");
+
+	// Assert
+	expect(await screen.findByText("Checks out")).toBeVisible();
+});
+
+test("the check marks each problem's span, and an error and a warning read differently", async () => {
+	// Arrange
+	const expression = 'sum(Generator.p_nmo) >= 0.4 * sum(Generator[bus="Z9"].p)';
+	const filtered = 'Generator[bus="Z9"]';
+	const at = expression.indexOf(filtered);
+	serveCheck(() => [
+		{
+			severity: "error",
+			message: "Generator has no attribute p_nmo. Did you mean p_nom?",
+			position: 14,
+			end: 19,
+		},
+		{
+			severity: "warning",
+			message: `${filtered} matches nothing.`,
+			position: at,
+			end: at + filtered.length,
+		},
+	]);
+
+	// Act
+	const { container, box } = renderChecked(expression);
+
+	// Assert
+	const problems = await within(screen.getByRole("status")).findByRole("list");
+	expect(
+		within(problems)
+			.getAllByRole("listitem")
+			.map((item) => item.textContent),
+	).toEqual([
+		"Error at p_nmo: Generator has no attribute p_nmo. Did you mean p_nom?",
+		`Warning at ${filtered}: ${filtered} matches nothing.`,
+	]);
+	expect(marked(container, "error")).toEqual(["p_nmo"]);
+	expect(marked(container, "warning")).toEqual([filtered]);
+	const [error] = container.querySelectorAll('[data-severity="error"]');
+	const [warning] = container.querySelectorAll('[data-severity="warning"]');
+	expect(error).toHaveClass("decoration-wavy");
+	expect(warning).toHaveClass("decoration-dotted");
+	expect(box).toHaveAttribute("aria-invalid", "true");
+	expect(screen.queryByText("Checks out")).not.toBeInTheDocument();
+});
+
+test("text that does not parse is marked at once, and only text that does is sent to the check", async () => {
+	// Arrange
+	const asked = serveCheck(() => []);
+	const { box, container } = renderChecked("sum(Generator.p_nom) <=");
+
+	// Act
+	const problems = await within(screen.getByRole("status")).findByRole("list");
+
+	// Assert
+	expect(within(problems).getByRole("listitem")).toHaveTextContent(/^Error/);
+	expect(marked(container, "error")).not.toEqual([]);
+	expect(box.nextElementSibling).toHaveTextContent("sum(Generator.p_nom) <=", {
+		normalizeWhitespace: false,
+	});
+	await userEvent.click(box);
+	await userEvent.keyboard(" 20");
+	expect(await screen.findByText("Checks out")).toBeVisible();
+	expect(asked).toEqual(["sum(Generator.p_nom) <= 20"]);
+});
+
+test("At the cursor reads the reference the cursor is in, and follows the cursor", async () => {
+	// Arrange
+	serveCheck(() => []);
+	const { box } = renderChecked("sum(Generator.p) <= sum(Generator.p_nom)");
+	await userEvent.click(box);
+	const here = await screen.findByRole("region", { name: "At the cursor" });
+	await waitFor(() => expect(here).toHaveTextContent("Nominal power (MW)"));
+
+	// Act
+	await userEvent.keyboard("{Home}{ArrowRight>6/}");
+
+	// Assert
+	await waitFor(() => expect(here).toHaveTextContent("Generator.p"));
+	expect(here).toHaveTextContent("Active power (MW)");
+	expect(here).not.toHaveTextContent("Nominal power");
+});
+
+test("inside a call, At the cursor shows the function's arguments, the one at the cursor marked", async () => {
+	// Arrange
+	const text = "where(Bus.v_nom > 1, Bus.v_nom, 0)";
+	const { box } = renderEditor({ initial: text, mode: "derived" });
+	await userEvent.click(box);
+	await userEvent.keyboard("{Home}{ArrowRight>6/}");
+	const here = await screen.findByRole("region", { name: "At the cursor" });
+	const where = signatureOf("where");
+	await waitFor(() =>
+		expect(here.querySelector("[aria-current]")).toHaveTextContent(
+			where?.arguments[0] ?? "",
+		),
+	);
+
+	// Act
+	await userEvent.keyboard(`{ArrowRight>${text.indexOf(", ") + 2 - 6}/}`);
+
+	// Assert
+	await waitFor(() =>
+		expect(here.querySelector("[aria-current]")).toHaveTextContent(
+			where?.arguments[1] ?? "",
+		),
+	);
+	expect(here).toHaveTextContent(where?.description ?? "");
+});
+
+test("Matches previews what the reference at the cursor matches, and follows the cursor", async () => {
+	// Arrange
+	serveCheck(() => []);
+	const wind = [
+		"Z1_1 wind",
+		"Z1_2 wind",
+		"Z1_4 wind",
+		"Z2_1 wind",
+		"Z3 wind",
+		...Array.from({ length: 13 }, (_, index) => `Z${index + 4} wind`),
+	];
+	const { box } = renderChecked(
+		'sum(Generator[carrier="wind"].p) >= 0.4 * sum(Generator.p_nom)',
+		{
+			matches: {
+				'Generator[carrier="wind"].p': wind,
+				"Generator.p_nom": ["Z1 gas", "Z2 gas"],
+			},
+		},
+	);
+	await userEvent.click(box);
+	await userEvent.keyboard("{Home}{ArrowRight>6/}");
+
+	// Act
+	const matches = await screen.findByRole("region", { name: "Matches" });
+
+	// Assert
+	await waitFor(() => expect(matches).toHaveTextContent("18 generators"));
+	expect(matches).toHaveTextContent('Generator[carrier="wind"].p');
+	expect(matches).toHaveTextContent(
+		"Z1_1 wind, Z1_2 wind, Z1_4 wind, Z2_1 wind, Z3 wind and 13 more",
+	);
+	await userEvent.keyboard("{End}");
+	await waitFor(() => expect(matches).toHaveTextContent("2 generators"));
+	expect(matches).toHaveTextContent("Z1 gas, Z2 gas");
+	expect(matches).not.toHaveTextContent("wind");
+});
+
 test("on a Mac the ⓘ names the keys as the Mac does", async () => {
 	// Arrange
 	onMac.value = true;
@@ -725,6 +1016,407 @@ test("after a step through a reference, the referenced type's quantities are off
 
 	// Assert
 	await waitFor(() => expect(offered()).toEqual(["v_nom | V nom | input"]));
+});
+
+test("the verdict is a status the box is described by, there before the answer and holding it after", async () => {
+	// Arrange
+	serveCheck(() => []);
+
+	// Act
+	const { box } = renderChecked("sum(Generator.p_nom) <= 200");
+	const status = screen.getByRole("status");
+
+	// Assert
+	expect(describing(box)).toContain(status.id);
+	expect(await within(status).findByText("Checks out")).toBeVisible();
+	expect(screen.getByRole("status")).toBe(status);
+});
+
+test("At the cursor and Matches are not live", async () => {
+	// Arrange
+	serveCheck(() => []);
+	const { box } = renderChecked("sum(Generator.p) <= 1");
+
+	// Act
+	await userEvent.click(box);
+
+	// Assert
+	const here = await screen.findByRole("region", { name: "At the cursor" });
+	const matches = await screen.findByRole("region", { name: "Matches" });
+	expect(here.closest("[aria-live]")).toBeNull();
+	expect(matches.closest("[aria-live]")).toBeNull();
+});
+
+test("an answer for earlier text loses its mark as soon as the text changes", async () => {
+	// Arrange
+	const wrong = "sum(Generator.p) <= 1";
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		(expression) =>
+			expression === wrong
+				? [{ severity: "error", message: "No p_nmo.", position: 4, end: 15 }]
+				: [],
+		(expression) => (expression === wrong ? undefined : later.held),
+	);
+	const { box, container } = renderChecked(wrong);
+	await screen.findByText("No p_nmo.");
+	await userEvent.click(box);
+
+	// Act
+	await userEvent.keyboard("0");
+
+	// Assert
+	expect(container.querySelector("[data-severity]")).toBeNull();
+});
+
+test("typing does not change what the status says until the text holds still", async () => {
+	// Arrange
+	const wrong = "sum(Generator.p) <= 1";
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		(expression) =>
+			expression === wrong
+				? [{ severity: "error", message: "Too tight.", position: 4, end: 15 }]
+				: [],
+		(expression) => (expression === wrong ? undefined : later.held),
+	);
+	const { box } = renderChecked(wrong);
+	const status = screen.getByRole("status");
+	await within(status).findByText("Too tight.");
+	const said = status.textContent;
+	await userEvent.click(box);
+
+	// Act
+	await userEvent.keyboard("0");
+
+	// Assert
+	expect(status.textContent).toBe(said);
+	await waitFor(() =>
+		expect(within(status).queryByText("Too tight.")).toBeNull(),
+	);
+});
+
+test("Checks out goes once the changed text holds still, while its answer is pending", async () => {
+	// Arrange
+	const first = "sum(Generator.p) <= 1";
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		() => [],
+		(expression) => (expression === first ? undefined : later.held),
+	);
+	const { box } = renderChecked(first);
+	await screen.findByText("Checks out");
+	await userEvent.click(box);
+
+	// Act
+	await userEvent.keyboard("0");
+
+	// Assert
+	await waitFor(() => expect(checkRequests).toHaveLength(2));
+	await settle();
+	expect(screen.queryByText("Checks out")).not.toBeInTheDocument();
+	later.release();
+	expect(await screen.findByText("Checks out")).toBeVisible();
+});
+
+test("a late preview of the reference the cursor left is never shown", async () => {
+	// Arrange
+	serveCheck(() => []);
+	const gas = deferred();
+	const wind = deferred();
+	onTestFinished(gas.release);
+	onTestFinished(wind.release);
+	const { box, previewed } = renderChecked(
+		'sum(Generator[carrier="wind"].p) <= sum(Generator[carrier="gas"].p)',
+		{
+			matches: {
+				'Generator[carrier="gas"].p': ["Z1 gas"],
+				'Generator[carrier="wind"].p': ["Z1 wind"],
+			},
+			hold: {
+				'Generator[carrier="gas"].p': gas.held,
+				'Generator[carrier="wind"].p': wind.held,
+			},
+		},
+	);
+	await waitFor(() =>
+		expect(previewed).toEqual(['Generator[carrier="gas"].p']),
+	);
+	await userEvent.click(box);
+
+	// Act
+	await userEvent.keyboard("{Home}{ArrowRight>6/}");
+	gas.release();
+	await waitFor(() =>
+		expect(previewed).toContain('Generator[carrier="wind"].p'),
+	);
+	await settle();
+
+	// Assert
+	const matches = screen.getByRole("region", { name: "Matches" });
+	expect(matches).toHaveTextContent('Generator[carrier="wind"].p');
+	expect(matches).not.toHaveTextContent("Z1 gas");
+});
+
+test("a preview that lands after the cursor moved on is not shown while the cursor settles", async () => {
+	// Arrange
+	serveCheck(() => []);
+	const gas = deferred();
+	onTestFinished(gas.release);
+	const gasReference = 'Generator[carrier="gas"].p';
+	const { box, previewed, queryClient } = renderChecked(
+		'sum(Generator[carrier="wind"].p) <= sum(Generator[carrier="gas"].p)',
+		{
+			matches: { [gasReference]: ["Z1 gas"] },
+			hold: { [gasReference]: gas.held },
+		},
+	);
+	await waitFor(() => expect(previewed).toEqual([gasReference]));
+	await userEvent.click(box);
+	await userEvent.keyboard("{Home}{ArrowRight>6/}");
+
+	// Act
+	gas.release();
+	await waitFor(() =>
+		expect(
+			queryClient.getQueryData([
+				...networkPreview(NETWORK, "constraint").queryKey,
+				gasReference,
+			]),
+		).toBeDefined(),
+	);
+
+	// Assert
+	expect(previewed).toEqual([gasReference]);
+	const matches = screen.getByRole("region", { name: "Matches" });
+	expect(matches).toHaveTextContent('Generator[carrier="wind"].p');
+	expect(matches).not.toHaveTextContent("Z1 gas");
+});
+
+test("Matches asks only once the cursor has settled on a reference", async () => {
+	// Arrange
+	serveCheck(() => []);
+	const { box, previewed } = renderChecked("sum(Generator.p) <=", {
+		matches: { "Generator.p": ["Z1 gas"] },
+	});
+	await userEvent.click(box);
+
+	// Act
+	await userEvent.keyboard(" 1");
+	await screen.findByRole("region", { name: "Matches" });
+	await settle();
+
+	// Assert
+	expect(previewed).toEqual([]);
+	await waitFor(() => expect(previewed).toEqual(["Generator.p"]));
+});
+
+test("At the cursor reads a filtered reference in words", async () => {
+	// Arrange
+	serveCheck(() => []);
+	const { box } = renderChecked('sum(Generator[carrier="wind"].p) <= 1');
+	await userEvent.click(box);
+
+	// Act
+	await userEvent.keyboard("{Home}{ArrowRight>6/}");
+
+	// Assert
+	const here = await screen.findByRole("region", { name: "At the cursor" });
+	await waitFor(() =>
+		expect(here).toHaveTextContent(
+			'Active power (MW) of each Generator whose carrier is "wind". A variable.',
+		),
+	);
+});
+
+test.each([
+	["before the list", -1],
+	["past the list's end", 5],
+	["between two places", 0.5],
+])("a constraint placed %s is not checked", async (_, at) => {
+	// Arrange
+	serveCheck(() => []);
+
+	// Act
+	renderChecked("sum(Generator.p) <= 1", { at });
+	await settle();
+
+	// Assert
+	expect(checkRequests).toEqual([]);
+	expect(screen.queryByText("Checks out")).not.toBeInTheDocument();
+});
+
+test("problems with no span each draw a mark of no width, leaving the text in place", async () => {
+	// Arrange
+	const text = "sum(Generator.p) <= 1";
+	const end = text.length;
+	serveCheck(() => [
+		{ severity: "error", message: "Cut short.", position: end, end },
+		{ severity: "warning", message: "Also short.", position: end, end },
+	]);
+	const errors = vi.spyOn(console, "error");
+
+	// Act
+	const { box, container } = renderChecked(text);
+	await screen.findByText("Cut short.");
+
+	// Assert
+	expect(box.nextElementSibling?.textContent).toBe(text);
+	expect(container.querySelectorAll("[data-severity]")).toHaveLength(2);
+	expect(errors).not.toHaveBeenCalled();
+});
+
+test("a warning alone leaves the box valid", async () => {
+	// Arrange
+	serveCheck(() => [
+		{ severity: "warning", message: "Matches nothing.", position: 4, end: 15 },
+	]);
+
+	// Act
+	const { box } = renderChecked("sum(Generator.p) <= 1");
+	await screen.findByText("Matches nothing.");
+
+	// Assert
+	expect(box).not.toHaveAttribute("aria-invalid");
+});
+
+test("with neither a check nor a preview, only At the cursor shows", async () => {
+	// Arrange
+	const { box } = renderEditor({ initial: "sum(Generator.p) <= 1" });
+
+	// Act
+	await userEvent.click(box);
+
+	// Assert
+	expect(
+		await screen.findByRole("region", { name: "At the cursor" }),
+	).toBeVisible();
+	await settle();
+	expect(screen.queryByRole("region", { name: "Matches" })).toBeNull();
+	expect(screen.queryByText("Checks out")).toBeNull();
+	expect(within(screen.getByRole("status")).queryByRole("list")).toBeNull();
+});
+
+// The generated handlers answer 200; a resolver that throws a response answers with it.
+const problem = (status: number, detail: string) =>
+	HttpResponse.json(
+		{ type: "about:blank", title: "Refused", status, detail },
+		{ status },
+	);
+
+const refusingCheck = (status: number, detail: string) =>
+	getCheckNetworkConstraintsMockHandler(() => {
+		throw problem(status, detail);
+	});
+
+test("a check the server refuses reads Couldn't check, with the server's detail", async () => {
+	// Arrange
+	serveCheck(() => []);
+	server.use(refusingCheck(422, "This framework takes no custom constraints."));
+
+	// Act
+	renderChecked("sum(Generator.p) <= 1");
+
+	// Assert
+	expect(
+		await within(screen.getByRole("status")).findByText(
+			"Couldn't check: This framework takes no custom constraints.",
+		),
+	).toBeVisible();
+	expect(screen.queryByText("Checks out")).not.toBeInTheDocument();
+});
+
+test("a check the server does not answer reads Couldn't check", async () => {
+	// Arrange
+	serveCheck(() => []);
+	server.use(
+		getCheckNetworkConstraintsMockHandler(() => {
+			throw HttpResponse.error();
+		}),
+	);
+
+	// Act
+	renderChecked("sum(Generator.p) <= 1");
+
+	// Assert
+	expect(
+		await within(screen.getByRole("status")).findByText(
+			"Couldn't check: the server did not answer.",
+		),
+	).toBeVisible();
+});
+
+test("a preview the server refuses reads Couldn't check in Matches", async () => {
+	// Arrange
+	serveCheck(() => []);
+	const { box } = renderChecked("sum(Generator.p) <= 1");
+	server.use(
+		getPreviewNetworkExpressionMockHandler(() => {
+			throw problem(503, "The network is being saved.");
+		}),
+	);
+
+	// Act
+	await userEvent.click(box);
+
+	// Assert
+	const matches = await screen.findByRole("region", { name: "Matches" });
+	await waitFor(() =>
+		expect(matches).toHaveTextContent(
+			"Couldn't check: The network is being saved.",
+		),
+	);
+});
+
+test("an unknown attribute is marked from the registry before the server answers", async () => {
+	// Arrange
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		() => [],
+		() => later.held,
+	);
+
+	// Act
+	const { container } = renderChecked("sum(Generator.p_nmo) <= 1");
+
+	// Assert
+	expect(await screen.findByText(UNKNOWN_P_NMO)).toBeVisible();
+	expect(marked(container, "error")).toEqual(["p_nmo"]);
+});
+
+test("an unknown component type is marked from the registry", async () => {
+	// Arrange
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		() => [],
+		() => later.held,
+	);
+
+	// Act
+	renderChecked("sum(Gen.p) <= 1");
+
+	// Assert
+	expect(
+		await screen.findByText("PyPSA has no component type `Gen`."),
+	).toBeVisible();
+});
+
+test("while the check fails, an unknown name is still marked", async () => {
+	// Arrange
+	serveCheck(() => []);
+	server.use(refusingCheck(503, "Down."));
+
+	// Act
+	renderChecked("sum(Generator.p_nmo) <= 1");
+
+	// Assert
+	expect(await screen.findByText("Couldn't check: Down.")).toBeVisible();
+	expect(await screen.findByText(UNKNOWN_P_NMO)).toBeVisible();
 });
 
 test("accepting a value whose quote is not closed keeps the rest of the expression", async () => {
@@ -1092,4 +1784,280 @@ test.each([
 
 	// Assert
 	expect((box as HTMLTextAreaElement).value).not.toContain("Generator");
+});
+
+test("the box's description reads each problem, the reading at the cursor and the match count", async () => {
+	// Arrange
+	serveCheck(() => [
+		{ severity: "error", message: "Too tight.", position: 4, end: 15 },
+	]);
+	const { box } = renderChecked("sum(Generator.p) <= 1", {
+		matches: { "Generator.p": ["Z1 gas", "Z2 gas"] },
+	});
+	await userEvent.click(box);
+
+	// Act
+	await screen.findByText("2 generators");
+
+	// Assert
+	await waitFor(() =>
+		expect(box).toHaveAccessibleDescription(
+			expect.stringMatching(/Error at Generator\.p:\s*Too tight\./),
+		),
+	);
+	expect(box).toHaveAccessibleDescription(
+		expect.stringContaining("Active power (MW) of every Generator."),
+	);
+	expect(box).toHaveAccessibleDescription(
+		expect.stringContaining("2 generators"),
+	);
+	// A browser reads a labelled element's label, not its content, as a description.
+	for (const id of describing(box)) {
+		expect(document.getElementById(id)).not.toHaveAttribute("aria-label");
+	}
+});
+
+test("an unknown name is marked at once although the syntax is not complete", async () => {
+	// Arrange
+	serveCheck(() => []);
+
+	// Act
+	const { container } = renderChecked("sum(Generator.p_nmo) <=");
+
+	// Assert
+	await waitFor(() => expect(marked(container, "error")).toContain("p_nmo"));
+});
+
+test("the server's answer replaces the browser's unknown name", async () => {
+	// Arrange
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		() => [],
+		() => later.held,
+	);
+	renderChecked("sum(Generator.p_nmo) <= 1");
+	await screen.findByText(UNKNOWN_P_NMO);
+
+	// Act
+	later.release();
+
+	// Assert
+	expect(await screen.findByText("Checks out")).toBeVisible();
+	expect(screen.queryByText(UNKNOWN_P_NMO)).toBeNull();
+});
+
+test("the constraint being written is checked under a fixed name", async () => {
+	// Arrange
+	serveCheck(() => []);
+
+	// Act
+	renderChecked("sum(Generator.p) <= 1");
+	await screen.findByText("Checks out");
+
+	// Assert
+	expect(checkRequests).toEqual([
+		[
+			{ name: "gas_cap", expression: "sum(Generator.p) <= 10" },
+			{ name: "Draft", expression: "sum(Generator.p) <= 1" },
+		],
+	]);
+});
+
+test("a preview in flight is not sent again after an edit the parser refuses", async () => {
+	// Arrange
+	serveCheck(() => []);
+	const held = deferred();
+	onTestFinished(held.release);
+	const { box, previewed } = renderChecked("sum(Generator.p) <= 1", {
+		hold: { "Generator.p": held.held },
+	});
+	await waitFor(() => expect(previewed).toEqual(["Generator.p"]));
+	await userEvent.click(box);
+
+	// Act
+	await userEvent.keyboard(" +");
+	await userEvent.keyboard("{Backspace}{Backspace}{Home}{ArrowRight>15/}_nom");
+	await waitFor(() => expect(previewed).toContain("Generator.p_nom"));
+	await settle();
+
+	// Assert
+	expect(previewed).toEqual(["Generator.p", "Generator.p_nom"]);
+});
+
+test("a fault both the browser's checks find is listed once", async () => {
+	// Arrange
+	serveCheck(() => []);
+
+	// Act
+	renderChecked("sum(Generator.p_nom) <=");
+	await settle();
+	await settle();
+
+	// Assert
+	expect(
+		within(screen.getByRole("status")).getAllByRole("listitem"),
+	).toHaveLength(1);
+});
+
+test("after a step, an unknown attribute is named as the server names it", async () => {
+	// Arrange
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		() => [],
+		() => later.held,
+	);
+
+	// Act
+	renderChecked("sum(Generator.bus.v_nomm) <= 1");
+
+	// Assert
+	expect(
+		await screen.findByText("`Bus.v_nomm` is not an attribute."),
+	).toBeVisible();
+});
+
+test("Matches does not repeat a problem the check lists at the same place", async () => {
+	// Arrange
+	const message = "`Bus.v_nmo` is not an attribute.";
+	serveCheck(() => [{ severity: "error", message, position: 4, end: 13 }]);
+	const { box } = renderChecked("sum(Bus.v_nmo) <= 1");
+	server.use(
+		getPreviewNetworkExpressionMockHandler({
+			version_id: "v-7",
+			timesteps: [],
+			matched: 0,
+			components: [],
+			value: null,
+			problem: { severity: "error", message, position: 0, end: 9 },
+		}),
+	);
+
+	// Act
+	await userEvent.click(box);
+	const matches = await screen.findByRole("region", { name: "Matches" });
+	await waitFor(() => expect(screen.getAllByText(message)).toHaveLength(1));
+	await settle();
+
+	// Assert
+	expect(within(matches).queryByText(message)).toBeNull();
+});
+
+test("an answer that lands after an edit undone at once waits for the text to hold still", async () => {
+	// Arrange
+	const text = "sum(Generator.p) <= 1";
+	const answer = deferred();
+	onTestFinished(answer.release);
+	serveCheck(
+		() => [{ severity: "error", message: "Too tight.", position: 4, end: 15 }],
+		() => answer.held,
+	);
+	const { box } = renderChecked(text);
+	await waitFor(() => expect(checkRequests).toHaveLength(1));
+	await userEvent.click(box);
+	await userEvent.keyboard("0{Backspace}");
+
+	// Act
+	answer.release();
+	await waitFor(() => expect(box).toHaveAttribute("aria-invalid", "true"));
+
+	// Assert
+	expect(
+		within(screen.getByRole("status")).queryByText("Too tight."),
+	).toBeNull();
+	expect(
+		await within(screen.getByRole("status")).findByText("Too tight."),
+	).toBeVisible();
+});
+
+test("an error colours the box, not the text under it", async () => {
+	// Arrange
+	serveCheck(() => [
+		{ severity: "error", message: "Too tight.", position: 4, end: 15 },
+	]);
+	const { box } = renderChecked("sum(Generator.p) <= 1");
+	await userEvent.click(box);
+
+	// Act
+	await screen.findByText("Too tight.");
+
+	// Assert
+	// The field colours all it holds while invalid; each part under the box keeps its own.
+	expect(screen.getByRole("status")).toHaveClass("text-foreground");
+	expect(
+		await screen.findByRole("region", { name: "At the cursor" }),
+	).toHaveClass("text-foreground");
+	expect(screen.getByRole("region", { name: "Matches" })).toHaveClass(
+		"text-foreground",
+	);
+});
+
+test("a check the server fails reads Couldn't check without first retrying", async () => {
+	// Arrange
+	serveCheck(() => []);
+	server.use(refusingCheck(503, "Down."));
+	const { box, queryClient } = renderChecked("sum(Generator.p) <=");
+	queryClient.setDefaultOptions({ queries: { retry: 3 } });
+	await userEvent.click(box);
+
+	// Act
+	await userEvent.keyboard(" 1");
+
+	// Assert
+	expect(await screen.findByText("Couldn't check: Down.")).toBeVisible();
+});
+
+test("a preview the server fails reads Couldn't check without first retrying", async () => {
+	// Arrange
+	serveCheck(() => []);
+	const { box, queryClient } = renderChecked("sum(Generator.p) <=");
+	queryClient.setDefaultOptions({ queries: { retry: 3 } });
+	server.use(
+		getPreviewNetworkExpressionMockHandler(() => {
+			throw problem(503, "Saving.");
+		}),
+	);
+	await userEvent.click(box);
+
+	// Act
+	await userEvent.keyboard(" 1");
+
+	// Assert
+	const matches = await screen.findByRole("region", { name: "Matches" });
+	await waitFor(() =>
+		expect(matches).toHaveTextContent("Couldn't check: Saving."),
+	);
+});
+
+test("a value with Windows line endings is checked, and marked, as the box holds it", async () => {
+	// Arrange
+	serveCheck((expression) => {
+		const at = expression.indexOf("Generator.p");
+		return [
+			{ severity: "error", message: "Too tight.", position: at, end: at + 11 },
+		];
+	});
+
+	// Act
+	const { container } = renderChecked("1 <=\r\nsum(Generator.p)");
+	await screen.findByText("Too tight.");
+
+	// Assert
+	expect(marked(container, "error")).toEqual(["Generator.p"]);
+});
+
+test("At the cursor quotes a name that starts with a quote whole", async () => {
+	// Arrange
+	serveCheck(() => []);
+	const text = "sum(Generator['\"Alpha'].p) <= 1";
+	const { box } = renderChecked(text);
+	await userEvent.click(box);
+
+	// Act
+	await userEvent.keyboard("{Home}{ArrowRight>6/}");
+
+	// Assert
+	const here = await screen.findByRole("region", { name: "At the cursor" });
+	await waitFor(() => expect(here).toHaveTextContent('of Generator ""Alpha".'));
 });
