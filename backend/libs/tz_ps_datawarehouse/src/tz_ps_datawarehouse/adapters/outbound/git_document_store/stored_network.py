@@ -227,6 +227,7 @@ def build_record(
         metadata=dict(document.get("metadata") or {}),
         version=version,
         timesteps=tuple(str(label) for label in document.get("timesteps") or ()),
+        resolution=document.get("resolution"),
         description=str(document.get("description") or ""),
         constraints=tuple(document.get("constraints") or ()),
         derived_values=tuple(document.get("derived_values") or ()),

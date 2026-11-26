@@ -34,6 +34,7 @@ from tz_ps_composer.logging_config import LoggingConfig, configure_logging
 from tz_ps_composer.solve_process import SOLVE_RUNTIME_ENTRY_POINT_GROUP
 
 _POLL_SECONDS = 0.05
+_GRACE_SECONDS = 2.0
 
 
 class _UnsolvedSolver:
@@ -227,7 +228,7 @@ def _solve_in_a_solve_process(
         records,
     )
     settings = SolveProcessSettings(
-        build, tmp_path / "work", stand_ins.ROOMY_MEMORY_LIMIT_BYTES, _POLL_SECONDS
+        build, tmp_path / "work", stand_ins.ROOMY_MEMORY_LIMIT_BYTES, _POLL_SECONDS, _GRACE_SECONDS
     )
     store = InMemoryObjectStore()
     request = SolveRequest(

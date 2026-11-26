@@ -1,14 +1,31 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+import subprocess
+import sys
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from pathlib import Path
 
 import pytest
 from pytest_bdd import given, parsers, then, when
+from tz_ps_ports import NetworkHandover, SolveRequest
+from tz_ps_runner import LocalProcessSolver, SolveProcessSettings
+from tz_ps_testing import solve_process_parent
+from tz_ps_testing import solve_process_stand_ins as stand_ins
 
+from tests.conftest import StubFramework
 from tests.steps.api_client import build_client, build_config, get, poll_until_terminal
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client, _start
+from tests.steps.solve_preflight import (
+    STUB_FRAMEWORK,
+    StubRunContext,
+    build_stub_network,
+    register,
+    save_and_count,
+    start_composer_with,
+)
+from tests.support.waits import TIMEOUT_SECONDS, stops_growing, wait_until
 from tz_ps_composer.dependencies import ENV_VAR, clear_dependencies
 
 # Below every limit these scenarios set, so the start-up check passes.
@@ -109,3 +126,88 @@ def _(lifecycle_context: LifecycleContext) -> None:
 def _(lifecycle_context: LifecycleContext) -> None:
     lines = _body(lifecycle_context)["lines"]
     assert any(line["source"] == "solver" for line in lines), lines
+
+
+@dataclass
+class OrphanContext:
+    state: Path
+    parent: subprocess.Popen[bytes] | None = None
+
+
+@pytest.fixture
+def orphan_context(tmp_path: Path) -> Iterator[OrphanContext]:
+    context = OrphanContext(state=tmp_path)
+    yield context
+    if context.parent is not None:
+        context.parent.kill()
+        context.parent.wait(timeout=TIMEOUT_SECONDS)
+
+
+@given("a solve process that has started a child process of its own")
+def _(orphan_context: OrphanContext) -> None:
+    orphan_context.parent = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "tz_ps_testing.solve_process_parent",
+            str(orphan_context.state),
+            solve_process_parent.WITH_A_CHILD,
+        ]
+    )
+    wait_until((orphan_context.state / solve_process_parent.HEARTBEAT).exists)
+    wait_until((orphan_context.state / stand_ins.CHILD_HEARTBEAT).exists)
+
+
+@when("the process that started the solve process is killed with SIGKILL")
+def _(orphan_context: OrphanContext) -> None:
+    assert orphan_context.parent is not None
+    orphan_context.parent.kill()
+    orphan_context.parent.wait(timeout=TIMEOUT_SECONDS)
+
+
+@then("the solve process and its child are no longer running")
+def _(orphan_context: OrphanContext) -> None:
+    wait_until(lambda: stops_growing(orphan_context.state / solve_process_parent.HEARTBEAT))
+    wait_until(lambda: stops_growing(orphan_context.state / stand_ins.CHILD_HEARTBEAT))
+
+
+class _UnprovisionedStub:
+    framework = STUB_FRAMEWORK
+
+    def __init__(self, remedy: str) -> None:
+        self._remedy = remedy
+
+    def is_provisioned(self) -> bool:
+        return False
+
+    def find_provisioning_remedy(self) -> str | None:
+        return self._remedy
+
+    def solve(self, request: SolveRequest) -> NetworkHandover:
+        raise AssertionError("a solver that is not provisioned is never asked to solve")
+
+
+@given(
+    parsers.parse(
+        'a stub solver that is not provisioned, describes the remedy "{remedy}", and solves in '
+        "a solve process"
+    )
+)
+def _(
+    stub_run_context: StubRunContext,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    remedy: str,
+) -> None:
+    settings = SolveProcessSettings(
+        stand_ins.build_a_success,
+        tmp_path / "solve-processes",
+        stand_ins.ROOMY_MEMORY_LIMIT_BYTES,
+        poll_seconds=0.05,
+        grace_seconds=1.0,
+    )
+    stub_run_context.solvers.add_solver(LocalProcessSolver(_UnprovisionedStub(remedy), settings))
+    start_composer_with(stub_run_context.solvers, monkeypatch)
+    register(StubFramework(STUB_FRAMEWORK), monkeypatch)
+    build_stub_network(stub_run_context)
+    save_and_count(stub_run_context)

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from tz_ps_models import ComponentKey, NetworkKey, Referrer, SeriesIdentity
 
@@ -78,6 +78,19 @@ class TimestepsSliceRefusedError(ComposerError):
             "the timesteps cannot be sliced: " + "; ".join(label.reason for label in refused)
         )
         self.refused = refused
+
+
+TimeAxisField = Literal["resolution", "timesteps"]
+
+
+class TimeAxisRefusedError(ComposerError):
+    """``field`` names whichever of the two holds ``value``."""
+
+    def __init__(self, field: TimeAxisField, value: str, reason: str) -> None:
+        super().__init__(f"the time axis cannot be set: {reason}")
+        self.field = field
+        self.value = value
+        self.reason = reason
 
 
 class ComponentHasReferrersError(ComposerError):

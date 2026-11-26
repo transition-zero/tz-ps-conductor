@@ -9,7 +9,8 @@ import shutil
 import threading
 import time
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -20,6 +21,7 @@ from tz_ps_ports import (
     MeasuresRequestRecord,
     MeasuresWriter,
     NetworkHandover,
+    ProvisioningGuide,
     SolveCancellation,
     SolveCancelledError,
     SolvedResponse,
@@ -31,6 +33,7 @@ from tz_ps_ports import (
     SolveRequestRecord,
     SolveResponse,
     SolverLog,
+    StoppableSolver,
     TransientSolveError,
     TransientSolveErrorResponse,
     build_log_context,
@@ -38,6 +41,12 @@ from tz_ps_ports import (
 )
 
 from tz_ps_runner.memory_limit import is_near_the_memory_limit, limit_memory, read_footprint
+from tz_ps_runner.solve_process_group import (
+    SolveProcessGroup,
+    end_process_groups,
+    kill_this_process_group,
+    start_a_process_group,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +62,7 @@ _WINDOWS_NO_MEMORY_EXIT_CODES = frozenset({0xC00000FD, 0xC0000017, 0xC000012D})
 
 _NO_MEMORY_EXIT_CODES = _WINDOWS_NO_MEMORY_EXIT_CODES | {_KILLED_EXIT_CODE}
 
-# How long a child that has sent its response may take to exit before it is killed.
+# How long a child that has sent its response may take to exit before its group is ended.
 _EXIT_GRACE_SECONDS = 5.0
 
 # Not fork: the API process runs DBOS's threads, and a forked child keeps any lock they held.
@@ -116,15 +125,22 @@ class SolveProcessSettings:
     poll_seconds: float
     """How often a running solve asks ``SolveRequest.cancellation``."""
 
+    grace_seconds: float
+    """How long a cancel or a stop waits after SIGTERM before it sends SIGKILL."""
+
     build_prepared_measures: PreparedMeasuresFactory | None = None
     """None where no measures are worked out in a process of their own."""
 
 
-class LocalProcessSolver(Solver, SolveOptionsBuilder, MeasuresWriter):
+class LocalProcessSolver(
+    Solver, SolveOptionsBuilder, MeasuresWriter, ProvisioningGuide, StoppableSolver
+):
     def __init__(self, solver: Solver, settings: SolveProcessSettings) -> None:
         self.framework = solver.framework
         self._solver = solver
         self._settings = settings
+        self._running: set[SolveProcessGroup] = set()
+        self._running_lock = threading.Lock()
 
     def is_provisioned(self) -> bool:
         return self._solver.is_provisioned()
@@ -133,6 +149,11 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder, MeasuresWriter):
         if isinstance(self._solver, SolveOptionsBuilder):
             return self._solver.build_solve_options(declared)
         return declared
+
+    def find_provisioning_remedy(self) -> str | None:
+        if isinstance(self._solver, ProvisioningGuide):
+            return self._solver.find_provisioning_remedy()
+        return None
 
     def solve(self, request: SolveRequest) -> NetworkHandover:
         self._run_in_a_process(request)
@@ -159,6 +180,13 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder, MeasuresWriter):
             shutil.rmtree(directory, ignore_errors=True)
         _validate_response(response, exit_code, self._settings.memory_limit_bytes)
 
+    def stop(self) -> None:
+        """Each solve then answers with no response, as a solve process ended from outside
+        does; it is the durable runner, stopped first, that records nothing for it."""
+        with self._running_lock:
+            running = list(self._running)
+        end_process_groups(running, self._settings.grace_seconds)
+
     def _run_process(
         self, directory: Path, request: SolveRequest | MeasuresRequest
     ) -> tuple[int | None, SolveResponse | None]:
@@ -169,14 +197,30 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder, MeasuresWriter):
             with sender:
                 process = self._start_process(directory, request, sender)
             try:
-                response = self._read_the_response(receiver, request, process)
-            except SolveCancelledError:
-                # A cancelled child is still solving, so it gets no grace to exit.
+                group = SolveProcessGroup(process)
+            except BaseException:
                 process.kill()
+                process.join()
+                raise
+            try:
+                with self._hold_running(group):
+                    response = self._read_the_response(receiver, request, process, group)
+            except SolveCancelledError:
+                end_process_groups([group], self._settings.grace_seconds)
                 raise
             finally:
-                _stop(process)
+                _stop(process, group, self._settings.grace_seconds)
         return process.exitcode, response
+
+    @contextmanager
+    def _hold_running(self, group: SolveProcessGroup) -> Iterator[None]:
+        with self._running_lock:
+            self._running.add(group)
+        try:
+            yield
+        finally:
+            with self._running_lock:
+                self._running.discard(group)
 
     def _start_process(
         self,
@@ -196,6 +240,7 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder, MeasuresWriter):
         receiver: multiprocessing.connection.Connection,
         request: SolveRequest | MeasuresRequest,
         process: multiprocessing.process.BaseProcess,
+        group: SolveProcessGroup,
     ) -> SolveResponse | None:
         """Do not read on to the pipe's end: a thread a library leaves running keeps the child,
         and its end of the pipe, open after it has answered."""
@@ -218,17 +263,20 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder, MeasuresWriter):
                 response: SolveResponse = message
                 return response
             if watch.is_over_the_ceiling():
-                return self._stop_over_the_ceiling(process, receiver, request)
+                return self._stop_over_the_ceiling(process, group, receiver, request)
             checks.validate_not_cancelled()
 
     def _stop_over_the_ceiling(
         self,
         process: multiprocessing.process.BaseProcess,
+        group: SolveProcessGroup,
         receiver: multiprocessing.connection.Connection,
         request: SolveRequest | MeasuresRequest,
     ) -> SolveErrorResponse:
-        process.kill()
-        process.join()
+        # No grace: a solve past its memory ceiling would keep allocating.
+        group.kill()
+        # Not join(): ``_stop`` reaps the solve process once its group has ended.
+        multiprocessing.connection.wait([process.sentinel])
         _read_the_rest_of_the_log(receiver, request.log)
         logger.warning("solve %r ran out of memory", request.solve_id)
         return _build_out_of_memory(self._settings.memory_limit_bytes)
@@ -327,11 +375,15 @@ class _CancelChecks:
         self._next = time.monotonic() + self._poll_seconds
 
 
-def _stop(process: multiprocessing.process.BaseProcess) -> None:
-    process.join(_EXIT_GRACE_SECONDS)
-    if process.is_alive():
-        process.kill()
-        process.join()
+def _stop(
+    process: multiprocessing.process.BaseProcess, group: SolveProcessGroup, grace_seconds: float
+) -> None:
+    """Waits on the sentinel, which does not reap the process, so the group's id is not free
+    for reuse when what the solve left running is ended."""
+    multiprocessing.connection.wait([process.sentinel], _EXIT_GRACE_SECONDS)
+    end_process_groups([group], grace_seconds)
+    process.join()
+    group.close()
 
 
 def _validate_response(
@@ -373,6 +425,7 @@ def _serve_one_solve(
     directory: Path,
     sender: multiprocessing.connection.Connection,
 ) -> None:
+    start_a_process_group()
     _exit_when_the_parent_ends()
     channel = _PipeChannel(sender)
     with set_log_context(**request.log_context):
@@ -484,6 +537,7 @@ def _exit_when_the_parent_ends() -> None:
 
 def _exit_once_ended(sentinel: int) -> None:
     multiprocessing.connection.wait([sentinel])
+    kill_this_process_group()
     os._exit(PARENT_GONE_EXIT_CODE)
 
 

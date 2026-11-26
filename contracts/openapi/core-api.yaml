@@ -415,6 +415,12 @@ components:
             The labels a per-timestep series is written against, and so how long
             one written to this network has to be. Read at the version this body
             reports, like `metadata`.
+        resolution:
+          type: [string, 'null']
+          description: >-
+            How long each timestep lasts, as an ISO 8601 duration such as `PT1H`,
+            set with the time axis. Null when the network names none. Read at the
+            version this body reports, like `metadata`.
         description:
           type: string
           description: >-
@@ -1559,6 +1565,14 @@ components:
             The network's new time axis, as labels a solve uses for its snapshots.
             They must be distinct, and are kept in the order given. Empty leaves the
             network with no time axis.
+        resolution:
+          type: [string, 'null']
+          description: |
+            How long each timestep lasts, as an ISO 8601 duration of days, hours,
+            minutes and seconds, such as `PT1H` or `P1D`. A zero, negative or calendar
+            duration is refused. Given, every label must be a timestamp and the labels
+            must ascend. Left out or null, the network's resolution is kept when the
+            labels are unchanged, and dropped when they change.
         snapshot_weightings:
           $ref: '#/components/schemas/WeightingValuesByName'
           description: |
@@ -4546,6 +4560,12 @@ paths:
         While any input series is held, every change is refused: extending,
         reordering, relabelling and cutting alike, because each series is aligned to
         the axis by position. Remove the series first.
+
+        With a `resolution`, every label must be a timestamp, the labels must ascend,
+        and the resolution must be a positive fixed duration. The same number of
+        timesteps then keeps every series by position, so the labels and the
+        resolution may change while input series are held; only a change to the
+        number of timesteps is refused.
       parameters:
         - $ref: '#/components/parameters/IfMatch'
       requestBody:
@@ -4591,7 +4611,10 @@ paths:
             as `PUT …/snapshot-weightings` refuses it. Or a validation error
             (`validation-failed`): the body names no timesteps, or names another field,
             a label is blank, not a string or repeated, or the `If-Match` is not one
-            strong entity-tag.
+            strong entity-tag. With a `resolution`, also a resolution that is not a
+            positive fixed duration (an `errors` entry at `body.resolution`), or a label
+            that is not a timestamp or does not come after the one before it (an entry at
+            `body.timesteps`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

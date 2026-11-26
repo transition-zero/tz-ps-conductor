@@ -665,6 +665,7 @@ def write_network_timesteps(
         info = projects.get(project).update_timesteps(
             name,
             body.timesteps,
+            resolution=body.resolution,
             title="replace timesteps",
             description=_build_request_note(request),
             expected_version_id=if_match,
@@ -1784,6 +1785,7 @@ def _build_network_resource(record: NetworkRecord) -> schemas.Network:
         metadata=dict(record.metadata),
         results_run_id=_find_results_run_id(record.metadata),
         timesteps=list(record.timesteps),
+        resolution=record.resolution,
         description=record.description,
         constraints=[_build_constraint_resource(held) for held in record.constraints],
         derived_values=[_build_derived_value_resource(held) for held in record.derived_values],

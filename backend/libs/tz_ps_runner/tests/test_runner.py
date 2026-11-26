@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import pytest
 from tz_ps_datawarehouse import (
     DuckdbLimits,
     DurableRunStore,
@@ -32,7 +33,7 @@ from tz_ps_models import (
     StoredVersionInput,
     VersionId,
 )
-from tz_ps_runner import Executor, HandoverSpace, Outcome, Runner
+from tz_ps_runner import Executor, FailureReason, HandoverSpace, Outcome, Runner
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 BASELINE = NetworkRef(project="acme", name="baseline", version_id=VersionId("v1"))
@@ -230,3 +231,28 @@ def test_discarding_a_waiter_drops_the_attempt_it_was_keyed_on(runner: Runner, r
     runner.record_outcome(completion.job_id, Outcome.build_success())
 
     assert not completion.future.done()
+
+
+def test_a_preflight_that_cannot_read_the_network_fails_the_run_rather_than_stranding_it(
+    run_store: DurableRunStore,
+    networks: NetworkWarehouse,
+    projects: ProjectWarehouse,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    executor = _RecordingExecutor(run_store)
+    runner = _runner_dispatching_to(run_store, executor, networks, projects)
+
+    def _refuse(*_args: object, **_kwargs: object) -> None:
+        raise OSError("database is locked")
+
+    monkeypatch.setattr(networks, "get_record", _refuse)
+
+    # Act
+    run_id = runner.solve(BASELINE_REQUEST)
+
+    # Assert
+    outcome = runner.get_latest_job(run_id).outcome
+    assert outcome is not None
+    assert outcome.failure_reason is FailureReason.DISPATCH_ERROR
+    assert executor.calls == []

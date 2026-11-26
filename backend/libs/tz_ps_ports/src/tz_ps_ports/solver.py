@@ -281,6 +281,27 @@ class SolveOptionsBuilder(Protocol):
         ...
 
 
+@runtime_checkable
+class ProvisioningGuide(Protocol):
+    """A solver that can say how to provision its runtime on this machine."""
+
+    def find_provisioning_remedy(self) -> str | None:
+        """The remedy for a runtime that is not provisioned, such as the command that
+        provisions it, or None when there is nothing to say. Side-effect free."""
+        ...
+
+
+@runtime_checkable
+class StoppableSolver(Protocol):
+    """A solver that starts something which outlives a solve unless it is ended."""
+
+    def stop(self) -> None:
+        """End everything this solver started that still runs, and return once it has ended
+        or the solver's own grace period has passed. Record no outcome: a stop is not a
+        cancel, and the durable runner solves a stopped run again when it next starts."""
+        ...
+
+
 SolverFactory = Callable[[SolverDependencies], Solver]
 """Creates one solver, given everything it needs for every solve it will run.
 

@@ -30,6 +30,7 @@ from tz_ps_models import (
     Outcome,
     RecordResult,
     Run,
+    RunInput,
     RunMeasurements,
     RunMethod,
     RunResult,
@@ -40,6 +41,7 @@ from tz_ps_models import (
     StoredVersionInput,
     VersionId,
 )
+from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_ports import Executor, SolveOptionsBuilder, SolverDependencies
 
 from tz_ps_runner.errors import (
@@ -122,8 +124,46 @@ class Runner:
         _validate_run_request(request)
         submission = self.runs.submit(request, idempotency_key=idempotency_key)
         if submission.is_new or self._is_awaiting_dispatch(submission.job_id):
-            self._dispatch(submission.job_id, request)
+            self._submit_unless_refused(submission.job_id, request)
         return submission.run_id
+
+    def _submit_unless_refused(self, job_id: str, request: RunRequest) -> None:
+        try:
+            problems = self._list_solve_problems(request.input)
+        except Exception as failure:
+            logger.exception("could not check job %r before dispatch", job_id)
+            self.record_outcome(
+                job_id,
+                Outcome.build_failure(
+                    FailureReason.DISPATCH_ERROR, detail=f"{type(failure).__name__}: {failure}"
+                ),
+            )
+            return
+        if problems:
+            self.record_outcome(
+                job_id, Outcome.build_failure(FailureReason.INVALID, detail="; ".join(problems))
+            )
+            return
+        self._dispatch(job_id, request)
+
+    def _list_solve_problems(self, input: RunInput) -> list[str]:
+        """Reads the model only for a framework that declares checks of its own: the read
+        makes a Python object of every number the version holds."""
+        if not isinstance(input, StoredVersionInput):
+            # The worker refuses a run that reads a handover.
+            return []
+        network = input.network
+        key = NetworkKey(project=network.project, name=network.name)
+        try:
+            record = self.networks.get_record(key, version_id=network.version_id)
+            framework = get_framework_or_fallback(record.framework_name)
+            if not _has_solve_checks_of_its_own(framework):
+                return []
+            model = self.networks.get_version(key, version_id=network.version_id).network
+        except (NetworkNotFoundError, VersionNotFoundError):
+            # The worker reports a network that is gone, as it does for one deleted later.
+            return []
+        return framework.list_solve_problems(model)
 
     def build_solve_options(self, framework_name: str) -> SolveOptions:
         """The options of the framework's default method, as its solver on this machine
@@ -180,6 +220,9 @@ class Runner:
 
     def get_latest_job(self, run_id: str) -> Job:
         return self.runs.get_latest_job(run_id)
+
+    def get_job(self, job_id: str) -> Job:
+        return self.runs.get_job(job_id)
 
     def get_run(self, run_id: str) -> Run:
         return self.runs.get(run_id)
@@ -412,6 +455,10 @@ class Runner:
         )
         self._set_waiter_result(job_id)
         return record_result
+
+
+def _has_solve_checks_of_its_own(framework: Framework) -> bool:
+    return type(framework).list_solve_problems is not Framework.list_solve_problems
 
 
 def _validate_run_request(request: RunRequest) -> None:

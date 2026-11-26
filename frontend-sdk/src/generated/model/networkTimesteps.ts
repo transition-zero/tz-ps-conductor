@@ -63,6 +63,15 @@ export interface NetworkTimesteps {
      */
   timesteps: string[];
   /**
+     * How long each timestep lasts, as an ISO 8601 duration of days, hours,
+     * minutes and seconds, such as `PT1H` or `P1D`. A zero, negative or calendar
+     * duration is refused. Given, every label must be a timestamp and the labels
+     * must ascend. Left out or null, the network's resolution is kept when the
+     * labels are unchanged, and dropped when they change.
+     * @nullable
+     */
+  resolution?: string | null;
+  /**
      * The new axis's snapshot weightings, as `SnapshotWeightings.weightings`
      * takes them. Left out, each weighting is 1 at every new snapshot. With
      * the axis the network already holds, they replace its weightings.

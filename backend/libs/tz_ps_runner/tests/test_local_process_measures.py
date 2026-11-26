@@ -16,6 +16,7 @@ from tz_ps_testing import solve_process_stand_ins as stand_ins
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 _POLL_SECONDS = 0.01
+_GRACE_SECONDS = 2.0
 
 
 class _Inner:
@@ -43,6 +44,7 @@ def _solver(
         tmp_path / "work",
         stand_ins.ROOMY_MEMORY_LIMIT_BYTES,
         _POLL_SECONDS,
+        _GRACE_SECONDS,
         build_prepared_measures,
     )
     return LocalProcessSolver(inner or _InnerWritingMeasures(), settings)

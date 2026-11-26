@@ -811,3 +811,26 @@ class TestARecordedAttemptDoesNotGrowWithTheNetwork:
         large = len(pickle.dumps(self._network_of("large", self._LARGE)))
 
         assert large > 100 * small
+
+
+def test_a_started_job_whose_outcome_is_already_recorded_writes_no_version(
+    runner: Runner, run_id: str, stored_network: NetworkRef, networks: NetworkWarehouse
+) -> None:
+    # Arrange
+    runner.solvers.add_solver(_Solver("ok"))
+    job_id = runner.runs.create_job(run_id)
+    runner.runs.mark_running(job_id)
+    recorded = Outcome.build_failure(FailureReason.SOLVER_ERROR, detail="recorded first")
+    runner.runs.record_outcome(job_id, recorded)
+    key = NetworkKey(project=stored_network.project, name=stored_network.name)
+    versions_before = networks.list_versions(key)
+
+    # Act
+    attempt = runner.worker.solve(
+        SolveTask(job_id, StoredVersionInput(network=stored_network), NewVersionTarget(), {}, 2)
+    )
+    published = runner.worker.publish(job_id, attempt)
+
+    # Assert
+    assert (published.outcome, published.output_version_id) == (recorded, None)
+    assert networks.list_versions(key) == versions_before

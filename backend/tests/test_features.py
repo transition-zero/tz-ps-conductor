@@ -51,6 +51,7 @@ from tests.steps.network_derived_values import *  # noqa: F401, F403
 from tests.steps.network_descriptions import *  # noqa: F401, F403
 from tests.steps.network_file_uploads import *  # noqa: F401, F403
 from tests.steps.network_renames import *  # noqa: F401, F403
+from tests.steps.network_resolution import *  # noqa: F401, F403
 from tests.steps.network_results_run import *  # noqa: F401, F403
 from tests.steps.network_results_without_series import *  # noqa: F401, F403
 from tests.steps.network_timestep_slices import *  # noqa: F401, F403
@@ -67,6 +68,7 @@ from tests.steps.pypsa_fix_methods import *  # noqa: F401, F403
 from tests.steps.pypsa_power_flow import *  # noqa: F401, F403
 from tests.steps.pypsa_time_series import *  # noqa: F401, F403
 from tests.steps.response_compression import *  # noqa: F401, F403
+from tests.steps.run_cancellation import *  # noqa: F401, F403
 from tests.steps.run_cancellations import *  # noqa: F401, F403
 from tests.steps.run_comparisons import *  # noqa: F401, F403
 from tests.steps.run_details import *  # noqa: F401, F403
@@ -82,6 +84,7 @@ from tests.steps.series_patch import *  # noqa: F401, F403
 from tests.steps.series_reads import *  # noqa: F401, F403
 from tests.steps.series_values import *  # noqa: F401, F403
 from tests.steps.solve_options import *  # noqa: F401, F403
+from tests.steps.solve_preflight import *  # noqa: F401, F403
 from tests.steps.solve_processes import *  # noqa: F401, F403
 from tests.steps.telemetry_setup import *  # noqa: F401, F403
 from tests.steps.typed_component_access import *  # noqa: F401, F403

@@ -57,6 +57,7 @@ from tz_ps_models import (
     SeriesSelection,
     VersionId,
     VersionInfo,
+    normalise_timesteps,
     parse_network_no_series,
     parse_network_without_series,
 )
@@ -96,6 +97,7 @@ from tz_ps_composer.series_patch import (
     build_series_change,
 )
 from tz_ps_composer.series_read import NetworkSeriesRead, build_selection
+from tz_ps_composer.time_axis import validate_time_axis
 from tz_ps_composer.timestep_slices import build_kept_indices
 from tz_ps_composer.version_comparison import VersionComparison, build_version_comparison
 
@@ -1046,15 +1048,16 @@ class Project:
         name: str,
         timesteps: Sequence[str],
         *,
+        resolution: str | None = None,
         title: str,
         description: str = "",
         expected_version_id: VersionId | None = None,
         snapshot_weightings: Mapping[str, Sequence[float]] | None = None,
     ) -> VersionInfo:
-        """Replace the time axis of one of this project's networks, as the
-        ``Network.timesteps`` setter does, dropping the results. Labels that name the
-        timesteps already held, by ``find_unmatched_timestep``, write nothing and answer the
-        current version.
+        """Replace the time axis of one of this project's networks, as
+        ``Network.set_time_axis`` does, dropping the results. Labels that name the
+        timesteps already held, by ``find_unmatched_timestep``, with no other resolution,
+        write nothing and answer the current version.
 
         A new axis weighs each snapshot 1, unless ``snapshot_weightings`` names other
         values, which are set as the ``Network.snapshot_weightings`` setter sets them.
@@ -1064,14 +1067,19 @@ class Project:
         Whether a series is in the way is read off the document, so a refusal loads no
         number. A stale ``expected_version_id`` raises VersionConflictError before that
         check, so a client re-reads before it is told about series it may not see.
-        Raises TimestepsHaveSeriesError while the network holds an input series,
-        InvalidSnapshotWeightingsError before anything is written, and otherwise what
-        ``save_network`` raises.
+        Raises TimeAxisRefusedError for a time axis a resolution does not admit,
+        TimestepsHaveSeriesError while an input series holds the count of timesteps, or
+        any change with no resolution, InvalidSnapshotWeightingsError before anything is
+        written, and otherwise what ``save_network`` raises.
         """
         index = self.get_series_index(name)
         current = index.record.version.version_id
         held = index.record.timesteps
-        if len(timesteps) == len(held) and find_unmatched_timestep(timesteps, held) is None:
+        if (
+            len(timesteps) == len(held)
+            and find_unmatched_timestep(timesteps, held) is None
+            and resolution in (None, index.record.resolution)
+        ):
             if snapshot_weightings is None:
                 return index.record.version
             return self.update_snapshot_weightings(
@@ -1083,10 +1091,12 @@ class Project:
             )
         if expected_version_id is not None and expected_version_id != current:
             raise VersionConflictError(index.record.key, expected_version_id, current)
-        if index.series:
+        if resolution is not None:
+            validate_time_axis(normalise_timesteps(tuple(timesteps)), resolution)
+        if index.series and (resolution is None or len(timesteps) != len(index.record.timesteps)):
             raise TimestepsHaveSeriesError(tuple(held.identity for held in index.series))
         network = self.get_network(name)
-        network.timesteps = timesteps
+        network.set_time_axis(timesteps, resolution=resolution)
         if snapshot_weightings is not None:
             network.snapshot_weightings = snapshot_weightings
         # Guarded on the version the series check read, so a series written since

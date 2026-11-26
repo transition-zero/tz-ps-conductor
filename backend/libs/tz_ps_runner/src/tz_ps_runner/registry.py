@@ -13,7 +13,7 @@ import logging
 from collections.abc import Callable, Iterable
 
 from tz_ps_models import NamedModel
-from tz_ps_ports import Solver, SolverDependencies, SolverFactory
+from tz_ps_ports import Solver, SolverDependencies, SolverFactory, StoppableSolver
 
 from tz_ps_runner.errors import UnknownSolverError
 
@@ -85,6 +85,16 @@ class SolverRegistry:
                 self.add_solver(created if self._adapt is None else self._adapt(created))
             except Exception:
                 logger.exception("skipping solver plugin %r", entry_point.name)
+
+    def stop(self) -> None:
+        """Stop each solver that is a StoppableSolver, each in turn, so one that fails does
+        not keep another's processes running."""
+        for solver in list(self._by_framework.values()):
+            if isinstance(solver, StoppableSolver):
+                try:
+                    solver.stop()
+                except Exception:
+                    logger.exception("could not stop the %s solver", solver.framework)
 
     def clear_solvers(self) -> None:
         """Drop all registered solvers and let discovery run again. For tests."""

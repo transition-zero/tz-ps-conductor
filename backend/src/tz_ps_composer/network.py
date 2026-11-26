@@ -89,6 +89,7 @@ from tz_ps_composer.errors import (
 )
 from tz_ps_composer.logging_config import NetworkFileWarningHandler, add_log_handler
 from tz_ps_composer.numeric_attributes import list_boolean_failures, validate_numeric_attributes
+from tz_ps_composer.time_axis import validate_time_axis
 from tz_ps_composer.timestep_slices import build_kept_indices
 
 if TYPE_CHECKING:
@@ -1129,8 +1130,8 @@ class Network:
 
         While the network holds an input series, any change raises
         TimestepsHaveSeriesError, a subset included: every series is aligned to the axis
-        by position. An output series does not hold it, and a change drops the results.
-        A change also weighs each new snapshot 1.
+        by position. An output series does not hold it, and a change drops the results
+        and the resolution. A change also weighs each new snapshot 1.
         """
         normalised = normalise_timesteps(timesteps)
         held_timesteps = self._model.timesteps
@@ -1142,6 +1143,7 @@ class Network:
             raise TimestepsHaveSeriesError(tuple(held))
         self._model.snapshot_weightings = {}
         self._model.timesteps = normalised
+        self._model.resolution = None
         self._model.clear_results()
 
     def slice_timesteps(self, keep: Sequence[str]) -> None:
@@ -1179,6 +1181,41 @@ class Network:
         # A string is passed on unchanged so the setter refuses it: tuple() would split it
         # into one timestep per character.
         self.timesteps = index if isinstance(index, (str, bytes)) else tuple(index)
+        return self
+
+    @property
+    def resolution(self) -> str | None:
+        """How long each timestep lasts, as an ISO 8601 duration such as ``PT1H``."""
+        return self._model.resolution
+
+    def set_time_axis(
+        self, snapshots: Iterable[object], *, resolution: str | None = None
+    ) -> Network:
+        """With no ``resolution``, the ``timesteps`` setter. With one, every snapshot must be
+        a timestamp, they must ascend, and ``resolution`` must be a positive fixed duration
+        of days, hours, minutes and seconds, or TimeAxisRefusedError is raised. Every series
+        is then kept by position, so while an input series is held the count of snapshots
+        may not change (TimestepsHaveSeriesError), and the resolution alone always may."""
+        if resolution is None:
+            return self.set_timesteps(snapshots)
+        normalised = normalise_timesteps(
+            snapshots if isinstance(snapshots, (str, bytes)) else tuple(snapshots)
+        )
+        validate_time_axis(normalised, resolution)
+        held_timesteps = self._model.timesteps
+        # As the setter does: labels that name the held timesteps keep them as written.
+        if len(normalised) == len(held_timesteps) and (
+            find_unmatched_timestep(normalised, held_timesteps) is None
+        ):
+            if resolution == self._model.resolution:
+                return self
+        else:
+            if len(normalised) != len(held_timesteps) and (held := self._model.list_input_series()):
+                raise TimestepsHaveSeriesError(tuple(held))
+            self._model.snapshot_weightings = {}
+            self._model.timesteps = normalised
+        self._model.resolution = resolution
+        self._model.clear_results()
         return self
 
     def solve(

@@ -30,6 +30,7 @@ from tz_ps_ports.solver import (
     MeasuresRequest,
     MeasuresRequestRecord,
     MeasuresWriter,
+    ProvisioningGuide,
     SolveCancellation,
     SolvedResponse,
     SolveErrorResponse,
@@ -42,6 +43,7 @@ from tz_ps_ports.solver import (
     SolveResponse,
     SolverFactory,
     SolverLog,
+    StoppableSolver,
     TransientSolveErrorResponse,
 )
 from tz_ps_ports.step_recorder import InProcessStepRecorder, StepRecorder
@@ -59,6 +61,8 @@ __all__ = [
     "StoredObject",
     "Solver",
     "SolveOptionsBuilder",
+    "ProvisioningGuide",
+    "StoppableSolver",
     "SolverFactory",
     "SolverDependencies",
     "SolveRequest",

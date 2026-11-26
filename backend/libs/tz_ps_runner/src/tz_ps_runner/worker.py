@@ -27,6 +27,7 @@ from tz_ps_models import (
     HandoverInput,
     HandoverKeys,
     HandoverTarget,
+    Job,
     JobStatus,
     LogLine,
     MethodPrecondition,
@@ -55,6 +56,7 @@ from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import (
     NetworkHandover,
+    ProvisioningGuide,
     Published,
     SolveAttempt,
     SolveCancelledError,
@@ -243,7 +245,11 @@ class JobLifecycle(Protocol):
 
     def get_job_status(self, job_id: str) -> JobStatus: ...
 
-    def mark_running(self, job_id: str) -> JobStatus: ...
+    def get_job(self, job_id: str) -> Job: ...
+
+    def mark_running(self, job_id: str) -> JobStatus:
+        """RUNNING, or the job's terminal status when it already finished."""
+        ...
 
     def mark_publishing(self, job_id: str) -> JobStatus: ...
 
@@ -395,8 +401,8 @@ class LocalSolveWorker:
         record = self._read_the_record(key, version_id)
         solver = self._get_solver(record.framework_name)
         read_from = self._get_version_to_read(run, key, record, version_id)
-        if self._mark_running(task, record.framework_name) is JobStatus.CANCELLED:
-            return self._discard_the_cancelled_attempt(task.job_id)
+        if (ended := self._mark_running(task, record.framework_name)) is not None:
+            return ended
         input_handover = self._write_the_input(task, key, read_from)
         request = self._build_solve_request(task, run, input_handover)
         return self._solve_unless_cancelled(task.job_id, solver, request)
@@ -409,8 +415,8 @@ class LocalSolveWorker:
         solver = self._get_solver(input.framework)
         with _report_a_storage_failure():
             run = self._lifecycle.get_run_of_job(task.job_id)
-        if self._mark_running(task, input.framework) is JobStatus.CANCELLED:
-            return self._discard_the_cancelled_attempt(task.job_id)
+        if (ended := self._mark_running(task, input.framework)) is not None:
+            return ended
         input_handover = self._handover.build_handover_from_record(input.keys)
         request = self._build_solve_request(task, run, input_handover)
         return self._solve_unless_cancelled(task.job_id, solver, request)
@@ -419,12 +425,18 @@ class LocalSolveWorker:
         with _report_a_storage_failure():
             return self._handover.find_missing_key(keys)
 
-    def _mark_running(self, task: SolveTask, framework: str) -> JobStatus:
+    def _mark_running(self, task: SolveTask, framework: str) -> SolveAttempt | None:
+        """None when the solve starts, else the attempt that ends the job."""
         with _report_a_storage_failure():
             status = self._lifecycle.mark_running(task.job_id)
-        if status is not JobStatus.CANCELLED:
-            logger.info("job %r attempt %d started on %r", task.job_id, task.attempt, framework)
-        return status
+            if status.is_terminal and status is not JobStatus.CANCELLED:
+                # Another path recorded the job's outcome before its solve started, so
+                # none starts.
+                return SolveAttempt(self._read_recorded_outcome(task.job_id))
+        if status is JobStatus.CANCELLED:
+            return self._discard_the_cancelled_attempt(task.job_id)
+        logger.info("job %r attempt %d started on %r", task.job_id, task.attempt, framework)
+        return None
 
     def _solve_unless_cancelled(
         self, job_id: str, solver: Solver, request: SolveRequest
@@ -513,11 +525,17 @@ class LocalSolveWorker:
             cancellation=_JobCancellation(self._lifecycle, task.job_id),
         )
 
+    def _read_recorded_outcome(self, job_id: str) -> Outcome:
+        outcome = self._lifecycle.get_job(job_id).outcome
+        assert outcome is not None, f"job {job_id!r} is terminal with no outcome"
+        return outcome
+
     def publish(self, job_id: str, attempt: SolveAttempt) -> Published:
         with set_log_context(job=job_id):
             try:
                 run = self._lifecycle.get_run_of_job(job_id)
                 status = self._lifecycle.mark_publishing(job_id)
+                recorded = self._lifecycle.get_job(job_id).outcome if status.is_terminal else None
             except Exception as failure:
                 # Escaping here would strand the job in RUNNING: the workflow never
                 # reaches its record step.
@@ -526,6 +544,11 @@ class LocalSolveWorker:
             with set_log_context(run=run.run_id):
                 if status is JobStatus.CANCELLED:
                     return Published(Outcome.build_cancelled(), None)
+                if recorded is not None:
+                    # Another path recorded the outcome first, and the first outcome wins:
+                    # like a preflight refusal, it writes no version and leaves the
+                    # network's status alone.
+                    return Published(recorded, None)
                 handovers = find_handover_run(run.input, run.target)
                 if handovers is not None:
                     return self._write_the_target(job_id, run, handovers, attempt)
@@ -706,6 +729,12 @@ class LocalSolveWorker:
         if not solver.is_provisioned():
             raise SolveError(
                 FailureReason.SOLVER_NOT_PROVISIONED,
-                detail=f"the {framework} solver runtime is not installed",
+                detail=_build_not_provisioned(framework, solver),
             )
         return solver
+
+
+def _build_not_provisioned(framework: str, solver: Solver) -> str:
+    detail = f"the {framework} solver runtime is not installed"
+    remedy = solver.find_provisioning_remedy() if isinstance(solver, ProvisioningGuide) else None
+    return detail if remedy is None else f"{detail}; {remedy}"

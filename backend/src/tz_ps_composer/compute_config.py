@@ -28,6 +28,7 @@ SOLVE_LIMIT_FLOOR_BYTES = 4_294_967_296
 """4 GiB: the least a solve gets by default, unless that is more than 80% of the visible
 memory. The 80% is fixed, whatever ``solve_memory_fraction`` is."""
 
+DEFAULT_SOLVE_GRACE_SECONDS = 30.0
 MEASURES_BACKFILL_PROCESSES = 1
 """The solve-sized process the measures backfill runs beside the solves, on a queue of its
 own, which each derived solve limit leaves room for."""
@@ -69,6 +70,10 @@ class ComputeConfig(Config):
     operating system stops the process."""
 
     solve_memory_limit_bytes: int | None = Field(default=None, ge=QUERY_LIMITS_PER_SOLVE_LIMIT)
+
+    solve_grace_seconds: float = Field(default=DEFAULT_SOLVE_GRACE_SECONDS, gt=0)
+    """How long a cancel or a stop waits after SIGTERM before it kills what a solve
+    started."""
 
     solve_memory_fraction: float = Field(default=0.8, ge=0.1, le=0.95)
     """The share of the visible memory that every running solve and the measures backfill

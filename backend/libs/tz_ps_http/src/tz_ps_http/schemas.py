@@ -294,6 +294,7 @@ class NetworkTimesteps(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     timesteps: Timesteps
+    resolution: StorableText | None = None
     snapshot_weightings: WeightingValuesByName | None = None
 
 
@@ -382,6 +383,7 @@ class Network(BaseModel):
     metadata: dict[str, MetadataValue] = {}
     results_run_id: str | None = None
     timesteps: list[str] = []
+    resolution: str | None = None
     description: str = ""
     constraints: list[Constraint] = []
     derived_values: list[DerivedValue] = []

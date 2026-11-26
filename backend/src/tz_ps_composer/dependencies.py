@@ -281,9 +281,13 @@ def run_measures_backfill() -> list[MeasuresWritten]:
 
 
 def stop_runner() -> None:
+    """DBOS stops first, so a solve the solvers' stop then ends records no outcome and is
+    solved again at the next start."""
     global _runner
     with _lock:
         stop_durable_runner()
+        if _runner is not None:
+            _runner.solvers.stop()
         _runner = None
 
 
@@ -433,6 +437,7 @@ def build_solve_process_settings(storage: StorageConfig) -> SolveProcessSettings
         work_directory=storage.resolved_root_path / SOLVE_PROCESS_DIRECTORY,
         memory_limit_bytes=build_memory_limits().solve_memory_limit_bytes,
         poll_seconds=get_config(DurableConfig).cancel_poll_seconds,
+        grace_seconds=get_config(ComputeConfig).solve_grace_seconds,
     )
 
 

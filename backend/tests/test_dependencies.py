@@ -890,7 +890,7 @@ def test_logging_is_configured_before_frameworks_are_discovered(
             Warehouse(Mock(), Mock()), Mock(), Mock(), Mock(), Mock(), stop=lambda: None
         ),
     )
-    monkeypatch.setattr(dependencies, "build_runner", lambda **_: object())
+    monkeypatch.setattr(dependencies, "build_runner", lambda **_: Mock())
     monkeypatch.setattr(dependencies, "_persistence", None)
     monkeypatch.setattr(dependencies, "_runner", None)
 
