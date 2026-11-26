@@ -4,8 +4,9 @@ import { useQuery } from "@tanstack/react-query";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetRunQueryOptions } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { type ReactNode, useId } from "react";
-import { useDuration } from "@/features/runs/use-duration";
+import { useDuration } from "@/components/elapsed";
 import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";
+import { EMISSIONS } from "@/features/visualisation/constants";
 import { valuesQueryOptions } from "@/features/visualisation/values-query";
 import { problemOf } from "@/lib/errors";
 import { useRelativeTime } from "@/lib/relative-time";
@@ -16,8 +17,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 const RUN_FIGURES = [
 	{
 		label: msg`CO₂`,
-		expression:
-			"sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions))",
+		expression: `sum(${EMISSIONS})`,
 		unit: "t",
 		scale: 1,
 	},

@@ -728,7 +728,6 @@ msgid "{from}–{to} of {count}"
 msgstr "{from}–{to} of {count}"
 
 #: src/components/elapsed.tsx
-#: src/features/runs/use-duration.ts
 msgid "{h}h {m}m"
 msgstr "{h}h {m}m"
 
@@ -831,7 +830,6 @@ msgid "{listed} names a unit other than its field's and is ignored."
 msgstr "{listed} names a unit other than its field's and is ignored."
 
 #: src/components/elapsed.tsx
-#: src/features/runs/use-duration.ts
 msgid "{m}m {s}s"
 msgstr "{m}m {s}s"
 
@@ -995,7 +993,6 @@ msgid "{runningCount} running"
 msgstr "{runningCount} running"
 
 #: src/components/elapsed.tsx
-#: src/features/runs/use-duration.ts
 msgid "{s}s"
 msgstr "{s}s"
 

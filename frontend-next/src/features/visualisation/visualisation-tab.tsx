@@ -114,7 +114,6 @@ function VisualisationTabCharts({
 	const counts = network.component_counts ?? {};
 	const charts = useChartList(network);
 	const [added, setAdded] = useState<string>();
-	// The card whose ⋯ menu takes focus after a Remove; null for Add chart.
 	// The cards, first match first, whose ⋯ menu takes focus once one mounts; with none
 	// showing, Add chart takes it.
 	const [focus, setFocus] = useState<readonly string[]>();

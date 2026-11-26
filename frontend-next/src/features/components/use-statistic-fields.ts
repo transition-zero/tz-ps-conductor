@@ -18,7 +18,7 @@ import {
 import { problemOf } from "@/lib/errors";
 import { toast } from "@/ui/toast";
 
-/** Whether a measure has rows for a type: a Store's capacity is its energy capacity, in MWh, so it has none of the capacity measures. */
+// A Store's capacity is its energy capacity, in MWh, so it has none of the capacity measures.
 export function isOffered(measure: string, componentType: string) {
 	return !(
 		componentType === "Store" &&

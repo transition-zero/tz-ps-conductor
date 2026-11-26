@@ -7,6 +7,8 @@ export const FACET_LIMIT = 12;
 export const X_LIMIT = 20;
 export const ZOOM_PAUSE = 350;
 export const RUNNING_CHARTS = 2;
+export const EMISSIONS =
+	"where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions)";
 
 type Preset = Omit<
 	ChartSettings,
@@ -98,8 +100,7 @@ const PYPSA: readonly Preset[] = [
 		value: {
 			id: "calculated:emissions",
 			name: "Emissions",
-			expression:
-				"where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions)",
+			expression: EMISSIONS,
 			unit: "t",
 		},
 		x: "carrier",
