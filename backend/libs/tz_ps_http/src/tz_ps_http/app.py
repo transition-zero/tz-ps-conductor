@@ -224,13 +224,13 @@ def _network_not_solved(exc: Exception) -> str:
     return cast(NetworkNotSolvedError, exc).summary
 
 
-def _output_not_kept(exc: Exception) -> str:
+def _build_output_not_kept_detail(exc: Exception) -> str:
     # ``str(exc)`` names an object store key, which is server layout, and tells a Python
     # caller to save an output; the request already names the run and the step.
     return "the run kept no network of this step, so there is none to save"
 
 
-def _outputs_expired(exc: Exception) -> str:
+def _build_outputs_expired_detail(exc: Exception) -> str:
     # ``str(exc)`` tells a Python caller to save an output, which this route cannot do.
     return "the outputs of this run were deleted a cache time after their last use"
 
@@ -549,7 +549,10 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         409, "workflow-run-unreadable", "The server cannot read the code of this run"
     ),
     StepOutputNotKeptError: Problem(
-        409, "step-output-not-kept", "The run kept no output of this step", _output_not_kept
+        409,
+        "step-output-not-kept",
+        "The run kept no output of this step",
+        _build_output_not_kept_detail,
     ),
     StepPreviewNotFoundError: Problem(404, "step-preview-not-found", "This step has no preview"),
     StepOutputNotRecordedError: Problem(
@@ -559,7 +562,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         410,
         "step-output-expired",
         "The outputs of this run are no longer available",
-        _outputs_expired,
+        _build_outputs_expired_detail,
     ),
     NetworkNotInOutputError: Problem(
         422, "network-not-in-output", "The output of this step holds no one network"
