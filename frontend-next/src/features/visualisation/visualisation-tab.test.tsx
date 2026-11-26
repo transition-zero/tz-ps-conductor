@@ -21,6 +21,7 @@ import {
 	getGetFrameworkComponentTypeMockHandler,
 	getGetFrameworkMeasuresMockHandler,
 	getListFrameworkComponentTypesMockHandler,
+	getListFrameworkMethodsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getGetRunResponseMock } from "@tz-ps-conductor/sdk/generated/runs/runs.faker";
 import { getGetRunMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
@@ -349,6 +350,8 @@ beforeEach(() => {
 		},
 	);
 	server.use(
+		// A pointer over the Solve tab preloads its route, which reads the solve methods.
+		getListFrameworkMethodsMockHandler({ items: [] }),
 		getGetNetworkMockHandler(({ request }) => {
 			const asked = new URL(request.url).searchParams.get("version");
 			return asked === null ? current : { ...current, version_id: asked };
