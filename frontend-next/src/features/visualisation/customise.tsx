@@ -1,6 +1,7 @@
 import type { I18n } from "@lingui/core";
 import { useLingui } from "@lingui/react/macro";
 import type { Shape } from "@tz-ps-conductor/sdk/expressions/check";
+import { namedReferences } from "@tz-ps-conductor/sdk/expressions/names";
 import type {
 	ComponentTypeDescription,
 	ComponentTypeSummary,
@@ -8,7 +9,7 @@ import type {
 	MeasureDescription,
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { type ReactNode, type Ref, useId, useState } from "react";
+import { type ReactNode, type RefObject, useId, useState } from "react";
 import {
 	type ChartWindow,
 	RESOLUTION_NAMES,
@@ -88,7 +89,7 @@ export interface CustomiseProps {
 	// An earlier version's: its formula panel is read-only, with no Write a formula….
 	readOnly?: boolean;
 	defaultOpen?: boolean;
-	triggerRef?: Ref<HTMLButtonElement>;
+	triggerRef?: RefObject<HTMLButtonElement | null>;
 }
 
 const NONE = "";
@@ -157,8 +158,17 @@ export function Customise(props: CustomiseProps) {
 				open={writing !== undefined}
 				formula={writing?.formula}
 				readOnly={readOnly}
+				finalFocus={props.triggerRef}
 				refusal={(expression) =>
-					!solved && readsResults(expression, catalogue.descriptions)
+					!solved &&
+					// A type the catalogue lacks may be read for its results alone.
+					(readsResults(expression, catalogue.descriptions) ||
+						namedReferences(expression).some(
+							({ type }) =>
+								!catalogue.descriptions.some(
+									({ component_type }) => component_type === type.name,
+								),
+						))
 						? t`Reads results; solve this version first.`
 						: undefined
 				}

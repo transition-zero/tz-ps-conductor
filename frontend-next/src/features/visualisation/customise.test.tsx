@@ -1235,6 +1235,7 @@ test("a formula that reads results keeps Apply off on an unsolved version, and s
 
 test("a written formula over a type the network lacks keeps its card, which asks for it", async () => {
 	// Arrange
+	solved();
 	current = { ...current, component_counts: { generators: 1423, carriers: 2 } };
 	await renderWithRouter({ initialLocation: PAGE });
 	const panel = await writeFormula("Installed capacity by carrier");
@@ -1335,4 +1336,107 @@ test("a formula over time written on a pie keeps it off the time axis", async ()
 	expect(
 		sent("Generator.p_max_pu * 2").map(({ group_by }) => group_by?.[0]),
 	).not.toContain("time");
+});
+
+test("on an unsolved version a formula over a type the network lacks keeps Apply off, as it may read results", async () => {
+	// Arrange
+	current = { ...current, component_counts: { generators: 1423, carriers: 2 } };
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await writeFormula("Installed capacity by carrier");
+
+	// Act
+	await userEvent.type(
+		within(panel).getByRole("textbox", { name: "Name" }),
+		"Line flow",
+	);
+	await userEvent.type(
+		within(panel).getByRole("textbox", { name: "Expression" }),
+		"Line.p0",
+	);
+
+	// Assert
+	expect(
+		await within(panel).findByText("Reads results; solve this version first."),
+	).toBeTruthy();
+	expect(
+		within(panel).getByRole("button", { name: "Apply to chart" }),
+	).toBeDisabled();
+});
+
+test("a written unit labels the chart, not the unit the server answers", async () => {
+	// Arrange
+	respond = (body) => ({ ...answer(body), unit: "MW" });
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await writeFormula("Installed capacity by carrier");
+	await userEvent.type(
+		within(panel).getByRole("textbox", { name: "Unit" }),
+		"MW installed",
+	);
+
+	// Act
+	await apply(panel, "Capacity", "Generator.p_nom");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("region", { name: "Installed capacity by carrier" }),
+		).toBeNull(),
+	);
+	const [heading] = screen.getAllByRole("heading", { level: 2 });
+	const chart = await card(heading?.textContent ?? "");
+	expect(await within(chart).findByText("MW installed")).toBeTruthy();
+	expect(within(chart).queryByText("MW")).toBeNull();
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Show data" }),
+	);
+	const headers = await within(chart).findAllByRole("columnheader");
+	expect(
+		headers.some((header) => /MW installed/.test(header.textContent ?? "")),
+	).toBe(true);
+});
+
+test("on an earlier version the Value list offers no Write a formula…, and Edit formula opens with no Apply", async () => {
+	// Arrange
+	solved();
+	await renderWithRouter({
+		initialLocation: "/projects/gb/networks/zonal/versions/v6/visualisation",
+	});
+	const popover = await customise("Curtailment by carrier");
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await screen.findByRole("listbox");
+	expect(screen.queryByRole("button", { name: /Write a formula…/ })).toBeNull();
+	await userEvent.keyboard("{Escape}");
+
+	// Act
+	await userEvent.click(
+		within(popover).getByRole("button", { name: "Edit formula" }),
+	);
+
+	// Assert
+	const panel = await screen.findByRole("dialog", { name: "Formula" });
+	expect(
+		within(panel).queryByRole("button", { name: "Apply to chart" }),
+	).toBeNull();
+});
+
+test("closing the formula panel returns focus to Customise", async () => {
+	// Arrange
+	solved();
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Curtailment by carrier");
+	const popover = await customise("Curtailment by carrier");
+	await userEvent.click(
+		within(popover).getByRole("button", { name: "Edit formula" }),
+	);
+	const panel = await screen.findByRole("dialog", { name: "Edit formula" });
+
+	// Act
+	await userEvent.click(within(panel).getByRole("button", { name: "Cancel" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			within(chart).getByRole("button", { name: /^Customise/ }),
+		).toHaveFocus(),
+	);
 });

@@ -325,7 +325,7 @@ export function chartView(
 					negative: [0],
 				})),
 				positions: { kind: "groups", names: [""] },
-				unit: answer.unit ?? settings.value?.unit ?? null,
+				unit: settings.value?.unit ?? answer.unit ?? null,
 			},
 			keys: answer.keys,
 			time: answer.time,
@@ -372,7 +372,7 @@ export function chartView(
 		props: {
 			entries: inOrder(legend),
 			positions,
-			unit: answer.unit ?? settings.value?.unit ?? null,
+			unit: settings.value?.unit ?? answer.unit ?? null,
 			facets: facetKey
 				? {
 						panels: panelLabels.flatMap((title, index) => {
@@ -439,7 +439,7 @@ export function dataTable(
 	const shown = used(colour);
 	const aggregate = i18n._(AGGREGATES[settings.aggregate]);
 	const name = settings.value?.name ?? "";
-	const unit = answer.unit ?? settings.value?.unit ?? null;
+	const unit = settings.value?.unit ?? answer.unit ?? null;
 	const heads = colour
 		? shown.map((group) => colourLabels[group] ?? "")
 		: [i18n._(msg`${aggregate} ${name}`)];

@@ -9,7 +9,7 @@ import {
 	checkNetworkDerivedValues,
 	getCheckNetworkDerivedValuesUrl,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { useEffect, useId, useState } from "react";
+import { type RefObject, useEffect, useId, useState } from "react";
 import { BOXED } from "@/features/component-panel/constants";
 import { FloatingField } from "@/features/forms/floating-field";
 import type { Formula } from "@/features/visualisation/utils";
@@ -42,6 +42,8 @@ export interface FormulaPanelProps {
 	readOnly: boolean;
 	// Why the version cannot chart a formula the check passes, such as one reading results.
 	refusal?: (expression: string) => string | undefined;
+	// Where focus goes on close, as the control that opened the panel may be gone.
+	finalFocus?: RefObject<HTMLElement | null>;
 	onOpenChange: (open: boolean) => void;
 	onApply: (formula: Formula) => void;
 }
@@ -49,11 +51,12 @@ export interface FormulaPanelProps {
 export function FormulaPanel({
 	open,
 	onOpenChange,
+	finalFocus,
 	...props
 }: FormulaPanelProps) {
 	return (
 		<Drawer open={open} onOpenChange={onOpenChange} swipeDirection="right">
-			<DrawerContent>
+			<DrawerContent finalFocus={finalFocus}>
 				{open && (
 					<FormulaPanelForm {...props} onClose={() => onOpenChange(false)} />
 				)}
