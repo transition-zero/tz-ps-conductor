@@ -1,3 +1,10 @@
+import {
+	Accessibility,
+	type DragEndEvent,
+	type Draggable,
+	type DragOverEvent,
+	type DragStartEvent,
+} from "@dnd-kit/dom";
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { useLingui } from "@lingui/react/macro";
@@ -71,11 +78,25 @@ export function VisualisationTab({
 }
 
 function VisualisationTabCharts({ network }: { network: Network }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const { project, name, framework } = network;
 	const counts = network.component_counts ?? {};
 	const charts = useChartList(network);
 	const [added, setAdded] = useState<string>();
+	// The card whose ⋯ menu takes focus after a Remove; null for Add chart.
+	const [focus, setFocus] = useState<string | null>();
+	const addRef = useRef<HTMLButtonElement>(null);
+	useEffect(() => {
+		if (focus === undefined) return;
+		const target =
+			focus === null
+				? addRef.current
+				: document.querySelector<HTMLElement>(
+						`[data-chart-id="${focus}"] [aria-haspopup="menu"]`,
+					);
+		target?.focus();
+		setFocus(undefined);
+	});
 	const solved = network.results_run_id != null;
 	const summaries = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(framework),
@@ -121,7 +142,7 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 	const add = () => setAdded(addChart(network));
 	const empty = (
 		<div className="flex flex-wrap items-center gap-2">
-			<Button variant="outline" onClick={add}>
+			<Button ref={addRef} variant="outline" onClick={add}>
 				<PlusIcon />
 				{t`Add chart`}
 			</Button>
@@ -179,9 +200,45 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 		);
 	};
 	if (shown.length === 0) return empty;
+	const total = shown.length;
+	const said = (
+		source: Draggable | null,
+		say: (title: string, at: number) => string,
+	) => {
+		if (!isSortable(source)) return undefined;
+		const settings = shown.find(({ id }) => id === source.id);
+		return settings && say(titleOf(i18n, settings), source.index + 1);
+	};
+	const accessibility = Accessibility.configure({
+		screenReaderInstructions: {
+			draggable: t`To pick up a chart, press Space or Enter. Move it with the arrow keys, then press Space or Enter to drop it, or Escape to cancel.`,
+		},
+		announcements: {
+			dragstart: ({ operation: { source } }: DragStartEvent) =>
+				said(
+					source,
+					(title, at) => t`Picked up ${title}, at position ${at} of ${total}.`,
+				),
+			// Over itself, as at the start of a drag, says nothing, as dnd-kit's own does.
+			dragover: ({ operation: { source, target } }: DragOverEvent) =>
+				target?.id === source?.id
+					? undefined
+					: said(
+							source,
+							(title, at) => t`${title} is at position ${at} of ${total}.`,
+						),
+			dragend: ({ operation: { source }, canceled }: DragEndEvent) =>
+				said(source, (title, at) =>
+					canceled
+						? t`${title} was put back at position ${at} of ${total}.`
+						: t`${title} dropped at position ${at} of ${total}.`,
+				),
+		},
+	});
 	return (
 		<>
 			<DragDropProvider
+				plugins={(defaults) => [...defaults, accessibility]}
 				onDragEnd={({ operation: { source }, canceled }) => {
 					if (canceled || !isSortable(source)) return;
 					const from = shown[source.initialIndex];
@@ -199,6 +256,7 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 									key={`${network.version_id}/${settings.id}`}
 									index={index}
 									added={settings.id === added}
+									onOpened={() => setAdded(undefined)}
 									project={project}
 									name={name}
 									network={network}
@@ -216,7 +274,10 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 										onMoveDown:
 											next && (() => moveChart(network, settings.id, next.id)),
 										onDuplicate: () => duplicateChart(network, settings.id),
-										onRemove: () => removeChart(network, settings.id),
+										onRemove: () => {
+											removeChart(network, settings.id);
+											setFocus((next ?? previous)?.id ?? null);
+										},
 									}}
 								/>
 							);
@@ -225,7 +286,7 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 				</div>
 			</DragDropProvider>
 			<div>
-				<Button variant="outline" onClick={add}>
+				<Button ref={addRef} variant="outline" onClick={add}>
 					<PlusIcon />
 					{t`Add chart`}
 				</Button>
@@ -237,11 +298,13 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 function VisualisationTabChart({
 	index,
 	added,
+	onOpened,
 	actions,
 	...props
-}: Omit<ChartCardProps, "handle" | "menu" | "customising"> & {
+}: Omit<ChartCardProps, "handle" | "menu" | "defaultOpen"> & {
 	index: number;
 	added: boolean;
+	onOpened: () => void;
 	actions: Omit<ChartCardMenuProps, "title" | "onReset">;
 }) {
 	const { t, i18n } = useLingui();
@@ -250,8 +313,10 @@ function VisualisationTabChart({
 	const element = useRef<HTMLDivElement | null>(null);
 	const { ref, handleRef } = useSortable({ id, index });
 	useEffect(() => {
-		if (added) element.current?.scrollIntoView({ block: "nearest" });
-	}, [added]);
+		if (!added) return;
+		element.current?.scrollIntoView({ block: "nearest" });
+		onOpened();
+	}, [added, onOpened]);
 	return (
 		<div
 			ref={(node) => {
@@ -263,7 +328,7 @@ function VisualisationTabChart({
 		>
 			<ChartCard
 				{...props}
-				customising={added}
+				defaultOpen={added}
 				handle={
 					<Button
 						ref={handleRef}

@@ -14,12 +14,9 @@ export interface ChartCardMenuProps {
 	title: string;
 	width: ChartSettings["width"];
 	onWidth: (width: ChartSettings["width"]) => void;
-	// Absent on the first card.
 	onMoveUp?: () => void;
-	// Absent on the last card.
 	onMoveDown?: () => void;
 	onDuplicate: () => void;
-	// Present only on a default chart whose options changed.
 	onReset?: () => void;
 	onRemove: () => void;
 }

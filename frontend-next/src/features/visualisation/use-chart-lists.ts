@@ -27,8 +27,11 @@ export const useChartLists = create<{ lists: Lists }>()(
 	}),
 );
 
+// One array, so a selector that falls back to it returns the same value each time.
+const NO_CHARTS: readonly ChartSettings[] = [];
+
 export const defaultsFor = (framework: string): readonly ChartSettings[] =>
-	framework.toLowerCase() === "pypsa" ? DEFAULT_CHARTS : [];
+	framework.toLowerCase() === "pypsa" ? DEFAULT_CHARTS : NO_CHARTS;
 
 interface Owner {
 	project: string;
@@ -123,11 +126,14 @@ export function moveChart(owner: Owner, id: string, to: string) {
 	});
 }
 
-export function restoreDefaultCharts({ project, name }: Owner) {
-	useChartLists.setState(({ lists }) => {
-		const { [name]: _, ...rest } = lists[project] ?? {};
-		return { lists: { ...lists, [project]: rest } };
-	});
+/** Adds back each default chart the list no longer holds, and keeps every other card. */
+export function restoreDefaultCharts(owner: Owner) {
+	write(owner, (charts) => [
+		...charts,
+		...defaultsFor(owner.framework).filter(
+			({ id }) => !charts.some((chart) => chart.id === id),
+		),
+	]);
 }
 
 /** Puts a default chart's options, window and long x axis back; its width stays. */

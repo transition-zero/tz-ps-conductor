@@ -81,8 +81,7 @@ export interface ChartCardProps {
 	onWriteFormula?: () => void;
 	handle?: ReactNode;
 	menu?: (onReset: () => void) => ReactNode;
-	// Opens Customise when the card mounts, as Add chart does.
-	customising?: boolean;
+	defaultOpen?: boolean;
 }
 
 export function ChartCard({
@@ -96,7 +95,7 @@ export function ChartCard({
 	onWriteFormula,
 	handle,
 	menu,
-	customising = false,
+	defaultOpen = false,
 }: ChartCardProps) {
 	const { t, i18n } = useLingui();
 	const titleId = useId();
@@ -314,7 +313,7 @@ export function ChartCard({
 						answer={answered}
 						onChange={(change) => updateChart(network, id, change)}
 						onReset={onReset}
-						defaultOpen={customising}
+						defaultOpen={defaultOpen}
 						triggerRef={customiseRef}
 						onWriteFormula={onWriteFormula}
 					/>

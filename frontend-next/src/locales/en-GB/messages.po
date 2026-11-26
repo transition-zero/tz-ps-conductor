@@ -990,6 +990,18 @@ msgstr "{taken} is taken in {on}"
 msgid "{title} actions"
 msgstr "{title} actions"
 
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "{title} dropped at position {at} of {total}."
+msgstr "{title} dropped at position {at} of {total}."
+
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "{title} is at position {at} of {total}."
+msgstr "{title} is at position {at} of {total}."
+
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "{title} was put back at position {at} of {total}."
+msgstr "{title} was put back at position {at} of {total}."
+
 #: src/components/chart/chart.tsx
 msgid "{title}: {facetTitle}"
 msgstr "{title}: {facetTitle}"
@@ -4039,6 +4051,10 @@ msgstr "Pick two"
 msgid "Pick two versions to compare"
 msgstr "Pick two versions to compare"
 
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "Picked up {title}, at position {at} of {total}."
+msgstr "Picked up {title}, at position {at} of {total}."
+
 #: src/features/visualisation/customise.tsx
 msgid "Pie"
 msgstr "Pie"
@@ -5419,6 +5435,10 @@ msgstr "To"
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "To (inclusive)"
 msgstr "To (inclusive)"
+
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "To pick up a chart, press Space or Enter. Move it with the arrow keys, then press Space or Enter to drop it, or Escape to cancel."
+msgstr "To pick up a chart, press Space or Enter. Move it with the arrow keys, then press Space or Enter to drop it, or Escape to cancel."
 
 #: src/features/map/map-canvas.tsx
 msgid "Toggle attribution"

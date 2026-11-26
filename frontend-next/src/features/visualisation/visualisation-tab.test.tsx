@@ -31,10 +31,12 @@ import {
 	vi,
 } from "vitest";
 import { HOURS, setDate, stubPlotRect } from "@/components/chart/testing";
+import { DEFAULT_CHARTS } from "@/features/visualisation/constants";
 import {
 	updateChart,
 	useChartLists,
 } from "@/features/visualisation/use-chart-lists";
+import type { ChartSettings } from "@/features/visualisation/utils";
 import {
 	act,
 	cleanup,
@@ -171,6 +173,16 @@ async function settle() {
 	await act(async () => {
 		for (let turn = 0; turn < 20; turn++)
 			await new Promise((resolve) => setImmediate(resolve));
+	});
+}
+
+// dnd-kit writes an announcement on the animation frame after the drag event.
+async function announced(text: string) {
+	await waitFor(async () => {
+		await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+		expect(
+			document.querySelector('[id^="dnd-kit-announcement"]'),
+		).toHaveTextContent(text);
 	});
 }
 
@@ -925,6 +937,9 @@ test("Add chart appends a blank full-width card, scrolls to it and asks for noth
 	// Arrange
 	const scrolled = vi.fn();
 	Element.prototype.scrollIntoView = scrolled;
+	onTestFinished(() => {
+		delete (Element.prototype as Partial<Element>).scrollIntoView;
+	});
 	await renderWithRouter({ initialLocation: PAGE });
 	await screen.findByRole("heading", { name: "Capital cost by carrier" });
 
@@ -943,7 +958,35 @@ test("Add chart appends a blank full-width card, scrolls to it and asks for noth
 	).toBeVisible();
 	await settle();
 	expect(sent("")).toEqual([]);
-	delete (Element.prototype as Partial<Element>).scrollIntoView;
+});
+
+test("a new card opens Customise and scrolls once, not again when it remounts on a new version", async () => {
+	// Arrange
+	const scrolled = vi.fn();
+	Element.prototype.scrollIntoView = scrolled;
+	onTestFinished(() => {
+		delete (Element.prototype as Partial<Element>).scrollIntoView;
+	});
+	const { queryClient } = await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("heading", { name: "Capital cost by carrier" });
+	await userEvent.click(screen.getByRole("button", { name: "Add chart" }));
+	await screen.findByRole("dialog", { name: "Customise" });
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+	// Act
+	current = { ...current, version_id: "v8" };
+	await act(() => queryClient.invalidateQueries());
+	await waitFor(() =>
+		expect(
+			document.querySelector('[data-chart-id="installed-capacity"]'),
+		).not.toBe(null),
+	);
+	await settle();
+
+	// Assert
+	expect(screen.queryByRole("dialog")).toBeNull();
+	expect(scrolled).toHaveBeenCalledTimes(1);
 });
 
 test("Add chart opens Customise on Component, and the blank card's Customise opens it again", async () => {
@@ -1080,11 +1123,78 @@ test("Remove acts at once, and an empty list offers Restore default charts", asy
 
 	// Assert
 	expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
-	expect(screen.getByRole("button", { name: "Add chart" })).toBeVisible();
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Add chart" })).toHaveFocus(),
+	);
 	await userEvent.click(
 		screen.getByRole("button", { name: "Restore default charts" }),
 	);
 	expect(titles()).toEqual(["Demand over time"]);
+});
+
+test("Remove moves focus to the next card's menu", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("heading", { name: "Capital cost by carrier" });
+
+	// Act
+	await choose("Installed capacity by carrier", "Remove");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.getByRole("button", {
+				name: "Capacity by bus, coloured by carrier actions",
+			}),
+		).toHaveFocus(),
+	);
+});
+
+test("Restore default charts keeps a saved card the version hides", async () => {
+	// Arrange
+	useChartLists.setState({
+		lists: {
+			gb: {
+				zonal: [
+					{ ...(DEFAULT_CHARTS[0] as ChartSettings), id: "mine", preset: null },
+				],
+			},
+		},
+	});
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Restore default charts" }),
+	);
+	await screen.findByRole("heading", { name: "Capital cost by carrier" });
+	cleanup();
+	current = {
+		...current,
+		status: "succeeded",
+		results_run_id: "run-1",
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await screen.findByRole("heading", { name: "Dispatch over time by carrier" });
+	expect(titles()).toContain("p over time, coloured by carrier");
+});
+
+test("a network with no default charts offers Add chart and no Restore", async () => {
+	// Arrange
+	current = { ...current, framework: "calliope" };
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Add chart" }),
+	).toBeVisible();
+	expect(
+		screen.queryByRole("button", { name: "Restore default charts" }),
+	).toBeNull();
 });
 
 test("two half-width cards share a row only where the list itself is wide enough", async () => {
@@ -1139,11 +1249,17 @@ test("a card is moved by keyboard from its drag handle", async () => {
 	);
 
 	// Act
+	// dnd-kit sets up its live region a frame after the cards mount.
+	await waitFor(() => expect(handle).toHaveAttribute("aria-describedby"));
 	act(() => handle.focus());
 	await userEvent.keyboard(" ");
+	await announced(
+		"Picked up Installed capacity by carrier, at position 1 of 5.",
+	);
 	await userEvent.keyboard("{ArrowDown}");
 	await settle();
 	await userEvent.keyboard(" ");
+	await announced("Installed capacity by carrier dropped at position 2 of 5.");
 
 	// Assert
 	await waitFor(() =>
