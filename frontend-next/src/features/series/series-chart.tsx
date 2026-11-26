@@ -1,9 +1,12 @@
 import { useLingui } from "@lingui/react/macro";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useStore } from "zustand";
 import {
 	Chart,
 	type ChartEntry,
+	ChartStoreContext,
 	type ChartWindow,
+	createChartStore,
 	entryColours,
 	parseLabels,
 } from "@/components/chart";
@@ -68,7 +71,11 @@ export function SeriesChart({
 	onHover,
 }: SeriesChartProps) {
 	const { t } = useLingui();
-	const [timeWindow, setTimeWindow] = useState<ChartWindow | null>(null);
+	// The window is read from the store the chart uses, so a chart mounted under a store
+	// already zoomed reduces only what it shows.
+	const [own] = useState(createChartStore);
+	const store = useContext(ChartStoreContext) ?? own;
+	const timeWindow = useStore(store, (state) => state.window);
 	const box = useRef<HTMLDivElement>(null);
 	const [measured, setMeasured] = useState<number>();
 	useEffect(() => {
@@ -89,7 +96,9 @@ export function SeriesChart({
 		() =>
 			series.map((one, index) => ({
 				one,
-				id: one.key ?? String(index),
+				id: JSON.stringify(
+					one.key === undefined ? ["place", index] : ["key", one.key],
+				),
 				...overlaid(labels.length, one.saved, one.draft),
 			})),
 		[series, labels.length],
@@ -100,7 +109,7 @@ export function SeriesChart({
 		[times, labels.length, timeWindow, budget],
 	);
 	const end = timeWindow
-		? timeWindow.offset + timeWindow.length
+		? Math.min(timeWindow.offset + timeWindow.length, labels.length)
 		: labels.length;
 	const positions = useMemo(
 		() => ({
@@ -205,40 +214,43 @@ export function SeriesChart({
 		});
 	}, [lines, chunks, labels.length]);
 
-	const windowChange = useCallback(
-		(next: ChartWindow | null) => {
-			setTimeWindow(next);
-			onWindowChange?.(next);
-		},
-		[onWindowChange],
-	);
 	// The chart reports the hovered bucket's place, which rebucketing can keep while its
 	// first timestep changes, so the timestep is what is compared and reported.
 	const [hovered, setHovered] = useState<number | null>(null);
 	const timestep =
 		hovered === null ? null : (positions.snapshots[hovered]?.index ?? null);
 	const reported = useRef<number | null>(null);
+	const latestOnHover = useRef(onHover);
 	useEffect(() => {
+		latestOnHover.current = onHover;
 		if (timestep === reported.current) return;
 		reported.current = timestep;
 		onHover?.(timestep);
 	}, [timestep, onHover]);
+	useEffect(
+		() => () => {
+			if (reported.current !== null) latestOnHover.current?.(null);
+		},
+		[],
+	);
 
 	return (
 		<div ref={box} data-slot="series-chart" className="min-w-0">
-			<Chart
-				type="line"
-				title={title}
-				entries={entries}
-				positions={positions}
-				period={labels}
-				silhouette={silhouette}
-				unit={unit}
-				width={width}
-				height={height}
-				onWindowChange={windowChange}
-				onHover={setHovered}
-			/>
+			<ChartStoreContext value={store}>
+				<Chart
+					type="line"
+					title={title}
+					entries={entries}
+					positions={positions}
+					period={labels}
+					silhouette={silhouette}
+					unit={unit}
+					width={width}
+					height={height}
+					onWindowChange={onWindowChange}
+					onHover={setHovered}
+				/>
+			</ChartStoreContext>
 		</div>
 	);
 }

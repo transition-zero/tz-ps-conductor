@@ -119,7 +119,7 @@ export function seriesBuckets(
 	);
 	if (dated && dated.length <= pixels) return dated;
 	const offset = timeWindow?.offset ?? 0;
-	const end = timeWindow ? offset + timeWindow.length : count;
+	const end = timeWindow ? Math.min(offset + timeWindow.length, count) : count;
 	const step = Math.max(1, Math.ceil((end - offset) / pixels));
 	const starts: number[] = [];
 	for (let index = offset; index < end; index += step) starts.push(index);

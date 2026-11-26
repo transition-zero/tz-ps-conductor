@@ -1,5 +1,6 @@
 import axe from "axe-core";
 import { expect, test, vi } from "vitest";
+import { ChartStoreContext, createChartStore } from "@/components/chart";
 import { setDate, stubPlotRect } from "@/components/chart/testing";
 import {
 	SeriesChart,
@@ -628,6 +629,66 @@ test("two series with one label hide apart", async () => {
 			.getAllByRole("button", { name: "Z1 wind" })
 			.map((button) => button.getAttribute("aria-pressed")),
 	).toEqual(["false", "true"]);
+});
+
+test("a chart under a store already zoomed to six hours draws each of those hours", () => {
+	// Arrange
+	const store = createChartStore();
+	store.getState().zoom({ offset: 24, length: 6 });
+	stubPlotRect(600, 280);
+
+	// Act
+	render(
+		<ChartStoreContext value={store}>
+			<SeriesChart
+				title="p_max_pu of Z1_1 wind"
+				unit="p.u."
+				labels={YEAR}
+				series={[
+					{ label: "Z1_1 wind", saved: YEAR.map((_, hour) => hour % 24) },
+				]}
+				width={600}
+				height={280}
+			/>
+		</ChartStoreContext>,
+	);
+
+	// Assert
+	expect(pointsIn(solidLinesOf(DRAFT)[0])).toBe(6);
+	expect(bandOf(DRAFT)).toBeNull();
+});
+
+test('a series keyed "1" and an unkeyed second series hide apart', async () => {
+	// Arrange
+	renderSeries({
+		series: [
+			{ key: "1", label: "Z1_1 wind", saved: WEEK.map(() => 0.5) },
+			{ label: "Z1_2 wind", saved: WEEK.map(() => 0.3) },
+		],
+	});
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Z1_1 wind" }));
+
+	// Assert
+	expect(screen.getByRole("button", { name: "Z1_2 wind" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+});
+
+test("onHover reports null when the chart unmounts while hovered", async () => {
+	// Arrange
+	const onHover = vi.fn<(timestep: number | null) => void>();
+	const { unmount } = renderSeries({ onHover });
+	await hoverPosition(3);
+	expect(onHover).toHaveBeenLastCalledWith(3);
+
+	// Act
+	unmount();
+
+	// Assert
+	expect(onHover).toHaveBeenLastCalledWith(null);
 });
 
 test("axe finds nothing on an edited series", async () => {
