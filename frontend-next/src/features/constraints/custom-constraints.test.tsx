@@ -325,7 +325,7 @@ describe("the panel", () => {
 
 	test("closing the panel while a filter hides its row leaves focus where the user puts it", async () => {
 		// Arrange
-		await open();
+		await open(`${NETWORK}/versions/v3/components/custom_constraints`);
 		fireEvent.doubleClick(cell("battery_ratio", "expression"));
 		const opened = await screen.findByRole("region", {
 			name: /^battery_ratio/,

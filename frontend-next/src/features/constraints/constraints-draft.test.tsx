@@ -812,6 +812,37 @@ test("Undo brings back a draft emptied by deleting the one constraint it added",
 	);
 });
 
+test("Undo of a delete does not reopen the panel the deleted added row had open", async () => {
+	// Arrange
+	storeDraft([], [COAL]);
+	await open();
+	fireEvent.doubleClick(
+		await screen.findByTestId(gridTestId.cell("c1", "expression")),
+	);
+	await screen.findByRole("region", { name: "Edit coal_out" });
+	await userEvent.click(
+		within(cell("c1", "name")).getByRole("button", {
+			name: "coal_out row actions",
+		}),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Delete" }),
+	);
+	await waitFor(async () => expect(await stored()).toBeUndefined());
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
+
+	// Assert
+	await waitFor(async () =>
+		expect((await stored())?.constraints).toEqual([COAL]),
+	);
+	await screen.findByTestId(gridTestId.cell("c1", "name"));
+	expect(
+		screen.queryByRole("region", { name: "Edit coal_out" }),
+	).not.toBeInTheDocument();
+});
+
 test("a tick on an added row follows it through a rename", async () => {
 	// Arrange
 	const user = userEvent.setup();
@@ -1470,6 +1501,100 @@ test("a paste counts only the cells it changed, not one whose value another tab 
 			{ description: "At least 40% of demand from wind" },
 		),
 	]);
+});
+
+test("a paste replayed over another tab's draft counts only the cells the replay changed", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("wind_share", "description"));
+	const theirs = update(
+		"gas_cap",
+		{ description: "second" },
+		{ description: "" },
+	);
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		constraints: [theirs],
+		series: {},
+		stamp: "another-tab",
+	});
+
+	// Act
+	await user.paste("first\nsecond");
+
+	// Assert
+	await screen.findByText("Pasted into 1 cell");
+	expect(screen.queryByText("Pasted into 2 cells")).not.toBeInTheDocument();
+	expect((await stored())?.constraints).toEqual([
+		theirs,
+		update(
+			"wind_share",
+			{ description: "first" },
+			{ description: "At least 40% of demand from wind" },
+		),
+	]);
+});
+
+test("a paste on an added row that another tab renamed lands on that row by its id", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	storeDraft([], [COAL]);
+	await open();
+	await user.click(
+		await screen.findByTestId(gridTestId.cell("c1", "description")),
+	);
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		constraints: [{ ...COAL, name: "coal_zero" }],
+		series: {},
+		stamp: "another-tab",
+	});
+
+	// Act
+	await user.paste("No coal");
+
+	// Assert
+	await waitFor(async () =>
+		expect((await stored())?.constraints).toEqual([
+			{
+				...COAL,
+				name: "coal_zero",
+				body: { ...COAL.body, description: "No coal" },
+			},
+		]),
+	);
+});
+
+test("a paste on an added row that another tab replaced with an add of its name changes neither", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	storeDraft([], [COAL]);
+	await open();
+	await user.click(
+		await screen.findByTestId(gridTestId.cell("c1", "description")),
+	);
+	const theirs = {
+		...COAL,
+		id: "c2",
+		body: { expression: "sum(Generator.p) <= 5" },
+	};
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		constraints: [theirs],
+		series: {},
+		stamp: "another-tab",
+	});
+
+	// Act
+	await user.paste("No coal");
+
+	// Assert
+	expect(await screen.findByText("1 cell not written")).toBeInTheDocument();
+	expect((await stored())?.constraints).toEqual([theirs]);
 });
 
 test("a name the API keeps apart, a leading U+FEFF, is taken beside its plain spelling", async () => {

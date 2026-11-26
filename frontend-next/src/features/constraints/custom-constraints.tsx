@@ -404,6 +404,9 @@ export function CustomConstraints({
 	const rowOf = (key: string | undefined) =>
 		key === undefined ? undefined : rows.find((row) => tickId(row) === key);
 	const shownRow = rowOf(opened?.key);
+	// A panel whose row left the draft closes, so an Undo that brings the row back does
+	// not reopen it.
+	if (opened?.key !== undefined && shownRow === undefined) setOpened(undefined);
 	// The names another row holds where the edit lands, which may be another tab's draft.
 	const takenIn = useCallback(
 		(row?: DraftRow) => (next: Draft) => takenBesides(next, saved, row),
