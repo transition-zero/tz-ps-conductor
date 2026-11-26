@@ -108,7 +108,7 @@ person's approval first,** and states its reason.
   `prefers-reduced-motion: no-preference`.
 - **`DataGrid<TRow>` in `src/components/data-grid/` wraps AG Grid,** ported from
   `frontend/` with its names, and is the one nested directory in `src/components`. Its
-  modules are registered once by `registerGridModules()`; add a module to `edition.ts`
+  modules are registered once by `registerGridModules()`; add a module to `modules.ts`
   and its text to `locale-text.ts`.
 
 ## Text
