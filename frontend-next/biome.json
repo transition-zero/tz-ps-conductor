@@ -44,6 +44,10 @@
 			"includes": ["**/src/**"]
 		},
 		{
+			"path": "./lint/no-charts-library.grit",
+			"includes": ["**", "!**/src/components/chart/renderer-tanstack*"]
+		},
+		{
 			"path": "./lint/no-devtools.grit",
 			"includes": ["**/src/**", "!**/src/devtools.tsx"]
 		},

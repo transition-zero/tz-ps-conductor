@@ -1,0 +1,358 @@
+import axe from "axe-core";
+import { expect, test } from "vitest";
+import { renderWithQuery as render, screen } from "@/test/render";
+import {
+	type ChartEntry,
+	ChartPanel,
+	type ChartPanelProps,
+	type ChartType,
+	entryColours,
+} from ".";
+
+const HOURS = {
+	kind: "time",
+	snapshots: [
+		{ index: 0, label: "00:00" },
+		{ index: 1, label: "01:00" },
+		{ index: 2, label: "02:00" },
+	],
+} as const;
+
+const CARRIERS = { kind: "groups", names: ["wind", "gas", "coal"] } as const;
+
+const WIND: ChartEntry = {
+	label: "Wind",
+	colour: "#3b6fd6",
+	values: [4000, 5000, 6000],
+	negative: [0, 0, 0],
+};
+const GAS: ChartEntry = {
+	label: "Gas",
+	colour: "#e8833a",
+	values: [1000, 500, 0],
+	negative: [0, 0, 0],
+};
+const STORAGE: ChartEntry = {
+	label: "Storage",
+	colour: "#2bb39a",
+	values: [300, 0, 200],
+	negative: [-500, -800, 0],
+};
+
+function renderPanel(props: Partial<ChartPanelProps> & { type: ChartType }) {
+	return render(
+		<ChartPanel
+			title="Dispatch"
+			entries={[WIND, GAS]}
+			positions={HOURS}
+			unit="MW"
+			width={600}
+			{...props}
+		/>,
+	);
+}
+
+function plot(container: HTMLElement) {
+	const svg = container.querySelector("svg");
+	if (!svg) throw new Error("No chart drawn");
+	return svg;
+}
+
+function tickTexts(container: HTMLElement) {
+	return [...plot(container).querySelectorAll("text")].map(
+		(text) => text.textContent,
+	);
+}
+
+function zeroLine(container: HTMLElement) {
+	const zero = [...plot(container).querySelectorAll("text")].find(
+		(text) => text.textContent === "0",
+	);
+	if (!zero) throw new Error("No zero tick");
+	return Number(zero.getAttribute("y"));
+}
+
+function rectsOf(container: HTMLElement, colour: string) {
+	return [...plot(container).querySelectorAll(`rect[fill="${colour}"]`)].map(
+		(rect) => ({
+			x: Number(rect.getAttribute("x")),
+			y: Number(rect.getAttribute("y")),
+			width: Number(rect.getAttribute("width")),
+			height: Number(rect.getAttribute("height")),
+		}),
+	);
+}
+
+function pathsOf(container: HTMLElement, colour: string) {
+	return [
+		...plot(container).querySelectorAll(
+			`path[fill="${colour}"], path[stroke="${colour}"]`,
+		),
+	];
+}
+
+function pathYs(path: Element) {
+	const numbers = (path.getAttribute("d") ?? "").match(/-?\d+(\.\d+)?/g) ?? [];
+	return numbers.filter((_, index) => index % 2 === 1).map(Number);
+}
+
+test.each(["column", "stacked-column"])(
+	"a %s chart draws a column for each entry at each position",
+	(type) => {
+		// Act
+		const { container } = renderPanel({ type: type as ChartType });
+
+		// Assert
+		expect(rectsOf(container, WIND.colour)).toHaveLength(3);
+		expect(rectsOf(container, GAS.colour)).toHaveLength(3);
+		expect(tickTexts(container)).toEqual(
+			expect.arrayContaining(["00:00", "01:00", "02:00", "0", "6k"]),
+		);
+	},
+);
+
+test("a column chart sets each entry's column beside the others", () => {
+	// Act
+	const { container } = renderPanel({ type: "column" });
+
+	// Assert
+	const zero = zeroLine(container);
+	const [wind] = rectsOf(container, WIND.colour);
+	const [gas] = rectsOf(container, GAS.colour);
+	expect(gas?.x).toBeGreaterThan(wind?.x ?? 0);
+	expect((gas?.y ?? 0) + (gas?.height ?? 0)).toBeCloseTo(zero);
+});
+
+test("a column chart draws a net value below zero under the axis", () => {
+	// Act
+	const { container } = renderPanel({ type: "column", entries: [STORAGE] });
+
+	// Assert
+	const zero = zeroLine(container);
+	const [first, second, third] = rectsOf(container, STORAGE.colour);
+	expect(first?.y).toBeCloseTo(zero);
+	expect(second?.y).toBeCloseTo(zero);
+	expect((third?.y ?? 0) + (third?.height ?? 0)).toBeCloseTo(zero);
+});
+
+test("a stacked column chart stacks values below zero under the axis", () => {
+	// Act
+	const { container } = renderPanel({
+		type: "stacked-column",
+		entries: [WIND, STORAGE],
+	});
+
+	// Assert
+	const zero = zeroLine(container);
+	const storage = rectsOf(container, STORAGE.colour);
+	const below = storage.filter((rect) => rect.y >= zero - 0.01);
+	expect(below.map((rect) => rect.height > 0)).toEqual([true, true, false]);
+	for (const rect of rectsOf(container, WIND.colour)) {
+		expect(rect.y + rect.height).toBeCloseTo(zero);
+	}
+});
+
+test("a bar chart draws a row for each group with its value after the bar", () => {
+	// Act
+	const { container } = renderPanel({
+		type: "bar",
+		positions: CARRIERS,
+		entries: [{ ...WIND, values: [6845, 5134, 3423] }],
+		unit: "MVA",
+	});
+
+	// Assert
+	const bars = rectsOf(container, WIND.colour);
+	expect(bars).toHaveLength(3);
+	expect(bars[0]?.width).toBeGreaterThan(bars[1]?.width ?? 0);
+	expect(tickTexts(container)).toEqual(
+		expect.arrayContaining(["wind", "gas", "coal", "6,845", "5,134", "3,423"]),
+	);
+	expect(tickTexts(container)).toEqual(expect.arrayContaining(["0", "2k"]));
+	expect(screen.getByText("MVA")).toBeVisible();
+});
+
+test("a bar chart over time draws columns", () => {
+	// Act
+	const { container } = renderPanel({ type: "bar" });
+
+	// Assert
+	const [first] = rectsOf(container, WIND.colour);
+	expect(rectsOf(container, WIND.colour)).toHaveLength(3);
+	expect(first?.height).toBeGreaterThan(first?.width ?? 0);
+	expect(tickTexts(container)).toEqual(
+		expect.arrayContaining(["00:00", "02:00"]),
+	);
+});
+
+test("a line chart draws one line per entry with a dot at each point", () => {
+	// Act
+	const { container } = renderPanel({ type: "line" });
+
+	// Assert
+	expect(
+		plot(container).querySelectorAll(`path[stroke="${WIND.colour}"]`),
+	).toHaveLength(1);
+	expect(
+		plot(container).querySelectorAll(`path[stroke="${GAS.colour}"]`),
+	).toHaveLength(1);
+	expect(
+		plot(container).querySelectorAll(`circle[fill="${WIND.colour}"]`),
+	).toHaveLength(3);
+	expect(tickTexts(container)).toEqual(expect.arrayContaining(["6k"]));
+});
+
+test("a line chart over more than 48 points draws no dots", () => {
+	// Arrange
+	const snapshots = Array.from({ length: 49 }, (_, index) => ({
+		index,
+		label: String(index),
+	}));
+	const values = snapshots.map(() => 10);
+
+	// Act
+	const { container } = renderPanel({
+		type: "line",
+		positions: { kind: "time", snapshots },
+		entries: [{ ...WIND, values, negative: values.map(() => 0) }],
+	});
+
+	// Assert
+	expect(plot(container).querySelectorAll("circle")).toHaveLength(0);
+});
+
+test.each(["area", "stacked-area", "stacked-line"])(
+	"a %s chart draws one shape per entry",
+	(type) => {
+		// Act
+		const { container } = renderPanel({ type: type as ChartType });
+
+		// Assert
+		expect(pathsOf(container, WIND.colour)).toHaveLength(1);
+		expect(pathsOf(container, GAS.colour)).toHaveLength(1);
+		expect(tickTexts(container)).toEqual(
+			expect.arrayContaining(["00:00", "02:00", "0"]),
+		);
+	},
+);
+
+test.each(["area", "stacked-area", "stacked-line"])(
+	"a %s chart draws values below zero under the axis",
+	(type) => {
+		// Act
+		const { container } = renderPanel({
+			type: type as ChartType,
+			entries: [WIND, STORAGE],
+		});
+
+		// Assert
+		const zero = zeroLine(container);
+		const storage = pathsOf(container, STORAGE.colour).flatMap(pathYs);
+		expect(Math.max(...storage)).toBeGreaterThan(zero + 1);
+		for (const y of pathsOf(container, WIND.colour).flatMap(pathYs)) {
+			expect(y).toBeLessThanOrEqual(zero + 0.01);
+		}
+	},
+);
+
+test("an area chart lays each entry over the others from zero", () => {
+	// Act
+	const { container } = renderPanel({ type: "area" });
+
+	// Assert
+	const wind = pathsOf(container, WIND.colour).flatMap(pathYs);
+	const gas = pathsOf(container, GAS.colour).flatMap(pathYs);
+	expect(Math.min(...gas)).toBeGreaterThan(Math.min(...wind));
+});
+
+test("a pie draws one slice per entry and prints the total and unit in its centre", () => {
+	// Act
+	const { container } = renderPanel({
+		type: "pie",
+		entries: [
+			{ ...WIND, values: [400_000, 300_000, 200_000] },
+			{ ...GAS, values: [100_000, 100_000, 100_000] },
+		],
+		unit: "MWh",
+	});
+
+	// Assert
+	expect(pathsOf(container, WIND.colour)).toHaveLength(1);
+	expect(pathsOf(container, GAS.colour)).toHaveLength(1);
+	expect(screen.getByText("1.2M")).toBeVisible();
+	expect(screen.getByText("MWh")).toBeVisible();
+});
+
+test("ticks print thousands as k and millions as M", () => {
+	// Act
+	const { container } = renderPanel({
+		type: "column",
+		entries: [{ ...WIND, values: [1_200_000, 0, 0] }],
+	});
+
+	// Assert
+	expect(tickTexts(container)).toEqual(
+		expect.arrayContaining(["0", "200k", "1.2M"]),
+	);
+});
+
+test("the unit prints once above the value axis", () => {
+	// Act
+	renderPanel({ type: "column" });
+
+	// Assert
+	expect(screen.getAllByText("MW")).toHaveLength(1);
+});
+
+test("a given y range fixes the value axis", () => {
+	// Act
+	const { container } = renderPanel({ type: "line", yRange: [0, 20_000] });
+
+	// Assert
+	expect(tickTexts(container)).toEqual(expect.arrayContaining(["20k"]));
+});
+
+test.each([
+	"column",
+	"stacked-column",
+	"bar",
+	"line",
+	"area",
+	"stacked-area",
+	"stacked-line",
+])("a %s chart with no entries draws its axes", (type) => {
+	// Act
+	const { container } = renderPanel({ type: type as ChartType, entries: [] });
+
+	// Assert
+	expect(screen.getByRole("img", { name: "Dispatch" })).toBeVisible();
+	expect(tickTexts(container)).toEqual(expect.arrayContaining(["00:00"]));
+});
+
+test("a pie with no entries draws without throwing", () => {
+	// Act
+	renderPanel({ type: "pie", entries: [] });
+
+	// Assert
+	expect(screen.getByRole("img", { name: "Dispatch" })).toBeVisible();
+});
+
+test("one entry takes the accent and Other the faint colour", () => {
+	// Act
+	const single = entryColours(1);
+	const withOther = entryColours(14, true);
+
+	// Assert
+	expect(single).toEqual(["var(--brand)"]);
+	expect(withOther.slice(0, 2)).toEqual(["var(--chart-1)", "var(--chart-2)"]);
+	expect(withOther[12]).toBe("var(--chart-1)");
+	expect(withOther[13]).toBe("var(--foreground-faint)");
+});
+
+test("has no accessibility violations", async () => {
+	// Act
+	const { container } = renderPanel({ type: "stacked-column" });
+
+	// Assert
+	expect((await axe.run(container)).violations).toEqual([]);
+});
