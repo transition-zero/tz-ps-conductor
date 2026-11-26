@@ -100,6 +100,7 @@ export interface ChartCardProps {
 	defaultOpen?: boolean;
 	/** The height a full view gives the card; left out, the card sits in the list. */
 	fullHeight?: number;
+	onStartOver?: () => void;
 }
 
 export function ChartCard({
@@ -115,6 +116,7 @@ export function ChartCard({
 	menu,
 	defaultOpen = false,
 	fullHeight,
+	onStartOver,
 }: ChartCardProps) {
 	const { t, i18n } = useLingui();
 	const titleId = useId();
@@ -179,6 +181,7 @@ export function ChartCard({
 		setAsked(null);
 		setShown(null);
 		setResets((count) => count + 1);
+		onStartOver?.();
 	};
 	const onReset = () => {
 		startOver();
@@ -320,9 +323,9 @@ export function ChartCard({
 		<section
 			ref={cardRef}
 			aria-labelledby={titleId}
-			className="flex min-w-0 flex-col rounded-xl border bg-card"
+			className="@container flex min-w-0 flex-col rounded-xl border bg-card"
 		>
-			<header className="flex min-w-0 items-center gap-2 border-b px-4 py-2.5 text-sm">
+			<header className="flex min-w-0 flex-wrap items-center gap-2 border-b px-4 py-2.5 text-sm">
 				{handle}
 				{several ? (
 					<span className="shrink-0 font-medium">{t`Several types`}</span>
@@ -352,7 +355,7 @@ export function ChartCard({
 				{settings.preset === null && settings.value === null && (
 					<Badge variant="secondary">{t`New`}</Badge>
 				)}
-				<div className="ms-auto flex shrink-0 items-center">
+				<div className="ms-auto flex shrink-0 items-center @max-lg:w-full @max-lg:justify-end">
 					<Customise
 						settings={settings}
 						catalogue={catalogue}
@@ -379,7 +382,6 @@ export function ChartCard({
 						<Table2Icon />
 						{t`Show data`}
 					</Button>
-					{menu?.(onReset)}
 					{fullHeight === undefined && (
 						<ChartCardFullView
 							project={project}
@@ -390,9 +392,15 @@ export function ChartCard({
 							current={current}
 							carriers={carriers}
 							catalogue={catalogue}
-							menu={menu}
+							onStartOver={startOver}
+							type={
+								several
+									? t`Several types`
+									: componentType && typeLabel(componentType.token)
+							}
 						/>
 					)}
+					{menu?.(onReset)}
 				</div>
 			</header>
 			<div
@@ -428,18 +436,21 @@ export function ChartCard({
 				) : (
 					limits
 				)}
-				{showData && ready && (
+				{showData && (
 					<div id={dataId}>
-						<ChartData
-							project={project}
-							name={name}
-							network={network}
-							request={asking}
-							settings={settings}
-							window={shown}
-							period={period}
-							carriers={carriers}
-						/>
+						{ready && (
+							<ChartData
+								project={project}
+								name={name}
+								network={network}
+								current={current}
+								request={beyond ? request(null) : asking}
+								settings={settings}
+								window={shown}
+								period={period}
+								carriers={carriers}
+							/>
+						)}
 					</div>
 				)}
 			</div>
@@ -462,16 +473,18 @@ function ChartCardLoading({ title }: { title: string }) {
 }
 
 // `settings` is the list card's, read from the store, so a change in full view shows in the list.
-function ChartCardFullView(
-	props: Omit<ChartCardProps, "fullHeight" | "handle" | "defaultOpen">,
-) {
+function ChartCardFullView({
+	type,
+	...props
+}: Omit<ChartCardProps, "fullHeight" | "handle" | "defaultOpen" | "menu"> & {
+	type?: string;
+}) {
 	const { t, i18n } = useLingui();
 	const readOnly = useReadOnlyVersion();
 	const [area, setArea] = useState<HTMLDivElement | null>(null);
 	const [height, setHeight] = useState(0);
 	useLayoutEffect(() => {
 		if (area === null) return;
-		setHeight(area.getBoundingClientRect().height);
 		const observer = new ResizeObserver(([entry]) => {
 			if (entry) setHeight(entry.contentRect.height);
 		});
@@ -479,7 +492,6 @@ function ChartCardFullView(
 		return () => observer.disconnect();
 	}, [area]);
 	const title = titleOf(i18n, props.settings);
-	const type = props.componentType && typeLabel(props.componentType.token);
 	return (
 		<Dialog>
 			<DialogTrigger

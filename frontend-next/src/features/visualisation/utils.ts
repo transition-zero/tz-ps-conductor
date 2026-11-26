@@ -208,11 +208,11 @@ export interface ChartView {
 
 // The answer's keys by role; over time, the X axis is the time window, not a key.
 function keyRoles(answer: GroupedValues, settings: ChartSettings) {
-	const overTime = settings.x === "time";
-	const rest = overTime ? answer.keys : answer.keys.slice(1);
+	const grouped = settings.x !== "time" && settings.x !== "";
+	const rest = grouped ? answer.keys.slice(1) : answer.keys;
 	const colour = settings.colour === null ? undefined : rest[0];
 	return {
-		along: overTime ? undefined : answer.keys[0],
+		along: grouped ? answer.keys[0] : undefined,
 		colour,
 		facet: settings.facet === null ? undefined : rest[colour ? 1 : 0],
 		index: (key: GroupKey | undefined, groups: readonly number[]) =>
@@ -402,17 +402,17 @@ export function dataTable(
 	period: readonly string[],
 	carriers: ReadonlyMap<string, { label?: string; colour?: string }>,
 	window: ChartWindow | null = null,
-	// Always empty until the chart system hands out its legend's hidden entries
-	// (an `onHiddenChange` beside `onWindowChange`); the card passes them then.
-	hidden: ReadonlySet<string> = new Set(),
 ): DataTable {
 	const { along, colour, facet, index } = keyRoles(answer, settings);
-	const starts = answer.time?.starts;
+	const time = answer.time;
+	const starts = time?.starts;
 	const end = window ? window.offset + window.length : Infinity;
 	const positions = starts
 		? starts.flatMap((start, at) =>
 				window === null ||
-				(start < end && (starts[at + 1] ?? Infinity) > window.offset)
+				(start < end &&
+					(starts[at + 1] ?? (time?.offset ?? 0) + (time?.limit ?? 0)) >
+						window.offset)
 					? [{ at, name: period[start] ?? String(start) }]
 					: [],
 			)
@@ -434,9 +434,7 @@ export function dataTable(
 		[...new Set(answer.series.map(({ groups }) => index(key, groups)))].sort(
 			(a, b) => a - b,
 		);
-	const shown = used(colour).filter(
-		(group) => !hidden.has(colourLabels[group] ?? ""),
-	);
+	const shown = used(colour);
 	const aggregate = i18n._(AGGREGATES[settings.aggregate]);
 	const name = settings.value?.name ?? "";
 	const unit = answer.unit ?? settings.value?.unit ?? null;
@@ -446,7 +444,11 @@ export function dataTable(
 	return {
 		columns: [
 			...(facet ? [facet.by] : []),
-			settings.x === "time" ? i18n._(msg`Time`) : settings.x,
+			...(settings.x === "time"
+				? [i18n._(msg`Time`)]
+				: settings.x === ""
+					? []
+					: [settings.x]),
 			...heads.map((head) =>
 				unit === null ? head : i18n._(msg`${head} ${unit}`),
 			),
@@ -460,7 +462,10 @@ export function dataTable(
 					? []
 					: [
 							{
-								labels: facet ? [facetLabels[group] ?? "", name] : [name],
+								labels: [
+									...(facet ? [facetLabels[group] ?? ""] : []),
+									...(settings.x === "" ? [] : [name]),
+								],
 								values,
 							},
 						];
