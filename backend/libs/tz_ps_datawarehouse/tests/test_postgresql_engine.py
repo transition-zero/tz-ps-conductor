@@ -31,7 +31,9 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import Postgresql
 from tz_ps_models import ProjectModel
 from tz_ps_testing.warehouses import build_warehouse_dependencies
 
-_SHORT_SECONDS = 0.5
+_SHORT_SECONDS = 3.0
+"""A limit applies to the warehouse's own statements as it starts, too: on a loaded CI
+runner those took longer than 0.5 s."""
 _LOCK_HELD_SECONDS = 10.0
 """Longer than a short limit, and short enough that a missing limit fails the test rather
 than stopping it."""
@@ -131,7 +133,10 @@ def test_a_statement_that_waits_on_a_lock_fails_after_the_configured_command_tim
 
 def test_a_call_longer_than_the_configured_call_timeout_fails(postgresql_url: str) -> None:
     # Arrange
-    limits = {"command_timeout_seconds": 2 * _LOCK_HELD_SECONDS, "call_timeout_seconds": 0.5}
+    limits = {
+        "command_timeout_seconds": 2 * _LOCK_HELD_SECONDS,
+        "call_timeout_seconds": _SHORT_SECONDS,
+    }
     with (
         _start_warehouse(postgresql_url, **limits) as warehouse,
         _hold_a_lock_on(postgresql_url, "project"),

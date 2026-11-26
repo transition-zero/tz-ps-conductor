@@ -16,6 +16,7 @@ from tests.steps.calliope_solve import *  # noqa: F401, F403
 from tests.steps.calliope_validation import *  # noqa: F401, F403
 from tests.steps.capabilities import *  # noqa: F401, F403
 from tests.steps.commitment_cost_series import *  # noqa: F401, F403
+from tests.steps.component_batch_constraints import *  # noqa: F401, F403
 from tests.steps.component_batches import *  # noqa: F401, F403
 from tests.steps.component_batches_with_series import *  # noqa: F401, F403
 from tests.steps.component_deletes import *  # noqa: F401, F403
@@ -34,6 +35,7 @@ from tests.steps.cors import *  # noqa: F401, F403
 from tests.steps.demo_data_seed import *  # noqa: F401, F403
 from tests.steps.derived_value_check import *  # noqa: F401, F403
 from tests.steps.derived_value_results import *  # noqa: F401, F403
+from tests.steps.draft_expression_checks import *  # noqa: F401, F403
 from tests.steps.framework_description import *  # noqa: F401, F403
 from tests.steps.framework_hook import *  # noqa: F401, F403
 from tests.steps.framework_measures import *  # noqa: F401, F403
@@ -100,6 +102,7 @@ from tests.steps.workflow_network_variables import *  # noqa: F401, F403
 from tests.steps.workflow_run_graph import *  # noqa: F401, F403
 from tests.steps.workflow_run_reads import *  # noqa: F401, F403
 from tests.steps.workflow_runs import *  # noqa: F401, F403
+from tests.steps.workflow_step_previews_and_saves import *  # noqa: F401, F403
 from tests.steps.write_preconditions import *  # noqa: F401, F403
 
 scenarios("features")

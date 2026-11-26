@@ -1,20 +1,25 @@
 import { useParams } from "@tanstack/react-router";
 import type { CSSProperties, ReactNode } from "react";
+import { NetworkFileDrop } from "@/features/networks/network-file-drop";
 import { TopBar } from "@/features/shell/top-bar";
+import { WindowDrop } from "@/features/shell/window-drop";
 import { WorkspaceTabs } from "@/features/shell/workspace-tabs";
 
 export function ShellFrame({ children }: { children: ReactNode }) {
 	const { name } = useParams({ strict: false });
 	return (
-		<div
-			className="flex min-h-svh flex-col"
-			style={{ "--shell-height": "5.875rem" } as CSSProperties}
-		>
-			<div className="sticky top-0 z-40">
-				<TopBar />
-				{name === undefined && <WorkspaceTabs />}
+		<WindowDrop>
+			<NetworkFileDrop />
+			<div
+				className="flex min-h-svh flex-col"
+				style={{ "--shell-height": "5.875rem" } as CSSProperties}
+			>
+				<div className="sticky top-0 z-40">
+					<TopBar />
+					{name === undefined && <WorkspaceTabs />}
+				</div>
+				<main className="flex flex-1 flex-col">{children}</main>
 			</div>
-			<main className="flex flex-1 flex-col">{children}</main>
-		</div>
+		</WindowDrop>
 	);
 }

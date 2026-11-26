@@ -1,9 +1,17 @@
 import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model/componentBody";
 import type { ComponentTypeDescription } from "@tz-ps-conductor/sdk/generated/model/componentTypeDescription";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model/fieldDescription";
+import type { PortFamily } from "@tz-ps-conductor/sdk/generated/model/portFamily";
 import { readSeriesHeader } from "#/features/series/csv";
 import { unguardFormula } from "#/lib/formula-guard";
-import { familyMember, gridFields, type TypeSeries } from "../grid/grid-fields";
+import {
+	displayedPort,
+	familyMember,
+	gridFields,
+	legacyKey,
+	legacyPort,
+	type TypeSeries,
+} from "../grid/grid-fields";
 
 export type Column =
 	| { role: "name" }
@@ -17,7 +25,9 @@ export type ColumnMap =
 
 type Ignored = "unknown" | "output" | "unmapped" | "unit";
 
-type Match = Exclude<Column, { role: "ignored" }> | { ignored: Ignored };
+export type Match = Exclude<Column, { role: "ignored" }> | { ignored: Ignored };
+
+const SPACED_DIMENSIONS = /^(\S+) (\[[^\]=]+=[^\]]*\])$/;
 
 const NAME: Match = { role: "name" };
 
@@ -46,7 +56,7 @@ const IGNORED_WORDS: Record<Ignored, [one: string, many: string]> = {
 };
 
 function matcher(
-	description: ComponentTypeDescription,
+	description: Pick<ComponentTypeDescription, "fields" | "port_families">,
 	shown: readonly FieldDescription[],
 ): (header: string) => Match | undefined {
 	const asField = (field: FieldDescription): Match =>
@@ -57,16 +67,7 @@ function matcher(
 			displayed.set(field.display_name, field);
 		}
 	}
-	const byKey = (key: string): Match | undefined => {
-		if (isNameKey(key)) {
-			return NAME;
-		}
-		if (key === "component_type") {
-			return { role: "type" };
-		}
-		if (key === "unmapped") {
-			return { ignored: "unmapped" };
-		}
+	const byField = (key: string): Match | undefined => {
 		const field = description.fields.find(
 			(candidate) => candidate.name === key,
 		);
@@ -79,13 +80,62 @@ function matcher(
 		}
 		return undefined;
 	};
+	const byKey = (key: string): Match | undefined => {
+		if (isNameKey(key)) {
+			return NAME;
+		}
+		if (key === "component_type") {
+			return { role: "type" };
+		}
+		if (key === "unmapped") {
+			return { ignored: "unmapped" };
+		}
+		return byField(key);
+	};
+	const byLegacy = (text: string): Match | undefined => {
+		const key = legacyKey(text);
+		const found = key === undefined ? undefined : byField(key);
+		if (found !== undefined) {
+			return found;
+		}
+		for (const family of description.port_families) {
+			const port = legacyPort(family, text);
+			const member =
+				port === undefined ? undefined : byField(`${family.name}${port}`);
+			if (member !== undefined) {
+				return member;
+			}
+		}
+		return undefined;
+	};
+	const byPortDisplay = (text: string): Match | undefined => {
+		for (const family of description.port_families) {
+			const base = description.fields.find(
+				(candidate) => candidate.name === family.base,
+			);
+			const port = base === undefined ? undefined : displayedPort(base, text);
+			const member =
+				port === undefined ? undefined : byField(`${family.name}${port}`);
+			if (member !== undefined) {
+				return member;
+			}
+		}
+		return undefined;
+	};
 	const byDisplay = (text: string): Match | undefined => {
 		const field = displayed.get(text);
-		return field === undefined ? undefined : asField(field);
+		return field === undefined
+			? (byPortDisplay(text) ?? byLegacy(text))
+			: asField(field);
+	};
+	// An old export wrote a dimensioned member as `key [dimension=label]`.
+	const byDimensioned = (text: string): Match | undefined => {
+		const [, key, dimensions] = SPACED_DIMENSIONS.exec(text) ?? [];
+		return key === undefined ? undefined : byKey(`${key}${dimensions}`);
 	};
 	return (header) => {
 		const text = unguardFormula(header);
-		const found = byKey(text) ?? byDisplay(text);
+		const found = byKey(text) ?? byDisplay(text) ?? byDimensioned(text);
 		if (found !== undefined) {
 			return found;
 		}
@@ -104,10 +154,46 @@ function matcher(
 }
 
 /**
+ * What a pasted header names among `fields`, or among a port family's member `fields`
+ * lacks, matched as an import matches a column, so a header in any form an import
+ * accepts fills the same field.
+ */
+export function fieldMatcher(
+	fields: readonly FieldDescription[],
+	portFamilies: readonly PortFamily[],
+): (header: string) => Match | undefined {
+	return matcher(
+		{ fields: [...fields], port_families: [...portFamilies] },
+		fields,
+	);
+}
+
+export const matchedField = (
+	found: Match | undefined,
+): FieldDescription | undefined =>
+	found !== undefined && "role" in found && found.role === "field"
+		? found.field
+		: undefined;
+
+export const bothName = (earlier: string, header: string, target: string) =>
+	`${earlier} and ${header} both name ${target}.`;
+
+/** Why `header`, which fills no field, cannot be pasted, in the import's words. */
+export function refusedHeader(
+	header: string,
+	found: Match | undefined,
+): string {
+	const why =
+		found !== undefined && "ignored" in found ? found.ignored : "unknown";
+	return `${header} ${IGNORED_WORDS[why][0].replace(/ and is ignored\.$/, ".")}`;
+}
+
+/**
  * A header matches an attribute name, then a port family's pattern, then a display
- * name the grid shows, then any of those as `name [unit]` in the field's unit. `rows`
- * and `series` give the port-family members the grid shows, whose display names an
- * export writes.
+ * name the grid shows or a port-family member would have, then a field's or port's
+ * legacy display name, then any of those
+ * as `name [unit]` in the field's unit. `rows` and `series` give the port-family members
+ * the grid shows, whose display names an export writes.
  */
 export function mapColumns(
 	description: ComponentTypeDescription,
@@ -141,7 +227,7 @@ export function mapColumns(
 					: "name";
 		const earlier = claimed.get(target);
 		if (earlier !== undefined) {
-			return { problem: `${earlier} and ${header} both name ${target}.` };
+			return { problem: bothName(earlier, header, target) };
 		}
 		claimed.set(target, header);
 		columns.set(header, found);

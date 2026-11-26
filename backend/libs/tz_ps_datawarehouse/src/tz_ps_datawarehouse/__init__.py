@@ -102,6 +102,8 @@ from tz_ps_datawarehouse.warehouse_dependencies import WarehouseDependencies
 from tz_ps_datawarehouse.warehouse_settings import WarehouseSettings
 from tz_ps_datawarehouse.workflow_run_store import (
     AsyncWorkflowRunStore,
+    SavedProjectSpan,
+    SavedStepOutputFilter,
     WorkflowRunFilter,
     WorkflowRunStore,
 )
@@ -158,6 +160,8 @@ __all__ = [
     "Persistence",
     "StepSave",
     "Warehouse",
+    "SavedProjectSpan",
+    "SavedStepOutputFilter",
     "WorkflowRunFilter",
     "WorkflowRunStore",
     # errors

@@ -2,8 +2,9 @@ import { useLingui } from "@lingui/react/macro";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, type RefObject, useRef } from "react";
 import type { PanelImperativeHandle } from "react-resizable-panels";
+import { inGridPopup } from "@/components/data-grid";
+import { PopupContainer } from "@/components/popup-container";
 import { TooltipButton } from "@/components/tooltip-button";
-import { FieldHelpContainer } from "@/features/forms/field-help";
 import { useInspector } from "@/features/inspector/use-inspector";
 import { MAP_MIN_PX, TABLE_MAX, TABLE_PX } from "@/features/map/constants";
 import { useMapLayout } from "@/features/map/use-map-layout";
@@ -57,7 +58,7 @@ export function MapPane({
 			{...(full && { role: "dialog", "aria-modal": true })}
 			aria-label={full ? t`Map, full view` : t`Network map`}
 			onKeyDown={(event) => {
-				if (event.key === "Escape" && !menuOpen) {
+				if (event.key === "Escape" && !menuOpen && !inGridPopup(event.target)) {
 					const open = useInspector.getState().target;
 					if (open) open.onClose();
 					else if (full) onExitFull();
@@ -77,7 +78,7 @@ export function MapPane({
 					onExit={onExitFull}
 				/>
 			)}
-			<FieldHelpContainer value={full ? section : undefined}>
+			<PopupContainer value={full ? section : undefined}>
 				<ResizablePanelGroup
 					orientation="vertical"
 					className={cn("min-h-0 flex-1", full && "border-t")}
@@ -139,7 +140,7 @@ export function MapPane({
 					)}
 				</ResizablePanelGroup>
 				{!split && table(false)}
-			</FieldHelpContainer>
+			</PopupContainer>
 		</section>
 	);
 }

@@ -18,9 +18,6 @@ import { StartCards } from "./start-cards";
 export function HomePage() {
 	const { t } = useLingui();
 	const openNewNetwork = useNewNetwork((state) => state.open);
-	const onBlank = () => openNewNetwork("blank");
-	const onCopy = () => openNewNetwork("copy");
-	const onImport = () => openNewNetwork("import");
 	const networks = useQuery(recentNetworksQueryOptions()).data;
 	const projects = useQuery(recentProjectsQueryOptions()).data;
 	const firstVisit =
@@ -32,9 +29,7 @@ export function HomePage() {
 				<PageHeaderTitle>{t`Home`}</PageHeaderTitle>
 				<PageHeaderActions>
 					<NewNetworkButton
-						onBlank={onBlank}
-						onImport={onImport}
-						onCopy={networks && networks.total > 0 ? onCopy : undefined}
+						canCopy={networks !== undefined && networks.total > 0}
 					/>
 					<Button
 						variant="outline"
@@ -48,7 +43,10 @@ export function HomePage() {
 			</PageHeader>
 			<div className="mx-auto flex max-w-310 flex-col gap-10 px-4 pb-8">
 				{firstVisit ? (
-					<StartCards onImport={onImport} onBlank={onBlank} />
+					<StartCards
+						onImport={() => openNewNetwork("import")}
+						onBlank={() => openNewNetwork("blank")}
+					/>
 				) : (
 					<>
 						<RecentRuns />

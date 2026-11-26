@@ -1765,6 +1765,7 @@ test("Ctrl+Enter on unchanged text with a range still retries the cell's failed 
 			update("Z2 wind", { p_nom: 2000 }, { p_nom: 900 }),
 		],
 	});
+	await waitFor(() => expect(cell("Z1 gas", "p_nom")).toHaveFocus());
 });
 
 test.each([

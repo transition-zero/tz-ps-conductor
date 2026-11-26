@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { create } from "zustand";
 import {
 	componentPart,
+	constraintPart,
 	type DraftRecord,
 	seriesPart,
 } from "@/features/drafts/record";
@@ -98,7 +99,8 @@ export const useDraftUndo = create<{
 			const past = pastAt(held, revision);
 			if (
 				componentPart(after) === componentPart(before) &&
-				seriesPart(after) === seriesPart(before)
+				seriesPart(after) === seriesPart(before) &&
+				constraintPart(after) === constraintPart(before)
 			) {
 				// Nothing changed, so an emptied draft's kept history stays.
 				record(project, network, past, held?.step ?? 0, true);

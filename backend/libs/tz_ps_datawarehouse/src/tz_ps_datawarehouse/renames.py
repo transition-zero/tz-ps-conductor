@@ -63,6 +63,41 @@ def _build_timeline(
     )
 
 
+@dataclass(frozen=True)
+class RenameTimeline:
+    """Every rename of a project and of a network, oldest first. A listing that maps many
+    keys builds one and reads each key through it, because each build sorts the whole
+    history of renames."""
+
+    renames: tuple[_Rename, ...]
+
+    def find_current_key(self, key: NetworkKey, *, as_of: datetime) -> NetworkKey | None:
+        """Where the network a run submitted at ``as_of`` named ``key`` is now, or None when
+        no rename has moved it. Each step continues from its rename's time, so a rename and
+        its reverse cannot loop."""
+        current, since, renamed = _Name(key.project, key.name), as_of, False
+        while True:
+            step = next(
+                (
+                    (rename, moved)
+                    for rename in self.renames
+                    if rename.renamed_at > since and (moved := rename.find_moved(current))
+                ),
+                None,
+            )
+            if step is None:
+                if not renamed or current.network is None:
+                    return None
+                return NetworkKey(project=current.project, name=current.network)
+            current, since, renamed = step[1], step[0].renamed_at, True
+
+
+def build_rename_timeline(
+    project_aliases: Sequence[ProjectAlias], network_aliases: Sequence[NetworkAlias]
+) -> RenameTimeline:
+    return RenameTimeline(tuple(_build_timeline(project_aliases, network_aliases)))
+
+
 def find_current_key(
     project_aliases: Sequence[ProjectAlias],
     network_aliases: Sequence[NetworkAlias],
@@ -70,25 +105,10 @@ def find_current_key(
     *,
     as_of: datetime,
 ) -> NetworkKey | None:
-    """Where the network a run submitted at ``as_of`` named ``key`` is now, or None when
-    no rename has moved it. Each step continues from its rename's time, so a rename and
-    its reverse cannot loop."""
-    timeline = _build_timeline(project_aliases, network_aliases)
-    current, since, renamed = _Name(key.project, key.name), as_of, False
-    while True:
-        step = next(
-            (
-                (rename, moved)
-                for rename in timeline
-                if rename.renamed_at > since and (moved := rename.find_moved(current))
-            ),
-            None,
-        )
-        if step is None:
-            if not renamed or current.network is None:
-                return None
-            return NetworkKey(project=current.project, name=current.network)
-        current, since, renamed = step[1], step[0].renamed_at, True
+    """For one key. A caller that maps many builds the timeline once with
+    ``build_rename_timeline``."""
+    timeline = build_rename_timeline(project_aliases, network_aliases)
+    return timeline.find_current_key(key, as_of=as_of)
 
 
 def list_name_spans(
