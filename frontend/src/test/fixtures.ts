@@ -586,6 +586,7 @@ export function solveOption(
 		allowed_values: null,
 		minimum: null,
 		applies_when: [],
+		group: { slug: "pypsa", label: "PyPSA" },
 		...overrides,
 	};
 }

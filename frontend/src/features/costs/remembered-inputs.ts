@@ -36,6 +36,7 @@ function isRemembered(value: unknown): value is RememberedInputs {
 	);
 }
 
+// A choice saved before `max_hours` was named "Duration" is read as its current label.
 export function readRemembered(
 	framework: string,
 	type: string,
@@ -46,7 +47,9 @@ export function readRemembered(
 			return undefined;
 		}
 		const parsed: unknown = JSON.parse(stored);
-		return isRemembered(parsed) ? parsed : undefined;
+		return isRemembered(parsed)
+			? { ...parsed, per: parsed.per.replace(/ × Max Hours$/, " × Duration") }
+			: undefined;
 	} catch {
 		return undefined;
 	}

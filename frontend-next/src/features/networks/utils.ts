@@ -8,6 +8,7 @@ import type {
 import { ListAllNetworksSort } from "@tz-ps-conductor/sdk/generated/model/listAllNetworksSort";
 import type { LocatedMessage } from "@tz-ps-conductor/sdk/generated/model/locatedMessage";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
+import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { NETWORKS_PAGE_SIZE } from "@/features/networks/constants";
@@ -549,3 +550,21 @@ export function validateNetworksSearch(
 		page: pageNumber(search.page, NETWORKS_PAGE_SIZE),
 	};
 }
+
+export type ImportedCounts = {
+	buses: number;
+	lines: number;
+	snapshots: number;
+};
+
+export const countsOf = (imported: NetworkImport): ImportedCounts | null =>
+	imported.network
+		? {
+				buses: imported.network.component_counts?.buses ?? 0,
+				lines: imported.network.component_counts?.lines ?? 0,
+				snapshots: imported.network.timesteps?.length ?? 0,
+			}
+		: null;
+
+export const isFinished = (status: NetworkImport["status"]) =>
+	status !== "queued" && status !== "running";

@@ -244,6 +244,14 @@ components:
       description: >-
         Opaque id of a workflow run, as the notebook that started the run gives it and
         list_workflow_runs reports it.
+    WorkflowName:
+      name: name
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+      description: >-
+        The name of a workflow, as the runs that name it give it and list_workflows
+        reports it.
   schemas:
 
     Error:
@@ -493,6 +501,124 @@ components:
           type: string
           description: Left out, it is empty.
 
+    AuthoringStep:
+      type: object
+      required: [workflow_run_id, step_key]
+      description: The workflow run and the step of it that wrote a version.
+      properties:
+        workflow_run_id: {type: string}
+        step_key:
+          type: string
+          description: >-
+            The step's id, with one part for each loop around it, as `years/8/solve`.
+
+    PreviewTable:
+      type: object
+      required: [name, columns, rows, row_count]
+      description: >-
+        One table of a step's preview: a component type of a network, one series
+        attribute of one component type, or a report.
+      properties:
+        name:
+          type: string
+          description: '`Generator`, or `Generator.p_max_pu` for a series.'
+        columns:
+          type: array
+          items: {type: string}
+        rows:
+          type: array
+          items:
+            type: array
+            items: {}
+          description: >-
+            The first rows of the table, ten or fewer. A number that JSON cannot hold
+            is spelled as an ExtendedFloat sentinel.
+        row_count:
+          type: integer
+          description: The rows of the whole table, which `rows` holds the first few of.
+
+    StepPreview:
+      type: object
+      required: [step_key, value, is_cut, tables]
+      properties:
+        step_key: {type: string}
+        value:
+          description: >-
+            The output's plain values: a plain output whole, or one entry for each
+            plain field of a model. A network is in `tables` instead. Each list, tuple
+            and object is cut to its first ten items.
+        is_cut:
+          type: boolean
+          description: Whether `value` holds fewer items than the output did.
+        tables:
+          type: array
+          items: {$ref: '#/components/schemas/PreviewTable'}
+
+    NetworkReference:
+      type: object
+      required: [project, name]
+      description: A network, and one version of it where `version_id` is given.
+      properties:
+        project: {type: string}
+        name: {type: string}
+        version_id: {type: [string, 'null']}
+
+    SaveStepOutputRequest:
+      type: object
+      required: [step_key]
+      additionalProperties: false
+      description: >-
+        Exactly one of `as_new_version_of` and `as_new_network`. A request that gives
+        both, or neither, is a 422.
+      properties:
+        step_key:
+          type: string
+          minLength: 1
+          description: >-
+            The step whose output is saved, with one part for each loop around it.
+        as_new_version_of:
+          oneOf:
+            - $ref: '#/components/schemas/NetworkReference'
+            - type: 'null'
+          description: >-
+            The network to save a new version of. With no `version_id` the save takes
+            the version that is current when it starts, so the saved version becomes
+            current.
+        as_new_network:
+          oneOf:
+            - $ref: '#/components/schemas/NetworkReference'
+            - type: 'null'
+          description: >-
+            The name to save the output under as a new network. A `version_id` here is
+            a 422, because a new network has none.
+        title:
+          type: string
+          minLength: 1
+          default: save from a workflow run
+          description: The title of the version that the save writes.
+
+    SavedStepOutput:
+      type: object
+      required: [workflow_run_id, step_key, network, saved_at]
+      properties:
+        workflow_run_id: {type: string}
+        step_key: {type: string}
+        network: {$ref: '#/components/schemas/NetworkReference'}
+        saved_at: {type: string, format: date-time}
+
+    SavedStepOutputPage:
+      type: object
+      required: [items, total, limit, offset]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/SavedStepOutput'}
+        total:
+          type: integer
+          description: Every save of the workflow, not only the ones in `items`.
+        limit: {type: [integer, 'null']}
+        offset: {type: integer}
+
     NetworkVersion:
       type: object
       required: [version_id, version_number, title, created_at]
@@ -527,6 +653,14 @@ components:
             The version this network was copied from, on the first version of a copy
             alone; null on every other version. A file-backed warehouse keeps no
             genealogy and reports null.
+        authoring_step:
+          oneOf:
+            - $ref: '#/components/schemas/AuthoringStep'
+            - type: 'null'
+          description: >-
+            The workflow run and the step that saved this version, or null where no
+            step of a workflow saved it. A warehouse that keeps no genealogy records
+            it on the first version alone.
 
     TimestepsSliceWrite:
       type: object
@@ -548,6 +682,11 @@ components:
           oneOf:
             - $ref: '#/components/schemas/CopiedFrom'
             - type: 'null'
+        authoring_step:
+          oneOf:
+            - $ref: '#/components/schemas/AuthoringStep'
+            - type: 'null'
+          description: The workflow run and the step that saved this version, or null.
         warnings:
           type: array
           items: {$ref: '#/components/schemas/WriteWarning'}
@@ -578,6 +717,11 @@ components:
           oneOf:
             - $ref: '#/components/schemas/CopiedFrom'
             - type: 'null'
+        authoring_step:
+          oneOf:
+            - $ref: '#/components/schemas/AuthoringStep'
+            - type: 'null'
+          description: The workflow run and the step that saved this version, or null.
         created:
           type: boolean
           description: >-
@@ -1360,6 +1504,7 @@ components:
           maximum: 100
           default: 5
           description: How many components, and how many timesteps, to show.
+        draft: {$ref: '#/components/schemas/ComponentDraft'}
 
     ExpressionPreview:
       type: object
@@ -1368,8 +1513,9 @@ components:
         version_id:
           type: string
           description: >-
-            The version read: in the derived mode, the one holding the latest
-            results where there is one, and the current version otherwise.
+            The version read: with a `draft`, the version the draft names;
+            without one, in the derived mode, the one holding the latest results
+            where there is one, and the current version otherwise.
         timesteps:
           type: array
           items: {type: string}
@@ -1595,8 +1741,9 @@ components:
         description:
           type: string
           description: >-
-            The copy's first version's description. Left out or blank, the description
-            is the request's note, `request urn:uuid:<id>`.
+            The copy's description, and its first version's. Left out or blank, the
+            copy keeps the source's description, and its first version's is the
+            request's note, `request urn:uuid:<id>`.
 
     NetworkUpdate:
       type: object
@@ -1728,6 +1875,46 @@ components:
             The saved version's title. A blank title, or one with a line break, is
             rejected with 422, since a version keeps only its title's first line.
             Left out, the title is `replace derived values`.
+
+    ComponentDraft:
+      type: object
+      additionalProperties: false
+      required: [version_id, operations]
+      description: |
+        Component edits not yet saved: a batch's operations and the version they
+        were made on. A check or a preview given one reads the operations applied
+        to that version, as `POST …/components:batch` would apply them, and writes
+        nothing.
+      properties:
+        version_id:
+          type: string
+          minLength: 1
+          pattern: '^[^@]'
+          description: >-
+            The stored version the operations were made on, as a version's
+            `version_id` names it. A reserved name such as `@latest` is refused
+            with 422.
+        operations:
+          type: array
+          items: {$ref: '#/components/schemas/ComponentOperation'}
+
+    ConstraintCheckRequest:
+      type: object
+      additionalProperties: false
+      required: [constraints]
+      properties:
+        constraints:
+          type: array
+          items: {$ref: '#/components/schemas/Constraint'}
+          description: |
+            The constraints to check, in the order the answer gives them. Their
+            names must be distinct, ignoring case.
+        title:
+          type: string
+          minLength: 1
+          pattern: '^[^\r\n]*$'
+          description: Read as `PUT …/constraints` reads it, and unused.
+        draft: {$ref: '#/components/schemas/ComponentDraft'}
 
     ConstraintCheck:
       type: object
@@ -2322,11 +2509,25 @@ components:
     ComponentBatch:
       type: object
       required: [operations]
+      anyOf:
+        - required: [constraints]
+        - properties:
+            operations: {minItems: 1}
       properties:
+        constraints:
+          type: array
+          items: {$ref: '#/components/schemas/Constraint'}
+          description: |
+            The network's custom constraints in the version the batch saves,
+            replacing every one it holds, as `PUT …/constraints` takes them.
+            Checked against the network the operations leave. Left out, the
+            version keeps the constraints it holds; empty removes them all;
+            `null` is refused with 422.
         operations:
           type: array
-          minItems: 1
           items: {$ref: '#/components/schemas/ComponentOperation'}
+          description: >-
+            At least one, unless `constraints` is sent.
         title:
           type: string
           minLength: 1
@@ -2334,7 +2535,10 @@ components:
           description: >-
             The saved version's title. A blank title, or one with a line break, is
             rejected with 422, since a version keeps only its title's first line.
-            Left out, the title counts the operations, as `edit 3 components`.
+            Left out, the title counts the operations, as `edit 3 components`,
+            followed by ` and replace constraints` when `constraints` changes the
+            network's list; with no operation it is `replace constraints`, or
+            `update series` for a form whose constraints change nothing.
         description:
           type: string
           description: >-
@@ -2727,7 +2931,7 @@ components:
 
     SolveOption:
       type: object
-      required: [name, value_type]
+      required: [name, value_type, group]
       properties:
         name:
           type: string
@@ -2768,6 +2972,24 @@ components:
           description: >-
             The option may be chosen only while every condition holds, judged on the
             other option's chosen value or else its default.
+        group: {$ref: '#/components/schemas/SolveOptionGroup'}
+
+    SolveOptionGroup:
+      type: object
+      required: [slug, label]
+      description: >-
+        The group a client lists the option under. A client that lists more than one
+        group switches between them.
+      properties:
+        slug:
+          type: string
+          pattern: '^[a-z][a-z0-9-]*$'
+          description: >-
+            Each framework names its own groups, so a client must not assume a fixed
+            set. A framework that names none gives `other`.
+        label:
+          type: string
+          description: What a client shows for the group.
 
     RunMethodPage:
       type: object
@@ -4767,8 +4989,9 @@ paths:
           required: false
           schema: {type: [string, 'null']}
           description: >-
-            The first version's description. Left out or empty, it is the request
-            note.
+            The network's description, and its first version's. Left out or blank, the
+            network keeps the file's description, and its first version's is the
+            request note.
       requestBody:
         required: true
         content:
@@ -5617,11 +5840,16 @@ paths:
         positions, and how many components each of its quantities matches. A save
         refuses a constraint holding an error and keeps one holding only warnings.
         Nothing is written.
+
+        With a `draft`, the constraints are checked against the draft's operations
+        applied to the version it names, so a component the draft adds is matched.
+        A draft whose operations no longer apply to that version is refused as its
+        batch would be, located at `operations[<n>]`.
       requestBody:
         required: true
         content:
           application/json:
-            schema: {$ref: '#/components/schemas/NetworkConstraints'}
+            schema: {$ref: '#/components/schemas/ConstraintCheckRequest'}
       responses:
         '200':
           description: The check of each constraint, in the order sent.
@@ -5629,7 +5857,19 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/ConstraintCheck'}
         '404':
-          description: Project or network not found (`project-not-found`, `network-not-found`).
+          description: >-
+            Project or network not found (`project-not-found`, `network-not-found`),
+            the draft's version not found (`version-not-found`), or a draft's
+            operation names a component the version does not hold
+            (`component-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            A draft's operation creates or renames onto a component the version
+            already holds (`/problems/component-exists`), or deletes one still
+            required (`/problems/component-has-referrers`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -5639,7 +5879,8 @@ paths:
             (`/problems/constraints-not-supported`). Or a validation error
             (`validation-failed`): the body names no constraints, or names another
             field, a name is blank or repeated, an expression is empty, or a
-            constraint names another field.
+            constraint names another field. A draft's operation that its batch
+            would refuse with 422 is refused here the same way.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -5717,6 +5958,12 @@ paths:
         constraint reads an input's values; a derived value also reads an output's,
         from the version holding the latest results. A reference the mode refuses
         answers its problem. Writes nothing.
+
+        With a `draft`, the preview reads the draft's operations applied to the
+        version it names, and `version_id` names that version. It reads the
+        version's saved input series, following a component the draft renames, and
+        no result, as an edit drops them. A draft whose operations no longer apply
+        to that version is refused as its batch would be.
       requestBody:
         required: true
         content:
@@ -5729,12 +5976,25 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/ExpressionPreview'}
         '404':
-          description: Project or network not found.
+          description: >-
+            Project or network not found, the draft's version not found
+            (`version-not-found`), or a draft's operation names a component the
+            version does not hold (`component-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            A draft's operation creates or renames onto a component the version
+            already holds (`/problems/component-exists`), or deletes one still
+            required (`/problems/component-has-referrers`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
-          description: The body is not valid.
+          description: >-
+            The body is not valid, or a draft's operation is one its batch would
+            refuse with 422.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -6711,11 +6971,20 @@ paths:
       description: |
         Applies the operations in order to the network as it stands, and saves
         them as one version titled `edit {n} components` (`edit 1 component` for
-        one): all of them or none. With a stale `If-Match`, an operation the
-        network refuses, or a delete still required, is answered 412, so the
-        client re-reads first. An invalid name or a series in a body, and a
-        required reference left naming no component, are answered 422 whatever
-        the version.
+        one): all of them or none. `constraints`, when sent, replaces the
+        network's custom constraints in the same version, checked after the
+        last operation as `PUT /projects/{project}/networks/{name}/constraints`
+        checks them. A batch that sends `constraints` is guarded on the version
+        it read, as that route is: another save landing meanwhile is answered
+        409 `version-conflict`, or 412 with an `If-Match`, and a stale `If-Match`
+        is answered 412.
+
+        With a stale `If-Match`, an operation the network refuses, or a delete
+        still required, is answered 412, so the client re-reads first. An
+        invalid name or a series in a body, and a required reference left
+        naming no component, are answered 422 whatever the version, except
+        on a form that sends no `constraints`, where a value problem under a
+        stale `If-Match` is answered 412.
         A failing operation writes nothing, and the problem names it: `detail`
         starts with `operations[<n>]`, and each `errors` entry is located as
         `operations[<n>].<field>`.
@@ -6753,7 +7022,8 @@ paths:
         `null` `name` is refused.
 
         A batch that leaves the network as it was, including one whose
-        operations undo each other, writes nothing, and the body reports the
+        operations undo each other and whose `constraints` are those it holds,
+        writes nothing, and the body reports the
         current version, whatever `If-Match` names. On a file-backed
         warehouse, which keeps one version, a batch is one write.
 
@@ -6764,11 +7034,15 @@ paths:
         the batch leaves it: by its new name after a rename, and a series of
         a component the batch creates is written with it; a series of a
         component the batch deletes, or under a name the batch renames away
-        from, is refused. A refused operation is located as above, and a
-        refused series as `PATCH /projects/{project}/networks/{name}/series`
-        locates it. A form whose operations and series change nothing writes
-        nothing, and the body reports the current version. Each part may be
-        sent as a field or as a file; any other part is skipped.
+        from, is refused. A refused operation is located as above, a refused
+        constraint as below, and a refused series as
+        `PATCH /projects/{project}/networks/{name}/series` locates it. A form
+        whose operations, constraints and series change nothing writes
+        nothing, and the body reports the current version; one that sends
+        `constraints` reports the version it read, or answers 409
+        `version-conflict` (412 with an `If-Match`) when another save has
+        landed since. Each part may be sent as a field or as a file; any other
+        part is skipped.
       parameters:
         - $ref: '#/components/parameters/IfMatch'
       requestBody:
@@ -6818,8 +7092,8 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: |
-            The body is not a list of at least one operation, a delete carries a
-            body, a create or update carries `cascade: true`, or the `If-Match`
+            The body holds no operation and no `constraints`, its constraints
+            are not a list of distinct names, a delete carries a body, a create or update carries `cascade: true`, or the `If-Match`
             is not one strong entity-tag
             (`validation-failed`). An operation would be refused by its item
             route: an unknown `type` (`unknown-component-type`), a body whose
@@ -6833,6 +7107,17 @@ paths:
             an operation wrote is located at `operations[n].<attribute>`, for
             the last operation that wrote it; every other problem keeps its
             own `<component_type>.<name>.<attribute>` location.
+
+            A constraint with an error is `/problems/invalid-constraints`, with
+            one `errors` entry per error located at
+            `body.constraints.<n>.expression` with its `position` and `end`, as
+            `PUT …/constraints` answers it, and a framework that takes no
+            custom constraints answers `/problems/constraints-not-supported`
+            for a batch that sends any. With a stale `If-Match`, either is
+            answered 412, as a refused operation is, only when the batch
+            sends `constraints`; a batch that leaves them out answers a
+            refusal of the constraints it keeps with 422 whatever the
+            version.
 
             A form with no `batch` part, a `series` part before it, or a
             `batch` part that is not a batch is `validation-failed`, located
@@ -8554,6 +8839,35 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/WorkflowPage'}
 
+  /projects/{project}/workflows/{name}/saved-versions:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/WorkflowName'
+    get:
+      tags: [workflow-runs]
+      operationId: list_saved_step_outputs
+      summary: List the network versions that the runs of a workflow saved.
+      description: |
+        One page of the network versions that the runs of the workflow saved, oldest
+        first, with the run and the step that made each one. A network renamed since
+        the save, or one whose project was renamed, reads under the name it has now.
+        A save stays in the list after its run record is gone, and a workflow that
+        saved nothing answers an empty page.
+      parameters:
+        - $ref: '#/components/parameters/PageLimit'
+        - $ref: '#/components/parameters/PageOffset'
+      responses:
+        '200':
+          description: The saves of the workflow, oldest first.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SavedStepOutputPage'}
+        '422':
+          description: The page is malformed (`validation-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
   /workflow-runs/{id}:
     parameters:
       - $ref: '#/components/parameters/WorkflowRunId'
@@ -8616,6 +8930,123 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: A paging query outside its bounds.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /workflow-runs/{id}/preview:
+    parameters:
+      - $ref: '#/components/parameters/WorkflowRunId'
+    get:
+      tags: [workflow-runs]
+      operationId: get_workflow_run_step_preview
+      summary: Read the first rows of the output of one step of a workflow run.
+      description: |
+        The first rows of the output of one step of the run. Every step that ended
+        with an output has a preview, a step that the engine recomputes on a replay
+        included. The step key goes in the query, because it holds a `/` for each loop
+        around the step. A read keeps the run's outputs another cache time.
+      parameters:
+        - name: step
+          in: query
+          required: true
+          schema: {type: string, minLength: 1}
+          description: >-
+            The step's id, with one part for each loop around it, as `years/8/solve`.
+      responses:
+        '200':
+          description: The preview of the step's output.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StepPreview'}
+        '404':
+          description: >-
+            Workflow run not found (`workflow-run-not-found`), or the step did not end
+            with an output (`step-preview-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: >-
+            This server cannot read the code the run stored
+            (`workflow-run-unreadable`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '410':
+          description: >-
+            The cache has deleted the outputs of this run (`step-output-expired`). A
+            retry cannot bring them back; a saved network stays.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: The step key is missing or malformed (`validation-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /workflow-runs/{id}:save-step-output:
+    parameters:
+      - $ref: '#/components/parameters/WorkflowRunId'
+    post:
+      tags: [workflow-runs]
+      operationId: save_workflow_run_step_output
+      summary: Save the network of one step's output to the warehouse.
+      description: |
+        Saves the network of one step's output, as a new network or as a new version
+        of one, and answers the version it saved. The version records this run and
+        this step, as a version that the run's own save step writes does. An
+        `as_new_version_of` with no `version_id` takes the version that is current
+        when the save starts. A second save of one output to one name answers the
+        first version.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SaveStepOutputRequest'}
+      responses:
+        '201':
+          description: |
+            Created. The Location header points at the network that the save wrote, and the
+            body names the version it wrote.
+          headers:
+            Location:
+              schema: {type: string}
+            ETag:
+              description: The version the save wrote, as the body's `version_id` gives it.
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkReference'}
+        '404':
+          description: >-
+            Workflow run not found (`workflow-run-not-found`), the step recorded no
+            output (`step-output-not-recorded`), or the destination does not exist
+            (`project-not-found`, `network-not-found`, `version-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: >-
+            The run kept no network of this step, because only a solve keeps one once
+            a run ends (`step-output-not-kept`); another network already holds the
+            name (`network-exists`); or this server cannot read the code the run
+            stored (`workflow-run-unreadable`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '410':
+          description: >-
+            The cache has deleted the outputs of this run (`step-output-expired`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: >-
+            The output holds no network, or more than one
+            (`network-not-in-output`); or the request names no target, or both, or a
+            field it holds is malformed (`validation-failed`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

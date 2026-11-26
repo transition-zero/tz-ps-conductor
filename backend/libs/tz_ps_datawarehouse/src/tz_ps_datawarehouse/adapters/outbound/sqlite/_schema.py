@@ -134,6 +134,7 @@ IMPORTS = Table(
     Column("staged_file", String, nullable=False),
     Column("title", String, nullable=True),
     Column("description", Text, nullable=True),
+    Column("network_description", Text, nullable=True),
     Column("status", String, nullable=False),
     Column("phase", String, nullable=True),
     Column("created_at", String, nullable=False),
@@ -187,6 +188,24 @@ WORKFLOW_RUNS = Table(
     Column("steps_json", Text, nullable=False, server_default="[]"),
     Column("solve_params_json", Text, nullable=False, server_default="{}"),
     Column("is_cancel_requested", Boolean, nullable=False, server_default=false()),
+    Column("project", String, nullable=True),
+    Column("workflow_name", String, nullable=True),
+    # The least-recently-used cache of step outputs: a read moves the use, and the sweep
+    # marks the deletion with a write guarded on the use it read.
+    Column("outputs_used_at", String, nullable=True),
+    Column("outputs_deleted_at", String, nullable=True),
+)
+
+WORKFLOW_RUN_SAVES = Table(
+    "workflow_run_saves",
+    METADATA,
+    Column("run_id", String, primary_key=True),
+    Column("step_key", String, primary_key=True),
+    Column("network_project", String, primary_key=True),
+    Column("network_name", String, primary_key=True),
+    Column("version_id", String, nullable=False),
+    Column("saved_at", String, nullable=False),
+    # The workflow the run ran, kept here so the row outlives the run record.
     Column("project", String, nullable=True),
     Column("workflow_name", String, nullable=True),
 )

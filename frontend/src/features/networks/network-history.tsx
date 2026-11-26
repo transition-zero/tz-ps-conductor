@@ -28,7 +28,7 @@ import {
 	layoutHistory,
 } from "./history-lanes";
 import { RunLink, runFacts, runHistoryQueryOptions } from "./latest-run";
-import { NetworkLineage } from "./network-lineage";
+import { NetworkLineage, SavedFromLine } from "./network-lineage";
 
 const RUN_WORDS: Record<Run["status"], string> = {
 	queued: "Run queued",
@@ -302,6 +302,9 @@ function CurrentEntry({
 						{versionDescription(version)}
 					</span>
 				)}
+			{version?.authoring_step != null && (
+				<SavedFromLine step={version.authoring_step} />
+			)}
 			<NetworkLineage network={network} />
 		</>
 	);
@@ -347,6 +350,9 @@ function VersionEntry({
 			<span className="text-muted-foreground">
 				<DateFrom createdAt={version.created_at} from={from} />
 			</span>
+			{version.authoring_step != null && (
+				<SavedFromLine step={version.authoring_step} />
+			)}
 		</>
 	);
 }

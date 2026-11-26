@@ -393,6 +393,7 @@ IMPORTS = Table(
     Column("staged_file", Text, nullable=False),
     Column("title", Text, nullable=True),
     Column("description", Text, nullable=True),
+    Column("network_description", Text, nullable=True),
     Column("status", Text, nullable=False),
     Column("phase", Text, nullable=True),
     Column("created_at", DateTime(timezone=True), nullable=False),
@@ -449,6 +450,31 @@ WORKFLOW_RUNS = Table(
     Column("is_cancel_requested", Boolean, nullable=False, server_default=false()),
     Column("project", Text, nullable=True),
     Column("workflow_name", Text, nullable=True),
+    # The least-recently-used cache of step outputs: a read moves the use, and the sweep
+    # marks the deletion with a write guarded on the use it read.
+    Column("outputs_used_at", DateTime(timezone=True), nullable=True),
+    Column("outputs_deleted_at", DateTime(timezone=True), nullable=True),
+)
+
+WORKFLOW_RUN_SAVES = Table(
+    "workflow_run_saves",
+    METADATA,
+    Column("run_id", Text, primary_key=True),
+    Column("step_key", Text, primary_key=True),
+    Column("network_project", Text, primary_key=True),
+    Column("network_name", Text, primary_key=True),
+    Column("version_id", Text, nullable=False),
+    Column("saved_at", DateTime(timezone=True), nullable=False),
+    # The workflow the run ran, kept here so the row outlives the run record.
+    Column("project", Text, nullable=True),
+    Column("workflow_name", Text, nullable=True),
+)
+
+Index(
+    "ix_workflow_run_saves_workflow",
+    WORKFLOW_RUN_SAVES.c.project,
+    WORKFLOW_RUN_SAVES.c.workflow_name,
+    WORKFLOW_RUN_SAVES.c.saved_at,
 )
 
 WORKFLOW_STEPS = Table(

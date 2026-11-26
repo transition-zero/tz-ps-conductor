@@ -399,6 +399,7 @@ class ImportRequest(BaseModel):
     staged_file: StorableText
     title: StorableText | None = None
     description: StorableText | None = None
+    network_description: StorableText | None = None
 
 
 class NetworkImport(BaseModel):

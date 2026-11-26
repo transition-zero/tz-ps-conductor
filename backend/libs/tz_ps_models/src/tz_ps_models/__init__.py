@@ -226,6 +226,7 @@ from tz_ps_models.run_values import (
     RunValueTable,
 )
 from tz_ps_models.run_warning import RunWarning, RunWarningType, build_run_warnings
+from tz_ps_models.saved_step_output import SavedStepOutput
 from tz_ps_models.series_table import (
     SERIES_COLUMNS,
     HeldSeries,
@@ -238,6 +239,7 @@ from tz_ps_models.snapshot_weightings import PartYearInvestment
 from tz_ps_models.solve_options import (
     SolveOption,
     SolveOptionCondition,
+    SolveOptionGroup,
     SolveOptions,
     SolveOptionType,
 )
@@ -354,6 +356,7 @@ __all__ = [
     "SolveParamFailure",
     "SolveOption",
     "SolveOptionCondition",
+    "SolveOptionGroup",
     "SolveOptions",
     "SolveOptionType",
     "MalformedParameterError",
@@ -406,6 +409,7 @@ __all__ = [
     "WorkflowRunRequest",
     "WorkflowRunState",
     "StepStatus",
+    "SavedStepOutput",
     "StepRecord",
     "StepPreview",
     "PreviewTable",

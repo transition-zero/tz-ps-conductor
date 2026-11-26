@@ -16,6 +16,7 @@ import {
 	fromGridSort,
 	toGridSort,
 } from "@/components/data-grid";
+import { OverflowTooltip } from "@/components/overflow-tooltip";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
 import { DeleteProjectsDialog } from "@/features/projects/delete-projects-dialog";
 import { ProjectMenu } from "@/features/projects/project-menu";
@@ -28,7 +29,7 @@ import { toast } from "@/ui/toast";
 
 type Cell<TValue = unknown> = DataGridCellProps<Project, TValue>;
 
-const PLAIN = { resizable: false, suppressMovable: true };
+const PLAIN = { suppressMovable: true };
 type Cycle = Pick<DataGridColumn<Project>, "sortingOrder">;
 const FIRST_UP: Cycle = { sortingOrder: ["asc", "desc", null] };
 const FIRST_DOWN: Cycle = { sortingOrder: ["desc", "asc", null] };
@@ -38,18 +39,26 @@ const projectId = (project: Project) => project.name;
 function NameCell({ data }: Cell) {
 	if (!data) return null;
 	return (
-		<Link
-			to="/projects/$project"
-			params={{ project: data.name }}
-			className="font-medium hover:underline"
-		>
-			{data.name}
-		</Link>
+		<OverflowTooltip
+			text={data.name}
+			render={
+				<Link
+					to="/projects/$project"
+					params={{ project: data.name }}
+					className="block truncate font-medium hover:underline"
+				/>
+			}
+		/>
 	);
 }
 
 function DescriptionCell({ value }: Cell<string>) {
-	return <span className="block truncate text-muted-foreground">{value}</span>;
+	return (
+		<OverflowTooltip
+			text={value ?? ""}
+			render={<span className="block truncate text-muted-foreground" />}
+		/>
+	);
 }
 
 function UpdatedCell({ value }: Cell<string>) {
@@ -127,14 +136,14 @@ export function ProjectsTable({
 				...FIRST_UP,
 				field: "name",
 				headerName: t`Name`,
-				flex: 1,
+				initialFlex: 1,
 				cellRenderer: NameCell,
 			},
 			{
 				...PLAIN,
 				field: "description",
 				headerName: t`Description`,
-				flex: 2,
+				initialFlex: 2,
 				sortable: false,
 				cellRenderer: DescriptionCell,
 			},
@@ -144,7 +153,7 @@ export function ProjectsTable({
 				field: "network_count",
 				headerName: t`Networks`,
 				numeric: true,
-				width: 140,
+				initialWidth: 140,
 				valueFormatter: ({ value }) => i18n.number(value),
 			},
 			{
@@ -152,12 +161,13 @@ export function ProjectsTable({
 				...FIRST_DOWN,
 				field: "last_updated_at",
 				headerName: t`Updated`,
-				width: 180,
+				initialWidth: 180,
 				cellRenderer: UpdatedCell,
 			},
 			{
 				...PLAIN,
 				colId: "actions",
+				resizable: false,
 				headerName: "",
 				sortable: false,
 				width: 48,

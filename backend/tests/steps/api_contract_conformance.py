@@ -495,3 +495,17 @@ def _build_admitted_types(schema: dict[str, Any]) -> set[str]:
         return {option["type"] for option in schema["anyOf"]}
     declared = schema["type"]
     return set(declared) if isinstance(declared, list) else {declared}
+
+
+@then("a solve option requires its group, a slug and a label, in the contract and in the app")
+def _(conformance_context: ConformanceContext) -> None:
+    contract, served = conformance_context.contract, conformance_context.served
+    for spec in (contract, served):
+        option = _schema(spec, "SolveOption")
+        assert "group" in option["required"]
+        assert option["properties"]["group"] == {"$ref": "#/components/schemas/SolveOptionGroup"}
+        group = _schema(spec, "SolveOptionGroup")
+        assert set(group["required"]) == {"slug", "label"}
+        slug = group["properties"]["slug"]
+        assert (slug.get("type"), slug.get("pattern")) == ("string", "^[a-z][a-z0-9-]*$")
+        assert group["properties"]["label"].get("type") == "string"

@@ -1,14 +1,30 @@
 import { create } from "zustand";
 
-type Dialog = "blank" | "import" | "copy";
+export type NewNetworkTab = "blank" | "import" | "copy";
 
+/** A failed import the Import panel starts again: its name, and the file to ask for. */
+export type ImportRetry = {
+	replaces: string;
+	name: string;
+	fileName?: string;
+	file?: File;
+};
+
+// `tab` outlives a close: the main button reopens the tab used last. `retry` does too,
+// so the dialog does not redraw while it animates closed; the next `open` replaces it.
 export const useNewNetwork = create<{
-	dialog: Dialog | null;
+	isOpen: boolean;
+	tab: NewNetworkTab;
 	project?: string;
-	open: (dialog: Dialog, project?: string) => void;
+	retry?: ImportRetry;
+	open: (tab?: NewNetworkTab, project?: string, retry?: ImportRetry) => void;
+	setTab: (tab: NewNetworkTab) => void;
 	close: () => void;
 }>((set) => ({
-	dialog: null,
-	open: (dialog, project) => set({ dialog, project }),
-	close: () => set({ dialog: null, project: undefined }),
+	isOpen: false,
+	tab: "blank",
+	open: (tab, project, retry) =>
+		set((state) => ({ isOpen: true, tab: tab ?? state.tab, project, retry })),
+	setTab: (tab) => set({ tab }),
+	close: () => set({ isOpen: false }),
 }));
