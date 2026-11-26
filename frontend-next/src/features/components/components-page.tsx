@@ -350,7 +350,7 @@ export function ComponentsPageCard({
 	);
 	const focus = useSaveVersion((state) => state.focus);
 	const target =
-		version === undefined &&
+		focus?.version === version &&
 		focus?.project === project &&
 		focus.name === name &&
 		focus.type === type

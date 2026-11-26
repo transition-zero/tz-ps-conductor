@@ -19,11 +19,13 @@ import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/proje
 import { getGetFrameworkComponentTypeResponseMock } from "@tz-ps-conductor/sdk/generated/registry/registry.faker";
 import {
 	getGetFrameworkComponentTypeMockHandler,
+	getGetFrameworkMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
+import { gridTestId } from "@/components/data-grid/testing";
 import {
 	renderWithRouter,
 	screen,
@@ -41,6 +43,7 @@ let declared: string[];
 let globalFails: boolean;
 let globalReads: URL[];
 let defaults: Record<string, string | number | null>;
+let supports: boolean;
 
 function page<T>(items: T[]) {
 	return { items, total: items.length, limit: 200, offset: 0 };
@@ -103,11 +106,13 @@ beforeEach(() => {
 		timesteps: [],
 		component_counts: {},
 		constraints: [],
+		results_run_id: null,
 	});
 	globals = [];
 	declared = ["buses", "global_constraints"];
 	globalFails = false;
 	globalReads = [];
+	supports = true;
 	defaults = {
 		type: "primary_energy",
 		carrier_attribute: "co2_emissions",
@@ -115,6 +120,13 @@ beforeEach(() => {
 		constant: "0",
 	};
 	server.use(
+		getGetFrameworkMockHandler(({ params }) => ({
+			name: String(params.framework),
+			version: null,
+			revision: "r1",
+			component_type_count: 0,
+			supports_constraints: supports,
+		})),
 		getGetFrameworkComponentTypeMockHandler(({ params }) => ({
 			component_type: "GlobalConstraint",
 			url_token: String(params.type),
@@ -203,7 +215,7 @@ function hrefOf(element: HTMLElement) {
 	return element.closest("a")?.getAttribute("href");
 }
 
-test("custom constraints show their name and expression, before the global ones with their type and words", async () => {
+test("custom constraints show their name and no expression, before the global ones with their type and words", async () => {
 	// Arrange
 	current.constraints = [
 		custom("Scottish export limit", "Link.p[Z1_4-Z1_2] <= 6000"),
@@ -222,11 +234,16 @@ test("custom constraints show their name and expression, before the global ones 
 		within(items[0] as HTMLElement).getByText("Scottish export limit"),
 	).toBeVisible();
 	expect(
-		within(items[0] as HTMLElement).getByText("Link.p[Z1_4-Z1_2] <= 6000"),
+		within(items[0] as HTMLElement).getByRole("button", {
+			name: "About Scottish export limit",
+		}),
 	).toBeVisible();
 	expect(
 		within(items[1] as HTMLElement).getByText("Minimum wind share"),
 	).toBeVisible();
+	expect(
+		(await card()).queryByText(/Link\.p|Generator\.p/),
+	).not.toBeInTheDocument();
 	const row = within((await section("Global")).getByRole("listitem"));
 	expect(row.getByText("CO2 cap")).toBeVisible();
 	expect(row.getByText("primary_energy")).toBeVisible();
@@ -257,7 +274,7 @@ test("a global constraint with no carrier attribute reads a dash in its place", 
 	expect(row.getByText("— == 2.5")).toBeVisible();
 });
 
-test("7 custom constraints show the first 5, then 2 more as text", async () => {
+test("7 custom constraints show the first 5, then 2 more to the list", async () => {
 	// Arrange
 	current.constraints = Array.from({ length: 7 }, (_, index) =>
 		custom(`Limit ${index + 1}`, `x${index + 1} <= 1`),
@@ -268,12 +285,186 @@ test("7 custom constraints show the first 5, then 2 more as text", async () => {
 
 	// Assert
 	const customs = await section("Custom");
-	expect(customs.getAllByRole("listitem")).toHaveLength(5);
+	const items = customs.getAllByRole("listitem");
+	expect(items).toHaveLength(6);
 	expect(customs.getByText("Limit 5")).toBeVisible();
 	expect(customs.queryByText("Limit 6")).not.toBeInTheDocument();
-	const more = (await card()).getByText("2 more");
-	expect(more).toBeVisible();
-	expect(more.closest("a")).toBeNull();
+	const more = customs.getByRole("link", { name: "2 more" });
+	expect(items[5]).toContainElement(more);
+	expect(hrefOf(more)).toBe(`${NETWORK}/components/custom_constraints`);
+});
+
+test("the ⓘ beside a custom constraint shows its expression on a click", async () => {
+	// Arrange
+	current.constraints = [
+		custom("Scottish export limit", "Link.p[Z1_4-Z1_2] <= 6000"),
+	];
+	await renderWithRouter({ initialLocation: NETWORK });
+	const customs = await section("Custom");
+
+	// Act
+	await userEvent.click(
+		customs.getByRole("button", { name: "About Scottish export limit" }),
+	);
+
+	// Assert
+	const help = await screen.findByRole("dialog", {
+		name: "Scottish export limit",
+	});
+	expect(within(help).getByText("Link.p[Z1_4-Z1_2] <= 6000")).toBeVisible();
+});
+
+test("the ⓘ opens from the keyboard", async () => {
+	// Arrange
+	current.constraints = [custom("Limit", "x <= 1")];
+	await renderWithRouter({ initialLocation: NETWORK });
+	const about = (await section("Custom")).getByRole("button", {
+		name: "About Limit",
+	});
+	about.focus();
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	const help = await screen.findByRole("dialog", { name: "Limit" });
+	expect(within(help).getByText("x <= 1")).toBeVisible();
+});
+
+test("an expression shows as written, its backticks and tildes kept", async () => {
+	// Arrange
+	current.constraints = [
+		custom("Odd carrier", 'Generator[carrier="`a`~b~"].p_nom <= 1'),
+	];
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await userEvent.click(
+		(await section("Custom")).getByRole("button", {
+			name: "About Odd carrier",
+		}),
+	);
+
+	// Assert
+	const help = await screen.findByRole("dialog", { name: "Odd carrier" });
+	expect(
+		within(help).getByText('Generator[carrier="`a`~b~"].p_nom <= 1'),
+	).toBeVisible();
+});
+
+test("a custom constraint's row opens Components › Custom constraints focused at it", async () => {
+	// Arrange
+	current.constraints = [
+		custom("Scottish export limit", "Link.p[Z1_4-Z1_2] <= 6000"),
+		custom("Minimum wind share", "Generator.p >= 0.4 * Load.p"),
+	];
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	const row = (await section("Custom")).getByRole("link", {
+		name: "Minimum wind share",
+	});
+	expect(hrefOf(row)).toBe(`${NETWORK}/components/custom_constraints`);
+
+	// Act
+	await userEvent.click(row);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			`${NETWORK}/components/custom_constraints`,
+		),
+	);
+	const name = await screen.findByTestId(
+		gridTestId.cell("Minimum wind share", "name"),
+	);
+	await waitFor(() => expect(name).toHaveFocus());
+});
+
+test("at an earlier version, a custom constraint's row opens that version's list focused at it", async () => {
+	// Arrange
+	current.constraints = [
+		custom("Scottish export limit", "Link.p[Z1_4-Z1_2] <= 6000"),
+		custom("Minimum wind share", "Generator.p >= 0.4 * Load.p"),
+	];
+	const { router } = await renderWithRouter({
+		initialLocation: `${NETWORK}/versions/v3`,
+	});
+	const row = (await section("Custom")).getByRole("link", {
+		name: "Minimum wind share",
+	});
+	const list = `${NETWORK}/versions/v3/components/custom_constraints`;
+	expect(hrefOf(row)).toBe(list);
+
+	// Act
+	await userEvent.click(row);
+
+	// Assert
+	await waitFor(() => expect(router.state.location.pathname).toBe(list));
+	const name = await screen.findByTestId(
+		gridTestId.cell("Minimum wind share", "name"),
+	);
+	await waitFor(() => expect(name).toHaveFocus());
+});
+
+test("a framework that takes no custom constraints shows no Custom part", async () => {
+	// Arrange
+	supports = false;
+	globals = [global("CO2 cap")];
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const body = await card();
+	expect(await body.findByRole("list", { name: "Global" })).toBeVisible();
+	expect(body.queryByRole("heading", { name: "Custom" })).toBeNull();
+	expect(body.queryByText("No custom constraints.")).toBeNull();
+});
+
+test("a framework that takes no custom constraints and has no global ones reads No constraints.", async () => {
+	// Arrange
+	supports = false;
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const body = await card();
+	expect(await body.findByText("No constraints.")).toBeVisible();
+	expect(body.queryByRole("heading", { name: "Custom" })).toBeNull();
+});
+
+test("when the framework fails to load and there are no custom constraints, the Custom part shows the failure and Try again", async () => {
+	// Arrange
+	let fails = true;
+	globals = [global("CO2 cap")];
+	server.use(
+		getGetFrameworkMockHandler(({ params }) => {
+			if (fails)
+				throw problem(503, "/problems/unavailable", "The registry is down.");
+			return {
+				name: String(params.framework),
+				version: null,
+				revision: "r1",
+				component_type_count: 0,
+				supports_constraints: true,
+			};
+		}),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+	const body = await card();
+
+	// Assert
+	expect(await body.findByText("The registry is down.")).toBeVisible();
+	expect(body.getByRole("heading", { name: "Custom" })).toBeVisible();
+	expect(body.getByRole("list", { name: "Global" })).toBeVisible();
+	expect(body.queryByText("No constraints.")).toBeNull();
+
+	// Act
+	fails = false;
+	await userEvent.click(body.getByRole("button", { name: "Try again" }));
+
+	// Assert
+	expect(await body.findByText("No custom constraints.")).toBeVisible();
 });
 
 test("7 global constraints read 5, show them, then All 7 to the table", async () => {
