@@ -950,7 +950,7 @@ test("Duplicate keeps a port family's numbered members, and Edit shows them", as
 	const edit = await rangeMenu("L1", "bus0");
 	await userEvent.click(edit.getByRole("menuitem", { name: "Edit…" }));
 	const editing = within(await screen.findByRole("form", { name: "Edit L1" }));
-	expect(editing.getByLabelText(/bus2/)).toHaveValue("Z3");
+	expect(editing.getByLabelText("Bus2")).toHaveValue("Z3");
 });
 
 test("Apply on a row the draft no longer holds keeps the panel open and says so", async () => {
@@ -1170,7 +1170,7 @@ test("replacing a panel that holds input asks first", async () => {
 	);
 
 	// Assert
-	expect(panel.getByLabelText("P nom", { exact: false })).toHaveValue("50");
+	expect(panel.getByRole("textbox", { name: "P nom" })).toHaveValue("50");
 	expect(screen.queryByRole("form", { name: "Edit Z1 gas" })).toBeNull();
 });
 
@@ -1261,7 +1261,7 @@ test("the name selects its text only the first time it takes focus", async () =>
 	await open();
 	const panel = await openPanel();
 	const names = panel.getByRole("textbox", { name: "Name" });
-	await userEvent.click(panel.getByLabelText("P nom", { exact: false }));
+	await userEvent.click(panel.getByRole("textbox", { name: "P nom" }));
 
 	// Act
 	await userEvent.click(names);
@@ -1308,7 +1308,7 @@ test("a field whose name holds brackets is read and written under its own name",
 	const panel = within(
 		await screen.findByRole("form", { name: "Edit Z1 gas" }),
 	);
-	const input = panel.getByLabelText(/cost_flow_cap/);
+	const input = panel.getByLabelText("Cost flow cap[costs=monetary]");
 	expect(input).toHaveValue("5");
 
 	// Act
@@ -1370,7 +1370,7 @@ test("a panel reopened after its input was discarded starts afresh, and guards n
 
 	// Assert
 	panel = within(await screen.findByRole("form", { name: "Edit Z1 gas" }));
-	expect(panel.getByLabelText("P nom", { exact: false })).toHaveValue("1600");
+	expect(panel.getByRole("textbox", { name: "P nom" })).toHaveValue("1600");
 	await setText(panel, "P nom", "3000");
 	await userEvent.click(panel.getByRole("button", { name: "Cancel" }));
 	expect(
@@ -1625,7 +1625,7 @@ test("asking again for the open panel with input keeps it, without asking", asyn
 	expect(
 		screen.queryByRole("dialog", { name: "Discard your input?" }),
 	).toBeNull();
-	expect(panel.getByLabelText("P nom", { exact: false })).toHaveValue("50");
+	expect(panel.getByRole("textbox", { name: "P nom" })).toHaveValue("50");
 });
 
 test("Apply writes its field changes when the grid already made its rename", async () => {

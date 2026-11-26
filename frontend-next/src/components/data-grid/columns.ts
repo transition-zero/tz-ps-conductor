@@ -51,14 +51,14 @@ export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	groupBy?: boolean;
 	numeric?: boolean;
 	cellClass?: string | ((row: TRow | undefined) => string | undefined);
-	// Shown after the name in the header, in smaller, fainter type.
-	headerUnit?: string;
 	// The header's tooltip.
 	headerHint?: string;
 	// Shown beside the name in the header.
 	headerEnd?: ReactNode;
 	// The column's CSV cell, in place of its value. Text is guarded against formulas.
 	exportValue?: (row: TRow) => string | number | boolean | null;
+	// The column's CSV header, in place of `headerName`.
+	exportHeader?: string;
 	editable?: boolean | ((row: TRow) => boolean);
 	editor?: ComponentType<DataGridEditorProps<TRow>>;
 	// Space on the cell, not editing; true when it handled the key.
@@ -164,10 +164,10 @@ export function toColDef<TRow>(
 		groupBy,
 		numeric,
 		cellClass,
-		headerUnit,
 		headerHint,
 		headerEnd,
 		exportValue: _exportValue,
+		exportHeader: _exportHeader,
 		editable,
 		editor,
 		onSpace,
@@ -226,18 +226,41 @@ export function toColDef<TRow>(
 			? {}
 			: { filter: filter === false ? false : FILTERS[filter][edition] }),
 		...(groupBy && edition === "enterprise" ? { rowGroup: true } : {}),
-		...(headerUnit === undefined &&
-		headerHint === undefined &&
-		headerEnd === undefined
+		...(headerHint === undefined && headerEnd === undefined
 			? {}
 			: {
 					headerComponentParams: {
 						innerHeaderComponent: ColumnHeader,
 						innerHeaderComponentParams: {
-							unit: headerUnit,
 							hint: headerHint,
 							end: headerEnd,
 						},
+					},
+				}),
+		...(headerEnd === undefined
+			? {}
+			: {
+					// The grid's own Tab and Enter would skip the control and sort the column.
+					suppressHeaderKeyboardEvent: ({ event }) => {
+						const target = event.target;
+						if (!(target instanceof Element)) return false;
+						const control = target.closest("a, button");
+						const headerCell = target.closest<HTMLElement>(".ag-header-cell");
+						const controls = [
+							...(headerCell?.querySelectorAll("a, button") ?? []),
+						];
+						if (controls.length === 0) return false;
+						if (event.key === "Enter") return control !== null;
+						if (event.key !== "Tab") return false;
+						if (control === null) return !event.shiftKey;
+						const at = controls.indexOf(control) + (event.shiftKey ? -1 : 1);
+						if (at === controls.length) return false;
+						// The browser's own Shift+Tab from the first control would leave the grid.
+						if (at < 0) {
+							headerCell?.focus();
+							event.preventDefault();
+						}
+						return true;
 					},
 				}),
 		...(numeric

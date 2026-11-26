@@ -51,7 +51,7 @@ another person never appears.
 
 7. **A component with no UI, mounted in `routes/_shell.tsx`, polls each unfinished
    entry** with `getGetImportQueryOptions` every `RUN_POLL_MS` (5 s). It generalises
-   today's `BackgroundImport`, and lives beside the dialog that starts every import. The
+   the dialog's old background watcher, and lives beside the dialog that starts every import. The
    dialog keeps its 1 s interval on the same query key. Each observer keeps its own
    timer, so an import refreshes at least every 1 s while its dialog is open and every
    5 s otherwise. Every open tab

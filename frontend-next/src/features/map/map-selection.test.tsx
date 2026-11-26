@@ -216,7 +216,7 @@ test("clicking a bus opens its inspector: the type, its attributes grouped, each
 	expect(panel.getByText("kV")).toBeVisible();
 	expect(panel.getByRole("textbox", { name: /Carrier/ })).toHaveAttribute(
 		"placeholder",
-		"AC",
+		"default AC",
 	);
 	expect(panel.queryByText("Marginal price")).toBeNull();
 	expect(panel.queryAllByText("marginal_price")).toEqual([]);
@@ -341,7 +341,7 @@ test("fields shown only on request wait behind Show all, and a group folds", asy
 	expect(panel.getByRole("button", { name: "Operation" })).toBeVisible();
 	expect(panel.getByRole("textbox", { name: /Control/ })).toHaveAttribute(
 		"placeholder",
-		"PQ",
+		"default PQ",
 	);
 	expect(panel.getByRole("button", { name: "Electrical" })).toHaveAttribute(
 		"aria-expanded",
@@ -362,12 +362,16 @@ test("required fields come first in their own section, then the parameter groups
 	await within(panel).findByRole("textbox", { name: /Nominal power/ });
 	const sections = within(panel)
 		.getAllByRole("button", { expanded: true })
-		.map((button) => button.textContent);
+		.map(
+			(button) =>
+				document.getElementById(button.getAttribute("aria-labelledby") ?? "")
+					?.textContent,
+		);
 	expect(sections).toEqual(["Required", "Basics", "Capacity"]);
 	expect(
 		within(
 			within(panel).getByRole("region", { name: "Required" }),
-		).getByLabelText(/Bus 0/),
+		).getByLabelText("Bus 0"),
 	).toBeVisible();
 });
 
@@ -425,6 +429,32 @@ test("Close and Esc close the inspector and clear the selection", async () => {
 	// Assert
 	await waitFor(() => expect(screen.queryByRole("complementary")).toBeNull());
 	expect(router.state.location.search).toEqual({});
+});
+
+test("Escape in a field's help closes the help, not the inspector", async () => {
+	// Arrange
+	const { router } = await openMap();
+	click("buses", named("buses", "North"));
+	const panel = within(await inspector("North"));
+	await userEvent.click(
+		await panel.findByRole("button", { name: "About Nominal voltage" }),
+	);
+	await screen.findByRole("dialog", { name: "Nominal voltage" });
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Nominal voltage" }),
+		).toBeNull(),
+	);
+	expect(screen.getByRole("complementary")).toBeVisible();
+	expect(router.state.location.search).toEqual({ selected: "buses/North" });
+	expect(
+		panel.getByRole("button", { name: "About Nominal voltage" }),
+	).toHaveFocus();
 });
 
 test("clicking the empty map clears the selection", async () => {
@@ -1330,6 +1360,22 @@ async function inspectInFullView() {
 	await within(panel).findByRole("textbox", { name: /Nominal voltage/ });
 	return panel;
 }
+
+test("a field's help opens inside Full view", async () => {
+	// Arrange
+	const panel = await inspectInFullView();
+
+	// Act
+	await userEvent.click(
+		within(panel).getByRole("button", { name: "About Nominal voltage" }),
+	);
+
+	// Assert
+	const card = await screen.findByRole("dialog", { name: "Nominal voltage" });
+	expect(
+		screen.getByRole("dialog", { name: "Map, full view" }),
+	).toContainElement(card);
+});
 
 test("closing the inspector returns focus to the map, so a second Esc leaves Full view", async () => {
 	// Arrange

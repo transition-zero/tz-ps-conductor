@@ -222,6 +222,25 @@ test("the table's icon buttons name themselves in a tooltip instead of a title",
 	).not.toHaveAttribute("title");
 });
 
+test("a column's help opens inside Full view", async () => {
+	// Arrange
+	await openSplit();
+	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
+	const dialog = screen.getByRole("dialog", { name: "Map, full view" });
+	const grid = await within(dialog).findByRole("grid", { name: "Buses" });
+	const vNom = await within(grid).findByRole("columnheader", {
+		name: /^v_nom/,
+	});
+
+	// Act
+	await userEvent.click(within(vNom).getByRole("button", { name: /^About/ }));
+
+	// Assert
+	const card = (await screen.findByText("kV")).closest('[role="dialog"]');
+	expect(card).not.toBeNull();
+	expect(dialog).toContainElement(card as HTMLElement);
+});
+
 test("switching to Split refits the map to the network once the pane has shrunk", async () => {
 	// Arrange
 	await openMap();
@@ -280,9 +299,9 @@ test("Split docks the table under the map, reading the drawn version's rows", as
 	expect(await within(grid).findByText("North")).toBeInTheDocument();
 	expect(within(grid).getByText("380")).toBeInTheDocument();
 	expect(within(grid).getByText("9.522576")).toBeInTheDocument();
-	expect(
-		within(grid).getByRole("columnheader", { name: /^v_nom.*kV/ }),
-	).toBeInTheDocument();
+	const vNom = within(grid).getByRole("columnheader", { name: /^v_nom/ });
+	await userEvent.click(within(vNom).getByRole("button", { name: /^About/ }));
+	expect(await screen.findByText("kV")).toBeInTheDocument();
 	expect(within(grid).queryByText("marginal_price")).not.toBeInTheDocument();
 	expect(
 		listed.map((url) => [url.pathname.split("/").at(-1), url.search]),

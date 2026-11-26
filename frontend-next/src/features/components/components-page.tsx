@@ -45,6 +45,8 @@ import { useColumnChoice } from "@/features/components/use-column-choice";
 import { useDeleteComponents } from "@/features/components/use-delete-components";
 import type { EditScope } from "@/features/components/use-edit-scope";
 import { useResultsShown } from "@/features/components/use-results-shown";
+import { useStatisticFields } from "@/features/components/use-statistic-fields";
+import { useStatisticValues } from "@/features/components/use-statistic-values";
 import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
 import { useTypeList } from "@/features/components/use-type-list";
 import { useTypeReferences } from "@/features/components/use-type-references";
@@ -55,18 +57,22 @@ import {
 	componentSeriesQueryOptions,
 	defaultColumns,
 	defaultOutputs,
+	defaultStatistics,
 	deletedReferenceIn,
 	gridFields,
 	inDeclaredOrder,
+	isStatisticName,
 	outputKeysOf,
 	outputSeriesOf,
 	outputValuesBeside,
 	readOnlyNames,
 	referenceFields,
 	referenceRowsQueryOptions,
+	statisticKind,
 	type TypeSeries,
 	tickId,
 	withOutputs,
+	withStatistics,
 } from "@/features/components/utils";
 import {
 	type DraftRow,
@@ -110,6 +116,7 @@ const NO_SERIES: TypeSeries = {};
 const NO_ROWS: ComponentBody[] = [];
 const NO_REFUSALS: readonly BatchRefusal[] = [];
 const NO_TICKS: string[] = [];
+const NO_COLUMNS: ReadonlySet<string> = new Set();
 
 // Whether the draft part that sent what was refused still holds it: an edit taken back
 // by Undo, or a field set back, leaves nothing to mark. A cell the save did not send
@@ -438,15 +445,51 @@ export function ComponentsPageCard({
 		() => outputKeysOf(current?.outputs),
 		[current?.outputs],
 	);
+	// The network read at the rows' version, so its run and its custom statistics are
+	// theirs; the last one stays listed while the next version's is read.
+	const atRowsOptions = networkOverviewQueryOptions(
+		project,
+		name,
+		current?.version,
+	);
+	const atRows = useQuery({
+		...atRowsOptions,
+		// Its own cache entry beside the current version, whose save reads it fresh.
+		queryKey:
+			version === undefined
+				? [...atRowsOptions.queryKey, "statistics"]
+				: atRowsOptions.queryKey,
+		enabled: current !== undefined,
+	});
+	const [listedFrom, setListedFrom] = useState(atRows.data);
+	if (atRows.data !== undefined && atRows.data !== listedFrom)
+		setListedFrom(atRows.data);
+	const statisticSource =
+		atRows.data !== undefined && atRows.data.version_id === current?.version
+			? atRows.data
+			: undefined;
+	const [resultsShown, showResults] = useResultsShown(solved);
+	const {
+		fields: statisticFields,
+		measuresKnown,
+		probe,
+	} = useStatisticFields(
+		framework,
+		componentType,
+		listedFrom?.derived_values,
+		resultsShown,
+	);
 	const withResults = useMemo(
 		() =>
 			description.data === undefined
 				? []
-				: withOutputs(description.data, fields, outputKeys),
-		[description.data, fields, outputKeys],
+				: [
+						...withOutputs(description.data, fields, outputKeys),
+						...statisticFields,
+					],
+		[description.data, fields, outputKeys, statisticFields],
 	);
 	const hasOutputs = withResults.length > fields.length;
-	const [resultsShown, showResults] = useResultsShown(solved);
 	const shownFields = resultsShown ? withResults : fields;
 	const shownSeries = useMemo(
 		() => ({ ...outputSeries, ...series }),
@@ -456,15 +499,26 @@ export function ComponentsPageCard({
 		() =>
 			description.data === undefined
 				? []
-				: inDeclaredOrder(description.data, shownFields),
+				: [
+						...inDeclaredOrder(
+							description.data,
+							shownFields.filter((each) => !isStatisticName(each.name)),
+						),
+						...shownFields.filter((each) => isStatisticName(each.name)),
+					],
 		[description.data, shownFields],
 	);
 	const defaultsFor = useCallback(
 		(inputs: ReadonlySet<string>) =>
 			description.data === undefined
 				? []
-				: defaultOutputs(description.data, withResults, inputs),
-		[description.data, withResults],
+				: [
+						...defaultOutputs(description.data, withResults, inputs),
+						...defaultStatistics(componentType).filter((name) =>
+							statisticFields.some((each) => each.name === name),
+						),
+					],
+		[description.data, withResults, componentType, statisticFields],
 	);
 	const defaults = useMemo(() => {
 		const inputs = defaultColumns(fields, bodies, series);
@@ -497,6 +551,45 @@ export function ComponentsPageCard({
 			inView: resultsShown,
 			defaultsFor,
 		},
+	);
+	const networkRef = useMemo(() => ({ project, name }), [project, name]);
+	// A chosen statistic counts before it is listed, as only that read lists it.
+	const showsStatistic =
+		solved && resultsShown && [...visible].some(isStatisticName);
+	const waitingOnNetwork = showsStatistic && statisticSource === undefined;
+	// A chosen built-in measure is listed only once the framework's measures are read.
+	const waitingOnMeasures =
+		showsStatistic &&
+		!measuresKnown &&
+		[...visible].some((each) => statisticKind(each) === "measure");
+	const networkFailure = atRows.error;
+	const statistics = useStatisticValues({
+		runId: solved ? (statisticSource?.results_run_id ?? undefined) : undefined,
+		solved: solved && statisticSource !== undefined,
+		sourceErrors: [waitingOnNetwork ? networkFailure : null],
+		versionId: current?.version,
+		network: networkRef,
+		componentType,
+		fields: statisticFields,
+		measuresKnown,
+		probe,
+		shown: resultsShown ? visible : NO_COLUMNS,
+	});
+	const statisticsWait =
+		statistics.loading ||
+		waitingOnMeasures ||
+		(waitingOnNetwork && networkFailure === null);
+	const shownOutputs = useMemo(
+		() => withStatistics(outputValues, drafted, statistics.values),
+		[outputValues, drafted, statistics.values],
+	);
+	// A hidden statistic is never read, so it has no column for an export of all of them.
+	const columnFields = useMemo(
+		() =>
+			shownFields.filter(
+				(each) => !isStatisticName(each.name) || visible.has(each.name),
+			),
+		[shownFields, visible],
 	);
 	// A field the grid has no column for is found, and marked, on the row's name.
 	const columnOf = useCallback(
@@ -577,6 +670,8 @@ export function ComponentsPageCard({
 			queryKey: rowsNewer
 				? networkOverviewQueryOptions(project, name).queryKey
 				: componentRowsQueryOptions(project, name, type).queryKey,
+			// The current network alone: a read at a version stays that version's.
+			exact: rowsNewer,
 		});
 	}, [behind, rowsNewer, queryClient, project, name, type]);
 	const deleting = useDeleteComponents({
@@ -824,7 +919,7 @@ export function ComponentsPageCard({
 	// The export writes `name` too, which `fields` never holds.
 	const shownColumnCount =
 		1 + shownFields.filter((each) => visible.has(each.name)).length;
-	const allColumnCount = 1 + shownFields.length;
+	const allColumnCount = 1 + columnFields.length;
 	const onlyCount = i18n.number(only.size);
 	const exportCsv = (allColumns: boolean) => {
 		if (grid.current === null) return;
@@ -950,7 +1045,7 @@ export function ComponentsPageCard({
 							filtered={narrowed}
 							shownColumns={shownColumnCount}
 							allColumns={allColumnCount}
-							disabled={!showsGrid}
+							disabled={!showsGrid || statisticsWait}
 							onExport={exportCsv}
 						/>
 						{version === undefined && (
@@ -999,7 +1094,7 @@ export function ComponentsPageCard({
 					<ComponentGrid
 						ref={grid}
 						label={label}
-						fields={shownFields}
+						fields={columnFields}
 						visible={visible}
 						rows={draftRows}
 						series={shownSeries}
@@ -1017,7 +1112,7 @@ export function ComponentsPageCard({
 						deletedReference={deletedReferenceOf}
 						focusCell={focusCell}
 						onFocusCellUsed={onFocusCellUsed}
-						outputs={outputValues}
+						outputs={shownOutputs}
 						quickFilter={quickFilter}
 						rowFilter={only.size > 0 ? rowFilter : undefined}
 						onShownChange={onShownChange}
@@ -1068,7 +1163,10 @@ export function ComponentsPageCard({
 							<CopyIcon />
 							{t`Duplicate`}
 						</SelectionBarAction>
-						<SelectionBarAction onClick={exportTicked}>
+						<SelectionBarAction
+							disabled={statisticsWait}
+							onClick={exportTicked}
+						>
 							<DownloadIcon />
 							{t`Export selected`}
 						</SelectionBarAction>
@@ -1123,7 +1221,7 @@ export function ComponentsPageCard({
 			{panel !== undefined && panelScope !== undefined && loaded && (
 				<Card
 					className={cn(
-						"max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none md:w-95",
+						"max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none md:w-90",
 						barUp && "pb-20",
 					)}
 				>

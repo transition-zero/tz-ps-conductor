@@ -49,7 +49,7 @@ The map opens fitted to every plausible bus, stopping at zoom 8. The page holds:
   - **Full:** a hexagon with its name and its markers on an arc above it. A bus is full when it is unclustered and nothing else sits within about 64 px.
   - **Dot:** otherwise.
 
-  A network of 60 buses or fewer, counting buses without coordinates, draws every bus in full.
+  Clustering and the 64 px rule apply at any bus count: a small network whose buses sit close together on screen is gathered or drawn as dots too. Epic #2489 removed the earlier exemption for networks of 60 buses or fewer (owner, 24 Nov 2026).
 - **A line** is a solid line in one colour. Once zoomed in, its thickness follows `s_nom`.
 - **Parallel lines** between the same two buses are offset so each shows.
 - **A transformer** is a short line with a transformer symbol at its midpoint. The symbol only shows when the transformer's two buses are both drawn in full.

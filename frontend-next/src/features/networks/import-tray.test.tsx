@@ -345,7 +345,7 @@ test("Choose format reopens the Import dialog with the same file", async () => {
 
 	// Assert
 	const dialog = await screen.findByRole("dialog", {
-		name: "Import a network",
+		name: "New network",
 	});
 	expect(within(dialog).getByText("scigrid_de.nc")).toBeVisible();
 	expect(screen.queryByRole("button", { name: /^Imports/ })).toBeNull();

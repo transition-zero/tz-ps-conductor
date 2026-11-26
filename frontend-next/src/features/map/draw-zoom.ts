@@ -8,7 +8,6 @@ import {
 	FULL_SPACING_PX,
 	type MapKind,
 	MERGED_PX,
-	SMALL_NETWORK_BUSES,
 } from "@/features/map/constants";
 import {
 	collection,
@@ -35,7 +34,6 @@ type SpotPoint = { id: string; buses: number; mw: number };
 type Gathered = { buses: number; mw: number };
 
 export function clusterIndex(network: Network, keep: ReadonlySet<string>) {
-	if (network.buses + network.hidden <= SMALL_NETWORK_BUSES) return null;
 	return new Supercluster<SpotPoint, Gathered>({
 		radius: CLUSTER_RADIUS_PX,
 		maxZoom: CLUSTER_MAX_ZOOM,
@@ -74,7 +72,7 @@ let drawings = 0;
 export function drawZoom(
 	network: Network,
 	zoom: number,
-	index: ReturnType<typeof clusterIndex>,
+	index: ReturnType<typeof clusterIndex> | null,
 	hidden: ReadonlySet<MapKind> = new Set(),
 	selected: Selection | null = null,
 	faded: Fade | null = null,
@@ -413,7 +411,7 @@ export function bubbleMix(
 	id: number,
 ) {
 	const mix = new Map<string, number>();
-	for (const leaf of index?.getLeaves(id, Number.POSITIVE_INFINITY) ?? [])
+	for (const leaf of index.getLeaves(id, Number.POSITIVE_INFINITY))
 		for (const name of network.spotById.get(leaf.properties.id)?.names ?? [])
 			for (const [carrier, mw] of network.details.get(name)?.mix ?? [])
 				mix.set(carrier, (mix.get(carrier) ?? 0) + mw);

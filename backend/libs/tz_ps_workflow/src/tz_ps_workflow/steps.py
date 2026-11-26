@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import logging
 import math
 import operator
 from collections.abc import Callable
@@ -36,7 +37,11 @@ from tz_ps_workflow._engine import get_current_step
 from tz_ps_workflow._expressions import OneNumberOver, calculate_one_number
 from tz_ps_workflow._feasibility import FeasibilityReport
 from tz_ps_workflow._run_solve_params import build_step_solve_params
-from tz_ps_workflow._solve_handovers import SolveHandovers, build_solve_handovers
+from tz_ps_workflow._solve_handovers import (
+    SolveHandovers,
+    build_solve_handovers,
+    discard_solve_handover,
+)
 from tz_ps_workflow._step import step
 from tz_ps_workflow._step_definition import Recovery
 from tz_ps_workflow.errors import (
@@ -49,6 +54,8 @@ from tz_ps_workflow.errors import (
     SolveFailedError,
     UnsetAttributeError,
 )
+
+logger = logging.getLogger(__name__)
 
 _SAVE_TITLE: Final = "workflow save"
 
@@ -244,9 +251,18 @@ async def solve(
         build_step_solve_params, current.solve_params, net.framework_name, params or {}
     )
     run_id, outcome = await _run_solve(net, handovers, solve_params)
-    return await asyncio.to_thread(
-        _build_solve_result, run_id, outcome, handovers.target, on_infeasible
-    )
+    try:
+        result = await asyncio.to_thread(
+            _build_solve_result, run_id, outcome, handovers.target, on_infeasible
+        )
+    except SolveFailedError:
+        # Only a failed solve: a replay of any other error reads the target of a solve that ran.
+        await asyncio.to_thread(discard_solve_handover, handovers.target, current.object_store)
+        raise
+    finally:
+        # A replay gets the same solve run through the idempotency key, so it needs no input.
+        await asyncio.to_thread(discard_solve_handover, handovers.input, current.object_store)
+    return result
 
 
 async def _run_solve(

@@ -1,5 +1,5 @@
 import { plural } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useForm, useStore } from "@tanstack/react-form";
 import {
 	type QueryClient,
@@ -27,12 +27,15 @@ import {
 	getListProjectsQueryKey,
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { useEffect, useRef, useState } from "react";
-import { nameInUse, nameRefusal, nextNewName } from "@/features/forms/names";
 import {
 	CANT_CHECK_AFTER,
 	MAX_IMPORT_BYTES,
 } from "@/features/networks/constants";
-import { NetworkDestinationFields } from "@/features/networks/network-destination-fields";
+import {
+	NewNetworkFields,
+	NewNetworkFieldsInfo,
+	NewNetworkFieldsProblem,
+} from "@/features/networks/new-network-fields";
 import { useImportFailureAction } from "@/features/networks/use-import-failure-action";
 import {
 	rememberUpload,
@@ -40,25 +43,23 @@ import {
 	useImportTray,
 } from "@/features/networks/use-import-tray";
 import { useImportedSummary } from "@/features/networks/use-imported-summary";
-import { useNetworkDestination } from "@/features/networks/use-network-destination";
 import { useNewNetwork } from "@/features/networks/use-new-network";
+import type { NewNetworkFieldsState } from "@/features/networks/use-new-network-fields";
 import { useOpenImported } from "@/features/networks/use-open-imported";
 import { countsOf, isFinished } from "@/features/networks/utils";
+import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
+import { DialogFooter, DialogHeader, DialogTitle } from "@/ui/dialog";
 import {
-	Dialog,
-	DialogContent,
-	DialogFooter,
-	DialogHeader,
-	DialogTitle,
-} from "@/ui/dialog";
-import { FieldError } from "@/ui/field";
-import { CheckIcon, FileUpIcon, Loader2Icon, XIcon } from "@/ui/icons";
-import { Input } from "@/ui/input";
-import { Label } from "@/ui/label";
+	CheckIcon,
+	FileIcon,
+	FileUpIcon,
+	Loader2Icon,
+	XIcon,
+} from "@/ui/icons";
 import { toast } from "@/ui/toast";
 
 declare module "@tanstack/react-router" {
@@ -116,68 +117,7 @@ function useImportedTitle() {
 	};
 }
 
-export function ImportNetworkDialog() {
-	const { t } = useLingui();
-	const open = useNewNetwork((state) => state.dialog === "import");
-	const project = useNewNetwork((state) => state.project);
-	const close = useNewNetwork((state) => state.close);
-	const file = useNewNetwork((state) => state.file);
-	const watch = useImportTray((state) => state.watch);
-	const setTrayOpen = useImportTray((state) => state.setOpen);
-	const [uploading, setUploading] = useState(false);
-	const [running, setRunning] = useState<string>();
-
-	const toBackground = (id: string) => {
-		const name =
-			useImportTray.getState().entries.find((entry) => entry.id === id)?.name ??
-			"";
-		const shown = toast.add({
-			title: t`Importing ${name}`,
-			actionProps: {
-				children: t`Show`,
-				onClick: () => {
-					toast.close(shown);
-					setTrayOpen(true);
-				},
-			},
-		});
-		setRunning(undefined);
-		watch(undefined);
-		close();
-	};
-	const done = () => {
-		setRunning(undefined);
-		watch(undefined);
-		close();
-	};
-
-	return (
-		<>
-			<Dialog
-				open={open}
-				onOpenChange={(next) => {
-					if (next || uploading) return;
-					if (running) toBackground(running);
-					else done();
-				}}
-			>
-				<DialogContent className="sm:max-w-130" showCloseButton={!uploading}>
-					<ImportNetworkForm
-						initialProject={project}
-						initialFile={file}
-						onUploadingChange={setUploading}
-						onRunningChange={setRunning}
-						onBackground={toBackground}
-						onDone={done}
-					/>
-				</DialogContent>
-			</Dialog>
-			<ImportTrackers />
-		</>
-	);
-}
-
-function ImportTrackers() {
+export function ImportNetworkPanelTrackers() {
 	const entries = useImportTray((state) => state.entries);
 	const watching = useImportTray((state) => state.watching);
 	return entries
@@ -331,54 +271,75 @@ function findImportFormat(
 	capabilities: Capabilities | undefined,
 	framework: string,
 	fileName: string,
-): string | undefined {
+) {
 	return capabilities?.network_files.formats?.find(
 		(format) =>
 			format.can_import &&
 			format.framework.toLowerCase() === framework.toLowerCase() &&
 			fileName.toLowerCase().endsWith(format.file_extension.toLowerCase()),
-	)?.format;
+	);
 }
 
-function ImportNetworkForm({
-	initialProject,
-	initialFile,
-	onUploadingChange,
+export function ImportNetworkPanel({
+	fields,
+	active,
+	autoFocus,
+	onBusyChange,
 	onRunningChange,
+	onProgressChange,
 	onBackground,
 	onDone,
 }: {
-	initialProject?: string;
-	initialFile?: File;
-	onUploadingChange: (uploading: boolean) => void;
+	fields: NewNetworkFieldsState;
+	active: boolean;
+	autoFocus: boolean;
+	onBusyChange: (busy: boolean) => void;
 	onRunningChange: (id: string | undefined) => void;
+	onProgressChange: (shown: boolean) => void;
 	onBackground: (id: string) => void;
 	onDone: () => void;
 }) {
 	const { t, i18n } = useLingui();
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
+	const refreshLists = useRefreshLists();
 	const importNetwork = useImportNetwork();
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
-	const destination = useNetworkDestination(initialProject);
+	const { destination } = fields;
+	const initialFile = useNewNetwork((state) => state.file);
 	const fileInput = useRef<HTMLInputElement>(null);
 	const [tooMany, setTooMany] = useState(false);
 	const [hover, setHover] = useState(false);
-	const [takenName, setTakenName] = useState<{
-		project: string;
-		name: string;
-	}>();
 	const [problem, setProblem] = useState<string>();
-	const [importId, setImportId] = useState<string>();
+	const [importId, setImportIdState] = useState<string>();
+	const setImportId = (id: string | undefined) => {
+		setImportIdState(id);
+		onProgressChange(id !== undefined);
+	};
+	const mounted = useRef(false);
+	useEffect(() => {
+		mounted.current = true;
+		return () => {
+			mounted.current = false;
+		};
+	}, []);
+
+	useEffect(() => {
+		if (active) return;
+		setProblem(undefined);
+		setTooMany(false);
+	}, [active]);
 
 	const form = useForm({
-		defaultValues: { file: initialFile ?? null, name: "" },
+		defaultValues: { file: initialFile ?? null },
 		onSubmit: async ({ value }) => {
 			if (!value.file) return;
 			setProblem(undefined);
-			setTakenName(undefined);
-			onUploadingChange(true);
-			const name = value.name.trim();
+			fields.setTaken(undefined);
+			onBusyChange(true);
+			const shared = fields.form.state.values;
+			const name = shared.name.trim();
+			const description = shared.description.trim();
 			let project: string | undefined;
 			try {
 				project = await destination.ensureProject(setProblem);
@@ -388,7 +349,7 @@ function ImportNetworkForm({
 					capabilities.data,
 					framework,
 					value.file.name,
-				);
+				)?.format;
 				if (format === undefined) {
 					setProblem(t`This server does not import ${framework} files.`);
 					return;
@@ -396,84 +357,78 @@ function ImportNetworkForm({
 				const accepted = await importNetwork.mutateAsync({
 					project,
 					data: { file: value.file },
-					params: { name, format },
+					params: {
+						name,
+						format,
+						...(description !== "" && { description }),
+					},
 				});
 				queryClient.setQueryData(getGetImportQueryKey(accepted.id), accepted);
 				rememberUpload(accepted.id, { file: value.file, format });
 				const tray = useImportTray.getState();
 				tray.track(accepted);
+				// The dialog left with its page before the 202, so only the tray can watch
+				// the import.
+				if (!mounted.current) {
+					useNewNetwork.getState().close();
+					return;
+				}
 				tray.watch(accepted.id);
 				setImportId(accepted.id);
 				onRunningChange(accepted.id);
 			} catch (error) {
-				if (error instanceof ApiError && error.status === 409)
-					setTakenName({ project: project ?? "", name });
-				else
+				const taken = error instanceof ApiError && error.status === 409;
+				if (taken) void refreshLists();
+				if (!taken || !fields.refuseName({ project: project ?? "", name }))
 					setProblem(
 						problemOf(error)?.detail ??
 							t`The server did not take the file. Try again.`,
 					);
 			} finally {
-				onUploadingChange(false);
+				onBusyChange(false);
 			}
 		},
 	});
-	const values = useStore(form.store, (state) => state.values);
+	const file = useStore(form.store, (state) => state.values.file);
 	const isSubmitting = useStore(form.store, (state) => state.isSubmitting);
+	const name = useStore(fields.form.store, (state) => state.values.name);
 
-	const { networkNames, networksSettled } = destination;
-	const suggestName = (file: File | null) => {
-		const stem = file?.name.replace(/\.[^.]*$/, "") ?? "";
-		return stem === "" || nameInUse(stem, networkNames) === undefined
-			? stem
-			: nextNewName(stem, networkNames);
-	};
+	const stem = file?.name.replace(/\.[^.]*$/, "") ?? "";
+	const suggestion =
+		!destination.networksSettled || stem === ""
+			? undefined
+			: fields.freeName(stem);
 
 	const take = (files: File[]) => {
 		if (files.length > 1) {
 			setTooMany(true);
 			return;
 		}
-		const file = files[0];
-		if (!file) return;
+		const chosen = files[0];
+		if (!chosen) return;
 		setTooMany(false);
 		setProblem(undefined);
-		form.setFieldValue("file", file);
-		form.resetField("name");
-		if (networksSettled)
-			form.setFieldValue("name", suggestName(file), { dontUpdateMeta: true });
+		form.setFieldValue("file", chosen);
+		// A name in error gives way to the new file's.
+		if (fields.nameError !== undefined) fields.form.resetField("name");
 	};
 
-	const nameSuggestion = suggestName(values.file);
-	useEffect(() => {
-		if (networksSettled && !form.getFieldMeta("name")?.isDirty)
-			form.setFieldValue("name", nameSuggestion, { dontUpdateMeta: true });
-	}, [form, networksSettled, nameSuggestion]);
-
-	const nameTaken = t`A network of that name is already in this project.`;
-	const nameError =
-		nameRefusal(values.name, networkNames, nameTaken) ??
-		(takenName?.project === destination.values.project &&
-		takenName.name === values.name.trim()
-			? nameTaken
-			: undefined);
-	const refusal = !values.file
+	const refusal = !file
 		? undefined
-		: !values.file.name.toLowerCase().endsWith(".nc")
-			? t`${values.file.name} is not a .nc file.`
-			: values.file.size > MAX_IMPORT_BYTES
+		: !file.name.toLowerCase().endsWith(".nc")
+			? t`${file.name} is not a .nc file.`
+			: file.size > MAX_IMPORT_BYTES
 				? t`The file is larger than 1 GiB, the most the server takes.`
 				: undefined;
+	const fileFormat = file
+		? findImportFormat(
+				capabilities.data,
+				destination.values.framework,
+				file.name,
+			)?.title
+		: undefined;
 	const shownProblem = problem ?? destination.loadProblem;
-	const ready =
-		values.file !== null &&
-		refusal === undefined &&
-		destination.ready &&
-		values.name.trim() !== "" &&
-		nameError === undefined;
-	const submit = () => {
-		if (ready && !isSubmitting) void form.handleSubmit();
-	};
+	const ready = file !== null && refusal === undefined && fields.ready;
 
 	const chooser = (
 		<input
@@ -492,7 +447,7 @@ function ImportNetworkForm({
 		return (
 			<ImportProgress
 				id={importId}
-				name={values.name.trim()}
+				name={name.trim()}
 				onBackground={() => onBackground(importId)}
 				onSucceeded={(imported) => {
 					landImported(queryClient, imported);
@@ -507,101 +462,84 @@ function ImportNetworkForm({
 					void queryClient.invalidateQueries({
 						queryKey: getListNetworksQueryKey(imported.project),
 					});
-					setTakenName({ project: imported.project, name: imported.name });
-					form.setFieldValue("name", imported.name);
+					if (
+						!fields.refuseName({
+							project: imported.project,
+							name: imported.name,
+						})
+					)
+						setProblem(
+							imported.error ??
+								t`A network of that name is already in this project.`,
+						);
 					setImportId(undefined);
 					onRunningChange(undefined);
 				}}
 				onEnded={() => onRunningChange(undefined)}
 				onChooseAnother={() => {
-					form.reset({ file: null, name: "" }, { keepDefaultValues: true });
+					form.reset({ file: null }, { keepDefaultValues: true });
+					if (
+						fields.nameError !== undefined ||
+						!fields.form.getFieldMeta("name")?.isDirty
+					)
+						fields.form.resetField("name");
 					setImportId(undefined);
 				}}
 				onClose={onDone}
 			/>
 		);
 
+	const size = !file
+		? ""
+		: file.size > 1e6
+			? t`${i18n.number(file.size / 1e6, { maximumFractionDigits: 1, minimumFractionDigits: 1 })} MB`
+			: t`${i18n.number(Math.max(1, Math.round(file.size / 1e3)))} kB`;
+
 	return (
 		<form
 			noValidate
 			onSubmit={(event) => {
 				event.preventDefault();
-				submit();
+				if (ready && !isSubmitting) void form.handleSubmit();
 			}}
 			className="grid gap-4"
 		>
-			<DialogHeader>
-				<DialogTitle>{t`Import a network`}</DialogTitle>
-			</DialogHeader>
-			{values.file ? (
-				<>
-					<div className="rounded-lg border bg-background px-3.5 py-2.5">
-						<div className="flex items-center justify-between gap-3">
-							<span className="min-w-0">
-								<span className="block truncate font-medium">
-									{values.file.name}
-								</span>
-								<span className="block text-xs text-muted-foreground">
-									{values.file.size > 1e6
-										? t`${i18n.number(values.file.size / 1e6, { maximumFractionDigits: 1, minimumFractionDigits: 1 })} MB`
-										: t`${i18n.number(Math.max(1, Math.round(values.file.size / 1e3)))} kB`}
-								</span>
+			{file ? (
+				<div className="rounded-lg border bg-background px-3.5 py-3">
+					<div className="flex items-center gap-3">
+						<span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+							<FileIcon className="size-4.5" />
+						</span>
+						<span className="min-w-0 flex-1">
+							<span className="block truncate font-semibold">{file.name}</span>
+							<span className="block text-foreground-secondary">
+								{fileFormat ? `${size} · ${fileFormat}` : size}
 							</span>
-							<button
-								type="button"
-								className="text-foreground-secondary underline-offset-2 hover:text-foreground hover:underline"
-								onClick={() => fileInput.current?.click()}
-							>
-								{t`Change`}
-							</button>
-						</div>
-						{refusal !== undefined && (
-							<p role="alert" className="mt-1 text-xs text-destructive">
-								{refusal}
-							</p>
-						)}
-						{chooser}
-					</div>
-					{shownProblem !== undefined && (
-						<p
-							role="alert"
-							className="rounded-sm border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive"
+						</span>
+						<Button
+							type="button"
+							variant="outline"
+							size="default"
+							autoFocus={autoFocus}
+							onClick={() => fileInput.current?.click()}
 						>
-							{shownProblem}
+							{t`Replace`}
+						</Button>
+					</div>
+					{refusal !== undefined && (
+						<p role="alert" className="mt-1 text-xs text-destructive">
+							{refusal}
 						</p>
 					)}
-					<form.Field name="name">
-						{(field) => (
-							<div className="grid gap-1.5">
-								<Label htmlFor="import-network-name">{t`Name`}</Label>
-								<Input
-									id="import-network-name"
-									required
-									value={field.state.value}
-									aria-invalid={nameError !== undefined}
-									aria-describedby={
-										nameError ? "import-network-name-error" : undefined
-									}
-									onBlur={field.handleBlur}
-									onChange={(event) => field.handleChange(event.target.value)}
-								/>
-								{nameError !== undefined && (
-									<FieldError
-										id="import-network-name-error"
-										className="text-xs"
-									>
-										{nameError}
-									</FieldError>
-								)}
-							</div>
-						)}
-					</form.Field>
-					<NetworkDestinationFields destination={destination} />
-				</>
+					{chooser}
+				</div>
 			) : (
 				<div>
-					<fieldset
-						aria-label={t`Drop a .nc file here`}
+					<Button
+						type="button"
+						variant="ghost"
+						autoFocus={autoFocus}
+						onClick={() => fileInput.current?.click()}
 						onDragOver={(event) => {
 							event.preventDefault();
 							setHover(true);
@@ -613,27 +551,28 @@ function ImportNetworkForm({
 							take([...event.dataTransfer.files]);
 						}}
 						className={cn(
-							"m-0 flex min-w-0 flex-col items-center gap-3 rounded-lg border border-dashed px-6 py-8 text-center transition-colors",
+							"h-37 w-full flex-col gap-2 rounded-xl border-2 border-dashed text-sm font-normal whitespace-normal",
 							hover
 								? "border-ring bg-accent"
 								: "border-border-strong bg-background",
 						)}
 					>
-						<FileUpIcon
-							strokeWidth={1.5}
-							className="size-5 text-muted-foreground"
-						/>
-						<p className="text-foreground-secondary">{t`Drop a .nc file here`}</p>
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							onClick={() => fileInput.current?.click()}
-						>
-							{t`Choose file`}
-						</Button>
-						{chooser}
-					</fieldset>
+						<span className="flex size-10 items-center justify-center rounded-full border bg-card text-primary">
+							<FileUpIcon className="size-4.5" />
+						</span>
+						<span className="font-semibold">
+							{/* biome-ignore-start lint/style/noJsxLiterals: the message holds markup, so it is a Trans */}
+							<Trans>
+								Drop a network file here, or{" "}
+								<span className="text-primary underline underline-offset-3">
+									browse
+								</span>
+							</Trans>
+							{/* biome-ignore-end lint/style/noJsxLiterals: the message holds markup, so it is a Trans */}
+						</span>
+						<span className="text-foreground-secondary">{t`PyPSA netCDF (.nc)`}</span>
+					</Button>
+					{chooser}
 					{tooMany && (
 						<p role="alert" className="mt-2 text-xs text-destructive">
 							{t`Drop one file at a time.`}
@@ -641,10 +580,21 @@ function ImportNetworkForm({
 					)}
 				</div>
 			)}
+			{shownProblem !== undefined && (
+				<NewNetworkFieldsProblem>{shownProblem}</NewNetworkFieldsProblem>
+			)}
+			<NewNetworkFields
+				fields={fields}
+				active={active}
+				suggestion={suggestion}
+			/>
+			<NewNetworkFieldsInfo>
+				{t`Framework, snapshots and time axis come from the file.`}
+			</NewNetworkFieldsInfo>
 			<DialogFooter>
 				<Button
 					type="button"
-					variant="ghost"
+					variant="outline"
 					size="lg"
 					disabled={isSubmitting}
 					onClick={onDone}
@@ -692,8 +642,11 @@ function ImportProgress({
 
 	const status = imported?.status;
 	const ended = status === "failed" || status === "cancelled";
+	const isOpen = useNewNetwork((state) => state.isOpen);
 	const handled = useRef(false);
 	useEffect(() => {
+		// Once the dialog closes on a running import, the tray owns it.
+		if (!isOpen) handled.current = true;
 		if (!imported || !isSettled(imported) || handled.current) return;
 		// Once the dialog lets the import go, even while it animates closed, the tray
 		// reports how it ends.
@@ -709,7 +662,7 @@ function ImportProgress({
 		} else if (imported.failure_reason === "network-exists")
 			onNameTaken(imported);
 		else onEnded();
-	}, [id, imported, onSucceeded, onNameTaken, onEnded, summary, title]);
+	}, [id, isOpen, imported, onSucceeded, onNameTaken, onEnded, summary, title]);
 
 	const steps = [
 		t`Waiting`,

@@ -896,6 +896,12 @@ function exportCsv<TRow>(
 				node.data !== undefined && uncounted(node.data),
 		}),
 		skipColumnGroupHeaders: true,
+		processHeaderCallback: ({ column }) => {
+			const own = byId.get(column.getColId())?.exportHeader;
+			return own === undefined
+				? (api.getDisplayNameForColumn(column, "csv") ?? "")
+				: guardFormula(own);
+		},
 		processCellCallback: (params) =>
 			exportCell(params, byId.get(params.column.getColId())),
 	});

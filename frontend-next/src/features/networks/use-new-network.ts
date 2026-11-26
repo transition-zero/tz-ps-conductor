@@ -1,16 +1,22 @@
 import { create } from "zustand";
 
-type Dialog = "blank" | "import" | "copy";
+export type NewNetworkTab = "blank" | "import" | "copy";
 
+// `tab` outlives a close: the main button reopens the tab used last.
 export const useNewNetwork = create<{
-	dialog: Dialog | null;
+	isOpen: boolean;
+	tab: NewNetworkTab;
 	project?: string;
-	// A file the import dialog starts from, as Choose format reopens it with.
+	// A file the import panel starts from, as Choose format reopens it with.
 	file?: File;
-	open: (dialog: Dialog, project?: string, file?: File) => void;
+	open: (tab?: NewNetworkTab, project?: string, file?: File) => void;
+	setTab: (tab: NewNetworkTab) => void;
 	close: () => void;
 }>((set) => ({
-	dialog: null,
-	open: (dialog, project, file) => set({ dialog, project, file }),
-	close: () => set({ dialog: null, project: undefined, file: undefined }),
+	isOpen: false,
+	tab: "blank",
+	open: (tab, project, file) =>
+		set((state) => ({ isOpen: true, tab: tab ?? state.tab, project, file })),
+	setTab: (tab) => set({ tab }),
+	close: () => set({ isOpen: false, file: undefined }),
 }));

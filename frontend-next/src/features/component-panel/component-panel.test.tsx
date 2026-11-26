@@ -11,7 +11,13 @@ import {
 import type { EditScope } from "@/features/components/use-edit-scope";
 import type { DraftRow } from "@/features/drafts/draft";
 import { arrange, field, GENERIC } from "@/test/components";
-import { cleanup, renderWithQuery, waitFor, within } from "@/test/render";
+import {
+	cleanup,
+	renderWithQuery,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
 
 const REFERENCE: FieldDescription["references"] = {
 	kind: "component",
@@ -35,7 +41,11 @@ const FIELDS: FieldDescription[] = [
 			strength: "advisory",
 		} as FieldDescription["references"],
 	},
-	field("p_nom", { group: "capacity", unit: "MW", default: 0, rank: 3 }),
+	{
+		...field("p_nom", { group: "capacity", unit: "MW", default: 0, rank: 3 }),
+		description:
+			"Nominal power for limits in optimization. Ignored if `p_nom_extendable=True`.",
+	},
 	field("committable", { value_type: "bool", default: false, rank: 4 }),
 	field("marginal_cost", { group: "capacity", rank: 5 }),
 	field("p_max_pu", { group: "operation", default: 1, series: "optional" }),
@@ -105,13 +115,22 @@ function stubScope(): EditScope {
 	};
 }
 
-function show(mode: PanelMode, { withAdd = true, closable = true } = {}) {
-	const editing = stubScope();
+function show(
+	mode: PanelMode,
+	{
+		withAdd = true,
+		closable = true,
+		onCancel = vi.fn(),
+		fields = FIELDS,
+		scope = stubScope(),
+	} = {},
+) {
+	const editing = { ...scope, fields };
 	renderWithQuery(
 		<ComponentPanel
 			mode={mode}
-			description={DESCRIPTION}
-			fields={FIELDS}
+			description={{ ...DESCRIPTION, fields }}
+			fields={fields}
 			series={SERIES}
 			colours={COLOURS}
 			headingId="panel-heading"
@@ -124,7 +143,7 @@ function show(mode: PanelMode, { withAdd = true, closable = true } = {}) {
 			onAdded={vi.fn()}
 			onUnsavedChange={vi.fn()}
 			onDone={vi.fn()}
-			onCancel={closable ? vi.fn() : undefined}
+			onCancel={closable ? onCancel : undefined}
 		/>,
 	);
 	return within(document.body);
@@ -277,4 +296,545 @@ test("a value edited in the draft is described as such on its control", () => {
 	expect(
 		view.getByRole("textbox", { name: /Marginal cost/ }),
 	).not.toHaveAccessibleDescription();
+});
+
+const MODES: [string, PanelMode][] = [
+	["view", { kind: "view", row: ROW }],
+	["add", { kind: "add" }],
+	["edit", { kind: "edit", row: ROW }],
+];
+
+test.each(MODES)(
+	"in %s, a field's ⓘ opens its help on click, which stays open",
+	async (_, mode) => {
+		// Arrange
+		const panel = show(mode);
+
+		// Act
+		await userEvent.click(panel.getByRole("button", { name: "About P nom" }));
+		await userEvent.unhover(panel.getByRole("button", { name: "About P nom" }));
+
+		// Assert
+		const help = await panel.findByRole("dialog", { name: "P nom" });
+		expect(help).toHaveTextContent(
+			"Nominal power for limits in optimization. Ignored if p_nom_extendable=True.",
+		);
+		expect(within(help).getByText("p_nom_extendable=True").tagName).toBe(
+			"CODE",
+		);
+		expect(within(help).getByText("p_nom")).toBeVisible();
+		expect(within(help).getByText("MW")).toBeVisible();
+	},
+);
+
+test("a field's help is reached with Tab and opened with Enter, and its Escape leaves the panel open", async () => {
+	// Arrange
+	const onCancel = vi.fn();
+	const panel = show({ kind: "add" }, { onCancel });
+	panel.getByRole("textbox", { name: "P nom" }).focus();
+
+	// Act
+	await userEvent.tab();
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(await panel.findByRole("dialog", { name: "P nom" })).toBeVisible();
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(panel.queryByRole("dialog", { name: "P nom" })).toBeNull(),
+	);
+	expect(onCancel).not.toHaveBeenCalled();
+	expect(panel.getByRole("button", { name: "About P nom" })).toHaveFocus();
+});
+
+test("a field with no description has no ⓘ", () => {
+	// Act
+	const panel = show({ kind: "view", row: ROW });
+
+	// Assert
+	expect(
+		panel.queryByRole("button", { name: "About Marginal cost" }),
+	).toBeNull();
+});
+
+test.each(MODES)(
+	"in %s, the name in a field's border is its control's whole accessible name",
+	(_, mode) => {
+		// Act
+		const panel = show(mode);
+
+		// Assert
+		expect(panel.getByRole("textbox", { name: "P nom" })).toBeVisible();
+		expect(panel.getByRole("switch", { name: "Committable" })).toBeVisible();
+		expect(panel.getByText("p_nom")).toBeVisible();
+	},
+);
+
+test("a group's header counts its set fields", async () => {
+	// Arrange
+	const view = show({ kind: "view", row: ROW });
+
+	// Assert
+	expect(view.getByRole("button", { name: "Capacity" })).toHaveTextContent(
+		"Capacity1 of 2 set",
+	);
+
+	// Act
+	cleanup();
+	const add = show({ kind: "add" });
+
+	// Assert
+	const capacity = add.getByRole("button", { name: "Capacity" });
+	expect(capacity).toHaveTextContent("Capacity0 of 2 set");
+
+	// Act
+	await userEvent.type(add.getByRole("textbox", { name: "P nom" }), "5");
+
+	// Assert
+	expect(capacity).toHaveTextContent("Capacity1 of 2 set");
+});
+
+test("an editable field's placeholder reads an unbounded default as ∞", () => {
+	// Arrange
+	const fields = [
+		...FIELDS,
+		field("p_nom_max", { group: "capacity", default: "Infinity", rank: 6 }),
+	];
+
+	// Act
+	const panel = show({ kind: "add" }, { fields });
+
+	// Assert
+	expect(panel.getByRole("textbox", { name: "P nom max" })).toHaveAttribute(
+		"placeholder",
+		"default ∞",
+	);
+});
+
+test.each(MODES)("in %s, a number's NaN default is no default", (_, mode) => {
+	// Arrange
+	const fields = [
+		...FIELDS,
+		field("ramp_limit_start_up", {
+			group: "capacity",
+			default: "NaN",
+			rank: 6,
+		}),
+		field("ramp_limit_shut_down", {
+			group: "capacity",
+			default: Number.NaN,
+			rank: 7,
+		}),
+	];
+
+	// Act
+	const panel = show(mode, { fields });
+
+	// Assert
+	for (const name of ["Ramp limit start up", "Ramp limit shut down"]) {
+		const input = panel.getByRole("textbox", { name });
+		expect(input.getAttribute("placeholder") ?? "").not.toContain("NaN");
+	}
+});
+
+test.each(MODES)(
+	"in %s, a text field's NaN default is a default",
+	(_, mode) => {
+		// Arrange
+		const fields = [
+			...FIELDS,
+			field("note", {
+				group: "capacity",
+				value_type: "string",
+				default: "NaN",
+				rank: 6,
+			}),
+		];
+
+		// Act
+		const panel = show(mode, { fields });
+
+		// Assert
+		expect(panel.getByRole("textbox", { name: "Note" })).toHaveAttribute(
+			"placeholder",
+			"default NaN",
+		);
+	},
+);
+
+test.each(MODES)(
+	"in %s, a group's count includes the series and curves it holds",
+	(_, mode) => {
+		// Arrange
+		const fields = [
+			...FIELDS,
+			field("p_set", { group: "operation", rank: 7 }),
+			field("ramp_limit_up", { group: "operation", rank: 8 }),
+		];
+		const row = { ...ROW, body: { ...BODY, p_set: { "0": 1, "1": 2 } } };
+
+		// Act
+		const panel = show(
+			mode.kind === "view"
+				? { kind: "view", row }
+				: mode.kind === "edit"
+					? { kind: "edit", row }
+					: mode,
+			{ fields },
+		);
+
+		// Assert
+		expect(panel.getByRole("button", { name: "Operation" })).toHaveTextContent(
+			mode.kind === "add" ? "Operation0 of 3 set" : "Operation2 of 3 set",
+		);
+	},
+);
+
+test.each([
+	["view", { kind: "view", row: ROW }],
+	["edit", { kind: "edit", row: ROW }],
+] as [string, PanelMode][])(
+	"in %s, a group holding only a series or curve shows its count, and a group with none stays absent",
+	(_, mode) => {
+		// Arrange
+		const fields = [...FIELDS, field("fuel_cost", { group: "costs", rank: 9 })];
+		const row = { ...ROW, body: { ...BODY, fuel_cost: { "0": 1, "1": 2 } } };
+
+		// Act
+		const panel = show({ ...mode, row } as PanelMode, { fields });
+
+		// Assert
+		expect(panel.getByRole("region", { name: "Operation" })).toHaveTextContent(
+			"Operation1 of 1 set",
+		);
+		expect(panel.getByRole("region", { name: "Costs" })).toHaveTextContent(
+			"Costs1 of 1 set",
+		);
+		expect(panel.queryByRole("region", { name: "Storage" })).toBeNull();
+	},
+);
+
+test("a group's count covers all its fields, so Show all does not change it", async () => {
+	// Arrange
+	const fields = [...FIELDS, field("ramp_limit", { group: "capacity" })];
+	const panel = show({ kind: "add" }, { fields });
+	const capacity = panel.getByRole("button", { name: "Capacity" });
+	expect(capacity).toHaveTextContent("Capacity0 of 3 set");
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: /^Show all/ }));
+
+	// Assert
+	expect(capacity).toHaveTextContent("Capacity0 of 3 set");
+});
+
+test("an editable field's placeholder names its default as the default", () => {
+	// Act
+	const panel = show({ kind: "add" });
+
+	// Assert
+	expect(panel.getByRole("textbox", { name: "P nom" })).toHaveAttribute(
+		"placeholder",
+		"default 0",
+	);
+});
+
+test("a long name and a long attribute both stay in a field's border, beside its ⓘ", () => {
+	// Arrange
+	const fields = [
+		...FIELDS,
+		{
+			...field("cyclic_state_of_charge_per_period", {
+				value_type: "bool",
+				default: true,
+				rank: 6,
+			}),
+			description: "Whether the state of charge is cyclic in each period.",
+		},
+	];
+
+	// Act
+	const panel = show({ kind: "add" }, { fields });
+
+	// Assert
+	expect(
+		panel.getByRole("switch", { name: "Cyclic state of charge per period" }),
+	).toBeVisible();
+	expect(panel.getByText("cyclic_state_of_charge_per_period")).toBeVisible();
+	expect(
+		panel.getByRole("button", {
+			name: "About Cyclic state of charge per period",
+		}),
+	).toBeVisible();
+});
+
+test("an editable reference with a default shows it, and one without asks for a name", () => {
+	// Arrange
+	const fields = FIELDS.map((each) =>
+		each.name === "carrier" ? { ...each, default: "AC" } : each,
+	);
+
+	// Act
+	const panel = show({ kind: "add" }, { fields });
+
+	// Assert
+	expect(panel.getByRole("combobox", { name: "Carrier" })).toHaveAttribute(
+		"placeholder",
+		"default AC",
+	);
+	expect(panel.getByRole("combobox", { name: "Bus" })).toHaveAttribute(
+		"placeholder",
+		"Choose a bus",
+	);
+});
+
+const UNBOUNDED = [
+	...FIELDS,
+	field("p_nom_max", { group: "capacity", default: "Infinity", rank: 6 }),
+	field("p_nom_min", { group: "capacity", default: "-Infinity", rank: 7 }),
+];
+
+const UNBOUNDED_ROW: DraftRow = {
+	...ROW,
+	body: { ...BODY, p_nom_max: "Infinity", p_nom_min: "-Infinity" },
+	saved: { ...BODY, p_nom_max: "Infinity", p_nom_min: "-Infinity" },
+};
+
+test("Edit shows a saved unbounded value as ∞ and leaves it alone untouched", async () => {
+	// Arrange
+	const scope = stubScope();
+	const panel = show(
+		{ kind: "edit", row: UNBOUNDED_ROW },
+		{ fields: UNBOUNDED, scope },
+	);
+	expect(panel.getByRole("textbox", { name: "P nom max" })).toHaveValue("∞");
+	expect(panel.getByRole("textbox", { name: "P nom min" })).toHaveValue("-∞");
+
+	// Act
+	await userEvent.type(panel.getByRole("textbox", { name: "P nom" }), "5");
+	await userEvent.click(panel.getByRole("button", { name: "Apply to draft" }));
+
+	// Assert
+	await waitFor(() => expect(scope.applyEdit).toHaveBeenCalled());
+	expect(vi.mocked(scope.applyEdit).mock.calls[0]?.[1]).toEqual([
+		{ field: "p_nom", value: 1005 },
+	]);
+});
+
+test("a field that takes an unbounded value names ∞ and -∞ when it refuses one", async () => {
+	// Arrange
+	const panel = show({ kind: "add" }, { fields: UNBOUNDED });
+
+	// Act
+	await userEvent.type(panel.getByRole("textbox", { name: "P nom max" }), "x");
+	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
+
+	// Assert
+	expect(await panel.findByText("Enter a number, ∞, -∞ or NaN.")).toBeVisible();
+});
+
+test("Edit saves a typed -∞ as -Infinity", async () => {
+	// Arrange
+	const scope = stubScope();
+	const panel = show(
+		{ kind: "edit", row: UNBOUNDED_ROW },
+		{ fields: UNBOUNDED, scope },
+	);
+	const max = panel.getByRole("textbox", { name: "P nom max" });
+
+	// Act
+	await userEvent.clear(max);
+	await userEvent.type(max, "-∞");
+	await userEvent.click(panel.getByRole("button", { name: "Apply to draft" }));
+
+	// Assert
+	await waitFor(() => expect(scope.applyEdit).toHaveBeenCalled());
+	expect(vi.mocked(scope.applyEdit).mock.calls[0]?.[1]).toEqual([
+		{ field: "p_nom_max", value: "-Infinity" },
+	]);
+});
+
+test("Duplicate shows an unbounded value as ∞ and adds it as Infinity", async () => {
+	// Arrange
+	const scope = stubScope();
+	const panel = show(
+		{ kind: "add", source: UNBOUNDED_ROW },
+		{ fields: UNBOUNDED, scope },
+	);
+	expect(panel.getByRole("textbox", { name: "P nom max" })).toHaveValue("∞");
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Add to draft" }));
+
+	// Assert
+	await waitFor(() => expect(scope.addComponents).toHaveBeenCalled());
+	expect(vi.mocked(scope.addComponents).mock.calls[0]?.[0]).toEqual([
+		expect.objectContaining({ p_nom_max: "Infinity", p_nom_min: "-Infinity" }),
+	]);
+});
+
+test.each([
+	["view", { kind: "view", row: ROW }],
+	["edit", { kind: "edit", row: ROW }],
+] as [string, PanelMode][])(
+	"in %s, a number's NaN and a text's empty value count as unset",
+	(_, mode) => {
+		// Arrange
+		const row = {
+			...ROW,
+			body: { ...BODY, marginal_cost: "NaN", carrier: "" },
+		} as DraftRow;
+
+		// Act
+		const panel = show({ ...mode, row } as PanelMode);
+
+		// Assert
+		expect(panel.getByRole("button", { name: "Capacity" })).toHaveTextContent(
+			"Capacity1 of 2 set",
+		);
+		expect(panel.getByRole("button", { name: "Basics" })).toHaveTextContent(
+			"Basics1 of 2 set",
+		);
+	},
+);
+
+const SEARCHED = [
+	...FIELDS,
+	{
+		...field("ramp_limit_up", { group: "capacity", unit: "MW/h" }),
+		description: "Maximum increase in output per snapshot.",
+	},
+];
+
+const SEARCH_MODES: [string, PanelMode][] = [
+	["add", { kind: "add" }],
+	["duplicate", { kind: "add", source: ROW }],
+	["edit", { kind: "edit", row: ROW }],
+];
+
+test.each(SEARCH_MODES)(
+	"in %s, Add a field shows only the fields whose name or key matches, a hidden one too",
+	async (_, mode) => {
+		// Arrange
+		const panel = show(mode, { fields: SEARCHED });
+		const search = panel.getByRole("searchbox", { name: "Add a field" });
+		expect(panel.queryByRole("textbox", { name: "Ramp limit up" })).toBeNull();
+
+		// Act
+		await userEvent.type(search, "ramp");
+
+		// Assert
+		expect(panel.getByRole("textbox", { name: "Ramp limit up" })).toBeVisible();
+		expect(panel.queryByRole("textbox", { name: "P nom" })).toBeNull();
+		expect(panel.queryByRole("textbox", { name: "Marginal cost" })).toBeNull();
+		expect(panel.queryByRole("button", { name: /^Show all/ })).toBeNull();
+
+		// Act
+		await userEvent.clear(search);
+		await userEvent.type(search, "marginal_cost");
+
+		// Assert
+		expect(panel.getByRole("textbox", { name: "Marginal cost" })).toBeVisible();
+		expect(panel.queryByRole("textbox", { name: "Ramp limit up" })).toBeNull();
+		expect(panel.queryByRole("textbox", { name: "P nom" })).toBeNull();
+	},
+);
+
+test.each(SEARCH_MODES)(
+	"in %s, a query no field matches says so, and clearing it brings back the usual fields",
+	async (_, mode) => {
+		// Arrange
+		const panel = show(mode, { fields: SEARCHED });
+		const search = panel.getByRole("searchbox", { name: "Add a field" });
+
+		// Act
+		await userEvent.type(search, "zzz");
+
+		// Assert
+		expect(panel.getByText("No other field matches “zzz”.")).toBeVisible();
+		expect(panel.queryByRole("textbox", { name: "P nom" })).toBeNull();
+
+		// Act
+		await userEvent.clear(search);
+
+		// Assert
+		expect(panel.queryByText(/No other field matches/)).toBeNull();
+		expect(panel.getByRole("textbox", { name: "P nom" })).toBeVisible();
+		expect(panel.queryByRole("textbox", { name: "Ramp limit up" })).toBeNull();
+		expect(panel.getByRole("button", { name: /^Show all/ })).toBeVisible();
+	},
+);
+
+test("Add a field is reached with Tab, Tab leads on through its matches, and a match given a value stays once the search is cleared", async () => {
+	// Arrange
+	const panel = show({ kind: "add" }, { fields: SEARCHED });
+	const search = panel.getByRole("searchbox", { name: "Add a field" });
+	panel.getByRole("button", { name: "Basics" }).focus();
+
+	// Act
+	await userEvent.tab({ shift: true });
+
+	// Assert
+	expect(search).toHaveFocus();
+
+	// Act
+	await userEvent.keyboard("ramp");
+	await userEvent.tab();
+	expect(panel.getByRole("button", { name: "Capacity" })).toHaveFocus();
+	await userEvent.tab();
+	expect(panel.getByRole("textbox", { name: "Ramp limit up" })).toHaveFocus();
+	await userEvent.keyboard("5");
+	await userEvent.clear(search);
+
+	// Assert
+	expect(panel.getByRole("textbox", { name: "Ramp limit up" })).toHaveValue(
+		"5",
+	);
+	expect(panel.getByRole("textbox", { name: "P nom" })).toBeVisible();
+});
+
+test("in Add a field, Enter does not submit and Escape clears the query, leaving the panel open", async () => {
+	// Arrange
+	const onCancel = vi.fn();
+	const scope = stubScope();
+	const panel = show({ kind: "add" }, { fields: SEARCHED, onCancel, scope });
+	const search = panel.getByRole("searchbox", { name: "Add a field" });
+
+	// Act
+	await userEvent.type(search, "ramp{Enter}{Escape}");
+
+	// Assert
+	expect(search).toHaveValue("");
+	expect(scope.addComponents).not.toHaveBeenCalled();
+	expect(onCancel).not.toHaveBeenCalled();
+	expect(panel.getByRole("textbox", { name: "P nom" })).toBeVisible();
+});
+
+test("view mode has no Add a field", () => {
+	// Act
+	const panel = show({ kind: "view", row: ROW }, { fields: SEARCHED });
+
+	// Assert
+	expect(panel.queryByRole("searchbox")).toBeNull();
+});
+
+test("Apply during a search still checks the fields it hides, and clears the search to show the refused one", async () => {
+	// Arrange
+	const scope = stubScope();
+	const panel = show({ kind: "edit", row: ROW }, { fields: SEARCHED, scope });
+	await userEvent.type(panel.getByRole("textbox", { name: "P nom" }), "x");
+	const search = panel.getByRole("searchbox", { name: "Add a field" });
+	await userEvent.type(search, "committable");
+
+	// Act
+	await userEvent.click(panel.getByRole("button", { name: "Apply to draft" }));
+
+	// Assert
+	await waitFor(() => expect(search).toHaveValue(""));
+	expect(panel.getByRole("textbox", { name: "P nom" })).toBeVisible();
+	expect(scope.applyEdit).not.toHaveBeenCalled();
 });

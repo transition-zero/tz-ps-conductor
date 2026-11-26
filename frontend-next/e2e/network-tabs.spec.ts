@@ -58,6 +58,34 @@ test("a network's tabs move between placeholders, and versions keep them", async
 	await expect(page.getByRole("banner")).toBeVisible();
 });
 
+test("clicking the Overview's map preview opens the Map tab", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const { base } = await networkWithTwoVersions(request);
+	await request.post(`/api/${base.slice(1)}/components:batch`, {
+		data: {
+			operations: [
+				{ op: "create", type: "buses", name: "north", body: { x: 10, y: 54 } },
+				{ op: "create", type: "buses", name: "south", body: { x: 11, y: 48 } },
+			],
+			title: "Buses",
+		},
+	});
+	await page.goto(base);
+
+	// Act
+	await page.getByRole("link", { name: "Open the map" }).click();
+
+	// Assert
+	await expect(page).toHaveURL((url) => url.pathname === `${base}/map`);
+	await expect(tabs(page).getByRole("link", { name: "Map" })).toHaveAttribute(
+		"aria-current",
+		"page",
+	);
+});
+
 for (const [reducedMotion, plays] of [
 	["no-preference", true],
 	["reduce", false],

@@ -15,6 +15,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
+	getGetFrameworkMeasuresMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
@@ -39,6 +40,7 @@ export const server = setupServer(
 		},
 		mcp_server: { is_available: false, reason: "configured", detail: "" },
 	}),
+	getGetFrameworkMeasuresMockHandler({ measures: [], built_ins: [] }),
 	getListRunsMockHandler(empty),
 	getListProjectsMockHandler(empty),
 	getListNetworksMockHandler(empty),

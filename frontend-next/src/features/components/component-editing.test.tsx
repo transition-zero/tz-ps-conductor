@@ -145,12 +145,20 @@ const SOLVED: ComponentOutputs = {
 
 function setUp(
 	outputs?: ComponentOutputs,
-	{ generators = FIELDS, lines = LINE_FIELDS } = {},
+	{
+		generators = FIELDS,
+		lines = LINE_FIELDS,
+		rows = GENERATORS,
+	}: {
+		generators?: FieldDescription[];
+		lines?: FieldDescription[];
+		rows?: ComponentBody[];
+	} = {},
 ) {
 	arrange({
 		fields: { generators, lines, shapes: SHAPE_FIELDS },
 		rows: {
-			generators: GENERATORS,
+			generators: rows,
 			buses: BUSES,
 			lines: LINES,
 			line_types: LINE_TYPES,
@@ -344,6 +352,14 @@ test.each([
 		"Infinity",
 		{},
 	],
+	[
+		"∞, where the default is not finite",
+		"p_nom_max",
+		"P nom max",
+		"∞",
+		"Infinity",
+		{},
+	],
 ])("a number cell takes %s", async (_, column, label, text, value, before) => {
 	// Arrange
 	await open();
@@ -355,6 +371,25 @@ test.each([
 	expect(await stored()).toMatchObject({
 		entries: [update("Z2 wind", { [column]: value }, before)],
 	});
+});
+
+test("a number cell opens a saved unbounded value as ∞", async () => {
+	// Arrange
+	setUp(undefined, {
+		rows: [
+			{ ...GENERATORS[0], p_nom_max: "-Infinity" },
+			GENERATORS[1],
+		] as ComponentBody[],
+	});
+	await open();
+
+	// Act
+	await userEvent.dblClick(cell("Z1 gas", "p_nom_max"));
+
+	// Assert
+	expect(
+		await screen.findByRole("textbox", { name: "P nom max of Z1 gas" }),
+	).toHaveValue("-∞");
 });
 
 test.each([
