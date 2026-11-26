@@ -211,7 +211,7 @@ function Panel({
 	return (
 		<section
 			aria-label={label}
-			className="flex flex-col gap-1.5 rounded-lg border bg-muted px-3 py-2.5 text-sm"
+			className="flex flex-col gap-1.5 rounded-lg border bg-muted px-3 py-2.5 text-foreground text-sm"
 		>
 			<h3 className="font-medium text-xs">{label}</h3>
 			<div id={id} className="flex flex-col gap-1.5">
@@ -288,7 +288,7 @@ function Matches({
 	return (
 		<section
 			aria-label={t`Matches`}
-			className="rounded-lg border bg-muted px-3 py-2.5 text-sm"
+			className="rounded-lg border bg-muted px-3 py-2.5 text-foreground text-sm"
 		>
 			<div id={id} className="flex flex-col gap-1.5">
 				<p className="flex flex-wrap items-baseline gap-x-1.5 text-xs">

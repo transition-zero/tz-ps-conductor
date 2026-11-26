@@ -25,7 +25,11 @@ export function ExpressionProblems({
 		return token === "" ? t`Warning:` : t`Warning at ${token}:`;
 	};
 	return (
-		<div id={id} role="status" className="flex flex-col gap-1.5">
+		<div
+			id={id}
+			role="status"
+			className="flex flex-col gap-1.5 text-foreground"
+		>
 			{failure !== undefined && (
 				<ExpressionProblemsFailure detail={failure.detail} />
 			)}
