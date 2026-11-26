@@ -998,10 +998,21 @@ const writtenFields = (
 			? entry.body
 			: undefined;
 
-// `to`, the edit of `from`, without each field it writes where the draft holds a series,
-// each such field back as `from` held it: a replay over another tab's draft can meet a
-// series the grid's guard never saw, and the series would take the field's place at the
-// save. `from` itself where nothing of the edit is left.
+// Whether `field` is held alike, set or not, in both.
+const sameField = (
+	a: Record<string, unknown> | undefined,
+	b: Record<string, unknown> | undefined,
+	field: string,
+) =>
+	(a !== undefined && Object.hasOwn(a, field)) ===
+		(b !== undefined && Object.hasOwn(b, field)) &&
+	sameValue(a?.[field], b?.[field]);
+
+// `to`, the edit of `from`, without each field it sets or clears where the draft holds a
+// series, each such field back as `from` held it: a replay over another tab's draft can
+// meet a series the grid's guard never saw, and the series would take the field's place
+// at the save, or fill its untouched steps from the default. `from` itself where nothing
+// else of the edit is left.
 function withoutWritesUnderSeries(
 	from: Draft,
 	to: Draft,
@@ -1016,26 +1027,30 @@ function withoutWritesUnderSeries(
 	);
 	if (held.size === 0 || to === from) return to;
 	const before = indexed(from.entries);
-	let changed = false;
+	let guarded = false;
+	let other = false;
 	const entries = to.entries.flatMap((entry): DraftEntry[] => {
-		const fields = writtenFields(entry);
-		if (fields === undefined) return [entry];
 		const was = find(before, entry);
+		const fields = writtenFields(entry);
+		if (fields === undefined) {
+			other ||= entry !== was;
+			return [entry];
+		}
 		const wasFields =
 			was?.op === entry.op ? (writtenFields(was) ?? {}) : undefined;
 		// A series follows a create's name, which this edit may change.
 		const holder = was?.name ?? entry.name;
-		const written = Object.keys(fields).filter(
-			(field) =>
-				held.has(JSON.stringify([entry.type, holder, field])) &&
-				!(
-					wasFields !== undefined &&
-					Object.hasOwn(wasFields, field) &&
-					sameValue(wasFields[field], fields[field])
-				),
+		const touched = [
+			...new Set([...Object.keys(fields), ...Object.keys(wasFields ?? {})]),
+		].filter((field) => !sameField(fields, wasFields, field));
+		const written = touched.filter((field) =>
+			held.has(JSON.stringify([entry.type, holder, field])),
 		);
+		other ||=
+			(was !== undefined && entry.name !== was.name) ||
+			touched.length > written.length;
 		if (written.length === 0) return [entry];
-		changed = true;
+		guarded = true;
 		const kept = { ...fields };
 		const fieldsBefore = entry.op === "update" ? { ...entry.before } : {};
 		for (const field of written) {
@@ -1053,19 +1068,10 @@ function withoutWritesUnderSeries(
 			? []
 			: [{ ...entry, patch: kept, before: fieldsBefore }];
 	});
-	if (!changed) return to;
-	const left = { ...to, entries };
-	return left.entries.length === from.entries.length &&
-		left.entries.every((entry) => {
-			const was = find(before, entry);
-			return (
-				was !== undefined &&
-				was.name === entry.name &&
-				JSON.stringify(was) === JSON.stringify(entry)
-			);
-		})
-		? from
-		: left;
+	if (!guarded) return to;
+	return other || entries.length !== from.entries.length
+		? { ...to, entries }
+		: from;
 }
 
 // The life of the network's draft as this tab shows it: undefined while it has none.
@@ -1495,15 +1501,16 @@ async function moveDraftBetween(
 		return "kept";
 	}
 	if (found.source === undefined) return "refused";
-	if (found.moved === undefined && !found.emptied) {
-		confirm(source, found.source);
-		return "none";
-	}
+	// An edit the replay skipped can never land, whether or not anything moved.
 	settle(
 		source,
 		(operation) => found.conflicted.includes(operation),
 		"changed",
 	);
+	if (found.moved === undefined && !found.emptied) {
+		confirm(source, found.source);
+		return "none";
+	}
 	settle(source, (operation) => found.captured.includes(operation), "stored");
 	unbased.delete(source);
 	rebase(source, storedOf(undefined));

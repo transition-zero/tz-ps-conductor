@@ -38,6 +38,7 @@ import "@/i18n";
 import {
 	abortIndexedDbCommits,
 	closeIndexedDbConnections,
+	deleteInIndexedDb,
 	failIndexedDbOpens,
 	failIndexedDbReads,
 	heldIndexedDbRequests,
@@ -2242,4 +2243,74 @@ test("a move that replays a series edit over another version settles that edit a
 		baseVersion: "v8",
 		series: {},
 	});
+});
+
+test("a field cleared on a created component, replayed over another tab's series there, keeps its prior value", async () => {
+	// Arrange
+	const solar = { ...NEW_SOLAR, body: { bus: "b1", p_max_pu: 0.7 } };
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [solar],
+		series: {},
+		stamp: "a",
+	});
+	await loadDraft("p", "n");
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [solar],
+		series: { generators: { p_max_pu: { "New solar": { "0": "0.3" } } } },
+		stamp: "b",
+	});
+	const created = { type: "generators", name: "New solar" };
+
+	// Act
+	updateDraft("p", "n", "v7", (draft) =>
+		editField(
+			editField(draft, created, "p_max_pu", null, undefined),
+			created,
+			"p_nom",
+			20,
+			undefined,
+		),
+	);
+	await draftsSettled();
+
+	// Assert
+	const stored = storedInIndexedDb("conductor", DRAFT_STORE, "p/n") as {
+		entries: { body: object }[];
+	};
+	expect(stored.entries.map((entry) => entry.body)).toEqual([
+		{ bus: "b1", p_max_pu: 0.7, p_nom: 20 },
+	]);
+});
+
+test("a move whose replay empties the draft settles a skipped series edit as a conflict", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [NEW_SOLAR],
+		series: {},
+		stamp: "a",
+	});
+	await loadDraft("p", "n");
+	const allow = refuseIndexedDbWrites();
+	const outcomes: string[] = [];
+	updateSeries(
+		"p",
+		"n",
+		"v7",
+		P_MAX_PU_OF_NEW_SOLAR,
+		withCells({ "0": "0.5" }),
+		(outcome) => outcomes.push(outcome),
+	);
+	await draftsSettled();
+	allow();
+	deleteInIndexedDb("conductor", DRAFT_STORE, "p/n");
+
+	// Act
+	const moved = await moveDraft("p", "n", "n2");
+
+	// Assert
+	expect(moved).toBe("none");
+	expect(outcomes).toEqual(["refused", "changed"]);
 });

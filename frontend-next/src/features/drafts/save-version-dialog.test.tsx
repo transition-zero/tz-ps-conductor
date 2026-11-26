@@ -4456,6 +4456,34 @@ test("Save and solve of a draft that settles away entirely solves the base versi
 	expect(batches).toHaveLength(0);
 });
 
+test("a required field a created component holds only as a draft series is not listed as empty, and Save stays on", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			generators: [
+				field("p_set", { required: true, series: "optional", rank: 0 }),
+				...FIELDS,
+			],
+		},
+		rows: { generators: GENERATORS },
+	});
+	storeDraft([createEntry({ type: "generators", name: "G9" }, {})], {
+		series: {},
+		extra: {
+			values: { generators: { p_set: { G9: new Float64Array([1, 2, 3]) } } },
+		},
+	});
+
+	// Act
+	const dialog = await openSeriesSave();
+
+	// Assert
+	expect(
+		dialog.queryByRole("list", { name: "Required fields left empty" }),
+	).toBeNull();
+	expect(dialog.getByRole("button", { name: "Save v4" })).toBeEnabled();
+});
+
 test("a create that lands while the save waits on the store, with a required field empty, is held, not sent", async () => {
 	// Arrange
 	arrange({
