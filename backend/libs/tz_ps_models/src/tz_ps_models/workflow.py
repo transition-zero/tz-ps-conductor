@@ -1,22 +1,35 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from datetime import datetime
-from typing import Final, NamedTuple
+from typing import Annotated, Final, NamedTuple
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import AfterValidator, BaseModel, ConfigDict
 
 from tz_ps_models.object_key import ObjectKey
 from tz_ps_models.types import StorableText
 from tz_ps_models.version import VersionId
 
 _CODE_PREFIX: Final = "workflow-code"
+_CODE_HASH: Final = re.compile(r"[0-9a-f]{64}")
 
 
 def hash_workflow_code(text: str) -> str:
     """The SHA-256 of a workflow module's text in hex, which names the module on every
     backend, so it holds no colon."""
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _validate_code_hash(code_hash: str) -> str:
+    """A stored hash names the file that holds the version's module, so text that is not
+    a hash would send a read to a path of its own choosing."""
+    if _CODE_HASH.fullmatch(code_hash) is None:
+        raise ValueError(f"a workflow code hash must be 64 hex characters, not {code_hash!r}")
+    return code_hash
+
+
+CodeHash = Annotated[str, AfterValidator(_validate_code_hash)]
 
 
 def build_workflow_code_key(code_hash: str) -> ObjectKey:
@@ -56,7 +69,7 @@ class WorkflowVersionInfo(BaseModel):
     title: StorableText
     description: StorableText = ""
     created_at: datetime
-    code_hash: str
+    code_hash: CodeHash
     parent_version_id: VersionId | None = None
 
     author: StorableText | None = None

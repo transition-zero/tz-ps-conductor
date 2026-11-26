@@ -6,10 +6,12 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 import pytest
 from pydantic import ValidationError
 from tz_ps_datawarehouse import (
+    ProjectNotFoundError,
     ProjectWarehouse,
     VersionNotFoundError,
     WorkflowAlreadyExistsError,
@@ -84,6 +86,37 @@ def test_each_save_appends_a_version_on_top_of_the_current_one(
 
     assert (second.version.version_number, second.version_count) == (2, 2)
     assert second.version.parent_version_id == first.version.version_id
+
+
+def test_add_refuses_a_project_that_does_not_exist(workflows: WorkflowWarehouse) -> None:
+    with pytest.raises(ProjectNotFoundError):
+        workflows.add(_build_save(key=WorkflowKey("Absent", "raise-gas")))
+
+
+def test_only_one_of_two_overlapping_saves_of_one_version_appends(
+    workflows: WorkflowWarehouse,
+) -> None:
+    """Both writers name the same current version, so exactly one may append."""
+    first = workflows.add(_build_save())
+    both_ready = Barrier(2)
+
+    def save(title: str) -> WorkflowChangedError | None:
+        both_ready.wait()
+        try:
+            workflows.save(
+                _build_save(code=f"# {title}\nTARGET = 3\n", title=title),
+                expected_version_id=first.version.version_id,
+            )
+        except WorkflowChangedError as refusal:
+            return refusal
+        return None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        attempts = [pool.submit(save, "A"), pool.submit(save, "B")]
+        refusals = [attempt.result() for attempt in attempts]
+
+    assert sum(refusal is not None for refusal in refusals) == 1
+    assert len(workflows.list_versions(_KEY)) == 2
 
 
 def test_a_save_that_names_a_stale_version_writes_nothing(workflows: WorkflowWarehouse) -> None:
