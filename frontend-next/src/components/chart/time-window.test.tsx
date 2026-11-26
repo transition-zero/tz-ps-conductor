@@ -5,6 +5,7 @@ import {
 	type ChartEntry,
 	type ChartProps,
 	type ChartWindow,
+	type PlotRect,
 } from "@/components/chart";
 import { stubPlotRect } from "@/components/chart/testing";
 import {
@@ -65,15 +66,28 @@ function columns() {
 	return plot().querySelectorAll(`rect[fill="${WIND.colour}"]`).length;
 }
 
-function drag(from: number, to: number) {
-	fireEvent.pointerDown(plot(), { clientX: centre(from), button: 0 });
-	fireEvent.pointerMove(plot(), { clientX: centre(to) });
-	fireEvent.pointerUp(plot(), { clientX: centre(to) });
+// Inside the plot, which runs from 24px to 250px down.
+const Y = 120;
+
+function drag(from: number, to: number, at = centre) {
+	fireEvent.pointerDown(plot(), { clientX: at(from), clientY: Y, button: 0 });
+	fireEvent.pointerMove(plot(), { clientX: at(to), clientY: Y });
+	fireEvent.pointerUp(plot(), { clientX: at(to), clientY: Y });
 }
 
 function click(position: number) {
-	fireEvent.pointerDown(plot(), { clientX: centre(position), button: 0 });
-	fireEvent.pointerUp(plot(), { clientX: centre(position) });
+	fireEvent.pointerDown(plot(), {
+		clientX: centre(position),
+		clientY: Y,
+		button: 0,
+	});
+	fireEvent.pointerUp(plot(), { clientX: centre(position), clientY: Y });
+}
+
+function setDate(label: string, value: string) {
+	const input = screen.getByLabelText(label);
+	fireEvent.change(input, { target: { value } });
+	fireEvent.blur(input);
 }
 
 function handles() {
@@ -112,8 +126,8 @@ test("a drag draws a rectangle over the span until release", () => {
 	renderChart();
 
 	// Act
-	fireEvent.pointerDown(plot(), { clientX: centre(2), button: 0 });
-	fireEvent.pointerMove(plot(), { clientX: centre(9) });
+	fireEvent.pointerDown(plot(), { clientX: centre(2), clientY: Y, button: 0 });
+	fireEvent.pointerMove(plot(), { clientX: centre(9), clientY: Y });
 
 	// Assert
 	const span = document.querySelector<HTMLElement>('[data-slot="chart-zoom"]');
@@ -267,12 +281,8 @@ test("From and To set the window, and the button shows it with a dot", async () 
 	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
 
 	// Act
-	fireEvent.change(screen.getByLabelText("To"), {
-		target: { value: "2011-01-02T11:00" },
-	});
-	fireEvent.change(screen.getByLabelText("From"), {
-		target: { value: "2011-01-01T02:00" },
-	});
+	setDate("To", "2011-01-02T11:00");
+	setDate("From", "2011-01-01T02:00");
 
 	// Assert
 	expect(onWindowChange).toHaveBeenLastCalledWith({ offset: 2, length: 34 });
@@ -323,12 +333,196 @@ test("a chart over groups has no time window", () => {
 	expect(screen.queryAllByRole("slider")).toEqual([]);
 });
 
+const DAYS = 3;
+const PERIOD = HOURS.snapshots
+	.concat(
+		Array.from({ length: 24 }, (_, hour) => ({
+			index: 48 + hour,
+			label: `2011-01-03 ${String(hour).padStart(2, "0")}:00`,
+		})),
+	)
+	.map(({ label }) => label);
+const BUCKETS = {
+	kind: "time",
+	snapshots: [0, 24, 48].map((index) => ({
+		index,
+		label: `2011-01-0${1 + index / 24}`,
+	})),
+} as const;
+// Three columns of 180px each.
+const bucketCentre = (position: number) => 48 + 180 * (position + 0.5);
+
+function renderBuckets(onWindowChange: (window: ChartWindow | null) => void) {
+	renderChart({
+		positions: BUCKETS,
+		period: PERIOD,
+		entries: [{ ...WIND, values: [1, 2, 3], negative: [0, 0, 0] }],
+		silhouette: PERIOD.map((_, index) => index),
+		onWindowChange,
+	});
+}
+
+test("a drag across daily buckets zooms to every snapshot they hold", () => {
+	// Arrange
+	const onWindowChange = vi.fn<(window: ChartWindow | null) => void>();
+	renderBuckets(onWindowChange);
+
+	// Act
+	drag(1, 2, bucketCentre);
+
+	// Assert
+	expect(onWindowChange).toHaveBeenLastCalledWith({ offset: 24, length: 48 });
+	expect(columns()).toBe(2);
+});
+
+test("the strip of a bucketed chart runs over every snapshot", () => {
+	// Act
+	renderBuckets(vi.fn());
+
+	// Assert
+	const { end } = handles();
+	expect(end.getAttribute("aria-valuemax")).toBe(String(DAYS * 24 - 1));
+	expect(end.getAttribute("aria-valuetext")).toBe("3 Jan 2011, 23:00");
+});
+
+test("a drag on a line chart zooms to the points it covers", () => {
+	// Arrange
+	const onWindowChange = vi.fn<(window: ChartWindow | null) => void>();
+	let rect: PlotRect | undefined;
+	renderChart({
+		type: "line",
+		onWindowChange,
+		onPlot: (next) => {
+			rect = next;
+		},
+	});
+	// Just short of each point, which still reads as that point.
+	const at = (position: number) =>
+		(rect?.x ?? 0) + ((rect?.width ?? 0) * (position - 0.4)) / (COUNT - 1);
+
+	// Act
+	drag(2, 9, at);
+
+	// Assert
+	expect(onWindowChange).toHaveBeenLastCalledWith({ offset: 2, length: 8 });
+});
+
+test("a drag that starts below the plot does not zoom", () => {
+	// Arrange
+	renderChart();
+
+	// Act: along the time axis's labels.
+	fireEvent.pointerDown(plot(), {
+		clientX: centre(2),
+		clientY: 265,
+		button: 0,
+	});
+	fireEvent.pointerMove(plot(), { clientX: centre(20), clientY: 265 });
+	fireEvent.pointerUp(plot(), { clientX: centre(20), clientY: 265 });
+
+	// Assert
+	expect(columns()).toBe(COUNT);
+});
+
+test("two quick clicks apart keep the window", () => {
+	// Arrange
+	renderChart();
+	drag(2, 12);
+
+	// Act
+	click(4);
+	click(9);
+
+	// Assert
+	expect(columns()).toBe(11);
+});
+
+test("a cancelled drag draws nothing and does not zoom", () => {
+	// Arrange
+	renderChart();
+	fireEvent.pointerDown(plot(), { clientX: centre(2), clientY: Y, button: 0 });
+	fireEvent.pointerMove(plot(), { clientX: centre(12), clientY: Y });
+
+	// Act
+	fireEvent.pointerCancel(plot());
+	fireEvent.pointerUp(plot(), { clientX: centre(12), clientY: Y });
+
+	// Assert
+	expect(document.querySelector('[data-slot="chart-zoom"]')).toBeNull();
+	expect(columns()).toBe(COUNT);
+});
+
+test("a cancelled strip drag stops moving the window", () => {
+	// Arrange
+	const onWindowChange = vi.fn<(window: ChartWindow | null) => void>();
+	renderChart({ onWindowChange });
+	fireEvent.pointerDown(handles().end, { clientX: WIDTH, button: 0 });
+
+	// Act
+	fireEvent.pointerCancel(handles().end);
+	fireEvent.pointerMove(handles().end, { clientX: WIDTH - 12 * STRIP_SLOT });
+
+	// Assert
+	expect(onWindowChange).not.toHaveBeenCalled();
+});
+
+test("a date being typed applies only once it is entered", async () => {
+	// Arrange
+	const onWindowChange = vi.fn<(window: ChartWindow | null) => void>();
+	renderChart({ onWindowChange });
+	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
+	const from = screen.getByLabelText("From");
+
+	// Act
+	fireEvent.change(from, { target: { value: "2011-01-01T03:00" } });
+
+	// Assert
+	expect(onWindowChange).not.toHaveBeenCalled();
+
+	// Act
+	fireEvent.change(from, { target: { value: "2011-01-01T05:00" } });
+	fireEvent.keyDown(from, { key: "Enter" });
+
+	// Assert
+	expect(onWindowChange).toHaveBeenLastCalledWith({ offset: 5, length: 43 });
+});
+
+test("a silhouette below zero still draws", () => {
+	// Act
+	renderChart({ silhouette: WIND.values.map((value) => -value) });
+
+	// Assert
+	const path = document
+		.querySelector('[data-slot="chart-overview"] path')
+		?.getAttribute("d");
+	const heights = [...(path ?? "").matchAll(/L[\d.]+,(-?[\d.]+)/g)].map(
+		([, y]) => Number(y),
+	);
+	expect(new Set(heights).size).toBeGreaterThan(2);
+	expect(heights.every((y) => y >= 0 && y <= 1)).toBe(true);
+});
+
+test("the handles' bounds keep six snapshots between them", () => {
+	// Act
+	renderChart();
+
+	// Assert
+	const { start, end } = handles();
+	expect(start.getAttribute("aria-valuemax")).toBe(String(COUNT - 6));
+	expect(end.getAttribute("aria-valuemin")).toBe("5");
+});
+
 test("a zoomed chart with its popover open has no accessibility violations", async () => {
 	// Arrange
 	const { container } = renderChart();
 	drag(2, 12);
 	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
+	const popup = document.querySelector<HTMLElement>(
+		'[data-slot="popover-content"]',
+	);
+	if (!popup) throw new Error("the popover is open");
 
 	// Assert
 	expect((await axe.run(container)).violations).toEqual([]);
+	expect((await axe.run(popup)).violations).toEqual([]);
 });

@@ -25,8 +25,14 @@ export const AUTOMATIC_NAMES = {
 	monthly: msg`Automatic (monthly)`,
 } as const;
 
-const DAY = 86_400_000;
-const LABEL = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/;
+export const DAY = 86_400_000;
+const LABEL =
+	/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3})\d*)?)?)?(?:Z|[+-]\d{2}:?\d{2})?$/;
+
+export type Snapshots = readonly { index: number; label: string }[];
+
+/** The fewest snapshots a window holds when set by a drag or the strip. */
+export const MIN_ZOOM = 6;
 
 /**
  * Reads a snapshot label's date and time as UTC, whatever offset it carries, so a
@@ -35,17 +41,25 @@ const LABEL = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/;
 export function parseLabel(label: string): number | undefined {
 	const match = LABEL.exec(label);
 	if (!match) return undefined;
-	const [year, month, day, hour, minute] = match
-		.slice(1)
+	const [year = 0, month = 0, day, hour, minute, second] = match
+		.slice(1, 7)
 		.map((part) => Number(part ?? 0));
-	const time = Date.UTC(year ?? 0, (month ?? 0) - 1, day, hour, minute);
+	const milliseconds = Number((match[7] ?? "0").padEnd(3, "0"));
+	const time = Date.UTC(
+		year,
+		month - 1,
+		day,
+		hour,
+		minute,
+		second,
+		milliseconds,
+	);
 	const date = new Date(time);
-	return date.getUTCMonth() === (month ?? 0) - 1 && date.getUTCDate() === day
+	return date.getUTCMonth() === month - 1 && date.getUTCDate() === day
 		? time
 		: undefined;
 }
 
-/** Every label's time, or undefined when any label is not a date. */
 export function parseLabels(labels: readonly string[]): number[] | undefined {
 	const times: number[] = [];
 	for (const label of labels) {
@@ -73,9 +87,9 @@ function keyOf(
 }
 
 /**
- * The first snapshot index of each bucket inside the window. Weeks run seven days
- * from the whole period's first day. Undefined for As modelled, or when the labels
- * are not dates.
+ * The first snapshot of each bucket inside the window, as indexes into the whole
+ * period, not into the window. Weeks run seven days from the period's first day.
+ * Undefined for As modelled, or when the labels are not dates.
  */
 export function bucketStarts(
 	labels: readonly string[],
@@ -116,25 +130,26 @@ export function resolutionsFor(
 	);
 }
 
-/** The finest resolution whose bucket count fits a plot this many pixels wide, else the coarsest offered. */
+/** The finest resolution whose bucket count fits a plot this many pixels wide, else the coarsest. */
 export function automaticResolution(
 	labels: readonly string[],
 	window: ChartWindow | null,
 	width: number,
 ): Resolution {
-	const offered = resolutionsFor(labels, window);
+	const counts = RESOLUTIONS.flatMap((resolution) => {
+		const count =
+			resolution === "as-modelled"
+				? windowOf(labels, window).length
+				: bucketStarts(labels, window, resolution)?.length;
+		return count === undefined ? [] : [{ resolution, count }];
+	});
 	return (
-		offered.find(
-			(resolution) =>
-				(bucketStarts(labels, window, resolution)?.length ??
-					windowOf(labels, window).length) <= width,
-		) ??
-		offered.at(-1) ??
+		counts.find(({ count }) => count <= width)?.resolution ??
+		counts.at(-1)?.resolution ??
 		"as-modelled"
 	);
 }
 
-/** The request's `time` part. */
 export function timeQuery(
 	labels: readonly string[],
 	resolution: Resolution | "automatic",
@@ -152,53 +167,77 @@ export function timeQuery(
 		: { offset, limit: length };
 }
 
-type Snapshots = readonly { index: number; label: string }[];
+/** The window as `[start, end)` snapshot indexes. */
+export function windowBounds(
+	window: ChartWindow | null,
+	count: number,
+): [number, number] {
+	return window ? [window.offset, window.offset + window.length] : [0, count];
+}
 
-/** The fewest snapshots a drag zooms to. */
-export const MIN_ZOOM = 6;
+/** The window over snapshots `[start, end)`; null when that is the whole period. */
+export function spanWindow(
+	start: number,
+	end: number,
+	count: number,
+): ChartWindow | null {
+	return start <= 0 && end >= count
+		? null
+		: { offset: start, length: end - start };
+}
 
-/** The positions the window holds, as `[start, end)`. */
+/** The plotted positions inside the window, as `[start, end)`. */
 export function positionRange(
-	snapshots: Snapshots,
+	positions: Snapshots,
 	window: ChartWindow | null,
 ): [number, number] {
-	if (!window) return [0, snapshots.length];
-	const start = snapshots.findIndex(({ index }) => index >= window.offset);
-	const end = snapshots.findIndex(
+	if (!window) return [0, positions.length];
+	const start = positions.findIndex(({ index }) => index >= window.offset);
+	const end = positions.findIndex(
 		({ index }) => index >= window.offset + window.length,
 	);
 	return [
-		start < 0 ? snapshots.length : start,
-		end < 0 ? snapshots.length : end,
+		start < 0 ? positions.length : start,
+		end < 0 ? positions.length : end,
 	];
 }
 
-/** The window from position `from` to `to`, both held; null when they are the whole period. */
-export function windowFor(
-	snapshots: Snapshots,
-	from: number,
-	to: number,
-): ChartWindow | null {
-	const first = snapshots[from];
-	const last = snapshots[to];
-	if (!first || !last || (from === 0 && to === snapshots.length - 1))
-		return null;
-	const end = snapshots[to + 1]?.index ?? last.index + 1;
-	return { offset: first.index, length: end - first.index };
+/** The snapshot after a plotted position's bucket: the next position's, or the period's end. */
+export function positionEnd(
+	positions: Snapshots,
+	position: number,
+	count: number,
+): number {
+	return positions[position + 1]?.index ?? count;
 }
 
 /** The time between the first two snapshots, when their labels are dates. */
-export function snapshotStep(snapshots: Snapshots): number | undefined {
-	const [first, second] = snapshots.map(({ label }) => parseLabel(label));
+export function snapshotStep(labels: readonly string[]): number | undefined {
+	const [first, second] = labels.slice(0, 2).map(parseLabel);
 	return first === undefined || second === undefined
 		? undefined
 		: second - first;
 }
 
-/** How many positions make a day, or one when the labels are not dates or a step is a day or more. */
-export function positionsPerDay(snapshots: Snapshots): number {
-	const step = snapshotStep(snapshots);
-	return step && step < DAY ? Math.round(DAY / step) : 1;
+/**
+ * The first snapshot at least a UTC day after (`direction` 1) or before (-1) `index`;
+ * the next or previous snapshot when the labels are not dates.
+ */
+export function dayAway(
+	labels: readonly string[],
+	index: number,
+	direction: 1 | -1,
+): number {
+	const times = parseLabels(labels);
+	const from = times?.[index];
+	if (!times || from === undefined)
+		return Math.max(0, Math.min(labels.length - 1, index + direction));
+	if (direction === 1) {
+		const after = times.findIndex((time) => time >= from + DAY);
+		return after < 0 ? labels.length - 1 : after;
+	}
+	const after = times.findIndex((time) => time > from - DAY);
+	return Math.max(0, after - 1);
 }
 
 /** A snapshot's date as `1 Jan 2011`, with `, 00:00` when `hour`; a label that is not a date as it is. */

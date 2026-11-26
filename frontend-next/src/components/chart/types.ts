@@ -47,10 +47,17 @@ interface PanelProps {
 	yRange?: readonly [number, number];
 	width?: number;
 	height?: number;
+	/** Hands back the plot's rectangle, in pixels from the panel's own top left. */
+	onPlot?: (plot: PlotRect) => void;
 }
 
 export interface ChartProps extends PanelProps {
-	/** One number per position over the whole period, drawn as the overview strip. */
+	/**
+	 * Every snapshot's label over the whole period, which the time window and the
+	 * silhouette index. Left out, the time positions are taken as the snapshots.
+	 */
+	period?: readonly string[];
+	/** One number per snapshot over the whole period, drawn as the overview strip. */
 	silhouette?: readonly number[];
 	onWindowChange?: (window: ChartWindow | null) => void;
 }
@@ -60,6 +67,4 @@ export interface ChartPanelProps extends PanelProps {
 	hovered?: number | null;
 	onHover?: (position: number | null) => void;
 	readout?: ReactNode;
-	/** Hands back the plot's rectangle, in pixels from the panel's own top left. */
-	onPlot?: (plot: PlotRect) => void;
 }

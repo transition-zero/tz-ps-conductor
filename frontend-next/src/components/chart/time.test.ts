@@ -2,6 +2,8 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import {
 	automaticResolution,
 	bucketStarts,
+	dayAway,
+	parseLabel,
 	resolutionsFor,
 	timeQuery,
 } from "@/components/chart/time";
@@ -183,4 +185,61 @@ test("the time part on Automatic buckets as Automatic picks", () => {
 
 	// Assert
 	expect(time.bucket_starts).toHaveLength(53);
+});
+
+test("labels that only start with a date are not dates", () => {
+	// Arrange
+	const labels = daily("2030-01-01", 40).map((date) => `${date} Peak`);
+
+	// Act
+	const offered = resolutionsFor(labels, null);
+
+	// Assert
+	expect(offered).toEqual(["as-modelled"]);
+});
+
+test("snapshots seconds apart read as distinct times", () => {
+	// Act
+	const times = ["2011-01-01 00:00:00", "2011-01-01T00:00:30.25Z"].map(
+		parseLabel,
+	);
+
+	// Assert
+	expect(times[1]).toBe((times[0] ?? 0) + 30_250);
+});
+
+test("Automatic picks Daily for a day of five-minute snapshots on a narrow plot", () => {
+	// Arrange
+	const from = Date.parse("2011-01-01T00:00Z");
+	const labels = Array.from({ length: 288 }, (_, index) =>
+		new Date(from + index * 300_000).toISOString().slice(0, 16),
+	);
+
+	// Act
+	const pick = automaticResolution(labels, null, 240);
+
+	// Assert
+	expect(pick).toEqual("daily");
+});
+
+test("a day away is found from the snapshot's own time", () => {
+	// Arrange: three snapshots a day, at midnight, 06:00 and 12:00.
+	const labels = ["01", "02", "03"].flatMap((day) =>
+		["00:00", "06:00", "12:00"].map((time) => `2011-01-${day} ${time}`),
+	);
+
+	// Act
+	const later = dayAway(labels, 0, 1);
+	const earlier = dayAway(labels, 7, -1);
+
+	// Assert
+	expect([later, earlier]).toEqual([3, 4]);
+});
+
+test("a day away is the next snapshot when labels are not dates", () => {
+	// Act
+	const later = dayAway(["A", "B", "C"], 1, 1);
+
+	// Assert
+	expect(later).toBe(2);
 });

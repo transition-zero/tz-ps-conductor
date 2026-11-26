@@ -9,7 +9,12 @@ import {
 	createChartStore,
 	useChartStore,
 } from "@/components/chart/store";
-import { MIN_ZOOM, positionRange, windowFor } from "@/components/chart/time";
+import {
+	MIN_ZOOM,
+	positionEnd,
+	positionRange,
+	spanWindow,
+} from "@/components/chart/time";
 import { ChartTimeWindow } from "@/components/chart/time-window";
 import type { ChartPositions, ChartProps } from "@/components/chart/types";
 import { ChartZoom } from "@/components/chart/zoom";
@@ -34,7 +39,7 @@ export function Chart({ onWindowChange, ...props }: ChartProps) {
 	);
 }
 
-function ChartLayout({ entries, silhouette, ...panel }: ChartProps) {
+function ChartLayout({ entries, silhouette, period, ...panel }: ChartProps) {
 	const { t } = useLingui();
 	const { type, positions, unit } = panel;
 	const hidden = useChartStore((state) => state.hidden);
@@ -45,6 +50,10 @@ function ChartLayout({ entries, silhouette, ...panel }: ChartProps) {
 	const pie = type === "pie";
 	const snapshots =
 		positions.kind === "time" && !pie ? positions.snapshots : undefined;
+	const labels = useMemo(
+		() => period ?? snapshots?.map(({ label }) => label) ?? [],
+		[period, snapshots],
+	);
 	const [start, end] = snapshots
 		? positionRange(snapshots, window)
 		: [0, Number.POSITIVE_INFINITY];
@@ -72,10 +81,10 @@ function ChartLayout({ entries, silhouette, ...panel }: ChartProps) {
 	);
 
 	const zoomTo = (from: number, to: number) => {
-		if (!snapshots) return;
-		const next = windowFor(snapshots, start + from, start + to);
-		const length = next?.length ?? snapshots.length;
-		if (length >= MIN_ZOOM) zoom(next);
+		const first = snapshots?.[start + from]?.index;
+		if (!snapshots || first === undefined) return;
+		const last = positionEnd(snapshots, start + to, labels.length);
+		if (last - first >= MIN_ZOOM) zoom(spanWindow(first, last, labels.length));
 	};
 	const readout = (
 		<ChartReadout
@@ -90,7 +99,7 @@ function ChartLayout({ entries, silhouette, ...panel }: ChartProps) {
 		<div className={cn("flex flex-col gap-2", pie && "flex-row items-center")}>
 			{snapshots && (
 				<div className="flex justify-end empty:hidden">
-					<ChartTimeWindow snapshots={snapshots} />
+					<ChartTimeWindow labels={labels} />
 				</div>
 			)}
 			{pie ? (
@@ -118,7 +127,7 @@ function ChartLayout({ entries, silhouette, ...panel }: ChartProps) {
 			{snapshots && (silhouette || window) && (
 				<div className="flex items-center gap-3">
 					{silhouette && (
-						<ChartOverviewStrip snapshots={snapshots} silhouette={silhouette} />
+						<ChartOverviewStrip labels={labels} silhouette={silhouette} />
 					)}
 					{window && (
 						<Button

@@ -2,27 +2,26 @@ import { useLingui } from "@lingui/react/macro";
 import { type KeyboardEvent, type PointerEvent, useMemo, useRef } from "react";
 import { useChartStore } from "@/components/chart/store";
 import {
+	DAY,
+	dayAway,
 	formatLabel,
 	MIN_ZOOM,
-	positionRange,
-	positionsPerDay,
 	snapshotStep,
-	windowFor,
+	spanWindow,
+	windowBounds,
 } from "@/components/chart/time";
 
 type Edge = "start" | "end" | "both";
-
-const DAY = 86_400_000;
 
 const clamp = (value: number, low: number, high: number) =>
 	Math.max(low, Math.min(high, value));
 
 /** The whole period's silhouette under a chart, with the time window as a box and two handles. */
 export function ChartOverviewStrip({
-	snapshots,
+	labels,
 	silhouette,
 }: {
-	snapshots: readonly { index: number; label: string }[];
+	labels: readonly string[];
 	silhouette: readonly number[];
 }) {
 	const { t, i18n } = useLingui();
@@ -32,34 +31,39 @@ export function ChartOverviewStrip({
 	const drag = useRef<{ edge: Edge; x: number; from: number; to: number }>(
 		null,
 	);
-	const count = snapshots.length;
-	const [start, end] = positionRange(snapshots, window);
+	const count = labels.length;
+	const [start, end] = windowBounds(window, count);
 	const last = end - 1;
-	const day = positionsPerDay(snapshots);
-	const hour = (snapshotStep(snapshots) ?? DAY) < DAY;
+	const hour = (snapshotStep(labels) ?? DAY) < DAY;
+	const startMax = Math.max(0, last - MIN_ZOOM + 1);
+	const endMin = Math.min(count - 1, start + MIN_ZOOM - 1);
 
 	const path = useMemo(() => {
-		const top = silhouette.reduce((high, value) => Math.max(high, value), 0);
-		const points = silhouette.map(
-			(value, position) =>
-				`L${position + 0.5},${1 - (top > 0 ? Math.max(0, value) / top : 0)}`,
+		const high = silhouette.reduce((top, value) => Math.max(top, value), 0);
+		const low = silhouette.reduce(
+			(bottom, value) => Math.min(bottom, value),
+			0,
 		);
-		return `M0,1${points.join("")}L${silhouette.length},1Z`;
+		const range = high - low || 1;
+		const y = (value: number) => (high - value) / range;
+		const points = silhouette.map(
+			(value, position) => `L${position + 0.5},${y(value)}`,
+		);
+		return `M0,${y(0)}${points.join("")}L${silhouette.length},${y(0)}Z`;
 	}, [silhouette]);
 
-	const move = (edge: Edge, by: number, from = start, to = last) => {
+	const set = (first: number, final: number) =>
+		zoom(spanWindow(first, final + 1, count));
+	const move = (edge: Edge, by: number, from: number, to: number) => {
 		if (edge === "both") {
 			const first = clamp(from + by, 0, count - 1 - (to - from));
-			zoom(windowFor(snapshots, first, first + (to - from)));
+			set(first, first + (to - from));
 		} else if (edge === "start") {
-			zoom(windowFor(snapshots, clamp(from + by, 0, to - MIN_ZOOM + 1), to));
+			set(clamp(from + by, 0, Math.max(0, to - MIN_ZOOM + 1)), to);
 		} else {
-			zoom(
-				windowFor(
-					snapshots,
-					from,
-					clamp(to + by, from + MIN_ZOOM - 1, count - 1),
-				),
+			set(
+				from,
+				clamp(to + by, Math.min(count - 1, from + MIN_ZOOM - 1), count - 1),
 			);
 		}
 	};
@@ -69,12 +73,19 @@ export function ChartOverviewStrip({
 		event.currentTarget.setPointerCapture?.(event.pointerId);
 		drag.current = { edge, x: event.clientX, from: start, to: last };
 	};
-	const step = (edge: Edge) => (event: KeyboardEvent<HTMLElement>) => {
-		const by = { ArrowLeft: -day, ArrowRight: day }[event.key];
-		if (by === undefined) return;
-		event.preventDefault();
-		move(edge, by);
+	const release = () => {
+		drag.current = null;
 	};
+	const step =
+		(edge: "start" | "end") => (event: KeyboardEvent<HTMLElement>) => {
+			const direction = { ArrowLeft: -1, ArrowRight: 1 } as const;
+			if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+			event.preventDefault();
+			const at = edge === "start" ? start : last;
+			const target = dayAway(labels, at, direction[event.key]);
+			if (edge === "start") set(clamp(target, 0, startMax), last);
+			else set(start, clamp(target, endMin, count - 1));
+		};
 	const percent = (position: number) => `${(position / count) * 100}%`;
 	const handle = (edge: "start" | "end") => {
 		const position = edge === "start" ? start : last;
@@ -87,12 +98,10 @@ export function ChartOverviewStrip({
 						? t`Start of the time window`
 						: t`End of the time window`
 				}
-				aria-valuemin={0}
-				aria-valuemax={count - 1}
+				aria-valuemin={edge === "start" ? 0 : endMin}
+				aria-valuemax={edge === "start" ? startMax : count - 1}
 				aria-valuenow={position}
-				aria-valuetext={formatLabel(i18n, snapshots[position]?.label ?? "", {
-					hour,
-				})}
+				aria-valuetext={formatLabel(i18n, labels[position] ?? "", { hour })}
 				onPointerDown={press(edge)}
 				onKeyDown={step(edge)}
 				className={
@@ -108,7 +117,7 @@ export function ChartOverviewStrip({
 		<div
 			ref={strip}
 			data-slot="chart-overview"
-			className="relative h-8.5 min-w-0 flex-1 select-none"
+			className="relative h-8.5 min-w-0 flex-1 touch-none select-none"
 			onPointerMove={(event) => {
 				const current = drag.current;
 				const width = strip.current?.getBoundingClientRect().width ?? 0;
@@ -116,9 +125,9 @@ export function ChartOverviewStrip({
 				const by = Math.round(((event.clientX - current.x) / width) * count);
 				move(current.edge, by, current.from, current.to);
 			}}
-			onPointerUp={() => {
-				drag.current = null;
-			}}
+			onPointerUp={release}
+			onPointerCancel={release}
+			onLostPointerCapture={release}
 		>
 			<svg
 				aria-hidden

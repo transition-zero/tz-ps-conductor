@@ -17,4 +17,5 @@ export type {
 	ChartProps,
 	ChartType,
 	ChartWindow,
+	PlotRect,
 } from "@/components/chart/types";

@@ -23,7 +23,7 @@ const READOUT_GAP = 12;
 // The readout card's own width, `w-60`.
 const READOUT_WIDTH = 240;
 const DOT_RADIUS = 3.5;
-const CROSSHAIR_TYPES = new Set<ChartType>([
+export const CROSSHAIR_TYPES = new Set<ChartType>([
 	"line",
 	"area",
 	"stacked-area",
