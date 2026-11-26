@@ -463,9 +463,11 @@ Feature: Custom constraints in a component batch
   Scenario: Constraints and series alone land as one write
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" over 2 timesteps
+    And the network writes the warehouse takes are counted
     When {"operations": [], "constraints": [{"name": "cap", "expression": "sum(Generator.p_nom) <= 500"}]} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": [0.25, 0.75]}}}
     Then the API answers 200
     And the response is served as application/json
+    And the warehouse took 1 network write
     And the generators series p_max_pu of "gas" reads 0.25 then 0.75
     When network "baseline" of "acme" is fetched
     Then the network reports the constraints [{"name": "cap", "expression": "sum(Generator.p_nom) <= 500", "description": ""}]
