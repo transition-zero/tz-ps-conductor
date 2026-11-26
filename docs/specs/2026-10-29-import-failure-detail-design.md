@@ -102,12 +102,15 @@ The problem `type` slugs. The contract does not list them (decision 18), so this
 | `more-problems` | the last item after the cap, per decision 6 |
 
 A failed export answers the same item schema, so its writers' slugs join the same record.
-They name no slug of the import's, because one list never mixes the two:
+Each is a writer's own, and `more-problems` above is the one slug both jobs' lists hold,
+because one accumulator counts what either list left out:
 
 | Slug | Raised by |
 | --- | --- |
 | `constraint-unresolved` | a custom constraint the format's writer cannot write |
 | `timesteps-undated` | a time axis a format can only write as dates |
+
+Each job words that count itself: an exporting user has no file to import again.
 
 A problem's `message` says what is wrong and what to do next, and nothing more. The three
 fields carry the place, so the message never names the component type, the name or the

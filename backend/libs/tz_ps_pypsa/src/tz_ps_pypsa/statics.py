@@ -15,6 +15,7 @@ from tz_ps_models import (
     list_negative_capacities,
 )
 from tz_ps_models.network_import import (
+    IMPORT_WORDS_BEYOND_THE_CAP,
     KeptProblems,
     PassOutcome,
     build_refused_component_problems,
@@ -321,7 +322,7 @@ def _import_statics(
     `names_to_keep` is None for ordinary components (keep every row) and a name
     set for LineType/TransformerType (keep only the classified rows).
     """
-    kept = KeptProblems()
+    kept = KeptProblems(IMPORT_WORDS_BEYOND_THE_CAP)
     refused: set[ComponentKey] = set()
     undeclared = _build_undeclared_columns(statics, declared)
     _log_case_clashes(undeclared, declared, component_type)
@@ -556,7 +557,7 @@ def import_pypsa_network(pypsa_network: Any, *, name: str | None = None) -> Netw
     network_components = _build_network_components(pypsa_network)
     referenced = _build_referenced_type_names(network_components)
 
-    kept = KeptProblems()
+    kept = KeptProblems(IMPORT_WORDS_BEYOND_THE_CAP)
     try:
         for components in network_components:
             component_type = _find_imported_component_type(components)

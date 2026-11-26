@@ -3,6 +3,7 @@ for each place it refused, and its own words where it locates none."""
 
 from __future__ import annotations
 
+import errno
 from collections.abc import Callable
 from pathlib import Path
 
@@ -19,6 +20,9 @@ FIXTURES = BACKEND / "tests" / "fixtures" / "calliope"
 
 _GHOST_TECH = 'sum(TechNode[techs="ghost"].flow_cap) <= 5'
 _DIVIDES_BY_ZERO = "sum(TechNode.flow_cap) / 0 <= 5"
+
+# How many constraints past the cap a refused export then counts.
+_BEYOND_THE_CAP = 3
 
 
 def _load_national_scale() -> NetworkModel:
@@ -44,10 +48,25 @@ def _build_network_with_undated_timesteps() -> NetworkModel:
     return model
 
 
+def _build_network_past_the_cap() -> NetworkModel:
+    return _build_network_with_constraints(
+        *((f"ghost {at}", _GHOST_TECH) for at in range(MAX_KEPT_PROBLEMS + _BEYOND_THE_CAP))
+    )
+
+
 _NETWORK_BY_SLUG: dict[str, Callable[[], NetworkModel]] = {
     "constraint-unresolved": _build_network_with_an_unresolved_constraint,
     "timesteps-undated": _build_network_with_undated_timesteps,
+    "more-problems": _build_network_past_the_cap,
 }
+
+# Each remedy this writer's messages end with, the accumulator's own among them. A
+# message that ends another way names a job this user is not running.
+_REMEDIES = (
+    "Correct the constraint, or take it off the network, then export it again.",
+    "Give each timestep a date, then export the network again.",
+    "Correct the problems listed here, then export the network again to see the rest.",
+)
 
 
 def _catch(model: NetworkModel, tmp_path: Path) -> UnwritableNetworkError:
@@ -121,20 +140,17 @@ def test_each_refused_constraint_answers_a_problem_of_its_own(tmp_path: Path) ->
 
 
 def test_a_network_past_the_cap_answers_the_cap_and_a_count_of_the_rest(tmp_path: Path) -> None:
-    # Arrange
-    beyond = 3
-    model = _build_network_with_constraints(
-        *((f"ghost {at}", _GHOST_TECH) for at in range(MAX_KEPT_PROBLEMS + beyond))
-    )
-
     # Act
-    problems = _catch_problems(model, tmp_path)
+    problems = _catch_problems(_build_network_past_the_cap(), tmp_path)
 
     # Assert
     assert len(problems) == MAX_KEPT_PROBLEMS + 1
     assert {problem.type for problem in problems[:MAX_KEPT_PROBLEMS]} == {"constraint-unresolved"}
     assert problems[-1].type == "more-problems"
-    assert f"{beyond} more problems" in problems[-1].message
+    assert problems[-1].message == (
+        f"The network holds {_BEYOND_THE_CAP} more problems than this list shows. "
+        "Correct the problems listed here, then export the network again to see the rest."
+    )
 
 
 def test_the_detail_of_a_located_refusal_lists_each_place_and_its_message(tmp_path: Path) -> None:
@@ -167,6 +183,20 @@ def test_a_network_calliope_itself_refuses_locates_nothing_and_gives_its_reason(
     )
 
 
+def test_a_failure_to_get_memory_is_not_a_refusal_of_the_network(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    def refuse_the_memory(*_: object, **__: object) -> None:
+        raise OSError(errno.ENOMEM, "cannot allocate memory")
+
+    monkeypatch.setattr("tz_ps_files_calliope.writer.build_calliope_model", refuse_the_memory)
+
+    # Act / Assert: the caller classifies it, so the writer must not take it for a refusal.
+    with pytest.raises(OSError, match="cannot allocate memory"):
+        write_calliope_netcdf(_load_national_scale(), tmp_path / "model.nc")
+
+
 class TestWhatEveryMessageOfThisWriterHolds:
     """The three fields carry the place, and the message says what is wrong with it."""
 
@@ -178,7 +208,7 @@ class TestWhatEveryMessageOfThisWriterHolds:
         # Assert
         assert slug in {problem.type for problem in problems}
 
-    def test_these_networks_raise_every_slug_this_writer_has(self, tmp_path: Path) -> None:
+    def test_these_networks_raise_every_slug_a_refused_export_holds(self, tmp_path: Path) -> None:
         # Act
         raised = {
             problem.type
@@ -211,10 +241,21 @@ class TestWhatEveryMessageOfThisWriterHolds:
             assert not problem.message[:1].islower(), problem
 
     @pytest.mark.parametrize("slug", sorted(_NETWORK_BY_SLUG))
-    def test_every_message_says_what_to_do_next(self, slug: str, tmp_path: Path) -> None:
+    def test_every_message_says_what_to_do_next_about_an_export(
+        self, slug: str, tmp_path: Path
+    ) -> None:
         # Act
         problems = _catch_problems(_NETWORK_BY_SLUG[slug](), tmp_path)
 
         # Assert
         for problem in problems:
-            assert problem.message.endswith("again."), problem
+            assert problem.message.endswith(_REMEDIES), problem
+
+    @pytest.mark.parametrize("slug", sorted(_NETWORK_BY_SLUG))
+    def test_no_message_names_the_import(self, slug: str, tmp_path: Path) -> None:
+        # Act
+        problems = _catch_problems(_NETWORK_BY_SLUG[slug](), tmp_path)
+
+        # Assert
+        for problem in problems:
+            assert "import" not in problem.message.lower(), problem

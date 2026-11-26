@@ -225,6 +225,21 @@ _CORRECT_THESE_FIRST = (
 MAX_KEPT_PROBLEMS = 100
 
 
+class WordsBeyondTheCap(NamedTuple):
+    """What a job says about the problems its capped list left out. The accumulator holds
+    neither word of its own: a count worded for an import reaches an exporting user, who
+    has no file to import."""
+
+    holder: str
+    """What holds the problems, as the subject of a sentence: ``the file``."""
+
+    remedy: str
+    """What to do next, as a sentence of its own."""
+
+
+IMPORT_WORDS_BEYOND_THE_CAP = WordsBeyondTheCap("the file", _CORRECT_THESE_FIRST)
+
+
 def build_required_value_problems(
     refused: Iterable[Inconsistency],
 ) -> tuple[LocatedMessage, ...]:
@@ -275,17 +290,20 @@ def build_structured_timesteps_problem(diagnosis: str) -> LocatedMessage:
 
 
 class KeptProblems:
-    """The problems one pass or one whole translate step found: the first ``max_kept``,
-    and then one item saying how many more there are.
+    """The problems one pass or one whole job found: the first ``max_kept``, and then one
+    item, worded by the caller, saying how many more there are.
 
     Each pass keeps its own problems in one of these and answers it, so a file of a
     million refused rows holds ``max_kept`` problems for the pass, ``max_kept`` for the
     step that took them in, and a count of the rest.
     """
 
-    def __init__(self, max_kept: int = MAX_KEPT_PROBLEMS) -> None:
+    def __init__(
+        self, words_beyond_the_cap: WordsBeyondTheCap, max_kept: int = MAX_KEPT_PROBLEMS
+    ) -> None:
         self._kept: list[LocatedMessage] = []
         self._beyond_the_cap = 0
+        self._words = words_beyond_the_cap
         self._max_kept = max_kept
 
     def add(self, problems: Iterable[LocatedMessage]) -> None:
@@ -318,9 +336,11 @@ class KeptProblems:
         return LocatedMessage(
             type=_MORE_PROBLEMS,
             message=build_message_text(
-                f"The file holds {count} more problem{'' if count == 1 else 's'} than this "
-                "list shows",
-                _CORRECT_THESE_FIRST,
+                build_sentence(
+                    f"{self._words.holder} holds {count} more "
+                    f"problem{'' if count == 1 else 's'} than this list shows"
+                ),
+                self._words.remedy,
             ),
         )
 

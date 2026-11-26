@@ -7,7 +7,12 @@ from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, model_validator
 
-from tz_ps_models.network_import import LocatedMessage, build_message_text, build_sentence
+from tz_ps_models.network_import import (
+    LocatedMessage,
+    WordsBeyondTheCap,
+    build_message_text,
+    build_sentence,
+)
 from tz_ps_models.object_key import ObjectKey
 from tz_ps_models.types import StorableText, normalise_storable_text, validate_storable_text
 from tz_ps_models.version import VersionId
@@ -46,6 +51,11 @@ _CORRECT_THE_CONSTRAINT = (
     "Correct the constraint, or take it off the network, then export it again."
 )
 _DATE_THE_TIMESTEPS = "Give each timestep a date, then export the network again."
+_CORRECT_THESE_FIRST = (
+    "Correct the problems listed here, then export the network again to see the rest."
+)
+
+EXPORT_WORDS_BEYOND_THE_CAP = WordsBeyondTheCap("the network", _CORRECT_THESE_FIRST)
 
 
 def build_unresolved_constraint_problem(name: str, diagnosis: str) -> LocatedMessage:

@@ -106,7 +106,7 @@ function land(
 	const view = buildExportFailureView(exported);
 	shown.fail(`Could not export ${exported.name}.`, {
 		description: view.words,
-		...(holdsMoreToShow(view) && {
+		...(hasMoreToShow(view) && {
 			action: {
 				label: "Show details",
 				onClick: () => showFailureDetail(view),
@@ -115,7 +115,7 @@ function land(
 	});
 }
 
-function holdsMoreToShow(view: FailureView): boolean {
+function hasMoreToShow(view: FailureView): boolean {
 	return view.problems.length > 0 || view.technical !== undefined;
 }
 
@@ -162,20 +162,18 @@ export function buildExportFailureView(exported: NetworkExport): FailureView {
 		title: `Could not export ${exported.name}`,
 		words: exportFailureWords(exported),
 		problems: exported.problems,
-		error: unwrittenPartWords(exported),
+		error: errorWorthShowing(exported),
 	});
 }
 
-// Only these two failures hold a text of their own: the writer's reason for a network
-// it refused, and the limit a write went over. For every other reason the server writes
-// a fixed sentence that says no more than the words above.
+// Only these two failures hold a text of their own: the writer's reason for a network it
+// refused, and the limit a write went over. Every other reason answers a fixed sentence
+// that says no more than the words above, which a view would then show twice.
 const REASONS_WITH_THEIR_OWN_TEXT: ReadonlyArray<
 	NetworkExport["failure_reason"]
 > = ["network-file-unwritable", "out-of-memory"];
 
-function unwrittenPartWords(
-	exported: NetworkExport,
-): string | null | undefined {
+function errorWorthShowing(exported: NetworkExport): string | null | undefined {
 	return REASONS_WITH_THEIR_OWN_TEXT.includes(exported.failure_reason)
 		? exported.error
 		: null;

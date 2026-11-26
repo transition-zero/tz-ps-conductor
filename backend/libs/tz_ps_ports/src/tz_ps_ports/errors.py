@@ -66,9 +66,8 @@ class UnwritableNetworkError(Exception):
     ``problems`` names each place the writer refused, and a writer that locates none
     raises it with ``detail`` alone, which is then every word the export has.
 
-    A writer raises this and never ``SolveError``: a solve must carry none of an
-    export's words, and the two paths can share the code that refuses. Each translates
-    that code's own error at its own boundary.
+    A writer raises this and never ``SolveError``, which would carry an export's words
+    into a solve of the code they share.
     """
 
     def __init__(self, problems: Sequence[LocatedMessage] = (), detail: str = "") -> None:

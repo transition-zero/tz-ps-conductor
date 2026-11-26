@@ -208,8 +208,7 @@ class InvalidNetworkFileError(ModelsError):
 
 
 def build_located_listing(problems: Iterable[LocatedMessage]) -> str:
-    """Each message after the place it is about, so one text loses neither. A reader of
-    a job's ``error`` sees what its ``problems`` list holds."""
+    """Each message after the place it is about."""
     # Each message is a sentence of its own, so a colon holds the place apart from it.
     return "; ".join(
         f"{problem.location}: {problem.message}" if problem.location else problem.message

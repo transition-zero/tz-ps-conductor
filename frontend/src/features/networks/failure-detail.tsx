@@ -13,8 +13,7 @@ import {
 import { closeFailureDetail, useShownFailure } from "./failure-opener";
 import { ImportMessageList } from "./import-message-list";
 
-// What a failed job gives this view. An import and an export each build one, so the
-// view reads no resource of its own.
+// What a failed job gives this view, which reads no resource of its own.
 export interface FailureView {
 	title: string;
 	words: string;

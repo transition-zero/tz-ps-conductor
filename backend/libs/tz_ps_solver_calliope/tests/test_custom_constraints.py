@@ -19,7 +19,6 @@ from tz_ps_models import (
 )
 from tz_ps_ports import NetworkHandover, SolveError, SolverDependencies
 from tz_ps_solver_calliope import CalliopeSolver
-from tz_ps_solver_calliope.solve import build_constraints_to_solve
 from tz_ps_solver_support import open_connection
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
@@ -537,7 +536,11 @@ def test_a_sum_over_components_adds_the_carriers_of_each_timestep(
     assert totals == pytest.approx([30.0] * 4, abs=1e-6)
 
 
-def test_a_refused_constraint_fails_the_solve_with_the_first_refusal_in_words() -> None:
+def test_a_refused_constraint_fails_the_solve_with_the_first_refusal_in_words(
+    build_solve_request: Any,
+) -> None:
+    """The compiler is the writer's too, so this names the solve's own words: a solve
+    carries none of an export's, and reports one failure."""
     # Arrange
     network = _build_network(
         ("ghost", 'sum(TechNode[techs="ghost"].flow_cap) <= 5'),
@@ -546,7 +549,7 @@ def test_a_refused_constraint_fails_the_solve_with_the_first_refusal_in_words() 
 
     # Act
     with pytest.raises(SolveError) as refused:
-        build_constraints_to_solve(network)
+        _solve(network, build_solve_request)
 
     # Assert
     assert refused.value.reason is FailureReason.INVALID

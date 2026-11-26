@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import calliope.exceptions
 import calliope.model
 import pandas as pd
 from tz_ps_calliope.conductor_attribute import CONDUCTOR_ATTRIBUTE, serialize_conductor_attribute
@@ -9,6 +10,7 @@ from tz_ps_calliope.export import CalliopeModelDefinition, SeriesKey, build_mode
 from tz_ps_calliope.rules import CONSTRAINTS_MATH_NAME
 from tz_ps_models import NetworkModel
 from tz_ps_models.network_export import (
+    EXPORT_WORDS_BEYOND_THE_CAP,
     build_undated_timesteps_problem,
     build_unresolved_constraint_problem,
 )
@@ -61,7 +63,7 @@ def _build_constraints_to_write(model: NetworkModel) -> tuple[CompiledConstraint
     try:
         return build_compiled_constraints(model)
     except UnresolvedConstraintsError as refused:
-        kept = KeptProblems()
+        kept = KeptProblems(EXPORT_WORDS_BEYOND_THE_CAP)
         kept.add(
             build_unresolved_constraint_problem(refusal.name, f"the constraint {refusal.diagnosis}")
             for refusal in refused.refusals
@@ -82,9 +84,9 @@ def _build_input_series(model: NetworkModel) -> dict[SeriesKey, pd.DataFrame]:
 
 
 def _build_model(definition: CalliopeModelDefinition) -> calliope.model.Model:
+    # Only Calliope's own refusal is a fault of the network. Any other fault reaches the
+    # caller, which classifies a failure to get memory as one.
     try:
         return build_calliope_model(definition)
-    except MemoryError:
-        raise
-    except Exception as error:
+    except calliope.exceptions.ModelError as error:
         raise UnwritableNetworkError(detail=f"calliope refused the model: {error}") from error

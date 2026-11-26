@@ -661,7 +661,7 @@ def _(lifecycle_context: LifecycleContext) -> None:
     assert body["dropped_warnings"] == 0, body
 
 
-def _build_location(located: Mapping[str, str | None]) -> str:
+def build_location(located: Mapping[str, str | None]) -> str:
     """The three fields as one dotted string, so a scenario can name a place in one word.
     Written out here rather than taken from the server, so a wrong join fails a scenario."""
     parts = (located["component_type"], located["name"], located["attribute"])
@@ -675,7 +675,7 @@ def _build_location(located: Mapping[str, str | None]) -> str:
 )
 def _(lifecycle_context: LifecycleContext, location: str, attribute: str) -> None:
     (warning,) = _body(lifecycle_context)["warnings"]
-    assert (warning["type"], _build_location(warning)) == (IMPORT_WARNING_TYPE, location), warning
+    assert (warning["type"], build_location(warning)) == (IMPORT_WARNING_TYPE, location), warning
     assert attribute in warning["message"], warning
 
 
@@ -692,7 +692,7 @@ def _(lifecycle_context: LifecycleContext) -> None:
 @then(parsers.parse('the import\'s problems are located at "{locations}"'))
 def _(lifecycle_context: LifecycleContext, locations: str) -> None:
     problems = _body(lifecycle_context)["problems"]
-    assert [_build_location(problem) for problem in problems] == locations.split(", "), problems
+    assert [build_location(problem) for problem in problems] == locations.split(", "), problems
 
 
 @then(parsers.parse('every problem says "{diagnosis}" and then how to write the time axis'))
@@ -721,7 +721,7 @@ def _(lifecycle_context: LifecycleContext, diagnosis: str) -> None:
 )
 def _(lifecycle_context: LifecycleContext, location: str, value: str, reason: str) -> None:
     (warning,) = _body(lifecycle_context)["warnings"]
-    assert (warning["type"], _build_location(warning)) == (INVALID_VALUE_TYPE, location), warning
+    assert (warning["type"], build_location(warning)) == (INVALID_VALUE_TYPE, location), warning
     assert value in warning["message"] and reason in warning["message"], warning
 
 

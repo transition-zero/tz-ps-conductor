@@ -265,18 +265,22 @@ class _ProcessRun:
         process: multiprocessing.process.BaseProcess,
         receiver: multiprocessing.connection.Connection,
         request: _ProcessRequest,
-    ) -> SolveErrorResponse:
+    ) -> ProcessResponse:
+        """A response the child had already sent wins, as it does in the read above: the
+        kill below is then a race the child won. A child killed before it answered is out
+        of memory."""
         process.kill()
         process.join()
-        _read_the_rest_of_the_log(receiver, request.log)
+        answered = _read_the_rest_of_the_log(receiver, request.log)
+        if answered is not None:
+            return answered
         logger.warning("solve %r ran out of memory", request.solve_id)
         return _build_out_of_memory(self._settings.memory_limit_bytes)
 
 
 @dataclass(frozen=True)
 class UnwritableNetworkResponse:
-    """How a refused write answers the process that asked for it. The runner owns it,
-    because a solve's response carries none of an export's words."""
+    """How a refused write answers the process that asked for it."""
 
     problems: tuple[LocatedMessage, ...] = ()
     detail: str = ""
@@ -309,18 +313,22 @@ def _write_to_the_log(message: _LogLines | _LogRecordFields, log: SolverLog) -> 
 
 def _read_the_rest_of_the_log(
     receiver: multiprocessing.connection.Connection, log: SolverLog
-) -> None:
-    """Reads only what the pipe already holds: a descendant the child forked may still hold
-    its end open, so waiting for the pipe's end could wait for that descendant."""
+) -> ProcessResponse | None:
+    """Writes the log the pipe already holds, and answers the response it holds behind it.
+    Reads only what is there: a descendant the child forked may still hold its end open,
+    so waiting for the pipe's end could wait for that descendant."""
+    answered: ProcessResponse | None = None
     while True:
         try:
             if not receiver.poll():
-                return
+                return answered
             message = receiver.recv()
         except (EOFError, OSError):
-            return
+            return answered
         if isinstance(message, _LogLines | _LogRecordFields):
             _write_to_the_log(message, log)
+        elif not isinstance(message, _FootprintCeiling):
+            answered = message
 
 
 @dataclass(frozen=True)

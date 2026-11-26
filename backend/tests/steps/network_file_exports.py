@@ -25,8 +25,8 @@ from tests.steps.network_file_uploads import (
     FIXTURES,
     FRAMEWORK_BY_FORMAT,
     PYPSA_NETCDF,
-    _build_location,
     _upload,
+    build_location,
     read_upload,
 )
 from tests.support.waits import wait_until
@@ -359,7 +359,7 @@ def _(lifecycle_context: LifecycleContext, reason: str, named: str) -> None:
 @then(parsers.parse('the export\'s problems are located at "{locations}"'))
 def _(lifecycle_context: LifecycleContext, locations: str) -> None:
     problems = _body(lifecycle_context)["problems"]
-    assert [_build_location(problem) for problem in problems] == locations.split(", "), problems
+    assert [build_location(problem) for problem in problems] == locations.split(", "), problems
 
 
 @then("every problem of the export says what to do next")

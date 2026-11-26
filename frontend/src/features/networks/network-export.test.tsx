@@ -393,11 +393,18 @@ const CALLIOPE_REFUSED =
 	"calliope refused the model: Must define at least one timeseries data input in a " +
 	"Calliope model.";
 
+// The export of a Calliope network, as the server answers it from the submit onwards.
+const CALLIOPE_QUEUED = networkExport("e-1", {
+	name: "iberia-base",
+	framework: "Calliope",
+	format: "calliope-netcdf",
+	file_name: "iberia-base.nc",
+});
+
 function refusedWrite(problems: LocatedMessage[], error: string) {
 	return networkExport("e-1", {
+		...CALLIOPE_QUEUED,
 		status: "failed",
-		framework: "Calliope",
-		format: "calliope-netcdf",
 		failure_reason: "network-file-unwritable",
 		error,
 		problems,
@@ -434,7 +441,7 @@ async function failTheExport(failed: NetworkExport) {
 	pollEveryTick();
 	serveIberiaWithBase();
 	serveCalliopeNetwork();
-	arrangeExport(QUEUED, failed);
+	arrangeExport(CALLIOPE_QUEUED, failed);
 	await renderWithRouter({ initialLocation: NETWORK_PAGE });
 	await exportAsCalliope();
 	await tick();
@@ -484,6 +491,40 @@ test("a refused export that located nothing keeps the server's text in the detai
 		detail.getByRole("button", { name: "Technical detail" }),
 	);
 	expect(detail.getByText(CALLIOPE_REFUSED)).toBeInTheDocument();
+});
+
+test("an export that went over its memory limit shows the limit in the detail", async () => {
+	// Arrange
+	// The server's own text, which names a limit the toast's sentence does not.
+	const OVER_THE_LIMIT = "the export went over its memory limit of 4.0 GiB";
+	pollEveryTick();
+	serveIberiaWithBase();
+	arrangeExport(
+		QUEUED,
+		networkExport("e-1", {
+			status: "failed",
+			failure_reason: "out-of-memory",
+			error: OVER_THE_LIMIT,
+		}),
+	);
+	await renderWithRouter({ initialLocation: NETWORK_PAGE });
+	await exportAsPyPSA();
+	await tick();
+	expect(
+		await screen.findByText("The export ran out of memory."),
+	).toBeVisible();
+
+	// Act
+	fireEvent.click(await screen.findByRole("button", { name: "Show details" }));
+
+	// Assert
+	const detail = within(
+		await screen.findByRole("dialog", { name: "Could not export iberia-base" }),
+	);
+	await userEvent.click(
+		detail.getByRole("button", { name: "Technical detail" }),
+	);
+	expect(detail.getByText(OVER_THE_LIMIT)).toBeInTheDocument();
 });
 
 test("a failure whose words are all the server said offers no details", async () => {
