@@ -1068,7 +1068,7 @@ describe("a fit described in words", () => {
 			throw new Error("no column fitted");
 		}
 		expect(fitSummary(fit, column)).toContain(
-			"1 time of the source network falls outside the network's timesteps, so it is left out.",
+			"1 time of the source network falls outside the network's timesteps.",
 		);
 	});
 
@@ -1163,5 +1163,86 @@ describe("a fit described in words", () => {
 		// Assert
 		if ("problem" in fit) throw new Error(fit.problem);
 		expect(fit.file).toMatchObject({ kind: "labels", offAxis: 1 });
+	});
+
+	test("a labelled row under a time column that is not first is refused, not joined into a header", () => {
+		// Arrange
+		const axis = readAxis(["peak", "off-peak"]);
+		const table = readSeriesTable("power,timestep\nbad,peak\n4,off-peak", axis);
+		if ("problem" in table) throw new Error(table.problem);
+
+		// Act
+		const fit = fitTable(table, { time: 1, values: [0] }, axis, HOLD);
+
+		// Assert
+		expect(fit).toMatchObject({
+			columns: [{ problem: "Row 2 holds no number in power." }],
+		});
+	});
+
+	test("a headerless file whose first row is a label is checked, not read as a header", () => {
+		// Arrange
+		const axis = readAxis(["peak", "off-peak"]);
+		const table = parseCsv("peak,bad\noff-peak,4");
+		if ("problem" in table) throw new Error(table.problem);
+
+		// Act
+		const fit = fitTable(table, { time: 0, values: [1] }, axis, HOLD);
+
+		// Assert
+		expect(fit).toMatchObject({
+			columns: [{ problem: "Row 1 holds no number in column 2." }],
+		});
+	});
+
+	test("a blank line inside a paste keyed by an axis's labels does not hide its times", () => {
+		// Arrange
+		const table = parseCsv("peak,1\n\noff-peak,2");
+		if ("problem" in table) throw new Error(table.problem);
+
+		// Act
+		const holds = holdsTimes(table, readAxis(["peak", "off-peak"]));
+
+		// Assert
+		expect(holds).toBe(true);
+	});
+
+	test("a file's missing times are not said to be filled when no timestep needed it", () => {
+		// Arrange
+		const times = [
+			...hours("2030-01-01T00:00", 20),
+			...hours("2030-01-02T06:00", 5),
+		];
+
+		// Act
+		const read = fitOf(
+			csv(times.map((time) => [time, "1"])),
+			hours("2030-01-01T00:00", 20),
+		);
+
+		// Assert
+		if ("problem" in read) throw new Error(read.problem);
+		expect(read.notes).toContain(
+			"1 Jan 2030 20:00, 1 Jan 2030 21:00 and 1 Jan 2030 22:00 and 7 more are missing from the file.",
+		);
+		expect(read.notes.join(" ")).not.toContain("filled the same way");
+	});
+
+	test("a time outside the network's timesteps is not called unused", () => {
+		// Act
+		const read = fitOf(
+			csv([
+				["2030-01-01T00:00", "0"],
+				["2030-01-01T03:00", "30"],
+			]),
+			hours("2030-01-01T00:00", 3),
+			LINE,
+		);
+
+		// Assert
+		if ("problem" in read) throw new Error(read.problem);
+		expect(read.notes).toContain(
+			"1 time of the file falls outside the network's timesteps.",
+		);
 	});
 });

@@ -1102,8 +1102,16 @@ msgid "{missing, plural, =1 {{times} is missing from the file, so it is filled t
 msgstr "{missing, plural, =1 {{times} is missing from the file, so it is filled the same way.} other {{times} are missing from the file, so they are filled the same way.}}"
 
 #: src/features/series/fit.ts
+msgid "{missing, plural, =1 {{times} is missing from the file.} other {{times} are missing from the file.}}"
+msgstr "{missing, plural, =1 {{times} is missing from the file.} other {{times} are missing from the file.}}"
+
+#: src/features/series/fit.ts
 msgid "{missing, plural, =1 {{times} is missing from the source network, so it is filled the same way.} other {{times} are missing from the source network, so they are filled the same way.}}"
 msgstr "{missing, plural, =1 {{times} is missing from the source network, so it is filled the same way.} other {{times} are missing from the source network, so they are filled the same way.}}"
+
+#: src/features/series/fit.ts
+msgid "{missing, plural, =1 {{times} is missing from the source network.} other {{times} are missing from the source network.}}"
+msgstr "{missing, plural, =1 {{times} is missing from the source network.} other {{times} are missing from the source network.}}"
 
 #: src/features/expressions/expression-reference.tsx
 msgid "{more, plural, one {{names} and # more} other {{names} and # more}}"
@@ -1281,12 +1289,12 @@ msgid "{other_snapshots, plural, one {+# other snapshot} other {+# other snapsho
 msgstr "{other_snapshots, plural, one {+# other snapshot} other {+# other snapshots}}"
 
 #: src/features/series/fit.ts
-msgid "{outside, plural, one {# time of the file falls outside the network's timesteps, so it is left out.} other {# times of the file fall outside the network's timesteps, so they are left out.}}"
-msgstr "{outside, plural, one {# time of the file falls outside the network's timesteps, so it is left out.} other {# times of the file fall outside the network's timesteps, so they are left out.}}"
+msgid "{outside, plural, one {# time of the file falls outside the network's timesteps.} other {# times of the file fall outside the network's timesteps.}}"
+msgstr "{outside, plural, one {# time of the file falls outside the network's timesteps.} other {# times of the file fall outside the network's timesteps.}}"
 
 #: src/features/series/fit.ts
-msgid "{outside, plural, one {# time of the source network falls outside the network's timesteps, so it is left out.} other {# times of the source network fall outside the network's timesteps, so they are left out.}}"
-msgstr "{outside, plural, one {# time of the source network falls outside the network's timesteps, so it is left out.} other {# times of the source network fall outside the network's timesteps, so they are left out.}}"
+msgid "{outside, plural, one {# time of the source network falls outside the network's timesteps.} other {# times of the source network fall outside the network's timesteps.}}"
+msgstr "{outside, plural, one {# time of the source network falls outside the network's timesteps.} other {# times of the source network fall outside the network's timesteps.}}"
 
 #: src/features/components/import-dialog.tsx
 msgid "{planRows} · {planColumns}"

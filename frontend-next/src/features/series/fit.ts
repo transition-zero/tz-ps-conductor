@@ -328,6 +328,13 @@ export function readAxis(labels: readonly string[]): TimeAxis {
 		: { kind: "dated", labels, times, step };
 }
 
+function holdsLabel(cells: readonly string[], axis: TimeAxis | undefined) {
+	return (
+		axis?.kind === "labels" &&
+		cells.some((_, index) => axis.labels.includes(cell(cells, index)))
+	);
+}
+
 function cell(cells: readonly string[], column: number): string {
 	return unguardFormula((cells[column] ?? "").trim());
 }
@@ -345,8 +352,14 @@ function isHeader(cells: readonly string[], delimiter: string): boolean {
 	);
 }
 
-/** The first row's names, when it holds no value and no time. */
-export function tableHeaders(table: CsvTable): string[] | undefined {
+/**
+ * The first row's names, when it holds no value and no time. With a label `axis`, a
+ * first row holding one of its labels is data.
+ */
+export function tableHeaders(
+	table: CsvTable,
+	axis?: TimeAxis,
+): string[] | undefined {
 	const [first, second] = table.rows;
 	// A date under the second row's time column makes the first row data, wherever
 	// that column sits; a component named like a date heads a value column instead.
@@ -356,6 +369,7 @@ export function tableHeaders(table: CsvTable): string[] | undefined {
 		) ?? -1;
 	return first !== undefined &&
 		isHeader(first.cells, table.delimiter) &&
+		!holdsLabel(first.cells, axis) &&
 		!(time >= 0 && isDateShaped(cell(first.cells, time)))
 		? Array.from({ length: table.columns }, (_, index) =>
 				cell(first.cells, index),
@@ -380,6 +394,7 @@ export function readSeriesTable(text: string, axis?: TimeAxis): CsvRead {
 		second?.cells ?? [],
 		timeColumnOf({ ...table, rows: table.rows.slice(2) }),
 	);
+	const secondHoldsLabel = holdsLabel(second?.cells ?? [], axis);
 	if (
 		first === undefined ||
 		second === undefined ||
@@ -389,7 +404,7 @@ export function readSeriesTable(text: string, axis?: TimeAxis): CsvRead {
 		// A date in the body's time column makes the second row data, even one no
 		// calendar has, so the fit refuses it rather than a header hiding it.
 		isDateShaped(secondTime) ||
-		axis?.labels.includes(secondTime)
+		secondHoldsLabel
 	) {
 		return table;
 	}
@@ -544,7 +559,9 @@ function onAxis(table: CsvTable, time: number, axis: TimeAxis): boolean {
 // would otherwise take pasted whole numbers for times; else the first column of dates.
 function timeColumns(table: CsvTable, axis: TimeAxis): number[] {
 	const headed = tableHeaders(table) !== undefined;
-	const body = headed ? table.rows.slice(1) : table.rows;
+	const body = (headed ? table.rows.slice(1) : table.rows).filter(({ cells }) =>
+		cells.some((text) => text.trim() !== ""),
+	);
 	if (body.length === 0) {
 		return [];
 	}
@@ -997,7 +1014,7 @@ export function fitTable(
 	choices: FitChoices,
 	source?: string,
 ): FitRead {
-	const headers = tableHeaders(table);
+	const headers = tableHeaders(table, axis);
 	const body: Point[] = [];
 	for (const { row, cells } of headers === undefined
 		? table.rows
@@ -1258,6 +1275,10 @@ export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 	const say = (forFile: string, forNetwork: string) =>
 		ofFile ? forFile : forNetwork;
 	const notes: string[] = [];
+	const filled =
+		column === undefined
+			? fit.columns.some((read) => "filled" in read && read.filled > 0)
+			: column.filled > 0;
 	if (file.kind === "dated") {
 		const [moreRepeated, missing, outside] = [
 			file.repeated.length - 3,
@@ -1345,14 +1366,24 @@ export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 			const times = listed(file.missing, stamp, file.missingCount);
 			notes.push(
 				say(
-					plural(missing, {
-						1: `${times} is missing from the file, so it is filled the same way.`,
-						other: `${times} are missing from the file, so they are filled the same way.`,
-					}),
-					plural(missing, {
-						1: `${times} is missing from the source network, so it is filled the same way.`,
-						other: `${times} are missing from the source network, so they are filled the same way.`,
-					}),
+					filled
+						? plural(missing, {
+								1: `${times} is missing from the file, so it is filled the same way.`,
+								other: `${times} are missing from the file, so they are filled the same way.`,
+							})
+						: plural(missing, {
+								1: `${times} is missing from the file.`,
+								other: `${times} are missing from the file.`,
+							}),
+					filled
+						? plural(missing, {
+								1: `${times} is missing from the source network, so it is filled the same way.`,
+								other: `${times} are missing from the source network, so they are filled the same way.`,
+							})
+						: plural(missing, {
+								1: `${times} is missing from the source network.`,
+								other: `${times} are missing from the source network.`,
+							}),
 				),
 			);
 		}
@@ -1379,14 +1410,13 @@ export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 			notes.push(
 				say(
 					plural(outside, {
-						one: "# time of the file falls outside the network's timesteps, so it is left out.",
-						other:
-							"# times of the file fall outside the network's timesteps, so they are left out.",
+						one: "# time of the file falls outside the network's timesteps.",
+						other: "# times of the file fall outside the network's timesteps.",
 					}),
 					plural(outside, {
-						one: "# time of the source network falls outside the network's timesteps, so it is left out.",
+						one: "# time of the source network falls outside the network's timesteps.",
 						other:
-							"# times of the source network fall outside the network's timesteps, so they are left out.",
+							"# times of the source network fall outside the network's timesteps.",
 					}),
 				),
 			);
@@ -1481,10 +1511,6 @@ export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 			),
 		);
 	}
-	const filled =
-		column === undefined
-			? fit.columns.some((read) => "filled" in read && read.filled > 0)
-			: column.filled > 0;
 	if (!filled && !(file.kind === "dated" && file.finer)) {
 		notes.push(t(i18n)`Same resolution, so nothing is filled.`);
 	}
