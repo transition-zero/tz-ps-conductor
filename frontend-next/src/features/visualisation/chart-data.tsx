@@ -164,7 +164,13 @@ export function ChartData({
 									>
 										{value === null
 											? "—"
-											: i18n.number(value, { maximumSignificantDigits: 15 })}
+											: i18n.number(
+													value,
+													// Up to 3 decimals, as the design prints them; below 1, digits that count.
+													Math.abs(value) < 1
+														? { maximumSignificantDigits: 6 }
+														: undefined,
+												)}
 									</td>
 								))}
 							</tr>

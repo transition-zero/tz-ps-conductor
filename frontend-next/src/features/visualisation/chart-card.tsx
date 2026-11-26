@@ -74,7 +74,7 @@ const FULL_PANELS = 40;
 const FULL_PANEL_HEIGHT = 240;
 // shortcut: room under a full view's plot for its header, legend, overview strip and
 // caption, fixed; measure the chart's own parts if a wrapped legend pushes the strip off.
-const FULL_CHROME = 200;
+const FULL_CHROME = 230;
 
 // The request but its window, and the resolution: two answers to it draw the same chart.
 const chartOf = ({ time: _, ...rest }: ValueQuery, resolution: string) =>
@@ -362,7 +362,7 @@ export function ChartCard({
 			aria-labelledby={titleId}
 			className="@container flex min-w-0 flex-col rounded-xl border bg-card"
 		>
-			<header className="flex min-w-0 flex-wrap items-center gap-2 border-b px-4 py-2.5 text-sm">
+			<header className="flex min-w-0 items-center gap-2 border-b px-4 py-2.5 text-sm @max-lg:flex-wrap">
 				{handle}
 				{several ? (
 					<span className="shrink-0 font-medium">{t`Several types`}</span>

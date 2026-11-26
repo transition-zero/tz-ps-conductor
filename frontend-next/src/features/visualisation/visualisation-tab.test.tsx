@@ -1521,7 +1521,7 @@ test("a Customise change in full view shows on the card in the list", async () =
 	await within(listed).findByText("Average of p_nom by carrier");
 });
 
-test("the table prints a small value in full beside a measured 0", async () => {
+test("the table prints a small value in full beside a measured 0, and others to 3 decimals", async () => {
 	// Arrange
 	respond = (body) =>
 		body.expression === "Generator.p_nom" && body.group_by?.join() === "carrier"
@@ -1530,12 +1530,14 @@ test("the table prints a small value in full beside a measured 0", async () => {
 					keys: [
 						{
 							by: "carrier",
-							values: ["wind", "gas"],
-							total: 2,
+							values: ["wind", "gas", "coal"],
+							total: 3,
 							has_other: false,
 						},
 					],
-					series: [{ groups: [], values: [0.0004, 0], negative: null }],
+					series: [
+						{ groups: [], values: [0.0004, 0, 3166.98030901], negative: null },
+					],
 				}
 			: answer(body);
 	await renderWithRouter({ initialLocation: PAGE });
@@ -1548,7 +1550,11 @@ test("the table prints a small value in full beside a measured 0", async () => {
 
 	// Assert
 	const table = await within(chart).findByRole("table");
-	expect(texts(within(table).getAllByRole("cell"))).toEqual(["0.0004", "0"]);
+	expect(texts(within(table).getAllByRole("cell"))).toEqual([
+		"0.0004",
+		"0",
+		"3,166.98",
+	]);
 });
 
 test("Show data controls its region before the table can be read", async () => {
