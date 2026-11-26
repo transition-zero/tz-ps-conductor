@@ -932,6 +932,10 @@ function fitOf(text: string, axis: string[], choices = HOLD) {
 }
 
 describe("a fit described in words", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
 	const HOUR_MS = 3_600_000;
 	const DAY_MS = 24 * HOUR_MS;
 
@@ -1089,5 +1093,31 @@ describe("a fit described in words", () => {
 		// Assert
 		expect(notes.join(" ")).toContain("more are missing");
 		expect(formatted.mock.calls.length).toBeLessThan(40);
+	});
+
+	test("a five-year gap between one-second readings is counted, not listed", () => {
+		// Arrange
+		const second = (at: number) =>
+			new Date(Date.parse("2030-01-01T00:00:00Z") + at * 1000)
+				.toISOString()
+				.slice(0, 19);
+		const years = 5 * 365 * 24 * 3600;
+		const seconds = [
+			...Array.from({ length: 10 }, (_, index) => index),
+			...Array.from({ length: 10 }, (_, index) => 9 + years + index + 1),
+		];
+		const read = fitOf(
+			csv(seconds.map((at) => [second(at), "1"])),
+			hours("2030-01-01T00:00", 20),
+		);
+		if ("problem" in read) throw new Error(read.problem);
+
+		// Act
+		const note = read.notes.find((text) => text.includes("missing"));
+
+		// Assert
+		expect(note).toBe(
+			"1 Jan 2030 00:00, 1 Jan 2030 00:00 and 1 Jan 2030 00:00 and 157,679,997 more are missing from the file, so they are filled the same way.",
+		);
 	});
 });

@@ -1,9 +1,10 @@
 import { t } from "@lingui/core/macro";
 import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
 import Papa from "papaparse";
+import { guardFormula } from "@/components/data-grid/formula-guard";
 import { i18n } from "@/i18n";
 import { type CsvRow, readValue } from "@/lib/csv";
-import { guardFormula, unguardFormula } from "@/lib/formula-guard";
+import { unguardFormula } from "@/lib/formula-guard";
 import { andList } from "./list";
 
 export interface SeriesHeaderRead {

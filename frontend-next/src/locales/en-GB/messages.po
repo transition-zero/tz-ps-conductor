@@ -803,6 +803,11 @@ msgid "{counted} of {of}"
 msgstr "{counted} of {of}"
 
 #: src/features/series/fit.ts
+msgctxt "a date, then a time of day"
+msgid "{date} {time}"
+msgstr "{date} {time}"
+
+#: src/features/series/fit.ts
 msgid "{days, plural, one {every # day} other {every # days}}"
 msgstr "{days, plural, one {every # day} other {every # days}}"
 

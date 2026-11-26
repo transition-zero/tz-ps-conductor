@@ -1,7 +1,8 @@
 import { t } from "@lingui/core/macro";
+import { i18n } from "@/i18n";
 
 const comma = (before: string, after: string) =>
-	t({ message: `${before}, ${after}`, context: "list separator" });
+	t(i18n)({ message: `${before}, ${after}`, context: "list separator" });
 
 export function andList(items: readonly string[]): string {
 	const last = items.at(-1) ?? "";
@@ -9,5 +10,5 @@ export function andList(items: readonly string[]): string {
 		return last;
 	}
 	const rest = items.slice(0, -1).reduce(comma);
-	return t({ message: `${rest} and ${last}`, context: "list ending" });
+	return t(i18n)({ message: `${rest} and ${last}`, context: "list ending" });
 }

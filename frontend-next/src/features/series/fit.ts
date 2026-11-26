@@ -37,7 +37,9 @@ interface DatedFile {
 	step: number;
 	zones: string[];
 	repeated: number[];
+	// The first few only; `missingCount` is how many.
 	missing: number[];
+	missingCount: number;
 	yearsDiffer: boolean;
 	fileYear: number;
 	axisYear: number;
@@ -657,13 +659,16 @@ function datedLayout(
 	}
 	const step = modeStep(times);
 	const missing: number[] = [];
+	let missingCount = 0;
 	if (step > 0) {
 		for (let index = 1; index < times.length; index += 1) {
-			const gap = (times[index] as number) - (times[index - 1] as number);
+			const before = times[index - 1] as number;
+			const gap = (times[index] as number) - before;
 			if (gap > step && gap % step === 0) {
+				missingCount += gap / step - 1;
 				for (
-					let at = (times[index - 1] as number) + step;
-					at < (times[index] as number);
+					let at = before + step;
+					missing.length < NAMED_TIMES && at < (times[index] as number);
 					at += step
 				) {
 					missing.push(at);
@@ -761,6 +766,7 @@ function datedLayout(
 			zones: [...zones].sort(),
 			repeated,
 			missing,
+			missingCount,
 			yearsDiffer,
 			fileYear,
 			axisYear,
@@ -1102,6 +1108,8 @@ function day(at: number): string {
 	});
 }
 
+const NAMED_TIMES = 3;
+
 function minute(at: number): string {
 	const time = i18n.date(new Date(at), {
 		hour: "2-digit",
@@ -1109,15 +1117,26 @@ function minute(at: number): string {
 		hourCycle: "h23",
 		timeZone: "UTC",
 	});
-	return `${day(at)} ${time}`;
+	const date = day(at);
+	return t(i18n)({
+		message: `${date} ${time}`,
+		context: "a date, then a time of day",
+	});
 }
 
-function listed<T>(items: readonly T[], show: (item: T) => string): string {
-	const named = items.slice(0, 3).map(show);
+function listed<T>(
+	items: readonly T[],
+	show: (item: T) => string,
+	total = items.length,
+): string {
+	const named = items.slice(0, NAMED_TIMES).map(show);
 	const list = andList(named);
-	const more = i18n.number(items.length - named.length);
-	return items.length > named.length
-		? t({ message: `${list} and ${more} more`, context: "a list cut short" })
+	const more = i18n.number(total - named.length);
+	return total > named.length
+		? t(i18n)({
+				message: `${list} and ${more} more`,
+				context: "a list cut short",
+			})
 		: list;
 }
 
@@ -1203,7 +1222,7 @@ export function isExactFit(fit: Fit, column: FittedColumn): boolean {
 		!file.yearsDiffer &&
 		file.fromFebruary28.length === 0 &&
 		file.leftOutLeapDays.length === 0 &&
-		file.missing.length === 0 &&
+		file.missingCount === 0 &&
 		!file.finer &&
 		file.outside === 0 &&
 		file.offGrid === 0
@@ -1226,7 +1245,7 @@ export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 	if (file.kind === "dated") {
 		const [moreRepeated, missing, outside] = [
 			file.repeated.length - 3,
-			file.missing.length,
+			file.missingCount,
 			file.outside,
 		];
 		if (file.dateOrder !== undefined) {
@@ -1306,8 +1325,8 @@ export function fitSummary(fit: Fit, column?: FittedColumn): string[] {
 				}),
 			);
 		}
-		if (file.missing.length > 0) {
-			const times = listed(file.missing, minute);
+		if (file.missingCount > 0) {
+			const times = listed(file.missing, minute, file.missingCount);
 			notes.push(
 				say(
 					plural(missing, {
