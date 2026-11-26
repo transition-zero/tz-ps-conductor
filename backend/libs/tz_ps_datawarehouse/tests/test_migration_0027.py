@@ -1,4 +1,4 @@
-"""Revision 0026 deletes the step outputs of a workflow run that nobody used, and backfills
+"""Revision 0027 deletes the step outputs of a workflow run that nobody used, and backfills
 the last use of each run that had already ended."""
 
 from __future__ import annotations
@@ -8,7 +8,7 @@ from alembic.config import Config
 from sqlalchemy import create_engine, inspect, text
 from tz_ps_datawarehouse.adapters.outbound.sqlite._engine import build_migration_config
 
-_REVISION_BEFORE_THE_SWEEP = "0025"
+_REVISION_BEFORE_THE_SWEEP = "0026"
 
 _ENDED_RUN = "run-that-ended"
 
@@ -32,7 +32,7 @@ def _configuration(database_url: str) -> Config:
     return configuration
 
 
-def _insert_the_runs_at_0025(database_url: str) -> None:
+def _insert_the_runs_at_0026(database_url: str) -> None:
     command.upgrade(_configuration(database_url), _REVISION_BEFORE_THE_SWEEP)
     with create_engine(database_url).begin() as connection:
         connection.execute(
@@ -53,10 +53,10 @@ def _read_the_uses(database_url: str) -> dict[str, str | None]:
 
 def test_the_backfill_makes_the_end_of_an_ended_run_its_last_use(database_url: str) -> None:
     # Arrange
-    _insert_the_runs_at_0025(database_url)
+    _insert_the_runs_at_0026(database_url)
 
     # Act
-    command.upgrade(_configuration(database_url), "0026")
+    command.upgrade(_configuration(database_url), "0027")
 
     # Assert
     assert _read_the_uses(database_url)[_ENDED_RUN] == _END_OF_THE_ENDED_RUN
@@ -64,10 +64,10 @@ def test_the_backfill_makes_the_end_of_an_ended_run_its_last_use(database_url: s
 
 def test_the_backfill_leaves_a_live_run_with_no_last_use(database_url: str) -> None:
     # Arrange
-    _insert_the_runs_at_0025(database_url)
+    _insert_the_runs_at_0026(database_url)
 
     # Act
-    command.upgrade(_configuration(database_url), "0026")
+    command.upgrade(_configuration(database_url), "0027")
 
     # Assert
     assert _read_the_uses(database_url)[_LIVE_RUN] is None
@@ -75,8 +75,8 @@ def test_the_backfill_leaves_a_live_run_with_no_last_use(database_url: str) -> N
 
 def test_the_downgrade_removes_the_sweep_columns_and_keeps_the_runs(database_url: str) -> None:
     # Arrange
-    _insert_the_runs_at_0025(database_url)
-    command.upgrade(_configuration(database_url), "0026")
+    _insert_the_runs_at_0026(database_url)
+    command.upgrade(_configuration(database_url), "0027")
 
     # Act
     command.downgrade(_configuration(database_url), _REVISION_BEFORE_THE_SWEEP)

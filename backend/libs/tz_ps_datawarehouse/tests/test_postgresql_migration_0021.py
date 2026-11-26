@@ -1,5 +1,5 @@
-"""Revision 0020 deletes the step outputs of a workflow run that nobody used on PostgreSQL,
-as 0026 does on SQLite, and backfills the last use of each run that had already ended."""
+"""Revision 0021 deletes the step outputs of a workflow run that nobody used on PostgreSQL,
+as 0027 does on SQLite, and backfills the last use of each run that had already ended."""
 
 from __future__ import annotations
 
@@ -14,9 +14,9 @@ from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import build_migration_config
 
-_REVISION_BEFORE_THE_SWEEP = "0019"
+_REVISION_BEFORE_THE_SWEEP = "0020"
 
-_THE_SWEEP = "0020"
+_THE_SWEEP = "0021"
 
 _ENDED_RUN = "run-that-ended"
 
@@ -65,7 +65,7 @@ def _downgrade_to_the_revision_before_the_sweep(connection: Connection) -> None:
     command.downgrade(configuration, _REVISION_BEFORE_THE_SWEEP)
 
 
-def _insert_the_runs_at_0019(url: str) -> None:
+def _insert_the_runs_at_0020(url: str) -> None:
     async def insert(connection: AsyncConnection) -> None:
         await connection.run_sync(_upgrade_to(_REVISION_BEFORE_THE_SWEEP))
         await connection.execute(
@@ -87,7 +87,7 @@ def test_the_backfill_makes_the_end_of_an_ended_run_its_last_use(
     postgresql_url: str, read_postgresql: Callable[..., list[Any]]
 ) -> None:
     # Arrange
-    _insert_the_runs_at_0019(postgresql_url)
+    _insert_the_runs_at_0020(postgresql_url)
 
     # Act
     _upgrade_to_the_sweep(postgresql_url)
@@ -101,7 +101,7 @@ def test_the_backfill_leaves_a_live_run_with_no_last_use(
     postgresql_url: str, read_postgresql: Callable[..., list[Any]]
 ) -> None:
     # Arrange
-    _insert_the_runs_at_0019(postgresql_url)
+    _insert_the_runs_at_0020(postgresql_url)
 
     # Act
     _upgrade_to_the_sweep(postgresql_url)
@@ -115,7 +115,7 @@ def test_the_downgrade_removes_the_sweep_columns_and_keeps_the_runs(
     postgresql_url: str, read_postgresql: Callable[..., list[Any]]
 ) -> None:
     # Arrange
-    _insert_the_runs_at_0019(postgresql_url)
+    _insert_the_runs_at_0020(postgresql_url)
     _upgrade_to_the_sweep(postgresql_url)
 
     # Act
