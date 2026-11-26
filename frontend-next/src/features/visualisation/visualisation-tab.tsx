@@ -1,11 +1,10 @@
+import { Accessibility, type Draggable } from "@dnd-kit/dom";
 import {
-	Accessibility,
+	DragDropProvider,
 	type DragEndEvent,
-	type Draggable,
 	type DragOverEvent,
 	type DragStartEvent,
-} from "@dnd-kit/dom";
-import { DragDropProvider } from "@dnd-kit/react";
+} from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { useLingui } from "@lingui/react/macro";
 import { useQueries, useQuery } from "@tanstack/react-query";
@@ -100,7 +99,9 @@ function VisualisationTabCharts({
 	const charts = useChartList(network);
 	const [added, setAdded] = useState<string>();
 	// The card whose ⋯ menu takes focus after a Remove; null for Add chart.
-	const [focus, setFocus] = useState<string | null>();
+	// The cards, first match first, whose ⋯ menu takes focus once one mounts; with none
+	// showing, Add chart takes it.
+	const [focus, setFocus] = useState<readonly string[]>();
 	const addRef = useRef<HTMLButtonElement>(null);
 	// dnd-kit builds its accessibility plugin once, so its callbacks read the list as it
 	// is now through this ref.
@@ -122,12 +123,15 @@ function VisualisationTabCharts({
 	useEffect(() => {
 		if (focus === undefined) return;
 		const target =
-			focus === null
-				? addRef.current
-				: document.querySelector<HTMLElement>(
-						`[data-chart-id="${focus}"] [aria-haspopup="menu"]`,
-					);
-		target?.focus();
+			focus
+				.map((id) =>
+					document.querySelector<HTMLElement>(
+						`[data-chart-id="${id}"] [aria-haspopup="menu"]`,
+					),
+				)
+				.find((menu) => menu !== null) ?? addRef.current;
+		if (!target) return;
+		target.focus();
 		setFocus(undefined);
 	});
 	const solved = network.results_run_id != null;
@@ -184,7 +188,13 @@ function VisualisationTabCharts({
 			{defaultsFor(framework).some(
 				({ id }) => !charts.some((chart) => chart.id === id),
 			) && (
-				<Button variant="ghost" onClick={() => restoreDefaultCharts(network)}>
+				<Button
+					variant="ghost"
+					onClick={() => {
+						restoreDefaultCharts(network);
+						setFocus(defaultsFor(framework).map(({ id }) => id));
+					}}
+				>
 					{t`Restore default charts`}
 				</Button>
 			)}
@@ -234,15 +244,15 @@ function VisualisationTabCharts({
 		);
 	};
 	if (shown.length === 0) return empty;
-	const total = shown.length;
+	const total = i18n.number(shown.length);
 	const said = (
 		source: Draggable | null,
 		at: number | undefined,
-		say: (title: string, at: number) => string,
+		say: (title: string, at: string) => string,
 	) => {
 		const settings = shown.find(({ id }) => id === source?.id);
 		return settings && at !== undefined
-			? say(titleOf(i18n, settings), at + 1)
+			? say(titleOf(i18n, settings), i18n.number(at + 1))
 			: undefined;
 	};
 	announcements.current = {
@@ -317,7 +327,11 @@ function VisualisationTabCharts({
 										onDuplicate: () => duplicateChart(network, settings.id),
 										onRemove: () => {
 											removeChart(network, settings.id);
-											setFocus((next ?? previous)?.id ?? null);
+											setFocus(
+												[next, previous].flatMap((card) =>
+													card ? [card.id] : [],
+												),
+											);
 										},
 									}}
 								/>
