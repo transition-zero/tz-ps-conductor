@@ -16,6 +16,7 @@ import {
 	type CSSProperties,
 	useCallback,
 	useEffect,
+	useEffectEvent,
 	useId,
 	useMemo,
 	useRef,
@@ -907,13 +908,16 @@ export function ComponentsPageCard({
 			{ ignoreBlocker: true },
 		);
 	};
+	// An empty grid has no cell to take focus.
+	const focusPastPanel = () => {
+		if (shownRows === 0) addTrigger.current?.focus();
+		else grid.current?.focus();
+	};
 	const showPanel = (next: PanelRequest | undefined) => {
 		panelUnsaved.current = false;
 		if (next === undefined) {
 			if (askedToAdd) takeOff(["add"]);
-			// An empty grid has no cell to take focus.
-			if (shownRows === 0) addTrigger.current?.focus();
-			else grid.current?.focus();
+			focusPastPanel();
 			setPanel(undefined);
 			return;
 		}
@@ -951,14 +955,17 @@ export function ComponentsPageCard({
 	};
 	const seriesField = panel?.series?.field;
 	// A save clears the draft before the version holding its series is read, so from the
-	// save until a new index answers, a series missing from both is not yet gone.
-	const [landing, setLanding] = useState<{ since: unknown }>();
-	if (saving && landing === undefined) setLanding({ since: wrote });
+	// save until the rows and index move past its base, agreeing with the network, a
+	// series missing from both is not yet gone. A save that wrote nothing ends it.
+	const [landing, setLanding] = useState<{ since: unknown; from?: string }>();
+	if (saving && landing === undefined)
+		setLanding({ since: wrote, from: current?.version });
 	if (
 		!saving &&
 		landing !== undefined &&
 		wrote !== landing.since &&
-		(wrote?.version == null || current?.version === wrote.version)
+		(wrote?.version == null ||
+			(current !== undefined && current.version !== landing.from && !behind))
 	)
 		setLanding(undefined);
 	const settling = saving || landing !== undefined || behind;
@@ -973,11 +980,13 @@ export function ComponentsPageCard({
 					seriesField.name,
 					seriesRow.key,
 				) === undefined));
-	useEffect(() => {
-		if (!seriesGone) return;
+	const closeGone = useEffectEvent(() => {
 		const held = seriesCard.current?.contains(document.activeElement) === true;
 		setPanel(undefined);
-		if (held) grid.current?.focus();
+		if (held) focusPastPanel();
+	});
+	useEffect(() => {
+		if (seriesGone) closeGone();
 	}, [seriesGone]);
 	// The open panel's last scope, kept while a refresh takes `editing` away, so the
 	// panel stays mounted and keeps its input.

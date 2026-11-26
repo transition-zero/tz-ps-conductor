@@ -227,11 +227,13 @@ export function SeriesPanel({
 				: [lengthText]),
 	].join(" · ");
 
-	const failure = read.isError
-		? { error: read.error, retry: () => void read.refetch() }
-		: savedSteps === undefined && axisError !== undefined
-			? { error: axisError, retry: () => onAxisRetry?.() }
-			: undefined;
+	const failure = landing
+		? undefined
+		: read.isError
+			? { error: read.error, retry: () => void read.refetch() }
+			: savedSteps === undefined && axisError !== undefined
+				? { error: axisError, retry: () => onAxisRetry?.() }
+				: undefined;
 	const loading =
 		landing ||
 		shown === undefined ||

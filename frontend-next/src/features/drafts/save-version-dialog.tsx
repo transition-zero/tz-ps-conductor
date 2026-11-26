@@ -685,6 +685,7 @@ function SaveVersionDialogBody({
 	};
 
 	const settle = () => {
+		if (!sending.current) return undefined;
 		sending.current = false;
 		useSaveVersion
 			.getState()

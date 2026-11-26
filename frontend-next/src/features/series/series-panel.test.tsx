@@ -932,9 +932,12 @@ test("Close leaves focus in the grid, and filters as they are, when the chip's r
 
 // A network that Save moves from v7 to v8, whose index then lists Z1 gas's series; the
 // PATCH writes, fails, or changes nothing, and `gate` holds the v8 index back.
+// `serve` is the version the network moves to, which another writer can take past the
+// one the save wrote.
 function arrangeSave(
 	outcome: "writes" | "fails" | "unchanged",
 	gate: Promise<void> = Promise.resolve(),
+	serve = "v8",
 ) {
 	let current = "v7";
 	const network = () =>
@@ -960,9 +963,9 @@ function arrangeSave(
 			offset: 0,
 			outputs: { status: "not_run", values: {}, series: {} },
 		})),
-		getGetNetworkSeriesIndexMockHandler(async () => {
-			const at = current;
-			if (at === "v8") await gate;
+		getGetNetworkSeriesIndexMockHandler(async ({ request }) => {
+			const at = new URL(request.url).searchParams.get("version") ?? current;
+			if (at !== "v7") await gate;
 			return {
 				version_id: at,
 				series: {
@@ -1001,9 +1004,9 @@ function arrangeSave(
 						headers: { "content-type": "application/problem+json" },
 					},
 				);
-			if (outcome === "writes") current = "v8";
+			if (outcome === "writes") current = serve;
 			return {
-				version_id: current,
+				version_id: outcome === "writes" ? "v8" : current,
 				version_number: outcome === "writes" ? 4 : 3,
 				title: "A version",
 				created_at: "2026-11-20T09:30:00Z",
@@ -1055,8 +1058,122 @@ test("a series only the draft holds stays open while Save writes it into a new v
 			).queryByText("Edited in your draft"),
 		).toBeNull(),
 	);
-	expect(screen.getByRole("region", { name: "Z1 gas" })).toBeInTheDocument();
+	const shown = screen.getByRole("region", { name: "Z1 gas" });
+	expect(
+		await within(shown).findByRole("button", { name: "Download" }),
+	).toBeVisible();
+	expect(statistic(shown, "Mean")).toBe("0.5");
 }, 15_000);
+
+test("a panel open through a save shows the network's newest version when it has moved past the one the save wrote", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	arrangeSave("writes", Promise.resolve(), "v9");
+	const shown = await openDraftOnly(user);
+
+	// Act
+	await saveVersion(user);
+
+	// Assert
+	expect(
+		await within(shown).findByRole("button", { name: "Download" }),
+	).toBeVisible();
+	expect(statistic(shown, "Mean")).toBe("0.5");
+}, 15_000);
+
+test("while a save lands, the panel shows it is reading, not an earlier read's failure", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	let release = () => {};
+	arrangeSave(
+		"writes",
+		new Promise<void>((resolve) => {
+			release = resolve;
+		}),
+	);
+	// The panel reads at v7 and fails; the save reads the latest, unnamed.
+	server.use(
+		getGetNetworkSeriesMockHandler(({ request }) => {
+			if (new URL(request.url).searchParams.get("version") === "v7")
+				throw HttpResponse.json(
+					{
+						type: "/problems/timeout",
+						title: "Timeout",
+						status: 504,
+						detail: "The server did not answer in time.",
+					},
+					{
+						status: 504,
+						headers: { "content-type": "application/problem+json" },
+					},
+				);
+			const at = new URL(request.url).searchParams.get("version") ?? "v7";
+			return {
+				version_id: at,
+				timesteps: LABELS,
+				series: {
+					generators: {
+						p_max_pu: {
+							"Z2 wind": at === "v7" ? [0.2, 0.4, 0.8] : [0.5, 0.5, 0.8],
+						},
+					},
+				},
+			};
+		}),
+	);
+	storeDraft(EDITED);
+	await open();
+	await user.click(chip("Z2 wind"));
+	const shown = await panel();
+	await within(shown).findByRole("alert");
+
+	// Act
+	await saveVersion(user);
+	await within(shown).findByText("Reading the series…");
+	const failed = within(shown).queryByRole("alert");
+	release();
+
+	// Assert
+	expect(failed).toBeNull();
+	expect(await within(shown).findByRole("grid")).toBeInTheDocument();
+}, 15_000);
+
+test("a panel whose series goes while focus is in it, over a grid that shows no row, hands focus to Add", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	await open();
+	await user.click(chip("Z2 wind"));
+	const shown = await panel();
+	await within(shown).findByRole("grid");
+	await user.type(
+		screen.getByRole("searchbox", { name: "Filter rows" }),
+		"zzz",
+	);
+	await waitFor(() =>
+		expect(screen.queryByTestId(gridTestId.cell("Z1 gas", "name"))).toBeNull(),
+	);
+	await user.click(within(shown).getByRole("heading", { name: "Z2 wind" }));
+
+	// Act
+	act(() => {
+		updateSeries(
+			"gb",
+			"zonal",
+			"v7",
+			{ type: "generators", attribute: "p_max_pu", component: "Z2 wind" },
+			(part, at) => removeSeries(part, at, true),
+		);
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("region", { name: "Z2 wind" })).toBeNull(),
+	);
+	expect(document.activeElement).toBe(
+		screen.getByRole("button", { name: "Add generator" }),
+	);
+});
 
 test("while Save lands, the panel reads afresh and offers no Download until the new version's values arrive", async () => {
 	// Arrange
