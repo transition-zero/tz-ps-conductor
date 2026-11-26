@@ -1,11 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
 	Chart,
 	type ChartEntry,
 	type ChartWindow,
 	entryColours,
-	type PlotRect,
 	parseLabels,
 } from "@/components/chart";
 import {
@@ -17,6 +16,8 @@ import {
 } from "@/features/series/reduce";
 
 export interface SeriesChartSeries {
+	/** Identifies the series across renders; its position in `series` when left out. */
+	key?: string;
 	label: string;
 	/** NaN where a timestep holds no number; left out for a series only the draft holds. */
 	saved?: ArrayLike<number>;
@@ -29,6 +30,7 @@ export interface SeriesChartProps {
 	/** The time axis: every timestep's label. */
 	labels: readonly string[];
 	series: readonly SeriesChartSeries[];
+	/** The chart's width; left out, it fills its container and measures it. */
 	width?: number;
 	height?: number;
 	onWindowChange?: (window: ChartWindow | null) => void;
@@ -41,12 +43,13 @@ export interface SeriesChartProps {
 const SINGLE = "var(--chart-1)";
 const EDITED = "var(--warning)";
 const SAVED = "var(--foreground-faint)";
-// The plot's width before the chart first reports it: a 600px chart less its margins.
-const PLOT_WIDTH = 540;
-// The last time label sets the plot's right margin, and the buckets set that label, so a
-// plot a little wider than the buckets were made for is not reread: rereading it could
-// swap two bucketings back and forth for ever. A wider card is wider than this.
-const REMEASURE = 120;
+const WIDTH = 600;
+// The plot is the chart less the value axis on its left and, on its right, room for the
+// last time label. That label depends on the buckets, so the buckets are made for a
+// fixed allowance, not the plot measured: a measured plot could swap two bucketings
+// back and forth for ever.
+const VALUE_AXIS = 48;
+const LAST_LABEL = 100;
 const SILHOUETTE = 240;
 
 /**
@@ -66,15 +69,35 @@ export function SeriesChart({
 }: SeriesChartProps) {
 	const { t } = useLingui();
 	const [timeWindow, setTimeWindow] = useState<ChartWindow | null>(null);
-	const [plotWidth, setPlotWidth] = useState(PLOT_WIDTH);
+	const box = useRef<HTMLDivElement>(null);
+	const [measured, setMeasured] = useState<number>();
+	useEffect(() => {
+		const element = box.current;
+		if (width !== undefined || !element) return;
+		const measure = () =>
+			setMeasured(element.getBoundingClientRect().width || undefined);
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(element);
+		return () => observer.disconnect();
+	}, [width]);
+	const budget = Math.max(
+		1,
+		(width ?? measured ?? WIDTH) - VALUE_AXIS - LAST_LABEL,
+	);
 	const lines = useMemo(
-		() => series.map((one) => overlaid(labels.length, one.saved, one.draft)),
+		() =>
+			series.map((one, index) => ({
+				one,
+				id: one.key ?? String(index),
+				...overlaid(labels.length, one.saved, one.draft),
+			})),
 		[series, labels.length],
 	);
 	const times = useMemo(() => parseLabels(labels), [labels]);
 	const starts = useMemo(
-		() => seriesBuckets(times, labels.length, timeWindow, plotWidth),
-		[times, labels.length, timeWindow, plotWidth],
+		() => seriesBuckets(times, labels.length, timeWindow, budget),
+		[times, labels.length, timeWindow, budget],
 	);
 	const end = timeWindow
 		? timeWindow.offset + timeWindow.length
@@ -90,14 +113,12 @@ export function SeriesChart({
 		[starts, labels],
 	);
 	const entries = useMemo(() => {
-		const single = series.length === 1;
-		const colours = single ? [SINGLE] : entryColours(series.length);
+		const single = lines.length === 1;
+		const colours = single ? [SINGLE] : entryColours(lines.length);
 		const reduced = starts.some(
 			(start, bucket) => (starts[bucket + 1] ?? end) - start > 1,
 		);
-		return series.flatMap((one, index): ChartEntry[] => {
-			const { values, edited } =
-				lines[index] ?? overlaid(0, undefined, undefined);
+		return lines.flatMap(({ one, id, values, edited }, index): ChartEntry[] => {
 			const colour = colours[index] ?? SINGLE;
 			const name = one.label;
 			const now = reduceBuckets(values, starts, end);
@@ -105,14 +126,7 @@ export function SeriesChart({
 			const marks = edited && editedBuckets(edited, starts, end);
 			if (!one.saved || !marks?.includes(true))
 				return [
-					{
-						id: name,
-						label: name,
-						colour,
-						values: now.mean,
-						negative: [],
-						band,
-					},
+					{ id, label: name, colour, values: now.mean, negative: [], band },
 				];
 			// The edited and saved lines reach one bucket either side to meet the draft
 			// line; the readout gives them only where the draft edits.
@@ -128,7 +142,7 @@ export function SeriesChart({
 			if (!single)
 				return [
 					{
-						id: name,
+						id,
 						label: name,
 						colour,
 						values: now.mean,
@@ -137,9 +151,19 @@ export function SeriesChart({
 						reference: nearOnly(saved),
 					},
 				];
+			// The draft line comes after the edited one, so where two edits' reaches meet
+			// over unedited buckets, the draft line draws over the amber.
 			return [
 				{
-					id: name,
+					id: JSON.stringify([id, "edited"]),
+					label: t`Edited`,
+					colour: EDITED,
+					values: nearOnly(now.mean),
+					readoutValues: editedOnly(now.mean),
+					negative: [],
+				},
+				{
+					id,
 					label: t`Draft`,
 					colour,
 					values: now.mean.map((value, bucket) =>
@@ -149,15 +173,7 @@ export function SeriesChart({
 					band,
 				},
 				{
-					id: JSON.stringify([name, "edited"]),
-					label: t`Edited`,
-					colour: EDITED,
-					values: nearOnly(now.mean),
-					readoutValues: editedOnly(now.mean),
-					negative: [],
-				},
-				{
-					id: JSON.stringify([name, "saved"]),
+					id: JSON.stringify([id, "saved"]),
 					label: t`Saved`,
 					colour: SAVED,
 					dashed: true,
@@ -167,13 +183,15 @@ export function SeriesChart({
 				},
 			];
 		});
-	}, [series, lines, starts, end, t]);
-	const silhouette = useMemo(() => {
+	}, [lines, starts, end, t]);
+	const chunks = useMemo(() => {
 		const step = Math.max(1, Math.ceil(labels.length / SILHOUETTE));
-		const chunks = Array.from(
+		return Array.from(
 			{ length: Math.ceil(labels.length / step) },
 			(_, chunk) => chunk * step,
 		);
+	}, [labels.length]);
+	const silhouette = useMemo(() => {
 		const means = lines.map(
 			({ values }) => reduceBuckets(values, chunks, labels.length).mean,
 		);
@@ -185,7 +203,7 @@ export function SeriesChart({
 				? finite.reduce((sum, value) => sum + value, 0) / finite.length
 				: 0;
 		});
-	}, [lines, labels.length]);
+	}, [lines, chunks, labels.length]);
 
 	const windowChange = useCallback(
 		(next: ChartWindow | null) => {
@@ -194,39 +212,33 @@ export function SeriesChart({
 		},
 		[onWindowChange],
 	);
-	const hover = useCallback(
-		(position: number | null) =>
-			onHover?.(
-				position === null
-					? null
-					: (positions.snapshots[position]?.index ?? null),
-			),
-		[onHover, positions],
-	);
-	const plot = useCallback(
-		(rect: PlotRect) =>
-			setPlotWidth((current) =>
-				rect.width < current || rect.width > current + REMEASURE
-					? rect.width
-					: current,
-			),
-		[],
-	);
+	// The chart reports the hovered bucket's place, which rebucketing can keep while its
+	// first timestep changes, so the timestep is what is compared and reported.
+	const [hovered, setHovered] = useState<number | null>(null);
+	const timestep =
+		hovered === null ? null : (positions.snapshots[hovered]?.index ?? null);
+	const reported = useRef<number | null>(null);
+	useEffect(() => {
+		if (timestep === reported.current) return;
+		reported.current = timestep;
+		onHover?.(timestep);
+	}, [timestep, onHover]);
 
 	return (
-		<Chart
-			type="line"
-			title={title}
-			entries={entries}
-			positions={positions}
-			period={labels}
-			silhouette={silhouette}
-			unit={unit}
-			width={width}
-			height={height}
-			onWindowChange={windowChange}
-			onHover={hover}
-			onPlot={plot}
-		/>
+		<div ref={box} data-slot="series-chart" className="min-w-0">
+			<Chart
+				type="line"
+				title={title}
+				entries={entries}
+				positions={positions}
+				period={labels}
+				silhouette={silhouette}
+				unit={unit}
+				width={width}
+				height={height}
+				onWindowChange={windowChange}
+				onHover={setHovered}
+			/>
+		</div>
 	);
 }

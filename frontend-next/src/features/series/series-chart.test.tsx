@@ -5,7 +5,9 @@ import {
 	SeriesChart,
 	type SeriesChartProps,
 } from "@/features/series/series-chart";
+import { captureResizeObservers } from "@/test/clipping";
 import {
+	act,
 	fireEvent,
 	renderWithQuery as render,
 	screen,
@@ -130,6 +132,82 @@ test("a card made wider draws finer buckets", () => {
 
 	// Assert
 	expect(pointsIn(solidLinesOf(DRAFT)[0])).toBe(365);
+});
+
+test("a long last label cannot set the buckets swinging", () => {
+	// Arrange
+	const labels = Array.from({ length: 1000 }, (_, index) =>
+		index === 998
+			? "a label far longer than any other on the axis"
+			: String(index),
+	);
+
+	// Act
+	renderSeries({
+		labels,
+		series: [
+			{ label: "Z1_1 wind", saved: labels.map((_, index) => index % 5) },
+		],
+	});
+
+	// Assert
+	const points = pointsIn(solidLinesOf(DRAFT)[0]);
+	expect(points).toBeGreaterThan(100);
+	expect(points).toBeLessThanOrEqual(452);
+});
+
+test("a card one pixel too narrow for a bucket a day draws a bucket a week", () => {
+	// Arrange
+	const series = [{ label: "Z1_1 wind", saved: YEAR.map(() => 0.5) }];
+	const { rerender } = renderSeries({ labels: YEAR, series, width: 513 });
+	expect(pointsIn(solidLinesOf(DRAFT)[0])).toBe(365);
+
+	// Act
+	rerender(
+		<SeriesChart
+			title="p_max_pu of Z1_1 wind"
+			unit="p.u."
+			labels={YEAR}
+			series={series}
+			width={512}
+			height={280}
+		/>,
+	);
+
+	// Assert
+	expect(pointsIn(solidLinesOf(DRAFT)[0])).toBe(53);
+});
+
+test("a chart given no width buckets for the width its card measures", () => {
+	// Arrange
+	const resize = captureResizeObservers();
+	const measure = Element.prototype.getBoundingClientRect;
+	stubPlotRect(600, 280);
+	const plotted = Element.prototype.getBoundingClientRect;
+	Element.prototype.getBoundingClientRect = function (this: Element) {
+		return this.matches('[data-slot="series-chart"]')
+			? new DOMRect(0, 0, 300, 400)
+			: plotted.call(this);
+	};
+	try {
+		render(
+			<SeriesChart
+				title="p_max_pu of Z1_1 wind"
+				unit="p.u."
+				labels={YEAR}
+				series={[{ label: "Z1_1 wind", saved: YEAR.map(() => 0.5) }]}
+				height={280}
+			/>,
+		);
+
+		// Act
+		act(() => resize());
+
+		// Assert
+		expect(pointsIn(solidLinesOf(DRAFT)[0])).toBe(53);
+	} finally {
+		Element.prototype.getBoundingClientRect = measure;
+	}
 });
 
 test("thirty years of days on a narrow plot still draw no more points than the plot is wide", () => {
@@ -482,6 +560,74 @@ test("onHover reports the hovered bucket's first hour", async () => {
 
 	// Assert
 	expect(onHover).toHaveBeenLastCalledWith(24);
+});
+
+test("onHover reports the new first hour when a resize rebuckets under the hover", async () => {
+	// Arrange
+	const onHover = vi.fn<(timestep: number | null) => void>();
+	const series = [{ label: "Z1_1 wind", saved: YEAR.map(() => 0.5) }];
+	const { rerender } = renderSeries({ labels: YEAR, series, onHover });
+	await hoverPosition(7);
+	expect(onHover).toHaveBeenLastCalledWith(168);
+
+	// Act
+	stubPlotRect(300, 280);
+	rerender(
+		<SeriesChart
+			title="p_max_pu of Z1_1 wind"
+			unit="p.u."
+			labels={YEAR}
+			series={series}
+			width={300}
+			height={280}
+			onHover={onHover}
+		/>,
+	);
+
+	// Assert
+	expect(onHover).toHaveBeenLastCalledWith(7 * 168);
+});
+
+test("unedited hours between two edits draw in the draft colour, over any amber", () => {
+	// Act
+	renderSeries({
+		series: [
+			{
+				label: "Z1_1 wind",
+				saved: WEEK.map(() => 0.5),
+				draft: { cells: { "10": "0.2", "13": "0.2" } },
+			},
+		],
+	});
+
+	// Assert
+	const [edited] = solidLinesOf(EDITED);
+	if (!edited) throw new Error("the edits are drawn");
+	for (const draft of solidLinesOf(DRAFT))
+		expect(
+			edited.compareDocumentPosition(draft) & Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+});
+
+test("two series with one label hide apart", async () => {
+	// Arrange
+	renderSeries({
+		series: [
+			{ label: "Z1 wind", saved: WEEK.map(() => 0.5) },
+			{ label: "Z1 wind", saved: WEEK.map(() => 0.3) },
+		],
+	});
+	const [first] = screen.getAllByRole("button", { name: "Z1 wind" });
+
+	// Act
+	await userEvent.click(first as HTMLElement);
+
+	// Assert
+	expect(
+		screen
+			.getAllByRole("button", { name: "Z1 wind" })
+			.map((button) => button.getAttribute("aria-pressed")),
+	).toEqual(["false", "true"]);
 });
 
 test("axe finds nothing on an edited series", async () => {

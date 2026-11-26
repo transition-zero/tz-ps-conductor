@@ -161,9 +161,11 @@ function reduce(
 	return { min, mean, max };
 }
 
+// Keyed on the values and then the bucket starts, so the plot's and the overview's
+// reductions of one series keep a slot each.
 const reductions = new WeakMap<
 	ArrayLike<number>,
-	{ starts: readonly number[]; end: number; result: Reduced }
+	WeakMap<readonly number[], { end: number; result: Reduced }>
 >();
 
 /** Each bucket's lowest, mean and highest finite value; NaN for a bucket with none. */
@@ -172,10 +174,12 @@ export function reduceBuckets(
 	starts: readonly number[],
 	end: number,
 ): Reduced {
-	const hit = reductions.get(values);
-	if (hit && hit.starts === starts && hit.end === end) return hit.result;
+	const byStarts = reductions.get(values) ?? new WeakMap();
+	reductions.set(values, byStarts);
+	const hit = byStarts.get(starts);
+	if (hit && hit.end === end) return hit.result;
 	const result = reduce(values, starts, end);
-	reductions.set(values, { starts, end, result });
+	byStarts.set(starts, { end, result });
 	return result;
 }
 
