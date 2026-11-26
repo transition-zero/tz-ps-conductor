@@ -721,9 +721,12 @@ test("each card draws its own state, and one card's failure holds up no other", 
 	await within(empty).findByText("Nothing to chart");
 	const large = await card("Marginal cost by carrier");
 	await within(large).findByText("Too much data");
-	expect(large).toHaveTextContent(
-		"This formula reads 23.2 million values. Narrow the formula with a selection.",
-	);
+	expect(
+		within(large).getByText("This formula reads 23.2 million values."),
+	).toBeTruthy();
+	expect(
+		within(large).getByText("Narrow the formula with a selection."),
+	).toBeTruthy();
 	const refused = await card("Capital cost by carrier");
 	await within(refused).findByText("This formula could not be worked out");
 	expect(refused).toHaveTextContent("capital_cost is divided by zero.");
@@ -982,6 +985,62 @@ test("a window beyond the slice held draws from the whole period while its own a
 	expect(readout).toHaveTextContent("2011-01-02");
 	expect(readout).not.toHaveTextContent("2011-01-01");
 	await act(async () => release());
+});
+
+test("a resize keeps the whole period's answer until the new one lands, so a pan past the slice still draws from it", async () => {
+	// Arrange
+	current = {
+		...current,
+		results_run_id: "run-1",
+		component_counts: { buses: 585 },
+	};
+	cardWidth = 40;
+	const held: (() => void)[] = [];
+	respond = async (body) => {
+		const whole = body.time?.offset === 0 && !body.time.bucket_starts;
+		if (whole || body.time?.offset === 24)
+			await new Promise<void>((resolve) => held.push(resolve));
+		return answer(body);
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Nodal prices over time by bus");
+	await within(chart).findByRole("img", {
+		name: "Nodal prices over time by bus",
+	});
+	await userEvent.click(
+		within(chart).getByRole("button", { name: /^Time window/ }),
+	);
+	setDate("To", "2011-01-01T11:00");
+	setDate("From", "2011-01-01T02:00");
+	await waitFor(() => expect(sent("Bus.marginal_price")).toHaveLength(2));
+	act(() => {
+		for (const { callback, target } of resizers)
+			if (target.matches('[data-slot="chart-card-body"]'))
+				callback(
+					[{ target, contentRect: { width: 600 } } as ResizeObserverEntry],
+					{} as ResizeObserver,
+				);
+	});
+	await waitFor(() => expect(sent("Bus.marginal_price")).toHaveLength(3));
+
+	// Act
+	setDate("To", "2011-01-02T09:00");
+	setDate("From", "2011-01-02T00:00");
+	await waitFor(() => expect(sent("Bus.marginal_price")).toHaveLength(4));
+	await userEvent.keyboard("{Escape}");
+	act(() =>
+		within(chart)
+			.getByRole("img", { name: "Nodal prices over time by bus" })
+			.focus(),
+	);
+
+	// Assert
+	const readout = chart.querySelector('[data-slot="chart-readout"]');
+	expect(readout).toHaveTextContent("2011-01-02");
+	expect(readout).not.toHaveTextContent("2011-01-01");
+	await act(async () => {
+		for (const release of held) release();
+	});
 });
 
 test("a window the held points already cover at one per snapshot sends no request", async () => {

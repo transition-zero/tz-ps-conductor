@@ -112,6 +112,7 @@ export function ChartCard({
 	const whole = useQuery({
 		...valuesQueryOptions(project, name, network, request(null)),
 		enabled: ready && overTime,
+		placeholderData: keepPreviousData,
 	});
 
 	const held = useRef(query.data);
@@ -173,7 +174,8 @@ export function ChartCard({
 	else if (problem?.type === "/problems/query-too-large")
 		state = (
 			<ChartCardState title={t`Too much data`}>
-				{problem.detail} {t`Narrow the formula with a selection.`}
+				<p>{problem.detail}</p>
+				<p>{t`Narrow the formula with a selection.`}</p>
 			</ChartCardState>
 		);
 	else if (problem?.type === "/problems/invalid-derived-values")
@@ -184,13 +186,13 @@ export function ChartCard({
 		);
 	else if (error !== null)
 		state = (
-			<div className="flex min-h-64 items-center justify-center">
+			<ChartCardState>
 				<ReadFailed
 					error={error}
 					onRetry={() => void query.refetch()}
-					className="items-center text-center"
+					className="items-center"
 				/>
-			</div>
+			</ChartCardState>
 		);
 	else if (!chart) state = <ChartCardLoading title={title} />;
 
@@ -277,7 +279,7 @@ function ChartCardState({
 	title,
 	children,
 }: {
-	title: string;
+	title?: string;
 	children: ReactNode;
 }) {
 	return (
@@ -286,7 +288,7 @@ function ChartCardState({
 				<EmptyMedia>
 					<ChartColumn className="size-5 text-muted-foreground" />
 				</EmptyMedia>
-				<EmptyTitle>{title}</EmptyTitle>
+				{title && <EmptyTitle>{title}</EmptyTitle>}
 				<EmptyDescription>{children}</EmptyDescription>
 			</EmptyHeader>
 		</Empty>
