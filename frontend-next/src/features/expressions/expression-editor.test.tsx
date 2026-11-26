@@ -17,7 +17,7 @@ import {
 	getGetFrameworkConstraintVocabularyMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
-import { HttpResponse, http } from "msw";
+import { HttpResponse } from "msw";
 import { type KeyboardEvent, useState } from "react";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { ExpressionEditor } from "@/features/expressions/expression-editor";
@@ -1277,23 +1277,22 @@ test("with neither a check nor a preview, only At the cursor shows", async () =>
 	expect(within(screen.getByRole("status")).queryByRole("list")).toBeNull();
 });
 
-const CHECK_URL = "*/projects/:project/networks/:name/constraints\\:check";
-const PREVIEW_URL = "*/projects/:project/networks/:name/expressions\\:preview";
-
-const refusing = (url: string, status: number, detail?: string) =>
-	http.post(url, () =>
-		HttpResponse.json(
-			{ type: "about:blank", title: "Refused", status, detail },
-			{ status },
-		),
+// The generated handlers answer 200; a resolver that throws a response answers with it.
+const problem = (status: number, detail: string) =>
+	HttpResponse.json(
+		{ type: "about:blank", title: "Refused", status, detail },
+		{ status },
 	);
+
+const refusingCheck = (status: number, detail: string) =>
+	getCheckNetworkConstraintsMockHandler(() => {
+		throw problem(status, detail);
+	});
 
 test("a check the server refuses reads Couldn't check, with the server's detail", async () => {
 	// Arrange
 	serveCheck(() => []);
-	server.use(
-		refusing(CHECK_URL, 422, "This framework takes no custom constraints."),
-	);
+	server.use(refusingCheck(422, "This framework takes no custom constraints."));
 
 	// Act
 	renderChecked("sum(Generator.p) <= 1");
@@ -1310,7 +1309,11 @@ test("a check the server refuses reads Couldn't check, with the server's detail"
 test("a check the server does not answer reads Couldn't check", async () => {
 	// Arrange
 	serveCheck(() => []);
-	server.use(http.post(CHECK_URL, () => HttpResponse.error()));
+	server.use(
+		getCheckNetworkConstraintsMockHandler(() => {
+			throw HttpResponse.error();
+		}),
+	);
 
 	// Act
 	renderChecked("sum(Generator.p) <= 1");
@@ -1327,7 +1330,11 @@ test("a preview the server refuses reads Couldn't check in Matches", async () =>
 	// Arrange
 	serveCheck(() => []);
 	const { box } = renderChecked("sum(Generator.p) <= 1");
-	server.use(refusing(PREVIEW_URL, 503, "The network is being saved."));
+	server.use(
+		getPreviewNetworkExpressionMockHandler(() => {
+			throw problem(503, "The network is being saved.");
+		}),
+	);
 
 	// Act
 	await userEvent.click(box);
@@ -1379,7 +1386,7 @@ test("an unknown component type is marked from the registry", async () => {
 test("while the check fails, an unknown name is still marked", async () => {
 	// Arrange
 	serveCheck(() => []);
-	server.use(refusing(CHECK_URL, 503, "Down."));
+	server.use(refusingCheck(503, "Down."));
 
 	// Act
 	renderChecked("sum(Generator.p_nmo) <= 1");

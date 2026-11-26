@@ -70,7 +70,9 @@ const refusalOf = (expression: string) =>
 
 /**
  * The check of the constraint at `at` of `constraints` (`constraints.length` for a new
- * one) as `expression`, against the network's saved version. What the browser finds
+ * one) as `expression`, against the network's current version, which
+ * `network.version_id` names so a new version asks again. An earlier version is read-only
+ * and takes no check. What the browser finds
  * from the registry is reported at once, and stands until the server, asked once the
  * text has held still, answers for this text.
  */
