@@ -75,6 +75,7 @@ import {
 	referenceFields,
 	referenceRowsQueryOptions,
 	statisticKind,
+	stepsOf,
 	type TypeSeries,
 	tickId,
 	withOutputs,
@@ -112,6 +113,7 @@ import {
 	typeNoun,
 	typeNounOne,
 } from "@/features/networks/utils";
+import { SeriesPanel } from "@/features/series/series-panel";
 import { useWindowDropHandler } from "@/features/shell/use-window-drop-handler";
 import {
 	WindowDropKind,
@@ -134,6 +136,7 @@ const NO_SERIES: TypeSeries = {};
 const NO_ROWS: ComponentBody[] = [];
 const NO_REFUSALS: readonly BatchRefusal[] = [];
 const NO_TICKS: string[] = [];
+const NO_TIMESTEPS: readonly string[] = [];
 const NO_COLUMNS: ReadonlySet<string> = new Set();
 
 // Whether the draft part that sent what was refused still holds it: an edit taken back
@@ -179,8 +182,15 @@ interface PanelSource {
 	row: DraftRow;
 }
 
+interface SeriesSource {
+	row: DraftRow;
+	field: FieldDescription;
+}
+
 interface PanelRequest {
 	source?: PanelSource;
+	// One series, in place of the component panel.
+	series?: SeriesSource;
 }
 
 export interface ComponentsPageProps {
@@ -832,11 +842,13 @@ export function ComponentsPageCard({
 	};
 	// Undefined while closed. `opened` counts each opening, so one reopened over
 	// discarded input starts afresh.
-	const [panel, setPanel] = useState<{
-		source?: PanelSource;
-		opened: number;
-	}>();
+	const [panel, setPanel] = useState<PanelRequest & { opened: number }>();
 	const panelHeading = useId();
+	const seriesRow = panel?.series?.row;
+	const liveSeriesRow =
+		seriesRow === undefined
+			? undefined
+			: draftRows.find((each) => tickId(each) === tickId(seriesRow));
 	const openings = useRef(0);
 	const addTrigger = useRef<HTMLButtonElement>(null);
 	const panelUnsaved = useRef(false);
@@ -891,6 +903,10 @@ export function ComponentsPageCard({
 	const samePanel = (next: PanelRequest | undefined) =>
 		next !== undefined &&
 		panel !== undefined &&
+		next.series?.field.name === panel.series?.field.name &&
+		(next.series === undefined ||
+			(panel.series !== undefined &&
+				tickId(next.series.row) === tickId(panel.series.row))) &&
 		next.source?.mode === panel.source?.mode &&
 		(next.source === undefined ||
 			(panel.source !== undefined &&
@@ -1146,6 +1162,9 @@ export function ComponentsPageCard({
 						onDeleteRows={deleting.available ? deleting.start : undefined}
 						onRestoreRow={deleting.restore}
 						deletedReference={deletedReferenceOf}
+						onOpenSeries={(row, field) =>
+							requestPanel({ series: { row, field } })
+						}
 						focusCell={focusCell}
 						onFocusCellUsed={onFocusCellUsed}
 						outputs={shownOutputs}
@@ -1250,64 +1269,104 @@ export function ComponentsPageCard({
 					noun={noun}
 				/>
 			)}
-			{panel !== undefined && panelScope !== undefined && loaded && (
-				<Card
-					className={cn(
-						"max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none md:w-90",
-						barUp && "pb-20",
-					)}
-				>
-					<ComponentPanel
-						key={panel.opened}
-						mode={
-							panel.source === undefined
-								? { kind: "add" }
-								: panel.source.mode === "edit"
-									? { kind: "edit", row: panel.source.row }
-									: { kind: "add", source: panel.source.row }
-						}
-						description={description.data}
-						fields={fields}
-						series={series}
-						shownColumns={visible}
-						colours={colours}
-						headingId={panelHeading}
-						editing={panelScope}
-						writable={editing !== undefined}
-						noun={noun}
-						add={async (bodies) => {
-							const landed =
+			{panel?.series !== undefined &&
+				loaded &&
+				description.data !== undefined &&
+				current !== undefined && (
+					<Card
+						aria-labelledby={panelHeading}
+						onKeyDown={(event) => {
+							if (event.key !== "Escape") return;
+							event.preventDefault();
+							requestPanel(undefined);
+						}}
+						className={cn(
+							"max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none md:w-100",
+							barUp && "pb-20",
+						)}
+					>
+						<SeriesPanel
+							key={panel.opened}
+							project={project}
+							network={name}
+							version={current.version}
+							earlier={version !== undefined}
+							description={description.data}
+							field={panel.series.field}
+							row={liveSeriesRow ?? panel.series.row}
+							savedSteps={stepsOf(
+								panel.series.field.is_output ? outputSeries : savedSeries,
+								panel.series.field.name,
+								panel.series.row.key,
+							)}
+							timesteps={network.data?.timesteps ?? NO_TIMESTEPS}
+							runId={statisticSource?.results_run_id}
+							headingId={panelHeading}
+							onClose={() => requestPanel(undefined)}
+						/>
+					</Card>
+				)}
+			{panel !== undefined &&
+				panel.series === undefined &&
+				panelScope !== undefined &&
+				loaded && (
+					<Card
+						className={cn(
+							"max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none md:w-90",
+							barUp && "pb-20",
+						)}
+					>
+						<ComponentPanel
+							key={panel.opened}
+							mode={
 								panel.source === undefined
-									? useAddWay.getState().begin("panel")
-									: undefined;
-							const outcome = await panelScope.addComponents(bodies);
-							if (outcome === "stored" || outcome === "refused") landed?.();
-							return outcome;
-						}}
-						liveRow={(row) =>
-							overlayRows(
-								readDraft(project, name),
-								type,
-								componentType,
-								items,
-							).find((each) => tickId(each) === tickId(row))
-						}
-						onAdded={(names, mounted) => {
-							if (!mounted) return;
-							setQuickFilter("");
-							// One history step for both, so neither undoes the other.
-							if (askedToAdd) takeOff(["add", "only"]);
-							else unhide();
-							const [first] = names;
-							if (first !== undefined)
-								setAddedFocus({ rowId: first, colId: "name" });
-						}}
-						onUnsavedChange={onPanelUnsaved}
-						onDone={() => showPanel(undefined)}
-						onCancel={() => requestPanel(undefined)}
-					/>
-				</Card>
-			)}
+									? { kind: "add" }
+									: panel.source.mode === "edit"
+										? { kind: "edit", row: panel.source.row }
+										: { kind: "add", source: panel.source.row }
+							}
+							description={description.data}
+							fields={fields}
+							series={series}
+							shownColumns={visible}
+							colours={colours}
+							headingId={panelHeading}
+							editing={panelScope}
+							writable={editing !== undefined}
+							noun={noun}
+							add={async (bodies) => {
+								const landed =
+									panel.source === undefined
+										? useAddWay.getState().begin("panel")
+										: undefined;
+								const outcome = await panelScope.addComponents(bodies);
+								if (outcome === "stored" || outcome === "refused") landed?.();
+								return outcome;
+							}}
+							liveRow={(row) =>
+								overlayRows(
+									readDraft(project, name),
+									type,
+									componentType,
+									items,
+								).find((each) => tickId(each) === tickId(row))
+							}
+							onAdded={(names, mounted) => {
+								if (!mounted) return;
+								setQuickFilter("");
+								// One history step for both, so neither undoes the other.
+								if (askedToAdd) takeOff(["add", "only"]);
+								else unhide();
+								const [first] = names;
+								if (first !== undefined)
+									setAddedFocus({ rowId: first, colId: "name" });
+							}}
+							onUnsavedChange={onPanelUnsaved}
+							onDone={() => showPanel(undefined)}
+							onCancel={() => requestPanel(undefined)}
+						/>
+					</Card>
+				)}
 			<DiscardDialog
 				open={asking !== undefined || blocker.status === "blocked"}
 				onKeep={() => {

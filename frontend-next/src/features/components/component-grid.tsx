@@ -62,7 +62,7 @@ import { FieldHelp } from "@/features/forms/field-help";
 import { hasFieldHelp } from "@/features/forms/utils";
 import { unboundedAsNumber } from "@/lib/format-number";
 import { cn } from "@/lib/utils";
-import { Undo2Icon } from "@/ui/icons";
+import { ChartLineIcon, Undo2Icon } from "@/ui/icons";
 
 export interface ComponentGridProps
 	extends Pick<
@@ -115,6 +115,8 @@ export interface ComponentGridProps
 	// The `beside` columns as read-only outputs, which a write over a range skips.
 	besideFields?: readonly FieldDescription[];
 	nameNote?: (row: DraftRow) => ReactNode;
+	// A series cell's chip, which opens that one series.
+	onOpenSeries?: (row: DraftRow, field: FieldDescription) => void;
 	ref?: Ref<DataGridHandle>;
 }
 
@@ -470,6 +472,7 @@ export function ComponentGrid({
 	beside,
 	besideFields,
 	nameNote,
+	onOpenSeries,
 	rowClasses,
 	ref,
 	...grid
@@ -597,6 +600,11 @@ export function ComponentGrid({
 					}
 				: undefined;
 	}, [onEditRow, onDuplicateRow, onDeleteRows, onRestoreRow]);
+	const openSeries = useRef(onOpenSeries);
+	useLayoutEffect(() => {
+		openSeries.current = onOpenSeries;
+	}, [onOpenSeries]);
+	const opensSeries = onOpenSeries !== undefined;
 	const noted = useMemo(
 		() => nameNote !== undefined && rows.some((row) => nameNote(row) != null),
 		[rows, nameNote],
@@ -706,6 +714,18 @@ export function ComponentGrid({
 					const plain =
 						cell.kind === "none" ? (
 							<span className="text-foreground-faint">—</span>
+						) : cell.kind === "series" && opensSeries ? (
+							<button
+								type="button"
+								onClick={(event) => {
+									event.stopPropagation();
+									openSeries.current?.(data, field);
+								}}
+								className="inline-flex h-6 min-w-0 items-center gap-1.5 rounded-md border border-border-strong bg-card px-2 text-foreground-secondary text-xs outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+							>
+								<ChartLineIcon className="size-3.5 shrink-0" />
+								<span className="truncate">{cell.text}</span>
+							</button>
 						) : (
 							<span
 								className={cn(
@@ -860,6 +880,7 @@ export function ComponentGrid({
 		beside,
 		nameNote,
 		noted,
+		opensSeries,
 	]);
 
 	return (

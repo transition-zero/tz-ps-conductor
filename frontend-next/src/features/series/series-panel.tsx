@@ -1,0 +1,452 @@
+import { useLingui } from "@lingui/react/macro";
+import { useQuery } from "@tanstack/react-query";
+import type {
+	ComponentTypeDescription,
+	ExtendedFloat,
+	FieldDescription,
+} from "@tz-ps-conductor/sdk/generated/model";
+import { type Ref, useMemo, useRef } from "react";
+import {
+	DataGrid,
+	type DataGridColumn,
+	type DataGridHandle,
+} from "@/components/data-grid";
+import { PanelHeader } from "@/features/component-panel/panel-header";
+import { useTypeName } from "@/features/component-panel/use-type-name";
+import type { DraftRow } from "@/features/drafts/draft";
+import { seriesPart } from "@/features/drafts/record";
+import {
+	editedSeries,
+	extendedFloat,
+	fallbackOf,
+	type SeriesAddress,
+	seriesAt,
+} from "@/features/drafts/series-draft";
+import { useDraftRecord } from "@/features/drafts/use-draft-record";
+import { useVersionNumber } from "@/features/drafts/use-version-number";
+import { shortId } from "@/features/runs/utils";
+import { SeriesChart } from "@/features/series/series-chart";
+import {
+	type SeriesStatistics,
+	seriesQueryOptions,
+	seriesStatistics,
+} from "@/features/series/series-read";
+import { problemOf } from "@/lib/errors";
+import { shownNumber } from "@/lib/format-number";
+import { cn } from "@/lib/utils";
+import { Badge } from "@/ui/badge";
+import { Button } from "@/ui/button";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/ui/dropdown-menu";
+import { ChevronDown, CircleAlertIcon, Download } from "@/ui/icons";
+import { Skeleton } from "@/ui/skeleton";
+
+export interface SeriesPanelProps {
+	project: string;
+	network: string;
+	// The version the grid shows, which the panel reads at.
+	version: string;
+	// Set on an earlier version, which edits nothing.
+	earlier: boolean;
+	description: ComponentTypeDescription;
+	field: FieldDescription;
+	row: DraftRow;
+	// The series' length at `version`; undefined for a series only the draft holds.
+	savedSteps: number | undefined;
+	// The network's time axis, which a series only the draft holds runs along.
+	timesteps: readonly string[];
+	// The solve that wrote an output.
+	runId?: string | null;
+	headingId: string;
+	onClose: () => void;
+}
+
+interface ValueRow {
+	id: string;
+	label: string;
+	value: ExtendedFloat | undefined;
+}
+
+const HOUR = 3_600_000;
+
+const parsed = (label: string | undefined) =>
+	label === undefined ? Number.NaN : Date.parse(`${label.replace(" ", "T")}Z`);
+
+const hourly = (labels: readonly string[]) =>
+	parsed(labels[1]) - parsed(labels[0]) === HOUR;
+
+const asNumber = (value: ExtendedFloat | undefined) =>
+	value === undefined ? Number.NaN : Number(value);
+
+/** One series in the Components tab's side panel: its statistics, chart and values. */
+export function SeriesPanel({
+	project,
+	network,
+	version,
+	earlier,
+	description,
+	field,
+	row,
+	savedSteps,
+	timesteps,
+	runId,
+	headingId,
+	onClose,
+}: SeriesPanelProps) {
+	const { t, i18n } = useLingui();
+	const output = field.is_output;
+	const readOnly = earlier || output;
+	const component = row.key;
+	const typeName = useTypeName(
+		description.url_token,
+		description.component_type,
+	);
+	const read = useQuery({
+		...seriesQueryOptions({
+			project,
+			network,
+			type: description.url_token,
+			attribute: field.name,
+			component,
+			version,
+			steps: savedSteps ?? 0,
+			output,
+		}),
+		enabled: savedSteps !== undefined,
+	});
+	const record = useDraftRecord(project, network, !readOnly);
+	const draft = useMemo(() => {
+		const part = seriesPart(record);
+		const at: SeriesAddress = {
+			type: description.url_token,
+			attribute: field.name,
+			component,
+		};
+		const cells = seriesAt(part?.changes, at);
+		const values = seriesAt(part?.values, at);
+		return cells === undefined && values === undefined
+			? undefined
+			: { cells, values };
+	}, [record, description.url_token, field.name, component]);
+	const number = useVersionNumber(
+		project,
+		network,
+		readOnly ? version : undefined,
+	);
+	const saved = read.data?.values;
+	const labels =
+		read.data?.timesteps ?? (savedSteps === undefined ? timesteps : undefined);
+	const shown = useMemo(() => {
+		if (labels === undefined) return undefined;
+		if (draft === undefined) return saved ?? [];
+		const under =
+			draft.values === undefined
+				? saved
+				: Array.from(draft.values, extendedFloat);
+		return editedSeries(
+			under,
+			under?.length ?? labels.length,
+			fallbackOf(field, (row.saved ?? row.body)[field.name]),
+			draft.cells ?? {},
+		);
+	}, [labels, draft, saved, field, row]);
+	const statistics = useMemo(
+		() => (shown === undefined ? undefined : seriesStatistics(shown)),
+		[shown],
+	);
+	const chartSeries = useMemo(
+		() => [
+			{
+				label: field.name,
+				...(saved !== undefined && {
+					saved: Float64Array.from(saved, asNumber),
+				}),
+				...(draft !== undefined && { draft }),
+			},
+		],
+		[field.name, saved, draft],
+	);
+
+	const unitPart = field.unit === null ? [] : [field.unit];
+	const steps = shown?.length ?? savedSteps ?? timesteps.length;
+	const lengthText = hourly(labels ?? timesteps)
+		? t`${i18n.number(steps)} hourly steps`
+		: t`${i18n.number(steps)} steps`;
+	const versionText =
+		number === undefined ? undefined : t`Version ${i18n.number(number)}`;
+	const outputText =
+		runId == null
+			? undefined
+			: number === undefined
+				? t`Output of run ${shortId(runId)}`
+				: t`Output of run ${shortId(runId)}, version ${i18n.number(number)}`;
+	const subtitle = [
+		field.name,
+		...unitPart,
+		...(output
+			? outputText === undefined
+				? []
+				: [outputText]
+			: earlier
+				? versionText === undefined
+					? []
+					: [versionText]
+				: [lengthText]),
+	].join(" · ");
+
+	return (
+		<>
+			<PanelHeader
+				glyph={description.display.glyph}
+				title={row.body.name}
+				subtitle={subtitle}
+				tag={readOnly && <Badge variant="outline">{t`Read-only`}</Badge>}
+				typeName={typeName}
+				headingId={headingId}
+				onClose={onClose}
+			/>
+			<div className="flex min-h-0 flex-1 flex-col gap-3 px-4 py-3.5">
+				{read.isError ? (
+					<SeriesPanelFailed
+						error={read.error}
+						onRetry={() => void read.refetch()}
+					/>
+				) : shown === undefined ||
+					statistics === undefined ||
+					labels === undefined ? (
+					<SeriesPanelLoading />
+				) : (
+					<SeriesPanelBody
+						title={t`${field.name} of ${row.body.name}`}
+						field={field}
+						labels={labels}
+						values={shown}
+						statistics={statistics}
+						chartSeries={chartSeries}
+						fileName={`${component}-${field.name}`}
+						readOnly={readOnly}
+						earlier={earlier}
+					/>
+				)}
+			</div>
+		</>
+	);
+}
+
+function SeriesPanelBody({
+	title,
+	field,
+	labels,
+	values,
+	statistics,
+	chartSeries,
+	fileName,
+	readOnly,
+	earlier,
+}: {
+	title: string;
+	field: FieldDescription;
+	labels: readonly string[];
+	values: readonly (ExtendedFloat | undefined)[];
+	statistics: SeriesStatistics;
+	chartSeries: Parameters<typeof SeriesChart>[0]["series"];
+	fileName: string;
+	readOnly: boolean;
+	earlier: boolean;
+}) {
+	const { t } = useLingui();
+	const grid = useRef<DataGridHandle>(null);
+	return (
+		<>
+			<SeriesPanelStatistics statistics={statistics} />
+			<SeriesChart
+				title={title}
+				unit={field.unit}
+				labels={labels}
+				series={chartSeries}
+				height={200}
+			/>
+			<SeriesPanelValues
+				ref={grid}
+				field={field}
+				labels={labels}
+				values={values}
+			/>
+			<div className="-mx-4 -mb-3.5 flex shrink-0 flex-wrap items-center gap-2 border-t px-4 py-3">
+				{readOnly && (
+					<span className="text-foreground-secondary text-sm">
+						{earlier
+							? t`An earlier version is read-only.`
+							: t`An output is read-only.`}
+					</span>
+				)}
+				<span className={cn(readOnly && "ms-auto")}>
+					<DropdownMenu>
+						<DropdownMenuTrigger
+							render={<Button variant="outline" size="sm" />}
+						>
+							<Download />
+							{t`Download`}
+							<ChevronDown className="text-muted-foreground" />
+						</DropdownMenuTrigger>
+						<DropdownMenuContent align="end">
+							<DropdownMenuItem
+								onClick={() =>
+									grid.current?.exportCsv({ fileName, allColumns: true })
+								}
+							>
+								{t`CSV`}
+							</DropdownMenuItem>
+						</DropdownMenuContent>
+					</DropdownMenu>
+				</span>
+			</div>
+		</>
+	);
+}
+
+export function SeriesPanelStatistics({
+	statistics,
+}: {
+	statistics: SeriesStatistics;
+}) {
+	const { t, i18n } = useLingui();
+	const figure = (value: number | undefined) =>
+		value === undefined ? "—" : shownNumber(i18n, value);
+	const tiles: [string, string][] = [
+		[t`Length`, i18n.number(statistics.length)],
+		[t`Min`, figure(statistics.min)],
+		[t`Max`, figure(statistics.max)],
+		[t`Mean`, figure(statistics.mean)],
+		[t`NaN`, i18n.number(statistics.nan)],
+		[t`±Infinity`, i18n.number(statistics.infinite)],
+	];
+	return (
+		<dl className="m-0 grid shrink-0 grid-cols-3 gap-px overflow-hidden rounded-lg border bg-border">
+			{tiles.map(([term, shown]) => (
+				<div key={term} className="flex flex-col gap-px bg-card px-3 py-1.5">
+					<dt className="text-foreground-secondary text-xs">{term}</dt>
+					<dd className="m-0 text-sm tabular-nums">{shown}</dd>
+				</div>
+			))}
+		</dl>
+	);
+}
+
+export function SeriesPanelValues({
+	field,
+	labels,
+	values,
+	ref,
+}: {
+	field: FieldDescription;
+	labels: readonly string[];
+	values: readonly (ExtendedFloat | undefined)[];
+	ref?: Ref<DataGridHandle>;
+}) {
+	const { t, i18n } = useLingui();
+	const rows = useMemo(
+		() =>
+			values.map(
+				(value, index): ValueRow => ({
+					id: String(index),
+					label: labels[index] ?? "",
+					value,
+				}),
+			),
+		[labels, values],
+	);
+	const columns = useMemo(
+		(): DataGridColumn<ValueRow>[] => [
+			{
+				colId: "timestep",
+				headerName: t`timestep`,
+				exportHeader: "timestep",
+				valueGetter: ({ data }) => data?.label,
+				cellClass: "text-foreground-secondary",
+				sortable: false,
+				filter: false,
+				flex: 1,
+			},
+			{
+				colId: "value",
+				headerName: field.name,
+				exportHeader:
+					field.unit === null ? field.name : `${field.name} [${field.unit}]`,
+				valueGetter: ({ data }) => data?.value,
+				valueFormatter: ({ value }) =>
+					typeof value === "number"
+						? shownNumber(i18n, value)
+						: typeof value === "string"
+							? value === "NaN"
+								? value
+								: shownNumber(i18n, Number(value))
+							: "",
+				exportValue: (row) =>
+					row.value === undefined ? null : String(row.value),
+				numeric: true,
+				sortable: false,
+				filter: false,
+				flex: 1,
+			},
+		],
+		[field.name, field.unit, t, i18n],
+	);
+	return (
+		<div className="flex min-h-0 flex-1 flex-col">
+			<DataGrid<ValueRow>
+				ref={ref}
+				aria-label={t`Values of ${field.name}`}
+				look="sheet"
+				compact
+				columns={columns}
+				rows={rows}
+				rowId={rowIdOf}
+			/>
+		</div>
+	);
+}
+
+const rowIdOf = (row: ValueRow) => row.id;
+
+function SeriesPanelLoading() {
+	return (
+		<div aria-busy className="flex min-h-0 flex-1 flex-col gap-3">
+			<Skeleton className="h-28 shrink-0 rounded-lg" />
+			<Skeleton className="h-50 shrink-0 rounded-lg" />
+			<Skeleton className="min-h-0 flex-1 rounded-lg" />
+		</div>
+	);
+}
+
+function SeriesPanelFailed({
+	error,
+	onRetry,
+}: {
+	error: unknown;
+	onRetry: () => void;
+}) {
+	const { t } = useLingui();
+	const detail = problemOf(error)?.detail;
+	return (
+		<div
+			role="alert"
+			className="flex items-start gap-2.5 rounded-lg border border-destructive/35 bg-destructive/5 px-3 py-2.5 text-sm"
+		>
+			<CircleAlertIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
+			<div className="flex min-w-0 flex-1 flex-col gap-0.5">
+				<span className="font-semibold text-destructive">
+					{t`Could not read the series.`}
+				</span>
+				{detail && <span className="text-foreground-secondary">{detail}</span>}
+			</div>
+			<Button variant="outline" size="sm" onClick={onRetry}>
+				{t`Retry`}
+			</Button>
+		</div>
+	);
+}
