@@ -451,6 +451,22 @@ msgstr "{changes} on an earlier version"
 msgid "{changes} on v{draftedOn}"
 msgstr "{changes} on v{draftedOn}"
 
+#: src/features/shell/crumbs.tsx
+msgid "{chip} draft, open versions"
+msgstr "{chip} draft, open versions"
+
+#: src/features/shell/crumbs.tsx
+msgid "{chip}, open versions"
+msgstr "{chip}, open versions"
+
+#: src/features/shell/crumbs.tsx
+msgid "{chip}, read-only, open versions"
+msgstr "{chip}, read-only, open versions"
+
+#: src/features/shell/crumbs.tsx
+msgid "{chip}, stale draft, open versions"
+msgstr "{chip}, stale draft, open versions"
+
 #: src/features/runs/solve-advanced.tsx
 msgid "{chosen, plural, one {# set} other {# set}}"
 msgstr "{chosen, plural, one {# set} other {# set}}"
@@ -1080,11 +1096,6 @@ msgstr "{named} was not deleted: {why}"
 #: src/features/drafts/move-on-rename.ts
 msgid "{network} in {to} already had a draft in this browser, so the draft made in {from} was not moved."
 msgstr "{network} in {to} already had a draft in this browser, so the draft made in {from} was not moved."
-
-#. placeholder {0}: version.title
-#: src/features/networks/version-history.tsx
-msgid "{number}, {0}"
-msgstr "{number}, {0}"
 
 #: src/features/networks/utils.ts
 msgid "{only} at every snapshot"
@@ -5567,10 +5578,6 @@ msgstr "Stale"
 msgid "Stale draft"
 msgstr "Stale draft"
 
-#: src/features/shell/crumbs.tsx
-msgid "Stale draft, open versions"
-msgstr "Stale draft, open versions"
-
 #: src/features/drafts/stale-draft-band.tsx
 msgid "Stale draft."
 msgstr "Stale draft."
@@ -6495,22 +6502,6 @@ msgstr "variable"
 #: src/features/networks/network-facts.tsx
 msgid "Version"
 msgstr "Version"
-
-#: src/features/shell/crumbs.tsx
-msgid "Version {shown}, draft with {changes}, open versions"
-msgstr "Version {shown}, draft with {changes}, open versions"
-
-#: src/features/shell/crumbs.tsx
-msgid "Version {shown}, open versions"
-msgstr "Version {shown}, open versions"
-
-#: src/features/shell/crumbs.tsx
-msgid "Version {shown}, read-only, open versions"
-msgstr "Version {shown}, read-only, open versions"
-
-#: src/features/shell/crumbs.tsx
-msgid "Version {staleOn}, stale draft, open versions"
-msgstr "Version {staleOn}, stale draft, open versions"
 
 #: src/features/history/version-panel.tsx
 #: src/features/networks/version-history.tsx

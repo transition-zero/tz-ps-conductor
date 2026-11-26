@@ -679,7 +679,7 @@ test("renaming a project takes the drafts of its networks to the new name", asyn
 	);
 	expect(
 		await screen.findByRole("button", {
-			name: "Version 1, draft with 1 change, open versions",
+			name: "V1 · Draft · 1 change, open versions",
 		}),
 	).toBeVisible();
 });

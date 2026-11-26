@@ -148,7 +148,7 @@ async function rows() {
 async function row(number: number) {
 	const list = await screen.findByRole("list", { name: "Versions" });
 	return within(list).getByRole("button", {
-		name: `v${number}, Edit ${number}`,
+		name: new RegExp(`^v${number}, Edit ${number}, `),
 	});
 }
 
@@ -536,7 +536,7 @@ test("picking a row keeps its name and changes its description", async () => {
 	await userEvent.click(await row(3));
 
 	// Assert
-	expect(await row(3)).toHaveAccessibleName("v3, Edit 3");
+	expect(await row(3)).toHaveAccessibleName("v3, Edit 3, 1 Nov");
 	expect(await row(3)).toHaveAccessibleDescription("Not run, Base, 1 Nov");
 });
 
@@ -556,11 +556,11 @@ test("the panel lists every version, newest first, whatever their numbers", asyn
 	const shown = await rows();
 	expect(shown).toHaveLength(5);
 	const expected = [
-		["v4, Edit 4", "Not run, current version, 5 Nov"],
-		["v5, Edit 5", "Not run, 4 Nov"],
-		["v2, Edit 2", "Not run, 3 Nov"],
-		["v3, Edit 3", "Not run, 2 Nov"],
-		["v1, Edit 1", "Not run, 1 Nov"],
+		["v4, Edit 4, 5 Nov", "Not run, current version, 5 Nov"],
+		["v5, Edit 5, 4 Nov", "Not run, 4 Nov"],
+		["v2, Edit 2, 3 Nov", "Not run, 3 Nov"],
+		["v3, Edit 3, 2 Nov", "Not run, 2 Nov"],
+		["v1, Edit 1, 1 Nov", "Not run, 1 Nov"],
 	];
 	shown.forEach((each, index) => {
 		const [name, description] = expected[index] as [string, string];
@@ -1024,7 +1024,7 @@ function joinsOf(button: HTMLElement) {
 async function recordedRow(name: string) {
 	return within(
 		await screen.findByRole("list", { name: "Versions" }),
-	).getByRole("button", { name });
+	).getByRole("button", { name: new RegExp(`^${name}, `) });
 }
 
 test("two versions with one number sit on their own lanes and are picked by id", async () => {
@@ -1296,13 +1296,13 @@ test("mockup 7's hand-written list draws its lanes, joins, tokens and notes", as
 	// Assert
 	const shown = await rows();
 	expect(shown.map((each) => each.getAttribute("aria-label"))).toEqual([
-		"v8, Restore v5",
-		"v7, Solve results",
-		"v6, Tighten Z1_4",
-		"v6, Solve results",
-		"v5, Solve results",
-		"v4, Add carriers",
-		"v3, Solve results",
+		"v8, Restore v5, restored from v5, 18 Nov",
+		"v7, Solve results, 17 Nov",
+		"v6, Tighten Z1_4, 12 Nov",
+		"v6, Solve results, overtaken, 12 Nov",
+		"v5, Solve results, 30 Oct",
+		"v4, Add carriers, 29 Oct",
+		"v3, Solve results, 28 Oct",
 	]);
 	expect(shown[3]).toHaveAccessibleDescription(
 		"Succeeded, Base, 12 Nov, overtaken, lane 2",
