@@ -1070,7 +1070,7 @@ test("a window beyond the slice held draws, and tables, from the whole period wh
 	await act(async () => release());
 });
 
-test("a resize keeps the whole period's answer until the new one lands, so a pan past the slice still draws from it", async () => {
+test("a resize keeps the whole period's answer until the new one lands, so a pan past the slice still draws, and tables, from it", async () => {
 	// Arrange
 	current = {
 		...current,
@@ -1090,6 +1090,10 @@ test("a resize keeps the whole period's answer until the new one lands, so a pan
 	await within(chart).findByRole("img", {
 		name: "Nodal prices over time by bus",
 	});
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Show data" }),
+	);
+	await within(chart).findByRole("table");
 	await userEvent.click(
 		within(chart).getByRole("button", { name: /^Time window/ }),
 	);
@@ -1121,6 +1125,11 @@ test("a resize keeps the whole period's answer until the new one lands, so a pan
 	const readout = chart.querySelector('[data-slot="chart-readout"]');
 	expect(readout).toHaveTextContent("2011-01-02");
 	expect(readout).not.toHaveTextContent("2011-01-01");
+	await waitFor(() =>
+		expect(
+			texts(within(within(chart).getByRole("table")).getAllByRole("rowheader")),
+		).toEqual(["2011-01-02 00:00"]),
+	);
 	await act(async () => {
 		for (const release of held) release();
 	});
@@ -1527,7 +1536,7 @@ test("a Customise change in full view shows on the card in the list", async () =
 	await within(listed).findByText("Average of p_nom by carrier");
 });
 
-test("the table prints a small value in full beside a measured 0", async () => {
+test("the table prints a small value in full beside a measured 0, and others to 3 decimals", async () => {
 	// Arrange
 	respond = (body) =>
 		body.expression === "Generator.p_nom" && body.group_by?.join() === "carrier"
@@ -1536,12 +1545,14 @@ test("the table prints a small value in full beside a measured 0", async () => {
 					keys: [
 						{
 							by: "carrier",
-							values: ["wind", "gas"],
-							total: 2,
+							values: ["wind", "gas", "coal"],
+							total: 3,
 							has_other: false,
 						},
 					],
-					series: [{ groups: [], values: [0.0004, 0], negative: null }],
+					series: [
+						{ groups: [], values: [0.0004, 0, 3166.98030901], negative: null },
+					],
 				}
 			: answer(body);
 	await renderWithRouter({ initialLocation: PAGE });
@@ -1554,7 +1565,11 @@ test("the table prints a small value in full beside a measured 0", async () => {
 
 	// Assert
 	const table = await within(chart).findByRole("table");
-	expect(texts(within(table).getAllByRole("cell"))).toEqual(["0.0004", "0"]);
+	expect(texts(within(table).getAllByRole("cell"))).toEqual([
+		"0.0004",
+		"0",
+		"3,166.98",
+	]);
 });
 
 test("Show data controls its region before the table can be read", async () => {
@@ -1810,10 +1825,66 @@ test("a Customise change asks the table for the new chart, and shows none of the
 	);
 	const changed = await card("p_nom by carrier");
 	await waitFor(() =>
-		expect(within(changed).queryAllByRole("cell", { hidden: true })).toEqual(
-			[],
-		),
+		expect(
+			within(changed).queryByRole("status", { name: "Loading data" }),
+		).toBeNull(),
 	);
+	expect(within(changed).queryAllByRole("cell", { hidden: true })).toEqual([]);
+});
+
+// The table's own request for Installed capacity: no limit on the carriers.
+const installedTable = (body: ValueQuery) =>
+	body.expression === "Generator.p_nom" &&
+	body.group_by?.join() === "carrier" &&
+	body.limits?.carrier === undefined;
+
+test("a table with no values says there is nothing to chart", async () => {
+	// Arrange
+	respond = (body) =>
+		installedTable(body) ? { ...answer(body), series: [] } : answer(body);
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+	await within(chart).findByRole("img", {
+		name: "Installed capacity by carrier",
+	});
+
+	// Act
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Show data" }),
+	);
+
+	// Assert
+	await within(chart).findByText("Nothing to chart");
+	expect(chart).toHaveTextContent("No component gives this formula a value.");
+	expect(within(chart).queryByRole("table")).toBeNull();
+});
+
+test("a table the language refuses shows its message, with no Try again", async () => {
+	// Arrange
+	respond = (body) => {
+		if (installedTable(body))
+			throw problem(
+				422,
+				"/problems/invalid-derived-values",
+				"p_nom is divided by zero.",
+			);
+		return answer(body);
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+	await within(chart).findByRole("img", {
+		name: "Installed capacity by carrier",
+	});
+
+	// Act
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Show data" }),
+	);
+
+	// Assert
+	await within(chart).findByText("This formula could not be worked out");
+	expect(chart).toHaveTextContent("p_nom is divided by zero.");
+	expect(within(chart).queryByRole("button", { name: "Try again" })).toBeNull();
 });
 
 test("a faceted chart in full view asks for up to 40 panels", async () => {
