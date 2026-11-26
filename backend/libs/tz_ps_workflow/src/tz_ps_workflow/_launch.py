@@ -103,7 +103,13 @@ def run_workflow(
 def _build_handle(store: WorkflowRunStore, run_id: str) -> WorkflowRun:
     """A handle to a run this call did not start, read from storage, as a retry under a key
     the store already holds gets."""
-    return WorkflowRun(run_id, store, lambda: _load_contents(store, run_id), find_run_end(run_id))
+    return WorkflowRun(
+        run_id,
+        store,
+        StepPreviews(run_id, get_object_store()),
+        lambda: _load_contents(store, run_id),
+        find_run_end(run_id),
+    )
 
 
 def get_workflow_run(run_id: str) -> WorkflowRun:
