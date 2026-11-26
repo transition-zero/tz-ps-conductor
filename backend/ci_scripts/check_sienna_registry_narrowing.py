@@ -115,7 +115,7 @@ class _Comparison:
     def _compare_types(self, old: dict[str, Any], new: dict[str, Any], path: str) -> None:
         if "type" not in new:
             return
-        before, after = _types(old), _types(new)
+        before, after = _find_types(old), _find_types(new)
         if before is None:
             self._flag("NARROWED", path, f"now accepts only {sorted(after)}")
             return
@@ -126,10 +126,10 @@ class _Comparison:
             self._flag("NARROWED", path, f"no longer accepts {sorted(lost)}")
 
     def _compare_values(self, old: dict[str, Any], new: dict[str, Any], path: str) -> None:
-        after = _allowed(new)
+        after = _find_allowed_values(new)
         if after is None:
             return
-        before = _allowed(old)
+        before = _find_allowed_values(old)
         if before is None:
             self._flag("NARROWED", path, f"now accepts only {after}")
             return
@@ -163,12 +163,26 @@ class _Comparison:
                 self.compare(body, new_properties[name], f"{path}.{name}")
         for name in sorted(set(new.get("required", ())) - set(old.get("required", ()))):
             self._flag("NOW REQD", f"{path}.{name}", "a stored value without it fails")
-        if old.get("additionalProperties", True) is not False and (
-            new.get("additionalProperties") is False
-        ):
+        self._compare_other_properties(old, new, path)
+        if "items" in new:
+            if "items" in old:
+                self.compare(old["items"], new["items"], f"{path}[]")
+            else:
+                self._flag("NARROWED", f"{path}[]", "now constrains every item")
+
+    def _compare_other_properties(
+        self, old: dict[str, Any], new: dict[str, Any], path: str
+    ) -> None:
+        before = old.get("additionalProperties", True)
+        after = new.get("additionalProperties", True)
+        if before is False or after is True:
+            return
+        if after is False:
             self._flag("NARROWED", path, "no longer accepts other properties")
-        if "items" in old and "items" in new:
-            self.compare(old["items"], new["items"], f"{path}[]")
+        elif isinstance(before, dict):
+            self.compare(before, after, f"{path}.*")
+        else:
+            self._flag("NARROWED", f"{path}.*", "now constrains every other property")
 
     def _compare_branches(self, old: dict[str, Any], new: dict[str, Any], path: str) -> None:
         for keyword in ("oneOf", "anyOf"):
@@ -180,11 +194,13 @@ class _Comparison:
             self._compare_branch_list(old[keyword], new[keyword], f"{path}.{keyword}")
 
     def _compare_branch_list(self, before: list[Any], after: list[Any], path: str) -> None:
-        if len(after) == len(before):
-            for position, (left, right) in enumerate(zip(before, after, strict=True)):
-                self.compare(left, right, f"{path}[{position}]")
-            return
-        lost = [branch for branch in before if branch not in after]
+        lost = []
+        for position, branch in enumerate(before):
+            match = _find_matching_branch(branch, position, before, after)
+            if match is None:
+                lost.append(branch)
+            else:
+                self.compare(branch, match, f"{path}[{position}]")
         if lost:
             self._flag("NARROWED", path, f"lost {json.dumps(lost)}")
 
@@ -199,14 +215,39 @@ class _Comparison:
                 )
 
 
-def _types(node: Mapping[str, Any]) -> set[str] | None:
+def _find_matching_branch(
+    branch: Any, position: int, before: list[Any], after: list[Any]
+) -> Any | None:
+    # A branch that names a definition keeps its identity through a reorder or an added
+    # branch, so it is compared with the branch naming the same definition, and a
+    # narrowing inside that definition is still found. An inline branch has no name: it
+    # matches an equal branch, or the one at its place when the count is unchanged.
+    if isinstance(branch, dict) and "$ref" in branch:
+        return next(
+            (
+                candidate
+                for candidate in after
+                if isinstance(candidate, dict) and candidate.get("$ref") == branch["$ref"]
+            ),
+            None,
+        )
+    if branch in after:
+        return branch
+    if len(after) == len(before):
+        candidate = after[position]
+        if not (isinstance(candidate, dict) and "$ref" in candidate):
+            return candidate
+    return None
+
+
+def _find_types(node: Mapping[str, Any]) -> set[str] | None:
     declared = node.get("type")
     if declared is None:
         return None
     return {declared} if isinstance(declared, str) else set(declared)
 
 
-def _allowed(node: Mapping[str, Any]) -> list[Any] | None:
+def _find_allowed_values(node: Mapping[str, Any]) -> list[Any] | None:
     if "const" in node:
         return [node["const"]]
     enum = node.get("enum")

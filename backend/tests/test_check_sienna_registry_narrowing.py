@@ -98,6 +98,18 @@ def _narrow_a_reference(document: dict[str, Any]) -> None:
     document["modelled_types"]["Arc"]["references"]["from_id"]["targets"] = ["ACBus"]
 
 
+def _narrow_a_branch_and_add_another(document: dict[str, Any]) -> None:
+    del document["definitions"]["ThermalGenerationCost"]["properties"]["cost_type"]
+    _properties(document, "ThermalStandard")["operation_cost"]["oneOf"].append(
+        {"$ref": "#/definitions/StorageCost"}
+    )
+
+
+def _constrain_every_other_property(document: dict[str, Any]) -> None:
+    schema = document["modelled_types"]["ThermalStandard"]["schema"]
+    schema["additionalProperties"] = {"type": "number"}
+
+
 @pytest.mark.parametrize(
     ("change", "named"),
     [
@@ -109,6 +121,8 @@ def _narrow_a_reference(document: dict[str, Any]) -> None:
         (_change_a_unit_beside_a_reference, "ThermalStandard.active_power_limits"),
         (_remove_a_modelled_type, "HydroDispatch"),
         (_narrow_a_reference, "Arc.from_id"),
+        (_narrow_a_branch_and_add_another, "ThermalStandard.operation_cost"),
+        (_constrain_every_other_property, "ThermalStandard.*"),
     ],
 )
 def test_each_kind_of_narrowing_is_refused(
@@ -118,6 +132,31 @@ def test_each_kind_of_narrowing_is_refused(
 
     assert exit_code == 1
     assert blocking and all(named in line for line in blocking), blocking
+
+
+def _build_document(attribute: dict[str, Any]) -> dict[str, Any]:
+    schema = {"type": "object", "properties": {"rating": attribute}}
+    return {"modelled_types": {"ThermalStandard": {"schema": schema}}}
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ({"type": "array"}, {"type": "array", "items": {"type": "number"}}),
+        (
+            {"type": "object", "additionalProperties": {"type": ["number", "string"]}},
+            {"type": "object", "additionalProperties": {"type": "number"}},
+        ),
+    ],
+    ids=["items-added", "other-properties-narrowed"],
+)
+def test_a_narrowed_item_or_other_property_is_refused(
+    before: dict[str, Any], after: dict[str, Any]
+) -> None:
+    blocking, _ = _check().compare(_build_document(before), _build_document(after))
+
+    assert len(blocking) == 1
+    assert "ThermalStandard.rating" in blocking[0]
 
 
 def test_a_widening_bump_passes(tmp_path: Path) -> None:
@@ -132,6 +171,13 @@ def test_a_widening_bump_passes(tmp_path: Path) -> None:
     exit_code, blocking = _compare(tmp_path, widen)
 
     assert (exit_code, blocking) == (0, [])
+
+
+def test_a_reordering_bump_passes(tmp_path: Path) -> None:
+    def reorder(document: dict[str, Any]) -> None:
+        _properties(document, "ThermalStandard")["operation_cost"]["oneOf"].reverse()
+
+    assert _compare(tmp_path, reorder) == (0, [])
 
 
 def test_an_unchanged_artefact_passes(tmp_path: Path) -> None:

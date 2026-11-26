@@ -143,14 +143,36 @@ def test_the_artefact_describes_thirteen_types_in_full_and_every_other_types_ref
     assert "ACBus" in modelled["Arc"]["references"]["from_id"]["targets"]
 
 
-def test_an_integer_attribute_with_no_reference_decision_is_refused() -> None:
+def _build_schemas(properties: dict[str, Any]) -> Any:
+    generator = _generator()
+    files: dict[str, Any] = {
+        f"openapi-{group}.json": {"components": {"schemas": {}}} for group in generator._GROUPS
+    }
+    files["openapi-core.json"]["components"]["schemas"]["ThermalStandard"] = {
+        "$ref": "core.json#/ThermalStandard"
+    }
+    files["core.json"] = {
+        "ThermalStandard": {"properties": {"id": {"type": "integer"}, **properties}},
+        "Feeder": {"type": "integer"},
+    }
+    return generator._Schemas(files)
+
+
+@pytest.mark.parametrize(
+    "feeder",
+    [{"type": "integer"}, {"$ref": "#/Feeder"}, {"allOf": [{"$ref": "#/Feeder"}]}],
+    ids=["declared", "through-a-reference", "through-all-of"],
+)
+def test_an_integer_attribute_with_no_reference_decision_is_refused(
+    feeder: dict[str, Any],
+) -> None:
     # Arrange
     generator = _generator()
-    schema = {"properties": {"id": {"type": "integer"}, "feeder": {"type": "integer"}}}
+    schemas = _build_schemas({"feeder": feeder})
 
     # Act / Assert
     with pytest.raises(generator.RegistryError, match=r"ThermalStandard\.feeder"):
-        generator.list_references("ThermalStandard", schema)
+        generator.list_references("ThermalStandard", schemas)
 
 
 def test_a_reference_decision_naming_no_attribute_is_refused(
@@ -190,7 +212,7 @@ def _write_edited_copy(tmp_path: Path, *, rehash: bool) -> Path:
     ]
     active_power["description"] = "Edited by hand."
     if rehash:
-        document["content_hash"] = generator.content_hash(document)
+        document["content_hash"] = generator.hash_content(document)
     edited = tmp_path / "sienna.gen.json"
     edited.write_text(generator.render(document), encoding="utf-8")
     return edited

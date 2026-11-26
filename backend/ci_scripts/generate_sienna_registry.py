@@ -220,6 +220,9 @@ NOT_REFERENCES = frozenset(
         "input_code_1",
         "input_code_2",
         "switch",
+        # A market bid's clearing style, an integer enum.
+        "curve_multistep",
+        "curve_style",
     }
 )
 
@@ -227,7 +230,7 @@ Target = tuple[str, str]
 
 
 class RegistryError(RuntimeError):
-    """Raised when the registry cannot be generated."""
+    pass
 
 
 def _expected_sha256(asset: Path) -> str:
@@ -325,7 +328,7 @@ class _Schemas:
             node = node[token.replace("~1", "/").replace("~0", "~")]
         return node
 
-    def name_of(self, base: str, reference: str) -> str:
+    def get_name(self, base: str, reference: str) -> str:
         target = _resolve(base, reference)
         if target not in self.names:
             raise RegistryError(f"{reference} in {base} names a schema no index file declares")
@@ -369,7 +372,7 @@ class _Rewriter:
         return copied
 
     def _point(self, base: str, reference: str) -> str:
-        name = self.schemas.name_of(base, reference)
+        name = self.schemas.get_name(base, reference)
         if name not in self.definitions and name not in self._pending:
             self._pending.append(name)
         return f"#/definitions/{name}"
@@ -383,12 +386,31 @@ class _Rewriter:
         return dict(sorted(self.definitions.items()))
 
 
-def _holds_integer(body: Mapping[str, Any]) -> bool:
+def _holds_integer(
+    body: Mapping[str, Any], base: str, schemas: _Schemas, seen: frozenset[Target] = frozenset()
+) -> bool:
+    if "$ref" in body:
+        target = _resolve(base, body["$ref"])
+        definition = schemas.read(target)
+        if (
+            target not in seen
+            and isinstance(definition, dict)
+            and _holds_integer(definition, target[0], schemas, seen | {target})
+        ):
+            return True
     declared = body.get("type")
     if declared == "integer" or (isinstance(declared, list) and "integer" in declared):
         return True
-    branches = [body.get("items"), *body.get("anyOf", ()), *body.get("oneOf", ())]
-    return any(isinstance(branch, dict) and _holds_integer(branch) for branch in branches)
+    branches = [
+        body.get("items"),
+        *body.get("allOf", ()),
+        *body.get("anyOf", ()),
+        *body.get("oneOf", ()),
+    ]
+    return any(
+        isinstance(branch, dict) and _holds_integer(branch, base, schemas, seen)
+        for branch in branches
+    )
 
 
 def _find_targets(type_name: str, attribute: str) -> tuple[str, ...] | str | None:
@@ -405,10 +427,15 @@ def _find_targets(type_name: str, attribute: str) -> tuple[str, ...] | str | Non
     )
 
 
-def list_references(type_name: str, schema: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+def list_references(type_name: str, schemas: _Schemas) -> dict[str, dict[str, Any]]:
+    target = schemas.targets[type_name]
     references: dict[str, dict[str, Any]] = {}
-    for attribute, body in (schema.get("properties") or {}).items():
-        if attribute == "id" or not isinstance(body, dict) or not _holds_integer(body):
+    for attribute, body in (schemas.read(target).get("properties") or {}).items():
+        if (
+            attribute == "id"
+            or not isinstance(body, dict)
+            or not _holds_integer(body, target[0], schemas)
+        ):
             continue
         targets = _find_targets(type_name, attribute)
         if targets is not None:
@@ -454,7 +481,7 @@ def _describe_modelled(
         "groups": groups,
         "file": target[0],
         "schema": rewriter.rewrite(schema, target[0]),
-        "references": list_references(name, schema),
+        "references": list_references(name, schemas),
         "outputs": {
             attribute: {"unit": unit, "description": description}
             for attribute, (unit, description) in OUTPUTS.get(name, {}).items()
@@ -468,13 +495,13 @@ def _describe_others(
     return {
         name: {
             "groups": groups[name],
-            "references": list_references(name, schemas.read(schemas.targets[name])),
+            "references": list_references(name, schemas),
         }
         for name in names
     }
 
 
-def content_hash(registry: Mapping[str, Any]) -> str:
+def hash_content(registry: Mapping[str, Any]) -> str:
     """The sha256 of the registry's canonical JSON, excluding the hash itself."""
     payload = {key: value for key, value in registry.items() if key != "content_hash"}
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
@@ -508,7 +535,7 @@ def build_registry(asset: Path) -> dict[str, Any]:
         "other_types": _describe_others(others, schemas, groups),
         "definitions": rewriter.gather_definitions(),
     }
-    registry["content_hash"] = content_hash(registry)
+    registry["content_hash"] = hash_content(registry)
     return registry
 
 
@@ -554,7 +581,7 @@ def check(registry: Mapping[str, Any]) -> int:
     document = json.loads(current)
     version = registry["source"]["sienna_schema_version"]
     drift = find_first_difference(registry, document)
-    if document.get("content_hash") != content_hash(document):
+    if document.get("content_hash") != hash_content(document):
         print(
             f"{OUTPUT}: the content hash does not match its content, so it was edited by hand, "
             f"first at {drift}. Run `make sienna-registry` rather than editing it."
