@@ -26,7 +26,9 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { cellControl, OWN_CLICK } from "@/components/data-grid/cell-control";
 import {
+	colIdOf,
 	onCellItself,
 	TICKED_CELL_CLASS,
 } from "@/components/data-grid/cell-range";
@@ -170,6 +172,10 @@ export interface DataGridProps<TRow> {
 	// already ends at its last row.
 	foot?: ReactNode;
 	onSelectionChange?: (rows: TRow[]) => void;
+	// A row that details the one above it, such as one of its cells: it has no tick box,
+	// ticking every row passes it by, and a paste, fill or clear writes past it. Pass a
+	// module constant or a memoised function.
+	detailRow?: (row: TRow) => boolean;
 	// The ticked rows the grid shows, after each tick, filter or change of rows.
 	onShownSelectionChange?: (rows: TRow[]) => void;
 	// The ids of the ticked rows, held by the page. New rows and a sort then keep their
@@ -253,10 +259,6 @@ function focusOn<TRow>(
 
 const DEFAULT_COLUMN = { sortable: true, resizable: true, minWidth: 100 };
 
-// A click on one of these does its own thing, and does not open the row.
-const OWN_CLICK =
-	"a, button, input, select, textarea, label, [role=button], [role=checkbox], [role=switch], [role=menuitem], [col-id=ag-Grid-SelectionColumn]";
-
 // Pass `columns` as a module constant or a memoised array: a new array on every
 // render re-applies the column definitions and resets sort and width.
 // `fitRows` renders every row with no scroll of its own, so keep it to short lists.
@@ -284,6 +286,7 @@ export function DataGrid<TRow>({
 	noRows,
 	foot,
 	onSelectionChange,
+	detailRow,
 	onShownSelectionChange,
 	selected,
 	focusCell,
@@ -303,12 +306,16 @@ export function DataGrid<TRow>({
 	const localeText = useGridLocaleText();
 	const scope = useId();
 	const identified = useMemo(() => withColumnIds(columns), [columns]);
+	const openerOf = (colId: string) =>
+		leafColumns(identified).find((column) => columnId(column) === colId)
+			?.onOpen;
 	const grid = useRef<AgGridReact<TRow>>(null);
 	const gridApi = useCallback(() => grid.current?.api, []);
 	const range = useCellRange({
 		api: gridApi,
 		enabled: cellRange,
 		columns: leafColumns(identified),
+		detailRow,
 		onCopied: (cells, copied) =>
 			toast.add(
 				copied
@@ -346,6 +353,18 @@ export function DataGrid<TRow>({
 		[range.selected],
 	);
 	const ticking = onSelectionChange !== undefined;
+	const rowSelection = useMemo(
+		() =>
+			detailRow === undefined
+				? ROW_SELECTION
+				: {
+						...ROW_SELECTION,
+						isRowSelectable: ({ data }: IRowNode<TRow>) =>
+							data !== undefined && !detailRow(data),
+						hideDisabledCheckboxes: true,
+					},
+		[detailRow],
+	);
 	const tickOnlyInCell = ticking && (cellRange || look === "sheet");
 	const defaultColumn = useMemo(
 		() =>
@@ -649,13 +668,22 @@ export function DataGrid<TRow>({
 			onPaste={
 				paste &&
 				((event) => {
-					const target = range.pasteTarget();
 					if (
-						target === undefined ||
 						!inCell(event.target) ||
 						typingIn(event.target) ||
 						range.editing()
 					) {
+						return;
+					}
+					const target = range.pasteTarget();
+					if (target === undefined) {
+						if (range.anchoredOnDetail()) {
+							event.preventDefault();
+							toast.add({
+								title: t`This row takes no paste.`,
+								type: "warning",
+							});
+						}
 						return;
 					}
 					event.preventDefault();
@@ -743,7 +771,7 @@ export function DataGrid<TRow>({
 				}}
 				rowSelection={
 					onSelectionChange
-						? ROW_SELECTION
+						? rowSelection
 						: selectOnArrival === undefined
 							? undefined
 							: ONE_ROW
@@ -805,20 +833,41 @@ export function DataGrid<TRow>({
 					onRowOpen &&
 					(({ data, event }: RowClickedEvent<TRow>) => {
 						const target = event?.target;
+						const colId =
+							target instanceof Element
+								? colIdOf(target.closest("[col-id]"))
+								: undefined;
 						if (
 							data !== undefined &&
-							!(target instanceof Element && target.closest(OWN_CLICK))
+							!(target instanceof Element && target.closest(OWN_CLICK)) &&
+							(colId == null || openerOf(colId) === undefined)
 						) {
 							onRowOpen(data);
 						}
 					})
 				}
+				onCellDoubleClicked={({ column, data, event }) => {
+					const target = event?.target;
+					if (
+						data === undefined ||
+						data === null ||
+						(target instanceof Element && target.closest(OWN_CLICK))
+					) {
+						return;
+					}
+					openerOf(column.getColId())?.(data);
+				}}
 				// The keyboard's row click: Enter on a cell follows its link or button,
 				// or moves focus into its other control, before it opens the row. A
 				// control taken out of the tab order is not the cell's to press. Shift+F10
 				// or the menu key opens the cell's own menu, though it is out of the tab
 				// order, in place of the range menu.
-				onCellKeyDown={({ api, data, event }: CellKeyDownEvent<TRow>) => {
+				onCellKeyDown={({
+					api,
+					column,
+					data,
+					event,
+				}: CellKeyDownEvent<TRow>) => {
 					const target = event?.target;
 					if (
 						onSelectionChange &&
@@ -850,17 +899,15 @@ export function DataGrid<TRow>({
 					) {
 						return;
 					}
-					const control = [...target.querySelectorAll(OWN_CLICK)].find(
-						(each) => each.getAttribute("tabindex") !== "-1",
-					);
-					if (control instanceof HTMLElement) {
+					const control = cellControl(target);
+					if (control !== undefined) {
 						if (control.matches("a, button")) {
 							control.click();
 						} else {
 							control.focus();
 						}
 					} else if (data !== undefined) {
-						onRowOpen?.(data);
+						(openerOf(column.getColId()) ?? onRowOpen)?.(data);
 					}
 				}}
 			/>
@@ -872,6 +919,7 @@ export function DataGrid<TRow>({
 		<RangeMenu
 			area={area}
 			current={range.current}
+			writableCurrent={range.writableCurrent}
 			press={range.press}
 			pasteTarget={range.pasteTarget}
 			onCopy={() => range.copy(false)}

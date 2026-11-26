@@ -24,6 +24,7 @@ import {
 	referenceRowsQueryOptions,
 	typedFields,
 } from "@/features/components/utils";
+import { CUSTOM_CONSTRAINTS } from "@/features/constraints/constants";
 import {
 	currentName,
 	type DeleteEntry,
@@ -61,6 +62,12 @@ import { isApiNotFound, problemOf } from "@/lib/errors";
 import { own } from "@/lib/own";
 
 type Place = { project: string; name: string };
+
+const NO_REFERENCES: RenameScope = {
+	incoming: [],
+	componentType: "",
+	savedOf: () => undefined,
+};
 
 // The rows read again after a version retired under the read: on storage that keeps
 // one version, a newer save retires the one just read.
@@ -434,6 +441,14 @@ export async function readRebase(
 			);
 			signal?.throwIfAborted();
 			const components = new Map(pages);
+			// Custom constraints are planned as entries of their own type, read from the
+			// network, which nothing names.
+			const constraintEntries = record.constraints ?? [];
+			if (constraintEntries.length > 0)
+				components.set(
+					CUSTOM_CONSTRAINTS,
+					(network.constraints ?? []) as unknown as ComponentBody[],
+				);
 			const typedFieldsOf = new Map(
 				typed.map(({ type, fields }) => [type, fields]),
 			);
@@ -465,7 +480,9 @@ export async function readRebase(
 				signal,
 			);
 			const rebase = planRebase(
-				record,
+				constraintEntries.length === 0
+					? record
+					: { ...record, entries: [...record.entries, ...constraintEntries] },
 				{
 					target,
 					axis: axisFingerprint(timesteps),
@@ -476,15 +493,26 @@ export async function readRebase(
 					componentTypes: new Map(
 						typed.map(({ type, componentType }) => [type, componentType]),
 					),
-					scopes: await renameScopes(
-						queryClient,
-						{ ...place, framework: network.framework },
-						{ baseVersion: target, entries: record.entries },
-						components,
-					),
+					scopes: new Map([
+						...(await renameScopes(
+							queryClient,
+							{ ...place, framework: network.framework },
+							{ baseVersion: target, entries: record.entries },
+							components,
+						)),
+						...constraintEntries.map(
+							(entry) => [entryId(entry), NO_REFERENCES] as const,
+						),
+					]),
 					drafted,
 				},
-				landing,
+				[
+					...landing,
+					...landingDeletes(
+						{ entries: constraintEntries },
+						{ components, references, typed: typedFieldsOf, drafted },
+					),
+				],
 			);
 			signal?.throwIfAborted();
 			// A network cached since this read began may be newer than the plan's.

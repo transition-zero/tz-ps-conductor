@@ -5,6 +5,7 @@ import {
 } from "@tanstack/react-query";
 import { syntaxRefusal } from "@tz-ps-conductor/sdk/expressions/syntax";
 import type {
+	ComponentDraft,
 	Constraint,
 	ConstraintCheckProblem,
 	Network,
@@ -25,6 +26,7 @@ const CHECK_DELAY_MS = 400;
 function constraintCheckQueryOptions(
 	network: Pick<Network, "project" | "name" | "version_id">,
 	constraints: readonly Constraint[],
+	draft: ComponentDraft | undefined,
 ) {
 	const { project, name, version_id } = network;
 	return queryOptions({
@@ -34,12 +36,16 @@ function constraintCheckQueryOptions(
 			name,
 			version_id,
 			constraints,
+			draft ?? null,
 		],
 		queryFn: ({ signal }) =>
 			checkNetworkConstraints(
 				project,
 				name,
-				{ constraints: [...constraints] },
+				{
+					constraints: [...constraints],
+					...(draft === undefined ? {} : { draft }),
+				},
 				{ signal },
 			),
 		placeholderData: keepPreviousData,
@@ -70,9 +76,9 @@ const refusalOf = (expression: string) =>
 
 /**
  * The check of the constraint at `at` of `constraints` (`constraints.length` for a new
- * one) as `expression`, against the network's current version, which
- * `network.version_id` names so a new version asks again. An earlier version is read-only
- * and takes no check. What the browser finds
+ * one) as `expression`, against the network's saved version, which
+ * `network.version_id` names so a new version asks again, or `draft`'s component
+ * operations applied to it. An earlier version is read-only and takes no check. What the browser finds
  * from the registry is reported at once, and stands until the server, asked once the
  * text has held still, answers for this text.
  */
@@ -81,11 +87,13 @@ export function useConstraintCheck({
 	constraints,
 	at,
 	expression: given,
+	draft,
 }: {
 	network: Pick<Network, "project" | "name" | "framework" | "version_id">;
 	constraints: readonly Constraint[];
 	at: number;
 	expression: string;
+	draft?: ComponentDraft;
 }): ExpressionCheck {
 	// Checked as the textarea holds it, so positions fall where the box draws them.
 	const expression = given.replaceAll("\r\n", "\n");
@@ -98,7 +106,7 @@ export function useConstraintCheck({
 	const sendable =
 		placed && settled.trim() !== "" && refusalOf(settled) === undefined;
 	const check = useQuery({
-		...constraintCheckQueryOptions(network, sent),
+		...constraintCheckQueryOptions(network, sent, draft),
 		enabled: sendable,
 		// A failure shows at once; the next edit asks again.
 		retry: false,

@@ -23,8 +23,10 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
 	type KeyboardEvent,
+	type Ref,
 	useEffect,
 	useId,
+	useImperativeHandle,
 	useLayoutEffect,
 	useMemo,
 	useRef,
@@ -101,6 +103,29 @@ const EXAMPLES: Record<string, Record<ExpressionMode, string>> = {
  * An expression box: coloured by token, with completions from the framework's registry
  * as it is typed and on Ctrl+Space or Alt+Space.
  */
+export type ExpressionEditorProps = {
+	network: ExpressionNetwork;
+	mode: ExpressionMode;
+	label: string;
+	/** The key shown at the field's top right. */
+	attribute?: string;
+	required?: boolean;
+	value: string;
+	onBlur?: () => void;
+	/** The check of `value`; none for an expression that is only read. */
+	check?: ExpressionCheck;
+	/** What "Matches" previews a reference with; none hides it. */
+	preview?: ExpressionPreviewSource;
+	ref?: Ref<HTMLTextAreaElement>;
+} & (
+	| { readOnly?: false; onChange: (value: string) => void }
+	| {
+			/** Read, with "At the cursor", but neither typed into nor completed. */
+			readOnly: true;
+			onChange?: (value: string) => void;
+	  }
+);
+
 export function ExpressionEditor({
 	network,
 	mode,
@@ -112,27 +137,16 @@ export function ExpressionEditor({
 	onBlur,
 	check,
 	preview,
-}: {
-	network: ExpressionNetwork;
-	mode: ExpressionMode;
-	label: string;
-	/** The key shown at the field's top right. */
-	attribute?: string;
-	required?: boolean;
-	value: string;
-	onChange: (value: string) => void;
-	onBlur?: () => void;
-	/** The check of `value`; none for an expression that is only read. */
-	check?: ExpressionCheck;
-	/** What "Matches" previews a reference with; none hides it. */
-	preview?: ExpressionPreviewSource;
-}) {
+	readOnly = false,
+	ref,
+}: ExpressionEditorProps) {
 	const { t } = useLingui();
 	// A textarea holds and counts its text with LF line endings alone.
 	const value = given.replaceAll("\r\n", "\n");
 	const id = useId();
 	const listId = useId();
 	const box = useRef<HTMLTextAreaElement>(null);
+	useImperativeHandle(ref, () => box.current as HTMLTextAreaElement, []);
 	const pendingCursor = useRef<number | undefined>(undefined);
 	const [cursor, setCursor] = useState(value.length);
 	const [open, setOpen] = useState(false);
@@ -211,7 +225,7 @@ export function ExpressionEditor({
 
 	const write = (from: number, to: number, inserted: string, next: string) => {
 		if (!insertNatively(box.current, from, to, inserted)) {
-			onChange(next);
+			onChange?.(next);
 		}
 	};
 
@@ -285,7 +299,7 @@ export function ExpressionEditor({
 	};
 
 	const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-		if (event.nativeEvent.isComposing || event.keyCode === 229) {
+		if (readOnly || event.nativeEvent.isComposing || event.keyCode === 229) {
 			return;
 		}
 		if ((event.ctrlKey || event.altKey) && event.code === "Space") {
@@ -348,7 +362,7 @@ export function ExpressionEditor({
 						description={[
 							help,
 							shown === undefined ? undefined : t`For example ${shown}.`,
-							keys,
+							readOnly ? undefined : keys,
 						]
 							.filter(Boolean)
 							.join(" ")}
@@ -383,11 +397,16 @@ export function ExpressionEditor({
 					spellCheck={false}
 					autoComplete="off"
 					aria-required={required}
-					aria-autocomplete="list"
 					aria-describedby={`${id}-check ${id}-cursor ${id}-matches`}
-					aria-controls={showing ? listId : undefined}
-					aria-activedescendant={showing ? `${listId}-${active}` : undefined}
+					{...(!readOnly && {
+						"aria-autocomplete": "list",
+						"aria-controls": showing ? listId : undefined,
+						"aria-activedescendant": showing
+							? `${listId}-${active}`
+							: undefined,
+					})}
 					aria-invalid={invalid || undefined}
+					readOnly={readOnly}
 					className={cn(
 						BOX,
 						"field-sizing-content resize-none border-input aria-invalid:border-destructive bg-card text-transparent caret-foreground outline-none transition-colors placeholder:text-foreground-faint hover:border-foreground-faint focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25",
@@ -398,7 +417,7 @@ export function ExpressionEditor({
 						setCursor(event.target.selectionStart);
 						setChosen(undefined);
 						setOpen(true);
-						onChange(event.target.value);
+						onChange?.(event.target.value);
 					}}
 					onSelect={(event) => setCursor(event.currentTarget.selectionStart)}
 					onKeyDown={onKeyDown}

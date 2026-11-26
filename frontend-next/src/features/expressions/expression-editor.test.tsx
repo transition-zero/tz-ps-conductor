@@ -157,9 +157,15 @@ interface EditorProps {
 	mode?: ExpressionMode;
 	// Each key that reaches the editor's container, as "Control+Enter".
 	reached?: string[];
+	readOnly?: boolean;
 }
 
-function Editor({ initial = "", mode = "constraint", reached }: EditorProps) {
+function Editor({
+	initial = "",
+	mode = "constraint",
+	reached,
+	readOnly,
+}: EditorProps) {
 	const [value, setValue] = useState(initial);
 	const record = (event: KeyboardEvent) => {
 		const held = [
@@ -180,6 +186,7 @@ function Editor({ initial = "", mode = "constraint", reached }: EditorProps) {
 				required
 				value={value}
 				onChange={setValue}
+				readOnly={readOnly}
 			/>
 		</fieldset>
 	);
@@ -1991,6 +1998,48 @@ test("an error colours the box, not the text under it", async () => {
 	expect(screen.getByRole("region", { name: "Matches" })).toHaveClass(
 		"text-foreground",
 	);
+});
+
+test("a read-only box is a plain text box, and its ⓘ names no completion keys", async () => {
+	// Arrange
+	renderEditor({ initial: "sum(Generator.p) <= 10", readOnly: true });
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "About Expression" }),
+	);
+
+	// Assert
+	const box = screen.getByRole("textbox", { name: "Expression" });
+	expect(box).toHaveAttribute("readonly");
+	expect(box).not.toHaveAttribute("aria-autocomplete");
+	const help = await screen.findByRole("dialog");
+	expect(help).toHaveTextContent("A quantity, a comparison");
+	expect(help).not.toHaveTextContent("Space");
+});
+
+test("a read-only box takes no typing and offers no completions, and At the cursor still reads", async () => {
+	// Arrange
+	const { box } = renderEditor({
+		initial: "sum(Generator.p) <= 10",
+		readOnly: true,
+	});
+	await userEvent.click(box);
+
+	// Act
+	await userEvent.keyboard(
+		"{End} + 1{Home}{ArrowRight>14/}{Control>} {/Control}",
+	);
+
+	// Assert
+	expect(box).toHaveValue("sum(Generator.p) <= 10");
+	expect(box).toHaveAttribute("readonly");
+	expect(
+		screen.queryByRole("listbox", { name: "Completions" }),
+	).not.toBeInTheDocument();
+	await userEvent.keyboard("{Home}{ArrowRight>6/}");
+	const here = await screen.findByRole("region", { name: "At the cursor" });
+	await waitFor(() => expect(here).toHaveTextContent("Active power (MW)"));
 });
 
 test("a check the server fails reads Couldn't check without first retrying", async () => {

@@ -39,8 +39,12 @@ import {
 } from "@/features/components/import-dialog";
 import { ResultsBanner } from "@/features/components/results-banner";
 import { ResultsSwitch } from "@/features/components/results-switch";
+import {
+	TypeCard,
+	TypeCardHeader,
+	TypeCardSkeleton,
+} from "@/features/components/type-card";
 import { TypeList } from "@/features/components/type-list";
-import { TypeSwitcher } from "@/features/components/type-switcher";
 import { useAddWay } from "@/features/components/use-add-way";
 import { useColumnChoice } from "@/features/components/use-column-choice";
 import { useDeleteComponents } from "@/features/components/use-delete-components";
@@ -59,6 +63,7 @@ import {
 	defaultOutputs,
 	defaultStatistics,
 	deletedReferenceIn,
+	exportShown,
 	gridFields,
 	inDeclaredOrder,
 	isStatisticName,
@@ -74,6 +79,12 @@ import {
 	withOutputs,
 	withStatistics,
 } from "@/features/components/utils";
+import {
+	CUSTOM_CONSTRAINTS,
+	GLOBAL_CONSTRAINTS,
+} from "@/features/constraints/constants";
+import { CustomConstraints } from "@/features/constraints/custom-constraints";
+import { useGlobalConstraintResults } from "@/features/constraints/use-global-constraint-results";
 import {
 	type DraftRow,
 	findEntry,
@@ -103,20 +114,14 @@ import {
 	WindowDropTitle,
 } from "@/features/shell/window-drop";
 import { cn } from "@/lib/utils";
-import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
 import {
 	CopyIcon,
 	DownloadIcon,
 	Loader2Icon,
-	PanelLeftCloseIcon,
-	PanelLeftIcon,
-	SearchIcon,
 	Trash2Icon,
 	XIcon,
 } from "@/ui/icons";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
-import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
 
 const NO_SERIES: TypeSeries = {};
@@ -230,13 +235,22 @@ export function ComponentsPage({
 					listHidden ? "lg:ps-4" : "lg:ps-0",
 				)}
 			>
-				<ComponentsPageCard
-					key={`${project}/${name}/${version ?? ""}/${type}`}
-					project={project}
-					name={name}
-					version={version}
-					type={type}
-				/>
+				{type === CUSTOM_CONSTRAINTS ? (
+					<CustomConstraints
+						key={`${project}/${name}/${version ?? ""}`}
+						project={project}
+						name={name}
+						version={version}
+					/>
+				) : (
+					<ComponentsPageCard
+						key={`${project}/${name}/${version ?? ""}/${type}`}
+						project={project}
+						name={name}
+						version={version}
+						type={type}
+					/>
+				)}
 			</div>
 		</div>
 	);
@@ -312,8 +326,6 @@ export function ComponentsPageCard({
 		(behind && rows.isError && rows.error) ||
 		(networkStuck && network.error) ||
 		null;
-	const listHidden = useTypeList((state) => state.hidden);
-	const toggleList = useTypeList((state) => state.toggleHidden);
 	// Rows and the series read at their version, kept while a newer pair is read so the
 	// grid keeps its sort, filters and widths; never one version's rows with another's
 	// series.
@@ -474,6 +486,14 @@ export function ComponentsPageCard({
 			? atRows.data
 			: undefined;
 	const [resultsShown, showResults] = useResultsShown(solved);
+	const globalResults = useGlobalConstraintResults({
+		project,
+		name,
+		versionId: current?.version,
+		solved,
+		shown: resultsShown && type === GLOBAL_CONSTRAINTS,
+	});
+	const globals = type === GLOBAL_CONSTRAINTS ? globalResults : undefined;
 	const {
 		fields: statisticFields,
 		measuresKnown,
@@ -582,6 +602,7 @@ export function ComponentsPageCard({
 	});
 	const statisticsWait =
 		statistics.loading ||
+		globals?.loading === true ||
 		waitingOnMeasures ||
 		(waitingOnNetwork && networkFailure === null);
 	const shownOutputs = useMemo(
@@ -933,88 +954,53 @@ export function ComponentsPageCard({
 	const shownRows = view?.count ?? liveRows;
 	const narrowed = view?.filtered ?? false;
 	// The export writes `name` too, which `fields` never holds.
+	const besideCount = (shows: (field: string) => boolean) =>
+		Object.entries(globals?.beside ?? {}).reduce(
+			(count, [field, columns]) => count + (shows(field) ? columns.length : 0),
+			0,
+		);
 	const shownColumnCount =
-		1 + shownFields.filter((each) => visible.has(each.name)).length;
-	const allColumnCount = 1 + columnFields.length;
+		1 +
+		shownFields.filter((each) => visible.has(each.name)).length +
+		besideCount(
+			(field) =>
+				visible.has(field) && columnFields.some((each) => each.name === field),
+		);
+	const allColumnCount =
+		1 +
+		columnFields.length +
+		besideCount((field) => columnFields.some((each) => each.name === field));
 	const onlyCount = i18n.number(only.size);
-	const exportCsv = (allColumns: boolean) => {
-		if (grid.current === null) return;
-		grid.current.exportCsv({
-			fileName: narrowed ? `${type}-filtered` : type,
+	const exportCsv = (allColumns: boolean) =>
+		exportShown(grid.current, {
+			type,
 			allColumns,
+			shown: shownRows,
+			total: liveRows,
+			narrowed,
+			lower,
+			i18n,
 		});
-		const of = i18n.number(liveRows);
-		const count = i18n.number(shownRows);
-		toast.add({
-			title: plural(shownRows, {
-				one: "Exported # row as CSV",
-				other: "Exported # rows as CSV",
-			}),
-			description: narrowed
-				? t`Filtered view: ${count} of ${of} ${lower}`
-				: undefined,
-			type: "success",
-		});
-	};
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col gap-3 md:flex-row">
-			<Card
+			<TypeCard
 				aria-labelledby={title}
 				aria-busy={!error && !loaded}
-				className={cn("min-h-0 min-w-0 flex-1", barUp && "pb-20")}
+				className={cn(barUp && "pb-20")}
 			>
-				<div className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-3 py-2">
-					<div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
-						<div className="flex items-center gap-3 self-stretch">
-							<Button
-								variant="ghost"
-								size="icon"
-								aria-label={
-									listHidden ? t`Show components list` : t`Hide components list`
-								}
-								title={
-									listHidden ? t`Show components list` : t`Hide components list`
-								}
-								onClick={toggleList}
-								className="text-muted-foreground"
-							>
-								{listHidden ? <PanelLeftIcon /> : <PanelLeftCloseIcon />}
-							</Button>
-							<span
-								aria-hidden
-								className="mx-0.5 w-px self-stretch bg-border"
-							/>
-						</div>
-						<h1 id={title} className="flex min-w-0 items-center">
-							<TypeSwitcher
-								project={project}
-								name={name}
-								version={version ?? null}
-								type={type}
-								declared={typeItems ?? []}
-								counts={shownCounts}
-							/>
-						</h1>
-						<InputGroup
-							variant="filled"
-							className="h-8 w-55 min-w-40 shrink rounded-md"
-						>
-							<InputGroupAddon className="ps-3 text-foreground-secondary">
-								<SearchIcon />
-							</InputGroupAddon>
-							<InputGroupInput
-								type="search"
-								value={quickFilter}
-								onChange={(event) => setQuickFilter(event.target.value)}
-								onKeyDown={(event) => {
-									if (event.key === "Escape") setQuickFilter("");
-								}}
-								placeholder={t`Filter rows`}
-								aria-label={t`Filter rows`}
-							/>
-						</InputGroup>
-						{only.size > 0 && (
+				<TypeCardHeader
+					titleId={title}
+					project={project}
+					name={name}
+					version={version}
+					type={type}
+					declared={typeItems ?? []}
+					counts={shownCounts}
+					quickFilter={quickFilter}
+					onQuickFilterChange={setQuickFilter}
+					filterEnd={
+						only.size > 0 && (
 							<span className="flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-accent ps-3 pe-1 text-sm">
 								{t`Only ${onlyCount} ${lower}`}
 								<button
@@ -1032,57 +1018,56 @@ export function ComponentsPageCard({
 									<XIcon className="size-3" />
 								</button>
 							</span>
-						)}
-					</div>
-					<div className="flex shrink-0 items-center gap-3">
-						{behind && !error && (
-							<span className="text-sm text-muted-foreground">
-								{t`Updating…`}
-							</span>
-						)}
-						{hasOutputs && (
-							<ResultsSwitch
-								shown={resultsShown}
-								disabled={!loaded}
-								onChange={showResults}
-							/>
-						)}
-						<ColumnChooser
-							fields={listed}
-							visible={visible}
-							disabled={!showsGrid}
-							onChange={choose}
-							onResetWidths={() => grid.current?.resetColumnWidths()}
+						)
+					}
+				>
+					{behind && !error && (
+						<span className="text-sm text-muted-foreground">
+							{t`Updating…`}
+						</span>
+					)}
+					{hasOutputs && (
+						<ResultsSwitch
+							shown={resultsShown}
+							disabled={!loaded}
+							onChange={showResults}
 						/>
-						<span aria-hidden className="h-5 w-px bg-border" />
-						<ExportMenu
-							shown={shownRows}
-							total={liveRows}
-							filtered={narrowed}
-							shownColumns={shownColumnCount}
-							allColumns={allColumnCount}
-							disabled={!showsGrid || statisticsWait}
-							onExport={exportCsv}
+					)}
+					<ColumnChooser
+						fields={listed}
+						visible={visible}
+						disabled={!showsGrid}
+						onChange={choose}
+						onResetWidths={() => grid.current?.resetColumnWidths()}
+					/>
+					<span aria-hidden className="h-5 w-px bg-border" />
+					<ExportMenu
+						shown={shownRows}
+						total={liveRows}
+						filtered={narrowed}
+						shownColumns={shownColumnCount}
+						allColumns={allColumnCount}
+						disabled={!showsGrid || statisticsWait}
+						onExport={exportCsv}
+					/>
+					{version === undefined && (
+						<AddMenu
+							ref={addTrigger}
+							noun={noun}
+							disabled={!showsGrid || editing === undefined}
+							onRepeat={
+								way === "panel" ? () => requestPanel({}) : () => addRow(true)
+							}
+							onAddRow={() => addRow(true)}
+							onAddInPanel={() => requestPanel({})}
+							onImport={() => {
+								setDropped(undefined);
+								setImporting(true);
+							}}
 						/>
-						{version === undefined && (
-							<AddMenu
-								ref={addTrigger}
-								noun={noun}
-								disabled={!showsGrid || editing === undefined}
-								onRepeat={
-									way === "panel" ? () => requestPanel({}) : () => addRow(true)
-								}
-								onAddRow={() => addRow(true)}
-								onAddInPanel={() => requestPanel({})}
-								onImport={() => {
-									setDropped(undefined);
-									setImporting(true);
-								}}
-							/>
-						)}
-					</div>
-				</div>
-				{version === undefined && loaded && (
+					)}
+				</TypeCardHeader>
+				{(version === undefined || type === GLOBAL_CONSTRAINTS) && loaded && (
 					<ResultsBanner
 						project={project}
 						name={name}
@@ -1090,6 +1075,16 @@ export function ComponentsPageCard({
 						current={current?.version}
 						status={current?.outputs?.status}
 					/>
+				)}
+				{resultsShown && globals?.failure !== undefined && (
+					<p
+						role="alert"
+						className="shrink-0 border-b px-4 py-2 text-sm text-destructive"
+					>
+						{globals.failure.detail === undefined
+							? t`Results could not be read.`
+							: t`Results could not be read. ${globals.failure.detail}`}
+					</p>
 				)}
 				{error ? (
 					<ReadFailed
@@ -1107,7 +1102,7 @@ export function ComponentsPageCard({
 						className="items-center p-10 text-center"
 					/>
 				) : !loaded ? (
-					<SkeletonRows />
+					<TypeCardSkeleton />
 				) : (
 					<ComponentGrid
 						ref={grid}
@@ -1131,6 +1126,11 @@ export function ComponentsPageCard({
 						focusCell={focusCell}
 						onFocusCellUsed={onFocusCellUsed}
 						outputs={shownOutputs}
+						{...(globals && {
+							beside: globals.beside,
+							besideFields: globals.besideFields,
+							nameNote: globals.nameNote,
+						})}
 						quickFilter={quickFilter}
 						rowFilter={only.size > 0 ? rowFilter : undefined}
 						onShownChange={onShownChange}
@@ -1194,7 +1194,7 @@ export function ComponentsPageCard({
 						</SelectionBarAction>
 					</SelectionBar>
 				)}
-			</Card>
+			</TypeCard>
 			<DeleteDialog
 				plan={deleting.plan}
 				noun={noun}
@@ -1303,9 +1303,6 @@ export function ComponentsPageCard({
 	);
 }
 
-const SKELETON_ROWS = ["a", "b", "c", "d", "e", "f"];
-const SKELETON_COLUMNS = ["a", "b", "c", "d", "e"];
-
 export function ComponentsPageDropLabel({
 	table,
 	project,
@@ -1334,19 +1331,5 @@ export function ComponentsPageDropLabel({
 				)}
 			</div>
 		</>
-	);
-}
-
-function SkeletonRows() {
-	return (
-		<div className="flex flex-col">
-			{SKELETON_ROWS.map((row) => (
-				<div key={row} className="flex h-9 items-center gap-6 border-b px-4">
-					{SKELETON_COLUMNS.map((column) => (
-						<Skeleton key={column} className="h-3 flex-1 bg-foreground/8" />
-					))}
-				</div>
-			))}
-		</div>
 	);
 }
