@@ -6,7 +6,7 @@ from typing import TypeAlias
 
 from tz_ps_workflow._arguments import iterate_bound_arguments
 from tz_ps_workflow._changes import AttributeChange
-from tz_ps_workflow._condition_types import validate_condition_types
+from tz_ps_workflow._condition_types import ConditionScope, validate_condition_types
 from tz_ps_workflow._expressions import validate_call_expressions
 from tz_ps_workflow._frameworks import (
     holds_network,
@@ -24,6 +24,7 @@ from tz_ps_workflow._graph import (
 from tz_ps_workflow._loops import LoopResult, OnLimit
 from tz_ps_workflow._references import Reference
 from tz_ps_workflow._scopes import Scope, TypedValue
+from tz_ps_workflow._step_definition import is_recorded_step
 from tz_ps_workflow._type_code import validate_writable_type
 from tz_ps_workflow._types import build_type_text, get_return_type, is_assignable
 from tz_ps_workflow._values import validate_value_type
@@ -86,7 +87,8 @@ class _GraphCheck:
         return _build_call_output(call, received)
 
     def _validate_condition_step(self, scope: Scope, step: ConditionStep) -> TypedValue:
-        validate_condition_types(scope, step.condition, f"the condition of {step.step_id!r}")
+        place = f"the condition of {step.step_id!r}"
+        validate_condition_types(ConditionScope(scope, place), step.condition)
         given = _find_branch_input(scope, step)
         then = self._validate_block(scope, step.then, given)
         otherwise = self._validate_block(scope, step.otherwise, given)
@@ -105,7 +107,7 @@ class _GraphCheck:
         validate_writable_type(start.value_type, place)
         _validate_max_passes(scope, step)
         self.loop_types[step.step_id] = start.value_type
-        loop_check = _LoopCheck(step.step_id, start)
+        loop_check = _LoopCheck(step.step_id, start, _list_recorded_step_ids(step))
         last = self._validate_body(scope.build_body_scope(start), step, loop_check)
         loop_check.validate_last(last)
         return _build_loop_output(step, start)
@@ -126,6 +128,7 @@ class _GraphCheck:
 class _LoopCheck:
     loop_id: str
     start: TypedValue
+    recorded: frozenset[str]
 
     def validate_last(self, last: TypedValue) -> None:
         place = f"the last step of the loop {self.loop_id!r} gives"
@@ -134,7 +137,7 @@ class _LoopCheck:
 
     def validate_finish_check(self, scope: Scope, check: FinishCheck) -> None:
         place = f"the stop condition of the loop {self.loop_id!r}"
-        validate_condition_types(scope, check.condition, place)
+        validate_condition_types(ConditionScope(scope, place, self.recorded), check.condition)
         if isinstance(check.value, Reference):
             self._validate_stop_reference(scope, check.value)
         else:
@@ -163,6 +166,11 @@ class _LoopCheck:
                 f"the loop {self.loop_id!r} starts with {_build_network_text(self.start)}, and "
                 f"{part} {_build_network_text(given)}; a loop keeps the framework of its start"
             )
+
+
+def _list_recorded_step_ids(loop: LoopStep) -> frozenset[str]:
+    calls = (step for step in loop.steps if isinstance(step, StepCall))
+    return frozenset(call.step_id for call in calls if is_recorded_step(call.function))
 
 
 def _build_loop_output(loop: LoopStep, start: TypedValue) -> TypedValue:

@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup } from "@testing-library/react";
-import { afterAll, afterEach, beforeAll, vi } from "vitest";
+import { cleanup, configure } from "@testing-library/react";
+import { afterAll, afterEach, beforeAll, expect, vi } from "vitest";
 import { registerGridModules } from "@/components/data-grid";
 import { configureGridForTests } from "@/components/data-grid/testing";
 import { draftsSettled, forgetLoadedDrafts } from "@/features/drafts/store";
@@ -27,12 +27,38 @@ vi.mock("zustand", async () => ({
 
 vi.mock("@vis.gl/react-maplibre", () => import("@/test/maplibre"));
 
+// Taken before any test can fake timers, or a fake one would hold this hook.
+const { setImmediate: nextTurn } = globalThis;
+
+const unhandled: { test: string | undefined; request: string }[] = [];
+
+function failOnUnhandled(running: string | undefined) {
+	const requests = unhandled
+		.splice(0)
+		.map(({ test, request }) =>
+			test === running ? request : `${request} (from "${test}")`,
+		);
+	if (requests.length > 0) {
+		throw new Error(
+			`No handler answered: ${[...new Set(requests)].join(", ")}`,
+		);
+	}
+}
+
 beforeAll(() => {
 	server.listen({ onUnhandledFrame: "error" });
+	server.events.on("request:unhandled", ({ request }) => {
+		const url = new URL(request.url);
+		unhandled.push({
+			test: expect.getState().currentTestName,
+			request: `${request.method} ${url.pathname}${url.search}`,
+		});
+	});
 });
 
 afterAll(() => {
 	server.close();
+	failOnUnhandled(undefined);
 });
 
 // jsdom lacks these. The theme provider reads matchMedia, and Base UI popups observe
@@ -59,6 +85,8 @@ Element.prototype.getAnimations ??= () => [];
 // calls it on every navigation.
 window.scrollTo = () => {};
 
+// A loaded CI runner outlasts the 1s default.
+configure({ asyncUtilTimeout: 5000 });
 configureGridForTests();
 installIndexedDb();
 
@@ -67,6 +95,9 @@ beforeAll(async () => {
 });
 
 afterEach(async () => {
+	// MSW looks for a handler a turn after a request starts, and reports it unhandled
+	// against whichever test is running then.
+	await new Promise((resolve) => nextTurn(resolve));
 	cleanup();
 	resetMapDouble();
 	server.resetHandlers();
@@ -77,4 +108,5 @@ afterEach(async () => {
 	clearIndexedDb();
 	forgetLoadedDrafts();
 	document.documentElement.className = "";
+	failOnUnhandled(expect.getState().currentTestName);
 });

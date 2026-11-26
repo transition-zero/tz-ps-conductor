@@ -1,25 +1,29 @@
 import type { CustomInnerHeaderProps } from "ag-grid-react";
 import type { ReactNode } from "react";
 
+// With `end`, the header is one row: the name, then `end`, the column's filter and its
+// sort indicator at the cell's right edge. The theme orders the grid's own parts around
+// `column-header-end` and `column-header-help`.
 export function ColumnHeader({
 	displayName,
-	unit,
 	hint,
 	end,
 }: CustomInnerHeaderProps & {
-	unit?: string;
 	hint?: string;
 	end?: ReactNode;
 }) {
 	return (
-		<span className="flex min-w-0 items-center gap-1.5" title={hint}>
-			<span className="truncate">{displayName}</span>
-			{unit !== undefined && (
-				<span className="shrink-0 text-xs font-normal text-foreground-faint">
-					{unit}
-				</span>
-			)}
-			{end}
+		<span
+			className={
+				end === undefined
+					? "flex min-w-0 items-center gap-1.5"
+					: "column-header-end"
+			}
+		>
+			<span className="column-header-name truncate" title={hint}>
+				{displayName}
+			</span>
+			{end !== undefined && <span className="column-header-help">{end}</span>}
 		</span>
 	);
 }
