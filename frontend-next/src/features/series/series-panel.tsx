@@ -26,6 +26,7 @@ import {
 } from "@/features/drafts/series-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useVersionNumber } from "@/features/drafts/use-version-number";
+import { axisStep } from "@/features/networks/time-axis/timesteps";
 import { shortId } from "@/features/runs/utils";
 import { SeriesChart } from "@/features/series/series-chart";
 import {
@@ -60,9 +61,13 @@ export interface SeriesPanelProps {
 	row: DraftRow;
 	// The series' length at `version`; undefined for a series only the draft holds.
 	savedSteps: number | undefined;
-	// The network's time axis, which a series only the draft holds runs along.
+	// The time axis at `version`, which a series only the draft holds runs along;
+	// undefined while it is read.
 	timesteps: readonly string[] | undefined;
-	// The solve that wrote an output.
+	// Why the time axis at `version` could not be read.
+	axisError?: unknown;
+	onAxisRetry?: () => void;
+	// The solve that wrote an output; undefined while it is read, null when unknown.
 	runId?: string | null;
 	headingId: string;
 	onClose: () => void;
@@ -74,18 +79,15 @@ interface ValueRow {
 	value: ExtendedFloat | undefined;
 }
 
-const HOUR = 3_600_000;
-
 // About six rows of values under their header.
 const MIN_GRID_HEIGHT = 240;
 // The gap above the grid and the body's padding.
 const BODY_SPACING = 40;
 
-const parsed = (label: string | undefined) =>
-	label === undefined ? Number.NaN : Date.parse(`${label.replace(" ", "T")}Z`);
-
-const hourly = (labels: readonly string[]) =>
-	parsed(labels[1]) - parsed(labels[0]) === HOUR;
+function hourly(labels: readonly string[]) {
+	const step = axisStep(labels);
+	return step?.every === "1" && step.unit === "hours";
+}
 
 const asNumber = (value: ExtendedFloat | undefined) =>
 	value === undefined ? Number.NaN : Number(value);
@@ -101,6 +103,8 @@ export function SeriesPanel({
 	row,
 	savedSteps,
 	timesteps,
+	axisError,
+	onAxisRetry,
 	runId,
 	headingId,
 	onClose,
@@ -190,7 +194,12 @@ export function SeriesPanel({
 
 	const unitPart = field.unit === null ? [] : [field.unit];
 	const steps = shown?.length ?? savedSteps ?? timesteps?.length ?? 0;
-	const lengthText = hourly(labels ?? timesteps ?? [])
+	const axisLabels = labels ?? timesteps;
+	const isHourly = useMemo(
+		() => axisLabels !== undefined && hourly(axisLabels),
+		[axisLabels],
+	);
+	const lengthText = isHourly
 		? t`${i18n.number(steps)} hourly steps`
 		: t`${i18n.number(steps)} steps`;
 	const versionText =
@@ -215,6 +224,17 @@ export function SeriesPanel({
 				: [lengthText]),
 	].join(" · ");
 
+	const failure = read.isError
+		? { error: read.error, retry: () => void read.refetch() }
+		: savedSteps === undefined && axisError !== undefined
+			? { error: axisError, retry: () => onAxisRetry?.() }
+			: undefined;
+	const loading =
+		shown === undefined ||
+		statistics === undefined ||
+		labels === undefined ||
+		(output && runId === undefined);
+
 	return (
 		<>
 			<PanelHeader
@@ -226,18 +246,15 @@ export function SeriesPanel({
 				headingId={headingId}
 				onClose={onClose}
 			/>
+			<span role="status" className="sr-only">
+				{failure === undefined && loading ? t`Reading the series…` : ""}
+			</span>
 			<div className="flex min-h-0 flex-1 flex-col">
-				{read.isError ? (
+				{failure !== undefined ? (
 					<div className="px-4 py-3.5">
-						<SeriesPanelFailed
-							error={read.error}
-							onRetry={() => void read.refetch()}
-						/>
+						<SeriesPanelFailed error={failure.error} onRetry={failure.retry} />
 					</div>
-				) : shown === undefined ||
-					statistics === undefined ||
-					labels === undefined ||
-					(output && runId === undefined) ? (
+				) : loading ? (
 					<SeriesPanelLoading />
 				) : (
 					<SeriesPanelBody
@@ -289,15 +306,15 @@ function SeriesPanelBody({
 		const view = viewport.current;
 		const top = above.current;
 		if (view === null || top === null) return;
-		const fit = () =>
+		const updateGridHeight = () =>
 			setGridHeight(
 				Math.max(
 					MIN_GRID_HEIGHT,
 					view.clientHeight - top.offsetHeight - BODY_SPACING,
 				),
 			);
-		fit();
-		const watch = new ResizeObserver(fit);
+		updateGridHeight();
+		const watch = new ResizeObserver(updateGridHeight);
 		watch.observe(view);
 		watch.observe(top);
 		return () => watch.disconnect();
@@ -468,12 +485,8 @@ export function SeriesPanelValues({
 const rowIdOf = (row: ValueRow) => row.id;
 
 function SeriesPanelLoading() {
-	const { t } = useLingui();
 	return (
 		<div aria-busy className="flex min-h-0 flex-1 flex-col gap-3 px-4 py-3.5">
-			<span role="status" className="sr-only">
-				{t`Reading the series…`}
-			</span>
 			<Skeleton className="h-28 shrink-0 rounded-lg" />
 			<Skeleton className="h-50 shrink-0 rounded-lg" />
 			<Skeleton className="min-h-0 flex-1 rounded-lg" />

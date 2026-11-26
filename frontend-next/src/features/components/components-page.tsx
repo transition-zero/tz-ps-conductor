@@ -920,7 +920,32 @@ export function ComponentsPageCard({
 		if (panel !== undefined && panelUnsaved.current) setAsking({ next });
 		else showPanel(next);
 	};
-	const closeSeries = () => requestPanel(undefined);
+	// Back to the chip that opened it, not wherever the grid's focus moved since.
+	const closeSeries = () => {
+		const from = panel?.series;
+		requestPanel(undefined);
+		if (from !== undefined)
+			setAddedFocus({ rowId: from.row.key, colId: from.field.name });
+	};
+	const seriesField = panel?.series?.field;
+	const seriesGone =
+		seriesField !== undefined &&
+		seriesRow !== undefined &&
+		current !== undefined &&
+		(stepsOf(
+			seriesField.is_output ? outputSeries : series,
+			seriesField.name,
+			seriesRow.key,
+		) === undefined ||
+			(!seriesField.is_output &&
+				seriesAt(record?.seriesRemoved, {
+					type,
+					attribute: seriesField.name,
+					component: seriesRow.key,
+				}) !== undefined));
+	useEffect(() => {
+		if (seriesGone) showPanel(undefined);
+	});
 	// The open panel's last scope, kept while a refresh takes `editing` away, so the
 	// panel stays mounted and keeps its input.
 	const [heldScope, setHeldScope] = useState<EditScope>();
@@ -1307,11 +1332,23 @@ export function ComponentsPageCard({
 								panel.series.row.key,
 							)}
 							timesteps={
-								network.data === undefined
+								statisticSource === undefined
 									? undefined
-									: (network.data.timesteps ?? NO_TIMESTEPS)
+									: (statisticSource.timesteps ?? NO_TIMESTEPS)
 							}
-							runId={statisticSource?.results_run_id}
+							axisError={
+								statisticSource === undefined && atRows.isError
+									? atRows.error
+									: undefined
+							}
+							onAxisRetry={() => void atRows.refetch()}
+							runId={
+								statisticSource !== undefined
+									? statisticSource.results_run_id
+									: atRows.isError
+										? null
+										: undefined
+							}
 							headingId={panelHeading}
 							onClose={closeSeries}
 						/>

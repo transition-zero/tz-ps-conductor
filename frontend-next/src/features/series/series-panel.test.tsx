@@ -5,21 +5,24 @@ import type {
 	NetworkSeries,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
+	getGetNetworkMockHandler,
 	getGetNetworkOutputSeriesMockHandler,
+	getGetNetworkResponseMock,
 	getGetNetworkSeriesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import axe from "axe-core";
-import { delay, HttpResponse } from "msw";
+import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { setDate, stubPlotRect } from "@/components/chart/testing";
 import { gridTestId, watchScroll } from "@/components/data-grid/testing";
-import { axisFingerprint } from "@/features/drafts/series-draft";
-import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
+import { axisFingerprint, removeSeries } from "@/features/drafts/series-draft";
+import { DRAFT_STORE, draftKey, updateSeries } from "@/features/drafts/store";
 import { seriesQueryOptions } from "@/features/series/series-read";
-import { arrange, field, NETWORK } from "@/test/components";
+import { arrange, COUNTS, field, NETWORK } from "@/test/components";
 import { captureDownloads } from "@/test/download";
 import { storeInIndexedDb } from "@/test/indexed-db";
 import {
+	act,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -553,12 +556,16 @@ test("Download writes signed and unbounded values as numbers", async () => {
 	);
 });
 
-test("a read in flight says so to a screen reader", async () => {
+test("a read in flight says so in a status that stays once the values arrive", async () => {
 	// Arrange
 	const user = userEvent.setup();
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
 	server.use(
 		getGetNetworkSeriesMockHandler(async () => {
-			await delay("infinite");
+			await held;
 			return answer([0.2, 0.4, 0.6]);
 		}),
 	);
@@ -566,12 +573,16 @@ test("a read in flight says so to a screen reader", async () => {
 
 	// Act
 	await user.click(chip("Z2 wind"));
+	const shown = await panel();
+	const status = within(shown).getByRole("status");
+	const reading = status.textContent;
+	release();
+	await within(shown).findByRole("grid");
 
 	// Assert
-	const shown = await panel();
-	expect(within(shown).getByRole("status")).toHaveTextContent(
-		"Reading the series…",
-	);
+	expect(reading).toBe("Reading the series…");
+	expect(status).toBeInTheDocument();
+	expect(status).toHaveTextContent("");
 });
 
 test("a year of hourly values reaches its last step and downloads every one", async () => {
@@ -664,4 +675,201 @@ test("a time window on the chart scrolls the values to its first step, keeping e
 	expect(
 		within(values).getByTestId(gridTestId.cell("0", "value")),
 	).toBeInTheDocument();
+});
+
+// The network as the latest read and a read at a named version answer it.
+function networkReads(
+	latest: { timesteps: string[] },
+	atVersion: { timesteps: string[] } | "fails",
+	extra: Record<string, unknown> = {},
+) {
+	const network = (timesteps: string[], version_id: string) =>
+		getGetNetworkResponseMock({
+			project: "gb",
+			name: "zonal",
+			framework: "pypsa",
+			version_id,
+			status: "not_run",
+			timesteps,
+			component_counts: COUNTS,
+			derived_values: [],
+			results_run_id: null,
+			constraints: [],
+			...extra,
+		});
+	let failing = atVersion === "fails";
+	server.use(
+		getGetNetworkMockHandler(({ request }) => {
+			const asked = new URL(request.url).searchParams.get("version");
+			if (asked === null) return network(latest.timesteps, "v7");
+			if (failing)
+				throw HttpResponse.json(
+					{
+						type: "/problems/timeout",
+						title: "Timeout",
+						status: 504,
+						detail: "The network did not answer in time.",
+					},
+					{
+						status: 504,
+						headers: { "content-type": "application/problem+json" },
+					},
+				);
+			return network(
+				atVersion === "fails" ? latest.timesteps : atVersion.timesteps,
+				asked,
+			);
+		}),
+	);
+	return { recover: () => (failing = false) };
+}
+
+const DRAFT_ONLY = {
+	values: {
+		generators: { p_max_pu: { "Z1 gas": new Float64Array([0.5, 0.25, 0.75]) } },
+	},
+};
+
+test("a series only the draft holds runs along the time axis of the version the grid shows", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	networkReads(
+		{ timesteps: ["2020-06-01 00:00", "2020-06-01 01:00", "2020-06-01 02:00"] },
+		{ timesteps: LABELS },
+	);
+	storeDraft(DRAFT_ONLY);
+	await open();
+
+	// Act
+	await user.click(chip("Z1 gas"));
+
+	// Assert
+	const shown = await screen.findByRole("region", { name: "Z1 gas" });
+	const values = await within(shown).findByRole("grid");
+	expect(
+		await within(values).findByTestId(gridTestId.cell("0", "timestep")),
+	).toHaveTextContent("2019-01-07 00:00");
+});
+
+test("a series only the draft holds says so when its version's time axis cannot be read, and Retry reads it", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	storeDraft(DRAFT_ONLY);
+	const failing = networkReads({ timesteps: LABELS }, "fails");
+	await open();
+
+	// Act
+	await user.click(chip("Z1 gas"));
+	const shown = await screen.findByRole("region", { name: "Z1 gas" });
+	const alert = await within(shown).findByRole("alert");
+	failing.recover();
+	await user.click(within(alert).getByRole("button", { name: "Retry" }));
+
+	// Assert
+	expect(alert).toHaveTextContent("The network did not answer in time.");
+	expect(await within(shown).findByRole("grid")).toBeInTheDocument();
+});
+
+test("an output whose run cannot be read still shows its values", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: GENERATORS },
+		outputs: { generators: SOLVED },
+		status: "succeeded",
+		resultsRunId: "run12345678",
+		timesteps: LABELS,
+	});
+	countReads(getGetNetworkOutputSeriesMockHandler, [100, 200, 300]);
+	networkReads({ timesteps: LABELS }, "fails", {
+		status: "succeeded",
+		results_run_id: "run12345678",
+	});
+	await open();
+
+	// Act
+	await user.click(chip("Z2 wind", "p"));
+
+	// Assert
+	const shown = await panel();
+	expect(
+		await within(shown).findByRole("grid", { name: "Values of p" }),
+	).toBeInTheDocument();
+	expect(within(shown).getByText("p · MW")).toBeVisible();
+});
+
+test("Close hands focus back to the chip's cell, after another cell took it", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	await open();
+	await user.click(chip("Z2 wind"));
+	await panel();
+	await user.click(screen.getByTestId(gridTestId.cell("Z1 gas", "p_nom")));
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Close" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.getByTestId(gridTestId.cell("Z2 wind", "p_max_pu")),
+		).toContainElement(document.activeElement as HTMLElement),
+	);
+});
+
+test("an axis whose steps are not all an hour apart does not read as hourly", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const uneven = ["2019-01-07 00:00", "2019-01-07 01:00", "2019-01-07 03:00"];
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: GENERATORS },
+		series: { generators: { p_max_pu: { "Z2 wind": 3 } } },
+		timesteps: uneven,
+	});
+	server.use(
+		getGetNetworkSeriesMockHandler(() => ({
+			version_id: "v7",
+			timesteps: uneven,
+			series: { generators: { p_max_pu: { "Z2 wind": [0.1, 0.2, 0.3] } } },
+		})),
+	);
+	await open();
+
+	// Act
+	await user.click(chip("Z2 wind"));
+
+	// Assert
+	const shown = await panel();
+	await within(shown).findByRole("grid");
+	expect(within(shown).getByText("p_max_pu · p.u. · 3 steps")).toBeVisible();
+});
+
+test("the panel closes when the draft removes its series", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	await open();
+	await user.click(chip("Z2 wind"));
+	await within(await panel()).findByRole("grid");
+
+	// Act
+	act(() => {
+		updateSeries(
+			"gb",
+			"zonal",
+			"v7",
+			{ type: "generators", attribute: "p_max_pu", component: "Z2 wind" },
+			(part, at) => removeSeries(part, at, true),
+		);
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("region", { name: "Z2 wind" })).toBeNull(),
+	);
 });
