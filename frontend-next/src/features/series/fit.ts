@@ -367,14 +367,19 @@ export function tableHeaders(table: CsvTable): string[] | undefined {
  * Reads a CSV, with a second header row (region, then technology) joined into the first,
  * one name per column with a space between the parts. A first-row name over blank cells
  * heads them too, as a merged cell is saved, and a pandas frame's third row, the index
- * name alone above a timed row, names the time column.
+ * name alone above a timed row, names the time column. With `axis`, a second row whose
+ * time is one of its labels is data, so its value is checked rather than joined.
  */
-export function readSeriesTable(text: string): CsvRead {
+export function readSeriesTable(text: string, axis?: TimeAxis): CsvRead {
 	const table = parseCsv(text);
 	if ("problem" in table) {
 		return table;
 	}
 	const [first, second, third] = table.rows;
+	const secondTime = cell(
+		second?.cells ?? [],
+		timeColumnOf({ ...table, rows: table.rows.slice(2) }),
+	);
 	if (
 		first === undefined ||
 		second === undefined ||
@@ -383,9 +388,8 @@ export function readSeriesTable(text: string): CsvRead {
 		!isHeader(second.cells, table.delimiter) ||
 		// A date in the body's time column makes the second row data, even one no
 		// calendar has, so the fit refuses it rather than a header hiding it.
-		isDateShaped(
-			cell(second.cells, timeColumnOf({ ...table, rows: table.rows.slice(2) })),
-		)
+		isDateShaped(secondTime) ||
+		axis?.labels.includes(secondTime)
 	) {
 		return table;
 	}
@@ -680,7 +684,8 @@ function datedLayout(
 	const end = times.at(-1) as number;
 	const axisStart = axis.times[0] as number;
 	const axisEnd = axis.times.at(-1) as number;
-	const yearsDiffer = end < axisStart || start > axisEnd;
+	const yearsDiffer =
+		end < axisStart || start >= axisEnd + Math.max(axis.step, 1);
 	const fileYear = new Date((start + end) / 2).getUTCFullYear();
 	const axisYear = new Date((axisStart + axisEnd) / 2).getUTCFullYear();
 	const offset = fileYear - axisYear;
@@ -799,12 +804,13 @@ function labelLayout(
 	axis: Extract<TimeAxis, { kind: "labels" }>,
 	dateOrder: DateOrder | undefined,
 ): Layout {
-	const positions = new Map<string, number>();
+	const literal = new Map<string, number>();
+	const instants = new Map<string, number>();
 	for (const [position, label] of axis.labels.entries()) {
-		positions.set(label, position);
+		literal.set(label, position);
 		const key = labelKey(label);
-		if (!positions.has(key)) {
-			positions.set(key, position);
+		if (key !== label && !instants.has(key)) {
+			instants.set(key, position);
 		}
 	}
 	const byPosition = new Map<number, Point>();
@@ -812,8 +818,12 @@ function labelLayout(
 	let offAxis = 0;
 	for (const point of body) {
 		const label = cell(point.cells, time);
+		const instant = readInstant(label, dateOrder);
 		const position =
-			positions.get(label) ?? positions.get(labelKey(label, dateOrder));
+			literal.get(label) ??
+			(instant === undefined || instant.zone !== undefined
+				? undefined
+				: instants.get(`@${instant.time}`));
 		if (position === undefined) {
 			offAxis += 1;
 		} else if (byPosition.has(position)) {

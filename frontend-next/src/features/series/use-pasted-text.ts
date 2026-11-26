@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useRef } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 
 /**
  * The text of a paste no grid took, made with focus inside `scope`, or on the page
@@ -11,7 +11,7 @@ export function usePastedText(
 	fromPage = false,
 ) {
 	const latest = useRef(onText);
-	useEffect(() => {
+	useLayoutEffect(() => {
 		latest.current = onText;
 	}, [onText]);
 	useEffect(() => {
@@ -29,9 +29,9 @@ export function usePastedText(
 					(fromPage && (active === null || active === document.body)) ||
 					// A dialog focuses its own popup after a click on a part that takes no
 					// focus, and the popup holds the scope.
-					(active !== document.body &&
-						scope.current !== null &&
-						active?.contains(scope.current) === true)
+					(active instanceof HTMLElement &&
+						active.getAttribute("role") === "dialog" &&
+						active.contains(scope.current))
 				)
 			) {
 				return;

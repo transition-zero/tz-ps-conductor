@@ -1120,4 +1120,48 @@ describe("a fit described in words", () => {
 			"1 Jan 2030 00:00:10, 1 Jan 2030 00:00:11 and 1 Jan 2030 00:00:12 and 157,679,997 more are missing from the file, so they are filled the same way.",
 		);
 	});
+
+	test("a labelled row whose value is text is refused, not read as a second header", () => {
+		// Arrange
+		const axis = readAxis(["peak", "off-peak"]);
+		const table = readSeriesTable("timestep,power\npeak,bad\noff-peak,4", axis);
+		if ("problem" in table) throw new Error(table.problem);
+
+		// Act
+		const fit = fitTable(table, { time: 0, values: [1] }, axis, HOLD);
+
+		// Assert
+		expect(fit).toMatchObject({
+			columns: [{ problem: "Row 2 holds no number in power." }],
+		});
+	});
+
+	test("readings inside the last timestep do not make the years differ", () => {
+		// Act
+		const read = fitOf(
+			csv([
+				["2030-01-01T01:15", "1"],
+				["2030-01-01T01:30", "2"],
+			]),
+			hours("2030-01-01T00:00", 2),
+		);
+
+		// Assert
+		if ("problem" in read) throw new Error(read.problem);
+		expect(read.fit.file).toMatchObject({ yearsDiffer: false });
+	});
+
+	test("a row labelled like a date alias is not the axis label it aliases", () => {
+		// Arrange
+		const axis = readAxis(["1970-01-01", "peak"]);
+		const table = parseCsv("label,v\n@0,7\npeak,2");
+		if ("problem" in table) throw new Error(table.problem);
+
+		// Act
+		const fit = fitTable(table, { time: 0, values: [1] }, axis, HOLD);
+
+		// Assert
+		if ("problem" in fit) throw new Error(fit.problem);
+		expect(fit.file).toMatchObject({ kind: "labels", offAxis: 1 });
+	});
 });
