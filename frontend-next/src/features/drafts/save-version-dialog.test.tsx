@@ -2638,6 +2638,44 @@ test("a series fallback is read at the draft's base, not from rows cached at a n
 	});
 });
 
+test("a series the draft removes is sent as null, beside another's edit, and the draft is cleared", async () => {
+	// Arrange
+	storeDraft([], {
+		extra: { seriesRemoved: { generators: { p_max_pu: { "Z1 gas": true } } } },
+	});
+	const patches: unknown[] = [];
+	server.use(
+		getUpdateNetworkSeriesMockHandler(async ({ request }) => {
+			patches.push(await request.json());
+			current = "v8";
+			return {
+				version_id: "v8",
+				version_number: 4,
+				title: "A version",
+				created_at: "2026-11-20T09:30:00Z",
+				created: true,
+				changed: [],
+				unchanged: [],
+			};
+		}),
+	);
+	const dialog = await openSeriesSave();
+	expect(dialog.getByText("2 changes")).toBeVisible();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save v4" }));
+
+	// Assert
+	await waitFor(() => expect(patches).toHaveLength(1));
+	expect(patches[0]).toEqual({
+		generators: { p_max_pu: { "Z1 gas": null, "Z2 wind": [0.5, 0.9, 0.8] } },
+	});
+	expect(
+		await screen.findByRole("button", { name: "Version 4, open versions" }),
+	).toBeVisible();
+	expect(await stored()).toBeUndefined();
+});
+
 test("a draft whose parts rest on different versions shows stale, and ⌘S opens Re-apply rather than writing it", async () => {
 	// Arrange
 	saves();

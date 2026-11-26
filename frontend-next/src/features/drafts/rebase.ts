@@ -34,9 +34,9 @@ import {
 import {
 	type AxisFingerprint,
 	type AxisMatch,
+	addressed,
 	byComponent,
 	changedSeries,
-	type SeriesAddress,
 	type SeriesDraft,
 } from "@/features/drafts/series-draft";
 import { nextFreeName } from "@/features/forms/names";
@@ -1370,6 +1370,14 @@ export function applyRebase(
 			: {
 					values: dropped.size === 0 ? record.values : kept(record.values),
 				}),
+		...(record.seriesRemoved === undefined
+			? {}
+			: {
+					removed:
+						dropped.size === 0
+							? record.seriesRemoved
+							: kept(record.seriesRemoved),
+				}),
 	};
 	const constraints = {
 		baseVersion: rebase.target,
@@ -1381,16 +1389,4 @@ export function applyRebase(
 		renamesOf(record, { entries }),
 	);
 	return recordOf(componentPart(next), seriesPart(next), constraintPart(next));
-}
-
-function* addressed<T>(
-	byType: Readonly<Record<string, Record<string, Record<string, T>>>>,
-): Generator<[SeriesAddress, T]> {
-	for (const [type, attributes] of Object.entries(byType)) {
-		for (const [attribute, components] of Object.entries(attributes)) {
-			for (const [component, value] of Object.entries(components)) {
-				yield [{ type, attribute, component }, value];
-			}
-		}
-	}
 }

@@ -98,6 +98,28 @@ test("thousands of series edits to one attribute keep exactly those whose compon
 	expect(Object.keys(next?.values?.generators?.p_max_pu ?? {})).toEqual(KEPT);
 });
 
+test("a Re-apply keeps a series removal whose component the target holds, and drops one it does not", () => {
+	// Arrange
+	const record: DraftRecord = {
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+		seriesRemoved: { generators: { p_max_pu: { G0: true, G1: true } } },
+	};
+
+	// Act
+	const next = applyRebase(record, planRebase(record, atV8("same")), new Map());
+
+	// Assert
+	expect(next).toEqual({
+		baseVersion: "v8",
+		entries: [],
+		series: {},
+		seriesRemoved: { generators: { p_max_pu: { G0: true } } },
+		seriesBaseAxis: axisFingerprint(["a", "b"]),
+	});
+});
+
 test("a series edit to a component the target no longer holds is dropped as gone", () => {
 	// Act
 	const rebase = planRebase(RECORD, atV8("same"));

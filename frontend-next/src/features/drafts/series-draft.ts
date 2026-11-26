@@ -18,6 +18,13 @@ export type SeriesValues = Record<
 	Record<string, Record<string, Float64Array>>
 >;
 
+// url token -> attribute -> component -> a series the draft removes, which a save sends
+// as `null`: the attribute is left unset, never uncovering a static value.
+export type SeriesRemovals = Record<
+	string,
+	Record<string, Record<string, true>>
+>;
+
 // url token -> the draft's key -> the component's name at the draft's base, for a
 // component a save renamed while the series stayed on that base.
 export type BaseNames = Record<string, Record<string, string>>;
@@ -85,6 +92,7 @@ export interface SeriesDraft {
 	baseAxis?: AxisFingerprint;
 	changes: SeriesChanges;
 	values?: SeriesValues;
+	removed?: SeriesRemovals;
 	baseNames?: BaseNames;
 }
 
@@ -94,6 +102,7 @@ export interface ChangedSeries {
 	component: string;
 	cells: SeriesCells;
 	values?: Float64Array;
+	removed?: true;
 }
 
 export function changedSeries(draft: SeriesDraft | undefined): ChangedSeries[] {
@@ -123,6 +132,19 @@ export function changedSeries(draft: SeriesDraft | undefined): ChangedSeries[] {
 			}
 		}
 	}
+	for (const [type, attributes] of Object.entries(draft?.removed ?? {})) {
+		for (const [attribute, components] of Object.entries(attributes)) {
+			for (const component of Object.keys(components)) {
+				found.set(JSON.stringify([type, attribute, component]), {
+					type,
+					attribute,
+					component,
+					cells: {},
+					removed: true,
+				});
+			}
+		}
+	}
 	return [...found.values()];
 }
 
@@ -130,6 +152,52 @@ export type SeriesAddress = Pick<
 	ChangedSeries,
 	"type" | "attribute" | "component"
 >;
+
+function without<T>(
+	byType: Readonly<Record<string, Record<string, Record<string, T>>>>,
+	address: SeriesAddress,
+): Record<string, Record<string, Record<string, T>>> {
+	if (seriesAt(byType, address) === undefined) return byType;
+	return byComponent(
+		[...addressed(byType)].filter(
+			([{ type, attribute, component }]) =>
+				type !== address.type ||
+				attribute !== address.attribute ||
+				component !== address.component,
+		),
+	);
+}
+
+// The draft with the series at `address` removed: its cells and values go, and a
+// marker takes their place.
+export function removeSeries(
+	draft: SeriesDraft,
+	address: SeriesAddress,
+): SeriesDraft {
+	if (seriesAt(draft.removed, address) !== undefined) return draft;
+	const values = draft.values && without(draft.values, address);
+	return {
+		...draft,
+		changes: without(draft.changes, address),
+		...(values === undefined ? {} : { values }),
+		removed: byComponent([
+			...addressed(draft.removed ?? {}),
+			[address, true as const],
+		]),
+	};
+}
+
+export function* addressed<T>(
+	byType: Readonly<Record<string, Record<string, Record<string, T>>>>,
+): Generator<readonly [SeriesAddress, T]> {
+	for (const [type, attributes] of Object.entries(byType)) {
+		for (const [attribute, components] of Object.entries(attributes)) {
+			for (const [component, value] of Object.entries(components)) {
+				yield [{ type, attribute, component }, value];
+			}
+		}
+	}
+}
 
 export function seriesAt<T>(
 	byType:
@@ -182,6 +250,9 @@ function nested(
 
 export const isSeriesChanges = (value: unknown): value is SeriesChanges =>
 	nested(value, 4, (cell) => typeof cell === "string");
+
+export const isSeriesRemovals = (value: unknown): value is SeriesRemovals =>
+	nested(value, 3, (removed) => removed === true);
 
 export const isAxisFingerprint = (value: unknown): value is AxisFingerprint =>
 	isRecord(value) &&

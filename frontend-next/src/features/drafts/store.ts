@@ -22,6 +22,7 @@ import {
 	valueCount,
 	withoutSaved,
 } from "@/features/drafts/record";
+import type { SeriesDraft } from "@/features/drafts/series-draft";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { toast } from "@/ui/toast";
 
@@ -1047,6 +1048,43 @@ export function updateConstraints(
 			return edited === part
 				? current
 				: recordOf(componentPart(current), seriesPart(current), edited);
+		},
+		settle,
+	);
+}
+
+// As `updateDraft`, for the series' changes, which keep the base they were drafted on.
+export function updateSeries(
+	project: string,
+	network: string,
+	baseVersion: string,
+	edit: (series: SeriesDraft) => SeriesDraft,
+	settle?: (outcome: WriteOutcome) => void,
+): number | undefined {
+	const key = draftKey(project, network);
+	const partOf = (record: DraftRecord | undefined): SeriesDraft =>
+		seriesPart(record) ?? {
+			baseVersion: record?.baseVersion ?? baseVersion,
+			changes: {},
+		};
+	const held = loaded.get(key);
+	if (held !== undefined) {
+		const prev = partOf(held.record);
+		if (edit(prev) === prev) {
+			if (logs.get(key)?.some((operation) => !operation.writing))
+				void write(key);
+			settle?.("stored");
+			return undefined;
+		}
+	}
+	return change(
+		key,
+		(current) => {
+			const part = partOf(current);
+			const edited = edit(part);
+			return edited === part
+				? current
+				: recordOf(componentPart(current), edited, constraintPart(current));
 		},
 		settle,
 	);

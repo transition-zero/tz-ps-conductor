@@ -79,6 +79,8 @@ export interface ComponentGridProps
 	visible: ReadonlySet<string>;
 	rows: DraftRow[];
 	series: TypeSeries;
+	// The series of `series` that only the draft holds, drawn as draft edits.
+	draftSeries?: TypeSeries;
 	outputs?: OutputValues;
 	quickFilter?: string;
 	rowFilter?: (row: DraftRow) => boolean;
@@ -439,6 +441,7 @@ export function ComponentGrid({
 	visible,
 	rows,
 	series,
+	draftSeries = NO_SERIES,
 	outputs = NO_OUTPUTS,
 	quickFilter,
 	rowFilter,
@@ -617,6 +620,22 @@ export function ComponentGrid({
 			);
 			return t`Draft · saved value ${text}`;
 		};
+		// A created row is the draft's whole, and a deleted one shows no edit.
+		const draftHeld = (field: FieldDescription, row: DraftRow) =>
+			(row.status === undefined || row.status === "updated") &&
+			stepsOf(draftSeries, field.name, row.key) !== undefined;
+		const staticText = (field: FieldDescription, row: DraftRow) => {
+			const held = shownOf(
+				field,
+				row.saved ?? row.body,
+				row.key,
+				NO_SERIES,
+				i18n,
+				words,
+			);
+			const text = held.kind === "none" ? t`empty` : held.text;
+			return t`Draft · saved value ${text}`;
+		};
 		const fieldColumn = (field: FieldDescription): DataGridColumn<DraftRow> => {
 			const canEdit = editableIn(field, series);
 			const isBool = isTrueFalse(field);
@@ -673,8 +692,10 @@ export function ComponentGrid({
 							</Refused>
 						);
 					const cell = shown(field, data);
+					const held = draftHeld(field, data);
 					const changed =
-						data.status !== "deleted" && data.changed.includes(field.name);
+						held ||
+						(data.status !== "deleted" && data.changed.includes(field.name));
 					const plain =
 						cell.kind === "none" ? (
 							<span className="text-foreground-faint">—</span>
@@ -711,7 +732,7 @@ export function ComponentGrid({
 							field={field.name}
 							label={field.display_name}
 							numeric={isNumeric(field)}
-							saved={savedText(field, data)}
+							saved={held ? staticText(field, data) : savedText(field, data)}
 						>
 							{value}
 						</DraftedCell>
@@ -820,6 +841,7 @@ export function ComponentGrid({
 		shownFields,
 		visible,
 		series,
+		draftSeries,
 		labels,
 		identity,
 		t,

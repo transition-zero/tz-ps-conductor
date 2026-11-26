@@ -45,6 +45,10 @@ import {
 	sameValue,
 	savedNeeded,
 } from "@/features/drafts/draft";
+import {
+	changedSeries,
+	type SeriesDraft,
+} from "@/features/drafts/series-draft";
 import { shownValue } from "@/features/drafts/utils";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import { isApiNotFound, problemOf } from "@/lib/errors";
@@ -728,6 +732,50 @@ export function stepsOf(
 	return held !== undefined && Object.hasOwn(held, name)
 		? held[name]
 		: undefined;
+}
+
+/**
+ * The series of `type` the draft holds and `held` does not, a removal aside. One with
+ * whole values counts them; one of typed cells alone, the network's `timesteps`.
+ */
+export function draftOnlySeries(
+	held: TypeSeries,
+	draft: SeriesDraft | undefined,
+	type: string,
+	timesteps: number,
+): TypeSeries {
+	// A component may be named `__proto__`.
+	const found: Record<string, Record<string, number>> = Object.create(null);
+	for (const each of changedSeries(draft)) {
+		if (
+			each.type !== type ||
+			each.removed ||
+			stepsOf(held, each.attribute, each.component) !== undefined
+		)
+			continue;
+		const lengths =
+			found[each.attribute] ?? (Object.create(null) as Record<string, number>);
+		found[each.attribute] = lengths;
+		lengths[each.component] = each.values?.length ?? timesteps;
+	}
+	return found;
+}
+
+/** `held` with each series of `added` it lacks. */
+export function withSeries(held: TypeSeries, added: TypeSeries): TypeSeries {
+	if (Object.keys(added).length === 0) return held;
+	const merged: Record<string, Record<string, number>> = Object.create(null);
+	for (const attribute of new Set([
+		...Object.keys(held),
+		...Object.keys(added),
+	])) {
+		merged[attribute] = Object.assign(
+			Object.create(null) as Record<string, number>,
+			added[attribute],
+			held[attribute],
+		);
+	}
+	return merged;
 }
 
 // `fields` as the contract lists the type's attributes, a family member after its base.

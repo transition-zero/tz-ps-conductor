@@ -282,8 +282,8 @@ export type DraftPatch =
 // held at the draft's base, or the component's fallback where it holds none, with the
 // draft's cells over them. A component the draft creates holds nothing yet, and takes
 // its fallback from the create; one it deletes is left out. A series the edits leave
-// as held is not sent. The held values are read afresh: a cached copy can predate the
-// base, and the If-Match would not catch it.
+// as held is not sent, and one it removes is sent as `null`. The held values are read
+// afresh: a cached copy can predate the base, and the If-Match would not catch it.
 export async function draftPatch(
 	queryClient: QueryClient,
 	{
@@ -294,7 +294,7 @@ export async function draftPatch(
 	draft: SeriesDraft,
 	components: Draft | undefined,
 ): Promise<DraftPatch> {
-	const sent: [SeriesAddress, ExtendedFloat[]][] = [];
+	const sent: [SeriesAddress, ExtendedFloat[] | null][] = [];
 	const problems: string[] = [];
 	const grouped = new Map<string, Map<string, ChangedSeries[]>>();
 	for (const each of changedSeries(draft)) {
@@ -343,6 +343,7 @@ export async function draftPatch(
 		for (const [attribute, edited] of attributes) {
 			const field = fields.find((item) => item.name === attribute);
 			const saved = edited
+				.filter((each) => !each.removed)
 				.map((each) => each.component)
 				.filter((component) => !created.has(component) && kept(component));
 			const held =
@@ -355,8 +356,13 @@ export async function draftPatch(
 			if (held !== undefined && held.version_id !== draft.baseVersion) {
 				return { stale: true };
 			}
-			for (const { component, cells, values: whole } of edited) {
+			for (const { component, cells, values: whole, removed } of edited) {
 				if (!kept(component)) continue;
+				if (removed) {
+					if (!created.has(component))
+						sent.push([{ type, attribute, component }, null]);
+					continue;
+				}
 				const body = created.get(component) ?? byName.get(component);
 				if (body === undefined) {
 					problems.push(t`${component} is no longer in ${name}.`);

@@ -7,6 +7,7 @@ import {
 	editField,
 	emptyDraft,
 } from "@/features/drafts/draft";
+import { removeSeries, type SeriesDraft } from "@/features/drafts/series-draft";
 import {
 	clearSaved,
 	DRAFT_STORE,
@@ -25,6 +26,7 @@ import {
 	undoEdit,
 	updateConstraints,
 	updateDraft,
+	updateSeries,
 	writeDraft,
 } from "@/features/drafts/store";
 import { useCanUndo, useDraftUndo } from "@/features/drafts/use-draft-undo";
@@ -1572,4 +1574,108 @@ test("a save's cleanup takes nothing back from a draft another tab began after d
 			}
 		).constraints,
 	).toBeUndefined();
+});
+
+const P_MAX_PU_OF_G1 = {
+	type: "generators",
+	attribute: "p_max_pu",
+	component: "g1",
+};
+
+const withSeriesCells = (part: SeriesDraft): SeriesDraft => ({
+	...part,
+	changes: SERIES,
+});
+
+test("a series edit is stored, and read back after a reload", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+
+	// Act
+	updateSeries("p", "n", "v7", withSeriesCells);
+	await draftsSettled();
+	forgetLoadedDrafts();
+	await loadDraft("p", "n");
+
+	// Assert
+	expect(readDraftRecord("p", "n")).toMatchObject({
+		baseVersion: "v7",
+		entries: [],
+		series: SERIES,
+	});
+});
+
+test("Undo takes a series edit back", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	useDraftUndo
+		.getState()
+		.undoable("p", "n", () => updateSeries("p", "n", "v7", withSeriesCells));
+	await draftsSettled();
+	expect(readDraftRecord("p", "n")?.series).toEqual(SERIES);
+
+	// Act
+	useDraftUndo.getState().undo("p", "n");
+	await draftsSettled();
+
+	// Assert
+	expect(readDraftRecord("p", "n")).toBeUndefined();
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toBeUndefined();
+});
+
+test("a series removal is stored as a marker in place of its edits, and read back after a reload", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [],
+		series: SERIES,
+	});
+	await loadDraft("p", "n");
+
+	// Act
+	updateSeries("p", "n", "v7", (part) => removeSeries(part, P_MAX_PU_OF_G1));
+	await draftsSettled();
+	forgetLoadedDrafts();
+	await loadDraft("p", "n");
+
+	// Assert
+	const removed = {
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+		seriesRemoved: { generators: { p_max_pu: { g1: true } } },
+	};
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject(
+		removed,
+	);
+	expect(readDraftRecord("p", "n")).toMatchObject(removed);
+});
+
+test("Undo of a series removal brings back the edits it replaced", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: [],
+		series: SERIES,
+	});
+	await loadDraft("p", "n");
+	useDraftUndo
+		.getState()
+		.undoable("p", "n", () =>
+			updateSeries("p", "n", "v7", (part) =>
+				removeSeries(part, P_MAX_PU_OF_G1),
+			),
+		);
+	await draftsSettled();
+	expect(readDraftRecord("p", "n")?.series).toEqual({});
+
+	// Act
+	useDraftUndo.getState().undo("p", "n");
+	await draftsSettled();
+
+	// Assert
+	const stored = storedInIndexedDb("conductor", DRAFT_STORE, "p/n");
+	expect(stored).toMatchObject({ series: SERIES });
+	expect(stored).not.toHaveProperty("seriesRemoved");
+	expect(readDraftRecord("p", "n")).not.toHaveProperty("seriesRemoved");
 });

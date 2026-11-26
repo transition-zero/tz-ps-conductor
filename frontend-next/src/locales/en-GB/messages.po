@@ -3078,6 +3078,7 @@ msgstr "Emissions"
 msgid "Emissions by carrier"
 msgstr "Emissions by carrier"
 
+#: src/features/components/component-grid.tsx
 #: src/features/drafts/utils.ts
 msgid "empty"
 msgstr "empty"

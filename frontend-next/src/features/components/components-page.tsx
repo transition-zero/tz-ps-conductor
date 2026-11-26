@@ -63,6 +63,7 @@ import {
 	defaultOutputs,
 	defaultStatistics,
 	deletedReferenceIn,
+	draftOnlySeries,
 	exportShown,
 	gridFields,
 	inDeclaredOrder,
@@ -77,6 +78,7 @@ import {
 	type TypeSeries,
 	tickId,
 	withOutputs,
+	withSeries,
 	withStatistics,
 } from "@/features/components/utils";
 import {
@@ -91,7 +93,11 @@ import {
 	overlayRows,
 	sameValue,
 } from "@/features/drafts/draft";
-import { type DraftRecord, sameArray } from "@/features/drafts/record";
+import {
+	type DraftRecord,
+	sameArray,
+	seriesPart,
+} from "@/features/drafts/record";
 import { seriesAt } from "@/features/drafts/series-draft";
 import { draftKey, readDraft } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
@@ -438,10 +444,19 @@ export function ComponentsPageCard({
 		);
 	}, [loadedRows, items]);
 	const indexed = current?.held;
-	const series =
+	const savedSeries =
 		indexed !== undefined && Object.hasOwn(indexed, type)
 			? (indexed[type] ?? NO_SERIES)
 			: NO_SERIES;
+	const timesteps = network.data?.timesteps?.length ?? 0;
+	const draftSeries = useMemo(
+		() => draftOnlySeries(savedSeries, seriesPart(record), type, timesteps),
+		[savedSeries, record, type, timesteps],
+	);
+	const series = useMemo(
+		() => withSeries(savedSeries, draftSeries),
+		[savedSeries, draftSeries],
+	);
 	const fields = useMemo(
 		() =>
 			description.data === undefined
@@ -1111,6 +1126,7 @@ export function ComponentsPageCard({
 						visible={visible}
 						rows={draftRows}
 						series={shownSeries}
+						draftSeries={draftSeries}
 						editing={editing}
 						refusals={refusals}
 						ticked={ticked}
