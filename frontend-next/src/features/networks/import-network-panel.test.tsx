@@ -1254,7 +1254,7 @@ test("Show in the Importing toast opens the tray, and Open there goes to the net
 	expect(screen.queryByRole("button", { name: /^Imports/ })).toBeNull();
 });
 
-test("a failure the dialog shows stays in the tray once the dialog closes", async () => {
+test("a failure the dialog shows toasts its next action and stays in the tray once the dialog closes", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	await startImport();
@@ -1275,7 +1275,51 @@ test("a failure the dialog shows stays in the tray once the dialog closes", asyn
 	expect(
 		await screen.findByRole("button", { name: "Imports: 1 failed" }),
 	).toBeVisible();
+	expect(await screen.findByText("Couldn't import scigrid-de 2")).toBeVisible();
+	expect(
+		await screen.findByRole("button", { name: "Choose format" }),
+	).toBeVisible();
+});
+
+test("a taken name the dialog shows does not toast", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	await startImport();
+	current = anImport({
+		status: "failed",
+		started_at: new Date().toISOString(),
+		finished_at: new Date().toISOString(),
+		failure_reason: "network-exists",
+		error: "A network called scigrid-de 2 already exists.",
+	});
+
+	// Act
+	await poll();
+
+	// Assert
+	await screen.findByRole("textbox", { name: "Name" });
 	expect(screen.queryByText("Couldn't import scigrid-de 2")).toBeNull();
+});
+
+test("the dialog warns that it cannot check only after three failed checks in a row", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	await startImport();
+	server.use(
+		http.get("*/imports/:id", () => problem(503, "unavailable", "Try again.")),
+	);
+
+	// Act
+	await poll();
+
+	// Assert
+	await waitFor(() =>
+		expect(useImportTray.getState().entries[0]?.failedPolls).toBe(1),
+	);
+	expect(screen.queryByText("Try again.")).toBeNull();
+	await poll();
+	await poll();
+	expect(await screen.findByText("Try again.")).toBeVisible();
 });
 
 test("Open in the tray shows the Imported tile when the import is no longer cached", async () => {
@@ -1303,7 +1347,13 @@ test("Choose another file after a retry that reopened with a file starts from th
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	await renderWithRouter({ initialLocation: "/" });
-	act(() => useNewNetwork.getState().open("import", "vn", ncFile()));
+	act(() =>
+		useNewNetwork.getState().open("import", "vn", {
+			replaces: "imp-0",
+			name: "scigrid-de 2",
+			file: ncFile(),
+		}),
+	);
 	const opened = within(
 		await screen.findByRole("dialog", { name: "New network" }),
 	);

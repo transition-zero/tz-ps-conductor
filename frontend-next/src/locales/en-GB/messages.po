@@ -2279,6 +2279,10 @@ msgstr "Drop"
 msgid "Drop {entryName}"
 msgstr "Drop {entryName}"
 
+#: src/features/networks/import-network-panel.tsx
+msgid "Drop {retryFileName} here again, or <0>browse</0>"
+msgstr "Drop {retryFileName} here again, or <0>browse</0>"
+
 #: src/features/components/import-dialog.tsx
 msgid "Drop a .csv file here"
 msgstr "Drop a .csv file here"

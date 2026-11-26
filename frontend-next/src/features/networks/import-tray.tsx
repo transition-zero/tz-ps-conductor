@@ -11,7 +11,6 @@ import { CANT_CHECK_AFTER } from "@/features/networks/constants";
 import { useImportFailureAction } from "@/features/networks/use-import-failure-action";
 import {
 	type TrayEntry,
-	uploadOf,
 	useImportTray,
 } from "@/features/networks/use-import-tray";
 import { useImportedSummary } from "@/features/networks/use-imported-summary";
@@ -100,7 +99,7 @@ export function ImportTray() {
 				<div className="flex items-center gap-2 border-b px-4 py-3">
 					<span className="font-semibold">{t`Imports`}</span>
 					<span className="text-xs text-muted-foreground">
-						{counts.join(" · ")}
+						{counts.length > 0 && `· ${counts.join(" · ")}`}
 					</span>
 					<Button
 						variant="ghost"
@@ -276,9 +275,7 @@ function FailedRow({ entry }: { entry: TrayEntry }) {
 	const failureAction = useImportFailureAction();
 	const names = useQuery({
 		...getListNetworksQueryOptions(entry.project),
-		enabled:
-			entry.failure_reason === "network-exists" &&
-			uploadOf(entry.id) !== undefined,
+		enabled: entry.failure_reason === "network-exists",
 	});
 	// The name taken is the likeliest clash until the list loads; Import as checks again.
 	const action = failureAction(
@@ -300,7 +297,7 @@ function FailedRow({ entry }: { entry: TrayEntry }) {
 				<button
 					type="button"
 					className="font-semibold underline underline-offset-2 disabled:opacity-50"
-					disabled={names.isFetching}
+					disabled={names.isFetching || action.disabled}
 					onClick={action.onClick}
 				>
 					{action.label}

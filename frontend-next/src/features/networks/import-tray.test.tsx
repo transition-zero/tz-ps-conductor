@@ -1,3 +1,4 @@
+import { File as NodeFile } from "node:buffer";
 import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import {
 	getCancelImportMockHandler,
@@ -10,7 +11,10 @@ import {
 	getListAllNetworksMockHandler,
 	getListNetworksMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
-import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
+import {
+	getGetProjectResponseMock,
+	getListProjectsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkResponseMock,
 	getListFrameworksMockHandler,
@@ -33,6 +37,11 @@ import {
 import { server } from "@/test/server";
 
 const empty = { items: [], total: 0, limit: 0, offset: 0 };
+const available = {
+	is_available: true,
+	reason: "configured",
+	detail: "",
+} as const;
 
 function anImport(overrides: Partial<NetworkImport> = {}): NetworkImport {
 	return getGetImportResponseMock({
@@ -102,6 +111,7 @@ test("a running import shows in the top bar, and the popover names its step", as
 	expect(
 		screen.getByRole("button", { name: "Imports: 1 running" }),
 	).toHaveTextContent("Importing 1");
+	expect(tray.getByText("· 1 running")).toBeVisible();
 	expect(tray.getByText("SciGRID 2035")).toBeVisible();
 	expect(tray.getByText(/Saving components/)).toBeVisible();
 	expect(tray.getByText("into vn")).toBeVisible();
@@ -246,6 +256,28 @@ test("an import the server no longer knows is dropped", async () => {
 	);
 });
 
+test("a 404 that is not import-not-found keeps the entry", async () => {
+	// Arrange
+	vi.useFakeTimers({
+		shouldAdvanceTime: true,
+		toFake: ["setInterval", "clearInterval"],
+	});
+	server.use(
+		http.get("*/imports/:id", () =>
+			problem(404, "not-found", "Nothing at this address."),
+		),
+	);
+	await showTray(anImport());
+
+	// Act
+	await trayPoll();
+
+	// Assert
+	expect(
+		screen.getByRole("button", { name: "Imports: 1 running" }),
+	).toBeVisible();
+});
+
 test("a check that answers again after failures clears Can't check", async () => {
 	// Arrange
 	vi.useFakeTimers({
@@ -348,5 +380,195 @@ test("Choose format reopens the Import dialog with the same file", async () => {
 		name: "New network",
 	});
 	expect(within(dialog).getByText("scigrid_de.nc")).toBeVisible();
-	expect(screen.queryByRole("button", { name: /^Imports/ })).toBeNull();
+	expect(within(dialog).getByRole("textbox", { name: "Name" })).toHaveValue(
+		"SciGRID 2035",
+	);
+});
+
+test("Import as stays disabled while it uploads the file again", async () => {
+	// Arrange
+	let accept = () => {};
+	const accepted = new Promise<void>((resolve) => {
+		accept = resolve;
+	});
+	server.use(
+		getListNetworksMockHandler({
+			...empty,
+			items: [
+				getGetNetworkResponseMock({ project: "vn", name: "SciGRID 2035" }),
+			],
+		}),
+		http.post("*/projects/:project/networks\\:import", async () => {
+			await accepted;
+			return HttpResponse.json(
+				anImport({ id: "imp-2", name: "SciGRID 2035 2", status: "queued" }),
+				{ status: 202 },
+			);
+		}),
+	);
+	const failed = anImport({
+		status: "failed",
+		failure_reason: "network-exists",
+	});
+	rememberUpload(failed.id, {
+		file: new NodeFile(["netcdf"], "scigrid_de.nc") as File,
+		format: "pypsa-netcdf",
+	});
+	await showTray(failed);
+	const tray = await openTray("Imports: 1 failed");
+
+	const importAs = await tray.findByRole("button", {
+		name: "Import as SciGRID 2035 2",
+	});
+	await waitFor(() => expect(importAs).toBeEnabled());
+
+	// Act
+	await userEvent.click(importAs);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			tray.getByRole("button", { name: "Import as SciGRID 2035 2" }),
+		).toBeDisabled(),
+	);
+	accept();
+	expect(
+		await screen.findByRole("button", { name: "Imports: 1 running" }),
+	).toBeVisible();
+});
+
+test("after a reload, Import as asks for the file again under the free name", async () => {
+	// Arrange
+	server.use(
+		getListNetworksMockHandler({
+			...empty,
+			items: [
+				getGetNetworkResponseMock({ project: "vn", name: "SciGRID 2035" }),
+			],
+		}),
+		getListFrameworksMockHandler({
+			items: [getGetFrameworkResponseMock({ name: "pypsa" })],
+		}),
+	);
+	await showTray(
+		anImport({ status: "failed", failure_reason: "network-exists" }),
+	);
+	const tray = await openTray("Imports: 1 failed");
+
+	// Act
+	await userEvent.click(
+		await tray.findByRole("button", { name: "Import as SciGRID 2035 2" }),
+	);
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	expect(dialog.getByText(/Drop scigrid_de\.nc here again/)).toBeVisible();
+	expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue(
+		"SciGRID 2035 2",
+	);
+});
+
+test("after a reload, Choose format asks for the same file again", async () => {
+	// Arrange
+	server.use(
+		getListFrameworksMockHandler({
+			items: [getGetFrameworkResponseMock({ name: "pypsa" })],
+		}),
+	);
+	await showTray(
+		anImport({
+			status: "failed",
+			failure_reason: "network-file-unreadable",
+			error: "Not a PyPSA file.",
+		}),
+	);
+	const tray = await openTray("Imports: 1 failed");
+
+	// Act
+	await userEvent.click(tray.getByRole("button", { name: "Choose format" }));
+
+	// Assert
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	expect(dialog.getByText(/Drop scigrid_de\.nc here again/)).toBeVisible();
+});
+
+test("Try another file reopens the dialog with the name and project, and keeps the entry until the new import is accepted", async () => {
+	// Arrange
+	server.use(
+		getListFrameworksMockHandler({
+			items: [getGetFrameworkResponseMock({ name: "pypsa" })],
+		}),
+		getListProjectsMockHandler({
+			...empty,
+			items: [getGetProjectResponseMock({ name: "vn" })],
+			total: 1,
+		}),
+		getGetCapabilitiesMockHandler({
+			network_history: available,
+			run_measures: available,
+			mcp_server: available,
+			network_files: {
+				...available,
+				formats: [
+					{
+						format: "pypsa-netcdf",
+						framework: "PyPSA",
+						title: "PyPSA NetCDF",
+						file_extension: ".nc",
+						can_import: true,
+						can_export: true,
+					},
+				],
+			},
+		}),
+		http.post("*/projects/:project/networks\\:import", () =>
+			HttpResponse.json(
+				anImport({ id: "imp-2", status: "queued", phase: null }),
+				{ status: 202 },
+			),
+		),
+	);
+	await showTray(
+		anImport({
+			status: "failed",
+			failure_reason: "dispatch-error",
+			error: "The worker stopped.",
+		}),
+	);
+	const tray = await openTray("Imports: 1 failed");
+	await userEvent.click(tray.getByRole("button", { name: "Try another file" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	expect(dialog.getByRole("textbox", { name: "Name" })).toHaveValue(
+		"SciGRID 2035",
+	);
+	expect(dialog.getByRole("combobox", { name: "Project" })).toHaveTextContent(
+		"vn",
+	);
+	expect(useImportTray.getState().entries.map((entry) => entry.id)).toEqual([
+		"imp-1",
+	]);
+
+	// Act
+	const input = document.querySelector<HTMLInputElement>('input[type="file"]');
+	if (!input) throw new Error("No file input");
+	await userEvent.upload(input, new File(["netcdf"], "other.nc"));
+	await waitFor(() =>
+		expect(
+			dialog.getByRole("button", { name: "Import network" }),
+		).toBeEnabled(),
+	);
+	await userEvent.click(dialog.getByRole("button", { name: "Import network" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(useImportTray.getState().entries.map((entry) => entry.id)).toEqual([
+			"imp-2",
+		]),
+	);
 });

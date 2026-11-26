@@ -92,18 +92,15 @@ const uploads = new Map<string, Upload>();
 export const rememberUpload = (id: string, upload: Upload) =>
 	uploads.set(id, upload);
 export const uploadOf = (id: string) => uploads.get(id);
-/** Takes an import's file for one retry, so a second click finds none. */
-export function takeUpload(id: string) {
-	const upload = uploads.get(id);
-	uploads.delete(id);
-	return upload;
-}
 
 type ImportTray = {
 	entries: TrayEntry[];
 	open: boolean;
 	// The import the dialog is showing; the dialog, not the tray, reports how it ends.
 	watching?: string;
+	// Failed imports whose Import as is uploading, so it cannot start twice.
+	retrying: string[];
+	setRetrying: (id: string, retrying: boolean) => void;
 	setOpen: (open: boolean) => void;
 	watch: (id: string | undefined) => void;
 	track: (imported: NetworkImport) => void;
@@ -121,6 +118,13 @@ const latest = (entries: TrayEntry[]) =>
 export const useImportTray = create<ImportTray>((set) => ({
 	entries: readStoredImports(),
 	open: false,
+	retrying: [],
+	setRetrying: (id, retrying) =>
+		set((state) => ({
+			retrying: retrying
+				? [...state.retrying, id]
+				: state.retrying.filter((held) => held !== id),
+		})),
 	setOpen: (open) =>
 		set(({ entries }) => ({ open: open && entries.length > 0 })),
 	watch: (watching) => set({ watching }),

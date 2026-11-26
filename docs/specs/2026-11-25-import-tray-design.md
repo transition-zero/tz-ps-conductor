@@ -56,12 +56,15 @@ another person never appears.
    timer, so an import refreshes at least every 1 s while its dialog is open and every
    5 s otherwise. Every open tab
    polls its own copy. Twice the GETs for two tabs is accepted rather than electing one
-   tab.
+   tab. The count of failed polls in a row is stored with the entry, so it is shared
+   too: every tab's failures add to it, and any tab's answered poll resets it.
 8. **When checking fails.**
    - After 3 failed polls in a row, the entry reads "Can't check on this import. Trying
      again." with "Last seen \<step\>, \<time\> ago" and a **Stop following** action.
      Retries back off to 30 s.
    - A `404 import-not-found` drops the entry silently.
+   - The open dialog warns that it cannot check on the same count, so one failed poll
+     shows nothing in either.
 
 ### The top-bar button
 
@@ -103,22 +106,26 @@ another person never appears.
     failure:**
     - `network-exists`: **Import as \<free name\>**.
     - Unreadable file: **Choose format**.
-    - Anything else: **Try another file**, which reopens the Import dialog in the same
-      project. The name is not carried over: the dialog names the new file from its stem.
-    - **Import as** needs the file, which is kept in memory only. After a reload, a
-      `network-exists` failure offers **Try another file** instead.
+    - Anything else: **Try another file**, which reopens the Import dialog with the same
+      name and project.
+    - **Import as** and **Choose format** reuse the file, which is kept in this tab's
+      memory only. After a reload they keep their label and reopen the Import dialog
+      with the name (the free name, for Import as) and project, and the drop zone asks
+      for the file again: "Drop \<file name\> here again, or browse".
+    - **Import as** stays disabled while it uploads the file again.
 
     Every failed entry also has **Dismiss**.
 18. **What finishing does to an entry.**
     - Succeeded: it stays as "Imported…" until opened, dismissed or cleared. **Open** in
       the entry or in the success toast goes to the network's Overview, as the dialog
       does today, and removes the entry.
-    - Failed: it stays until dismissed.
+    - Failed: it stays until dismissed, or until an import that replaces it from its
+      action is accepted.
     - Cancelled from this tray: it disappears at once.
     - Cancelled elsewhere, e.g. in another tab: it shows "Cancelled" until dismissed.
-    - An ending the open dialog shows gets no toast. A failure it shows stays in the
-      tray, except a taken name, which the dialog takes back to the form to rename. A
-      success or cancel it shows removes the entry.
+    - A failure the open dialog shows stays in the tray and toasts its action too,
+      except a taken name, which the dialog takes back to the form to rename. A success
+      or cancel it shows gets no toast and removes the entry.
 19. **Cancel acts immediately, with no confirmation.** A `409 import-finished` means the
     import already ended, so the entry updates to its final state.
 20. **The footer reads:** "Imports started in this browser. They carry on if you close

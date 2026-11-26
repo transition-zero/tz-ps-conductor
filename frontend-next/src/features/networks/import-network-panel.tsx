@@ -49,7 +49,7 @@ import { useOpenImported } from "@/features/networks/use-open-imported";
 import { countsOf, isFinished } from "@/features/networks/utils";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { RUN_POLL_MS } from "@/features/runs/constants";
-import { isApiNotFound, problemOf } from "@/lib/errors";
+import { problemOf } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { DialogFooter, DialogHeader, DialogTitle } from "@/ui/dialog";
@@ -69,7 +69,6 @@ declare module "@tanstack/react-router" {
 }
 
 const POLL_MS = 1_000;
-// How often the tray asks after an import it cannot reach.
 const LOST_POLL_MS = 30_000;
 // The dialog and the tray poll one query, so both ask alike: each failed poll counts at
 // once (decision 8), and offline too, where a paused fetch would never fail.
@@ -169,7 +168,7 @@ function TrackedImport({
 		if (failures <= 0) return;
 		countedErrors.current = errorUpdateCount;
 		const { forget, pollFailed } = useImportTray.getState();
-		if (isApiNotFound(error)) forget(id);
+		if (problemOf(error)?.type === "/problems/import-not-found") forget(id);
 		else for (let i = 0; i < failures; i++) pollFailed(id);
 	}, [id, error, errorUpdateCount]);
 
@@ -192,15 +191,15 @@ function TrackedImport({
 		if (!imported || !isSettled(imported) || told.current) return;
 		told.current = true;
 		const { forget, update } = useImportTray.getState();
-		// The dialog reports what it shows; a failure it shows stays listed, except a
-		// taken name, which the dialog takes back to the form to rename.
-		if (watched) {
-			if (
-				imported.status === "failed" &&
-				imported.failure_reason !== "network-exists"
-			)
-				update(imported);
-			else forget(imported.id);
+		// The dialog reports what it shows, but a failure also stays listed and toasts its
+		// next action. A taken name does neither: the dialog goes back to the form to
+		// rename it.
+		if (
+			watched &&
+			(imported.status !== "failed" ||
+				imported.failure_reason === "network-exists")
+		) {
+			forget(imported.id);
 			return;
 		}
 		update(imported);
@@ -306,7 +305,7 @@ export function ImportNetworkPanel({
 	const importNetwork = useImportNetwork();
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
 	const { destination } = fields;
-	const initialFile = useNewNetwork((state) => state.file);
+	const [retry, setRetry] = useState(() => useNewNetwork.getState().retry);
 	const fileInput = useRef<HTMLInputElement>(null);
 	const [tooMany, setTooMany] = useState(false);
 	const [hover, setHover] = useState(false);
@@ -331,7 +330,7 @@ export function ImportNetworkPanel({
 	}, [active]);
 
 	const form = useForm({
-		defaultValues: { file: initialFile ?? null },
+		defaultValues: { file: retry?.file ?? null },
 		onSubmit: async ({ value }) => {
 			if (!value.file) return;
 			setProblem(undefined);
@@ -367,6 +366,10 @@ export function ImportNetworkPanel({
 				rememberUpload(accepted.id, { file: value.file, format });
 				const tray = useImportTray.getState();
 				tray.track(accepted);
+				if (retry) {
+					tray.forget(retry.replaces);
+					setRetry(undefined);
+				}
 				// The dialog left with its page before the 202, so only the tray can watch
 				// the import.
 				if (!mounted.current) {
@@ -394,10 +397,13 @@ export function ImportNetworkPanel({
 	const name = useStore(fields.form.store, (state) => state.values.name);
 
 	const stem = file?.name.replace(/\.[^.]*$/, "") ?? "";
-	const suggestion =
-		!destination.networksSettled || stem === ""
+	const suggestion = retry
+		? retry.name
+		: !destination.networksSettled || stem === ""
 			? undefined
 			: fields.freeName(stem);
+
+	const retryFileName = retry?.fileName;
 
 	const take = (files: File[]) => {
 		if (files.length > 1) {
@@ -562,12 +568,21 @@ export function ImportNetworkPanel({
 						</span>
 						<span className="font-semibold">
 							{/* biome-ignore-start lint/style/noJsxLiterals: the message holds markup, so it is a Trans */}
-							<Trans>
-								Drop a network file here, or{" "}
-								<span className="text-primary underline underline-offset-3">
-									browse
-								</span>
-							</Trans>
+							{retryFileName ? (
+								<Trans>
+									Drop {retryFileName} here again, or{" "}
+									<span className="text-primary underline underline-offset-3">
+										browse
+									</span>
+								</Trans>
+							) : (
+								<Trans>
+									Drop a network file here, or{" "}
+									<span className="text-primary underline underline-offset-3">
+										browse
+									</span>
+								</Trans>
+							)}
 							{/* biome-ignore-end lint/style/noJsxLiterals: the message holds markup, so it is a Trans */}
 						</span>
 						<span className="text-foreground-secondary">{t`PyPSA netCDF (.nc)`}</span>
@@ -703,8 +718,12 @@ function ImportProgress({
 		}
 	};
 
+	// One failed check is not lost: the dialog warns when the tray does.
+	const failedPolls = useImportTray(
+		(state) => state.entries.find((entry) => entry.id === id)?.failedPolls ?? 0,
+	);
 	const lost =
-		poll.error && !ended
+		poll.error && !ended && failedPolls >= CANT_CHECK_AFTER
 			? (problemOf(poll.error)?.detail ??
 				t`Could not check on the import. It may still be running.`)
 			: undefined;

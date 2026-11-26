@@ -21,6 +21,7 @@ export function NewNetworkDialog() {
 	const { t } = useLingui();
 	const isOpen = useNewNetwork((state) => state.isOpen);
 	const close = useNewNetwork((state) => state.close);
+	const retry = useNewNetwork((state) => state.retry);
 	const [busy, setBusy] = useState(false);
 	const [running, setRunning] = useState<string>();
 	const runningRef = useRef(running);
@@ -74,7 +75,9 @@ export function NewNetworkDialog() {
 				}}
 			>
 				<DialogContent className="sm:max-w-140" showCloseButton={!busy}>
+					{/* A retry starts the dialog over, even one sent while it shows the failure. */}
 					<NewNetworkDialogBody
+						key={retry?.replaces}
 						busy={busy}
 						onBusyChange={setBusy}
 						onRunningChange={setRunning}

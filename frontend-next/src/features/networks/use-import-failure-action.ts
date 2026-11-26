@@ -9,21 +9,28 @@ import { nextNewName } from "@/features/forms/names";
 import {
 	rememberUpload,
 	type TrayEntry,
-	takeUpload,
 	uploadOf,
 	useImportTray,
 } from "@/features/networks/use-import-tray";
-import { useNewNetwork } from "@/features/networks/use-new-network";
+import {
+	type ImportRetry,
+	useNewNetwork,
+} from "@/features/networks/use-new-network";
 import { problemOf } from "@/lib/errors";
 import { toast } from "@/ui/toast";
 
-export type ImportFailureAction = { label: string; onClick: () => void };
+export type ImportFailureAction = {
+	label: string;
+	onClick: () => void;
+	disabled?: boolean;
+};
 
 // What a failed import offers next, as frontend/'s import toasts do.
 export function useImportFailureAction() {
 	const { t } = useLingui();
 	const queryClient = useQueryClient();
 	const openDialog = useNewNetwork((state) => state.open);
+	const retrying = useImportTray((state) => state.retrying);
 
 	const freeName = async (entry: TrayEntry) => {
 		const networks = await queryClient.fetchQuery({
@@ -37,8 +44,10 @@ export function useImportFailureAction() {
 	};
 
 	const importAs = async (entry: TrayEntry) => {
-		const upload = takeUpload(entry.id);
-		if (!upload) return;
+		const upload = uploadOf(entry.id);
+		const { retrying, setRetrying } = useImportTray.getState();
+		if (!upload || retrying.includes(entry.id)) return;
+		setRetrying(entry.id, true);
 		let name = entry.name;
 		try {
 			name = await freeName(entry);
@@ -53,7 +62,6 @@ export function useImportFailureAction() {
 			track(accepted);
 			forget(entry.id);
 		} catch (error) {
-			rememberUpload(entry.id, upload);
 			toast.add({
 				title: t`Couldn't import ${name}`,
 				description:
@@ -61,14 +69,15 @@ export function useImportFailureAction() {
 					t`The server did not take the file. Try again.`,
 				type: "error",
 			});
+		} finally {
+			setRetrying(entry.id, false);
 		}
 	};
 
-	const reopen = (entry: TrayEntry, file?: File) => {
-		const { forget, setOpen } = useImportTray.getState();
-		forget(entry.id);
-		setOpen(false);
-		openDialog("import", entry.project, file);
+	// The failed entry stays listed until the import that replaces it is accepted.
+	const reopen = (entry: TrayEntry, retry: Omit<ImportRetry, "replaces">) => {
+		useImportTray.getState().setOpen(false);
+		openDialog("import", entry.project, { replaces: entry.id, ...retry });
 	};
 
 	return (
@@ -76,18 +85,28 @@ export function useImportFailureAction() {
 		networkNames: readonly string[],
 	): ImportFailureAction => {
 		const upload = uploadOf(entry.id);
-		if (entry.failure_reason === "network-exists" && upload) {
+		const fileName = entry.file_name;
+		if (entry.failure_reason === "network-exists") {
 			const free = nextNewName(entry.name, networkNames);
 			return {
 				label: t`Import as ${free}`,
-				onClick: () => void importAs(entry),
+				// After a reload the file is gone: the panel asks for it again.
+				onClick: () =>
+					upload
+						? void importAs(entry)
+						: reopen(entry, { name: free, fileName }),
+				disabled: retrying.includes(entry.id),
 			};
 		}
 		if (entry.failure_reason === "network-file-unreadable")
 			return {
 				label: t`Choose format`,
-				onClick: () => reopen(entry, upload?.file),
+				onClick: () =>
+					reopen(entry, { name: entry.name, fileName, file: upload?.file }),
 			};
-		return { label: t`Try another file`, onClick: () => reopen(entry) };
+		return {
+			label: t`Try another file`,
+			onClick: () => reopen(entry, { name: entry.name }),
+		};
 	};
 }
