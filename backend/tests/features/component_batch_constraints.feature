@@ -270,6 +270,37 @@ Feature: Custom constraints in a component batch
       | versioned   |
       | unversioned |
 
+  Scenario: A batch with constraints, sent with an If-Match stale before its read, writes nothing
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the current version of network "baseline" of "acme" is remembered as "old"
+    And "generators/gas" of "acme"/"baseline" is updated in a batch with {"marginal_cost": 40.0}
+    And {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"p_nom": 120.0}}], "constraints": []} is sent as a batch to "acme"/"baseline", if it is still at version "old"
+    Then the API answers 412
+    And the problem is a "precondition-failed"
+    When "generators/gas" of "acme"/"baseline" is looked up in its type's list
+    Then the listed component carries "p_nom" as 100.0
+
+  Scenario: A form that would change something, sent with an If-Match stale before its read, writes nothing
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the current version of network "baseline" of "acme" is remembered as "old"
+    And "generators/gas" of "acme"/"baseline" is updated in a batch with {"marginal_cost": 40.0}
+    And {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"p_nom": 120.0}}], "constraints": []} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": [0.25, 0.75]}}}, if it is still at version "old"
+    Then the API answers 412
+    And the problem is a "precondition-failed"
+    When "generators/gas" of "acme"/"baseline" is looked up in its type's list
+    Then the listed component carries "p_nom" as 100.0
+
+  Scenario: A form without constraints whose series cannot be read is refused as unreadable whatever If-Match names
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the current version of network "baseline" of "acme" is remembered as "read"
+    And "generators/gas" of "acme"/"baseline" is updated in a batch with {"marginal_cost": 40.0}
+    And {"operations": [{"op": "update", "type": "generators", "name": "gas", "body": {"p_nom": 120.0}}]} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": "unreadable"}}}, if it is still at version "read"
+    Then the API answers 422
+    And the problem is a "malformed-series-change"
+
   Scenario Outline: A constraint with an error refuses the whole batch, located at the constraint, on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
     And project "acme" holds network "baseline" over 2 timesteps

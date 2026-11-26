@@ -720,6 +720,7 @@ class Project:
         description: str = "",
         staging_id: str | None = None,
         expected_version_id: VersionId | None = None,
+        base_version_id: VersionId | None = None,
         components_change: ComponentsChange | None = None,
     ) -> SeriesWriteSummary:
         """Change the per-timestep series of one of this project's networks.
@@ -746,6 +747,9 @@ class Project:
         ``staging_id`` is the key segment of the staged objects, so an object a killed
         process leaves behind names the caller that wrote it. It defaults to a fresh id.
 
+        ``base_version_id`` is the version the caller read and checked: when the network is
+        no longer at it, VersionConflictError is raised before ``content`` is read.
+
         Raises NetworkNotFoundError when the network is absent, VersionConflictError
         when another writer moved the network on first or the current version is not
         ``expected_version_id``, MalformedSeriesChangeError when
@@ -755,9 +759,11 @@ class Project:
         current version.
         """
         key = NetworkKey(project=self.name, name=name)
-        staging = self._build_staging(
-            self._warehouse.networks.get_record(key).framework_name, staging_id
-        )
+        record = self._warehouse.networks.get_record(key)
+        current = record.version.version_id
+        if base_version_id is not None and current != base_version_id:
+            raise VersionConflictError(key, base_version_id, current)
+        staging = self._build_staging(record.framework_name, staging_id)
         try:
             if item is not None:
                 staging.spellings.get_component_type_by_url_token(item.url_token)
