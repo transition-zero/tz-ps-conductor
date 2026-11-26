@@ -914,7 +914,7 @@ test("the stale band names constraint edits as such when they sit on another ver
 	expect(band).not.toHaveTextContent("component edits");
 });
 
-test("Re-apply carries the edit a replaced add becomes onto the version that saved the add", async () => {
+test("Re-apply carries an edit of a constraint the new version holds", async () => {
 	// Arrange
 	current = "v8";
 	atCurrent = [
@@ -953,4 +953,116 @@ test("Re-apply carries the edit a replaced add becomes onto the version that sav
 			],
 		}),
 	);
+});
+
+test("Re-apply takes an edited constraint's saved value from the new version", async () => {
+	// Arrange
+	current = "v8";
+	atCurrent = [WIND, { ...GAS, description: "Theirs" }];
+	storeDraft(
+		[],
+		[
+			{
+				op: "update",
+				type: "custom_constraints",
+				name: "gas_cap",
+				patch: { description: "Mine" },
+				before: { description: "" },
+			},
+		],
+	);
+
+	// Act
+	const { dialog, changes } = await openReapply();
+	await changes.findByText("gas_cap");
+	await userEvent.click(dialog.getByRole("button", { name: /^Re-apply on/ }));
+
+	// Assert
+	await waitFor(async () =>
+		expect(await stored()).toMatchObject({
+			baseVersion: "v8",
+			constraints: [
+				{
+					op: "update",
+					name: "gas_cap",
+					patch: { description: "Mine" },
+					before: { description: "Theirs" },
+				},
+			],
+		}),
+	);
+});
+
+test("a component save refused at a saved constraint lists it, and Go to cell opens it", async () => {
+	// Arrange
+	storeDraft([RAISE_Z1], []);
+	server.use(
+		getEditComponentsWithJsonMockHandler(() => {
+			throw HttpResponse.json(
+				{
+					type: "/problems/invalid-constraints",
+					title: "Invalid constraints",
+					status: 422,
+					detail: "A constraint does not hold.",
+					errors: [
+						{
+							location: "body.constraints.0.expression",
+							message: "Nothing left to sum.",
+						},
+					],
+				},
+				{ status: 422 },
+			);
+		}),
+	);
+	await open(`${NETWORK}/components/generators`, "Z1 gas");
+	const dialog = await openSave();
+	await userEvent.click(dialog.getByRole("button", { name: /^Save v/ }));
+	const refusals = within(
+		await dialog.findByRole("list", { name: "Refused changes" }),
+	);
+	expect(refusals.getByText("wind_share")).toBeVisible();
+
+	// Act
+	await userEvent.click(refusals.getByRole("button", { name: "Go to cell" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.getByTestId(gridTestId.cell("wind_share", "expression")),
+		).toHaveFocus(),
+	);
+});
+
+test("a save's cleanup takes nothing back from a draft another tab began while it was in flight", async () => {
+	// Arrange
+	storeDraft([], [EDIT_GAS]);
+	server.use(
+		getEditComponentsWithJsonMockHandler(async ({ request }) => {
+			batches.push((await request.json()) as ComponentBatch);
+			storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+				baseVersion: "v7",
+				entries: [RAISE_Z1],
+				series: {},
+				life: "another",
+				stamp: "another tab",
+			});
+			current = "v8";
+			return { version_id: "v8", components: [], warnings: [], removed: [] };
+		}),
+	);
+	await open();
+	const dialog = await openSave();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: /^Save v/ }));
+
+	// Assert
+	await waitFor(() => expect(batches).toHaveLength(1));
+	await waitFor(async () =>
+		expect(await stored()).toMatchObject({ entries: [RAISE_Z1] }),
+	);
+	expect(
+		((await stored()) as { constraints?: unknown } | undefined)?.constraints,
+	).toBeUndefined();
 });

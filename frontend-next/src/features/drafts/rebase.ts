@@ -255,7 +255,7 @@ const renamedFromOf = (
 	});
 
 // One past the highest `<name> N` held, ignoring case as the API compares constraint
-// names; the components' count is in BigInt, so a suffix past 2^53 does not round.
+// names.
 const freeIgnoringCase = (name: string, held: readonly string[]) =>
 	`${name}${nextFreeBigName(
 		name.toLowerCase(),

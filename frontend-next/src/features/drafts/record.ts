@@ -1,3 +1,4 @@
+import { constraintNameInUse } from "@/features/constraints/constraint-draft";
 import {
 	type CreateEntry,
 	currentName,
@@ -489,7 +490,7 @@ function constraintsLeft(
 			const next = held.find(
 				(entry) =>
 					entry.op === "create" &&
-					entry.name === was.name &&
+					constraintNameInUse(entry.name, [was.name]) !== undefined &&
 					!landed.some((each) => sameChange(each, entry)),
 			);
 			if (next !== undefined) replacing.set(was, next);
@@ -501,7 +502,7 @@ function constraintsLeft(
 		if (was === undefined || was.op === "delete") return [entry];
 		const writtenAs = was.op === "create" ? was.name : currentName(was);
 		if (entry.op === "delete") return [{ ...entry, name: writtenAs }];
-		return differences(entry, was, writtenAs);
+		return differences(entry, was, writtenAs, takeBacks);
 	});
 	const undone = landed.flatMap((was): DraftEntry[] => {
 		if (!takeBacks || held.some((entry) => sameChange(was, entry))) return [];
@@ -537,6 +538,7 @@ function differences(
 	entry: DraftEntry,
 	was: DraftEntry,
 	writtenAs: string,
+	takeBacks = true,
 ): DraftEntry[] {
 	const mine = fieldsOf(entry);
 	const theirs = fieldsOf(was);
@@ -552,7 +554,11 @@ function differences(
 					: null;
 	const patch: Record<string, unknown> = {};
 	const before: Record<string, unknown> = {};
-	for (const field of new Set([...Object.keys(mine), ...Object.keys(theirs)])) {
+	// A draft of another life takes back nothing the save wrote: its own fields only.
+	for (const field of new Set([
+		...Object.keys(mine),
+		...(takeBacks ? Object.keys(theirs) : []),
+	])) {
 		const value = settledValue(
 			field,
 			Object.hasOwn(mine, field) ? mine[field] : saved(field),

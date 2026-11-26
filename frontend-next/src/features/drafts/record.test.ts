@@ -441,3 +441,62 @@ test("an add another tab replaced with another of its name becomes an edit of th
 		),
 	]);
 });
+
+test("a draft begun after the one sent keeps only its own fields, under the name the save wrote", () => {
+	// Arrange
+	const saved = savedWith([
+		constraintUpdate(
+			"gas_cap",
+			{ name: "thermal_cap", description: "Cap" },
+			{ name: "gas_cap", description: "" },
+		),
+	]);
+	const current = {
+		...saved,
+		constraints: [
+			constraintUpdate(
+				"gas_cap",
+				{ expression: "x <= 2" },
+				{ expression: "x <= 1" },
+			),
+		],
+	};
+
+	// Act
+	const kept = withoutSaved(current, saved, false);
+
+	// Assert
+	expect(kept?.constraints).toEqual([
+		constraintUpdate(
+			"thermal_cap",
+			{ expression: "x <= 2" },
+			{ expression: "x <= 1" },
+		),
+	]);
+});
+
+test("an add replaced with another of its name in another case is matched as the API matches names", () => {
+	// Arrange
+	const saved = savedWith([COAL_SENT]);
+	const replacement = {
+		...COAL_SENT,
+		name: "Coal_Out",
+		id: "c2",
+		body: { expression: "x <= 1" },
+	};
+
+	// Act
+	const kept = withoutSaved(
+		{ ...saved, entries: [KEPT_EDIT], constraints: [replacement] },
+		saved,
+	);
+
+	// Assert
+	expect(kept?.constraints).toEqual([
+		constraintUpdate(
+			"coal_out",
+			{ name: "Coal_Out", expression: "x <= 1" },
+			{ name: "coal_out", expression: "x == 0" },
+		),
+	]);
+});

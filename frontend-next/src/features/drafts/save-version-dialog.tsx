@@ -783,7 +783,10 @@ function SaveVersionDialogBody({
 			fail([t`Could not check the latest version. Your draft is kept.`]);
 		if (!restsOn(settled, settled.baseVersion)) return refusedStale();
 		// The list the draft leaves is built on the constraints the base holds, read afresh.
-		let sentConstraints: { key: string; name: string }[] = [];
+		// A refusal at a constraint the batch leaves as saved is mapped by the base's list.
+		let sentConstraints: { key: string; name: string }[] = (
+			network.data?.constraints ?? []
+		).map(({ name: each }) => ({ key: each, name: each }));
 		if (parts.constraints !== undefined) {
 			const latest = await queryClient
 				.fetchQuery({
