@@ -3,6 +3,7 @@ import {
 	ChartPanel,
 	CROSSHAIR_TYPES,
 } from "@/components/chart/renderer-tanstack";
+import { BAND_PADDING } from "@/components/chart/renderer-tanstack-definitions";
 import type {
 	ChartPanelProps,
 	ChartPositions,
@@ -14,11 +15,7 @@ import type {
 const DOUBLE_CLICK_MS = 500;
 const DOUBLE_CLICK_PX = 4;
 
-/**
- * A panel over time that zooms to the positions a drag across its plot covers, and
- * resets on a double-click there. The double-click is read from pointer events
- * because `onDoubleClick` on a plain element breaks a lint rule.
- */
+/** The double-click is read from pointer events because `onDoubleClick` on a plain element breaks a lint rule. */
 export function ChartZoom({
 	onZoom,
 	onReset,
@@ -49,20 +46,22 @@ export function ChartZoom({
 		const { left, top } = event.currentTarget.getBoundingClientRect();
 		return { x: event.clientX - left, y: event.clientY - top };
 	};
+	// A band scale pads BAND_PADDING of a step before, between and after its bands.
+	const step = plot
+		? plot.width / (point ? Math.max(1, count - 1) : count + BAND_PADDING)
+		: 0;
 	const positionAt = (x: number) => {
-		if (!plot || plot.width <= 0) return 0;
-		const ratio = (x - plot.x) / plot.width;
+		if (!plot || step <= 0) return 0;
+		const steps = (x - plot.x) / step;
 		const position = point
-			? Math.round(ratio * (count - 1))
-			: Math.floor(ratio * count);
+			? Math.round(steps)
+			: Math.floor(steps - BAND_PADDING / 2);
 		return Math.max(0, Math.min(count - 1, position));
 	};
-	const edgeOf = (position: number) =>
-		plot
-			? plot.x +
-				plot.width *
-					(point ? position / Math.max(1, count - 1) : position / count)
-			: 0;
+	const startOf = (position: number) =>
+		(plot?.x ?? 0) + step * (point ? position : position + BAND_PADDING);
+	const endOf = (position: number) =>
+		(plot?.x ?? 0) + step * (point ? position : position + 1);
 	const cancel = () => {
 		pressed.current = null;
 		setSpan(null);
@@ -127,8 +126,8 @@ export function ChartZoom({
 					style={{
 						top: plot.y,
 						height: plot.height,
-						left: edgeOf(from),
-						width: edgeOf(to + (point ? 0 : 1)) - edgeOf(from),
+						left: startOf(from),
+						width: endOf(to) - startOf(from),
 					}}
 				/>
 			)}

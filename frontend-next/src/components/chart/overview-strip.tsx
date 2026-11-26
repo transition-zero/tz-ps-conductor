@@ -10,6 +10,7 @@ import {
 	spanWindow,
 	windowBounds,
 } from "@/components/chart/time";
+import { cn } from "@/lib/utils";
 
 type Edge = "start" | "end" | "both";
 
@@ -73,6 +74,13 @@ export function ChartOverviewStrip({
 		event.currentTarget.setPointerCapture?.(event.pointerId);
 		drag.current = { edge, x: event.clientX, from: start, to: last };
 	};
+	const pointTo = (clientX: number) => {
+		const current = drag.current;
+		const width = strip.current?.getBoundingClientRect().width ?? 0;
+		if (!current || width <= 0) return;
+		const by = Math.round(((clientX - current.x) / width) * count);
+		move(current.edge, by, current.from, current.to);
+	};
 	const release = () => {
 		drag.current = null;
 	};
@@ -114,12 +122,18 @@ export function ChartOverviewStrip({
 				aria-valuetext={formatLabel(i18n, labels[position] ?? "", { hour })}
 				onPointerDown={press(edge)}
 				onKeyDown={step(edge)}
-				className={
-					edge === "start"
-						? "-start-1 absolute top-1/2 h-4 w-2 -translate-y-1/2 cursor-ew-resize rounded-xs bg-brand outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-						: "-end-1 absolute top-1/2 h-4 w-2 -translate-y-1/2 cursor-ew-resize rounded-xs bg-brand outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-				}
-			/>
+				className={cn(
+					"group absolute inset-y-0 w-3 cursor-ew-resize outline-none",
+					edge === "start" ? "end-full me-1" : "start-full ms-1",
+				)}
+			>
+				<span
+					className={cn(
+						"pointer-events-none absolute top-1/2 h-4 w-2 -translate-y-1/2 rounded-xs bg-brand group-focus-visible:ring-3 group-focus-visible:ring-ring/50",
+						edge === "start" ? "-end-2" : "-start-2",
+					)}
+				/>
+			</span>
 		);
 	};
 
@@ -128,14 +142,11 @@ export function ChartOverviewStrip({
 			ref={strip}
 			data-slot="chart-overview"
 			className="relative h-8.5 min-w-0 flex-1 touch-none select-none"
-			onPointerMove={(event) => {
-				const current = drag.current;
-				const width = strip.current?.getBoundingClientRect().width ?? 0;
-				if (!current || width <= 0) return;
-				const by = Math.round(((event.clientX - current.x) / width) * count);
-				move(current.edge, by, current.from, current.to);
+			onPointerMove={(event) => pointTo(event.clientX)}
+			onPointerUp={(event) => {
+				pointTo(event.clientX);
+				release();
 			}}
-			onPointerUp={release}
 			onPointerCancel={release}
 			onLostPointerCapture={release}
 		>
@@ -149,13 +160,19 @@ export function ChartOverviewStrip({
 			</svg>
 			<div
 				data-slot="chart-overview-window"
-				className="absolute inset-y-0 cursor-grab rounded-sm border border-brand bg-brand-soft active:cursor-grabbing"
+				className="absolute inset-y-0 rounded-sm border border-brand bg-brand-soft"
 				style={{
 					insetInlineStart: percent(start),
 					width: percent(end - start),
 				}}
-				onPointerDown={press("both")}
 			>
+				{/* At least 8px to grab however narrow the window, with each handle's hit
+				    area 4px further out, so none overlaps. */}
+				<div
+					data-slot="chart-overview-grab"
+					className="absolute inset-y-0 start-1/2 w-full min-w-2 -translate-x-1/2 cursor-grab active:cursor-grabbing"
+					onPointerDown={press("both")}
+				/>
 				{handle("start")}
 				{handle("end")}
 			</div>

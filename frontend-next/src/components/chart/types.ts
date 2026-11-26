@@ -25,7 +25,7 @@ export type ChartPositions =
 	  }
 	| { kind: "groups"; names: readonly string[] };
 
-/** The time window, in snapshot indexes. */
+/** Indexes are into the whole period. */
 export interface ChartWindow {
 	offset: number;
 	length: number;

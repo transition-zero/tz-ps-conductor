@@ -53,6 +53,8 @@ const POINT_MARGIN = { left: 48, top: 24, bottom: 30 };
 // to leave room for it on either side; measure the text if a label still overlaps.
 const LABEL_GLYPH_WIDTH = 6.6;
 const LABEL_GAP = 6;
+/** A band scale's padding over time, as a fraction of a step, before, between and after the bands. */
+export const BAND_PADDING = 0.2;
 const TICK_PADDING = 4;
 const AREA_OPACITY = 0.35;
 const STACKED_AREA_OPACITY = 0.85;
@@ -228,7 +230,9 @@ export function columnDefinition(input: PanelInput) {
 		],
 		scales: {
 			x: {
-				scale: scaleBand<number>().domain(positionsOf(input)).padding(0.2),
+				scale: scaleBand<number>()
+					.domain(positionsOf(input))
+					.padding(BAND_PADDING),
 				axis: positionAxis(input),
 			},
 			y: valueAxis(input),
@@ -252,7 +256,9 @@ export function stackedColumnDefinition(input: PanelInput) {
 		],
 		scales: {
 			x: {
-				scale: scaleBand<number>().domain(positionsOf(input)).padding(0.2),
+				scale: scaleBand<number>()
+					.domain(positionsOf(input))
+					.padding(BAND_PADDING),
 				axis: positionAxis(input),
 			},
 			y: valueAxis(input),

@@ -1,4 +1,6 @@
+import { fireEvent, screen } from "@testing-library/react";
 import { onTestFinished } from "vitest";
+import type { ChartEntry, ChartProps, ChartWindow } from "@/components/chart";
 
 // jsdom has no layout, so a chart under test measures its plot from this rectangle to
 // turn a pointer's client position into a position on the chart, its overview strip as
@@ -22,4 +24,111 @@ export function stubPlotRect(
 	onTestFinished(() => {
 		Element.prototype.getBoundingClientRect = measure;
 	});
+}
+
+export const WIDTH = 600;
+export const HEIGHT = 280;
+export const COUNT = 48;
+// A column chart's plot runs from 48px to 588px. Its band scale pads a fifth of a step
+// before the first band, between bands and after the last, so a step is 540 / (n + 0.2)
+// and a band 0.8 of a step.
+export const SLOT = 540 / (COUNT + 0.2);
+export const centre = (position: number) => 48 + SLOT * (position + 0.6);
+// The strip is as wide as the stubbed plot, so each position is 12.5px of it.
+export const STRIP_SLOT = WIDTH / COUNT;
+
+export const HOURS = {
+	kind: "time",
+	snapshots: Array.from({ length: COUNT }, (_, index) => ({
+		index,
+		label: `2011-01-0${1 + Math.floor(index / 24)} ${String(index % 24).padStart(2, "0")}:00`,
+	})),
+} as const;
+
+export const WIND: ChartEntry = {
+	label: "Wind",
+	colour: "#3b6fd6",
+	values: Array.from({ length: COUNT }, (_, index) => 1000 + index),
+	negative: Array.from({ length: COUNT }, () => 0),
+};
+
+export const CHART: ChartProps = {
+	type: "column",
+	title: "Dispatch",
+	entries: [WIND],
+	positions: HOURS,
+	unit: "MW",
+	width: WIDTH,
+	height: HEIGHT,
+	silhouette: WIND.values,
+};
+
+export function plot() {
+	return screen.getByRole("img", { name: "Dispatch" });
+}
+
+export function columns() {
+	return plot().querySelectorAll(`rect[fill="${WIND.colour}"]`).length;
+}
+
+// Inside the plot, which runs from 24px to 250px down.
+export const Y = 120;
+
+export function drag(from: number, to: number, at = centre) {
+	fireEvent.pointerDown(plot(), { clientX: at(from), clientY: Y, button: 0 });
+	fireEvent.pointerMove(plot(), { clientX: at(to), clientY: Y });
+	fireEvent.pointerUp(plot(), { clientX: at(to), clientY: Y });
+}
+
+export function click(position: number) {
+	fireEvent.pointerDown(plot(), {
+		clientX: centre(position),
+		clientY: Y,
+		button: 0,
+	});
+	fireEvent.pointerUp(plot(), { clientX: centre(position), clientY: Y });
+}
+
+export function setDate(label: string, value: string) {
+	const input = screen.getByLabelText(label);
+	fireEvent.change(input, { target: { value } });
+	fireEvent.blur(input);
+}
+
+export function handles() {
+	const [start, end] = screen.getAllByRole("slider");
+	if (!start || !end) throw new Error("the strip has two handles");
+	return { start, end };
+}
+
+export const DAYS = 3;
+export const PERIOD = HOURS.snapshots
+	.concat(
+		Array.from({ length: 24 }, (_, hour) => ({
+			index: 48 + hour,
+			label: `2011-01-03 ${String(hour).padStart(2, "0")}:00`,
+		})),
+	)
+	.map(({ label }) => label);
+export const BUCKETS = {
+	kind: "time",
+	snapshots: [0, 24, 48].map((index) => ({
+		index,
+		label: `2011-01-0${1 + index / 24}`,
+	})),
+} as const;
+const BUCKET_SLOT = 540 / 3.2;
+export const bucketCentre = (position: number) =>
+	48 + BUCKET_SLOT * (position + 0.6);
+
+export function bucketProps(
+	onWindowChange: (window: ChartWindow | null) => void,
+): Partial<ChartProps> {
+	return {
+		positions: BUCKETS,
+		period: PERIOD,
+		entries: [{ ...WIND, values: [1, 2, 3], negative: [0, 0, 0] }],
+		silhouette: PERIOD.map((_, index) => index),
+		onWindowChange,
+	};
 }

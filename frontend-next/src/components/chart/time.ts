@@ -59,15 +59,15 @@ export function parseLabel(label: string): number | undefined {
 	return date.getTime();
 }
 
-/** Every label's time, or undefined unless every label is a date and each is later than the one before. */
+/**
+ * Every label's time, or undefined unless every label is a date and none is earlier
+ * than the one before. Labels at the autumn clock change can repeat an hour.
+ */
 export function parseLabels(labels: readonly string[]): number[] | undefined {
 	const times: number[] = [];
 	for (const label of labels) {
 		const time = parseLabel(label);
-		if (
-			time === undefined ||
-			time <= (times.at(-1) ?? Number.NEGATIVE_INFINITY)
-		)
+		if (time === undefined || time < (times.at(-1) ?? Number.NEGATIVE_INFINITY))
 			return undefined;
 		times.push(time);
 	}
@@ -107,7 +107,8 @@ export function bucketStarts(
 	const { offset, length } = windowOf(labels, timeWindow);
 	const starts: number[] = [];
 	let previous: number | undefined;
-	for (let index = offset; index < offset + length; index++) {
+	const stop = Math.min(offset + length, times.length);
+	for (let index = offset; index < stop; index++) {
 		const key = keyOf(resolution, times[index] ?? 0, firstDay);
 		if (key !== previous) starts.push(index);
 		previous = key;

@@ -280,3 +280,37 @@ test("labels out of order are not dates", () => {
 	// Assert
 	expect(offered).toEqual(["as-modelled"]);
 });
+
+test("a repeated hour at the autumn clock change stays in its day", () => {
+	// Arrange: London's clocks went back at 02:00 BST on 25 October 2026.
+	const before = Array.from(
+		{ length: 24 },
+		(_, hour) => `2026-10-24 ${String(hour).padStart(2, "0")}:00:00+01:00`,
+	);
+	const after = [
+		"2026-10-25 00:00:00+01:00",
+		"2026-10-25 01:00:00+01:00",
+		...Array.from(
+			{ length: 23 },
+			(_, hour) =>
+				`2026-10-25 ${String(hour + 1).padStart(2, "0")}:00:00+00:00`,
+		),
+	];
+
+	// Act
+	const starts = bucketStarts([...before, ...after], null, "daily");
+
+	// Assert
+	expect(starts).toEqual([0, 24]);
+});
+
+test("a window past the labels makes no buckets beyond them", () => {
+	// Arrange
+	const labels = hourly("2011-01-01T00:00", 48);
+
+	// Act
+	const starts = bucketStarts(labels, { offset: 40, length: 20 }, "daily");
+
+	// Assert
+	expect(starts).toEqual([40]);
+});

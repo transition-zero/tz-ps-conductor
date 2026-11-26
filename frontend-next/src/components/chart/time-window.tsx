@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { useChartStore } from "@/components/chart/store";
 import {
 	DAY,
@@ -25,6 +25,12 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 	const zoom = useChartStore((state) => state.zoom);
 	const [open, setOpen] = useState(false);
 	const [draft, setDraft] = useState<Partial<Record<Edge, string>>>({});
+	// Read by a blur, which can fire after the popover's close has cleared the draft.
+	const pending = useRef(draft);
+	const keep = (next: Partial<Record<Edge, string>>) => {
+		pending.current = next;
+		setDraft(next);
+	};
 	const fromId = useId();
 	const toId = useId();
 	const times = useMemo(() => parseLabels(labels), [labels]);
@@ -40,7 +46,17 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 	const sameDay = labelOf(start).slice(0, 10) === labelOf(last).slice(0, 10);
 	const sameYear = labelOf(start).slice(0, 4) === labelOf(last).slice(0, 4);
 	const range = sameDay
-		? formatLabel(i18n, labelOf(start))
+		? hour
+			? t`${formatLabel(i18n, labelOf(start), { hour })} – ${i18n.date(
+					new Date(times[last] ?? 0),
+					{
+						hour: "2-digit",
+						minute: "2-digit",
+						hourCycle: "h23",
+						timeZone: "UTC",
+					},
+				)}`
+			: formatLabel(i18n, labelOf(start))
 		: t`${formatLabel(i18n, labelOf(start), { year: !sameYear })} – ${formatLabel(i18n, labelOf(last))}`;
 
 	const toInput = (position: number) =>
@@ -63,15 +79,15 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 	};
 	// A date input fires a change per typed digit, so a value applies once it is left.
 	const commit = (edge: Edge) => {
-		const value = draft[edge];
+		const { [edge]: value, ...rest } = pending.current;
 		if (value === undefined) return;
-		setDraft(({ [edge]: _, ...rest }) => rest);
+		keep(rest);
 		(edge === "from" ? onFrom : onTo)(value);
 	};
 	const field = (edge: Edge) => ({
 		value: draft[edge] ?? toInput(edge === "from" ? start : last),
 		onChange: (event: { target: { value: string } }) =>
-			setDraft((current) => ({ ...current, [edge]: event.target.value })),
+			keep({ ...pending.current, [edge]: event.target.value }),
 		onBlur: () => commit(edge),
 		onKeyDown: (event: { key: string }) => {
 			if (event.key === "Enter") commit(edge);
@@ -80,7 +96,13 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 	const type = hour ? "datetime-local" : "date";
 
 	return (
-		<Popover open={open} onOpenChange={setOpen}>
+		<Popover
+			open={open}
+			onOpenChange={(next) => {
+				setOpen(next);
+				keep({});
+			}}
+		>
 			<PopoverTrigger
 				render={
 					<Button variant="ghost" size="sm" className="font-normal">
