@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { formatValue } from "@/components/chart/format";
 import { ChartLegend } from "@/components/chart/legend";
 import { ChartOverviewStrip } from "@/components/chart/overview-strip";
@@ -130,6 +130,17 @@ function ChartLayout({
 	const stacked =
 		STACKED.has(type) || (type === "bar" && positions.kind === "groups");
 	const [plotWidth, setPlotWidth] = useState<number>();
+	// The panel that last moved the position announces its readout; the rest follow it.
+	const [announcer, setAnnouncer] = useState(0);
+	const store = useContext(ChartStoreContext);
+	const hovers = useMemo(
+		() =>
+			drawn.map((_, index) => (position: number | null) => {
+				if (position !== store?.getState().hovered) setAnnouncer(index);
+				hover(position);
+			}),
+		[drawn, store, hover],
+	);
 	const { onPlot } = panel;
 	const firstPlot = useCallback(
 		(plot: PlotRect) => {
@@ -236,7 +247,7 @@ function ChartLayout({
 				positions={shownPositions}
 				unit={unit}
 				total={STACKED.has(type)}
-				announce={index === 0}
+				announce={index === Math.min(announcer, drawn.length - 1)}
 				room={facets ? facetHeight - MARGIN.top - MARGIN.bottom : undefined}
 			/>
 		);
@@ -247,7 +258,7 @@ function ChartLayout({
 				{...props}
 				positions={shownTime}
 				hovered={hovered}
-				onHover={hover}
+				onHover={hovers[index]}
 				readout={readout}
 				onZoom={zoomTo}
 				onReset={() => zoom(null)}
@@ -256,7 +267,7 @@ function ChartLayout({
 			<ChartPanel
 				{...props}
 				hovered={hovered}
-				onHover={hover}
+				onHover={hovers[index]}
 				readout={readout}
 			/>
 		);

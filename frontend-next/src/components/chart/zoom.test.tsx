@@ -473,3 +473,19 @@ test("a window past the end of a shorter period is cleared", () => {
 	expect(columns()).toBe(12);
 	expect(onWindowChange).toHaveBeenLastCalledWith(null);
 });
+
+test("a drag straight down a daily column does not zoom to its day", () => {
+	// Arrange
+	const onWindowChange = vi.fn<(window: ChartWindow | null) => void>();
+	renderChart(bucketProps(onWindowChange));
+	const x = bucketCentre(1);
+
+	// Act
+	fireEvent.pointerDown(plot(), { clientX: x, clientY: Y, button: 0 });
+	fireEvent.pointerMove(plot(), { clientX: x, clientY: Y + 20 });
+	fireEvent.pointerUp(plot(), { clientX: x, clientY: Y + 20 });
+
+	// Assert
+	expect(onWindowChange).not.toHaveBeenCalled();
+	expect(columns()).toBe(3);
+});

@@ -59,6 +59,7 @@ test.each([
 		13,
 		[0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3],
 	],
+	[[0, 0.07], 7, [0, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07]],
 ] as const)(
 	"%j in about %d steps is ticked %j, ending on both ends",
 	(range, count, ticks) => {

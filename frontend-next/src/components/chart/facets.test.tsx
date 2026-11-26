@@ -448,7 +448,7 @@ test("a short panel's readout drops the line for entries at zero before a row", 
 	expect(within(readout).queryByText("1 more at 0")).toBeNull();
 });
 
-test("only the first panel's readout is announced", () => {
+test("only the readout of the panel under the pointer is announced", () => {
 	// Arrange
 	renderFacets();
 
@@ -456,12 +456,31 @@ test("only the first panel's readout is announced", () => {
 	fireEvent.pointerMove(panel("South"), { clientX: centre(3), clientY: Y });
 
 	// Assert
+	const index = TITLES.indexOf("South");
 	expect(screen.getAllByRole("status")).toHaveLength(1);
 	expect(
-		within(readouts()[0] ?? document.body).getByRole("status"),
+		within(readouts()[index] ?? document.body).getByRole("status"),
 	).toHaveAttribute("aria-live", "polite");
-	for (const readout of readouts().slice(1))
-		expect(readout.querySelector('[aria-live="off"]')).not.toBeNull();
+	for (const [other, readout] of readouts().entries())
+		if (other !== index)
+			expect(readout.querySelector('[aria-live="off"]')).not.toBeNull();
+});
+
+test("arrow keys on a panel announce that panel's readout", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderFacets();
+
+	// Act
+	panel("East").focus();
+	await user.keyboard("{ArrowRight}");
+
+	// Assert
+	const index = TITLES.indexOf("East");
+	expect(screen.getAllByRole("status")).toHaveLength(1);
+	expect(
+		within(readouts()[index] ?? document.body).getByRole("status"),
+	).toHaveAttribute("aria-live", "polite");
 });
 
 test("a narrow panel's readout leaves room to flip at the plot's edge", () => {

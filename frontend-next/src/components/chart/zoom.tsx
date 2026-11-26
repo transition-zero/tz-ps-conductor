@@ -122,16 +122,16 @@ export function ChartZoom({
 				if (!down || !owns(event)) return;
 				const { x, y } = offsetOf(event);
 				const previous = clicked.current;
-				const moved =
-					Math.abs(x - down.x) > DOUBLE_CLICK_PX ||
-					Math.abs(y - down.y) > DOUBLE_CLICK_PX;
+				const across = Math.abs(x - down.x) > DOUBLE_CLICK_PX;
+				const moved = across || Math.abs(y - down.y) > DOUBLE_CLICK_PX;
 				const position = positionAt(x);
 				if (moved) {
 					clicked.current = { at: Number.NEGATIVE_INFINITY, x: 0, y: 0 };
-					onZoom(
-						Math.min(down.position, position),
-						Math.max(down.position, position),
-					);
+					if (across)
+						onZoom(
+							Math.min(down.position, position),
+							Math.max(down.position, position),
+						);
 				} else if (
 					event.timeStamp - previous.at < DOUBLE_CLICK_MS &&
 					Math.abs(x - previous.x) <= DOUBLE_CLICK_PX &&

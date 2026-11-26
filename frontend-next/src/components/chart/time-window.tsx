@@ -83,8 +83,10 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 	const onTo = (value: string) => {
 		const at = parse(value) + (hour ? 0 : DAY - 1);
 		if (Number.isNaN(at)) return;
-		const after = times.findIndex((time) => time > at);
-		const final = Math.max(after < 0 ? count - 1 : after - 1, toMin);
+		// The last match, so a wall-clock hour the clocks repeat ends on its second run.
+		let last = count - 1;
+		while (last >= 0 && (times[last] ?? 0) > at) last--;
+		const final = Math.max(last, toMin);
 		zoom(spanWindow(start, final + 1, count));
 	};
 	// A date input fires a change per typed digit, so a value applies once it is left.
