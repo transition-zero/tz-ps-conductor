@@ -173,17 +173,26 @@ stay under 45 ms.
 
 ## 7. What the write path then does
 
-1. Read the components the batch writes, with `get_document` and a `ComponentSelection`.
+1. Read the components the batch writes, with `get_document` and a selection that names
+   them (`ComponentSelection.names`).
 2. Apply the operations, and check each written component's own values in Python, as
    `validate_values` does per component today.
-3. Ask the warehouse question 2 for each component an operation names.
-4. Save the change.
-5. Ask the warehouse question 1, to refuse a write that leaves a required reference naming
-   nothing, and to report the warnings the route answers today.
-6. Ask the warehouse question 3 for a delete and for a cascade delete.
+3. Ask the warehouse question 1 for the version, and drop the answers about the components
+   this write holds: what the version stores about those is what the write is replacing, so
+   reading it would refuse a write for the state it is fixing.
+4. Walk the written components' own references in memory, and resolve each against the
+   components the version holds, which question 2 answers for the few names they target.
+5. Refuse the write when step 3 or step 4 leaves a required reference naming nothing, before
+   anything is written.
+6. Save the change.
+7. Ask question 3 for a delete and for a cascade delete.
 
-Steps 3, 5 and 6 replace the whole-network parse. Step 5 keeps the behaviour section 2
-pins, because the question covers the whole version.
+Steps 3, 4 and 7 replace the whole-network parse, and together they keep the behaviour
+section 2 pins.
+
+**An earlier draft of this section asked question 1 after the save.** That is wrong: a
+refusal must write nothing, and the warehouse cannot roll a write back. The order above is
+what the code does.
 
 ## 8. The constraint the Calliope framework puts on this
 
@@ -225,12 +234,26 @@ needs a way to ask which of the two it holds. Section 11 carries that as a decis
 5. Keep every scenario of `component_references.feature` and `component_batches.feature`
    green. Those scenarios are the behaviour this design must not change.
 
-## 11. The decisions the owner must make
+## 11. The decisions, and who made them
 
-| Decision | The options |
+The owner asked for the work rather than the questions, so each decision below is mine, and
+any one of them is theirs to overturn in review.
+
+| Decision | What I took, and why |
 |---|---|
-| One method for each question, or one method that answers all three | Three methods, each with its own answer type, follows the "one read per shape" rule of `libs/tz_ps_datawarehouse/CLAUDE.md`. One method would answer a union type. |
-| Where the rules value object lives | `tz_ps_models.references`, beside the answer types, which every caller already imports. Or `tz_ps_datawarehouse`, which keeps the model layer free of a storage argument. |
-| How the PostgreSQL statement avoids the generic plan | Write the rule values into the statement text, which makes one statement per rule set. Or set `plan_cache_mode = force_custom_plan` for this statement, which is one more thing a reader must know about the adapter. |
-| How a route knows that its framework needs the whole network | A property on `Framework`, which each framework answers. Or the route always reads the whole network for Calliope, named in the route. |
-| Whether a one-component read lands in this work or a later part | The contract change stands on its own and is worth it only when a route uses it. |
+| One method for each question, or one for all three | One method each, as the "one read per shape" rule of `libs/tz_ps_datawarehouse/CLAUDE.md` says. Question 2 needed no method: `get_document` with a selection by name answers it. |
+| Where the rules value object lives | `tz_ps_models.references`, beside the answer types, as `ComponentReferenceRules`. The name `ReferenceRules` was taken by `tz_ps_models.expressions`. |
+| How the PostgreSQL statement avoids the generic plan | `SET LOCAL plan_cache_mode = force_custom_plan`, not the values written into the statement. The design preferred writing them in, before weighing that `list_referrers` takes a caller's component name: that would put a caller's text in a statement. Both measured the same, 23 ms and 25 ms. |
+| How a route knows that its framework needs the whole network | `Framework.has_whole_network_rules`, answered by whether the framework overrides `list_network_problems`, so no framework can forget to declare it. PyPSA answers False and Calliope True. |
+| Whether the one-component read lands here | Here. The contract change alone changes nothing a user can feel. |
+
+### What the short path changes, which is not in section 2
+
+A batch of updates no longer re-checks the stored values of the components it does not
+write. The reference refusal is unchanged, and so is every other batch: a create, a delete,
+a rename and a batch sending constraints each read the whole network.
+
+The scenario that pins the whole-network value check, "A value problem of a component the
+batch did not write keeps its own location", sends a create, so it still runs the
+whole-network path and still passes. The rule in `backend/CLAUDE.md` is broader than what
+the short path keeps, and this is the one place the two disagree.

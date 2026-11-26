@@ -450,6 +450,29 @@ section keeps only what none of them states.
     required reference that names nothing is refused".
   - `tests/features/component_batches.feature`: "A value problem of a component the batch
     did not write keeps its own location".
+- **A caller that must know which references of a stored version name nothing asks the
+  warehouse, never a parsed network** (`NetworkWarehouse.list_unresolved_references` and
+  `list_referrers`, designed in
+  `docs/specs/2026-11-26-reference-checks-in-the-warehouse-design.md`). The warehouse holds
+  no framework, so the caller passes the rules with the question
+  (`NetworkModel.build_reference_rules`). Every backend's answer equals the model layer's,
+  which `libs/tz_ps_datawarehouse/tests/test_warehouse_references.py` holds on all five
+  backend forms.
+- **A network holding part of its components resolves a reference against the version as
+  well as itself.** `Project.get_components_to_edit` answers one, and its
+  `list_unresolved_references` and its save's check ask storage about the components it does
+  not hold, less the components it does: what the version stores about those is what the
+  write is replacing, so reading it would refuse a write for the state it is fixing. Do not
+  check such a network with the model layer's walk alone.
+- **A batch of updates to one component type reads only the components it names; every
+  other batch reads the whole network** (my call, 2026-11-26, overturnable). A create is
+  refused against every component's values, a delete reads what required the component, a
+  rename moves every reference to it, and a batch sending constraints needs every component.
+  So does a framework whose own rules read the whole model, which
+  `Framework.has_whole_network_rules` answers by whether it overrides
+  `list_network_problems`. **The short path does not re-check the stored values of the
+  components it does not write,** which is narrower than the whole-network rule above; the
+  scenario that pins that rule sends a create, so it keeps the whole-network path.
 - **A new Python write path that builds a component from a caller's values wraps the
   build in `validate_numeric_attributes`** (`numeric_attributes.py`), and builds before
   it writes, so a refused call changes nothing.
