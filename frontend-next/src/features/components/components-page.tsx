@@ -391,8 +391,6 @@ export function ComponentsPageCard({
 			const kept = each.filter((id) => ids.has(id));
 			return kept.length === each.length ? each : kept;
 		};
-		// The grid drops a tick when its row's id changes, before this runs, so the ticks
-		// are read from the last render.
 		const followed: string[] = [];
 		for (const id of tickedNow.current) {
 			const name = createdKeys.current.get(id);

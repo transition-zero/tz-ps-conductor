@@ -3253,10 +3253,6 @@ msgstr "More ways to add {other}"
 msgid "More ways to create a network"
 msgstr "More ways to create a network"
 
-#: src/features/runs/run-controls.tsx
-msgid "More ways to save"
-msgstr "More ways to save"
-
 #: src/features/shell/network-menu.tsx
 msgid "Move to project…"
 msgstr "Move to project…"
@@ -4282,10 +4278,6 @@ msgstr "Save a new version"
 msgid "Save and solve"
 msgstr "Save and solve"
 
-#: src/features/runs/run-controls.tsx
-msgid "Save and solve…"
-msgstr "Save and solve…"
-
 #: src/features/runs/solve-form.tsx
 msgid "Save only"
 msgstr "Save only"
@@ -4300,12 +4292,9 @@ msgid "Save v{0}"
 msgstr "Save v{0}"
 
 #: src/features/drafts/save-version-dialog.tsx
+#: src/features/runs/run-controls.tsx
 msgid "Save version"
 msgstr "Save version"
-
-#: src/features/runs/run-controls.tsx
-msgid "Save version…"
-msgstr "Save version…"
 
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Saved a new version"

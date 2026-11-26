@@ -16,19 +16,9 @@ import { RunStatusLabel } from "@/features/runs/run-status-label";
 import { SolveDialog } from "@/features/runs/solve-dialog";
 import { isInFlight, latestRunQueryOptions } from "@/features/runs/utils";
 import { Button, buttonVariants } from "@/ui/button";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuShortcut,
-	DropdownMenuTrigger,
-} from "@/ui/dropdown-menu";
-import {
-	ChevronDownIcon,
-	CustomSavePlay,
-	PlayIcon,
-	SaveIcon,
-} from "@/ui/icons";
+import { CustomSavePlay, PlayIcon, SaveIcon } from "@/ui/icons";
+import { Kbd } from "@/ui/kbd";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 export function RunControls({
 	project,
@@ -70,38 +60,22 @@ export function RunControls({
 				</Link>
 			)}
 			{stale ? null : drafted ? (
-				<span className="inline-flex shrink-0 items-stretch">
-					<Button onClick={() => openSave(true)} className="rounded-e-none">
+				<>
+					<Tooltip>
+						<TooltipTrigger render={<Button onClick={() => openSave(false)} />}>
+							<SaveIcon />
+							{t`Save version`}
+						</TooltipTrigger>
+						<TooltipContent side="bottom">
+							{t`Save version`}
+							<Kbd>{ON_MAC ? t`⌘S` : t`Ctrl+S`}</Kbd>
+						</TooltipContent>
+					</Tooltip>
+					<Button variant="outline" onClick={() => openSave(true)}>
 						<CustomSavePlay />
 						{t`Save and solve`}
 					</Button>
-					<DropdownMenu>
-						<DropdownMenuTrigger
-							render={
-								<Button
-									size="icon"
-									aria-label={t`More ways to save`}
-									className="rounded-s-none border-s-primary-foreground/25"
-								/>
-							}
-						>
-							<ChevronDownIcon />
-						</DropdownMenuTrigger>
-						<DropdownMenuContent align="end" className="w-70">
-							<DropdownMenuItem onClick={() => openSave(false)}>
-								<SaveIcon />
-								{t`Save version…`}
-								<DropdownMenuShortcut>
-									{ON_MAC ? t`⌘S` : t`Ctrl+S`}
-								</DropdownMenuShortcut>
-							</DropdownMenuItem>
-							<DropdownMenuItem onClick={() => openSave(true)}>
-								<CustomSavePlay />
-								{t`Save and solve…`}
-							</DropdownMenuItem>
-						</DropdownMenuContent>
-					</DropdownMenu>
-				</span>
+				</>
 			) : isInFlight(run) ? (
 				<Button variant="outline" onClick={() => setDialog({ cancel: run.id })}>
 					{t`Cancel solve`}
