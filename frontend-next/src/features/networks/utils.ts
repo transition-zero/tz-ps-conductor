@@ -436,6 +436,26 @@ export function fieldValue(
 	return own === "" || own == null ? defaults[name] : own;
 }
 
+const NOT_A_COLOUR = new Set([
+	"transparent",
+	"currentcolor",
+	"inherit",
+	"initial",
+	"unset",
+	"revert",
+	"revert-layer",
+]);
+
+/** A value that is a CSS colour one can see, trimmed; undefined for anything else. */
+export function cssColour(value: unknown): string | undefined {
+	const shown = typeof value === "string" ? value.trim() : "";
+	return shown !== "" &&
+		!NOT_A_COLOUR.has(shown.toLowerCase()) &&
+		CSS.supports("color", shown)
+		? shown
+		: undefined;
+}
+
 // The design's display colour (D216): 85% saturation, and a light colour 4% darker.
 export function calmColour(colour: string): string {
 	const match = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(colour.trim());

@@ -237,11 +237,7 @@ test("a URL that is no page shows Page not found inside the shell", async () => 
 	expect(screen.getByRole("banner")).toBeInTheDocument();
 });
 
-test.each([
-	["/visualisation", "Visualisation"],
-	["/solve", "Solve"],
-	["/versions/v1/visualisation", "Visualisation"],
-])(
+test.each([["/solve", "Solve"]])(
 	"%s shows the %s placeholder under the network's tabs",
 	async (path, title) => {
 		// Act

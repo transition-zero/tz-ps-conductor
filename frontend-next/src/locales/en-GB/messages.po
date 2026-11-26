@@ -13,6 +13,14 @@ msgctxt "Last solve, after its status"
 msgid " · {0}"
 msgstr " · {0}"
 
+#: src/features/visualisation/utils.ts
+msgid ", coloured by {colour}"
+msgstr ", coloured by {colour}"
+
+#: src/features/visualisation/utils.ts
+msgid ", per {facet}"
+msgstr ", per {facet}"
+
 #: src/features/home/start-cards.tsx
 msgid ".nc file"
 msgstr ".nc file"
@@ -334,6 +342,14 @@ msgstr "{added} added"
 #: src/features/components/import-dialog.tsx
 msgid "{addedCount} added"
 msgstr "{addedCount} added"
+
+#: src/features/visualisation/utils.ts
+msgid "{aggregate} of {what} across components, {shown}"
+msgstr "{aggregate} of {what} across components, {shown}"
+
+#: src/features/visualisation/utils.ts
+msgid "{aggregate} of {what} by {x}"
+msgstr "{aggregate} of {what} by {x}"
 
 #: src/features/map/map-filter-chip.tsx
 msgid "{bus} bus"
@@ -1319,6 +1335,10 @@ msgstr "Apply to draft"
 msgid "Applying to draft…"
 msgstr "Applying to draft…"
 
+#: src/features/visualisation/utils.ts
+msgid "as modelled"
+msgstr "as modelled"
+
 #: src/components/chart/time.ts
 msgid "As modelled"
 msgstr "As modelled"
@@ -1357,6 +1377,14 @@ msgstr "Automatic (monthly)"
 #: src/components/chart/time.ts
 msgid "Automatic (weekly)"
 msgstr "Automatic (weekly)"
+
+#: src/features/visualisation/constants.ts
+msgid "Availability over time by carrier"
+msgstr "Availability over time by carrier"
+
+#: src/features/visualisation/utils.ts
+msgid "Average"
+msgstr "Average"
 
 #: src/features/map/map-tooltip.tsx
 msgid "Avg load"
@@ -1484,6 +1512,10 @@ msgstr "Cancelled"
 msgid "Capacity"
 msgstr "Capacity"
 
+#: src/features/visualisation/constants.ts
+msgid "Capacity by bus, coloured by carrier"
+msgstr "Capacity by bus, coloured by carrier"
+
 #: src/features/components/use-statistic-fields.ts
 msgid "Capacity factor"
 msgstr "Capacity factor"
@@ -1491,6 +1523,10 @@ msgstr "Capacity factor"
 #: src/features/components/use-statistic-fields.ts
 msgid "Capex"
 msgstr "Capex"
+
+#: src/features/visualisation/constants.ts
+msgid "Capital cost by carrier"
+msgstr "Capital cost by carrier"
 
 #: src/features/projects/projects-page.tsx
 msgid "Cards"
@@ -2014,6 +2050,10 @@ msgstr "Current version"
 msgid "Curtailment"
 msgstr "Curtailment"
 
+#: src/features/visualisation/constants.ts
+msgid "Curtailment by carrier"
+msgstr "Curtailment by carrier"
+
 #. placeholder {0}: points.length
 #: src/features/history/compare-table.tsx
 msgid "curve · {0, plural, one {# point} other {# points}}"
@@ -2048,6 +2088,7 @@ msgid "Custom constraints"
 msgstr "Custom constraints"
 
 #: src/features/networks/time-axis/timesteps.ts
+#: src/features/visualisation/utils.ts
 msgid "daily"
 msgstr "daily"
 
@@ -2163,6 +2204,10 @@ msgstr "Delta"
 msgid "Demand"
 msgstr "Demand"
 
+#: src/features/visualisation/constants.ts
+msgid "Demand over time"
+msgstr "Demand over time"
+
 #: src/features/history/compare-table.tsx
 msgid "Derived values"
 msgstr "Derived values"
@@ -2219,6 +2264,10 @@ msgstr "Dislike"
 #: src/features/networks/imported-tile.tsx
 msgid "Dismiss"
 msgstr "Dismiss"
+
+#: src/features/visualisation/constants.ts
+msgid "Dispatch over time by carrier"
+msgstr "Dispatch over time by carrier"
 
 #: src/features/shell/help-menu.tsx
 msgid "Documentation"
@@ -2353,6 +2402,10 @@ msgstr "Electrical"
 #: src/features/components/use-group-labels.ts
 msgid "Emissions"
 msgstr "Emissions"
+
+#: src/features/visualisation/constants.ts
+msgid "Emissions by carrier"
+msgstr "Emissions by carrier"
 
 #: src/features/drafts/utils.ts
 msgid "empty"
@@ -2602,6 +2655,10 @@ msgstr "From version"
 msgid "Full view"
 msgstr "Full view"
 
+#: src/features/visualisation/constants.ts
+msgid "Generation share by carrier"
+msgstr "Generation share by carrier"
+
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
 msgid "generator"
@@ -2821,6 +2878,7 @@ msgid "Installed capacity"
 msgstr "Installed capacity"
 
 #: src/features/networks/installed-capacity.tsx
+#: src/features/visualisation/constants.ts
 msgid "Installed capacity by carrier"
 msgstr "Installed capacity by carrier"
 
@@ -2835,6 +2893,10 @@ msgstr "Interior point (ipm)"
 #: src/features/networks/use-network-status-labels.ts
 msgid "Invalid"
 msgstr "Invalid"
+
+#: src/features/visualisation/constants.ts
+msgid "Investment cost by carrier"
+msgstr "Investment cost by carrier"
 
 #: src/features/drafts/store.ts
 msgid "It is kept in this tab only and will be lost if the page reloads. Save it soon."
@@ -2916,6 +2978,10 @@ msgstr "Labels differ"
 msgid "lane {place}"
 msgstr "lane {place}"
 
+#: src/features/visualisation/utils.ts
+msgid "Largest {shown} of {total} by {by}"
+msgstr "Largest {shown} of {total} by {by}"
+
 #: src/features/networks/network-facts.tsx
 msgid "Last snapshot"
 msgstr "Last snapshot"
@@ -2988,6 +3054,14 @@ msgstr "line"
 msgid "Line"
 msgstr "Line"
 
+#: src/features/visualisation/constants.ts
+msgid "Line capacity"
+msgstr "Line capacity"
+
+#: src/features/visualisation/constants.ts
+msgid "Line loading"
+msgstr "Line loading"
+
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
 msgid "line type"
@@ -3027,6 +3101,10 @@ msgstr "link"
 msgid "Link"
 msgstr "Link"
 
+#: src/features/visualisation/constants.ts
+msgid "Link capacity"
+msgstr "Link capacity"
+
 #: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
 msgid "links"
@@ -3055,6 +3133,14 @@ msgstr "Load"
 #: src/features/components/use-statistic-fields.ts
 msgid "Load-weighted price"
 msgstr "Load-weighted price"
+
+#: src/features/visualisation/chart-card.tsx
+msgid "Loading {title}"
+msgstr "Loading {title}"
+
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "Loading charts"
+msgstr "Loading charts"
 
 #: src/features/networks/constraints-card.tsx
 msgid "Loading constraints"
@@ -3137,9 +3223,17 @@ msgstr "Map, full view"
 msgid "Maps are available for PyPSA networks"
 msgstr "Maps are available for PyPSA networks"
 
+#: src/features/visualisation/constants.ts
+msgid "Marginal cost by carrier"
+msgstr "Marginal cost by carrier"
+
 #: src/features/components/use-statistic-fields.ts
 msgid "Market value"
 msgstr "Market value"
+
+#: src/features/visualisation/utils.ts
+msgid "Maximum"
+msgstr "Maximum"
 
 #: src/features/shell/feedback-form.tsx
 msgid "Mention the page you're on"
@@ -3149,12 +3243,17 @@ msgstr "Mention the page you're on"
 msgid "Method"
 msgstr "Method"
 
+#: src/features/visualisation/utils.ts
+msgid "Minimum"
+msgstr "Minimum"
+
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
 msgid "Model settings"
 msgstr "Model settings"
 
 #: src/features/networks/time-axis/timesteps.ts
+#: src/features/visualisation/utils.ts
 msgid "monthly"
 msgstr "monthly"
 
@@ -3231,6 +3330,10 @@ msgstr "Name each option."
 #: src/features/component-panel/names-field.tsx
 msgid "Names"
 msgstr "Names"
+
+#: src/features/visualisation/chart-card.tsx
+msgid "Narrow the formula with a selection."
+msgstr "Narrow the formula with a selection."
 
 #: src/features/palette/command-palette.tsx
 msgid "Navigate"
@@ -3360,6 +3463,10 @@ msgstr "No clashes."
 #: src/features/components/column-chooser.tsx
 msgid "No column matches “{needle}”."
 msgstr "No column matches “{needle}”."
+
+#: src/features/visualisation/chart-card.tsx
+msgid "No component gives this formula a value."
+msgstr "No component gives this formula a value."
 
 #: src/features/networks/constraints-card.tsx
 msgid "No constraints."
@@ -3513,6 +3620,10 @@ msgstr "No transformers yet."
 msgid "No versions match “{0}”"
 msgstr "No versions match “{0}”"
 
+#: src/features/visualisation/constants.ts
+msgid "Nodal prices over time by bus"
+msgstr "Nodal prices over time by bus"
+
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
 msgid "node"
@@ -3586,6 +3697,10 @@ msgstr "Nothing changed."
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Nothing is left to save."
 msgstr "Nothing is left to save."
+
+#: src/features/visualisation/chart-card.tsx
+msgid "Nothing to chart"
+msgstr "Nothing to chart"
 
 #: src/features/components/import-dialog.tsx
 msgid "Nothing to import"
@@ -3721,6 +3836,10 @@ msgstr "Open the map"
 msgid "Open v{solvedNumber}"
 msgstr "Open v{solvedNumber}"
 
+#: src/features/visualisation/constants.ts
+msgid "Operating cost by carrier"
+msgstr "Operating cost by carrier"
+
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
 msgid "Operation"
@@ -3753,6 +3872,7 @@ msgstr "OR"
 #: src/features/component-panel/grouped-fields.tsx
 #: src/features/components/type-list.tsx
 #: src/features/components/use-group-labels.ts
+#: src/features/visualisation/utils.ts
 msgid "Other"
 msgstr "Other"
 
@@ -4625,6 +4745,18 @@ msgstr "Stopped"
 msgid "Storage"
 msgstr "Storage"
 
+#: src/features/visualisation/constants.ts
+msgid "Storage energy by carrier"
+msgstr "Storage energy by carrier"
+
+#: src/features/visualisation/constants.ts
+msgid "Storage power by carrier"
+msgstr "Storage power by carrier"
+
+#: src/features/visualisation/constants.ts
+msgid "Storage state of charge over time"
+msgstr "Storage state of charge over time"
+
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
 msgid "storage unit"
@@ -4693,6 +4825,10 @@ msgstr "Succeeded"
 #: src/features/shell/help-menu.tsx
 msgid "Suggest an idea"
 msgstr "Suggest an idea"
+
+#: src/features/visualisation/utils.ts
+msgid "Sum"
+msgstr "Sum"
 
 #: src/features/components/use-statistic-fields.ts
 msgid "Supply"
@@ -5023,6 +5159,10 @@ msgstr "This device can't draw the map"
 msgid "This draft holds over {cap} values."
 msgstr "This draft holds over {cap} values."
 
+#: src/features/visualisation/chart-card.tsx
+msgid "This formula could not be worked out"
+msgstr "This formula could not be worked out"
+
 #: src/features/map/map-page.tsx
 msgid "This network has no buses"
 msgstr "This network has no buses"
@@ -5111,6 +5251,10 @@ msgstr "To (inclusive)"
 #: src/features/map/map-canvas.tsx
 msgid "Toggle attribution"
 msgstr "Toggle attribution"
+
+#: src/features/visualisation/chart-card.tsx
+msgid "Too much data"
+msgstr "Too much data"
 
 #: src/components/chart/readout.tsx
 msgid "Total"
@@ -5400,7 +5544,7 @@ msgstr "viewing"
 
 #: src/features/networks/installed-capacity.tsx
 #: src/features/shell/network-tabs.tsx
-#: src/features/shell/placeholder.tsx
+#: src/features/visualisation/visualisation-tab.tsx
 msgid "Visualisation"
 msgstr "Visualisation"
 
@@ -5417,6 +5561,7 @@ msgid "Waiting"
 msgstr "Waiting"
 
 #: src/features/networks/time-axis/timesteps.ts
+#: src/features/visualisation/utils.ts
 msgid "weekly"
 msgstr "weekly"
 

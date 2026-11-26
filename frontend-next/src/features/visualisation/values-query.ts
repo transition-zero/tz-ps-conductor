@@ -1,0 +1,69 @@
+import { queryOptions } from "@tanstack/react-query";
+import type { Network, ValueQuery } from "@tz-ps-conductor/sdk/generated/model";
+import {
+	getQueryNetworkValuesUrl,
+	queryNetworkValues,
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { RUNNING_CHARTS } from "@/features/visualisation/constants";
+
+const waiting: (() => void)[] = [];
+let running = 0;
+
+// A finished read hands its slot straight to the next in line, so none can jump the queue.
+async function inTurn<T>(
+	signal: AbortSignal,
+	read: () => Promise<T>,
+): Promise<T> {
+	if (running < RUNNING_CHARTS) running += 1;
+	else
+		await new Promise<void>((resolve, reject) => {
+			const go = () => {
+				signal.removeEventListener("abort", drop);
+				resolve();
+			};
+			const drop = () => {
+				waiting.splice(waiting.indexOf(go), 1);
+				reject(signal.reason);
+			};
+			waiting.push(go);
+			signal.addEventListener("abort", drop, { once: true });
+		});
+	try {
+		return await read();
+	} finally {
+		const next = waiting.shift();
+		if (next) next();
+		else running -= 1;
+	}
+}
+
+/**
+ * `values:query` as a query, which Orval generates as a mutation. At most
+ * `RUNNING_CHARTS` run at once, in the order they start.
+ */
+export function valuesQueryOptions(
+	project: string,
+	name: string,
+	network: Pick<Network, "version_id" | "results_run_id">,
+	body: ValueQuery,
+) {
+	const version = network.version_id ?? undefined;
+	return queryOptions({
+		queryKey: [
+			getQueryNetworkValuesUrl(project, name),
+			version ?? null,
+			network.results_run_id ?? null,
+			body,
+		] as const,
+		queryFn: ({ signal }) =>
+			inTurn(signal, () =>
+				queryNetworkValues(
+					project,
+					name,
+					body,
+					version === undefined ? undefined : { version },
+					{ signal },
+				),
+			),
+	});
+}

@@ -17,6 +17,7 @@ import { useEffect } from "react";
 import { ReadFailed } from "@/features/networks/read-failed";
 import {
 	calmColour,
+	cssColour,
 	type FieldDefaults,
 	fieldValue,
 	typeDefaults,
@@ -40,23 +41,8 @@ type Part = {
 	more?: boolean;
 };
 
-const NOT_A_COLOUR = new Set([
-	"transparent",
-	"currentcolor",
-	"inherit",
-	"initial",
-	"unset",
-	"revert",
-	"revert-layer",
-]);
-
 function colourOf(value: unknown) {
-	const shown = text(value)?.trim();
-	return shown !== undefined &&
-		!NOT_A_COLOUR.has(shown.toLowerCase()) &&
-		CSS.supports("color", shown)
-		? calmColour(shown)
-		: calmColour(NO_COLOUR);
+	return calmColour(cssColour(value) ?? NO_COLOUR);
 }
 
 function text(value: unknown) {
