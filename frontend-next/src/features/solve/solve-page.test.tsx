@@ -24,6 +24,7 @@ import {
 import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
+import { frameworkMethodsQueryOptions } from "@/features/runs/utils";
 import { storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
@@ -895,6 +896,50 @@ test("a lost solve sent with the server's defaults, while the methods cannot be 
 	// Assert
 	await waitFor(() => expect(panel.queryByRole("alert")).toBeNull());
 	expect(sent).toHaveLength(1);
+});
+
+test("a lost solve's alert stays while the solve options that could not be read are read again", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	let holding = false;
+	let rereads = 0;
+	server.use(
+		http.get("*/frameworks/:framework/methods", async () => {
+			if (holding) {
+				rereads += 1;
+				await held;
+			}
+			return HttpResponse.json(
+				{ type: "/problems/unavailable", title: "Down", status: 503 },
+				{ status: 503 },
+			);
+		}),
+	);
+	runsAnswer(() => HttpResponse.error());
+	const { queryClient } = await renderWithRouter({ initialLocation: SOLVE });
+	const panel = within(await screen.findByRole("region", { name: "Solver" }));
+	await panel.findByText(
+		"Could not read the solve options. Solve with the defaults.",
+	);
+	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
+	await panel.findByRole("alert");
+
+	// Act
+	holding = true;
+	const reread = queryClient.refetchQueries({
+		queryKey: frameworkMethodsQueryOptions("PyPSA").queryKey,
+	});
+	await waitFor(() => expect(rereads).toBe(1));
+	await act(async () => {
+		release();
+		await reread;
+	});
+
+	// Assert
+	expect(panel.getByRole("alert")).toBeVisible();
 });
 
 test("a lost solve that started nothing does not repeat a solve of the newer version", async () => {
