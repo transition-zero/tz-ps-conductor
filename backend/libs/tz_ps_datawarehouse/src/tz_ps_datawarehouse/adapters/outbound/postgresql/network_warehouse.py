@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from tz_ps_models import (
     AuthoringStep,
+    ColumnSelection,
     ComponentKey,
     ComponentSelection,
     CopiedFrom,
@@ -41,6 +42,7 @@ from tz_ps_models import (
     SeriesSelection,
     VersionId,
     VersionInfo,
+    build_column_document,
 )
 from tz_ps_ports import NetworkHandover, StoredObject
 
@@ -634,29 +636,49 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             page.total,
         )
 
+    async def _read_columns_without_series(
+        self, key: NetworkKey, version_id: VersionId | None, components: ColumnSelection
+    ) -> _VersionRows:
+        async with self._engine.begin() as connection:
+            network = await _lock_network_for_read(connection, key)
+            found = await _get_version_at(connection, key, network, version_id)
+            record = await _get_record_row(connection, key, network, version_id)
+            columns = {
+                component_type: selected
+                for component_type in build_network_record(key, record).component_counts
+                if (selected := components.find_type_columns(component_type)) is not None
+            }
+            held = await connection.execute(
+                build_components_of_types_query(found.lineage, columns.keys())
+            )
+            selection = ValueSelection(columns.keys(), None, columns)
+            scalars, parameters = await _read_values(connection, found, selection)
+        return _VersionRows(found, list(held), scalars, parameters, record)
+
     async def get_document(
         self,
         key: NetworkKey,
         *,
         version_id: VersionId | None = None,
-        components: ComponentSelection | None = None,
+        components: ComponentSelection | ColumnSelection | None = None,
     ) -> NetworkDocument:
-        rows = await (
-            self._read_version_without_series(key, version_id)
-            if components is None
-            else self._read_page_without_series(key, version_id, components)
-        )
+        if components is None:
+            rows = await self._read_version_without_series(key, version_id)
+        elif isinstance(components, ColumnSelection):
+            rows = await self._read_columns_without_series(key, version_id, components)
+        else:
+            rows = await self._read_page_without_series(key, version_id, components)
         try:
             document = rows.build_document(key)
         except KeyError as unreadable:
             raise_logged(
                 logger, CorruptRecordError(_build_record_identity(key, rows.found)), unreadable
             )
+        total = rows.component_total
+        if isinstance(components, ColumnSelection):
+            document, total = build_column_document(document, components)
         return NetworkDocument(
-            rows.build_record(key),
-            document,
-            rows.list_held_series(are_outputs=False),
-            rows.component_total,
+            rows.build_record(key), document, rows.list_held_series(are_outputs=False), total
         )
 
     async def get_version(

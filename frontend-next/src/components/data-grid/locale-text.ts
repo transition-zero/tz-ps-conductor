@@ -8,6 +8,7 @@ export function useGridLocaleText(): Record<string, string> {
 	return useMemo(
 		() => ({
 			noRowsToShow: t`No rows to show`,
+			noMatchingRows: t`No matching rows`,
 			ariaSortableColumn: t`Press Enter to sort`,
 			filterOoo: t`Filter…`,
 			empty: t`Choose one`,

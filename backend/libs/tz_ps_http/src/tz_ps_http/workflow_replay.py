@@ -90,16 +90,60 @@ def build_workflow(form: WorkflowForm) -> Workflow:
     return workflow
 
 
+class _Ambiguous:
+    """The type an Enum name binds to when more than one step module defines one."""
+
+
+_AMBIGUOUS: Final[type] = _Ambiguous
+
+
 def _add_variable(
     workflow: Workflow, variable: WorkflowVariable, catalog: _StepCatalog, place: str
 ) -> None:
     value_type = catalog.get_variable_type(variable.type, f"{place}.type")
+    framework = variable.framework
+    if not isinstance(framework, str):
+        _add_plain_variable(workflow, variable, value_type, place)
+        return
+    if value_type is not NetworkRef:
+        raise InvalidWorkflowError(
+            f"{place}.framework",
+            f"a framework belongs to a variable that names a network, and {variable.type!r} "
+            "does not",
+        )
+    _add_network_variable(workflow, variable, value_type, framework, place)
+
+
+def _add_plain_variable(
+    workflow: Workflow, variable: WorkflowVariable, value_type: type, place: str
+) -> None:
     if variable.default is MISSING:
         _run_builder_call(lambda: workflow.add_variable(variable.name, value_type), place)
         return
     default = _build_value(variable.default, value_type, f"{place}.default")
     _run_builder_call(
         lambda: workflow.add_variable(variable.name, value_type, default=default), place
+    )
+
+
+def _add_network_variable(
+    workflow: Workflow,
+    variable: WorkflowVariable,
+    value_type: type,
+    framework: str,
+    place: str,
+) -> None:
+    """The builder refuses a network variable through ``add_variable``, and only
+    ``add_network_variable`` records the framework that refuses a network of another one."""
+    if variable.default is MISSING:
+        _run_builder_call(
+            lambda: workflow.add_network_variable(variable.name, framework=framework), place
+        )
+        return
+    default = _build_value(variable.default, value_type, f"{place}.default")
+    _run_builder_call(
+        lambda: workflow.add_network_variable(variable.name, framework=framework, default=default),
+        place,
     )
 
 
@@ -231,6 +275,12 @@ class _StepCatalog:
 
     def get_variable_type(self, name: str, place: str) -> type:
         found = self.variable_types.get(name)
+        if found is _AMBIGUOUS:
+            raise InvalidWorkflowError(
+                place,
+                f"more than one step module of this server defines an Enum named {name!r}, "
+                "so a form cannot say which one it means",
+            )
         if found is None:
             raise InvalidWorkflowError(
                 place,
@@ -253,8 +303,17 @@ def _list_step_enums(functions: Iterable[Callable[..., object]]) -> dict[str, ty
         for annotation in _list_annotations(function):
             for held in _iterate_members(annotation):
                 if isinstance(held, type) and issubclass(held, Enum):
-                    found[held.__name__] = held
+                    _record_step_enum(found, held)
     return found
+
+
+def _record_step_enum(found: dict[str, type], held: type) -> None:
+    """A form names a variable's type by its class name alone, so two enums of one name
+    cannot be told apart. The name binds to neither, and ``get_variable_type`` refuses it,
+    rather than binding to whichever signature this server read last."""
+    name = held.__name__
+    if found.setdefault(name, held) is not held:
+        found[name] = _AMBIGUOUS
 
 
 def _list_annotations(function: Callable[..., object]) -> list[Any]:
@@ -385,6 +444,8 @@ def _build_plain_value(given: JsonValue, annotation: Any, place: str) -> Any:
     if annotation is None or annotation is inspect.Parameter.empty:
         return given
     members = [member for member in _list_union_members(annotation) if member is not type(None)]
+    if any(_holds_the_value(member, given) for member in members):
+        return given
     built = [_build_conversion(given, member) for member in members]
     answered = [held.value for held in built if held.is_converted]
     if len(answered) > 1:
@@ -396,7 +457,31 @@ def _build_plain_value(given: JsonValue, annotation: Any, place: str) -> Any:
     return answered[0] if answered else given
 
 
+def _holds_the_value(annotation: Any, given: JsonValue) -> bool:
+    """Whether the annotation already reads the JSON value as it stands, so no other member
+    of a union may convert it. ``int | float`` given a whole number keeps the integer, where
+    ``float`` alone still reads 20 as 20.0.
+
+    ``Any`` holds every value, and `isinstance` refuses it as a second argument. A
+    parameterized member is asked about its origin, so ``list[str]`` holds a JSON list. The
+    four shapes ``_build_conversion`` converts never hold their JSON form: an Enum, a model,
+    a tuple, and a list of models.
+    """
+    annotation = _remove_metadata(annotation)
+    if annotation is Any:
+        return True
+    held = get_origin(annotation) or annotation
+    if not isinstance(held, type):
+        return False
+    if issubclass(held, Enum | BaseModel) or held is tuple:
+        return False
+    if _is_list_of_models(annotation) or _is_list_of_enums(annotation):
+        return False
+    return isinstance(given, held)
+
+
 def _list_union_members(annotation: Any) -> list[Any]:
+    annotation = _remove_metadata(annotation)
     if get_origin(annotation) in _UNION_ORIGINS:
         return [
             member for argument in get_args(annotation) for member in _list_union_members(argument)
@@ -430,6 +515,8 @@ def _build_conversion(given: JsonValue, annotation: Any) -> _Converted:
         return _validate(given, annotation)
     if _is_list_of_models(annotation) and isinstance(given, list):
         return _validate(given, annotation)
+    if _is_list_of_enums(annotation) and isinstance(given, list):
+        return _validate(given, annotation)
     if annotation is float and isinstance(given, int) and not isinstance(given, bool):
         return _build_float(given)
     return _Converted(False)
@@ -437,6 +524,15 @@ def _build_conversion(given: JsonValue, annotation: Any) -> _Converted:
 
 def _remove_metadata(annotation: Any) -> Any:
     return get_args(annotation)[0] if get_origin(annotation) is Annotated else annotation
+
+
+def _is_list_of_enums(annotation: Any) -> bool:
+    """A list whose member is an Enum, whose JSON members are the members' values. Pydantic
+    reads each back, as it does for a list of models."""
+    if get_origin(annotation) is not list:
+        return False
+    members = get_args(annotation)
+    return len(members) == 1 and isinstance(members[0], type) and issubclass(members[0], Enum)
 
 
 def _is_list_of_models(annotation: Any) -> bool:

@@ -75,8 +75,17 @@ export function componentTypeLink(
 			});
 }
 
+// `only` as the router parsed it, so the router has no cause to rewrite the URL; the
+// page reads the names from the URL itself. Under a base path the router rewrites it
+// as it mounts anyway, so there a hand-typed number reads as JSON writes it back:
+// `1e3` as `1000`, `1.50` as `1.5`.
+// `add`, any value, opens the Add panel on the current version.
 export function readComponentTypeSearch(search: Record<string, unknown>): {
-	only?: string;
+	only?: unknown;
+	add?: unknown;
 } {
-	return typeof search.only === "string" ? { only: search.only } : {};
+	return {
+		...(search.only !== undefined && { only: search.only }),
+		...(search.add !== undefined && { add: search.add }),
+	};
 }

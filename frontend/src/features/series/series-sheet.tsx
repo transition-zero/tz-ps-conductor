@@ -18,7 +18,7 @@ import {
 	useDeleteNetworkSeriesItem,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { cn } from "cn";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
 	editSeriesDraft,
@@ -37,6 +37,7 @@ import {
 	cellsOf,
 	DataGrid,
 	type DataGridColumn,
+	type DataGridHandle,
 	type GridCell,
 } from "#/lib/data-grid";
 import { degreesOf, displayUnit, inDegrees } from "#/lib/display-unit";
@@ -69,7 +70,14 @@ import {
 import { Skeleton } from "#/ui/components/skeleton";
 import { CopySeriesDialog } from "./copy-series-dialog";
 import { seriesHeader, writeSeriesCsv } from "./csv";
+import { exactFit, readAxis, readSeriesTable } from "./fit";
 import { LoadSeriesDialog } from "./load-series-dialog";
+import {
+	isTimedPaste,
+	pastedEdits,
+	pastedFile,
+	usePastedText,
+} from "./pasted-file";
 import {
 	CELL_CLASSES,
 	type Column,
@@ -84,6 +92,7 @@ import {
 import {
 	axisFingerprint,
 	badCells,
+	editedSeries,
 	extendedFloat,
 	fallbackOf,
 	invalidCells,
@@ -245,6 +254,10 @@ function SeriesBoard({
 				: undefined),
 		[stored, draftOnly, draft, labels, drafted],
 	);
+	const writable =
+		!readOnly &&
+		labels.length > 0 &&
+		(held === undefined || saved !== undefined);
 	const column = useMemo<Column>(
 		() => ({
 			component,
@@ -284,14 +297,19 @@ function SeriesBoard({
 		sources,
 	});
 	const [uploading, setUploading] = useState(false);
+	const [pasted, setPasted] = useState<File>();
+	const area = useRef<HTMLDivElement>(null);
 	const [copying, setCopying] = useState(false);
 	const [removing, setRemoving] = useState(false);
 	const [unsaved, setUnsaved] = useState<{
 		action: Action;
 		step: "ask" | "save";
 	}>();
+	// The rows a paste brought, held until the person has saved or discarded their edits.
+	const pending = useRef<File>(undefined);
 	const proceed = (action: Action) => {
 		if (action === "load") {
+			setPasted(pending.current);
 			setUploading(true);
 		} else if (action === "copy") {
 			setCopying(true);
@@ -300,10 +318,14 @@ function SeriesBoard({
 		}
 	};
 	const cellCount = Object.keys(cells).length;
-	const begin = (action: Action) =>
-		cellCount > 0 && !created
-			? setUnsaved({ action, step: "ask" })
-			: proceed(action);
+	const begin = (action: Action, paste?: File) => {
+		pending.current = paste;
+		if (cellCount > 0 && !created) {
+			setUnsaved({ action, step: "ask" });
+		} else {
+			proceed(action);
+		}
+	};
 	const baseVersion = draft?.baseVersion ?? network.version_id;
 	const base =
 		baseVersion == null
@@ -324,6 +346,41 @@ function SeriesBoard({
 			),
 		);
 	};
+	const axis = useMemo(() => readAxis(labels), [labels]);
+	const takeSeries = (text: string) => {
+		const table = readSeriesTable(text);
+		const [exact, ...more] =
+			(loaded !== undefined && "rows" in table && exactFit(table, axis)) || [];
+		if (exact !== undefined && more.length === 0 && base != null) {
+			const edits = pastedEdits(
+				component,
+				exact.values,
+				editedSeries(column.held, labels.length, column.fallback, cells),
+			);
+			if (edits.length > 0) {
+				editing.history.undoable(() =>
+					editSeriesDraft(network.project, network.name, (current) =>
+						withEdits(current, base, type, field.name, edits),
+					),
+				);
+			}
+			toast(
+				edits.length === 0
+					? "The pasted values match the series."
+					: `Pasted ${plural(edits.length, "changed value")} into the draft.`,
+			);
+			return;
+		}
+		begin("load", pastedFile(text));
+	};
+	usePastedText(area, writable ? takeSeries : undefined);
+	const takePaste = (text: string) => {
+		if (!writable || !isTimedPaste(text, axis)) {
+			return false;
+		}
+		takeSeries(text);
+		return true;
+	};
 	const startFromStatic = () => {
 		if (base == null || column.fallback === undefined) {
 			return;
@@ -341,13 +398,9 @@ function SeriesBoard({
 			),
 		);
 	};
-	const writable =
-		!readOnly &&
-		labels.length > 0 &&
-		(held === undefined || saved !== undefined);
 
 	return (
-		<>
+		<div ref={area} className="contents">
 			<PanelHeader
 				network={network}
 				field={field}
@@ -385,6 +438,7 @@ function SeriesBoard({
 							cells,
 							draftCells: draft,
 							editing,
+							takePaste,
 						}}
 					/>
 				)}
@@ -412,13 +466,31 @@ function SeriesBoard({
 					)}
 				{!readOnly && (
 					<>
+						{held === undefined && (
+							<Button
+								variant="outline"
+								disabled={labels.length === 0}
+								onClick={() =>
+									saveCsv(
+										`${component}-${field.name}.csv`,
+										writeSeriesCsv(
+											seriesHeader(field.name, field.unit),
+											labels,
+										),
+									)
+								}
+							>
+								<DownloadSimpleIcon data-icon="inline-start" />
+								Download CSV template
+							</Button>
+						)}
 						<Button
 							variant="outline"
 							disabled={!writable}
 							onClick={() => begin("load")}
 						>
 							<UploadSimpleIcon data-icon="inline-start" />
-							Load from CSV
+							Load CSV
 						</Button>
 						<Button
 							variant="outline"
@@ -426,7 +498,7 @@ function SeriesBoard({
 							onClick={() => begin("copy")}
 						>
 							<CopyIcon data-icon="inline-start" />
-							Copy from another series
+							Copy another
 						</Button>
 						{held === undefined && column.fallback !== undefined && (
 							<Button
@@ -435,7 +507,7 @@ function SeriesBoard({
 								onClick={startFromStatic}
 							>
 								<EqualsIcon data-icon="inline-start" />
-								Start from the static value
+								Start with static series
 							</Button>
 						)}
 						{draftOnly ? (
@@ -544,8 +616,14 @@ function SeriesBoard({
 						held={saved}
 						fallback={column.fallback}
 						{...(created && { intoDraft })}
+						{...(pasted !== undefined && { pasted })}
 						open={uploading}
-						onOpenChange={setUploading}
+						onOpenChange={(open) => {
+							setUploading(open);
+							if (!open) {
+								setPasted(undefined);
+							}
+						}}
 					/>
 					<CopySeriesDialog
 						network={network}
@@ -558,7 +636,7 @@ function SeriesBoard({
 					/>
 				</>
 			)}
-		</>
+		</div>
 	);
 }
 
@@ -614,6 +692,7 @@ function SeriesEditor({
 	cells,
 	draftCells: draft,
 	editing,
+	takePaste,
 }: {
 	network: Network;
 	component: string;
@@ -625,9 +704,11 @@ function SeriesEditor({
 	cells: SeriesCells;
 	draftCells: SeriesDraft | undefined;
 	editing: ReturnType<typeof useSeriesCellEditing>;
+	takePaste: (text: string) => boolean;
 }) {
 	const { history, write, clear, fillDown, editScope } = editing;
 	const [range, setRange] = useState<CellRange>();
+	const grid = useRef<DataGridHandle>(null);
 	const [setting, setSetting] = useState<CellRange>();
 	const steps = range?.rowIds.map(Number);
 	const first = steps?.reduce((low, step) => Math.min(low, step));
@@ -647,6 +728,7 @@ function SeriesEditor({
 				headerName: "Timestep",
 				valueGetter: ({ data }) =>
 					data === undefined ? undefined : timestepLabel(data.label),
+				exportValue: (row) => row.label,
 				flex: 1,
 				suppressNavigable: true,
 				cellClass: "font-mono text-[0.8rem] text-muted-foreground",
@@ -688,15 +770,17 @@ function SeriesEditor({
 				values={plotted}
 				label={`${field.name} of ${component} over time`}
 				highlight={highlight}
+				onStepClick={(step) =>
+					setGoTo({ rowId: String(step), colId: component })
+				}
 			/>
-			{!readOnly && (
-				<RangeTools
-					range={range}
-					history={history}
-					onSet={setSetting}
-					onFillDown={fillDown}
-				/>
-			)}
+			<RangeTools
+				range={range}
+				grid={grid}
+				{...(!readOnly && {
+					editing: { history, onSet: setSetting, onFillDown: fillDown },
+				})}
+			/>
 			{!readOnly && (
 				<CellProblems
 					cells={problems}
@@ -710,6 +794,7 @@ function SeriesEditor({
 			<div className="flex min-h-48 flex-1 flex-col">
 				<SeriesEditContext value={editScope}>
 					<DataGrid
+						handle={grid}
 						aria-label="Timesteps"
 						key={`${network.name}/${component}/${field.name}`}
 						columns={columns}
@@ -720,6 +805,7 @@ function SeriesEditor({
 						onCellRangeChange={setRange}
 						{...(!readOnly && {
 							onPaste: write,
+							takePaste,
 							onCellRangeClear: clear,
 							onCellRangeFillDown: fillDown,
 							onUndo: history.undo,
