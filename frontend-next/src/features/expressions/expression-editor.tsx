@@ -7,6 +7,7 @@ import {
 	completionAt,
 } from "@tz-ps-conductor/sdk/expressions/completion";
 import { ExpressionParser } from "@tz-ps-conductor/sdk/expressions/generated/ExpressionParser";
+import { utf16Offset } from "@tz-ps-conductor/sdk/expressions/position";
 import {
 	type ExpressionMode,
 	tokenStream,
@@ -197,7 +198,7 @@ export function ExpressionEditor({
 		const quoted = quotedAt(value, at);
 		if (quoted !== undefined) {
 			// Inside a quoted value a bracket is text; only the closing quote steps over.
-			if (event.key !== '"' || !quoted.closingAt) return false;
+			if (value[at] !== event.key || !quoted.closingAt) return false;
 			event.preventDefault();
 			area.setSelectionRange(at + 1, at + 1);
 			setCursor(at + 1);
@@ -257,7 +258,7 @@ export function ExpressionEditor({
 			const step = event.key === "ArrowDown" ? 1 : -1;
 			setChosen(offers[(active + step + offers.length) % offers.length]?.text);
 		} else if (
-			event.key === "Enter" ||
+			(event.key === "Enter" && plain) ||
 			(event.key === "Tab" && !event.shiftKey)
 		) {
 			event.preventDefault();
@@ -478,15 +479,16 @@ function accepted(
 			completion.quote === undefined && (quote === '"' || quote === "'");
 		const held = atQuote ? { ...completion, quote } : completion;
 		const from = atQuote ? cursor + 1 : cursor;
-		// An unclosed quote runs to the end of the text, so the value is taken to end
-		// where its filter does, or else with the word at the cursor.
-		if (inOpenString(text, from)) {
-			const closer = text.indexOf("]", from);
+		// An unclosed quote runs to the end of the text, or to a later value's opening
+		// quote, so the value is taken to end at the filter's next `,`, `]` or `)`, or
+		// else with the words at the cursor.
+		if (runsOn(text, from)) {
+			const boundary = /[,\])]/u.exec(text.slice(from))?.index;
 			const end =
-				closer < 0
+				boundary === undefined
 					? from +
 						(SPACED_WORDS.exec(text.slice(from))?.[0].trimEnd().length ?? 0)
-					: closer;
+					: from + boundary;
 			const head = accept(text.slice(0, end), from, held, offer.text);
 			return { text: head.text + text.slice(end), cursor: head.cursor };
 		}
@@ -527,14 +529,22 @@ function quotedAt(
 	};
 }
 
-function inOpenString(text: string, cursor: number): boolean {
+// Whether the quoted value at the cursor runs past its filter: unclosed, or closed by
+// a later value's quote with the filter's `]` inside it.
+function runsOn(text: string, cursor: number): boolean {
 	const at = [...text.slice(0, cursor)].length;
-	return tokenStream(text)
+	const token = tokenStream(text)
 		.getTokens()
-		.some(
+		.find(
 			({ type, start, stop }) =>
-				type === ExpressionParser.OPEN_STRING && start < at && at <= stop + 1,
+				(type === ExpressionParser.STRING ||
+					type === ExpressionParser.OPEN_STRING) &&
+				start < at &&
+				at <= stop + 1,
 		);
+	if (token === undefined) return false;
+	if (token.type === ExpressionParser.OPEN_STRING) return true;
+	return text.slice(cursor, utf16Offset(text, token.stop)).includes("]");
 }
 
 // Where the browser has `execCommand`, the edit goes through it, so that Undo takes back

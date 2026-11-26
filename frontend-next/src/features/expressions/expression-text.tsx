@@ -6,12 +6,14 @@ import {
 import { useMemo } from "react";
 import { cn } from "@/lib/utils";
 
-const COLOURS: Record<SyntaxKind, string> = {
-	type: "text-syntax-type",
-	function: "text-syntax-function",
-	attribute: "text-syntax-attribute",
-	value: "text-syntax-value",
-	keyword: "text-syntax-keyword",
+// Names take the text's own colour; a value is a string or a number by its first character.
+const colourOf = (kind: SyntaxKind | undefined, text: string) => {
+	if (kind === "function") return "text-syntax-function";
+	if (kind === "keyword") return "text-syntax-keyword";
+	if (kind === "value") {
+		return /^["']/u.test(text) ? "text-syntax-string" : "text-syntax-number";
+	}
+	return undefined;
 };
 
 interface MarkedSpan extends Span {
@@ -43,7 +45,7 @@ export function ExpressionText({
 					data-syntax={kind}
 					data-bracket-match={isMarked || undefined}
 					className={cn(
-						kind !== undefined && COLOURS[kind],
+						colourOf(kind, part),
 						isMarked && "rounded-xs bg-foreground/20",
 					)}
 				>

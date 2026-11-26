@@ -39,21 +39,17 @@ const NETWORK = {
 	version_id: "v-7",
 };
 
-const variable = (
-	name: string,
-	label: string,
-	unit: string,
-): FieldDescription => ({
-	...field(name, { unit }),
+const variable = (name: string, label: string): FieldDescription => ({
+	...field(name),
 	display_name: label,
 	kind: "variable",
 });
 
 const TYPES: Record<string, ComponentTypeDescription> = {
 	buses: description("Bus", "buses", [
-		field("v_nom", { unit: "kV" }),
+		field("v_nom"),
 		{
-			...field("marginal_price", { unit: "€/MWh", pairedInput: null }),
+			...field("marginal_price", { pairedInput: null }),
 			display_name: "Marginal price",
 		},
 		field("carrier", { value_type: "string" }),
@@ -71,10 +67,10 @@ const TYPES: Record<string, ComponentTypeDescription> = {
 			},
 		},
 		field("carrier", { value_type: "string" }),
-		variable("p", "Active power", "MW"),
-		variable("p_nom", "Nominal power", "MW"),
+		variable("p", "Active power"),
+		variable("p_nom", "Nominal power"),
 		{
-			...field("p_max_pu", { unit: "p.u." }),
+			...field("p_max_pu"),
 			display_name: "Max power",
 		},
 	]),
@@ -341,6 +337,28 @@ test("the expression is coloured by token", async () => {
 	expect(coloured("type")).toEqual(["Generator"]);
 	expect(coloured("attribute")).toEqual(["carrier", "p"]);
 	expect(coloured("value")).toEqual(['"gas"', "10"]);
+});
+
+test("strings, numbers, functions and keywords take the design's colours, names none", async () => {
+	// Arrange
+	const { container } = renderEditor({
+		initial: 'mean(Generator[carrier="gas" and p_nom > 10].p)',
+		mode: "derived",
+	});
+
+	// Act
+	const classOf = (text: string) =>
+		[...container.querySelectorAll("[data-syntax]")].find(
+			(span) => span.textContent === text,
+		)?.className;
+
+	// Assert
+	expect(classOf('"gas"')).toContain("text-syntax-string");
+	expect(classOf("10")).toContain("text-syntax-number");
+	expect(classOf("mean")).toContain("text-syntax-function");
+	expect(classOf("and")).toContain("text-syntax-keyword");
+	expect(classOf("Generator")).not.toContain("text-syntax");
+	expect(classOf("carrier")).not.toContain("text-syntax");
 });
 
 test("an opening bracket writes its closer and marks the pair", async () => {
@@ -983,4 +1001,95 @@ test("accepting a value whose quote is not closed, with a space after the cursor
 
 	// Assert
 	expect(box).toHaveValue('sum(Generator[name="North Park") <= 100');
+});
+
+test("accepting a value in an unclosed quote ends it at the filter's next comma", async () => {
+	// Arrange
+	server.use(
+		getListComponentsMockHandler({
+			version_id: "v-7",
+			items: [{ component_type: "Generator", name: "North" }],
+			total: 1,
+			limit: null,
+			offset: 0,
+		}),
+	);
+	const text = 'sum(Generator[name="No, carrier=gas].p) <= 100';
+	const { box } = renderEditor({ initial: text });
+	await userEvent.click(box);
+	await userEvent.keyboard(
+		`{Home}{ArrowRight>${text.indexOf("No") + 2}/}{Control>} {/Control}`,
+	);
+	await waitFor(() => expect(offered()).toEqual(["North"]));
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(box).toHaveValue('sum(Generator[name="North", carrier=gas].p) <= 100');
+});
+
+test("accepting a value whose quote closes a later value ends it at the filter's bracket", async () => {
+	// Arrange
+	serveRows();
+	const text =
+		'sum(Generator[carrier="ga].p) + sum(Generator[carrier="wind"].p) <= 100';
+	const { box } = renderEditor({ initial: text });
+	await userEvent.click(box);
+	await userEvent.keyboard(
+		`{Home}{ArrowRight>${text.indexOf("ga]") + 2}/}{Control>} {/Control}`,
+	);
+	await waitFor(() => expect(offered()).toEqual(["gas"]));
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(box).toHaveValue(
+		'sum(Generator[carrier="gas"].p) + sum(Generator[carrier="wind"].p) <= 100',
+	);
+});
+
+test("inside a single-quoted value, a double quote is written", async () => {
+	// Arrange
+	const text = "sum(Generator[name='a'].p) <= 1";
+	const { box } = renderEditor({ initial: text });
+	await userEvent.click(box);
+	await userEvent.keyboard(`{Home}{ArrowRight>${text.indexOf("a'") + 1}/}`);
+
+	// Act
+	await userEvent.keyboard('"x');
+
+	// Assert
+	expect(box).toHaveValue("sum(Generator[name='a\"x'].p) <= 1");
+});
+
+test("a single quote typed at a single-quoted value's end steps over it", async () => {
+	// Arrange
+	const text = "sum(Generator[name='a'].p) <= 1";
+	const { box } = renderEditor({ initial: text });
+	await userEvent.click(box);
+	await userEvent.keyboard(`{Home}{ArrowRight>${text.indexOf("a'") + 1}/}`);
+
+	// Act
+	await userEvent.keyboard("'");
+
+	// Assert
+	expect(box).toHaveValue(text);
+});
+
+test.each([
+	["Shift+Enter", "{Shift>}{Enter}{/Shift}"],
+	["Alt+Enter", "{Alt>}{Enter}{/Alt}"],
+])("%s with an option highlighted does not take it", async (_, keys) => {
+	// Arrange
+	const { box } = renderEditor();
+	await userEvent.type(box, "sum(Gen");
+	await waitFor(() => expect(offered()).toEqual(["Generator"]));
+
+	// Act
+	await userEvent.keyboard(keys);
+
+	// Assert
+	expect((box as HTMLTextAreaElement).value).not.toContain("Generator");
 });
