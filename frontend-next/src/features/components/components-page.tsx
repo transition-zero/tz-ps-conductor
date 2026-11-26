@@ -372,7 +372,10 @@ export function ComponentsPageCard({
 		(state) => state.refused[recordKey] ?? NO_REFUSALS,
 	);
 	const focus = useSaveVersion((state) => state.focus);
-	const saving = useSaveVersion((state) => state.saving === recordKey);
+	// An earlier version's view never reaches the version a save writes.
+	const saving = useSaveVersion(
+		(state) => version === undefined && state.saving === recordKey,
+	);
 	const wrote = useSaveVersion((state) => state.wrote[recordKey]);
 	const target =
 		version === undefined &&
@@ -865,11 +868,25 @@ export function ComponentsPageCard({
 		(row: DraftRow, field: FieldDescription) => !seriesRemoved(row, field),
 		[seriesRemoved],
 	);
-	const seriesRow = panel?.series?.row;
+	const openedRow = panel?.series?.row;
+	// A saved rename re-keys the row under its new name.
 	const liveSeriesRow =
-		seriesRow === undefined
+		openedRow === undefined
 			? undefined
-			: draftRows.find((each) => tickId(each) === tickId(seriesRow));
+			: (draftRows.find((each) => tickId(each) === tickId(openedRow)) ??
+				draftRows.find(
+					(each) =>
+						each.status !== "deleted" &&
+						each.key !== openedRow.key &&
+						each.key === openedRow.body.name,
+				));
+	if (
+		panel?.series !== undefined &&
+		liveSeriesRow !== undefined &&
+		tickId(liveSeriesRow) !== tickId(panel.series.row)
+	)
+		setPanel({ ...panel, series: { ...panel.series, row: liveSeriesRow } });
+	const seriesRow = liveSeriesRow ?? openedRow;
 	const openings = useRef(0);
 	const addTrigger = useRef<HTMLButtonElement>(null);
 	const panelUnsaved = useRef(false);
@@ -954,9 +971,7 @@ export function ComponentsPageCard({
 			setAddedFocus({ rowId: from.row.key, colId: from.field.name });
 	};
 	const seriesField = panel?.series?.field;
-	// A save clears the draft before the version holding its series is read, so from the
-	// save until the rows and index move past its base, agreeing with the network, a
-	// series missing from both is not yet gone. A save that wrote nothing ends it.
+	// A save that wrote nothing, or whose new version cannot be read, ends the wait.
 	const [landing, setLanding] = useState<{ since: unknown; from?: string }>();
 	if (saving && landing === undefined)
 		setLanding({ since: wrote, from: current?.version });
@@ -965,7 +980,12 @@ export function ComponentsPageCard({
 		landing !== undefined &&
 		wrote !== landing.since &&
 		(wrote?.version == null ||
-			(current !== undefined && current.version !== landing.from && !behind))
+			rows.isError ||
+			network.isError ||
+			seriesIndex.isError ||
+			(current !== undefined &&
+				current.version !== landing.from &&
+				current.version === networkVersion))
 	)
 		setLanding(undefined);
 	const settling = saving || landing !== undefined || behind;
@@ -1368,11 +1388,11 @@ export function ComponentsPageCard({
 							earlier={version !== undefined}
 							description={description.data}
 							field={panel.series.field}
-							row={liveSeriesRow ?? panel.series.row}
+							row={seriesRow ?? panel.series.row}
 							savedSteps={stepsOf(
 								panel.series.field.is_output ? outputSeries : savedSeries,
 								panel.series.field.name,
-								panel.series.row.key,
+								(seriesRow ?? panel.series.row).key,
 							)}
 							timesteps={
 								statisticSource === undefined

@@ -25,6 +25,7 @@ import {
 	seriesAt,
 } from "@/features/drafts/series-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
+import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
 import { useVersionNumber } from "@/features/drafts/use-version-number";
 import { axisStep } from "@/features/networks/time-axis/timesteps";
 import { shortId } from "@/features/runs/utils";
@@ -156,14 +157,18 @@ export function SeriesPanel({
 	const labels =
 		read.data?.timesteps ?? (savedSteps === undefined ? timesteps : undefined);
 	// A draft's edits are by position, so they hold only on the axis they were made on.
+	const applies = useMemo(
+		() =>
+			draft !== undefined &&
+			labels !== undefined &&
+			(draft.base === version ||
+				matchAxis(draft.axis, axisFingerprint(labels)) === "same"),
+		[draft, labels, version],
+	);
+	const stale = draft !== undefined && savedSteps === undefined && !applies;
 	const shown = useMemo(() => {
 		if (labels === undefined) return undefined;
-		if (
-			draft === undefined ||
-			(draft.base !== version &&
-				matchAxis(draft.axis, axisFingerprint(labels)) !== "same")
-		)
-			return saved ?? [];
+		if (draft === undefined || !applies) return saved ?? [];
 		const under =
 			draft.values === undefined
 				? saved
@@ -174,7 +179,7 @@ export function SeriesPanel({
 			fallbackOf(field, (row.saved ?? row.body)[field.name]),
 			draft.cells ?? {},
 		);
-	}, [labels, draft, saved, version, field, row]);
+	}, [labels, draft, applies, saved, field, row]);
 	const statistics = useMemo(
 		() => (shown === undefined ? undefined : seriesStatistics(shown)),
 		[shown],
@@ -262,6 +267,21 @@ export function SeriesPanel({
 					</div>
 				) : loading ? (
 					<SeriesPanelLoading />
+				) : stale ? (
+					<div className="flex flex-col items-start gap-2 px-4 py-3.5 text-sm">
+						<p className="text-foreground-secondary">
+							{t`Your draft holds this series on another time axis. Re-apply the draft to see it.`}
+						</p>
+						<Button
+							variant="outline"
+							size="sm"
+							onClick={() =>
+								useReapplyDraft.getState().open({ project, name: network })
+							}
+						>
+							{t`Re-apply…`}
+						</Button>
+					</div>
 				) : (
 					<SeriesPanelBody
 						title={t`${field.name} of ${row.body.name}`}

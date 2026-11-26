@@ -1,4 +1,7 @@
-import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import {
+	getEditComponentsWithJsonMockHandler,
+	getListComponentsMockHandler,
+} from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBody,
 	ComponentOutputs,
@@ -20,6 +23,7 @@ import { setDate, stubPlotRect } from "@/components/chart/testing";
 import { gridTestId, watchScroll } from "@/components/data-grid/testing";
 import { axisFingerprint, removeSeries } from "@/features/drafts/series-draft";
 import { DRAFT_STORE, draftKey, updateSeries } from "@/features/drafts/store";
+import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { seriesQueryOptions } from "@/features/series/series-read";
 import { arrange, COUNTS, field, NETWORK } from "@/test/components";
 import { captureDownloads } from "@/test/download";
@@ -1300,3 +1304,322 @@ test("Close leaves focus where it is when the output's column is hidden with the
 			.contains(document.activeElement),
 	).toBe(false);
 });
+
+test("a save's wait holds while the network has moved past the version the panel can show", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	let release = () => {};
+	const gate = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	let latest = "v7";
+	let rowReadsAfterSave = 0;
+	const network = (version_id: string) =>
+		getGetNetworkResponseMock({
+			project: "gb",
+			name: "zonal",
+			framework: "pypsa",
+			version_id,
+			status: "not_run",
+			timesteps: LABELS,
+			component_counts: COUNTS,
+			derived_values: [],
+			results_run_id: null,
+			constraints: [],
+		});
+	server.use(
+		getGetNetworkMockHandler(({ request }) =>
+			network(new URL(request.url).searchParams.get("version") ?? latest),
+		),
+		getListComponentsMockHandler(() => {
+			let version_id = latest;
+			if (latest !== "v7") {
+				rowReadsAfterSave += 1;
+				version_id = rowReadsAfterSave === 1 ? "v8" : "v9";
+			}
+			return {
+				version_id,
+				items: GENERATORS,
+				total: GENERATORS.length,
+				limit: null,
+				offset: 0,
+				outputs: { status: "not_run", values: {}, series: {} },
+			};
+		}),
+		getGetNetworkSeriesIndexMockHandler(async ({ request }) => {
+			const at = new URL(request.url).searchParams.get("version") ?? latest;
+			if (at === "v9") await gate;
+			return {
+				version_id: at,
+				series: {
+					generators: {
+						p_max_pu: {
+							"Z2 wind": 3,
+							...(at === "v7" ? {} : { "Z1 gas": 3 }),
+						},
+					},
+				},
+			};
+		}),
+		getGetNetworkSeriesMockHandler(({ request }): NetworkSeries => {
+			const at = new URL(request.url).searchParams.get("version") ?? latest;
+			return {
+				version_id: at,
+				timesteps: LABELS,
+				series: {
+					generators: {
+						p_max_pu:
+							at === "v7"
+								? {}
+								: {
+										"Z1 gas": at === "v8" ? [0.1, 0.1, 0.1] : [0.5, 0.25, 0.75],
+									},
+					},
+				},
+			};
+		}),
+		getUpdateNetworkSeriesMockHandler(() => {
+			latest = "v9";
+			return {
+				version_id: "v8",
+				version_number: 4,
+				title: "A version",
+				created_at: "2026-11-20T09:30:00Z",
+				created: true,
+				changed: [],
+				unchanged: [],
+			};
+		}),
+	);
+	const shown = await openDraftOnly(user);
+
+	// Act
+	await saveVersion(user);
+	await waitFor(() => expect(rowReadsAfterSave).toBeGreaterThanOrEqual(1));
+	await new Promise((resolve) => setTimeout(resolve, 300));
+	const offered = within(shown).queryByRole("button", { name: "Download" });
+	release();
+
+	// Assert
+	expect(offered).toBeNull();
+	expect(
+		await within(shown).findByRole("button", { name: "Download" }),
+	).toBeVisible();
+	expect(statistic(shown, "Mean")).toBe("0.5");
+}, 15_000);
+
+test("an earlier version's panel shows its values while a save of the draft lands", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	await open(`${NETWORK}/versions/v5/components/generators`);
+	await user.click(chip("Z2 wind"));
+	const shown = await panel();
+	await within(shown).findByRole("grid");
+
+	// Act
+	act(() => {
+		useSaveVersion.getState().setSaving(draftKey("gb", "zonal"));
+	});
+	act(() => {
+		useSaveVersion.getState().settleSave(draftKey("gb", "zonal"), "v8");
+	});
+
+	// Assert
+	expect(
+		await within(shown).findByRole("button", { name: "Download" }),
+	).toBeVisible();
+	expect(within(shown).queryByText("Reading the series…")).toBeNull();
+});
+
+test("a series whose component the save renames stays open under its new name", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	let latest = "v7";
+	const renamed = GENERATORS.map((each) =>
+		each.name === "Z2 wind" ? { ...each, name: "Z2 big wind" } : each,
+	);
+	server.use(
+		getGetNetworkMockHandler(({ request }) =>
+			getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: new URL(request.url).searchParams.get("version") ?? latest,
+				status: "not_run",
+				timesteps: LABELS,
+				component_counts: COUNTS,
+				derived_values: [],
+				results_run_id: null,
+				constraints: [],
+			}),
+		),
+		getListComponentsMockHandler(() => ({
+			version_id: latest,
+			items: latest === "v7" ? GENERATORS : renamed,
+			total: GENERATORS.length,
+			limit: null,
+			offset: 0,
+			outputs: { status: "not_run", values: {}, series: {} },
+		})),
+		getGetNetworkSeriesIndexMockHandler(({ request }) => {
+			const at = new URL(request.url).searchParams.get("version") ?? latest;
+			return {
+				version_id: at,
+				series: {
+					generators: {
+						p_max_pu: { [at === "v7" ? "Z2 wind" : "Z2 big wind"]: 3 },
+					},
+				},
+			};
+		}),
+		getGetNetworkSeriesMockHandler(({ request }): NetworkSeries => {
+			const at = new URL(request.url).searchParams.get("version") ?? latest;
+			return {
+				version_id: at,
+				timesteps: LABELS,
+				series: {
+					generators: {
+						p_max_pu: {
+							[at === "v7" ? "Z2 wind" : "Z2 big wind"]: [0.2, 0.4, 0.6],
+						},
+					},
+				},
+			};
+		}),
+		getEditComponentsWithJsonMockHandler(() => {
+			latest = "v8";
+			return { version_id: "v8", components: [], warnings: [], removed: [] };
+		}),
+	);
+	storeDraft({
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "Z2 wind",
+				patch: { name: "Z2 big wind" },
+				before: { name: "Z2 wind" },
+			},
+		],
+	});
+	await open();
+	await user.click(chip("Z2 wind"));
+	const shown = await screen.findByRole("region", { name: "Z2 big wind" });
+	await within(shown).findByRole("grid");
+
+	// Act
+	await saveVersion(user);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Save a new version" }),
+		).toBeNull(),
+	);
+	await screen.findByTestId(gridTestId.cell("Z2 big wind", "name"));
+	expect(
+		await within(
+			screen.getByRole("region", { name: "Z2 big wind" }),
+		).findByRole("button", { name: "Download" }),
+	).toBeVisible();
+}, 15_000);
+
+test("a series only the draft holds on another time axis says the draft needs re-applying, and offers no Download", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	countReads();
+	storeDraft({
+		...DRAFT_ONLY,
+		seriesBaseVersion: "v6",
+		seriesBaseAxis: {
+			count: 3,
+			first: "2018-01-07 00:00",
+			last: "2018-01-07 02:00",
+			digest: "other",
+		},
+	});
+	await open();
+
+	// Act
+	await user.click(chip("Z1 gas"));
+
+	// Assert
+	const shown = await screen.findByRole("region", { name: "Z1 gas" });
+	expect(
+		await within(shown).findByText(
+			"Your draft holds this series on another time axis. Re-apply the draft to see it.",
+		),
+	).toBeVisible();
+	expect(within(shown).queryByRole("button", { name: "Download" })).toBeNull();
+	expect(within(shown).queryByRole("grid")).toBeNull();
+});
+
+test("a save whose new version cannot be read ends the panel's wait", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	arrangeSave("writes");
+	const failing = () =>
+		HttpResponse.json(
+			{
+				type: "/problems/unavailable",
+				title: "Unavailable",
+				status: 503,
+				detail: "The server is busy.",
+			},
+			{ status: 503, headers: { "content-type": "application/problem+json" } },
+		);
+	let saved = false;
+	server.use(
+		getUpdateNetworkSeriesMockHandler(() => {
+			saved = true;
+			return {
+				version_id: "v8",
+				version_number: 4,
+				title: "A version",
+				created_at: "2026-11-20T09:30:00Z",
+				created: true,
+				changed: [],
+				unchanged: [],
+			};
+		}),
+	);
+	await openDraftOnly(user);
+	server.use(
+		getGetNetworkMockHandler(({ request }) => {
+			if (saved && new URL(request.url).searchParams.get("version") === null)
+				throw failing();
+			return getGetNetworkResponseMock({
+				project: "gb",
+				name: "zonal",
+				framework: "pypsa",
+				version_id: new URL(request.url).searchParams.get("version") ?? "v7",
+				status: "not_run",
+				timesteps: LABELS,
+				component_counts: COUNTS,
+				derived_values: [],
+				results_run_id: null,
+				constraints: [],
+			});
+		}),
+		getListComponentsMockHandler(() => {
+			if (saved) throw failing();
+			return {
+				version_id: "v7",
+				items: GENERATORS,
+				total: GENERATORS.length,
+				limit: null,
+				offset: 0,
+				outputs: { status: "not_run", values: {}, series: {} },
+			};
+		}),
+	);
+
+	// Act
+	await saveVersion(user);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByText("Reading the series…")).toBeNull(),
+	);
+}, 15_000);

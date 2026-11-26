@@ -5184,6 +5184,10 @@ msgstr "Re-apply them on the newer version, or discard them."
 msgid "Re-apply your changes on {on}"
 msgstr "Re-apply your changes on {on}"
 
+#: src/features/series/series-panel.tsx
+msgid "Re-apply…"
+msgstr "Re-apply…"
+
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Re-applying replays them on {on}; where both changed the same field, yours wins."
 msgstr "Re-applying replays them on {on}; where both changed the same field, yours wins."
@@ -7308,6 +7312,10 @@ msgstr "Your draft adds another constraint of this name. Rename or delete the on
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Your draft changed in another tab, so check it again."
 msgstr "Your draft changed in another tab, so check it again."
+
+#: src/features/series/series-panel.tsx
+msgid "Your draft holds this series on another time axis. Re-apply the draft to see it."
+msgstr "Your draft holds this series on another time axis. Re-apply the draft to see it."
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Your draft is as it was. Try again."
