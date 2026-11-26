@@ -117,6 +117,13 @@ arrive.
 
 ### 4. `columns` is a map of attribute name to values
 
+> **Amended during the build.** The published contract names no attribute, as this decision
+> asks. The frontend does not yet take each attribute's value type from the framework's
+> component types: `MAP_LAYERS` in `frontend-next/src/features/map/map-reads.ts` holds a
+> fixed `numbers` and `texts` split, and the drawing reads the type with `typeof`. The map
+> draws PyPSA networks alone today, so the two cannot disagree. Taking the split from the
+> cached component types is left to the part that draws a second framework's map.
+
 This is the decision that stops the published contract naming one framework's attributes.
 Today `MapBuses` declares `v_nom` and `MapLoads` declares `p_set`, and
 `contracts/openapi/core-api.yaml` publishes each one, so the contract is frozen to PyPSA
@@ -209,35 +216,63 @@ Each item is a decision the API makes on behalf of one screen.
 
 ## The columns read
 
+> **Amended during the build.** The request and the body below are the built ones, which
+> the amendments to decisions 1, 3 and 7 record. One request names several types, each
+> attribute and port family names its type, `aggregate` comes in the same request, and
+> each type's section sits under `types`.
+
 ```
 GET /api/projects/demo/networks/model/components:columns
-      ?type=buses&attribute=x&attribute=y&attribute=carrier&attribute=v_nom
+      ?type=buses&type=loads
+      &attribute=buses.x&attribute=buses.y&attribute=buses.carrier&attribute=buses.v_nom
+      &attribute=loads.bus&attribute=loads.p_set
+      &aggregate=mean
 ```
 
 | Parameter | Meaning |
 | --- | --- |
 | `version` | The version to read. Without it, the current version. |
-| `type` | One url token. Required. |
-| `attribute` | An attribute to answer as a column. Repeatable. |
-| `port_family` | A port family whose used ports become columns. Repeatable. |
+| `type` | A url token. Repeatable. At least one is required. |
+| `attribute` | An attribute to answer as a column, as `buses.x`. Repeatable. Its type must be one `type` names. |
+| `port_family` | A port family whose used ports become columns, as `links.bus`. Repeatable. Its type must be one `type` names. |
+| `aggregate` | `mean`, `min` or `max` over each series among the attributes. Repeatable. Without it the body carries no `aggregates`. |
 | `limit`, `offset` | A page of the components, as `list_components` takes them. |
 
 ```json
 {
   "version_id": "01JF3K8QX7V2M4",
-  "type": "buses",
-  "total": 5392,
   "limit": null,
   "offset": 0,
-  "name": ["bus_0", "bus_1"],
-  "columns": {
-    "carrier": ["AC", "AC"],
-    "v_nom": [380.0, 220.0],
-    "x": [7.21, 8.03],
-    "y": [51.4, 50.9]
+  "types": {
+    "buses": {
+      "total": 5392,
+      "name": ["bus_0", "bus_1"],
+      "columns": {
+        "carrier": ["AC", "AC"],
+        "v_nom": [380.0, 220.0],
+        "x": [7.21, 8.03],
+        "y": [51.4, 50.9]
+      }
+    },
+    "loads": {
+      "total": 3000,
+      "name": ["industrial_south", "residential_north"],
+      "columns": {
+        "bus": ["bus_0", "bus_1"],
+        "p_set": [null, null]
+      }
+    }
+  },
+  "aggregates": {
+    "mean": {
+      "loads": { "p_set": { "industrial_south": 412.6, "residential_north": 88.04 } }
+    }
   }
 }
 ```
+
+`loads.p_set` answers `null` in its column for each component, because the network holds it
+as a series, and its mean comes back under `aggregates`.
 
 The rules the body keeps from the map read:
 
@@ -252,9 +287,13 @@ Without `limit` the read answers every component it keeps, as `list_components` 
 
 ## The aggregates read
 
-> **Amended during the build.** This read is not published. Its `aggregate`, its narrowing
-> parameters and its body's nesting are part of `GET …/components:columns`, which answers
-> `aggregates` beside `types`. Every rule below stands; only the route went.
+> **Amended during the build.** This read is not published. Its `aggregate`, its body's
+> nesting and its rules are part of `GET …/components:columns`, which answers `aggregates`
+> beside `types`. Of the narrowing below, the columns read carries `version`, `type` and
+> `attribute`, each attribute naming its type. It carries no `component` filter: no screen
+> asks for one, and the columns read already narrows to the components of its page.
+> `GET …/components:columns` aggregates a series only where its own type named its
+> attribute.
 
 ```
 GET /api/projects/demo/networks/model/series:aggregates

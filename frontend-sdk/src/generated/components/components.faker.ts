@@ -76,11 +76,11 @@ export const getGetComponentColumnsResponseMock = (overrideResponse: Partial<Ext
         [faker.string.alphanumeric(5)]: {name: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), columns: {
         [faker.string.alphanumeric(5)]: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}),faker.string.alpha({length: {min: 10, max: 20}}),faker.datatype.boolean(),null,])))
       }, total: faker.number.int({min: 0})}
-      }, limit: faker.helpers.arrayElement([faker.number.int(), null]), offset: faker.number.int({min: 0}), aggregates: faker.helpers.arrayElement([{
+      }, limit: faker.helpers.arrayElement([faker.number.int(),null,]), offset: faker.number.int({min: 0}), aggregates: faker.helpers.arrayElement([{
         [faker.string.alphanumeric(5)]: {
         [faker.string.alphanumeric(5)]: {
         [faker.string.alphanumeric(5)]: {
-        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}), null])
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}),null,])
       }
       }
       }

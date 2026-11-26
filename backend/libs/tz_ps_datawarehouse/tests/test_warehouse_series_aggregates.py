@@ -166,6 +166,35 @@ def stored(networks: NetworkWarehouse, projects: ProjectWarehouse, length: int) 
     return networks
 
 
+def _store_a_solved_version(
+    networks: NetworkWarehouse, projects: ProjectWarehouse, record_run: Callable[[str], None]
+) -> None:
+    projects.create(ProjectModel(name=KEY.project))
+    network = _build_network({NORTH: (1.0, 3.0)}, 2)
+    # The solve's output series names this component, and a save drops a value whose
+    # component the network has not got.
+    network.add_or_replace(ComponentModel(name="gas", component_type="Generator"))
+    parent = networks.add(network, "create network")
+    record_run(RUN)
+    handover = NetworkHandover(
+        InMemoryObjectStore(),
+        topology=ObjectKey("handover/job-1/0/output/topology.json"),
+        series=ObjectKey("handover/job-1/0/output/series.parquet"),
+    )
+    write_solved_handover(
+        handover,
+        status=NetworkStatus.SUCCEEDED,
+        timesteps=("t0", "t1"),
+        series={GAS_P: (10.0, 20.0)},
+    )
+    networks.update(
+        KEY,
+        SolveResult(RunAttempt(run_id=RUN, attempt_id="job-1"), handover),
+        "results",
+        parent_version_id=parent.version_id,
+    )
+
+
 def _read_means(networks: NetworkWarehouse) -> dict[SeriesIdentity, float | None]:
     read = networks.read_series_aggregates(KEY, [SeriesAggregate.MEAN])
     return {identity: found[SeriesAggregate.MEAN] for identity, found in read.aggregates.items()}
@@ -285,36 +314,32 @@ class TestWhatIsNotAnInputSeries:
         record_run: Callable[[str], None],
     ) -> None:
         # Arrange
-        projects.create(ProjectModel(name=KEY.project))
-        network = _build_network({NORTH: (1.0, 3.0)}, 2)
-        # The solve's output series names this component, and a save drops a value whose
-        # component the network has not got.
-        network.add_or_replace(ComponentModel(name="gas", component_type="Generator"))
-        parent = networks.add(network, "create network")
-        record_run(RUN)
-        handover = NetworkHandover(
-            InMemoryObjectStore(),
-            topology=ObjectKey("handover/job-1/0/output/topology.json"),
-            series=ObjectKey("handover/job-1/0/output/series.parquet"),
-        )
-        write_solved_handover(
-            handover,
-            status=NetworkStatus.SUCCEEDED,
-            timesteps=("t0", "t1"),
-            series={GAS_P: (10.0, 20.0)},
-        )
-        networks.update(
-            KEY,
-            SolveResult(RunAttempt(run_id=RUN, attempt_id="job-1"), handover),
-            "results",
-            parent_version_id=parent.version_id,
-        )
+        _store_a_solved_version(networks, projects, record_run)
 
         # Act
         found = _read_means(networks)
 
         # Assert
         assert found == {NORTH: 2.0}
+
+    def test_a_selection_that_includes_results_still_aggregates_no_output(
+        self,
+        networks: NetworkWarehouse,
+        projects: ProjectWarehouse,
+        record_run: Callable[[str], None],
+    ) -> None:
+        # Arrange
+        _store_a_solved_version(networks, projects, record_run)
+
+        # Act
+        read = networks.read_series_aggregates(
+            KEY, [SeriesAggregate.MEAN], selection=SeriesSelection(includes_results=True)
+        )
+
+        # Assert
+        assert {
+            identity: found[SeriesAggregate.MEAN] for identity, found in read.aggregates.items()
+        } == {NORTH: 2.0}
 
 
 class TestASeriesOfOneValue:

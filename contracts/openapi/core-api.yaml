@@ -1669,8 +1669,9 @@ components:
           description: One section for each url token the request named.
           additionalProperties: {$ref: '#/components/schemas/ComponentTypeColumns'}
         limit:
-          type: integer
-          nullable: true
+          oneOf:
+            - type: integer
+            - type: 'null'
           description: The limit the request named, or null for no limit.
         offset:
           type: integer
@@ -1689,8 +1690,9 @@ components:
               additionalProperties:
                 type: object
                 additionalProperties:
-                  type: number
-                  nullable: true
+                  oneOf:
+                    - type: number
+                    - type: 'null'
     NetworkSeriesIndex:
       type: object
       required: [version_id, series]
@@ -7494,7 +7496,7 @@ paths:
         The attributes `attribute` names, of each component type `type` names, each as a
         column holding one entry per component, in the order of that type's `name`, which
         is code-point order. One read answers every type a caller draws, so the stored
-        network is read once.
+        document is parsed once for all of them.
 
         `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
         do, and the type must be one `type` names. An attribute is named as the attributes

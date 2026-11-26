@@ -601,9 +601,9 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             if row.length
             and (selection is None or selection.is_selected(_build_series_identity(row)))
         ]
-        return SeriesAggregates(
-            rows.build_record(key), await self._read_aggregates_of(selected, aggregates)
-        )
+        found = await self._read_aggregates_of(selected, aggregates)
+        await self._validate_still_held(key, rows.found)
+        return SeriesAggregates(rows.build_record(key), found)
 
     async def _read_aggregates_of(
         self, selected: Sequence[Row[Any]], aggregates: Sequence[SeriesAggregate]

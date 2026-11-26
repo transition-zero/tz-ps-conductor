@@ -402,6 +402,41 @@ test("a framework that declares no buses says maps are for PyPSA networks", asyn
 	).toBeVisible();
 });
 
+test("a framework with no buses shows no failure before its component types answer", async () => {
+	// Arrange
+	let answerTypes = () => {};
+	const typesAnswered = new Promise<void>((resolve) => {
+		answerTypes = resolve;
+	});
+	server.use(
+		getListFrameworkComponentTypesMockHandler(async () => {
+			await typesAnswered;
+			return { items: PYPSA.filter((type) => type.url_token !== "buses") };
+		}),
+		http.get("*/projects/:project/networks/:name/components\\:columns", () =>
+			HttpResponse.json(
+				{
+					type: "unknown-component-type",
+					title: "Unknown component type",
+					status: 422,
+					detail: "no component type 'buses'",
+				},
+				{ status: 422 },
+			),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+
+	// Assert
+	expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+	answerTypes();
+	expect(
+		await screen.findByText("Maps are available for PyPSA networks"),
+	).toBeVisible();
+});
+
 test("a failed read offers Try again, which reads the map again", async () => {
 	// Arrange
 	let failing = true;

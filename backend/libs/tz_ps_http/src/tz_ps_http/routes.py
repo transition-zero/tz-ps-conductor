@@ -112,6 +112,7 @@ from tz_ps_models import (
     validate_storable_text,
 )
 from tz_ps_models.float_array import normalise_metadata_value
+from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.project import serialize_project_name
 from tz_ps_models.values import CurvePoints, MetadataValue, is_curve_value
 from tz_ps_ports import (
@@ -2790,7 +2791,8 @@ def _locate_network_values_problems(written_by: Mapping[tuple[str, str], int]) -
     description=(
         "The attributes `attribute` names, of each component type `type` names, each as a "
         "column holding one entry per component, in the order of that type's `name`. One "
-        "read answers every type a caller draws, so the stored network is read once. "
+        "read answers every type a caller draws, so the stored document is parsed once "
+        "for all of them. "
         "`attribute` and `port_family` each name their type, as `buses.x` and `links.bus` "
         "do, and the type must be one `type` names. A `port_family` adds each port a "
         "component of the page connects as a column of its own.\n\n"
@@ -2828,10 +2830,14 @@ def get_component_columns(
         limit=limit,
         offset=offset,
     )
-    etag = _build_columns_etag(record.version.version_id, request)
+    etag = _build_columns_etag(
+        record.version.version_id,
+        get_framework_or_fallback(record.framework_name).revision,
+        request,
+    )
     if _is_unchanged(etag, if_none_match):
         return _build_not_modified(etag)
-    columns = holder.read_component_columns(name, request, version_id=version)
+    columns = holder.read_component_columns(name, request, version_id=record.version.version_id)
     response.headers.update(_build_validators(etag))
     if _is_cacheable_for_good(holder, version):
         response.headers["Cache-Control"] = _IMMUTABLE
@@ -2880,8 +2886,9 @@ def _build_digest_parts(values: Sequence[str]) -> list[str]:
     return [str(len(values)), *sorted(values)]
 
 
-def _build_columns_etag(version_id: str, request: ColumnsRequest) -> str:
-    """The body moves with the whole selection, so the validator digests it."""
+def _build_columns_etag(version_id: str, revision: str, request: ColumnsRequest) -> str:
+    """The body moves with the whole selection, and with the framework that spells each
+    section and declares each attribute's type, so the validator digests both."""
     selection = [
         *_build_digest_parts([aggregate.value for aggregate in request.aggregates]),
         str(request.limit),
@@ -2891,7 +2898,7 @@ def _build_columns_etag(version_id: str, request: ColumnsRequest) -> str:
     for columns in sorted(request.types, key=lambda held: held.component_type):
         selection += _build_digest_parts(sorted(columns.attributes))
         selection += _build_digest_parts(sorted(columns.port_families))
-    return _build_etag(_hash_revisions([version_id, *selection]))
+    return _build_etag(_hash_revisions([version_id, revision, *selection]))
 
 
 _AggregatesBody = dict[str, dict[str, dict[str, dict[str, float | None]]]]

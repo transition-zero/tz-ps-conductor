@@ -400,12 +400,13 @@ class Project:
         each, at ``version_id`` or the current version, with the aggregates it asks for over
         the series among those attributes.
 
-        The stored document is read once for every type, so a caller that draws a whole
-        network pays for one read. An attribute held as a series answers None for each
-        component, because a column reads no series value; its aggregate is answered beside
-        the columns. Raises what ``get_network`` raises, UnknownComponentTypeError for a
-        type the framework does not declare, and UnknownAttributeError for an attribute a
-        type neither declares nor grows as a port.
+        The stored document is parsed once for every type, so a caller that draws a whole
+        network pays for one parse of it. Asking for an aggregate opens the version a second
+        time, where the warehouse keeps the values. An attribute held as a series answers
+        None for each component, because a column reads no series value; its aggregate is
+        answered beside the columns. Raises what ``get_network`` raises,
+        UnknownComponentTypeError for a type the framework does not declare, and
+        UnknownAttributeError for an attribute a type neither declares nor grows as a port.
         """
         key = NetworkKey(project=self.name, name=name)
         record = self._warehouse.networks.get_record(key, version_id=version_id)
@@ -414,10 +415,11 @@ class Project:
             validate_attributes(
                 spellings.get_declared_type(columns.component_type), columns.attributes
             )
+        at = record.version.version_id
         document = self._warehouse.networks.get_document(
-            key, version_id=version_id, components=ColumnSelection(request.types)
+            key, version_id=at, components=ColumnSelection(request.types)
         )
-        aggregates = self._read_column_aggregates(key, request, spellings, version_id)
+        aggregates = self._read_column_aggregates(key, request, spellings, at)
         return build_component_columns(request, spellings, document, aggregates)
 
     def _read_column_aggregates(
@@ -447,7 +449,7 @@ class Project:
                 (),
             ),
         )
-        return read.aggregates
+        return _build_named_aggregates(read.aggregates, request, spellings)
 
     def read_series_aggregates(
         self,
@@ -1649,6 +1651,26 @@ def _build_model_for_check(stored: NetworkDocument) -> NetworkModel:
     """Each held series is a stand-in that holds no value, so a check sees which inputs a
     component sets without reading a series."""
     return NetworkWithoutSeriesValues.build_from_document(stored).model
+
+
+def _build_named_aggregates(
+    found: Mapping[SeriesIdentity, dict[SeriesAggregate, float | None]],
+    request: ColumnsRequest,
+    spellings: ComponentTypeSpellings,
+) -> dict[SeriesIdentity, dict[SeriesAggregate, float | None]]:
+    """Only a series whose own type named its attribute. A selection narrows by type and
+    by attribute as two sets, so it also keeps an attribute that another type named."""
+    named = {
+        (spellings.get_declared_type(columns.component_type).url_token, attribute)
+        for columns in request.types
+        for attribute in columns.attributes
+    }
+    kept: dict[SeriesIdentity, dict[SeriesAggregate, float | None]] = {}
+    for identity, aggregates in found.items():
+        declared = spellings.find_declared_type(identity.component_type)
+        if declared is not None and (declared.url_token, identity.attribute) in named:
+            kept[identity] = aggregates
+    return kept
 
 
 def _build_narrowed_index(

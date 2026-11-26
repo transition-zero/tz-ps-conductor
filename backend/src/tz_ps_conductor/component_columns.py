@@ -31,9 +31,6 @@ ColumnValue = float | int | str | bool | None
 
 @dataclass(frozen=True)
 class ColumnsRequest:
-    """Which attributes of which component types to answer, which aggregate to answer over
-    the series among them, and which page of each type's components."""
-
     types: tuple[TypeColumns, ...]
     aggregates: tuple[SeriesAggregate, ...] = ()
     limit: int | None = None
@@ -56,9 +53,6 @@ class TypeColumnValues:
 
 @dataclass(frozen=True)
 class ComponentColumns:
-    """One read of several types: a section for each, and the aggregates asked for over the
-    series among the attributes read."""
-
     version_id: VersionId
     sections: tuple[TypeColumnValues, ...]
     aggregates: dict[SeriesIdentity, dict[SeriesAggregate, float | None]]
@@ -148,7 +142,7 @@ def _build_columns(
     components: Sequence[Mapping[str, Any]],
     held: Mapping[SeriesIdentity, Any],
 ) -> dict[str, list[ColumnValue]]:
-    attributes = columns.attributes | _list_used_ports(columns, components)
+    attributes = columns.attributes | _build_used_ports(columns, components)
     return {
         attribute: _build_column(attribute, declared, components, held)
         for attribute in sorted(attributes)
@@ -163,10 +157,10 @@ def _build_column(
 ) -> list[ColumnValue]:
     parameter_type = declared.find_parameter_type(attribute)
     value_type = None if parameter_type is None else parameter_type.value_type
-    return [_read_value(component, attribute, held, value_type) for component in components]
+    return [_build_value(component, attribute, held, value_type) for component in components]
 
 
-def _list_used_ports(columns: TypeColumns, components: Sequence[Mapping[str, Any]]) -> set[str]:
+def _build_used_ports(columns: TypeColumns, components: Sequence[Mapping[str, Any]]) -> set[str]:
     """Each port a component on the page connects. The warehouse read kept no field but
     the request's attributes and the members of its port families."""
     if not columns.port_families:
@@ -179,7 +173,7 @@ def _list_used_ports(columns: TypeColumns, components: Sequence[Mapping[str, Any
     }
 
 
-def _read_value(
+def _build_value(
     component: Mapping[str, Any],
     attribute: str,
     held: Mapping[SeriesIdentity, Any],

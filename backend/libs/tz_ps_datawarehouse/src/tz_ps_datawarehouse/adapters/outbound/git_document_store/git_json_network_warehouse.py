@@ -155,6 +155,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_gate impo
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._record_cache import RecordCache
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._selected_series import (
+    build_inputs_only,
     build_selected_inputs,
     build_selected_outputs,
     list_held_outputs,
@@ -1369,7 +1370,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         commit_sha = self._get_commit_sha(key, version_id)
         document = self._read_document_at_commit(name, commit_sha)
         record = self._build_record_at_commit(name, commit_sha, document)
-        selected = build_selected_inputs(document, selection)
+        selected = build_inputs_only(document, selection)
         with TemporaryDirectory() as scratch:
             stored = _git.extract_series(
                 self._root,

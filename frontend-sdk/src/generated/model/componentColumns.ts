@@ -60,10 +60,7 @@ export interface ComponentColumns {
   version_id: string;
   /** One section for each url token the request named. */
   types: ComponentColumnsTypes;
-  /**
-     * The limit the request named, or null for no limit.
-     * @nullable
-     */
+  /** The limit the request named, or null for no limit. */
   limit: number | null;
   /**
      * The offset the request named.

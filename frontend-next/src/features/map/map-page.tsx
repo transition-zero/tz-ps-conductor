@@ -117,6 +117,9 @@ export function MapPage({
 				detail={t`This network's framework describes no buses to draw.`}
 			/>
 		);
+	// The columns read refuses a framework that declares no buses, so its error says
+	// nothing until the framework's own types answer which state to draw.
+	if (drawsBuses === undefined) return null;
 	if (map.data === undefined || drawn === null) {
 		if (map.error === null) return null;
 		return <MapPageFailed error={map.error} onRetry={() => map.refetch()} />;

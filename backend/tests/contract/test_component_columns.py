@@ -318,6 +318,33 @@ class TestTheAggregates:
         assert response.status_code == 200, response.text
         assert response.json()["aggregates"] == {"mean": {"loads": {"p_set": {"city": 3.0}}}}
 
+    def test_a_series_whose_attribute_only_another_type_named_is_not_aggregated(
+        self, client: TestClient
+    ) -> None:
+        """The selection narrows by type and by attribute as two sets, so a generator's
+        `p_set` is kept by a request that named `p_set` for loads alone."""
+        # Arrange
+        network = Network(name="baseline", framework="pypsa")
+        network.timesteps = ["t0", "t1"]
+        network.add_component("Bus", "north")
+        network.add_component("Load", "city", bus="north", p_set=[1.0, 5.0])
+        network.add_component("Generator", "gas", bus="north", p_nom=10.0, p_set=[2.0, 8.0])
+        _save(network)
+
+        # Act
+        response = get(
+            client,
+            _columns_url(
+                type=["loads", "generators"],
+                attribute=["loads.p_set", "generators.p_nom"],
+                aggregate="mean",
+            ),
+        )
+
+        # Assert
+        assert response.status_code == 200, response.text
+        assert response.json()["aggregates"] == {"mean": {"loads": {"p_set": {"city": 3.0}}}}
+
     def test_an_aggregate_that_is_not_a_finite_number_answers_null(
         self, client: TestClient
     ) -> None:
@@ -415,7 +442,9 @@ class TestCaching:
         assert one.json()["version_id"] == another.json()["version_id"]
         assert one.headers["ETag"] != another.headers["ETag"]
 
-    def test_a_read_of_a_named_version_may_be_kept_for_good(self, client: TestClient) -> None:
+    def test_a_named_version_is_kept_for_good_only_where_version_ids_are_unique(
+        self, client: TestClient
+    ) -> None:
         # Arrange
         _save(_build_network_with_three_buses())
         version = get(client, _columns_url(type="buses")).json()["version_id"]
@@ -425,7 +454,11 @@ class TestCaching:
 
         # Assert
         assert response.status_code == 200, response.text
-        assert response.headers["Cache-Control"] == "private, max-age=31536000, immutable"
+        # A backend that gives a version id again cannot promise the body never moves.
+        kept_for_good = Project.get("acme").has_unique_version_ids
+        assert response.headers["Cache-Control"] == (
+            "private, max-age=31536000, immutable" if kept_for_good else "no-cache"
+        )
 
 
 class TestTheRefusals:
