@@ -98,11 +98,12 @@ function NewNetworkDialogBody({
 			<NetworkFileDropLabel place={{ kind: "dialog" }} />
 		) : undefined,
 		accept: [".nc"],
+		off: networkFile.off,
 		modal: true,
 		onDrop: (drop) => {
 			if (refusesDrop)
 				toast.add({
-					title: t`An import is already in progress.`,
+					title: t`A network is already being created.`,
 					type: "error",
 				});
 			else networkFile.drop(drop);

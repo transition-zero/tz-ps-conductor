@@ -43,5 +43,5 @@ export function useNetworkFileDrop() {
 		else store.open("import", project, file);
 	};
 
-	return { guides, project, drop };
+	return { guides, off: !available, project, drop };
 }

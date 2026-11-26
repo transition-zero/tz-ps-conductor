@@ -1081,6 +1081,10 @@ msgstr "A name cannot contain control characters"
 msgid "A name is required."
 msgstr "A name is required."
 
+#: src/features/networks/new-network-dialog.tsx
+msgid "A network is already being created."
+msgstr "A network is already being created."
+
 #: src/features/networks/overview-header.tsx
 msgid "A network named {name} already exists in this project."
 msgstr "A network named {name} already exists in this project."
@@ -1248,10 +1252,6 @@ msgstr "An earlier version is read-only."
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "An empty label sits in this range, so a slice cannot keep it. Choose a range without it."
 msgstr "An empty label sits in this range, so a slice cannot keep it. Choose a range without it."
-
-#: src/features/networks/new-network-dialog.tsx
-msgid "An import is already in progress."
-msgstr "An import is already in progress."
 
 #: src/components/data-grid/locale-text.ts
 msgid "AND"

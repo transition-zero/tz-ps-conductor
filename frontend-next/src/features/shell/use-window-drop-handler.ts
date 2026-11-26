@@ -20,6 +20,9 @@ export interface WindowDropHandler {
 	// and is refused when none does; several files or a folder go to the deepest whole.
 	accept: readonly string[];
 	onDrop: (drop: FileDrop) => void;
+	// Its capability is off: its extensions are left out of a refusal's wording, and a
+	// file no other handler can word a refusal for reaches its `onDrop` to say why.
+	off?: boolean;
 	// Registered from inside a modal dialog: it takes drops over that dialog, which
 	// every other handler gives way to.
 	modal?: boolean;

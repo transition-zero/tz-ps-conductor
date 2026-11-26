@@ -9,9 +9,9 @@ import {
 } from "@/features/shell/window-drop";
 import { FolderIcon } from "@/ui/icons";
 
-/** Takes a `.nc` dropped on any page that registers no handler of its own. */
+/** Takes a `.nc` that no deeper handler accepts. */
 export function NetworkFileDrop() {
-	const { guides, project, drop } = useNetworkFileDrop();
+	const { guides, off, project, drop } = useNetworkFileDrop();
 	useWindowDropHandler({
 		label: guides ? (
 			<NetworkFileDropLabel
@@ -19,6 +19,7 @@ export function NetworkFileDrop() {
 			/>
 		) : undefined,
 		accept: [".nc"],
+		off,
 		onDrop: drop,
 	});
 	return null;

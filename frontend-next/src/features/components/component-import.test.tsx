@@ -513,6 +513,29 @@ test("where the server cannot read network files, the overlay over the table nam
 	expect(screen.getByText("Drop to import").parentElement).toHaveTextContent(
 		/^Drop to import\.csvadds rows to this Generators table$/,
 	);
+
+	// Act
+	dropOnWindow([new File(["x"], "notes.txt")]);
+	dropOnWindow([new File(["x"], "network.nc")]);
+
+	// Assert
+	expect(await screen.findByText("It isn't a .csv file.")).toBeVisible();
+	expect(screen.getByText("No network files here.")).toBeVisible();
+});
+
+test("two .nc files dropped on the window are refused as network files, and open no import", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	dropOnWindow([new File(["x"], "a.nc"), new File(["x"], "b.nc")]);
+
+	// Assert
+	expect(await screen.findByText("Couldn't import 2 files.")).toBeVisible();
+	expect(screen.getByText("Drop one .nc file at a time.")).toBeVisible();
+	expect(
+		screen.queryByRole("dialog", { name: "Import generators" }),
+	).toBeNull();
 });
 
 test("a .nc dropped on the window opens New network on Import file in the network's project", async () => {

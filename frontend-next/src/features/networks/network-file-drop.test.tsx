@@ -319,7 +319,7 @@ test("a drop while the dialog's import uploads or runs is refused with a toast",
 
 	// Assert
 	expect(
-		await screen.findByText("An import is already in progress."),
+		await screen.findByText("A network is already being created."),
 	).toBeVisible();
 
 	// Act
@@ -330,7 +330,7 @@ test("a drop while the dialog's import uploads or runs is refused with a toast",
 	// Assert
 	await waitFor(() =>
 		expect(
-			screen.getAllByText("An import is already in progress."),
+			screen.getAllByText("A network is already being created."),
 		).toHaveLength(2),
 	);
 	expect(
@@ -440,4 +440,73 @@ test("where the server cannot read network files there is no overlay, and a drop
 		await screen.findByText("Set NETWORK_FILES to import network files."),
 	).toBeVisible();
 	expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull();
+});
+
+test.each([
+	["failed", "Could not import scigrid-de"],
+	["cancelled", "Import cancelled"],
+] as const)(
+	"a drop after a %s import starts the Import form again with the file and its stem",
+	async (status, heading) => {
+		// Arrange
+		current = { ...current, status, finished_at: new Date().toISOString() };
+		await openOn("/projects/vn", "vn");
+		dropFiles([nc("scigrid-de.nc")]);
+		const dialog = await importReady();
+		await userEvent.click(
+			dialog.getByRole("button", { name: "Import network" }),
+		);
+		await screen.findByRole("dialog", { name: heading });
+
+		// Act
+		dropFiles([nc("next.nc")]);
+
+		// Assert
+		const reopened = await newNetwork();
+		expect(reopened.getByText("next.nc")).toBeVisible();
+		expect(reopened.getByRole("textbox", { name: "Name" })).toHaveValue("next");
+		expect(reopened.getByRole("tab", { name: "Import file" })).toBeVisible();
+	},
+);
+
+test("with the command palette open there is no overlay, and a drop does nothing", async () => {
+	// Arrange
+	await openOn("/projects/vn", "vn");
+	await userEvent.click(screen.getByRole("button", { name: "Search" }));
+	await screen.findByRole("dialog", { name: "Command palette" });
+
+	// Act
+	dragFiles();
+	const drop = dropFiles([nc("grid.nc")]);
+
+	// Assert
+	expect(screen.queryByText("Drop to import a network")).toBeNull();
+	expect(drop.defaultPrevented).toBe(true);
+	expect(screen.queryByRole("dialog", { name: "New network" })).toBeNull();
+});
+
+test("where the server cannot read network files, a file of another kind says why too", async () => {
+	// Arrange
+	server.use(
+		capabilities({
+			is_available: false,
+			detail: "Set NETWORK_FILES to import network files.",
+		}),
+	);
+	const { queryClient } = await renderWithRouter({ initialLocation: "/" });
+	await screen.findByRole("button", { name: "New network" });
+	await waitFor(() =>
+		expect(
+			queryClient.getQueryData(getGetCapabilitiesQueryKey()),
+		).toBeDefined(),
+	);
+
+	// Act
+	dropFiles([new File(["x"], "notes.txt")]);
+
+	// Assert
+	expect(
+		await screen.findByText("Set NETWORK_FILES to import network files."),
+	).toBeVisible();
+	expect(screen.queryByText("It isn't a .nc file.")).toBeNull();
 });

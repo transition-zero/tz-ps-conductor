@@ -23,7 +23,7 @@ function readDrop(dataTransfer: DataTransfer): FileDrop {
 
 const dialogOpen = () =>
 	document.querySelector(
-		'[data-slot="dialog-content"], [role="alertdialog"]',
+		'[data-slot="dialog-content"], [data-slot="command-dialog"], [aria-modal="true"], [role="alertdialog"]',
 	) !== null;
 
 // Deepest route first; within a route, the last to register. A modal handler alone.
@@ -60,8 +60,12 @@ export function WindowDrop({ children }: { children: ReactNode }) {
 		if (handler === undefined) {
 			// shortcut: words two kinds at most, as no page accepts more; a third is dropped.
 			const [first, second] = new Set(
-				candidates.flatMap((each) => each.accept),
+				candidates.filter((each) => !each.off).flatMap((each) => each.accept),
 			);
+			if (first === undefined) {
+				candidates[0]?.onDrop(dropped);
+				return;
+			}
 			toast.add({
 				title: t`Couldn't import ${file.name}.`,
 				description:

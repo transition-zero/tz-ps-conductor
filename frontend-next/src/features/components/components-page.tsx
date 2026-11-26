@@ -805,7 +805,14 @@ export function ComponentsPageCard({
 					),
 					accept: [".csv"],
 					onDrop: (drop) => {
-						if (drop.entries.some((entry) => entry.isDirectory)) {
+						const has = (extension: string) =>
+							drop.files.some((file) =>
+								file.name.toLowerCase().endsWith(extension),
+							);
+						if (
+							drop.entries.some((entry) => entry.isDirectory) ||
+							(!has(".csv") && has(".nc"))
+						) {
 							networkFile.drop(drop);
 							return;
 						}
