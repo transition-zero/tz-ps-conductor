@@ -3,12 +3,11 @@ import { DiscardDraftDialog } from "@/features/drafts/discard-draft-dialog";
 import { ReapplyDraftDialog } from "@/features/drafts/reapply-draft-dialog";
 import { SaveVersionDialog } from "@/features/drafts/save-version-dialog";
 import { ComponentInspector } from "@/features/inspector/component-inspector";
-import { CopyNetworkPicker } from "@/features/networks/copy-network-picker";
-import { ImportNetworkDialog } from "@/features/networks/import-network-dialog";
 import { MakeCopyDialog } from "@/features/networks/make-copy-dialog";
-import { NewBlankNetworkDialog } from "@/features/networks/new-blank-network-dialog";
+import { NewNetworkDialog } from "@/features/networks/new-network-dialog";
 import { NewProjectDialog } from "@/features/projects/new-project-dialog";
 import { ProjectMenuDialogs } from "@/features/projects/project-menu";
+import { CancelSolve } from "@/features/runs/cancel-solve";
 import { ShellFrame } from "@/features/shell/shell-frame";
 import { ShellNotFound } from "@/features/shell/shell-not-found";
 
@@ -22,18 +21,17 @@ export const Route = createFileRoute("/_shell")({
 			<DiscardDraftDialog />
 			<SaveVersionDialog />
 			<ReapplyDraftDialog />
-			<NewBlankNetworkDialog />
-			<CopyNetworkPicker />
-			<ImportNetworkDialog />
+			<NewNetworkDialog />
 			<NewProjectDialog />
 			<ProjectMenuDialogs />
 			<ComponentInspector />
+			<CancelSolve />
 		</ShellFrame>
 	),
 	notFoundComponent: () => (
 		<ShellFrame>
 			<ShellNotFound />
-			<NewBlankNetworkDialog />
+			<NewNetworkDialog />
 			<NewProjectDialog />
 		</ShellFrame>
 	),

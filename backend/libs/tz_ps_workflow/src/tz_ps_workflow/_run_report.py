@@ -6,7 +6,13 @@ from concurrent.futures import Future
 from datetime import UTC, datetime
 
 from tz_ps_datawarehouse import WorkflowRunStore
-from tz_ps_models import StepRecord, StepStatus, WorkflowRunState, WorkflowRunStatus
+from tz_ps_models import (
+    RecordResult,
+    StepRecord,
+    StepStatus,
+    WorkflowRunState,
+    WorkflowRunStatus,
+)
 from tz_ps_models.types import normalise_storable_text
 
 from tz_ps_workflow._step_errors import find_error_type
@@ -36,18 +42,23 @@ class RunReport:
     def record_run_started(self) -> None:
         self._store.mark_running(self._run_id)
 
-    def record_run_ended(self, state: WorkflowRunState) -> None:
-        """Never raises: the first error of the store reaches the caller of ``ended``."""
-        error = self._record_end(state)
+    def record_run_ended(self, state: WorkflowRunState) -> RecordResult | None:
+        """Never raises: the first error of the store reaches the caller of ``ended``.
+        Answers what the store did with the end, and None when ``record_outcome`` itself
+        raised. APPLIED alone says that this run's end is the one the store holds: a process
+        that another took the run from gets CONFLICT."""
+        recorded, error = self._record_end(state)
         if error is None:
             self.ended.set_result(None)
-            return
+            return recorded
         logger.warning("workflow run %s could not record its end: %s", self._run_id, error)
         self.ended.set_exception(error)
+        return recorded
 
-    def _record_end(self, state: WorkflowRunState) -> Exception | None:
+    def _record_end(self, state: WorkflowRunState) -> tuple[RecordResult | None, Exception | None]:
         """Records the status even when the last batch fails, or the run reads running."""
         first_error: Exception | None = None
+        recorded: RecordResult | None = None
         try:
             self.write_steps()
         except Exception as error:
@@ -58,10 +69,12 @@ class RunReport:
             except Exception as error:
                 first_error = first_error or error
         try:
-            self._store.record_outcome(self._run_id, self._held_by, state.status, state.note)
+            recorded = self._store.record_outcome(
+                self._run_id, self._held_by, state.status, state.note
+            )
         except Exception as error:
             first_error = first_error or error
-        return first_error
+        return recorded, first_error
 
     def _cancel_running_steps(self) -> None:
         """Ends a step that reads running in the store, such as one a stopped process left."""

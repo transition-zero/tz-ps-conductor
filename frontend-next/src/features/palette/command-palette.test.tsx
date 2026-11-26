@@ -281,7 +281,11 @@ test("inside GB zonal, New network in GB zonal opens the blank New network dialo
 
 	// Assert
 	const dialog = within(
-		await screen.findByRole("dialog", { name: "New blank network" }),
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	expect(dialog.getByRole("tab", { name: "Blank" })).toHaveAttribute(
+		"aria-selected",
+		"true",
 	);
 	await waitFor(() =>
 		expect(dialog.getByRole("combobox", { name: "Project" })).toHaveTextContent(
@@ -302,7 +306,11 @@ test("on Home, New network opens the blank dialog with no project chosen, so it 
 
 	// Assert
 	const dialog = within(
-		await screen.findByRole("dialog", { name: "New blank network" }),
+		await screen.findByRole("dialog", { name: "New network" }),
+	);
+	expect(dialog.getByRole("tab", { name: "Blank" })).toHaveAttribute(
+		"aria-selected",
+		"true",
 	);
 	await waitFor(() =>
 		expect(dialog.getByRole("combobox", { name: "Project" })).toHaveTextContent(

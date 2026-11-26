@@ -75,6 +75,6 @@ export interface NetworkCopy {
      * @pattern ^[^\r\n]*$
      */
   title?: string;
-  /** The copy's first version's description. Left out or blank, the description is the request's note, `request urn:uuid:<id>`. */
+  /** The copy's description, and its first version's. Left out or blank, the copy keeps the source's description, and its first version's is the request's note, `request urn:uuid:<id>`. */
   description?: string;
 }

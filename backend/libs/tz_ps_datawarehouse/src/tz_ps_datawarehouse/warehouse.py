@@ -202,6 +202,8 @@ class ComponentsChange:
     put_components: tuple[PutComponent, ...] = ()
     network_description: str | None = None
     """None keeps the parent's."""
+    constraints: tuple[CustomConstraint, ...] | None = None
+    """None keeps the parent's."""
 
 
 VersionContent: TypeAlias = (
@@ -519,8 +521,9 @@ class NetworkWarehouse(Protocol):
         written. A ``ComponentsChange`` is the
         parent's document with its outputs dropped, each component it removes taken out with
         its series, each component it puts written in place of any the parent holds under
-        that key, and the network description it names; a put component holds the input
-        series ``kept_series`` names, renamed to its key, and no other. No series number is
+        that key, and the network description and the custom constraints it names; a put
+        component holds the input series ``kept_series`` names, renamed to its key, and no
+        other. No series number is
         read or written: the kept series are copied inside storage. The change is built
         against ``parent_version_id``, so a backend that keeps one version raises
         VersionConflictError when the stored version is not that one. A change that does not

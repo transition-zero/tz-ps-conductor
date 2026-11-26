@@ -29,6 +29,7 @@ from tz_ps_models import (
     ComponentKey,
     ComponentModel,
     CustomConstraint,
+    DerivedValue,
     NetworkKey,
     NetworkModel,
     NetworkStatus,
@@ -247,12 +248,45 @@ def test_a_change_the_save_cannot_write_is_refused_and_writes_nothing(project: P
     # Arrange
     network = project.get_network_without_series_values("baseline")
     before = project.get_network_record("baseline").version.version_id
-    network.constraints = (CustomConstraint(name="cap", expression="1 <= 2"),)
+    network.derived_values = (DerivedValue(name="output", expression="sum(Generator.p)"),)
 
     # Act / Assert
-    with pytest.raises(SeriesValuesNotReadError, match="constraints"):
+    with pytest.raises(SeriesValuesNotReadError, match="derived_values"):
         _save(network)
     assert project.get_network_record("baseline").version.version_id == before
+
+
+def test_the_constraints_are_saved_with_the_components(
+    project: Project, saved_changes: list[ComponentsChange]
+) -> None:
+    # Arrange
+    cap = CustomConstraint(name="cap", expression="sum(Generator.p_nom) <= 500")
+    network = project.get_network_without_series_values("baseline")
+    network.update_component("Generator", "gas", set={"p_nom": 120.0})
+    network.constraints = (cap,)
+
+    # Act
+    _save(network)
+
+    # Assert
+    (change,) = saved_changes
+    assert change.constraints == (cap,)
+    assert project.get_network_record("baseline").constraints == (cap,)
+
+
+def test_an_edit_of_the_components_alone_names_no_constraints(
+    project: Project, saved_changes: list[ComponentsChange]
+) -> None:
+    # Arrange
+    network = project.get_network_without_series_values("baseline")
+    network.update_component("Generator", "gas", set={"p_nom": 120.0})
+
+    # Act
+    _save(network)
+
+    # Assert
+    (change,) = saved_changes
+    assert change.constraints is None
 
 
 @pytest.mark.parametrize(

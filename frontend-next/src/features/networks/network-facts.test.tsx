@@ -920,6 +920,21 @@ test("Last solve reads Running on the run's version while a run is in flight, an
 	expect(linkOf(await fact("Last solve"))).toBe(`${NETWORK}/solve`);
 });
 
+test("Last solve names a run still live under a newer one that has finished, as the header does", async () => {
+	// Arrange
+	runs = [{ ...run("failed", "v2"), id: "newer" }, run("running", "v1")];
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	await waitFor(async () =>
+		expect(await fact("Last solve")).toHaveTextContent(
+			"Last solve Running on v1",
+		),
+	);
+});
+
 test("Last solve keeps naming the run's version after a later edit", async () => {
 	// Arrange
 	versions = [version("v1", 1), version("v2", 2)];
