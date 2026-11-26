@@ -26,6 +26,7 @@ import { pie, polar, radialArc } from "@tanstack/charts/polar";
 import { scaleBand } from "@tanstack/charts/scales/band";
 import { scaleLinear } from "@tanstack/charts/scales/linear";
 import { scalePoint } from "@tanstack/charts/scales/point";
+import { m4Positions, seriesValues } from "@/components/chart/m4";
 import type { ChartEntry } from "@/components/chart/types";
 
 export interface PanelInput {
@@ -40,6 +41,8 @@ export interface PanelInput {
 	formatTick: (value: number, step?: number) => string;
 	formatValue: (value: number) => string;
 	cursor: ChartCursorController<number, number>;
+	/** The plot's width in pixels, which a line denser than it is thinned to; 0 before it is measured. */
+	columns: number;
 }
 
 interface Row {
@@ -170,6 +173,26 @@ function extentOf(values: Iterable<number>): [number, number] | undefined {
 		if (value > high) high = value;
 	}
 	return low === high ? undefined : [low, high];
+}
+
+// A line denser than its plot keeps only the positions M4 picks for its width. Each is
+// a real snapshot, so the pointer and the readout land on values as modelled.
+function thinned<R extends { position: number }>(
+	rows: readonly R[],
+	kept: Set<number> | undefined,
+): readonly R[] {
+	return kept ? rows.filter((row) => kept.has(row.position)) : rows;
+}
+
+// Each series keeps its own positions, as nothing stacks on it.
+function thinnedEach(rows: readonly Row[], columns: number): readonly Row[] {
+	const kept = new Map(
+		[...seriesValues(rows, (row) => row.value)].map(([series, values]) => [
+			series,
+			m4Positions([values], columns),
+		]),
+	);
+	return rows.filter((row) => kept.get(row.series)?.has(row.position) ?? true);
 }
 
 type LinearScale = ReturnType<typeof scaleLinear>;
@@ -389,7 +412,7 @@ export function lineDefinition(input: PanelInput) {
 	const rows = netRows(input);
 	return defineChart({
 		marks: [
-			lineY(rows, {
+			lineY(thinnedEach(rows, input.columns), {
 				x: "position",
 				y: "value",
 				z: "series",
@@ -415,7 +438,7 @@ export function areaDefinition(input: PanelInput) {
 	const rows = netRows(input);
 	return defineChart({
 		marks: [
-			areaY(rows, {
+			areaY(thinnedEach(rows, input.columns), {
 				x: "position",
 				y2: "value",
 				z: "series",
@@ -444,9 +467,14 @@ export function areaDefinition(input: PanelInput) {
 }
 
 export function stackedAreaDefinition(input: PanelInput) {
+	const rows = signedRows(input);
+	// Thinned on the layers' edges, so every layer keeps the same positions.
+	const series = [
+		...seriesValues(stackedEdges(input), (row) => row.edge).values(),
+	];
 	return defineChart({
 		marks: [
-			areaY(signedRows(input), {
+			areaY(thinned(rows, m4Positions(series, input.columns)), {
 				x: "position",
 				y: "value",
 				z: "series",
@@ -489,9 +517,10 @@ export function stackedLineDefinition(input: PanelInput) {
 	const edges = stackedEdges(input);
 	// A line has no baseline of its own to put zero in the domain.
 	const extent = extentOf(edges.map((row) => row.edge));
+	const series = [...seriesValues(edges, (row) => row.edge).values()];
 	return defineChart({
 		marks: [
-			lineY(edges, {
+			lineY(thinned(edges, m4Positions(series, input.columns)), {
 				x: "position",
 				y: "edge",
 				z: "series",

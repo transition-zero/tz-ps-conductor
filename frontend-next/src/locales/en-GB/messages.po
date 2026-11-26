@@ -1737,26 +1737,6 @@ msgstr "At most {0} timesteps; the file has {1}."
 msgid "At the cursor"
 msgstr "At the cursor"
 
-#: src/features/visualisation/customise.tsx
-msgid "Automatic"
-msgstr "Automatic"
-
-#: src/components/chart/time.ts
-msgid "Automatic (as modelled)"
-msgstr "Automatic (as modelled)"
-
-#: src/components/chart/time.ts
-msgid "Automatic (daily)"
-msgstr "Automatic (daily)"
-
-#: src/components/chart/time.ts
-msgid "Automatic (monthly)"
-msgstr "Automatic (monthly)"
-
-#: src/components/chart/time.ts
-msgid "Automatic (weekly)"
-msgstr "Automatic (weekly)"
-
 #: src/features/visualisation/constants.ts
 msgid "Availability over time by carrier"
 msgstr "Availability over time by carrier"

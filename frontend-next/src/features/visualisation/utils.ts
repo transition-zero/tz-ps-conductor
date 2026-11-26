@@ -73,7 +73,7 @@ export interface ChartSettings {
 	colour: string | null;
 	facet: string | null;
 	aggregate: ValueQueryAggregate;
-	resolution: Resolution | "automatic";
+	resolution: Resolution;
 	type: ChartProps["type"];
 	width: "full" | "half";
 	xLimit: "largest" | "all" | "other";

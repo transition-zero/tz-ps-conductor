@@ -11,8 +11,19 @@ type Lists = Record<string, Record<string, ChartSettings[]>>;
 export const useChartLists = create<{ lists: Lists; unsaved: boolean }>()(
 	persist(() => ({ lists: {} as Lists, unsaved: false as boolean }), {
 		name: "conductor:chart-lists",
-		version: 1,
+		version: 2,
 		partialize: ({ lists }) => ({ lists }),
+		migrate: (saved, version) => {
+			const { lists } = saved as { lists: Lists };
+			// Version 1 held Automatic, which As modelled replaced.
+			if (version < 2)
+				for (const networks of Object.values(lists ?? {}))
+					for (const charts of Object.values(networks))
+						for (const chart of charts)
+							if ((chart.resolution as string) === "automatic")
+								chart.resolution = "as-modelled";
+			return { lists: lists ?? {}, unsaved: false };
+		},
 	}),
 );
 
@@ -105,7 +116,7 @@ const BLANK: Omit<ChartSettings, "id"> = {
 	colour: null,
 	facet: null,
 	aggregate: "sum",
-	resolution: "automatic",
+	resolution: "as-modelled",
 	type: "column",
 	width: "full",
 	xLimit: "largest",

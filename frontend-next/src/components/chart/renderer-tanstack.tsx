@@ -155,6 +155,7 @@ export function ChartPanel({
 		);
 	}, [cursor, axis, hovered]);
 
+	const columns = Math.round(scene?.chart.width ?? 0);
 	const input = useMemo<PanelInput>(
 		() => ({
 			entries,
@@ -170,6 +171,7 @@ export function ChartPanel({
 			formatTick: (value, step) => formatTick(i18n, value, step),
 			formatValue: (value) => formatValue(i18n, value),
 			cursor,
+			columns,
 		}),
 		[
 			entries,
@@ -181,6 +183,7 @@ export function ChartPanel({
 			pinAxis,
 			i18n,
 			cursor,
+			columns,
 		],
 	);
 	const overTime = positions.kind === "time";

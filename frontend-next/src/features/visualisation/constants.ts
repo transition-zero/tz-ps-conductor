@@ -283,8 +283,11 @@ export const DEFAULT_CHARTS: readonly (ChartSettings & { value: Formula })[] =
 	PYPSA.map(({ title: _, ...preset }) => ({
 		preset: preset.id,
 		facet: null,
-		resolution: "automatic",
+		resolution: "as-modelled",
 		xLimit: preset.type === "pie" ? "other" : "largest",
 		...preset,
 		width: preset.x === "time" ? "full" : "half",
 	}));
+
+// The server refuses an answer of more numbers than this.
+export const MAX_ANSWER_NUMBERS = 200_000;

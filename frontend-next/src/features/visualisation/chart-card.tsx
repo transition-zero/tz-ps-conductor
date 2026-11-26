@@ -16,14 +16,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import {
-	automaticResolution,
-	bucketStarts,
-	Chart,
-	type ChartWindow,
-	HEIGHT,
-	timeQuery,
-} from "@/components/chart";
+import { Chart, type ChartWindow, HEIGHT, timeQuery } from "@/components/chart";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
@@ -36,6 +29,7 @@ import { ChartData } from "@/features/visualisation/chart-data";
 import {
 	FACET_LIMIT,
 	HEADER_TOGGLE,
+	MAX_ANSWER_NUMBERS,
 	X_LIMIT,
 	ZOOM_PAUSE,
 } from "@/features/visualisation/constants";
@@ -88,9 +82,6 @@ const FULL_PANEL_HEIGHT = 240;
 // shortcut: room under a full view's plot for its header, legend, overview strip and
 // caption, fixed; measure the chart's own parts if a wrapped legend pushes the strip off.
 const FULL_CHROME = 230;
-
-// The server refuses an answer of more numbers than this.
-const MAX_ANSWER_NUMBERS = 200_000;
 
 // The series an answer to the query can hold: each limited key's groups, Other
 // included, and each sign apart when split.
@@ -174,9 +165,10 @@ export function ChartCard({
 	const ready =
 		near && settings.value !== null && !noSnapshots && (!overTime || width > 0);
 	const panels = fullHeight === undefined ? FACET_LIMIT : FULL_PANELS;
-	// Automatic asks for no more points than every series can hold in one answer.
-	const series = seriesOf(valueQuery(settings, undefined, panels));
-	const points = Math.min(width, Math.floor(MAX_ANSWER_NUMBERS / series));
+	// A resolution steps down where every series at it would overflow one answer.
+	const points = Math.floor(
+		MAX_ANSWER_NUMBERS / seriesOf(valueQuery(settings, undefined, panels)),
+	);
 	const request = (window: ChartWindow | null) =>
 		valueQuery(
 			settings,
@@ -200,37 +192,8 @@ export function ChartCard({
 		answeredFor.current = identity;
 		answeredBy.current = asking;
 	}
-	// The whole period, for the overview strip. Once zoomed, it comes at the window's
-	// resolution where one answer holds it, so a pan past the slice held draws at the
-	// resolution its own answer lands at, not a coarser one it then swaps out.
-	const zoomed =
-		overTime &&
-		asked !== null &&
-		settings.resolution === "automatic" &&
-		// Show data lifts the facet limit, which a fine whole period would overflow.
-		settings.facet === null
-			? automaticResolution(period, asked, points)
-			: undefined;
-	const zoomedCount =
-		zoomed === "as-modelled"
-			? period.length
-			: zoomed && bucketStarts(period, null, zoomed)?.length;
-	const wholeRequest = valueQuery(
-		settings,
-		overTime
-			? timeQuery(
-					period,
-					zoomed &&
-						zoomedCount !== undefined &&
-						zoomedCount * series <= MAX_ANSWER_NUMBERS
-						? zoomed
-						: settings.resolution,
-					null,
-					points,
-				)
-			: undefined,
-		panels,
-	);
+	// The whole period, for the overview strip; the same query until a zoom.
+	const wholeRequest = request(null);
 	const whole = useQuery({
 		...valuesQueryOptions(project, name, network, wholeRequest),
 		enabled: ready && overTime,

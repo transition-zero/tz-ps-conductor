@@ -261,6 +261,35 @@ test("a line chart over more than 48 points draws no dots", () => {
 	expect(plot(container).querySelectorAll("circle")).toHaveLength(0);
 });
 
+test.each(["line", "area", "stacked-area", "stacked-line"])(
+	"a %s chart of a year of hours draws at most four points per pixel",
+	(type) => {
+		// Arrange
+		const snapshots = Array.from({ length: 8760 }, (_, index) => ({
+			index,
+			label: String(index),
+		}));
+		const values = snapshots.map(({ index }) => index % 24);
+
+		// Act
+		const { container } = renderPanel({
+			type: type as ChartType,
+			positions: { kind: "time", snapshots },
+			entries: [{ ...WIND, values, negative: values.map(() => 0) }],
+		});
+
+		// Assert
+		const path = plot(container).querySelector(
+			`path[${type === "line" || type === "stacked-line" ? "stroke" : "fill"}="${WIND.colour}"]`,
+		);
+		const vertices = path?.getAttribute("d")?.match(/[ML]/g)?.length ?? 0;
+		expect(vertices).toBeGreaterThan(0);
+		expect(vertices).toBeLessThanOrEqual(
+			4 * 600 * (type.includes("area") ? 2 : 1),
+		);
+	},
+);
+
 test.each(["area", "stacked-area", "stacked-line"])(
 	"a %s chart draws one shape per entry",
 	(type) => {

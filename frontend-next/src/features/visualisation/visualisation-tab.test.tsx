@@ -56,6 +56,15 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 
+// Only the server's cap steps a chart's resolution down, so a test lowers it.
+const answerCap = vi.hoisted(() => ({ numbers: 200_000 }));
+vi.mock("@/features/visualisation/constants", async (importOriginal) => ({
+	...(await importOriginal<object>()),
+	get MAX_ANSWER_NUMBERS() {
+		return answerCap.numbers;
+	},
+}));
+
 const PAGE = "/projects/gb/networks/zonal/visualisation";
 const LABELS = HOURS.snapshots.map(({ label }) => label);
 const TYPES: Record<string, string> = {
@@ -290,6 +299,7 @@ function card(title: string | RegExp) {
 }
 
 beforeEach(() => {
+	answerCap.numbers = 200_000;
 	useChartLists.setState(useChartLists.getInitialState(), true);
 	current = getGetNetworkResponseMock({
 		project: "gb",
@@ -890,7 +900,7 @@ test("Automatic asks a stacked, coloured, faceted chart for no more numbers than
 						type: "stacked-area",
 						aggregate: "sum",
 						facet: "bus",
-						resolution: "automatic",
+						resolution: "as-modelled",
 					},
 				],
 			},
@@ -1051,7 +1061,7 @@ test("a window change sends one request after the pause, and keeps the old chart
 		results_run_id: "run-1",
 		component_counts: { buses: 585 },
 	};
-	cardWidth = 40;
+	answerCap.numbers = 13 * 40;
 	let release = () => {};
 	respond = async (body) => {
 		if (body.time?.offset === 2)
@@ -1105,7 +1115,7 @@ test("a failed zoom keeps the chart, and after Try again Reset zoom returns to t
 		results_run_id: "run-1",
 		component_counts: { buses: 585 },
 	};
-	cardWidth = 40;
+	answerCap.numbers = 13 * 40;
 	let failures = 1;
 	respond = (body) => {
 		if (body.time?.offset === 2 && failures-- > 0)
@@ -1164,7 +1174,7 @@ test("a window is checked against the answer it holds, not one shown while anoth
 		results_run_id: "run-1",
 		component_counts: { buses: 585 },
 	};
-	cardWidth = 40;
+	answerCap.numbers = 13 * 40;
 	let release = () => {};
 	respond = async (body) => {
 		if (body.time?.offset === 24)
@@ -1208,187 +1218,6 @@ test("a window is checked against the answer it holds, not one shown while anoth
 		]),
 	);
 	await act(async () => release());
-});
-
-test("a caption names the resolution of the answer drawn, not of one still on its way", async () => {
-	// Arrange
-	current = {
-		...current,
-		results_run_id: "run-1",
-		component_counts: { buses: 585 },
-	};
-	cardWidth = 40;
-	let release = () => {};
-	respond = async (body) => {
-		if (body.group_by?.[0] === "time" && body.time?.bucket_starts === undefined)
-			await new Promise<void>((resolve) => {
-				release = resolve;
-			});
-		return answer(body);
-	};
-	await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card("Nodal prices over time by bus");
-	const daily = "Average of marginal_price, daily, coloured by component";
-	await within(chart).findByText(daily);
-
-	// Act
-	act(() => {
-		for (const { callback, target } of resizers)
-			if (target.matches('[data-slot="chart-card-body"]'))
-				callback(
-					[{ target, contentRect: { width: 600 } } as ResizeObserverEntry],
-					{} as ResizeObserver,
-				);
-	});
-
-	// Assert
-	await waitFor(() => expect(sent("Bus.marginal_price")).toHaveLength(2));
-	expect(within(chart).getByText(daily)).toBeTruthy();
-	await act(async () => release());
-	await within(chart).findByText(
-		"Average of marginal_price, as modelled, coloured by component",
-	);
-});
-
-test("a window beyond the slice held draws, and tables, from the whole period at the window's own resolution while its own answer is asked for", async () => {
-	// Arrange
-	current = {
-		...current,
-		results_run_id: "run-1",
-		component_counts: { buses: 585 },
-	};
-	cardWidth = 40;
-	let release = () => {};
-	respond = async (body) => {
-		if (body.time?.offset === 24)
-			await new Promise<void>((resolve) => {
-				release = resolve;
-			});
-		return answer(body);
-	};
-	await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card("Nodal prices over time by bus");
-	await within(chart).findByRole("img", {
-		name: "Nodal prices over time by bus",
-	});
-	await userEvent.click(
-		within(chart).getByRole("button", { name: "Show data" }),
-	);
-	await within(chart).findByRole("table");
-	await userEvent.click(
-		within(chart).getByRole("button", { name: /^Time window/ }),
-	);
-	setDate("To", "2011-01-01T11:00");
-	setDate("From", "2011-01-01T02:00");
-	await waitFor(() =>
-		expect(windowsSent("Bus.marginal_price")).toHaveLength(2),
-	);
-	await within(chart).findByText(
-		"Average of marginal_price, as modelled, coloured by component",
-	);
-	expect(
-		sent("Bus.marginal_price").map(({ body }) => body.time),
-	).toContainEqual({ offset: 0, limit: LABELS.length });
-
-	// Act
-	setDate("To", "2011-01-02T09:00");
-	setDate("From", "2011-01-02T00:00");
-	await waitFor(() =>
-		expect(windowsSent("Bus.marginal_price")).toHaveLength(3),
-	);
-	await userEvent.keyboard("{Escape}");
-	act(() =>
-		within(chart)
-			.getByRole("img", { name: "Nodal prices over time by bus" })
-			.focus(),
-	);
-
-	// Assert
-	const readout = chart.querySelector('[data-slot="chart-readout"]');
-	expect(readout).toHaveTextContent("2 Jan 2011");
-	expect(readout).not.toHaveTextContent("1 Jan 2011");
-	await waitFor(() =>
-		expect(
-			texts(within(within(chart).getByRole("table")).getAllByRole("rowheader")),
-		).toEqual(
-			Array.from({ length: 10 }, (_, hour) => `2011-01-02 0${hour}:00`),
-		),
-	);
-	await act(async () => release());
-});
-
-test("a resize while zoomed keeps the whole period at the window's resolution, so a pan past the slice still draws, and tables, from it", async () => {
-	// Arrange
-	current = {
-		...current,
-		results_run_id: "run-1",
-		component_counts: { buses: 585 },
-	};
-	cardWidth = 40;
-	const held: (() => void)[] = [];
-	respond = async (body) => {
-		if (body.time?.offset === 24)
-			await new Promise<void>((resolve) => held.push(resolve));
-		return answer(body);
-	};
-	await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card("Nodal prices over time by bus");
-	await within(chart).findByRole("img", {
-		name: "Nodal prices over time by bus",
-	});
-	await userEvent.click(
-		within(chart).getByRole("button", { name: "Show data" }),
-	);
-	await within(chart).findByRole("table");
-	await userEvent.click(
-		within(chart).getByRole("button", { name: /^Time window/ }),
-	);
-	setDate("To", "2011-01-01T11:00");
-	setDate("From", "2011-01-01T02:00");
-	await waitFor(() =>
-		expect(windowsSent("Bus.marginal_price")).toHaveLength(2),
-	);
-	await within(chart).findByText(
-		"Average of marginal_price, as modelled, coloured by component",
-	);
-	act(() => {
-		for (const { callback, target } of resizers)
-			if (target.matches('[data-slot="chart-card-body"]'))
-				callback(
-					[{ target, contentRect: { width: 600 } } as ResizeObserverEntry],
-					{} as ResizeObserver,
-				);
-	});
-	await settle();
-	expect(windowsSent("Bus.marginal_price")).toHaveLength(2);
-
-	// Act
-	setDate("To", "2011-01-02T09:00");
-	setDate("From", "2011-01-02T00:00");
-	await waitFor(() =>
-		expect(windowsSent("Bus.marginal_price")).toHaveLength(3),
-	);
-	await userEvent.keyboard("{Escape}");
-	act(() =>
-		within(chart)
-			.getByRole("img", { name: "Nodal prices over time by bus" })
-			.focus(),
-	);
-
-	// Assert
-	const readout = chart.querySelector('[data-slot="chart-readout"]');
-	expect(readout).toHaveTextContent("2 Jan 2011");
-	expect(readout).not.toHaveTextContent("1 Jan 2011");
-	await waitFor(() =>
-		expect(
-			texts(within(within(chart).getByRole("table")).getAllByRole("rowheader")),
-		).toEqual(
-			Array.from({ length: 10 }, (_, hour) => `2011-01-02 0${hour}:00`),
-		),
-	);
-	await act(async () => {
-		for (const release of held) release();
-	});
 });
 
 test("a window the held points already cover at one per snapshot sends no request", async () => {
@@ -1514,7 +1343,7 @@ const PER_BUS: ChartSettings = {
 	colour: null,
 	facet: "bus",
 	aggregate: "sum",
-	resolution: "automatic",
+	resolution: "as-modelled",
 	type: "column",
 	width: "full",
 	xLimit: "largest",
@@ -1928,7 +1757,7 @@ test("a Customise change in full view starts the card in the list over", async (
 		results_run_id: "run-1",
 		component_counts: { buses: 585 },
 	};
-	cardWidth = 40;
+	answerCap.numbers = 13 * 40;
 	await renderWithRouter({ initialLocation: PAGE });
 	const chart = await card("Nodal prices over time by bus");
 	await within(chart).findByRole("img", {
@@ -2023,7 +1852,7 @@ test("a zoom the drawn answer covers keeps the table at the drawn resolution whi
 		results_run_id: "run-1",
 		component_counts: { buses: 585 },
 	};
-	cardWidth = 40;
+	answerCap.numbers = 13 * 40;
 	let release = () => {};
 	respond = async (body) => {
 		if (body.time?.offset === 2)
@@ -2863,43 +2692,6 @@ test("a card title the header cuts off shows in full on hover, and takes the key
 			document.querySelector("[data-slot=tooltip-content]"),
 		).toHaveTextContent("Installed capacity by carrier"),
 	);
-});
-
-test("a faceted chart keeps its whole period at the card's resolution when zoomed, as Show data lifts the facet limit", async () => {
-	// Arrange
-	current = {
-		...current,
-		results_run_id: "run-1",
-		component_counts: { buses: 585 },
-	};
-	cardWidth = 40;
-	const nodal = DEFAULT_CHARTS.find(({ id }) => id === "nodal-prices");
-	if (!nodal) throw new Error("no nodal-prices preset");
-	useChartLists.setState({
-		lists: { gb: { zonal: [{ ...nodal, preset: null, facet: "carrier" }] } },
-	});
-	await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card(/marginal_price/);
-	await within(chart).findByRole("button", { name: /^Time window/ });
-	await userEvent.click(
-		within(chart).getByRole("button", { name: /^Time window/ }),
-	);
-
-	// Act
-	setDate("To", "2011-01-01T11:00");
-	setDate("From", "2011-01-01T02:00");
-
-	// Assert
-	await waitFor(() =>
-		expect(
-			sent("Bus.marginal_price").some(({ body }) => body.time?.offset === 2),
-		).toBe(true),
-	);
-	expect(
-		sent("Bus.marginal_price")
-			.filter(({ body }) => body.time?.offset === 0)
-			.every(({ body }) => body.time?.bucket_starts !== undefined),
-	).toBe(true);
 });
 
 test("in full view the page scrolls Show data's table, which has no height of its own", async () => {

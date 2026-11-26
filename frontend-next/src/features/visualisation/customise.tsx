@@ -396,7 +396,7 @@ function CustomiseOptions({
 								colour: null,
 								facet: null,
 								aggregate: "sum",
-								resolution: "automatic",
+								resolution: "as-modelled",
 								type: "column",
 								xLimit: "largest",
 							})
@@ -529,23 +529,21 @@ function CustomiseOptions({
 									icon={<Clock3 />}
 									label={t`Time resolution`}
 									value={settings.resolution}
-									items={[
-										{ value: "automatic", label: t`Automatic` },
-										// The resolution held stays in view when the window rules it out.
-										...(Object.keys(RESOLUTION_NAMES) as Resolution[]).flatMap(
-											(resolution) =>
-												eligible.includes(resolution) ||
-												resolution === settings.resolution
-													? [
-															{
-																value: resolution,
-																label: i18n._(RESOLUTION_NAMES[resolution]),
-																disabled: !eligible.includes(resolution),
-															},
-														]
-													: [],
-										),
-									]}
+									// The resolution held stays in view when the window rules it out.
+									items={(
+										Object.keys(RESOLUTION_NAMES) as Resolution[]
+									).flatMap((resolution) =>
+										eligible.includes(resolution) ||
+										resolution === settings.resolution
+											? [
+													{
+														value: resolution,
+														label: i18n._(RESOLUTION_NAMES[resolution]),
+														disabled: !eligible.includes(resolution),
+													},
+												]
+											: [],
+									)}
 									onChange={(next) =>
 										onChange({
 											resolution: next as ChartSettings["resolution"],
