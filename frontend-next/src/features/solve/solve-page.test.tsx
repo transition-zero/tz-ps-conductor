@@ -863,7 +863,9 @@ test("a lost solve whose run did start is claimed as the page reads it, without 
 	await userEvent.click(panel.getByRole("button", { name: "Solve" }));
 
 	// Assert
-	expect(await runCard().findByText("Queued")).toBeVisible();
+	await waitFor(() =>
+		expect(runRegion()).toHaveAccessibleDescription("Queued"),
+	);
 	await waitFor(() => expect(panel.queryByRole("alert")).toBeNull());
 	expect(panel.getByRole("button", { name: "Solving…" })).toBeDisabled();
 	expect(sent).toHaveLength(1);

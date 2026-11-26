@@ -367,10 +367,15 @@ function OptionsForm({
 	// A live run a lost POST started is claimed as soon as the runs read anyway show
 	// it: Solve, which would claim it, is disabled while a run is live.
 	const shownRuns = runs.data;
+	const recentRuns = recent.data?.items;
 	useEffect(() => {
 		if (post.unconfirmed !== true || post.posting === true) return;
 		if (post.versionId === undefined) return;
-		const seen = [...(last === undefined ? [] : [last]), ...(shownRuns ?? [])];
+		const seen = [
+			...(last === undefined ? [] : [last]),
+			...(recentRuns ?? []),
+			...(shownRuns ?? []),
+		];
 		const lost = lostIn(seen.filter(isInFlight), post.versionId);
 		if (lost === undefined) return;
 		post.key = crypto.randomUUID();
