@@ -16,7 +16,11 @@ import {
 	stackedColumnDefinition,
 	stackedLineDefinition,
 } from "@/components/chart/renderer-tanstack-definitions";
-import type { ChartPanelProps, ChartType } from "@/components/chart/types";
+import type {
+	ChartPanelProps,
+	ChartType,
+	PlotRect,
+} from "@/components/chart/types";
 
 const HEIGHT = 280;
 const READOUT_GAP = 12;
@@ -90,10 +94,21 @@ export function ChartPanel({
 	useLayoutEffect(() => {
 		setReadoutHeight(readoutRef.current?.getBoundingClientRect().height ?? 0);
 	});
+	// Called only on a change, so an inline onPlot that sets state cannot loop.
+	const plot = useRef<PlotRect>(null);
 	useEffect(() => {
 		if (!scene) return;
 		const { x, y, width, height } = scene.chart;
-		onPlot?.({ x, y, width, height });
+		const last = plot.current;
+		if (
+			last?.x === x &&
+			last.y === y &&
+			last.width === width &&
+			last.height === height
+		)
+			return;
+		plot.current = { x, y, width, height };
+		onPlot?.(plot.current);
 	}, [scene, onPlot]);
 	const horizontal = type === "bar" && positions.kind === "groups";
 	const axis = horizontal ? "y" : "x";

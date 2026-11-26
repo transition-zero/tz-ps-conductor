@@ -4,6 +4,7 @@ import { useChartStore } from "@/components/chart/store";
 import {
 	DAY,
 	formatLabel,
+	MIN_ZOOM,
 	parseLabels,
 	snapshotStep,
 	spanWindow,
@@ -17,10 +18,10 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 
 type Edge = "from" | "to";
 
-/** The time window's dates as a button, opening From, To and "Whole period". Renders nothing when the labels are not dates. */
+/** Renders nothing when the labels are not dates. */
 export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 	const { t, i18n } = useLingui();
-	const window = useChartStore((state) => state.window);
+	const timeWindow = useChartStore((state) => state.window);
 	const zoom = useChartStore((state) => state.zoom);
 	const [open, setOpen] = useState(false);
 	const [draft, setDraft] = useState<Partial<Record<Edge, string>>>({});
@@ -29,8 +30,11 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 	const times = useMemo(() => parseLabels(labels), [labels]);
 	if (!times?.length) return null;
 
-	const [start, end] = windowBounds(window, times.length);
+	const count = times.length;
+	const [start, end] = windowBounds(timeWindow, count);
 	const last = end - 1;
+	const fromMax = Math.max(0, last - MIN_ZOOM + 1);
+	const toMin = Math.min(count - 1, start + MIN_ZOOM - 1);
 	const hour = (snapshotStep(labels) ?? DAY) < DAY;
 	const labelOf = (position: number) => labels[position] ?? "";
 	const sameDay = labelOf(start).slice(0, 10) === labelOf(last).slice(0, 10);
@@ -43,19 +47,19 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 		new Date(times[position] ?? 0).toISOString().slice(0, hour ? 16 : 10);
 	const parse = (value: string) =>
 		Date.parse(hour ? `${value}:00Z` : `${value}T00:00Z`);
-	const pick = (from: number, to: number) =>
-		zoom(spanWindow(from, Math.max(from, to) + 1, times.length));
 	const onFrom = (value: string) => {
 		const at = parse(value);
 		if (Number.isNaN(at)) return;
 		const from = times.findIndex((time) => time >= at);
-		pick(from < 0 ? times.length - 1 : from, last);
+		const first = Math.min(from < 0 ? count - 1 : from, fromMax);
+		zoom(spanWindow(first, end, count));
 	};
 	const onTo = (value: string) => {
 		const at = parse(value) + (hour ? 0 : DAY - 1);
 		if (Number.isNaN(at)) return;
 		const after = times.findIndex((time) => time > at);
-		pick(start, after < 0 ? times.length - 1 : Math.max(0, after - 1));
+		const final = Math.max(after < 0 ? count - 1 : after - 1, toMin);
+		zoom(spanWindow(start, final + 1, count));
 	};
 	// A date input fires a change per typed digit, so a value applies once it is left.
 	const commit = (edge: Edge) => {
@@ -73,11 +77,7 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 			if (event.key === "Enter") commit(edge);
 		},
 	});
-	const bounds = {
-		type: hour ? "datetime-local" : "date",
-		min: toInput(0),
-		max: toInput(times.length - 1),
-	};
+	const type = hour ? "datetime-local" : "date";
 
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
@@ -87,7 +87,7 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 						<CalendarRangeIcon />
 						<span className="sr-only">{t`Time window`}</span>
 						<span className="tabular-nums">{range}</span>
-						{window && (
+						{timeWindow && (
 							<span
 								aria-hidden
 								data-slot="chart-window-set"
@@ -105,18 +105,30 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 				<div className="flex flex-col gap-2 p-3">
 					<Field>
 						<FieldLabel htmlFor={fromId}>{t`From`}</FieldLabel>
-						<Input id={fromId} {...bounds} {...field("from")} />
+						<Input
+							id={fromId}
+							type={type}
+							min={toInput(0)}
+							max={toInput(fromMax)}
+							{...field("from")}
+						/>
 					</Field>
 					<Field>
 						<FieldLabel htmlFor={toId}>{t`To`}</FieldLabel>
-						<Input id={toId} {...bounds} {...field("to")} />
+						<Input
+							id={toId}
+							type={type}
+							min={toInput(toMin)}
+							max={toInput(count - 1)}
+							{...field("to")}
+						/>
 					</Field>
 				</div>
 				<div className="flex justify-end border-t px-3 py-2">
 					<Button
 						variant="ghost"
 						size="sm"
-						disabled={!window}
+						disabled={!timeWindow}
 						onClick={() => {
 							zoom(null);
 							setOpen(false);

@@ -14,6 +14,7 @@ import {
 	positionEnd,
 	positionRange,
 	spanWindow,
+	windowBounds,
 } from "@/components/chart/time";
 import { ChartTimeWindow } from "@/components/chart/time-window";
 import type { ChartPositions, ChartProps } from "@/components/chart/types";
@@ -45,25 +46,29 @@ function ChartLayout({ entries, silhouette, period, ...panel }: ChartProps) {
 	const hidden = useChartStore((state) => state.hidden);
 	const hovered = useChartStore((state) => state.hovered);
 	const hover = useChartStore((state) => state.hover);
-	const window = useChartStore((state) => state.window);
+	const timeWindow = useChartStore((state) => state.window);
 	const zoom = useChartStore((state) => state.zoom);
 	const pie = type === "pie";
 	const snapshots =
 		positions.kind === "time" && !pie ? positions.snapshots : undefined;
-	const labels = useMemo(
-		() => period ?? snapshots?.map(({ label }) => label) ?? [],
-		[period, snapshots],
-	);
+	// Without the period, a snapshot no position starts is labelled "".
+	const labels = useMemo(() => {
+		if (period || !snapshots) return period ?? [];
+		const named = new Map(snapshots.map(({ index, label }) => [index, label]));
+		const count = (snapshots.at(-1)?.index ?? -1) + 1;
+		return Array.from({ length: count }, (_, index) => named.get(index) ?? "");
+	}, [period, snapshots]);
 	const [start, end] = snapshots
-		? positionRange(snapshots, window)
+		? positionRange(snapshots, timeWindow, labels.length)
 		: [0, Number.POSITIVE_INFINITY];
-	const shownPositions = useMemo<ChartPositions>(
+	const shownTime = useMemo(
 		() =>
 			snapshots
-				? { kind: "time", snapshots: snapshots.slice(start, end) }
-				: positions,
-		[snapshots, positions, start, end],
+				? { kind: "time" as const, snapshots: snapshots.slice(start, end) }
+				: undefined,
+		[snapshots, start, end],
 	);
+	const shownPositions: ChartPositions = shownTime ?? positions;
 	const visible = useMemo(
 		() =>
 			entries
@@ -81,9 +86,14 @@ function ChartLayout({ entries, silhouette, period, ...panel }: ChartProps) {
 	);
 
 	const zoomTo = (from: number, to: number) => {
-		const first = snapshots?.[start + from]?.index;
-		if (!snapshots || first === undefined) return;
-		const last = positionEnd(snapshots, start + to, labels.length);
+		const index = snapshots?.[start + from]?.index;
+		if (!snapshots || index === undefined) return;
+		const [low, high] = windowBounds(timeWindow, labels.length);
+		const first = Math.max(low, index);
+		const last = Math.min(
+			high,
+			positionEnd(snapshots, start + to, labels.length),
+		);
 		if (last - first >= MIN_ZOOM) zoom(spanWindow(first, last, labels.length));
 	};
 	const readout = (
@@ -104,11 +114,11 @@ function ChartLayout({ entries, silhouette, period, ...panel }: ChartProps) {
 			)}
 			{pie ? (
 				<ChartPanel {...panel} entries={visible} />
-			) : snapshots ? (
+			) : shownTime ? (
 				<ChartZoom
 					{...panel}
 					entries={visible}
-					positions={shownPositions}
+					positions={shownTime}
 					hovered={hovered}
 					onHover={hover}
 					readout={readout}
@@ -124,21 +134,22 @@ function ChartLayout({ entries, silhouette, period, ...panel }: ChartProps) {
 					readout={readout}
 				/>
 			)}
-			{snapshots && (silhouette || window) && (
+			{snapshots && (silhouette || timeWindow) && (
 				<div className="flex items-center gap-3">
 					{silhouette && (
 						<ChartOverviewStrip labels={labels} silhouette={silhouette} />
 					)}
-					{window && (
-						<Button
-							variant="link"
-							size="xs"
-							className="ms-auto"
-							onClick={() => zoom(null)}
-						>
-							{t`Reset zoom`}
-						</Button>
-					)}
+					{/* A fixed slot, so Reset zoom appearing mid-drag cannot narrow the strip. */}
+					<div
+						data-slot="chart-reset-zoom"
+						className="ms-auto flex w-22 shrink-0 justify-end"
+					>
+						{timeWindow && (
+							<Button variant="link" size="xs" onClick={() => zoom(null)}>
+								{t`Reset zoom`}
+							</Button>
+						)}
+					</div>
 				</div>
 			)}
 			{(entries.length > 1 || visible.length < entries.length) &&

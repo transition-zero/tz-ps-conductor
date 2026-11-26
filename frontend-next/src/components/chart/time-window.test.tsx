@@ -1,4 +1,5 @@
 import axe from "axe-core";
+import { useState } from "react";
 import { expect, test, vi } from "vitest";
 import {
 	Chart,
@@ -525,4 +526,159 @@ test("a zoomed chart with its popover open has no accessibility violations", asy
 	// Assert
 	expect((await axe.run(container)).violations).toEqual([]);
 	expect((await axe.run(popup)).violations).toEqual([]);
+});
+
+test("a window inside one bucket keeps that bucket drawn", async () => {
+	// Arrange
+	renderBuckets(vi.fn());
+	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
+
+	// Act
+	setDate("To", "2011-01-01T11:00");
+	setDate("From", "2011-01-01T06:00");
+
+	// Assert
+	expect(columns()).toBe(1);
+});
+
+test("a drag over buckets stays inside the current window", async () => {
+	// Arrange
+	const onWindowChange = vi.fn<(window: ChartWindow | null) => void>();
+	renderBuckets(onWindowChange);
+	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
+	setDate("From", "2011-01-01T06:00");
+	setDate("To", "2011-01-03T11:00");
+	await userEvent.keyboard("{Escape}");
+
+	// Act
+	drag(0, 1, bucketCentre);
+
+	// Assert
+	expect(onWindowChange).toHaveBeenLastCalledWith({ offset: 6, length: 42 });
+});
+
+test("From and To keep at least six snapshots", async () => {
+	// Arrange
+	const onWindowChange = vi.fn<(window: ChartWindow | null) => void>();
+	renderChart({ onWindowChange });
+	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
+
+	// Act
+	setDate("From", "2011-01-01T12:00");
+	setDate("To", "2011-01-01T12:00");
+
+	// Assert
+	expect(onWindowChange).toHaveBeenLastCalledWith({ offset: 12, length: 6 });
+	expect(screen.getByLabelText("To").getAttribute("min")).toBe(
+		"2011-01-01T17:00",
+	);
+});
+
+test("Reset zoom has a slot beside the strip before it shows", () => {
+	// Arrange
+	renderChart();
+	const slot = document.querySelector('[data-slot="chart-reset-zoom"]');
+
+	// Act
+	drag(2, 12);
+
+	// Assert
+	expect(slot).not.toBeNull();
+	expect(document.querySelector('[data-slot="chart-reset-zoom"]')).toBe(slot);
+	expect(
+		within(slot as HTMLElement).getByRole("button", { name: "Reset zoom" }),
+	).toBeTruthy();
+});
+
+test("a silhouette with fewer values than snapshots spans the whole strip", () => {
+	// Act
+	renderChart({ silhouette: [1, 3, 2, 4] });
+
+	// Assert
+	const path = document
+		.querySelector('[data-slot="chart-overview"] path')
+		?.getAttribute("d");
+	const xs = [...(path ?? "").matchAll(/L([\d.]+),/g)].map(([, x]) =>
+		Number(x),
+	);
+	expect(Math.max(...xs)).toBe(COUNT);
+	expect(xs[0]).toBe(COUNT / 8);
+});
+
+function PlotHolder() {
+	const [, setPlot] = useState<PlotRect>();
+	return (
+		<Chart
+			type="column"
+			title="Dispatch"
+			entries={[WIND]}
+			positions={HOURS}
+			unit="MW"
+			width={WIDTH}
+			height={HEIGHT}
+			onPlot={(rect) => setPlot({ ...rect })}
+		/>
+	);
+}
+
+test("an inline onPlot that sets state does not loop", () => {
+	// Arrange
+	stubPlotRect(WIDTH, HEIGHT);
+
+	// Act
+	render(<PlotHolder />);
+
+	// Assert
+	expect(columns()).toBe(COUNT);
+});
+
+test("without the period, bucketed positions still span every snapshot", () => {
+	// Act
+	renderChart({
+		positions: BUCKETS,
+		entries: [{ ...WIND, values: [1, 2, 3], negative: [0, 0, 0] }],
+		silhouette: [1, 2, 3],
+	});
+
+	// Assert
+	expect(handles().end.getAttribute("aria-valuemax")).toBe("48");
+});
+
+test("a second click away vertically does not reset", () => {
+	// Arrange
+	renderChart();
+	drag(2, 12);
+
+	// Act
+	click(5);
+	fireEvent.pointerDown(plot(), { clientX: centre(5), clientY: 60, button: 0 });
+	fireEvent.pointerUp(plot(), { clientX: centre(5), clientY: 60 });
+
+	// Assert
+	expect(columns()).toBe(11);
+});
+
+test("the handles take up, down, Home and End", async () => {
+	// Arrange
+	const onWindowChange = vi.fn<(window: ChartWindow | null) => void>();
+	renderChart({ onWindowChange });
+	handles().start.focus();
+
+	// Act
+	await userEvent.keyboard("{ArrowUp}");
+
+	// Assert
+	expect(onWindowChange).toHaveBeenLastCalledWith({ offset: 24, length: 24 });
+
+	// Act
+	await userEvent.keyboard("{End}");
+
+	// Assert
+	expect(onWindowChange).toHaveBeenLastCalledWith({ offset: 42, length: 6 });
+
+	// Act
+	await userEvent.keyboard("{ArrowDown}{Home}");
+
+	// Assert
+	expect(onWindowChange).toHaveBeenLastCalledWith(null);
 });

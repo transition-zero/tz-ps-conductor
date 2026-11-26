@@ -3,7 +3,11 @@ import {
 	ChartPanel,
 	CROSSHAIR_TYPES,
 } from "@/components/chart/renderer-tanstack";
-import type { ChartPanelProps, PlotRect } from "@/components/chart/types";
+import type {
+	ChartPanelProps,
+	ChartPositions,
+	PlotRect,
+} from "@/components/chart/types";
 
 // The platform's own double-click interval and distance are not exposed; these are
 // Windows' defaults.
@@ -20,32 +24,22 @@ export function ChartZoom({
 	onReset,
 	onPlot,
 	...panel
-}: ChartPanelProps & {
+}: Omit<ChartPanelProps, "positions"> & {
+	positions: Extract<ChartPositions, { kind: "time" }>;
 	onZoom: (from: number, to: number) => void;
 	onReset: () => void;
 }) {
 	const [plot, setPlot] = useState<PlotRect | null>(null);
 	const handlePlot = useCallback(
 		(next: PlotRect) => {
-			setPlot((current) =>
-				current &&
-				current.x === next.x &&
-				current.y === next.y &&
-				current.width === next.width &&
-				current.height === next.height
-					? current
-					: next,
-			);
+			setPlot(next);
 			onPlot?.(next);
 		},
 		[onPlot],
 	);
 	const [span, setSpan] = useState<[number, number] | null>(null);
-	const clicked = useRef({ at: Number.NEGATIVE_INFINITY, x: 0 });
-	const count =
-		panel.positions.kind === "time"
-			? panel.positions.snapshots.length
-			: panel.positions.names.length;
+	const clicked = useRef({ at: Number.NEGATIVE_INFINITY, x: 0, y: 0 });
+	const count = panel.positions.snapshots.length;
 	// A point scale puts the first and last positions on the plot's edges; a band scale
 	// gives each position an equal slot.
 	const point = CROSSHAIR_TYPES.has(panel.type);
@@ -94,16 +88,17 @@ export function ChartZoom({
 			}}
 			onPointerUp={(event) => {
 				if (!span) return;
-				const { x } = offsetOf(event);
+				const { x, y } = offsetOf(event);
 				const previous = clicked.current;
 				if (to > from) onZoom(from, to);
 				else if (
 					event.timeStamp - previous.at < DOUBLE_CLICK_MS &&
-					Math.abs(x - previous.x) <= DOUBLE_CLICK_PX
+					Math.abs(x - previous.x) <= DOUBLE_CLICK_PX &&
+					Math.abs(y - previous.y) <= DOUBLE_CLICK_PX
 				) {
-					clicked.current = { at: Number.NEGATIVE_INFINITY, x: 0 };
+					clicked.current = { at: Number.NEGATIVE_INFINITY, x: 0, y: 0 };
 					onReset();
-				} else clicked.current = { at: event.timeStamp, x };
+				} else clicked.current = { at: event.timeStamp, x, y };
 				setSpan(null);
 			}}
 			onPointerCancel={cancel}

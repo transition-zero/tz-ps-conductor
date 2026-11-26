@@ -16,7 +16,6 @@ type Edge = "start" | "end" | "both";
 const clamp = (value: number, low: number, high: number) =>
 	Math.max(low, Math.min(high, value));
 
-/** The whole period's silhouette under a chart, with the time window as a box and two handles. */
 export function ChartOverviewStrip({
 	labels,
 	silhouette,
@@ -25,14 +24,14 @@ export function ChartOverviewStrip({
 	silhouette: readonly number[];
 }) {
 	const { t, i18n } = useLingui();
-	const window = useChartStore((state) => state.window);
+	const timeWindow = useChartStore((state) => state.window);
 	const zoom = useChartStore((state) => state.zoom);
 	const strip = useRef<HTMLDivElement>(null);
 	const drag = useRef<{ edge: Edge; x: number; from: number; to: number }>(
 		null,
 	);
 	const count = labels.length;
-	const [start, end] = windowBounds(window, count);
+	const [start, end] = windowBounds(timeWindow, count);
 	const last = end - 1;
 	const hour = (snapshotStep(labels) ?? DAY) < DAY;
 	const startMax = Math.max(0, last - MIN_ZOOM + 1);
@@ -46,11 +45,12 @@ export function ChartOverviewStrip({
 		);
 		const range = high - low || 1;
 		const y = (value: number) => (high - value) / range;
+		const scale = count / Math.max(1, silhouette.length);
 		const points = silhouette.map(
-			(value, position) => `L${position + 0.5},${y(value)}`,
+			(value, position) => `L${(position + 0.5) * scale},${y(value)}`,
 		);
-		return `M0,${y(0)}${points.join("")}L${silhouette.length},${y(0)}Z`;
-	}, [silhouette]);
+		return `M0,${y(0)}${points.join("")}L${count},${y(0)}Z`;
+	}, [silhouette, count]);
 
 	const set = (first: number, final: number) =>
 		zoom(spanWindow(first, final + 1, count));
@@ -78,11 +78,21 @@ export function ChartOverviewStrip({
 	};
 	const step =
 		(edge: "start" | "end") => (event: KeyboardEvent<HTMLElement>) => {
-			const direction = { ArrowLeft: -1, ArrowRight: 1 } as const;
-			if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-			event.preventDefault();
 			const at = edge === "start" ? start : last;
-			const target = dayAway(labels, at, direction[event.key]);
+			const [low, high] =
+				edge === "start" ? [0, startMax] : [endMin, count - 1];
+			const target =
+				event.key === "Home"
+					? low
+					: event.key === "End"
+						? high
+						: event.key === "ArrowLeft" || event.key === "ArrowDown"
+							? dayAway(labels, at, -1)
+							: event.key === "ArrowRight" || event.key === "ArrowUp"
+								? dayAway(labels, at, 1)
+								: undefined;
+			if (target === undefined) return;
+			event.preventDefault();
 			if (edge === "start") set(clamp(target, 0, startMax), last);
 			else set(start, clamp(target, endMin, count - 1));
 		};

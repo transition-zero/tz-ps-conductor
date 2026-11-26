@@ -55,7 +55,11 @@ export function parseLabel(label: string): number | undefined {
 		milliseconds,
 	);
 	const date = new Date(time);
-	return date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+	return date.getUTCMonth() === month - 1 &&
+		date.getUTCDate() === day &&
+		date.getUTCHours() === hour &&
+		date.getUTCMinutes() === minute &&
+		date.getUTCSeconds() === second
 		? time
 		: undefined;
 }
@@ -70,8 +74,8 @@ export function parseLabels(labels: readonly string[]): number[] | undefined {
 	return times;
 }
 
-function windowOf(labels: readonly string[], window: ChartWindow | null) {
-	return window ?? { offset: 0, length: labels.length };
+function windowOf(labels: readonly string[], timeWindow: ChartWindow | null) {
+	return timeWindow ?? { offset: 0, length: labels.length };
 }
 
 function keyOf(
@@ -93,14 +97,14 @@ function keyOf(
  */
 export function bucketStarts(
 	labels: readonly string[],
-	window: ChartWindow | null,
+	timeWindow: ChartWindow | null,
 	resolution: Resolution,
 ): number[] | undefined {
 	if (resolution === "as-modelled") return undefined;
 	const times = parseLabels(labels);
 	if (!times?.length) return undefined;
 	const firstDay = Math.floor((times[0] ?? 0) / DAY);
-	const { offset, length } = windowOf(labels, window);
+	const { offset, length } = windowOf(labels, timeWindow);
 	const starts: number[] = [];
 	let previous: number | undefined;
 	for (let index = offset; index < offset + length; index++) {
@@ -114,12 +118,12 @@ export function bucketStarts(
 /** The resolutions the window's span allows: none but As modelled for labels that are not dates. */
 export function resolutionsFor(
 	labels: readonly string[],
-	window: ChartWindow | null,
+	timeWindow: ChartWindow | null,
 ): Resolution[] {
 	const times = parseLabels(labels);
 	if (!times || times.length < 2) return ["as-modelled"];
 	const step = (times[1] ?? 0) - (times[0] ?? 0);
-	const { offset, length } = windowOf(labels, window);
+	const { offset, length } = windowOf(labels, timeWindow);
 	const span = (times[offset + length - 1] ?? 0) - (times[offset] ?? 0) + step;
 	return RESOLUTIONS.filter(
 		(resolution) =>
@@ -133,14 +137,14 @@ export function resolutionsFor(
 /** The finest resolution whose bucket count fits a plot this many pixels wide, else the coarsest. */
 export function automaticResolution(
 	labels: readonly string[],
-	window: ChartWindow | null,
+	timeWindow: ChartWindow | null,
 	width: number,
 ): Resolution {
 	const counts = RESOLUTIONS.flatMap((resolution) => {
 		const count =
 			resolution === "as-modelled"
-				? windowOf(labels, window).length
-				: bucketStarts(labels, window, resolution)?.length;
+				? windowOf(labels, timeWindow).length
+				: bucketStarts(labels, timeWindow, resolution)?.length;
 		return count === undefined ? [] : [{ resolution, count }];
 	});
 	return (
@@ -153,15 +157,15 @@ export function automaticResolution(
 export function timeQuery(
 	labels: readonly string[],
 	resolution: Resolution | "automatic",
-	window: ChartWindow | null,
+	timeWindow: ChartWindow | null,
 	width: number,
 ): { offset: number; limit: number; bucket_starts?: number[] } {
-	const { offset, length } = windowOf(labels, window);
+	const { offset, length } = windowOf(labels, timeWindow);
 	const chosen =
 		resolution === "automatic"
-			? automaticResolution(labels, window, width)
+			? automaticResolution(labels, timeWindow, width)
 			: resolution;
-	const starts = bucketStarts(labels, window, chosen);
+	const starts = bucketStarts(labels, timeWindow, chosen);
 	return starts
 		? { offset, limit: length, bucket_starts: starts }
 		: { offset, limit: length };
@@ -169,10 +173,12 @@ export function timeQuery(
 
 /** The window as `[start, end)` snapshot indexes. */
 export function windowBounds(
-	window: ChartWindow | null,
+	timeWindow: ChartWindow | null,
 	count: number,
 ): [number, number] {
-	return window ? [window.offset, window.offset + window.length] : [0, count];
+	return timeWindow
+		? [timeWindow.offset, timeWindow.offset + timeWindow.length]
+		: [0, count];
 }
 
 /** The window over snapshots `[start, end)`; null when that is the whole period. */
@@ -186,15 +192,19 @@ export function spanWindow(
 		: { offset: start, length: end - start };
 }
 
-/** The plotted positions inside the window, as `[start, end)`. */
+/** The plotted positions whose buckets overlap the window, as `[start, end)`. */
 export function positionRange(
 	positions: Snapshots,
-	window: ChartWindow | null,
+	timeWindow: ChartWindow | null,
+	count: number,
 ): [number, number] {
-	if (!window) return [0, positions.length];
-	const start = positions.findIndex(({ index }) => index >= window.offset);
+	if (!timeWindow) return [0, positions.length];
+	const start = positions.findIndex(
+		(_, position) =>
+			positionEnd(positions, position, count) > timeWindow.offset,
+	);
 	const end = positions.findIndex(
-		({ index }) => index >= window.offset + window.length,
+		({ index }) => index >= timeWindow.offset + timeWindow.length,
 	);
 	return [
 		start < 0 ? positions.length : start,
@@ -211,7 +221,6 @@ export function positionEnd(
 	return positions[position + 1]?.index ?? count;
 }
 
-/** The time between the first two snapshots, when their labels are dates. */
 export function snapshotStep(labels: readonly string[]): number | undefined {
 	const [first, second] = labels.slice(0, 2).map(parseLabel);
 	return first === undefined || second === undefined

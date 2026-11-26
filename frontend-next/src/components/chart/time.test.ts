@@ -243,3 +243,15 @@ test("a day away is the next snapshot when labels are not dates", () => {
 	// Assert
 	expect(later).toBe(2);
 });
+
+test("a time past the clock's range is not a date", () => {
+	// Act
+	const times = [
+		"2011-01-01T12:99",
+		"2011-01-01 24:00",
+		"2011-01-01 10:00:61",
+	].map(parseLabel);
+
+	// Assert
+	expect(times).toEqual([undefined, undefined, undefined]);
+});
