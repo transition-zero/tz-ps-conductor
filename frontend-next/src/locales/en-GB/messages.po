@@ -567,6 +567,10 @@ msgstr "{count, plural, one {month} other {months}}"
 msgid "{count, plural, one {Pasted into # cell} other {Pasted into # cells}}"
 msgstr "{count, plural, one {Pasted into # cell} other {Pasted into # cells}}"
 
+#: src/features/drafts/save-version-dialog.tsx
+msgid "{count, plural, one {Saves your change as v{saving}, then solves v{saving}.} other {Saves your changes as v{saving}, then solves v{saving}.}}"
+msgstr "{count, plural, one {Saves your change as v{saving}, then solves v{saving}.} other {Saves your changes as v{saving}, then solves v{saving}.}}"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "{count, plural, one {week} other {weeks}}"
 msgstr "{count, plural, one {week} other {weeks}}"
@@ -574,6 +578,14 @@ msgstr "{count, plural, one {week} other {weeks}}"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "{count, plural, one {year} other {years}}"
 msgstr "{count, plural, one {year} other {years}}"
+
+#: src/features/runs/solve-form.tsx
+msgid "{count, plural, one {Your # change is saved as a new version first, then that version is solved.} other {Your # changes are saved as a new version first, then that version is solved.}}"
+msgstr "{count, plural, one {Your # change is saved as a new version first, then that version is solved.} other {Your # changes are saved as a new version first, then that version is solved.}}"
+
+#: src/features/runs/solve-form.tsx
+msgid "{count, plural, one {Your # change is saved as v{next} first, then v{next} is solved.} other {Your # changes are saved as v{next} first, then v{next} is solved.}}"
+msgstr "{count, plural, one {Your # change is saved as v{next} first, then v{next} is solved.} other {Your # changes are saved as v{next} first, then v{next} is solved.}}"
 
 #: src/features/drafts/use-stale-words.ts
 msgid "{count, plural, one {Your # change sits on {was}.} other {Your # changes sit on {was}.}}"
@@ -607,6 +619,10 @@ msgstr "{count} columns match no field and are ignored: {listed}."
 #: src/features/components/import-dialog.tsx
 msgid "{count} columns name units other than their fields' and are ignored: {listed}."
 msgstr "{count} columns name units other than their fields' and are ignored: {listed}."
+
+#: src/features/solve/power-flow-convergence.tsx
+msgid "{count} of {total} timesteps converged"
+msgstr "{count} of {total} timesteps converged"
 
 #: src/features/components/column-chooser.tsx
 msgid "{counted} of {of}"
@@ -680,6 +696,10 @@ msgstr "{from} to {to}, {0, plural, one {# value} other {# values}}"
 #: src/components/list-pager.tsx
 msgid "{from}–{to} of {count}"
 msgstr "{from}–{to} of {count}"
+
+#: src/features/solve/power-flow-convergence.tsx
+msgid "{full} MW"
+msgstr "{full} MW"
 
 #: src/components/elapsed.tsx
 #: src/features/runs/utils.ts
@@ -1295,6 +1315,16 @@ msgstr "already deleted in {on}"
 msgid "already so in {on}"
 msgstr "already so in {on}"
 
+#. placeholder {0}: i18n.number(shown)
+#. placeholder {1}: i18n.number(newest)
+#: src/features/solve/earlier-run.tsx
+msgid "An earlier run, of v{0}. The latest run is of v{1}."
+msgstr "An earlier run, of v{0}. The latest run is of v{1}."
+
+#: src/features/solve/earlier-run.tsx
+msgid "An earlier run."
+msgstr "An earlier run."
+
 #: src/features/drafts/use-stale-words.ts
 msgid "an earlier version"
 msgstr "an earlier version"
@@ -1640,6 +1670,10 @@ msgstr "Close inspector"
 msgid "Close table"
 msgstr "Close table"
 
+#: src/features/solve/logs-sheet.tsx
+msgid "Close the solver logs"
+msgstr "Close the solver logs"
+
 #: src/ui/toast.tsx
 msgid "Close toast"
 msgstr "Close toast"
@@ -1962,6 +1996,10 @@ msgstr "Could not read the latest run."
 #: src/features/networks/use-stale-reload.ts
 msgid "Could not read the network. Try again."
 msgstr "Could not read the network. Try again."
+
+#: src/features/solve/run-card.tsx
+msgid "Could not read the run."
+msgstr "Could not read the run."
 
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Could not read the series to save."
@@ -2364,6 +2402,10 @@ msgstr "Draft discarded"
 msgid "Drag to resize · double-click to reset"
 msgstr "Drag to resize · double-click to reset"
 
+#: src/features/solve/logs-sheet.tsx
+msgid "Drag to resize, double-click to reset"
+msgstr "Drag to resize, double-click to reset"
+
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Drop"
 msgstr "Drop"
@@ -2627,6 +2669,10 @@ msgstr "Facts"
 msgid "Failed"
 msgstr "Failed"
 
+#: src/features/runs/run-status-label.tsx
+msgid "Failed · {reason}"
+msgstr "Failed · {reason}"
+
 #: src/features/history/compare-table.tsx
 msgid "false"
 msgstr "false"
@@ -2850,6 +2896,10 @@ msgstr "Hide advanced types"
 #: src/features/components/components-page.tsx
 msgid "Hide components list"
 msgstr "Hide components list"
+
+#: src/features/runs/run-controls.tsx
+msgid "Hide the solver log"
+msgstr "Hide the solver log"
 
 #: src/features/runs/use-option-value-label.ts
 msgid "HiPO interior point (hipo)"
@@ -3098,6 +3148,10 @@ msgstr "Labels differ"
 #: src/features/networks/version-history.tsx
 msgid "lane {place}"
 msgstr "lane {place}"
+
+#: src/features/solve/power-flow-convergence.tsx
+msgid "Largest error where converged: {error} MW"
+msgstr "Largest error where converged: {error} MW"
 
 #: src/features/networks/import-tray.tsx
 msgid "Last seen reading the file, {ago}"
@@ -3763,6 +3817,10 @@ msgstr "none"
 msgid "None"
 msgstr "None"
 
+#: src/features/solve/run-outcome.tsx
+msgid "None for this method"
+msgstr "None for this method"
+
 #: src/features/runs/utils.ts
 msgid "not a number"
 msgstr "not a number"
@@ -3781,6 +3839,7 @@ msgstr "Not picked"
 
 #: src/features/networks/use-network-status-labels.ts
 #: src/features/projects/project-details.tsx
+#: src/features/runs/run-controls.tsx
 msgid "Not run"
 msgstr "Not run"
 
@@ -3792,6 +3851,15 @@ msgstr "Not set"
 #: src/features/networks/import-network-panel.tsx
 msgid "Not started"
 msgstr "Not started"
+
+#: src/features/solve/earlier-run.tsx
+msgid "Not the run in progress."
+msgstr "Not the run in progress."
+
+#. placeholder {0}: i18n.number(newest)
+#: src/features/solve/earlier-run.tsx
+msgid "Not the run in progress. The run in progress is of v{0}."
+msgstr "Not the run in progress. The run in progress is of v{0}."
 
 #: src/components/data-grid/locale-text.ts
 msgid "not ticked"
@@ -3882,6 +3950,7 @@ msgstr "Only {onlyCount} {lower}"
 #: src/features/networks/import-tray.tsx
 #: src/features/networks/quick-look.tsx
 #: src/features/palette/command-palette.tsx
+#: src/features/runs/use-open-solve-action.ts
 msgid "Open"
 msgstr "Open"
 
@@ -3947,6 +4016,15 @@ msgstr "Open table for {label}"
 #: src/features/networks/network-card.tsx
 msgid "Open the map"
 msgstr "Open the map"
+
+#: src/features/solve/run-card.tsx
+msgid "Open the version it wrote"
+msgstr "Open the version it wrote"
+
+#. placeholder {0}: i18n.number(next.number)
+#: src/features/solve/run-card.tsx
+msgid "Open v{0}"
+msgstr "Open v{0}"
 
 #: src/features/components/results-banner.tsx
 msgid "Open v{solvedNumber}"
@@ -4191,6 +4269,10 @@ msgstr "Re-apply on v{now}…"
 msgid "Re-apply on v{number}"
 msgstr "Re-apply on v{number}"
 
+#: src/features/runs/solve-form.tsx
+msgid "Re-apply or discard the draft before you solve."
+msgstr "Re-apply or discard the draft before you solve."
+
 #: src/features/shell/crumbs.tsx
 msgid "Re-apply them on the newer version, or discard them."
 msgstr "Re-apply them on the newer version, or discard them."
@@ -4330,6 +4412,10 @@ msgstr "Reset to default ({shown})"
 #: src/features/map/map-pane.tsx
 msgid "Resize table"
 msgstr "Resize table"
+
+#: src/features/solve/logs-sheet.tsx
+msgid "Resize the solver log"
+msgstr "Resize the solver log"
 
 #: src/features/shell/restore-version.tsx
 msgid "Restore"
@@ -4557,6 +4643,10 @@ msgstr "Search failed. Keep typing to retry."
 msgid "Search log"
 msgstr "Search log"
 
+#: src/features/solve/solver-log.tsx
+msgid "Search logs"
+msgstr "Search logs"
+
 #: src/components/search-box.tsx
 #: src/features/networks/copy-network-panel.tsx
 #: src/features/shell/crumbs.tsx
@@ -4759,6 +4849,18 @@ msgstr "Show on the map"
 msgid "Show table"
 msgstr "Show table"
 
+#: src/features/solve/earlier-run.tsx
+msgid "Show the latest run"
+msgstr "Show the latest run"
+
+#: src/features/solve/earlier-run.tsx
+msgid "Show the run in progress"
+msgstr "Show the run in progress"
+
+#: src/features/runs/run-controls.tsx
+msgid "Show the solver log"
+msgstr "Show the solver log"
+
 #: src/features/components/import-dialog.tsx
 msgid "Showing {shown} of {of}"
 msgstr "Showing {shown} of {of}"
@@ -4834,8 +4936,29 @@ msgid "Solve {name}?"
 msgstr "Solve {name}?"
 
 #: src/features/runs/cancel-solve.tsx
+#: src/features/runs/use-landing-toast.ts
 msgid "Solve cancelled."
 msgstr "Solve cancelled."
+
+#: src/features/runs/use-landing-toast.ts
+msgid "Solve failed"
+msgstr "Solve failed"
+
+#: src/features/runs/use-landing-toast.ts
+msgid "Solve failed · {reason}"
+msgstr "Solve failed · {reason}"
+
+#: src/features/runs/use-landing-toast.ts
+msgid "Solve finished"
+msgstr "Solve finished"
+
+#: src/features/runs/use-landing-toast.ts
+msgid "Solve finished · objective {objective}"
+msgstr "Solve finished · objective {objective}"
+
+#: src/features/runs/use-landing-toast.ts
+msgid "Solve finished · partly converged"
+msgstr "Solve finished · partly converged"
 
 #: src/features/runs/solve-form.tsx
 #: src/features/solve/run-card.tsx
@@ -4849,6 +4972,10 @@ msgstr "Solve options:"
 #: src/features/solve/run-card.tsx
 msgid "Solve options: Defaults"
 msgstr "Solve options: Defaults"
+
+#: src/features/solve/logs-sheet.tsx
+msgid "Solve settings"
+msgstr "Solve settings"
 
 #: src/features/solve/run-outcome.tsx
 msgid "Solve time"
@@ -4874,6 +5001,10 @@ msgstr "Solver error"
 msgid "Solver log"
 msgstr "Solver log"
 
+#: src/features/solve/logs-sheet.tsx
+msgid "Solver logs"
+msgstr "Solver logs"
+
 #: src/features/runs/use-failure-words.ts
 msgid "solver not provisioned"
 msgstr "solver not provisioned"
@@ -4881,6 +5012,10 @@ msgstr "solver not provisioned"
 #: src/features/runs/use-failure-words.ts
 msgid "Solver not provisioned"
 msgstr "Solver not provisioned"
+
+#: src/features/drafts/save-version-dialog.tsx
+msgid "Solves v{solving}."
+msgstr "Solves v{solving}."
 
 #: src/features/runs/solve-form.tsx
 msgid "Solving…"
@@ -5041,6 +5176,15 @@ msgstr "Submitted"
 #: src/features/runs/use-run-status-labels.ts
 msgid "Succeeded"
 msgstr "Succeeded"
+
+#: src/features/runs/run-status-label.tsx
+msgid "Succeeded · {value}"
+msgstr "Succeeded · {value}"
+
+#: src/features/home/recent-runs.tsx
+#: src/features/runs/run-status-label.tsx
+msgid "Succeeded · partly converged"
+msgstr "Succeeded · partly converged"
 
 #: src/features/shell/feedback-form.tsx
 #: src/features/shell/help-menu.tsx
@@ -5285,6 +5429,10 @@ msgstr "the new version"
 msgid "The new version was saved after your draft started."
 msgstr "The new version was saved after your draft started."
 
+#: src/features/runs/solve-options-summary.tsx
+msgid "The options set on the Solve tab. Change them there."
+msgstr "The options set on the Solve tab. Change them there."
+
 #: src/features/component-panel/names-field.tsx
 msgid "The panel adds up to {most} names at a time. Split them into lists of {most} or fewer."
 msgstr "The panel adds up to {most} names at a time. Split them into lists of {most} or fewer."
@@ -5365,6 +5513,10 @@ msgstr "The solver wrote no output."
 #: src/features/solve/run-card.tsx
 msgid "The status could not be refreshed. It shows the last answer."
 msgstr "The status could not be refreshed. It shows the last answer."
+
+#: src/features/solve/run-outcome.tsx
+msgid "the version it wrote"
+msgstr "the version it wrote"
 
 #: src/features/drafts/save-version-dialog.tsx
 msgid "The version saved, but this browser kept the old draft. Discard it if it comes back."
@@ -5624,6 +5776,10 @@ msgstr "Try again."
 msgid "Try another file"
 msgstr "Try another file"
 
+#: src/features/solve/solver-log.tsx
+msgid "Turn off wrap"
+msgstr "Turn off wrap"
+
 #: src/features/map/map-status.tsx
 msgid "Turn on hardware acceleration in your browser's settings, then reload the page."
 msgstr "Turn on hardware acceleration in your browser's settings, then reload the page."
@@ -5729,6 +5885,7 @@ msgstr "Use a length"
 #: src/features/networks/network-facts.tsx
 #: src/features/networks/version-history.tsx
 #: src/features/runs/cancel-solve.tsx
+#: src/features/solve/logs-sheet.tsx
 #: src/features/solve/run-outcome.tsx
 msgid "v{0}"
 msgstr "v{0}"
@@ -5956,9 +6113,21 @@ msgstr "Workflow run"
 msgid "Workspace"
 msgstr "Workspace"
 
+#: src/features/solve/solver-log.tsx
+msgid "Wrap lines"
+msgstr "Wrap lines"
+
 #: src/features/components/import-dialog.tsx
 msgid "Write the file's values over {other} already in the table"
 msgstr "Write the file's values over {other} already in the table"
+
+#: src/features/solve/run-outcome.tsx
+msgid "Wrote"
+msgstr "Wrote"
+
+#: src/features/solve/run-outcome.tsx
+msgid "Wrote inputs to"
+msgstr "Wrote inputs to"
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "yearly"

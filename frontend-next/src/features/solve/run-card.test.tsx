@@ -1,10 +1,12 @@
 import type {
 	FailureReason,
+	Network,
 	Run,
 	RunMethod,
 	SolveOption,
 	SolveOptionGroup,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
@@ -21,6 +23,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test, vi } from "vitest";
+import { recentRunsQueryOptions } from "@/features/runs/utils";
 import {
 	act,
 	renderWithRouter,
@@ -66,6 +69,24 @@ const METHODS = [
 			option("threads", "integer"),
 		],
 	},
+	{
+		name: "pf",
+		label: "Power flow",
+		description: "Solve the power flow.",
+		preconditions: [],
+		writes: "results",
+		has_objective: false,
+		options: [option("x_tol", "number")],
+	},
+	{
+		name: "fix_capacities",
+		label: "Fix optimal capacities",
+		description: "Copy the optimised capacities into a new version as inputs.",
+		preconditions: ["has_results"],
+		writes: "inputs",
+		has_objective: false,
+		options: [],
+	},
 ] as RunMethod[];
 
 // Local times, so the clock the page draws is the same in any time zone.
@@ -76,22 +97,27 @@ let listed: Run[];
 let runsAnswer: () => Response | undefined;
 let currentVersion: string;
 let keepsHistory: boolean;
+let versionBodies: Record<string, Partial<Network>>;
 
 beforeEach(() => {
 	listed = [];
+	versionBodies = {};
 	runsAnswer = () => undefined;
 	currentVersion = "id5";
 	keepsHistory = true;
 	server.use(
-		getGetNetworkMockHandler(({ params }) =>
-			getGetNetworkResponseMock({
+		getGetNetworkMockHandler(({ params, request }) => {
+			const version = new URL(request.url).searchParams.get("version");
+			return getGetNetworkResponseMock({
 				project: "gb",
 				name: String(params.name),
 				framework: "PyPSA",
-				version_id: currentVersion,
+				version_id: version ?? currentVersion,
 				results_run_id: null,
-			}),
-		),
+				metadata: {},
+				...(version === null ? {} : versionBodies[version]),
+			});
+		}),
 		getGetNetworkVersionMockHandler(({ params }) =>
 			getGetNetworkVersionResponseMock({
 				version_id: String(params.versionId),
@@ -895,6 +921,329 @@ test("while the page is read, the Solver panel offers no option to edit and no S
 	await waitFor(() =>
 		expect(loaded.getByRole("button", { name: "Solve" })).toBeEnabled(),
 	);
+});
+
+const hours = (count: number) =>
+	Array.from(
+		{ length: count },
+		(_, hour) =>
+			`2026-01-${String(1 + Math.floor(hour / 24)).padStart(2, "0")} ${String(hour % 24).padStart(2, "0")}:00`,
+	);
+
+const NOT_CONVERGED = {
+	type: "pf-not-converged",
+	detail: "Power flow did not converge at 6 of 24 snapshots.",
+} as const;
+
+test("a power flow that did not converge everywhere is partly converged, with a strip across its timesteps, the warning and the largest error where converged", async () => {
+	// Arrange
+	const timesteps = hours(24);
+	versionBodies.id5 = {
+		timesteps,
+		metadata: {
+			pf_not_converged: JSON.stringify(timesteps.slice(14, 20)),
+			pf_max_error: 0.004,
+		},
+	};
+	listed = [
+		run("succeeded", {
+			method: "pf",
+			output_version_id: "id5",
+			warnings: [NOT_CONVERGED],
+		}),
+	];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	expect(runRegion()).toHaveAccessibleDescription(
+		"Succeeded · partly converged",
+	);
+	const note = card.getByRole("region", { name: NOT_CONVERGED.detail });
+	const strip = await within(note).findByRole("img", {
+		name: "18 of 24 timesteps converged",
+	});
+	const cells = [...strip.querySelectorAll("[data-converged]")].map(
+		(cell) => cell.getAttribute("data-converged") === "true",
+	);
+	expect(cells).toEqual(timesteps.map((_, at) => at < 14 || at >= 20));
+	expect(within(note).getByText("2026-01-01 00:00")).toBeVisible();
+	expect(within(note).getByText("2026-01-01 23:00")).toBeVisible();
+	expect(
+		within(note).getByText("Largest error where converged: 0.004 MW"),
+	).toBeVisible();
+	expect(card.getByRole("link", { name: "View results" })).toBeVisible();
+});
+
+test("a strip over more timesteps than it has cells marks a cell not converged when any timestep in it did not", async () => {
+	// Arrange
+	const timesteps = hours(200);
+	versionBodies.id5 = {
+		timesteps,
+		metadata: { pf_not_converged: JSON.stringify([timesteps[4]]) },
+	};
+	listed = [
+		run("succeeded", {
+			method: "pf",
+			output_version_id: "id5",
+			warnings: [NOT_CONVERGED],
+		}),
+	];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	const strip = await card.findByRole("img", {
+		name: "199 of 200 timesteps converged",
+	});
+	const cells = [...strip.querySelectorAll("[data-converged]")];
+	expect(cells).toHaveLength(67);
+	expect(
+		cells.map((cell) => cell.getAttribute("data-converged") === "true"),
+	).toEqual(cells.map((_, at) => at !== 1));
+});
+
+test("a method with no objective reads None for this method for its objective, and for its solve time when it gives none", async () => {
+	// Arrange
+	listed = [
+		run("succeeded", {
+			method: "pf",
+			output_version_id: "id5",
+			solve_seconds: null,
+		}),
+	];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	const outcome = within(card.getByRole("region", { name: "Outcome" }));
+	expect(outcome.getAllByText("None for this method")).toHaveLength(2);
+	expect(runRegion()).toHaveAccessibleDescription("Succeeded");
+});
+
+test("a method with no objective that gives a solve time shows it", async () => {
+	// Arrange
+	listed = [
+		run("succeeded", {
+			method: "pf",
+			output_version_id: "id5",
+			solve_seconds: 1.2,
+		}),
+	];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	const outcome = within(card.getByRole("region", { name: "Outcome" }));
+	expect(outcome.getByText("1.2s")).toBeVisible();
+	expect(outcome.getAllByText("None for this method")).toHaveLength(1);
+});
+
+test("a run whose method writes inputs offers Open vN to that version's Overview, and no View results", async () => {
+	// Arrange
+	currentVersion = "id6";
+	listed = [
+		run("succeeded", { method: "fix_capacities", output_version_id: "id5" }),
+	];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	expect(await card.findByRole("link", { name: "Open v5" })).toHaveAttribute(
+		"href",
+		"/projects/gb/networks/zonal/versions/id5",
+	);
+	expect(card.queryByRole("link", { name: "View results" })).toBeNull();
+	const outcome = within(card.getByRole("region", { name: "Outcome" }));
+	expect(outcome.getByText("Wrote inputs to")).toBeVisible();
+	expect(outcome.queryByText("Results in")).toBeNull();
+	expect(outcome.getByRole("link", { name: "v5" })).toHaveAttribute(
+		"href",
+		"/projects/gb/networks/zonal/versions/id5",
+	);
+});
+
+test("Open vN on the version the network holds now opens that version, not whatever is current when it is followed", async () => {
+	// Arrange
+	listed = [
+		run("succeeded", { method: "fix_capacities", output_version_id: "id5" }),
+	];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	expect(await card.findByRole("link", { name: "Open v5" })).toHaveAttribute(
+		"href",
+		"/projects/gb/networks/zonal/versions/id5",
+	);
+	const outcome = within(card.getByRole("region", { name: "Outcome" }));
+	expect(outcome.getByRole("link", { name: "v5" })).toHaveAttribute(
+		"href",
+		"/projects/gb/networks/zonal/versions/id5",
+	);
+});
+
+test("while the methods cannot be read, a finished run offers neither View results nor Open vN, and reads None for this method where it has no objective", async () => {
+	// Arrange
+	server.use(
+		getListFrameworkMethodsMockHandler(() => {
+			throw HttpResponse.json(
+				{ type: "/problems/unavailable", title: "Down", status: 503 },
+				{ status: 503 },
+			);
+		}),
+	);
+	listed = [
+		run("succeeded", { method: "fix_capacities", output_version_id: "id5" }),
+	];
+
+	// Act
+	const card = await openCard();
+
+	// Assert
+	const outcome = within(card.getByRole("region", { name: "Outcome" }));
+	expect(await outcome.findAllByText("None for this method")).toHaveLength(2);
+	expect(card.queryByRole("link", { name: "View results" })).toBeNull();
+	expect(card.queryByRole("link", { name: /^Open/ })).toBeNull();
+});
+
+test.each([
+	["is still being read", () => new Promise<never>(() => {})],
+	[
+		"could not be read",
+		() =>
+			HttpResponse.json(
+				{ type: "/problems/unavailable", title: "Down", status: 503 },
+				{ status: 503 },
+			),
+	],
+])(
+	"while the version a fix run wrote %s, the card offers to open it by name, and Solve is secondary",
+	async (_, answer) => {
+		// Arrange
+		server.use(
+			http.get("*/projects/gb/networks/zonal/versions/id5", () => answer()),
+		);
+		listed = [
+			run("succeeded", { method: "fix_capacities", output_version_id: "id5" }),
+		];
+
+		// Act
+		const card = await openCard();
+
+		// Assert
+		expect(
+			await card.findByRole("link", { name: "Open the version it wrote" }),
+		).toHaveAttribute("href", "/projects/gb/networks/zonal/versions/id5");
+		const outcome = within(card.getByRole("region", { name: "Outcome" }));
+		expect(
+			outcome.getByRole("link", { name: "the version it wrote" }),
+		).toHaveAttribute("href", "/projects/gb/networks/zonal/versions/id5");
+		const panel = within(screen.getByRole("region", { name: "Solver" }));
+		await waitFor(() =>
+			expect(panel.getByRole("button", { name: "Solve" })).not.toHaveClass(
+				"bg-primary",
+			),
+		);
+	},
+);
+
+test("the page's Solve is secondary while the card offers Open vN", async () => {
+	// Arrange
+	listed = [
+		run("succeeded", { method: "fix_capacities", output_version_id: "id5" }),
+	];
+
+	// Act
+	await openCard();
+
+	// Assert
+	const panel = within(screen.getByRole("region", { name: "Solver" }));
+	await waitFor(() =>
+		expect(panel.getByRole("button", { name: "Solve" })).not.toHaveClass(
+			"bg-primary",
+		),
+	);
+});
+
+test("the page's Solve is primary when a later edit replaced the results, as the card then offers nothing", async () => {
+	// Arrange
+	keepsHistory = false;
+	currentVersion = "id6";
+	listed = [run("succeeded", { output_version_id: "id5" })];
+
+	// Act
+	const card = await openCard();
+	await card.findByText("A later edit replaced this version.");
+
+	// Assert
+	const panel = within(screen.getByRole("region", { name: "Solver" }));
+	expect(panel.getByRole("button", { name: "Solve" })).toHaveClass(
+		"bg-primary",
+	);
+});
+
+test("on storage that keeps no history, a network read sent before the run settled that answers after it is not read as replaced", async () => {
+	// Arrange
+	keepsHistory = false;
+	currentVersion = "id4";
+	listed = [run("running")];
+	const { queryClient } = await renderWithRouter({ initialLocation: SOLVE });
+	const card = within(await screen.findByRole("region", { name: "Run" }));
+	await card.findByRole("button", { name: "Cancel solve" });
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	let holding = true;
+	server.use(
+		http.get("*/projects/gb/networks/zonal", async ({ request }) => {
+			if (new URL(request.url).searchParams.has("version") || !holding)
+				return undefined;
+			holding = false;
+			await held;
+			return HttpResponse.json(
+				getGetNetworkResponseMock({
+					project: "gb",
+					name: "zonal",
+					framework: "PyPSA",
+					version_id: "id4",
+					results_run_id: null,
+					metadata: {},
+				}),
+			);
+		}),
+	);
+	void queryClient.refetchQueries({
+		queryKey: getGetNetworkQueryKey("gb", "zonal"),
+		exact: true,
+	});
+	await waitFor(() => expect(holding).toBe(false));
+
+	// Act
+	currentVersion = "id5";
+	const landed = run("succeeded", { output_version_id: "id5" });
+	act(() =>
+		queryClient.setQueryData(recentRunsQueryOptions("gb", "zonal").queryKey, {
+			items: [landed],
+			total: 1,
+			limit: 10,
+			offset: 0,
+		}),
+	);
+	await card.findByRole("link", { name: "View results" });
+	release();
+	await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+
+	// Assert
+	expect(card.queryByText("A later edit replaced this version.")).toBeNull();
+	expect(card.getByRole("link", { name: "View results" })).toBeVisible();
 });
 
 test("a small number in the chips shows as entered, inside a mapping too", async () => {

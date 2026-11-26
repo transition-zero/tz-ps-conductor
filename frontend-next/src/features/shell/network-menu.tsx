@@ -22,7 +22,11 @@ import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { useNetworkVersions } from "@/features/networks/use-network-versions";
 import { useRenameNetwork } from "@/features/networks/use-rename-network";
 import { useCancelSolve } from "@/features/runs/use-cancel-solve";
-import { isInFlight, latestRunQueryOptions } from "@/features/runs/utils";
+import {
+	isInFlight,
+	liveOrLatest,
+	recentRunsQueryOptions,
+} from "@/features/runs/utils";
 import { keepsNetworkHistory } from "@/features/shell/keeps-history";
 import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
 import { isApiNotFound, problemOf } from "@/lib/errors";
@@ -90,10 +94,12 @@ export function NetworkMenu() {
 	const queryClient = useQueryClient();
 	const deleteNetwork = useDeleteNetwork();
 	const [deleting, setDeleting] = useState(false);
-	const latest = useQuery({
-		...latestRunQueryOptions(project, name),
-		enabled: !readOnly,
-	}).data?.items[0];
+	const latest = liveOrLatest(
+		useQuery({
+			...recentRunsQueryOptions(project, name),
+			enabled: !readOnly,
+		}).data?.items,
+	);
 	const drafted = changeCount(useDraftRecord(project, name, !readOnly)) > 0;
 	const renaming =
 		useIsMutating({
