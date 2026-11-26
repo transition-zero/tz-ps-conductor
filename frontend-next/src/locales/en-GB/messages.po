@@ -351,6 +351,10 @@ msgstr "{aggregate} of {what} across components, {shown}"
 msgid "{aggregate} of {what} by {x}"
 msgstr "{aggregate} of {what} by {x}"
 
+#: src/features/visualisation/utils.ts
+msgid "{aggregate} of {what}, {shown}"
+msgstr "{aggregate} of {what}, {shown}"
+
 #: src/features/map/map-filter-chip.tsx
 msgid "{bus} bus"
 msgstr "{bus} bus"

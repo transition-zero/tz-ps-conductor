@@ -17,10 +17,10 @@ import {
 import { Chart, type ChartWindow, timeQuery } from "@/components/chart";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
+import { useRefreshRetired } from "@/features/networks/use-refresh-retired";
 import { typeLabel } from "@/features/networks/utils";
 import { ZOOM_PAUSE } from "@/features/visualisation/constants";
 import { useNearViewport } from "@/features/visualisation/use-near-viewport";
-import { useRefreshRetired } from "@/features/visualisation/use-refresh-retired";
 import {
 	answeredResolution,
 	type ChartSettings,
@@ -85,7 +85,6 @@ export function ChartCard({
 	const [width, setWidth] = useState(0);
 	useLayoutEffect(() => {
 		if (body === null) return;
-		setWidth(body.getBoundingClientRect().width);
 		const observer = new ResizeObserver(([entry]) => {
 			if (entry) setWidth(entry.contentRect.width);
 		});
@@ -94,6 +93,7 @@ export function ChartCard({
 	}, [body]);
 
 	const [asked, setAsked] = useState<ChartWindow | null>(null);
+	const [shown, setShown] = useState<ChartWindow | null>(null);
 	const noSnapshots = overTime && period.length === 0;
 	const ready = near && !noSnapshots && (!overTime || width > 0);
 	const request = (window: ChartWindow | null) =>
@@ -119,6 +119,7 @@ export function ChartCard({
 	const pause = useRef<ReturnType<typeof setTimeout>>(undefined);
 	useEffect(() => () => clearTimeout(pause.current), []);
 	const onWindowChange = useCallback((window: ChartWindow | null) => {
+		setShown(window);
 		clearTimeout(pause.current);
 		pause.current = setTimeout(() => {
 			if (window === null || !covers(held.current, window)) setAsked(window);
@@ -129,33 +130,41 @@ export function ChartCard({
 		() => query.data && chartView(i18n, query.data, settings, period, carriers),
 		[i18n, query.data, settings, period, carriers],
 	);
-	const silhouette = useMemo(
-		() =>
-			whole.data &&
-			chartView(i18n, whole.data, settings, period, carriers).silhouette,
+	const wholeView = useMemo(
+		() => whole.data && chartView(i18n, whole.data, settings, period, carriers),
 		[i18n, whole.data, settings, period, carriers],
 	);
+	const refreshing = useRefreshRetired(project, name, current, query.error);
+	const error = refreshing ? null : query.error;
 
-	const drawn = view && !query.isError && !view.empty ? view : undefined;
+	const drawn = view && error === null && !view.empty ? view : undefined;
 	// A zoom that fails or holds nothing keeps the last chart, and with it Reset zoom.
 	const last = useRef<ChartView>(undefined);
 	if (drawn) last.current = drawn;
 	const kept = drawn ?? (asked === null ? undefined : last.current);
+	// A window beyond the slice held draws from the whole period until its own slice lands.
+	const target = shown ?? { offset: 0, length: period.length };
+	const slice = kept?.time;
+	const beyond =
+		slice != null &&
+		(slice.offset > target.offset ||
+			slice.offset + slice.limit < target.offset + target.length);
+	const chart = near ? ((beyond ? wholeView : undefined) ?? kept) : undefined;
 	const resolution = useMemo(
-		() => answeredResolution(period, kept?.time),
-		[period, kept?.time],
+		() => answeredResolution(period, chart?.time),
+		[period, chart?.time],
 	);
-	useRefreshRetired(project, name, current, query.error);
 
-	const problem = problemOf(query.error);
+	const problem = problemOf(error);
 	let state: ReactNode = null;
-	if (noSnapshots)
+	if (!near) state = <ChartCardLoading title={title} />;
+	else if (noSnapshots)
 		state = (
 			<ChartCardState title={t`Nothing to chart`}>
 				{t`This network has no snapshots.`}
 			</ChartCardState>
 		);
-	else if (view?.empty && !query.isError)
+	else if (view?.empty && error === null)
 		state = (
 			<ChartCardState title={t`Nothing to chart`}>
 				{t`No component gives this formula a value.`}
@@ -173,27 +182,17 @@ export function ChartCard({
 				{problem.detail}
 			</ChartCardState>
 		);
-	else if (query.isError)
+	else if (error !== null)
 		state = (
 			<div className="flex min-h-64 items-center justify-center">
 				<ReadFailed
-					error={query.error}
+					error={error}
 					onRetry={() => void query.refetch()}
 					className="items-center text-center"
 				/>
 			</div>
 		);
-	else if (!kept)
-		state = (
-			<div
-				role="status"
-				aria-label={t`Loading ${title}`}
-				className="flex h-70 flex-col gap-3"
-			>
-				<Skeleton className="w-full flex-1 bg-foreground/8" />
-				<Skeleton className="h-3 w-1/2 bg-foreground/8" />
-			</div>
-		);
+	else if (!chart) state = <ChartCardLoading title={title} />;
 
 	const count = network.component_counts?.[componentType?.token ?? ""];
 	return (
@@ -228,23 +227,23 @@ export function ChartCard({
 				data-slot="chart-card-body"
 				className="flex min-w-0 flex-col gap-2 p-4"
 			>
-				{kept ? (
+				{chart ? (
 					<Chart
 						type={settings.type}
 						title={title}
-						{...kept.props}
-						height={kept.props.facets ? undefined : HEIGHT}
+						{...chart.props}
+						height={chart.props.facets ? undefined : HEIGHT}
 						period={overTime ? period : undefined}
-						silhouette={overTime ? silhouette : undefined}
+						silhouette={overTime ? wholeView?.silhouette : undefined}
 						onWindowChange={overTime ? onWindowChange : undefined}
 					/>
 				) : (
 					state
 				)}
-				{kept && state}
-				{kept && (
+				{chart && state}
+				{chart && (
 					<div className="flex min-w-0 flex-col gap-0.5 text-muted-foreground text-xs">
-						{limitTexts(i18n, kept.keys).map((line) => (
+						{limitTexts(i18n, chart.keys).map((line) => (
 							<span key={line}>{line}</span>
 						))}
 						<p
@@ -257,6 +256,20 @@ export function ChartCard({
 				)}
 			</div>
 		</section>
+	);
+}
+
+function ChartCardLoading({ title }: { title: string }) {
+	const { t } = useLingui();
+	return (
+		<div
+			role="status"
+			aria-label={t`Loading ${title}`}
+			className="flex h-70 flex-col gap-3"
+		>
+			<Skeleton className="w-full flex-1 bg-foreground/8" />
+			<Skeleton className="h-3 w-1/2 bg-foreground/8" />
+		</div>
 	);
 }
 

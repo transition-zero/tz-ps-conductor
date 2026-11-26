@@ -117,9 +117,11 @@ export function captionOf(
 	const aggregate = i18n._(AGGREGATES[settings.aggregate]);
 	const shown = i18n._(RESOLUTIONS[resolution]);
 	let caption =
-		x === "time"
-			? i18n._(msg`${aggregate} of ${what} across components, ${shown}`)
-			: i18n._(msg`${aggregate} of ${what} by ${x}`);
+		x !== "time"
+			? i18n._(msg`${aggregate} of ${what} by ${x}`)
+			: colour === "component"
+				? i18n._(msg`${aggregate} of ${what}, ${shown}`)
+				: i18n._(msg`${aggregate} of ${what} across components, ${shown}`);
 	if (colour !== null) caption += i18n._(msg`, coloured by ${colour}`);
 	if (facet !== null) caption += i18n._(msg`, per ${facet}`);
 	return caption;
@@ -218,9 +220,15 @@ export function chartView(
 			}),
 			...(key.has_other ? [other] : []),
 		];
-		return named.map((label, index) =>
-			named.indexOf(label) === index ? label : `${label} (${index + 1})`,
-		);
+		const taken = new Set<string>(key.has_other ? [other] : []);
+		return named.map((label, index) => {
+			if (key.has_other && index === named.length - 1) return label;
+			let unique = label;
+			for (let count = 2; taken.has(unique); count++)
+				unique = `${label} (${count})`;
+			taken.add(unique);
+			return unique;
+		});
 	};
 	const coloursOf = (key: GroupKey | undefined) => {
 		const count = key ? key.values.length + (key.has_other ? 1 : 0) : 1;

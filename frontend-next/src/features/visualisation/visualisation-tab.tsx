@@ -11,10 +11,10 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useMemo } from "react";
 import { ReadFailed } from "@/features/networks/read-failed";
+import { useRefreshRetired } from "@/features/networks/use-refresh-retired";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import { ChartCard } from "@/features/visualisation/chart-card";
 import { DEFAULT_CHARTS } from "@/features/visualisation/constants";
-import { useRefreshRetired } from "@/features/visualisation/use-refresh-retired";
 import {
 	availableCharts,
 	type ChartSettings,
@@ -65,6 +65,7 @@ function VisualisationTabCharts({
 	const charts: readonly ChartSettings[] =
 		framework.toLowerCase() === "pypsa" ? DEFAULT_CHARTS : [];
 	const solved = network.results_run_id != null;
+	const holdsCarriers = charts.length > 0 && (counts.carriers ?? 0) > 0;
 	const summaries = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(framework),
 		enabled: charts.length > 0,
@@ -92,9 +93,9 @@ function VisualisationTabCharts({
 			"carriers",
 			network.version_id == null ? undefined : { version: network.version_id },
 		),
-		enabled: (counts.carriers ?? 0) > 0,
+		enabled: holdsCarriers,
 	});
-	useRefreshRetired(project, name, current, carriers.error);
+	const refreshing = useRefreshRetired(project, name, current, carriers.error);
 	const looks = useMemo(
 		() => carrierLooks(carriers.data?.items ?? []),
 		[carriers.data],
@@ -104,9 +105,9 @@ function VisualisationTabCharts({
 		summaries,
 		...descriptions,
 		...(solved ? [capabilities, measures] : []),
-		...((counts.carriers ?? 0) > 0 ? [carriers] : []),
+		...(holdsCarriers ? [carriers] : []),
 	];
-	const failed = reads.filter((read) => read.isError);
+	const failed = refreshing ? [] : reads.filter((read) => read.isError);
 	if (charts.length === 0) return null;
 	if (failed.length > 0)
 		return (
