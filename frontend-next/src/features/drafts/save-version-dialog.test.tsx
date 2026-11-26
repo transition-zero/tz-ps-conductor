@@ -2412,8 +2412,8 @@ async function openSeriesSave() {
 	return openSave();
 }
 
-// Save version is off while a series cell is not a number, so the dialog is opened as
-// it is when such a cell arrives from another tab after it opened.
+// Save version is off while a series cell is not a number; the dialog still refuses such
+// a cell when opened directly.
 async function openSeriesSaveAnyway() {
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,

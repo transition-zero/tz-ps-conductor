@@ -20,7 +20,11 @@ import {
 	type EntryKey,
 	findEntry,
 } from "@/features/drafts/draft";
-import { type DraftRecord, seriesPart } from "@/features/drafts/record";
+import {
+	componentPart,
+	type DraftRecord,
+	seriesPart,
+} from "@/features/drafts/record";
 import {
 	byComponent,
 	type ChangedSeries,
@@ -28,6 +32,7 @@ import {
 	editedSeries,
 	extendedFloat,
 	fallbackOf,
+	readValue,
 	type SeriesAddress,
 	type SeriesCells,
 	type SeriesDraft,
@@ -284,6 +289,29 @@ export type DraftPatch =
 // its fallback from the create; one it deletes is left out. A series the edits leave
 // as held is not sent, and one it removes is sent as `null`. The held values are read
 // afresh: a cached copy can predate the base, and the If-Match would not catch it.
+// Save sends no series of a component the draft deletes, itself or by a cascade.
+const seriesKept = (
+	components: Draft | undefined,
+	type: string,
+	component: string,
+) =>
+	components === undefined ||
+	deletedBy(components, { type, name: component }) === undefined;
+
+/** The draft's series cells that are not numbers, which keep Save off; Save skips a deleted component's. */
+export const invalidCells = (record: DraftRecord | undefined): number =>
+	changedSeries(seriesPart(record))
+		.filter(({ type, component }) =>
+			seriesKept(componentPart(record), type, component),
+		)
+		.reduce(
+			(count, { cells }) =>
+				count +
+				Object.values(cells).filter((text) => readValue(text) === undefined)
+					.length,
+			0,
+		);
+
 export async function draftPatch(
 	queryClient: QueryClient,
 	{
@@ -325,9 +353,7 @@ export async function draftPatch(
 					: [],
 			),
 		);
-		const kept = (component: string) =>
-			components === undefined ||
-			deletedBy(components, { type, name: component }) === undefined;
+		const kept = (component: string) => seriesKept(components, type, component);
 		const fields = gridFields(
 			description,
 			[

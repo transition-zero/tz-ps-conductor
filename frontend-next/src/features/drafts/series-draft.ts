@@ -372,13 +372,3 @@ export function editedSeries(
 	}
 	return values;
 }
-
-// Save stays off while any is counted.
-export const invalidCells = (draft: SeriesDraft | undefined): number =>
-	changedSeries(draft).reduce(
-		(count, { cells }) =>
-			count +
-			Object.values(cells).filter((text) => readValue(text) === undefined)
-				.length,
-		0,
-	);

@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model";
-import { createContext, use } from "react";
+import { createContext, use, useState } from "react";
 import type { CellRange, DataGridEditorProps } from "@/components/data-grid";
 import { TextCellEditor } from "@/features/components/text-cell-editor";
 
@@ -33,7 +33,9 @@ export function SeriesValueEditor({
 	typed,
 }: DataGridEditorProps<SeriesValueRow>) {
 	const { t } = useLingui();
-	const editing = use(SeriesValueEditingContext);
+	// The writes of the version and axis shown when the edit began, so a newer version
+	// shown before it lands does not take it by position.
+	const [editing] = useState(use(SeriesValueEditingContext));
 	if (editing === undefined) return null;
 	const { attribute, write, set, retry } = editing;
 	const label = row.label;

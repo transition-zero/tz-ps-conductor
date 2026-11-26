@@ -233,7 +233,9 @@ msgid "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. 
 msgstr "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
 
 #. placeholder {0}: result.count
+#. placeholder {0}: taken.length
 #: src/features/constraints/custom-constraints.tsx
+#: src/features/series/series-panel.tsx
 msgid "{0, plural, one {Pasted into # cell} other {Pasted into # cells}}"
 msgstr "{0, plural, one {Pasted into # cell} other {Pasted into # cells}}"
 
@@ -796,6 +798,7 @@ msgstr "{dropped, plural, one {# more warning was not kept; the server log holds
 
 #: src/features/components/use-range-writes.tsx
 #: src/features/constraints/custom-constraints.tsx
+#: src/features/series/series-panel.tsx
 msgid "{dropped, plural, one {# pasted cell past the grid's edge left out.} other {# pasted cells past the grid's edge left out.}}"
 msgstr "{dropped, plural, one {# pasted cell past the grid's edge left out.} other {# pasted cells past the grid's edge left out.}}"
 

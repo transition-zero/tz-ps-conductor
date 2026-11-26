@@ -3,6 +3,7 @@ import {
 	addressed,
 	byComponent,
 	changedSeries,
+	matchAxis,
 	readValue,
 	type SeriesAddress,
 	type SeriesCells,
@@ -29,6 +30,12 @@ function withSeries(
 	);
 }
 
+// A draft on another axis takes no edit by position; one that predates the axis check
+// is taken as it is.
+const otherAxis = (part: SeriesDraft, axis: AxisFingerprint) =>
+	part.baseAxis?.digest !== undefined &&
+	matchAxis(part.baseAxis, axis) === "changed";
+
 // A number is kept as its shortest text, anything else as typed, trimmed.
 export const cellText = (text: string): string => {
 	const value = readValue(text);
@@ -46,7 +53,10 @@ export function withCells(
 	axis: AxisFingerprint,
 ): SeriesDraft {
 	const held = seriesAt(part.changes, at);
-	if (Object.entries(cells).every(([index, text]) => held?.[index] === text))
+	if (
+		otherAxis(part, axis) ||
+		Object.entries(cells).every(([index, text]) => held?.[index] === text)
+	)
 		return part;
 	return {
 		...part,
@@ -60,9 +70,11 @@ export function withoutCells(
 	part: SeriesDraft,
 	at: SeriesAddress,
 	indices: readonly string[],
+	axis: AxisFingerprint,
 ): SeriesDraft {
 	const held = seriesAt(part.changes, at);
 	if (
+		otherAxis(part, axis) ||
 		held === undefined ||
 		!indices.some((index) => Object.hasOwn(held, index))
 	)

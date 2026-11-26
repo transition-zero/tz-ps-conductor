@@ -27,7 +27,6 @@ import {
 	editedSeries,
 	extendedFloat,
 	fallbackOf,
-	invalidCells,
 	matchAxis,
 	readValue,
 	type SeriesAddress,
@@ -37,6 +36,7 @@ import {
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
 import { useVersionNumber } from "@/features/drafts/use-version-number";
+import { invalidCells } from "@/features/drafts/utils";
 import { axisStep } from "@/features/networks/time-axis/timesteps";
 import { shortId } from "@/features/runs/utils";
 import { cellText } from "@/features/series/cell-edits";
@@ -74,6 +74,7 @@ import {
 import { ChevronDown, CircleAlertIcon, Download } from "@/ui/icons";
 import { ScrollArea } from "@/ui/scroll-area";
 import { Skeleton } from "@/ui/skeleton";
+import { toast } from "@/ui/toast";
 
 export interface SeriesPanelProps {
 	project: string;
@@ -182,14 +183,13 @@ export function SeriesPanel({
 	const labels =
 		read.data?.timesteps ?? (savedSteps === undefined ? timesteps : undefined);
 	// A draft's edits are by position, so they hold only on the axis they were made on.
-	const applies = useMemo(
-		() =>
-			draft !== undefined &&
-			labels !== undefined &&
-			(draft.base === version ||
-				matchAxis(draft.axis, axisFingerprint(labels)) === "same"),
-		[draft, labels, version],
-	);
+	const applies =
+		draft !== undefined &&
+		labels !== undefined &&
+		(draft.base === version ||
+			matchAxis(draft.axis, axisFingerprint(labels)) === "same");
+	const base = part?.baseVersion ?? record?.baseVersion;
+	const writable = !readOnly && (base === undefined || base === version);
 	const stale = draft !== undefined && savedSteps === undefined && !applies;
 	const shown = useMemo(() => {
 		if (labels === undefined) return undefined;
@@ -232,14 +232,17 @@ export function SeriesPanel({
 		address,
 		labels: labels ?? timesteps ?? NO_LABELS,
 	});
+	const cells = applies ? draft?.cells : undefined;
 	const bad = useMemo(
 		(): BadCell[] =>
-			Object.entries(draft?.cells ?? {})
+			Object.entries(cells ?? {})
 				.filter(([, text]) => readValue(text) === undefined)
 				.map(([index, text]) => ({ index: Number(index), text })),
-		[draft],
+		[cells],
 	);
-	const elsewhere = readOnly ? 0 : invalidCells(part) - bad.length;
+	const elsewhere = readOnly
+		? 0
+		: Math.max(0, invalidCells(record) - bad.length);
 
 	const unitPart = field.unit === null ? [] : [field.unit];
 	const steps = shown?.length ?? savedSteps ?? timesteps?.length ?? 0;
@@ -330,11 +333,13 @@ export function SeriesPanel({
 						field={field}
 						labels={labels}
 						values={shown}
-						cells={draft?.cells}
+						cells={cells}
+						saved={saved}
+						replaced={applies && draft?.values !== undefined}
 						fallback={fallback}
 						bad={bad}
 						elsewhere={elsewhere}
-						writes={readOnly ? undefined : writes}
+						writes={writable ? writes : undefined}
 						statistics={statistics}
 						chartSeries={chartSeries}
 						fileName={`${component}-${field.name}`}
@@ -354,6 +359,8 @@ function SeriesPanelBody({
 	labels,
 	values,
 	cells,
+	saved,
+	replaced,
 	fallback,
 	bad,
 	elsewhere,
@@ -370,6 +377,8 @@ function SeriesPanelBody({
 	labels: readonly string[];
 	values: readonly (ExtendedFloat | undefined)[];
 	cells: SeriesCells | undefined;
+	saved: readonly ExtendedFloat[] | undefined;
+	replaced: boolean;
 	fallback: ExtendedFloat | undefined;
 	bad: readonly BadCell[];
 	elsewhere: number;
@@ -441,6 +450,8 @@ function SeriesPanelBody({
 							labels={labels}
 							values={values}
 							cells={cells}
+							saved={saved}
+							replaced={replaced}
 							fallback={fallback}
 							writes={writes}
 							focusCell={goTo}
@@ -519,6 +530,8 @@ export function SeriesPanelValues({
 	labels,
 	values,
 	cells = NO_CELLS,
+	saved,
+	replaced = false,
 	fallback,
 	writes,
 	focusCell,
@@ -530,6 +543,9 @@ export function SeriesPanelValues({
 	values: readonly (ExtendedFloat | undefined)[];
 	// The draft's typed cells, by timestep index.
 	cells?: SeriesCells;
+	saved?: readonly ExtendedFloat[];
+	// Whether the draft replaces the whole series, under its typed cells.
+	replaced?: boolean;
 	// What Clear writes: the static value.
 	fallback?: ExtendedFloat;
 	// Absent where the series is read-only.
@@ -588,11 +604,32 @@ export function SeriesPanelValues({
 			set: (range: CellRange, text: string) => fill(steps(range), text),
 			steps,
 			fill,
+			// Revert puts back the saved value: a typed cell goes, and over a whole series the
+			// draft replaces, the saved value is written in its place.
 			reverted: (range: CellRange) =>
-				steps(range).filter((id) => Object.hasOwn(cells, id)),
-			revert: writes.revert,
+				steps(range).filter(
+					(id) =>
+						Object.hasOwn(cells, id) ||
+						(replaced &&
+							saved?.[Number(id)] !== undefined &&
+							shown.current[Number(id)]?.value !== saved[Number(id)]),
+				),
+			revert: (ids: readonly string[]) => {
+				const back = replaced
+					? Object.fromEntries(
+							ids.flatMap((id) => {
+								const value = saved?.[Number(id)];
+								return value === undefined ? [] : [[id, String(value)]];
+							}),
+						)
+					: {};
+				writes.revert(
+					ids.filter((id) => !Object.hasOwn(back, id)),
+					back,
+				);
+			},
 		};
-	}, [writes, field.name, cells]);
+	}, [writes, field.name, cells, replaced, saved]);
 	const columns = useMemo(
 		(): DataGridColumn<SeriesValueRow>[] => [
 			{
@@ -640,7 +677,7 @@ export function SeriesPanelValues({
 		],
 		[field.name, field.unit, t, i18n, editable],
 	);
-	const clearText = fallback === undefined ? "" : String(fallback);
+	const clearText = fallback === undefined ? undefined : String(fallback);
 	const menu =
 		editing &&
 		((own: DataGridOwnMenuItems, range: CellRange | undefined) => {
@@ -657,7 +694,13 @@ export function SeriesPanelValues({
 				[
 					...(own.clear === undefined
 						? []
-						: [{ ...own.clear, label: t`Clear to the static value` }]),
+						: [
+								{
+									...own.clear,
+									label: t`Clear to the static value`,
+									disabled: own.clear.disabled || clearText === undefined,
+								},
+							]),
 					...(reverted.length === 0
 						? []
 						: [
@@ -687,21 +730,35 @@ export function SeriesPanelValues({
 					onFocusCellUsed={onFocusCellUsed}
 					{...(editing && {
 						cellRange: true,
-						onCellRangeClear: (range: CellRange) =>
-							editing.fill(editing.steps(range), clearText),
+						onCellRangeClear: (range: CellRange) => {
+							if (clearText !== undefined)
+								editing.fill(editing.steps(range), clearText);
+						},
 						onCellRangeFillDown: (range: CellRange) => {
 							const [first, ...below] = editing.steps(range);
 							const top =
 								first === undefined ? undefined : shown.current[Number(first)];
 							if (top !== undefined) editing.fill(below, top.text);
 						},
-						onPaste: (pasted: PastedCell[]) => {
+						onPaste: (pasted: PastedCell[], dropped: number) => {
 							const taken = pasted.filter(({ colId }) => colId === VALUE);
 							const changed = editing.write(
 								Object.fromEntries(
 									taken.map(({ rowId, text }) => [rowId, unguardFormula(text)]),
 								),
 							);
+							if (dropped > 0)
+								toast.add({
+									title: plural(taken.length, {
+										one: "Pasted into # cell",
+										other: "Pasted into # cells",
+									}),
+									description: plural(dropped, {
+										one: "# pasted cell past the grid's edge left out.",
+										other: "# pasted cells past the grid's edge left out.",
+									}),
+									type: "warning",
+								});
 							return {
 								cells: taken.map(({ rowId, colId }) => ({ rowId, colId })),
 								wrote: Object.keys(changed).length > 0,
