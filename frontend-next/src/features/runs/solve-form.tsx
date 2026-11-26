@@ -139,6 +139,13 @@ export function SolveForm({
 	const latest = useQuery(latestRunQueryOptions(project, name));
 	const n = version.data?.version_number;
 	const declared = methods.data?.items;
+	const settled =
+		(declared !== undefined || methods.isError) &&
+		(latest.data !== undefined || latest.isError);
+	// A refetch of a read that failed with no data goes back to pending, as when
+	// another view of it mounts: unmounting the form then would drop its alert.
+	const [drawn, setDrawn] = useState(settled);
+	if (settled && !drawn) setDrawn(true);
 
 	return (
 		<>
@@ -153,8 +160,7 @@ export function SolveForm({
 					)}
 				</DialogHeader>
 			)}
-			{(declared === undefined && !methods.isError) ||
-			(latest.data === undefined && !latest.isError) ? (
+			{!drawn ? (
 				<div className="flex flex-col gap-4">
 					{saveFirst?.fields}
 					<Skeleton className="h-14" />
