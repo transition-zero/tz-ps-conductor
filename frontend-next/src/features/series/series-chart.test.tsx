@@ -6,6 +6,7 @@ import {
 	type SeriesChartProps,
 } from "@/features/series/series-chart";
 import {
+	fireEvent,
 	renderWithQuery as render,
 	screen,
 	userEvent,
@@ -13,6 +14,7 @@ import {
 } from "@/test/render";
 
 const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
 
 function hours(count: number, from = "2019-01-01T00:00:00Z") {
 	const start = Date.parse(from);
@@ -23,7 +25,7 @@ function hours(count: number, from = "2019-01-01T00:00:00Z") {
 
 const YEAR = hours(8760);
 const WEEK = hours(168);
-const DRAFT = "var(--brand)";
+const DRAFT = "var(--chart-1)";
 const EDITED = "var(--warning)";
 const SAVED = "var(--foreground-faint)";
 
@@ -46,17 +48,40 @@ function plot() {
 	return screen.getByRole("img", { name: "p_max_pu of Z1_1 wind" });
 }
 
-const linesOf = (colour: string) => [
-	...plot().querySelectorAll(`path[stroke="${colour}"]`),
-];
+const solidLinesOf = (colour: string) =>
+	[...plot().querySelectorAll(`path[stroke="${colour}"]`)].filter(
+		(path) => !path.getAttribute("stroke-dasharray"),
+	);
+const dashedLinesOf = (colour: string) =>
+	[...plot().querySelectorAll(`path[stroke="${colour}"]`)].filter((path) =>
+		path.getAttribute("stroke-dasharray"),
+	);
 const bandOf = (colour: string) =>
 	plot().querySelector(`path[fill="${colour}"]`);
+const numbersIn = (path: Element | null | undefined) =>
+	((path?.getAttribute("d") ?? "").match(/-?\d+(\.\d+)?/g) ?? []).map(Number);
 const pointsIn = (path: Element | null | undefined) =>
-	((path?.getAttribute("d") ?? "").match(/-?\d+(\.\d+)?/g) ?? []).length / 2;
-const ticks = () =>
-	[...plot().querySelectorAll("text")].map((text) => text.textContent);
+	numbersIn(path).length / 2;
+const ysIn = (path: Element | null | undefined) =>
+	numbersIn(path).filter((_, index) => index % 2 === 1);
+const marksOf = (colour: string) =>
+	plot().querySelectorAll(`[stroke="${colour}"], [fill="${colour}"]`).length;
+const legend = () =>
+	screen
+		.queryAllByRole("button", { pressed: true })
+		.concat(screen.queryAllByRole("button", { pressed: false }))
+		.map((button) => button.textContent);
+const readout = () =>
+	within(screen.getByRole("status"))
+		.queryAllByRole("listitem")
+		.map((row) => row.textContent);
 
-test("8,760 hours on a plot about 540 pixels wide draw one bucket a day, each with its minimum and maximum", () => {
+async function hoverPosition(position: number) {
+	plot().focus();
+	if (position > 0) await userEvent.keyboard(`{ArrowRight>${position}/}`);
+}
+
+test("8,760 hours on a plot about 540 pixels wide draw one bucket a day, its band above and below its mean", () => {
 	// Act
 	renderSeries({
 		labels: YEAR,
@@ -64,10 +89,12 @@ test("8,760 hours on a plot about 540 pixels wide draw one bucket a day, each wi
 	});
 
 	// Assert
-	const [line] = linesOf(DRAFT);
+	const [line] = solidLinesOf(DRAFT);
+	const band = bandOf(DRAFT);
 	expect(pointsIn(line)).toBe(365);
-	expect(pointsIn(bandOf(DRAFT))).toBe(2 * 365);
-	expect(ticks()).toEqual(expect.arrayContaining(["0", "25"]));
+	expect(pointsIn(band)).toBe(2 * 365);
+	expect(Math.min(...ysIn(band))).toBeLessThan(Math.min(...ysIn(line)) - 20);
+	expect(Math.max(...ysIn(band))).toBeGreaterThan(Math.max(...ysIn(line)) + 20);
 });
 
 test("8,760 hours on a narrower plot draw one bucket a week", () => {
@@ -79,10 +106,53 @@ test("8,760 hours on a narrower plot draw one bucket a week", () => {
 	});
 
 	// Assert
-	expect(pointsIn(linesOf(DRAFT)[0])).toBe(53);
+	expect(pointsIn(solidLinesOf(DRAFT)[0])).toBe(53);
 });
 
-test("a one-hour spike and a one-hour dip show in the band", () => {
+test("a card made wider draws finer buckets", () => {
+	// Arrange
+	const series = [{ label: "Z1_1 wind", saved: YEAR.map(() => 0.5) }];
+	const { rerender } = renderSeries({ labels: YEAR, series, width: 300 });
+	expect(pointsIn(solidLinesOf(DRAFT)[0])).toBe(53);
+
+	// Act
+	stubPlotRect(600, 280);
+	rerender(
+		<SeriesChart
+			title="p_max_pu of Z1_1 wind"
+			unit="p.u."
+			labels={YEAR}
+			series={series}
+			width={600}
+			height={280}
+		/>,
+	);
+
+	// Assert
+	expect(pointsIn(solidLinesOf(DRAFT)[0])).toBe(365);
+});
+
+test("thirty years of days on a narrow plot still draw no more points than the plot is wide", () => {
+	// Arrange
+	const start = Date.parse("2000-01-01T00:00:00Z");
+	const days = Array.from({ length: 10_958 }, (_, index) =>
+		new Date(start + index * DAY).toISOString().slice(0, 10),
+	);
+
+	// Act
+	renderSeries({
+		labels: days,
+		series: [{ label: "Z1_1 wind", saved: days.map((_, day) => day % 9) }],
+		width: 300,
+	});
+
+	// Assert
+	const points = pointsIn(solidLinesOf(DRAFT)[0]);
+	expect(points).toBeGreaterThan(100);
+	expect(points).toBeLessThanOrEqual(240);
+});
+
+test("a one-hour spike and a one-hour dip draw in the band, well beyond the daily mean", () => {
 	// Act
 	renderSeries({
 		labels: YEAR,
@@ -97,7 +167,10 @@ test("a one-hour spike and a one-hour dip show in the band", () => {
 	});
 
 	// Assert
-	expect(ticks()).toEqual(expect.arrayContaining(["1k", "-500"]));
+	const line = ysIn(solidLinesOf(DRAFT)[0]);
+	const band = ysIn(bandOf(DRAFT));
+	expect(Math.min(...band)).toBeLessThan(Math.min(...line) - 100);
+	expect(Math.max(...band)).toBeGreaterThan(Math.max(...line) + 50);
 });
 
 test("labels that are not dates still draw no more points than the plot is wide", () => {
@@ -108,7 +181,7 @@ test("labels that are not dates still draw no more points than the plot is wide"
 	});
 
 	// Assert
-	const points = pointsIn(linesOf(DRAFT)[0]);
+	const points = pointsIn(solidLinesOf(DRAFT)[0]);
 	expect(points).toBeGreaterThan(100);
 	expect(points).toBeLessThanOrEqual(540);
 	expect(bandOf(DRAFT)).not.toBeNull();
@@ -119,7 +192,7 @@ test("a week of hours draws each hour, with no band", () => {
 	renderSeries();
 
 	// Assert
-	expect(pointsIn(linesOf(DRAFT)[0])).toBe(168);
+	expect(pointsIn(solidLinesOf(DRAFT)[0])).toBe(168);
 	expect(bandOf(DRAFT)).toBeNull();
 });
 
@@ -135,8 +208,44 @@ test("zooming a year to a week draws each hour of it", async () => {
 	setDate("To", "2019-01-07T23:00");
 
 	// Assert
-	expect(pointsIn(linesOf(DRAFT)[0])).toBe(168);
+	expect(pointsIn(solidLinesOf(DRAFT)[0])).toBe(168);
 	expect(bandOf(DRAFT)).toBeNull();
+});
+
+test("a window over a leap day reduces each of its days, from its first to its last", async () => {
+	// Arrange
+	const twoYears = hours(17_544);
+	renderSeries({
+		labels: twoYears,
+		series: [
+			{
+				label: "Z1_1 wind",
+				saved: twoYears.map((_, hour) => Math.floor(hour / 24)),
+			},
+		],
+	});
+	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
+	setDate("To", "2020-03-31T23:00");
+	setDate("From", "2020-02-01T00:00");
+	await userEvent.keyboard("{Escape}");
+
+	// Act
+	await hoverPosition(0);
+
+	// Assert
+	expect(pointsIn(solidLinesOf(DRAFT)[0])).toBe(60);
+	const status = screen.getByRole("status");
+	expect(within(status).getByText("1 Feb 2020")).toBeInTheDocument();
+	expect(readout()).toEqual(["Z1_1 wind396p.u."]);
+
+	// Act
+	fireEvent.pointerMove(plot(), { clientX: 586, clientY: 120 });
+
+	// Assert
+	expect(
+		within(screen.getByRole("status")).getByText("31 Mar 2020"),
+	).toBeInTheDocument();
+	expect(readout()).toEqual(["Z1_1 wind455p.u."]);
 });
 
 const EDITS = Object.fromEntries(
@@ -156,21 +265,18 @@ test("an edited stretch draws in amber over the saved line, dashed, with a gap i
 	});
 
 	// Assert
-	expect(linesOf(DRAFT)).toHaveLength(2);
-	const [edited] = linesOf(EDITED);
+	expect(solidLinesOf(DRAFT)).toHaveLength(2);
+	const [edited] = solidLinesOf(EDITED);
 	expect(pointsIn(edited)).toBe(8);
-	expect(edited?.getAttribute("stroke-dasharray")).toBeFalsy();
-	const [saved] = linesOf(SAVED);
+	const [saved] = dashedLinesOf(SAVED);
 	expect(pointsIn(saved)).toBe(8);
-	expect(saved?.getAttribute("stroke-dasharray")).toBeTruthy();
-	expect(
-		screen.getAllByRole("button", { pressed: true }).map((b) => b.textContent),
-	).toEqual(expect.arrayContaining(["Draft", "Edited", "Saved"]));
+	expect(legend()).toEqual(
+		expect.arrayContaining(["Draft", "Edited", "Saved"]),
+	);
 });
 
 test("the readout gives the edited and the saved value at an edited hour", async () => {
 	// Arrange
-	const user = userEvent.setup();
 	renderSeries({
 		series: [
 			{
@@ -180,34 +286,53 @@ test("the readout gives the edited and the saved value at an edited hour", async
 			},
 		],
 	});
-	plot().focus();
 
 	// Act
-	await user.keyboard("{ArrowRight}");
+	await hoverPosition(1);
 
 	// Assert
-	const rows = within(screen.getByRole("status"))
-		.getAllByRole("listitem")
-		.map((row) => row.textContent);
-	expect(rows).toEqual(["Edited0.9p.u.", "Saved0.5p.u."]);
+	expect(readout()).toEqual(["Edited0.9p.u.", "Saved0.5p.u."]);
 });
 
-test("an edit inside a reduced year draws its day in amber", () => {
+test("the readout gives only the draft value at the hour beside an edited stretch", async () => {
+	// Arrange
+	renderSeries({
+		series: [
+			{
+				label: "Z1_1 wind",
+				saved: WEEK.map(() => 0.5),
+				draft: { cells: EDITS },
+			},
+		],
+	});
+
 	// Act
+	await hoverPosition(99);
+
+	// Assert
+	expect(readout()).toEqual(["Draft0.5p.u."]);
+});
+
+test("an edit inside a reduced year draws its day in amber, its mean in the readout", async () => {
+	// Arrange
 	renderSeries({
 		labels: YEAR,
 		series: [
 			{
 				label: "Z1_1 wind",
 				saved: YEAR.map(() => 0.5),
-				draft: { cells: { "1000": "0.9" } },
+				draft: { cells: { "1000": "0.98" } },
 			},
 		],
 	});
 
+	// Act
+	await hoverPosition(41);
+
 	// Assert
-	expect(pointsIn(linesOf(EDITED)[0])).toBe(3);
-	expect(pointsIn(linesOf(SAVED)[0])).toBe(3);
+	expect(pointsIn(solidLinesOf(EDITED)[0])).toBe(3);
+	expect(pointsIn(dashedLinesOf(SAVED)[0])).toBe(3);
+	expect(readout()).toEqual(["Edited0.52p.u.", "Saved0.5p.u."]);
 });
 
 test("a cell that is not a number keeps the saved value", () => {
@@ -223,8 +348,41 @@ test("a cell that is not a number keeps the saved value", () => {
 	});
 
 	// Assert
-	expect(linesOf(EDITED)).toHaveLength(0);
-	expect(linesOf(DRAFT)).toHaveLength(1);
+	expect(marksOf(EDITED)).toBe(0);
+	expect(solidLinesOf(DRAFT)).toHaveLength(1);
+});
+
+test("a cell with no timestep in its key edits nothing", () => {
+	// Act
+	renderSeries({
+		series: [
+			{
+				label: "Z1_1 wind",
+				saved: WEEK.map(() => 0.5),
+				draft: { cells: { "": "0.9", "1.5": "0.9", "-1": "0.9" } },
+			},
+		],
+	});
+
+	// Assert
+	expect(marksOf(EDITED)).toBe(0);
+});
+
+test("a cell edited to NaN leaves a gap in the line and marks its hour edited", () => {
+	// Act
+	renderSeries({
+		series: [
+			{
+				label: "Z1_1 wind",
+				saved: WEEK.map(() => 0.5),
+				draft: { cells: { "100": "NaN" } },
+			},
+		],
+	});
+
+	// Assert
+	expect(solidLinesOf(DRAFT)).toHaveLength(2);
+	expect(marksOf(EDITED)).toBeGreaterThan(0);
 });
 
 test("a series only the draft holds draws as one line, with nothing edited", () => {
@@ -239,8 +397,34 @@ test("a series only the draft holds draws as one line, with nothing edited", () 
 	});
 
 	// Assert
-	expect(linesOf(DRAFT)).toHaveLength(1);
-	expect(linesOf(EDITED)).toHaveLength(0);
+	expect(solidLinesOf(DRAFT)).toHaveLength(1);
+	expect(marksOf(EDITED)).toBe(0);
+});
+
+test("a hidden draft line stays hidden once the window leaves its edits", async () => {
+	// Arrange
+	renderSeries({
+		labels: YEAR,
+		series: [
+			{
+				label: "Z1_1 wind",
+				saved: YEAR.map(() => 0.5),
+				draft: { cells: { "1000": "0.9" } },
+			},
+		],
+	});
+	await userEvent.click(screen.getByRole("button", { name: "Draft" }));
+	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
+
+	// Act
+	setDate("To", "2019-01-07T23:00");
+
+	// Assert
+	expect(solidLinesOf(DRAFT)).toHaveLength(0);
+	expect(screen.getByRole("button", { name: "Z1_1 wind" })).toHaveAttribute(
+		"aria-pressed",
+		"false",
+	);
 });
 
 test("several series draw a line each in its own colour", () => {
@@ -253,26 +437,48 @@ test("several series draw a line each in its own colour", () => {
 	});
 
 	// Assert
-	expect(linesOf("var(--chart-1)")).toHaveLength(1);
-	expect(linesOf("var(--chart-2)")).toHaveLength(1);
-	expect(
-		screen.getAllByRole("button", { pressed: true }).map((b) => b.textContent),
-	).toEqual(["Z1_1 wind", "Z1_2 wind"]);
+	expect(solidLinesOf("var(--chart-1)")).toHaveLength(1);
+	expect(solidLinesOf("var(--chart-2)")).toHaveLength(1);
+	expect(legend()).toEqual(["Z1_1 wind", "Z1_2 wind"]);
+});
+
+test("several edited series draw each edit in its own colour over its saved line dashed, with one legend entry each", () => {
+	// Act
+	renderSeries({
+		series: [
+			{
+				label: "Z1_1 wind",
+				saved: WEEK.map(() => 0.5),
+				draft: { cells: EDITS },
+			},
+			{
+				label: "Z1_2 wind",
+				saved: WEEK.map(() => 0.3),
+				draft: { cells: { "20": "0.9" } },
+			},
+		],
+	});
+
+	// Assert
+	expect(marksOf(EDITED)).toBe(0);
+	expect(solidLinesOf("var(--chart-1)")).toHaveLength(1);
+	expect(solidLinesOf("var(--chart-2)")).toHaveLength(1);
+	expect(pointsIn(dashedLinesOf("var(--chart-1)")[0])).toBe(8);
+	expect(pointsIn(dashedLinesOf("var(--chart-2)")[0])).toBe(3);
+	expect(legend()).toEqual(["Z1_1 wind", "Z1_2 wind"]);
 });
 
 test("onHover reports the hovered bucket's first hour", async () => {
 	// Arrange
-	const user = userEvent.setup();
-	const onHover = vi.fn<(snapshot: number | null) => void>();
+	const onHover = vi.fn<(timestep: number | null) => void>();
 	renderSeries({
 		labels: YEAR,
 		series: [{ label: "Z1_1 wind", saved: YEAR.map(() => 0.5) }],
 		onHover,
 	});
-	plot().focus();
 
 	// Act
-	await user.keyboard("{ArrowRight}");
+	await hoverPosition(1);
 
 	// Assert
 	expect(onHover).toHaveBeenLastCalledWith(24);
