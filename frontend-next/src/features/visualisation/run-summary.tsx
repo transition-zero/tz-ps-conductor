@@ -53,7 +53,7 @@ export function RunSummary({
 	const seconds = run?.solve_seconds;
 	const snapshots = network.timesteps?.length ?? 0;
 	const objective = run?.objective;
-	// 4,716,000 as 4.716 × 10⁶, and 9,999,999 as 1 × 10⁷; under 100,000 as it is.
+	// 4,716,000 as 4.716 × 10⁶, 9,999,999 as 1 × 10⁷ and 0.0012 as 1.2 × 10⁻³; else as it is.
 	let power =
 		typeof objective === "number" && objective !== 0
 			? Math.floor(Math.log10(Math.abs(objective)))
@@ -103,7 +103,8 @@ export function RunSummary({
 			</div>
 			<div className="flex flex-wrap gap-5 rounded-xl border bg-card p-5 *:min-w-40 *:flex-1">
 				<RunSummaryFigure label={t`Objective`} pending={read.isPending}>
-					{typeof objective !== "number" ? undefined : power < 5 ? (
+					{typeof objective !== "number" ? undefined : power < 5 &&
+						power >= -2 ? (
 						i18n.number(objective, { maximumFractionDigits: 2 })
 					) : (
 						<>

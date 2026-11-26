@@ -236,3 +236,18 @@ test("an objective is rounded once, so 9,999,500 never shows as ten", async () =
 		),
 	);
 });
+
+test("an objective too small for two decimals shows in powers of ten, not as zero", async () => {
+	// Arrange
+	run = { ...run, objective: 0.0012 };
+
+	// Act
+	renderWithQuery(<RunSummary runId="run-1" network={network} />);
+
+	// Assert
+	await waitFor(async () =>
+		expect(await figure("Objective")).toHaveTextContent(
+			/^Objective1\.2 × 10-3$/,
+		),
+	);
+});

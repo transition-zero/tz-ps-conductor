@@ -26,7 +26,11 @@ import {
 	DrawerTitle,
 } from "@/ui/drawer";
 import { CheckIcon, SquareFunctionIcon, XIcon } from "@/ui/icons";
-import { InputGroup, InputGroupInput } from "@/ui/input-group";
+import {
+	InputGroup,
+	InputGroupInput,
+	InputGroupTextarea,
+} from "@/ui/input-group";
 import { ScrollArea } from "@/ui/scroll-area";
 import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
 
@@ -346,9 +350,10 @@ function FormulaPanelExpression({
 				</div>
 			}
 		>
-			<InputGroup className={BOXED}>
-				<InputGroupInput
+			<InputGroup className="h-auto min-h-11.5 rounded-lg">
+				<InputGroupTextarea
 					id={id}
+					rows={1}
 					readOnly={readOnly}
 					value={value}
 					spellCheck={false}
@@ -357,7 +362,7 @@ function FormulaPanelExpression({
 					aria-required={!readOnly || undefined}
 					aria-describedby={`${id}-check`}
 					onChange={(event) => onChange(event.target.value)}
-					className="px-3 font-mono"
+					className="min-h-0 px-3 py-3 font-mono"
 				/>
 			</InputGroup>
 		</FloatingField>

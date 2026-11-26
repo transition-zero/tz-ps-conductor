@@ -628,8 +628,6 @@ export function readsResults(
 	descriptions: readonly ComponentTypeDescription[],
 ): boolean {
 	const language = new Set(listLanguageFunctions());
-	const fieldOf = (type: string, attribute: string | undefined) =>
-		fieldIn(descriptions, type, attribute);
 	return (
 		calledFunctions(expression).some((name) => {
 			const resolved = resolveAlias(name);
@@ -638,8 +636,12 @@ export function readsResults(
 		namedReferences(expression).some(({ type, step, attribute }) =>
 			(step === undefined
 				? [type.name]
-				: (fieldOf(type.name, step.name)?.references?.component_types ?? [])
-			).some((target) => fieldOf(target, attribute?.name)?.is_output === true),
+				: (fieldIn(descriptions, type.name, step.name)?.references
+						?.component_types ?? [])
+			).some(
+				(target) =>
+					fieldIn(descriptions, target, attribute?.name)?.is_output === true,
+			),
 		)
 	);
 }

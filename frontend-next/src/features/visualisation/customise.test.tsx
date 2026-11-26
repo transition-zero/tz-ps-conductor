@@ -1679,3 +1679,43 @@ test("a formula applied over one other type moves Component to that type", async
 		"Lines",
 	);
 });
+
+test("a formula over several lines keeps its line breaks through Edit formula and Apply", async () => {
+	// Arrange
+	const multiline = "Generator.p_nom\n* 2";
+	current = {
+		...current,
+		derived_values: [{ name: "Doubled", expression: multiline }],
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const popover = await customise("Installed capacity by carrier");
+	await userEvent.click(within(popover).getByLabelText("Value"));
+	await pick(/Doubled/);
+	await userEvent.click(
+		within(popover).getByRole("button", { name: "Edit formula" }),
+	);
+	const panel = await screen.findByRole("dialog", { name: "Edit formula" });
+	expect(
+		within(panel).getByRole("textbox", { name: "Expression" }),
+	).toHaveValue(multiline);
+	const button = within(panel).getByRole("button", { name: "Apply to chart" });
+	await waitFor(() => expect(button).toBeEnabled());
+
+	// Act
+	await userEvent.click(button);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			useChartLists
+				.getState()
+				.lists.gb?.zonal?.some(({ value }) => value?.id === "formula:Doubled"),
+		).toBe(true),
+	);
+	expect(
+		useChartLists
+			.getState()
+			.lists.gb?.zonal?.find(({ value }) => value?.id === "formula:Doubled")
+			?.value?.expression,
+	).toBe(multiline);
+});
