@@ -474,7 +474,7 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
         """
         old_path = self._build_path(key)
         with record_lock(old_path):
-            document = _parse(old_path)
+            document = self._load_document(old_path)
             moved = document.model_copy(update={"project": new_project})
             # A stop between the write and the delete leaves both documents, and a save can
             # advance the destination before the roll-forward runs again. So a move that
