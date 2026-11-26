@@ -152,7 +152,7 @@ def test_a_commit_refuses_a_module_on_disk_that_no_longer_hashes_to_its_name(
     """
     # Arrange: two versions written with no ref, so the commit has no parent to take
     # blobs from and reads both modules from the disk.
-    without_git = JsonWorkflowWarehouse(tmp_path, lambda project: True)
+    without_git = JsonWorkflowWarehouse(tmp_path, lambda project: True, lambda project: None)
     first = without_git.add(_build_save())
     without_git.save(
         _build_save(code=_SECOND_CODE, title="Second"), expected_version_id=first.version.version_id
