@@ -53,6 +53,7 @@ import {
 	tickId,
 } from "@/features/components/utils";
 import type { DraftRow } from "@/features/drafts/draft";
+import { fallbackOf } from "@/features/drafts/series-draft";
 import {
 	type BatchRefusal,
 	shownOrEmpty,
@@ -60,9 +61,14 @@ import {
 } from "@/features/drafts/utils";
 import { FieldHelp } from "@/features/forms/field-help";
 import { hasFieldHelp } from "@/features/forms/utils";
+import {
+	type SeriesCardContext,
+	SeriesHoverCard,
+} from "@/features/series/series-hover-card";
 import { unboundedAsNumber } from "@/lib/format-number";
 import { cn } from "@/lib/utils";
-import { ChartLineIcon, Undo2Icon } from "@/ui/icons";
+import { Badge } from "@/ui/badge";
+import { ChartLineIcon, PlusIcon, Undo2Icon } from "@/ui/icons";
 
 export interface ComponentGridProps
 	extends Pick<
@@ -116,6 +122,10 @@ export interface ComponentGridProps
 	besideFields?: readonly FieldDescription[];
 	nameNote?: (row: DraftRow) => ReactNode;
 	onOpenSeries?: (row: DraftRow, field: FieldDescription) => void;
+	// Previews a series' chip on hover and focus.
+	seriesCard?: SeriesCardContext;
+	// Offers "Add series" on an empty cell of a field that takes one.
+	onAddSeries?: (row: DraftRow, field: FieldDescription) => void;
 	// Whether a series cell's chip opens it; false keeps the chip as text.
 	opensSeries?: (row: DraftRow, field: FieldDescription) => boolean;
 	ref?: Ref<DataGridHandle>;
@@ -351,14 +361,19 @@ const headerOf = (field: FieldDescription) =>
 // and the ⓘ; a series label needs 190.
 function columnWidth(field: FieldDescription, series: TypeSeries): number {
 	return Math.max(
-		headerWidth(field),
+		headerWidth(field, Object.hasOwn(series, field.name)),
 		Object.hasOwn(series, field.name) ? 190 : 136,
 	);
 }
 
 // Fitting a column to its content measures the cells, as the header renders after it.
-function headerWidth(field: FieldDescription): number {
-	return headerOf(field).length * 7.5 + 72 + (hasFieldHelp(field) ? 30 : 0);
+function headerWidth(field: FieldDescription, counted = false): number {
+	return (
+		headerOf(field).length * 7.5 +
+		72 +
+		(hasFieldHelp(field) ? 30 : 0) +
+		(counted ? 80 : 0)
+	);
 }
 
 function DraftedCell({
@@ -465,6 +480,16 @@ function NameCell({
 	);
 }
 
+// An empty cell of a field that takes a series, with a static value to start it from.
+function canStartSeries(field: FieldDescription, row: DraftRow) {
+	return (
+		field.series_support !== "none" &&
+		!field.is_output &&
+		row.status !== "deleted" &&
+		fallbackOf(field, row.body[field.name]) !== undefined
+	);
+}
+
 // A cell holds a series, a curve or an output, none of which it edits, and a row the
 // draft deletes edits nothing.
 function editableIn(field: FieldDescription, series: TypeSeries) {
@@ -510,6 +535,8 @@ export function ComponentGrid({
 	besideFields,
 	nameNote,
 	onOpenSeries,
+	seriesCard,
+	onAddSeries,
 	opensSeries: chipOpens,
 	rowClasses,
 	ref,
@@ -642,7 +669,12 @@ export function ComponentGrid({
 	useLayoutEffect(() => {
 		openSeries.current = onOpenSeries;
 	}, [onOpenSeries]);
+	const addSeries = useRef(onAddSeries);
+	useLayoutEffect(() => {
+		addSeries.current = onAddSeries;
+	}, [onAddSeries]);
 	const opensSeries = onOpenSeries !== undefined;
+	const addsSeries = onAddSeries !== undefined;
 	const noted = useMemo(
 		() => nameNote !== undefined && rows.some((row) => nameNote(row) != null),
 		[rows, nameNote],
@@ -691,20 +723,35 @@ export function ComponentGrid({
 			stepsOf(draftSeries, field.name, row.key) !== undefined;
 		const fieldColumn = (field: FieldDescription): DataGridColumn<DraftRow> => {
 			const canEdit = editableIn(field, series);
+			const counted = Object.hasOwn(series, field.name)
+				? Object.keys(series[field.name] ?? {}).length
+				: 0;
 			const isBool = isTrueFalse(field);
 			return {
 				colId: field.name,
 				headerName: headerOf(field),
 				headerHint: field.display_name,
 				exportHeader: field.name,
-				...(hasFieldHelp(field) && {
+				...((hasFieldHelp(field) || counted > 0) && {
 					headerEnd: (
-						<FieldHelp
-							label={field.display_name}
-							attribute={isStatisticName(field.name) ? undefined : field.name}
-							unit={field.unit}
-							description={field.description}
-						/>
+						<>
+							{counted > 0 && (
+								<Badge variant="outline" className="ms-auto">
+									<ChartLineIcon />
+									{t`${i18n.number(counted)} series`}
+								</Badge>
+							)}
+							{hasFieldHelp(field) && (
+								<FieldHelp
+									label={field.display_name}
+									attribute={
+										isStatisticName(field.name) ? undefined : field.name
+									}
+									unit={field.unit}
+									description={field.description}
+								/>
+							)}
+						</>
 					),
 				}),
 				// Sort and the column filter take the number a numeric cell shows, and the
@@ -753,12 +800,32 @@ export function ComponentGrid({
 						cell.kind === "none" ? (
 							<span className="text-foreground-faint">—</span>
 						) : cell.kind === "series" && opensSeries ? (
-							<SeriesChip
-								row={data}
-								field={field}
-								text={cell.text}
-								onOpen={() => openSeries.current?.(data, field)}
-							/>
+							(() => {
+								const chip = (
+									<SeriesChip
+										row={data}
+										field={field}
+										text={cell.text}
+										onOpen={() => openSeries.current?.(data, field)}
+									/>
+								);
+								return seriesCard === undefined ? (
+									chip
+								) : (
+									<SeriesHoverCard
+										context={seriesCard}
+										field={field}
+										row={data}
+										savedSteps={
+											stepsOf(draftSeries, field.name, data.key) === undefined
+												? stepsOf(seriesOf(field, data), field.name, data.key)
+												: undefined
+										}
+									>
+										{chip}
+									</SeriesHoverCard>
+								);
+							})()
 						) : (
 							<span
 								className={cn(
@@ -770,6 +837,8 @@ export function ComponentGrid({
 								{cell.text}
 							</span>
 						);
+					const startable =
+						addsSeries && cell.kind !== "series" && canStartSeries(field, data);
 					const value = (
 						<Refused
 							refusals={refusals}
@@ -782,7 +851,25 @@ export function ComponentGrid({
 								row={data}
 								titled={refusalAt(refusals, data.key, field.name) === undefined}
 							>
-								{plain}
+								{startable ? (
+									<span className="flex w-full min-w-0 items-center gap-2">
+										{plain}
+										<button
+											type="button"
+											aria-label={t`Add series for ${field.name} of ${data.body.name}`}
+											onClick={(event) => {
+												event.stopPropagation();
+												addSeries.current?.(data, field);
+											}}
+											className="ms-auto inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-border-strong bg-card px-2 text-foreground text-xs opacity-0 outline-none hover:bg-accent focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring [.ag-cell-focus_&]:opacity-100 [.ag-cell:hover_&]:opacity-100"
+										>
+											<PlusIcon className="size-3" />
+											{t`Add series`}
+										</button>
+									</span>
+								) : (
+									plain
+								)}
 							</Gone>
 						</Refused>
 					);
@@ -809,7 +896,7 @@ export function ComponentGrid({
 				numeric: isNumeric(field),
 				hide: !visible.has(field.name),
 				initialWidth: columnWidth(field, series),
-				minWidth: headerWidth(field),
+				minWidth: headerWidth(field, counted > 0),
 				...(field.is_output && { cellClass: "text-foreground-secondary" }),
 				...(editable && {
 					editable: (row: DraftRow) =>
@@ -914,6 +1001,8 @@ export function ComponentGrid({
 		nameNote,
 		noted,
 		opensSeries,
+		addsSeries,
+		seriesCard,
 	]);
 
 	return (

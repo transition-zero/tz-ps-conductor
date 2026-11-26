@@ -395,11 +395,26 @@ msgstr "{0} MWh"
 msgid "{0} of {1}"
 msgstr "{0} of {1}"
 
+#. placeholder {0}: field.name
+#: src/features/series/series-hover-card.tsx
+msgid "{0} of {name}"
+msgstr "{0} of {name}"
+
 #. placeholder {0}: i18n.number(group.removed.length)
 #. placeholder {0}: i18n.number(n)
 #: src/features/history/compare-table.tsx
 msgid "{0} removed"
 msgstr "{0} removed"
+
+#. placeholder {0}: i18n.number(counted)
+#: src/features/components/component-grid.tsx
+msgid "{0} series"
+msgstr "{0} series"
+
+#. placeholder {0}: i18n.number(steps)
+#: src/features/series/series-hover-card.tsx
+msgid "{0} steps"
+msgstr "{0} steps"
 
 #. placeholder {0}: plan.first
 #. placeholder {1}: plan.last
@@ -1600,6 +1615,16 @@ msgstr "Add one in Components."
 msgid "Add option"
 msgstr "Add option"
 
+#: src/features/components/component-grid.tsx
+msgid "Add series"
+msgstr "Add series"
+
+#. placeholder {0}: field.name
+#. placeholder {1}: data.body.name
+#: src/features/components/component-grid.tsx
+msgid "Add series for {0} of {1}"
+msgstr "Add series for {0} of {1}"
+
 #: src/features/component-panel/form-panel.tsx
 msgid "Add to draft"
 msgstr "Add to draft"
@@ -2093,6 +2118,10 @@ msgstr "Clear selection"
 #: src/features/series/series-panel.tsx
 msgid "Clear to the static value"
 msgstr "Clear to the static value"
+
+#: src/features/series/series-hover-card.tsx
+msgid "Click to open"
+msgstr "Click to open"
 
 #: src/features/history/compare-versions.tsx
 msgid "Click two versions in Version history on the left."
@@ -4194,6 +4223,7 @@ msgstr "Max"
 msgid "Maximum"
 msgstr "Maximum"
 
+#: src/features/series/series-hover-card.tsx
 #: src/features/series/series-panel.tsx
 msgid "Mean"
 msgstr "Mean"
@@ -5031,6 +5061,10 @@ msgstr "Pagination"
 #: src/components/data-grid/range-menu.tsx
 msgid "Paste"
 msgstr "Paste"
+
+#: src/features/series/series-hover-card.tsx
+msgid "Peak"
+msgstr "Peak"
 
 #: src/features/visualisation/run-summary.tsx
 msgid "Peak line loading"

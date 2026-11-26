@@ -100,7 +100,7 @@ import {
 	sameArray,
 	seriesPart,
 } from "@/features/drafts/record";
-import { seriesAt } from "@/features/drafts/series-draft";
+import { fallbackOf, seriesAt } from "@/features/drafts/series-draft";
 import { draftKey, readDraft } from "@/features/drafts/store";
 import { useDraft } from "@/features/drafts/use-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
@@ -114,6 +114,8 @@ import {
 	typeNoun,
 	typeNounOne,
 } from "@/features/networks/utils";
+import { addSeries } from "@/features/series/add-series";
+import type { SeriesCardContext } from "@/features/series/series-hover-card";
 import { SeriesPanel } from "@/features/series/series-panel";
 import { useWindowDropHandler } from "@/features/shell/use-window-drop-handler";
 import {
@@ -478,6 +480,22 @@ export function ComponentsPageCard({
 	const series = useMemo(
 		() => withSeries(savedSeries, draftSeries),
 		[savedSeries, draftSeries],
+	);
+	const gridTimesteps = network.data?.timesteps;
+	const shownVersion = current?.version;
+	const hoverCard = useMemo(
+		(): SeriesCardContext | undefined =>
+			shownVersion === undefined
+				? undefined
+				: {
+						project,
+						network: name,
+						version: shownVersion,
+						earlier: version !== undefined,
+						type,
+						timesteps: gridTimesteps ?? NO_TIMESTEPS,
+					},
+		[shownVersion, project, name, version, type, gridTimesteps],
 	);
 	const fields = useMemo(
 		() =>
@@ -1259,6 +1277,26 @@ export function ComponentsPageCard({
 						deletedReference={deletedReferenceOf}
 						onOpenSeries={(row, field) =>
 							requestPanel({ series: { row, field } })
+						}
+						seriesCard={hoverCard}
+						onAddSeries={
+							editing === undefined ||
+							current === undefined ||
+							timesteps === undefined
+								? undefined
+								: (row, field) => {
+										const value = fallbackOf(field, row.body[field.name]);
+										if (value === undefined) return;
+										addSeries(
+											project,
+											name,
+											current.version,
+											{ type, attribute: field.name, component: row.key },
+											timesteps,
+											value,
+										);
+										requestPanel({ series: { row, field } });
+									}
 						}
 						opensSeries={opensSeries}
 						focusCell={focusCell}
