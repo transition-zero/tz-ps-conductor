@@ -99,7 +99,6 @@ export function ExpressionEditor({
 	const listId = useId();
 	const box = useRef<HTMLTextAreaElement>(null);
 	const pendingCursor = useRef<number | undefined>(undefined);
-	const pressed = useRef<number | undefined>(undefined);
 	const [cursor, setCursor] = useState(value.length);
 	const [open, setOpen] = useState(false);
 	const [focused, setFocused] = useState(false);
@@ -219,6 +218,9 @@ export function ExpressionEditor({
 	};
 
 	const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+		if (event.nativeEvent.isComposing || event.keyCode === 229) {
+			return;
+		}
 		if ((event.ctrlKey || event.altKey) && event.code === "Space") {
 			event.preventDefault();
 			setCursor(event.currentTarget.selectionStart);
@@ -227,9 +229,6 @@ export function ExpressionEditor({
 			return;
 		}
 		if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-			return;
-		}
-		if (event.nativeEvent.isComposing || event.keyCode === 229) {
 			return;
 		}
 		if (autoPair(event) || !showing) {
@@ -339,42 +338,23 @@ export function ExpressionEditor({
 						aria-label={t`Completions`}
 						className="absolute inset-x-0 top-full z-30 mt-1 rounded-lg bg-popover text-popover-foreground shadow-menu"
 						// The list never takes the focus: a press on it would blur the box and close it.
-						// An option is written by a click: the primary button pressed and released
-						// on it, with the pointer never leaving the list between.
-						onMouseDown={(event) => {
-							event.preventDefault();
-							pressed.current =
-								event.button === 0 ? optionAt(event.target) : undefined;
-						}}
-						onMouseUp={(event) => {
-							const at = optionAt(event.target);
-							if (
-								event.button === 0 &&
-								at !== undefined &&
-								at === pressed.current
-							) {
-								pick(offers[at]);
-							}
-							pressed.current = undefined;
-						}}
-						onMouseLeave={() => {
-							pressed.current = undefined;
-						}}
+						onMouseDown={(event) => event.preventDefault()}
 					>
 						<ScrollArea viewportClassName="max-h-60">
 							<div className="p-1">
 								{offers.map((offer, index) => (
-									<div
+									<button
+										type="button"
 										key={offer.text}
 										id={`${listId}-${index}`}
 										role="option"
 										tabIndex={-1}
 										aria-selected={index === active}
 										className={cn(
-											"flex cursor-default items-baseline gap-3 rounded-md px-2 py-1.5 text-sm",
+											"flex w-full cursor-default items-baseline gap-3 rounded-md px-2 py-1.5 text-start text-sm",
 											index === active && "bg-brand-soft",
 										)}
-										data-index={index}
+										onClick={() => pick(offer)}
 									>
 										<span className="font-mono">{offer.text}</span>
 										{offer.label !== undefined && <span>{offer.label}</span>}
@@ -383,7 +363,7 @@ export function ExpressionEditor({
 												{offer.hint}
 											</span>
 										)}
-									</div>
+									</button>
 								))}
 							</div>
 						</ScrollArea>
@@ -472,37 +452,26 @@ function accepted(
 	completion: Completion,
 	offer: Offer,
 ): { text: string; cursor: number } {
-	const quote = text[cursor];
-	if (completion.kind === "value" && completion.quote === undefined) {
-		if (quote === '"' || quote === "'") {
-			return accept(text, cursor + 1, { ...completion, quote }, offer.text);
+	if (completion.kind === "value") {
+		const quote = text[cursor];
+		const atQuote =
+			completion.quote === undefined && (quote === '"' || quote === "'");
+		const held = atQuote ? { ...completion, quote } : completion;
+		const from = atQuote ? cursor + 1 : cursor;
+		// An unclosed quote runs to the end of the text, so only the word after it goes.
+		if (inOpenString(text, from)) {
+			const word = WORDS.exec(text.slice(from))?.[0].length ?? 0;
+			const head = accept(text.slice(0, from + word), from, held, offer.text);
+			return { text: head.text + text.slice(from + word), cursor: head.cursor };
 		}
-	}
-	// An unclosed quote runs to the end of the text, so only the word at the cursor goes.
-	if (completion.kind === "value" && inOpenString(text, cursor)) {
-		const word = WORDS.exec(text.slice(cursor))?.[0].length ?? 0;
-		const head = accept(
-			text.slice(0, cursor + word),
-			cursor,
-			completion,
-			offer.text,
-		);
-		return { text: head.text + text.slice(cursor + word), cursor: head.cursor };
+		return accept(text, from, held, offer.text);
 	}
 	const after = text.slice(cursor).replace(WORDS, "");
-	const insert =
-		offer.insert?.endsWith(" ") && after.startsWith(" ")
-			? offer.text
-			: (offer.insert ?? offer.text);
-	return accept(text, cursor, completion, insert);
-}
-
-function optionAt(target: EventTarget): number | undefined {
-	const option =
-		target instanceof Element
-			? target.closest<HTMLElement>("[role=option]")
-			: null;
-	return option === null ? undefined : Number(option.dataset.index);
+	if (offer.insert?.endsWith(" ") && after.startsWith(" ")) {
+		const next = accept(text, cursor, completion, offer.text);
+		return { ...next, cursor: next.cursor + 1 };
+	}
+	return accept(text, cursor, completion, offer.insert ?? offer.text);
 }
 
 function inOpenString(text: string, cursor: number): boolean {

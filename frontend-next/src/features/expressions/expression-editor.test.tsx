@@ -192,6 +192,9 @@ function serveRows() {
 	);
 }
 
+// Lets a list that would open at once open.
+const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+
 function renderEditor(props: EditorProps = {}) {
 	serveRegistry();
 	const rendered = renderWithQuery(<Editor {...props} />);
@@ -491,7 +494,7 @@ test("Shift+Tab with an option highlighted moves the focus back and writes nothi
 	expect(box).toHaveValue("sum(Gen)");
 });
 
-test("an Escape that closes the list goes no further; one with the list closed does", async () => {
+test("an Escape that closes the list goes no further", async () => {
 	// Arrange
 	const reached: string[] = [];
 	const { box } = renderEditor({ reached });
@@ -500,12 +503,22 @@ test("an Escape that closes the list goes no further; one with the list closed d
 
 	// Act
 	await userEvent.keyboard("{Escape}");
-	const first = reached.filter((key) => key === "Escape").length;
+
+	// Assert
+	expect(reached).not.toContain("Escape");
+});
+
+test("an Escape with the list closed goes on to the page", async () => {
+	// Arrange
+	const reached: string[] = [];
+	const { box } = renderEditor({ reached, initial: "sum(Gen)" });
+	await userEvent.click(box);
+
+	// Act
 	await userEvent.keyboard("{Escape}");
 
 	// Assert
-	expect(first).toBe(0);
-	expect(reached.filter((key) => key === "Escape")).toHaveLength(1);
+	expect(reached).toContain("Escape");
 });
 
 test("no attribute is offered until the type's labels and units have loaded", async () => {
@@ -576,9 +589,7 @@ test("a right-click on an option writes nothing and leaves the list open", async
 	const option = await screen.findByRole("option", { name: "Generator" });
 
 	// Act
-	fireEvent.mouseDown(option, { button: 2 });
-	fireEvent.mouseUp(option, { button: 2 });
-	fireEvent.contextMenu(option, { button: 2 });
+	await userEvent.pointer({ keys: "[MouseRight]", target: option });
 
 	// Assert
 	expect(box).toHaveValue("sum(Gen)");
@@ -759,4 +770,62 @@ test("a keyword before a space adds no second space", async () => {
 	expect(box).toHaveValue(
 		"where(Bus.v_nom > 1 and Bus.v_nom < 2, Bus.v_nom, 0)",
 	);
+});
+
+test("after a keyword that reuses a space, typing goes after the space", async () => {
+	// Arrange
+	const text = "where(Bus.v_nom > 1 a Bus.v_nom < 2, Bus.v_nom, 0)";
+	const { box } = renderEditor({ initial: text, mode: "derived" });
+	await userEvent.click(box);
+	await userEvent.keyboard(
+		`{Home}{ArrowRight>${text.indexOf(" a ") + 2}/}{Control>} {/Control}`,
+	);
+	await waitFor(() => expect(offered()).toContain("and"));
+	await userEvent.keyboard("{Enter}");
+
+	// Act
+	await userEvent.keyboard("x");
+
+	// Assert
+	expect(box).toHaveValue(
+		"where(Bus.v_nom > 1 and xBus.v_nom < 2, Bus.v_nom, 0)",
+	);
+});
+
+test("accepting a value from before an unclosed quote keeps the rest of the expression", async () => {
+	// Arrange
+	serveRows();
+	const text = 'sum(Generator[carrier="ga].p) <= 100';
+	const { box } = renderEditor({ initial: text });
+	await userEvent.click(box);
+	await userEvent.keyboard(
+		`{Home}{ArrowRight>${text.indexOf('"')}/}{Control>} {/Control}`,
+	);
+	await waitFor(() => expect(offered()).toEqual(["gas", "wind"]));
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(box).toHaveValue('sum(Generator[carrier="gas"].p) <= 100');
+});
+
+test("a Ctrl+Space an input method is composing opens nothing", async () => {
+	// Arrange
+	const { box } = renderEditor({ initial: "sum(Generator." });
+	await userEvent.click(box);
+
+	// Act
+	fireEvent.keyDown(box, {
+		key: " ",
+		code: "Space",
+		ctrlKey: true,
+		isComposing: true,
+	});
+
+	// Assert
+	await settle();
+	expect(
+		screen.queryByRole("listbox", { name: "Completions" }),
+	).not.toBeInTheDocument();
 });
