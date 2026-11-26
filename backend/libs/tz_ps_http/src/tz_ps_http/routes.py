@@ -163,7 +163,7 @@ from tz_ps_conductor.dependencies import (
     get_object_store,
     get_workflow_run_store,
 )
-from tz_ps_conductor.errors import NetworkNotSolvedError
+from tz_ps_conductor.errors import MalformedSeriesChangeError, NetworkNotSolvedError
 from tz_ps_conductor.expression_checks import validate_constraints
 from tz_ps_conductor.measures_backfill import read_measure_status
 from tz_ps_conductor.network_map import get_map_description
@@ -916,8 +916,7 @@ def check_network_constraints(
     if body.draft is None:
         check = holder.check_constraints(name, sent)
     else:
-        drafted = _build_draft_network(holder, name, body.draft, constraints=False)
-        check = drafted.build_constraint_check(sent)
+        check = _build_draft_network(holder, name, body.draft).build_constraint_check(sent)
     return schemas.ConstraintCheck(
         constraints=[
             _build_checked_constraint(index, constraint.name, check)
@@ -1023,24 +1022,22 @@ def preview_network_expression(
         body.reference,
         mode=body.mode,
         limit=body.limit,
-        draft=None
-        if body.draft is None
-        else _build_draft_network(holder, name, body.draft, constraints=True),
+        draft=None if body.draft is None else _build_draft_network(holder, name, body.draft),
     )
     return build_expression_preview(preview)
 
 
 def _build_draft_network(
-    holder: Project, name: str, draft: schemas.ComponentDraft, *, constraints: bool
+    holder: Project, name: str, draft: schemas.ComponentDraft
 ) -> NetworkWithoutSeriesValues:
-    """Refused as the draft's batch would be refused, its custom constraints checked only
-    when ``constraints``: a check answers for a list of its own."""
+    """Refused as the draft's batch would be refused, but for the custom constraints: a
+    draft carries none, and its batch sends the ones the editor holds."""
     _validate_operation_bodies(draft.operations)
     network = holder.get_network_without_series_values(name, version_id=VersionId(draft.version_id))
     edits = _build_edits(network, draft.operations, None)
     if edits.has_changed:
         with _locate_network_values_problems(edits.written_by):
-            network.validate(constraints=constraints)
+            network.validate(constraints=False)
     return network
 
 
@@ -2345,13 +2342,14 @@ def _write_batch_form(
     if parts.streamed is None:
         version_id = _save_edits(network, changes_constraints, edits, batch, request, if_match)
         return version_id, _build_batch_write(network, edits, version_id)
-    expected = _build_expected_version_id(network, batch, if_match)
+    base = VersionId(_get_version_id(network)) if batch.constraints is not None else if_match
     with (
         _validate_if_match(if_match),
-        _refuse_a_stale_read_before_a_refusal(network, if_match),
-        _validate_expected_version_after_a_write_refusal(holder, name, expected),
         _locate_network_values_problems(edits.written_by),
+        _refuse_a_stale_read_before_a_refusal(network, if_match),
+        _validate_base_version_after_a_write_refusal(holder, name, base),
     ):
+        expected = _build_expected_version_id(network, batch, if_match)
         written = holder.write_series(
             name,
             parts.streamed,
@@ -2449,14 +2447,22 @@ def _build_expected_version_id(
     network: Network, batch: schemas.ComponentBatch, if_match: VersionId | None
 ) -> VersionId | None:
     """A batch that sends constraints is guarded on the version they were checked against,
-    as `PUT …/constraints` is, so a save landing meanwhile is a conflict, not lost. Its
-    If-Match must name that version."""
+    as `PUT …/constraints` is, so a save landing meanwhile is a conflict, not lost.
+
+    An If-Match naming another version is the guard only while nothing has moved since the
+    read: a real write then fails it, and one that changes nothing answers the version
+    read. The network is validated first, so a refusal of its content is answered as the
+    contract publishes it."""
     if batch.constraints is None:
         return if_match
     read = VersionId(_get_version_id(network))
-    if if_match is not None and if_match != read:
-        raise PreconditionFailedError(if_match, read)
-    return read
+    if if_match is None or if_match == read:
+        return read
+    network.validate()
+    current = VersionId(network.project.get_network_record(network.name).version.version_id)
+    if current != read:
+        raise PreconditionFailedError(if_match, current)
+    return if_match
 
 
 def _build_batch_write(
@@ -2652,21 +2658,25 @@ def _refuse_a_stale_read_before_a_refusal(
 
 
 @contextmanager
-def _validate_expected_version_after_a_write_refusal(
-    holder: Project, name: str, expected: VersionId | None
+def _validate_base_version_after_a_write_refusal(
+    holder: Project, name: str, base: VersionId | None
 ) -> Iterator[None]:
-    """``write_series`` checks its change against the current version before
+    """``write_series`` reads the upload and checks it against the current version before
     ``expected_version_id``, so a change that lost a race to another writer arrives as a
     refusal, not as a VersionConflictError."""
     try:
         yield
-    except (ComponentsChangeRefusedError, SeriesChangeRefusedError) as refusal:
-        if expected is None:
+    except (
+        ComponentsChangeRefusedError,
+        SeriesChangeRefusedError,
+        MalformedSeriesChangeError,
+    ) as refusal:
+        if base is None:
             raise
         current = VersionId(holder.get_network_record(name).version.version_id)
-        if current != expected:
+        if current != base:
             key = NetworkKey(project=holder.name, name=name)
-            raise VersionConflictError(key, expected, current) from refusal
+            raise VersionConflictError(key, base, current) from refusal
         raise
 
 

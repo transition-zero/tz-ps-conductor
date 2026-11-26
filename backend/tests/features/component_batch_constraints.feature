@@ -215,6 +215,61 @@ Feature: Custom constraints in a component batch
     When "generators/gas" of "acme"/"baseline" is looked up in its type's list
     Then the listed component carries "marginal_cost" as 40.0
 
+  Scenario: A required reference left naming nothing is answered 422 whatever If-Match names, with constraints
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the current version of network "baseline" of "acme" is remembered as "read"
+    And "generators/gas" of "acme"/"baseline" is updated in a batch with {"marginal_cost": 40.0}
+    And {"operations": [{"op": "create", "type": "generators", "name": "g", "body": {"bus": "nowhere"}}], "constraints": []} is sent as a batch to "acme"/"baseline", if it is still at version "read"
+    Then the API answers 422
+    And the problem is a "invalid-network-values"
+    And the refusal locates "operations[0].bus"
+
+  Scenario: A form's required reference left naming nothing is answered 422 whatever If-Match names, with constraints
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the current version of network "baseline" of "acme" is remembered as "read"
+    And "generators/gas" of "acme"/"baseline" is updated in a batch with {"marginal_cost": 40.0}
+    And {"operations": [{"op": "create", "type": "generators", "name": "g", "body": {"bus": "nowhere"}}], "constraints": []} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": [0.25, 0.75]}}}, if it is still at version "read"
+    Then the API answers 422
+    And the problem is a "invalid-network-values"
+    And the refusal locates "operations[0].bus"
+
+  Scenario: A required reference left naming nothing is answered 422 though another save overtook the batch's read
+    Given a running API against an empty versioned warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the current version of network "baseline" of "acme" is remembered as "old"
+    And "generators/gas" of "acme"/"baseline" is updated in a batch with {"marginal_cost": 40.0}
+    And the current version of network "baseline" of "acme" is remembered as "now"
+    And the next batch reads version "old" of "acme"/"baseline" as the current one
+    And {"operations": [{"op": "create", "type": "generators", "name": "g", "body": {"bus": "nowhere"}}], "constraints": []} is sent as a batch to "acme"/"baseline", if it is still at version "now"
+    Then the API answers 422
+    And the problem is a "invalid-network-values"
+    And the refusal locates "operations[0].bus"
+
+  Scenario: A form that changes nothing reports the version it read, though its If-Match was stale before the read
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When a p_max_pu of 0.25 then 0.75 is uploaded for generator "gas"
+    And the current version of network "baseline" of "acme" is remembered as "old"
+    And "generators/gas" of "acme"/"baseline" is updated in a batch with {"marginal_cost": 40.0}
+    And {"operations": [], "constraints": []} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": [0.25, 0.75]}}}, if it is still at version "old"
+    Then the API answers 200
+    And the version the body reports is the current version of network "baseline" of "acme"
+
+  Scenario Outline: A batch sent with an unreadable series loses to a delete that lands while it is applied, on a <backend> warehouse
+    Given a running API against an empty <backend> warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When generator "gas" of "acme"/"baseline" is deleted just before the next batch writes
+    And {"operations": [], "constraints": []} is sent as a batch to "acme"/"baseline" with the series {"generators": {"p_max_pu": {"gas": "unreadable"}}}
+    Then the API answers 409
+    And the problem is a "version-conflict"
+
+    Examples:
+      | backend     |
+      | versioned   |
+      | unversioned |
+
   Scenario Outline: A constraint with an error refuses the whole batch, located at the constraint, on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
     And project "acme" holds network "baseline" over 2 timesteps

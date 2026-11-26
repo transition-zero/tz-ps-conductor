@@ -84,7 +84,9 @@ Feature: Check and preview an expression against a draft
     Then the API answers 422
     And the problem is a "invalid-derived-values"
 
-  Scenario: A draft that leaves a saved constraint naming nothing is refused for a preview as its save is
+  # A draft carries no constraints, and its save sends the panel's, so the saved ones are
+  # not checked against it.
+  Scenario: A draft that leaves a saved constraint naming nothing is previewed, though its save without constraints is refused
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" over 2 timesteps
     When {"operations": [{"op": "create", "type": "carriers", "name": "gas"}, {"op": "update", "type": "generators", "name": "gas", "body": {"carrier": "gas"}}], "constraints": [{"name": "co2", "expression": "Generator[\"gas\"].carrier.co2_emissions >= 0"}]} is sent as a batch to "acme"/"baseline"
@@ -93,8 +95,8 @@ Feature: Check and preview an expression against a draft
     Then the API answers 422
     And the problem is a "invalid-constraints"
     When "Generator.p_nom" is previewed as a constraint in the draft [{"op": "update", "type": "generators", "name": "gas", "body": {"carrier": null}}] on version "base"
-    Then the API answers 422
-    And the problem is a "invalid-constraints"
+    Then the API answers 200
+    And the preview matches 1 components: "gas"
     When the constraints [{"name": "cap", "expression": "sum(Generator.p_nom) >= 0"}] are checked against the draft [{"op": "update", "type": "generators", "name": "gas", "body": {"carrier": null}}] on version "base"
     Then the API answers 200
     And the check finds no problem
