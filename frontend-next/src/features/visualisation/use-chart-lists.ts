@@ -80,7 +80,7 @@ const BLANK: Omit<ChartSettings, "id"> = {
 	xLimit: "largest",
 };
 
-/** Ends the list with a blank card, and returns its id. */
+/** Ends the list with a blank card. */
 export function addChart(owner: Owner): string {
 	const id = crypto.randomUUID();
 	write(owner, (charts) => [...charts, { ...BLANK, id }]);

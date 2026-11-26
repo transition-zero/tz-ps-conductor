@@ -53,6 +53,7 @@ import {
 } from "@/ui/icons";
 import { Label } from "@/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
+import { ScrollArea } from "@/ui/scroll-area";
 import {
 	Select,
 	SelectContent,
@@ -148,6 +149,7 @@ function CustomiseOptions({
 		.flatMap(({ items }) => items)
 		.find(({ formula }) => formula.expression === value?.expression);
 	const none = { value: NONE, label: t`None` };
+	const pie = settings.type === "pie";
 	const axesOf = (shape: Shape, types: readonly string[]) => {
 		const groupings = shape.components
 			? groupingsOf(i18n, types, catalogue.descriptions).map(
@@ -155,10 +157,13 @@ function CustomiseOptions({
 				)
 			: [];
 		return {
-			x: [
-				...(shape.time ? [{ value: "time", label: t`Time` }] : []),
-				...(shape.components ? groupings : [none]),
-			],
+			// The chart system draws a pie's slices from a grouping on its x axis alone.
+			x: pie
+				? groupings
+				: [
+						...(shape.time ? [{ value: "time", label: t`Time` }] : []),
+						...(shape.components ? groupings : [none]),
+					],
 			groupings,
 		};
 	};
@@ -172,10 +177,11 @@ function CustomiseOptions({
 			: (picked?.types ?? [settings.componentType]),
 	);
 	const colourItems = [none, ...axes.groupings].filter(
-		(item) => item.value !== x,
+		(item) => item.value === NONE || item.value !== x,
 	);
-	const facetItems = colourItems.filter((item) => item.value !== colour);
-	const pie = settings.type === "pie";
+	const facetItems = colourItems.filter(
+		(item) => item.value === NONE || item.value !== colour,
+	);
 
 	const onX = (next: string) =>
 		onChange({
@@ -204,163 +210,176 @@ function CustomiseOptions({
 
 	return (
 		<>
-			<CustomiseSelect
-				id={`${id}-component`}
-				icon={<Layers />}
-				label={t`Component`}
-				value={settings.componentType}
-				items={catalogue.types.map((type) => ({
-					value: type.component_type,
-					label: typeLabel(type.url_token),
-					glyph: type.display.glyph,
-				}))}
-				onChange={(next) =>
-					onChange({
-						componentType: next,
-						value: null,
-						result: false,
-						x: "component",
-						colour: null,
-						facet: null,
-						aggregate: "sum",
-						resolution: "automatic",
-						type: "column",
-						xLimit: "largest",
-					})
-				}
-			/>
-			<CustomiseOption id={`${id}-value`} icon={<Hash />} label={t`Value`}>
-				<CustomiseValue
-					id={`${id}-value`}
-					choices={choices}
-					picked={picked}
-					onPick={onValue}
-					onWriteFormula={onWriteFormula}
-				>
-					{value && (
-						<>
-							{plainAttribute(value.expression) === undefined && (
-								<span className="text-primary italic">{FORMULA}</span>
-							)}
-							<span className="truncate">{value.name}</span>
-							{value.unit && (
-								<span className="text-muted-foreground">· {value.unit}</span>
-							)}
-						</>
-					)}
-				</CustomiseValue>
-				{value && plainAttribute(value.expression) === undefined && (
-					<p
-						className="truncate font-mono text-muted-foreground text-xs"
-						title={value.expression}
-					>
-						{value.expression}
-					</p>
-				)}
-			</CustomiseOption>
-			{value && (
-				<>
+			<ScrollArea className="min-h-0 flex-1">
+				<div className="flex flex-col gap-3">
 					<CustomiseSelect
-						id={`${id}-x`}
-						icon={<ChartColumn />}
-						label={t`X axis`}
-						value={x}
-						items={axes.x}
-						onChange={onX}
-					/>
-					{!pie && (
-						<>
-							<CustomiseSelect
-								id={`${id}-colour`}
-								icon={<Palette />}
-								label={t`Colour by`}
-								value={colour ?? NONE}
-								items={colourItems}
-								onChange={(next) =>
-									onChange({
-										colour: next === NONE ? null : next,
-										facet: facet === next ? null : facet,
-									})
-								}
-							/>
-							<CustomiseSelect
-								id={`${id}-facet`}
-								icon={<Grid2x2 />}
-								label={t`Facet by`}
-								value={facet ?? NONE}
-								items={facetItems}
-								onChange={(next) =>
-									onChange({ facet: next === NONE ? null : next })
-								}
-							/>
-						</>
-					)}
-					<CustomiseSelect
-						id={`${id}-aggregate`}
-						icon={<Sigma />}
-						label={t`Aggregation`}
-						value={settings.aggregate}
-						items={Object.entries(AGGREGATES).map(([key, label]) => ({
-							value: key,
-							label: i18n._(label),
+						id={`${id}-component`}
+						icon={<Layers />}
+						label={t`Component`}
+						value={settings.componentType}
+						items={catalogue.types.map((type) => ({
+							value: type.component_type,
+							label: typeLabel(type.url_token),
+							glyph: type.display.glyph,
 						}))}
 						onChange={(next) =>
-							onChange({ aggregate: next as ChartSettings["aggregate"] })
-						}
-					>
-						{divides(value.expression) && (
-							<p className="text-muted-foreground text-xs">
-								{t`Combines each component's ratio, not the ratio of the totals.`}
-							</p>
-						)}
-					</CustomiseSelect>
-					{x === "time" && (
-						<CustomiseSelect
-							id={`${id}-resolution`}
-							icon={<Clock />}
-							label={t`Time resolution`}
-							value={settings.resolution}
-							items={[
-								{ value: "automatic", label: t`Automatic` },
-								...resolutionsFor(network.timesteps ?? [], window).map(
-									(resolution) => ({
-										value: resolution,
-										label: i18n._(RESOLUTION_NAMES[resolution]),
-									}),
-								),
-							]}
-							onChange={(next) =>
-								onChange({
-									resolution: next as ChartSettings["resolution"],
-								})
-							}
-						/>
-					)}
-					<CustomiseSelect
-						id={`${id}-type`}
-						icon={<ChartColumn />}
-						label={t`Chart type`}
-						value={settings.type}
-						items={[
-							{ value: "bar", label: t`Bar` },
-							{ value: "column", label: t`Column` },
-							{ value: "stacked-column", label: t`Stacked column` },
-							{ value: "pie", label: t`Pie` },
-							{ value: "line", label: t`Line` },
-							{ value: "area", label: t`Area` },
-							{ value: "stacked-area", label: t`Stacked area` },
-							{ value: "stacked-line", label: t`Stacked line` },
-						]}
-						onChange={(next) =>
 							onChange({
-								type: next as ChartSettings["type"],
-								// The chart system draws a pie's slices from its x axis alone.
-								...(next === "pie" && { colour: null, facet: null }),
+								componentType: next,
+								value: null,
+								result: false,
+								x: "component",
+								colour: null,
+								facet: null,
+								aggregate: "sum",
+								resolution: "automatic",
+								type: "column",
+								xLimit: "largest",
 							})
 						}
 					/>
-				</>
-			)}
+					<CustomiseOption id={`${id}-value`} icon={<Hash />} label={t`Value`}>
+						<CustomiseValue
+							id={`${id}-value`}
+							choices={choices}
+							picked={picked}
+							onPick={onValue}
+							onWriteFormula={onWriteFormula}
+						>
+							{value && (
+								<>
+									{plainAttribute(value.expression) === undefined && (
+										<span className="text-primary italic">{FORMULA}</span>
+									)}
+									<span className="truncate">{value.name}</span>
+									{value.unit && (
+										<span className="text-muted-foreground">
+											· {value.unit}
+										</span>
+									)}
+								</>
+							)}
+						</CustomiseValue>
+						{value && plainAttribute(value.expression) === undefined && (
+							<p
+								className="truncate font-mono text-muted-foreground text-xs"
+								title={value.expression}
+							>
+								{value.expression}
+							</p>
+						)}
+					</CustomiseOption>
+					{value && (
+						<>
+							<CustomiseSelect
+								id={`${id}-x`}
+								icon={<ChartColumn />}
+								label={t`X axis`}
+								value={x}
+								items={axes.x}
+								onChange={onX}
+							/>
+							{!pie && (
+								<>
+									<CustomiseSelect
+										id={`${id}-colour`}
+										icon={<Palette />}
+										label={t`Colour by`}
+										value={colour ?? NONE}
+										items={colourItems}
+										onChange={(next) =>
+											onChange({
+												colour: next === NONE ? null : next,
+												facet: facet === next ? null : facet,
+											})
+										}
+									/>
+									<CustomiseSelect
+										id={`${id}-facet`}
+										icon={<Grid2x2 />}
+										label={t`Facet by`}
+										value={facet ?? NONE}
+										items={facetItems}
+										onChange={(next) =>
+											onChange({ facet: next === NONE ? null : next })
+										}
+									/>
+								</>
+							)}
+							<CustomiseSelect
+								id={`${id}-aggregate`}
+								icon={<Sigma />}
+								label={t`Aggregation`}
+								value={settings.aggregate}
+								items={Object.entries(AGGREGATES).map(([key, label]) => ({
+									value: key,
+									label: i18n._(label),
+								}))}
+								onChange={(next) =>
+									onChange({ aggregate: next as ChartSettings["aggregate"] })
+								}
+							>
+								{divides(value.expression) && (
+									<p className="text-muted-foreground text-xs">
+										{t`Combines each component's ratio, not the ratio of the totals.`}
+									</p>
+								)}
+							</CustomiseSelect>
+							{x === "time" && (
+								<CustomiseSelect
+									id={`${id}-resolution`}
+									icon={<Clock />}
+									label={t`Time resolution`}
+									value={settings.resolution}
+									items={[
+										{ value: "automatic", label: t`Automatic` },
+										...resolutionsFor(network.timesteps ?? [], window).map(
+											(resolution) => ({
+												value: resolution,
+												label: i18n._(RESOLUTION_NAMES[resolution]),
+											}),
+										),
+									]}
+									onChange={(next) =>
+										onChange({
+											resolution: next as ChartSettings["resolution"],
+										})
+									}
+								/>
+							)}
+							<CustomiseSelect
+								id={`${id}-type`}
+								icon={<ChartColumn />}
+								label={t`Chart type`}
+								value={settings.type}
+								items={[
+									{ value: "bar", label: t`Bar` },
+									{ value: "column", label: t`Column` },
+									{ value: "stacked-column", label: t`Stacked column` },
+									{ value: "pie", label: t`Pie` },
+									{ value: "line", label: t`Line` },
+									{ value: "area", label: t`Area` },
+									{ value: "stacked-area", label: t`Stacked area` },
+									{ value: "stacked-line", label: t`Stacked line` },
+								]}
+								onChange={(next) =>
+									onChange({
+										type: next as ChartSettings["type"],
+										...(next === "pie" && {
+											x:
+												axes.groupings.length === 0 ||
+												axes.groupings.some((item) => item.value === x)
+													? x
+													: "component",
+											colour: null,
+											facet: null,
+										}),
+									})
+								}
+							/>
+						</>
+					)}
+				</div>
+			</ScrollArea>
 			{settings.preset !== null && (
 				<div className="-mx-3 -mb-3 flex justify-end border-t px-3 py-2">
 					<Button variant="ghost" size="sm" onClick={onReset}>
