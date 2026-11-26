@@ -39,7 +39,6 @@ from uuid import uuid4
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
-    ComponentKey,
     ComponentReferenceRules,
     ComponentSelection,
     CopiedFrom,
@@ -56,7 +55,6 @@ from tz_ps_models import (
     NetworkSummaryPage,
     NetworkVersion,
     ProjectModel,
-    Referrer,
     RunValueName,
     RunValuesQuery,
     RunValueTable,
@@ -1012,26 +1010,6 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         logger.debug(
             "read %d unresolved reference(s) of network %r (project %r)",
             len(found),
-            key.name,
-            key.project,
-        )
-        return found
-
-    def list_referrers(
-        self,
-        key: NetworkKey,
-        rules: ComponentReferenceRules,
-        target: ComponentKey,
-        *,
-        version_id: VersionId | None = None,
-    ) -> list[Referrer]:
-        document = self._read_document_mapping(key, version_id)
-        found = _document_references.list_referrers(document, rules, target)
-        logger.debug(
-            "read %d referrer(s) of %s %r in network %r (project %r)",
-            len(found),
-            target.component_type,
-            target.name,
             key.name,
             key.project,
         )

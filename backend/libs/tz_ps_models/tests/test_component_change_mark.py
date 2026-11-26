@@ -246,3 +246,14 @@ def _list_stores_read(function: Any) -> set[str]:
         and isinstance(node.value, ast.Name)
         and node.value.id == "self"
     }
+
+
+def test_a_deleted_declared_field_changes_the_mark() -> None:
+    """``del`` leaves the field's name in the set pydantic keeps and takes its value out of
+    the instance, so a mark that read the value would raise rather than change."""
+    component = _Declared(name="g", component_type="Generator", p_nom=10.0)
+    before = component.build_change_mark()
+
+    del component.p_nom
+
+    assert component.build_change_mark() != before

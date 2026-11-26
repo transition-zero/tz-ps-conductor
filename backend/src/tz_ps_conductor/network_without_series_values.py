@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import itertools
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from typing import Any, NamedTuple
 
 import numpy as np
 from tz_ps_datawarehouse import ComponentsChange, CorruptRecordError, PutComponent
+from tz_ps_datawarehouse.errors import VersionConflictError, VersionNotFoundError
 from tz_ps_models import (
     ComponentChangeMark,
     ComponentKey,
@@ -17,6 +19,7 @@ from tz_ps_models import (
     FloatArray,
     HeldSeries,
     NetworkDocument,
+    NetworkKey,
     NetworkModel,
     NetworkStatus,
     Parameter,
@@ -26,7 +29,7 @@ from tz_ps_models import (
     VersionInfo,
     parse_network_without_series,
 )
-from tz_ps_models.parameter import ValueKind
+from tz_ps_models.parameter import ReferenceStrength, ValueKind
 from tz_ps_models.references import normalise_type_name
 
 from tz_ps_conductor.errors import ComponentsNotReadError, SeriesValuesNotReadError
@@ -187,9 +190,13 @@ class NetworkWithoutSeriesValues(Network):
             _build_match(component.component_type, component.name)
             for component in self._model.components
         }
-        stored = self.project.list_unresolved_references(
-            self.name, rules, version_id=read.version_id
-        )
+        with self._validate_the_version_was_not_replaced():
+            stored = self.project.list_unresolved_references(
+                self.name,
+                rules,
+                version_id=read.version_id,
+                strength=ReferenceStrength.REQUIRED,
+            )
         return [
             *(
                 unresolved
@@ -215,12 +222,11 @@ class NetworkWithoutSeriesValues(Network):
             if _build_match(key.component_type, key.name) not in self._held_targets
         ]
         if unknown:
-            found = {
-                _build_match(key.component_type, key.name)
-                for key in self.project.list_held_component_keys(
+            with self._validate_the_version_was_not_replaced():
+                answered = self.project.list_held_component_keys(
                     self.name, unknown, version_id=read.version_id
                 )
-            }
+            found = {_build_match(key.component_type, key.name) for key in answered}
             for key in unknown:
                 match = _build_match(key.component_type, key.name)
                 self._held_targets[match] = match in found
@@ -390,7 +396,7 @@ class NetworkWithoutSeriesValues(Network):
     def _build_change(self, held: _HeldComponents) -> ComponentsChange:
         self._validate_document_unchanged()
         removed = frozenset(self._saved_marks.keys() - held.by_key.keys())
-        self._validate_removal_was_read(removed)
+        self._validate_the_components_were_read(removed, frozenset(held.by_key.keys()))
         return ComponentsChange(
             removed_components=removed,
             put_components=tuple(
@@ -402,16 +408,42 @@ class NetworkWithoutSeriesValues(Network):
             constraints=None if self.constraints == self._saved_constraints else self.constraints,
         )
 
-    def _validate_removal_was_read(self, removed: frozenset[ComponentKey]) -> None:
-        """A network holding part of its components cannot say which of the components it
-        did not read required one it removes, so it refuses the removal rather than leave a
-        required reference naming nothing. A delete reads the whole network."""
-        if not removed or self._holds_every_component:
+    @contextmanager
+    def _validate_the_version_was_not_replaced(self) -> Iterator[None]:
+        """A backend that keeps one version refuses a read of the version this network read
+        once another write replaces it. That is a conflict, not a missing network: a caller
+        retries a conflict and gives up on a read that answers nothing."""
+        read = self._version_info
+        assert read is not None
+        try:
+            yield
+        except VersionNotFoundError:
+            record = self.project.get_network_record(self.name)
+            raise VersionConflictError(
+                NetworkKey(project=self.project_name, name=self.name),
+                VersionId(read.version_id),
+                VersionId(record.version.version_id),
+            ) from None
+
+    def _validate_the_components_were_read(
+        self, removed: frozenset[ComponentKey], held: frozenset[ComponentKey]
+    ) -> None:
+        """A network holding part of its components saves a change to those it read, and no
+        other.
+
+        It cannot say which of the components it did not read required one it removes, and a
+        component it adds may be one the version already holds, which a put replaces along
+        with the series that component keeps. A create and a delete read the whole network.
+        """
+        if self._holds_every_component:
             return
-        named = ", ".join(f"{key.component_type} {key.name!r}" for key in sorted(removed))
+        added = held - self._saved_marks.keys()
+        if not removed and not added:
+            return
+        named = ", ".join(f"{key.component_type} {key.name!r}" for key in sorted(removed | added))
         raise ComponentsNotReadError(
-            f"network {self.name!r} read only some of its components, so a save cannot "
-            f"remove {named}"
+            f"network {self.name!r} read only some of its components, so a save cannot add "
+            f"or remove one: {named}"
         )
 
     def _validate_document_unchanged(self) -> None:

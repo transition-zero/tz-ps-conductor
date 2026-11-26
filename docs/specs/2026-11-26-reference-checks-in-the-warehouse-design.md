@@ -121,6 +121,8 @@ def list_unresolved_references(
     rows answers with one query, and a backend that stores a document reads that document.
     """
 
+# Not shipped: every delete reads the whole network, so nothing calls this yet. A later
+# part adds it with its caller.
 def list_referrers(
     self,
     key: NetworkKey,
@@ -173,26 +175,39 @@ stay under 45 ms.
 
 ## 7. What the write path then does
 
+This is what the code does, for a batch whose operations are all updates of one component
+type.
+
 1. Read the components the batch writes, with `get_document` and a selection that names
    them (`ComponentSelection.names`).
-2. Apply the operations, and check each written component's own values in Python, as
+2. Read the whole network instead when the version holds a constraint or a derived value:
+   each reads whatever components its expression steps to, and no read of part of a network
+   can answer that. The same holds for a framework whose own rules read the whole model
+   (section 8), and for a type token no framework declares, which the whole-network path
+   refuses at the operation that sent it.
+3. Apply the operations, and check each written component's own values in Python, as
    `validate_values` does per component today.
-3. Ask the warehouse question 1 for the version, and drop the answers about the components
-   this write holds: what the version stores about those is what the write is replacing, so
-   reading it would refuse a write for the state it is fixing.
-4. Walk the written components' own references in memory, and resolve each against the
+4. Ask the warehouse question 1 for the version, for the required references alone, and
+   drop the answers about the components this write holds: what the version stores about
+   those is what the write is replacing, so reading it would refuse a write for the state it
+   is fixing.
+5. Walk the written components' own references in memory, and resolve each against the
    components the version holds, which question 2 answers for the few names they target.
-5. Refuse the write when step 3 or step 4 leaves a required reference naming nothing, before
+   Keep those answers: the warning read after the save must ask storage nothing, or it reads
+   a version an unversioned backend may already have replaced.
+6. Refuse the write when step 4 or step 5 leaves a required reference naming nothing, before
    anything is written.
-6. Save the change.
-7. Ask question 3 for a delete and for a cascade delete.
-
-Steps 3, 4 and 7 replace the whole-network parse, and together they keep the behaviour
-section 2 pins.
+7. Save the change. A save of part of a network writes a change to the components it read
+   and no other: it refuses to add or remove one (`ComponentsNotReadError`), because it
+   cannot say what required a component it removes, and a component it adds may be one the
+   version already holds, which a put replaces along with the series that component keeps.
 
 **An earlier draft of this section asked question 1 after the save.** That is wrong: a
-refusal must write nothing, and the warehouse cannot roll a write back. The order above is
-what the code does.
+refusal must write nothing, and the warehouse cannot roll a write back.
+
+**Question 3 has no caller yet.** Every delete and every cascade reads the whole network, so
+the port holds no `list_referrers`: a later part adds it with the caller that needs it,
+rather than shipping a method nothing calls.
 
 ## 8. The constraint the Calliope framework puts on this
 
@@ -241,9 +256,9 @@ any one of them is theirs to overturn in review.
 
 | Decision | What I took, and why |
 |---|---|
-| One method for each question, or one for all three | One method each, as the "one read per shape" rule of `libs/tz_ps_datawarehouse/CLAUDE.md` says. Question 2 needed no method: `get_document` with a selection by name answers it. |
+| One method for each question, or one for all three | One method each, as the "one read per shape" rule of `libs/tz_ps_datawarehouse/CLAUDE.md` says. Question 2 needed no method: `get_document` with a selection by name answers it. Question 3 has no caller, so the port holds no method for it at all. |
 | Where the rules value object lives | `tz_ps_models.references`, beside the answer types, as `ComponentReferenceRules`. The name `ReferenceRules` was taken by `tz_ps_models.expressions`. |
-| How the PostgreSQL statement avoids the generic plan | `SET LOCAL plan_cache_mode = force_custom_plan`, not the values written into the statement. The design preferred writing them in, before weighing that `list_referrers` takes a caller's component name: that would put a caller's text in a statement. Both measured the same, 23 ms and 25 ms. |
+| How the PostgreSQL statement avoids the generic plan | `SET LOCAL plan_cache_mode = force_custom_plan`, not the values written into the statement. The design preferred writing them in, before weighing that a question can carry a caller's component name: that would put a caller's text in a statement. Both measured the same, 23 ms and 25 ms. |
 | How a route knows that its framework needs the whole network | `Framework.has_whole_network_rules`, answered by whether the framework overrides `list_network_problems`, so no framework can forget to declare it. PyPSA answers False and Calliope True. |
 | Whether the one-component read lands here | Here. The contract change alone changes nothing a user can feel. |
 

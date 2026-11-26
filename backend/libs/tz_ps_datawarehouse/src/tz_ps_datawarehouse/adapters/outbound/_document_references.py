@@ -12,12 +12,10 @@ from collections.abc import Iterator, Mapping
 from functools import lru_cache
 from typing import Any
 
-from tz_ps_models import ComponentKey
 from tz_ps_models.parameter import ReferenceStrength
 from tz_ps_models.references import (
     ComponentReferenceRule,
     ComponentReferenceRules,
-    Referrer,
     UnresolvedReference,
     normalise_type_name,
 )
@@ -61,28 +59,6 @@ def _iterate_unresolved_of(
         )
 
 
-def list_referrers(
-    document: Mapping[str, Any], rules: ComponentReferenceRules, target: ComponentKey
-) -> list[Referrer]:
-    target_key = normalise_type_name(target.component_type)
-    return sorted(
-        referrer
-        for body in _list_bodies(document)
-        if (normalise_type_name(body[_TYPE]), body[_NAME]) != (target_key, target.name)
-        for referrer in _iterate_referrers_of(body, rules, target.name, target_key)
-    )
-
-
-def _iterate_referrers_of(
-    body: Mapping[str, Any], rules: ComponentReferenceRules, name: str, target_key: str
-) -> Iterator[Referrer]:
-    for attribute, rule, value in _iterate_named_references(body, rules):
-        if value != name:
-            continue
-        if target_key in {normalise_type_name(target) for target in _list_target_types(rule, body)}:
-            yield Referrer(rule.referrer_type, body[_NAME], attribute, rule.strength)
-
-
 def _list_bodies(document: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     return [
         body
@@ -103,18 +79,32 @@ def _iterate_named_references(
         value = body.get(rule.attribute)
         if isinstance(value, str) and value:
             yield rule.attribute, rule, value
-    for rule in rules.grown:
-        if rule.referrer_key != held:
+    for attribute, rule in _iterate_grown_attributes(body, rules, held):
+        value = body[attribute]
+        if isinstance(value, str) and value:
+            yield attribute, rule, value
+
+
+def _iterate_grown_attributes(
+    body: Mapping[str, Any], rules: ComponentReferenceRules, held: str
+) -> Iterator[tuple[str, ComponentReferenceRule]]:
+    """Each attribute of ``body`` that a port family of its type grows, with the first
+    family whose pattern matches it.
+
+    An attribute the type declares is not one of these, and neither is a second family that
+    also matches: ``ComponentType.find_reference`` answers the declared field first and then
+    the first matching family.
+    """
+    grown = [rule for rule in rules.grown if rule.referrer_key == held]
+    if not grown:
+        return
+    for attribute in body:
+        if (held, attribute) in rules.declared:
             continue
-        for attribute in _list_grown_attributes(body, rule):
-            value = body[attribute]
-            if isinstance(value, str) and value:
-                yield attribute, rule, value
-
-
-def _list_grown_attributes(body: Mapping[str, Any], rule: ComponentReferenceRule) -> list[str]:
-    pattern = _build_pattern(rule.attribute)
-    return [attribute for attribute in body if pattern.fullmatch(attribute)]
+        for rule in grown:
+            if _build_pattern(rule.attribute).fullmatch(attribute):
+                yield attribute, rule
+                break
 
 
 @lru_cache(maxsize=64)

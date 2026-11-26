@@ -7,7 +7,6 @@ from datetime import datetime
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
-    ComponentKey,
     ComponentReferenceRules,
     ComponentSelection,
     CopiedFrom,
@@ -39,7 +38,6 @@ from tz_ps_models import (
     ProjectModel,
     ProjectRecord,
     RecordResult,
-    Referrer,
     Run,
     RunLog,
     RunMeasurements,
@@ -273,18 +271,6 @@ class ThreadedNetworkWarehouse:
             rules,
             version_id=version_id,
             strength=strength,
-        )
-
-    async def list_referrers(
-        self,
-        key: NetworkKey,
-        rules: ComponentReferenceRules,
-        target: ComponentKey,
-        *,
-        version_id: VersionId | None = None,
-    ) -> list[Referrer]:
-        return await to_thread(
-            self._networks.list_referrers, key, rules, target, version_id=version_id
         )
 
     async def list_run_value_names(

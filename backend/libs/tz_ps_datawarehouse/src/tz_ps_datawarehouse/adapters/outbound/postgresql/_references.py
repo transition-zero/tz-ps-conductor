@@ -8,11 +8,12 @@ than 20,000 rows.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from typing import Any, NamedTuple
 
 from sqlalchemy import Boolean, Integer, Select, Text, column, func, literal_column, select, values
-from tz_ps_models import ComponentKey, ComponentReferenceRule, ComponentReferenceRules
+from tz_ps_models import ComponentReferenceRule, ComponentReferenceRules
 from tz_ps_models.parameter import ReferenceStrength
 
 from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
@@ -30,6 +31,15 @@ generic plan for any values, and the generic plan for this anti-join is 20 to 30
 slower. Writing the values into the statement would avoid that too, and would put a
 caller's component name into SQL text.
 """
+
+
+_WHITESPACE = " \t\n\r\x0b\x0c"
+"""What Python's ``str.strip`` removes, which ``normalise_type_name`` calls."""
+
+
+def _normalise(column: Any) -> Any:
+    """A stored type name as ``tz_ps_models.references.normalise_type_name`` reads it."""
+    return func.lower(func.btrim(column, _WHITESPACE))
 
 
 class RuleRow(NamedTuple):
@@ -60,78 +70,87 @@ def list_rules_with_a_chosen_type(
 
 
 def build_named_unresolved_query(
-    lineage: Lineage,
-    rows: Sequence[RuleRow],
-    catalogue: frozenset[tuple[str, str]],
-    strength: ReferenceStrength | None,
-    rules: Sequence[ComponentReferenceRule],
+    lineage: Lineage, rules: ComponentReferenceRules, strength: ReferenceStrength | None
 ) -> Select[Any]:
     """The attributes a type declares, matched by name."""
     in_values = _build_values_in_version(lineage)
+    rows = list(iterate_rule_rows(rules.named))
     return _build_unresolved_query(
         lineage,
         in_values,
+        _build_rule_table(rows),
         rows,
-        catalogue,
+        rules.catalogue,
         lambda values_in_version, held: values_in_version.c.attribute == held.c.attribute,
-        _list_wanted_indexes(rules, strength),
+        _list_wanted_indexes(rules.named, strength),
     )
 
 
 def build_grown_unresolved_query(
-    lineage: Lineage,
-    rows: Sequence[RuleRow],
-    catalogue: frozenset[tuple[str, str]],
-    strength: ReferenceStrength | None,
-    rules: Sequence[ComponentReferenceRule],
+    lineage: Lineage, rules: ComponentReferenceRules, strength: ReferenceStrength | None
 ) -> Select[Any]:
     """The attributes a port family grows, matched by the family's pattern, because the name
-    it grows is not declared."""
+    it grows is not declared.
+
+    An attribute the type declares is left out, and where two families match one attribute
+    only the first answers, as ``ComponentType.find_reference`` does.
+    """
     in_values = _build_values_in_version(lineage)
-    return _build_unresolved_query(
+    rows = list(iterate_rule_rows(rules.grown))
+    held = _build_rule_table(rows)
+    statement = _build_unresolved_query(
         lineage,
         in_values,
+        held,
         rows,
-        catalogue,
+        rules.catalogue,
         lambda values_in_version, held: values_in_version.c.attribute.op("~")(held.c.attribute),
-        _list_wanted_indexes(rules, strength),
+        _list_wanted_indexes(rules.grown, strength),
+    )
+    overlapping = _list_declared_matches(rules)
+    if overlapping:
+        statement = statement.where(~_build_declared_condition(in_values, held, overlapping))
+    return statement.distinct(
+        in_values.c.component_type, in_values.c.component_name, in_values.c.attribute
+    ).order_by(
+        in_values.c.component_type,
+        in_values.c.component_name,
+        in_values.c.attribute,
+        literal_column("rule_index"),
     )
 
 
-def build_referrers_query(
-    lineage: Lineage, rows: Sequence[RuleRow], target: ComponentKey, pattern_indexes: frozenset[int]
-) -> Select[Any]:
-    """Every attribute whose value names ``target``, by any rule that can name its type."""
-    held = _build_rule_table(rows)
-    targets = _build_target_table(rows)
-    in_values = _build_values_in_version(lineage)
-    matches_name = in_values.c.attribute == held.c.attribute
-    if pattern_indexes:
-        matches_name = matches_name | (
-            held.c.rule_index.in_(sorted(pattern_indexes))
-            & in_values.c.attribute.op("~")(held.c.attribute)
-        )
+def _list_declared_matches(rules: ComponentReferenceRules) -> list[tuple[int, str]]:
+    """Each rule and attribute where a port family's pattern matches an attribute the type
+    declares.
+
+    The model layer answers such an attribute from the declared field, so no pattern may
+    reach it. Usually empty: a framework writes its patterns to miss the fields it declares.
+    """
+    return sorted(
+        {
+            (rule_index, attribute)
+            for rule_index, rule in enumerate(rules.grown)
+            for referrer_key, attribute in rules.declared
+            if referrer_key == rule.referrer_key and re.fullmatch(rule.attribute, attribute)
+        }
+    )
+
+
+def _build_declared_condition(
+    in_values: Any, held: Any, overlapping: Sequence[tuple[int, str]]
+) -> Any:
+    declared = values(
+        column("rule_index", Integer), column("attribute", Text), name="declared_attributes"
+    ).data(list(overlapping))
     return (
-        select(
-            in_values.c.component_type,
-            in_values.c.component_name,
-            in_values.c.attribute,
-            held.c.rule_index,
-        )
-        .join(held, _build_referrer_condition(in_values, held) & matches_name)
-        .join(
-            targets,
-            (targets.c.rule_index == held.c.rule_index)
-            & (targets.c.target_key == func.lower(target.component_type)),
-        )
-        .where(in_values.c.text_value == target.name)
+        select(literal_column("1"))
+        .select_from(declared)
         .where(
-            ~(
-                (func.lower(in_values.c.component_type) == func.lower(target.component_type))
-                & (in_values.c.component_name == target.name)
-            )
+            declared.c.rule_index == held.c.rule_index,
+            declared.c.attribute == in_values.c.attribute,
         )
-        .distinct()
+        .exists()
     )
 
 
@@ -150,12 +169,12 @@ def build_chosen_type_unresolved_query(
     in_components = build_rows_in_version_query(COMPONENTS, lineage).subquery(
         "components_in_version"
     )
-    chosen_key = func.lower(companion.c.text_value)
+    chosen_key = _normalise(companion.c.text_value)
     names_a_component = (
         select(literal_column("1"))
         .select_from(in_components)
         .where(
-            func.lower(in_components.c.component_type) == chosen_key,
+            _normalise(in_components.c.component_type) == chosen_key,
             in_components.c.name == in_values.c.text_value,
         )
         .exists()
@@ -174,7 +193,7 @@ def build_chosen_type_unresolved_query(
             & (companion.c.component_name == in_values.c.component_name)
             & (companion.c.attribute == rule.type_from_field),
         )
-        .where(func.lower(in_values.c.component_type) == rule.referrer_key)
+        .where(_normalise(in_values.c.component_type) == rule.referrer_key)
         .where(in_values.c.attribute == rule.attribute)
         .where(~names_a_component)
     )
@@ -195,38 +214,10 @@ def build_chosen_type_unresolved_query(
     return statement.distinct()
 
 
-def build_chosen_type_referrers_query(
-    lineage: Lineage, rule: ComponentReferenceRule, target: ComponentKey
-) -> Select[Any]:
-    """``build_chosen_type_unresolved_query``'s rule, asked which components name
-    ``target``."""
-    in_values = _build_values_in_version(lineage)
-    companion = _build_values_in_version(lineage).alias("chosen_type")
-    return (
-        select(in_values.c.component_name, in_values.c.attribute)
-        .join(
-            companion,
-            (companion.c.component_type == in_values.c.component_type)
-            & (companion.c.component_name == in_values.c.component_name)
-            & (companion.c.attribute == rule.type_from_field),
-        )
-        .where(func.lower(in_values.c.component_type) == rule.referrer_key)
-        .where(in_values.c.attribute == rule.attribute)
-        .where(in_values.c.text_value == target.name)
-        .where(func.lower(companion.c.text_value) == func.lower(target.component_type))
-        .where(
-            ~(
-                (func.lower(in_values.c.component_type) == func.lower(target.component_type))
-                & (in_values.c.component_name == target.name)
-            )
-        )
-        .distinct()
-    )
-
-
 def _build_unresolved_query(
     lineage: Lineage,
     in_values: Any,
+    held: Any,
     rows: Sequence[RuleRow],
     catalogue: frozenset[tuple[str, str]],
     build_attribute_condition: Callable[[Any, Any], Any],
@@ -238,7 +229,6 @@ def _build_unresolved_query(
     a Bus or a Carrier resolves when either one holds the name, so a join on one target at a
     time would answer a reference that resolves.
     """
-    held = _build_rule_table(rows)
     targets = _build_target_table(rows)
     in_components = build_rows_in_version_query(COMPONENTS, lineage).subquery(
         "components_in_version"
@@ -248,7 +238,7 @@ def _build_unresolved_query(
         .select_from(targets)
         .join(
             in_components,
-            func.lower(in_components.c.component_type) == targets.c.target_key,
+            _normalise(in_components.c.component_type) == targets.c.target_key,
         )
         .where(
             targets.c.rule_index == held.c.rule_index,
@@ -332,7 +322,7 @@ def _build_target_table(rows: Sequence[RuleRow]) -> Any:
 
 
 def _build_referrer_condition(in_values: Any, held: Any) -> Any:
-    return func.lower(in_values.c.component_type) == held.c.referrer_key
+    return _normalise(in_values.c.component_type) == held.c.referrer_key
 
 
 def _list_wanted_indexes(

@@ -672,3 +672,40 @@ def test_a_warning_read_after_a_save_asks_storage_nothing(
 
     # Assert
     assert asked == []
+
+
+def test_a_network_holding_some_components_refuses_to_add_one(project: Project) -> None:
+    """A component it adds may be one the version already holds, which a put replaces along
+    with the series that component keeps. It cannot see that, so it refuses."""
+    # Arrange
+    network = project.get_components_to_edit("baseline", "Generator", ["gas"])
+
+    # Act
+    network.add_component("Generator", "wind", bus="zone_1", p_nom=10.0)
+
+    # Assert
+    with pytest.raises(ComponentsNotReadError):
+        _save(network)
+
+
+def test_a_write_whose_version_another_write_replaced_is_a_conflict(project: Project) -> None:
+    """A backend that keeps one version answers nothing for the version this network read,
+    once another write lands. A caller retries a conflict and gives up on a read that
+    answers nothing, so the save reports the conflict.
+
+    A backend that keeps its history still holds that version, so the save branches off it,
+    as a whole-network save of the same shape does.
+    """
+    # Arrange
+    network = project.get_components_to_edit("baseline", "Generator", ["gas"])
+    network.get_component_handle("Generator", "gas").set(p_nom=140.0)
+    whole = project.get_network_without_series_values("baseline")
+    whole.get_component_handle("Generator", "wind").set(p_nom=55.0)
+    whole.save(title="another write lands first")
+
+    # Act / Assert
+    if get_warehouse().networks.keeps_history:
+        assert _save(network).version_id
+        return
+    with pytest.raises(VersionConflictError):
+        _save(network)

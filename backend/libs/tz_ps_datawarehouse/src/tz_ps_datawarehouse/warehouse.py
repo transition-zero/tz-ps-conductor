@@ -52,7 +52,6 @@ from tz_ps_models import (
     ProjectAlias,
     ProjectModel,
     ProjectRecord,
-    Referrer,
     RunAttempt,
     RunValueName,
     RunValuesQuery,
@@ -847,23 +846,6 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
-    def list_referrers(
-        self,
-        key: NetworkKey,
-        rules: ComponentReferenceRules,
-        target: ComponentKey,
-        *,
-        version_id: VersionId | None = None,
-    ) -> list[Referrer]:
-        """Every attribute of every component one stored version holds whose value names
-        ``target``, by the rules given, sorted. ``target`` itself is never one of them.
-
-        ``rules`` and the implementer's duty are ``list_unresolved_references``'s.
-
-        Raises what ``list_unresolved_references`` raises.
-        """
-        ...
-
     def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> list[RunValueName]:
@@ -1183,15 +1165,6 @@ class AsyncNetworkWarehouse(Protocol):
         version_id: VersionId | None = None,
         strength: ReferenceStrength | None = None,
     ) -> list[UnresolvedReference]: ...
-
-    async def list_referrers(
-        self,
-        key: NetworkKey,
-        rules: ComponentReferenceRules,
-        target: ComponentKey,
-        *,
-        version_id: VersionId | None = None,
-    ) -> list[Referrer]: ...
 
     async def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None

@@ -13,7 +13,6 @@ import pytest
 from tz_ps_datawarehouse import NetworkWarehouse, ProjectWarehouse
 from tz_ps_datawarehouse.errors import NetworkNotFoundError
 from tz_ps_models import (
-    ComponentKey,
     ComponentModel,
     ComponentReferenceRules,
     NetworkKey,
@@ -30,7 +29,7 @@ from tz_ps_models.parameter import (
     ReferenceStrength,
     ValueType,
 )
-from tz_ps_models.references import list_referrers, list_unresolved_references
+from tz_ps_models.references import list_unresolved_references
 
 KEY = NetworkKey(project="acme", name="baseline")
 
@@ -94,6 +93,30 @@ DECLARED = (
     _type("Line", _field("type", _NAMES_A_LINE_TYPE)),
     _type("Shape", _field("component"), _field("idx", _NAMES_THE_CHOSEN_TYPE)),
     _type("Store", _field("at", _NAMES_A_BUS_OR_A_CARRIER)),
+    # Two families match `busN`, and `bus2` is declared with no reference of its own:
+    # `ComponentType.find_reference` answers the declared field first, then the first
+    # family, so a backend must do the same.
+    _type(
+        "Port",
+        _field("bus1", _NAMES_A_BUS),
+        _field("bus2"),
+        families=(
+            PortFamily(
+                name="bus",
+                base="bus1",
+                input=True,
+                pattern=r"^bus\d+(?![\s\S])",
+                references=_NAMES_A_BUS,
+            ),
+            PortFamily(
+                name="feed",
+                base="bus1",
+                input=True,
+                pattern=r"^bus\d+(?![\s\S])",
+                references=_NAMES_A_CARRIER,
+            ),
+        ),
+    ),
     _type(
         "Link",
         _field("bus1", _NAMES_A_BUS),
@@ -134,6 +157,7 @@ HELD_COMPONENTS = (
     _component("Store", "nowhere", at="void"),
     # A blank reference names nothing and is not checked.
     _component("Generator", "blank", bus="", carrier="wind"),
+    _component("Port", "joint", bus1="north", bus2="void", bus3="void"),
 )
 
 
@@ -165,9 +189,37 @@ def test_the_warehouse_answers_what_the_model_layer_answers(
         "Generator.orphan.bus",
         "Line.invented.type",
         "Link.join.bus2",
+        "Port.joint.bus3",
         "Shape.on_line.idx",
         "Store.nowhere.at",
     ]
+
+
+def test_an_attribute_its_type_declares_is_not_read_as_a_grown_one(
+    warehouse: NetworkWarehouse, rules: ComponentReferenceRules
+) -> None:
+    """``Port.bus2`` is declared with no reference, and a family pattern matches it too. The
+    model layer answers the declared field, so ``bus2="void"`` names nothing to check, while
+    ``bus3="void"`` is a grown attribute and does."""
+    # Act
+    stored = warehouse.list_unresolved_references(KEY, rules)
+
+    # Assert
+    held = [each.location for each in stored if each.component_type == "Port"]
+    assert held == ["Port.joint.bus3"]
+
+
+def test_the_first_family_that_matches_an_attribute_answers_it(
+    warehouse: NetworkWarehouse, rules: ComponentReferenceRules
+) -> None:
+    """Two families match ``bus3``. The model layer takes the first, so the answer names a
+    Bus and not a Carrier."""
+    # Act
+    stored = warehouse.list_unresolved_references(KEY, rules)
+
+    # Assert
+    grown = [each for each in stored if each.location == "Port.joint.bus3"]
+    assert [each.target_types for each in grown] == [("Bus",)]
 
 
 def test_only_the_required_references_are_answered_for_a_strength(
@@ -181,6 +233,7 @@ def test_only_the_required_references_are_answered_for_a_strength(
         "Generator.orphan.bus",
         "Line.invented.type",
         "Link.join.bus2",
+        "Port.joint.bus3",
         "Store.nowhere.at",
     ]
 
@@ -199,46 +252,6 @@ def test_a_network_whose_references_all_resolve_answers_none(
     assert networks.list_unresolved_references(KEY, rules) == []
 
 
-def test_the_referrers_of_a_component_are_what_the_model_layer_answers(
-    warehouse: NetworkWarehouse, rules: ComponentReferenceRules
-) -> None:
-    # Arrange
-    target = ComponentKey(name="north", component_type="Bus")
-
-    # Act
-    stored = warehouse.list_referrers(KEY, rules, target)
-
-    # Assert
-    assert stored == list_referrers(HELD_COMPONENTS, DECLARED, target)
-    assert [each.location for each in stored] == [
-        "Generator.gas.bus",
-        "Link.join.bus1",
-        "Link.join.bus3",
-        "Shape.on_bus.idx",
-        "Store.by_bus.at",
-    ]
-
-
-def test_every_attribute_that_names_one_component_is_a_referrer_of_it(
-    warehouse: NetworkWarehouse, rules: ComponentReferenceRules
-) -> None:
-    """A carrier is named by two generators and by a store whose attribute may name a bus or
-    a carrier."""
-    # Arrange
-    target = ComponentKey(name="wind", component_type="Carrier")
-
-    # Act
-    stored = warehouse.list_referrers(KEY, rules, target)
-
-    # Assert
-    assert stored == list_referrers(HELD_COMPONENTS, DECLARED, target)
-    assert [each.location for each in stored] == [
-        "Generator.blank.carrier",
-        "Generator.orphan.carrier",
-        "Store.by_carrier.at",
-    ]
-
-
 def test_a_question_about_a_network_nothing_holds_is_refused(
     warehouse: NetworkWarehouse, rules: ComponentReferenceRules
 ) -> None:
@@ -253,24 +266,3 @@ def test_a_question_about_a_network_nothing_holds_is_refused(
         warehouse.list_unresolved_references(absent, rules)
     with pytest.raises(NetworkNotFoundError):
         warehouse.list_unresolved_references(absent, empty)
-    with pytest.raises(NetworkNotFoundError):
-        warehouse.list_referrers(absent, empty, ComponentKey(name="north", component_type="Bus"))
-
-
-def test_a_rule_whose_type_comes_from_another_field_answers_its_referrers_alone(
-    warehouse: NetworkWarehouse,
-) -> None:
-    """A rule that takes its target type from another field names no type of its own, so a
-    read that needs a type to match would answer nothing for it."""
-    # Arrange
-    chosen_only = build_component_reference_rules(
-        (_type("Shape", _field("component"), _field("idx", _NAMES_THE_CHOSEN_TYPE)),), {}
-    )
-
-    # Act
-    stored = warehouse.list_referrers(
-        KEY, chosen_only, ComponentKey(name="north", component_type="Bus")
-    )
-
-    # Assert
-    assert [each.location for each in stored] == ["Shape.on_bus.idx"]

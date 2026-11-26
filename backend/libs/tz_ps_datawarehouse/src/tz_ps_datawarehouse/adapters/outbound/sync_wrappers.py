@@ -6,7 +6,6 @@ from datetime import datetime
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
-    ComponentKey,
     ComponentReferenceRules,
     ComponentSelection,
     CopiedFrom,
@@ -38,7 +37,6 @@ from tz_ps_models import (
     ProjectModel,
     ProjectRecord,
     RecordResult,
-    Referrer,
     Run,
     RunLog,
     RunMeasurements,
@@ -300,18 +298,6 @@ class SyncNetworkWarehouse:
             self._networks.list_unresolved_references(
                 key, rules, version_id=version_id, strength=strength
             )
-        )
-
-    def list_referrers(
-        self,
-        key: NetworkKey,
-        rules: ComponentReferenceRules,
-        target: ComponentKey,
-        *,
-        version_id: VersionId | None = None,
-    ) -> list[Referrer]:
-        return self._loop_thread.run_until_complete(
-            self._networks.list_referrers(key, rules, target, version_id=version_id)
         )
 
     def list_run_value_names(

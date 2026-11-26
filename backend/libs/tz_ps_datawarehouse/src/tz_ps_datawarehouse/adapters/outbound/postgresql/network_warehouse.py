@@ -36,7 +36,6 @@ from tz_ps_models import (
     NetworkSummaryPage,
     NetworkVersion,
     ProjectModel,
-    Referrer,
     RunValueName,
     RunValuesQuery,
     RunValueTable,
@@ -188,14 +187,7 @@ from tz_ps_datawarehouse.warehouse import (
 )
 
 _UnresolvedQueryBuilder = Callable[
-    [
-        Lineage,
-        Sequence[_references.RuleRow],
-        frozenset[tuple[str, str]],
-        ReferenceStrength | None,
-        Sequence[ComponentReferenceRule],
-    ],
-    Select[Any],
+    [Lineage, ComponentReferenceRules, ReferenceStrength | None], Select[Any]
 ]
 
 _NAMED = _references.build_named_unresolved_query
@@ -790,12 +782,9 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         strength: ReferenceStrength | None,
         build_query: _UnresolvedQueryBuilder,
     ) -> list[UnresolvedReference]:
-        rows = list(_references.iterate_rule_rows(held))
-        if not rows:
+        if not held:
             return []
-        answered = await connection.execute(
-            build_query(lineage, rows, rules.catalogue, strength, held)
-        )
+        answered = await connection.execute(build_query(lineage, rules, strength))
         return [
             UnresolvedReference(
                 held[row.rule_index].referrer_type,
@@ -834,73 +823,6 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
                 for row in answered
             )
         return found
-
-    async def _read_referrers_with_a_chosen_type(
-        self,
-        connection: AsyncConnection,
-        lineage: Lineage,
-        rules: ComponentReferenceRules,
-        target: ComponentKey,
-    ) -> list[Referrer]:
-        found: list[Referrer] = []
-        for rule in _references.list_rules_with_a_chosen_type(rules):
-            answered = await connection.execute(
-                _references.build_chosen_type_referrers_query(lineage, rule, target)
-            )
-            found.extend(
-                Referrer(rule.referrer_type, row.component_name, row.attribute, rule.strength)
-                for row in answered
-            )
-        return found
-
-    async def list_referrers(
-        self,
-        key: NetworkKey,
-        rules: ComponentReferenceRules,
-        target: ComponentKey,
-        *,
-        version_id: VersionId | None = None,
-    ) -> list[Referrer]:
-        held = [*rules.named, *rules.grown]
-        rows = list(_references.iterate_rule_rows(held))
-        # The grown rules sit after the named ones, so their positions name the patterns.
-        patterns = frozenset(range(len(rules.named), len(held)))
-        async with self._engine.begin() as connection:
-            network = await _lock_network_for_read(connection, key)
-            found = await _get_version_at(connection, key, network, version_id)
-            if rules.is_empty:
-                return []
-            await connection.execute(text(_references.FORCE_CUSTOM_PLAN))
-            found_rows = []
-            if rows:
-                answered = await connection.execute(
-                    _references.build_referrers_query(found.lineage, rows, target, patterns)
-                )
-                found_rows = list(answered)
-            chosen = await self._read_referrers_with_a_chosen_type(
-                connection, found.lineage, rules, target
-            )
-        referrers = sorted(
-            [
-                Referrer(
-                    held[row.rule_index].referrer_type,
-                    row.component_name,
-                    row.attribute,
-                    held[row.rule_index].strength,
-                )
-                for row in found_rows
-            ]
-            + chosen
-        )
-        logger.debug(
-            "read %d referrer(s) of %s %r in network %r (project %r)",
-            len(referrers),
-            target.component_type,
-            target.name,
-            key.name,
-            key.project,
-        )
-        return referrers
 
     async def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None

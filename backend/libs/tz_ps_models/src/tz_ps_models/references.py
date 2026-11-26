@@ -321,6 +321,10 @@ class ComponentReferenceRules(NamedTuple):
     named: tuple[ComponentReferenceRule, ...]
     grown: tuple[ComponentReferenceRule, ...]
     catalogue: frozenset[tuple[str, str]]
+    declared: frozenset[tuple[str, str]]
+    """Every attribute each type declares, by normalised type name, whether or not it names
+    a component: ``ComponentType.find_reference`` answers a declared field before it tries a
+    port family, so a pattern must not reach an attribute the type declares."""
 
     @property
     def is_empty(self) -> bool:
@@ -342,6 +346,11 @@ def build_component_reference_rules(
             (normalise_type_name(type_name), name)
             for type_name, names in standard_types.items()
             for name in names
+        ),
+        frozenset(
+            (normalise_type_name(component_type.name), parameter_type.name)
+            for component_type in held
+            for parameter_type in component_type.parameter_types
         ),
     )
 

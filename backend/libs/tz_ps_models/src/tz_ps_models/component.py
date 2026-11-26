@@ -88,6 +88,9 @@ component's data differs."""
 _NOT_A_NUMBER = object()
 """Stands in the mark for NaN, which is not equal to itself."""
 
+_DELETED = object()
+"""Stands in the mark for a declared field whose value was deleted."""
+
 
 def _as_float(value: object) -> float | None:
     """Only a number is a value in force: text, a bool or ``component_type`` is not."""
@@ -340,7 +343,12 @@ class ComponentModel(NamedModel):
         # whose value a caller changes in place rather than by assignment.
         held = self.__dict__
         set_fields = {*self.__pydantic_fields_set__, "unmapped"} & type(self).model_fields.keys()
-        return tuple((name, _build_value_mark(held[name])) for name in sorted(set_fields))
+        # `del` on a declared field leaves its name in the set and takes its value out of
+        # __dict__, so a mark that read the value would raise rather than change.
+        return tuple(
+            (name, _build_value_mark(held[name]) if name in held else _DELETED)
+            for name in sorted(set_fields)
+        )
 
     @model_serializer(mode="wrap")
     def _serialize_non_finite_numbers(
