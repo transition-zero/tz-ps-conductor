@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
+import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import {
@@ -17,7 +18,6 @@ import {
 	availableCharts,
 	type ChartSettings,
 	carrierLooks,
-	chartTypes,
 } from "@/features/visualisation/utils";
 import { isApiNotFound } from "@/lib/errors";
 import { Skeleton } from "@/ui/skeleton";
@@ -60,16 +60,16 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 		enabled: charts.length > 0,
 	});
 	const tokens = (summaries.data?.items ?? [])
-		.filter(
-			({ component_type, url_token }) =>
-				chartTypes(charts).includes(component_type) &&
-				(counts[url_token] ?? 0) > 0,
-		)
+		.filter(({ url_token }) => (counts[url_token] ?? 0) > 0)
 		.map(({ url_token }) => url_token);
 	const descriptions = useQueries({
 		queries: tokens.map((token) =>
 			getGetFrameworkComponentTypeQueryOptions(framework, token),
 		),
+	});
+	const capabilities = useQuery({
+		...getGetCapabilitiesQueryOptions(),
+		enabled: charts.length > 0 && solved,
 	});
 	const measures = useQuery({
 		...getGetFrameworkMeasuresQueryOptions(framework),
@@ -89,7 +89,11 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 		[carriers.data],
 	);
 
-	const reads = [summaries, ...descriptions, ...(solved ? [measures] : [])];
+	const reads = [
+		summaries,
+		...descriptions,
+		...(solved ? [capabilities, measures] : []),
+	];
 	const failed = reads.filter((read) => read.isError);
 	if (charts.length === 0) return null;
 	if (failed.length > 0)
@@ -115,7 +119,9 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 			description.data ? [description.data] : [],
 		),
 		[
-			...(measures.data?.measures ?? []),
+			...((capabilities.data?.run_measures.is_available &&
+				measures.data?.measures) ||
+				[]),
 			...(measures.data?.built_ins ?? []),
 		].map((measure) => measure.name),
 	);

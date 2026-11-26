@@ -19,8 +19,8 @@ import {
 	type ChartProps,
 	entryColours,
 	type Resolution,
+	STACKED,
 } from "@/components/chart";
-import { STACKED } from "@/components/chart/range";
 import { calmColour, cssColour } from "@/features/networks/utils";
 import {
 	COLOUR_LIMIT,
@@ -158,6 +158,7 @@ export function carrierLooks(
 
 export interface ChartView {
 	props: Pick<ChartProps, "entries" | "positions" | "unit" | "facets">;
+	keys: GroupKey[];
 	silhouette: number[];
 	empty: boolean;
 }
@@ -181,15 +182,26 @@ export function chartView(
 		settings.facet === null ? undefined : rest[colourKey ? 1 : 0];
 	const groupIndex = (key: GroupKey | undefined, groups: number[]) =>
 		key === undefined ? 0 : (groups[rest.indexOf(key)] ?? 0);
-	const labelsOf = (key: GroupKey) => [
-		...key.values.map((value) =>
-			value === null
-				? "—"
-				: ((key.by === "carrier" ? carriers.get(value)?.label : undefined) ??
-					value),
-		),
-		...(key.has_other ? [i18n._(msg`Other`)] : []),
-	];
+	// The legend toggles entries by label, so a label two groups share names its group.
+	const labelsOf = (key: GroupKey) => {
+		const labels = [
+			...key.values.map((value) =>
+				value === null
+					? "—"
+					: ((key.by === "carrier" ? carriers.get(value)?.label : undefined) ??
+						value),
+			),
+			...(key.has_other ? [i18n._(msg`Other`)] : []),
+		];
+		return labels.map((label, index) => {
+			const value = key.values[index];
+			return value != null &&
+				label !== value &&
+				labels.indexOf(label) !== labels.lastIndexOf(label)
+				? `${label} (${value})`
+				: label;
+		});
+	};
 	const coloursOf = (key: GroupKey | undefined) => {
 		const count = key ? key.values.length + (key.has_other ? 1 : 0) : 1;
 		const palette = entryColours(count, key?.has_other ?? false);
@@ -240,6 +252,7 @@ export function chartView(
 				positions: { kind: "groups", names: [""] },
 				unit: answer.unit ?? settings.value.unit,
 			},
+			keys: answer.keys,
 			silhouette,
 			empty,
 		};
@@ -296,6 +309,7 @@ export function chartView(
 					}
 				: undefined,
 		},
+		keys: answer.keys,
 		silhouette,
 		empty,
 	};
@@ -315,32 +329,29 @@ export function availableCharts(
 	const fields = new Map(
 		descriptions.map((description) => [
 			description.component_type,
-			new Set(description.fields.map((field) => field.name)),
+			new Map(description.fields.map((field) => [field.name, field])),
 		]),
 	);
+	const holds = (type: string, attribute: string) =>
+		fields.get(type)?.has(attribute) === true;
 	const language = new Set(listLanguageFunctions());
 	return charts.filter(
 		({ result, value: { expression } }) =>
 			(solved || !result) &&
 			namedReferences(expression).every(({ type, step, attribute }) => {
-				const held = fields.get(type.name);
-				const read = (step ?? attribute)?.name;
-				return held !== undefined && (read === undefined || held.has(read));
+				if (!fields.has(type.name)) return false;
+				if (step === undefined)
+					return attribute === undefined || holds(type.name, attribute.name);
+				const targets =
+					fields.get(type.name)?.get(step.name)?.references?.component_types ??
+					[];
+				return (
+					targets.length > 0 &&
+					targets.every((target) => holds(target, attribute?.name ?? ""))
+				);
 			}) &&
 			calledFunctions(expression).every(
 				(name) => language.has(name) || measures.includes(name),
 			),
 	);
-}
-
-/** The component types the charts read, by their singular name. */
-export function chartTypes(charts: readonly ChartSettings[]): string[] {
-	return [
-		...new Set(
-			charts.flatMap(({ componentType, value }) => [
-				componentType,
-				...namedReferences(value.expression).map(({ type }) => type.name),
-			]),
-		),
-	];
 }

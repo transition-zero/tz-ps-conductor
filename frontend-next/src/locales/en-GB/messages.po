@@ -5167,6 +5167,10 @@ msgstr "This formula could not be worked out"
 msgid "This network has no buses"
 msgstr "This network has no buses"
 
+#: src/features/visualisation/chart-card.tsx
+msgid "This network has no snapshots."
+msgstr "This network has no snapshots."
+
 #: src/features/history/compare-versions.tsx
 msgid "This network has one version"
 msgstr "This network has one version"

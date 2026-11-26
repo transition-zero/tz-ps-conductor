@@ -88,7 +88,7 @@ const PYPSA: readonly Preset[] = [
 		value: {
 			name: "Emissions",
 			expression:
-				"supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions",
+				"where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions)",
 			unit: "t",
 		},
 		x: "carrier",

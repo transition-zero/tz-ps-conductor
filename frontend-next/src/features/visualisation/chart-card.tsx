@@ -27,6 +27,7 @@ import { ZOOM_PAUSE } from "@/features/visualisation/constants";
 import { useNearViewport } from "@/features/visualisation/use-near-viewport";
 import {
 	type ChartSettings,
+	type ChartView,
 	captionOf,
 	chartView,
 	limitTexts,
@@ -51,7 +52,6 @@ function covers(answer: GroupedValues | undefined, window: ChartWindow) {
 	const time = answer?.time;
 	return (
 		time?.starts != null &&
-		time.limit !== null &&
 		time.starts.length === time.limit &&
 		time.offset <= window.offset &&
 		time.offset + time.limit >= window.offset + window.length
@@ -94,7 +94,8 @@ export function ChartCard({
 	}, [body]);
 
 	const [asked, setAsked] = useState<ChartWindow | null>(null);
-	const ready = near && (!overTime || width > 0);
+	const noSnapshots = overTime && period.length === 0;
+	const ready = near && !noSnapshots && (!overTime || width > 0);
 	const request = (window: ChartWindow | null) =>
 		valueQuery(
 			settings,
@@ -139,38 +140,40 @@ export function ChartCard({
 		[i18n, whole.data, settings, period, carriers],
 	);
 
+	const drawn = view && !query.isError && !view.empty ? view : undefined;
+	// A zoom that fails or holds nothing keeps the last chart, and with it Reset zoom.
+	const last = useRef<ChartView>(undefined);
+	if (drawn) last.current = drawn;
+	const kept = drawn ?? (asked === null ? undefined : last.current);
+
 	const problem = problemOf(query.error);
-	let content: ReactNode;
-	if (view && !query.isError)
-		content = view.empty ? (
+	let state: ReactNode = null;
+	if (noSnapshots)
+		state = (
+			<ChartCardState title={t`Nothing to chart`}>
+				{t`This network has no snapshots.`}
+			</ChartCardState>
+		);
+	else if (view?.empty && !query.isError)
+		state = (
 			<ChartCardState title={t`Nothing to chart`}>
 				{t`No component gives this formula a value.`}
 			</ChartCardState>
-		) : (
-			<Chart
-				type={settings.type}
-				title={title}
-				{...view.props}
-				height={view.props.facets ? undefined : HEIGHT}
-				period={overTime ? period : undefined}
-				silhouette={overTime ? silhouette : undefined}
-				onWindowChange={overTime ? onWindowChange : undefined}
-			/>
 		);
 	else if (problem?.type === "/problems/query-too-large")
-		content = (
+		state = (
 			<ChartCardState title={t`Too much data`}>
 				{problem.detail} {t`Narrow the formula with a selection.`}
 			</ChartCardState>
 		);
 	else if (problem?.type === "/problems/invalid-derived-values")
-		content = (
+		state = (
 			<ChartCardState title={t`This formula could not be worked out`}>
 				{problem.detail}
 			</ChartCardState>
 		);
 	else if (query.isError)
-		content = (
+		state = (
 			<div className="flex min-h-64 items-center justify-center">
 				<ReadFailed
 					error={query.error}
@@ -179,8 +182,8 @@ export function ChartCard({
 				/>
 			</div>
 		);
-	else
-		content = (
+	else if (!kept)
+		state = (
 			<div
 				role="status"
 				aria-label={t`Loading ${title}`}
@@ -224,13 +227,25 @@ export function ChartCard({
 				data-slot="chart-card-body"
 				className="flex min-w-0 flex-col gap-2 p-4"
 			>
-				{content}
-				{view && !query.isError && !view.empty && (
+				{kept ? (
+					<Chart
+						type={settings.type}
+						title={title}
+						{...kept.props}
+						height={kept.props.facets ? undefined : HEIGHT}
+						period={overTime ? period : undefined}
+						silhouette={overTime ? silhouette : undefined}
+						onWindowChange={overTime ? onWindowChange : undefined}
+					/>
+				) : (
+					state
+				)}
+				{kept && state}
+				{kept && (
 					<div className="flex min-w-0 flex-col gap-0.5 text-muted-foreground text-xs">
-						{query.data &&
-							limitTexts(i18n, query.data.keys).map((line) => (
-								<span key={line}>{line}</span>
-							))}
+						{limitTexts(i18n, kept.keys).map((line) => (
+							<span key={line}>{line}</span>
+						))}
 						<p
 							className="truncate"
 							title={captionOf(i18n, settings, resolution)}

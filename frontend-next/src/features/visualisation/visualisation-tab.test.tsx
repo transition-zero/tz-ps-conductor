@@ -1,5 +1,7 @@
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
+	Capabilities,
 	ComponentBody,
 	GroupedValues,
 	Network,
@@ -63,8 +65,38 @@ function field(name: string) {
 		...(template as NonNullable<typeof template>),
 		name,
 		default: null,
+		references:
+			name === "carrier"
+				? {
+						kind: "component" as const,
+						component_types: ["Carrier"],
+						type_from_field: null,
+						component_type: null,
+						strength: null,
+						also_catalogue: false,
+					}
+				: null,
 	};
 }
+
+const NO_MEASURES: Capabilities = {
+	network_history: { is_available: true, reason: "configured", detail: "" },
+	run_measures: {
+		is_available: false,
+		reason: "storage-keeps-no-measures",
+		detail: "This storage keeps no measures.",
+	},
+	network_files: {
+		is_available: true,
+		reason: "configured",
+		detail: "",
+		formats: [],
+	},
+	mcp_server: { is_available: false, reason: "configured", detail: "" },
+};
+
+const EMISSIONS =
+	"where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions)";
 
 function display(glyph: TypeGlyph = "generic") {
 	return {
@@ -291,9 +323,10 @@ test("a chart whose attribute or measure the registry does not hold is left out"
 	current = {
 		...current,
 		results_run_id: "run-1",
-		component_counts: { generators: 1423 },
+		component_counts: { generators: 1423, carriers: 2 },
 	};
 	fields.generators = ["p_nom", "carrier", "bus", "p", "efficiency"];
+	fields.carriers = ["nice_name"];
 	server.use(
 		getGetFrameworkMeasuresMockHandler({
 			measures: [measure("supply")],
@@ -309,10 +342,63 @@ test("a chart whose attribute or measure the registry does not hold is left out"
 	expect(titles()).toEqual([
 		"Dispatch over time by carrier",
 		"Generation share by carrier",
-		"Emissions by carrier",
 		"Installed capacity by carrier",
 		"Capacity by bus, coloured by carrier",
 	]);
+});
+
+test("a chart that reads a measure is left out where the server keeps no measures", async () => {
+	// Arrange
+	current = {
+		...current,
+		results_run_id: "run-1",
+		component_counts: { generators: 1423, carriers: 2 },
+	};
+	server.use(getGetCapabilitiesMockHandler(NO_MEASURES));
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await screen.findByRole("heading", { name: "Dispatch over time by carrier" });
+	expect(titles()).toEqual([
+		"Dispatch over time by carrier",
+		"Installed capacity by carrier",
+		"Capacity by bus, coloured by carrier",
+		"Availability over time by carrier",
+		"Marginal cost by carrier",
+		"Capital cost by carrier",
+	]);
+});
+
+test("a preset that divides leaves out the components it would divide by zero", async () => {
+	// Arrange
+	current = {
+		...current,
+		results_run_id: "run-1",
+		component_counts: { generators: 1423, carriers: 2 },
+	};
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await waitFor(() => expect(sent(EMISSIONS)).toHaveLength(1));
+});
+
+test("a chart over time on a network with no snapshots sends nothing and says why", async () => {
+	// Arrange
+	current = { ...current, timesteps: [] };
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	const chart = await card("Availability over time by carrier");
+	await within(chart).findByText("Nothing to chart");
+	expect(chart).toHaveTextContent("This network has no snapshots.");
+	await waitFor(() => expect(sent("Generator.marginal_cost")).toHaveLength(1));
+	expect(sent("Generator.p_max_pu")).toEqual([]);
 });
 
 test("a card sends the request its settings describe, and prints its caption and limits", async () => {
@@ -538,6 +624,63 @@ test("a window change sends one request after the pause, and keeps the old chart
 	).toBeTruthy();
 	expect(within(chart).queryByRole("status", { name: /^Loading/ })).toBeNull();
 	await act(async () => release());
+});
+
+test("a failed zoom keeps the chart, and after Try again Reset zoom returns to the whole period", async () => {
+	// Arrange
+	current = {
+		...current,
+		results_run_id: "run-1",
+		component_counts: { buses: 585 },
+	};
+	cardWidth = 40;
+	let failures = 1;
+	respond = (body) => {
+		if (body.time?.offset === 2 && failures-- > 0)
+			throw problem(503, "/problems/store-unavailable", "The store is down.");
+		return answer(body);
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Nodal prices over time by bus");
+	await within(chart).findByRole("img", {
+		name: "Nodal prices over time by bus",
+	});
+	await userEvent.click(
+		within(chart).getByRole("button", { name: /^Time window/ }),
+	);
+	setDate("To", "2011-01-01T11:00");
+	setDate("From", "2011-01-01T02:00");
+	await userEvent.keyboard("{Escape}");
+	await within(chart).findByText("The store is down.");
+	expect(
+		within(chart).getByRole("img", { name: "Nodal prices over time by bus" }),
+	).toBeTruthy();
+
+	// Act
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Try again" }),
+	);
+	await waitFor(() =>
+		expect(within(chart).queryByText("The store is down.")).toBeNull(),
+	);
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Reset zoom" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			within(chart).getByRole("button", { name: /^Time window/ }),
+		).toHaveTextContent("1 Jan – 2 Jan 2011"),
+	);
+	expect(
+		within(chart).queryByRole("button", { name: "Reset zoom" }),
+	).toBeNull();
+	expect(sent("Bus.marginal_price").map(({ body }) => body.time)).toEqual([
+		{ offset: 0, limit: 48, bucket_starts: [0, 24] },
+		{ offset: 2, limit: 10 },
+		{ offset: 2, limit: 10 },
+	]);
 });
 
 test("a window the held points already cover at one per snapshot sends no request", async () => {

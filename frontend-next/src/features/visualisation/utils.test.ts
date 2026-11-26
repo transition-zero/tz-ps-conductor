@@ -1,0 +1,181 @@
+import type {
+	GroupedSeries,
+	GroupedValues,
+	GroupKey,
+} from "@tz-ps-conductor/sdk/generated/model";
+import { expect, test } from "vitest";
+import { calmColour } from "@/features/networks/utils";
+import { DEFAULT_CHARTS } from "@/features/visualisation/constants";
+import {
+	type ChartSettings,
+	carrierLooks,
+	chartView,
+} from "@/features/visualisation/utils";
+import { i18n } from "@/i18n";
+
+const PERIOD = ["2011-01-01 00:00", "2011-01-01 01:00"];
+
+function preset(id: string, changes: Partial<ChartSettings> = {}) {
+	const found = DEFAULT_CHARTS.find((chart) => chart.id === id);
+	if (!found) throw new Error(`no preset ${id}`);
+	return { ...found, ...changes };
+}
+
+function key(by: string, values: string[], has_other = false): GroupKey {
+	return { by, values, total: values.length + (has_other ? 5 : 0), has_other };
+}
+
+function series(groups: number[], values: number[]): GroupedSeries {
+	return { groups, values, negative: null };
+}
+
+function answer(
+	keys: GroupKey[],
+	all: GroupedSeries[],
+	overTime = true,
+): GroupedValues {
+	return {
+		version_id: "v7",
+		results_run_id: null,
+		expression: "Generator.p_max_pu",
+		unit: "MW",
+		varies_over_time: overTime,
+		component_types: ["Generator"],
+		aggregate: "sum",
+		time: overTime
+			? { offset: 0, limit: 2, reduced_by: "mean", starts: [0, 1] }
+			: null,
+		keys,
+		series: all,
+	};
+}
+
+const view = (
+	values: GroupedValues,
+	settings: ChartSettings,
+	carriers = carrierLooks([]),
+) => chartView(i18n, values, settings, PERIOD, carriers);
+
+test("an entry grouped by carrier takes the carrier's own colour, calmed", () => {
+	// Arrange
+	const carriers = carrierLooks([
+		{ component_type: "Carrier", name: "gas", color: "#d35050" },
+	]);
+
+	// Act
+	const { props } = view(
+		answer([key("carrier", ["gas"])], [series([0], [1, 2])]),
+		preset("availability"),
+		carriers,
+	);
+
+	// Assert
+	expect(props.entries.map(({ colour }) => colour)).toEqual([
+		calmColour("#d35050"),
+	]);
+});
+
+test("Other takes the faint colour, and other groups cycle the palette", () => {
+	// Act
+	const { props } = view(
+		answer(
+			[key("carrier", ["wind", "gas"], true)],
+			[series([0], [1, 2]), series([1], [1, 2]), series([2], [1, 2])],
+		),
+		preset("availability"),
+	);
+
+	// Assert
+	expect(props.entries.map(({ label, colour }) => [label, colour])).toEqual([
+		["wind", "var(--chart-1)"],
+		["gas", "var(--chart-2)"],
+		["Other", "var(--foreground-faint)"],
+	]);
+});
+
+test("a single entry takes the accent", () => {
+	// Act
+	const { props } = view(
+		answer([], [series([], [1, 2])]),
+		preset("availability", { colour: null }),
+	);
+
+	// Assert
+	expect(props.entries.map(({ colour }) => colour)).toEqual(["var(--brand)"]);
+});
+
+test("panels follow the facet key's values and then Other, and a panel with no series is left out", () => {
+	// Act
+	const { props } = view(
+		answer(
+			[key("carrier", ["wind"]), key("bus", ["north", "south", "east"], true)],
+			[series([0, 1], [1, 2]), series([0, 3], [1, 2]), series([0, 0], [1, 2])],
+		),
+		preset("availability", { facet: "bus" }),
+	);
+
+	// Assert
+	expect(props.facets?.panels.map(({ title }) => title)).toEqual([
+		"north",
+		"south",
+		"Other",
+	]);
+	expect(props.facets?.total).toBe(8);
+	expect(props.entries[0]?.values).toEqual([3, 6]);
+});
+
+test("a pie's slices are its X axis groups", () => {
+	// Act
+	const { props } = view(
+		answer([key("carrier", ["wind", "gas"])], [series([], [3, 5])], false),
+		preset("generation-share"),
+	);
+
+	// Assert
+	expect(props.entries.map(({ label, values }) => [label, values])).toEqual([
+		["wind", [3]],
+		["gas", [5]],
+	]);
+	expect(props.positions).toEqual({ kind: "groups", names: [""] });
+});
+
+test("the silhouette is the total across entries, below zero included", () => {
+	// Act
+	const { silhouette } = view(
+		answer(
+			[key("carrier", ["wind", "gas"])],
+			[series([0], [1, 2]), { groups: [1], values: [3, 4], negative: [-1, 0] }],
+		),
+		preset("availability"),
+	);
+
+	// Assert
+	expect(silhouette).toEqual([3, 6]);
+});
+
+test("two groups that would read alike each carry their own name", () => {
+	// Arrange
+	const carriers = carrierLooks([
+		{ component_type: "Carrier", name: "ocgt", nice_name: "Gas" },
+		{ component_type: "Carrier", name: "ccgt", nice_name: "Gas" },
+		{ component_type: "Carrier", name: "misc", nice_name: "Other" },
+	]);
+
+	// Act
+	const { props } = view(
+		answer(
+			[key("carrier", ["ocgt", "ccgt", "misc"], true)],
+			[0, 1, 2, 3].map((index) => series([index], [1, 2])),
+		),
+		preset("availability"),
+		carriers,
+	);
+
+	// Assert
+	expect(props.entries.map(({ label }) => label)).toEqual([
+		"Gas (ocgt)",
+		"Gas (ccgt)",
+		"Other (misc)",
+		"Other",
+	]);
+});
