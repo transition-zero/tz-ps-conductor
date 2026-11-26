@@ -913,3 +913,44 @@ test("the stale band names constraint edits as such when they sit on another ver
 	expect(band).toHaveTextContent("Your constraint edits sit on");
 	expect(band).not.toHaveTextContent("component edits");
 });
+
+test("Re-apply carries the edit a replaced add becomes onto the version that saved the add", async () => {
+	// Arrange
+	current = "v8";
+	atCurrent = [
+		WIND,
+		GAS,
+		{ name: "coal_out", expression: "sum(Generator.p) == 0", description: "" },
+	];
+	storeDraft(
+		[],
+		[
+			{
+				op: "update",
+				type: "custom_constraints",
+				name: "coal_out",
+				patch: { expression: "sum(Generator.p) <= 1" },
+				before: { expression: "sum(Generator.p) == 0" },
+			},
+		],
+	);
+
+	// Act
+	const { dialog, changes } = await openReapply();
+	await changes.findByText("coal_out");
+	await userEvent.click(dialog.getByRole("button", { name: /^Re-apply on/ }));
+
+	// Assert
+	await waitFor(async () =>
+		expect(await stored()).toMatchObject({
+			baseVersion: "v8",
+			constraints: [
+				{
+					op: "update",
+					name: "coal_out",
+					patch: { expression: "sum(Generator.p) <= 1" },
+				},
+			],
+		}),
+	);
+});

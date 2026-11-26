@@ -69,6 +69,7 @@ import type { SeriesDraft } from "@/features/drafts/series-draft";
 import {
 	clearSaved,
 	draftKey,
+	draftLife,
 	draftsSettled,
 	readDraftRecord,
 } from "@/features/drafts/store";
@@ -667,10 +668,13 @@ function SaveVersionDialogBody({
 		return settle();
 	};
 
-	// The batch carries no constraint changes, so the draft keeps every one of them.
-	const clearDraft = async (settled: DraftRecord, wrote: boolean) => {
-		const { constraints: _, ...sentRecord } = settled;
-		if ((await clearSaved(project, name, sentRecord)) !== "refused") return;
+	const clearDraft = async (
+		sentRecord: DraftRecord,
+		life: string | undefined,
+		wrote: boolean,
+	) => {
+		if ((await clearSaved(project, name, sentRecord, life)) !== "refused")
+			return;
 		toast.add({
 			title: t`The draft was not cleared.`,
 			description: wrote
@@ -713,6 +717,7 @@ function SaveVersionDialogBody({
 			return settle();
 		}
 		const settled = readDraftRecord(project, name);
+		const life = draftLife(project, name);
 		if (settled === undefined) {
 			settle();
 			if (toSolve) return nothingToSave(record.baseVersion);
@@ -829,7 +834,7 @@ function SaveVersionDialogBody({
 			setLanded({ title: batch.title ?? title, count: changeCount(settled) });
 			setOutcome(undefined);
 			setTitleProblem(undefined);
-			await clearDraft(settled, false);
+			await clearDraft(settled, life, false);
 			useSaveVersion.getState().refuse(draftKey(project, name), []);
 			toast.add({ title: t`Nothing changed.`, type: "success" });
 			return saved.current;
@@ -858,7 +863,7 @@ function SaveVersionDialogBody({
 			setOutcome(undefined);
 			setTitleProblem(undefined);
 			// What is left of the draft stays on its base, to be re-applied.
-			await clearDraft(settled, true);
+			await clearDraft(settled, life, true);
 			useSaveVersion.getState().refuse(draftKey(project, name), []);
 			// Not awaited: it waits on every active query under the network, and the
 			// draft is already cleared.

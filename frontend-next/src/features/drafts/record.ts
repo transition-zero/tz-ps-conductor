@@ -469,17 +469,34 @@ const sameChange = (a: DraftEntry, b: DraftEntry) =>
  * it took back, deleted; a delete, under the saved constraint's new name. A take-back
  * holds only while the draft keeps another change: one that empties the draft deletes
  * the record, as a Discard does. A delete another tab took back stays sent, as the
- * draft holds nothing to restore it from.
+ * draft holds nothing to restore it from. Without `takeBacks`, as for a draft begun
+ * after the one sent, nothing missing is taken back.
  */
 function constraintsLeft(
 	current: readonly DraftEntry[] | undefined,
 	sent: readonly DraftEntry[] | undefined,
+	takeBacks: boolean,
 ): DraftEntry[] {
 	const landed = sent ?? [];
 	const held = current ?? [];
 	const exactly = new Set(landed.map((entry) => JSON.stringify(entry)));
+	// An add taken back and another added under its name: one edit of the saved add.
+	const replacing = new Map<DraftEntry, DraftEntry>();
+	if (takeBacks)
+		for (const was of landed) {
+			if (was.op !== "create" || held.some((entry) => sameChange(was, entry)))
+				continue;
+			const next = held.find(
+				(entry) =>
+					entry.op === "create" &&
+					entry.name === was.name &&
+					!landed.some((each) => sameChange(each, entry)),
+			);
+			if (next !== undefined) replacing.set(was, next);
+		}
+	const replaced = new Set(replacing.values());
 	const left = held.flatMap((entry): DraftEntry[] => {
-		if (exactly.has(JSON.stringify(entry))) return [];
+		if (exactly.has(JSON.stringify(entry)) || replaced.has(entry)) return [];
 		const was = landed.find((each) => sameChange(each, entry));
 		if (was === undefined || was.op === "delete") return [entry];
 		const writtenAs = was.op === "create" ? was.name : currentName(was);
@@ -487,7 +504,9 @@ function constraintsLeft(
 		return differences(entry, was, writtenAs);
 	});
 	const undone = landed.flatMap((was): DraftEntry[] => {
-		if (held.some((entry) => sameChange(was, entry))) return [];
+		if (!takeBacks || held.some((entry) => sameChange(was, entry))) return [];
+		const next = replacing.get(was);
+		if (next !== undefined) return differences(next, was, was.name);
 		if (was.op === "create")
 			return [
 				{
@@ -561,6 +580,7 @@ function differences(
 export function withoutSaved(
 	current: DraftRecord | undefined,
 	saved: DraftRecord,
+	takeBacks = true,
 ): DraftRecord | undefined {
 	if (current === undefined || current === saved) {
 		return undefined;
@@ -614,7 +634,11 @@ export function withoutSaved(
 			),
 		{
 			baseVersion: current.baseVersion,
-			entries: constraintsLeft(current.constraints, saved.constraints),
+			entries: constraintsLeft(
+				current.constraints,
+				saved.constraints,
+				takeBacks,
+			),
 		},
 	);
 }

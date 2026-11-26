@@ -221,6 +221,15 @@ const constraintUpdate = (
 	before,
 });
 
+// A component edit another tab made, which keeps the draft from emptying.
+const KEPT_EDIT = {
+	op: "update" as const,
+	type: "generators",
+	name: "g1",
+	patch: { p_nom: 20 },
+	before: { p_nom: 10 },
+};
+
 const savedWith = (sent: DraftEntry[]): DraftRecord => ({
 	baseVersion: "v7",
 	entries: [],
@@ -297,7 +306,10 @@ test("an edit another tab reverted whole while the save sent it is taken back fr
 	]);
 
 	// Act
-	const kept = withoutSaved({ ...saved, constraints: [] }, saved);
+	const kept = withoutSaved(
+		{ ...saved, entries: [KEPT_EDIT], constraints: [] },
+		saved,
+	);
 
 	// Assert
 	expect(kept?.constraints).toEqual([
@@ -322,7 +334,10 @@ test("an add another tab took back while the save sent it is deleted from the sa
 	]);
 
 	// Act
-	const kept = withoutSaved({ ...saved, constraints: [] }, saved);
+	const kept = withoutSaved(
+		{ ...saved, entries: [KEPT_EDIT], constraints: [] },
+		saved,
+	);
 
 	// Assert
 	expect(kept?.constraints).toEqual([
@@ -366,5 +381,63 @@ test("a delete another tab made while the save renamed the constraint deletes it
 			cascade: false,
 			referrers: [],
 		},
+	]);
+});
+
+const COAL_SENT = {
+	op: "create" as const,
+	type: "custom_constraints",
+	name: "coal_out",
+	id: "c1",
+	body: { expression: "x == 0" },
+};
+
+test("a take-back is listed before the changes kept beside it", () => {
+	// Arrange
+	const saved = savedWith([COAL_SENT]);
+	const wind = constraintUpdate(
+		"wind_share",
+		{ description: "Wind" },
+		{ description: "" },
+	);
+
+	// Act
+	const kept = withoutSaved({ ...saved, constraints: [wind] }, saved);
+
+	// Assert
+	expect(kept?.constraints).toEqual([
+		{
+			op: "delete",
+			type: "custom_constraints",
+			name: "coal_out",
+			cascade: false,
+			referrers: [],
+		},
+		wind,
+	]);
+});
+
+test("an add another tab replaced with another of its name becomes an edit of the constraint the save added", () => {
+	// Arrange
+	const saved = savedWith([COAL_SENT]);
+	const replacement = {
+		...COAL_SENT,
+		id: "c2",
+		body: { expression: "x <= 1", description: "Other" },
+	};
+
+	// Act
+	const kept = withoutSaved(
+		{ ...saved, entries: [KEPT_EDIT], constraints: [replacement] },
+		saved,
+	);
+
+	// Assert
+	expect(kept?.constraints).toEqual([
+		constraintUpdate(
+			"coal_out",
+			{ expression: "x <= 1", description: "Other" },
+			{ expression: "x == 0", description: "" },
+		),
 	]);
 });
