@@ -1,3 +1,4 @@
+import { focusManager } from "@tanstack/react-query";
 import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
@@ -401,6 +402,25 @@ test("a chart over time on a network with no snapshots sends nothing and says wh
 	expect(sent("Generator.p_max_pu")).toEqual([]);
 });
 
+test("the tab waits for the network's carriers, and says when they cannot be read", async () => {
+	// Arrange
+	server.use(
+		getListComponentsMockHandler(({ params }) => {
+			if (String(params.type) === "carriers")
+				throw problem(503, "/problems/store-unavailable", "The store is down.");
+			return { version_id: "v7", items: [], total: 0, limit: null, offset: 0 };
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await screen.findByText("The store is down.");
+	expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
+	expect(bodies).toEqual([]);
+});
+
 test("a card sends the request its settings describe, and prints its caption and limits", async () => {
 	// Arrange
 	carriers = [
@@ -477,6 +497,45 @@ test("a chart over time asks for its window in buckets that fit the card", async
 			split_by_sign: false,
 		},
 	]);
+});
+
+test("a chart over time whose labels are not dates captions the resolution it was answered at", async () => {
+	// Arrange
+	current = { ...current, timesteps: ["Peak", "Shoulder", "Off-peak"] };
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	const chart = await card("Availability over time by carrier");
+	await within(chart).findByText(
+		"Average of p_max_pu across components, as modelled, coloured by carrier",
+	);
+	expect(sent("Generator.p_max_pu").map(({ body }) => body.time)).toEqual([
+		{ offset: 0, limit: 3 },
+	]);
+});
+
+test("an answer is never asked for again while the card shows it", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	await within(await card("Installed capacity by carrier")).findByRole("img", {
+		name: "Installed capacity by carrier",
+	});
+	await waitFor(() => expect(bodies).toHaveLength(5));
+	vi.useFakeTimers({ toFake: ["Date"] });
+	vi.setSystemTime(Date.now() + 60 * 60_000);
+
+	// Act
+	act(() => {
+		focusManager.setFocused(false);
+		focusManager.setFocused(true);
+	});
+	await delay(50);
+
+	// Assert
+	expect(bodies).toHaveLength(5);
+	act(() => focusManager.setFocused(undefined));
 });
 
 test("a formula prints after an ƒ in its caption", async () => {
@@ -681,6 +740,53 @@ test("a failed zoom keeps the chart, and after Try again Reset zoom returns to t
 		{ offset: 2, limit: 10 },
 		{ offset: 2, limit: 10 },
 	]);
+});
+
+test("a window is checked against the answer it holds, not one shown while another is asked for", async () => {
+	// Arrange
+	current = {
+		...current,
+		results_run_id: "run-1",
+		component_counts: { buses: 585 },
+	};
+	cardWidth = 40;
+	let release = () => {};
+	respond = async (body) => {
+		if (body.time?.offset === 24)
+			await new Promise<void>((resolve) => {
+				release = resolve;
+			});
+		return answer(body);
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Nodal prices over time by bus");
+	await within(chart).findByRole("img", {
+		name: "Nodal prices over time by bus",
+	});
+	await userEvent.click(
+		within(chart).getByRole("button", { name: /^Time window/ }),
+	);
+	setDate("To", "2011-01-01T11:00");
+	setDate("From", "2011-01-01T02:00");
+	await waitFor(() => expect(sent("Bus.marginal_price")).toHaveLength(2));
+	setDate("To", "2011-01-02T09:00");
+	setDate("From", "2011-01-02T00:00");
+	await waitFor(() => expect(sent("Bus.marginal_price")).toHaveLength(3));
+
+	// Act
+	setDate("From", "2011-01-01T04:00");
+	setDate("To", "2011-01-01T09:00");
+
+	// Assert
+	await waitFor(() =>
+		expect(sent("Bus.marginal_price").map(({ body }) => body.time)).toEqual([
+			{ offset: 0, limit: 48, bucket_starts: [0, 24] },
+			{ offset: 2, limit: 10 },
+			{ offset: 24, limit: 10 },
+			{ offset: 4, limit: 6 },
+		]),
+	);
+	await act(async () => release());
 });
 
 test("a window the held points already cover at one per snapshot sends no request", async () => {

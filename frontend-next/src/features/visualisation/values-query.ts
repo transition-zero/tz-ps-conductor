@@ -49,6 +49,8 @@ export function valuesQueryOptions(
 ) {
 	const version = network.version_id ?? undefined;
 	return queryOptions({
+		// The key pins the version, its run and the body, so an answer never changes.
+		staleTime: "static",
 		queryKey: [
 			getQueryNetworkValuesUrl(project, name),
 			version ?? null,

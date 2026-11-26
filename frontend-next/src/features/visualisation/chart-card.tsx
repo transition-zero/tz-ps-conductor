@@ -115,7 +115,7 @@ export function ChartCard({
 	});
 
 	const held = useRef(query.data);
-	held.current = query.data;
+	held.current = query.isPlaceholderData ? undefined : query.data;
 	const pause = useRef<ReturnType<typeof setTimeout>>(undefined);
 	useEffect(() => () => clearTimeout(pause.current), []);
 	const onWindowChange = useCallback((window: ChartWindow | null) => {
@@ -125,10 +125,6 @@ export function ChartCard({
 		}, ZOOM_PAUSE);
 	}, []);
 
-	const resolution =
-		settings.resolution === "automatic"
-			? automaticResolution(period, asked, width)
-			: settings.resolution;
 	const view = useMemo(
 		() => query.data && chartView(i18n, query.data, settings, period, carriers),
 		[i18n, query.data, settings, period, carriers],
@@ -145,6 +141,17 @@ export function ChartCard({
 	const last = useRef<ChartView>(undefined);
 	if (drawn) last.current = drawn;
 	const kept = drawn ?? (asked === null ? undefined : last.current);
+	const keptTime = kept?.time;
+	const resolution =
+		!keptTime?.starts || keptTime.starts.length === keptTime.limit
+			? "as-modelled"
+			: settings.resolution === "automatic"
+				? automaticResolution(
+						period,
+						{ offset: keptTime.offset, length: keptTime.limit },
+						width,
+					)
+				: settings.resolution;
 
 	const problem = problemOf(query.error);
 	let state: ReactNode = null;

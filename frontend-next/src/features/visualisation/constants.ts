@@ -5,7 +5,6 @@ export const COLOUR_LIMIT = 12;
 export const FACET_LIMIT = 12;
 export const X_LIMIT = 20;
 export const ZOOM_PAUSE = 350;
-/** How many chart requests a tab runs at once. */
 export const RUNNING_CHARTS = 2;
 
 type Preset = Omit<ChartSettings, "width" | "resolution" | "facet"> &
@@ -251,7 +250,6 @@ const PYPSA: readonly Preset[] = [
 	},
 ];
 
-/** The default charts of a PyPSA network, result charts first. */
 export const DEFAULT_CHARTS: readonly ChartSettings[] = PYPSA.map((preset) => ({
 	facet: null,
 	resolution: "automatic",

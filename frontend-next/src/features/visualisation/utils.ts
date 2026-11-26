@@ -28,7 +28,6 @@ import {
 	X_LIMIT,
 } from "@/features/visualisation/constants";
 
-/** A chart's value: a formula in the expression language, named, with its unit. */
 export interface Formula {
 	name: string;
 	expression: string;
@@ -137,7 +136,6 @@ export function limitTexts(i18n: I18n, keys: readonly GroupKey[]): string[] {
 		});
 }
 
-/** The colour and name each carrier carries, by its name. */
 export function carrierLooks(
 	carriers: readonly ComponentBody[],
 ): Map<string, { label?: string; colour?: string }> {
@@ -159,6 +157,7 @@ export function carrierLooks(
 export interface ChartView {
 	props: Pick<ChartProps, "entries" | "positions" | "unit" | "facets">;
 	keys: GroupKey[];
+	time: GroupedValues["time"];
 	silhouette: number[];
 	empty: boolean;
 }
@@ -183,24 +182,25 @@ export function chartView(
 	const groupIndex = (key: GroupKey | undefined, groups: number[]) =>
 		key === undefined ? 0 : (groups[rest.indexOf(key)] ?? 0);
 	// The legend toggles entries by label, so a label two groups share names its group.
+	const other = i18n._(msg`Other`);
 	const labelsOf = (key: GroupKey) => {
-		const labels = [
-			...key.values.map((value) =>
-				value === null
-					? "—"
-					: ((key.by === "carrier" ? carriers.get(value)?.label : undefined) ??
-						value),
-			),
-			...(key.has_other ? [i18n._(msg`Other`)] : []),
+		const labels = key.values.map((value) =>
+			value === null
+				? "—"
+				: ((key.by === "carrier" ? carriers.get(value)?.label : undefined) ??
+					value),
+		);
+		return [
+			...labels.map((label, index) => {
+				const value = key.values[index];
+				return value != null &&
+					((key.has_other && label === other) ||
+						labels.indexOf(label) !== labels.lastIndexOf(label))
+					? `${label} (${value})`
+					: label;
+			}),
+			...(key.has_other ? [other] : []),
 		];
-		return labels.map((label, index) => {
-			const value = key.values[index];
-			return value != null &&
-				label !== value &&
-				labels.indexOf(label) !== labels.lastIndexOf(label)
-				? `${label} (${value})`
-				: label;
-		});
 	};
 	const coloursOf = (key: GroupKey | undefined) => {
 		const count = key ? key.values.length + (key.has_other ? 1 : 0) : 1;
@@ -253,6 +253,7 @@ export function chartView(
 				unit: answer.unit ?? settings.value.unit,
 			},
 			keys: answer.keys,
+			time: answer.time,
 			silhouette,
 			empty,
 		};
@@ -310,6 +311,7 @@ export function chartView(
 				: undefined,
 		},
 		keys: answer.keys,
+		time: answer.time,
 		silhouette,
 		empty,
 	};

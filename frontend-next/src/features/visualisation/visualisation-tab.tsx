@@ -93,6 +93,7 @@ function VisualisationTabCharts({ network }: { network: Network }) {
 		summaries,
 		...descriptions,
 		...(solved ? [capabilities, measures] : []),
+		...((counts.carriers ?? 0) > 0 ? [carriers] : []),
 	];
 	const failed = reads.filter((read) => read.isError);
 	if (charts.length === 0) return null;

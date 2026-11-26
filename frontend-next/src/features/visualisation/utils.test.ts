@@ -179,3 +179,21 @@ test("two groups that would read alike each carry their own name", () => {
 		"Other",
 	]);
 });
+
+test("a group named like the roll-up carries its own name beside Other", () => {
+	// Act
+	const { props } = view(
+		answer(
+			[key("carrier", ["Other", "wind"], true)],
+			[0, 1, 2].map((index) => series([index], [1, 2])),
+		),
+		preset("availability"),
+	);
+
+	// Assert
+	expect(props.entries.map(({ label }) => label)).toEqual([
+		"Other (Other)",
+		"wind",
+		"Other",
+	]);
+});
