@@ -1,3 +1,4 @@
+import { msg } from "@lingui/core/macro";
 import { focusManager } from "@tanstack/react-query";
 import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
@@ -24,6 +25,7 @@ import axe from "axe-core";
 import { delay, HttpResponse } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { HOURS, setDate, stubPlotRect } from "@/components/chart/testing";
+import type { ChartSettings } from "@/features/visualisation/utils";
 import {
 	act,
 	renderWithRouter,
@@ -33,6 +35,20 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+
+const added = vi.hoisted(() => ({ charts: [] as ChartSettings[] }));
+vi.mock(
+	import("@/features/visualisation/constants"),
+	async (importOriginal) => {
+		const original = await importOriginal();
+		return {
+			...original,
+			get DEFAULT_CHARTS() {
+				return [...original.DEFAULT_CHARTS, ...added.charts];
+			},
+		};
+	},
+);
 
 const PAGE = "/projects/gb/networks/zonal/visualisation";
 const LABELS = HOURS.snapshots.map(({ label }) => label);
@@ -208,6 +224,7 @@ beforeEach(() => {
 		carriers: ["co2_emissions"],
 	};
 	carriers = [];
+	added.charts = [];
 	bodies = [];
 	respond = answer;
 	cardWidth = 600;
@@ -894,6 +911,234 @@ test("the earlier-version route asks for that version", async () => {
 	expect(new Set(bodies.map(({ version }) => version))).toEqual(
 		new Set(["v6"]),
 	);
+});
+
+const PER_BUS: ChartSettings = {
+	id: "per-bus",
+	title: msg`Capacity by carrier, per bus`,
+	result: false,
+	componentType: "Generator",
+	value: { name: "p_nom", expression: "Generator.p_nom", unit: null },
+	x: "carrier",
+	colour: null,
+	facet: "bus",
+	aggregate: "sum",
+	resolution: "automatic",
+	type: "column",
+	width: "full",
+};
+
+// 20 buses when the request limits them, else 21; c0 holds the bus's number, c1 100.
+function byBus(body: ValueQuery): GroupedValues {
+	if (body.expression !== "Generator.p_nom" || body.group_by?.[0] !== "bus")
+		return answer(body);
+	const count = body.limits?.bus ? 20 : 21;
+	return {
+		...answer(body),
+		keys: [
+			{
+				by: "bus",
+				values: Array.from({ length: count }, (_, index) => `bus ${index}`),
+				total: 21,
+				has_other: false,
+			},
+			{ by: "carrier", values: ["c0", "c1"], total: 2, has_other: false },
+		],
+		series: [
+			{
+				groups: [0],
+				values: Array.from({ length: count }, (_, index) => index + 1),
+				negative: null,
+			},
+			{
+				groups: [1],
+				values: Array.from({ length: count }, () => 100),
+				negative: null,
+			},
+		],
+	};
+}
+
+function tableRequests() {
+	return sent("Generator.p_nom").filter(
+		({ body }) =>
+			body.group_by?.[0] === "bus" && body.limits?.bus === undefined,
+	);
+}
+
+function texts(elements: HTMLElement[]) {
+	return elements.map((element) => element.textContent);
+}
+
+test("Show data lists every group, from its own request sent only when opened", async () => {
+	// Arrange
+	respond = byBus;
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Capacity by bus, coloured by carrier");
+	await within(chart).findByRole("img", {
+		name: "Capacity by bus, coloured by carrier",
+	});
+	expect(tableRequests()).toEqual([]);
+
+	// Act
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Show data" }),
+	);
+
+	// Assert
+	const table = await within(chart).findByRole("table");
+	expect(tableRequests().map(({ body }) => body)).toEqual([
+		{
+			expression: "Generator.p_nom",
+			group_by: ["bus", "carrier"],
+			aggregate: "sum",
+			limits: { carrier: { count: 12, other: true } },
+			split_by_sign: true,
+		},
+	]);
+	expect(texts(within(table).getAllByRole("columnheader"))).toEqual([
+		"bus",
+		"c0 MW",
+		"c1 MW",
+	]);
+	const rows = within(table).getAllByRole("row");
+	expect(rows).toHaveLength(22);
+	expect(texts(within(rows[21] as HTMLElement).getAllByRole("cell"))).toEqual([
+		"21",
+		"100",
+	]);
+	expect(rows[21]).toHaveTextContent("bus 20");
+	expect(
+		within(chart).getByRole("button", { name: "Hide data" }),
+	).toHaveAttribute("aria-expanded", "true");
+});
+
+test("a table refused as too large says so, and keeps the chart", async () => {
+	// Arrange
+	respond = (body) => {
+		if (body.group_by?.[0] === "bus" && body.limits?.bus === undefined)
+			throw problem(
+				422,
+				"/problems/query-too-large",
+				"This formula reads 23.2 million values.",
+			);
+		return byBus(body);
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Capacity by bus, coloured by carrier");
+	await within(chart).findByRole("img", {
+		name: "Capacity by bus, coloured by carrier",
+	});
+
+	// Act
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Show data" }),
+	);
+
+	// Assert
+	await within(chart).findByText("Too much data");
+	expect(chart).toHaveTextContent("This formula reads 23.2 million values.");
+	expect(
+		within(chart).getByRole("img", {
+			name: "Capacity by bus, coloured by carrier",
+		}),
+	).toBeTruthy();
+});
+
+test("a faceted chart's table leads with the facet, and one column of the value when nothing colours it", async () => {
+	// Arrange
+	added.charts = [PER_BUS];
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Capacity by carrier, per bus");
+
+	// Act
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Show data" }),
+	);
+
+	// Assert
+	const table = await within(chart).findByRole("table");
+	expect(texts(within(table).getAllByRole("columnheader"))).toEqual([
+		"bus",
+		"carrier",
+		"Sum p_nom MW",
+	]);
+	expect(within(table).getAllByRole("row")[1]).toHaveTextContent(
+		"bus acarrier a10",
+	);
+});
+
+test("Full view shows the type and title, and Esc exits to its button", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+	const button = within(chart).getByRole("button", { name: "Full view" });
+
+	// Act
+	await userEvent.click(button);
+
+	// Assert
+	const dialog = await screen.findByRole("dialog", {
+		name: "Generators · Installed capacity by carrier",
+	});
+	await within(dialog).findByRole("img", {
+		name: "Installed capacity by carrier",
+	});
+	expect(
+		within(dialog).getByRole("button", { name: "Exit full view" }),
+	).toBeTruthy();
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(document.activeElement).toBe(button);
+});
+
+test("a faceted chart in full view asks for up to 40 panels", async () => {
+	// Arrange
+	added.charts = [PER_BUS];
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Capacity by carrier, per bus");
+	await within(chart).findByRole("img", {
+		name: "Capacity by carrier, per bus: bus a",
+	});
+
+	// Act
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Full view" }),
+	);
+
+	// Assert
+	await screen.findByRole("dialog");
+	await waitFor(() =>
+		expect(
+			sent("Generator.p_nom").map(({ body }) => body.limits),
+		).toContainEqual({ carrier: { count: 20 }, bus: { count: 40 } }),
+	);
+	expect(sent("Generator.p_nom").map(({ body }) => body.limits)).toContainEqual(
+		{ carrier: { count: 20 }, bus: { count: 12 } },
+	);
+});
+
+test("the table and full view have no accessibility violations", async () => {
+	// Arrange
+	const { container } = await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Show data" }),
+	);
+	await within(chart).findByRole("table");
+	expect((await axe.run(container)).violations).toEqual([]);
+
+	// Act
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Full view" }),
+	);
+
+	// Assert
+	const dialog = await screen.findByRole("dialog");
+	await within(dialog).findByRole("img", {
+		name: "Installed capacity by carrier",
+	});
+	expect((await axe.run(dialog)).violations).toEqual([]);
 });
 
 test("the tab has no accessibility violations", async () => {

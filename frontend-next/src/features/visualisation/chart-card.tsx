@@ -23,7 +23,11 @@ import {
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { typeLabel } from "@/features/networks/utils";
-import { ZOOM_PAUSE } from "@/features/visualisation/constants";
+import { RunControls } from "@/features/runs/run-controls";
+import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
+import { ChartCardState } from "@/features/visualisation/chart-card-state";
+import { ChartData } from "@/features/visualisation/chart-data";
+import { FACET_LIMIT, ZOOM_PAUSE } from "@/features/visualisation/constants";
 import { useNearViewport } from "@/features/visualisation/use-near-viewport";
 import {
 	type ChartSettings,
@@ -35,17 +39,24 @@ import {
 } from "@/features/visualisation/utils";
 import { valuesQueryOptions } from "@/features/visualisation/values-query";
 import { problemOf } from "@/lib/errors";
+import { Button } from "@/ui/button";
 import {
-	Empty,
-	EmptyDescription,
-	EmptyHeader,
-	EmptyMedia,
-	EmptyTitle,
-} from "@/ui/empty";
-import { ChartColumn } from "@/ui/icons";
+	Dialog,
+	DialogClose,
+	DialogContent,
+	DialogTitle,
+	DialogTrigger,
+} from "@/ui/dialog";
+import { Maximize2Icon, Minimize2Icon, Table2Icon } from "@/ui/icons";
+import { ScrollArea } from "@/ui/scroll-area";
 import { Skeleton } from "@/ui/skeleton";
 
 const HEIGHT = 280;
+const FULL_PANELS = 40;
+const FULL_PANEL_HEIGHT = 240;
+// shortcut: room under a full view's plot for its header, legend, overview strip and
+// caption, fixed; measure the chart's own parts if a wrapped legend pushes the strip off.
+const FULL_CHROME = 200;
 
 // Whether the answer already holds one point per snapshot across the window.
 function covers(answer: GroupedValues | undefined, window: ChartWindow) {
@@ -65,6 +76,8 @@ export interface ChartCardProps {
 	settings: ChartSettings;
 	componentType?: { token: string; glyph: string };
 	carriers: ReadonlyMap<string, { label?: string; colour?: string }>;
+	/** The height a full view gives the card; left out, the card sits in the list. */
+	fullHeight?: number;
 }
 
 export function ChartCard({
@@ -74,7 +87,10 @@ export function ChartCard({
 	settings,
 	componentType,
 	carriers,
+	fullHeight,
 }: ChartCardProps) {
+	const full = fullHeight !== undefined;
+	const [showData, setShowData] = useState(false);
 	const { t, i18n } = useLingui();
 	const titleId = useId();
 	const title = i18n._(settings.title);
@@ -102,6 +118,7 @@ export function ChartCard({
 			overTime
 				? timeQuery(period, settings.resolution, window, width)
 				: undefined,
+			full ? FULL_PANELS : FACET_LIMIT,
 		);
 	const query = useQuery({
 		...valuesQueryOptions(project, name, network, request(asked)),
@@ -225,9 +242,28 @@ export function ChartCard({
 						</span>
 					</>
 				)}
-				<h2 id={titleId} className="min-w-0 truncate font-medium">
+				<h2 id={titleId} className="min-w-0 flex-1 truncate font-medium">
 					{title}
 				</h2>
+				<Button
+					variant="ghost"
+					size="sm"
+					aria-expanded={showData}
+					onClick={() => setShowData(!showData)}
+				>
+					<Table2Icon />
+					{showData ? t`Hide data` : t`Show data`}
+				</Button>
+				{!full && (
+					<ChartCardFullView
+						project={project}
+						name={name}
+						network={network}
+						settings={settings}
+						componentType={componentType}
+						carriers={carriers}
+					/>
+				)}
 			</header>
 			<div
 				ref={setBody}
@@ -239,7 +275,15 @@ export function ChartCard({
 						type={settings.type}
 						title={title}
 						{...kept.props}
-						height={kept.props.facets ? undefined : HEIGHT}
+						height={
+							kept.props.facets
+								? full
+									? FULL_PANEL_HEIGHT
+									: undefined
+								: fullHeight === undefined
+									? HEIGHT
+									: Math.max(HEIGHT, fullHeight - FULL_CHROME)
+						}
 						period={overTime ? period : undefined}
 						silhouette={overTime ? silhouette : undefined}
 						onWindowChange={overTime ? onWindowChange : undefined}
@@ -261,27 +305,67 @@ export function ChartCard({
 						</p>
 					</div>
 				)}
+				{showData && ready && (
+					<ChartData
+						project={project}
+						name={name}
+						network={network}
+						request={request(asked)}
+						settings={settings}
+						period={period}
+						carriers={carriers}
+					/>
+				)}
 			</div>
 		</section>
 	);
 }
 
-function ChartCardState({
-	title,
-	children,
-}: {
-	title: string;
-	children: ReactNode;
-}) {
+function ChartCardFullView(props: Omit<ChartCardProps, "fullHeight">) {
+	const { t, i18n } = useLingui();
+	const readOnly = useReadOnlyVersion();
+	const [area, setArea] = useState<HTMLDivElement | null>(null);
+	const [height, setHeight] = useState(0);
+	useLayoutEffect(() => {
+		if (area === null) return;
+		setHeight(area.getBoundingClientRect().height);
+		const observer = new ResizeObserver(([entry]) => {
+			if (entry) setHeight(entry.contentRect.height);
+		});
+		observer.observe(area);
+		return () => observer.disconnect();
+	}, [area]);
+	const title = i18n._(props.settings.title);
+	const type = props.componentType && typeLabel(props.componentType.token);
 	return (
-		<Empty className="min-h-64">
-			<EmptyHeader>
-				<EmptyMedia>
-					<ChartColumn className="size-5 text-muted-foreground" />
-				</EmptyMedia>
-				<EmptyTitle>{title}</EmptyTitle>
-				<EmptyDescription>{children}</EmptyDescription>
-			</EmptyHeader>
-		</Empty>
+		<Dialog>
+			<DialogTrigger
+				render={
+					<Button variant="ghost" size="icon-sm" aria-label={t`Full view`} />
+				}
+			>
+				<Maximize2Icon />
+			</DialogTrigger>
+			<DialogContent
+				showCloseButton={false}
+				className="fixed inset-0 flex max-w-none flex-col gap-0 rounded-none border-0 bg-background p-0 shadow-none sm:max-w-none"
+			>
+				<div className="flex h-12 shrink-0 items-center gap-2 px-3">
+					<DialogTitle className="min-w-0 flex-1 truncate px-2.5 text-sm">
+						{type ? `${type} · ${title}` : title}
+					</DialogTitle>
+					{!readOnly && (
+						<RunControls project={props.project} name={props.name} />
+					)}
+					<DialogClose render={<Button variant="ghost" />}>
+						<Minimize2Icon />
+						{t`Exit full view`}
+					</DialogClose>
+				</div>
+				<ScrollArea ref={setArea} className="min-h-0 flex-1 px-2 pb-2">
+					<ChartCard {...props} fullHeight={height} />
+				</ScrollArea>
+			</DialogContent>
+		</Dialog>
 	);
 }

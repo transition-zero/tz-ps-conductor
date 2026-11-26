@@ -10,6 +10,7 @@ import {
 	type ChartSettings,
 	carrierLooks,
 	chartView,
+	dataTable,
 } from "@/features/visualisation/utils";
 import { i18n } from "@/i18n";
 
@@ -196,4 +197,48 @@ test("a group named like the roll-up carries its own name beside Other", () => {
 		"wind",
 		"Other",
 	]);
+});
+
+test("a hidden legend entry has no column in the table", () => {
+	// Act
+	const table = dataTable(
+		i18n,
+		answer(
+			[key("carrier", ["wind", "gas"])],
+			[series([0], [1, 2]), { groups: [1], values: [3, 0], negative: [0, -4] }],
+		),
+		preset("availability"),
+		PERIOD,
+		carrierLooks([]),
+		new Set(["wind"]),
+	);
+
+	// Assert
+	expect(table).toEqual({
+		columns: ["Time", "gas MW"],
+		rows: [
+			{ labels: ["2011-01-01 00:00"], values: [3] },
+			{ labels: ["2011-01-01 01:00"], values: [-4] },
+		],
+	});
+});
+
+test("a pie's table has a row per slice and one column of the value", () => {
+	// Act
+	const table = dataTable(
+		i18n,
+		answer([key("carrier", ["wind", "gas"])], [series([], [3, 5])], false),
+		preset("generation-share"),
+		PERIOD,
+		carrierLooks([]),
+	);
+
+	// Assert
+	expect(table).toEqual({
+		columns: ["carrier", "Sum Supply MW"],
+		rows: [
+			{ labels: ["wind"], values: [3] },
+			{ labels: ["gas"], values: [5] },
+		],
+	});
 });

@@ -57,12 +57,13 @@ export interface ChartSettings {
 export function valueQuery(
 	settings: ChartSettings,
 	time?: TimeWindow,
+	panels = FACET_LIMIT,
 ): ValueQuery {
 	const { x, colour, facet, aggregate, value, type } = settings;
 	const limits: ValueQueryLimits = {};
 	if (x !== "time") limits[x] = { count: X_LIMIT };
 	if (colour !== null) limits[colour] = { count: COLOUR_LIMIT, other: true };
-	if (facet !== null) limits[facet] = { count: FACET_LIMIT };
+	if (facet !== null) limits[facet] = { count: panels };
 	return {
 		expression: value.expression,
 		group_by: [x, colour, facet].filter((key) => key !== null),
@@ -314,6 +315,66 @@ export function chartView(
 		time: answer.time,
 		silhouette,
 		empty,
+	};
+}
+
+export interface DataTable {
+	columns: string[];
+	rows: { labels: string[]; values: number[] }[];
+}
+
+/**
+ * The answer as Show data's table: the facet and the X axis lead each row, then a
+ * column per shown legend entry, or one of the value when nothing colours the chart.
+ */
+export function dataTable(
+	i18n: I18n,
+	answer: GroupedValues,
+	settings: ChartSettings,
+	period: readonly string[],
+	carriers: ReadonlyMap<string, { label?: string; colour?: string }>,
+	hidden: ReadonlySet<string> = new Set(),
+): DataTable {
+	// A pie's slices are rows here, as the X axis groups of a column chart.
+	const { entries, positions, unit, facets } = chartView(
+		i18n,
+		answer,
+		{ ...settings, type: "column" },
+		period,
+		carriers,
+	).props;
+	const names =
+		positions.kind === "time"
+			? positions.snapshots.map(({ label }) => label)
+			: positions.names;
+	const coloured = settings.colour !== null;
+	const shown = coloured
+		? entries.filter(({ label }) => !hidden.has(label))
+		: entries;
+	const aggregate = i18n._(AGGREGATES[settings.aggregate]);
+	const name = settings.value.name;
+	const heads = coloured
+		? shown.map(({ label }) => label)
+		: [i18n._(msg`${aggregate} ${name}`)];
+	const panels = facets?.panels ?? [{ title: "", entries }];
+	return {
+		columns: [
+			...(facets && settings.facet !== null ? [settings.facet] : []),
+			settings.x === "time" ? i18n._(msg`Time`) : settings.x,
+			...heads.map((head) =>
+				unit === null ? head : i18n._(msg`${head} ${unit}`),
+			),
+		],
+		rows: panels.flatMap((panel) => {
+			const held = new Map(panel.entries.map((entry) => [entry.label, entry]));
+			return names.map((position, at) => ({
+				labels: facets ? [panel.title, position] : [position],
+				values: shown.map(({ label }) => {
+					const entry = held.get(label);
+					return (entry?.values[at] ?? 0) + (entry?.negative[at] ?? 0);
+				}),
+			}));
+		}),
 	};
 }
 
