@@ -9,11 +9,9 @@ from typing import Any
 from sqlalchemy import Insert, Select, Table, Update, func, select
 from tz_ps_models import ImportOutcome, ImportPhase, ImportStatus, NetworkImport
 
-from tz_ps_datawarehouse.adapters.outbound._import_records import (
-    serialize_problems,
-    serialize_warnings,
-)
+from tz_ps_datawarehouse.adapters.outbound._import_records import serialize_warnings
 from tz_ps_datawarehouse.adapters.outbound._job_statements import JobStatements
+from tz_ps_datawarehouse.adapters.outbound._located_messages import serialize_problems
 
 
 class ImportStatements(JobStatements):

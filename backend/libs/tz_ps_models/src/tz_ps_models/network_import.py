@@ -138,7 +138,7 @@ def build_message_text(diagnosis: str, remedy: str) -> str:
     return f"{said}{stop} {remedy}"
 
 
-def _build_sentence(diagnosis: str) -> str:
+def build_sentence(diagnosis: str) -> str:
     """One diagnosis as a sentence of its own. A diagnosis that opens with a value the
     file holds keeps that value as the file wrote it."""
     return diagnosis[:1].upper() + diagnosis[1:]
@@ -191,7 +191,7 @@ def _find_refused_attribute(location: tuple[int | str, ...]) -> str | None:
 def _build_refusal_message(reasons: Sequence[str]) -> str:
     # An attribute typed as a union answers one reason for each member, each naming a kind
     # the file never used, so no one of them states a fact about the file.
-    diagnosis = _build_sentence(build_diagnosis(reasons[0])) if len(reasons) == 1 else _NO_KIND_FITS
+    diagnosis = build_sentence(build_diagnosis(reasons[0])) if len(reasons) == 1 else _NO_KIND_FITS
     return build_message_text(diagnosis, _CORRECT_THE_VALUE)
 
 
@@ -225,6 +225,21 @@ _CORRECT_THESE_FIRST = (
 MAX_KEPT_PROBLEMS = 100
 
 
+class WordsBeyondTheCap(NamedTuple):
+    """What a job says about the problems its capped list left out. The accumulator holds
+    neither word of its own: a count worded for an import reaches an exporting user, who
+    has no file to import."""
+
+    holder: str
+    """What holds the problems, as the subject of a sentence: ``the file``."""
+
+    remedy: str
+    """What to do next, as a sentence of its own."""
+
+
+IMPORT_WORDS_BEYOND_THE_CAP = WordsBeyondTheCap("the file", _CORRECT_THESE_FIRST)
+
+
 def build_required_value_problems(
     refused: Iterable[Inconsistency],
 ) -> tuple[LocatedMessage, ...]:
@@ -236,7 +251,7 @@ def build_required_value_problems(
             name=problem.name,
             attribute=problem.attribute,
             message=build_message_text(
-                _build_sentence(problem.message), _CORRECT_THE_REQUIRED_VALUE
+                build_sentence(problem.message), _CORRECT_THE_REQUIRED_VALUE
             ),
         )
         for problem in refused
@@ -270,22 +285,25 @@ def build_structured_timesteps_problem(diagnosis: str) -> LocatedMessage:
     because the axis belongs to the whole network."""
     return LocatedMessage(
         type=_STRUCTURED_TIMESTEPS,
-        message=build_message_text(_build_sentence(diagnosis), _FLATTEN_THE_TIME_AXIS),
+        message=build_message_text(build_sentence(diagnosis), _FLATTEN_THE_TIME_AXIS),
     )
 
 
 class KeptProblems:
-    """The problems one pass or one whole translate step found: the first ``max_kept``,
-    and then one item saying how many more there are.
+    """The problems one pass or one whole job found: the first ``max_kept``, and then one
+    item, worded by the caller, saying how many more there are.
 
     Each pass keeps its own problems in one of these and answers it, so a file of a
     million refused rows holds ``max_kept`` problems for the pass, ``max_kept`` for the
     step that took them in, and a count of the rest.
     """
 
-    def __init__(self, max_kept: int = MAX_KEPT_PROBLEMS) -> None:
+    def __init__(
+        self, words_beyond_the_cap: WordsBeyondTheCap, max_kept: int = MAX_KEPT_PROBLEMS
+    ) -> None:
         self._kept: list[LocatedMessage] = []
         self._beyond_the_cap = 0
+        self._words = words_beyond_the_cap
         self._max_kept = max_kept
 
     def add(self, problems: Iterable[LocatedMessage]) -> None:
@@ -318,9 +336,11 @@ class KeptProblems:
         return LocatedMessage(
             type=_MORE_PROBLEMS,
             message=build_message_text(
-                f"The file holds {count} more problem{'' if count == 1 else 's'} than this "
-                "list shows",
-                _CORRECT_THESE_FIRST,
+                build_sentence(
+                    f"{self._words.holder} holds {count} more "
+                    f"problem{'' if count == 1 else 's'} than this list shows"
+                ),
+                self._words.remedy,
             ),
         )
 

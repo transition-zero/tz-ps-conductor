@@ -569,6 +569,7 @@ export function networkExport(
 		finished_at: null,
 		error: null,
 		failure_reason: null,
+		problems: [],
 		...overrides,
 	};
 }

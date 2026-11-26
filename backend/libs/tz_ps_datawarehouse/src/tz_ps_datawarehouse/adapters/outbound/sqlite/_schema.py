@@ -170,6 +170,7 @@ EXPORTS = Table(
     Column("file_key", String, nullable=True),
     Column("failure_reason", String, nullable=True),
     Column("failure_detail", Text, nullable=True),
+    Column("problems", Text, nullable=True),
 )
 
 WORKFLOW_RUNS = Table(

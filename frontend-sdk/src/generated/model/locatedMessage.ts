@@ -54,7 +54,7 @@
  */
 
 /**
- * One message about one place in a network file: a problem that failed the job, or a warning that did not. More than one resource carries it.
+ * One message about one place in a network file, or in a network no file could be written from: a problem that failed the job, or a warning that did not. More than one resource carries it.
  */
 export interface LocatedMessage {
   /** What the message is about, as a slug to match on. It also says which list the message belongs to, so `problems` and `warnings` hold no slug in common. */

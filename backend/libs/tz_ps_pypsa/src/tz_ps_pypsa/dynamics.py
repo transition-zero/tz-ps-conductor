@@ -30,6 +30,7 @@ from tz_ps_models import (
 )
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.network_import import (
+    IMPORT_WORDS_BEYOND_THE_CAP,
     KeptProblems,
     PassOutcome,
     build_misaligned_series_problem,
@@ -203,7 +204,7 @@ def _set_series(
     because a parameter holds numbers and anything else would either fail the whole
     import or arrive changed. A declared attribute is typed by the registry already.
     """
-    kept = KeptProblems()
+    kept = KeptProblems(IMPORT_WORDS_BEYOND_THE_CAP)
     if frame.columns.empty:
         return PassOutcome(kept)
     if not frame.index.equals(target.timesteps):
@@ -271,7 +272,7 @@ def import_dynamics(
     ``network_components`` is the materialised collection the static pass already built;
     this pass reuses it and must not iterate a fresh ``pypsa_network.components``.
     """
-    kept = KeptProblems()
+    kept = KeptProblems(IMPORT_WORDS_BEYOND_THE_CAP)
     timesteps = _find_timesteps(pypsa_network)
     if timesteps is None:
         return PassOutcome(kept)

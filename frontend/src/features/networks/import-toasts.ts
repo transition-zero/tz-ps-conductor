@@ -5,8 +5,9 @@ import { nextNewName } from "#/features/forms/names";
 import { problemSlug, readProblem } from "#/features/forms/problem";
 import { invalidateNetworkLists } from "#/features/networks/network-lists";
 import { progressToast } from "#/lib/progress-toast";
-import { showImportFailure } from "./import-failure-opener";
+import { showFailureDetail } from "./failure-opener";
 import {
+	buildImportFailureView,
 	freshNetworkNames,
 	importFailureWords,
 	lostImportWords,
@@ -83,7 +84,7 @@ export function importToast(
 					description,
 					action: {
 						label: "Show details",
-						onClick: () => showImportFailure(imported),
+						onClick: () => showFailureDetail(buildImportFailureView(imported)),
 					},
 				});
 				return;

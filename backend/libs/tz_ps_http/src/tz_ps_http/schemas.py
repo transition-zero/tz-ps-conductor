@@ -1155,6 +1155,7 @@ class NetworkExport(BaseModel):
     finished_at: datetime | None = None
     error: str | None = None
     failure_reason: ExportFailureReason | None = None
+    problems: list[LocatedMessage]
 
 
 class WorkflowRun(BaseModel):

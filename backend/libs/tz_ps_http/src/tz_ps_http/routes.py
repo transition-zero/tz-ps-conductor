@@ -4016,6 +4016,7 @@ def _build_export_resource(
         finished_at=exported.finished_at,
         error=outcome.detail if outcome else None,
         failure_reason=outcome.failure_reason if outcome else None,
+        problems=[_build_problem(problem) for problem in (outcome.problems if outcome else ())],
     )
 
 

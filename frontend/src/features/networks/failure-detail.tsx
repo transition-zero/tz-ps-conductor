@@ -1,4 +1,4 @@
-import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
+import type { LocatedMessage } from "@tz-ps-conductor/sdk/generated/model/locatedMessage";
 import { useId, useState } from "react";
 import { CopyButton } from "#/features/runs/copy-button";
 import { plural } from "#/lib/format-number";
@@ -10,12 +10,34 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "#/ui/components/dialog";
-import {
-	closeImportFailure,
-	useShownImportFailure,
-} from "./import-failure-opener";
+import { closeFailureDetail, useShownFailure } from "./failure-opener";
 import { ImportMessageList } from "./import-message-list";
-import { importFailureWords, technicalDetailWords } from "./network-import";
+
+// What a failed job gives this view, which reads no resource of its own.
+export interface FailureView {
+	title: string;
+	words: string;
+	problems: readonly LocatedMessage[];
+	warnings?: readonly LocatedMessage[];
+	droppedWarnings?: number;
+	technical?: string;
+}
+
+// What a failed job holds, before the one rule below decides what the view shows.
+export interface FailureFacts extends Omit<FailureView, "technical"> {
+	error: string | null | undefined;
+}
+
+export function buildFailureView({
+	error,
+	...facts
+}: FailureFacts): FailureView {
+	// The server's own text goes in the part that starts closed, and only where it adds
+	// to what is already on screen: the problems say the same, and a failure whose own
+	// words are that text would show it twice.
+	const repeats = facts.problems.length > 0 || error === facts.words;
+	return { ...facts, ...(!repeats && error != null && { technical: error }) };
+}
 
 function Disclosure({
 	id,
@@ -43,19 +65,19 @@ function Disclosure({
 	);
 }
 
-export function ImportFailureDetail({ imported }: { imported: NetworkImport }) {
+export function FailureDetail({ view }: { view: FailureView }) {
 	const warningsId = useId();
 	const detailId = useId();
 	const [showWarnings, setShowWarnings] = useState(false);
 	const [showDetail, setShowDetail] = useState(false);
-	const { problems, warnings } = imported;
-	const technical = technicalDetailWords(imported);
+	const { problems, technical } = view;
+	const warnings = view.warnings ?? [];
 
 	return (
 		// Not `p` elements: `AlertDescription` puts a bottom margin on every `p` but
 		// the last, which would double this grid's gap.
 		<div className="grid gap-2">
-			<div>{importFailureWords(imported)}</div>
+			<div>{view.words}</div>
 			{problems.length > 0 && <ImportMessageList messages={problems} />}
 			{warnings.length > 0 && (
 				<div className="grid gap-1 text-warning">
@@ -68,7 +90,7 @@ export function ImportFailureDetail({ imported }: { imported: NetworkImport }) {
 					{showWarnings && (
 						<ImportMessageList
 							messages={warnings}
-							dropped={imported.dropped_warnings}
+							dropped={view.droppedWarnings}
 							labelledBy={warningsId}
 						/>
 					)}
@@ -100,27 +122,27 @@ export function ImportFailureDetail({ imported }: { imported: NetworkImport }) {
 	);
 }
 
-// The one host of the failure detail, which `showImportFailure` opens from anywhere.
-export function ImportFailureHost() {
-	const imported = useShownImportFailure();
+// The one host of the failure detail, which `showFailureDetail` opens from anywhere.
+export function FailureDetailHost() {
+	const view = useShownFailure();
 	return (
 		<Dialog
-			open={imported !== undefined}
+			open={view !== undefined}
 			onOpenChange={(next) => {
 				if (!next) {
-					closeImportFailure();
+					closeFailureDetail();
 				}
 			}}
 		>
 			<DialogContent className="sm:max-w-xl">
-				{imported !== undefined && (
+				{view !== undefined && (
 					<>
 						<DialogHeader>
-							<DialogTitle>Could not import {imported.file_name}</DialogTitle>
+							<DialogTitle>{view.title}</DialogTitle>
 						</DialogHeader>
-						<ImportFailureDetail imported={imported} />
+						<FailureDetail view={view} />
 						<DialogFooter>
-							<Button type="button" onClick={closeImportFailure}>
+							<Button type="button" onClick={closeFailureDetail}>
 								Close
 							</Button>
 						</DialogFooter>

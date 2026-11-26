@@ -14,27 +14,22 @@ from tz_ps_models import (
     ImportPhase,
     ImportRequest,
     ImportStatus,
-    LocatedMessage,
     NetworkFileWarning,
     NetworkImport,
     RecordResult,
     VersionId,
 )
 
+from tz_ps_datawarehouse.adapters.outbound._located_messages import parse_problems
 from tz_ps_datawarehouse.adapters.outbound._run_records import parse_time, parse_timestamp
 
 logger = logging.getLogger(__name__)
 
 _WARNINGS = TypeAdapter(tuple[NetworkFileWarning, ...])
-_PROBLEMS = TypeAdapter(tuple[LocatedMessage, ...])
 
 
 def serialize_warnings(warnings: Sequence[NetworkFileWarning]) -> str:
     return _WARNINGS.dump_json(tuple(warnings)).decode()
-
-
-def serialize_problems(problems: Sequence[LocatedMessage]) -> str:
-    return _PROBLEMS.dump_json(tuple(problems)).decode()
 
 
 def build_import(row: Row[Any]) -> NetworkImport:
@@ -96,7 +91,7 @@ def _build_outcome(row: Row[Any], status: ImportStatus) -> ImportOutcome | None:
             ImportFailureReason(row.failure_reason),
             row.failure_detail or "",
             load_failure_reason=row.load_failure_reason,
-            problems=_PROBLEMS.validate_json(row.problems) if row.problems else (),
+            problems=parse_problems(row.problems),
             warnings=warnings,
             dropped_warnings=row.dropped_warnings,
         )

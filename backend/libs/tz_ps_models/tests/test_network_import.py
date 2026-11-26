@@ -12,6 +12,7 @@ from tz_ps_models import (
 from tz_ps_models.component import ComponentKey
 from tz_ps_models.errors import Inconsistency
 from tz_ps_models.network_import import (
+    IMPORT_WORDS_BEYOND_THE_CAP,
     MAX_KEPT_PROBLEMS,
     KeptProblems,
     build_message_text,
@@ -395,7 +396,7 @@ def _build_problems(count: int) -> tuple[LocatedMessage, ...]:
 class TestTheProblemsOneTranslateStepKeeps:
     def test_it_keeps_the_problems_each_pass_answered_in_order(self) -> None:
         # Arrange
-        kept = KeptProblems()
+        kept = KeptProblems(IMPORT_WORDS_BEYOND_THE_CAP)
 
         # Act
         kept.add(_build_problems(2))
@@ -405,11 +406,11 @@ class TestTheProblemsOneTranslateStepKeeps:
         assert [problem.name for problem in kept.list_problems()] == ["b0", "b1", "b0"]
 
     def test_it_keeps_no_problem_until_a_pass_answers_one(self) -> None:
-        assert KeptProblems().list_problems() == []
+        assert KeptProblems(IMPORT_WORDS_BEYOND_THE_CAP).list_problems() == []
 
     def test_it_keeps_the_cap_and_says_how_many_more_there_are(self) -> None:
         # Arrange
-        kept = KeptProblems()
+        kept = KeptProblems(IMPORT_WORDS_BEYOND_THE_CAP)
 
         # Act
         kept.add(_build_problems(MAX_KEPT_PROBLEMS + 3))
@@ -422,7 +423,7 @@ class TestTheProblemsOneTranslateStepKeeps:
 
     def test_the_last_item_names_no_place_in_the_file(self) -> None:
         # Arrange
-        kept = KeptProblems()
+        kept = KeptProblems(IMPORT_WORDS_BEYOND_THE_CAP)
 
         # Act
         kept.add(_build_problems(MAX_KEPT_PROBLEMS + 1))
@@ -434,7 +435,7 @@ class TestTheProblemsOneTranslateStepKeeps:
 
     def test_a_file_exactly_at_the_cap_gains_no_last_item(self) -> None:
         # Arrange
-        kept = KeptProblems()
+        kept = KeptProblems(IMPORT_WORDS_BEYOND_THE_CAP)
 
         # Act
         kept.add(_build_problems(MAX_KEPT_PROBLEMS))
@@ -445,7 +446,7 @@ class TestTheProblemsOneTranslateStepKeeps:
 
     def test_a_problem_kept_first_leads_the_list(self) -> None:
         # Arrange
-        kept = KeptProblems()
+        kept = KeptProblems(IMPORT_WORDS_BEYOND_THE_CAP)
         kept.add(_build_problems(2))
 
         # Act
@@ -456,7 +457,7 @@ class TestTheProblemsOneTranslateStepKeeps:
 
     def test_a_full_list_gives_up_its_last_problem_to_keep_one_first(self) -> None:
         # Arrange
-        kept = KeptProblems()
+        kept = KeptProblems(IMPORT_WORDS_BEYOND_THE_CAP)
         kept.add(_build_problems(MAX_KEPT_PROBLEMS))
 
         # Act
@@ -477,7 +478,7 @@ class TestTheProblemsOneTranslateStepKeeps:
 
     def test_a_pass_keeps_its_own_problems_under_the_same_cap(self) -> None:
         # Arrange
-        pass_of_its_own = KeptProblems()
+        pass_of_its_own = KeptProblems(IMPORT_WORDS_BEYOND_THE_CAP)
 
         # Act
         pass_of_its_own.add(_build_problems(MAX_KEPT_PROBLEMS + 2))
@@ -487,9 +488,9 @@ class TestTheProblemsOneTranslateStepKeeps:
 
     def test_taking_in_a_pass_keeps_its_problems_and_the_count_it_dropped(self) -> None:
         # Arrange
-        first = KeptProblems()
+        first = KeptProblems(IMPORT_WORDS_BEYOND_THE_CAP)
         first.add(_build_problems(MAX_KEPT_PROBLEMS + 2))
-        step = KeptProblems()
+        step = KeptProblems(IMPORT_WORDS_BEYOND_THE_CAP)
 
         # Act
         step.add_kept(first)
@@ -501,9 +502,9 @@ class TestTheProblemsOneTranslateStepKeeps:
 
     def test_taking_in_two_passes_adds_up_what_each_dropped(self) -> None:
         # Arrange
-        step = KeptProblems()
+        step = KeptProblems(IMPORT_WORDS_BEYOND_THE_CAP)
         for _ in range(2):
-            one_pass = KeptProblems()
+            one_pass = KeptProblems(IMPORT_WORDS_BEYOND_THE_CAP)
             one_pass.add(_build_problems(MAX_KEPT_PROBLEMS + 1))
             step.add_kept(one_pass)
 

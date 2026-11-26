@@ -76,8 +76,8 @@ import {
 	DestinationFields,
 	useDestinationProject,
 } from "./destination-project";
+import { FailureDetail } from "./failure-detail";
 import { FormatSelect, FormatsNotRead } from "./format-select";
-import { ImportFailureDetail } from "./import-failure-detail";
 import {
 	chooseFolderToImport,
 	openImportNetworks,
@@ -85,6 +85,7 @@ import {
 import { type ImportToast, importToast } from "./import-toasts";
 import { moveDrafts } from "./move-drafts";
 import {
+	buildImportFailureView,
 	CANNOT_IMPORT,
 	extensionWords,
 	fileExtensions,
@@ -892,7 +893,7 @@ function NewNetworkForm({
 						<Alert variant="destructive">
 							<AlertTitle>Could not import {failed.file_name}</AlertTitle>
 							<AlertDescription>
-								<ImportFailureDetail imported={failed} />
+								<FailureDetail view={buildImportFailureView(failed)} />
 							</AlertDescription>
 						</Alert>
 					)}
